@@ -1,5 +1,15 @@
 # Прогресс проекта
 
+## Деплой: master → production, остальные ветки → staging (2026-11-29)
+
+Запрос владельца: push в `master` — прод, в любую другую ветку — staging, по возможности с отдельной базой на Railway. Решение — [ADR-0008](architecture/adr/0008-deployment.md), «Окружения».
+
+- **Проверено до изменений.** Production backend подключался к сервису `Postgres` окружения Railway `staging` через его публичный TCP-прокси (`yamanote.proxy.rlwy.net:12529`, по сетевым логам Railway). Staging backend (v0.1.0) ходил по приватной сети, судя по всему, в тот же сервер. Значения строк подключения коннектору не видны.
+- **Сделано в Railway (только окружение staging).** Создан сервис `PostgresStaging`; `ConnectionStrings__LupexWallet` staging backend переведён на него ссылками `${{PostgresStaging.PG*}}`; добавлен `Cors__AllowedOriginPatterns__0` для адресов Vercel Preview. Staging перезапущен, миграции v0.1.0 применились к пустой базе. Production не менялся.
+- **Код.** `CorsOriginMatcher` — шаблоны origin (`Cors:AllowedOriginPatterns`, `*` = одна DNS-метка), 13 юнит-тестов. Workflow `.github/workflows/deploy-staging.yml`: `railway up` в staging на каждый push не в `master`.
+- **Ждёт владельца:** секрет `RAILWAY_STAGING_TOKEN` (токен проекта на окружение staging). Без него workflow пропускает деплой.
+- **Не сделано, решение владельца:** перенос боевой базы из окружения `staging` в `production`; отвязка staging-сервиса от ветки `release-candidates/v0.1.0`.
+
 ## v0.4.0: финансовое планирование (issues #5–#13) — в работе (2026-11-14)
 
 Ветка `release-candidates/v0.4.0` от master (v0.3.0). Issues #5–#13 вводят долги, кредиты, фонды, бюджеты, плановые операции, прогноз и свободные средства — область, исключённую разделом 8 требований v1.

@@ -167,7 +167,7 @@
           title="Список доступных валют пуст"
           description="Список доступных валют загружается вместе с курсами — нажмите «Обновить сейчас» на экране курсов."
         >
-          <a routerLink="/exchange-rates">Перейти к курсам валют</a>
+          <a routerLink="/settings/exchange-rates">Перейти к курсам валют</a>
         </app-empty-state>
       } @else {
         <form class="quick-form" [formGroup]="currencyForm" (ngSubmit)="submitCurrency()">

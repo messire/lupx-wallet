@@ -1,32 +1,67 @@
-import { ChangeDetectionStrategy, Component, ElementRef, HostListener, inject, signal, viewChild } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter, map } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
-import { ButtonComponent } from '@shared/ui/button/button.component';
+import { THEMES, ThemeId, ThemeService } from '../../core/theme/theme.service';
+import { IconComponent, IconName } from '@shared/ui/icon/icon.component';
 
-interface NavItem {
+export interface NavItem {
   path: string;
   label: string;
+  /** Shorter label for the mobile bottom navigation, if different. */
+  shortLabel?: string;
+  icon: IconName;
 }
 
-/** A labelled group of sections; `label: null` — the main group without a heading. */
-interface NavSection {
-  label: string | null;
-  items: NavItem[];
+export interface AddAction {
+  label: string;
+  hint: string;
+  path: string;
+  create: string;
+  icon: IconName;
 }
+
+const SIDEBAR_STORAGE_KEY = 'lw.sidebar.collapsed';
+
+/** Main sections in sidebar order (docs/design/v2/01-product-and-navigation.md «Навигация»). */
+export const MAIN_NAV: readonly NavItem[] = [
+  { path: '/dashboard', label: 'Обзор', icon: 'dashboard' },
+  { path: '/wallets', label: 'Кошельки', icon: 'wallet' },
+  { path: '/operations', label: 'Операции', icon: 'arrows' },
+  { path: '/planning', label: 'Планирование', shortLabel: 'Планы', icon: 'calendar' },
+  { path: '/obligations', label: 'Обязательства', icon: 'debt' },
+  { path: '/funds', label: 'Фонды', icon: 'fund' },
+  { path: '/analytics', label: 'Аналитика', icon: 'chart' },
+];
+
+export const SETTINGS_NAV: NavItem = { path: '/settings', label: 'Настройки', icon: 'settings' };
+
+/** Sections in the mobile bottom bar; the rest live under «Ещё». */
+const BOTTOM_NAV_PATHS = ['/dashboard', '/wallets', '/operations', '/planning'];
 
 /**
- * Shared shell for the authenticated part of the app: a sidebar with the brand,
- * navigation between sections, and a logout button (docs/design/ui-kit.md §4,
- * sidebar layout ≥1100px). Feature sections mount into a nested <router-outlet>
- * (see app.routes.ts).
- *
- * Below 1100px the sidebar is hidden and shown as a dropdown panel via the
- * topbar's "Меню" button instead — see shell.component.scss.
+ * Global «Добавить»: opens the existing create forms through `?create=` on their pages, so the
+ * shell does not import features (docs/design/v2/06 «Предлагаемая структура»).
+ */
+export const ADD_ACTIONS: readonly AddAction[] = [
+  { label: 'Доход или расход', hint: 'Операция по кошельку', path: '/operations', create: 'operation', icon: 'up' },
+  { label: 'Перевод', hint: 'Между своими кошельками', path: '/operations/transfers', create: 'transfer', icon: 'arrows' },
+  { label: 'Указать баланс', hint: 'Корректировка до фактической суммы', path: '/operations', create: 'stated-balance', icon: 'cash' },
+];
+
+type OpenMenu = 'add' | 'theme' | 'more' | null;
+
+/**
+ * Shell of the authenticated app (UI v2, docs/design/v2/01 + 05):
+ * ≥1100px — sidebar 240px collapsible to a 72px rail; 768–1099px — rail; <768px — top bar and
+ * a fixed bottom navigation with «Ещё». The header carries the theme switch and the global
+ * «Добавить» menu. Feature pages mount into the nested <router-outlet>.
  */
 @Component({
   selector: 'app-shell',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive, RouterOutlet, ButtonComponent],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet, IconComponent],
   templateUrl: './shell.component.html',
   styleUrl: './shell.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -34,82 +69,92 @@ interface NavSection {
 export class ShellComponent {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly themeService = inject(ThemeService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
-  readonly menuOpen = signal(false);
+  readonly mainNav = MAIN_NAV;
+  readonly settingsNav = SETTINGS_NAV;
+  readonly bottomNav = MAIN_NAV.filter((item) => BOTTOM_NAV_PATHS.includes(item.path));
+  readonly moreNav = [...MAIN_NAV.filter((item) => !BOTTOM_NAV_PATHS.includes(item.path)), SETTINGS_NAV];
+  readonly addActions = ADD_ACTIONS;
+  readonly themes = THEMES;
+  readonly theme = this.themeService.theme;
+  readonly themeLabel = computed(() => THEMES.find((t) => t.id === this.theme())?.label ?? '');
 
-  /**
-   * The hamburger button stays a native <button> (not app-button) so that
-   * programmatically restoring focus after closing the mobile menu (ui-kit.md §5
-   * "Navigation and topbar") is reliable: `.focus()` is guaranteed to work on a
-   * focusable native element, whereas the host element of the presentational
-   * app-button is not focusable on its own.
-   */
-  private readonly menuToggleButton = viewChild<ElementRef<HTMLButtonElement>>('menuToggleButton');
+  readonly openMenu = signal<OpenMenu>(null);
+  readonly collapsed = signal(this.readCollapsed());
 
-  readonly navSections: NavSection[] = [
-    {
-      label: null,
-      items: [
-        { path: '/wallets', label: 'Кошельки' },
-        { path: '/operations', label: 'Операции' },
-        { path: '/transfers', label: 'Переводы' },
-        { path: '/balance-history', label: 'История баланса' },
-        { path: '/exchange-rates', label: 'Курсы валют' },
-        { path: '/reporting', label: 'Отчёт' },
-      ],
-    },
-    {
-      // v0.4 (#13, ADR-0010): financial planning — a separate group so the long list stays scannable.
-      label: 'Планирование',
-      items: [
-        { path: '/free-funds', label: 'Свободные средства' },
-        { path: '/forecast', label: 'Прогноз' },
-        { path: '/planning', label: 'Планы' },
-        { path: '/budgets', label: 'Бюджеты' },
-        { path: '/debts', label: 'Долги' },
-        { path: '/loans', label: 'Кредиты' },
-        { path: '/funds', label: 'Фонды' },
-      ],
-    },
-    {
-      label: 'Настройки',
-      items: [
-        { path: '/reference-data', label: 'Справочники' },
-        { path: '/audit', label: 'Аудит' },
-      ],
-    },
-  ];
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+      map((event) => event.urlAfterRedirects),
+    ),
+    { initialValue: this.router.url },
+  );
 
-  toggleMenu(): void {
-    this.menuOpen.update((open) => !open);
+  /** «Ещё» is the active bottom tab while the user is in one of its sections. */
+  readonly moreActive = computed(() => this.moreNav.some((item) => this.url().startsWith(item.path)));
+
+  toggleMenu(menu: Exclude<OpenMenu, null>): void {
+    this.openMenu.update((current) => (current === menu ? null : menu));
   }
 
-  /**
-   * The mobile dropdown panel is meaningless once the sidebar breakpoint (1100px,
-   * shell.component.scss) takes over — without this, resizing/rotating back to
-   * desktop while the menu is open leaves `menuOpen()` stuck `true` behind the
-   * now-hidden sidebar/backdrop. Just clears the flag — no focus move, this isn't
-   * a user dismissal.
-   */
-  @HostListener('window:resize')
-  onWindowResize(): void {
-    if (this.menuOpen() && window.innerWidth >= 1100) {
-      this.menuOpen.set(false);
+  closeMenus(): void {
+    this.openMenu.set(null);
+  }
+
+  toggleCollapsed(): void {
+    const next = !this.collapsed();
+    this.collapsed.set(next);
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+    } catch {
+      // Storage unavailable — the choice lasts for this session.
     }
   }
 
-  closeMenu(): void {
-    if (!this.menuOpen()) {
-      return;
-    }
+  selectTheme(theme: ThemeId): void {
+    this.themeService.setTheme(theme);
+    this.closeMenus();
+  }
 
-    this.menuOpen.set(false);
-    this.menuToggleButton()?.nativeElement.focus();
+  add(action: AddAction): void {
+    this.closeMenus();
+    this.router.navigate([action.path], { queryParams: { create: action.create } });
   }
 
   logout(): void {
-    this.closeMenu();
+    this.closeMenus();
     this.authService.logout();
     this.router.navigateByUrl('/login');
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.openMenu()) {
+      const menu = this.openMenu();
+      this.closeMenus();
+      this.host.nativeElement.querySelector<HTMLElement>(`[data-menu-trigger="${menu}"]`)?.focus();
+    }
+  }
+
+  /** Clicks outside an open menu close it (menus are not modal). */
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.openMenu()) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest('[data-menu-root]')) {
+      this.closeMenus();
+    }
+  }
+
+  private readCollapsed(): boolean {
+    try {
+      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
   }
 }

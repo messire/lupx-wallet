@@ -157,13 +157,13 @@ describe('OperationsComponent', () => {
     expect(trigger.getAttribute('aria-label')).toContain('12');
   });
 
-  it('shows the visible "Открыть перевод" link to /transfers for a transfer leg, without the "···" menu', () => {
+  it('shows the visible "Открыть перевод" link to /operations/transfers for a transfer leg, without the "···" menu', () => {
     const fixture = createComponent([{ ...operation1, transferId: 't-1' }]);
     const actions = (fixture.nativeElement as HTMLElement).querySelector('tbody tr td.actions') as HTMLElement;
 
     const link = Array.from(actions.querySelectorAll('a')).find((a) => a.textContent?.includes('Открыть перевод'));
     expect(link).toBeTruthy();
-    expect(link?.getAttribute('href')).toBe('/transfers');
+    expect(link?.getAttribute('href')).toBe('/operations/transfers');
     expect(actions.querySelector('button')).toBeNull();
   });
 
@@ -172,7 +172,7 @@ describe('OperationsComponent', () => {
     const row = (fixture.nativeElement as HTMLElement).querySelector('tbody tr') as HTMLElement;
 
     expect(row.classList.contains('is-deleted')).toBe(true);
-    expect(row.querySelector('td.actions a[href="/transfers"]')?.textContent).toContain('Открыть перевод');
+    expect(row.querySelector('td.actions a[href="/operations/transfers"]')?.textContent).toContain('Открыть перевод');
     expect(row.querySelector('td.actions button')).toBeNull();
   });
 

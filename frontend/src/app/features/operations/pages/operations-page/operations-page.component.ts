@@ -1,7 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { formatMoney, isZeroAmount } from '@shared/money/money';
@@ -74,6 +75,9 @@ export class OperationsComponent implements OnInit {
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly formatMoney = formatMoney;
 
@@ -156,6 +160,18 @@ export class OperationsComponent implements OnInit {
   );
 
   ngOnInit(): void {
+    // Global «Добавить» (shell header, docs/design/v2/01 «Сквозные сценарии») opens a form here via `?create=`.
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const intent = params.get('create');
+      if (intent === 'operation') {
+        this.openCreateForm();
+      } else if (intent === 'stated-balance') {
+        this.openStatedBalanceForm();
+      } else {
+        return;
+      }
+      this.router.navigate([], { relativeTo: this.route, queryParams: { create: null }, queryParamsHandling: 'merge', replaceUrl: true });
+    });
     this.loadWallets();
     this.loadCurrencies();
     this.loadOperationTypes();

@@ -161,7 +161,7 @@ export class FreeFundsComponent implements OnInit {
   }
 
   paymentLink(item: UpcomingPayment): string {
-    return item.kind === 'LoanPayment' ? '/loans' : '/planning';
+    return item.kind === 'LoanPayment' ? '/obligations/loans' : '/planning';
   }
 
   movedFrom(item: UpcomingPayment): string | null {

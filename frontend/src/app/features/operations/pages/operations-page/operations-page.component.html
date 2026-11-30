@@ -176,7 +176,7 @@
                   @if (operation.isCorrection) {
                     <a
                       class="history-link"
-                      [routerLink]="['/audit']"
+                      [routerLink]="['/settings/audit']"
                       [queryParams]="{ entityType: 'Operation', entityId: operation.id }"
                       [attr.aria-label]="correctionHistoryLabel(operation)"
                     >
@@ -184,10 +184,10 @@
                     </a>
                   } @else if (operation.transferId) {
                     <app-badge tone="neutral" title="Часть перевода — управляется с экрана «Переводы»">часть перевода</app-badge>
-                    <a class="history-link" [routerLink]="['/transfers']">Открыть перевод</a>
+                    <a class="history-link" [routerLink]="['/operations/transfers']">Открыть перевод</a>
                     <a
                       class="history-link"
-                      [routerLink]="['/audit']"
+                      [routerLink]="['/settings/audit']"
                       [queryParams]="{ entityType: 'Operation', entityId: operation.id }"
                     >
                       История изменений
@@ -270,7 +270,7 @@
         }
         <a
           class="row-actions-list__link"
-          [routerLink]="['/audit']"
+          [routerLink]="['/settings/audit']"
           [queryParams]="{ entityType: 'Operation', entityId: pending.id }"
           (click)="closeRowActions()"
         >

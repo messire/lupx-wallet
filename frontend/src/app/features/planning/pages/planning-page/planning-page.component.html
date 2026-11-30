@@ -335,7 +335,7 @@
         <app-button variant="danger" [fullWidth]="true" (click)="choosePlanAction('delete', plan)">Удалить</app-button>
         <a
           class="row-actions-list__link"
-          [routerLink]="['/audit']"
+          [routerLink]="['/settings/audit']"
           [queryParams]="{ entityType: 'PlannedTransaction', entityId: plan.id }"
           (click)="closePlanActions()"
         >

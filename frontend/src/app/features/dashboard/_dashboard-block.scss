@@ -1,0 +1,178 @@
+// Shared block typography/notices of dashboard cards (page and its card components).
+
+// ---------------------------------------------------------------- block
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-3);
+  min-width: 0;
+}
+
+.block__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--lw-space-2);
+}
+
+.block__title {
+  margin: 0;
+  font-size: var(--lw-type-section);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.block__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lw-space-2);
+  margin-top: auto;
+  padding-top: var(--lw-space-3);
+  border-top: 1px solid var(--lw-divider);
+}
+
+.muted {
+  margin: 0;
+  color: var(--lw-text-muted);
+}
+
+.small {
+  margin: 0;
+  font-size: var(--lw-type-small);
+  line-height: 1.4;
+}
+
+.metric-label {
+  margin: 0;
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+  font-weight: 500;
+}
+
+.metric-value {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.amount--negative {
+  color: var(--lw-negative);
+}
+
+.amount--positive {
+  color: var(--lw-positive);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lw-space-1);
+  min-height: 32px;
+  color: var(--lw-accent);
+  font-size: var(--lw-type-small);
+  font-weight: 500;
+  text-decoration: none;
+  border-radius: var(--lw-radius-sm);
+}
+
+.link:hover {
+  color: var(--lw-accent-hover);
+}
+
+.link:focus-visible,
+.metric__link:focus-visible,
+.segmented__item:focus-visible,
+.stale__retry:focus-visible {
+  outline: 2px solid var(--lw-focus);
+  outline-offset: 2px;
+}
+
+// ---------------------------------------------------------------- notices / D02
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--lw-space-2);
+  margin: 0;
+  padding: var(--lw-space-3);
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-compact);
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+}
+
+.notice--warning {
+  border-color: var(--lw-warning);
+  color: var(--lw-warning);
+}
+
+.notice--danger {
+  border-color: var(--lw-negative);
+  color: var(--lw-negative);
+}
+
+.notice__title {
+  margin: 0 0 var(--lw-space-1);
+  font-weight: 600;
+}
+
+.plain-list {
+  margin: 0;
+  padding-left: var(--lw-space-4);
+  color: var(--lw-text-secondary);
+}
+
+.risk-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.risk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2);
+  color: var(--lw-warning);
+  font-size: var(--lw-type-small);
+}
+
+.risk--danger {
+  color: var(--lw-negative);
+}
+
+.risk__text {
+  flex: 1 1 200px;
+  color: var(--lw-text);
+}
+
+.stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2);
+  margin: 0;
+  color: var(--lw-warning);
+  font-size: var(--lw-type-small);
+}
+
+.stale__retry {
+  min-height: 32px;
+  padding: 0 var(--lw-space-3);
+  border: 1px solid var(--lw-control-border);
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text);
+  font: inherit;
+  cursor: pointer;
+}
+

@@ -163,7 +163,8 @@ export async function login(page: Page): Promise<void> {
 
   await page.getByLabel('Пароль').fill(DEV_PASSWORD);
   await page.getByRole('button', { name: 'Войти' }).click();
-  await expect(page).toHaveURL(/\/wallets$/);
+  // UI v2: after login the app opens the Dashboard (docs/design/v2/07, A01).
+  await expect(page).toHaveURL(/\/dashboard$/);
   cachedSession = await page.evaluate(
     ({ tokenKey, expiresAtKey }) => {
       const token = localStorage.getItem(tokenKey);

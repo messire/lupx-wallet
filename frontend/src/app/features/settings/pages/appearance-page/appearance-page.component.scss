@@ -1,0 +1,136 @@
+/* Theme preview tiles: each tile paints its own miniature with the colours of that theme
+   (scoped [data-preview] values below), independent of the active theme. These are the
+   only literal colours outside styles.scss: they depict the themes, not style the page. */
+.themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--lw-space-4);
+  max-width: 760px;
+  margin-bottom: var(--lw-space-3);
+}
+
+.theme-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--lw-space-1);
+  padding: var(--lw-space-3);
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-md);
+  background: var(--lw-glass-strong);
+  color: var(--lw-text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color var(--lw-motion-fast) ease-out;
+
+  &:hover {
+    border-color: var(--lw-control-border);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+
+  &.is-selected {
+    border-color: var(--lw-accent);
+    box-shadow: inset 0 0 0 1px var(--lw-accent);
+  }
+}
+
+.theme-tile[data-preview='indigo-glass'] {
+  --p-bg: linear-gradient(135deg, #2c3570, #191d40 80%);
+  --p-side: #1b2147;
+  --p-panel: #2f3560;
+  --p-accent: #d3c6ff;
+  --p-free: #8fddc3;
+  --p-reserve: #9a8ad5;
+  --p-line: #4a4f7d;
+}
+
+.theme-tile[data-preview='premium-fintech'] {
+  --p-bg: #101822;
+  --p-side: #121d28;
+  --p-panel: #182431;
+  --p-accent: #9ce1cd;
+  --p-free: #8edbc8;
+  --p-reserve: #8499b9;
+  --p-line: #2d3d4c;
+}
+
+.theme-tile__preview {
+  display: flex;
+  width: 100%;
+  height: 120px;
+  margin-bottom: var(--lw-space-2);
+  overflow: hidden;
+  border-radius: var(--lw-radius-compact);
+  background: var(--p-bg);
+}
+
+.theme-tile__side {
+  width: 22%;
+  background: var(--p-side);
+}
+
+.theme-tile__body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--p-panel);
+}
+
+.theme-tile__amount {
+  width: 55%;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--p-free);
+}
+
+.theme-tile__bar {
+  display: flex;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--p-reserve);
+
+  i {
+    width: 40%;
+    background: var(--p-free);
+  }
+}
+
+.theme-tile__row {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--p-line);
+}
+
+.theme-tile__row--short {
+  width: 60%;
+}
+
+.theme-tile__name {
+  font-weight: 600;
+}
+
+.theme-tile__desc {
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-small);
+}
+
+.theme-tile__check {
+  margin-top: var(--lw-space-1);
+  color: var(--lw-accent);
+  font-size: var(--lw-type-small);
+  font-weight: 600;
+}
+
+.account {
+  margin-top: var(--lw-space-8);
+}

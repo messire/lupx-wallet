@@ -130,7 +130,7 @@
         @if (canDelete(loan)) {
           <app-button variant="danger" [fullWidth]="true" (click)="chooseRowAction('delete', loan)">Удалить</app-button>
         }
-        <a class="row-actions-list__link" [routerLink]="['/audit']" [queryParams]="{ entityType: 'Loan', entityId: loan.id }" (click)="closeRowActions()">
+        <a class="row-actions-list__link" [routerLink]="['/settings/audit']" [queryParams]="{ entityType: 'Loan', entityId: loan.id }" (click)="closeRowActions()">
           История изменений
         </a>
       </div>

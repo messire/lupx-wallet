@@ -42,7 +42,7 @@
           <app-card>
             <span class="metadata">Остаток по кредитам · кредитов: {{ report.loanCount }}</span>
             <strong class="summary-value money">{{ money(report.totalLoanRemainingAmount) }}</strong>
-            <p class="metadata"><a routerLink="/loans">Кредиты</a> — отдельно от долгов, в общий долг не входят.</p>
+            <p class="metadata"><a routerLink="/obligations/loans">Кредиты</a> — отдельно от долгов, в общий долг не входят.</p>
           </app-card>
         </section>
         <div class="report-note metadata" role="note">
@@ -249,7 +249,7 @@
         @if (canDelete(debt)) {
           <app-button variant="danger" [fullWidth]="true" (click)="chooseRowAction('delete', debt)">Удалить</app-button>
         }
-        <a class="row-actions-list__link" [routerLink]="['/audit']" [queryParams]="{ entityType: 'Debt', entityId: debt.id }" (click)="closeRowActions()">
+        <a class="row-actions-list__link" [routerLink]="['/settings/audit']" [queryParams]="{ entityType: 'Debt', entityId: debt.id }" (click)="closeRowActions()">
           История изменений
         </a>
       </div>

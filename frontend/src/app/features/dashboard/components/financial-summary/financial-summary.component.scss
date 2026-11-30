@@ -1,0 +1,130 @@
+@use '../../dashboard-block';
+
+:host {
+  display: grid;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+// ---------------------------------------------------------------- D01 hero
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lw-space-5);
+}
+
+.hero__amount {
+  margin: var(--lw-space-1) 0;
+  color: var(--lw-hero-amount);
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.hero__fraction {
+  font-size: 0.6em;
+}
+
+.hero__code {
+  margin-left: var(--lw-space-2);
+  font-size: 0.45em;
+  color: var(--lw-text-secondary);
+  letter-spacing: 0;
+}
+
+.hero__side {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--lw-space-4);
+  margin: 0;
+}
+
+.hero__side dd {
+  margin: var(--lw-space-1) 0 0;
+}
+
+@container (min-width: 640px) {
+  .hero {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: center;
+  }
+
+  .hero__side {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: var(--lw-space-6);
+    border-left: 1px solid var(--lw-divider);
+  }
+
+  .hero__amount {
+    font-size: 42px;
+  }
+}
+
+.composition {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-2);
+}
+
+.composition__bar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--lw-chart-grid);
+}
+
+.composition__free {
+  background: var(--lw-free);
+}
+
+.composition__reserved {
+  background: var(--lw-reserve);
+}
+
+.composition__legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--lw-space-2);
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--lw-space-2);
+  border-radius: 50%;
+}
+
+.dot--free {
+  background: var(--lw-free);
+}
+
+.dot--reserve {
+  background: var(--lw-reserve);
+}
+
+.onboarding {
+  display: flex;
+  gap: var(--lw-space-3);
+  color: var(--lw-accent);
+}
+
+.onboarding__title {
+  margin: 0;
+  color: var(--lw-text);
+  font-size: var(--lw-type-section);
+  font-weight: 600;
+}
+
+.onboarding__text {
+  margin: var(--lw-space-1) 0 var(--lw-space-2);
+  color: var(--lw-text-secondary);
+}

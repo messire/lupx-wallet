@@ -177,7 +177,7 @@
         @if (!fund.hasAllocationHistory) {
           <app-button variant="danger" [fullWidth]="true" (click)="chooseRowAction('delete', fund)">Удалить</app-button>
         }
-        <a class="row-actions-list__link" [routerLink]="['/audit']" [queryParams]="{ entityType: 'Fund', entityId: fund.id }" (click)="closeRowActions()">
+        <a class="row-actions-list__link" [routerLink]="['/settings/audit']" [queryParams]="{ entityType: 'Fund', entityId: fund.id }" (click)="closeRowActions()">
           История изменений
         </a>
       </div>

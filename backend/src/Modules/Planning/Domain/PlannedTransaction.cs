@@ -30,6 +30,7 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
     public int? RecurrenceInterval { get; private set; }
     public DateOnly? RecurrenceUntil { get; private set; }
     public int? RecurrenceCount { get; private set; }
+    public int? RecurrenceDayOfMonth { get; private set; }
 
     public PlannedTransactionStatus Status { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -37,7 +38,7 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
     public DateTimeOffset? FinishedAt { get; private set; }
 
     public RecurrenceRule? Recurrence => RecurrenceFrequency is { } frequency
-        ? RecurrenceRule.Create(frequency, RecurrenceInterval ?? 1, RecurrenceUntil, RecurrenceCount)
+        ? RecurrenceRule.Create(frequency, RecurrenceInterval ?? 1, RecurrenceUntil, RecurrenceCount, RecurrenceDayOfMonth)
         : null;
 
     public IReadOnlyCollection<OccurrenceOverride> Overrides => _overrides.AsReadOnly();
@@ -282,6 +283,11 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
             throw new RecurrenceUntilBeforeStartException();
         }
 
+        if (recurrence is not null && !recurrence.MatchesDayOfMonth(startDate))
+        {
+            throw new StartDateNotOnDayOfMonthException();
+        }
+
         OperationTypeId = operationTypeId;
         Direction = direction;
         Amount = amount;
@@ -293,6 +299,7 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
         RecurrenceInterval = recurrence?.Interval;
         RecurrenceUntil = recurrence?.Until;
         RecurrenceCount = recurrence?.Count;
+        RecurrenceDayOfMonth = recurrence?.DayOfMonth;
     }
 
     private void EnsureActive()

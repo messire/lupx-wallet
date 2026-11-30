@@ -7,6 +7,7 @@ import {
   isExecutable,
   isLoanItemOpen,
   occurrenceDisplayStatus,
+  nextDateOnDayOfMonth,
   recurrenceLabel,
 } from './planning.models';
 
@@ -35,6 +36,21 @@ describe('planning.models', () => {
     expect(recurrenceLabel({ frequency: 'Monthly', interval: 1 })).toBe('Каждый месяц');
     expect(recurrenceLabel({ frequency: 'Weekly', interval: 2, until: '2026-12-31' })).toBe('Каждые 2 нед., до 31.12.2026');
     expect(recurrenceLabel({ frequency: 'Daily', count: 10 })).toBe('Каждый день, 10 раз');
+  });
+
+  it('names the day of a monthly plan', () => {
+    expect(recurrenceLabel({ frequency: 'Monthly', interval: 1, dayOfMonth: 10 })).toBe('Каждый месяц, 10-го');
+    expect(recurrenceLabel({ frequency: 'Monthly', interval: 2, dayOfMonth: 31, count: 6 })).toBe('Каждые 2 мес., в последний день, 6 раз');
+    expect(recurrenceLabel({ frequency: 'Monthly', interval: 1 }, '2026-11-20')).toBe('Каждый месяц, 20-го');
+    expect(recurrenceLabel({ frequency: 'Weekly', interval: 1 }, '2026-11-20')).toBe('Каждую неделю');
+  });
+
+  it('finds the next date on a day of month, clamped to the month end', () => {
+    expect(nextDateOnDayOfMonth('2026-11-12', 10)).toBe('2026-12-10');
+    expect(nextDateOnDayOfMonth('2026-11-10', 10)).toBe('2026-11-10');
+    expect(nextDateOnDayOfMonth('2026-11-12', 31)).toBe('2026-11-30');
+    expect(nextDateOnDayOfMonth('2026-12-31', 30)).toBe('2027-01-30');
+    expect(nextDateOnDayOfMonth('2027-01-31', 30)).toBe('2027-02-28');
   });
 
   it('shows an overdue expected occurrence as «Просрочено»', () => {

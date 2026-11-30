@@ -2,7 +2,7 @@ using LupexWallet.Planning.Domain;
 
 namespace LupexWallet.Planning.Application;
 
-public sealed record RecurrenceDto(RecurrenceFrequency Frequency, int Interval, DateOnly? Until, int? Count);
+public sealed record RecurrenceDto(RecurrenceFrequency Frequency, int Interval, DateOnly? Until, int? Count, int? DayOfMonth);
 
 public sealed record PlannedTransactionDto(
     Guid Id,
@@ -29,7 +29,7 @@ public sealed record PlannedTransactionDto(
         plan.WalletId?.Value,
         plan.Description,
         plan.StartDate,
-        plan.Recurrence is { } rule ? new RecurrenceDto(rule.Frequency, rule.Interval, rule.Until, rule.Count) : null,
+        plan.Recurrence is { } rule ? new RecurrenceDto(rule.Frequency, rule.Interval, rule.Until, rule.Count, rule.DayOfMonth) : null,
         plan.Status,
         plan.HasExecutions,
         plan.CreatedAt,

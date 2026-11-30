@@ -54,7 +54,42 @@ describe('PlanFormComponent', () => {
     fixture.detectChanges();
     component.submit();
 
-    expect(emitted?.recurrence).toEqual({ frequency: 'Weekly', interval: 2, until: null, count: 6 });
+    expect(emitted?.recurrence).toEqual({ frequency: 'Weekly', interval: 2, until: null, count: 6, dayOfMonth: null });
+  });
+
+  it('a monthly plan sends the chosen day of month and moves the first date onto it', () => {
+    component.form.patchValue({ operationTypeId: 'ot-rent', amount: '100.00', startDate: '2026-11-12' });
+    component.form.controls.repeats.setValue(true);
+    fixture.detectChanges();
+    expect(component.showDayOfMonth()).toBe(true);
+    expect(component.form.controls.dayOfMonth.value).toBe('12');
+
+    component.form.controls.dayOfMonth.setValue('10');
+    expect(component.form.controls.startDate.value).toBe('2026-12-10');
+    component.submit();
+    expect(emitted?.startDate).toBe('2026-12-10');
+    expect(emitted?.recurrence).toEqual({ frequency: 'Monthly', interval: 1, until: null, count: null, dayOfMonth: 10 });
+  });
+
+  it('«last day» starting in a short month stays 31, a first date sets its own day', () => {
+    component.form.patchValue({ operationTypeId: 'ot-rent', amount: '100.00', startDate: '2026-11-12' });
+    component.form.controls.repeats.setValue(true);
+    fixture.detectChanges();
+
+    component.form.controls.dayOfMonth.setValue('31');
+    expect(component.form.controls.startDate.value).toBe('2026-11-30');
+    expect(component.form.controls.dayOfMonth.value).toBe('31');
+
+    component.form.controls.startDate.setValue('2026-12-05');
+    expect(component.form.controls.dayOfMonth.value).toBe('5');
+  });
+
+  it('hides the day of month for other frequencies', () => {
+    component.form.controls.repeats.setValue(true);
+    component.form.controls.frequency.setValue('Weekly');
+    fixture.detectChanges();
+    expect(component.showDayOfMonth()).toBe(false);
+    expect(fixture.nativeElement.textContent).not.toContain('Число месяца');
   });
 
   it('rejects an end date before the first occurrence', () => {

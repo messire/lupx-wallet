@@ -1,34 +1,40 @@
-# ADR-0008: Деплой — Railway для backend, Vercel для frontend, одно окружение
+# ADR-0008: Деплой — Railway для backend, Vercel для frontend, production и staging
 
 ## Статус
 
-Принято — 2026-09-12. Приведено к фактической схеме 2026-09-30.
+Принято — 2026-09-12. Приведено к фактической схеме 2026-09-30. Пересмотрено 2026-11-29: два окружения (production и staging) вместо одного.
 
-**Состояние реализации:** развёрнуто и работает (со слов пользователя).
+**Состояние реализации (2026-11-29):** production работает из `master`. Staging: отдельная база, автодеплой не-master веток через workflow `deploy-staging.yml` (секрет `RAILWAY_STAGING_TOKEN` задан 2026-11-30, первый деплой прошёл).
 
 ## Контекст
 
 Пользователь хочет: push в GitHub → backend разворачивается на Railway → frontend разворачивается на Vercel → доступ по внешней ссылке. Backend и PostgreSQL — на Railway (один провайдер, минимальная задержка), frontend — на Vercel; Supabase не используется. Frontend обращается к backend напрямую (CORS), а не через прокси Vercel.
 
-Первоначально планировались два окружения (production и staging) с раздельными ветками; эта схема не была развёрнута. Этот ADR описывает то, что развёрнуто и остаётся целевым.
+Первоначально планировались два окружения (production и staging) с раздельными ветками; до 2026-11-29 фактически работало одно: preview-сборки любой ветки ходили в боевой backend. 2026-11-29 пользователь попросил: `master` → production, все остальные ветки → staging, с отдельной базой для staging на Railway.
 
 ## Решение
 
-### Топология
+### Окружения
 
-| Площадка | Окружение | Ветка |
+| Площадка | production | staging |
 |---|---|---|
-| Railway: backend + PostgreSQL | одно | `master` |
-| Vercel: Production | одно | `master` |
-| Vercel: Preview | на каждую остальную ветку | обращается к тому же единственному backend |
+| Ветки | `master` | все остальные |
+| Railway backend (сервис `lupx-wallet`, проект `pure-enchantment`) | окружение `production`, деплоит сам Railway из GitHub-ветки `master`; `https://lupx-wallet-production.up.railway.app` | окружение `staging`, деплоит GitHub Actions (`.github/workflows/deploy-staging.yml`, `railway up`) на каждый push в не-master ветку; `https://lupx-wallet-staging.up.railway.app` |
+| База | сервис `Postgres` (физически стоит в окружении Railway `staging`, backend подключается через его публичный TCP-прокси) | сервис `PostgresStaging` в окружении `staging`, по приватной сети; пустая с 2026-11-29 |
+| Vercel (проект `lupx-wallet`) | Production из `master`, `API_BASE_URL` → production backend | Preview на каждую ветку, `API_BASE_URL` → staging backend |
+| CORS | `Cors__AllowedOrigins__0` = адрес Production на Vercel | `Cors__AllowedOriginPatterns__0` = `https://lupx-wallet-*-khagens-projects-5a6f1c92.vercel.app` (адрес Preview свой у каждой ветки и каждого деплоя) |
 
-Отдельного staging нет. Один backend, одна база.
+- **Staging один на все ветки.** Последний push в любую не-master ветку перезаписывает backend staging (`concurrency: deploy-staging`, предыдущий незавершённый деплой отменяется). Preview другой ветки в это время работает с чужим backend.
+- **Миграции staging идут вперёд.** Миграции применяются при старте; если после ветки с новыми миграциями задеплоить ветку без них, схема staging останется новее кода. Лечится очисткой базы `PostgresStaging` (данные staging не ценны).
+- **Токен.** `railway up` требует секрет репозитория `RAILWAY_STAGING_TOKEN` — токен проекта Railway, выданный на окружение `staging` (Project Settings → Tokens). Такой токен не может деплоить в production. Без секрета workflow пропускает деплой с предупреждением.
+- **Источник staging.** С 2026-11-30 сервис в окружении `staging` не привязан к GitHub (раньше был привязан к `release-candidates/v0.1.0`, и любая смена переменной пересобирала старую ветку). Единственный путь деплоя staging — `deploy-staging.yml`; после смены переменной в staging Railway перезапускает последний деплой из CI.
+- **Боевая база в окружении staging.** Сервис `Postgres` с боевыми данными исторически создан в окружении `staging`; production подключается к нему по публичному адресу. Перенос в окружение `production` — отдельное решение владельца (затрагивает прод: дамп, восстановление, смена строки подключения).
 
 ### Backend (Railway)
 
 - `backend/Dockerfile` — multi-stage (`dotnet/sdk:8.0` → `dotnet/aspnet:8.0`), публикует `src/Host/LupexWallet.Api` напрямую, без `.sln` и тестовых проектов (`backend/.dockerignore`). `global.json` исключён из контекста: версия SDK в образе задаётся тегом `FROM`, локальный пин с `rollForward: latestFeature` иначе ломает сборку при более старом SDK в образе.
 - Слушает `ASPNETCORE_URLS=http://+:$PORT`; `$PORT` задаёт Railway при старте (shell-form `ENTRYPOINT`).
-- CORS: список разрешённых origin читается из `Cors:AllowedOrigins` (`Cors__AllowedOrigins__0`, …) во всех окружениях; `http://localhost:4200` добавляется только в Development.
+- CORS: точные origin читаются из `Cors:AllowedOrigins` (`Cors__AllowedOrigins__0`, …), шаблоны — из `Cors:AllowedOriginPatterns` (`*` = одна DNS-метка: буквы, цифры, дефис; `CorsOriginMatcher`); `http://localhost:4200` добавляется только в Development.
 - `UseForwardedHeaders` (`X-Forwarded-For`/`X-Forwarded-Proto`) — перед остальным пайплайном, иначе `UseHttpsRedirection` за прокси Railway не видит, что запрос уже по HTTPS.
 - `/health` — анонимный эндпоинт, исключён из HTTPS-редиректа: Railway опрашивает контейнер по HTTP внутри приватной сети.
 - Миграции всех схем применяются при старте — отдельного шага в CI/CD нет.
@@ -39,25 +45,26 @@
 - `frontend/scripts/write-env.mjs` перезаписывает `src/environments/environment.ts` перед сборкой, читая `API_BASE_URL` из переменных сборки; без переменной — относительный `/api/v1`, локальная сборка не ломается.
 - `package.json`: `build:deploy` = `write-env.mjs && ng build`.
 - `frontend/vercel.json`: `buildCommand: npm run build:deploy`, `outputDirectory: dist/lupex-wallet-web/browser`, SPA-rewrite на `index.html`.
-- `API_BASE_URL` задаётся в настройках проекта Vercel и для Production, и для Preview — на один и тот же backend.
+- `API_BASE_URL` задаётся в настройках проекта Vercel отдельно: Production → production backend, Preview → staging backend.
 
 ### Циклическая зависимость адресов
 
-Frontend должен знать адрес backend, backend — адрес frontend. Разрывается порядком: сначала Railway (адрес backend) → `API_BASE_URL` в Vercel и деплой frontend (адрес) → `Cors__AllowedOrigins` в Railway.
+Frontend должен знать адрес backend, backend — адрес frontend. Разрывается порядком: сначала Railway (адрес backend) → `API_BASE_URL` в Vercel и деплой frontend (адрес) → `Cors__AllowedOrigins` / `Cors__AllowedOriginPatterns` в Railway. Шаблон для Preview задан один раз и не требует правки на каждую ветку.
 
 ## Последствия
 
-- Прямые CORS-запросы: при смене домена Vercel нужно вручную обновить `Cors__AllowedOrigins`; зато проще отлаживать и меньше движущихся частей.
-- **Preview-сборка любой ветки читает и пишет боевые данные.** После [ADR-0002](./0002-record-lifecycle.md) записи с операциями нельзя стереть окончательно. Риск назван пользователю и принят.
-- Preview ветки, меняющей API, несовместим с backend из `master` до слияния.
-- Один экземпляр backend соответствует ограничению [ADR-0001](./0001-modular-monolith.md), §8.
-- Неизвестное: preview-сборки, по словам пользователя, работают со входом, но каким образом их адреса разрешены в CORS, в репозитории не видно — код допускает только точные адреса из `Cors:AllowedOrigins`, значения заданы в настройках Railway.
+- Прямые CORS-запросы: при смене домена Vercel Production нужно вручную обновить `Cors__AllowedOrigins` в production; Preview покрыты шаблоном.
+- Preview больше не читают и не пишут боевые данные (до 2026-11-29 писали — см. историю этого ADR).
+- Preview ветки, меняющей API, совместим со staging backend той же ветки, пока в staging не задеплоили другую ветку.
+- Один экземпляр backend на окружение соответствует ограничению [ADR-0001](./0001-modular-monolith.md), §8.
+- Preview на Vercel закрыты Vercel Authentication: открыть их можно, войдя в аккаунт Vercel.
 
 ## Отклонённые варианты
 
-- **Два окружения Railway с привязкой staging к ветке версии** — не развёрнуто; требовало бы перенастройки площадок при каждой новой ветке версии и второй базы.
+- **Привязка staging к одной ветке версии в настройках Railway** — требует перенастройки при каждой новой ветке; заменено деплоем из GitHub Actions.
+- **Одна база со схемами staging** — имена схем захардкожены (`HasDefaultSchema` в 10 DbContext, миграции, сырой SQL); отдельная база на Railway создаётся без изменений кода.
+- **PR-окружения Railway** — своё окружение и адрес на каждый PR; Preview на Vercel не знал бы, в какой backend идти.
 - **Preview без backend** — предложено как защита боевых данных; пользователь предпочёл рабочие preview.
-- **Постоянная ветка staging** — пользователь оставил одну схему `master` → production.
 - **Прокси через Vercel rewrites** — пользователь выбрал прямые запросы.
 
 ## Связанные материалы

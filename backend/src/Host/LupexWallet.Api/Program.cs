@@ -108,19 +108,22 @@ builder.Services.AddFundsModule(builder.Configuration);
 builder.Services.AddDebtsModule(builder.Configuration);
 builder.Services.AddPlanningModule(builder.Configuration);
 
-// ---- CORS: разрешённые origin'ы фронтенда — из конфига (Cors:AllowedOrigins), +
-// localhost:4200 в Development. Список пуст в проде, пока не задан деплойментом
-// (Railway/Vercel — разные origin для prod/staging) через Cors__AllowedOrigins__0 и т.д.
+// ---- CORS: разрешённые origin'ы фронтенда — из конфига: точные (Cors:AllowedOrigins) и шаблоны
+// (Cors:AllowedOriginPatterns, `*` = одна DNS-метка — для Vercel Preview, у которых адрес на каждую
+// ветку свой), + localhost:4200 в Development. Списки пусты, пока не заданы деплойментом
+// (Cors__AllowedOrigins__0, Cors__AllowedOriginPatterns__0 и т.д.) — ADR-0008.
 const string FrontendCorsPolicy = "FrontendCors";
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+var allowedOriginPatterns = builder.Configuration.GetSection("Cors:AllowedOriginPatterns").Get<string[]>() ?? [];
 if (builder.Environment.IsDevelopment())
 {
     allowedOrigins = [.. allowedOrigins, "http://localhost:4200"];
 }
+var corsOriginMatcher = new CorsOriginMatcher(allowedOrigins, allowedOriginPatterns);
 builder.Services.AddCors(options =>
 {
     options.AddPolicy(FrontendCorsPolicy, policy => policy
-        .WithOrigins(allowedOrigins)
+        .SetIsOriginAllowed(corsOriginMatcher.IsAllowed)
         .AllowAnyHeader()
         .AllowAnyMethod());
 });

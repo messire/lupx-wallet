@@ -1,7 +1,7 @@
 import { test, expect, login } from './fixtures';
 
 /**
- * The dropdown trigger (`app-select`, ADR-0009 §6) keeps the field look — arrow image, 44px right padding, field
+ * The dropdown trigger (`app-select`, ADR-0009 §6) keeps the field look — arrow image, 36px right padding (UI v2.1: arrow 12px from the edge), field
  * background — and its open list is the themed panel, not the browser's grey native popup. Real browser computed
  * styles only: jsdom does not run the cascade the way a real engine does.
  */
@@ -18,7 +18,7 @@ test('a dropdown keeps its arrow, padding and field background, and opens a them
     return { backgroundImage: cs.backgroundImage, backgroundColor: cs.backgroundColor, paddingRight: cs.paddingRight };
   });
   expect(computed.backgroundImage).toContain('data:image/svg+xml');
-  expect(computed.paddingRight).toBe('44px');
+  expect(computed.paddingRight).toBe('36px');
   expect(computed.backgroundColor).toBe('rgba(20, 24, 56, 0.6)'); // --lw-field (Indigo Glass 2.0)
 
   await trigger.click();

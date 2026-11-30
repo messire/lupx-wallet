@@ -20,7 +20,7 @@
   width: 100%;
   max-width: 420px;
   border: 1px solid var(--lw-surface-border);
-  border-radius: var(--lw-radius-lg);
+  border-radius: var(--lw-radius-panel);
   background: var(--lw-glass-strong);
   background-image: var(--lw-panel-reflection);
   box-shadow: var(--lw-popover-shadow);
@@ -30,14 +30,14 @@
 .login-form {
   display: flex;
   flex-direction: column;
-  padding: var(--lw-space-10) var(--lw-space-8);
+  padding: var(--lw-space-8) var(--lw-space-6);
 }
 
 .login-brand {
   display: inline-flex;
   align-items: center;
   gap: var(--lw-space-2);
-  margin-bottom: var(--lw-space-6);
+  margin-bottom: var(--lw-space-5);
   color: var(--lw-text);
 
   app-icon {
@@ -64,7 +64,7 @@
 }
 
 .login-subtitle {
-  margin: 0 0 var(--lw-space-6);
+  margin: 0 0 var(--lw-space-5);
   color: var(--lw-text-secondary);
   font-size: var(--lw-type-body);
 }
@@ -74,7 +74,7 @@
 }
 
 .login-note {
-  margin: var(--lw-space-5) 0 0;
+  margin: var(--lw-space-4) 0 0;
   color: var(--lw-text-muted);
   font-size: var(--lw-type-small);
   text-align: center;
@@ -82,7 +82,7 @@
 
 @media (max-width: 479px) {
   .login-form {
-    padding: var(--lw-space-6) var(--lw-space-5);
+    padding: var(--lw-space-6) var(--lw-space-4);
   }
 
   .login-title {

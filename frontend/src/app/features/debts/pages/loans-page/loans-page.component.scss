@@ -13,17 +13,17 @@
 // Loans (03 §3.4 «Кредиты»). Only --lw-* tokens.
 
 .section-title {
-  margin: 0 0 var(--lw-space-3);
+  margin: 0 0 var(--lw-panel-inner-gap);
   font-size: var(--lw-type-section);
   font-weight: 600;
 }
 
 .currency-note {
-  margin: calc(-1 * var(--lw-space-3)) 0 var(--lw-space-6);
+  margin: calc(-1 * var(--lw-space-2)) 0 var(--lw-section-gap);
 }
 
 .report-note {
-  margin: calc(-1 * var(--lw-space-2)) 0 var(--lw-space-6);
+  margin: calc(-1 * var(--lw-space-2)) 0 var(--lw-section-gap);
 }
 
 .progress-line {
@@ -55,7 +55,7 @@
 .inline-links {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--lw-space-4);
+  gap: var(--lw-space-3);
 }
 
 .link-button {

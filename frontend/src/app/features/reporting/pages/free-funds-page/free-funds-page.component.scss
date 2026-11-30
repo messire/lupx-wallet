@@ -27,7 +27,7 @@
 .free-funds-layout {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
-  gap: var(--lw-space-5);
+  gap: var(--lw-panel-gap);
   align-items: start;
 }
 
@@ -95,11 +95,11 @@
 }
 
 .upcoming__totals {
-  margin-bottom: var(--lw-space-4);
+  margin-bottom: var(--lw-space-3);
 }
 
 .upcoming__missing {
-  margin: var(--lw-space-4) 0 0;
+  margin: var(--lw-space-3) 0 0;
 }
 
 .upcoming-list {

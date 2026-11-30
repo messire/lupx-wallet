@@ -7,9 +7,9 @@
   align-items: center;
   gap: var(--lw-space-3);
   max-width: calc(100vw - 48px);
-  padding: 16px 24px;
+  padding: var(--lw-space-3) var(--lw-space-4);
   border: 1px solid var(--lw-success);
-  border-radius: 12px;
+  border-radius: var(--lw-radius-panel);
   background: var(--lw-surface);
   color: var(--lw-text);
   box-shadow: var(--lw-shadow);

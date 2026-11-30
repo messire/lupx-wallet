@@ -30,7 +30,7 @@ $list-max: 899px;
 
   .page-subtitle {
     margin: 0;
-    max-width: 640px;
+    max-width: var(--lw-text-measure);
     color: var(--lw-text-secondary);
     font-size: var(--lw-type-small);
     line-height: 1.45;
@@ -39,7 +39,7 @@ $list-max: 899px;
   .page-heading__actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--lw-space-3);
+    gap: var(--lw-space-2);
   }
 
   .filters-card {
@@ -54,9 +54,9 @@ $list-max: 899px;
 
   .table-card {
     display: block;
-    margin-bottom: var(--lw-space-4);
+    margin-bottom: var(--lw-section-gap);
     border: 1px solid var(--lw-surface-border);
-    border-radius: var(--lw-radius-md);
+    border-radius: var(--lw-radius-panel);
     background: var(--lw-glass-strong);
     overflow: hidden;
   }
@@ -130,8 +130,8 @@ $list-max: 899px;
       align-items: center;
       gap: var(--lw-space-1);
       min-height: var(--lw-control-height);
-      margin-bottom: var(--lw-space-3);
-      padding: 0 var(--lw-space-4);
+      margin-bottom: var(--lw-panel-gap);
+      padding: 0 var(--lw-space-3);
       border: 1px solid var(--lw-control-border);
       border-radius: var(--lw-radius-sm);
       background: var(--lw-field);
@@ -194,7 +194,7 @@ $list-max: 899px;
         display: flex;
         flex-direction: column;
         border: 1px solid var(--lw-surface-border);
-        border-radius: var(--lw-radius-md);
+        border-radius: var(--lw-radius-panel);
         background: var(--lw-glass-strong);
         overflow: hidden;
       }
@@ -204,7 +204,7 @@ $list-max: 899px;
         grid-template-columns: minmax(0, 1fr) auto;
         align-items: center;
         gap: 2px var(--lw-space-3);
-        padding: var(--lw-space-3) var(--lw-space-4);
+        padding: var(--lw-space-2) var(--lw-panel-padding);
         border-bottom: 1px solid var(--lw-divider);
         @content;
       }
@@ -217,7 +217,9 @@ $list-max: 899px;
         background: transparent;
       }
 
-      td {
+      td,
+      td:first-child,
+      td:last-child {
         display: block;
         height: auto;
         min-width: 0;
@@ -250,8 +252,8 @@ $list-max: 899px;
         height: auto;
         overflow: visible;
         clip: auto;
-        margin: 0 calc(-1 * var(--lw-space-4)) var(--lw-space-2);
-        padding: var(--lw-space-2) var(--lw-space-4);
+        margin: 0 calc(-1 * var(--lw-panel-padding)) var(--lw-space-2);
+        padding: var(--lw-space-1) var(--lw-panel-padding);
         background: var(--lw-surface-raised);
         color: var(--lw-text-secondary);
         font-size: var(--lw-type-badge);

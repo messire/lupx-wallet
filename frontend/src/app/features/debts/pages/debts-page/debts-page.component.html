@@ -91,7 +91,7 @@
     @if (summary(); as currentSummary) {
       @if (currentSummary.currencies.length > 0) {
         <h2 class="section-title">По валютам долга</h2>
-        <section class="metrics" aria-label="Общий долг по валютам">
+        <section class="metrics metrics--fill" aria-label="Общий долг по валютам">
           @for (group of currentSummary.currencies; track group.currencyId) {
             <div class="metric">
               <p class="metric__label">Общий долг, {{ currencyCode(group.currencyId) }} · долгов: {{ group.debtCount }}</p>

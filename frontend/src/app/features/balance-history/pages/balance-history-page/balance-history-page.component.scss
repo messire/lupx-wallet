@@ -31,19 +31,19 @@
 .balance-query {
   display: grid;
   grid-template-columns: minmax(240px, 1fr) minmax(220px, 1fr);
-  gap: var(--lw-space-8);
+  gap: var(--lw-space-6);
 }
 
 .mode-note {
-  margin: 0 0 var(--lw-space-4);
+  margin: 0 0 var(--lw-space-3);
 }
 
 .inline-form {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--lw-space-4);
+  gap: var(--lw-space-3);
   align-items: flex-start;
-  margin-bottom: var(--lw-space-4);
+  margin-bottom: var(--lw-space-3);
 }
 
 .balance-result {
@@ -52,7 +52,7 @@
 
   .balance {
     margin: var(--lw-space-2) 0;
-    font-size: clamp(28px, 3vw, 40px);
+    font-size: clamp(26px, 2.6vw, 36px);
     font-weight: 600;
     line-height: 1.2;
     overflow-wrap: anywhere;
@@ -61,7 +61,7 @@
 
 .presets {
   flex-wrap: wrap;
-  margin-bottom: var(--lw-space-4);
+  margin-bottom: var(--lw-space-3);
 }
 
 .history-period {
@@ -69,7 +69,7 @@
 }
 
 .history-chart {
-  margin-bottom: var(--lw-space-5);
+  margin-bottom: var(--lw-panel-gap);
 }
 
 .history-partial {
@@ -83,7 +83,7 @@
 @container screen (max-width: 720px) {
   .balance-query {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--lw-space-6);
+    gap: var(--lw-space-2);
   }
 
   .metric--wide {
@@ -95,6 +95,6 @@
   }
 
   .balance-result .balance {
-    font-size: 32px;
+    font-size: 28px;
   }
 }

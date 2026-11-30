@@ -4,7 +4,7 @@
 .themes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: var(--lw-space-4);
+  gap: var(--lw-panel-gap);
   max-width: 760px;
   margin-bottom: var(--lw-space-3);
 }
@@ -16,7 +16,7 @@
   gap: var(--lw-space-1);
   padding: var(--lw-space-3);
   border: 1px solid var(--lw-border);
-  border-radius: var(--lw-radius-md);
+  border-radius: var(--lw-radius-panel);
   background: var(--lw-glass-strong);
   color: var(--lw-text);
   text-align: left;
@@ -132,5 +132,5 @@
 }
 
 .account {
-  margin-top: var(--lw-space-8);
+  margin-top: var(--lw-section-gap);
 }

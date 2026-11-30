@@ -17,7 +17,7 @@
   max-height: calc(100dvh - 32px);
   padding: var(--lw-space-5);
   border: 1px solid var(--lw-surface-border);
-  border-radius: var(--lw-radius-lg);
+  border-radius: var(--lw-radius-panel);
   background: var(--lw-surface);
   color: var(--lw-text);
   box-shadow: var(--lw-shadow);
@@ -54,7 +54,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--lw-space-3);
+  gap: var(--lw-space-2);
 }
 
 .app-dialog__actions:empty {
@@ -111,7 +111,7 @@
   max-height: 100dvh;
   margin: 0 0 0 auto;
   padding: var(--lw-space-5);
-  border-radius: var(--lw-radius-lg) 0 0 var(--lw-radius-lg);
+  border-radius: var(--lw-radius-panel) 0 0 var(--lw-radius-panel);
 
   .app-dialog__body {
     flex: 1 1 auto;
@@ -131,8 +131,8 @@
     height: auto;
     max-height: 92dvh;
     margin: auto 0 0;
-    padding: var(--lw-space-5) var(--lw-space-4) calc(var(--lw-space-5) + env(safe-area-inset-bottom));
-    border-radius: var(--lw-radius-lg) var(--lw-radius-lg) 0 0;
+    padding: var(--lw-space-4) var(--lw-page-inset) calc(var(--lw-space-4) + env(safe-area-inset-bottom));
+    border-radius: var(--lw-radius-panel) var(--lw-radius-panel) 0 0;
   }
 }
 

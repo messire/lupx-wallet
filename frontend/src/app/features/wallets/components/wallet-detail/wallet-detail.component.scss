@@ -9,7 +9,7 @@
 .detail__skeleton {
   display: flex;
   flex-direction: column;
-  gap: var(--lw-space-5);
+  gap: var(--lw-section-gap);
 }
 
 .detail__head {
@@ -23,9 +23,9 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--lw-radius-compact);
+  width: 40px;
+  height: 40px;
+  border-radius: var(--lw-radius-control);
   background: var(--lw-accent-soft);
   color: var(--lw-accent);
 }
@@ -59,9 +59,9 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--lw-space-3);
-  padding: var(--lw-space-4);
+  padding: var(--lw-panel-padding);
   border: 1px solid var(--lw-surface-border);
-  border-radius: var(--lw-radius-md);
+  border-radius: var(--lw-radius-panel);
   background: var(--lw-surface-raised);
 }
 
@@ -82,7 +82,7 @@
 
 .metric__value {
   margin: 0;
-  font-size: 32px;
+  font-size: 28px;
   font-weight: 600;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
@@ -112,9 +112,9 @@
   align-items: flex-start;
   gap: var(--lw-space-2);
   margin: 0;
-  padding: var(--lw-space-3);
+  padding: var(--lw-space-2) var(--lw-space-3);
   border: 1px solid var(--lw-border);
-  border-radius: var(--lw-radius-compact);
+  border-radius: var(--lw-radius-control);
   color: var(--lw-text-secondary);
   font-size: var(--lw-type-small);
 }
@@ -173,8 +173,8 @@
 .detail__section {
   display: flex;
   flex-direction: column;
-  gap: var(--lw-space-3);
-  padding-top: var(--lw-space-4);
+  gap: var(--lw-panel-inner-gap);
+  padding-top: var(--lw-section-gap);
   border-top: 1px solid var(--lw-divider);
 }
 
@@ -249,7 +249,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--lw-space-3);
-  min-height: 48px;
+  min-height: var(--lw-row-height);
   border-bottom: 1px solid var(--lw-divider);
 
   &:last-child {
@@ -295,7 +295,7 @@
 
   th,
   td {
-    height: 40px;
+    height: 36px;
     padding: 0 var(--lw-space-2);
     border-bottom: 1px solid var(--lw-divider);
     text-align: left;

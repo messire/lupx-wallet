@@ -16,8 +16,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--lw-space-3) var(--lw-space-4);
-  margin-bottom: var(--lw-space-6);
+  gap: var(--lw-space-2) var(--lw-space-3);
+  margin-bottom: var(--lw-section-gap);
 }
 
 .calendar-toolbar .period-switcher {
@@ -35,8 +35,8 @@
 .calendar-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--lw-space-4);
-  margin-bottom: var(--lw-space-4);
+  gap: var(--lw-panel-gap);
+  margin-bottom: var(--lw-section-gap);
 
   > .panel {
     margin-bottom: 0;
@@ -45,7 +45,7 @@
 
 @container screen (min-width: 1040px) {
   .calendar-layout {
-    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-columns: minmax(0, 1fr) 320px;
     align-items: start;
   }
 }
@@ -83,8 +83,8 @@
   flex-direction: column;
   gap: var(--lw-space-1);
   width: 100%;
-  min-height: 96px;
-  padding: var(--lw-space-2);
+  min-height: 88px;
+  padding: var(--lw-space-1) var(--lw-space-2);
   border: 0;
   background: transparent;
   color: var(--lw-text);
@@ -116,8 +116,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border-radius: 999px;
   font-size: var(--lw-type-small);
   font-weight: 600;
@@ -233,8 +233,8 @@
 .day-groups {
   display: flex;
   flex-direction: column;
-  gap: var(--lw-space-3);
-  margin-bottom: var(--lw-space-4);
+  gap: var(--lw-panel-gap);
+  margin-bottom: var(--lw-section-gap);
 
   > .panel {
     margin-bottom: 0;
@@ -242,7 +242,7 @@
 }
 
 .day-group {
-  padding: var(--lw-space-3) var(--lw-space-4);
+  padding: var(--lw-space-2) var(--lw-panel-padding);
 
   &.is-today {
     border-color: var(--lw-accent);
@@ -273,7 +273,8 @@
     'main side'
     'actions actions';
   gap: var(--lw-space-1) var(--lw-space-3);
-  padding: var(--lw-space-3) 0;
+  min-height: var(--lw-row-height);
+  padding: var(--lw-space-1) 0;
   border-bottom: 1px solid var(--lw-divider);
 
   &:last-child {
@@ -332,7 +333,7 @@
 }
 
 .calendar-note {
-  margin: 0 0 var(--lw-space-4);
+  margin: 0 0 var(--lw-panel-gap);
 }
 
 // ---------------------------------------------------------------- plans

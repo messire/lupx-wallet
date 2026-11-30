@@ -34,22 +34,22 @@
 .summary {
   display: flex;
   flex-direction: column;
-  gap: var(--lw-space-3);
-  margin-bottom: var(--lw-space-6);
+  gap: var(--lw-panel-inner-gap);
+  margin-bottom: var(--lw-section-gap);
 }
 
 .summary__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--lw-space-4);
+  gap: var(--lw-panel-gap);
 }
 
 .summary__tile {
   display: flex;
   flex-direction: column;
-  gap: var(--lw-space-2);
+  gap: var(--lw-space-1);
   min-width: 0;
-  padding: var(--lw-space-4) var(--lw-space-5);
+  padding: var(--lw-panel-padding);
   border: 1px solid var(--lw-surface-border);
   border-radius: var(--lw-radius-md);
   background: var(--lw-glass);
@@ -68,9 +68,9 @@
 
 .summary__value {
   margin: 0;
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -94,7 +94,7 @@
 }
 
 .summary__retry {
-  min-height: 36px;
+  min-height: var(--lw-control-height);
   @include touch.touch-target;
   padding: 0 var(--lw-space-3);
   border: 1px solid var(--lw-control-border);
@@ -119,17 +119,17 @@
 .list-tabs {
   display: inline-flex;
   gap: var(--lw-space-1);
-  margin-bottom: var(--lw-space-5);
-  padding: var(--lw-space-1);
+  margin-bottom: var(--lw-section-gap);
+  padding: 2px;
   border: 1px solid var(--lw-border);
   border-radius: var(--lw-radius-sm);
   background: var(--lw-field);
 }
 
 .list-tabs__tab {
-  min-height: 40px;
+  min-height: var(--lw-control-height);
   @include touch.touch-target;
-  padding: 0 var(--lw-space-4);
+  padding: 0 var(--lw-space-3);
   border: 0;
   border-radius: calc(var(--lw-radius-sm) - 2px);
   background: transparent;
@@ -160,7 +160,7 @@
 .wallets-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
-  gap: var(--lw-space-4);
+  gap: var(--lw-panel-gap);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -170,11 +170,11 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--lw-space-3);
+  gap: var(--lw-panel-inner-gap);
   min-width: 0;
-  padding: var(--lw-space-5);
+  padding: var(--lw-panel-padding);
   border: 1px solid var(--lw-surface-border);
-  border-radius: var(--lw-radius-md);
+  border-radius: var(--lw-radius-panel);
   background: var(--lw-glass-strong);
   box-shadow: var(--lw-shadow);
   transition:
@@ -199,7 +199,7 @@
 .wallet-card::before {
   content: '';
   position: absolute;
-  inset: 0 var(--lw-space-5) auto;
+  inset: 0 var(--lw-panel-padding) auto;
   height: 3px;
   border-radius: 0 0 3px 3px;
   background: var(--wallet-accent, transparent);
@@ -230,9 +230,9 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--lw-radius-compact);
+  width: 36px;
+  height: 36px;
+  border-radius: var(--lw-radius-control);
   background: var(--lw-accent-soft);
   color: var(--lw-accent);
 }
@@ -251,7 +251,7 @@
 
 .wallet-card__name {
   margin: 0;
-  font-size: var(--lw-type-section);
+  font-size: var(--lw-type-body);
   font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -302,8 +302,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: var(--lw-control-height);
+  height: var(--lw-control-height);
   padding: 0;
   border: none;
   border-radius: var(--lw-radius-sm);
@@ -334,7 +334,7 @@
 .wallet-card__balance {
   margin: 0;
   color: var(--lw-text);
-  font-size: 32px;
+  font-size: 26px;
   font-weight: 600;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
@@ -344,16 +344,16 @@
 /* Long amounts in a narrow card shrink instead of overflowing, without cutting digits (04). */
 @container wallet-card (max-width: 300px) {
   .wallet-card__balance {
-    font-size: clamp(22px, 10cqw, 32px);
+    font-size: clamp(20px, 9cqw, 26px);
   }
 }
 
 .wallet-card__funds {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--lw-space-3);
+  gap: var(--lw-space-2) var(--lw-space-3);
   margin: 0;
-  padding-top: var(--lw-space-3);
+  padding-top: var(--lw-panel-inner-gap);
   border-top: 1px solid var(--lw-divider);
 
   dt {
@@ -382,10 +382,10 @@
 .wallet-card-skeleton {
   display: flex;
   flex-direction: column;
-  gap: var(--lw-space-3);
-  padding: var(--lw-space-5);
+  gap: var(--lw-panel-inner-gap);
+  padding: var(--lw-panel-padding);
   border: 1px solid var(--lw-surface-border);
-  border-radius: var(--lw-radius-md);
+  border-radius: var(--lw-radius-panel);
   background: var(--lw-glass);
 }
 
@@ -401,7 +401,7 @@
   max-width: calc(100vw - var(--lw-space-8));
   padding: var(--lw-space-2);
   border: 1px solid var(--lw-surface-border);
-  border-radius: var(--lw-radius-compact);
+  border-radius: var(--lw-radius-panel);
   background: var(--lw-surface);
   box-shadow: var(--lw-popover-shadow);
 }
@@ -411,8 +411,8 @@
   align-items: center;
   box-sizing: border-box;
   width: 100%;
-  min-height: 44px;
-  padding: var(--lw-space-2) var(--lw-space-3);
+  min-height: var(--lw-control-height);
+  padding: var(--lw-space-1) var(--lw-space-3);
   border: none;
   border-radius: var(--lw-radius-sm);
   background: transparent;
@@ -456,8 +456,8 @@
 .form-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--lw-space-3);
-  margin-top: var(--lw-space-2);
+  gap: var(--lw-space-2);
+  margin-top: var(--lw-space-1);
 }
 
 /* Inside a drawer/sheet the actions stay visible while the fields scroll (05 «Правила overlays» p.2). */
@@ -465,12 +465,12 @@
   position: sticky;
   bottom: calc(-1 * var(--lw-space-1));
   z-index: 1;
-  padding: var(--lw-space-3) 0 var(--lw-space-1);
+  padding: var(--lw-space-2) 0 var(--lw-space-1);
   background: var(--lw-surface);
 }
 
 .checkbox-field {
-  margin-bottom: var(--lw-space-4);
+  margin-bottom: var(--lw-space-3);
 }
 
 .hint {
@@ -480,7 +480,7 @@
 }
 
 .metadata {
-  margin: 0 0 var(--lw-space-4);
+  margin: 0 0 var(--lw-space-3);
 }
 
 .color-field {
@@ -527,11 +527,6 @@
 @media (max-width: 767px) {
   .summary__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--lw-space-3);
-  }
-
-  .summary__tile {
-    padding: var(--lw-space-3) var(--lw-space-4);
   }
 
   .summary__tile:first-child {
@@ -544,16 +539,10 @@
 
   .wallets-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--lw-space-3);
-  }
-
-  .wallet-card {
-    gap: var(--lw-space-2);
-    padding: var(--lw-space-4);
   }
 
   .wallet-card__balance {
-    font-size: 26px;
+    font-size: 22px;
   }
 }
 

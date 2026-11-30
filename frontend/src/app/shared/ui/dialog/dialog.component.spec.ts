@@ -137,4 +137,51 @@ describe('DialogComponent', () => {
 
     expect(closeSpy).toHaveBeenCalledTimes(1);
   });
+
+  // ---- UI v2 additions (backward compatible: defaults keep the v0.4 modal without a close button) ----
+
+  it('defaults to the modal variant without a close button', () => {
+    create(true);
+    expect(dialogEl.classList.contains('app-dialog--drawer')).toBe(false);
+    expect(dialogEl.querySelector('.app-dialog__close')).toBeNull();
+  });
+
+  it('variant="drawer" adds the drawer class', () => {
+    fixture = TestBed.createComponent(DialogComponent);
+    fixture.componentRef.setInput('titleText', 'Новая операция');
+    fixture.componentRef.setInput('variant', 'drawer');
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('dialog').classList.contains('app-dialog--drawer')).toBe(true);
+  });
+
+  it('the close button behaves like Escape: emits a cancelable dismissRequested and closes unless prevented', () => {
+    fixture = TestBed.createComponent(DialogComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput('titleText', 'Новая операция');
+    fixture.componentRef.setInput('closeLabel', 'Закрыть');
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+    dialogEl = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
+    const button = dialogEl.querySelector('.app-dialog__close') as HTMLButtonElement;
+    expect(button.getAttribute('aria-label')).toBe('Закрыть');
+
+    let prevent = true;
+    const events: Event[] = [];
+    component.dismissRequested.subscribe((event) => {
+      events.push(event);
+      if (prevent) {
+        event.preventDefault();
+      }
+    });
+
+    button.click();
+    expect(events.length).toBe(1);
+    expect(dialogEl.hasAttribute('open')).toBe(true);
+
+    prevent = false;
+    button.click();
+    expect(events.length).toBe(2);
+    expect(dialogEl.hasAttribute('open')).toBe(false);
+  });
 });

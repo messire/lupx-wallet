@@ -1,7 +1,33 @@
-.budget-actions {
+@use '../../../../shared/styles/v2-screen' as v2;
+
+@include v2.host;
+@include v2.header;
+@include v2.metrics;
+@include v2.panels;
+@include v2.notices;
+@include v2.meter;
+@include v2.data-table;
+
+// Budget of the month and expense categories (03 §3.3 «Бюджеты»). Only --lw-* tokens.
+
+.currency-note {
+  margin: 0;
+  align-self: center;
+}
+
+.progress-col {
+  min-width: 140px;
+}
+
+.progress-cell {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: var(--lw-space-2);
+  min-width: 120px;
+
+  .meter {
+    flex: 1 1 auto;
+  }
 }
 
 .unbudgeted-row td {
@@ -9,19 +35,17 @@
   font-style: italic;
 }
 
-tfoot th,
-tfoot td {
-  border-top: 1px solid var(--lw-border);
-  font-weight: 500;
-}
-
 .types-col {
   min-width: 220px;
   white-space: normal;
 }
 
+.categories-intro {
+  margin: 0 0 var(--lw-space-3);
+}
+
 .rates-note {
-  margin-top: var(--lw-space-4);
+  margin-top: var(--lw-space-3);
 
   .metadata {
     margin: 0 0 var(--lw-space-2);
@@ -35,4 +59,19 @@ tfoot td {
 .rates-list {
   margin: 0 0 var(--lw-space-3);
   padding-left: var(--lw-space-6);
+}
+
+@container screen (max-width: 720px) {
+  .progress-col:empty {
+    display: none;
+  }
+
+  .progress-cell {
+    flex: 1 1 160px;
+    justify-content: flex-end;
+  }
+
+  .types-col {
+    min-width: 0;
+  }
 }

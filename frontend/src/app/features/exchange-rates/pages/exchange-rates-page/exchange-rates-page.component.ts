@@ -9,7 +9,8 @@ import { ExchangeRateQuote, LatestExchangeRates } from '../../../../data-access/
 import { ExchangeRatesApiService } from '../../../../data-access/exchange-rates/exchange-rates-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { CardComponent } from '@shared/ui/card/card.component';
+import { IconComponent } from '@shared/ui/icon/icon.component';
+import { RouterLink } from '@angular/router';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
@@ -46,7 +47,8 @@ interface ExchangeRateRow {
   selector: 'app-exchange-rates',
   standalone: true,
   imports: [
-    CardComponent,
+    RouterLink,
+    IconComponent,
     ButtonComponent,
     BadgeComponent,
     ToastComponent,

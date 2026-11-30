@@ -2,9 +2,12 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { Observable, forkJoin } from 'rxjs';
+import { NgTemplateOutlet } from '@angular/common';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { EMPTY, Observable, expand, forkJoin, reduce, take } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
+import { Loan } from '../../../../data-access/debts/debts-api.models';
+import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
 import {
   PlanStatus,
   PlannedOccurrence,
@@ -24,10 +27,17 @@ import { fieldError } from '@shared/forms/field-error';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { formatDateText, formatMonthLabel, monthRange, shiftMonth, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import {
+  CalendarEvent,
+  LOAN_ITEM_STATUS_LABELS,
+  LOAN_ITEM_STATUS_TONES,
   OCCURRENCE_STATUS_LABELS,
   OCCURRENCE_STATUS_TONES,
   PlanWalletOption,
+  buildCalendarEvents,
+  buildMonthWeeks,
+  groupEventsByDate,
   isExecutable,
+  isLoanItemOpen,
   occurrenceDisplayStatus,
   recurrenceLabel,
 } from '../../planning.models';
@@ -47,10 +57,19 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
+import { IconComponent } from '@shared/ui/icon/icon.component';
+import { addDays, describeDate } from '@shared/ui/date-input/calendar-date';
 
 type PlanningTab = 'occurrences' | 'plans';
 type OccurrenceAction = 'execute' | 'move' | 'amount';
-type PlanAction = 'occurrences' | 'edit' | 'finish' | 'delete';
+type PlanAction = 'details' | 'occurrences' | 'edit' | 'finish' | 'delete';
+type CalendarView = 'month' | 'list';
+
+const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+/** Events shown inside a month-grid day before «+N». */
+const DAY_EVENT_LIMIT = 2;
+/** A narrow viewport opens the calendar as a list (03 §3.3: month on desktop, list on mobile). */
+const NARROW_QUERY = '(max-width: 767px)';
 
 /** Expected sums of a period per currency and direction. */
 interface PeriodTotal {
@@ -69,6 +88,7 @@ interface PeriodTotal {
   selector: 'app-planning',
   standalone: true,
   imports: [
+    NgTemplateOutlet,
     ReactiveFormsModule,
     RouterLink,
     OccurrenceExecuteFormComponent,
@@ -81,6 +101,7 @@ interface PeriodTotal {
     ErrorStateComponent,
     FieldComponent,
     FieldControlDirective,
+    IconComponent,
     LoadingStateComponent,
     SelectComponent,
     SelectOptionDirective,
@@ -98,7 +119,19 @@ export class PlanningComponent implements OnInit {
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
+  private readonly debtsService = inject(DebtsApiService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  /** `?planId=` (drill-down from the forecast): the plan detail opens once the plan list has loaded. */
+  private pendingPlanId: string | null = null;
+  /** The open plan detail came from `?planId=`: closing it drops the parameter (reload must not reopen it). */
+  private planIdInUrl = false;
 
+  protected readonly weekdays = WEEKDAYS;
+  protected readonly dayEventLimit = DAY_EVENT_LIMIT;
+  protected readonly loanStatusLabels = LOAN_ITEM_STATUS_LABELS;
+  protected readonly loanStatusTones = LOAN_ITEM_STATUS_TONES;
+  protected readonly describeDate = describeDate;
   protected readonly statusLabels = OCCURRENCE_STATUS_LABELS;
   protected readonly statusTones = OCCURRENCE_STATUS_TONES;
   protected readonly displayStatus = occurrenceDisplayStatus;
@@ -133,6 +166,23 @@ export class PlanningComponent implements OnInit {
   readonly amountForm = this.formBuilder.nonNullable.group({
     amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
   });
+
+  // calendar view
+  readonly view = signal<CalendarView>(prefersList() ? 'list' : 'month');
+  readonly today = signal(todayIsoDate());
+  readonly selectedDate = signal<string | null>(todayIsoDate());
+  /** Day that holds the grid's Tab stop after arrow-key moves (null — follow the selected day). */
+  readonly focusedDate = signal<string | null>(null);
+
+  // loan schedule items — a separate source of the calendar (never PlannedTransactions)
+  readonly loans = signal<Loan[]>([]);
+  readonly loansError = signal<string | null>(null);
+
+  // plan detail
+  readonly detailPlan = signal<PlannedTransaction | null>(null);
+  readonly detailOccurrences = signal<PlannedOccurrence[]>([]);
+  readonly detailLoading = signal(false);
+  readonly detailError = signal<string | null>(null);
 
   // plans
   readonly plans = signal<PlannedTransaction[]>([]);
@@ -169,17 +219,51 @@ export class PlanningComponent implements OnInit {
     return [...totals.values()];
   });
 
+  /** Plan occurrences of the month plus, without a plan filter, the loan schedule items of the month. */
+  readonly events = computed<CalendarEvent[]>(() => {
+    const { from, to } = monthRange(this.month());
+    const loans = this.planFilterId() ? [] : this.loans();
+    return buildCalendarEvents(this.occurrences(), loans, from, to);
+  });
+
+  readonly weeks = computed(() => buildMonthWeeks(this.month(), this.today(), this.events()));
+  readonly dayGroups = computed(() => groupEventsByDate(this.events()));
+  readonly selectedDayEvents = computed(() => {
+    const date = this.selectedDate();
+    return date ? this.events().filter((event) => event.date === date) : [];
+  });
+  readonly loanEventCount = computed(() => this.events().filter((event) => event.kind === 'loan').length);
+  readonly openLoanEventCount = computed(
+    () => this.events().filter((event) => event.kind === 'loan' && isLoanItemOpen(event.item)).length,
+  );
+
+  /** Upcoming not final occurrences of the plan in the detail (from today on). */
+  readonly detailUpcoming = computed(() =>
+    this.detailOccurrences()
+      .filter((occurrence) => isExecutable(occurrence) && (occurrence.isOverdue || occurrence.effectiveDate >= this.today()))
+      .slice(0, 8),
+  );
+  /** Executed / partially executed occurrences of the plan in the detail, newest first. */
+  readonly detailHistory = computed(() =>
+    this.detailOccurrences()
+      .filter((occurrence) => occurrence.executions.length > 0 || occurrence.status === 'Skipped')
+      .reverse()
+      .slice(0, 12),
+  );
+
+  protected readonly planFilterId = signal('');
+
   readonly overdueCount = computed(() => this.occurrences().filter((occurrence) => occurrence.isOverdue).length);
 
   /**
-   * Overdue planned expenses of other months (GET /reporting/upcoming-payments, up to 366 days back): the calendar
-   * shows one month, so without this an occurrence forgotten last month would stay unnoticed. Planned income is not
-   * in that report (it lists payments only).
+   * Overdue planned expenses and loan payments of other months (GET /reporting/upcoming-payments, up to 366 days
+   * back): the calendar shows one month, so without this an occurrence forgotten last month would stay unnoticed.
+   * Planned income is not in that report (it lists payments only). With a plan filter only that plan counts.
    */
   private readonly overduePayments = signal<UpcomingPayment[]>([]);
   readonly overdueElsewhere = computed(() => {
     const month = this.month();
-    const planId = this.occurrenceFilter.controls.planId.value;
+    const planId = this.planFilterId();
     const counts = new Map<string, number>();
     for (const item of this.overduePayments()) {
       const itemMonth = item.date.slice(0, 7);
@@ -203,14 +287,97 @@ export class PlanningComponent implements OnInit {
   );
 
   constructor() {
-    this.occurrenceFilter.controls.planId.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.loadOccurrences());
+    this.occurrenceFilter.controls.planId.valueChanges.pipe(takeUntilDestroyed()).subscribe((planId) => {
+      this.planFilterId.set(planId);
+      this.loadOccurrences();
+    });
     this.planFilter.controls.status.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.loadPlans());
   }
 
   ngOnInit(): void {
+    this.pendingPlanId = this.route.snapshot.queryParamMap.get('planId');
     this.loadLookups();
     this.loadOccurrences();
+    this.loadLoans();
     this.loadPlans();
+  }
+
+  setView(view: CalendarView): void {
+    this.view.set(view);
+  }
+
+  selectDate(date: string): void {
+    this.selectedDate.set(date);
+    this.focusedDate.set(date);
+  }
+
+  /**
+   * Roving tabindex of the month grid (WAI-ARIA grid pattern): one Tab stop — the focused day, else the selected day,
+   * else today, else the first day of the month; arrows move inside the grid.
+   */
+  readonly tabStopDate = computed(() => {
+    const days = this.weeks().flat();
+    const visible = (date: string | null) => (date && days.some((day) => day.date === date) ? date : null);
+    return (
+      visible(this.focusedDate()) ??
+      visible(this.selectedDate()) ??
+      visible(this.today()) ??
+      days.find((day) => day.inMonth)?.date ??
+      null
+    );
+  });
+
+  /** ←/→ — a day, ↑/↓ — a week, Home/End — the start/end of the week; Enter/Space select the day (native button). */
+  onGridKeydown(event: KeyboardEvent): void {
+    const days = this.weeks().flat();
+    const current = days.findIndex((day) => day.date === this.tabStopDate());
+    if (current < 0) {
+      return;
+    }
+    const weekStart = current - (current % 7);
+    const targets: Record<string, number> = {
+      ArrowLeft: current - 1,
+      ArrowRight: current + 1,
+      ArrowUp: current - 7,
+      ArrowDown: current + 7,
+      Home: weekStart,
+      End: weekStart + 6,
+    };
+    const target = targets[event.key];
+    if (target === undefined) {
+      return;
+    }
+    event.preventDefault();
+    const day = days[target];
+    if (!day) {
+      return;
+    }
+    this.focusedDate.set(day.date);
+    const grid = event.currentTarget as HTMLElement;
+    // The tabindex changes on the next render; focus the button now so the move is immediate.
+    grid.querySelector<HTMLButtonElement>(`[data-date="${day.date}"]`)?.focus();
+  }
+
+  /**
+   * Loan schedules for the calendar: every page of GET /loans (each loan carries its full schedule), so a month is
+   * never shown from a partial first page. A failure only hides loan payments and says so.
+   */
+  loadLoans(): void {
+    this.loansError.set(null);
+    const page$ = (cursor?: string) => this.debtsService.listLoans({ limit: 100, cursor });
+    page$()
+      .pipe(
+        expand((page) => (page.pagination.hasMore && page.pagination.nextCursor ? page$(page.pagination.nextCursor) : EMPTY)),
+        take(50),
+        reduce((all, page) => [...all, ...page.data], [] as Loan[]),
+      )
+      .subscribe({
+        next: (loans) => this.loans.set(loans),
+        error: (error: unknown) => {
+          this.loans.set([]);
+          this.loansError.set(extractErrorMessage(error, 'Не удалось загрузить платежи по кредитам.'));
+        },
+      });
   }
 
   selectTab(id: string): void {
@@ -246,18 +413,16 @@ export class PlanningComponent implements OnInit {
   // ---- occurrences ----
 
   previousMonth(): void {
-    this.month.update((month) => shiftMonth(month, -1));
-    this.loadOccurrences();
+    this.goToMonth(shiftMonth(this.month(), -1));
   }
 
   nextMonth(): void {
-    this.month.update((month) => shiftMonth(month, 1));
-    this.loadOccurrences();
+    this.goToMonth(shiftMonth(this.month(), 1));
   }
 
   currentMonth(): void {
-    this.month.set(todayIsoDate().slice(0, 7));
-    this.loadOccurrences();
+    this.today.set(todayIsoDate());
+    this.goToMonth(this.today().slice(0, 7));
   }
 
   isCurrentMonth(): boolean {
@@ -266,6 +431,9 @@ export class PlanningComponent implements OnInit {
 
   goToMonth(month: string): void {
     this.month.set(month);
+    // The selected day follows the month: today in the current month, otherwise nothing until the user picks a day.
+    this.selectedDate.set(this.today().startsWith(month) ? this.today() : null);
+    this.focusedDate.set(null);
     this.loadOccurrences();
   }
 
@@ -291,7 +459,7 @@ export class PlanningComponent implements OnInit {
     // days=1: only overdue items matter here; a failure (or no primary wallet) just hides the hint.
     this.reportingService.getUpcomingPayments(1).subscribe({
       next: (payments) =>
-        this.overduePayments.set(payments.items.filter((item) => item.kind === 'PlannedExpense' && item.isOverdue)),
+        this.overduePayments.set(payments.items.filter((item) => item.isOverdue)),
       error: () => this.overduePayments.set([]),
     });
   }
@@ -343,7 +511,7 @@ export class PlanningComponent implements OnInit {
     request$.subscribe({
       next: () => {
         this.successMessage.set(occurrence.status === 'Skipped' ? 'Пропуск отменён' : 'Наступление пропущено');
-        this.loadOccurrences();
+        this.reloadAfterOccurrenceChange();
       },
       error: (error: unknown) => this.actionError.set(extractErrorMessage(error, 'Не удалось изменить наступление.')),
     });
@@ -367,7 +535,7 @@ export class PlanningComponent implements OnInit {
       () => {
         this.executeOccurrence.set(null);
         this.successMessage.set('Операция создана');
-        this.loadOccurrences();
+        this.reloadAfterOccurrenceChange();
         this.reloadPlansLookup();
       },
     );
@@ -393,7 +561,7 @@ export class PlanningComponent implements OnInit {
     this.submit(this.planningService.moveOccurrence(occurrence.plannedTransactionId, occurrence.occurrenceDate, date), 'Не удалось перенести наступление.', () => {
       this.moveOccurrence.set(null);
       this.successMessage.set(date === occurrence.occurrenceDate ? 'Перенос отменён' : `Перенесено на ${formatDateText(date)}`);
-      this.loadOccurrences();
+      this.reloadAfterOccurrenceChange();
     });
   }
 
@@ -429,7 +597,7 @@ export class PlanningComponent implements OnInit {
       () => {
         this.amountOccurrence.set(null);
         this.successMessage.set(reset ? 'Сумма плана восстановлена' : 'Сумма наступления изменена');
-        this.loadOccurrences();
+        this.reloadAfterOccurrenceChange();
       },
     );
   }
@@ -458,6 +626,7 @@ export class PlanningComponent implements OnInit {
         this.plansNextCursor.set(page.pagination.nextCursor);
         this.plansHasMore.set(page.pagination.hasMore);
         this.plansLoading.set(false);
+        this.openPendingPlan();
       },
       error: (error: unknown) => {
         this.plansError.set(extractErrorMessage(error, 'Не удалось загрузить плановые операции.'));
@@ -543,7 +712,11 @@ export class PlanningComponent implements OnInit {
     }
     this.submitError.set(null);
     switch (next.action) {
+      case 'details':
+        this.openPlanDetail(next.plan);
+        break;
       case 'occurrences':
+        this.detailPlan.set(null);
         this.activeTab.set('occurrences');
         this.occurrenceFilter.setValue({ planId: next.plan.id });
         break;
@@ -555,6 +728,79 @@ export class PlanningComponent implements OnInit {
         this.confirmState.set({ action: next.action, plan: next.plan });
         break;
     }
+  }
+
+  /**
+   * Opens the plan from `?planId=` when it is in the loaded list. There is no GET-by-id for plans, so a plan beyond the
+   * loaded pages is not found — then the plans tab is shown with an explanation instead of a silent no-op.
+   */
+  private openPendingPlan(): void {
+    const id = this.pendingPlanId;
+    if (!id) {
+      return;
+    }
+    this.pendingPlanId = null;
+    const plan = this.plans().find((candidate) => candidate.id === id);
+    if (plan) {
+      this.openPlanDetail(plan);
+      this.planIdInUrl = true;
+    } else {
+      this.clearPlanIdParam();
+      this.activeTab.set('plans');
+      this.actionError.set('План из ссылки не найден в загруженном списке — возможно, он удалён или находится на следующей странице.');
+    }
+  }
+
+  /** Plan detail: rule, upcoming occurrences and the execution history in a ±365-day window (API limit 731 days). */
+  openPlanDetail(plan: PlannedTransaction): void {
+    this.detailPlan.set(plan);
+    this.loadPlanDetail();
+  }
+
+  closePlanDetail(): void {
+    this.detailPlan.set(null);
+    this.detailOccurrences.set([]);
+    if (this.planIdInUrl) {
+      this.planIdInUrl = false;
+      this.clearPlanIdParam();
+    }
+  }
+
+  /** Drops `?planId=` without a new history entry (as debts/loans/funds do with their link parameters). */
+  private clearPlanIdParam(): void {
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { planId: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
+  loadPlanDetail(): void {
+    const plan = this.detailPlan();
+    if (!plan) {
+      return;
+    }
+    const today = this.today();
+    this.detailLoading.set(true);
+    this.detailError.set(null);
+    this.planningService.listOccurrences({ from: addDays(today, -365), to: addDays(today, 365), plannedTransactionId: plan.id }).subscribe({
+      next: (list) => {
+        this.detailOccurrences.set([...list.data].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)));
+        this.detailLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.detailError.set(extractErrorMessage(error, 'Не удалось загрузить наступления плана.'));
+        this.detailLoading.set(false);
+      },
+    });
+  }
+
+  /** Edit / finish / delete from the plan detail: the detail closes, the usual flow continues. */
+  choosePlanDetailAction(action: Exclude<PlanAction, 'details'>, plan: PlannedTransaction): void {
+    this.closePlanDetail();
+    this.nextPlanAction = { action, plan };
+    this.onPlanActionsClosed();
   }
 
   closeConfirm(): void {
@@ -626,6 +872,54 @@ export class PlanningComponent implements OnInit {
     return `${occurrence.direction === 'Income' ? '+' : '−'}${this.money(value)}`;
   }
 
+  // ---- calendar display helpers ----
+
+  eventTitle(event: CalendarEvent): string {
+    return event.kind === 'plan' ? this.planTitle(event.occurrence) : `Кредит «${event.loan.name}»`;
+  }
+
+  eventKindLabel(event: CalendarEvent): string {
+    if (event.kind === 'loan') {
+      return 'Платёж по кредиту';
+    }
+    return `${event.occurrence.direction === 'Income' ? 'Доход' : 'Расход'} · ${this.typeName(event.occurrence.operationTypeId)}`;
+  }
+
+  eventAmount(event: CalendarEvent): string {
+    return event.kind === 'plan' ? this.signedMoney(event.occurrence, event.occurrence.plannedAmount) : `−${this.money(event.item.amount)}`;
+  }
+
+  eventStatusLabel(event: CalendarEvent): string {
+    return event.kind === 'plan' ? this.statusLabels[this.displayStatus(event.occurrence)] : this.loanStatusLabels[event.item.status];
+  }
+
+  eventStatusTone(event: CalendarEvent) {
+    return event.kind === 'plan' ? this.statusTones[this.displayStatus(event.occurrence)] : this.loanStatusTones[event.item.status];
+  }
+
+  eventIsAttention(event: CalendarEvent): boolean {
+    return event.kind === 'plan' ? event.occurrence.isOverdue : event.item.status === 'Overdue';
+  }
+
+  /** Loan payment link: the loan's own form (03 §3.3 «Кредитный платёж открывает форму кредита»). */
+  loanEventQuery(event: CalendarEvent): Record<string, string> {
+    if (event.kind !== 'loan') {
+      return {};
+    }
+    return event.loan.status === 'Active' && isLoanItemOpen(event.item) ? { loanId: event.loan.id, action: 'pay' } : { loanId: event.loan.id };
+  }
+
+  dayLabel(date: string, count: number): string {
+    return `${describeDate(date)}${count > 0 ? `, событий: ${count}` : ', событий нет'}`;
+  }
+
+  private reloadAfterOccurrenceChange(): void {
+    this.loadOccurrences();
+    if (this.detailPlan()) {
+      this.loadPlanDetail();
+    }
+  }
+
   private reloadPlansLookup(): void {
     this.planningService.list({ limit: 100 }).subscribe({ next: (page) => this.allPlans.set(page.data), error: () => undefined });
   }
@@ -649,5 +943,13 @@ export class PlanningComponent implements OnInit {
         }
       },
     });
+  }
+}
+
+function prefersList(): boolean {
+  try {
+    return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(NARROW_QUERY).matches;
+  } catch {
+    return false;
   }
 }

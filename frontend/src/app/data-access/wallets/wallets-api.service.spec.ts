@@ -35,6 +35,16 @@ describe('WalletsApiService (ADR-0004 §7: wallets are created by currency code)
 
   afterEach(() => httpMock.verify());
 
+  it('get sends GET /wallets/{id} (wallet detail, R4)', () => {
+    let result: Wallet | undefined;
+    service.get('w-1').subscribe((wallet) => (result = wallet));
+
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-1`);
+    expect(req.request.method).toBe('GET');
+    req.flush(created);
+    expect(result).toEqual(created);
+  });
+
   it('create sends POST /wallets with currencyCode and without currencyId', () => {
     const request: CreateWalletRequest = {
       name: 'Евро',

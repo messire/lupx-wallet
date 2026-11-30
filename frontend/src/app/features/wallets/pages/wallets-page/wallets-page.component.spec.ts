@@ -40,8 +40,30 @@ const archivedWallet: Wallet = {
   isArchived: true,
 };
 
+const usd = (amount: string) => ({ amount, currencyId: 'c-usd' });
+const freeFunds = {
+  actualAmount: usd('100'),
+  reservedAmount: usd('0'),
+  freeAmount: usd('100'),
+  deficitAmount: usd('0'),
+  ratesAsOfDate: '2026-09-01',
+  rateSource: 'test',
+  rates: [],
+  excludedWallets: [],
+  wallets: [],
+};
+
 describe('WalletsComponent', () => {
   let httpMock: HttpTestingController;
+  let restoreDialog: () => void;
+
+  // UI v2: the create/edit/currency forms and the wallet detail open in app-dialog drawers. Restored after
+  // all tests: TestBed tears the component (and its open <dialog>) down after each test.
+  beforeAll(() => {
+    restoreDialog = stubNativeDialog();
+  });
+
+  afterAll(() => restoreDialog());
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -53,6 +75,12 @@ describe('WalletsComponent', () => {
   });
 
   afterEach(() => {
+    // The free-funds summary is re-read after every mutation; its own behaviour is covered in wallets-page.v2.spec.ts.
+    // Superseded (cancelled) requests are only drained: only the latest one is answered.
+    httpMock
+      .match((req) => req.url === `${environment.apiBaseUrl}/reporting/free-funds`)
+      .filter((req) => !req.cancelled)
+      .forEach((req) => req.flush(freeFunds));
     httpMock.verify();
   });
 
@@ -64,6 +92,8 @@ describe('WalletsComponent', () => {
   function createComponent(wallets: Wallet[] = [primaryWallet, secondaryWallet]) {
     const fixture = TestBed.createComponent(WalletsComponent);
     fixture.detectChanges();
+
+    httpMock.expectOne(`${environment.apiBaseUrl}/reporting/free-funds`).flush(freeFunds);
 
     httpMock
       .expectOne((req) => req.url === `${environment.apiBaseUrl}/wallets`)
@@ -100,8 +130,12 @@ describe('WalletsComponent', () => {
   });
 
   it('does not offer archiving for an already archived wallet', () => {
-    const fixture = createComponent([primaryWallet, archivedWallet]);
+    const fixture = createComponent([primaryWallet]);
     const component = fixture.componentInstance;
+    component.selectTab('archived');
+    httpMock
+      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`)
+      .flush({ data: [primaryWallet, archivedWallet], pagination: { nextCursor: null, hasMore: false } });
 
     // The card's actions live inside its "···" menu popover, only rendered while open.
     component.toggleWalletMenu(archivedWallet.id);

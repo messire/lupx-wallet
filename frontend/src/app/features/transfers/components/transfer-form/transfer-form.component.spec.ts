@@ -290,4 +290,14 @@ describe('TransferFormComponent', () => {
 
     expect(emitted).toEqual([]);
   });
+
+  it('presetSourceWalletId preselects the source (a wallet\'s «Перевод»), the target stays to be chosen', () => {
+    fixture.componentRef.setInput('presetSourceWalletId', 'wallet-1');
+    fixture.detectChanges();
+
+    expect(component.form.controls.sourceWalletId.value).toBe('wallet-1');
+    expect(component.form.controls.targetWalletId.value).toBe('');
+    expect(component.targetWalletOptions().map((wallet) => wallet.id)).toEqual(['wallet-2']);
+    expect(component.form.dirty).toBe(false);
+  });
 });

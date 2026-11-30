@@ -14,6 +14,7 @@ public sealed record FundResponse(
     MoneyResponse TargetAmount,
     MoneyResponse Reserved,
     string Progress,
+    MoneyResponse Remaining,
     MoneyResponse Deficit,
     Guid? LinkedDebtId,
     Guid? LinkedLoanId,

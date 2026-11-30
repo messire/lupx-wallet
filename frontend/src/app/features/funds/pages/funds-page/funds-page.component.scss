@@ -1,11 +1,144 @@
-.progress-col {
-  min-width: 140px;
+@use '../../../../shared/styles/v2-screen' as v2;
+@use '../../../../shared/styles/touch';
 
-  .progress-bar {
-    margin-bottom: var(--lw-space-1);
+@include v2.host;
+@include v2.header;
+@include v2.panels;
+@include v2.notices;
+@include v2.meter;
+@include v2.data-table;
+@include v2.mobile-dialogs;
+
+// Funds as progress cards and the per-wallet reservation overview (03 §3.5). Only --lw-* tokens.
+
+.fund-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: var(--lw-panel-gap);
+  margin: 0 0 var(--lw-section-gap);
+  padding: 0;
+  list-style: none;
+}
+
+.fund-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-2);
+  min-width: 0;
+  padding: var(--lw-panel-padding);
+  border: 1px solid var(--lw-surface-border);
+  border-radius: var(--lw-radius-panel);
+  background: var(--lw-glass);
+  box-shadow: var(--lw-shadow);
+  overflow-wrap: anywhere;
+
+  &.is-closed {
+    background: var(--lw-glass-strong);
+  }
+
+  .detail-list--compact {
+    margin: var(--lw-space-1) 0 0;
   }
 }
 
-.fund-link {
-  display: block;
+.fund-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--lw-space-2);
+}
+
+.fund-card__title {
+  margin: 0;
+  font-size: var(--lw-type-body);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.fund-card__link {
+  min-height: 32px;
+  @include touch.touch-target;
+  font-size: var(--lw-type-small);
+}
+
+.fund-card__amount {
+  margin: 0;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+
+  strong {
+    font-weight: 600;
+  }
+
+  .metadata {
+    font-size: var(--lw-type-small);
+  }
+}
+
+.fund-card__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  font-size: var(--lw-type-small);
+
+  .meter {
+    flex: 1 1 auto;
+  }
+
+  .money {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+
+.fund-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--lw-space-2);
+  margin-top: auto;
+  padding-top: var(--lw-panel-inner-gap);
+  border-top: 1px solid var(--lw-divider);
+}
+
+// Status tones (the page does not include v2.metrics, where they live for metric cards).
+.tone-negative {
+  color: var(--lw-negative);
+}
+
+.tone-positive {
+  color: var(--lw-positive);
+}
+
+.fund-card__goal {
+  margin: 0;
+  font-size: var(--lw-type-small);
+  font-weight: 500;
+}
+
+.fund-note {
+  margin: 0 0 var(--lw-panel-gap);
+}
+
+.title-button {
+  min-height: 32px;
+  @include touch.touch-target;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lw-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--lw-accent-hover);
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
 }

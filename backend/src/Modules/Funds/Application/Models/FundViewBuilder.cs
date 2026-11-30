@@ -94,6 +94,7 @@ public sealed class FundViewBuilder(IFundRepository repository, IWalletTotalsSou
             fund.TargetAmount,
             reserved,
             reserved / fund.TargetAmount,
+            Math.Max(fund.TargetAmount - reserved, 0m),
             allocations.Sum(a => a.DeficitAmount),
             fund.LinkedDebtId,
             fund.LinkedLoanId,

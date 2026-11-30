@@ -5,7 +5,7 @@
 .entity-form {
   display: flex;
   flex-direction: column;
-  gap: var(--lw-space-4);
+  gap: var(--lw-space-3);
 }
 
 .form-intro {
@@ -14,6 +14,16 @@
 
 .form-actions {
   display: flex;
-  gap: var(--lw-space-3);
-  margin-top: var(--lw-space-2);
+  gap: var(--lw-space-2);
+  margin-top: var(--lw-space-1);
+}
+
+/* Inside a drawer/sheet the actions stay visible while the fields scroll (UI v2, 05 «Правила overlays» p.2). */
+:host-context(.app-dialog--drawer) .form-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--lw-space-1));
+  z-index: 1;
+  flex-wrap: wrap;
+  padding: var(--lw-space-2) 0 var(--lw-space-1);
+  background: var(--lw-surface);
 }

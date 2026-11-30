@@ -75,6 +75,7 @@ public sealed class FundCommandHandlersTests
 
         dto.TargetAmount.Should().Be(200m);
         dto.Progress.Should().Be(0m);
+        dto.RemainingAmount.Should().Be(200m);
         repository.Received(1).Add(Arg.Any<Fund>());
         await unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
@@ -292,6 +293,7 @@ public sealed class FundCommandHandlersTests
 
         dto.ReservedAmount.Should().Be(500m);
         dto.Progress.Should().Be(0.5m);
+        dto.RemainingAmount.Should().Be(500m);
         dto.Allocations.Single(a => a.WalletId == WalletA.Value).DeficitAmount.Should().Be(150m);
         dto.Allocations.Single(a => a.WalletId == WalletB.Value).DeficitAmount.Should().Be(0m);
         dto.DeficitAmount.Should().Be(150m);

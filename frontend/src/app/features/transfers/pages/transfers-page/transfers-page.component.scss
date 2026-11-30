@@ -1,60 +1,61 @@
-.filters-card {
-  display: block;
-  margin-bottom: var(--lw-space-6);
-}
+@use '../../../../shared/styles/journal' as journal;
 
-.table-card {
-  display: block;
-  margin-bottom: var(--lw-space-4);
-}
+/* UI v2 journal (docs/design/v2/03 §3.2, 05 «Списки»): table on desktop, rows grouped by date on
+   mobile. Shared journal geometry lives in shared/styles/_journal.scss (also used by Operations). */
+@include journal.page-chrome;
 
 .transfers-table {
-  /* screen-spec.md "Переводы": на узком экране таблица прокручивается внутри
-     своей области (.table-scroll, общий класс), а не переполняет страницу. */
-  min-width: 680px;
+  min-width: 720px;
 
-  .wallet-col {
-    min-width: 160px;
-    /* Wallet names must not be split mid-word — break at word boundaries, and
-       only as a last resort break a single overlong word (MINOR-6). */
-    overflow-wrap: break-word;
+  .money {
+    font-weight: 600;
   }
 
-  .actions {
-    display: flex;
-    justify-content: flex-end;
-  }
-
-  /* The badge host is an atomic inline-level box (inline-flex), so the strike-through of
-     `tr.is-deleted` does not propagate into it and the "Удалён" badge stays legible (the
-     strike-through is not announced by screen readers, the badge is). */
-  app-badge {
-    margin-left: var(--lw-space-2);
+  /* The arrow joins «Откуда → Куда» in the mobile row; the desktop table has two columns. */
+  .route-arrow {
+    display: none;
   }
 }
 
-/* Список действий строки, открываемый по «···» (тот же паттерн, что в Operations,
-   docs/design/transfers.html #transfer-actions) — кнопки во всю ширину диалога. */
-.row-actions-list {
-  display: grid;
-  gap: var(--lw-space-2);
+@include journal.mobile-list('.transfers-table') {
+  /* «Откуда» / «→ Куда» stacked on the left, the single transfer amount on the right. */
+  grid-template-areas:
+    'date date'
+    'source amount'
+    'target actions'
+    'status actions';
+
+  td.wallet-col--source {
+    grid-area: source;
+    color: var(--lw-text);
+    font-size: var(--lw-type-small);
+    font-weight: 500;
+  }
+
+  td.wallet-col--target {
+    grid-area: target;
+  }
+
+  .route-arrow {
+    display: inline;
+    color: var(--lw-text-muted);
+  }
+
+  td.amount-col {
+    grid-area: amount;
+  }
+
+  td.status-col {
+    grid-area: status;
+  }
+
+  td.actions {
+    grid-area: actions;
+  }
 }
 
-.row-actions-list__link {
-  display: block;
-  padding: 10px var(--lw-space-4);
-  min-height: var(--lw-control-height);
-  color: var(--lw-text);
-  font-size: var(--lw-type-body);
-  text-decoration: none;
-  border-radius: var(--lw-radius-sm);
-
-  &:hover {
-    background: var(--lw-accent-soft);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--lw-accent);
-    outline-offset: 2px;
-  }
+/* Summary of the record above its actions (UI v2 «Деталь»). */
+.transfer-summary {
+  margin: 0 0 var(--lw-space-3);
+  overflow-wrap: anywhere;
 }

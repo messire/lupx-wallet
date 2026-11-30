@@ -1,14 +1,52 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/auth/auth.guard';
+import { SectionTab } from './layout/section-layout/section-layout.component';
 
 /**
- * The single file with the application's routes — all
- * feature lazy routes are declared here, so UI work on a specific feature only
- * touches its own `features/<name>/` folder and does not edit this file.
+ * The single file with the application's routes — all feature lazy routes are declared here,
+ * so UI work on a specific feature only touches its own `features/<name>/` folder.
+ *
+ * UI v2 (docs/design/v2/01-product-and-navigation.md): eight navigation sections; pages that
+ * belong together are tabs of one section (SectionLayoutComponent, tabs from `data.tabs`).
+ * Old v0.4 paths redirect to the new ones; a string `redirectTo` keeps query params
+ * (e.g. `/audit?entityType=…&entityId=…`), which app.routes.spec.ts checks.
  */
+
+const loadSection = () =>
+  import('./layout/section-layout/section-layout.component').then((m) => m.SectionLayoutComponent);
+
+const OPERATIONS_TABS: SectionTab[] = [
+  { path: '', label: 'Операции' },
+  { path: 'transfers', label: 'Переводы' },
+];
+
+const PLANNING_TABS: SectionTab[] = [
+  { path: '', label: 'Календарь и планы' },
+  { path: 'budgets', label: 'Бюджеты' },
+];
+
+const OBLIGATIONS_TABS: SectionTab[] = [
+  { path: 'debts', label: 'Долги' },
+  { path: 'loans', label: 'Кредиты' },
+];
+
+const ANALYTICS_TABS: SectionTab[] = [
+  { path: 'forecast', label: 'Прогноз' },
+  { path: 'balance', label: 'История баланса' },
+  { path: 'total', label: 'Сумма на дату' },
+];
+
+const SETTINGS_TABS: SectionTab[] = [
+  { path: 'appearance', label: 'Оформление' },
+  { path: 'reference-data', label: 'Справочники' },
+  { path: 'exchange-rates', label: 'Курсы валют' },
+  { path: 'audit', label: 'Аудит' },
+];
+
 export const routes: Routes = [
   {
     path: 'login',
+    title: 'Вход · LupexWallet',
     loadComponent: () => import('./features/login/pages/login-page/login-page.component').then((m) => m.LoginComponent),
   },
   {
@@ -16,103 +54,189 @@ export const routes: Routes = [
     canActivate: [authGuard],
     loadComponent: () => import('./layout/shell/shell.component').then((m) => m.ShellComponent),
     children: [
-      { path: '', pathMatch: 'full', redirectTo: 'wallets' },
+      { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
+
+      // --- Обзор ---
       {
-        path: 'wallets',
+        path: 'dashboard',
+        title: 'Обзор · LupexWallet',
         loadComponent: () =>
-          import('./features/wallets/pages/wallets-page/wallets-page.component').then((m) => m.WalletsComponent),
+          import('./features/dashboard/pages/dashboard-page/dashboard-page.component').then((m) => m.DashboardComponent),
       },
       {
-        // UI Operations (UC-11...UC-17, UC-24).
-        path: 'operations',
-        loadComponent: () =>
-          import('./features/operations/pages/operations-page/operations-page.component').then(
-            (m) => m.OperationsComponent,
-          ),
-      },
-      {
-        // UI Transfers.
-        path: 'transfers',
-        loadComponent: () =>
-          import('./features/transfers/pages/transfers-page/transfers-page.component').then((m) => m.TransfersComponent),
-      },
-      {
-        // UI Planning — planned transactions and their occurrences (#9, #13, ADR-0010 §6).
-        path: 'planning',
-        loadComponent: () =>
-          import('./features/planning/pages/planning-page/planning-page.component').then((m) => m.PlanningComponent),
-      },
-      {
-        // UI Budgeting — monthly budgets and expense categories (#11, #13, ADR-0010 §5).
-        path: 'budgets',
-        loadComponent: () =>
-          import('./features/budgeting/pages/budgets-page/budgets-page.component').then((m) => m.BudgetsComponent),
-      },
-      {
-        // UI Debts — debts and the creditor dictionary (#6, #13, ADR-0010 §3).
-        path: 'debts',
-        loadComponent: () => import('./features/debts/pages/debts-page/debts-page.component').then((m) => m.DebtsComponent),
-      },
-      {
-        // UI Debts — loans with a payment schedule (#8, #13, ADR-0010 §3).
-        path: 'loans',
-        loadComponent: () => import('./features/debts/pages/loans-page/loans-page.component').then((m) => m.LoansComponent),
-      },
-      {
-        // UI Funds — funds and reservations (#7, #13, ADR-0010 §4).
-        path: 'funds',
-        loadComponent: () => import('./features/funds/pages/funds-page/funds-page.component').then((m) => m.FundsComponent),
-      },
-      {
-        // UI BalanceHistory (UC-18, UC-20, UC-23).
-        path: 'balance-history',
-        loadComponent: () =>
-          import('./features/balance-history/pages/balance-history-page/balance-history-page.component').then(
-            (m) => m.BalanceHistoryComponent,
-          ),
-      },
-      {
-        // UI ExchangeRates (UC-08…UC-10).
-        path: 'exchange-rates',
-        loadComponent: () =>
-          import('./features/exchange-rates/pages/exchange-rates-page/exchange-rates-page.component').then(
-            (m) => m.ExchangeRatesComponent,
-          ),
-      },
-      {
-        // UI Reporting (UC-19, UC-21).
-        path: 'reporting',
-        loadComponent: () =>
-          import('./features/reporting/pages/reporting-page/reporting-page.component').then((m) => m.ReportingComponent),
-      },
-      {
-        // Free funds and upcoming payments (#12, ADR-0010 §7, В9).
-        path: 'free-funds',
+        // Free funds per wallet and upcoming payments (#12, ADR-0010 §7, В9) — the Dashboard's detail view.
+        path: 'dashboard/liquidity',
+        title: 'Свободные средства · LupexWallet',
         loadComponent: () =>
           import('./features/reporting/pages/free-funds-page/free-funds-page.component').then((m) => m.FreeFundsComponent),
       },
+
+      // --- Кошельки ---
       {
-        // Cash-flow forecast (#10, ADR-0010 §7).
-        path: 'forecast',
-        loadComponent: () => import('./features/reporting/pages/forecast-page/forecast-page.component').then((m) => m.ForecastComponent),
-      },
-      {
-        // UI for managing reference data (UC-26, UC-27 + deactivate/delete; UC-28 — the "Валюты" tab:
-        // add from the available list, remove from the active ones).
-        // The wallet-type quick-add mini-form stays in features/wallets and reuses the
-        // same ReferenceDataApiService (a wallet's currency is picked from the available list, no quick-add).
-        path: 'reference-data',
+        path: 'wallets',
+        title: 'Кошельки · LupexWallet',
         loadComponent: () =>
-          import('./features/reference-data/pages/reference-data-page/reference-data-page.component').then(
-            (m) => m.ReferenceDataComponent,
-          ),
+          import('./features/wallets/pages/wallets-page/wallets-page.component').then((m) => m.WalletsComponent),
       },
+
+      // --- Операции: operations (UC-11…UC-17, UC-24) and transfers ---
       {
-        // UI Audit (UC-25).
-        path: 'audit',
-        loadComponent: () =>
-          import('./features/audit/pages/audit-page/audit-page.component').then((m) => m.AuditComponent),
+        path: 'operations',
+        title: 'Операции · LupexWallet',
+        loadComponent: loadSection,
+        data: { title: 'Операции', tabs: OPERATIONS_TABS },
+        children: [
+          {
+            path: '',
+            loadComponent: () =>
+              import('./features/operations/pages/operations-page/operations-page.component').then(
+                (m) => m.OperationsComponent,
+              ),
+          },
+          {
+            path: 'transfers',
+            title: 'Переводы · LupexWallet',
+            loadComponent: () =>
+              import('./features/transfers/pages/transfers-page/transfers-page.component').then(
+                (m) => m.TransfersComponent,
+              ),
+          },
+        ],
       },
+
+      // --- Планирование: planned transactions (#9, #13, ADR-0010 §6) and budgets (#11, ADR-0010 §5) ---
+      {
+        path: 'planning',
+        title: 'Планирование · LupexWallet',
+        loadComponent: loadSection,
+        data: { title: 'Планирование', tabs: PLANNING_TABS },
+        children: [
+          {
+            path: '',
+            loadComponent: () =>
+              import('./features/planning/pages/planning-page/planning-page.component').then((m) => m.PlanningComponent),
+          },
+          {
+            path: 'budgets',
+            title: 'Бюджеты · LupexWallet',
+            loadComponent: () =>
+              import('./features/budgeting/pages/budgets-page/budgets-page.component').then((m) => m.BudgetsComponent),
+          },
+        ],
+      },
+
+      // --- Обязательства: debts and loans (#6, #8, ADR-0010 §3) ---
+      {
+        path: 'obligations',
+        title: 'Обязательства · LupexWallet',
+        loadComponent: loadSection,
+        data: { title: 'Обязательства', tabs: OBLIGATIONS_TABS },
+        children: [
+          { path: '', pathMatch: 'full', redirectTo: 'debts' },
+          {
+            path: 'debts',
+            title: 'Долги · LupexWallet',
+            loadComponent: () => import('./features/debts/pages/debts-page/debts-page.component').then((m) => m.DebtsComponent),
+          },
+          {
+            path: 'loans',
+            title: 'Кредиты · LupexWallet',
+            loadComponent: () => import('./features/debts/pages/loans-page/loans-page.component').then((m) => m.LoansComponent),
+          },
+        ],
+      },
+
+      // --- Фонды (#7, ADR-0010 §4) ---
+      {
+        path: 'funds',
+        title: 'Фонды · LupexWallet',
+        loadComponent: () => import('./features/funds/pages/funds-page/funds-page.component').then((m) => m.FundsComponent),
+      },
+
+      // --- Аналитика: forecast (#10), balance history (UC-18, UC-20, UC-23), total on a date (UC-19, UC-21) ---
+      {
+        path: 'analytics',
+        title: 'Аналитика · LupexWallet',
+        loadComponent: loadSection,
+        data: { title: 'Аналитика', tabs: ANALYTICS_TABS },
+        children: [
+          { path: '', pathMatch: 'full', redirectTo: 'forecast' },
+          {
+            path: 'forecast',
+            title: 'Прогноз · LupexWallet',
+            loadComponent: () =>
+              import('./features/reporting/pages/forecast-page/forecast-page.component').then((m) => m.ForecastComponent),
+          },
+          {
+            path: 'balance',
+            title: 'История баланса · LupexWallet',
+            loadComponent: () =>
+              import('./features/balance-history/pages/balance-history-page/balance-history-page.component').then(
+                (m) => m.BalanceHistoryComponent,
+              ),
+          },
+          {
+            path: 'total',
+            title: 'Сумма на дату · LupexWallet',
+            loadComponent: () =>
+              import('./features/reporting/pages/reporting-page/reporting-page.component').then((m) => m.ReportingComponent),
+          },
+        ],
+      },
+
+      // --- Настройки: appearance, reference data (UC-26…UC-28), exchange rates (UC-08…UC-10), audit (UC-25) ---
+      {
+        path: 'settings',
+        title: 'Настройки · LupexWallet',
+        loadComponent: loadSection,
+        data: { title: 'Настройки', tabs: SETTINGS_TABS },
+        children: [
+          { path: '', pathMatch: 'full', redirectTo: 'appearance' },
+          {
+            path: 'appearance',
+            title: 'Оформление · LupexWallet',
+            loadComponent: () =>
+              import('./features/settings/pages/appearance-page/appearance-page.component').then(
+                (m) => m.AppearanceComponent,
+              ),
+          },
+          {
+            path: 'reference-data',
+            title: 'Справочники · LupexWallet',
+            loadComponent: () =>
+              import('./features/reference-data/pages/reference-data-page/reference-data-page.component').then(
+                (m) => m.ReferenceDataComponent,
+              ),
+          },
+          {
+            path: 'exchange-rates',
+            title: 'Курсы валют · LupexWallet',
+            loadComponent: () =>
+              import('./features/exchange-rates/pages/exchange-rates-page/exchange-rates-page.component').then(
+                (m) => m.ExchangeRatesComponent,
+              ),
+          },
+          {
+            path: 'audit',
+            title: 'Аудит · LupexWallet',
+            loadComponent: () =>
+              import('./features/audit/pages/audit-page/audit-page.component').then((m) => m.AuditComponent),
+          },
+        ],
+      },
+
+      // --- Совместимость с путями v0.4 (01 «Совместимость старых маршрутов»): query params сохраняются ---
+      { path: 'transfers', redirectTo: 'operations/transfers' },
+      { path: 'budgets', redirectTo: 'planning/budgets' },
+      { path: 'debts', redirectTo: 'obligations/debts' },
+      { path: 'loans', redirectTo: 'obligations/loans' },
+      { path: 'free-funds', redirectTo: 'dashboard/liquidity' },
+      { path: 'forecast', redirectTo: 'analytics/forecast' },
+      { path: 'balance-history', redirectTo: 'analytics/balance' },
+      { path: 'reporting', redirectTo: 'analytics/total' },
+      { path: 'exchange-rates', redirectTo: 'settings/exchange-rates' },
+      { path: 'reference-data', redirectTo: 'settings/reference-data' },
+      { path: 'audit', redirectTo: 'settings/audit' },
     ],
   },
   { path: '**', redirectTo: '' },

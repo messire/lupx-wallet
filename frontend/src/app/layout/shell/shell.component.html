@@ -1,52 +1,174 @@
-<div class="shell" (keydown.escape)="closeMenu()">
-  <aside id="shell-nav" class="shell-sidebar" [class.open]="menuOpen()">
-    <span class="brand">LupexWallet</span>
+<a class="skip-link" href="#main-content">Перейти к содержимому</a>
+
+<div class="shell" [class.is-collapsed]="collapsed()">
+  <!-- Sidebar (≥1100px) / rail (768–1099px or collapsed). Hidden on mobile, where the bottom nav takes over. -->
+  <aside class="shell-sidebar" aria-label="Навигация">
+    <a class="brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <app-icon name="logo" [size]="28" />
+      <span class="brand__text">
+        <b>Lupex<span>Wallet</span></b>
+        <small>Личные финансы</small>
+      </span>
+    </a>
 
     <nav class="shell-nav" aria-label="Разделы приложения">
-      @for (section of navSections; track $index) {
-        @if (section.label) {
-          <h2 class="shell-nav-heading" [id]="'shell-nav-heading-' + $index">{{ section.label }}</h2>
-        }
-        <div class="shell-nav-list">
-          @for (item of section.items; track item.path) {
-            <a [routerLink]="item.path" routerLinkActive="active" [ariaCurrentWhenActive]="'page'" (click)="closeMenu()">{{
-              item.label
-            }}</a>
-          }
-        </div>
+      @for (item of mainNav; track item.path) {
+        <a
+          class="nav-item"
+          [routerLink]="item.path"
+          routerLinkActive="is-active"
+          ariaCurrentWhenActive="page"
+          [attr.title]="item.label"
+        >
+          <app-icon [name]="item.icon" />
+          <span class="nav-item__label">{{ item.label }}</span>
+        </a>
       }
     </nav>
 
-    <app-button class="logout" variant="ghost" (click)="logout()">Выйти</app-button>
+    <div class="shell-sidebar__bottom">
+      <a
+        class="nav-item"
+        [routerLink]="settingsNav.path"
+        routerLinkActive="is-active"
+        ariaCurrentWhenActive="page"
+        [attr.title]="settingsNav.label"
+      >
+        <app-icon [name]="settingsNav.icon" />
+        <span class="nav-item__label">{{ settingsNav.label }}</span>
+      </a>
+      <button
+        type="button"
+        class="nav-item collapse-toggle"
+        [attr.aria-pressed]="collapsed()"
+        [attr.aria-label]="collapsed() ? 'Развернуть меню' : 'Свернуть меню'"
+        [attr.title]="collapsed() ? 'Развернуть меню' : 'Свернуть меню'"
+        (click)="toggleCollapsed()"
+      >
+        <app-icon [name]="collapsed() ? 'sidebar-expand' : 'sidebar-collapse'" />
+        <span class="nav-item__label">Свернуть</span>
+      </button>
+    </div>
   </aside>
 
-  @if (menuOpen()) {
-    <div class="shell-backdrop" (click)="closeMenu()"></div>
-  }
-
-  <div class="shell-workspace">
+  <div class="shell-workspace" [style.--lw-shell-actions-measured]="actionsWidth() + 'px'">
     <header class="shell-topbar">
-      <span class="topbar-brand">LupexWallet</span>
-      <button
-        #menuToggleButton
-        type="button"
-        class="menu-toggle"
-        aria-controls="shell-nav"
-        [attr.aria-expanded]="menuOpen()"
-        aria-label="Меню разделов"
-        (click)="toggleMenu()"
-      >
-        <span class="menu-toggle-icon" aria-hidden="true">
-          <span class="menu-toggle-bar"></span>
-          <span class="menu-toggle-bar"></span>
-          <span class="menu-toggle-bar"></span>
-        </span>
-        <span class="menu-toggle-label">Меню</span>
-      </button>
+      <a class="topbar-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+        <app-icon name="logo" [size]="24" />
+        <b>Lupex<span>Wallet</span></b>
+      </a>
+
+      <div class="topbar-actions">
+        <div class="menu-root" data-menu-root>
+          <button
+            type="button"
+            class="topbar-button theme-trigger"
+            data-menu-trigger="theme"
+            aria-haspopup="true"
+            [attr.aria-expanded]="openMenu() === 'theme'"
+            aria-controls="theme-menu"
+            (click)="toggleMenu('theme')"
+          >
+            <app-icon name="palette" [size]="18" />
+            <span class="theme-trigger__label">{{ themeLabel() }}</span>
+            <span class="visually-hidden">— сменить тему</span>
+          </button>
+          @if (openMenu() === 'theme') {
+            <div id="theme-menu" class="menu-panel" role="group" aria-label="Тема оформления">
+              @for (option of themes; track option.id) {
+                <button
+                  type="button"
+                  class="menu-item"
+                  [attr.aria-pressed]="theme() === option.id"
+                  (click)="selectTheme(option.id)"
+                >
+                  <span class="menu-item__check" aria-hidden="true">{{ theme() === option.id ? '✓' : '' }}</span>
+                  <span class="menu-item__text">
+                    <span>{{ option.label }}</span>
+                    <small>{{ option.description }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="menu-root" data-menu-root>
+          <button
+            type="button"
+            class="topbar-button add-trigger"
+            data-menu-trigger="add"
+            aria-haspopup="true"
+            [attr.aria-expanded]="openMenu() === 'add'"
+            aria-controls="add-menu"
+            (click)="toggleMenu('add')"
+          >
+            <app-icon name="plus" [size]="18" />
+            <!-- Below 360 px the label is visually hidden (icon-only button) but stays the accessible name. -->
+            <span class="add-trigger__label">Добавить</span>
+          </button>
+          @if (openMenu() === 'add') {
+            <div id="add-menu" class="menu-panel menu-panel--sheet" role="group" aria-label="Что добавить">
+              @for (action of addActions; track action.create) {
+                <button type="button" class="menu-item" (click)="add(action)">
+                  <span class="menu-item__icon"><app-icon [name]="action.icon" [size]="18" /></span>
+                  <span class="menu-item__text">
+                    <span>{{ action.label }}</span>
+                    <small>{{ action.hint }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </div>
     </header>
 
-    <main class="shell-content">
+    <main id="main-content" class="shell-content" tabindex="-1">
       <router-outlet />
     </main>
   </div>
+
+  <!-- Mobile bottom navigation (<768px). -->
+  <nav class="bottom-nav" aria-label="Разделы приложения">
+    @for (item of bottomNav; track item.path) {
+      <a class="bottom-nav__item" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+        <app-icon [name]="item.icon" [size]="22" />
+        <span>{{ item.shortLabel ?? item.label }}</span>
+      </a>
+    }
+    <div class="menu-root bottom-nav__more" data-menu-root>
+      <button
+        type="button"
+        class="bottom-nav__item"
+        data-menu-trigger="more"
+        [class.is-active]="moreActive()"
+        aria-haspopup="true"
+        [attr.aria-expanded]="openMenu() === 'more'"
+        aria-controls="more-menu"
+        (click)="toggleMenu('more')"
+      >
+        <app-icon name="menu" [size]="22" />
+        <span>Ещё</span>
+      </button>
+      @if (openMenu() === 'more') {
+        <div id="more-menu" class="menu-panel menu-panel--sheet" role="group" aria-label="Другие разделы">
+          @for (item of moreNav; track item.path) {
+            <a class="menu-item" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="closeMenus()">
+              <span class="menu-item__icon"><app-icon [name]="item.icon" [size]="18" /></span>
+              <span class="menu-item__text"><span>{{ item.label }}</span></span>
+            </a>
+          }
+          <button type="button" class="menu-item" (click)="logout()">
+            <span class="menu-item__icon"><app-icon name="logout" [size]="18" /></span>
+            <span class="menu-item__text"><span>Выйти</span></span>
+          </button>
+        </div>
+      }
+    </div>
+  </nav>
+
+  @if (openMenu() === 'more' || openMenu() === 'add') {
+    <div class="sheet-backdrop" aria-hidden="true"></div>
+  }
 </div>

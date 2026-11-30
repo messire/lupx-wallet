@@ -18,7 +18,7 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     private sealed record Money(string Amount, Guid CurrencyId);
     private sealed record Allocation(Guid WalletId, Money Amount, Money Deficit);
     private sealed record Fund(
-        Guid Id, string Name, Guid CurrencyId, Money TargetAmount, Money Reserved, string Progress, Money Deficit,
+        Guid Id, string Name, Guid CurrencyId, Money TargetAmount, Money Reserved, string Progress, Money Remaining, Money Deficit,
         Guid? LinkedDebtId, Guid? LinkedLoanId, string Status, bool HasAllocationHistory, List<Allocation> Allocations,
         DateTimeOffset? ClosedAt);
     private sealed record PageMeta(string? NextCursor, bool HasMore);
@@ -84,6 +84,7 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         fetched.TargetAmount.Amount.Should().Be("1500.5");
         fetched.Reserved.Amount.Should().Be("0");
         fetched.Progress.Should().Be("0");
+        fetched.Remaining.Amount.Should().Be("1500.5");
         fetched.Status.Should().Be("Active");
         fetched.Allocations.Should().BeEmpty();
     }
@@ -120,6 +121,7 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
 
         after.Reserved.Amount.Should().Be("500.00");
         decimal.Parse(after.Progress, System.Globalization.CultureInfo.InvariantCulture).Should().Be(0.5m);
+        decimal.Parse(after.Remaining.Amount, System.Globalization.CultureInfo.InvariantCulture).Should().Be(500m);
         after.Allocations.Should().HaveCount(2);
         (await Client.GetFromJsonAsync<WalletResponse>($"/api/v1/wallets/{walletA.Id}"))!.CurrentBalance.Amount.Should().Be("1000");
 

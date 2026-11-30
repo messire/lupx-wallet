@@ -1,114 +1,153 @@
 <div class="page">
-  <div class="page-heading">
-    <h1>Прогноз</h1>
-  </div>
-
-  <div class="toolbar">
-    <div class="segmented" role="group" aria-label="Горизонт прогноза">
-      @for (option of horizons; track option.value) {
-        <button
-          type="button"
-          class="segmented__option"
-          [class.segmented__option--active]="horizon() === option.value"
-          [attr.aria-pressed]="horizon() === option.value"
-          (click)="selectHorizon(option.value)"
-        >
-          {{ option.label }}
-        </button>
-      }
+  <header class="screen-header">
+    <div class="screen-header__text">
+      <h1 class="screen-header__title">Прогноз</h1>
+      <p class="screen-header__subtitle">
+        Ожидаемый остаток в валюте основного кошелька: фактические балансы кошельков «в общей сумме» плюс ожидаемые плановые операции и платежи по кредитам.
+        Прогноз считает сервер; он не меняет факт.
+      </p>
     </div>
-  </div>
+    <div class="screen-header__actions">
+      <div class="segmented" role="group" aria-label="Горизонт прогноза">
+        @for (option of horizons; track option.value) {
+          <button
+            type="button"
+            class="segmented__item"
+            [attr.aria-pressed]="horizon() === option.value"
+            (click)="selectHorizon(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        }
+      </div>
+    </div>
+  </header>
 
   @if (isLoading() && !forecast()) {
     <app-loading-state label="Загрузка…">
-      <app-skeleton height="88px" />
-      <app-skeleton height="240px" />
+      <app-skeleton height="104px" />
+      <app-skeleton height="280px" />
     </app-loading-state>
   } @else if (noPrimaryWallet()) {
-    <app-empty-state title="Прогноз не может быть построен" description="В системе не назначен основной кошелёк — его валюта нужна для расчёта." />
+    <app-empty-state title="Прогноз не может быть построен" description="В системе не назначен основной кошелёк — его валюта нужна для расчёта.">
+      <a class="text-link" routerLink="/wallets">Перейти к кошелькам</a>
+    </app-empty-state>
   } @else if (loadError(); as error) {
     <app-error-state [message]="error" (retry)="load()" />
   } @else if (forecast(); as data) {
-    <div [class.forecast--stale]="isLoading()" [attr.aria-busy]="isLoading()">
-      <section class="summary-grid" aria-label="Итоги прогноза">
-        <div class="summary-tile">
-          <span class="metadata">Сейчас · {{ formatDate(data.from) }}</span>
-          <strong class="summary-value money" [class.amount-negative]="isNegative(data.startBalance.amount)">{{ money(data.startBalance) }}</strong>
+    <div class="forecast-body" [class.is-stale]="isLoading()" [attr.aria-busy]="isLoading()">
+      @if (isLoading()) {
+        <p class="visually-hidden" role="status">Обновляем прогноз…</p>
+      }
+      <section class="metrics" aria-label="Итоги прогноза">
+        <div class="metric">
+          <p class="metric__label">Сейчас · {{ formatDate(data.from) }}</p>
+          <p class="metric__value money" [class.tone-negative]="isNegative(data.startBalance.amount)">{{ money(data.startBalance) }}</p>
+          <p class="metric__hint">Фактические балансы кошельков «в общей сумме», без вычета резервов</p>
         </div>
-        <div class="summary-tile">
-          <span class="metadata">Ожидается на {{ formatDate(data.to) }}</span>
-          <strong class="summary-value money" [class.amount-negative]="isNegative(data.endBalance.amount)">{{ money(data.endBalance) }}</strong>
+        <div class="metric">
+          <p class="metric__label">Ожидается на {{ formatDate(data.to) }}</p>
+          <p class="metric__value money" [class.tone-negative]="isNegative(data.endBalance.amount)">{{ money(data.endBalance) }}</p>
+          <p class="metric__hint">Горизонт {{ data.horizonMonths }} мес.</p>
         </div>
-        <div class="summary-tile">
-          <span class="metadata">Минимальный остаток · {{ formatDate(data.minBalanceDate) }}</span>
-          <strong class="summary-value money" [class.amount-negative]="isNegative(data.minBalance.amount)">{{ money(data.minBalance) }}</strong>
+        <div class="metric">
+          <p class="metric__label">Минимальный остаток</p>
+          <p class="metric__value money" [class.tone-negative]="isNegative(data.minBalance.amount)">{{ money(data.minBalance) }}</p>
+          <p class="metric__hint">{{ formatDate(data.minBalanceDate) }}</p>
         </div>
-        <div class="summary-tile">
-          <span class="metadata">Первая дата с минусом</span>
+        <div class="metric">
+          <p class="metric__label">Первая дата с минусом</p>
           @if (data.firstNegativeDate) {
-            <strong class="summary-value amount-negative">{{ formatDate(data.firstNegativeDate) }}</strong>
+            <p class="metric__value tone-negative">{{ formatDate(data.firstNegativeDate) }}</p>
+            <p class="metric__hint">Остаток станет отрицательным</p>
           } @else {
-            <strong class="summary-value">Не ожидается</strong>
+            <p class="metric__value">Не ожидается</p>
+            <p class="metric__hint">Остаток не уходит ниже нуля</p>
           }
         </div>
       </section>
 
       @if (data.negativePeriods.length > 0) {
-        <div class="forecast-alert" role="note">
-          <app-badge tone="danger">Отрицательный остаток</app-badge>
-          <span>
+        <div class="notice notice--danger" role="note">
+          <app-icon class="notice__icon" name="alert" [size]="18" />
+          <p class="notice__text">
+            <strong>Отрицательный остаток:</strong>
             @for (period of data.negativePeriods; track period.from; let last = $last) {
               {{ period.from === period.to ? formatDate(period.from) : formatDate(period.from) + ' — ' + formatDate(period.to) }}{{ last ? '' : ', ' }}
             }
-          </span>
+          </p>
+        </div>
+      }
+      @if (data.excludedWallets.length > 0 || data.missingRates.length > 0) {
+        <div class="notice notice--warning" role="note">
+          <app-icon class="notice__icon" name="alert" [size]="18" />
+          <p class="notice__text">Прогноз неполный: часть кошельков или позиций не учтена — подробности в блоке «Как посчитан прогноз».</p>
         </div>
       }
 
-      <app-forecast-chart
-        [days]="data.days"
-        [from]="data.from"
-        [to]="data.to"
-        [negativePeriods]="data.negativePeriods"
-        [currencyCode]="calculationCurrency()"
-      />
-
-      <h2 class="section-title">Движения по дням</h2>
-      @if (movementDays().length === 0) {
-        <app-empty-state
-          title="Движений не ожидается"
-          description="Добавьте плановые операции или график кредита — прогноз учитывает только их и текущие балансы."
+      <section class="panel" aria-labelledby="forecast-chart-heading">
+        <div class="panel__head">
+          <h2 id="forecast-chart-heading" class="panel__title">Ожидаемый остаток</h2>
+          <span class="metadata">{{ calculationCurrency() }} · {{ formatDate(data.from) }} — {{ formatDate(data.to) }}</span>
+        </div>
+        <app-forecast-chart
+          [days]="data.days"
+          [from]="data.from"
+          [to]="data.to"
+          [negativePeriods]="data.negativePeriods"
+          [minBalanceDate]="data.minBalanceDate"
+          [firstNegativeDate]="data.firstNegativeDate"
+          [currencyCode]="calculationCurrency()"
         />
-        <p class="metadata"><a routerLink="/planning">Плановые операции</a></p>
-      } @else {
-        <div class="table-scroll" role="region" aria-label="Движения прогноза по дням" tabindex="0">
-          <table class="app-table app-table--min-720">
+      </section>
+
+      <section class="panel panel--flush" aria-labelledby="forecast-days-heading">
+        <div class="panel__head">
+          <h2 id="forecast-days-heading" class="panel__title">Движения по дням</h2>
+          <span class="metadata">Дней с движениями: {{ movementDays().length }}</span>
+        </div>
+        @if (movementDays().length === 0) {
+          <app-empty-state
+            title="Движений не ожидается"
+            description="Добавьте плановые операции или график кредита — прогноз учитывает только их и текущие балансы."
+          >
+            <a class="text-link" routerLink="/planning">Плановые операции</a>
+          </app-empty-state>
+        } @else {
+          <table class="app-table data-table forecast-table">
             <thead>
               <tr>
-                <th class="date-col">Дата</th>
-                <th>Движения</th>
-                <th class="amount-col">Изменение</th>
-                <th class="amount-col">Остаток на конец дня</th>
+                <th scope="col" class="date-col">Дата</th>
+                <th scope="col">Движения</th>
+                <th scope="col" class="amount-col">Изменение</th>
+                <th scope="col" class="amount-col">Остаток на конец дня</th>
               </tr>
             </thead>
             <tbody>
               @for (day of movementDays(); track day.date) {
                 <tr [class.forecast-row--negative]="day.isNegative">
-                  <td class="date-col">{{ formatDate(day.date) }}</td>
-                  <td>
+                  <th scope="row" class="cell-main date-col">{{ formatDate(day.date) }}</th>
+                  <td class="movements-cell">
                     <ul class="movement-list">
                       @for (movement of day.movements; track $index) {
                         <li>
-                          <span>{{ movementTitle(movement) }}</span>
-                          <span class="metadata">
+                          <span class="movement-list__title">
+                            @if (movementLink(movement); as link) {
+                              <a class="movement-link" [routerLink]="link.path" [queryParams]="link.query">{{ movementTitle(movement) }}</a>
+                            } @else {
+                              {{ movementTitle(movement) }}
+                            }
+                          </span>
+                          <span class="metadata movement-list__meta">
                             {{ kindLabels[movement.kind] }}
                             @if (movement.isOverdue) {
-                              · <span class="amount-negative">просрочено с {{ formatDate(movement.originalDate) }}</span>
+                              · <span class="tone-negative">просрочено с {{ formatDate(movement.originalDate) }}, в расчёте на сегодня</span>
                             }
                             @if (movement.walletId) {
                               · {{ walletName(movement.walletId) }}
                             }
                           </span>
-                          <span class="money movement-list__amount" [class.amount-negative]="isNegative(movement.convertedAmount.amount)">
+                          <span class="money movement-list__amount" [class.tone-negative]="isNegative(movement.convertedAmount.amount)">
                             {{ money(movement.convertedAmount) }}
                             @if (isConverted(movement)) {
                               <span class="metadata">({{ money(movement.amount) }})</span>
@@ -118,50 +157,61 @@
                       }
                     </ul>
                   </td>
-                  <td class="amount-col money" [class.amount-negative]="isNegative(day.netChange.amount)">{{ money(day.netChange) }}</td>
-                  <td class="amount-col money" [class.amount-negative]="day.isNegative">
-                    {{ money(day.expectedBalance) }}
-                    @if (day.isNegative) {
-                      <span class="visually-hidden">(отрицательный)</span>
-                    }
+                  <td class="amount-col money" data-label="Изменение" [class.tone-negative]="isNegative(day.netChange.amount)">{{ money(day.netChange) }}</td>
+                  <td class="amount-col money" data-label="Остаток" [class.tone-negative]="day.isNegative">
+                    <span class="balance-cell">
+                      {{ money(day.expectedBalance) }}
+                      @if (day.isNegative) {
+                        <span class="negative-mark">ниже нуля</span>
+                      }
+                    </span>
                   </td>
                 </tr>
               }
             </tbody>
           </table>
-        </div>
-      }
+        }
+      </section>
 
-      <section class="report-note metadata" aria-label="Как посчитан прогноз">
-        <p>
-          Валюта расчёта — {{ calculationCurrency() }} (валюта основного кошелька). Курсы на {{ formatDate(data.ratesAsOfDate) }}, источник: {{ data.rateSource }}.
-        </p>
+      <section class="panel report-note" aria-labelledby="forecast-basis-heading">
+        <div class="panel__head">
+          <h2 id="forecast-basis-heading" class="panel__title">Как посчитан прогноз</h2>
+        </div>
+        <dl class="detail-list basis-list">
+          <dt>Валюта расчёта</dt>
+          <dd>{{ calculationCurrency() }} — валюта основного кошелька</dd>
+          <dt>Курсы</dt>
+          <dd>на {{ formatDate(data.ratesAsOfDate) }}, источник: {{ data.rateSource }}</dd>
+        </dl>
         @if (data.rates.length > 0) {
-          <ul>
-            @for (item of data.rates; track item.fromCurrencyId) {
-              <li>{{ rate(item) }}</li>
-            }
-          </ul>
+          <details class="basis-details">
+            <summary>Применённые курсы ({{ data.rates.length }})</summary>
+            <ul>
+              @for (item of data.rates; track item.fromCurrencyId) {
+                <li>{{ rate(item) }}</li>
+              }
+            </ul>
+          </details>
         }
         @if (data.assumptions.length > 0) {
-          <p><strong>Предположения расчёта:</strong></p>
-          <ul>
+          <h3 class="basis-title">Предположения расчёта</h3>
+          <ul class="basis-list-items">
             @for (assumption of data.assumptions; track $index) {
               <li>{{ assumption }}</li>
             }
           </ul>
         }
         @if (data.excludedWallets.length > 0) {
-          <p><app-badge tone="warning">Не учтено кошельков: {{ data.excludedWallets.length }}</app-badge></p>
-          <ul>
+          <h3 class="basis-title"><app-badge tone="warning">Не учтено кошельков: {{ data.excludedWallets.length }}</app-badge></h3>
+          <ul class="basis-list-items">
             @for (excluded of data.excludedWallets; track excluded.walletId) {
               <li>{{ walletName(excluded.walletId) }} — {{ excluded.reason }}</li>
             }
           </ul>
         }
         @if (data.missingRates.length > 0) {
-          <p><app-badge tone="warning">Не вошли в прогноз — нет курса</app-badge></p>
-          <ul>
+          <h3 class="basis-title"><app-badge tone="warning">Не вошли в прогноз — нет курса</app-badge></h3>
+          <ul class="basis-list-items">
             @for (missing of data.missingRates; track missing.currencyId) {
               <li>{{ missing.reason }} Позиций: {{ missing.itemCount }}.</li>
             }

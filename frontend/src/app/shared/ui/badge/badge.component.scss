@@ -5,10 +5,10 @@
 .app-badge {
   display: inline-flex;
   align-items: center;
-  padding: 4px 10px;
+  padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--lw-border);
-  background: rgb(115 101 166 / 20%);
+  background: var(--lw-badge-fill);
   color: var(--lw-text-secondary);
   font-size: var(--lw-type-badge);
   line-height: 16px;
@@ -18,24 +18,24 @@
 
 .app-badge--accent {
   background: var(--lw-accent-soft);
-  border-color: rgb(219 184 248 / 48%);
+  border-color: var(--lw-accent-border);
   color: var(--lw-accent);
 }
 
 .app-badge--success {
-  background: rgb(179 234 214 / 18%);
-  border-color: rgb(179 234 214 / 45%);
+  background: color-mix(in srgb, var(--lw-success) 16%, transparent);
+  border-color: color-mix(in srgb, var(--lw-success) 45%, transparent);
   color: var(--lw-success);
 }
 
 .app-badge--danger {
-  background: rgb(255 194 214 / 16%);
-  border-color: rgb(255 194 214 / 45%);
+  background: color-mix(in srgb, var(--lw-danger) 16%, transparent);
+  border-color: color-mix(in srgb, var(--lw-danger) 45%, transparent);
   color: var(--lw-danger);
 }
 
 .app-badge--warning {
-  background: rgb(243 217 170 / 18%);
-  border-color: rgb(243 217 170 / 45%);
+  background: color-mix(in srgb, var(--lw-warning) 16%, transparent);
+  border-color: color-mix(in srgb, var(--lw-warning) 45%, transparent);
   color: var(--lw-warning);
 }

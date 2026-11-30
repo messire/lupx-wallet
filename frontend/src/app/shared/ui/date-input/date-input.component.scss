@@ -8,17 +8,18 @@
 
 /* Внешний вид поля — общий `.app-field__input`; справа место под кнопку календаря. */
 .app-date-input__text {
-  padding-right: 48px;
+  padding-right: 40px;
 }
 
 .app-date-input__toggle {
   position: absolute;
   top: 50%;
-  right: 6px;
+  right: 4px;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  /* Inside the field: 8 px shorter than --lw-field-height (36 on desktop, 44 on touch/mobile). */
+  width: calc(var(--lw-field-height) - 8px);
+  height: calc(var(--lw-field-height) - 8px);
   padding: 0;
   border: 0;
   border-radius: calc(var(--lw-radius-sm) - 2px);
@@ -35,7 +36,7 @@
   }
 
   &:focus-visible {
-    outline: 2px solid var(--lw-accent);
+    outline: 2px solid var(--lw-focus);
     outline-offset: 1px;
   }
 
@@ -74,7 +75,7 @@
   transition: background var(--lw-motion-fast) ease-out;
 
   &:focus-visible {
-    outline: 2px solid var(--lw-accent);
+    outline: 2px solid var(--lw-focus);
     outline-offset: 1px;
   }
 }

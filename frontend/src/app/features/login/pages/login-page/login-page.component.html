@@ -1,7 +1,11 @@
-<div class="login-page">
-  <app-card class="login-card" [padded]="false">
+<main class="login-page">
+  <section class="login-card" aria-labelledby="login-title">
     <form class="login-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-      <h1 class="login-title">LupexWallet</h1>
+      <div class="login-brand">
+        <app-icon name="logo" [size]="36" />
+        <span class="login-brand__name">Lupex<span>Wallet</span></span>
+      </div>
+      <h1 id="login-title" class="login-title">Вход</h1>
       <p class="login-subtitle">Введите пароль приложения</p>
 
       <app-field label="Пароль" [error]="errorMessage()" [required]="true">
@@ -25,6 +29,7 @@
       >
         Войти
       </app-button>
+      <p class="login-note">Личные финансы</p>
     </form>
-  </app-card>
-</div>
+  </section>
+</main>

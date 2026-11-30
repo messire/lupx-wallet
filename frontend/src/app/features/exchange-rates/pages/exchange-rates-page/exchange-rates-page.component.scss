@@ -1,30 +1,57 @@
-.rates-status {
-  margin-bottom: var(--lw-space-6);
+@use '../../../../shared/styles/v2-screen' as v2;
+
+@include v2.host;
+@include v2.header;
+@include v2.panels;
+@include v2.notices;
+@include v2.data-table;
+
+// Settings → Курсы валют (UC-08…UC-10, ADR-0004). Only --lw-* tokens.
+
+.rates-status__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: var(--lw-space-3);
+
+  p {
+    margin: 0;
+  }
 }
 
-.rates-status__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--lw-space-4);
-  margin-bottom: var(--lw-space-2);
+.rates-status__grid .rates-status__value {
+  margin-top: var(--lw-space-1);
+  font-size: var(--lw-type-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.rates-status__hint {
+  margin: var(--lw-space-3) 0 0;
 }
 
 .status-note--warning {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  margin: var(--lw-space-3) 0 0;
   color: var(--lw-warning);
 }
 
 .warning {
+  margin: 0 0 var(--lw-panel-gap);
+  padding: var(--lw-space-2) var(--lw-space-3);
+  border: 1px solid var(--lw-warning);
+  border-radius: var(--lw-radius-control);
   color: var(--lw-warning);
   font-size: var(--lw-type-small);
-  padding: var(--lw-space-4);
-  margin: 0 0 var(--lw-space-4);
-  border: 1px solid var(--lw-surface-border);
-  border-radius: var(--lw-radius-sm);
-  background: var(--lw-glass-strong);
 }
 
 .rates-table {
-  min-width: 420px;
+  .cell-main {
+    font-weight: 600;
+  }
+
+  .cell-note {
+    font-weight: 400;
+  }
 }

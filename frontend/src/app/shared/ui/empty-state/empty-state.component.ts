@@ -16,4 +16,6 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 export class EmptyStateComponent {
   readonly title = input.required<string>();
   readonly description = input<string | null>(null);
+  /** One quiet left-aligned line for a block that already has its own title (UI v2.1 Dashboard). */
+  readonly compact = input(false);
 }

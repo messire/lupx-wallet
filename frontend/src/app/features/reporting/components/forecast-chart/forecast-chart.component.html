@@ -1,37 +1,54 @@
 @if (geometry(); as chart) {
   <figure class="forecast-chart">
-    <div class="forecast-chart__scale metadata" aria-hidden="true">
-      <span>макс. {{ chart.maxLabel }} {{ currencyCode() }}</span>
-      <span>мин. {{ chart.minLabel }} {{ currencyCode() }}</span>
+    <div class="forecast-chart__plot">
+      <div class="forecast-chart__y metadata" aria-hidden="true">
+        <span class="forecast-chart__y-label forecast-chart__y-label--top">{{ chart.topLabel }} {{ currencyCode() }}</span>
+        @if (showZeroLabel()) {
+          <span class="forecast-chart__y-label forecast-chart__y-label--zero" [style.top.%]="chart.zeroPercent">0</span>
+        }
+        <span class="forecast-chart__y-label forecast-chart__y-label--bottom">{{ chart.bottomLabel }} {{ currencyCode() }}</span>
+      </div>
+      <svg
+        class="forecast-chart__svg"
+        [attr.viewBox]="'0 0 ' + width + ' ' + height"
+        preserveAspectRatio="none"
+        role="img"
+        [attr.aria-label]="summary()"
+      >
+        @for (area of chart.negativeAreas; track area.x) {
+          <rect class="forecast-chart__negative" [attr.x]="area.x" y="0" [attr.width]="area.width" [attr.height]="height" />
+        }
+        <path class="forecast-chart__area" [attr.d]="chart.areaPath" />
+        <line class="forecast-chart__zero" x1="0" [attr.x2]="width" [attr.y1]="chart.zeroY" [attr.y2]="chart.zeroY" />
+        @if (chart.firstNegativeX !== null) {
+          <line class="forecast-chart__first-negative" [attr.x1]="chart.firstNegativeX" [attr.x2]="chart.firstNegativeX" y1="0" [attr.y2]="height" />
+        }
+        <path class="forecast-chart__line" [attr.d]="chart.linePath" />
+        @for (point of chart.points; track point.date) {
+          <!-- A zero-length round-capped stroke stays a circle in a non-uniformly scaled viewBox. -->
+          <path
+            class="forecast-chart__point"
+            [class.forecast-chart__point--negative]="point.negative"
+            [attr.d]="'M ' + point.x + ' ' + point.y + ' h 0'"
+          />
+        }
+        @if (chart.minMarker; as marker) {
+          <path class="forecast-chart__min" [attr.d]="'M ' + marker.x + ' ' + marker.y + ' h 0'" />
+        }
+      </svg>
+      <div class="forecast-chart__x metadata" aria-hidden="true">
+        <span>{{ formatDate(from()) }}</span>
+        <span class="forecast-chart__x-middle">{{ formatDate(middle()) }}</span>
+        <span>{{ formatDate(to()) }}</span>
+      </div>
     </div>
-    <svg
-      class="forecast-chart__svg"
-      [attr.viewBox]="'0 0 ' + width + ' ' + height"
-      preserveAspectRatio="none"
-      role="img"
-      [attr.aria-label]="summary()"
-    >
-      @for (area of chart.negativeAreas; track area.x) {
-        <rect class="forecast-chart__negative" [attr.x]="area.x" y="0" [attr.width]="area.width" [attr.height]="height" />
+    <figcaption class="forecast-chart__legend metadata">
+      <span class="legend-item"><i class="legend-swatch legend-swatch--line" aria-hidden="true"></i>Ожидаемый остаток на конец дня</span>
+      <span class="legend-item"><i class="legend-swatch legend-swatch--min" aria-hidden="true"></i>Минимум {{ chart.minLabel }} {{ currencyCode() }}</span>
+      @if (negativePeriods().length > 0) {
+        <span class="legend-item"><i class="legend-swatch legend-swatch--negative" aria-hidden="true"></i>Период с отрицательным остатком</span>
       }
-      <line class="forecast-chart__zero" x1="0" [attr.x2]="width" [attr.y1]="chart.zeroY" [attr.y2]="chart.zeroY" />
-      <path class="forecast-chart__line" [attr.d]="chart.linePath" />
-      @for (point of chart.points; track point.date) {
-        <!-- A zero-length round-capped stroke stays a circle in a non-uniformly scaled viewBox. -->
-        <path
-          class="forecast-chart__point"
-          [class.forecast-chart__point--negative]="point.negative"
-          [attr.d]="'M ' + point.x + ' ' + point.y + ' h 0'"
-        />
-      }
-    </svg>
-    <div class="forecast-chart__axis metadata" aria-hidden="true">
-      <span>{{ formatDate(from()) }}</span>
-      <span class="forecast-chart__legend">
-        <span class="forecast-chart__swatch"></span>
-        период с отрицательным остатком
-      </span>
-      <span>{{ formatDate(to()) }}</span>
-    </div>
+      <span class="legend-item"><i class="legend-swatch legend-swatch--zero" aria-hidden="true"></i>Нулевой остаток</span>
+    </figcaption>
   </figure>
 }

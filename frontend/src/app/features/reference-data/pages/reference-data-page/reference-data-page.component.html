@@ -1,5 +1,13 @@
 <div class="page">
-  <h1>Справочники</h1>
+  <header class="screen-header">
+    <div class="screen-header__text">
+      <h1 class="screen-header__title">Справочники</h1>
+      <p class="screen-header__subtitle">
+        Типы кошельков, типы операций с видом поведения и активные валюты. Категории расходов ведутся в бюджетах,
+        кредиторы — в обязательствах.
+      </p>
+    </div>
+  </header>
 
   <app-tabs
     #tabsRef
@@ -33,7 +41,7 @@
       [attr.aria-labelledby]="tabsRef.tabElementId('wallet-types')"
       [hidden]="activeTab() !== 'wallet-types'"
     >
-      <form class="quick-form" [formGroup]="walletTypeForm" (ngSubmit)="submitWalletType()">
+      <form class="panel quick-form" [formGroup]="walletTypeForm" (ngSubmit)="submitWalletType()">
         <app-field label="Название типа кошелька" class="quick-form__field">
           <input type="text" appFieldControl formControlName="name" placeholder="Например, «Наличные»" />
         </app-field>
@@ -52,7 +60,8 @@
       @if (walletTypes().length === 0) {
         <app-empty-state title="Типы кошельков пока не добавлены" description="Добавьте первый тип, чтобы использовать его при создании кошелька." />
       } @else {
-          <table class="app-table ref-table">
+          <div class="panel panel--flush ref-panel">
+          <table class="app-table data-table ref-table">
             <thead>
               <tr>
                 <th>Название</th>
@@ -63,22 +72,23 @@
             <tbody>
               @for (item of walletTypes(); track item.id) {
                 <tr>
-                  <td>{{ item.name }}</td>
-                  <td>
+                  <td class="cell-main">{{ item.name }}</td>
+                  <td data-label="Статус">
                     <app-badge [tone]="item.isActive ? 'success' : 'neutral'">
                       {{ item.isActive ? 'Активен' : 'Деактивирован' }}
                     </app-badge>
                   </td>
-                  <td class="ref-table__actions">
+                  <td class="actions"><div class="ref-table__actions">
                     @if (item.isActive) {
                       <app-button variant="ghost" (click)="deactivateWalletType(item)">Деактивировать</app-button>
                     }
                     <app-button variant="danger" (click)="deleteWalletType(item)">Удалить</app-button>
-                  </td>
+                  </div></td>
                 </tr>
               }
             </tbody>
           </table>
+          </div>
       }
     </div>
 
@@ -90,7 +100,7 @@
       [attr.aria-labelledby]="tabsRef.tabElementId('operation-types')"
       [hidden]="activeTab() !== 'operation-types'"
     >
-      <form class="quick-form" [formGroup]="operationTypeForm" (ngSubmit)="submitOperationType()">
+      <form class="panel quick-form" [formGroup]="operationTypeForm" (ngSubmit)="submitOperationType()">
         <app-field label="Название типа операции" class="quick-form__field">
           <input type="text" appFieldControl formControlName="name" placeholder="Например, «Зарплата»" />
         </app-field>
@@ -116,7 +126,8 @@
       @if (operationTypes().length === 0) {
         <app-empty-state title="Типы операций пока не добавлены" description="Добавьте первый тип, чтобы использовать его при создании операции." />
       } @else {
-          <table class="app-table ref-table">
+          <div class="panel panel--flush ref-panel">
+          <table class="app-table data-table ref-table">
             <thead>
               <tr>
                 <th>Название</th>
@@ -128,23 +139,24 @@
             <tbody>
               @for (item of operationTypes(); track item.id) {
                 <tr>
-                  <td>{{ item.name }}</td>
-                  <td>{{ behaviorKindName(item.behaviorKindId) }}</td>
-                  <td>
+                  <td class="cell-main">{{ item.name }}</td>
+                  <td data-label="Вид поведения">{{ behaviorKindName(item.behaviorKindId) }}</td>
+                  <td data-label="Статус">
                     <app-badge [tone]="item.isActive ? 'success' : 'neutral'">
                       {{ item.isActive ? 'Активен' : 'Деактивирован' }}
                     </app-badge>
                   </td>
-                  <td class="ref-table__actions">
+                  <td class="actions"><div class="ref-table__actions">
                     @if (item.isActive) {
                       <app-button variant="ghost" (click)="deactivateOperationType(item)">Деактивировать</app-button>
                     }
                     <app-button variant="danger" (click)="deleteOperationType(item)">Удалить</app-button>
-                  </td>
+                  </div></td>
                 </tr>
               }
             </tbody>
           </table>
+          </div>
       }
     </div>
 
@@ -167,10 +179,10 @@
           title="Список доступных валют пуст"
           description="Список доступных валют загружается вместе с курсами — нажмите «Обновить сейчас» на экране курсов."
         >
-          <a routerLink="/exchange-rates">Перейти к курсам валют</a>
+          <a routerLink="/settings/exchange-rates">Перейти к курсам валют</a>
         </app-empty-state>
       } @else {
-        <form class="quick-form" [formGroup]="currencyForm" (ngSubmit)="submitCurrency()">
+        <form class="panel quick-form" [formGroup]="currencyForm" (ngSubmit)="submitCurrency()">
           <app-field
             label="Добавить в активные"
             class="quick-form__field"
@@ -201,7 +213,8 @@
           "
         />
       } @else {
-          <table class="app-table ref-table">
+          <div class="panel panel--flush ref-panel">
+          <table class="app-table data-table ref-table">
             <thead>
               <tr>
                 <th>Код</th>
@@ -212,18 +225,26 @@
             <tbody>
               @for (item of currencies(); track item.id) {
                 <tr>
-                  <td>{{ item.code }}</td>
-                  <td>{{ item.name }}</td>
-                  <td class="ref-table__actions">
+                  <td class="cell-main">{{ item.code }}</td>
+                  <td data-label="Название">{{ item.name }}</td>
+                  <td class="actions"><div class="ref-table__actions">
                     <app-button variant="danger" (click)="requestCurrencyRemoval(item)">Убрать из активных</app-button>
-                  </td>
+                  </div></td>
                 </tr>
               }
             </tbody>
           </table>
+          </div>
       }
     </div>
   }
+
+  <nav class="panel related" aria-label="Связанные справочники">
+    <p class="metadata related__text">Другие справочники ведутся там, где используются:</p>
+    <a class="text-link" routerLink="/planning/budgets">Категории расходов — Бюджеты</a>
+    <a class="text-link" routerLink="/obligations/debts">Кредиторы — Обязательства</a>
+    <a class="text-link" routerLink="/settings/exchange-rates">Курсы валют</a>
+  </nav>
 
   <app-dialog
     [open]="pendingCurrencyRemoval() !== null"

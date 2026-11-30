@@ -1,0 +1,49 @@
+<div class="page">
+  <div class="page-heading">
+    <h1>Оформление</h1>
+  </div>
+
+  <section aria-labelledby="theme-heading">
+    <div class="section-heading">
+      <h2 id="theme-heading">Тема</h2>
+      <span class="metadata">Сохраняется на этом устройстве</span>
+    </div>
+
+    <div class="themes" role="radiogroup" aria-labelledby="theme-heading">
+      @for (theme of themes; track theme.id) {
+        <button
+          type="button"
+          role="radio"
+          class="theme-tile"
+          [attr.data-preview]="theme.id"
+          [attr.aria-checked]="current() === theme.id"
+          [class.is-selected]="current() === theme.id"
+          (click)="select(theme.id)"
+        >
+          <span class="theme-tile__preview" aria-hidden="true">
+            <span class="theme-tile__side"></span>
+            <span class="theme-tile__body">
+              <span class="theme-tile__amount"></span>
+              <span class="theme-tile__bar"><i></i></span>
+              <span class="theme-tile__row"></span>
+              <span class="theme-tile__row theme-tile__row--short"></span>
+            </span>
+          </span>
+          <span class="theme-tile__name">{{ theme.label }}</span>
+          <span class="theme-tile__desc">{{ theme.description }}</span>
+          @if (current() === theme.id) {
+            <span class="theme-tile__check">Выбрана</span>
+          }
+        </button>
+      }
+    </div>
+    <p class="metadata">Обе темы тёмные и отличаются только оформлением: разделы, данные и действия одинаковые.</p>
+  </section>
+
+  <section class="account" aria-labelledby="account-heading">
+    <div class="section-heading">
+      <h2 id="account-heading">Сеанс</h2>
+    </div>
+    <app-button variant="secondary" (click)="logout()">Выйти из приложения</app-button>
+  </section>
+</div>

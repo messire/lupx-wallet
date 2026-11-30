@@ -18,13 +18,14 @@
 
 | Площадка | production | staging |
 |---|---|---|
-| Ветки | `master` | все остальные |
-| Railway backend (сервис `lupx-wallet`, проект `pure-enchantment`) | окружение `production`, деплоит сам Railway из GitHub-ветки `master`; `https://lupx-wallet-production.up.railway.app` | окружение `staging`, деплоит GitHub Actions (`.github/workflows/deploy-staging.yml`, `railway up`) на каждый push в не-master ветку; `https://lupx-wallet-staging.up.railway.app` |
+| Ветки | `master` | `staging` (с 2026-11-30) |
+| Railway backend (сервис `lupx-wallet`, проект `pure-enchantment`) | окружение `production`, деплоит сам Railway из GitHub-ветки `master`; `https://lupx-wallet-production.up.railway.app` | окружение `staging`, деплоит GitHub Actions (`.github/workflows/deploy-staging.yml`, `railway up`) на каждый push в ветку `staging`; `https://lupx-wallet-staging.up.railway.app` |
 | База | сервис `Postgres` (физически стоит в окружении Railway `staging`, backend подключается через его публичный TCP-прокси) | сервис `PostgresStaging` в окружении `staging`, по приватной сети; пустая с 2026-11-29 |
-| Vercel (проект `lupx-wallet`) | Production из `master`, `API_BASE_URL` → production backend | Preview на каждую ветку, `API_BASE_URL` → staging backend |
+| Vercel (проект `lupx-wallet`) | Production из `master`, `API_BASE_URL` → production backend | Preview на каждую ветку, `API_BASE_URL` → staging backend; постоянный адрес стенда — Preview ветки `staging`: `https://lupx-wallet-git-staging-khagens-projects-5a6f1c92.vercel.app` |
 | CORS | `Cors__AllowedOrigins__0` = адрес Production на Vercel | `Cors__AllowedOriginPatterns__0` = `https://lupx-wallet-*-khagens-projects-5a6f1c92.vercel.app` (адрес Preview свой у каждой ветки и каждого деплоя) |
 
-- **Staging один на все ветки.** Последний push в любую не-master ветку перезаписывает backend staging (`concurrency: deploy-staging`, предыдущий незавершённый деплой отменяется). Preview другой ветки в это время работает с чужим backend.
+- **Процесс выпуска (решение владельца 2026-11-30).** Изменения идут pull request'ом из рабочей ветки в `staging`; push в `staging` деплоит backend staging, Vercel обновляет Preview ветки `staging`. Владелец проверяет стенд; после его явного одобрения `staging` выпускается в `master` (pull request `staging` → `master`), и `master` уходит в production. Без одобрения владельца в `master` не сливать.
+- **Staging один.** Backend staging всегда собран из ветки `staging`. Preview рабочих веток тоже ходят в этот backend, поэтому изменения backend из рабочей ветки видны на стенде только после слияния в `staging`. Ручной деплой — `workflow_dispatch` (деплоит выбранную ветку и перезаписывает staging до следующего push в `staging`).
 - **Миграции staging идут вперёд.** Миграции применяются при старте; если после ветки с новыми миграциями задеплоить ветку без них, схема staging останется новее кода. Лечится очисткой базы `PostgresStaging` (данные staging не ценны).
 - **Токен.** `railway up` требует секрет репозитория `RAILWAY_STAGING_TOKEN` — токен проекта Railway, выданный на окружение `staging` (Project Settings → Tokens). Такой токен не может деплоить в production. Без секрета workflow пропускает деплой с предупреждением.
 - **Источник staging.** С 2026-11-30 сервис в окружении `staging` не привязан к GitHub (раньше был привязан к `release-candidates/v0.1.0`, и любая смена переменной пересобирала старую ветку). Единственный путь деплоя staging — `deploy-staging.yml`; после смены переменной в staging Railway перезапускает последний деплой из CI.

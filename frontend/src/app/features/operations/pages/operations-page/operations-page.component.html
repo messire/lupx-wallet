@@ -1,6 +1,9 @@
 <div class="page">
   <div class="page-heading">
-    <h1>Операции</h1>
+    <div class="page-heading__text">
+      <h1>Операции</h1>
+      <p class="page-subtitle">Доходы, расходы и корректировки по кошелькам. Переводы между кошельками — на вкладке «Переводы».</p>
+    </div>
     <div class="page-heading__actions">
       <app-button variant="secondary" (click)="openStatedBalanceForm()">Указать баланс</app-button>
       <app-button variant="primary" (click)="openCreateForm()">Добавить операцию</app-button>
@@ -15,7 +18,20 @@
     <app-toast class="page-toast" [message]="message" tone="error" (dismissed)="restoreError.set(null)" />
   }
 
-  <app-card class="filters-card">
+  <button
+    type="button"
+    class="filters-toggle"
+    aria-controls="operations-filters"
+    [attr.aria-expanded]="filtersExpanded()"
+    (click)="toggleFilters()"
+  >
+    Фильтры
+    @if (activeFilterCount() > 0) {
+      <span class="filters-toggle__count">· {{ activeFilterCount() }}</span>
+    }
+  </button>
+
+  <app-card class="filters-card" id="operations-filters" [class.filters-card--expanded]="filtersExpanded()">
     <form class="filters" [formGroup]="filterForm" (ngSubmit)="applyFilters()">
       <app-field label="Кошелек" class="filters__field">
         <app-select formControlName="walletId">
@@ -58,6 +74,8 @@
     [open]="isFormOpen()"
     [titleText]="editingOperation() ? 'Изменить операцию' : 'Новая операция'"
     size="md"
+    variant="drawer"
+    closeLabel="Закрыть"
     (dismissRequested)="cancelForm()"
     (closed)="cancelForm()"
   >
@@ -69,6 +87,8 @@
         [wallets]="walletOptions()"
         [operationTypes]="creatableOperationTypeOptions()"
         [editingOperation]="editingOperation()"
+        [presetWalletId]="presetWalletId()"
+        [presetKind]="presetKind()"
         [isSubmitting]="isSubmitting()"
         [errorMessage]="submitError()"
         (save)="saveOperation($event)"
@@ -82,12 +102,15 @@
     [open]="isStatedBalanceFormOpen()"
     titleText="Указать баланс на дату"
     size="md"
+    variant="drawer"
+    closeLabel="Закрыть"
     (dismissRequested)="onStatedBalanceDismissRequested($event)"
     (closed)="cancelStatedBalanceForm()"
   >
     @if (isStatedBalanceFormOpen()) {
       <app-stated-balance-form
         [wallets]="walletOptions()"
+        [presetWalletId]="presetWalletId()"
         [isSubmitting]="isStatedBalanceSubmitting()"
         [errorMessage]="statedBalanceError()"
         (save)="saveStatedBalance($event)"
@@ -116,11 +139,11 @@
           <thead>
             <tr>
               <th>Дата</th>
+              <th>Операция</th>
               <th>Кошелек</th>
-              <th>Тип</th>
               <th class="amount-col">Сумма</th>
-              <th>Корректировка</th>
-              <th></th>
+              <th>Статус</th>
+              <th><span class="visually-hidden">Действия</span></th>
             </tr>
           </thead>
           <tbody>
@@ -129,18 +152,10 @@
                 [class.transfer-part]="operation.transferId"
                 [class.is-deleted]="operation.isDeleted"
                 [class.is-system]="operation.isCorrection"
+                [class.is-group-start]="dateGroupStarts().has(operation.id)"
               >
-                <td class="date-col">
-                  {{ operation.operationDate }}
-                  @if (operation.isCorrection) {
-                    <app-badge tone="neutral" title="Рассчитано системой по указанному балансу">Система</app-badge>
-                  }
-                  @if (operation.isDeleted) {
-                    <app-badge tone="neutral" [title]="deletedBadgeTitle(operation)">Удалена</app-badge>
-                  }
-                </td>
-                <td>{{ walletName(operation.walletId) }}</td>
-                <td>
+                <td class="date-col">{{ operation.operationDate }}</td>
+                <td class="type-col">
                   @if (operation.isCorrection) {
                     <app-badge [tone]="isNegativeAmount(operation) ? 'danger' : 'success'">
                       {{ correctionTitle(operation) }}
@@ -150,7 +165,11 @@
                       {{ operationTypeName(operation.operationTypeId) }}
                     </app-badge>
                   }
+                  @if (adjustmentText(operation); as adjustment) {
+                    <span class="row-note">{{ adjustment }}</span>
+                  }
                 </td>
+                <td class="wallet-col">{{ walletName(operation.walletId) }}</td>
                 <td class="amount-col">
                   @if (operation.isCorrection) {
                     <span class="amount" [class.amount--income]="!isNegativeAmount(operation)" [class.amount--expense]="isNegativeAmount(operation)">
@@ -171,23 +190,32 @@
                     }
                   }
                 </td>
-                <td>{{ adjustmentText(operation) }}</td>
+                <td class="status-col">
+                  @if (operation.isCorrection) {
+                    <app-badge tone="neutral" title="Рассчитано системой по указанному балансу">Система</app-badge>
+                  }
+                  @if (operation.transferId) {
+                    <app-badge tone="neutral" title="Часть перевода — управляется с экрана «Переводы»">часть перевода</app-badge>
+                  }
+                  @if (operation.isDeleted) {
+                    <app-badge tone="warning" [title]="deletedBadgeTitle(operation)">Удалена</app-badge>
+                  }
+                </td>
                 <td class="actions">
                   @if (operation.isCorrection) {
                     <a
                       class="history-link"
-                      [routerLink]="['/audit']"
+                      [routerLink]="['/settings/audit']"
                       [queryParams]="{ entityType: 'Operation', entityId: operation.id }"
                       [attr.aria-label]="correctionHistoryLabel(operation)"
                     >
                       История изменений
                     </a>
                   } @else if (operation.transferId) {
-                    <app-badge tone="neutral" title="Часть перевода — управляется с экрана «Переводы»">часть перевода</app-badge>
-                    <a class="history-link" [routerLink]="['/transfers']">Открыть перевод</a>
+                    <a class="history-link" [routerLink]="['/operations/transfers']">Открыть перевод</a>
                     <a
                       class="history-link"
-                      [routerLink]="['/audit']"
+                      [routerLink]="['/settings/audit']"
                       [queryParams]="{ entityType: 'Operation', entityId: operation.id }"
                     >
                       История изменений
@@ -261,6 +289,21 @@
     (closed)="onRowActionsDialogClosed()"
   >
     @if (pendingRowActionsOperation(); as pending) {
+      <!-- UI v2 (03 §3.2 «Деталь»): what the actions apply to — only fields the API really has. -->
+      <dl class="detail-list operation-summary">
+        <dt>Дата</dt>
+        <dd>{{ pending.operationDate }}</dd>
+        <dt>Тип</dt>
+        <dd>{{ operationTypeName(pending.operationTypeId) }}</dd>
+        <dt>Кошелек</dt>
+        <dd>{{ walletName(pending.walletId) }}</dd>
+        <dt>Сумма</dt>
+        <dd class="money">
+          {{ amountSign(operationBehaviorKindCode(pending.operationTypeId)) }}{{ formatMoney(pending.amount, walletCurrencyCode(pending.walletId)) }}
+        </dd>
+        <dt>Статус</dt>
+        <dd>{{ pending.isDeleted ? deletedBadgeTitle(pending) : 'Учтена' }}</dd>
+      </dl>
       <div class="row-actions-list">
         @if (pending.isDeleted) {
           <app-button variant="secondary" type="button" [fullWidth]="true" (click)="restoreFromRowActions(pending)">Восстановить</app-button>
@@ -270,7 +313,7 @@
         }
         <a
           class="row-actions-list__link"
-          [routerLink]="['/audit']"
+          [routerLink]="['/settings/audit']"
           [queryParams]="{ entityType: 'Operation', entityId: pending.id }"
           (click)="closeRowActions()"
         >

@@ -1,10 +1,11 @@
-import { Component, computed, effect, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
-import { finalize } from 'rxjs';
+import { finalize, Subscription } from 'rxjs';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { amountValidator, formatMoney } from '@shared/money/money';
+import { amountValidator, compareAmounts, formatMoney, isPositiveAmount, Money } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { CurrencyOption } from '@shared/currencies/currency-option';
 import { CurrencySelectComponent } from '@shared/currencies/currency-select/currency-select.component';
@@ -12,12 +13,24 @@ import { AvailableCurrency, Currency, ReferenceItem } from '../../../../data-acc
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { CreateWalletRequest, UpdateWalletRequest, Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
+import { FreeFunds, WalletFreeFunds } from '../../../../data-access/reporting/reporting-api.models';
+import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
+import { IconComponent } from '@shared/ui/icon/icon.component';
+import { WalletDetailComponent } from '../../components/wallet-detail/wallet-detail.component';
+import {
+  isLegacyIcon,
+  orderWallets,
+  WALLET_ICON_OPTIONS,
+  walletAccentColor,
+  walletIcon,
+  WalletListTab,
+  WalletMenuAction,
+} from '../../wallets.models';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
-import { CardComponent } from '@shared/ui/card/card.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
@@ -36,8 +49,12 @@ interface PendingWalletAction {
   action: 'archive' | 'delete';
 }
 
-/** The five commands and one navigation link collapsed under the card's "···" menu. */
-type WalletMenuAction = 'edit' | 'primary' | 'archive' | 'currency' | 'delete';
+/** State of the page's free-funds summary (`GET /reporting/free-funds`); 404 = no primary wallet yet. */
+interface FreeFundsState {
+  status: 'loading' | 'success' | 'no-primary' | 'error';
+  data: FreeFunds | null;
+  error: string | null;
+}
 
 /**
  * UC-01 (create), UC-02…UC-06 (edit, archive, set primary, change currency,
@@ -49,6 +66,13 @@ type WalletMenuAction = 'edit' | 'primary' | 'archive' | 'currency' | 'delete';
  * exchange-rate service (ADR-0004 §7) — the server activates it on creation, so
  * that picker has no "add" row; changing the currency of an existing wallet picks
  * from the active ones, with "+ добавить новый" activating one more.
+ *
+ * UI v2 (docs/design/v2/03 §3.1): a summary of actual/reserved/free funds in the primary currency
+ * from `GET /reporting/free-funds` (its own loading/error state, incompleteness when wallets are
+ * excluded for a missing rate), tabs «Активные»/«Архивные», cards with the wallet's free funds and
+ * reserve in its own currency. A card opens the wallet detail as an in-page drawer
+ * (`?wallet=<id>`, WalletDetailComponent) — app.routes.ts is outside this feature. The create/edit
+ * forms open in a drawer and ask before discarding unsaved input.
  */
 @Component({
   selector: 'app-wallets',
@@ -66,7 +90,6 @@ type WalletMenuAction = 'edit' | 'primary' | 'archive' | 'currency' | 'delete';
     FieldControlDirective,
     CheckboxComponent,
     BadgeComponent,
-    CardComponent,
     DialogComponent,
     EmptyStateComponent,
     LoadingStateComponent,
@@ -75,6 +98,8 @@ type WalletMenuAction = 'edit' | 'primary' | 'archive' | 'currency' | 'delete';
     ToastComponent,
     WalletTypeCreateDialogComponent,
     CurrencyActivateDialogComponent,
+    IconComponent,
+    WalletDetailComponent,
   ],
   templateUrl: './wallets-page.component.html',
   styleUrl: './wallets-page.component.scss',
@@ -83,16 +108,50 @@ export class WalletsComponent implements OnInit {
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
+  private readonly reportingService = inject(ReportingApiService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly walletIcon = walletIcon;
+  protected readonly accentColor = walletAccentColor;
+  protected readonly iconOptions = WALLET_ICON_OPTIONS;
+  protected readonly isLegacyIcon = isLegacyIcon;
 
   /** shared/money/money.ts — formats Money for the table without casting to number. */
   protected readonly formatMoney = formatMoney;
 
   readonly wallets = signal<Wallet[]>([]);
+  private walletsRequest?: Subscription;
+  private freeFundsRequest?: Subscription;
   readonly isLoading = signal(false);
   readonly loadError = signal<string | null>(null);
 
-  /** UC-07: the list hides archived wallets by default (WalletsApiService.list). */
+  /** UC-07: the list hides archived wallets by default (WalletsApiService.list); «Архивные» asks for them. */
   readonly showArchived = signal(false);
+  readonly tab = computed<WalletListTab>(() => (this.showArchived() ? 'archived' : 'active'));
+  /**
+   * Cards of the selected tab: «Активные» — the default list (primary first, then the server's
+   * displayOrder); «Архивные» — the archived wallets of the `includeArchived` list.
+   */
+  readonly visibleWallets = computed(() =>
+    this.showArchived()
+      ? this.wallets().filter((wallet) => wallet.isArchived)
+      : orderWallets(this.wallets().filter((wallet) => !wallet.isArchived)),
+  );
+
+  /** Summary and per-wallet reserve/free funds — independent of the wallet list's own state. */
+  readonly freeFunds = signal<FreeFundsState>({ status: 'loading', data: null, error: null });
+  private readonly freeFundsByWallet = computed(
+    () => new Map((this.freeFunds().data?.wallets ?? []).map((entry) => [entry.walletId, entry])),
+  );
+
+  /** Wallet detail drawer: the `?wallet=` query parameter (back/forward and reload keep it). */
+  readonly detailWalletId = signal<string | null>(null);
+  /** Re-reads the open detail after a mutation of its wallet. */
+  readonly detailReloadKey = signal(0);
+  /** Unsaved create/edit input: Escape/«Отмена» first asks (05 «Правила overlays» p.4). */
+  readonly discardTarget = signal<'create' | 'edit' | null>(null);
 
   readonly walletTypes = signal<ReferenceItem[]>([]);
   readonly walletTypesLoading = signal(false);
@@ -198,7 +257,7 @@ export class WalletsComponent implements OnInit {
   /** Conservative estimate of the tallest possible popover (5 items + padding/gaps,
    *  see .wallet-card__menu-item/-popover) — used only to decide open-up vs
    *  open-down; a couple of px of slack here has no visible effect either way. */
-  private static readonly MENU_POPOVER_MAX_HEIGHT = 260;
+  private static readonly MENU_POPOVER_MAX_HEIGHT = 420;
 
   /** First field of the edit/change-currency forms — focused once the form opens
    *  from a menu selection, since "Изменить"/"Сменить валюту" hand focus to the
@@ -220,7 +279,14 @@ export class WalletsComponent implements OnInit {
     });
   }
 
+  private isDestroyed = false;
+
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => (this.isDestroyed = true));
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      this.detailWalletId.set(params.get('wallet'));
+    });
+    this.loadFreeFunds();
     this.loadWallets();
     this.loadWalletTypes();
     this.loadCurrencies();
@@ -234,7 +300,10 @@ export class WalletsComponent implements OnInit {
     // limit: 100 for parity with OperationsComponent.loadWallets() — the grid has no
     // "load more"/paging of its own yet (known gap, see docs/PROGRESS.md), this only
     // raises how many wallets fit on the one page it does show.
-    this.walletsService.list({ includeArchived: this.showArchived(), limit: 100 }).subscribe({
+    // A newer request (tab switch, mutation) supersedes the previous one: a late response of the
+    // other tab must not replace the list.
+    this.walletsRequest?.unsubscribe();
+    this.walletsRequest = this.walletsService.list({ includeArchived: this.showArchived(), limit: 100 }).subscribe({
       next: (page) => {
         this.wallets.set(page.data);
         this.isLoading.set(false);
@@ -247,8 +316,120 @@ export class WalletsComponent implements OnInit {
   }
 
   toggleShowArchived(): void {
-    this.showArchived.set(!this.showArchived());
+    this.selectTab(this.showArchived() ? 'active' : 'archived');
+  }
+
+  selectTab(tab: WalletListTab): void {
+    if (this.tab() === tab) {
+      return;
+    }
+    this.showArchived.set(tab === 'archived');
     this.loadWallets();
+  }
+
+  loadFreeFunds(): void {
+    this.freeFunds.update((state) => ({ ...state, status: state.data ? state.status : 'loading', error: null }));
+    // Only the latest request counts: a late response of an earlier mutation would show stale reserves.
+    this.freeFundsRequest?.unsubscribe();
+    this.freeFundsRequest = this.reportingService.getFreeFunds().subscribe({
+      next: (data) => this.freeFunds.set({ status: 'success', data, error: null }),
+      error: (error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          this.freeFunds.set({ status: 'no-primary', data: null, error: null });
+          return;
+        }
+        this.freeFunds.set({
+          status: 'error',
+          data: this.freeFunds().data,
+          error: extractErrorMessage(error, 'Не удалось загрузить свободные средства.'),
+        });
+      },
+    });
+  }
+
+  /** After a mutation: the list, the summary (balances, reserves, primary currency) and an open detail. */
+  private refreshAfterMutation(): void {
+    this.loadWallets();
+    this.loadFreeFunds();
+    this.detailReloadKey.update((key) => key + 1);
+  }
+
+  // ---- Wallet detail drawer (?wallet=<id>) ----
+
+  closeDetail(): void {
+    // The drawer's `closed` can fire while the page is being left (a quick action link): never navigate back then.
+    if (this.isDestroyed) {
+      return;
+    }
+    this.router.navigate([], { relativeTo: this.route, queryParams: { wallet: null }, queryParamsHandling: 'merge' });
+  }
+
+  /** The wallet of the open detail was deleted elsewhere (404): close the panel and refresh. */
+  onDetailMissing(): void {
+    this.closeDetail();
+    this.actionError.set('Кошелек не найден — возможно, он удалён.');
+    this.loadWallets();
+  }
+
+  onDetailAction(event: { action: WalletMenuAction; wallet: Wallet }): void {
+    const { action, wallet } = event;
+    if (action === 'edit') {
+      this.openEditForm(wallet);
+    } else if (action === 'currency') {
+      this.openChangeCurrency(wallet);
+    } else if (action === 'primary') {
+      this.setPrimary(wallet);
+    } else {
+      this.requestConfirm(wallet.id, action);
+    }
+  }
+
+  // ---- Unsaved changes of the create/edit drawers ----
+
+  /** «Отмена» of a form: asks first when the form has input. */
+  requestCancel(target: 'create' | 'edit'): void {
+    const form = target === 'create' ? this.form : this.editForm;
+    if (form.dirty) {
+      this.discardTarget.set(target);
+      return;
+    }
+    this.closeFormOf(target);
+  }
+
+  /** Escape/backdrop/× of a form drawer (native `cancel`): a dirty form stays open and asks. */
+  onFormDismissRequested(event: Event, target: 'create' | 'edit'): void {
+    const form = target === 'create' ? this.form : this.editForm;
+    const submitting = target === 'create' ? this.isSubmitting() : this.isEditSubmitting();
+    if (submitting) {
+      event.preventDefault();
+      return;
+    }
+    if (form.dirty) {
+      event.preventDefault();
+      this.discardTarget.set(target);
+      return;
+    }
+    this.closeFormOf(target);
+  }
+
+  continueEditing(): void {
+    this.discardTarget.set(null);
+  }
+
+  confirmDiscard(): void {
+    const target = this.discardTarget();
+    this.discardTarget.set(null);
+    if (target) {
+      this.closeFormOf(target);
+    }
+  }
+
+  private closeFormOf(target: 'create' | 'edit'): void {
+    if (target === 'create') {
+      this.cancelForm();
+    } else {
+      this.cancelEdit();
+    }
   }
 
   loadWalletTypes(): void {
@@ -350,6 +531,7 @@ export class WalletsComponent implements OnInit {
         this.isSubmitting.set(false);
         this.cancelForm();
         this.loadWallets();
+        this.loadFreeFunds();
         // The server may have just activated the wallet's currency — the active list drives the balance's currency code.
         // The available list (the create form's source) is unchanged by that, so it is not reloaded.
         this.loadCurrencies();
@@ -456,7 +638,7 @@ export class WalletsComponent implements OnInit {
       next: () => {
         this.isEditSubmitting.set(false);
         this.editingWallet.set(null);
-        this.loadWallets();
+        this.refreshAfterMutation();
         this.successMessage.set('Кошелек сохранён');
       },
       error: (error: unknown) => {
@@ -498,7 +680,7 @@ export class WalletsComponent implements OnInit {
       next: () => {
         this.isCurrencySubmitting.set(false);
         this.changingCurrencyWalletId.set(null);
-        this.loadWallets();
+        this.refreshAfterMutation();
         this.successMessage.set('Валюта изменена');
       },
       error: (error: unknown) => {
@@ -518,7 +700,7 @@ export class WalletsComponent implements OnInit {
 
     this.walletsService.setPrimary(wallet.id).subscribe({
       next: () => {
-        this.loadWallets();
+        this.refreshAfterMutation();
         this.successMessage.set('Кошелек назначен основным');
       },
       error: (error: unknown) => {
@@ -550,7 +732,7 @@ export class WalletsComponent implements OnInit {
     if (pending.action === 'archive') {
       this.walletsService.archive(pending.walletId).subscribe({
         next: () => {
-          this.loadWallets();
+          this.refreshAfterMutation();
           this.successMessage.set('Кошелек архивирован');
         },
         error: (error: unknown) => {
@@ -565,7 +747,11 @@ export class WalletsComponent implements OnInit {
     } else {
       this.walletsService.remove(pending.walletId).subscribe({
         next: () => {
+          if (this.detailWalletId() === pending.walletId) {
+            this.closeDetail();
+          }
           this.loadWallets();
+          this.loadFreeFunds();
           this.successMessage.set('Кошелек удалён');
         },
         error: (error: unknown) => {
@@ -704,6 +890,47 @@ export class WalletsComponent implements OnInit {
   /** "Selected" card (ui-kit §5 "Wallet card") — the edit or change-currency form for this wallet is open. */
   protected isWalletSelected(walletId: string): boolean {
     return this.editingWallet()?.id === walletId || this.changingCurrencyWalletId() === walletId;
+  }
+
+  /** This wallet's entry of the free-funds report (its own currency); `null` when the report has none. */
+  protected walletFunds(walletId: string): WalletFreeFunds | null {
+    return this.freeFundsByWallet().get(walletId) ?? null;
+  }
+
+  protected readonly detailTitle = computed(() => {
+    const id = this.detailWalletId();
+    return (id && this.wallets().find((wallet) => wallet.id === id)?.name) || 'Кошелёк';
+  });
+
+  protected isPositiveDeficit(funds: FreeFunds): boolean {
+    return isPositiveAmount(funds.deficitAmount.amount);
+  }
+
+  protected hasDeficit(funds: WalletFreeFunds | null): boolean {
+    return !!funds && isPositiveAmount(funds.deficit.amount);
+  }
+
+  protected isNegative(value: Money): boolean {
+    return compareAmounts(value.amount, '0') < 0;
+  }
+
+  /** Summary amounts are in the primary wallet currency (the report's Money carries its currency id). */
+  protected summaryMoney(value: Money): string {
+    return formatMoney(value, this.currencyCode(value.currencyId));
+  }
+
+  protected walletTypeName(walletTypeId: string): string {
+    return this.walletTypes().find((type) => type.id === walletTypeId)?.name ?? '';
+  }
+
+  /** Wallets left out of the summary for a missing exchange rate (ADR-0004 §9), by name when known. */
+  protected excludedWalletNames(): string[] {
+    return (this.freeFunds().data?.excludedWallets ?? []).map((entry) => this.walletById(entry.walletId)?.name ?? 'кошелёк');
+  }
+
+  /** Accent line of a card: the wallet's own valid #RRGGBB colour; otherwise the theme accent. */
+  protected colorHint(color: string): string | null {
+    return color.trim() && !walletAccentColor(color) ? 'Цвет в формате #RRGGBB, например #4F46E5. Другие значения сохраняются, но не показываются.' : null;
   }
 
   protected initialBalanceError(): string | null {

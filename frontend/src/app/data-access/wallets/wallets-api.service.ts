@@ -19,6 +19,11 @@ export class WalletsApiService {
     return this.http.get<WalletPage>(`${environment.apiBaseUrl}/wallets`, { params });
   }
 
+  /** GET /wallets/{id} — one wallet, archived ones included; 404 when it does not exist (UI v2 wallet detail, R4). */
+  get(id: string): Observable<Wallet> {
+    return this.http.get<Wallet>(`${environment.apiBaseUrl}/wallets/${id}`);
+  }
+
   create(request: CreateWalletRequest): Observable<Wallet> {
     return this.http.post<Wallet>(`${environment.apiBaseUrl}/wallets`, request);
   }

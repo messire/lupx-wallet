@@ -11,6 +11,7 @@ import {
   setStatedBalance,
   test,
   chooseOption,
+  selectOperationKind,
   dateField,
   ruDate,
 } from './fixtures';
@@ -66,7 +67,7 @@ test('stating a balance adds a system correction row that follows later operatio
   const rows = page.locator('tbody tr');
 
   // +500 and −200: the operations alone give 300 at the end of day 20.
-  await createOperation(page, { walletName, typeName: 'E2E доход', amount: '500', date: day29 });
+  await createOperation(page, { walletName, typeName: 'E2E доход', amount: '500', date: day29, kind: 'Доход' });
   await createOperation(page, { walletName, typeName: 'E2E расход', amount: '200', date: day20 });
   await expect(rows).toHaveCount(2);
 
@@ -99,7 +100,7 @@ test('stating a balance adds a system correction row that follows later operatio
   await expect(incomeCorrection.locator('td.actions a')).toHaveCount(1);
 
   // +400 on day 10, then stating 600 on day 10 -> "Неизвестные траты −150" (500 − 200 + 50 + 400 = 750 → 600).
-  await createOperation(page, { walletName, typeName: 'E2E доход', amount: '400', date: day10 });
+  await createOperation(page, { walletName, typeName: 'E2E доход', amount: '400', date: day10, kind: 'Доход' });
   expect(await setStatedBalance(page, { walletName, date: day10, amount: '600' })).toBe(201);
   await expect(page.getByText(`Баланс на ${day10} указан`)).toBeVisible();
 
@@ -218,6 +219,7 @@ test('an adjustment operation offers only the signed change (Delta) and keeps wo
   await page.locator('.page-heading').getByRole('button', { name: 'Добавить операцию' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Новая операция' });
+  await selectOperationKind(dialog, 'Корректировка');
   await chooseOption(dialog, 'walletId', walletName);
   await chooseOption(dialog, 'operationTypeId', 'E2E корректировка');
 

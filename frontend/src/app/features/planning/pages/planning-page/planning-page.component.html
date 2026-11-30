@@ -146,6 +146,8 @@
                               (pointermove)="onChipPointerMove($event)"
                               (pointerup)="onChipPointerUp($event)"
                               (pointercancel)="onChipPointerCancel()"
+                              (touchmove)="onChipTouchMove($event)"
+                              (contextmenu)="onChipContextMenu($event, event)"
                               (lostpointercapture)="onChipPointerCancel()"
                               ><span class="chip__dot"></span><span class="chip__text">{{ eventTitle(event) }}</span></span
                             >

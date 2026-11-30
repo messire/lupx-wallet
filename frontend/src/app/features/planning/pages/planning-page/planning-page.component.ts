@@ -584,6 +584,23 @@ export class PlanningComponent implements OnInit {
     }
   }
 
+  /**
+   * Touch keeps native panning (no `touch-action: none`), so a swipe that starts on a chip still scrolls. Once the
+   * long press has started a drag, the touch moves are claimed here so the browser does not pan (or cancel the drag).
+   */
+  onChipTouchMove(event: TouchEvent): void {
+    if (this.drag() && event.cancelable) {
+      event.preventDefault();
+    }
+  }
+
+  /** The long press on a draggable chip starts a drag, not the system context menu. */
+  onChipContextMenu(event: MouseEvent, calendarEvent: CalendarEvent): void {
+    if (this.isDraggable(calendarEvent)) {
+      event.preventDefault();
+    }
+  }
+
   onChipPointerCancel(): void {
     this.cancelPendingDrag();
     this.drag.set(null);

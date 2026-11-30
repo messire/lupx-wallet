@@ -11,7 +11,7 @@
 .rates-status__grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
-  gap: var(--lw-space-4);
+  gap: var(--lw-space-3);
 
   p {
     margin: 0;
@@ -38,10 +38,10 @@
 }
 
 .warning {
-  margin: 0 0 var(--lw-space-4);
-  padding: var(--lw-space-3) var(--lw-space-4);
+  margin: 0 0 var(--lw-panel-gap);
+  padding: var(--lw-space-2) var(--lw-space-3);
   border: 1px solid var(--lw-warning);
-  border-radius: var(--lw-radius-compact);
+  border-radius: var(--lw-radius-control);
   color: var(--lw-warning);
   font-size: var(--lw-type-small);
 }

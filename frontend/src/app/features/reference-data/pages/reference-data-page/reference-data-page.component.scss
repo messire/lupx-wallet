@@ -10,7 +10,7 @@
 
 app-tabs {
   display: block;
-  margin-bottom: var(--lw-space-6);
+  margin-bottom: var(--lw-section-gap);
 }
 
 /* Без :not([hidden]) `display: flex` здесь перекрывал бы браузерное
@@ -20,8 +20,8 @@ app-tabs {
 .tab-panel:not([hidden]) {
   display: flex;
   flex-direction: column;
-  gap: var(--lw-space-4);
-  margin-bottom: var(--lw-space-6);
+  gap: var(--lw-panel-gap);
+  margin-bottom: var(--lw-section-gap);
 }
 
 .tab-panel:focus-visible {
@@ -61,7 +61,7 @@ app-tabs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--lw-space-5);
+  gap: 0 var(--lw-space-4);
 }
 
 .related__text {

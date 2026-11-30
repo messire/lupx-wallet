@@ -92,11 +92,11 @@
 }
 
 .basis-list {
-  max-width: 640px;
+  max-width: var(--lw-text-measure);
 }
 
 .basis-title {
-  margin: var(--lw-space-4) 0 var(--lw-space-2);
+  margin: var(--lw-space-3) 0 var(--lw-space-2);
   font-size: var(--lw-type-body);
   font-weight: 600;
 }

@@ -14,8 +14,8 @@
 .fund-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
-  gap: var(--lw-space-4);
-  margin: 0 0 var(--lw-space-4);
+  gap: var(--lw-panel-gap);
+  margin: 0 0 var(--lw-section-gap);
   padding: 0;
   list-style: none;
 }
@@ -25,9 +25,9 @@
   flex-direction: column;
   gap: var(--lw-space-2);
   min-width: 0;
-  padding: var(--lw-space-5);
+  padding: var(--lw-panel-padding);
   border: 1px solid var(--lw-surface-border);
-  border-radius: var(--lw-radius-md);
+  border-radius: var(--lw-radius-panel);
   background: var(--lw-glass);
   box-shadow: var(--lw-shadow);
   overflow-wrap: anywhere;
@@ -50,7 +50,7 @@
 
 .fund-card__title {
   margin: 0;
-  font-size: var(--lw-type-section);
+  font-size: var(--lw-type-body);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -79,7 +79,6 @@
   display: flex;
   align-items: center;
   gap: var(--lw-space-2);
-  margin-bottom: var(--lw-space-2);
   font-size: var(--lw-type-small);
 
   .meter {
@@ -98,7 +97,7 @@
   justify-content: flex-end;
   gap: var(--lw-space-2);
   margin-top: auto;
-  padding-top: var(--lw-space-3);
+  padding-top: var(--lw-panel-inner-gap);
   border-top: 1px solid var(--lw-divider);
 }
 
@@ -118,7 +117,7 @@
 }
 
 .fund-note {
-  margin: 0 0 var(--lw-space-4);
+  margin: 0 0 var(--lw-panel-gap);
 }
 
 .title-button {

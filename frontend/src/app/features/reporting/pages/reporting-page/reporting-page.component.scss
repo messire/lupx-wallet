@@ -11,7 +11,7 @@
 .total-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--lw-space-5);
+  gap: var(--lw-panel-gap);
   align-items: start;
 }
 
@@ -24,14 +24,14 @@
 }
 
 .total-amount {
-  margin: var(--lw-space-1) 0 var(--lw-space-3);
-  font-size: var(--lw-type-display);
+  margin: var(--lw-space-1) 0 var(--lw-space-2);
+  font-size: 36px;
   font-weight: 600;
   line-height: 1.15;
   overflow-wrap: anywhere;
 
   &.total-amount--secondary {
-    font-size: 32px;
+    font-size: 28px;
   }
 }
 
@@ -43,16 +43,16 @@
 .total-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--lw-space-5);
-  margin: var(--lw-space-2) 0 0;
+  gap: 0 var(--lw-space-4);
+  margin: var(--lw-space-1) 0 0;
 }
 
 .inline-form {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--lw-space-4);
-  margin-bottom: var(--lw-space-4);
+  gap: var(--lw-space-3);
+  margin-bottom: var(--lw-space-3);
 }
 
 .excluded-wallets {
@@ -74,10 +74,10 @@
   }
 
   .total-amount {
-    font-size: 32px;
+    font-size: 28px;
 
     &.total-amount--secondary {
-      font-size: 28px;
+      font-size: 24px;
     }
   }
 }

@@ -7,14 +7,14 @@
 .entity-form {
   display: flex;
   flex-direction: column;
-  gap: var(--lw-space-4);
+  gap: var(--lw-space-3);
 }
 
 .form-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--lw-space-3);
-  margin-top: var(--lw-space-2);
+  gap: var(--lw-space-2);
+  margin-top: var(--lw-space-1);
 }
 
 /* Inside a drawer/sheet the actions stay visible while the fields scroll (05 «Правила overlays» p.2). */
@@ -22,7 +22,7 @@
   position: sticky;
   bottom: calc(-1 * var(--lw-space-1));
   z-index: 1;
-  padding: var(--lw-space-3) 0 var(--lw-space-1);
+  padding: var(--lw-space-2) 0 var(--lw-space-1);
   background: var(--lw-surface);
 }
 
@@ -30,15 +30,15 @@
 .kind-segments {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--lw-space-1);
-  padding: var(--lw-space-1);
+  gap: 2px;
+  padding: 2px;
   border: 1px solid var(--lw-border);
   border-radius: var(--lw-radius-sm);
   background: var(--lw-field);
 }
 
 .kind-segments__item {
-  min-height: 40px;
+  min-height: var(--lw-control-height);
   @include touch.touch-target;
   padding: 0 var(--lw-space-2);
   border: 0;

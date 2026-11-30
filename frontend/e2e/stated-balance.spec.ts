@@ -80,7 +80,7 @@ test('stating a balance adds a system correction row that follows later operatio
   await expect(incomeCorrection).toHaveCount(1);
   await expect(incomeCorrection).toHaveClass(/is-system/);
   await expect(incomeCorrection.locator('td.date-col')).toContainText(day20);
-  await expect(incomeCorrection.locator('td.date-col app-badge', { hasText: 'Система' })).toBeVisible();
+  await expect(incomeCorrection.locator('td.status-col app-badge', { hasText: 'Система' })).toBeVisible();
   await expect(incomeCorrection.locator('td.amount-col')).toContainText('+50');
   await expect(incomeCorrection).toContainText('Баланс на конец дня: 350');
   // Inside the day the correction amount comes after the regular operation: rows are date-ordered, 29 / 20 / 20.
@@ -108,7 +108,7 @@ test('stating a balance adds a system correction row that follows later operatio
   await expect(expenseCorrection).toHaveCount(1);
   await expect(expenseCorrection.locator('td.date-col')).toContainText(day10);
   await expect(expenseCorrection.locator('td.amount-col')).toContainText('−150');
-  await expect(expenseCorrection.locator('td.date-col app-badge', { hasText: 'Система' })).toBeVisible();
+  await expect(expenseCorrection.locator('td.status-col app-badge', { hasText: 'Система' })).toBeVisible();
 
   // An expense of 100 on day 15 (between the two stated dates): day 20 is unaffected, day 10 becomes −50.
   await createOperation(page, { walletName, typeName: 'E2E расход', amount: '100', date: day15 });
@@ -239,7 +239,7 @@ test('an adjustment operation offers only the signed change (Delta) and keeps wo
 
   const row = page.locator('tbody tr', { hasText: walletName });
   await expect(row).toHaveCount(1);
-  await expect(row.locator('td').nth(4)).toHaveText('Изменение на сумму');
+  await expect(row.locator('td.type-col .row-note')).toHaveText('Изменение на сумму');
   expect(await balanceOn(page, walletId, isoDateDaysAgo(12))).toBe(70);
 
   // A stated balance on top of it: the correction row appears, the adjustment row stays editable (has "···").

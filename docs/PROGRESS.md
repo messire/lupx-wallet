@@ -1,5 +1,9 @@
 # Прогресс проекта
 
+## Релиз v0.5.0 (2026-11-30)
+
+Владелец принял UI v2 и v2.1 (этапы A и B) на staging и попросил релиз. `staging` → `master`, версия 0.5.0 (minor: новый интерфейс и поле `Fund.remaining` в API; миграций БД нет). Список изменений — `CHANGELOG.md`, раздел [0.5.0].
+
 ## UI/UX v2.1 — визуальная плотность, этап B: остальные экраны (issue #21, 2026-11-30)
 
 Этап A утверждён владельцем 2026-11-30 (PR #22 в `staging`). Ветка `claude/project-thread-yknik9` от `staging` @ `b34a80c`, PR в `staging`. Подробности и замеры: [design/v2/visual-refinement-v2.1.md](design/v2/visual-refinement-v2.1.md#этап-b--остальные-экраны).

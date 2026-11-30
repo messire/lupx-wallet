@@ -1,7 +1,10 @@
-/* UI v2 shell (docs/design/v2/01 «Навигация», 05 «Breakpoints и layout»):
-   ≥1100px  sidebar 240px, collapsible to a 72px rail (.is-collapsed);
+/* UI v2 shell (docs/design/v2/01 «Навигация», 05 «Breakpoints и layout»; geometry v2.1 — issue #21,
+   docs/design/v2/visual-refinement-v2.1.md):
+   ≥1100px  sidebar 216px, collapsible to a 72px rail (.is-collapsed);
    768–1099 rail 72px with icon + short label;
-   <768px   top bar + fixed bottom navigation with safe-area, menus open as bottom sheets. */
+   ≥768px   no separate header row: theme + «Добавить» sit in the top right corner of the workspace, on the
+            page heading row (heading rows reserve `--lw-shell-actions-space`, styles.scss);
+   <768px   top bar 56px + fixed bottom navigation with safe-area, menus open as bottom sheets. */
 
 :host {
   display: block;
@@ -51,7 +54,7 @@
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding: var(--lw-space-6) var(--lw-space-3);
+  padding: var(--lw-space-4) var(--lw-space-3);
   border-right: 1px solid var(--lw-surface-border);
   background: var(--lw-sidebar-background);
   overflow-y: auto;
@@ -62,7 +65,8 @@
   display: flex;
   align-items: center;
   gap: var(--lw-space-3);
-  margin: 0 var(--lw-space-2) var(--lw-space-10);
+  margin: 0 var(--lw-space-2) var(--lw-space-6);
+  min-height: var(--lw-heading-height);
   color: var(--lw-text);
   text-decoration: none;
 
@@ -109,8 +113,8 @@
   align-items: center;
   gap: var(--lw-space-3);
   width: 100%;
-  min-height: 46px;
-  padding: var(--lw-space-2) var(--lw-space-3);
+  min-height: max(40px, var(--lw-control-height));
+  padding: var(--lw-space-1) var(--lw-space-3);
   border: 0;
   border-radius: var(--lw-radius-sm);
   background: transparent;
@@ -186,22 +190,28 @@
 
 /* ---------- Workspace and top bar ---------- */
 .shell-workspace {
+  /* Space the heading row of a page keeps free for the header actions: measured width + a gap. */
+  --lw-shell-actions-reserve: calc(var(--lw-shell-actions-measured, 300px) + var(--lw-space-4));
+  --lw-shell-actions-space: var(--lw-shell-actions-reserve);
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
+/* ≥768px: the actions are laid over the top right corner of the workspace, centred on the page heading row
+   (`--lw-page-inset` from the top, `--lw-heading-height` high) — no near-empty header row. */
 .shell-topbar {
-  position: sticky;
-  top: 0;
+  position: absolute;
+  top: var(--lw-page-inset);
+  right: var(--lw-page-inset);
   z-index: 15;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--lw-space-3);
-  height: var(--lw-topbar-height);
-  padding: 0 var(--lw-space-8);
+  height: var(--lw-heading-height);
 }
 
 .topbar-brand {
@@ -242,7 +252,7 @@
   align-items: center;
   gap: var(--lw-space-2);
   min-height: var(--lw-control-height);
-  padding: 0 var(--lw-space-4);
+  padding: 0 var(--lw-space-3);
   border: 1px solid var(--lw-control-border);
   border-radius: var(--lw-radius-sm);
   background: var(--lw-glass-strong);
@@ -271,7 +281,6 @@
   border-color: transparent;
   background: var(--lw-primary-fill);
   color: var(--lw-on-accent);
-  font-size: var(--lw-type-body);
   font-weight: 600;
 
   app-icon {
@@ -405,10 +414,6 @@
   .collapse-toggle {
     display: none;
   }
-
-  .shell-topbar {
-    padding: 0 var(--lw-space-6);
-  }
 }
 
 /* ---------- Mobile: top bar + bottom nav ---------- */
@@ -417,11 +422,18 @@
     display: none;
   }
 
+  .shell-workspace {
+    --lw-shell-actions-reserve: 0px;
+  }
+
   .shell-topbar {
+    position: sticky;
+    top: 0;
+    right: auto;
     justify-content: space-between;
-    padding: env(safe-area-inset-top, 0px) max(var(--lw-space-4), env(safe-area-inset-right, 0px)) 0
-      max(var(--lw-space-4), env(safe-area-inset-left, 0px));
-    height: calc(var(--lw-topbar-height) - 8px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) max(var(--lw-page-inset), env(safe-area-inset-right, 0px)) 0
+      max(var(--lw-page-inset), env(safe-area-inset-left, 0px));
+    height: calc(var(--lw-topbar-height) + env(safe-area-inset-top, 0px));
     background: var(--lw-bottom-nav-background);
     border-bottom: 1px solid var(--lw-surface-border);
   }

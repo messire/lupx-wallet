@@ -9,8 +9,8 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
  * is already built into the tokens themselves (frontend/src/styles.scss) — the
  * component does not override blur/transparency separately.
  *
- * `padded` enables the card's default inner padding (28 px desktop / 22 px
- * mobile); without it the component is just a visual surface for content that
+ * `padded` enables the card's default inner padding (`--lw-panel-padding`: 16 px desktop /
+ * 12 px mobile, UI v2.1); without it the component is just a visual surface for content that
  * lays itself out (e.g. a table inside a card, avoiding double padding).
  */
 @Component({

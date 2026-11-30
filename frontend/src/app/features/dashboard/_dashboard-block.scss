@@ -7,8 +7,10 @@
 .block {
   display: flex;
   flex-direction: column;
-  gap: var(--lw-space-3);
+  gap: var(--lw-panel-inner-gap);
   min-width: 0;
+  // Fill a card stretched to its grid row, so the footer (`margin-top: auto`) sits at the bottom edge.
+  min-height: 100%;
 }
 
 .block__head {
@@ -21,9 +23,9 @@
 
 .block__title {
   margin: 0;
-  font-size: var(--lw-type-section);
+  font-size: var(--lw-type-body);
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.35;
 }
 
 .block__foot {
@@ -33,7 +35,7 @@
   justify-content: space-between;
   gap: var(--lw-space-2);
   margin-top: auto;
-  padding-top: var(--lw-space-3);
+  padding-top: var(--lw-space-2);
   border-top: 1px solid var(--lw-divider);
 }
 
@@ -57,7 +59,7 @@
 
 .metric-value {
   margin: 0;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 600;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
@@ -88,6 +90,12 @@
   color: var(--lw-accent-hover);
 }
 
+// A link inside a sentence: flows with the text instead of taking a line of its own.
+.link--inline {
+  display: inline;
+  min-height: 0;
+}
+
 .link:focus-visible,
 .metric__link:focus-visible,
 .segmented__item:focus-visible,
@@ -103,9 +111,9 @@
   align-items: flex-start;
   gap: var(--lw-space-2);
   margin: 0;
-  padding: var(--lw-space-3);
+  padding: var(--lw-space-2) var(--lw-space-3);
   border: 1px solid var(--lw-border);
-  border-radius: var(--lw-radius-compact);
+  border-radius: var(--lw-radius-control);
   color: var(--lw-text-secondary);
   font-size: var(--lw-type-small);
 }

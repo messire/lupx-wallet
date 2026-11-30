@@ -15,8 +15,9 @@
    чтобы все существующие экраны получили обе темы без правки feature-стилей; значения
    берутся из docs/design/v2/prototype/tokens.css. Тема выбирается атрибутом
    `data-theme` на <html> (ThemeService, core/theme): `indigo-glass` (по умолчанию)
-   и `premium-fintech`. Обе темы тёмные. Блок :root задаёт Indigo Glass 2.0 и общую
-   геометрию; блок [data-theme='premium-fintech'] переопределяет только цвета и эффекты. */
+   и `premium-fintech`. Обе темы тёмные. Первый блок задаёт цвета Indigo Glass 2.0, блок
+   [data-theme='premium-fintech'] переопределяет только цвета и эффекты; геометрия общая —
+   в отдельном блоке :root ниже (UI v2.1, issue #21). */
 :root,
 :root[data-theme='indigo-glass'] {
   color-scheme: dark;
@@ -62,6 +63,16 @@
   --lw-blur: 16px;
   --lw-glow: none;
 
+  /* --- Заливки общих компонентов (кнопка, бейдж, скелетон, поле) — раньше были литералами v0.3 в
+         компонентах и в Premium Fintech оставались фиолетовыми (issue #21). --- */
+  --lw-control-fill: rgba(112, 104, 174, .16);
+  --lw-control-fill-hover: rgba(156, 142, 210, .27);
+  --lw-danger-fill: rgba(84, 39, 87, .25);
+  --lw-badge-fill: rgba(115, 101, 166, .2);
+  --lw-accent-border: rgba(219, 184, 248, .48);
+  --lw-skeleton: rgba(188, 169, 229, .25);
+  --lw-field-shadow: inset 0 2px 8px rgba(13, 17, 53, .12);
+
   /* --- Финансовые и графические роли --- */
   --lw-free: #8fddc3;
   --lw-reserve: #9a8ad5;
@@ -70,7 +81,12 @@
   --lw-chart-grid: rgba(209, 199, 255, .12);
   --lw-chart-negative: rgba(255, 192, 206, .18);
   --lw-hero-amount: var(--lw-free);
+}
 
+/* Геометрия, типографика и движение — общие для обеих тем (одна геометрия для Indigo Glass 2.0 и
+   Premium Fintech, issue #21 / docs/design/v2/visual-refinement-v2.1.md). Отдельный блок `:root` без
+   [data-theme]: брейкпоинты ниже переопределяют семантические токены той же специфичностью. */
+:root {
   /* --- Типографика --- */
   --lw-font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --lw-type-display: 40px;
@@ -80,7 +96,7 @@
   --lw-type-small: 13px;
   --lw-type-badge: 12px;
 
-  /* --- Геометрия и эффекты (04: отступы 4…48, радиусы 8/12/16/20) --- */
+  /* --- Шкала отступов и радиусов (04: отступы 4…48, радиусы 8/12/16/20) — не меняется в v2.1 --- */
   --lw-space-1: 4px;
   --lw-space-2: 8px;
   --lw-space-3: 12px;
@@ -93,17 +109,54 @@
   --lw-space-16: 64px;
   --lw-radius-sm: 8px;
   --lw-radius-compact: 12px;
-  --lw-radius-md: 16px;
   --lw-radius-lg: 20px;
-  --lw-control-height: 44px;
-  --lw-row-height: 52px;
-  --lw-sidebar-width: 240px;
+
+  /* --- Семантическая геометрия v2.1 (visual-refinement-v2.1.md «Токены»). Desktop-значения;
+         tablet/mobile и сенсорный ввод — в media-блоках ниже. --- */
+  --lw-page-inset: 20px;          /* поля рабочей области страницы */
+  --lw-panel-padding: 16px;       /* внутренний отступ карточки/панели */
+  --lw-panel-gap: 12px;           /* расстояние между карточками */
+  --lw-panel-inner-gap: 8px;      /* расстояние между элементами внутри карточки */
+  --lw-section-gap: 16px;         /* расстояние между крупными секциями страницы */
+  --lw-heading-height: 40px;      /* строка заголовка страницы (выравнивается с глобальными действиями) */
+  --lw-radius-panel: 12px;
+  --lw-radius-control: 8px;
+  --lw-radius-md: var(--lw-radius-panel);
+  --lw-control-height: 36px;      /* кнопка, пункт меню, вкладка (сенсорный ввод — 44) */
+  --lw-field-height: 36px;        /* поле ввода, select — по высоте кнопки в одной строке (сенсорный ввод — 44) */
+  --lw-row-height: 44px;          /* строка данных / таблицы */
+  --lw-sidebar-width: 216px;
   --lw-rail-width: 72px;
-  --lw-topbar-height: 64px;
+  --lw-topbar-height: 52px;
   --lw-bottom-nav-height: 64px;
-  --lw-content-width: 1440px;
+  /* Ширину ограничивают длинный текст и формы (`--lw-text-measure`, `.form-card`), а не рабочая область. */
+  --lw-content-width: none;
+  --lw-text-measure: 72ch;
+
   --lw-motion-fast: 140ms;
   --lw-motion-overlay: 180ms;
+}
+
+@media (max-width: 1099px) {
+  :root {
+    --lw-page-inset: 16px;
+  }
+}
+
+@media (max-width: 767px) {
+  :root {
+    --lw-page-inset: 12px;
+    --lw-panel-padding: 12px;
+    --lw-topbar-height: 56px;
+  }
+}
+
+/* Сенсорный ввод и узкий экран: интерактивные зоны не меньше 44×44 (04, WCAG 2.5.5). */
+@media (pointer: coarse), (max-width: 767px) {
+  :root {
+    --lw-control-height: 44px;
+    --lw-field-height: 44px;
+  }
 }
 
 /* Premium Fintech: глубокий сине-графитовый фон, матовые панели без blur, мятный акцент. */
@@ -144,6 +197,13 @@
   --lw-shadow: 0 8px 24px rgba(0, 0, 0, .09);
   --lw-popover-shadow: 0 16px 40px rgba(0, 0, 0, .45);
   --lw-blur: 0px;
+  --lw-control-fill: rgba(147, 169, 189, .08);
+  --lw-control-fill-hover: rgba(147, 169, 189, .16);
+  --lw-danger-fill: rgba(255, 179, 187, .08);
+  --lw-badge-fill: rgba(147, 169, 189, .12);
+  --lw-accent-border: rgba(156, 225, 205, .4);
+  --lw-skeleton: rgba(147, 169, 189, .18);
+  --lw-field-shadow: none;
   --lw-free: #8edbc8;
   --lw-reserve: #8499b9;
   --lw-chart: #8edbc8;
@@ -178,32 +238,33 @@ body {
   color: var(--lw-text);
 }
 
-/* Общий page-shell (ui-kit §4 «Компоновка и адаптация») — единственное
-   определение вместо повторения в каждом экране. Desktop ≥1100px: контент до
-   --lw-content-width (1280px), внешние поля 32px; tablet 768–1099px: поля
-   24px; mobile <768px: поля 16px. Экраны используют `class="page"` и обычный
-   `<h1>` внутри. */
+/* Общий page-shell — единственное определение вместо повторения в каждом экране. UI v2.1 (issue #21):
+   рабочая область занимает доступную ширину (`--lw-content-width: none`), поля — `--lw-page-inset`
+   (20 / 16 / 12 px). Ширину ограничивают длинный текст и формы, а не страница. */
 .page {
   max-width: var(--lw-content-width);
-  margin: 0 auto;
-  padding: var(--lw-space-8);
+  padding: var(--lw-page-inset);
 }
 
-@media (max-width: 1099px) {
-  .page {
-    padding: var(--lw-space-8) var(--lw-space-6);
-  }
+/* Первая строка страницы — заголовок — стоит в одной строке с глобальными действиями шапки (тема,
+   «Добавить»), которые на ≥768px наложены в правый верхний угол рабочей области (shell). Строка
+   заголовка резервирует справа их ширину (`--lw-shell-actions-space` задаёт shell по фактическому
+   размеру) и имеет высоту `--lw-heading-height`, чтобы заголовок и кнопки стояли на одной оси. */
+.page > h1,
+.page-heading,
+.screen-header {
+  min-height: var(--lw-heading-height);
+  padding-inline-end: var(--lw-shell-actions-space, 0px);
 }
 
-@media (max-width: 767px) {
-  .page {
-    padding: var(--lw-space-6) var(--lw-space-4);
-  }
+.page > h1 {
+  display: flex;
+  align-items: center;
 }
 
 .page > h1,
 .page-heading > h1 {
-  margin: 0 0 var(--lw-space-6);
+  margin: 0 0 var(--lw-section-gap);
   font-size: var(--lw-type-page);
   font-weight: 400;
   color: var(--lw-text);
@@ -218,10 +279,11 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: var(--lw-space-4);
-  margin-bottom: var(--lw-space-6);
+  margin-bottom: var(--lw-section-gap);
 
   > h1 {
     margin: 0;
+    padding-inline-end: 0;
   }
 }
 
@@ -244,7 +306,7 @@ body {
 
 .page-toast {
   display: block;
-  margin: 0 0 var(--lw-space-6);
+  margin: 0 0 var(--lw-section-gap);
 }
 
 /* Общий стиль таблицы (ui-kit §5 «Таблица / строка списка») — единственное
@@ -629,12 +691,12 @@ input[type='number'].app-field__input {
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
-  gap: var(--lw-space-4);
-  margin-bottom: var(--lw-space-6);
+  gap: var(--lw-panel-gap);
+  margin-bottom: var(--lw-section-gap);
 }
 
 .summary-tile {
-  padding: var(--lw-space-4) var(--lw-space-6);
+  padding: var(--lw-panel-padding);
   border: 1px solid var(--lw-surface-border);
   border-radius: var(--lw-radius-md);
   background: var(--lw-glass);
@@ -680,7 +742,7 @@ input[type='number'].app-field__input {
 /* Вкладки экрана под заголовком страницы (как в «Справочниках»). */
 .page > app-tabs {
   display: block;
-  margin-bottom: var(--lw-space-6);
+  margin-bottom: var(--lw-section-gap);
 }
 
 /* Полоса прогресса (фонд): рядом всегда текстовое значение — не только цвет. */
@@ -748,8 +810,8 @@ input[type='number'].app-field__input {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--lw-space-4);
-  margin-bottom: var(--lw-space-6);
+  gap: var(--lw-space-3);
+  margin-bottom: var(--lw-section-gap);
 }
 
 .toolbar__field {

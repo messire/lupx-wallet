@@ -51,7 +51,7 @@
     </div>
   </aside>
 
-  <div class="shell-workspace">
+  <div class="shell-workspace" [style.--lw-shell-actions-measured]="actionsWidth() + 'px'">
     <header class="shell-topbar">
       <a class="topbar-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
         <app-icon name="logo" [size]="24" />

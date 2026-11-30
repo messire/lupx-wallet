@@ -26,8 +26,8 @@ import { meterWidth, percentOf } from '@shared/money/percent';
 
 /** Wallets shown in D06 before the "Все" link. */
 const WALLET_ROWS = 4;
-/** Upcoming payments listed in D04. */
-const PAYMENT_ROWS = 4;
+/** Upcoming payments listed in D04 (3 keep the block level with D01 on desktop, UI v2.1). */
+const PAYMENT_ROWS = 3;
 /** Budget categories listed in D07. */
 const BUDGET_CATEGORY_ROWS = 3;
 
@@ -103,6 +103,19 @@ export class DashboardComponent implements OnInit {
   protected readonly retryFunds = () => this.facade.funds.load();
   protected readonly retryRecent = () => this.facade.recent.load();
 
+  // --- Page states (UI v2.1, docs/design/v2/visual-refinement-v2.1.md «Dashboard») ---
+
+  /**
+   * No primary wallet: the reporting endpoints answer 404. D01 shows the only onboarding message; the blocks that
+   * depend on the primary wallet (D02–D05) are left out instead of repeating it, the independent ones stay.
+   */
+  readonly noPrimary = computed(() => this.facade.freeFunds.value().status === 'no-primary');
+
+  /** D02 is a block only when it has warnings or the check is incomplete; «no warnings» is a status in the header. */
+  readonly showRisks = computed(() => !this.noPrimary() && (this.facade.risks().length > 0 || this.facade.risksStatus() === 'partial'));
+
+  readonly hasDangerRisk = computed(() => this.facade.risks().some((risk) => risk.tone === 'danger'));
+
   // --- D04 ---
   readonly paymentRows = computed<PaymentRow[]>(() => {
     const upcoming = this.facade.upcoming.value().data;
@@ -132,6 +145,23 @@ export class DashboardComponent implements OnInit {
   });
 
   readonly visibleWalletRows = computed(() => this.walletRows().slice(0, WALLET_ROWS));
+
+  /** Without a primary wallet: active wallets with their own balances from the wallets list. */
+  readonly lookupWalletRows = computed(() =>
+    this.facade
+      .wallets()
+      .slice(0, WALLET_ROWS)
+      .map((wallet) => ({
+        id: wallet.id,
+        name: wallet.name,
+        currencyCode: this.facade.currencyCode(wallet.currencyId),
+        balance: this.money(wallet.currentBalance),
+        negative: isNegative(wallet.currentBalance.amount),
+      })),
+  );
+
+  /** D06 takes its content height instead of the row height when it lists one or two wallets. */
+  readonly walletsFit = computed(() => (this.noPrimary() ? this.lookupWalletRows().length : this.walletRows().length) <= 2);
 
   // --- D07 ---
   readonly budgetView = computed(() => {

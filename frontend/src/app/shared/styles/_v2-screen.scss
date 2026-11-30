@@ -25,7 +25,7 @@
     align-items: flex-end;
     justify-content: space-between;
     gap: var(--lw-space-4);
-    margin-bottom: var(--lw-space-6);
+    margin-bottom: var(--lw-section-gap);
   }
 
   .screen-header__text {
@@ -62,8 +62,8 @@
   .metrics {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-    gap: var(--lw-space-4);
-    margin: 0 0 var(--lw-space-6);
+    gap: var(--lw-panel-gap);
+    margin: 0 0 var(--lw-section-gap);
   }
 
   .metric {
@@ -71,7 +71,7 @@
     flex-direction: column;
     gap: var(--lw-space-1);
     min-width: 0;
-    padding: var(--lw-space-4) var(--lw-space-5);
+    padding: var(--lw-panel-padding);
     border: 1px solid var(--lw-surface-border);
     border-radius: var(--lw-radius-md);
     background: var(--lw-glass);
@@ -139,8 +139,8 @@
 @mixin panels {
   .panel {
     min-width: 0;
-    margin-bottom: var(--lw-space-6);
-    padding: var(--lw-space-5);
+    margin-bottom: var(--lw-section-gap);
+    padding: var(--lw-panel-padding);
     border: 1px solid var(--lw-surface-border);
     border-radius: var(--lw-radius-md);
     background: var(--lw-glass-strong);
@@ -162,7 +162,7 @@
 
   .panel--flush > .panel__head {
     margin: 0;
-    padding: var(--lw-space-4) var(--lw-space-5);
+    padding: var(--lw-space-3) var(--lw-panel-padding);
     border-bottom: 1px solid var(--lw-divider);
   }
 
@@ -181,7 +181,7 @@
 
   .panel__foot {
     margin: 0;
-    padding: var(--lw-space-3) var(--lw-space-5);
+    padding: var(--lw-space-3) var(--lw-panel-padding);
     border-top: 1px solid var(--lw-divider);
     color: var(--lw-text-secondary);
     font-size: var(--lw-type-small);
@@ -200,7 +200,7 @@
   }
 
   .segmented__item {
-    min-height: 40px;
+    min-height: var(--lw-control-height);
     @include touch.touch-target;
     padding: 0 var(--lw-space-4);
     border: 0;

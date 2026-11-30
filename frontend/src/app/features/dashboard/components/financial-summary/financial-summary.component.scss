@@ -6,12 +6,17 @@
   container-type: inline-size;
 }
 
+// Fill the grid cell like the other dashboard cards (the card is one level deeper here).
+:host > app-card {
+  display: grid;
+}
+
 // ---------------------------------------------------------------- D01 hero
 
 .hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--lw-space-5);
+  gap: var(--lw-space-4);
 }
 
 .hero__amount {
@@ -54,7 +59,8 @@
 
   .hero__side {
     grid-template-columns: minmax(0, 1fr);
-    padding-left: var(--lw-space-6);
+    gap: var(--lw-space-3);
+    padding-left: var(--lw-space-4);
     border-left: 1px solid var(--lw-divider);
   }
 
@@ -113,18 +119,64 @@
 
 .onboarding {
   display: flex;
-  gap: var(--lw-space-3);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-3) var(--lw-space-4);
+}
+
+.onboarding__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--lw-radius-compact);
+  background: var(--lw-accent-soft);
   color: var(--lw-accent);
+}
+
+.onboarding__body {
+  flex: 1 1 280px;
+  min-width: 0;
 }
 
 .onboarding__title {
   margin: 0;
   color: var(--lw-text);
-  font-size: var(--lw-type-section);
+  font-size: var(--lw-type-body);
   font-weight: 600;
 }
 
 .onboarding__text {
-  margin: var(--lw-space-1) 0 var(--lw-space-2);
+  max-width: var(--lw-text-measure);
+  margin: 2px 0 0;
   color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+  line-height: 1.45;
+}
+
+// The page's single call to action without a primary wallet: a primary button, not a quiet link.
+.onboarding__cta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--lw-space-1);
+  min-height: var(--lw-control-height);
+  padding: 0 var(--lw-space-4);
+  border-radius: var(--lw-radius-control);
+  background: var(--lw-primary-fill);
+  color: var(--lw-on-accent);
+  font-size: var(--lw-type-small);
+  font-weight: 600;
+  text-decoration: none;
+
+  &:hover {
+    background: var(--lw-primary-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
 }

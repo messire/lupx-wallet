@@ -7,7 +7,7 @@
   isolation: isolate;
   min-width: 0;
   border: 1px solid var(--lw-surface-border);
-  border-radius: var(--lw-radius-md);
+  border-radius: var(--lw-radius-panel);
   background: var(--lw-glass);
   backdrop-filter: blur(var(--lw-blur));
   box-shadow: var(--lw-shadow);
@@ -24,11 +24,5 @@
 }
 
 .app-card--padded {
-  padding: 28px;
-}
-
-@media (max-width: 767px) {
-  .app-card--padded {
-    padding: 22px;
-  }
+  padding: var(--lw-panel-padding);
 }

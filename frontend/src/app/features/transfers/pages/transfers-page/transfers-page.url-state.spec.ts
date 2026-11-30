@@ -89,6 +89,21 @@ describe('TransfersComponent — URL state and prefill', () => {
     httpMock.expectNone((r) => r.url === `${environment.apiBaseUrl}/transfers`);
   });
 
+  it('a URL filter change cancels a pending «Загрузить ещё», so the old page is not appended', () => {
+    const { fixture, params } = create({ walletId: 'w-1' });
+    const component = fixture.componentInstance;
+    component.nextCursor.set('cursor-2');
+
+    component.loadMore();
+    const more = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/transfers` && r.params.get('cursor') === 'cursor-2');
+    params.next(convertToParamMap({}));
+    const reload = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/transfers` && !r.params.has('cursor'));
+
+    expect(more.cancelled).toBe(true);
+    reload.flush({ data: [transfer('b', '2026-09-02')], ...emptyPage });
+    expect(component.transfers().map((item) => item.id)).toEqual(['b']);
+  });
+
   it('writes the applied wallet filter into the URL', () => {
     const { fixture, navigate } = create({});
     fixture.componentInstance.filterForm.patchValue({ walletId: 'w-2' });

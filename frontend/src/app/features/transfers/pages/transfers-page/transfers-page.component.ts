@@ -117,7 +117,7 @@ export class TransfersComponent implements OnInit {
   private readonly appliedWalletId = signal<string | null>(null);
   /** The first URL emission always loads, even with no filter in it. */
   private filterInitialized = false;
-  /** The in-flight list request: a newer filter load cancels it, so a late response can't overwrite the list. */
+  /** The in-flight list request (first page or «Загрузить ещё»): a newer filter load cancels it, so a late response can't overwrite the list. */
   private transfersRequest?: Subscription;
 
   /** Ids of rows that start a new date — the mobile list groups rows by date under a date heading. */
@@ -236,7 +236,8 @@ export class TransfersComponent implements OnInit {
 
     this.isLoading.set(true);
     // The next page continues the applied filter, not an unapplied draft of the filter form.
-    this.transfersService.list({ walletId: this.appliedWalletId() ?? undefined, cursor }).subscribe({
+    // Shares the list request slot: a filter load started meanwhile cancels this page, so it can't append to the new list.
+    this.transfersRequest = this.transfersService.list({ walletId: this.appliedWalletId() ?? undefined, cursor }).subscribe({
       next: (page) => {
         const result = appendPage(this.transfers(), page);
         this.transfers.set(result.items);

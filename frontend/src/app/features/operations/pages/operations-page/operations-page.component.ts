@@ -144,7 +144,7 @@ export class OperationsComponent implements OnInit {
   private readonly appliedFilters = signal({ walletId: '', operationTypeId: '', dateFrom: '', dateTo: '' });
   /** The first URL emission always loads, even with no filters in it. */
   private filtersInitialized = false;
-  /** The in-flight list request: a newer filter load cancels it, so a late response can't overwrite the list. */
+  /** The in-flight list request (first page or «Загрузить ещё»): a newer filter load cancels it, so a late response can't overwrite the list. */
   private operationsRequest?: Subscription;
   /** Mobile only: the filter panel is collapsed behind a toggle (05 «Фильтры и периоды»); desktop always shows it. */
   readonly filtersExpanded = signal(false);
@@ -345,7 +345,8 @@ export class OperationsComponent implements OnInit {
     this.isLoading.set(true);
     // The next page continues the applied filters, not an unapplied draft of the filter form.
     const filters = this.appliedFilters();
-    this.operationsService
+    // Shares the list request slot: a filter load started meanwhile cancels this page, so it can't append to the new list.
+    this.operationsRequest = this.operationsService
       .list({
         walletId: filters.walletId || undefined,
         operationTypeId: filters.operationTypeId || undefined,

@@ -173,6 +173,22 @@ describe('OperationsComponent — URL state and prefill', () => {
     expect(component.operations().map((item) => item.id)).toEqual(['b']);
   });
 
+  it('a URL filter change cancels a pending «Загрузить ещё», so the old page is not appended', () => {
+    setup({ walletId: 'wallet-1' });
+    const { fixture } = create();
+    const component = fixture.componentInstance;
+    component.nextCursor.set('cursor-2');
+
+    component.loadMore();
+    const more = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.params.get('cursor') === 'cursor-2');
+    params.next(convertToParamMap({}));
+    const reload = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && !r.params.has('cursor'));
+
+    expect(more.cancelled).toBe(true);
+    reload.flush({ data: [operation('b', '2026-09-02')], ...emptyPage });
+    expect(component.operations().map((item) => item.id)).toEqual(['b']);
+  });
+
   it('?create=operation&kind=Income&walletId= opens the form with the wallet and the «Доход» segment', () => {
     setup({ create: 'operation', kind: 'Income', walletId: 'wallet-1' });
     const { fixture, navigate } = create();

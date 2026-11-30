@@ -3034,11 +3034,16 @@ components:
         Правило повторения. День недели/месяца/года берется из startDate; для Monthly при
         отсутствии числа в месяце — последний день месяца (31 янв → 28/29 фев → 31 мар), для
         Yearly 29 февраля в невисокосный год — 28 февраля. until и count взаимоисключающие.
+        Для Monthly можно задать dayOfMonth (ADR-0010 §6): тогда каждое наступление приходится на это
+        число, а при его отсутствии в месяце — на последний день (31 = последний день каждого месяца:
+        30 ноя → 31 дек → 28 фев). startDate обязан приходиться на это число (с той же поправкой),
+        иначе 400.
       properties:
         frequency: { type: string, enum: [Daily, Weekly, Monthly, Yearly] }
         interval: { type: integer, minimum: 1, maximum: 1000, default: 1 }
         until: { type: [string, "null"], format: date, description: "Последняя возможная дата наступления (включительно)." }
         count: { type: [integer, "null"], minimum: 1, description: "Всего наступлений, включая первое." }
+        dayOfMonth: { type: [integer, "null"], minimum: 1, maximum: 31, description: "Только для Monthly: число месяца; null — число из startDate." }
     PlannedTransactionWriteRequest:
       type: object
       required: [operationTypeId, amount, currencyId, startDate]

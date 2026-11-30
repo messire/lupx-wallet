@@ -319,12 +319,14 @@ CREATE TABLE planning.planned_transactions (
     recurrence_interval   integer,                -- N >= 1; задан вместе с частотой
     recurrence_until      date,                   -- окончание «до даты» (включительно)
     recurrence_count      integer,                -- окончание «после K повторов» (K >= 1, первое наступление входит)
+    recurrence_day_of_month integer,              -- только Monthly: число месяца 1–31 (нет в месяце — последний день); NULL — число из start_date (ADR-0010 §6)
     status                varchar(16)  NOT NULL,  -- 'Active' | 'Finished'
     created_at            timestamptz  NOT NULL,
     updated_at            timestamptz  NOT NULL,
     finished_at           timestamptz
     -- ck_planned_transactions_recurrence_*: частота и интервал задаются вместе; until и count
-    -- взаимоисключающие и без частоты не задаются; interval и count >= 1.
+    -- взаимоисключающие и без частоты не задаются; interval и count >= 1;
+    -- day_of_month задаётся только при частоте 'Monthly', от 1 до 31.
 );
 CREATE INDEX ix_planned_transactions_created        ON planning.planned_transactions (created_at, id);
 CREATE INDEX ix_planned_transactions_wallet         ON planning.planned_transactions (wallet_id) WHERE wallet_id IS NOT NULL;

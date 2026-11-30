@@ -4,7 +4,8 @@ namespace LupexWallet.Planning.Domain;
 /// Pure expansion of a schedule into original occurrence dates (ADR-0010 §6: occurrences are computed,
 /// never stored). The n-th occurrence is always derived from the first date, not from the previous one,
 /// so a clamped month end does not drift: 31 Jan monthly → 29 Feb (leap year) → 31 Mar → 30 Apr.
-/// Yearly on 29 Feb falls on 28 Feb in common years.
+/// Yearly on 29 Feb falls on 28 Feb in common years. A Monthly rule with DayOfMonth (ADR-0010 §6) places
+/// every occurrence on that day, clamped per month: day 31 from 30 Nov → 31 Dec → 28/29 Feb → 31 Mar.
 /// </summary>
 public static class OccurrenceSchedule
 {
@@ -65,6 +66,7 @@ public static class OccurrenceSchedule
                 RecurrenceFrequency.Daily => startDate.AddDays(checked((int)step)),
                 RecurrenceFrequency.Weekly => startDate.AddDays(checked((int)(step * 7))),
                 // DateOnly.AddMonths/AddYears clamp a missing day to the last day of the month.
+                RecurrenceFrequency.Monthly when rule.DayOfMonth is { } day => MonthlyOnDay(startDate, checked((int)step), day),
                 RecurrenceFrequency.Monthly => startDate.AddMonths(checked((int)step)),
                 RecurrenceFrequency.Yearly => startDate.AddYears(checked((int)step)),
                 _ => throw new ArgumentOutOfRangeException(nameof(rule)),
@@ -94,6 +96,12 @@ public static class OccurrenceSchedule
         };
 
         return Math.Max(0, candidate);
+    }
+
+    private static DateOnly MonthlyOnDay(DateOnly startDate, int months, int dayOfMonth)
+    {
+        var month = new DateOnly(startDate.Year, startDate.Month, 1).AddMonths(months);
+        return RecurrenceRule.DayInMonth(month.Year, month.Month, dayOfMonth);
     }
 
     private static long MonthsBetween(DateOnly a, DateOnly b) => (b.Year - a.Year) * 12L + (b.Month - a.Month);

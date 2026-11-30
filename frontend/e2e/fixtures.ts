@@ -252,6 +252,7 @@ export async function chooseOption(target: Locator, controlNameOrLabel: string, 
   const optionLabel = label ?? controlNameOrLabel;
   await expect(trigger).toBeEnabled();
   await trigger.click();
+  // The selected row's check mark is decorative (excluded from the accessible name), so a preset value matches too.
   await trigger.page().getByRole('option', { name: optionLabel, exact: true }).click();
   await expect(trigger).toHaveText(optionLabel);
 }

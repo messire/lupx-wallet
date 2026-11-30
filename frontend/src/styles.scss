@@ -467,7 +467,7 @@ body {
 
   /* Выбранный вариант отмечен галочкой, а не только цветом (ui-kit §5). */
   &[aria-selected='true']::after {
-    content: '✓';
+    content: '✓' / ''; // decorative: aria-selected already conveys the state, keep it out of the accessible name
     margin-left: auto;
     color: var(--lw-accent);
   }

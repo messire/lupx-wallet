@@ -1,0 +1,13 @@
+// Touch targets (docs/design/v2/04-design-system.md: «touch target минимум 44×44 px»). Compact controls (32–40 px)
+// keep their desktop size for a fine pointer (≥ 24 px, WCAG 2.5.8) and grow to the control height (44 px) on touch
+// screens and narrow viewports. Sass mixin only, no global CSS.
+
+@mixin touch-target($display: null) {
+  @media (pointer: coarse), (max-width: 767px) {
+    min-height: var(--lw-control-height);
+    @if $display {
+      display: $display;
+      align-items: center;
+    }
+  }
+}

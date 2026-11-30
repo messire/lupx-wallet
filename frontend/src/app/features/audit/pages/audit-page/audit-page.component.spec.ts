@@ -1,6 +1,6 @@
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { ActivatedRoute, provideRouter, convertToParamMap } from '@angular/router';
 import { ReplaySubject } from 'rxjs';
 import { environment } from '../../../../../environments/environment';
 import { AuditComponent } from './audit-page.component';
@@ -15,7 +15,7 @@ describe('AuditComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [AuditComponent, HttpClientTestingModule],
-      providers: [{ provide: ActivatedRoute, useValue: { queryParamMap: queryParamMap$.asObservable() } }],
+      providers: [provideRouter([]), { provide: ActivatedRoute, useValue: { queryParamMap: queryParamMap$.asObservable() } }],
     }).compileComponents();
 
     httpMock = TestBed.inject(HttpTestingController);
@@ -69,6 +69,23 @@ describe('AuditComponent', () => {
     expect(compiled.querySelector('.changes')?.textContent).toContain('Old');
     expect(compiled.querySelector('.changes')?.textContent).toContain('New');
     expect(compiled.textContent).toContain('Пользователь');
+    // User-facing labels, the entity link and the searched entity (not a since-edited form) for «Загрузить ещё».
+    expect(compiled.textContent).toContain('Изменение');
+    expect(compiled.querySelector('.panel__title')?.textContent).toContain('Кошелёк');
+    expect(compiled.querySelector('a.text-link')?.getAttribute('href')).toBe('/wallets?wallet=wallet-1');
+    expect(compiled.querySelector('time')?.getAttribute('datetime')).toBe('2026-01-01T10:00:00Z');
+
+    component.form.setValue({ entityType: 'Fund', entityId: 'other' });
+    component.loadMore();
+    httpMock
+      .expectOne(
+        (r) =>
+          r.url === `${environment.apiBaseUrl}/audit-entries` &&
+          r.params.get('entityType') === 'Wallet' &&
+          r.params.get('entityId') === 'wallet-1' &&
+          r.params.get('cursor') === 'cursor-1',
+      )
+      .flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
   });
 
   it('shows an explicit empty state (not an error) when history is empty', () => {

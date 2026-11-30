@@ -10,90 +10,159 @@
   box-sizing: border-box;
 }
 
-/* Дизайн-токены приложения — источник: UI kit v0.3 (docs/design/tokens.css, docs/design/ui-kit.md),
-   уточнение v0.2 (ADR-0009): та же палитра и компоновка, спокойные поверхности вместо
-   декоративного свечения — --lw-glow: none, ослаблены border-light/shadow/panel-reflection,
-   добавлены --lw-surface-border (тихий контур панели) и --lw-divider (разделитель строк).
-   Значения --lw-* перенесены из UI kit без изменений и остаются единственным источником
-   цвета/радиуса — временный alias-слой --color-* и --radius-* выведен из употребления
-   ещё на этапе v0.2 (ADR-0009). */
-:root {
+/* Дизайн-токены приложения — единственный production-источник CSS custom properties
+   (docs/design/v2/04-design-system.md). Имена --lw-* сохранены с UI kit v0.3 (ADR-0009),
+   чтобы все существующие экраны получили обе темы без правки feature-стилей; значения
+   берутся из docs/design/v2/prototype/tokens.css. Тема выбирается атрибутом
+   `data-theme` на <html> (ThemeService, core/theme): `indigo-glass` (по умолчанию)
+   и `premium-fintech`. Обе темы тёмные. Блок :root задаёт Indigo Glass 2.0 и общую
+   геометрию; блок [data-theme='premium-fintech'] переопределяет только цвета и эффекты. */
+:root,
+:root[data-theme='indigo-glass'] {
   color-scheme: dark;
 
-  /* --- UI kit v0.3: палитра --- */
-  --lw-bg: #171b49;
-  --lw-surface: #242951;
-  --lw-surface-raised: #343966;
-  --lw-glass: rgba(29, 34, 79, .56);
-  --lw-glass-strong: rgba(25, 30, 69, .86);
-  --lw-field: rgba(17, 22, 60, .58);
-  --lw-text: #f5f1ff;
-  --lw-text-secondary: #e0dbf4;
-  --lw-text-muted: #c6c2e1;
+  /* --- Палитра: Indigo Glass 2.0 --- */
+  --lw-bg: #1c2147;
+  --lw-surface: #292e50;
+  --lw-surface-raised: #3a416c;
+  --lw-glass: rgba(41, 47, 86, .75);
+  --lw-glass-strong: rgba(36, 41, 76, .94);
+  --lw-field: rgba(20, 24, 56, .6);
+  --lw-text: #f5f2ff;
+  --lw-text-secondary: #dcd8f2;
+  --lw-text-muted: #c1c4e2;
   --lw-accent: #d3c6ff;
   --lw-accent-hover: #e5dcff;
   --lw-accent-pressed: #bdaafa;
-  --lw-on-accent: #292344;
-  --lw-accent-secondary: #edbee8;
-  --lw-success: #b3ead6;
-  --lw-warning: #f3d9aa;
-  --lw-danger: #ffc2d6;
-  --lw-border: rgba(207, 199, 255, .24);
-  --lw-border-light: rgba(240, 212, 255, .12);
-  --lw-surface-border: rgba(207, 199, 255, .07);
-  --lw-divider: rgba(207, 199, 255, .12);
-  --lw-control-border: #b0a6d6;
-  --lw-accent-soft: rgba(195, 174, 255, .14);
+  --lw-on-accent: #241d42;
+  --lw-accent-secondary: #edc6ec;
+  --lw-success: #a5ead2;
+  --lw-warning: #f6d398;
+  --lw-danger: #ffc0ce;
+  --lw-positive: var(--lw-success);
+  --lw-negative: var(--lw-danger);
+  --lw-focus: #ded3ff;
+  --lw-border: rgba(209, 199, 255, .2);
+  --lw-border-light: rgba(240, 212, 255, .1);
+  --lw-surface-border: rgba(209, 199, 255, .1);
+  --lw-divider: rgba(209, 199, 255, .12);
+  --lw-control-border: #8887b8;
+  --lw-accent-soft: rgba(188, 176, 255, .14);
   --lw-disabled-bg: #36375e;
   --lw-disabled-text: #b2abc9;
-  --lw-overlay: rgba(15, 17, 49, .72);
-  --lw-primary-fill: linear-gradient(110deg, #d3c6ff, #edbee8);
-  --lw-primary-hover: linear-gradient(110deg, #e5dcff, #f4d7f1);
-  --lw-panel-reflection: linear-gradient(125deg, rgba(231, 214, 255, .045), rgba(175, 183, 255, .015) 45%, rgba(240, 171, 229, .02));
-  --lw-workspace-background: radial-gradient(ellipse at 14% 8%, rgba(126, 132, 222, .50), transparent 58%), radial-gradient(ellipse at 18% 55%, rgba(113, 97, 174, .18), transparent 56%), linear-gradient(120deg, #303b83, #20295e 58%, #171b49);
-  --lw-sidebar-background: rgba(23, 27, 73, .38);
+  --lw-overlay: rgba(20, 24, 48, .72);
+  --lw-primary-fill: linear-gradient(115deg, #d3c6ff, #edc6ec);
+  --lw-primary-hover: linear-gradient(115deg, #e5dcff, #f4d7f1);
+  --lw-panel-reflection: linear-gradient(125deg, rgba(231, 214, 255, .04), rgba(175, 183, 255, .012) 45%, rgba(240, 171, 229, .016));
+  --lw-workspace-background: radial-gradient(ellipse at 19% 0%, #414b91 0%, transparent 52%), linear-gradient(135deg, #222956, #191d40 80%);
+  --lw-sidebar-background: rgba(27, 33, 71, .91);
+  --lw-bottom-nav-background: rgba(27, 33, 71, .96);
+  --lw-shadow: 0 8px 30px rgba(16, 20, 45, .13), inset 0 1px 0 var(--lw-border-light);
+  --lw-popover-shadow: 0 16px 40px rgba(9, 11, 40, .45);
+  --lw-blur: 16px;
+  --lw-glow: none;
+
+  /* --- Финансовые и графические роли --- */
+  --lw-free: #8fddc3;
+  --lw-reserve: #9a8ad5;
+  --lw-chart: #c4b2ff;
+  --lw-chart-fill: rgba(169, 153, 247, .18);
+  --lw-chart-grid: rgba(209, 199, 255, .12);
+  --lw-chart-negative: rgba(255, 192, 206, .18);
+  --lw-hero-amount: var(--lw-free);
 
   /* --- Типографика --- */
-  --lw-font: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --lw-font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --lw-type-display: 40px;
-  --lw-type-page: 28px;
-  --lw-type-section: 22px;
-  --lw-type-body: 16px;
-  --lw-type-small: 14px;
+  --lw-type-page: 30px;
+  --lw-type-section: 18px;
+  --lw-type-body: 15px;
+  --lw-type-small: 13px;
   --lw-type-badge: 12px;
 
-  /* --- Геометрия и эффекты --- */
+  /* --- Геометрия и эффекты (04: отступы 4…48, радиусы 8/12/16/20) --- */
   --lw-space-1: 4px;
   --lw-space-2: 8px;
   --lw-space-3: 12px;
   --lw-space-4: 16px;
+  --lw-space-5: 20px;
   --lw-space-6: 24px;
   --lw-space-8: 32px;
+  --lw-space-10: 40px;
   --lw-space-12: 48px;
   --lw-space-16: 64px;
-  --lw-radius-sm: 10px;
-  --lw-radius-md: 18px;
-  --lw-radius-lg: 24px;
+  --lw-radius-sm: 8px;
+  --lw-radius-compact: 12px;
+  --lw-radius-md: 16px;
+  --lw-radius-lg: 20px;
   --lw-control-height: 44px;
-  --lw-row-height: 56px;
-  --lw-sidebar-width: 224px;
-  --lw-content-width: 1280px;
-  --lw-blur: 24px;
-  --lw-shadow: 0 12px 32px rgba(13, 16, 53, .10), inset 0 1px 0 var(--lw-border-light);
-  --lw-glow: none;
+  --lw-row-height: 52px;
+  --lw-sidebar-width: 240px;
+  --lw-rail-width: 72px;
+  --lw-topbar-height: 64px;
+  --lw-bottom-nav-height: 64px;
+  --lw-content-width: 1440px;
   --lw-motion-fast: 140ms;
   --lw-motion-overlay: 180ms;
 }
 
+/* Premium Fintech: глубокий сине-графитовый фон, матовые панели без blur, мятный акцент. */
+:root[data-theme='premium-fintech'] {
+  --lw-bg: #101822;
+  --lw-surface: #182431;
+  --lw-surface-raised: #243341;
+  --lw-glass: #182431;
+  --lw-glass-strong: #182431;
+  --lw-field: #121c27;
+  --lw-text: #f2f5f8;
+  --lw-text-secondary: #d3dde6;
+  --lw-text-muted: #aebdcb;
+  --lw-accent: #9ce1cd;
+  --lw-accent-hover: #b6eadb;
+  --lw-accent-pressed: #84d2bc;
+  --lw-on-accent: #102920;
+  --lw-accent-secondary: #8edbc8;
+  --lw-success: #9ce1cd;
+  --lw-warning: #f4d09a;
+  --lw-danger: #ffb3bb;
+  --lw-focus: #a4e9d7;
+  --lw-border: rgba(147, 169, 189, .22);
+  --lw-border-light: rgba(147, 169, 189, .08);
+  --lw-surface-border: rgba(147, 169, 189, .14);
+  --lw-divider: rgba(147, 169, 189, .14);
+  --lw-control-border: #718496;
+  --lw-accent-soft: rgba(156, 225, 205, .1);
+  --lw-disabled-bg: #223040;
+  --lw-disabled-text: #8fa0b0;
+  --lw-overlay: rgba(10, 16, 26, .82);
+  --lw-primary-fill: #9ce1cd;
+  --lw-primary-hover: #b6eadb;
+  --lw-panel-reflection: none;
+  --lw-workspace-background: #101822;
+  --lw-sidebar-background: #121d28;
+  --lw-bottom-nav-background: #121d28;
+  --lw-shadow: 0 8px 24px rgba(0, 0, 0, .09);
+  --lw-popover-shadow: 0 16px 40px rgba(0, 0, 0, .45);
+  --lw-blur: 0px;
+  --lw-free: #8edbc8;
+  --lw-reserve: #8499b9;
+  --lw-chart: #8edbc8;
+  --lw-chart-fill: rgba(142, 219, 200, .12);
+  --lw-chart-grid: rgba(147, 169, 189, .14);
+  --lw-chart-negative: rgba(255, 179, 187, .16);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  :root,
+  :root[data-theme] {
     --lw-motion-fast: 0ms;
     --lw-motion-overlay: 0ms;
   }
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  :root {
+  :root,
+  :root[data-theme] {
     --lw-glass: var(--lw-surface);
     --lw-glass-strong: var(--lw-surface);
     --lw-field: var(--lw-surface);
@@ -369,7 +438,7 @@ body {
   border-radius: var(--lw-radius-sm);
   background: var(--lw-surface-raised);
   color: var(--lw-text);
-  box-shadow: 0 16px 40px rgb(9 11 40 / 45%), inset 0 1px 0 var(--lw-border-light);
+  box-shadow: var(--lw-popover-shadow), inset 0 1px 0 var(--lw-border-light);
 }
 
 /* Список вариантов внутри панели (role="listbox"). */
@@ -384,6 +453,11 @@ body {
   align-items: center;
   gap: var(--lw-space-2);
   min-height: 40px;
+
+  /* 44 px touch target on touch screens / narrow viewports (v2 04: touch target ≥ 44×44). */
+  @media (pointer: coarse), (max-width: 767px) {
+    min-height: var(--lw-control-height);
+  }
   padding: var(--lw-space-2) var(--lw-space-3);
   border-radius: calc(var(--lw-radius-sm) - 2px);
   color: var(--lw-text);
@@ -398,7 +472,7 @@ body {
 
   /* Выбранный вариант отмечен галочкой, а не только цветом (ui-kit §5). */
   &[aria-selected='true']::after {
-    content: '✓';
+    content: '✓' / ''; // decorative: aria-selected already conveys the state, keep it out of the accessible name
     margin-left: auto;
     color: var(--lw-accent);
   }

@@ -1,0 +1,61 @@
+/* Tabs of a navigation section above the active page; aligned with `.page` (styles.scss). */
+:host {
+  display: block;
+}
+
+.section-tabs {
+  max-width: var(--lw-content-width);
+  margin: 0 auto;
+  padding: var(--lw-space-6) var(--lw-space-8) 0;
+}
+
+.section-tabs__list {
+  display: flex;
+  gap: var(--lw-space-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--lw-divider);
+}
+
+.section-tabs__tab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--lw-control-height);
+  padding: 0 var(--lw-space-4);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-body);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--lw-motion-fast) ease-out;
+
+  &:hover {
+    color: var(--lw-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: -2px;
+    border-radius: var(--lw-radius-sm);
+  }
+
+  &.is-active {
+    color: var(--lw-text);
+    border-bottom-color: var(--lw-accent);
+    font-weight: 500;
+  }
+}
+
+@media (max-width: 1099px) {
+  .section-tabs {
+    padding: var(--lw-space-4) var(--lw-space-6) 0;
+  }
+}
+
+@media (max-width: 767px) {
+  .section-tabs {
+    padding: var(--lw-space-3) var(--lw-space-4) 0;
+  }
+}

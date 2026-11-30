@@ -2,7 +2,9 @@ using LupexWallet.Funds.Domain;
 
 namespace LupexWallet.Funds.Application;
 
-/// <summary>Fund with reserve, progress and coverage deficit (ADR-0010 §4).</summary>
+/// <summary>
+/// Fund with reserve, progress, amount left to the target (max(target − reserved, 0)) and coverage deficit (ADR-0010 §4).
+/// </summary>
 public sealed record FundDto(
     Guid Id,
     string Name,
@@ -10,6 +12,7 @@ public sealed record FundDto(
     decimal TargetAmount,
     decimal ReservedAmount,
     decimal Progress,
+    decimal RemainingAmount,
     decimal DeficitAmount,
     Guid? LinkedDebtId,
     Guid? LinkedLoanId,

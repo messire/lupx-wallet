@@ -1,0 +1,128 @@
+// Test fixtures for the dashboard specs (shaped like the API, values chosen per case — not demo data in runtime).
+
+import { BudgetExecution } from '../../data-access/budgeting/budgeting-api.models';
+import { Operation } from '../../data-access/operations/operations-api.models';
+import { CashFlowForecast, DebtsSummaryReport, FreeFunds, UpcomingPayments } from '../../data-access/reporting/reporting-api.models';
+
+export const usd = (amount: string) => ({ amount, currencyId: 'c-usd', currencyCode: 'USD' });
+
+export function freeFundsFixture(overrides: Partial<FreeFunds> = {}): FreeFunds {
+  return {
+    actualAmount: usd('8450.00'),
+    reservedAmount: usd('5200.00'),
+    freeAmount: usd('3250.00'),
+    deficitAmount: usd('0.00'),
+    ratesAsOfDate: '2026-11-30',
+    rateSource: 'Frankfurter',
+    rates: [],
+    excludedWallets: [],
+    wallets: [
+      {
+        walletId: 'w-1',
+        currencyId: 'c-usd',
+        includeInTotal: true,
+        isPrimary: true,
+        balance: usd('6000.00'),
+        reserved: usd('3200.00'),
+        free: usd('2800.00'),
+        deficit: usd('0.00'),
+      },
+    ],
+    ...overrides,
+  };
+}
+
+export function upcomingFixture(overrides: Partial<UpcomingPayments> = {}): UpcomingPayments {
+  return {
+    from: '2026-11-30',
+    to: '2026-12-30',
+    totalAmount: usd('750.00'),
+    overdueAmount: usd('0'),
+    ratesAsOfDate: '2026-11-30',
+    rateSource: 'Frankfurter',
+    rates: [],
+    missingRates: [],
+    items: [
+      { kind: 'PlannedExpense', date: '2026-12-01', isOverdue: false, amount: usd('750.00'), convertedAmount: usd('750.00'), operationTypeId: 'ot-rent' },
+    ],
+    ...overrides,
+  };
+}
+
+export function debtsFixture(overrides: Partial<DebtsSummaryReport> = {}): DebtsSummaryReport {
+  return {
+    totalDebtAmount: usd('7000.00'),
+    debtCount: 2,
+    creditors: [],
+    debts: [],
+    totalLoanRemainingAmount: usd('3000.00'),
+    loanCount: 1,
+    loans: [],
+    ratesAsOfDate: '2026-11-30',
+    rateSource: 'Frankfurter',
+    rates: [],
+    missingRates: [],
+    ...overrides,
+  };
+}
+
+export function forecastFixture(overrides: Partial<CashFlowForecast> = {}): CashFlowForecast {
+  return {
+    from: '2026-11-30',
+    to: '2026-12-30',
+    horizonMonths: 1,
+    startBalance: usd('1000.00'),
+    endBalance: usd('-200.00'),
+    minBalance: usd('-200.00'),
+    minBalanceDate: '2026-12-10',
+    firstNegativeDate: '2026-12-10',
+    negativePeriods: [{ from: '2026-12-10', to: '2026-12-30' }],
+    days: [
+      { date: '2026-11-30', netChange: usd('0'), expectedBalance: usd('1000.00'), isNegative: false, movements: [] },
+      { date: '2026-12-10', netChange: usd('-1200.00'), expectedBalance: usd('-200.00'), isNegative: true, movements: [] },
+    ],
+    ratesAsOfDate: '2026-11-30',
+    rateSource: 'Frankfurter',
+    rates: [],
+    assumptions: [],
+    excludedWallets: [],
+    missingRates: [],
+    ...overrides,
+  };
+}
+
+export function executionFixture(totals: BudgetExecution['totals'], overrides: Partial<BudgetExecution> = {}): BudgetExecution {
+  return {
+    budgetId: 'b-usd',
+    month: '2026-11',
+    currencyId: 'c-usd',
+    categories: [],
+    unbudgeted: { actual: '0' },
+    totals,
+    rateSource: 'Frankfurter',
+    appliedRates: [],
+    excludedOperations: [],
+    ...overrides,
+  };
+}
+
+export function operationFixture(id: string, overrides: Partial<Operation> = {}): Operation {
+  return {
+    id,
+    walletId: 'w-1',
+    operationTypeId: 'ot-food',
+    amount: usd('45.00'),
+    operationDate: '2026-11-29',
+    adjustmentMode: null,
+    isCorrection: false,
+    statedBalance: null,
+    transferId: null,
+    isDeleted: false,
+    deletedAt: null,
+    createdAt: '2026-11-29T10:00:00Z',
+    updatedAt: '2026-11-29T10:00:00Z',
+    ...overrides,
+  };
+}
+
+export const emptyPage = { data: [], pagination: { nextCursor: null, hasMore: false } };

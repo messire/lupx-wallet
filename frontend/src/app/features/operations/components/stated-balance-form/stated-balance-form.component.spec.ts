@@ -643,4 +643,13 @@ describe('StatedBalanceFormComponent', () => {
     expect(component.selectedWalletCurrencyCode()).toBe('');
     expect(liveText()).toBe('');
   });
+
+  it('presetWalletId selects the wallet the form was opened from (UI v2 wallet quick action)', () => {
+    fixture.componentRef.setInput('presetWalletId', 'wallet-2');
+    fixture.detectChanges();
+
+    expect(component.form.controls.walletId.value).toBe('wallet-2');
+    expect(component.selectedWalletCurrencyCode()).toBe('EUR');
+    httpMock.match(() => true).forEach((req) => req.flush({ data: [], pagination: { nextCursor: null, hasMore: false } }));
+  });
 });

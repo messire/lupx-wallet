@@ -8,9 +8,11 @@ import { Currency } from '../../../../data-access/reference-data/reference-data-
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
+import { isNegativeAmount } from '../../reporting.models';
 import { TotalAmount } from '../../../../data-access/reporting/reporting-api.models';
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
-import { CardComponent } from '@shared/ui/card/card.component';
+import { IconComponent } from '@shared/ui/icon/icon.component';
+import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
@@ -33,7 +35,7 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
     RouterLink,
     DateInputComponent,
     ReactiveFormsModule,
-    CardComponent,
+    IconComponent,
     FieldComponent,
     ButtonComponent,
     BadgeComponent,
@@ -53,6 +55,7 @@ export class ReportingComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
 
   protected readonly formatMoney = formatMoney;
+  protected readonly formatDate = formatDateText;
 
   private readonly wallets = signal<Wallet[]>([]);
   private readonly currencies = signal<Currency[]>([]);
@@ -126,7 +129,7 @@ export class ReportingComponent implements OnInit {
   }
 
   isNegative(amount: string): boolean {
-    return amount.trim().startsWith('-');
+    return isNegativeAmount(amount);
   }
 
   currencyCode(currencyId: string): string {

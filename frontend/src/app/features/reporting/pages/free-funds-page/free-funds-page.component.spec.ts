@@ -64,7 +64,7 @@ describe('FreeFundsComponent', () => {
       rates: [],
       missingRates: [],
       items: [
-        { kind: 'LoanPayment', date: '2026-11-01', isOverdue: true, amount: rub('100.00'), convertedAmount: rub('100.00'), loanName: 'Ипотека', creditorName: 'Банк' },
+        { kind: 'LoanPayment', date: '2026-11-01', isOverdue: true, amount: rub('100.00'), convertedAmount: rub('100.00'), loanId: 'loan-1', loanName: 'Ипотека', creditorName: 'Банк' },
         { kind: 'PlannedExpense', date: '2026-11-20', isOverdue: false, amount: rub('400.00'), convertedAmount: rub('400.00'), plannedTransactionId: 'p-1' },
       ],
     });
@@ -78,6 +78,10 @@ describe('FreeFundsComponent', () => {
     expect(text).toContain('Ипотека · Банк');
     expect(text).toContain('Просрочен');
     expect(text).toContain('-200.00 RUB');
+
+    // Drill-down to the loan / plan detail instead of the section root.
+    const hrefs = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a.upcoming-item__title')).map((a) => a.getAttribute('href'));
+    expect(hrefs.some((href) => href?.startsWith('/obligations/loans?loanId='))).toBe(true);
   });
 
   it('reloads the upcoming payments when the horizon changes', () => {

@@ -1,0 +1,242 @@
+import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { environment } from '../../../../../environments/environment';
+import { stubNativeDialog } from '@shared/testing/dialog.testing';
+import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { PlanningComponent } from './planning-page.component';
+
+const api = environment.apiBaseUrl;
+const page = (data: unknown[], nextCursor: string | null = null) => ({ data, pagination: { nextCursor, hasMore: nextCursor !== null } });
+const money = (amount: string) => ({ amount, currencyId: 'c-rub' });
+const month = todayIsoDate().slice(0, 7);
+const day = (d: string) => `${month}-${d}`;
+
+const occurrence = {
+  plannedTransactionId: 'p-1',
+  occurrenceDate: day('05'),
+  effectiveDate: day('05'),
+  operationTypeId: 't-rent',
+  direction: 'Expense',
+  plannedAmount: money('1000'),
+  executedAmount: money('0'),
+  expectedAmount: money('1000'),
+  status: 'Expected',
+  isOverdue: false,
+  isMoved: false,
+  isAmountChanged: false,
+  executions: [],
+};
+
+const loan = (id: string, status = 'Active') => ({
+  id,
+  creditorId: 'cr-1',
+  name: `Кредит ${id}`,
+  currencyId: 'c-rub',
+  amountToRepay: money('3000'),
+  paidAmount: money('0'),
+  remainingAmount: money('3000'),
+  scheduledAmount: money('3000'),
+  startDate: '2026-01-01',
+  status,
+  nextPayment: null,
+  schedule: [{ dueDate: day('10'), amount: money('500'), paidAmount: money('0'), outstandingAmount: money('500'), status: 'Expected' }],
+  payments: [],
+  cancelledAt: null,
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+});
+
+describe('PlanningComponent calendar', () => {
+  let httpMock: HttpTestingController;
+  let restoreDialog: () => void;
+
+  beforeEach(async () => {
+    restoreDialog = stubNativeDialog();
+    await TestBed.configureTestingModule({
+      imports: [PlanningComponent, HttpClientTestingModule],
+      providers: [provideRouter([])],
+    }).compileComponents();
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    // Destroy open dialogs while the native dialog stub is still in place.
+    TestBed.resetTestingModule();
+    restoreDialog();
+  });
+
+  function flushLookups(): void {
+    httpMock
+      .match((req) => /\/(currencies|wallets|operation-types|operation-behavior-kinds)$/.test(req.url))
+      .forEach((req) => req.flush(req.request.url.endsWith('/operation-behavior-kinds') ? [] : page([])));
+    httpMock.match((req) => req.url === `${api}/planned-transactions`).forEach((req) => req.flush(page([])));
+    httpMock.match((req) => req.url === `${api}/reporting/upcoming-payments`).forEach((req) => req.flush({ items: [] }));
+  }
+
+  function occurrencesRequest(): TestRequest {
+    return httpMock.expectOne((req) => req.url === `${api}/planned-occurrences`);
+  }
+
+  it('shows loan schedule items from every loan page next to plan occurrences, without adding them to plan totals', () => {
+    const fixture = TestBed.createComponent(PlanningComponent);
+    fixture.detectChanges();
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [occurrence] });
+    httpMock.expectOne((req) => req.url === `${api}/loans` && !req.params.has('cursor')).flush(page([loan('l-1')], 'next'));
+    httpMock.expectOne((req) => req.url === `${api}/loans` && req.params.get('cursor') === 'next').flush(page([loan('l-2', 'Cancelled')]));
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    expect(component.events().map((event) => event.kind)).toEqual(['plan', 'loan']);
+    expect(component.loanEventCount()).toBe(1);
+    expect(component.periodTotals()).toEqual([{ currencyId: 'c-rub', income: '0', expense: '1000' }]);
+
+    const loanEvent = component.events()[1];
+    expect(component.loanEventQuery(loanEvent)).toEqual({ loanId: 'l-1', action: 'pay' });
+  });
+
+  it('hides loan payments while one plan is selected in the filter', () => {
+    const fixture = TestBed.createComponent(PlanningComponent);
+    fixture.detectChanges();
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [occurrence] });
+    httpMock.expectOne((req) => req.url === `${api}/loans`).flush(page([loan('l-1')]));
+
+    const component = fixture.componentInstance;
+    component.occurrenceFilter.setValue({ planId: 'p-1' });
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [occurrence] });
+    expect(component.events().map((event) => event.kind)).toEqual(['plan']);
+  });
+
+  it('keeps plan occurrences and reports the failure when loans cannot be loaded', () => {
+    const fixture = TestBed.createComponent(PlanningComponent);
+    fixture.detectChanges();
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [occurrence] });
+    httpMock.expectOne((req) => req.url === `${api}/loans`).flush({ title: 'boom' }, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    expect(component.events()).toHaveLength(1);
+    expect(component.loansError()).toBeTruthy();
+    expect(fixture.nativeElement.textContent).toContain('Наступления планов показаны полностью');
+  });
+
+  it('renders the month grid and opens the day of a clicked cell', () => {
+    const fixture = TestBed.createComponent(PlanningComponent);
+    const component = fixture.componentInstance;
+    component.setView('month');
+    fixture.detectChanges();
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [occurrence] });
+    httpMock.expectOne((req) => req.url === `${api}/loans`).flush(page([loan('l-1')]));
+    fixture.detectChanges();
+
+    const cell: HTMLButtonElement = fixture.nativeElement.querySelector(`button.day[aria-label^="5 "]`);
+    expect(cell).toBeTruthy();
+    cell.click();
+    fixture.detectChanges();
+    expect(component.selectedDate()).toBe(day('05'));
+    expect(fixture.nativeElement.querySelector('.day-panel').textContent).toContain('Действия');
+  });
+
+  it('the month grid has one Tab stop and moves it with the arrow keys', () => {
+    const fixture = TestBed.createComponent(PlanningComponent);
+    const component = fixture.componentInstance;
+    component.setView('month');
+    fixture.detectChanges();
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [occurrence] });
+    httpMock.expectOne((req) => req.url === `${api}/loans`).flush(page([]));
+    component.selectDate(day('05'));
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const tabStops = () => Array.from(el.querySelectorAll<HTMLButtonElement>('button.day[tabindex="0"]'));
+    expect(tabStops().map((button) => button.dataset['date'])).toEqual([day('05')]);
+
+    const grid = el.querySelector<HTMLElement>('[role="grid"]')!;
+    tabStops()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+    expect(tabStops().map((button) => button.dataset['date'])).toEqual([day('06')]);
+    expect(document.activeElement?.getAttribute('data-date')).toBe(day('06'));
+
+    grid.querySelector<HTMLButtonElement>(`[data-date="${day('06')}"]`)!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+    );
+    fixture.detectChanges();
+    expect(tabStops().map((button) => button.dataset['date'])).toEqual([day('13')]);
+    // Moving focus does not change the selected day; Enter/Space (a click) does.
+    expect(component.selectedDate()).toBe(day('05'));
+  });
+});
+
+describe('PlanningComponent ?planId= drill-down', () => {
+  let httpMock: HttpTestingController;
+  let restoreDialog: () => void;
+  const plan = {
+    id: 'p-1',
+    operationTypeId: 't-rent',
+    direction: 'Expense',
+    amount: money('1000'),
+    walletId: null,
+    description: 'Аренда',
+    startDate: day('01'),
+    recurrence: { frequency: 'Monthly', interval: 1 },
+    status: 'Active',
+    hasExecutions: false,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  };
+
+  beforeEach(async () => {
+    restoreDialog = stubNativeDialog();
+    await TestBed.configureTestingModule({
+      imports: [PlanningComponent, HttpClientTestingModule],
+      providers: [provideRouter([])],
+    }).compileComponents();
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    restoreDialog();
+  });
+
+  async function open(planId: string, plans: unknown[]) {
+    await TestBed.inject(Router).navigateByUrl(`/?planId=${planId}`);
+    const fixture = TestBed.createComponent(PlanningComponent);
+    fixture.detectChanges();
+    httpMock.match((req) => req.url === `${api}/planned-transactions`).forEach((req) => req.flush(page(plans)));
+    httpMock
+      .match((req) => /\/(currencies|wallets|operation-types|operation-behavior-kinds|loans)$/.test(req.url))
+      .forEach((req) => req.flush(req.request.url.endsWith('/operation-behavior-kinds') ? [] : page([])));
+    return fixture;
+  }
+
+  it('opens the plan detail of the linked plan once the plans are loaded', async () => {
+    const fixture = await open('p-1', [plan]);
+    expect(fixture.componentInstance.detailPlan()?.id).toBe('p-1');
+  });
+
+  it('explains a plan that is not in the loaded list instead of doing nothing', async () => {
+    const fixture = await open('p-missing', [plan]);
+    expect(fixture.componentInstance.detailPlan()).toBeNull();
+    expect(fixture.componentInstance.actionError()).toContain('не найден');
+    await fixture.whenStable();
+    // The broken link is dropped, so a reload does not show the same error again.
+    expect(TestBed.inject(Router).url).toBe('/');
+  });
+
+  it('keeps ?planId= while the detail is open and drops it when the detail closes', async () => {
+    const fixture = await open('p-1', [plan]);
+    const router = TestBed.inject(Router);
+    expect(router.url).toBe('/?planId=p-1');
+
+    fixture.componentInstance.closePlanDetail();
+    await fixture.whenStable();
+    expect(router.url).toBe('/');
+  });
+});

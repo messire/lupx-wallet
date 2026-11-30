@@ -1,31 +1,90 @@
 <div class="page">
-  <div class="page-heading">
-    <h1>История баланса</h1>
-  </div>
-
-  <app-card class="filters-card">
-    <div class="filters filters--compact">
-      <app-field label="Кошелек" class="filters__field">
-        <app-select [formControl]="walletForm.controls.walletId">
-          <app-select-option value="" label="— выберите кошелек —" />
-          @for (wallet of wallets(); track wallet.id) {
-            <app-select-option [value]="wallet.id" [label]="wallet.name" />
-          }
-        </app-select>
-      </app-field>
+  <header class="screen-header">
+    <div class="screen-header__text">
+      <h1 class="screen-header__title">История баланса</h1>
+      <p class="screen-header__subtitle">
+        Фактический баланс кошелька: сейчас, на выбранную дату и по дням за период. История резервов фондов не хранится,
+        поэтому в прошлом показывается только факт, а не свободные средства.
+      </p>
     </div>
-  </app-card>
+  </header>
+
+  <section class="panel wallet-picker" aria-label="Выбор кошелька">
+    <app-field label="Кошелек" class="wallet-picker__field">
+      <app-select [formControl]="walletForm.controls.walletId">
+        <app-select-option value="" label="— выберите кошелек —" />
+        @for (wallet of wallets(); track wallet.id) {
+          <app-select-option [value]="wallet.id" [label]="wallet.isArchived ? wallet.name + ' (архив)' : wallet.name" />
+        }
+      </app-select>
+    </app-field>
+    @if (selectedWallet(); as wallet) {
+      <p class="metadata wallet-accounting-note">
+        Дата начала учёта кошелька «{{ wallet.name }}»: <strong>{{ formatDate(wallet.accountingStartDate) }}</strong>. Баланс до этой
+        даты считается равным 0 — операции и история баланса раньше начала учёта не ведутся.
+      </p>
+    }
+  </section>
 
   @if (selectedWallet(); as wallet) {
-    <p class="metadata wallet-accounting-note">
-      Дата начала учёта кошелька «{{ wallet.name }}»: <strong>{{ wallet.accountingStartDate }}</strong>. Баланс до этой
-      даты считается равным 0 — операции и история баланса раньше начала учёта не ведутся.
-    </p>
+    <section class="panel" aria-labelledby="current-heading">
+      <div class="panel__head">
+        <h2 id="current-heading" class="panel__title">Сейчас</h2>
+        <span class="metadata">Текущий режим · {{ currencyCode(wallet.currencyId) }}</span>
+      </div>
+      <div class="metrics current-metrics">
+        <div class="metric">
+          <p class="metric__label">Фактический баланс</p>
+          <p class="metric__value money" [class.tone-negative]="isNegative(wallet.currentBalance.amount)">
+            {{ formatMoney(wallet.currentBalance, currencyCode(wallet.currencyId)) }}
+          </p>
+          <p class="metric__hint">Меняется только операциями</p>
+        </div>
+        @if (selectedWalletFunds(); as funds) {
+          <div class="metric">
+            <p class="metric__label">Резерв в фондах</p>
+            <p class="metric__value money">{{ formatMoney(funds.reserved, currencyCode(funds.reserved.currencyId)) }}</p>
+            <p class="metric__hint"><a class="text-link" routerLink="/funds">Фонды</a></p>
+          </div>
+          <div class="metric">
+            <p class="metric__label">Свободно</p>
+            <p class="metric__value money" [class.tone-negative]="isNegative(funds.free.amount)">
+              {{ formatMoney(funds.free, currencyCode(funds.free.currencyId)) }}
+            </p>
+            @if (!isZero(funds.deficit.amount)) {
+              <p class="metric__hint tone-warning">Дефицит обеспечения {{ formatMoney(funds.deficit, currencyCode(funds.deficit.currencyId)) }}</p>
+            } @else {
+              <p class="metric__hint">Факт за вычетом резерва</p>
+            }
+          </div>
+        } @else if (walletFundsLoading()) {
+          <div class="metric"><app-skeleton height="56px" /></div>
+        } @else if (walletFundsError(); as error) {
+          <div class="metric metric--wide">
+            <app-error-state [message]="error" (retry)="loadWalletFunds()" />
+          </div>
+        } @else {
+          <div class="metric metric--wide">
+            <p class="metric__label">Резерв и свободно</p>
+            <p class="metric__hint">
+              @if (walletFundsNoPrimary()) {
+                Появятся после назначения основного кошелька.
+              } @else {
+                Нет данных о резервах этого кошелька{{ wallet.isArchived ? ' — кошелёк в архиве' : '' }}.
+              }
+            </p>
+          </div>
+        }
+      </div>
+    </section>
 
-    <app-card class="section">
+    <section class="panel" aria-labelledby="on-date-heading">
       <div class="balance-query">
         <div class="balance-query-controls">
-          <h2>Баланс на дату</h2>
+          <div class="panel__head">
+            <h2 id="on-date-heading" class="panel__title">Баланс на дату</h2>
+          </div>
+          <p class="metadata mode-note">Исторический режим: фактический баланс на конец выбранного дня.</p>
           <form class="inline-form" [formGroup]="balanceDateForm" (ngSubmit)="showBalanceOnDate()">
             <app-field label="Дата" hint="Оставьте дату пустой — увидите текущий баланс">
               <app-date-input formControlName="date" />
@@ -49,8 +108,10 @@
             <p class="balance">—</p>
             <app-error-state [message]="error" (retry)="retryBalanceOnDate()" />
           } @else if (balanceSnapshot(); as snapshot) {
-            <p class="metadata">На {{ snapshot.date }}</p>
-            <p class="balance money">{{ formatMoney(snapshot.balance, currencyCode(wallet.currencyId)) }}</p>
+            <p class="metadata">Фактический баланс на {{ formatDate(snapshot.date) }}</p>
+            <p class="balance money" [class.tone-negative]="isNegative(snapshot.balance.amount)">
+              {{ formatMoney(snapshot.balance, currencyCode(wallet.currencyId)) }}
+            </p>
             @if (isBeforeAccountingStart(snapshot.date)) {
               <p class="metadata">
                 <app-badge tone="neutral">до начала учёта</app-badge>
@@ -64,13 +125,27 @@
           }
         </div>
       </div>
-    </app-card>
+    </section>
 
-    <app-card class="section">
-      <div class="section-heading">
-        <h2>История за период</h2>
+    <section class="panel" aria-labelledby="history-heading">
+      <div class="panel__head">
+        <h2 id="history-heading" class="panel__title">История за период</h2>
         @if (historyCountLabel(); as countLabel) {
           <span class="metadata">{{ countLabel }}</span>
+        }
+      </div>
+
+      <div class="segmented presets" role="group" aria-label="Быстрый период">
+        @for (days of presets; track days) {
+          <button
+            type="button"
+            class="segmented__item"
+            [attr.aria-pressed]="activePreset() === days"
+            [disabled]="historyLoading()"
+            (click)="applyPreset(days)"
+          >
+            {{ days }} дней
+          </button>
         }
       </div>
 
@@ -89,7 +164,9 @@
       @if (rangeValidationError(); as error) {
         <p class="form-error" role="alert">{{ error }}</p>
       } @else if (appliedRangeFrom() && appliedRangeTo()) {
-        <p class="metadata history-period">Период результата: {{ appliedRangeFrom() }} — {{ appliedRangeTo() }}</p>
+        <p class="metadata history-period">
+          Период результата: {{ formatDate(appliedRangeFrom()) }} — {{ formatDate(appliedRangeTo()) }}{{ activePreset() ? ' (последние ' + activePreset() + ' дней)' : '' }}
+        </p>
       }
 
       @if (historyLoadError(); as error) {
@@ -98,35 +175,48 @@
 
       @if (historyLoading() && history().length === 0) {
         <app-loading-state label="Загрузка…">
-          <app-skeleton height="40px" />
+          <app-skeleton height="160px" />
           <app-skeleton height="40px" />
           <app-skeleton height="40px" />
         </app-loading-state>
       } @else if (history().length > 0) {
+        <div class="history-chart">
+          @if (appliedRangeFrom() && appliedRangeTo()) {
+            <app-balance-chart
+              [snapshots]="history()"
+              [from]="appliedRangeFrom()!"
+              [to]="appliedRangeTo()!"
+              [currencyCode]="currencyCode(wallet.currencyId)"
+              [accountingStartDate]="wallet.accountingStartDate"
+            />
+          }
+          @if (hasMore()) {
+            <p class="metadata history-partial">
+              На графике и в таблице — загруженная часть периода ({{ history().length }} дн.). Загрузите остальное, чтобы увидеть весь период.
+            </p>
+          }
+        </div>
+
         <div
           class="table-scroll"
           role="region"
           tabindex="0"
           [attr.aria-label]="'История баланса кошелька «' + wallet.name + '»'"
         >
-          <table class="app-table history-table">
+          <table class="app-table data-table history-table">
             <thead>
               <tr>
-                <th>Дата</th>
-                <th class="amount-col">Баланс</th>
-                <th>Примечание</th>
+                <th scope="col" class="date-col">Дата</th>
+                <th scope="col" class="amount-col">Фактический баланс</th>
+                <th scope="col">Примечание</th>
               </tr>
             </thead>
             <tbody>
               @for (snapshot of history(); track snapshot.date) {
                 <tr>
-                  <td>{{ snapshot.date }}</td>
-                  <td class="amount-col money">{{ formatMoney(snapshot.balance, currencyCode(wallet.currencyId)) }}</td>
-                  <td>
-                    @if (isBeforeAccountingStart(snapshot.date)) {
-                      <app-badge tone="neutral">до начала учёта</app-badge>
-                    }
-                  </td>
+                  <td class="cell-main date-col">{{ formatDate(snapshot.date) }}</td>
+                  <td class="amount-col money" data-label="Баланс" [class.tone-negative]="isNegative(snapshot.balance.amount)">{{ formatMoney(snapshot.balance, currencyCode(wallet.currencyId)) }}</td>
+                  <td data-label="Примечание">@if (isBeforeAccountingStart(snapshot.date)) {<app-badge tone="neutral">до начала учёта</app-badge>}</td>
                 </tr>
               }
             </tbody>
@@ -148,10 +238,10 @@
         @if (appliedRangeFrom()) {
           <app-empty-state title="За выбранный период данных нет" description="Выберите другой диапазон дат." />
         } @else {
-          <app-empty-state title="Истории пока нет" description="Укажите диапазон дат и нажмите «Показать историю»." />
+          <app-empty-state title="Истории пока нет" description="Выберите быстрый период или укажите даты и нажмите «Показать историю»." />
         }
       }
-    </app-card>
+    </section>
   } @else {
     <app-empty-state title="Выберите кошелек" description="Чтобы увидеть баланс и историю, выберите кошелек выше." />
   }

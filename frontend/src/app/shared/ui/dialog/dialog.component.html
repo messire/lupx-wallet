@@ -4,11 +4,23 @@
   [class.app-dialog--sm]="size() === 'sm'"
   [class.app-dialog--md]="size() === 'md'"
   [class.app-dialog--lg]="size() === 'lg'"
+  [class.app-dialog--drawer]="variant() === 'drawer'"
   [attr.aria-labelledby]="titleId"
   (cancel)="onCancel($event)"
   (close)="onClose()"
 >
-  <h2 class="app-dialog__title" [id]="titleId">{{ titleText() }}</h2>
+  @if (closeLabel(); as label) {
+    <div class="app-dialog__header">
+      <h2 class="app-dialog__title" [id]="titleId">{{ titleText() }}</h2>
+      <button type="button" class="app-dialog__close" [attr.aria-label]="label" (click)="requestClose()">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+          <path d="M6 6l12 12M18 6 6 18" />
+        </svg>
+      </button>
+    </div>
+  } @else {
+    <h2 class="app-dialog__title" [id]="titleId">{{ titleText() }}</h2>
+  }
   <div class="app-dialog__body">
     <ng-content></ng-content>
   </div>

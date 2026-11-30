@@ -1,4 +1,21 @@
 <form class="entity-form" [formGroup]="form" (ngSubmit)="submit()">
+  @if (!isEditMode()) {
+    <div class="kind-segments" role="group" aria-label="Вид операции">
+      @for (option of kindOptions; track option.value) {
+        <button
+          type="button"
+          class="kind-segments__item"
+          [class.is-active]="kind() === option.value"
+          [attr.aria-pressed]="kind() === option.value"
+          [disabled]="isSubmitting()"
+          (click)="selectKind(option.value)"
+        >
+          {{ option.label }}
+        </button>
+      }
+    </div>
+  }
+
   <app-field label="Кошелек" [error]="walletError()" [required]="true">
     <app-select formControlName="walletId" placeholder="— выберите кошелек —">
       @for (wallet of wallets(); track wallet.id) {
@@ -14,7 +31,7 @@
       createLabel="+ добавить новый"
       (createRequested)="isCreatingOperationType.set(true)"
     >
-      @for (type of operationTypes(); track type.id) {
+      @for (type of visibleOperationTypes(); track type.id) {
         <app-select-option [value]="type.id" [label]="type.name" />
       }
     </app-select>

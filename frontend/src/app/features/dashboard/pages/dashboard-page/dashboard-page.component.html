@@ -1,0 +1,566 @@
+<div class="page dashboard">
+  <header class="dashboard__header">
+    <p class="dashboard__eyebrow">Личные финансы / Обзор</p>
+    <h1 class="dashboard__title">Обзор</h1>
+    <p class="dashboard__date">{{ todayLabel }}</p>
+  </header>
+
+  <div class="dash-grid">
+    <!-- D01: financial position -->
+    @let funds = facade.freeFunds.value();
+    <app-financial-summary class="dash-cell dash-cell--hero" />
+
+    <!-- D02: warnings -->
+    <app-card class="dash-cell dash-cell--risk">
+      <section class="block" aria-labelledby="dash-risk-title">
+        <h2 class="block__title" id="dash-risk-title">Предупреждения</h2>
+        @if (facade.risks().length > 0) {
+          <ul class="risk-list">
+            @for (risk of facade.risks(); track risk.id) {
+              <li class="risk" [class.risk--danger]="risk.tone === 'danger'">
+                <app-icon name="alert" [size]="16" />
+                <span class="risk__text">{{ risk.text }}</span>
+                <a class="link" [routerLink]="risk.link">{{ risk.linkLabel }} <app-icon name="chevron" [size]="16" /></a>
+              </li>
+            }
+          </ul>
+        }
+        @switch (facade.risksStatus()) {
+          @case ('loading') {
+            <p class="muted small" role="status">Проверяем данные…</p>
+          }
+          @case ('partial') {
+            <p class="muted small">Часть данных не загружена — список предупреждений может быть неполным.</p>
+          }
+          @case ('no-primary') {
+            <p class="muted small">Предупреждения появятся после назначения основного кошелька.</p>
+          }
+          @case ('complete') {
+            @if (facade.risks().length === 0) {
+              <p class="muted small">Предупреждений нет.</p>
+            }
+          }
+        }
+      </section>
+    </app-card>
+
+    <!-- D03: obligations -->
+    @let debts = facade.debts.value();
+    <app-card class="dash-cell dash-cell--debts">
+      <section class="metric" aria-labelledby="dash-debts-title">
+        <span class="metric__icon"><app-icon name="debt" [size]="20" /></span>
+        <div class="metric__body">
+          <h2 class="metric-label" id="dash-debts-title">Остаток долгов</h2>
+          @switch (debts.status) {
+            @case ('loading') {
+              <app-loading-state label="Загрузка долгов…"><app-skeleton width="60%" height="24px" /></app-loading-state>
+            }
+            @case ('no-primary') {
+              <p class="muted small">Нужен основной кошелёк</p>
+            }
+            @case ('error') {
+              @if (!debts.data) {
+                <app-error-state [message]="debts.error ?? ''" (retry)="facade.debts.load()" />
+              }
+            }
+          }
+          @if (debts.data; as data) {
+            <p class="metric-value">{{ money(data.totalDebtAmount) }}</p>
+            <p class="muted small">{{ count(data.debtCount, ['активный долг', 'активных долга', 'активных долгов']) }}</p>
+            @if (data.missingRates.length > 0) {
+              <app-badge tone="warning">Сумма неполная</app-badge>
+            }
+            @if (debts.stale) {
+              <ng-container *ngTemplateOutlet="staleNote; context: { $implicit: debts.status, retry: retryDebts }" />
+            }
+          }
+        </div>
+        <a class="metric__link" routerLink="/obligations/debts" aria-label="Открыть долги"><app-icon name="chevron" [size]="20" /></a>
+      </section>
+    </app-card>
+
+    <app-card class="dash-cell dash-cell--loans">
+      <section class="metric" aria-labelledby="dash-loans-title">
+        <span class="metric__icon"><app-icon name="card" [size]="20" /></span>
+        <div class="metric__body">
+          <h2 class="metric-label" id="dash-loans-title">Остаток кредитов</h2>
+          @switch (debts.status) {
+            @case ('loading') {
+              <app-loading-state label="Загрузка кредитов…"><app-skeleton width="60%" height="24px" /></app-loading-state>
+            }
+            @case ('no-primary') {
+              <p class="muted small">Нужен основной кошелёк</p>
+            }
+            @case ('error') {
+              @if (!debts.data) {
+                <app-error-state [message]="debts.error ?? ''" (retry)="facade.debts.load()" />
+              }
+            }
+          }
+          @if (debts.data; as data) {
+            <p class="metric-value">{{ money(data.totalLoanRemainingAmount) }}</p>
+            <p class="muted small">{{ count(data.loanCount, ['активный кредит', 'активных кредита', 'активных кредитов']) }}</p>
+            @if (data.missingRates.length > 0) {
+              <app-badge tone="warning">Сумма неполная</app-badge>
+            }
+          }
+        </div>
+        <a class="metric__link" routerLink="/obligations/loans" aria-label="Открыть кредиты"><app-icon name="chevron" [size]="20" /></a>
+      </section>
+    </app-card>
+
+    @let forecast = facade.forecast.value();
+    <app-card class="dash-cell dash-cell--minimum">
+      <section class="metric" aria-labelledby="dash-min-title">
+        <span class="metric__icon"><app-icon name="chart" [size]="20" /></span>
+        <div class="metric__body">
+          <h2 class="metric-label" id="dash-min-title">Минимум по прогнозу</h2>
+          @switch (forecast.status) {
+            @case ('loading') {
+              <app-loading-state label="Загрузка прогноза…"><app-skeleton width="60%" height="24px" /></app-loading-state>
+            }
+            @case ('no-primary') {
+              <p class="muted small">Нужен основной кошелёк</p>
+            }
+            @case ('empty') {
+              <p class="muted small">Прогноз пока не построен</p>
+            }
+            @case ('error') {
+              @if (!forecast.data) {
+                <app-error-state [message]="forecast.error ?? ''" (retry)="facade.forecast.load()" />
+              }
+            }
+          }
+          @if (forecast.data; as data) {
+            @if (forecast.status !== 'empty') {
+              <p class="metric-value" [class.amount--negative]="isNegative(data.minBalance.amount)">{{ money(data.minBalance) }}</p>
+              <p class="muted small">
+                {{ formatDayMonth(data.minBalanceDate) }} ·
+                @if (data.firstNegativeDate) {
+                  ниже нуля с {{ formatDayMonth(data.firstNegativeDate) }}
+                } @else {
+                  остаток не уходит в минус
+                }
+              </p>
+            }
+          }
+        </div>
+        <a class="metric__link" routerLink="/analytics/forecast" aria-label="Открыть прогноз"><app-icon name="chevron" [size]="20" /></a>
+      </section>
+    </app-card>
+
+    <!-- D05: forecast chart -->
+    <app-card class="dash-cell dash-cell--forecast">
+      <section class="block" aria-labelledby="dash-forecast-title">
+        <div class="block__head">
+          <div>
+            <h2 class="block__title" id="dash-forecast-title">Прогноз баланса</h2>
+            <p class="muted small">Ожидаемый остаток · 1 месяц</p>
+          </div>
+          <a class="link" routerLink="/analytics/forecast">1/3/6/12 мес. <app-icon name="chevron" [size]="16" /></a>
+        </div>
+        @if (forecast.stale) {
+          <ng-container *ngTemplateOutlet="staleNote; context: { $implicit: forecast.status, retry: retryForecast }" />
+        }
+        @switch (forecast.status) {
+          @case ('loading') {
+            <app-loading-state label="Загрузка прогноза…">
+              <app-skeleton width="35%" height="28px" />
+              <app-skeleton height="180px" />
+            </app-loading-state>
+          }
+          @case ('no-primary') {
+            <p class="muted">Прогноз строится в валюте основного кошелька. <a class="link" routerLink="/wallets">Назначить основной</a></p>
+          }
+          @case ('empty') {
+            <app-empty-state
+              title="Прогноз пока не построен"
+              description="Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток."
+            >
+              <a class="link" routerLink="/planning">Открыть планирование</a>
+            </app-empty-state>
+          }
+          @case ('error') {
+            @if (!forecast.data) {
+              <app-error-state [message]="forecast.error ?? ''" (retry)="facade.forecast.load()" />
+            }
+          }
+        }
+        @if (forecast.data; as data) {
+          @if (data.days.length > 0) {
+            <p class="forecast__end">
+              <span class="metric-value" [class.amount--negative]="isNegative(data.endBalance.amount)">{{ money(data.endBalance) }}</span>
+              <span class="muted small">на {{ formatDayMonth(data.to) }}</span>
+            </p>
+            <app-forecast-step-chart
+              [days]="data.days"
+              [from]="data.from"
+              [to]="data.to"
+              [negativePeriods]="data.negativePeriods"
+              [currencyCode]="code(data.endBalance)"
+            />
+            <p class="forecast__min">
+              Минимум <strong [class.amount--negative]="isNegative(data.minBalance.amount)">{{ money(data.minBalance) }}</strong>
+              — {{ formatDayMonth(data.minBalanceDate) }}
+            </p>
+            @if (data.excludedWallets.length > 0 || data.missingRates.length > 0) {
+              <p class="notice notice--warning"><app-icon name="alert" [size]="16" /><span>Сумма неполная: часть кошельков или плановых сумм без курса не учтена.</span></p>
+            }
+            <div class="block__foot">
+              <span class="muted small">
+                Прогноз по планам и графикам кредитов, не факт.
+                @for (assumption of data.assumptions; track $index) {
+                  {{ assumption }}
+                }
+              </span>
+              <a class="link" routerLink="/analytics/forecast">Подробнее <app-icon name="chevron" [size]="16" /></a>
+            </div>
+          }
+        }
+      </section>
+    </app-card>
+
+    <!-- D04: upcoming payments -->
+    @let upcoming = facade.upcoming.value();
+    <app-card class="dash-cell dash-cell--payments">
+      <section class="block" aria-labelledby="dash-payments-title">
+        <div class="block__head">
+          <h2 class="block__title" id="dash-payments-title">Ближайшие платежи</h2>
+          <span class="muted small">30 дней</span>
+        </div>
+        @if (upcoming.stale) {
+          <ng-container *ngTemplateOutlet="staleNote; context: { $implicit: upcoming.status, retry: retryUpcoming }" />
+        }
+        @switch (upcoming.status) {
+          @case ('loading') {
+            <app-loading-state label="Загрузка платежей…">
+              <app-skeleton width="45%" height="28px" />
+              <app-skeleton height="44px" />
+              <app-skeleton height="44px" />
+            </app-loading-state>
+          }
+          @case ('no-primary') {
+            <p class="muted">Платежи считаются в валюте основного кошелька. <a class="link" routerLink="/wallets">Назначить основной</a></p>
+          }
+          @case ('empty') {
+            <app-empty-state title="Нет ожидаемых платежей на 30 дней">
+              <a class="link" routerLink="/planning">Открыть календарь</a>
+            </app-empty-state>
+          }
+          @case ('error') {
+            @if (!upcoming.data) {
+              <app-error-state [message]="upcoming.error ?? ''" (retry)="facade.upcoming.load()" />
+            }
+          }
+        }
+        @if (upcoming.data; as data) {
+          @if (data.items.length > 0) {
+            <p class="metric-value">{{ money(data.totalAmount) }}</p>
+            <p class="muted small">
+              {{ count(paymentsCount(), ['ожидаемый платёж', 'ожидаемых платежа', 'ожидаемых платежей']) }}
+              @if (isPositive(data.overdueAmount.amount)) {
+                · просрочено {{ money(data.overdueAmount) }}
+              }
+            </p>
+            @if (data.missingRates.length > 0) {
+              <p class="notice notice--warning"><app-icon name="alert" [size]="16" /><span>Сумма неполная: для части платежей нет курса.</span></p>
+            }
+            <ul class="rows">
+              @for (row of paymentRows(); track row.key) {
+                <li class="row">
+                  <span class="row__icon"><app-icon [name]="row.isLoan ? 'card' : 'calendar'" [size]="20" /></span>
+                  <span class="row__text">
+                    <span class="row__title">{{ row.title }}</span>
+                    <span class="row__meta">
+                      {{ formatDayMonth(row.date) }}
+                      @if (row.isOverdue) {
+                        <app-badge tone="danger">Просрочен</app-badge>
+                      }
+                    </span>
+                  </span>
+                  <span class="row__amount">{{ row.amount }}</span>
+                </li>
+              }
+            </ul>
+            <a class="link" routerLink="/planning">Открыть календарь <app-icon name="chevron" [size]="16" /></a>
+          }
+        }
+      </section>
+    </app-card>
+
+    <!-- D06: wallets -->
+    <app-card class="dash-cell dash-cell--wallets">
+      <section class="block" aria-labelledby="dash-wallets-title">
+        <div class="block__head">
+          <h2 class="block__title" id="dash-wallets-title">Кошельки</h2>
+          <a class="link" routerLink="/wallets">Все <app-icon name="chevron" [size]="16" /></a>
+        </div>
+        @switch (funds.status) {
+          @case ('loading') {
+            <app-loading-state label="Загрузка кошельков…">
+              <app-skeleton height="44px" />
+              <app-skeleton height="44px" />
+            </app-loading-state>
+          }
+          @case ('no-primary') {
+            <app-empty-state title="Нет основного кошелька" description="Создайте кошелёк или назначьте основной.">
+              <a class="link" routerLink="/wallets">Перейти к кошелькам</a>
+            </app-empty-state>
+          }
+          @case ('error') {
+            @if (!funds.data) {
+              <app-error-state [message]="funds.error ?? ''" (retry)="facade.freeFunds.load()" />
+            }
+          }
+        }
+        @if (funds.data) {
+          @if (walletRows().length === 0) {
+            <app-empty-state title="Нет активных кошельков">
+              <a class="link" routerLink="/wallets">Создать кошелёк</a>
+            </app-empty-state>
+          } @else {
+            <ul class="rows">
+              @for (wallet of visibleWalletRows(); track wallet.id) {
+                <li class="row">
+                  <span class="row__icon"><app-icon name="wallet" [size]="20" /></span>
+                  <span class="row__text">
+                    <span class="row__title">
+                      {{ wallet.name }}
+                      @if (wallet.isPrimary) {
+                        <app-badge tone="accent">Основной</app-badge>
+                      }
+                    </span>
+                    <span class="row__meta">
+                      @if (wallet.free) {
+                        свободно {{ wallet.free }}
+                      } @else {
+                        {{ wallet.currencyCode }}
+                      }
+                      @if (!wallet.includeInTotal) {
+                        · не в общей сумме
+                      }
+                      @if (wallet.excludedReason) {
+                        · нет курса
+                      }
+                    </span>
+                  </span>
+                  <span class="row__amount" [class.amount--negative]="wallet.negative">{{ wallet.balance }}</span>
+                </li>
+              }
+            </ul>
+            @if (walletRows().length > visibleWalletRows().length) {
+              <a class="link" routerLink="/wallets">Ещё {{ walletRows().length - visibleWalletRows().length }} <app-icon name="chevron" [size]="16" /></a>
+            }
+          }
+        }
+      </section>
+    </app-card>
+
+    <!-- D07: budget of the current month -->
+    @let budget = facade.budget.value();
+    <app-card class="dash-cell dash-cell--budget">
+      <section class="block" aria-labelledby="dash-budget-title">
+        <div class="block__head">
+          <h2 class="block__title" id="dash-budget-title">Бюджет месяца</h2>
+          <a class="link" routerLink="/planning/budgets">Бюджеты <app-icon name="chevron" [size]="16" /></a>
+        </div>
+        @if (budget.stale) {
+          <ng-container *ngTemplateOutlet="staleNote; context: { $implicit: budget.status, retry: retryBudget }" />
+        }
+        @switch (budget.status) {
+          @case ('loading') {
+            <app-loading-state label="Загрузка бюджета…">
+              <app-skeleton width="50%" height="28px" />
+              <app-skeleton height="8px" />
+              <app-skeleton height="16px" />
+            </app-loading-state>
+          }
+          @case ('empty') {
+            <app-empty-state title="Бюджет на этот месяц не создан">
+              <a class="link" routerLink="/planning/budgets">Создать бюджет</a>
+            </app-empty-state>
+          }
+          @case ('error') {
+            @if (!budget.data) {
+              <app-error-state [message]="budget.error ?? ''" (retry)="facade.budget.load()" />
+            }
+          }
+        }
+        @if (budgetView(); as view) {
+          @if (view.currencies.length > 1) {
+            <div class="segmented" role="group" aria-label="Валюта бюджета">
+              @for (currency of view.currencies; track currency.id) {
+                <button type="button" class="segmented__item" [attr.aria-pressed]="currency.selected" (click)="facade.selectBudget(currency.id)">
+                  {{ currency.code }}
+                </button>
+              }
+            </div>
+          }
+          <p class="budget__total">
+            <span class="metric-value">{{ view.budgetedActual }}</span>
+            <span class="muted small">из {{ view.limit }}</span>
+          </p>
+          @if (view.percent !== null) {
+            <app-dashboard-progress
+              [width]="view.width"
+              [over]="view.isOverspent"
+              [valueText]="view.percent + '% лимита: ' + view.budgetedActual + ' из ' + view.limit"
+              label="Исполнение бюджета"
+            />
+            <p class="small" [class.amount--negative]="view.isOverspent">
+              {{ view.percent }}% лимита ·
+              @if (view.isOverspent) {
+                перерасход {{ view.remaining }}
+              } @else {
+                осталось {{ view.remaining }}
+              }
+            </p>
+          } @else {
+            <p class="muted small">Лимиты не заданы — процент исполнения не считается.</p>
+          }
+          <ul class="rows rows--compact">
+            @for (category of view.categories; track category.id) {
+              <li class="row">
+                <span class="row__title">{{ category.name }}</span>
+                <span class="row__amount" [class.amount--negative]="category.isOverspent">{{ category.text }}</span>
+              </li>
+            }
+            <li class="row">
+              <span class="row__title">Вне бюджета</span>
+              <span class="row__amount">{{ view.unbudgeted }}</span>
+            </li>
+          </ul>
+          @if (view.moreCategories > 0) {
+            <p class="muted small">Ещё {{ count(view.moreCategories, ['категория', 'категории', 'категорий']) }} — в бюджете</p>
+          }
+          @if (view.excludedCount > 0) {
+            <p class="notice notice--warning">
+              <app-icon name="alert" [size]="16" />
+              <span>Сумма неполная: {{ count(view.excludedCount, ['операция', 'операции', 'операций']) }} без курса не учтено.</span>
+            </p>
+          }
+        }
+      </section>
+    </app-card>
+
+    <!-- D08: funds -->
+    @let fundsList = facade.funds.value();
+    <app-card class="dash-cell dash-cell--funds">
+      <section class="block" aria-labelledby="dash-funds-title">
+        <div class="block__head">
+          <h2 class="block__title" id="dash-funds-title">Фонды</h2>
+          <a class="link" routerLink="/funds">Все <app-icon name="chevron" [size]="16" /></a>
+        </div>
+        @if (fundsList.stale) {
+          <ng-container *ngTemplateOutlet="staleNote; context: { $implicit: fundsList.status, retry: retryFunds }" />
+        }
+        @switch (fundsList.status) {
+          @case ('loading') {
+            <app-loading-state label="Загрузка фондов…">
+              <app-skeleton height="44px" />
+              <app-skeleton height="44px" />
+            </app-loading-state>
+          }
+          @case ('empty') {
+            <app-empty-state title="Активных фондов нет">
+              <a class="link" routerLink="/funds">Создать фонд</a>
+            </app-empty-state>
+          }
+          @case ('error') {
+            @if (!fundsList.data) {
+              <app-error-state [message]="fundsList.error ?? ''" (retry)="facade.funds.load()" />
+            }
+          }
+        }
+        @if (fundRows().length > 0) {
+          <ul class="rows">
+            @for (fund of fundRows(); track fund.id) {
+              <li class="fund">
+                <div class="fund__head">
+                  <span class="row__icon"><app-icon name="fund" [size]="20" /></span>
+                  <span class="row__text">
+                    <span class="row__title">{{ fund.name }}</span>
+                    <span class="row__meta">{{ fund.text }}</span>
+                  </span>
+                  <span class="row__amount">{{ fund.percent }}%</span>
+                </div>
+                <app-dashboard-progress
+                  [width]="fund.width"
+                  [valueText]="fund.percent + '% цели: ' + fund.text"
+                  [label]="'Прогресс фонда ' + fund.name"
+                />
+                @if (fund.deficit) {
+                  <p class="small amount--negative">Дефицит обеспечения: {{ fund.deficit }}</p>
+                }
+              </li>
+            }
+          </ul>
+          @if (hasMoreFunds()) {
+            <a class="link" routerLink="/funds">Все фонды <app-icon name="chevron" [size]="16" /></a>
+          }
+        }
+      </section>
+    </app-card>
+
+    <!-- D09: recent operations -->
+    @let recent = facade.recent.value();
+    <app-card class="dash-cell dash-cell--recent">
+      <section class="block" aria-labelledby="dash-recent-title">
+        <div class="block__head">
+          <h2 class="block__title" id="dash-recent-title">Последние операции</h2>
+          <a class="link" routerLink="/operations">Журнал <app-icon name="chevron" [size]="16" /></a>
+        </div>
+        @if (recent.stale) {
+          <ng-container *ngTemplateOutlet="staleNote; context: { $implicit: recent.status, retry: retryRecent }" />
+        }
+        @switch (recent.status) {
+          @case ('loading') {
+            <app-loading-state label="Загрузка операций…">
+              <app-skeleton height="44px" />
+              <app-skeleton height="44px" />
+              <app-skeleton height="44px" />
+            </app-loading-state>
+          }
+          @case ('empty') {
+            <app-empty-state title="Операций пока нет" [description]="'За последние ' + (recent.data?.windowDays ?? 0) + ' дн. активных операций нет.'">
+              <a class="link" routerLink="/operations">Открыть журнал</a>
+            </app-empty-state>
+          }
+          @case ('error') {
+            @if (!recent.data) {
+              <app-error-state [message]="recent.error ?? ''" (retry)="facade.recent.load()" />
+            }
+          }
+        }
+        @if (recentRows().length > 0) {
+          <ul class="rows">
+            @for (row of recentRows(); track row.id) {
+              <li class="row">
+                <span class="row__icon"><app-icon [name]="row.tone === 'positive' ? 'down' : row.tone === 'negative' ? 'up' : 'history'" [size]="20" /></span>
+                <span class="row__text">
+                  <span class="row__title">{{ row.title }}</span>
+                  <span class="row__meta">{{ row.meta }}</span>
+                </span>
+                <span class="row__amount" [class.amount--positive]="row.tone === 'positive'" [class.amount--negative]="row.tone === 'negative'">{{ row.amount }}</span>
+              </li>
+            }
+          </ul>
+        }
+        @if (recent.status !== 'loading') {
+          <p class="muted small">Переводы между кошельками — <a class="link" routerLink="/operations/transfers">в журнале переводов</a></p>
+        }
+      </section>
+    </app-card>
+  </div>
+</div>
+
+<ng-template #staleNote let-status let-retry="retry">
+  <p class="stale" role="status">
+    @if (status === 'error') {
+      Данные устарели: обновить не удалось.
+      <button type="button" class="stale__retry" (click)="retry()">Повторить</button>
+    } @else {
+      Обновляется…
+    }
+  </p>
+</ng-template>

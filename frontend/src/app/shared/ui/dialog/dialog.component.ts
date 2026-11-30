@@ -15,6 +15,14 @@ let nextDialogId = 0;
 export type DialogSize = 'sm' | 'md' | 'lg';
 
 /**
+ * `modal` — centred panel (default, v0.4 behaviour); `drawer` — UI v2 quick-form surface
+ * (docs/design/v2/05-responsive-and-interactions.md «Правила overlays» p.2): a full-height
+ * panel at the right edge on desktop/tablet and a bottom sheet below 768 px. Same native
+ * `<dialog>` engine, focus trap and restore — only the geometry differs.
+ */
+export type DialogVariant = 'modal' | 'drawer';
+
+/**
  * Modal / form panel built on the native <dialog> (docs/design/ui-kit.md §5
  * "Modal / form panel"). The browser gives focus trapping and modality for free
  * via `showModal()`; the component is responsible for: opening/closing driven by
@@ -38,6 +46,9 @@ export class DialogComponent implements AfterViewInit, OnDestroy {
   readonly open = input(false);
   readonly titleText = input.required<string>();
   readonly size = input<DialogSize>('sm');
+  readonly variant = input<DialogVariant>('modal');
+  /** Accessible name of an optional close (×) button in the header; `null` — no button (default). */
+  readonly closeLabel = input<string | null>(null);
 
   /** Escape or a backdrop click — the caller can cancel the close via event.preventDefault(). */
   readonly dismissRequested = output<Event>();
@@ -82,6 +93,19 @@ export class DialogComponent implements AfterViewInit, OnDestroy {
 
   onCancel(event: Event): void {
     this.dismissRequested.emit(event);
+  }
+
+  /**
+   * The header close button behaves like Escape: it emits a cancelable `cancel` event through
+   * `dismissRequested`, so the caller can keep the dialog open (unsaved changes, request in flight).
+   */
+  requestClose(): void {
+    const event = new Event('cancel', { cancelable: true });
+    this.dismissRequested.emit(event);
+    const el = this.dialogRef().nativeElement;
+    if (!event.defaultPrevented && el.open) {
+      el.close();
+    }
   }
 
   onClose(): void {

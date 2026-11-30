@@ -11,6 +11,7 @@ import {
   setStatedBalance,
   test,
   chooseOption,
+  selectOperationKind,
   dateField,
   ruDate,
 } from './fixtures';
@@ -66,7 +67,7 @@ test('stating a balance adds a system correction row that follows later operatio
   const rows = page.locator('tbody tr');
 
   // +500 and −200: the operations alone give 300 at the end of day 20.
-  await createOperation(page, { walletName, typeName: 'E2E доход', amount: '500', date: day29 });
+  await createOperation(page, { walletName, typeName: 'E2E доход', amount: '500', date: day29, kind: 'Доход' });
   await createOperation(page, { walletName, typeName: 'E2E расход', amount: '200', date: day20 });
   await expect(rows).toHaveCount(2);
 
@@ -79,7 +80,7 @@ test('stating a balance adds a system correction row that follows later operatio
   await expect(incomeCorrection).toHaveCount(1);
   await expect(incomeCorrection).toHaveClass(/is-system/);
   await expect(incomeCorrection.locator('td.date-col')).toContainText(day20);
-  await expect(incomeCorrection.locator('td.date-col app-badge', { hasText: 'Система' })).toBeVisible();
+  await expect(incomeCorrection.locator('td.status-col app-badge', { hasText: 'Система' })).toBeVisible();
   await expect(incomeCorrection.locator('td.amount-col')).toContainText('+50');
   await expect(incomeCorrection).toContainText('Баланс на конец дня: 350');
   // Inside the day the correction amount comes after the regular operation: rows are date-ordered, 29 / 20 / 20.
@@ -99,7 +100,7 @@ test('stating a balance adds a system correction row that follows later operatio
   await expect(incomeCorrection.locator('td.actions a')).toHaveCount(1);
 
   // +400 on day 10, then stating 600 on day 10 -> "Неизвестные траты −150" (500 − 200 + 50 + 400 = 750 → 600).
-  await createOperation(page, { walletName, typeName: 'E2E доход', amount: '400', date: day10 });
+  await createOperation(page, { walletName, typeName: 'E2E доход', amount: '400', date: day10, kind: 'Доход' });
   expect(await setStatedBalance(page, { walletName, date: day10, amount: '600' })).toBe(201);
   await expect(page.getByText(`Баланс на ${day10} указан`)).toBeVisible();
 
@@ -107,7 +108,7 @@ test('stating a balance adds a system correction row that follows later operatio
   await expect(expenseCorrection).toHaveCount(1);
   await expect(expenseCorrection.locator('td.date-col')).toContainText(day10);
   await expect(expenseCorrection.locator('td.amount-col')).toContainText('−150');
-  await expect(expenseCorrection.locator('td.date-col app-badge', { hasText: 'Система' })).toBeVisible();
+  await expect(expenseCorrection.locator('td.status-col app-badge', { hasText: 'Система' })).toBeVisible();
 
   // An expense of 100 on day 15 (between the two stated dates): day 20 is unaffected, day 10 becomes −50.
   await createOperation(page, { walletName, typeName: 'E2E расход', amount: '100', date: day15 });
@@ -218,6 +219,7 @@ test('an adjustment operation offers only the signed change (Delta) and keeps wo
   await page.locator('.page-heading').getByRole('button', { name: 'Добавить операцию' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Новая операция' });
+  await selectOperationKind(dialog, 'Корректировка');
   await chooseOption(dialog, 'walletId', walletName);
   await chooseOption(dialog, 'operationTypeId', 'E2E корректировка');
 
@@ -237,7 +239,7 @@ test('an adjustment operation offers only the signed change (Delta) and keeps wo
 
   const row = page.locator('tbody tr', { hasText: walletName });
   await expect(row).toHaveCount(1);
-  await expect(row.locator('td').nth(4)).toHaveText('Изменение на сумму');
+  await expect(row.locator('td.type-col .row-note')).toHaveText('Изменение на сумму');
   expect(await balanceOn(page, walletId, isoDateDaysAgo(12))).toBe(70);
 
   // A stated balance on top of it: the correction row appears, the adjustment row stays editable (has "···").

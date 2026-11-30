@@ -35,7 +35,7 @@
   }
 
   &:focus-visible {
-    outline: 2px solid var(--lw-accent);
+    outline: 2px solid var(--lw-focus);
     outline-offset: 1px;
   }
 
@@ -74,7 +74,7 @@
   transition: background var(--lw-motion-fast) ease-out;
 
   &:focus-visible {
-    outline: 2px solid var(--lw-accent);
+    outline: 2px solid var(--lw-focus);
     outline-offset: 1px;
   }
 }

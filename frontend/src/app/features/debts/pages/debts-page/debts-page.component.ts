@@ -1,8 +1,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { Observable, forkJoin } from 'rxjs';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { EMPTY, Observable, expand, forkJoin, reduce, take } from 'rxjs';
+import { Fund } from '../../../../data-access/funds/funds-api.models';
+import { FundsApiService } from '../../../../data-access/funds/funds-api.service';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Creditor, Debt, DebtSummary, PaymentCreateRequest } from '../../../../data-access/debts/debts-api.models';
 import { AppliedRate, DebtsSummaryReport } from '../../../../data-access/reporting/reporting-api.models';
@@ -21,14 +23,16 @@ import {
   OBLIGATION_STATUS_TONES,
   ObligationFormValue,
   PaymentWalletOption,
+  meterWidth,
   paymentStateLabel,
+  percentOf,
 } from '../../debts.models';
+import { IconComponent } from '@shared/ui/icon/icon.component';
 import { CreditorCreateDialogComponent } from '../../components/creditor-create-dialog/creditor-create-dialog.component';
 import { ObligationFormComponent } from '../../components/obligation-form/obligation-form.component';
 import { PaymentFormComponent } from '../../components/payment-form/payment-form.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
-import { CardComponent } from '@shared/ui/card/card.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
@@ -60,12 +64,12 @@ type RowAction = 'repay' | 'details' | 'edit' | 'cancel' | 'delete';
     PaymentFormComponent,
     BadgeComponent,
     ButtonComponent,
-    CardComponent,
     DialogComponent,
     EmptyStateComponent,
     ErrorStateComponent,
     FieldComponent,
     FieldControlDirective,
+    IconComponent,
     LoadingStateComponent,
     SelectComponent,
     SelectOptionDirective,
@@ -74,6 +78,7 @@ type RowAction = 'repay' | 'details' | 'edit' | 'cancel' | 'delete';
     ToastComponent,
   ],
   templateUrl: './debts-page.component.html',
+  styleUrl: './debts-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DebtsComponent implements OnInit {
@@ -85,6 +90,15 @@ export class DebtsComponent implements OnInit {
   protected readonly statusLabels = OBLIGATION_STATUS_LABELS;
   protected readonly statusTones = OBLIGATION_STATUS_TONES;
   protected readonly paymentStateLabel = paymentStateLabel;
+  protected readonly percentOf = percentOf;
+  protected readonly meterWidth = meterWidth;
+  private readonly fundsService = inject(FundsApiService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+
+  /** Active funds (every page) — to show the fund linked to a debt in its detail. */
+  readonly funds = signal<Fund[]>([]);
+  readonly fundsError = signal<string | null>(null);
 
   readonly tabs: TabDefinition[] = [
     { id: 'debts', label: 'Долги' },
@@ -167,8 +181,67 @@ export class DebtsComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    // Cross-links: `?creditorId=` filters the list, `?debtId=` opens the debt detail (e.g. from a linked fund).
+    const query = this.route.snapshot.queryParamMap;
+    const creditorId = query.get('creditorId');
+    if (creditorId) {
+      this.filterForm.setValue({ creditorId });
+    }
     this.loadLookups();
     this.loadDebts();
+    this.loadFunds();
+    const debtId = query.get('debtId');
+    if (debtId) {
+      this.openDetailsById(debtId);
+    }
+  }
+
+  /** Opens the detail of a debt that may be outside the loaded page (GET /debts/{id}). */
+  openDetailsById(id: string): void {
+    this.debtsService.getDebt(id).subscribe({
+      next: (debt) => this.detailsDebt.set(debt),
+      error: (error: unknown) => this.actionError.set(extractErrorMessage(error, 'Долг не найден — возможно, он удалён.')),
+    });
+  }
+
+  closeDetails(): void {
+    this.detailsDebt.set(null);
+    if (this.route.snapshot.queryParamMap.has('debtId')) {
+      void this.router.navigate([], { relativeTo: this.route, queryParams: { debtId: null }, queryParamsHandling: 'merge', replaceUrl: true });
+    }
+  }
+
+  /** CTA of the debt detail: the detail closes and the chosen flow opens (same as the row actions). */
+  chooseDetailAction(action: Exclude<RowAction, 'details'>, debt: Debt): void {
+    this.closeDetails();
+    this.nextRowAction = { action, debt };
+    this.onRowActionsClosed();
+  }
+
+  /** Quick jump from the creditor dictionary to the debt list filtered by this creditor. */
+  showCreditorDebts(creditor: Creditor): void {
+    this.filterForm.setValue({ creditorId: creditor.id });
+    this.activeTab.set('debts');
+    this.loadDebts();
+  }
+
+  loadFunds(): void {
+    this.fundsError.set(null);
+    const page$ = (cursor?: string) => this.fundsService.list({ limit: 100, cursor });
+    page$()
+      .pipe(
+        expand((page) => (page.pagination.hasMore && page.pagination.nextCursor ? page$(page.pagination.nextCursor) : EMPTY)),
+        take(50),
+        reduce((all, page) => [...all, ...page.data], [] as Fund[]),
+      )
+      .subscribe({
+        next: (funds) => this.funds.set(funds),
+        error: (error: unknown) => this.fundsError.set(extractErrorMessage(error, 'Не удалось проверить связанные фонды.')),
+      });
+  }
+
+  linkedFunds(debt: Debt): Fund[] {
+    return this.funds().filter((fund) => fund.linkedDebtId === debt.id);
   }
 
   selectTab(id: string): void {
@@ -401,6 +474,8 @@ export class DebtsComponent implements OnInit {
         this.paymentDebt.set(null);
         this.successMessage.set(updated.status === 'Repaid' ? 'Долг погашен полностью' : 'Погашение учтено');
         this.loadDebts();
+        // A repayment may release the reserve of a linked fund (ADR-0010 §4) — the server decides, the page reloads.
+        this.loadFunds();
         this.reloadWallets();
       },
       error: (error: unknown) => {

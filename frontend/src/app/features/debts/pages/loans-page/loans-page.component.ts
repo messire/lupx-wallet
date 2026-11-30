@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Observable, forkJoin } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import {
@@ -12,6 +12,10 @@ import {
   PaymentCreateRequest,
 } from '../../../../data-access/debts/debts-api.models';
 import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
+import { DebtsSummaryReport } from '../../../../data-access/reporting/reporting-api.models';
+import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
+import { formatDateText } from '@shared/ui/date-input/calendar-date';
+import { IconComponent } from '@shared/ui/icon/icon.component';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
@@ -25,7 +29,9 @@ import {
   PaymentWalletOption,
   SCHEDULE_STATUS_LABELS,
   SCHEDULE_STATUS_TONES,
+  meterWidth,
   paymentStateLabel,
+  percentOf,
 } from '../../debts.models';
 import { CreditorCreateDialogComponent } from '../../components/creditor-create-dialog/creditor-create-dialog.component';
 import { LoanScheduleEditorComponent } from '../../components/loan-schedule-editor/loan-schedule-editor.component';
@@ -66,6 +72,7 @@ type RowAction = 'pay' | 'details' | 'edit' | 'schedule' | 'cancel' | 'delete';
     EmptyStateComponent,
     ErrorStateComponent,
     FieldComponent,
+    IconComponent,
     LoadingStateComponent,
     SelectComponent,
     SelectOptionDirective,
@@ -73,6 +80,7 @@ type RowAction = 'pay' | 'details' | 'edit' | 'schedule' | 'cancel' | 'delete';
     ToastComponent,
   ],
   templateUrl: './loans-page.component.html',
+  styleUrl: './loans-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LoansComponent implements OnInit {
@@ -86,6 +94,17 @@ export class LoansComponent implements OnInit {
   protected readonly scheduleLabels = SCHEDULE_STATUS_LABELS;
   protected readonly scheduleTones = SCHEDULE_STATUS_TONES;
   protected readonly paymentStateLabel = paymentStateLabel;
+  protected readonly percentOf = percentOf;
+  protected readonly meterWidth = meterWidth;
+  protected readonly formatDate = formatDateText;
+  private readonly reportingService = inject(ReportingApiService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+
+  /** Loans total in the primary wallet currency (GET /reporting/debts-summary); null without a primary wallet. */
+  readonly primarySummary = signal<DebtsSummaryReport | null>(null);
+  readonly primarySummaryError = signal<string | null>(null);
+  readonly actionError = signal<string | null>(null);
 
   private readonly obligationFormRef = viewChild(ObligationFormComponent);
 
@@ -150,8 +169,68 @@ export class LoansComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    // Cross-links: `?creditorId=` filters the list; `?loanId=` opens the loan detail, with `&action=pay` its payment
+    // form (calendar «Внести платёж» — a loan payment opens the loan's form, not a plan form, 03 §3.3).
+    const query = this.route.snapshot.queryParamMap;
+    const creditorId = query.get('creditorId');
+    if (creditorId) {
+      this.filterForm.setValue({ creditorId });
+    }
     this.loadLookups();
     this.loadLoans();
+    this.loadPrimarySummary();
+    const loanId = query.get('loanId');
+    if (loanId) {
+      this.openById(loanId, query.get('action') === 'pay' ? 'pay' : 'details');
+    }
+  }
+
+  openById(id: string, action: 'pay' | 'details'): void {
+    this.debtsService.getLoan(id).subscribe({
+      next: (loan) => {
+        if (action === 'pay' && loan.status === 'Active') {
+          this.submitError.set(null);
+          this.paymentLoan.set(loan);
+        } else {
+          this.detailsLoan.set(loan);
+        }
+        this.clearLinkParams();
+      },
+      error: (error: unknown) => {
+        this.actionError.set(extractErrorMessage(error, 'Кредит не найден — возможно, он удалён.'));
+        this.clearLinkParams();
+      },
+    });
+  }
+
+  loadPrimarySummary(): void {
+    this.primarySummaryError.set(null);
+    this.reportingService.getDebtsSummary().subscribe({
+      next: (report) => this.primarySummary.set(report),
+      error: (error: unknown) => {
+        this.primarySummary.set(null);
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          return;
+        }
+        this.primarySummaryError.set(extractErrorMessage(error, 'Не удалось посчитать остаток по кредитам в основной валюте.'));
+      },
+    });
+  }
+
+  /** CTA of the loan detail: the detail closes and the chosen flow opens (same as the row actions). */
+  chooseDetailAction(action: Exclude<RowAction, 'details'>, loan: Loan): void {
+    this.detailsLoan.set(null);
+    this.nextRowAction = { action, loan };
+    this.onRowActionsClosed();
+  }
+
+  private clearLinkParams(): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { loanId: null, action: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   loadLookups(): void {
@@ -399,6 +478,7 @@ export class LoansComponent implements OnInit {
         this.confirmState.set(null);
         this.successMessage.set(state.action === 'cancel' ? 'Кредит отменён' : 'Кредит удалён');
         this.loadLoans();
+        this.loadPrimarySummary();
       },
       error: (error: unknown) => {
         this.isConfirming.set(false);
@@ -450,6 +530,7 @@ export class LoansComponent implements OnInit {
         this.isSubmitting.set(false);
         onSuccess(loan);
         this.loadLoans();
+        this.loadPrimarySummary();
       },
       error: (error: unknown) => {
         this.isSubmitting.set(false);

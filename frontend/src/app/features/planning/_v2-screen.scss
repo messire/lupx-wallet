@@ -1,0 +1,462 @@
+// UI v2 screen building blocks for the W4 screens (docs/design/v2/04-design-system.md, 05-responsive-and-interactions.md):
+// page header, metric cards, panels, segmented switch, notices, a responsive data table (table on wide screens, card
+// list on narrow ones — no horizontal page scroll) and the mobile full-screen form dialog.
+// TEMPORARY: identical copies live in features/{planning,budgeting,debts,funds}/_v2-screen.scss because W4 may not
+// touch shared/; consolidate into shared/ in W6. Only --lw-* tokens, no colour literals.
+
+// Sass mixins only: a page includes the blocks it needs into its own encapsulated stylesheet (component style budget).
+
+@mixin host {
+  :host {
+    display: block;
+    container-type: inline-size;
+    container-name: screen;
+  }
+}
+
+// ---------------------------------------------------------------- header
+
+@mixin header {
+  .screen-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--lw-space-4);
+    margin-bottom: var(--lw-space-6);
+  }
+
+  .screen-header__text {
+    min-width: 0;
+    flex: 1 1 320px;
+  }
+
+  .screen-header__title {
+    margin: 0;
+    font-size: var(--lw-type-page);
+    font-weight: 600;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  .screen-header__subtitle {
+    max-width: 72ch;
+    margin: var(--lw-space-1) 0 0;
+    color: var(--lw-text-secondary);
+    font-size: var(--lw-type-small);
+    line-height: 1.45;
+  }
+
+  .screen-header__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--lw-space-2);
+  }
+}
+
+// ---------------------------------------------------------------- metrics
+
+@mixin metrics {
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    gap: var(--lw-space-4);
+    margin: 0 0 var(--lw-space-6);
+  }
+
+  .metric {
+    display: flex;
+    flex-direction: column;
+    gap: var(--lw-space-1);
+    min-width: 0;
+    padding: var(--lw-space-4) var(--lw-space-5);
+    border: 1px solid var(--lw-surface-border);
+    border-radius: var(--lw-radius-md);
+    background: var(--lw-glass);
+    box-shadow: var(--lw-shadow);
+  }
+
+  .metric__label {
+    margin: 0;
+    color: var(--lw-text-secondary);
+    font-size: var(--lw-type-small);
+    font-weight: 500;
+  }
+
+  .metric__value {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .metric__hint {
+    margin: 0;
+    color: var(--lw-text-muted);
+    font-size: var(--lw-type-small);
+    line-height: 1.4;
+  }
+
+  .metric .detail-list--compact {
+    margin-top: var(--lw-space-2);
+  }
+
+  .tone-negative {
+    color: var(--lw-negative);
+  }
+
+  .tone-positive {
+    color: var(--lw-positive);
+  }
+
+  .tone-warning {
+    color: var(--lw-warning);
+  }
+}
+
+// ---------------------------------------------------------------- panels
+
+@mixin panels {
+  .panel {
+    min-width: 0;
+    margin-bottom: var(--lw-space-6);
+    padding: var(--lw-space-5);
+    border: 1px solid var(--lw-surface-border);
+    border-radius: var(--lw-radius-md);
+    background: var(--lw-glass-strong);
+  }
+
+  .panel--flush {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .panel__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--lw-space-2) var(--lw-space-4);
+    margin-bottom: var(--lw-space-3);
+  }
+
+  .panel--flush > .panel__head {
+    margin: 0;
+    padding: var(--lw-space-4) var(--lw-space-5);
+    border-bottom: 1px solid var(--lw-divider);
+  }
+
+  .panel__title {
+    margin: 0;
+    font-size: var(--lw-type-section);
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .panel__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--lw-space-2);
+  }
+
+  .panel__foot {
+    margin: 0;
+    padding: var(--lw-space-3) var(--lw-space-5);
+    border-top: 1px solid var(--lw-divider);
+    color: var(--lw-text-secondary);
+    font-size: var(--lw-type-small);
+  }
+}
+
+// ---------------------------------------------------------------- segmented switch
+
+@mixin segmented {
+  .segmented {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--lw-control-border);
+    border-radius: var(--lw-radius-sm);
+  }
+
+  .segmented__item {
+    min-height: 40px;
+    padding: 0 var(--lw-space-4);
+    border: 0;
+    border-radius: calc(var(--lw-radius-sm) - 2px);
+    background: transparent;
+    color: var(--lw-text-secondary);
+    font: inherit;
+    font-size: var(--lw-type-small);
+    cursor: pointer;
+
+    &[aria-pressed='true'] {
+      background: var(--lw-accent-soft);
+      color: var(--lw-text);
+      font-weight: 600;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--lw-focus);
+      outline-offset: 2px;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- notices
+
+@mixin notices {
+  .notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--lw-space-2);
+    margin: 0 0 var(--lw-space-4);
+    padding: var(--lw-space-3) var(--lw-space-4);
+    border: 1px solid var(--lw-border);
+    border-radius: var(--lw-radius-compact);
+    color: var(--lw-text-secondary);
+    font-size: var(--lw-type-small);
+    line-height: 1.45;
+  }
+
+  .notice--warning {
+    border-color: var(--lw-warning);
+  }
+
+  .notice--danger {
+    border-color: var(--lw-negative);
+  }
+
+  .notice__icon {
+    color: var(--lw-warning);
+  }
+
+  .notice--danger .notice__icon {
+    color: var(--lw-negative);
+  }
+
+  .notice__text {
+    flex: 1 1 240px;
+    margin: 0;
+  }
+
+  // Text link with a 44 px touch target (04: control min-height 44 px).
+  .text-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--lw-space-1);
+    min-height: var(--lw-control-height);
+    color: var(--lw-accent);
+    font-weight: 500;
+    text-decoration: none;
+    border-radius: var(--lw-radius-sm);
+
+    &:hover {
+      color: var(--lw-accent-hover);
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--lw-focus);
+      outline-offset: 2px;
+    }
+  }
+
+  .cell-note {
+    display: block;
+    color: var(--lw-text-secondary);
+    font-size: var(--lw-type-small);
+  }
+}
+
+// ---------------------------------------------------------------- progress
+
+@mixin meter {
+  .meter {
+    display: block;
+    width: 100%;
+    min-width: 64px;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--lw-chart-grid);
+  }
+
+  .meter__fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--lw-chart);
+  }
+
+  .meter--over .meter__fill {
+    background: var(--lw-negative);
+  }
+
+  .meter--done .meter__fill {
+    background: var(--lw-positive);
+  }
+}
+
+// ---------------------------------------------------------------- responsive data table
+// Used with the global `.app-table` (row lines, header colour). Cells carry `data-label`; on a narrow container the
+// table turns into a list of cards: the `.cell-main` cell is the card title, other cells become "label — value" rows.
+
+@mixin data-table {
+  .data-table {
+    th,
+    td {
+      height: auto;
+      min-height: var(--lw-row-height);
+      padding: var(--lw-space-3) var(--lw-space-4);
+    }
+
+    .amount-col,
+    .date-col {
+      white-space: nowrap;
+    }
+
+    // `.app-table th/td { text-align: left }` is more specific than the global `.amount-col`.
+    .amount-col {
+      text-align: right;
+    }
+
+    .actions {
+      width: 1%;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    tfoot th,
+    tfoot td {
+      border-top: 1px solid var(--lw-border);
+      font-weight: 600;
+    }
+  }
+
+  @container screen (max-width: 720px) {
+    .data-table {
+      background: transparent;
+
+      thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      &,
+      tbody,
+      tfoot,
+      tr,
+      th,
+      td {
+        display: block;
+        width: 100%;
+      }
+
+      tr {
+        padding: var(--lw-space-3) var(--lw-space-4);
+        border-bottom: 1px solid var(--lw-divider);
+      }
+
+      tr:last-child {
+        border-bottom: 0;
+      }
+
+      th,
+      td {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--lw-space-1) var(--lw-space-3);
+        min-height: 0;
+        padding: 2px 0;
+        border: 0;
+        text-align: right;
+        white-space: normal;
+      }
+
+      td[data-label]::before,
+      th[data-label]::before {
+        content: attr(data-label);
+        flex: none;
+        color: var(--lw-text-muted);
+        font-size: var(--lw-type-small);
+        font-weight: 400;
+        text-align: left;
+      }
+
+      .cell-main {
+        display: block;
+        padding-bottom: var(--lw-space-1);
+        font-size: var(--lw-type-body);
+        font-weight: 600;
+        text-align: left;
+      }
+
+      .cell-main::before {
+        content: none;
+      }
+
+      .cell-main .cell-note {
+        font-weight: 400;
+      }
+
+      .amount-col {
+        text-align: right;
+      }
+
+      .actions {
+        justify-content: flex-end;
+        width: 100%;
+        padding-top: var(--lw-space-2);
+      }
+
+      .actions::before {
+        content: none;
+      }
+
+      td:empty {
+        display: none;
+      }
+
+      tfoot tr {
+        border-top: 1px solid var(--lw-border);
+      }
+    }
+
+    .table-scroll {
+      overflow-x: visible;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- mobile form dialogs
+// 05 «Правила overlays»: a form opens full screen on a phone; the dialog body scrolls, the actions stay reachable.
+// Scoped to this screen until the shared dialog gets a sheet/fullscreen variant (W6).
+
+@mixin mobile-dialogs {
+  @media (max-width: 599px) {
+    :host ::ng-deep .app-dialog.app-dialog--md,
+    :host ::ng-deep .app-dialog.app-dialog--lg {
+      width: 100%;
+      max-width: 100%;
+      height: 100dvh;
+      max-height: 100dvh;
+      margin: 0;
+      padding: var(--lw-space-5) var(--lw-space-4) calc(var(--lw-space-5) + env(safe-area-inset-bottom));
+      border-radius: 0;
+    }
+
+    :host ::ng-deep .app-dialog.app-dialog--sm {
+      padding: var(--lw-space-5);
+    }
+  }
+}

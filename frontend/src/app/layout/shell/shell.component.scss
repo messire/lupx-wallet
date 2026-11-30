@@ -444,6 +444,10 @@
     padding: 0 var(--lw-space-3);
   }
 
+  .topbar-brand {
+    min-width: 0;
+  }
+
   .shell-content {
     padding-bottom: calc(var(--lw-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + var(--lw-space-4));
   }
@@ -525,5 +529,31 @@
 @media (prefers-reduced-motion: reduce) {
   .shell-sidebar {
     transition: none;
+  }
+}
+
+/* ---------- Very narrow phones (320–359px): the top bar must fit without page scroll (05: 320 CSS px). ---------- */
+@media (max-width: 359px) {
+  .shell-topbar {
+    gap: var(--lw-space-2);
+  }
+
+  .topbar-brand b {
+    font-size: 15px;
+  }
+
+  .add-trigger {
+    width: var(--lw-control-height);
+    justify-content: center;
+    padding: 0;
+  }
+
+  .add-trigger__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

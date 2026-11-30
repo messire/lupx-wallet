@@ -1,0 +1,115 @@
+// Actual balance history chart (03 §3.6 «Баланс»). Chart tokens of styles.scss only.
+:host {
+  display: block;
+}
+
+.balance-chart {
+  margin: 0;
+}
+
+.balance-chart__plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--lw-space-2) var(--lw-space-3);
+}
+
+.balance-chart__y {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  max-width: 40vw;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.balance-chart__zero-label {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+
+.balance-chart__svg {
+  display: block;
+  width: 100%;
+  height: 200px;
+  overflow: visible;
+  border-left: 1px solid var(--lw-chart-grid);
+  border-bottom: 1px solid var(--lw-chart-grid);
+}
+
+.balance-chart__before-start {
+  fill: var(--lw-chart-grid);
+}
+
+.balance-chart__zero {
+  stroke: var(--lw-text-muted);
+  stroke-dasharray: 4 4;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.balance-chart__line {
+  fill: none;
+  stroke: var(--lw-chart);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.balance-chart__dot {
+  stroke: var(--lw-chart);
+  stroke-width: 6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.balance-chart__x {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--lw-space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.balance-chart__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-2) var(--lw-space-5);
+  margin-top: var(--lw-space-3);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.legend-swatch--line {
+  height: 3px;
+  background: var(--lw-chart);
+}
+
+.legend-swatch--before {
+  background: var(--lw-chart-grid);
+  outline: 1px solid var(--lw-border);
+}
+
+@media (max-width: 599px) {
+  .balance-chart__svg {
+    height: 160px;
+  }
+
+  .balance-chart__y {
+    font-size: var(--lw-type-badge);
+  }
+}

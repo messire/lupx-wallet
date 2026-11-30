@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { NgTemplateOutlet } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { EMPTY, Observable, expand, forkJoin, reduce, take } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Loan } from '../../../../data-access/debts/debts-api.models';
@@ -120,6 +120,9 @@ export class PlanningComponent implements OnInit {
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
   private readonly debtsService = inject(DebtsApiService);
+  private readonly route = inject(ActivatedRoute);
+  /** `?planId=` (drill-down from the forecast): the plan detail opens once the plan list has loaded. */
+  private pendingPlanId: string | null = null;
 
   protected readonly weekdays = WEEKDAYS;
   protected readonly dayEventLimit = DAY_EVENT_LIMIT;
@@ -287,6 +290,7 @@ export class PlanningComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.pendingPlanId = this.route.snapshot.queryParamMap.get('planId');
     this.loadLookups();
     this.loadOccurrences();
     this.loadLoans();
@@ -568,6 +572,7 @@ export class PlanningComponent implements OnInit {
         this.plansNextCursor.set(page.pagination.nextCursor);
         this.plansHasMore.set(page.pagination.hasMore);
         this.plansLoading.set(false);
+        this.openPendingPlan();
       },
       error: (error: unknown) => {
         this.plansError.set(extractErrorMessage(error, 'Не удалось загрузить плановые операции.'));
@@ -668,6 +673,25 @@ export class PlanningComponent implements OnInit {
       case 'delete':
         this.confirmState.set({ action: next.action, plan: next.plan });
         break;
+    }
+  }
+
+  /**
+   * Opens the plan from `?planId=` when it is in the loaded list. There is no GET-by-id for plans, so a plan beyond the
+   * loaded pages is not found — then the plans tab is shown with an explanation instead of a silent no-op.
+   */
+  private openPendingPlan(): void {
+    const id = this.pendingPlanId;
+    if (!id) {
+      return;
+    }
+    this.pendingPlanId = null;
+    const plan = this.plans().find((candidate) => candidate.id === id);
+    if (plan) {
+      this.openPlanDetail(plan);
+    } else {
+      this.activeTab.set('plans');
+      this.actionError.set('План из ссылки не найден в загруженном списке — возможно, он удалён или находится на следующей странице.');
     }
   }
 

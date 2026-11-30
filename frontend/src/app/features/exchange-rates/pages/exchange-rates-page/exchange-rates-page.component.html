@@ -1,32 +1,55 @@
 <div class="page">
-  <div class="page-heading">
-    <h1>Курсы валют</h1>
-    <app-button variant="primary" [loading]="isRefreshing()" loadingText="Обновление…" (click)="refresh()">
-      Обновить сейчас
-    </app-button>
-  </div>
+  <!-- `.page-heading` holds exactly one button — e2e/exchange-rates.spec.ts relies on it. -->
+  <header class="screen-header page-heading">
+    <div class="screen-header__text">
+      <h1 class="screen-header__title">Курсы валют</h1>
+      <p class="screen-header__subtitle">
+        Курсы активных валют к валюте основного кошелька. Они обновляются автоматически на сервере; кнопка запускает
+        обновление вручную. Прогнозов и ручной правки курсов нет.
+      </p>
+    </div>
+    <div class="screen-header__actions">
+      <app-button variant="primary" [loading]="isRefreshing()" loadingText="Обновление…" (click)="refresh()">
+        <app-icon name="refresh" [size]="18" /> Обновить сейчас
+      </app-button>
+    </div>
+  </header>
 
   @if (successMessage(); as message) {
     <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
   }
 
-  <app-card class="rates-status">
-    <div class="rates-status__row">
-      <div>
+  <section class="panel rates-status" aria-label="Состояние курсов">
+    <div class="rates-status__grid">
+      <!-- The last <p> of `.rates-status__row` is the update time (e2e reads it). -->
+      <div class="rates-status__row">
         <p class="metadata">Последнее успешное обновление</p>
-        <p>{{ lastUpdateLabel() }}</p>
-        @if (sourceUnavailable(); as message) {
-          <p class="metadata status-note--warning" role="alert">{{ message }}</p>
-        }
+        <p class="rates-status__value">{{ lastUpdateLabel() }}</p>
       </div>
-      @if (sourceUnavailable()) {
-        <app-badge tone="warning">Источник недоступен</app-badge>
-      }
+      <div class="rates-status__item">
+        <p class="metadata">Основная валюта</p>
+        <p class="rates-status__value">{{ primaryCurrencyCode() ?? '—' }}</p>
+      </div>
+      <div class="rates-status__item">
+        <p class="metadata">Источник</p>
+        <p class="rates-status__value">
+          @if (sourceUnavailable()) {
+            <app-badge tone="warning">Источник недоступен</app-badge>
+          } @else {
+            Внешний сервис курсов (сервер)
+          }
+        </p>
+      </div>
     </div>
-    @if (primaryCurrencyCode(); as code) {
-      <p class="metadata">Курс показывает, сколько {{ code }} стоит 1 единица валюты.</p>
+    @if (sourceUnavailable(); as message) {
+      <p class="metadata status-note--warning" role="alert">
+        <app-icon name="alert" [size]="16" /> {{ message }}
+      </p>
     }
-  </app-card>
+    @if (primaryCurrencyCode(); as code) {
+      <p class="metadata rates-status__hint">Курс показывает, сколько {{ code }} стоит 1 единица валюты.</p>
+    }
+  </section>
 
   @if (refreshError(); as message) {
     <p class="warning" role="alert">{{ message }}</p>
@@ -48,6 +71,7 @@
       @if (sourceUnavailableEmpty(); as message) {
         <p class="warning" role="alert">{{ message }}</p>
       }
+      <a class="text-link" routerLink="/wallets">Перейти к кошелькам</a>
     </app-empty-state>
   } @else if (rows().length === 0) {
     @if (sourceUnavailableEmpty(); as message) {
@@ -59,39 +83,34 @@
       </app-empty-state>
     } @else {
       <!-- Без кнопки: «Обновить сейчас» уже есть в заголовке страницы (не дублировать действие). -->
-      <app-empty-state [title]="emptyRates().title" [description]="emptyRates().description" />
+      <app-empty-state [title]="emptyRates().title" [description]="emptyRates().description">
+        <a class="text-link" routerLink="/settings/reference-data">Справочники → Валюты</a>
+      </app-empty-state>
     }
   } @else {
-    <section class="rates-list" aria-labelledby="rates-heading">
-      <div class="section-heading">
-        <h2 id="rates-heading">К основной валюте</h2>
-        <span class="metadata">{{ primaryCurrencyCode() }}</span>
+    <section class="panel panel--flush rates-list" aria-labelledby="rates-heading">
+      <div class="panel__head">
+        <h2 id="rates-heading" class="panel__title">К основной валюте</h2>
+        <span class="metadata">{{ primaryCurrencyCode() }} · валют: {{ rows().length }}</span>
       </div>
-      <div
-        class="table-scroll"
-        role="region"
-        tabindex="0"
-        [attr.aria-label]="'Курсы к основной валюте ' + primaryCurrencyCode() + ', таблица с горизонтальной прокруткой'"
-      >
-        <table class="app-table rates-table">
-          <thead>
+      <table class="app-table data-table rates-table" aria-labelledby="rates-heading">
+        <thead>
+          <tr>
+            <th scope="col">Валюта</th>
+            <th scope="col">Основная валюта</th>
+            <th scope="col" class="amount-col">Курс</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows(); track row.fromCurrencyCode + row.toCurrencyCode) {
             <tr>
-              <th scope="col">Валюта</th>
-              <th scope="col">Основная валюта</th>
-              <th scope="col" class="amount-col">Курс</th>
+              <td class="cell-main">{{ row.fromCurrencyCode }}<span class="cell-note">1 {{ row.fromCurrencyCode }} = {{ row.rate }} {{ row.toCurrencyCode }}</span></td>
+              <td data-label="Основная валюта">{{ row.toCurrencyCode }}</td>
+              <td class="amount-col money" data-label="Курс">{{ row.rate }}</td>
             </tr>
-          </thead>
-          <tbody>
-            @for (row of rows(); track row.fromCurrencyCode + row.toCurrencyCode) {
-              <tr>
-                <td>{{ row.fromCurrencyCode }}</td>
-                <td>{{ row.toCurrencyCode }}</td>
-                <td class="amount-col money">{{ row.rate }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
+          }
+        </tbody>
+      </table>
     </section>
   }
 </div>

@@ -1,4 +1,4 @@
-@use '../../v2-screen' as v2;
+@use '../../../../shared/styles/v2-screen' as v2;
 
 @include v2.host;
 @include v2.header;

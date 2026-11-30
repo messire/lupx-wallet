@@ -16,6 +16,7 @@ import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.s
 import { Money, formatMoney, isZeroAmount } from '@shared/money/money';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
+import { IconComponent } from '@shared/ui/icon/icon.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
@@ -36,6 +37,7 @@ import { UPCOMING_DAY_OPTIONS, UPCOMING_KIND_LABELS, isNegativeAmount, rateLabel
     ReactiveFormsModule,
     RouterLink,
     BadgeComponent,
+    IconComponent,
     EmptyStateComponent,
     ErrorStateComponent,
     FieldComponent,
@@ -160,8 +162,12 @@ export class FreeFundsComponent implements OnInit {
     return plan?.description?.trim() || typeName || this.kindLabels.PlannedExpense;
   }
 
-  paymentLink(item: UpcomingPayment): string {
-    return item.kind === 'LoanPayment' ? '/obligations/loans' : '/planning';
+  /** Drill-down: the loan detail for a loan payment, the plan detail for a planned expense. */
+  paymentLink(item: UpcomingPayment): { path: string; query: Record<string, string> } {
+    if (item.kind === 'LoanPayment') {
+      return { path: '/obligations/loans', query: item.loanId ? { loanId: item.loanId } : {} };
+    }
+    return { path: '/planning', query: item.plannedTransactionId ? { planId: item.plannedTransactionId } : {} };
   }
 
   movedFrom(item: UpcomingPayment): string | null {

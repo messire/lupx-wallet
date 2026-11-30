@@ -1,0 +1,42 @@
+@if (geometry(); as chart) {
+  <figure class="balance-chart">
+    <div class="balance-chart__plot">
+      <div class="balance-chart__y metadata" aria-hidden="true">
+        <span>{{ chart.topLabel }} {{ currencyCode() }}</span>
+        @if (showZeroLabel()) {
+          <span class="balance-chart__zero-label" [style.top.%]="chart.zeroPercent">0</span>
+        }
+        <span>{{ chart.bottomLabel }} {{ currencyCode() }}</span>
+      </div>
+      <svg
+        class="balance-chart__svg"
+        [attr.viewBox]="'0 0 ' + width + ' ' + height"
+        preserveAspectRatio="none"
+        role="img"
+        [attr.aria-label]="summary()"
+      >
+        @if (chart.beforeStart; as area) {
+          <rect class="balance-chart__before-start" [attr.x]="area.x" y="0" [attr.width]="area.width" [attr.height]="height" />
+        }
+        <line class="balance-chart__zero" x1="0" [attr.x2]="width" [attr.y1]="chart.zeroY" [attr.y2]="chart.zeroY" />
+        <path class="balance-chart__line" [attr.d]="chart.linePath" />
+        @for (point of chart.isolated; track point.x) {
+          <path class="balance-chart__dot" [attr.d]="'M ' + point.x + ' ' + point.y + ' h 0'" />
+        }
+      </svg>
+      <div class="balance-chart__x metadata" aria-hidden="true">
+        <span>{{ formatDate(from()) }}</span>
+        <span>{{ formatDate(to()) }}</span>
+      </div>
+    </div>
+    <figcaption class="balance-chart__legend metadata">
+      <span class="legend-item"><i class="legend-swatch legend-swatch--line" aria-hidden="true"></i>Фактический баланс на конец дня</span>
+      @if (chart.beforeStart) {
+        <span class="legend-item"><i class="legend-swatch legend-swatch--before" aria-hidden="true"></i>До начала учёта (баланс 0)</span>
+      }
+      @if (chart.segments > 1) {
+        <span class="legend-item">Разрывы линии — дни без данных</span>
+      }
+    </figcaption>
+  </figure>
+}

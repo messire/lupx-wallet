@@ -1,7 +1,9 @@
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { Subject } from 'rxjs';
 import { environment } from '../../../../../environments/environment';
+import { addDays, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { BalanceHistoryComponent } from './balance-history-page.component';
 
 const wallet = {
@@ -23,12 +25,28 @@ const wallet = {
   updatedAt: '2026-01-01T00:00:00Z',
 };
 
+const usd = (amount: string) => ({ amount, currencyId: 'currency-1' });
+const freeFunds = {
+  actualAmount: usd('150.00'),
+  reservedAmount: usd('40.00'),
+  freeAmount: usd('110.00'),
+  deficitAmount: usd('0'),
+  ratesAsOfDate: '2026-01-01',
+  rateSource: 'Frankfurter',
+  rates: [],
+  excludedWallets: [],
+  wallets: [
+    { walletId: 'wallet-1', currencyId: 'currency-1', includeInTotal: true, isPrimary: true, balance: usd('150.00'), reserved: usd('40.00'), free: usd('110.00'), deficit: usd('0') },
+  ],
+};
+
 describe('BalanceHistoryComponent', () => {
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [BalanceHistoryComponent, HttpClientTestingModule],
+      providers: [provideRouter([])],
     }).compileComponents();
 
     httpMock = TestBed.inject(HttpTestingController);
@@ -50,6 +68,7 @@ describe('BalanceHistoryComponent', () => {
       data: [{ id: 'currency-1', code: 'USD', name: 'US Dollar' }],
       pagination: { nextCursor: null, hasMore: false },
     });
+    httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/reporting/free-funds`).flush(freeFunds);
 
     fixture.detectChanges();
     return fixture;
@@ -79,7 +98,7 @@ describe('BalanceHistoryComponent', () => {
 
     const compiled = fixture.nativeElement as HTMLElement;
     const hint = compiled.querySelector('.wallet-accounting-note')?.textContent ?? '';
-    expect(hint).toContain('2026-01-01');
+    expect(hint).toContain('01.01.2026');
     expect(hint).toContain('считается равным 0');
   });
 
@@ -368,7 +387,7 @@ describe('BalanceHistoryComponent', () => {
     fixture.detectChanges();
 
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('.balance-result')?.textContent).toContain('2026-06-01');
+    expect(compiled.querySelector('.balance-result')?.textContent).toContain('01.06.2026');
 
     // Edit the date field after the response landed — no new request is sent
     // (showBalanceOnDate() was not called again), so the caption of the
@@ -377,8 +396,8 @@ describe('BalanceHistoryComponent', () => {
     fixture.detectChanges();
 
     expect(component.balanceSnapshot()?.date).toBe('2026-06-01');
-    expect(compiled.querySelector('.balance-result')?.textContent).toContain('2026-06-01');
-    expect(compiled.querySelector('.balance-result')?.textContent).not.toContain('2026-07-15');
+    expect(compiled.querySelector('.balance-result')?.textContent).toContain('01.06.2026');
+    expect(compiled.querySelector('.balance-result')?.textContent).not.toContain('15.07.2026');
     httpMock.expectNone((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance` && r.params.get('date') === '2026-07-15');
   });
 
@@ -406,8 +425,8 @@ describe('BalanceHistoryComponent', () => {
     expect(component.appliedRangeFrom()).toBe('2026-01-01');
     expect(component.appliedRangeTo()).toBe('2026-01-31');
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('.history-period')?.textContent).toContain('2026-01-01');
-    expect(compiled.querySelector('.history-period')?.textContent).not.toContain('2026-03-01');
+    expect(compiled.querySelector('.history-period')?.textContent).toContain('01.01.2026');
+    expect(compiled.querySelector('.history-period')?.textContent).not.toContain('01.03.2026');
   });
 
   // Plan B4: an unknown balance must render as "—", never as a fabricated 0 or
@@ -659,10 +678,57 @@ describe('BalanceHistoryComponent', () => {
     fixture.detectChanges();
 
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('.balance-result')?.textContent).not.toContain('2026-06-01');
+    expect(compiled.querySelector('.balance-result')?.textContent).not.toContain('01.06.2026');
 
     httpMock
       .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance` && r.params.get('date') === '2026-07-15')
       .flush({ walletId: 'wallet-1', date: '2026-07-15', balance: { amount: '90.00', currencyId: 'currency-1' } });
+  });
+
+  it('shows the current fact / reserve / free split of the selected wallet from the free-funds report', () => {
+    const fixture = createComponent();
+    selectWallet(fixture);
+    const text = ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).toMatch(/Фактический баланс\s*150\.00 USD/);
+    expect(text).toMatch(/Резерв в фондах\s*40\.00 USD/);
+    expect(text).toMatch(/Свободно\s*110\.00 USD/);
+  });
+
+  it('a quick period requests the last N days including today with one large page and draws the actual-balance chart', () => {
+    const fixture = createComponent();
+    selectWallet(fixture);
+    const component = fixture.componentInstance;
+    component.applyPreset(30);
+
+    const today = todayIsoDate();
+    const req = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`);
+    expect(req.request.params.get('to')).toBe(today);
+    expect(req.request.params.get('from')).toBe(addDays(today, -29));
+    expect(req.request.params.get('limit')).toBe('100');
+    req.flush({
+      data: [
+        { walletId: 'wallet-1', date: addDays(today, -1), balance: { amount: '120.00', currencyId: 'currency-1' } },
+        { walletId: 'wallet-1', date: today, balance: { amount: '150.00', currencyId: 'currency-1' } },
+      ],
+      pagination: { nextCursor: null, hasMore: false },
+    });
+    fixture.detectChanges();
+
+    expect(component.activePreset()).toBe(30);
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('app-balance-chart svg')?.getAttribute('aria-label')).toContain('Фактический баланс');
+    expect(element.querySelector('.history-period')?.textContent).toContain('последние 30 дней');
+  });
+
+  it('says the history is partial when more pages remain', () => {
+    const fixture = createComponent();
+    selectWallet(fixture);
+    fixture.componentInstance.applyPreset(90);
+    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`).flush({
+      data: [{ walletId: 'wallet-1', date: '2026-01-01', balance: { amount: '1.00', currencyId: 'currency-1' } }],
+      pagination: { nextCursor: 'c-2', hasMore: true },
+    });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('.history-partial')?.textContent).toContain('загруженная часть периода');
   });
 });

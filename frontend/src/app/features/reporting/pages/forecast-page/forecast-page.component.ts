@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { PlannedTransaction } from '../../../../data-access/planning/planning-api.models';
@@ -14,21 +14,29 @@ import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.s
 import { Money, formatMoney } from '@shared/money/money';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
+import { IconComponent } from '@shared/ui/icon/icon.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { ForecastChartComponent } from '../../components/forecast-chart/forecast-chart.component';
-import { FORECAST_HORIZONS, MOVEMENT_KIND_LABELS, isNegativeAmount, rateLabel } from '../../reporting.models';
+import { FORECAST_HORIZONS, MOVEMENT_KIND_LABELS, isNegativeAmount, parseHorizon, rateLabel } from '../../reporting.models';
+
+/** Drill-down target of a forecast movement: the loan detail or the plan detail (03 §3.6 «Прогноз»). */
+export interface MovementLink {
+  path: string;
+  query: Record<string, string>;
+}
 
 /**
  * Cash-flow forecast (#10, ADR-0010 §7): expected balance in the primary wallet currency for 1/3/6/12 months,
  * computed by the server from actual balances, expected planned occurrences and unpaid loan schedule items.
+ * The applied horizon lives in the URL (`?months=`), so reload and links keep it (05 «Фильтры и периоды»).
  */
 @Component({
   selector: 'app-forecast',
   standalone: true,
-  imports: [RouterLink, BadgeComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent, ForecastChartComponent],
+  imports: [RouterLink, BadgeComponent, IconComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent, ForecastChartComponent],
   templateUrl: './forecast-page.component.html',
   styleUrl: './forecast-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -38,6 +46,8 @@ export class ForecastComponent implements OnInit {
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly planningService = inject(PlanningApiService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
 
   protected readonly horizons = FORECAST_HORIZONS;
   protected readonly kindLabels = MOVEMENT_KIND_LABELS;
@@ -49,7 +59,7 @@ export class ForecastComponent implements OnInit {
   private readonly operationTypes = signal<OperationType[]>([]);
   private readonly plans = signal<PlannedTransaction[]>([]);
 
-  readonly horizon = signal<ForecastHorizon>(3);
+  readonly horizon = signal<ForecastHorizon>(parseHorizon(this.route.snapshot.queryParamMap.get('months')));
   readonly forecast = signal<CashFlowForecast | null>(null);
   readonly isLoading = signal(false);
   readonly loadError = signal<string | null>(null);
@@ -73,6 +83,7 @@ export class ForecastComponent implements OnInit {
       return;
     }
     this.horizon.set(horizon);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { months: horizon }, queryParamsHandling: 'merge', replaceUrl: true });
     this.load();
   }
 
@@ -132,6 +143,17 @@ export class ForecastComponent implements OnInit {
     const plan = this.plans().find((candidate) => candidate.id === movement.plannedTransactionId);
     const typeName = plan ? this.operationTypes().find((type) => type.id === plan.operationTypeId)?.name : undefined;
     return plan?.description?.trim() || typeName || this.kindLabels[movement.kind];
+  }
+
+  /** Loan payment → the loan detail; planned item → the plan detail in Planning. */
+  movementLink(movement: ForecastMovement): MovementLink | null {
+    if (movement.kind === 'LoanPayment' && movement.loanId) {
+      return { path: '/obligations/loans', query: { loanId: movement.loanId } };
+    }
+    if (movement.plannedTransactionId) {
+      return { path: '/planning', query: { planId: movement.plannedTransactionId } };
+    }
+    return null;
   }
 
   /** Converted amount differs from the item one only for a foreign currency. */

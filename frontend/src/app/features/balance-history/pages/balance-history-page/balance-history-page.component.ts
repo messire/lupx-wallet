@@ -4,14 +4,19 @@ import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { EMPTY, Subject, catchError, map, of, switchMap } from 'rxjs';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { formatMoney } from '@shared/money/money';
+import { formatMoney, isZeroAmount } from '@shared/money/money';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { BalanceSnapshot, BalanceSnapshotPage } from '../../../../data-access/balance-history/balance-history-api.models';
 import { BalanceHistoryApiService } from '../../../../data-access/balance-history/balance-history-api.service';
-import { CardComponent } from '@shared/ui/card/card.component';
+import { WalletFreeFunds } from '../../../../data-access/reporting/reporting-api.models';
+import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
+import { HttpErrorResponse } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
+import { addDays, formatDateText, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { BalanceChartComponent } from '../../components/balance-chart/balance-chart.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
@@ -32,6 +37,12 @@ interface BalanceDateResult {
 }
 
 type HistoryMode = 'replace' | 'append';
+
+/** Quick periods of the history (03 §3.6 «Баланс»: 7/30/90 дней и произвольный). */
+export const HISTORY_PRESETS = [7, 30, 90] as const;
+
+/** One page covers the longest preset (90 days of daily snapshots); the API maximum is 100. */
+const HISTORY_PAGE_LIMIT = 100;
 
 type HistoryRequest = { walletId: string; from: string; to: string; cursor?: string; mode: HistoryMode } | null;
 
@@ -59,11 +70,12 @@ interface HistoryResult {
   selector: 'app-balance-history',
   standalone: true,
   imports: [
+    RouterLink,
+    BalanceChartComponent,
     SelectComponent,
     SelectOptionDirective,
     DateInputComponent,
     ReactiveFormsModule,
-    CardComponent,
     FieldComponent,
     ButtonComponent,
     BadgeComponent,
@@ -80,10 +92,26 @@ export class BalanceHistoryComponent implements OnInit {
   private readonly balanceHistoryService = inject(BalanceHistoryApiService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
+  private readonly reportingService = inject(ReportingApiService);
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly formatMoney = formatMoney;
+  protected readonly formatDate = formatDateText;
+  protected readonly presets = HISTORY_PRESETS;
+  protected readonly isZero = isZeroAmount;
+
+  /**
+   * Current split of the selected wallet — fact / reserve / free from GET /reporting/free-funds (today only: the
+   * reserve history is not stored, so the historical sections below show the actual balance only).
+   */
+  readonly walletFunds = signal<WalletFreeFunds[] | null>(null);
+  readonly walletFundsLoading = signal(false);
+  readonly walletFundsError = signal<string | null>(null);
+  readonly walletFundsNoPrimary = signal(false);
+  readonly selectedWalletFunds = computed<WalletFreeFunds | null>(
+    () => this.walletFunds()?.find((item) => item.walletId === this.selectedWalletId()) ?? null,
+  );
 
   readonly wallets = signal<Wallet[]>([]);
   readonly currencies = signal<Currency[]>([]);
@@ -122,6 +150,17 @@ export class BalanceHistoryComponent implements OnInit {
   readonly appliedRangeFrom = signal<string | null>(null);
   readonly appliedRangeTo = signal<string | null>(null);
 
+  /** The preset matching the applied period (ending today), or null for a custom period. */
+  readonly activePreset = computed<number | null>(() => {
+    const from = this.appliedRangeFrom();
+    const to = this.appliedRangeTo();
+    const today = todayIsoDate();
+    if (!from || to !== today) {
+      return null;
+    }
+    return HISTORY_PRESETS.find((days) => addDays(today, -(days - 1)) === from) ?? null;
+  });
+
   readonly historyCountLabel = computed<string | null>(() => {
     if (this.appliedRangeFrom() === null) {
       return null;
@@ -135,6 +174,7 @@ export class BalanceHistoryComponent implements OnInit {
   ngOnInit(): void {
     this.loadWallets();
     this.loadCurrencies();
+    this.loadWalletFunds();
 
     this.walletForm.controls.walletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((walletId) => {
       this.selectedWalletId.set(walletId);
@@ -174,6 +214,12 @@ export class BalanceHistoryComponent implements OnInit {
     return this.currencies().find((currency) => currency.id === currencyId)?.code ?? '';
   }
 
+  /** A negative decimal string ("-0" is not negative). */
+  isNegative(amount: string): boolean {
+    const trimmed = amount.trim();
+    return trimmed.startsWith('-') && !/^-0+(\.0+)?$/.test(trimmed);
+  }
+
   /** Q13: balance before the wallet's accounting start date is treated as 0 — used to highlight such rows. */
   isBeforeAccountingStart(date: string): boolean {
     const wallet = this.selectedWallet();
@@ -204,6 +250,33 @@ export class BalanceHistoryComponent implements OnInit {
     this.balanceLoading.set(true);
     this.balanceError.set(null);
     this.balanceDateTrigger$.next(request);
+  }
+
+  /** Quick period: the last `days` days including today, then the same request as «Показать историю». */
+  applyPreset(days: number): void {
+    const today = todayIsoDate();
+    this.rangeForm.setValue({ from: addDays(today, -(days - 1)), to: today });
+    this.showHistory();
+  }
+
+  loadWalletFunds(): void {
+    this.walletFundsLoading.set(true);
+    this.walletFundsError.set(null);
+    this.walletFundsNoPrimary.set(false);
+    this.reportingService.getFreeFunds().subscribe({
+      next: (funds) => {
+        this.walletFunds.set(funds.wallets);
+        this.walletFundsLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.walletFundsLoading.set(false);
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          this.walletFundsNoPrimary.set(true);
+          return;
+        }
+        this.walletFundsError.set(extractErrorMessage(error, 'Не удалось загрузить резерв и свободные средства.'));
+      },
+    });
   }
 
   showHistory(): void {
@@ -272,7 +345,10 @@ export class BalanceHistoryComponent implements OnInit {
   }
 
   private runHistoryRequest(request: { walletId: string; from: string; to: string; cursor?: string; mode: HistoryMode }) {
-    return this.balanceHistoryService.listHistory(request.walletId, request.from, request.to, { cursor: request.cursor }).pipe(
+    return this.balanceHistoryService.listHistory(request.walletId, request.from, request.to, {
+      cursor: request.cursor,
+      limit: HISTORY_PAGE_LIMIT,
+    }).pipe(
       map((page): HistoryResult => ({ mode: request.mode, page, error: null })),
       catchError((error: unknown) =>
         of<HistoryResult>({

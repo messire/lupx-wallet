@@ -1,8 +1,9 @@
 import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
 import { CashFlowForecast } from '../../../../data-access/reporting/reporting-api.models';
+import { parseHorizon } from '../../reporting.models';
 import { ForecastComponent } from './forecast-page.component';
 
 const forecastUrl = `${environment.apiBaseUrl}/reporting/cash-flow-forecast`;
@@ -35,6 +36,7 @@ function forecast(months: 1 | 3 | 6 | 12, overrides: Partial<CashFlowForecast> =
             amount: rub('-1200.00'),
             convertedAmount: rub('-1200.00'),
             loanName: 'Ипотека',
+            loanId: 'loan-1',
           },
         ],
       },
@@ -104,5 +106,55 @@ describe('ForecastComponent', () => {
     expect(fixture.componentInstance.noPrimaryWallet()).toBe(true);
     expect(fixture.componentInstance.loadError()).toBeNull();
     httpMock.verify();
+  });
+
+  it('keeps the horizon in the URL and links loan and plan movements to their details', async () => {
+    const fixture = create();
+    const router = TestBed.inject(Router);
+    fixture.componentInstance.selectHorizon(6);
+    await fixture.whenStable();
+    expect(router.url).toContain('months=6');
+
+    httpMock.expectOne((r) => r.url === forecastUrl && r.params.get('months') === '6').flush(
+      forecast(6, {
+        days: [
+          ...forecast(6).days,
+          {
+            date: '2026-12-05',
+            netChange: rub('-50.00'),
+            expectedBalance: rub('-250.00'),
+            isNegative: true,
+            movements: [
+              {
+                kind: 'PlannedExpense',
+                date: '2026-12-05',
+                originalDate: '2026-11-01',
+                isOverdue: true,
+                amount: rub('-50.00'),
+                convertedAmount: rub('-50.00'),
+                plannedTransactionId: 'plan-1',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    httpMock.match(() => true).forEach((req) => req.flush({ data: [], pagination: { nextCursor: null, hasMore: false } }));
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const hrefs = Array.from(element.querySelectorAll('a.movement-link')).map((a) => a.getAttribute('href'));
+    expect(hrefs).toContain('/obligations/loans?loanId=loan-1');
+    expect(hrefs).toContain('/planning?planId=plan-1');
+    const text = (element.textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).toContain('просрочено с 01.11.2026, в расчёте на сегодня');
+    expect(element.querySelector('.notice--danger')?.textContent).toContain('Отрицательный остаток');
+    expect(element.querySelector('app-forecast-chart .forecast-chart__first-negative')).not.toBeNull();
+  });
+
+  it('reads a supported horizon from ?months= and falls back to 3 months otherwise', () => {
+    expect(parseHorizon('12')).toBe(12);
+    expect(parseHorizon('2')).toBe(3);
+    expect(parseHorizon(null)).toBe(3);
   });
 });

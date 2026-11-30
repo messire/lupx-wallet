@@ -1,6 +1,6 @@
 import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
@@ -140,5 +140,60 @@ describe('PlanningComponent calendar', () => {
     fixture.detectChanges();
     expect(component.selectedDate()).toBe(day('05'));
     expect(fixture.nativeElement.querySelector('.day-panel').textContent).toContain('Действия');
+  });
+});
+
+describe('PlanningComponent ?planId= drill-down', () => {
+  let httpMock: HttpTestingController;
+  let restoreDialog: () => void;
+  const plan = {
+    id: 'p-1',
+    operationTypeId: 't-rent',
+    direction: 'Expense',
+    amount: money('1000'),
+    walletId: null,
+    description: 'Аренда',
+    startDate: day('01'),
+    recurrence: { frequency: 'Monthly', interval: 1 },
+    status: 'Active',
+    hasExecutions: false,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  };
+
+  beforeEach(async () => {
+    restoreDialog = stubNativeDialog();
+    await TestBed.configureTestingModule({
+      imports: [PlanningComponent, HttpClientTestingModule],
+      providers: [provideRouter([])],
+    }).compileComponents();
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    restoreDialog();
+  });
+
+  async function open(planId: string, plans: unknown[]) {
+    await TestBed.inject(Router).navigateByUrl(`/?planId=${planId}`);
+    const fixture = TestBed.createComponent(PlanningComponent);
+    fixture.detectChanges();
+    httpMock.match((req) => req.url === `${api}/planned-transactions`).forEach((req) => req.flush(page(plans)));
+    httpMock
+      .match((req) => /\/(currencies|wallets|operation-types|operation-behavior-kinds|loans)$/.test(req.url))
+      .forEach((req) => req.flush(req.request.url.endsWith('/operation-behavior-kinds') ? [] : page([])));
+    return fixture;
+  }
+
+  it('opens the plan detail of the linked plan once the plans are loaded', async () => {
+    const fixture = await open('p-1', [plan]);
+    expect(fixture.componentInstance.detailPlan()?.id).toBe('p-1');
+  });
+
+  it('explains a plan that is not in the loaded list instead of doing nothing', async () => {
+    const fixture = await open('p-missing', [plan]);
+    expect(fixture.componentInstance.detailPlan()).toBeNull();
+    expect(fixture.componentInstance.actionError()).toContain('не найден');
   });
 });

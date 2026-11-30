@@ -55,6 +55,13 @@ describe('ShellComponent', () => {
     expect(items).toEqual(['Обзор', 'Кошельки', 'Операции', 'Планы', 'Ещё']);
   });
 
+  it('keeps «Добавить» as the accessible name of the add button (the label is only visually hidden below 360 px)', () => {
+    const { el } = render();
+    const trigger = el.querySelector('[data-menu-trigger="add"]') as HTMLButtonElement;
+    expect(trigger.querySelector('.add-trigger__label')?.textContent?.trim()).toBe('Добавить');
+    expect(trigger.getAttribute('aria-label')).toBeNull();
+  });
+
   it('«Добавить» opens the create form of the target page via ?create=', async () => {
     const { fixture, el } = render();
     (el.querySelector('[data-menu-trigger="add"]') as HTMLButtonElement).click();

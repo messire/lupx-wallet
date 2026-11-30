@@ -104,7 +104,8 @@
             (click)="toggleMenu('add')"
           >
             <app-icon name="plus" [size]="18" />
-            <span>Добавить</span>
+            <!-- Below 360 px the label is visually hidden (icon-only button) but stays the accessible name. -->
+            <span class="add-trigger__label">Добавить</span>
           </button>
           @if (openMenu() === 'add') {
             <div id="add-menu" class="menu-panel menu-panel--sheet" role="group" aria-label="Что добавить">

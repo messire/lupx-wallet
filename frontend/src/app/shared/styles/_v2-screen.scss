@@ -1,8 +1,8 @@
-// UI v2 screen building blocks for the W4 screens (docs/design/v2/04-design-system.md, 05-responsive-and-interactions.md):
+// UI v2 screen building blocks (docs/design/v2/04-design-system.md, 05-responsive-and-interactions.md):
 // page header, metric cards, panels, segmented switch, notices, a responsive data table (table on wide screens, card
 // list on narrow ones — no horizontal page scroll) and the mobile full-screen form dialog.
-// TEMPORARY: identical copies live in features/{planning,budgeting,debts,funds}/_v2-screen.scss because W4 may not
-// touch shared/; consolidate into shared/ in W6. Only --lw-* tokens, no colour literals.
+// Shared by the W4 (planning, budgets, obligations, funds) and W5 (analytics, settings) screens. Only --lw-* tokens,
+// no colour literals.
 
 // Sass mixins only: a page includes the blocks it needs into its own encapsulated stylesheet (component style budget).
 
@@ -113,6 +113,22 @@
 
   .tone-warning {
     color: var(--lw-warning);
+  }
+
+  // 05 «Breakpoints»: on a phone two small metrics per row when they fit.
+  @container screen (max-width: 560px) {
+    .metrics {
+      grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+      gap: var(--lw-space-3);
+    }
+
+    .metric {
+      padding: var(--lw-space-3) var(--lw-space-4);
+    }
+
+    .metric__value {
+      font-size: 20px;
+    }
   }
 }
 

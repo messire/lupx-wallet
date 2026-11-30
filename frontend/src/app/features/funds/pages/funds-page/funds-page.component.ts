@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Observable, forkJoin } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Debt, Loan } from '../../../../data-access/debts/debts-api.models';
@@ -13,7 +13,8 @@ import { Currency } from '../../../../data-access/reference-data/reference-data-
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { Money, formatMoney, isZeroAmount, ratioToPercent } from '@shared/money/money';
+import { Money, compareAmounts, formatMoney, isZeroAmount, ratioToPercent } from '@shared/money/money';
+import { IconComponent } from '@shared/ui/icon/icon.component';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { AllocationFormComponent, AllocationWalletOption } from '../../components/allocation-form/allocation-form.component';
 import { FundFormComponent, FundLinkOption } from '../../components/fund-form/fund-form.component';
@@ -52,6 +53,7 @@ type RowAction = 'reserve' | 'release' | 'details' | 'edit' | 'close' | 'delete'
     DialogComponent,
     EmptyStateComponent,
     ErrorStateComponent,
+    IconComponent,
     LoadingStateComponent,
     SkeletonComponent,
     TabsComponent,
@@ -143,10 +145,36 @@ export class FundsComponent implements OnInit {
     this.filterForm.controls.includeClosed.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.loadFunds());
   }
 
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  readonly actionError = signal<string | null>(null);
+
   ngOnInit(): void {
     this.loadLookups();
     this.loadFunds();
     this.loadReservations();
+    // Cross-link `?fundId=` (e.g. from a debt detail) opens the fund detail, also for a fund outside the first page.
+    const fundId = this.route.snapshot.queryParamMap.get('fundId');
+    if (fundId) {
+      this.fundsService.get(fundId).subscribe({
+        next: (fund) => this.detailsFund.set(fund),
+        error: (error: unknown) => this.actionError.set(extractErrorMessage(error, 'Фонд не найден — возможно, он удалён.')),
+      });
+    }
+  }
+
+  closeDetails(): void {
+    this.detailsFund.set(null);
+    if (this.route.snapshot.queryParamMap.has('fundId')) {
+      void this.router.navigate([], { relativeTo: this.route, queryParams: { fundId: null }, queryParamsHandling: 'merge', replaceUrl: true });
+    }
+  }
+
+  /** CTA of the fund detail: the detail closes and the chosen flow opens (same as the row actions). */
+  chooseDetailAction(action: Exclude<RowAction, 'details'>, fund: Fund): void {
+    this.closeDetails();
+    this.nextRowAction = { action, fund };
+    this.onRowActionsClosed();
   }
 
   selectTab(id: string): void {
@@ -342,10 +370,25 @@ export class FundsComponent implements OnInit {
     return ratioToPercent(fund.progress);
   }
 
-  /** Width of the progress bar fill, capped at 100%. */
-  progressWidth(fund: Fund): string {
+  /** The target is reached by the server's own progress ratio (≥ 1), not by a client-side comparison of totals. */
+  isGoalReached(fund: Fund): boolean {
+    return compareAmounts(fund.progress, '1') >= 0;
+  }
+
+  /** Router link of the debt/loan the fund is linked to (its detail opens on the obligations page). */
+  linkTarget(fund: Fund): { path: string; query: Record<string, string> } | null {
+    if (fund.linkedDebtId) {
+      return { path: '/obligations/debts', query: { debtId: fund.linkedDebtId } };
+    }
+    if (fund.linkedLoanId) {
+      return { path: '/obligations/loans', query: { loanId: fund.linkedLoanId } };
+    }
+    return null;
+  }
+
+  progressValue(fund: Fund): number {
     const value = ratioToPercent(fund.progress);
-    return `${value.length > 3 || Number(value) > 100 ? 100 : Number(value)}%`;
+    return value.length > 3 || Number(value) > 100 ? 100 : Number(value);
   }
 
   hasDeficit(money: Money): boolean {

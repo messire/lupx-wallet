@@ -1,0 +1,93 @@
+@use '../../../../shared/styles/v2-screen' as v2;
+@use '../../../../shared/styles/touch';
+
+@include v2.host;
+@include v2.header;
+@include v2.metrics;
+@include v2.panels;
+@include v2.notices;
+@include v2.meter;
+@include v2.data-table;
+@include v2.mobile-dialogs;
+
+// Debts and creditors (03 §3.4). Only --lw-* tokens.
+
+.section-title {
+  margin: 0 0 var(--lw-panel-inner-gap);
+  font-size: var(--lw-type-section);
+  font-weight: 600;
+}
+
+.currency-note {
+  margin: calc(-1 * var(--lw-space-2)) 0 var(--lw-section-gap);
+}
+
+.report-note {
+  margin: calc(-1 * var(--lw-space-2)) 0 var(--lw-section-gap);
+}
+
+.progress-line {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  max-width: 280px;
+  margin: var(--lw-space-1) 0 0;
+
+  .meter {
+    flex: 1 1 auto;
+  }
+
+  > :not(.meter) {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+
+.detail-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--lw-space-3);
+  margin-bottom: var(--lw-space-2);
+}
+
+.inline-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-3);
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.title-button {
+  min-height: 32px;
+  @include touch.touch-target;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lw-text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--lw-border);
+  text-underline-offset: 3px;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--lw-accent-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}

@@ -23,6 +23,8 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
+import { IconComponent } from '@shared/ui/icon/icon.component';
+import { meterWidth, percentOf } from '@shared/money/percent';
 
 type BudgetsTab = 'budget' | 'categories';
 
@@ -45,6 +47,7 @@ type BudgetsTab = 'budget' | 'categories';
     EmptyStateComponent,
     ErrorStateComponent,
     FieldComponent,
+    IconComponent,
     LoadingStateComponent,
     SelectComponent,
     SelectOptionDirective,
@@ -63,6 +66,8 @@ export class BudgetsComponent implements OnInit {
 
   protected readonly formatAmount = formatAmount;
   protected readonly formatMonthLabel = formatMonthLabel;
+  protected readonly percentOf = percentOf;
+  protected readonly meterWidth = meterWidth;
 
   readonly tabs: TabDefinition[] = [
     { id: 'budget', label: 'Бюджет месяца' },

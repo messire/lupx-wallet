@@ -359,7 +359,7 @@ describe('ReferenceDataComponent', () => {
       const fixture = createComponent([]);
       const link = (fixture.nativeElement as HTMLElement).querySelector('app-empty-state a') as HTMLAnchorElement;
 
-      expect(link.getAttribute('href')).toBe('/exchange-rates');
+      expect(link.getAttribute('href')).toBe('/settings/exchange-rates');
       expect(link.textContent?.trim()).toBe('Перейти к курсам валют');
     });
 

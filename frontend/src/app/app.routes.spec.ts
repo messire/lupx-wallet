@@ -1,0 +1,55 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { routes } from './app.routes';
+
+/** Old v0.4 paths keep working (docs/design/v2/07, acceptance A02): redirect + query params preserved. */
+describe('app routes — v0.4 compatibility', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('lupexwallet.auth.token', 'test-token');
+    localStorage.setItem('lupexwallet.auth.expiresAt', new Date(Date.now() + 3_600_000).toISOString());
+    TestBed.configureTestingModule({
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
+    });
+  });
+
+  const cases: [string, string][] = [
+    ['/', '/dashboard'],
+    ['/transfers', '/operations/transfers'],
+    ['/budgets', '/planning/budgets'],
+    ['/debts', '/obligations/debts'],
+    ['/loans', '/obligations/loans'],
+    ['/obligations', '/obligations/debts'],
+    ['/free-funds', '/dashboard/liquidity'],
+    ['/forecast', '/analytics/forecast'],
+    ['/balance-history', '/analytics/balance'],
+    ['/reporting', '/analytics/total'],
+    ['/exchange-rates', '/settings/exchange-rates'],
+    ['/reference-data', '/settings/reference-data'],
+    ['/settings', '/settings/appearance'],
+    ['/audit?entityType=Wallet&entityId=42', '/settings/audit?entityType=Wallet&entityId=42'],
+    ['/wallets', '/wallets'],
+    ['/operations?create=none', '/operations?create=none'],
+    ['/planning', '/planning'],
+    ['/funds', '/funds'],
+  ];
+
+  for (const [from, to] of cases) {
+    it(`${from} → ${to}`, async () => {
+      const harness = await RouterTestingHarness.create();
+      await harness.navigateByUrl(from);
+      expect(TestBed.inject(Router).url).toBe(to);
+    });
+  }
+
+  it('sends an anonymous user to /login', async () => {
+    localStorage.clear();
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/dashboard');
+    expect(TestBed.inject(Router).url).toBe('/login');
+  });
+});

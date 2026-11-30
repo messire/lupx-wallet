@@ -1,7 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { formatMoney } from '@shared/money/money';
@@ -31,6 +32,10 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
  * and the server's validation). Editing a transfer is not part of the contract —
  * only create, soft delete and restore (ADR-0002: both operation halves are marked
  * deleted/restored atomically, any transfer date; deleted transfers stay in the list).
+ *
+ * UI v2 (docs/design/v2/03 §3.2): the applied wallet filter lives in the URL (`?walletId=`);
+ * `?create=transfer&sourceWalletId=…` opens the form with the source preselected (a wallet's
+ * «Перевод» quick action). No unified feed with operations yet (R1) — a separate tab.
  */
 @Component({
   selector: 'app-transfers',
@@ -61,6 +66,9 @@ export class TransfersComponent implements OnInit {
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly formatMoney = formatMoney;
 
@@ -100,6 +108,25 @@ export class TransfersComponent implements OnInit {
   /** screen-spec.md "Переводы": пустой результат фильтра предлагает сброс, снимок на
    *  момент последней успешно применённой загрузки (по образцу Operations). */
   readonly hasActiveFilters = signal(false);
+  /** Mobile only: the filter panel is folded behind «Фильтры · N». */
+  readonly filtersExpanded = signal(false);
+  /** Source wallet of the create form: the wallet the page was opened from, or the applied filter. */
+  readonly presetSourceWalletId = signal<string | null>(null);
+  /** Wallet filter of the last applied load (the form may hold an unapplied draft). */
+  private readonly appliedWalletId = signal<string | null>(null);
+
+  /** Ids of rows that start a new date — the mobile list groups rows by date under a date heading. */
+  readonly dateGroupStarts = computed(() => {
+    const starts = new Set<string>();
+    let previousDate: string | null = null;
+    for (const transfer of this.transfers()) {
+      if (transfer.transferDate !== previousDate) {
+        starts.add(transfer.id);
+        previousDate = transfer.transferDate;
+      }
+    }
+    return starts;
+  });
 
   /** Wallets for the form/filter dropdowns, with currency code and accounting start date. */
   readonly walletOptions = computed<TransferWalletOption[]>(() => {
@@ -114,6 +141,22 @@ export class TransfersComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.filterForm.reset({ walletId: this.route.snapshot.queryParamMap.get('walletId') ?? '' });
+
+    // Global «Добавить» (shell header, docs/design/v2/01 «Сквозные сценарии») and a wallet's «Перевод»
+    // open the form here via `?create=transfer` (`&sourceWalletId=` preselects the source).
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      if (params.get('create') !== 'transfer') {
+        return;
+      }
+      this.openCreateForm(params.get('sourceWalletId'));
+      this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { create: null, sourceWalletId: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    });
     this.loadWallets();
     this.loadCurrencies();
     this.loadTransfers();
@@ -132,6 +175,7 @@ export class TransfersComponent implements OnInit {
     this.loadError.set(null);
 
     const filters = this.filterForm.getRawValue();
+    this.appliedWalletId.set(filters.walletId || null);
     this.hasActiveFilters.set(!!filters.walletId);
     this.transfersService.list({ walletId: filters.walletId || undefined }).subscribe({
       next: (page) => {
@@ -149,11 +193,27 @@ export class TransfersComponent implements OnInit {
 
   applyFilters(): void {
     this.loadTransfers();
+    this.syncFiltersToUrl();
   }
 
   resetFilters(): void {
     this.filterForm.reset({ walletId: '' });
     this.loadTransfers();
+    this.syncFiltersToUrl();
+  }
+
+  toggleFilters(): void {
+    this.filtersExpanded.update((expanded) => !expanded);
+  }
+
+  /** The URL holds the applied filter, not a draft (05 «Фильтры и периоды»); replaces the entry, no reload. */
+  private syncFiltersToUrl(): void {
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { walletId: this.filterForm.getRawValue().walletId || null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   loadMore(): void {
@@ -163,8 +223,8 @@ export class TransfersComponent implements OnInit {
     }
 
     this.isLoading.set(true);
-    const filters = this.filterForm.getRawValue();
-    this.transfersService.list({ walletId: filters.walletId || undefined, cursor }).subscribe({
+    // The next page continues the applied filter, not an unapplied draft of the filter form.
+    this.transfersService.list({ walletId: this.appliedWalletId() ?? undefined, cursor }).subscribe({
       next: (page) => {
         const result = appendPage(this.transfers(), page);
         this.transfers.set(result.items);
@@ -179,7 +239,8 @@ export class TransfersComponent implements OnInit {
     });
   }
 
-  openCreateForm(): void {
+  openCreateForm(sourceWalletId: string | null = null): void {
+    this.presetSourceWalletId.set(sourceWalletId ?? this.appliedWalletId());
     this.submitError.set(null);
     this.isFormOpen.set(true);
   }

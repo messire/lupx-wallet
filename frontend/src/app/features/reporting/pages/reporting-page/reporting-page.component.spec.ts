@@ -183,26 +183,26 @@ describe('ReportingComponent', () => {
         ...historical,
       });
       fixture.detectChanges();
-      const cards = (fixture.nativeElement as HTMLElement).querySelectorAll('app-card');
+      const cards = (fixture.nativeElement as HTMLElement).querySelectorAll('section.panel');
       return cards[1] as HTMLElement;
     }
 
     it('always shows "Курс по состоянию на <ratesAsOfDate>", also when it equals the requested date', () => {
       const card = showHistorical({ ratesAsOfDate: '2026-05-01', excludedWallets: [] });
 
-      expect(card.textContent).toContain('Курс по состоянию на 2026-05-01.');
+      expect(card.textContent).toContain('Курс по состоянию на 01.05.2026.');
     });
 
     it('shows the applied rate date when it differs from the requested one', () => {
       const card = showHistorical({ ratesAsOfDate: '2026-04-20', excludedWallets: [] });
 
-      expect(card.textContent).toContain('Курс по состоянию на 2026-04-20.');
+      expect(card.textContent).toContain('Курс по состоянию на 20.04.2026.');
     });
 
     it('without excluded wallets there is no badge and no "incomplete" caption', () => {
       const card = showHistorical({ ratesAsOfDate: '2026-05-01', excludedWallets: [] });
 
-      expect(card.querySelector('app-badge')).toBeNull();
+      expect(card.querySelector('.excluded-wallets app-badge')).toBeNull();
       expect(card.textContent).not.toContain('Сумма неполная');
     });
 

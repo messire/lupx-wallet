@@ -1,0 +1,410 @@
+@use '../../dashboard-block';
+@use '../../../../shared/styles/touch';
+
+// Dashboard grid (docs/design/v2/05-responsive-and-interactions.md "Dashboard grid"): container queries on the
+// page width, not the viewport, so the layout follows the space the shell leaves.
+// Wide: 12 columns; medium: 2 columns with a wide chart; narrow: one column in the 02-dashboard.md priority order
+// (the DOM order). Only --lw-* tokens; no colour literals.
+
+:host {
+  display: block;
+  container-type: inline-size;
+  container-name: dashboard;
+}
+
+.dashboard {
+  // Page padding and max width come from the global `.page` shell class (styles.scss).
+  color: var(--lw-text);
+  overflow-wrap: anywhere;
+}
+
+// Heading row: title, date and the quiet D02 status on one line, next to the header actions of the shell
+// (they are laid over the right end of this row from 768px — the row keeps their width free).
+.dashboard__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-1) var(--lw-space-3);
+  min-height: var(--lw-heading-height);
+  margin-bottom: var(--lw-section-gap);
+  padding-inline-end: var(--lw-shell-actions-space, 0px);
+}
+
+.dashboard__title {
+  margin: 0;
+  font-size: var(--lw-type-page);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.dashboard__date,
+.dashboard__status {
+  margin: 0;
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+}
+
+.dashboard__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  color: var(--lw-text-muted);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lw-positive);
+}
+
+// ---------------------------------------------------------------- grid
+// Rows of the 12-column grid are sized by their content; a cell in a short state (`--fit`: an empty state, one or
+// two wallets) keeps its own height instead of stretching to the row (issue #21). D02 adds its row only when shown;
+// without a primary wallet the dependent blocks are not rendered and the rest flow in DOM order.
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lw-panel-gap);
+}
+
+// The card host stretches to its grid cell; display:grid makes the inner surface fill it.
+.dash-cell {
+  display: grid;
+  min-width: 0;
+}
+
+.dash-cell--fit {
+  align-self: start;
+}
+
+// Narrow: one column in the 02-dashboard.md priority order (the DOM order); the two obligation totals side by
+// side when there is room for them (05: «2 маленькие метрики при достаточной ширине»).
+@container dashboard (min-width: 360px) and (max-width: 639px) {
+  .dash-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dash-cell {
+    grid-column: 1 / -1;
+  }
+
+  .dash-cell--debts,
+  .dash-cell--loans {
+    grid-column: span 1;
+  }
+
+  .dash-cell--debts .metric,
+  .dash-cell--loans .metric {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    position: relative;
+
+    .metric__icon {
+      display: none;
+    }
+
+    .metric__body {
+      padding-right: var(--lw-space-6);
+    }
+
+    .metric__link {
+      position: absolute;
+      top: calc(-1 * var(--lw-space-1));
+      right: calc(-1 * var(--lw-space-2));
+    }
+
+    .metric-value {
+      font-size: var(--lw-type-section);
+    }
+  }
+}
+
+@container dashboard (min-width: 640px) {
+  .dash-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+  }
+
+  // Full-width: the wide blocks and the minimum forecast, so no single metric is stretched next to the payments list;
+  // recent activity closes the page across the width instead of a half-empty last row.
+  .dash-cell--hero,
+  .dash-cell--risk,
+  .dash-cell--minimum,
+  .dash-cell--forecast,
+  .dash-cell--recent {
+    grid-column: span 2;
+  }
+}
+
+@container dashboard (min-width: 1040px) {
+  .dash-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-auto-flow: row;
+    grid-template-areas:
+      'hero hero hero hero hero hero hero hero pay pay pay pay'
+      'debts debts debts debts loans loans loans loans min min min min'
+      'chart chart chart chart chart chart chart chart wal wal wal wal'
+      'bud bud bud bud fund fund fund fund rec rec rec rec';
+  }
+
+  .dash-grid--risks {
+    grid-template-areas:
+      'hero hero hero hero hero hero hero hero pay pay pay pay'
+      'risk risk risk risk risk risk risk risk risk risk risk risk'
+      'debts debts debts debts loans loans loans loans min min min min'
+      'chart chart chart chart chart chart chart chart wal wal wal wal'
+      'bud bud bud bud fund fund fund fund rec rec rec rec';
+  }
+
+  .dash-cell--hero { grid-area: hero; }
+  .dash-cell--risk { grid-area: risk; }
+  .dash-cell--payments { grid-area: pay; }
+  .dash-cell--debts { grid-area: debts; }
+  .dash-cell--loans { grid-area: loans; }
+  .dash-cell--minimum { grid-area: min; }
+  .dash-cell--forecast { grid-area: chart; }
+  .dash-cell--wallets { grid-area: wal; }
+  .dash-cell--budget { grid-area: bud; }
+  .dash-cell--funds { grid-area: fund; }
+  .dash-cell--recent { grid-area: rec; }
+
+  // No primary wallet: the onboarding summary across the width, the independent blocks below in DOM order.
+  .dash-grid--no-primary {
+    grid-template-areas: none;
+
+    .dash-cell {
+      grid-area: auto / span 4;
+    }
+
+    .dash-cell--hero {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
+@container dashboard (max-width: 767px) {
+  .dashboard__title {
+    font-size: 26px;
+  }
+}
+
+// ---------------------------------------------------------------- D02 warnings
+// Not a large card: a compact strip with a toned border; the tone and the icon, not colour alone, mark it.
+
+.alerts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-1);
+  padding: var(--lw-space-2) var(--lw-panel-padding);
+  border: 1px solid color-mix(in srgb, var(--lw-warning) 45%, transparent);
+  border-radius: var(--lw-radius-panel);
+  background: var(--lw-glass);
+  backdrop-filter: blur(var(--lw-blur));
+}
+
+.alerts--danger {
+  border-color: color-mix(in srgb, var(--lw-negative) 50%, transparent);
+}
+
+.alerts__title {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  margin: 0;
+  color: var(--lw-warning);
+  font-size: var(--lw-type-small);
+  font-weight: 600;
+}
+
+.alerts--danger .alerts__title {
+  color: var(--lw-negative);
+}
+
+.alerts__count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  font-size: var(--lw-type-badge);
+  text-align: center;
+}
+
+// ---------------------------------------------------------------- D03 metric cards
+
+.metric {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-3);
+  min-width: 0;
+}
+
+.metric__icon,
+.row__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--lw-radius-compact);
+  background: var(--lw-accent-soft);
+  color: var(--lw-accent);
+}
+
+.metric__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.metric__link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--lw-control-height);
+  height: var(--lw-control-height);
+  border-radius: var(--lw-radius-sm);
+  color: var(--lw-text-secondary);
+}
+
+.metric__link:hover {
+  background: var(--lw-accent-soft);
+  color: var(--lw-text);
+}
+
+// ---------------------------------------------------------------- lists
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-3);
+  min-height: var(--lw-row-height);
+  padding: var(--lw-space-1) 0;
+  border-bottom: 1px solid var(--lw-divider);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.rows--compact .row {
+  min-height: 32px;
+  justify-content: space-between;
+}
+
+.row__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.row__title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-1) var(--lw-space-2);
+  font-size: var(--lw-type-small);
+  font-weight: 500;
+}
+
+.row__meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-1);
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-badge);
+}
+
+.row__amount {
+  flex: none;
+  max-width: 55%;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+// ---------------------------------------------------------------- D05
+
+.forecast__end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lw-space-2);
+  margin: 0;
+}
+
+.forecast__min {
+  margin: 0;
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+  font-variant-numeric: tabular-nums;
+}
+
+// ---------------------------------------------------------------- D07 / D08 progress
+
+.budget__total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lw-space-2);
+  margin: 0;
+}
+
+.fund {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-1);
+  padding: var(--lw-space-2) 0;
+  border-bottom: 1px solid var(--lw-divider);
+}
+
+.fund:last-child {
+  border-bottom: 0;
+}
+
+.fund__head {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-3);
+}
+
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-1);
+}
+
+.segmented__item {
+  min-height: 32px;
+  @include touch.touch-target;
+  padding: 0 var(--lw-space-3);
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text-secondary);
+  font: inherit;
+  font-size: var(--lw-type-small);
+  cursor: pointer;
+}
+
+.segmented__item[aria-pressed='true'] {
+  border-color: var(--lw-accent);
+  background: var(--lw-accent-soft);
+  color: var(--lw-text);
+}

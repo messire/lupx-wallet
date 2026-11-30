@@ -1,14 +1,19 @@
 <div class="page">
-  <div class="page-heading">
-    <h1>Бюджеты</h1>
-    @if (activeTab() === 'budget') {
-      <app-button variant="primary" [disabled]="creatableCurrencies().length === 0 && currencies().length > 0" (click)="openCreateBudget()">
-        Создать бюджет
-      </app-button>
-    } @else {
-      <app-button variant="primary" (click)="openCategoryForm(null)">Добавить категорию</app-button>
-    }
-  </div>
+  <header class="screen-header">
+    <div class="screen-header__text">
+      <h1 class="screen-header__title">Бюджеты</h1>
+      <p class="screen-header__subtitle">Лимиты расходов по категориям на месяц в одной валюте. Факт считает сервер по курсу на дату операции.</p>
+    </div>
+    <div class="screen-header__actions">
+      @if (activeTab() === 'budget') {
+        <app-button variant="primary" [disabled]="creatableCurrencies().length === 0 && currencies().length > 0" (click)="openCreateBudget()">
+          <app-icon name="plus" [size]="18" /> Создать бюджет
+        </app-button>
+      } @else {
+        <app-button variant="primary" (click)="openCategoryForm(null)"><app-icon name="plus" [size]="18" /> Добавить категорию</app-button>
+      }
+    </div>
+  </header>
 
   <app-tabs #tabsRef [tabs]="tabs" [selectedId]="activeTab()" ariaLabel="Разделы бюджетов" (selectedIdChange)="selectTab($event)" />
 
@@ -31,13 +36,11 @@
     [hidden]="activeTab() !== 'budget'"
   >
     <div class="toolbar">
-      <div class="period-switcher" role="group" aria-label="Месяц бюджета">
-        <app-button variant="ghost" [iconOnly]="true" ariaLabel="Предыдущий месяц" (click)="previousMonth()">‹</app-button>
+      <div class="period-switcher app-field-align" role="group" aria-label="Месяц бюджета">
+        <app-button variant="ghost" [iconOnly]="true" ariaLabel="Предыдущий месяц" (click)="previousMonth()"><app-icon name="chevron-left" /></app-button>
         <span class="period-switcher__label" aria-live="polite">{{ formatMonthLabel(month()) }}</span>
-        <app-button variant="ghost" [iconOnly]="true" ariaLabel="Следующий месяц" (click)="nextMonth()">›</app-button>
-        @if (!isCurrentMonth()) {
-          <app-button variant="ghost" (click)="currentMonth()">Текущий месяц</app-button>
-        }
+        <app-button variant="ghost" [iconOnly]="true" ariaLabel="Следующий месяц" (click)="nextMonth()"><app-icon name="chevron" /></app-button>
+        <app-button variant="secondary" [disabled]="isCurrentMonth()" (click)="currentMonth()">Текущий месяц</app-button>
       </div>
 
       @if (budgets().length > 1) {
@@ -48,12 +51,14 @@
             }
           </app-select>
         </app-field>
+      } @else if (selectedBudget()) {
+        <p class="metadata app-field-align currency-note">Валюта бюджета: <strong>{{ budgetCurrencyCode() }}</strong></p>
       }
     </div>
 
     @if (isLoading()) {
       <app-loading-state label="Загрузка…">
-        <app-skeleton height="56px" />
+        <app-skeleton height="96px" />
         <app-skeleton height="56px" />
         <app-skeleton height="56px" />
       </app-loading-state>
@@ -68,89 +73,127 @@
       @if (executionError()) {
         <app-error-state [message]="executionError()!" (retry)="loadExecution()" />
       } @else if (execution(); as exec) {
-        <section class="summary-grid" aria-label="Итоги бюджета">
-          <div class="summary-tile">
-            <span class="metadata">Лимит по категориям</span>
-            <strong class="summary-value">{{ amount(exec.totals.limit) }}</strong>
+        @if (exec.excludedOperations.length > 0) {
+          <div class="notice notice--warning" role="note">
+            <app-icon class="notice__icon" name="alert" [size]="18" />
+            <p class="notice__text">
+              Факт неполный: {{ exec.excludedOperations.length }} {{ exec.excludedOperations.length === 1 ? 'расход не вошёл' : 'расходов не вошли' }} в суммы — нет курса.
+              Список — под таблицей.
+            </p>
           </div>
-          <div class="summary-tile">
-            <span class="metadata">Потрачено по категориям</span>
-            <strong class="summary-value">{{ amount(exec.totals.budgetedActual) }}</strong>
+        }
+        <section class="metrics" aria-label="Итоги бюджета">
+          <div class="metric">
+            <p class="metric__label">Лимит по категориям</p>
+            <p class="metric__value money">{{ amount(exec.totals.limit) }}</p>
+            <p class="metric__hint">Категорий с лимитом: {{ exec.categories.length }}</p>
           </div>
-          <div class="summary-tile">
-            <span class="metadata">{{ exec.totals.remaining.startsWith('-') ? 'Перерасход' : 'Осталось' }}</span>
-            <strong class="summary-value" [class.amount-negative]="exec.totals.remaining.startsWith('-')">
-              {{ amount(exec.totals.remaining.startsWith('-') ? exec.totals.remaining.slice(1) : exec.totals.remaining) }}
-            </strong>
+          <div class="metric">
+            <p class="metric__label">Потрачено по категориям</p>
+            <p class="metric__value money">{{ amount(exec.totals.budgetedActual) }}</p>
+            @if (percentOf(exec.totals.budgetedActual, exec.totals.limit); as percent) {
+              <span class="meter" [class.meter--over]="exec.totals.remaining.startsWith('-')" aria-hidden="true">
+                <span class="meter__fill" [style.width.%]="meterWidth(percent)"></span>
+              </span>
+              <p class="metric__hint">{{ percent }}% лимита</p>
+            }
           </div>
-          <div class="summary-tile">
-            <span class="metadata">Все расходы месяца</span>
-            <strong class="summary-value">{{ amount(exec.totals.actual) }}</strong>
+          <div class="metric">
+            <p class="metric__label">{{ exec.totals.remaining.startsWith('-') ? 'Перерасход' : 'Осталось' }}</p>
+            <p class="metric__value money" [class.tone-negative]="exec.totals.remaining.startsWith('-')">
+              {{ exec.totals.remaining.startsWith('-') ? '−' : '' }}{{ amount(exec.totals.remaining.startsWith('-') ? exec.totals.remaining.slice(1) : exec.totals.remaining) }}
+            </p>
+            <p class="metric__hint">{{ exec.totals.remaining.startsWith('-') ? 'Лимиты превышены' : 'В пределах лимитов' }}</p>
+          </div>
+          <div class="metric">
+            <p class="metric__label">Все расходы месяца</p>
+            <p class="metric__value money">{{ amount(exec.totals.actual) }}</p>
+            <p class="metric__hint">В том числе без бюджета: {{ amount(exec.unbudgeted.actual) }}</p>
           </div>
         </section>
 
-        <div class="section-heading">
-          <h2>Исполнение · {{ budgetCurrencyCode() }}</h2>
-          <div class="budget-actions">
-            <app-button variant="secondary" [disabled]="categoriesWithoutLimit().length === 0" (click)="openAddLimit()">Добавить лимит</app-button>
-            <app-button variant="ghost" (click)="requestDeleteBudget()">Удалить бюджет</app-button>
+        <section class="panel panel--flush" aria-labelledby="budget-execution-title">
+          <div class="panel__head">
+            <h2 class="panel__title" id="budget-execution-title">Исполнение · {{ budgetCurrencyCode() }}</h2>
+            <div class="panel__actions">
+              <app-button variant="secondary" [disabled]="categoriesWithoutLimit().length === 0" (click)="openAddLimit()">Добавить лимит</app-button>
+              <app-button variant="ghost" (click)="requestDeleteBudget()">Удалить бюджет</app-button>
+            </div>
           </div>
-        </div>
-        @if (categoriesWithoutLimit().length === 0 && categories().length === 0) {
-          <p class="metadata">Чтобы задать лимиты, сначала добавьте категории расходов на вкладке «Категории расходов».</p>
-        }
+          @if (categoriesWithoutLimit().length === 0 && categories().length === 0) {
+            <p class="panel__foot">Чтобы задать лимиты, сначала добавьте категории расходов на вкладке «Категории расходов».</p>
+          }
 
-        <div class="table-scroll" role="region" aria-label="Исполнение бюджета" tabindex="0">
-          <table class="app-table app-table--min-720">
-            <thead>
-              <tr>
-                <th>Категория</th>
-                <th class="amount-col">Лимит</th>
-                <th class="amount-col">Факт</th>
-                <th class="amount-col">Остаток</th>
-                <th><span class="visually-hidden">Действия</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (row of exec.categories; track row.expenseCategoryId) {
+          <div class="table-scroll" role="region" aria-label="Исполнение бюджета" tabindex="0">
+            <table class="app-table data-table">
+              <thead>
                 <tr>
-                  <td>
-                    {{ row.name }}
-                    @if (!row.isActive) {
-                      <app-badge tone="neutral">Деактивирована</app-badge>
-                    }
-                  </td>
-                  <td class="amount-col money">{{ amount(row.limit) }}</td>
-                  <td class="amount-col money">{{ amount(row.actual) }}</td>
-                  <td class="amount-col money" [class.amount-negative]="row.isOverspent">{{ remainingLabel(row.remaining) }}</td>
-                  <td class="actions">
-                    <app-button variant="ghost" [ariaLabel]="'Изменить лимит: ' + row.name" (click)="openEditLimit(row)">Изменить</app-button>
-                    <app-button variant="ghost" [ariaLabel]="'Убрать лимит: ' + row.name" (click)="requestRemoveLimit(row)">Убрать</app-button>
-                  </td>
+                  <th>Категория</th>
+                  <th class="amount-col">Лимит</th>
+                  <th class="amount-col">Факт</th>
+                  <th class="progress-col">Исполнение</th>
+                  <th class="amount-col">Остаток</th>
+                  <th><span class="visually-hidden">Действия</span></th>
                 </tr>
-              }
-              <tr class="unbudgeted-row">
-                <td>Без бюджета</td>
-                <td class="amount-col metadata">—</td>
-                <td class="amount-col money">{{ amount(exec.unbudgeted.actual) }}</td>
-                <td class="amount-col metadata">—</td>
-                <td></td>
-              </tr>
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row">Итого по категориям</th>
-                <td class="amount-col money">{{ amount(exec.totals.limit) }}</td>
-                <td class="amount-col money">{{ amount(exec.totals.budgetedActual) }}</td>
-                <td class="amount-col money" [class.amount-negative]="exec.totals.remaining.startsWith('-')">{{ remainingLabel(exec.totals.remaining) }}</td>
-                <td></td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-        @if (exec.categories.length === 0) {
-          <p class="metadata">Лимиты пока не заданы — все расходы месяца попадают в «Без бюджета».</p>
-        }
+              </thead>
+              <tbody>
+                @for (row of exec.categories; track row.expenseCategoryId) {
+                  <tr [class.is-overspent]="row.isOverspent">
+                    <td class="cell-main">
+                      {{ row.name }}
+                      @if (!row.isActive) {
+                        <app-badge tone="neutral">Деактивирована</app-badge>
+                      }
+                      @if (row.isOverspent) {
+                        <app-badge tone="danger">Перерасход</app-badge>
+                      }
+                    </td>
+                    <td class="amount-col money" data-label="Лимит">{{ amount(row.limit) }}</td>
+                    <td class="amount-col money" data-label="Факт">{{ amount(row.actual) }}</td>
+                    <td class="progress-col" data-label="Исполнение">
+                      @if (percentOf(row.actual, row.limit); as percent) {
+                        <span class="progress-cell">
+                          <span class="meter" [class.meter--over]="row.isOverspent" aria-hidden="true">
+                            <span class="meter__fill" [style.width.%]="meterWidth(percent)"></span>
+                          </span>
+                          <span class="money">{{ percent }}%</span>
+                        </span>
+                      } @else {
+                        <span class="metadata">лимит 0</span>
+                      }
+                    </td>
+                    <td class="amount-col money" data-label="Остаток" [class.tone-negative]="row.isOverspent">{{ remainingLabel(row.remaining) }}</td>
+                    <td class="actions">
+                      <app-button variant="ghost" [ariaLabel]="'Изменить лимит: ' + row.name" (click)="openEditLimit(row)">Изменить</app-button>
+                      <app-button variant="ghost" [ariaLabel]="'Убрать лимит: ' + row.name" (click)="requestRemoveLimit(row)">Убрать</app-button>
+                    </td>
+                  </tr>
+                }
+                <tr class="unbudgeted-row">
+                  <td class="cell-main">Без бюджета <span class="cell-note">Расходы типов вне категорий с лимитом</span></td>
+                  <td class="amount-col metadata" data-label="Лимит">нет</td>
+                  <td class="amount-col money" data-label="Факт">{{ amount(exec.unbudgeted.actual) }}</td>
+                  <td class="progress-col"></td>
+                  <td class="amount-col metadata" data-label="Остаток">—</td>
+                  <td class="actions"></td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row" class="cell-main">Итого по категориям</th>
+                  <td class="amount-col money" data-label="Лимит">{{ amount(exec.totals.limit) }}</td>
+                  <td class="amount-col money" data-label="Факт">{{ amount(exec.totals.budgetedActual) }}</td>
+                  <td class="progress-col"></td>
+                  <td class="amount-col money" data-label="Остаток" [class.tone-negative]="exec.totals.remaining.startsWith('-')">{{ remainingLabel(exec.totals.remaining) }}</td>
+                  <td class="actions"></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          @if (exec.categories.length === 0) {
+            <p class="panel__foot">Лимиты пока не заданы — все расходы месяца попадают в «Без бюджета».</p>
+          }
+        </section>
 
         <section class="rates-note" aria-label="Пересчёт валют">
           <p class="metadata">
@@ -185,7 +228,7 @@
         </section>
       } @else {
         <app-loading-state label="Загрузка…">
-          <app-skeleton height="56px" />
+          <app-skeleton height="96px" />
           <app-skeleton height="180px" />
         </app-loading-state>
       }
@@ -200,45 +243,50 @@
     [attr.aria-labelledby]="tabsRef.tabElementId('categories')"
     [hidden]="activeTab() !== 'categories'"
   >
-    <p class="metadata">
-      Категория группирует типы операций «Расход». Изменение состава применяется ко всем бюджетам, включая прошлые месяцы.
+    <p class="metadata categories-intro">
+      Категория группирует типы операций «Расход»; один тип входит не больше чем в одну категорию. Изменение состава применяется ко всем бюджетам,
+      включая прошлые месяцы.
     </p>
     @if (uncategorizedTypes().length > 0) {
-      <p class="metadata">Типы расхода вне категорий (попадают в «Без бюджета»): {{ typeNameList(uncategorizedTypes()) }}.</p>
+      <div class="notice" role="note">
+        <p class="notice__text">Типы расхода вне категорий (попадают в «Без бюджета»): {{ typeNameList(uncategorizedTypes()) }}.</p>
+      </div>
     }
 
     @if (categories().length === 0) {
       <app-empty-state title="Категорий расходов пока нет" description="Добавьте категорию и выберите, какие типы расходов в неё входят" />
     } @else {
-      <div class="table-scroll" role="region" aria-label="Категории расходов" tabindex="0">
-        <table class="app-table app-table--min-720">
-          <thead>
-            <tr>
-              <th>Категория</th>
-              <th>Типы расхода</th>
-              <th>Статус</th>
-              <th><span class="visually-hidden">Действия</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (category of categories(); track category.id) {
+      <div class="panel panel--flush">
+        <div class="table-scroll" role="region" aria-label="Категории расходов" tabindex="0">
+          <table class="app-table data-table">
+            <thead>
               <tr>
-                <td>{{ category.name }}</td>
-                <td class="types-col">{{ typeNames(category) }}</td>
-                <td>
-                  <app-badge [tone]="category.isActive ? 'success' : 'neutral'">{{ category.isActive ? 'Активна' : 'Деактивирована' }}</app-badge>
-                </td>
-                <td class="actions">
-                  <app-button variant="ghost" (click)="openCategoryForm(category)">Изменить</app-button>
-                  @if (category.isActive) {
-                    <app-button variant="ghost" (click)="deactivateCategory(category)">Деактивировать</app-button>
-                  }
-                  <app-button variant="danger" (click)="requestDeleteCategory(category)">Удалить</app-button>
-                </td>
+                <th>Категория</th>
+                <th>Типы расхода</th>
+                <th>Статус</th>
+                <th><span class="visually-hidden">Действия</span></th>
               </tr>
-            }
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              @for (category of categories(); track category.id) {
+                <tr>
+                  <td class="cell-main">{{ category.name }}</td>
+                  <td class="types-col" data-label="Типы расхода">{{ typeNames(category) }}</td>
+                  <td data-label="Статус">
+                    <app-badge [tone]="category.isActive ? 'success' : 'neutral'">{{ category.isActive ? 'Активна' : 'Деактивирована' }}</app-badge>
+                  </td>
+                  <td class="actions">
+                    <app-button variant="ghost" [ariaLabel]="'Изменить категорию: ' + category.name" (click)="openCategoryForm(category)">Изменить</app-button>
+                    @if (category.isActive) {
+                      <app-button variant="ghost" [ariaLabel]="'Деактивировать категорию: ' + category.name" (click)="deactivateCategory(category)">Деактивировать</app-button>
+                    }
+                    <app-button variant="danger" [ariaLabel]="'Удалить категорию: ' + category.name" (click)="requestDeleteCategory(category)">Удалить</app-button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
       </div>
     }
   </div>

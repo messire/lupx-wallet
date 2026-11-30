@@ -46,6 +46,10 @@ of about a minute between them.
 - `wallets.spec.ts` additionally checks that a wallet in a not-yet-active currency activates it.
 - `exchange-rates.spec.ts` additionally checks that without a primary wallet "Обновить сейчас" still loads
   the list of available currencies.
+- `ui-v2-shell.spec.ts` — UI v2 shell (docs/design/v2/07, A01–A03): a form login opens the Dashboard, the root path
+  and a v0.4 audit link with query params redirect to the new paths (the «Аудит» tab is current), the Premium Fintech
+  theme chosen in the header menu sets `data-theme` on `<html>` and survives a reload and a logout. One form login of
+  its own plus `login()`.
 - `responsive-visual.spec.ts` — not a pass/fail suite; captures the Wallets
   screen at 360/768/1440px and at 200% zoom with a long Russian wallet name
   and a large amount, for manual visual review (screenshots saved under

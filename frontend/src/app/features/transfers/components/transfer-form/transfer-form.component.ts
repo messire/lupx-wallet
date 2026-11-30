@@ -1,4 +1,4 @@
-import { DestroyRef, ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
+import { DestroyRef, ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 import { amountValidator } from '@shared/money/money';
@@ -87,6 +87,9 @@ export class TransferFormComponent {
   readonly wallets = input.required<TransferWalletOption[]>();
   readonly isSubmitting = input(false);
   readonly errorMessage = input<string | null>(null);
+  /** Source wallet selected on open (UI v2: «Перевод» from a wallet); ignored when not in `wallets`. */
+  readonly presetSourceWalletId = input<string | null>(null);
+  private presetWalletApplied = false;
 
   readonly save = output<CreateTransferRequest>();
   readonly cancel = output<void>();
@@ -166,6 +169,21 @@ export class TransferFormComponent {
 
     this.form.controls.targetWalletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => {
       this.targetWalletId.set(id);
+    });
+
+    // Opened from a wallet: select it once the wallet list (possibly loaded later) contains it.
+    effect(() => {
+      const walletId = this.presetSourceWalletId();
+      const wallets = this.wallets();
+      if (this.presetWalletApplied || !walletId || !wallets.some((wallet) => wallet.id === walletId)) {
+        return;
+      }
+      this.presetWalletApplied = true;
+      untracked(() => {
+        if (!this.form.controls.sourceWalletId.value) {
+          this.form.controls.sourceWalletId.setValue(walletId);
+        }
+      });
     });
 
     // The date bound depends on wallet selection — re-run the validator whenever it moves.

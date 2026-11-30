@@ -1,25 +1,55 @@
+// Forecast step chart (03 §3.6, A13). Colours — chart tokens of styles.scss only.
 :host {
   display: block;
 }
 
 .forecast-chart {
   margin: 0;
-  padding: var(--lw-space-4);
-  border: 1px solid var(--lw-surface-border);
-  border-radius: var(--lw-radius-md);
-  background: var(--lw-glass);
+}
+
+.forecast-chart__plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--lw-space-2) var(--lw-space-3);
+}
+
+.forecast-chart__y {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  max-width: 40vw;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.forecast-chart__y-label {
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.forecast-chart__y-label--zero {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
 }
 
 .forecast-chart__svg {
   display: block;
   width: 100%;
-  height: 220px;
+  height: 240px;
   overflow: visible;
+  border-left: 1px solid var(--lw-chart-grid);
+  border-bottom: 1px solid var(--lw-chart-grid);
 }
 
 .forecast-chart__negative {
-  fill: var(--lw-danger);
-  opacity: 0.16;
+  fill: var(--lw-chart-negative);
+}
+
+.forecast-chart__area {
+  fill: var(--lw-chart-fill);
 }
 
 .forecast-chart__zero {
@@ -29,50 +59,101 @@
   vector-effect: non-scaling-stroke;
 }
 
+.forecast-chart__first-negative {
+  stroke: var(--lw-negative);
+  stroke-dasharray: 2 4;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
 .forecast-chart__line {
   fill: none;
-  stroke: var(--lw-accent);
+  stroke: var(--lw-chart);
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
 }
 
 .forecast-chart__point {
-  stroke: var(--lw-accent);
-  stroke-width: 7;
+  stroke: var(--lw-chart);
+  stroke-width: 6;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
 }
 
 .forecast-chart__point--negative {
-  stroke: var(--lw-danger);
+  stroke: var(--lw-negative);
 }
 
-.forecast-chart__scale,
-.forecast-chart__axis {
+.forecast-chart__min {
+  fill: none;
+  stroke: var(--lw-warning);
+  stroke-width: 12;
+  stroke-linecap: round;
+  opacity: 0.9;
+  vector-effect: non-scaling-stroke;
+}
+
+.forecast-chart__x {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--lw-space-2);
-}
-
-.forecast-chart__scale {
-  margin-bottom: var(--lw-space-2);
-}
-
-.forecast-chart__axis {
-  margin-top: var(--lw-space-2);
+  grid-column: 2;
+  font-variant-numeric: tabular-nums;
 }
 
 .forecast-chart__legend {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--lw-space-1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-2) var(--lw-space-5);
+  margin-top: var(--lw-space-3);
 }
 
-.forecast-chart__swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-  background: var(--lw-danger);
-  opacity: 0.4;
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.legend-swatch--line {
+  height: 3px;
+  background: var(--lw-chart);
+}
+
+.legend-swatch--min {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--lw-warning);
+}
+
+.legend-swatch--negative {
+  background: var(--lw-chart-negative);
+  outline: 1px solid var(--lw-negative);
+}
+
+.legend-swatch--zero {
+  height: 0;
+  border-top: 1px dashed var(--lw-text-muted);
+  border-radius: 0;
+}
+
+@media (max-width: 599px) {
+  .forecast-chart__svg {
+    height: 180px;
+  }
+
+  .forecast-chart__y {
+    font-size: var(--lw-type-badge);
+  }
+
+  .forecast-chart__x-middle {
+    display: none;
+  }
 }

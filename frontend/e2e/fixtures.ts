@@ -163,6 +163,10 @@ export async function login(page: Page): Promise<void> {
 
   await page.getByLabel('Пароль').fill(DEV_PASSWORD);
   await page.getByRole('button', { name: 'Войти' }).click();
+  // UI v2: after login the app opens the Dashboard (docs/design/v2/07, A01).
+  await expect(page).toHaveURL(/\/dashboard$/);
+  // Scenarios start on Wallets (like the cached-session path above), as they did before v2.
+  await page.goto('/wallets');
   await expect(page).toHaveURL(/\/wallets$/);
   cachedSession = await page.evaluate(
     ({ tokenKey, expiresAtKey }) => {
@@ -248,6 +252,7 @@ export async function chooseOption(target: Locator, controlNameOrLabel: string, 
   const optionLabel = label ?? controlNameOrLabel;
   await expect(trigger).toBeEnabled();
   await trigger.click();
+  // The selected row's check mark is decorative (excluded from the accessible name), so a preset value matches too.
   await trigger.page().getByRole('option', { name: optionLabel, exact: true }).click();
   await expect(trigger).toHaveText(optionLabel);
 }
@@ -453,6 +458,15 @@ export async function filterOperationsByWallet(page: Page, walletName: string): 
   await page.locator('.filters').getByRole('button', { name: 'Применить' }).click();
 }
 
+/** Segment of the create-operation form (UI v2): the type dropdown lists only the selected kind's types. */
+export type OperationKindLabel = 'Расход' | 'Доход' | 'Корректировка';
+
+export async function selectOperationKind(dialog: Locator, kind: OperationKindLabel): Promise<void> {
+  const segment = dialog.getByRole('group', { name: 'Вид операции' }).getByRole('button', { name: kind, exact: true });
+  await segment.click();
+  await expect(segment).toHaveAttribute('aria-pressed', 'true');
+}
+
 /**
  * Creates an operation of the named type through the "Добавить операцию" dialog, dated `date` (yyyy-MM-dd;
  * defaults to today). The type must already exist (`ensureOperationType`). Returns once the dialog is closed
@@ -460,13 +474,14 @@ export async function filterOperationsByWallet(page: Page, walletName: string): 
  */
 export async function createOperation(
   page: Page,
-  options: { walletName: string; typeName: string; amount: string; date?: string },
+  options: { walletName: string; typeName: string; amount: string; date?: string; kind?: OperationKindLabel },
 ): Promise<void> {
   await ensureOperationsPage(page);
   await page.locator('.page-heading').getByRole('button', { name: 'Добавить операцию' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Новая операция' });
   await expect(dialog).toBeVisible();
+  await selectOperationKind(dialog, options.kind ?? 'Расход');
   await chooseOption(dialog, 'walletId', options.walletName);
   await chooseOption(dialog, 'operationTypeId', options.typeName);
   await dialog.locator('input[formcontrolname="amount"]').fill(options.amount);

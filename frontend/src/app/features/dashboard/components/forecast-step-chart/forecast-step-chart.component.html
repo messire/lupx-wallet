@@ -1,0 +1,66 @@
+@if (geometry(); as chart) {
+  <figure class="step-chart">
+    <div class="step-chart__plot">
+      <div class="step-chart__scale" aria-hidden="true">
+        <span>{{ chart.maxLabel }}</span>
+        <span>{{ chart.minLabel }}</span>
+      </div>
+      <svg
+        class="step-chart__svg"
+        [attr.viewBox]="'0 0 ' + width + ' ' + height"
+        preserveAspectRatio="none"
+        role="img"
+        [attr.aria-label]="summary()"
+      >
+        @for (area of chart.negativeAreas; track area.x) {
+          <rect class="step-chart__negative" [attr.x]="area.x" y="0" [attr.width]="area.width" [attr.height]="height" />
+        }
+        <path class="step-chart__area" [attr.d]="chart.areaPath" />
+        <line class="step-chart__zero" x1="0" [attr.x2]="width" [attr.y1]="chart.zeroY" [attr.y2]="chart.zeroY" />
+        <path class="step-chart__line" [attr.d]="chart.linePath" />
+        @for (point of chart.points; track point.date) {
+          <!-- A zero-length round-capped stroke stays a circle in a non-uniformly scaled viewBox. -->
+          <path
+            class="step-chart__point"
+            [class.step-chart__point--negative]="point.negative"
+            [attr.d]="'M ' + point.x + ' ' + point.y + ' h 0'"
+          />
+        }
+      </svg>
+    </div>
+    <div class="step-chart__axis" aria-hidden="true">
+      <span>{{ formatDayMonth(from()) }}</span>
+      @if (negativePeriods().length > 0) {
+        <span class="step-chart__legend"><span class="step-chart__swatch"></span>отрицательный остаток</span>
+      }
+      <span>{{ formatDayMonth(to()) }}</span>
+    </div>
+    <details class="step-chart__table">
+      <summary>Таблица прогноза</summary>
+      <table>
+        <caption class="visually-hidden">Ожидаемый остаток по дням с движениями</caption>
+        <thead>
+          <tr>
+            <th scope="col">Дата</th>
+            <th scope="col">Изменение</th>
+            <th scope="col">Остаток</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (day of days(); track day.date) {
+            <tr [class.step-chart__row--negative]="day.isNegative">
+              <th scope="row">{{ formatDayMonth(day.date) }}</th>
+              <td>{{ formatAmount(day.netChange.amount) }} {{ currencyCode() }}</td>
+              <td>
+                {{ formatAmount(day.expectedBalance.amount) }} {{ currencyCode() }}
+                @if (day.isNegative) {
+                  <span class="step-chart__flag">ниже нуля</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </details>
+  </figure>
+}

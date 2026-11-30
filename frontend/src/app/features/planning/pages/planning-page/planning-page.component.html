@@ -1,8 +1,13 @@
 <div class="page">
-  <div class="page-heading">
-    <h1>Планы</h1>
-    <app-button variant="primary" (click)="openCreatePlan()">Добавить план</app-button>
-  </div>
+  <header class="screen-header">
+    <div class="screen-header__text">
+      <h1 class="screen-header__title">Календарь и планы</h1>
+      <p class="screen-header__subtitle">Плановые доходы и расходы не меняют баланс, пока не исполнены. Платежи по кредитам показаны из их графиков.</p>
+    </div>
+    <div class="screen-header__actions">
+      <app-button variant="primary" (click)="openCreatePlan()"><app-icon name="plus" [size]="18" /> Добавить план</app-button>
+    </div>
+  </header>
 
   <app-tabs #tabsRef [tabs]="tabs" [selectedId]="activeTab()" ariaLabel="Разделы планов" (selectedIdChange)="selectTab($event)" />
 
@@ -16,7 +21,7 @@
     <app-error-state [message]="message" (retry)="loadLookups()" />
   }
 
-  <!-- Календарь наступлений -->
+  <!-- Календарь -->
   <div
     [id]="tabsRef.panelElementId('occurrences')"
     role="tabpanel"
@@ -24,19 +29,21 @@
     [attr.aria-labelledby]="tabsRef.tabElementId('occurrences')"
     [hidden]="activeTab() !== 'occurrences'"
   >
-    <div class="toolbar">
-      <div class="period-switcher app-field-align" role="group" aria-label="Месяц">
-        <app-button variant="ghost" [iconOnly]="true" ariaLabel="Предыдущий месяц" (click)="previousMonth()">‹</app-button>
+    <div class="calendar-toolbar">
+      <div class="period-switcher" role="group" aria-label="Месяц">
+        <app-button variant="ghost" [iconOnly]="true" ariaLabel="Предыдущий месяц" (click)="previousMonth()"><app-icon name="chevron-left" /></app-button>
         <span class="period-switcher__label" aria-live="polite">{{ formatMonthLabel(month()) }}</span>
-        <app-button variant="ghost" [iconOnly]="true" ariaLabel="Следующий месяц" (click)="nextMonth()">›</app-button>
-        @if (!isCurrentMonth()) {
-          <app-button variant="ghost" (click)="currentMonth()">Текущий месяц</app-button>
-        }
+        <app-button variant="ghost" [iconOnly]="true" ariaLabel="Следующий месяц" (click)="nextMonth()"><app-icon name="chevron" /></app-button>
+        <app-button variant="secondary" [disabled]="isCurrentMonth()" (click)="currentMonth()">Сегодня</app-button>
       </div>
-      <form class="toolbar__field" [formGroup]="occurrenceFilter">
+      <div class="segmented" role="group" aria-label="Вид календаря">
+        <button type="button" class="segmented__item" [attr.aria-pressed]="view() === 'month'" (click)="setView('month')">Месяц</button>
+        <button type="button" class="segmented__item" [attr.aria-pressed]="view() === 'list'" (click)="setView('list')">Список</button>
+      </div>
+      <form class="calendar-toolbar__filter" [formGroup]="occurrenceFilter">
         <app-field label="План">
           <app-select formControlName="planId">
-            <app-select-option value="" label="— все планы —" />
+            <app-select-option value="" label="Все планы и кредиты" />
             @for (plan of allPlans(); track plan.id) {
               <app-select-option [value]="plan.id" [label]="planOptionLabel(plan)" />
             }
@@ -45,23 +52,40 @@
       </form>
     </div>
 
-    @if (periodTotals().length > 0) {
-      <section class="summary-grid" aria-label="Ожидается за месяц">
-        @for (total of periodTotals(); track total.currencyId) {
-          <div class="period-total">
-            <span class="metadata">Ожидается, {{ currencyCode(total.currencyId) }}</span>
-            <span class="money">Доходы: +{{ money({ amount: total.income, currencyId: total.currencyId }) }}</span>
-            <span class="money">Расходы: −{{ money({ amount: total.expense, currencyId: total.currencyId }) }}</span>
-          </div>
-        }
-      </section>
-    }
-    @if (overdueCount() > 0) {
-      <p class="metadata" role="note">Просрочено наступлений в этом месяце: {{ overdueCount() }}. Исполните или пропустите их.</p>
+    <section class="metrics" aria-label="Итоги месяца">
+      @for (total of periodTotals(); track total.currencyId) {
+        <div class="metric">
+          <p class="metric__label">Ожидается по планам, {{ currencyCode(total.currencyId) }}</p>
+          <p class="metric__value money"><span class="tone-positive">+{{ money({ amount: total.income, currencyId: total.currencyId }) }}</span></p>
+          <p class="metric__value money">−{{ money({ amount: total.expense, currencyId: total.currencyId }) }}</p>
+          <p class="metric__hint">Остаток к исполнению: доходы и расходы</p>
+        </div>
+      }
+      <div class="metric">
+        <p class="metric__label">Просрочено в этом месяце</p>
+        <p class="metric__value" [class.tone-negative]="overdueCount() > 0">{{ overdueCount() }}</p>
+        <p class="metric__hint">{{ overdueCount() > 0 ? 'Исполните или пропустите эти наступления' : 'Просроченных наступлений нет' }}</p>
+      </div>
+      @if (!planFilterId()) {
+        <div class="metric">
+          <p class="metric__label">Платежи по кредитам в месяце</p>
+          <p class="metric__value">{{ loanEventCount() }}</p>
+          <p class="metric__hint">Из графиков кредитов, к оплате: {{ openLoanEventCount() }}. В суммы планов не входят.</p>
+        </div>
+      }
+    </section>
+
+    @if (loansError(); as message) {
+      <div class="notice notice--warning" role="note">
+        <app-icon class="notice__icon" name="alert" [size]="18" />
+        <p class="notice__text">{{ message }} Наступления планов показаны полностью.</p>
+        <app-button variant="ghost" (click)="loadLoans()">Повторить</app-button>
+      </div>
     }
     @if (overdueElsewhere().length > 0) {
-      <div class="overdue-elsewhere" role="note">
-        <span class="metadata">Просроченные плановые расходы в других месяцах:</span>
+      <div class="notice notice--danger" role="note">
+        <app-icon class="notice__icon" name="alert" [size]="18" />
+        <p class="notice__text">Просроченные платежи в других месяцах:</p>
         @for (entry of overdueElsewhere(); track entry.month) {
           <app-button variant="ghost" (click)="goToMonth(entry.month)">{{ formatMonthLabel(entry.month) }} — {{ entry.count }}</app-button>
         }
@@ -76,69 +100,157 @@
       </app-loading-state>
     } @else if (occurrencesError()) {
       <app-error-state [message]="occurrencesError()!" (retry)="loadOccurrences()" />
-    } @else if (occurrences().length === 0 && occurrenceFilter.getRawValue().planId) {
-      <app-empty-state title="У этого плана нет наступлений в этом месяце" description="Выберите другой месяц или «— все планы —»" />
-    } @else if (occurrences().length === 0) {
-      <app-empty-state title="В этом месяце ничего не запланировано" description="Добавьте плановый доход или расход — его наступления появятся здесь" />
-    } @else {
-      <div class="table-scroll" role="region" aria-label="Наступления за месяц" tabindex="0">
-        <table class="app-table app-table--min-860">
-          <thead>
-            <tr>
-              <th>Дата</th>
-              <th>План</th>
-              <th>Кошелёк</th>
-              <th class="amount-col">Сумма</th>
-              <th class="amount-col">Ожидается</th>
-              <th>Статус</th>
-              <th><span class="visually-hidden">Действия</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (occurrence of occurrences(); track occurrence.plannedTransactionId + occurrence.occurrenceDate) {
-              <tr>
-                <td class="date-col">
-                  {{ formatDateText(occurrence.effectiveDate) }}
-                  @if (occurrence.isMoved) {
-                    <span class="metadata cell-note">перенесено с {{ formatDateText(occurrence.occurrenceDate) }}</span>
-                  }
-                </td>
-                <td>
-                  {{ planTitle(occurrence) }}
-                  <span class="metadata cell-note">{{ occurrence.direction === 'Income' ? 'Доход' : 'Расход' }} · {{ typeName(occurrence.operationTypeId) }}</span>
-                </td>
-                <td>{{ walletName(occurrence.walletId) }}</td>
-                <td class="amount-col money" [class.amount-income]="occurrence.direction === 'Income'">
-                  {{ signedMoney(occurrence, occurrence.plannedAmount) }}
-                  @if (occurrence.isAmountChanged) {
-                    <span class="metadata cell-note">сумма изменена</span>
-                  }
-                  @if (occurrence.status === 'PartiallyExecuted') {
-                    <span class="metadata cell-note">исполнено {{ money(occurrence.executedAmount) }}</span>
-                  }
-                </td>
-                <td class="amount-col money">{{ money(occurrence.expectedAmount) }}</td>
-                <td>
-                  <app-badge [tone]="statusTones[displayStatus(occurrence)]">{{ statusLabels[displayStatus(occurrence)] }}</app-badge>
-                </td>
-                <td class="actions">
-                  <app-button
-                    variant="ghost"
-                    [iconOnly]="true"
-                    [ariaLabel]="'Действия с наступлением: ' + planTitle(occurrence) + ', ' + formatDateText(occurrence.effectiveDate)"
-                    (click)="openOccurrenceActions(occurrence)"
-                  >
-                    ···
-                  </app-button>
-                </td>
-              </tr>
+    } @else if (view() === 'month') {
+      <div class="calendar-layout">
+        <section class="panel panel--flush month" aria-label="Календарь месяца">
+          <div class="month__weekdays" aria-hidden="true">
+            @for (weekday of weekdays; track weekday) {
+              <span>{{ weekday }}</span>
             }
-          </tbody>
-        </table>
+          </div>
+          <div
+            class="month__grid"
+            role="grid"
+            [attr.aria-label]="formatMonthLabel(month())"
+            (keydown)="onGridKeydown($event)"
+          >
+            @for (week of weeks(); track week[0].date) {
+              <div class="month__week" role="row">
+                @for (day of week; track day.date) {
+                  <div role="gridcell" class="month__cell" [class.is-outside]="!day.inMonth">
+                    <button
+                      type="button"
+                      class="day"
+                      [attr.data-date]="day.date"
+                      [attr.tabindex]="day.date === tabStopDate() ? 0 : -1"
+                      [class.is-today]="day.isToday"
+                      [class.is-selected]="selectedDate() === day.date"
+                      [attr.aria-pressed]="selectedDate() === day.date"
+                      [attr.aria-label]="dayLabel(day.date, day.events.length)"
+                      (click)="selectDate(day.date)"
+                    >
+                      <span class="day__number">{{ day.day }}</span>
+                      @if (day.events.length > 0) {
+                        <span class="day__events" aria-hidden="true">
+                          @for (event of day.events.slice(0, dayEventLimit); track event.key) {
+                            <span
+                              class="chip"
+                              [class.chip--income]="event.kind === 'plan' && event.occurrence.direction === 'Income'"
+                              [class.chip--loan]="event.kind === 'loan'"
+                              [class.chip--attention]="eventIsAttention(event)"
+                              [class.chip--done]="event.kind === 'plan' ? event.occurrence.status === 'Executed' || event.occurrence.status === 'Skipped' : event.item.status === 'Paid'"
+                              ><span class="chip__dot"></span><span class="chip__text">{{ eventTitle(event) }}</span></span
+                            >
+                          }
+                          @if (day.events.length > dayEventLimit) {
+                            <span class="day__more">+{{ day.events.length - dayEventLimit }}</span>
+                          }
+                        </span>
+                      }
+                    </button>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+          <p class="panel__foot legend">
+            <span><span class="chip__dot chip__dot--income"></span> доход</span>
+            <span><span class="chip__dot"></span> расход</span>
+            <span><span class="chip__dot chip__dot--loan"></span> платёж по кредиту</span>
+            <span><span class="chip__dot chip__dot--attention"></span> просрочено</span>
+          </p>
+        </section>
+
+        <section class="panel day-panel" aria-live="polite" [attr.aria-label]="selectedDate() ? 'События дня' : 'Выбор дня'">
+          @if (selectedDate(); as date) {
+            <div class="panel__head">
+              <h2 class="panel__title">{{ describeDate(date) }}</h2>
+            </div>
+            @if (selectedDayEvents().length === 0) {
+              <p class="metadata">В этот день ничего не запланировано.</p>
+            } @else {
+              <ul class="event-list">
+                @for (event of selectedDayEvents(); track event.key) {
+                  <ng-container *ngTemplateOutlet="eventRow; context: { $implicit: event }" />
+                }
+              </ul>
+            }
+          } @else {
+            <p class="metadata">Выберите день, чтобы увидеть все его события и действия.</p>
+          }
+        </section>
       </div>
-      <p class="metadata">Плановые операции не меняют баланс, пока не исполнены. Удаление операции исполнения в «Операциях» вернёт наступление в ожидаемые.</p>
+    } @else if (dayGroups().length === 0) {
+      @if (occurrenceFilter.getRawValue().planId) {
+        <app-empty-state title="У этого плана нет наступлений в этом месяце" description="Выберите другой месяц или «Все планы и кредиты»" />
+      } @else {
+        <app-empty-state title="В этом месяце ничего не запланировано" description="Добавьте плановый доход или расход — его наступления появятся здесь" />
+      }
+    } @else {
+      <div class="day-groups">
+        @for (group of dayGroups(); track group.date) {
+          <section class="panel day-group" [class.is-today]="group.date === today()" [attr.aria-label]="describeDate(group.date)">
+            <h2 class="day-group__title">{{ describeDate(group.date) }}@if (group.date === today()) { <app-badge tone="accent">сегодня</app-badge> }</h2>
+            <ul class="event-list">
+              @for (event of group.events; track event.key) {
+                <ng-container *ngTemplateOutlet="eventRow; context: { $implicit: event }" />
+              }
+            </ul>
+          </section>
+        }
+      </div>
     }
+    <p class="metadata calendar-note">
+      Плановые операции не меняют баланс, пока не исполнены. Удаление операции исполнения в «Операциях» вернёт наступление в ожидаемые.
+      Даты просрочки считает сервер (UTC).
+    </p>
   </div>
+
+  <ng-template #eventRow let-event>
+    <li class="event" [class.event--loan]="event.kind === 'loan'">
+      <div class="event__main">
+        <span class="event__title">{{ eventTitle(event) }}</span>
+        <span class="cell-note">
+          {{ eventKindLabel(event) }}
+          @if (event.kind === 'plan') {
+            · {{ event.occurrence.walletId ? walletName(event.occurrence.walletId) : 'кошелёк не выбран' }}
+          }
+        </span>
+        @if (event.kind === 'plan') {
+          @if (event.occurrence.isMoved) {
+            <span class="cell-note">Перенесено с {{ formatDateText(event.occurrence.occurrenceDate) }}</span>
+          }
+          @if (event.occurrence.isAmountChanged) {
+            <span class="cell-note">Сумма изменена для этого наступления</span>
+          }
+          @if (event.occurrence.status === 'PartiallyExecuted') {
+            <span class="cell-note">Исполнено {{ money(event.occurrence.executedAmount) }}, ожидается ещё {{ money(event.occurrence.expectedAmount) }}</span>
+          }
+        } @else if (event.item.status === 'Partial') {
+          <span class="cell-note">Оплачено {{ money(event.item.paidAmount) }}, осталось {{ money(event.item.outstandingAmount) }}</span>
+        }
+      </div>
+      <div class="event__side">
+        <span class="event__amount money" [class.tone-positive]="event.kind === 'plan' && event.occurrence.direction === 'Income'">{{ eventAmount(event) }}</span>
+        <app-badge [tone]="eventStatusTone(event)">{{ eventStatusLabel(event) }}</app-badge>
+      </div>
+      <div class="event__actions">
+        @if (event.kind === 'plan') {
+          <app-button
+            variant="ghost"
+            [ariaLabel]="'Действия с наступлением: ' + planTitle(event.occurrence) + ', ' + formatDateText(event.occurrence.effectiveDate)"
+            (click)="openOccurrenceActions(event.occurrence)"
+          >
+            Действия
+          </app-button>
+        } @else {
+          <a class="text-link" routerLink="/obligations/loans" [queryParams]="loanEventQuery(event)">
+            {{ loanEventQuery(event)['action'] === 'pay' ? 'Внести платёж' : 'Открыть кредит' }}
+          </a>
+        }
+      </div>
+    </li>
+  </ng-template>
 
   <!-- Планы -->
   <div
@@ -170,42 +282,44 @@
     } @else if (plans().length === 0) {
       <app-empty-state title="Плановых операций пока нет" description="Добавьте регулярный доход или расход — например, зарплату или аренду" />
     } @else {
-      <div class="table-scroll" role="region" aria-label="Список плановых операций" tabindex="0">
-        <table class="app-table app-table--min-860">
-          <thead>
-            <tr>
-              <th>План</th>
-              <th class="amount-col">Сумма</th>
-              <th>Повторение</th>
-              <th>Начало</th>
-              <th>Кошелёк</th>
-              <th>Статус</th>
-              <th><span class="visually-hidden">Действия</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (plan of plans(); track plan.id) {
+      <div class="panel panel--flush">
+        <div class="table-scroll" role="region" aria-label="Список плановых операций" tabindex="0">
+          <table class="app-table data-table">
+            <thead>
               <tr>
-                <td>
-                  {{ planTitle(plan) }}
-                  <span class="metadata cell-note">{{ plan.direction === 'Income' ? 'Доход' : 'Расход' }} · {{ typeName(plan.operationTypeId) }}</span>
-                </td>
-                <td class="amount-col money" [class.amount-income]="plan.direction === 'Income'">
-                  {{ plan.direction === 'Income' ? '+' : '−' }}{{ money(plan.amount) }}
-                </td>
-                <td>{{ recurrenceLabel(plan.recurrence) }}</td>
-                <td class="date-col">{{ formatDateText(plan.startDate) }}</td>
-                <td>{{ walletName(plan.walletId) }}</td>
-                <td>
-                  <app-badge [tone]="plan.status === 'Active' ? 'accent' : 'neutral'">{{ plan.status === 'Active' ? 'Активен' : 'Завершён' }}</app-badge>
-                </td>
-                <td class="actions">
-                  <app-button variant="ghost" [iconOnly]="true" [ariaLabel]="'Действия с планом: ' + planTitle(plan)" (click)="openPlanActions(plan)">···</app-button>
-                </td>
+                <th>План</th>
+                <th class="amount-col">Сумма</th>
+                <th>Повторение</th>
+                <th>Начало</th>
+                <th>Кошелёк</th>
+                <th>Статус</th>
+                <th><span class="visually-hidden">Действия</span></th>
               </tr>
-            }
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              @for (plan of plans(); track plan.id) {
+                <tr>
+                  <td class="cell-main">
+                    <button type="button" class="title-button" (click)="openPlanDetail(plan)">{{ planTitle(plan) }}</button>
+                    <span class="cell-note">{{ plan.direction === 'Income' ? 'Доход' : 'Расход' }} · {{ typeName(plan.operationTypeId) }}</span>
+                  </td>
+                  <td class="amount-col money" data-label="Сумма" [class.tone-positive]="plan.direction === 'Income'">
+                    {{ plan.direction === 'Income' ? '+' : '−' }}{{ money(plan.amount) }}
+                  </td>
+                  <td data-label="Повторение">{{ recurrenceLabel(plan.recurrence) }}</td>
+                  <td class="date-col" data-label="Начало">{{ formatDateText(plan.startDate) }}</td>
+                  <td data-label="Кошелёк">{{ plan.walletId ? walletName(plan.walletId) : 'Не выбран' }}</td>
+                  <td data-label="Статус">
+                    <app-badge [tone]="plan.status === 'Active' ? 'accent' : 'neutral'">{{ plan.status === 'Active' ? 'Активен' : 'Завершён' }}</app-badge>
+                  </td>
+                  <td class="actions">
+                    <app-button variant="ghost" [iconOnly]="true" [ariaLabel]="'Действия с планом: ' + planTitle(plan)" (click)="openPlanActions(plan)">···</app-button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
       </div>
       @if (plansHasMore()) {
         <div class="load-more">
@@ -323,10 +437,126 @@
     }
   </app-dialog>
 
+  <!-- Деталь плана -->
+  <app-dialog [open]="detailPlan() !== null" [titleText]="detailPlan() ? planTitle(detailPlan()!) : 'План'" size="lg" (closed)="closePlanDetail()">
+    @if (detailPlan(); as plan) {
+      <dl class="detail-list">
+        <dt>Тип</dt>
+        <dd>{{ plan.direction === 'Income' ? 'Доход' : 'Расход' }} · {{ typeName(plan.operationTypeId) }}</dd>
+        <dt>Сумма</dt>
+        <dd class="money" [class.tone-positive]="plan.direction === 'Income'">{{ plan.direction === 'Income' ? '+' : '−' }}{{ money(plan.amount) }}</dd>
+        <dt>Повторение</dt>
+        <dd>{{ recurrenceLabel(plan.recurrence) }}</dd>
+        <dt>Начало</dt>
+        <dd>{{ formatDateText(plan.startDate) }}</dd>
+        <dt>Кошелёк</dt>
+        <dd>{{ plan.walletId ? walletName(plan.walletId) : 'Не выбран' }}</dd>
+        <dt>Статус</dt>
+        <dd>
+          <app-badge [tone]="plan.status === 'Active' ? 'accent' : 'neutral'">{{ plan.status === 'Active' ? 'Активен' : 'Завершён' }}</app-badge>
+        </dd>
+      </dl>
+
+      @if (detailLoading()) {
+        <app-loading-state label="Загрузка наступлений…">
+          <app-skeleton height="48px" />
+          <app-skeleton height="48px" />
+        </app-loading-state>
+      } @else if (detailError()) {
+        <app-error-state [message]="detailError()!" (retry)="loadPlanDetail()" />
+      } @else {
+        <h3 class="dialog-section-title">Ближайшие наступления</h3>
+        @if (detailUpcoming().length === 0) {
+          <p class="metadata">Ожидаемых наступлений в ближайший год нет.</p>
+        } @else {
+          <ul class="event-list">
+            @for (occurrence of detailUpcoming(); track occurrence.occurrenceDate) {
+              <li class="event">
+                <div class="event__main">
+                  <span class="event__title">{{ formatDateText(occurrence.effectiveDate) }}</span>
+                  @if (occurrence.isMoved) {
+                    <span class="cell-note">Перенесено с {{ formatDateText(occurrence.occurrenceDate) }}</span>
+                  }
+                  @if (occurrence.status === 'PartiallyExecuted') {
+                    <span class="cell-note">Исполнено {{ money(occurrence.executedAmount) }}</span>
+                  }
+                </div>
+                <div class="event__side">
+                  <span class="event__amount money">{{ money(occurrence.expectedAmount) }}</span>
+                  <app-badge [tone]="statusTones[displayStatus(occurrence)]">{{ statusLabels[displayStatus(occurrence)] }}</app-badge>
+                </div>
+                @if (plan.status === 'Active') {
+                  <div class="event__actions">
+                    <app-button
+                      variant="ghost"
+                      [ariaLabel]="'Действия с наступлением ' + formatDateText(occurrence.effectiveDate)"
+                      (click)="openOccurrenceActions(occurrence)"
+                      >Действия</app-button
+                    >
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+        }
+
+        <h3 class="dialog-section-title">История исполнений</h3>
+        @if (detailHistory().length === 0) {
+          <p class="metadata">За последний год исполнений и пропусков нет.</p>
+        } @else {
+          <ul class="event-list">
+            @for (occurrence of detailHistory(); track occurrence.occurrenceDate) {
+              <li class="event">
+                <div class="event__main">
+                  <span class="event__title">{{ formatDateText(occurrence.effectiveDate) }}</span>
+                  @for (execution of occurrence.executions; track execution.operationId) {
+                    <span class="cell-note">
+                      Операция {{ money(execution.amount) }}
+                      @if (execution.isOperationDeleted) {
+                        — удалена, не учитывается
+                      }
+                    </span>
+                  }
+                </div>
+                <div class="event__side">
+                  <app-badge [tone]="statusTones[displayStatus(occurrence)]">{{ statusLabels[displayStatus(occurrence)] }}</app-badge>
+                </div>
+                @if (plan.status === 'Active' && occurrence.status !== 'Executed') {
+                  <div class="event__actions">
+                    <app-button
+                      variant="ghost"
+                      [ariaLabel]="'Действия с наступлением ' + formatDateText(occurrence.effectiveDate)"
+                      (click)="openOccurrenceActions(occurrence)"
+                      >Действия</app-button
+                    >
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+        }
+        <p class="metadata">Показан период ±1 год от сегодняшнего дня.</p>
+      }
+    }
+    <div dialogActions>
+      @if (detailPlan(); as plan) {
+        <a class="text-link" [routerLink]="['/settings/audit']" [queryParams]="{ entityType: 'PlannedTransaction', entityId: plan.id }">История изменений</a>
+        <app-button variant="secondary" (click)="choosePlanDetailAction('occurrences', plan)">В календаре</app-button>
+        @if (plan.status === 'Active') {
+          <app-button variant="secondary" (click)="choosePlanDetailAction('edit', plan)">Изменить</app-button>
+          <app-button variant="danger" (click)="choosePlanDetailAction('finish', plan)">Завершить</app-button>
+        }
+        <app-button variant="danger" (click)="choosePlanDetailAction('delete', plan)">Удалить</app-button>
+      }
+      <app-button variant="ghost" (click)="closePlanDetail()">Закрыть</app-button>
+    </div>
+  </app-dialog>
+
   <!-- Действия с планом -->
   <app-dialog [open]="rowActionsPlan() !== null" titleText="Действия с планом" size="sm" (dismissRequested)="closePlanActions()" (closed)="onPlanActionsClosed()">
     @if (rowActionsPlan(); as plan) {
       <div class="row-actions-list">
+        <app-button variant="secondary" [fullWidth]="true" (click)="choosePlanAction('details', plan)">Подробнее</app-button>
         <app-button variant="secondary" [fullWidth]="true" (click)="choosePlanAction('occurrences', plan)">Показать в календаре</app-button>
         @if (plan.status === 'Active') {
           <app-button variant="secondary" [fullWidth]="true" (click)="choosePlanAction('edit', plan)">Изменить</app-button>
@@ -335,7 +565,7 @@
         <app-button variant="danger" [fullWidth]="true" (click)="choosePlanAction('delete', plan)">Удалить</app-button>
         <a
           class="row-actions-list__link"
-          [routerLink]="['/audit']"
+          [routerLink]="['/settings/audit']"
           [queryParams]="{ entityType: 'PlannedTransaction', entityId: plan.id }"
           (click)="closePlanActions()"
         >

@@ -1,16 +1,24 @@
 <div class="page">
-  <h1>Аудит — история изменений</h1>
+  <header class="screen-header">
+    <div class="screen-header__text">
+      <h1 class="screen-header__title">Аудит — история изменений</h1>
+      <p class="screen-header__subtitle">
+        Кто и когда менял запись и какие поля изменились. Обычно история открывается со страницы записи; здесь её можно
+        найти по типу и идентификатору.
+      </p>
+    </div>
+  </header>
 
-  <form class="filters" [formGroup]="form" (ngSubmit)="search()">
+  <form class="panel filters" [formGroup]="form" (ngSubmit)="search()" aria-label="Поиск истории изменений">
     <app-field label="Тип записи" class="filters__field">
       <app-select formControlName="entityType" placeholder="— выберите тип —">
         @for (type of entityTypes; track type) {
-          <app-select-option [value]="type" [label]="type" />
+          <app-select-option [value]="type" [label]="entityTypeLabel(type)" />
         }
       </app-select>
     </app-field>
 
-    <app-field label="Идентификатор записи" class="filters__field">
+    <app-field label="Идентификатор записи" class="filters__field filters__field--wide">
       <input type="text" appFieldControl formControlName="entityId" placeholder="00000000-0000-0000-0000-000000000000" />
     </app-field>
 
@@ -34,31 +42,39 @@
       <app-skeleton height="220px" />
     </app-loading-state>
   } @else if (entries().length > 0) {
-    <div class="table-scroll" role="region" aria-label="Список изменений" tabindex="0">
-      <table class="app-table audit-table">
+    <section class="panel panel--flush" aria-labelledby="audit-heading">
+      <div class="panel__head">
+        <h2 id="audit-heading" class="panel__title">{{ entityTypeLabel(searchedType()) }} · изменений: {{ entries().length }}{{ hasMore() ? '+' : '' }}</h2>
+        @if (entityLink(); as link) {
+          <a class="text-link" [routerLink]="link.path" [queryParams]="link.query">Открыть запись</a>
+        }
+      </div>
+      <table class="app-table data-table audit-table" aria-labelledby="audit-heading">
         <thead>
           <tr>
-            <th>Когда</th>
-            <th>Действие</th>
-            <th>Кто</th>
-            <th>Изменения</th>
+            <th scope="col" class="date-col">Когда</th>
+            <th scope="col">Действие</th>
+            <th scope="col">Кто</th>
+            <th scope="col">Изменения</th>
           </tr>
         </thead>
         <tbody>
           @for (entry of entries(); track entry.id) {
             <tr>
-              <td>{{ entry.occurredAt }}</td>
-              <td>{{ entry.action }}</td>
-              <td>{{ actorLabel(entry) }}</td>
-              <td>
+              <td class="cell-main date-col">
+                <time [attr.datetime]="entry.occurredAt">{{ occurredAtLabel(entry.occurredAt) }}</time>
+              </td>
+              <td data-label="Действие">{{ actionLabel(entry.action) }}</td>
+              <td data-label="Кто">{{ actorLabel(entry) }}</td>
+              <td class="changes-cell">
                 @if (entry.changes.length === 0) {
-                  <span class="no-changes">—</span>
+                  <span class="no-changes">Без изменений полей</span>
                 } @else {
                   <ul class="changes">
                     @for (change of entry.changes; track change.field) {
                       <li>
                         <strong>{{ change.field }}</strong>:
-                        {{ change.oldValue ?? '—' }} → {{ change.newValue ?? '—' }}
+                        <span class="changes__old">{{ change.oldValue ?? '—' }}</span> → <span class="changes__new">{{ change.newValue ?? '—' }}</span>
                       </li>
                     }
                   </ul>
@@ -68,10 +84,10 @@
           }
         </tbody>
       </table>
-    </div>
+    </section>
 
     @if (hasMore()) {
-      <app-button variant="secondary" [disabled]="isLoading()" [loading]="isLoading()" loadingText="Загрузка…" (click)="loadMore()">
+      <app-button class="load-more" variant="secondary" [disabled]="isLoading()" [loading]="isLoading()" loadingText="Загрузка…" (click)="loadMore()">
         Загрузить ещё
       </app-button>
     }

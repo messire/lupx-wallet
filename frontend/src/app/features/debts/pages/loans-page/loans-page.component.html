@@ -1,14 +1,60 @@
 <div class="page">
-  <div class="page-heading">
-    <h1>Кредиты</h1>
-    <app-button variant="primary" (click)="openCreateForm()">Добавить кредит</app-button>
-  </div>
+  <header class="screen-header">
+    <div class="screen-header__text">
+      <h1 class="screen-header__title">Кредиты</h1>
+      <p class="screen-header__subtitle">
+        Кредит с графиком платежей. Платёж — обычная операция расхода; сервер распределяет его по самым ранним неоплаченным пунктам графика.
+      </p>
+    </div>
+    <div class="screen-header__actions">
+      <app-button variant="primary" (click)="openCreateForm()"><app-icon name="plus" [size]="18" /> Добавить кредит</app-button>
+    </div>
+  </header>
 
   @if (successMessage(); as message) {
     <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
   }
+  @if (actionError(); as message) {
+    <app-toast class="page-toast" [message]="message" tone="error" [autoDismiss]="false" (dismissed)="actionError.set(null)" />
+  }
   @if (lookupsError(); as message) {
     <app-error-state [message]="message" (retry)="loadLookups()" />
+  }
+
+  @if (primarySummary(); as report) {
+    @if (report.loanCount > 0) {
+      <section class="metrics" aria-label="Кредиты в валюте основного кошелька">
+        <div class="metric">
+          <p class="metric__label">Остаток по кредитам · кредитов: {{ report.loanCount }}</p>
+          <p class="metric__value money">{{ money(report.totalLoanRemainingAmount) }}</p>
+          <p class="metric__hint">По курсам на {{ formatDate(report.ratesAsOfDate) }} (источник: {{ report.rateSource }}). Не вычитается из баланса.</p>
+        </div>
+        <div class="metric">
+          <p class="metric__label">Долги — отдельно</p>
+          <p class="metric__value money">{{ money(report.totalDebtAmount) }}</p>
+          <a class="text-link" routerLink="/obligations/debts">Открыть долги <app-icon name="chevron" [size]="16" /></a>
+        </div>
+      </section>
+      @if (report.missingRates.length > 0) {
+        <div class="notice notice--warning" role="note">
+          <app-icon class="notice__icon" name="alert" [size]="18" />
+          <div class="notice__text">
+            <strong>Итог неполный — нет курса:</strong>
+            <ul>
+              @for (missing of report.missingRates; track missing.currencyId) {
+                <li>{{ missing.reason }} Позиций: {{ missing.itemCount }}.</li>
+              }
+            </ul>
+          </div>
+        </div>
+      }
+    }
+  } @else if (primarySummaryError(); as error) {
+    <div class="notice notice--warning" role="note">
+      <app-icon class="notice__icon" name="alert" [size]="18" />
+      <p class="notice__text">{{ error }}</p>
+      <app-button variant="ghost" (click)="loadPrimarySummary()">Повторить</app-button>
+    </div>
   }
 
   <form class="toolbar" [formGroup]="filterForm" (ngSubmit)="loadLoans()">
@@ -39,46 +85,62 @@
   } @else if (loans().length === 0) {
     <app-empty-state title="Кредитов пока нет" description="Добавьте кредит и его график платежей, чтобы видеть ближайший платёж и остаток" />
   } @else {
-    <div class="table-scroll" role="region" aria-label="Список кредитов" tabindex="0">
-      <table class="app-table app-table--min-860">
-        <thead>
-          <tr>
-            <th>Кредит</th>
-            <th>Кредитор</th>
-            <th class="amount-col">К погашению</th>
-            <th class="amount-col">Остаток</th>
-            <th>Ближайший платёж</th>
-            <th>Статус</th>
-            <th><span class="visually-hidden">Действия</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (loan of loans(); track loan.id) {
+    <div class="panel panel--flush">
+      <div class="table-scroll" role="region" aria-label="Список кредитов" tabindex="0">
+        <table class="app-table data-table">
+          <thead>
             <tr>
-              <td>{{ loan.name }}</td>
-              <td>{{ creditorName(loan.creditorId) }}</td>
-              <td class="amount-col money">{{ money(loan.amountToRepay) }}</td>
-              <td class="amount-col money"><strong>{{ money(loan.remainingAmount) }}</strong></td>
-              <td>
-                @if (loan.nextPayment; as next) {
-                  <span class="money">{{ next.dueDate }} · {{ money(next.outstandingAmount) }}</span>
-                  @if (next.status === 'Overdue' || next.status === 'Partial') {
-                    <app-badge [tone]="scheduleTones[next.status]">{{ scheduleLabels[next.status] }}</app-badge>
-                  }
-                } @else if (loan.status === 'Active' && loan.schedule.length === 0) {
-                  <span class="metadata">График не задан</span>
-                } @else {
-                  <span class="metadata">—</span>
-                }
-              </td>
-              <td><app-badge [tone]="statusTones[loan.status]">{{ statusLabels[loan.status] }}</app-badge></td>
-              <td class="actions">
-                <app-button variant="ghost" [iconOnly]="true" [ariaLabel]="'Действия с кредитом: ' + loan.name" (click)="openRowActions(loan)">···</app-button>
-              </td>
+              <th>Кредит</th>
+              <th class="amount-col">К погашению</th>
+              <th class="amount-col">Остаток</th>
+              <th>Ближайший платёж</th>
+              <th>Статус</th>
+              <th><span class="visually-hidden">Действия</span></th>
             </tr>
-          }
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            @for (loan of loans(); track loan.id) {
+              <tr>
+                <td class="cell-main">
+                  <button type="button" class="title-button" (click)="detailsLoan.set(loan)">{{ loan.name }}</button>
+                  <span class="cell-note">{{ creditorName(loan.creditorId) }}</span>
+                  @if (percentOf(loan.paidAmount.amount, loan.amountToRepay.amount); as percent) {
+                    <span class="progress-line">
+                      <span class="meter" [class.meter--done]="loan.status === 'Repaid'" aria-hidden="true">
+                        <span class="meter__fill" [style.width.%]="meterWidth(percent)"></span>
+                      </span>
+                      <span class="cell-note money">оплачено {{ percent }}%</span>
+                    </span>
+                  }
+                </td>
+                <td class="amount-col money" data-label="К погашению">{{ money(loan.amountToRepay) }}</td>
+                <td class="amount-col money" data-label="Остаток"><strong>{{ money(loan.remainingAmount) }}</strong></td>
+                <td data-label="Ближайший платёж">
+                  @if (loan.nextPayment; as next) {
+                    <span class="next-payment">
+                      <span class="money">{{ formatDate(next.dueDate) }} · {{ money(next.outstandingAmount) }}</span>
+                      @if (next.status === 'Overdue' || next.status === 'Partial') {
+                        <app-badge [tone]="scheduleTones[next.status]">{{ scheduleLabels[next.status] }}</app-badge>
+                      }
+                    </span>
+                  } @else if (loan.status === 'Active' && loan.schedule.length === 0) {
+                    <span class="metadata">График не задан</span>
+                  } @else {
+                    <span class="metadata">—</span>
+                  }
+                </td>
+                <td data-label="Статус"><app-badge [tone]="statusTones[loan.status]">{{ statusLabels[loan.status] }}</app-badge></td>
+                <td class="actions">
+                  @if (loan.status === 'Active') {
+                    <app-button variant="secondary" [ariaLabel]="'Внести платёж: ' + loan.name" (click)="chooseDetailAction('pay', loan)">Платёж</app-button>
+                  }
+                  <app-button variant="ghost" [iconOnly]="true" [ariaLabel]="'Действия с кредитом: ' + loan.name" (click)="openRowActions(loan)">···</app-button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
     </div>
     @if (hasMore()) {
       <div class="load-more">
@@ -130,7 +192,7 @@
         @if (canDelete(loan)) {
           <app-button variant="danger" [fullWidth]="true" (click)="chooseRowAction('delete', loan)">Удалить</app-button>
         }
-        <a class="row-actions-list__link" [routerLink]="['/audit']" [queryParams]="{ entityType: 'Loan', entityId: loan.id }" (click)="closeRowActions()">
+        <a class="row-actions-list__link" [routerLink]="['/settings/audit']" [queryParams]="{ entityType: 'Loan', entityId: loan.id }" (click)="closeRowActions()">
           История изменений
         </a>
       </div>
@@ -170,41 +232,55 @@
     }
   </app-dialog>
 
-  <!-- График и платежи -->
+  <!-- Деталь кредита: график и платежи -->
   <app-dialog [open]="detailsLoan() !== null" [titleText]="detailsLoan()?.name ?? 'Кредит'" size="lg" (closed)="detailsLoan.set(null)">
     @if (detailsLoan(); as loan) {
+      <div class="detail-summary">
+        <div>
+          <p class="metric__label">Текущий остаток</p>
+          <p class="metric__value money">{{ money(loan.remainingAmount) }}</p>
+        </div>
+        <app-badge [tone]="statusTones[loan.status]">{{ statusLabels[loan.status] }}</app-badge>
+      </div>
+      @if (percentOf(loan.paidAmount.amount, loan.amountToRepay.amount); as percent) {
+        <p class="progress-line">
+          <span class="meter" [class.meter--done]="loan.status === 'Repaid'" aria-hidden="true">
+            <span class="meter__fill" [style.width.%]="meterWidth(percent)"></span>
+          </span>
+          <span class="metadata money">Оплачено {{ percent }}%</span>
+        </p>
+      }
       <dl class="detail-list">
         <dt>Кредитор</dt>
         <dd>{{ creditorName(loan.creditorId) }}</dd>
         <dt>Дата начала</dt>
-        <dd>{{ loan.startDate }}</dd>
+        <dd>{{ formatDate(loan.startDate) }}</dd>
         <dt>Сумма к погашению</dt>
         <dd class="money">{{ money(loan.amountToRepay) }}</dd>
         <dt>Оплачено</dt>
         <dd class="money">{{ money(loan.paidAmount) }}</dd>
-        <dt>Остаток</dt>
-        <dd class="money"><strong>{{ money(loan.remainingAmount) }}</strong></dd>
         <dt>Ближайший платёж</dt>
         <dd>
           @if (loan.nextPayment; as next) {
-            <span class="money">{{ next.dueDate }} · {{ money(next.outstandingAmount) }}</span>
+            <span class="money">{{ formatDate(next.dueDate) }} · {{ money(next.outstandingAmount) }}</span>
           } @else {
             —
           }
         </dd>
-        <dt>Статус</dt>
-        <dd><app-badge [tone]="statusTones[loan.status]">{{ statusLabels[loan.status] }}</app-badge></dd>
       </dl>
 
       <h3 class="dialog-section-title">График</h3>
       @if (scheduleMismatch(loan)) {
-        <p class="metadata" role="note">Сумма графика ({{ money(loan.scheduledAmount) }}) не совпадает с суммой к погашению.</p>
+        <div class="notice notice--warning" role="note">
+          <app-icon class="notice__icon" name="alert" [size]="18" />
+          <p class="notice__text">Сумма графика ({{ money(loan.scheduledAmount) }}) не совпадает с суммой к погашению ({{ money(loan.amountToRepay) }}).</p>
+        </div>
       }
       @if (loan.schedule.length === 0) {
         <p class="metadata">График пока не задан — откройте «Изменить график».</p>
       } @else {
         <div class="table-scroll" role="region" aria-label="График платежей" tabindex="0">
-          <table class="app-table app-table--min-520">
+          <table class="app-table data-table">
             <thead>
               <tr>
                 <th>Дата</th>
@@ -217,11 +293,11 @@
             <tbody>
               @for (item of loan.schedule; track $index) {
                 <tr>
-                  <td class="date-col">{{ item.dueDate }}</td>
-                  <td class="amount-col money">{{ money(item.amount) }}</td>
-                  <td class="amount-col money">{{ money(item.paidAmount) }}</td>
-                  <td class="amount-col money">{{ money(item.outstandingAmount) }}</td>
-                  <td><app-badge [tone]="scheduleTones[item.status]">{{ scheduleLabels[item.status] }}</app-badge></td>
+                  <td class="cell-main date-col">{{ formatDate(item.dueDate) }}</td>
+                  <td class="amount-col money" data-label="Сумма">{{ money(item.amount) }}</td>
+                  <td class="amount-col money" data-label="Оплачено">{{ money(item.paidAmount) }}</td>
+                  <td class="amount-col money" data-label="Осталось">{{ money(item.outstandingAmount) }}</td>
+                  <td data-label="Статус"><app-badge [tone]="scheduleTones[item.status]">{{ scheduleLabels[item.status] }}</app-badge></td>
                 </tr>
               }
             </tbody>
@@ -234,7 +310,7 @@
         <p class="metadata">Платежей пока не было.</p>
       } @else {
         <div class="table-scroll" role="region" aria-label="Платежи по кредиту" tabindex="0">
-          <table class="app-table app-table--min-520">
+          <table class="app-table data-table">
             <thead>
               <tr>
                 <th>Дата</th>
@@ -246,9 +322,9 @@
             <tbody>
               @for (payment of loan.payments; track payment.id) {
                 <tr [class.is-deleted]="payment.isOperationDeleted">
-                  <td class="date-col">{{ payment.paymentDate }}</td>
-                  <td>{{ walletName(payment.walletId) }}</td>
-                  <td class="amount-col money">{{ money(payment.amount) }}</td>
+                  <td class="cell-main date-col">{{ formatDate(payment.paymentDate) }}</td>
+                  <td data-label="Кошелёк">{{ walletName(payment.walletId) }}</td>
+                  <td class="amount-col money" data-label="Сумма">{{ money(payment.amount) }}</td>
                   <td class="actions">
                     <app-badge [tone]="payment.isCounted ? 'success' : 'neutral'">{{ paymentStateLabel(payment) }}</app-badge>
                   </td>
@@ -257,10 +333,21 @@
             </tbody>
           </table>
         </div>
+        <p class="metadata">Платёж — обычная операция расхода; удаление операции в «Операциях» снимает платёж с учёта, восстановление возвращает.</p>
       }
     }
     <div dialogActions>
-      <app-button variant="secondary" (click)="detailsLoan.set(null)">Закрыть</app-button>
+      @if (detailsLoan(); as loan) {
+        <a class="text-link" [routerLink]="['/settings/audit']" [queryParams]="{ entityType: 'Loan', entityId: loan.id }">История изменений</a>
+        @if (loan.status !== 'Cancelled') {
+          <app-button variant="secondary" (click)="chooseDetailAction('schedule', loan)">Изменить график</app-button>
+          <app-button variant="secondary" (click)="chooseDetailAction('edit', loan)">Изменить условия</app-button>
+        }
+        @if (loan.status === 'Active') {
+          <app-button variant="primary" (click)="chooseDetailAction('pay', loan)">Внести платёж</app-button>
+        }
+      }
+      <app-button variant="ghost" (click)="detailsLoan.set(null)">Закрыть</app-button>
     </div>
   </app-dialog>
 

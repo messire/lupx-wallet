@@ -1,53 +1,70 @@
-/* Login (docs/design/ui-kit.md §2 правило 5, §6 п.1): фон — сохранённый визуальный
-   референс (frontend/public/login-background.png), поверх него один слой стекла
-   (app-card). Затемняющий градиент ниже — не второй слой стекла (нет blur/прозрачной
-   заливки токенами --lw-glass*), а обычное усиление контраста фона под текстом,
-   как в demo-витрине (docs/design/preview.css .hero::before). */
+// Login (03 §3.8): the workspace background and one panel of the active theme — both themes, no literal colours.
+// The theme attribute is set before the first paint (index.html), so the page never flashes another theme.
+:host {
+  display: block;
+}
+
 .login-page {
-  position: relative;
-  isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  padding: var(--lw-space-4);
-  background: #303c83 url('/login-background.png') center 42% / cover no-repeat;
-}
-
-.login-page::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background:
-    linear-gradient(0deg, rgba(23, 27, 73, 0.78), transparent 55%),
-    linear-gradient(160deg, rgba(23, 27, 73, 0.4), transparent 50%);
+  min-height: 100dvh;
+  padding: max(var(--lw-space-4), env(safe-area-inset-top, 0px)) max(var(--lw-space-4), env(safe-area-inset-right, 0px))
+    max(var(--lw-space-4), env(safe-area-inset-bottom, 0px)) max(var(--lw-space-4), env(safe-area-inset-left, 0px));
+  background: var(--lw-workspace-background);
+  background-color: var(--lw-bg);
 }
 
 .login-card {
-  display: block;
   width: 100%;
-  max-width: 400px;
+  max-width: 420px;
+  border: 1px solid var(--lw-surface-border);
+  border-radius: var(--lw-radius-panel);
+  background: var(--lw-glass-strong);
+  background-image: var(--lw-panel-reflection);
+  box-shadow: var(--lw-popover-shadow);
+  backdrop-filter: blur(var(--lw-blur));
 }
 
-/* app-card [padded]="false" — форма входа использует собственный отступ 36/24 px
-   (ui-kit §3 «Внутренний отступ карточки»), отличный от отступа карточки по
-   умолчанию (28/22 px), поэтому отступ задаётся здесь, а не через app-card. */
 .login-form {
   display: flex;
   flex-direction: column;
-  padding: 36px;
+  padding: var(--lw-space-8) var(--lw-space-6);
+}
+
+.login-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  margin-bottom: var(--lw-space-5);
+  color: var(--lw-text);
+
+  app-icon {
+    color: var(--lw-accent);
+  }
+}
+
+.login-brand__name {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+
+  span {
+    color: var(--lw-accent);
+  }
 }
 
 .login-title {
-  margin: 0 0 var(--lw-space-2);
-  font-size: var(--lw-type-page);
-  font-weight: 400;
+  margin: 0 0 var(--lw-space-1);
   color: var(--lw-text);
+  font-size: var(--lw-type-page);
+  font-weight: 600;
+  line-height: 1.2;
 }
 
 .login-subtitle {
-  margin: 0 0 var(--lw-space-8);
+  margin: 0 0 var(--lw-space-5);
   color: var(--lw-text-secondary);
   font-size: var(--lw-type-body);
 }
@@ -56,12 +73,26 @@
   margin-top: var(--lw-space-2);
 }
 
-@media (max-width: 767px) {
+.login-note {
+  margin: var(--lw-space-4) 0 0;
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-small);
+  text-align: center;
+}
+
+@media (max-width: 479px) {
   .login-form {
-    padding: 24px;
+    padding: var(--lw-space-6) var(--lw-space-4);
   }
 
-  .login-subtitle {
-    margin-bottom: var(--lw-space-6);
+  .login-title {
+    font-size: 26px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .login-card {
+    backdrop-filter: none;
+    background: var(--lw-surface);
   }
 }

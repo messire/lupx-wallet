@@ -1,18 +1,19 @@
 name: Deploy staging
 
-# Every push to a branch other than master deploys the backend to the Railway
-# `staging` environment (ADR-0008, «Окружения»). master is deployed to
-# production by Railway itself (GitHub source of the production service).
+# A push to the `staging` branch deploys the backend to the Railway `staging`
+# environment (ADR-0008, «Окружения»). Changes reach `staging` through pull
+# requests; after the owner approves, `staging` is released to master, which
+# Railway deploys to production itself (GitHub source of the production service).
 # The frontend needs no step here: Vercel builds a Preview for every non-master
-# branch, and its Preview API_BASE_URL points to the staging backend.
+# branch (stable address for `staging`), and its Preview API_BASE_URL points to
+# the staging backend.
 on:
   push:
-    branches-ignore:
-      - master
+    branches:
+      - staging
   workflow_dispatch:
 
-# One staging for all branches: the latest push wins, an older deploy in flight
-# is cancelled.
+# The latest push wins, an older deploy in flight is cancelled.
 concurrency:
   group: deploy-staging
   cancel-in-progress: true

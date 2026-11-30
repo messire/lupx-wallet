@@ -8,6 +8,12 @@ export const FORECAST_HORIZONS: { value: ForecastHorizon; label: string }[] = [
   { value: 12, label: '12 мес.' },
 ];
 
+/** `?months=` of the forecast URL → a supported horizon; anything else → the default 3 months. */
+export function parseHorizon(value: string | null | undefined): ForecastHorizon {
+  const parsed = Number(value);
+  return FORECAST_HORIZONS.some((option) => option.value === parsed) ? (parsed as ForecastHorizon) : 3;
+}
+
 export const UPCOMING_DAY_OPTIONS = ['7', '30', '90'] as const;
 
 export const UPCOMING_KIND_LABELS: Record<UpcomingPaymentKind, string> = {

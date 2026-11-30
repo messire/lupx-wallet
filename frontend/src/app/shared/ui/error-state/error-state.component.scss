@@ -16,10 +16,10 @@
 
 .app-error-state__retry {
   min-height: var(--lw-control-height);
-  padding: 10px 18px;
+  padding: 0 var(--lw-space-4);
   border: 1px solid var(--lw-control-border);
   border-radius: var(--lw-radius-sm);
-  background: rgb(112 104 174 / 16%);
+  background: var(--lw-control-fill);
   color: var(--lw-text);
   font: inherit;
   font-weight: 500;
@@ -28,10 +28,10 @@
 }
 
 .app-error-state__retry:hover {
-  background: rgb(156 142 210 / 27%);
+  background: var(--lw-control-fill-hover);
 }
 
 .app-error-state__retry:focus-visible {
-  outline: 2px solid var(--lw-accent);
+  outline: 2px solid var(--lw-focus);
   outline-offset: 3px;
 }

@@ -1,0 +1,173 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { environment } from '../../../../../environments/environment';
+import { FreeFunds } from '../../../../data-access/reporting/reporting-api.models';
+import { RECENT_WINDOWS_DAYS } from '../../dashboard.facade';
+import {
+  debtsFixture,
+  emptyPage,
+  executionFixture,
+  forecastFixture,
+  freeFundsFixture,
+  upcomingFixture,
+  usd,
+} from '../../dashboard.testing';
+import { DashboardComponent } from './dashboard-page.component';
+
+const api = environment.apiBaseUrl;
+
+describe('DashboardComponent', () => {
+  let httpMock: HttpTestingController;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [DashboardComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    }).compileComponents();
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => httpMock.verify());
+
+  function take(path: string): TestRequest {
+    return httpMock.expectOne((request) => request.url === `${api}${path}`);
+  }
+
+  interface Answers {
+    freeFunds?: FreeFunds | 'not-found';
+    budget?: ReturnType<typeof executionFixture> | null;
+    forecast?: ReturnType<typeof forecastFixture>;
+  }
+
+  function render(answers: Answers = {}) {
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    const free = take('/reporting/free-funds');
+    if (answers.freeFunds === 'not-found') {
+      free.flush(null, { status: 404, statusText: 'Not Found' });
+      take('/reporting/upcoming-payments').flush(null, { status: 404, statusText: 'Not Found' });
+      take('/reporting/debts-summary').flush(null, { status: 404, statusText: 'Not Found' });
+      take('/reporting/cash-flow-forecast').flush(null, { status: 404, statusText: 'Not Found' });
+    } else {
+      free.flush(answers.freeFunds ?? freeFundsFixture());
+      take('/reporting/upcoming-payments').flush(upcomingFixture());
+      take('/reporting/debts-summary').flush(debtsFixture());
+      take('/reporting/cash-flow-forecast').flush(answers.forecast ?? forecastFixture());
+    }
+    take('/wallets').flush({ data: [{ id: 'w-1', name: 'Основной', currencyId: 'c-usd', isPrimary: true, currentBalance: { amount: '1234.56', currencyId: 'c-usd' } }], pagination: { nextCursor: null, hasMore: false } });
+    take('/currencies').flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }], pagination: { nextCursor: null, hasMore: false } });
+    take('/operation-types').flush({ data: [{ id: 'ot-rent', name: 'Аренда', behaviorKindId: 'bk-exp', isActive: true }], pagination: { nextCursor: null, hasMore: false } });
+    take('/operation-behavior-kinds').flush([{ id: 'bk-exp', code: 'Expense', name: 'Расход' }]);
+    if (answers.budget) {
+      take('/budgets').flush({
+        data: [{ id: 'b-usd', month: '2026-11', currencyId: 'c-usd', limits: [], createdAt: '', updatedAt: '' }],
+        pagination: { nextCursor: null, hasMore: false },
+      });
+      take('/budgets/b-usd/execution').flush(answers.budget);
+    } else {
+      take('/budgets').flush(emptyPage);
+    }
+    take('/funds').flush(emptyPage);
+    for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
+      take('/operations').flush(emptyPage);
+    }
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    return { fixture, element, text: (element.textContent ?? '').replace(/\s+/g, ' ') };
+  }
+
+  it('shows the page heading, the free funds summary with its composition bar and the upcoming payments', () => {
+    const { element, text } = render();
+    expect(element.querySelector('h1')?.textContent).toBe('Обзор');
+    expect(text).toContain('3 250');
+    expect(text).toContain('8 450.00 USD');
+    expect(text).toContain('5 200.00 USD');
+    expect(element.querySelector('.composition__bar')).not.toBeNull();
+    expect(text).toContain('Аренда');
+    expect(text).toContain('7 000.00 USD');
+    expect(text).toContain('2 активных долга');
+    expect(element.querySelector('a[href="/dashboard/liquidity"]')).not.toBeNull();
+    expect(element.querySelector('a[href="/obligations/loans"]')).not.toBeNull();
+    expect(element.querySelector('app-forecast-step-chart svg')).not.toBeNull();
+  });
+
+  it('renders a deficit as text instead of the composition bar', () => {
+    const { element, text } = render({
+      freeFunds: freeFundsFixture({ actualAmount: usd('1000.00'), reservedAmount: usd('1500.00'), freeAmount: usd('-500.00'), deficitAmount: usd('500.00') }),
+    });
+    expect(element.querySelector('.composition__bar')).toBeNull();
+    expect(text).toContain('Дефицит обеспечения: 500.00 USD');
+    expect(text).toContain('Дефицит обеспечения резервов');
+  });
+
+  it('marks the summary as incomplete and lists excluded wallets when a rate is missing', () => {
+    const { text } = render({
+      freeFunds: freeFundsFixture({ excludedWallets: [{ walletId: 'w-1', reason: 'Нет курса EUR → USD' }] }),
+    });
+    expect(text).toContain('Сумма неполная');
+    expect(text).toContain('Основной — Нет курса EUR → USD');
+  });
+
+  it('shows the onboarding state without a primary wallet instead of zeros', () => {
+    const { element, text } = render({ freeFunds: 'not-found' });
+    expect(text).toContain('Назначьте основной кошелёк');
+    expect(element.querySelector('a[href="/wallets"]')).not.toBeNull();
+    expect(text).not.toContain('0.00');
+    expect(element.querySelector('app-error-state')).toBeNull();
+  });
+
+  it('without a primary wallet shows one onboarding message, leaves out the dependent blocks and keeps the wallets list (UI v2.1)', () => {
+    const { element, text } = render({ freeFunds: 'not-found' });
+    for (const cell of ['risk', 'debts', 'loans', 'minimum', 'forecast', 'payments']) {
+      expect(element.querySelector(`.dash-cell--${cell}`), cell).toBeNull();
+    }
+    expect(text).not.toContain('Нужен основной кошелёк');
+    expect(element.querySelector('.dash-cell--wallets')?.textContent).toMatch(/1\s234\.56 USD/);
+    expect(element.querySelector('.dash-cell--budget')).not.toBeNull();
+    expect(element.querySelector('.dash-cell--recent')).not.toBeNull();
+  });
+
+  it('shows warnings as a compact block when there are any (UI v2.1)', () => {
+    const { element, text } = render();
+    expect(element.querySelector('.dash-cell--risk')).not.toBeNull();
+    expect(text).not.toContain('Предупреждений нет');
+  });
+
+  it('shows «no warnings» as a quiet header status instead of an empty card (UI v2.1)', () => {
+    const usd = (amount: string) => ({ amount, currencyId: 'c-usd', currencyCode: 'USD' });
+    const { element, text } = render({
+      forecast: forecastFixture({
+        endBalance: usd('1000.00'),
+        minBalance: usd('1000.00'),
+        minBalanceDate: '2026-11-30',
+        firstNegativeDate: null,
+        negativePeriods: [],
+        days: [{ date: '2026-11-30', netChange: usd('0'), expectedBalance: usd('1000.00'), isNegative: false, movements: [] }],
+      }),
+    });
+    expect(element.querySelector('.dash-cell--risk')).toBeNull();
+    expect(element.querySelector('.dashboard__status')?.textContent).toContain('Предупреждений нет');
+    expect(text).toContain('Обзор');
+  });
+
+  it('clamps the budget bar at 100 % but keeps the exact percent and the overspend', () => {
+    const { element, text } = render({
+      budget: executionFixture({ limit: '4000', budgetedActual: '4800', remaining: '-800', actual: '4900' }, { unbudgeted: { actual: '100' } }),
+    });
+    const bar = element.querySelector('.dash-cell--budget [role="progressbar"]');
+    expect(bar?.getAttribute('aria-valuenow')).toBe('100');
+    expect(bar?.getAttribute('aria-valuetext')).toContain('120%');
+    expect(text).toContain('120% лимита');
+    expect(text).toContain('перерасход -800 USD');
+    expect(text).toMatch(/Вне бюджета\s*100 USD/);
+  });
+
+  it('does not divide by a zero budget limit', () => {
+    const { element, text } = render({ budget: executionFixture({ limit: '0', budgetedActual: '0', remaining: '0', actual: '50' }, { unbudgeted: { actual: '50' } }) });
+    expect(element.querySelector('.dash-cell--budget [role="progressbar"]')).toBeNull();
+    expect(text).toContain('Лимиты не заданы');
+    expect(text).toMatch(/Вне бюджета\s*50 USD/);
+  });
+});

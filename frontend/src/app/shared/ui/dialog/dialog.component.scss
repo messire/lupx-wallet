@@ -60,3 +60,95 @@
 .app-dialog__actions:empty {
   display: none;
 }
+
+.app-dialog__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--lw-space-3);
+}
+
+.app-dialog__close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--lw-control-height);
+  height: var(--lw-control-height);
+  margin: -10px -10px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text-secondary);
+  cursor: pointer;
+
+  svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+  }
+
+  &:hover {
+    background: var(--lw-accent-soft);
+    color: var(--lw-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+}
+
+/* UI v2 drawer (05 «Правила overlays» p.2): right edge, full height, 440–520 px on desktop;
+   bottom sheet below 768 px. The body scrolls; the caller's form keeps its actions visible. */
+.app-dialog--drawer {
+  box-sizing: border-box;
+  width: min(480px, 100%);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  padding: var(--lw-space-6);
+  border-radius: var(--lw-radius-lg) 0 0 var(--lw-radius-lg);
+
+  .app-dialog__body {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+}
+
+@media (min-width: 1100px) {
+  .app-dialog--drawer {
+    width: 500px;
+  }
+}
+
+@media (max-width: 767px) {
+  .app-dialog--drawer {
+    width: 100%;
+    height: auto;
+    max-height: 92dvh;
+    margin: auto 0 0;
+    padding: var(--lw-space-5) var(--lw-space-4) calc(var(--lw-space-5) + env(safe-area-inset-bottom));
+    border-radius: var(--lw-radius-lg) var(--lw-radius-lg) 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-dialog--drawer[open] {
+    animation: app-dialog-drawer-in var(--lw-motion-overlay, 160ms) ease-out;
+  }
+}
+
+@keyframes app-dialog-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

@@ -10,6 +10,68 @@
 
 .form-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--lw-space-3);
   margin-top: var(--lw-space-2);
+}
+
+/* Inside a drawer/sheet the actions stay visible while the fields scroll (05 «Правила overlays» p.2). */
+:host-context(.app-dialog--drawer) .form-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--lw-space-1));
+  z-index: 1;
+  padding: var(--lw-space-3) 0 var(--lw-space-1);
+  background: var(--lw-surface);
+}
+
+/* Расход / Доход / Корректировка (03 §3.2 «Быстрая форма»): a segmented control, the type list follows it. */
+.kind-segments {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--lw-space-1);
+  padding: var(--lw-space-1);
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-sm);
+  background: var(--lw-field);
+}
+
+.kind-segments__item {
+  min-height: 40px;
+  padding: 0 var(--lw-space-2);
+  border: 0;
+  border-radius: calc(var(--lw-radius-sm) - 2px);
+  background: transparent;
+  color: var(--lw-text-secondary);
+  font: inherit;
+  font-size: var(--lw-type-small);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover:not(:disabled) {
+    color: var(--lw-text);
+  }
+
+  &.is-active {
+    background: var(--lw-accent-soft);
+    color: var(--lw-text);
+    box-shadow: inset 0 0 0 1px var(--lw-accent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+}
+
+@media (max-width: 420px) {
+  .kind-segments__item {
+    padding: 0 var(--lw-space-1);
+    font-size: var(--lw-type-badge);
+  }
 }

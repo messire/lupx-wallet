@@ -14,7 +14,7 @@ import { CreateOperationRequest, Operation, StatedBalanceResult, UpdateOperation
 import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
 import { OperationFormComponent, WalletOption } from '../../components/operation-form/operation-form.component';
 import { StatedBalanceFormComponent, StatedBalanceFormValue } from '../../components/stated-balance-form/stated-balance-form.component';
-import { OperationTypeOption } from '../../operations.models';
+import { OperationKind, OperationTypeOption, parseOperationKind } from '../../operations.models';
 import { BadgeComponent, BadgeTone } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CardComponent } from '@shared/ui/card/card.component';
@@ -39,6 +39,11 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
  * ADR-0003 §6: a correction amount (`isCorrection`) is a system record reconciling the
  * operations with a stated balance. It is titled by its sign, marked with the "Система"
  * badge, and offers only the change history — it cannot be edited, deleted or restored.
+ *
+ * UI v2 (docs/design/v2/03 §3.2): applied filters live in the URL (`walletId`, `operationTypeId`,
+ * `dateFrom`, `dateTo`) so a wallet can link to its operations and a reload keeps the list;
+ * `?create=operation&kind=…` / `?create=stated-balance` open the forms prefilled with the filtered
+ * wallet. There is no unified movements feed yet (R1): transfers stay on their own tab.
  *
  * ADR-0002 §3/§5: deletion is soft and allowed for any date. A deleted operation
  * stays in the list (row class `is-deleted` + "Удалена" badge), cannot be edited
@@ -132,6 +137,27 @@ export class OperationsComponent implements OnInit {
    *  успешно применённой загрузки, а не текущее (возможно, ещё не отправленное)
    *  состояние `filterForm`. */
   readonly hasActiveFilters = signal(false);
+  /** Number of filters of the last applied load — the mobile «Фильтры · N» toggle. */
+  readonly activeFilterCount = signal(0);
+  /** Mobile only: the filter panel is collapsed behind a toggle (05 «Фильтры и периоды»); desktop always shows it. */
+  readonly filtersExpanded = signal(false);
+
+  /** Prefill of the create forms: the applied wallet filter, or the wallet the page was opened from. */
+  readonly presetWalletId = signal<string | null>(null);
+  readonly presetKind = signal<OperationKind | null>(null);
+
+  /** Ids of rows that start a new date — the mobile list groups rows by date under a date heading. */
+  readonly dateGroupStarts = computed(() => {
+    const starts = new Set<string>();
+    let previousDate: string | null = null;
+    for (const operation of this.operations()) {
+      if (operation.operationDate !== previousDate) {
+        starts.add(operation.id);
+        previousDate = operation.operationDate;
+      }
+    }
+    return starts;
+  });
 
   /** Wallets for the form/filter dropdowns. */
   readonly walletOptions = computed<WalletOption[]>(() => {
@@ -160,17 +186,32 @@ export class OperationsComponent implements OnInit {
   );
 
   ngOnInit(): void {
-    // Global «Добавить» (shell header, docs/design/v2/01 «Сквозные сценарии») opens a form here via `?create=`.
+    // Applied filters come from the URL (a wallet's «Все операции» link, reload, bookmark).
+    const initial = this.route.snapshot.queryParamMap;
+    this.filterForm.reset({
+      walletId: initial.get('walletId') ?? '',
+      operationTypeId: initial.get('operationTypeId') ?? '',
+      dateFrom: initial.get('dateFrom') ?? '',
+      dateTo: initial.get('dateTo') ?? '',
+    });
+
+    // Global «Добавить» (shell header, docs/design/v2/01 «Сквозные сценарии») and a wallet's quick
+    // actions open a form here via `?create=` (`&kind=` picks the segment of the operation form).
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const intent = params.get('create');
       if (intent === 'operation') {
-        this.openCreateForm();
+        this.openCreateForm(parseOperationKind(params.get('kind')), params.get('walletId'));
       } else if (intent === 'stated-balance') {
-        this.openStatedBalanceForm();
+        this.openStatedBalanceForm(params.get('walletId'));
       } else {
         return;
       }
-      this.router.navigate([], { relativeTo: this.route, queryParams: { create: null }, queryParamsHandling: 'merge', replaceUrl: true });
+      this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { create: null, kind: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
     });
     this.loadWallets();
     this.loadCurrencies();
@@ -211,7 +252,9 @@ export class OperationsComponent implements OnInit {
     this.loadError.set(null);
 
     const filters = this.filterForm.getRawValue();
-    this.hasActiveFilters.set(!!(filters.walletId || filters.operationTypeId || filters.dateFrom || filters.dateTo));
+    const count = [filters.walletId, filters.operationTypeId, filters.dateFrom, filters.dateTo].filter(Boolean).length;
+    this.hasActiveFilters.set(count > 0);
+    this.activeFilterCount.set(count);
     this.operationsService
       .list({
         walletId: filters.walletId || undefined,
@@ -235,11 +278,41 @@ export class OperationsComponent implements OnInit {
 
   applyFilters(): void {
     this.loadOperations();
+    this.syncFiltersToUrl();
   }
 
   resetFilters(): void {
     this.filterForm.reset({ walletId: '', operationTypeId: '', dateFrom: '', dateTo: '' });
     this.loadOperations();
+    this.syncFiltersToUrl();
+  }
+
+  toggleFilters(): void {
+    this.filtersExpanded.update((expanded) => !expanded);
+  }
+
+  /** The URL holds the applied filters, not a draft (05 «Фильтры и периоды»); replaces the entry, no reload. */
+  private syncFiltersToUrl(): void {
+    if (this.filterForm.invalid) {
+      return;
+    }
+    const filters = this.filterForm.getRawValue();
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        walletId: filters.walletId || null,
+        operationTypeId: filters.operationTypeId || null,
+        dateFrom: filters.dateFrom || null,
+        dateTo: filters.dateTo || null,
+      },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
+  /** The wallet of the applied filter — the default wallet of a new operation or stated balance. */
+  private filteredWalletId(): string | null {
+    return this.hasActiveFilters() ? this.filterForm.getRawValue().walletId || null : null;
   }
 
   loadMore(): void {
@@ -273,13 +346,16 @@ export class OperationsComponent implements OnInit {
       });
   }
 
-  openCreateForm(): void {
+  openCreateForm(kind: OperationKind | null = null, walletId: string | null = null): void {
+    this.presetKind.set(kind);
+    this.presetWalletId.set(walletId ?? this.filteredWalletId());
     this.editingOperation.set(null);
     this.submitError.set(null);
     this.isFormOpen.set(true);
   }
 
-  openStatedBalanceForm(): void {
+  openStatedBalanceForm(walletId: string | null = null): void {
+    this.presetWalletId.set(walletId ?? this.filteredWalletId());
     this.statedBalanceError.set(null);
     this.isStatedBalanceFormOpen.set(true);
   }

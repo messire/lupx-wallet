@@ -1,10 +1,10 @@
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { amountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { CreateOperationRequest, Operation, UpdateOperationRequest } from '../../../../data-access/operations/operations-api.models';
-import { OperationTypeOption } from '../../operations.models';
+import { OPERATION_KINDS, OperationKind, OperationTypeOption } from '../../operations.models';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
@@ -30,6 +30,11 @@ export interface WalletOption {
  *
  * The operation-type dropdown ends with "+ добавить новый" (ADR-0009 §7): a dialog creates
  * a type and the form selects it at once.
+ *
+ * UI v2 quick form (docs/design/v2/03 §3.2): in create mode the segments Расход / Доход /
+ * Корректировка filter the operation-type dropdown by the type's real behaviorKind (the
+ * transfer and the stated balance have their own forms). `presetWalletId`/`presetKind` prefill
+ * the form when it is opened from a wallet (`/operations?create=operation&walletId=…&kind=…`).
  *
  * The wallet field is also available in edit mode (UC-13) — changing the
  * operation's wallet moves it to another wallet with both balances
@@ -62,6 +67,10 @@ export class OperationFormComponent {
   readonly editingOperation = input<Operation | null>(null);
   readonly isSubmitting = input(false);
   readonly errorMessage = input<string | null>(null);
+  /** Create mode: wallet selected on open (e.g. the wallet the form was opened from); ignored when not in `wallets`. */
+  readonly presetWalletId = input<string | null>(null);
+  /** Create mode: segment selected on open; `Expense` by default. */
+  readonly presetKind = input<OperationKind | null>(null);
 
   readonly save = output<CreateOperationRequest | UpdateOperationRequest>();
   readonly cancel = output<void>();
@@ -72,6 +81,24 @@ export class OperationFormComponent {
   readonly isCreatingOperationType = signal(false);
 
   readonly isEditMode = computed(() => this.editingOperation() !== null);
+
+  protected readonly kindOptions = OPERATION_KINDS;
+  /** Selected segment of the create form. */
+  readonly kind = signal<OperationKind>('Expense');
+  /**
+   * Types offered in the dropdown: all of them while editing (the type of an existing operation stays
+   * selectable as before); in create mode only the selected segment's types. Until the behavior kinds
+   * are known (every code empty) nothing is filtered, so the dropdown is never empty by mistake.
+   */
+  readonly visibleOperationTypes = computed<OperationTypeOption[]>(() => {
+    const types = this.operationTypes();
+    if (this.isEditMode() || !types.some((type) => type.behaviorKindCode)) {
+      return types;
+    }
+    const kind = this.kind();
+    return types.filter((type) => type.behaviorKindCode === kind);
+  });
+  private presetWalletApplied = false;
   readonly selectedBehaviorKindCode = signal<string | null>(null);
   readonly isAdjustment = computed(() => this.selectedBehaviorKindCode() === 'Adjustment');
 
@@ -96,6 +123,28 @@ export class OperationFormComponent {
     this.form.controls.walletId.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((walletId) => this.selectedWalletId.set(walletId || null));
+
+    effect(() => {
+      const kind = this.presetKind();
+      if (kind) {
+        untracked(() => this.kind.set(kind));
+      }
+    });
+
+    // The wallet list may arrive after the form is opened — apply the preset once it contains the wallet.
+    effect(() => {
+      const walletId = this.presetWalletId();
+      const wallets = this.wallets();
+      if (this.presetWalletApplied || !walletId || this.isEditMode() || !wallets.some((wallet) => wallet.id === walletId)) {
+        return;
+      }
+      this.presetWalletApplied = true;
+      untracked(() => {
+        if (!this.form.controls.walletId.value) {
+          this.form.controls.walletId.setValue(walletId);
+        }
+      });
+    });
 
     effect(() => {
       const operation = this.editingOperation();
@@ -152,9 +201,27 @@ export class OperationFormComponent {
     this.save.emit(request);
   }
 
+  /** Switches the create-form segment; a selected type of another kind is cleared (it is no longer offered). */
+  selectKind(kind: OperationKind): void {
+    if (this.kind() === kind || this.isSubmitting()) {
+      return;
+    }
+    this.kind.set(kind);
+    const typeId = this.form.controls.operationTypeId.value;
+    if (typeId && !this.visibleOperationTypes().some((type) => type.id === typeId)) {
+      this.form.controls.operationTypeId.setValue('');
+      this.form.controls.operationTypeId.markAsUntouched();
+    }
+  }
+
   /** The new type is selected right away; its behavior kind is taken from the dialog, as the `operationTypes` input updates later. */
   onOperationTypeCreated(created: CreatedOperationType): void {
     this.isCreatingOperationType.set(false);
+    // A type of another behavior kind moves the segment with it, so the selection stays visible.
+    const createdKind = OPERATION_KINDS.find((option) => option.value === created.behaviorKindCode)?.value;
+    if (createdKind && !this.isEditMode()) {
+      this.kind.set(createdKind);
+    }
     this.operationTypeCreated.emit(created);
     this.form.controls.operationTypeId.setValue(created.operationType.id);
     this.form.controls.operationTypeId.markAsTouched();

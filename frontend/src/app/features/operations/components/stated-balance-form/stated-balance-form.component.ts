@@ -1,5 +1,5 @@
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { Observable, Subject, catchError, concat, distinctUntilChanged, map, of, switchMap, tap } from 'rxjs';
 import { Money, amountValidator, formatMoney } from '@shared/money/money';
@@ -63,6 +63,9 @@ export class StatedBalanceFormComponent {
   readonly wallets = input.required<WalletOption[]>();
   readonly isSubmitting = input(false);
   readonly errorMessage = input<string | null>(null);
+  /** Wallet selected on open (UI v2: «Указать баланс» from a wallet); ignored when not in `wallets`. */
+  readonly presetWalletId = input<string | null>(null);
+  private presetWalletApplied = false;
 
   readonly save = output<StatedBalanceFormValue>();
   readonly cancel = output<void>();
@@ -136,6 +139,21 @@ export class StatedBalanceFormComponent {
           this.prefill(state.statedBalance);
         }
       });
+
+    // Opened from a wallet: select it once the wallet list (possibly loaded later) contains it.
+    effect(() => {
+      const walletId = this.presetWalletId();
+      const wallets = this.wallets();
+      if (this.presetWalletApplied || !walletId || !wallets.some((wallet) => wallet.id === walletId)) {
+        return;
+      }
+      this.presetWalletApplied = true;
+      untracked(() => {
+        if (!this.form.controls.walletId.value) {
+          this.form.controls.walletId.setValue(walletId);
+        }
+      });
+    });
 
     // A wallet that vanished from the list (e.g. after a 404 and a reload) must not stay selected.
     effect(() => {

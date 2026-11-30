@@ -1,6 +1,9 @@
-<div class="page">
+<div class="page wallets">
   <div class="page-heading">
-    <h1>Кошельки</h1>
+    <div class="page-heading__text">
+      <h1>Кошельки</h1>
+      <p class="page-subtitle">Фактический баланс, резерв и свободные средства по каждому кошельку.</p>
+    </div>
     <app-button variant="primary" (click)="openForm()">Добавить кошелек</app-button>
   </div>
 
@@ -8,18 +11,282 @@
     <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
   }
 
-  <section class="toolbar">
-    <app-checkbox
-      label="Показывать архивные"
-      [ngModel]="showArchived()"
-      [ngModelOptions]="{ standalone: true }"
-      (ngModelChange)="toggleShowArchived()"
-    />
+  <!-- Summary (03 §3.1 «Список»): actual / reserve / free in the primary currency, with its own states. -->
+  @let funds = freeFunds();
+  <section class="summary" aria-labelledby="wallets-summary-title">
+    <h2 class="visually-hidden" id="wallets-summary-title">Сводка по кошелькам</h2>
+    @switch (funds.status) {
+      @case ('loading') {
+        <app-loading-state label="Загрузка сводки…">
+          <div class="summary__grid" aria-hidden="true">
+            @for (placeholder of [0, 1, 2]; track placeholder) {
+              <div class="summary__tile"><app-skeleton width="50%" height="14px" /><app-skeleton width="70%" height="26px" /></div>
+            }
+          </div>
+        </app-loading-state>
+      }
+      @case ('no-primary') {
+        <p class="summary__note">Сводка появится после назначения основного кошелька — в его валюте считаются итоги.</p>
+      }
+      @default {
+        @if (funds.data; as data) {
+          <div class="summary__grid">
+            <div class="summary__tile">
+              <p class="summary__label">Фактический баланс</p>
+              <p class="summary__value" [class.amount--negative]="isNegative(data.actualAmount)">{{ summaryMoney(data.actualAmount) }}</p>
+            </div>
+            <div class="summary__tile">
+              <p class="summary__label">Резерв</p>
+              <p class="summary__value">{{ summaryMoney(data.reservedAmount) }}</p>
+            </div>
+            <div class="summary__tile summary__tile--accent">
+              <p class="summary__label">Свободно</p>
+              <p class="summary__value" [class.amount--negative]="isNegative(data.freeAmount)">{{ summaryMoney(data.freeAmount) }}</p>
+            </div>
+          </div>
+          @if (data.excludedWallets.length > 0) {
+            <p class="summary__note summary__note--warning" role="status">
+              <app-icon name="alert" [size]="16" />
+              <span>Сумма неполная: без курса не учтены — {{ excludedWalletNames().join(', ') }}.</span>
+            </p>
+          }
+          @if (isPositiveDeficit(data)) {
+            <p class="summary__note summary__note--danger" role="status">
+              <app-icon name="alert" [size]="16" />
+              <span>Дефицит обеспечения резервов: {{ summaryMoney(data.deficitAmount) }}.</span>
+            </p>
+          }
+        }
+        @if (funds.status === 'error') {
+          <p class="summary__note summary__note--warning" role="alert">
+            <span>{{ funds.error }}{{ funds.data ? ' Показаны последние полученные значения.' : '' }}</span>
+            <button type="button" class="summary__retry" (click)="loadFreeFunds()">Повторить</button>
+          </p>
+        }
+      }
+    }
   </section>
 
-  @if (isFormOpen()) {
-    <app-card class="wallet-form-card form-card">
-      <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <div class="list-tabs" role="group" aria-label="Какие кошельки показать">
+    <button type="button" class="list-tabs__tab" [class.is-active]="tab() === 'active'" [attr.aria-pressed]="tab() === 'active'" (click)="selectTab('active')">
+      Активные
+    </button>
+    <button
+      type="button"
+      class="list-tabs__tab"
+      [class.is-active]="tab() === 'archived'"
+      [attr.aria-pressed]="tab() === 'archived'"
+      (click)="selectTab('archived')"
+    >
+      Архивные
+    </button>
+  </div>
+
+  @if (actionError()) {
+    <p class="form-error" role="alert">{{ actionError() }}</p>
+  }
+
+  @if (isLoading()) {
+    <app-loading-state label="Загрузка…">
+      <div class="wallets-grid" aria-hidden="true">
+        @for (placeholder of [0, 1, 2]; track placeholder) {
+          <div class="wallet-card-skeleton">
+            <app-skeleton width="60%" height="22px" />
+            <app-skeleton width="40%" height="14px" />
+            <app-skeleton width="70%" height="28px" />
+            <app-skeleton width="90%" height="14px" />
+          </div>
+        }
+      </div>
+    </app-loading-state>
+  } @else if (loadError()) {
+    <app-error-state [message]="loadError()!" (retry)="loadWallets()" />
+  } @else if (visibleWallets().length === 0 && tab() === 'archived') {
+    <app-empty-state title="Архивных кошельков нет" description="Архивированные кошельки появятся здесь — с историей и балансом" />
+  } @else if (visibleWallets().length === 0) {
+    <!-- Без кнопки: «Добавить кошелек» уже есть в заголовке страницы (не дублировать действие, ui-kit §5). -->
+    <app-empty-state title="Кошельков пока нет" description="Создайте первый кошелек, чтобы начать учет" />
+  } @else {
+    <ul class="wallets-grid" aria-label="Кошельки">
+      @for (wallet of visibleWallets(); track wallet.id) {
+        @let walletFree = walletFunds(wallet.id);
+        <li
+          class="wallet-card"
+          [class.wallet-card--archived]="wallet.isArchived"
+          [class.wallet-card--selected]="isWalletSelected(wallet.id) || detailWalletId() === wallet.id"
+          [style.--wallet-accent]="accentColor(wallet.color)"
+        >
+          <div class="wallet-card__header">
+            <span class="wallet-card__icon" [class.wallet-card__icon--custom]="accentColor(wallet.color)">
+              <app-icon [name]="walletIcon(wallet.icon)" [size]="20" />
+            </span>
+            <div class="wallet-card__header-text">
+              <h3 class="wallet-card__name">
+                <!-- The whole card is clickable through this link's ::after; the menu button sits above it (no button nested in a link). -->
+                <a class="wallet-card__link" [routerLink]="[]" [queryParams]="{ wallet: wallet.id }" queryParamsHandling="merge">{{ wallet.name }}</a>
+              </h3>
+              <p class="wallet-card__type">
+                {{ walletTypeName(wallet.walletTypeId) }}@if (walletTypeName(wallet.walletTypeId)) {<span aria-hidden="true"> · </span>}<span class="wallet-card__currency">{{ currencyCode(wallet.currencyId) }}</span>
+              </p>
+              @if (isWalletSelected(wallet.id)) {
+                <span class="wallet-card__selected-flag">Открыто для редактирования</span>
+              }
+            </div>
+
+            <div class="wallet-card__menu">
+              <button
+                type="button"
+                class="wallet-card__menu-trigger"
+                [attr.data-wallet-menu-trigger]="wallet.id"
+                [attr.aria-expanded]="openMenuWalletId() === wallet.id"
+                aria-haspopup="true"
+                [attr.aria-label]="'Действия: ' + wallet.name"
+                (click)="toggleWalletMenu(wallet.id)"
+              >
+                <span aria-hidden="true">⋯</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="wallet-card__meta">
+            @if (wallet.isPrimary) {
+              <app-badge tone="accent">Основной</app-badge>
+            }
+            @if (wallet.isArchived) {
+              <app-badge tone="neutral">Архивный</app-badge>
+            }
+            @if (!wallet.includeInTotal) {
+              <app-badge tone="neutral">Не входит в итог</app-badge>
+            }
+          </div>
+
+          <p class="wallet-card__balance" [class.amount--negative]="isNegative(wallet.currentBalance)">
+            <span class="visually-hidden">Фактический баланс: </span>{{ formatMoney(wallet.currentBalance, currencyCode(wallet.currencyId)) }}
+          </p>
+
+          @if (walletFree) {
+            <dl class="wallet-card__funds">
+              <div>
+                <dt>Свободно</dt>
+                <dd [class.amount--negative]="isNegative(walletFree.free)">{{ formatMoney(walletFree.free, currencyCode(wallet.currencyId)) }}</dd>
+              </div>
+              <div>
+                <dt>Резерв</dt>
+                <dd>{{ formatMoney(walletFree.reserved, currencyCode(wallet.currencyId)) }}</dd>
+              </div>
+            </dl>
+            @if (hasDeficit(walletFree)) {
+              <p class="wallet-card__warning">
+                <app-icon name="alert" [size]="16" />
+                Дефицит обеспечения: {{ formatMoney(walletFree.deficit, currencyCode(wallet.currencyId)) }}
+              </p>
+            }
+          }
+        </li>
+      }
+    </ul>
+  }
+
+  <!-- Rendered once at page level, positioned via the open trigger's own
+       getBoundingClientRect() (see toggleWalletMenu), rather than nested inside
+       its card: a card establishes a stacking context, so a popover nested in one
+       card would paint *behind* any card below it that the popover happens to
+       overlap. Living outside the grid avoids that entirely. -->
+  @if (openMenuWallet(); as wallet) {
+    <div
+      class="wallet-card__menu-popover"
+      [attr.data-wallet-menu-popover]="wallet.id"
+      [style.top.px]="menuPopoverPosition()?.top"
+      [style.bottom.px]="menuPopoverPosition()?.bottom"
+      [style.right.px]="menuPopoverPosition()?.right"
+    >
+      @if (!wallet.isArchived) {
+        <a
+          class="wallet-card__menu-item"
+          [routerLink]="['/operations']"
+          [queryParams]="{ create: 'operation', kind: 'Expense', walletId: wallet.id }"
+          (click)="openMenuWalletId.set(null)"
+        >
+          Добавить операцию
+        </a>
+        <a
+          class="wallet-card__menu-item"
+          [routerLink]="['/operations/transfers']"
+          [queryParams]="{ create: 'transfer', sourceWalletId: wallet.id }"
+          (click)="openMenuWalletId.set(null)"
+        >
+          Перевод
+        </a>
+        <span class="wallet-card__menu-separator" role="separator"></span>
+      }
+      <button type="button" class="wallet-card__menu-item" (click)="selectWalletMenuAction(wallet, 'edit')">Изменить</button>
+      @if (!wallet.isPrimary) {
+        <button type="button" class="wallet-card__menu-item" (click)="selectWalletMenuAction(wallet, 'primary')">
+          Сделать основным
+        </button>
+      }
+      @if (!wallet.isArchived) {
+        <button type="button" class="wallet-card__menu-item" (click)="selectWalletMenuAction(wallet, 'archive')">
+          Архивировать
+        </button>
+      }
+      <button type="button" class="wallet-card__menu-item" (click)="selectWalletMenuAction(wallet, 'currency')">
+        Сменить валюту
+      </button>
+      <a
+        class="wallet-card__menu-item"
+        [routerLink]="['/settings/audit']"
+        [queryParams]="{ entityType: 'Wallet', entityId: wallet.id }"
+        (click)="openMenuWalletId.set(null)"
+      >
+        История изменений
+      </a>
+      <span class="wallet-card__menu-separator" role="separator"></span>
+      <button
+        type="button"
+        class="wallet-card__menu-item wallet-card__menu-item--danger"
+        (click)="selectWalletMenuAction(wallet, 'delete')"
+      >
+        Удалить
+      </button>
+    </div>
+  }
+
+  <!-- Wallet detail (03 §3.1 «Деталь») — an in-page drawer bound to ?wallet=<id>. -->
+  <app-dialog
+    [open]="detailWalletId() !== null"
+    [titleText]="detailTitle()"
+    variant="drawer"
+    size="md"
+    closeLabel="Закрыть"
+    (closed)="detailWalletId() !== null && closeDetail()"
+  >
+    @if (detailWalletId(); as walletId) {
+      <app-wallet-detail
+        [walletId]="walletId"
+        [reloadKey]="detailReloadKey()"
+        [freeFunds]="walletFunds(walletId)"
+        [freeFundsStatus]="freeFunds().status"
+        [currencies]="currencies()"
+        [walletTypes]="walletTypes()"
+        (action)="onDetailAction($event)"
+        (missing)="onDetailMissing()"
+      />
+    }
+  </app-dialog>
+
+  <!-- UC-01: create (drawer on desktop, sheet on mobile). -->
+  <app-dialog
+    [open]="isFormOpen()"
+    titleText="Новый кошелек"
+    variant="drawer"
+    size="md"
+    closeLabel="Закрыть"
+    (dismissRequested)="onFormDismissRequested($event, 'create')"
+    (closed)="isFormOpen() && cancelForm()"
+  >
+    @if (isFormOpen()) {
+      <form class="wallet-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
         <app-field label="Название" [required]="true">
           <input appFieldControl type="text" formControlName="name" />
         </app-field>
@@ -82,12 +349,20 @@
             <input appFieldControl type="number" formControlName="displayOrder" />
           </app-field>
 
-          <app-field label="Цвет">
-            <input appFieldControl type="text" placeholder="#RRGGBB" formControlName="color" />
+          <app-field label="Цвет" [hint]="colorHint(form.controls.color.value)">
+            <div class="color-field">
+              <input appFieldControl type="text" placeholder="#RRGGBB" formControlName="color" />
+              <span class="color-field__preview" aria-hidden="true" [style.--wallet-accent]="accentColor(form.controls.color.value)"></span>
+            </div>
           </app-field>
 
           <app-field label="Иконка">
-            <input appFieldControl type="text" formControlName="icon" />
+            <app-select formControlName="icon">
+              <app-select-option value="" label="Без иконки" />
+              @for (option of iconOptions; track option.id) {
+                <app-select-option [value]="option.id" [label]="option.label" />
+              }
+            </app-select>
           </app-field>
         </details>
 
@@ -99,17 +374,24 @@
           <app-button type="submit" variant="primary" [disabled]="form.invalid" [loading]="isSubmitting()" loadingText="Сохранение…">
             Создать
           </app-button>
-          <app-button type="button" variant="secondary" (click)="cancelForm()">Отмена</app-button>
+          <app-button type="button" variant="secondary" (click)="requestCancel('create')">Отмена</app-button>
         </div>
       </form>
-    </app-card>
-  }
+    }
+  </app-dialog>
 
-  @if (editingWallet(); as wallet) {
-    <app-card class="wallet-form-card form-card">
-      <form [formGroup]="editForm" (ngSubmit)="submitEdit()" novalidate>
-        <h2 class="wallet-form-card__title">Изменить кошелек «{{ wallet.name }}»</h2>
-
+  <!-- UC-02: edit (no currency — see «Сменить валюту»). -->
+  <app-dialog
+    [open]="editingWallet() !== null"
+    [titleText]="'Изменить кошелек «' + (editingWallet()?.name ?? '') + '»'"
+    variant="drawer"
+    size="md"
+    closeLabel="Закрыть"
+    (dismissRequested)="onFormDismissRequested($event, 'edit')"
+    (closed)="editingWallet() !== null && cancelEdit()"
+  >
+    @if (editingWallet(); as wallet) {
+      <form class="wallet-form" [formGroup]="editForm" (ngSubmit)="submitEdit()" novalidate>
         <app-field label="Название" [required]="true">
           <input #editNameInput appFieldControl type="text" formControlName="name" />
         </app-field>
@@ -141,12 +423,23 @@
           <input appFieldControl type="number" formControlName="displayOrder" />
         </app-field>
 
-        <app-field label="Цвет">
-          <input appFieldControl type="text" placeholder="#RRGGBB" formControlName="color" />
+        <app-field label="Цвет" [hint]="colorHint(editForm.controls.color.value)">
+          <div class="color-field">
+            <input appFieldControl type="text" placeholder="#RRGGBB" formControlName="color" />
+            <span class="color-field__preview" aria-hidden="true" [style.--wallet-accent]="accentColor(editForm.controls.color.value)"></span>
+          </div>
         </app-field>
 
         <app-field label="Иконка">
-          <input appFieldControl type="text" formControlName="icon" />
+          <app-select formControlName="icon">
+            <app-select-option value="" label="Без иконки" />
+            @for (option of iconOptions; track option.id) {
+              <app-select-option [value]="option.id" [label]="option.label" />
+            }
+            @if (isLegacyIcon(wallet.icon)) {
+              <app-select-option [value]="wallet.icon" [label]="wallet.icon + ' (сохранённое значение)'" />
+            }
+          </app-select>
         </app-field>
 
         @if (editError()) {
@@ -163,17 +456,23 @@
           >
             Сохранить
           </app-button>
-          <app-button type="button" variant="secondary" (click)="cancelEdit()">Отмена</app-button>
+          <app-button type="button" variant="secondary" (click)="requestCancel('edit')">Отмена</app-button>
         </div>
       </form>
-    </app-card>
-  }
+    }
+  </app-dialog>
 
-  @if (changingCurrencyWalletId()) {
-    <app-card class="wallet-form-card form-card">
-      <form [formGroup]="currencyForm" (ngSubmit)="submitChangeCurrency()" novalidate>
-        <h2 class="wallet-form-card__title">Сменить валюту</h2>
-
+  <!-- UC-06: change currency — a separate small form, only without history (Q15). -->
+  <app-dialog
+    [open]="changingCurrencyWalletId() !== null"
+    titleText="Сменить валюту"
+    size="sm"
+    (dismissRequested)="isCurrencySubmitting() ? $event.preventDefault() : cancelChangeCurrency()"
+    (closed)="changingCurrencyWalletId() !== null && cancelChangeCurrency()"
+  >
+    @if (changingCurrencyWalletId()) {
+      <form class="wallet-form" [formGroup]="currencyForm" (ngSubmit)="submitChangeCurrency()" novalidate>
+        <p class="metadata">Валюту можно сменить, только пока у кошелька нет операций, включая удалённые.</p>
         <app-field label="Новая валюта" [required]="true" [error]="currenciesLoadError()">
           <app-select
             #currencyFormSelect
@@ -205,123 +504,22 @@
           <app-button type="button" variant="secondary" (click)="cancelChangeCurrency()">Отмена</app-button>
         </div>
       </form>
-    </app-card>
-  }
+    }
+  </app-dialog>
 
-  @if (actionError()) {
-    <p class="form-error" role="alert">{{ actionError() }}</p>
-  }
-
-  @if (isLoading()) {
-    <app-loading-state label="Загрузка…">
-      <div class="wallets-grid" aria-hidden="true">
-        @for (placeholder of [0, 1, 2]; track placeholder) {
-          <div class="wallet-card-skeleton">
-            <app-skeleton width="60%" height="22px" />
-            <app-skeleton width="40%" height="14px" />
-            <app-skeleton width="70%" height="28px" />
-            <app-skeleton width="90%" height="14px" />
-          </div>
-        }
-      </div>
-    </app-loading-state>
-  } @else if (loadError()) {
-    <app-error-state [message]="loadError()!" (retry)="loadWallets()" />
-  } @else if (wallets().length === 0) {
-    <!-- Без кнопки: «Добавить кошелек» уже есть в заголовке страницы (не дублировать действие, ui-kit §5). -->
-    <app-empty-state title="Кошельков пока нет" description="Создайте первый кошелек, чтобы начать учет" />
-  } @else {
-    <div class="wallets-grid">
-      @for (wallet of wallets(); track wallet.id) {
-        <app-card
-          class="wallet-card"
-          [class.wallet-card--archived]="wallet.isArchived"
-          [class.wallet-card--selected]="isWalletSelected(wallet.id)"
-        >
-          <div class="wallet-card__header">
-            <div class="wallet-card__header-text">
-              <h3 class="wallet-card__name">{{ wallet.name }}</h3>
-              @if (isWalletSelected(wallet.id)) {
-                <span class="wallet-card__selected-flag">Открыто для редактирования</span>
-              }
-            </div>
-
-            <div class="wallet-card__menu">
-              <button
-                type="button"
-                class="wallet-card__menu-trigger"
-                [attr.data-wallet-menu-trigger]="wallet.id"
-                [attr.aria-expanded]="openMenuWalletId() === wallet.id"
-                aria-haspopup="true"
-                [attr.aria-label]="'Действия: ' + wallet.name"
-                (click)="toggleWalletMenu(wallet.id)"
-              >
-                <span aria-hidden="true">⋯</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="wallet-card__meta">
-            <span class="wallet-card__currency">{{ currencyCode(wallet.currencyId) }}</span>
-            @if (wallet.isPrimary) {
-              <app-badge tone="accent">Основной</app-badge>
-            } @else if (wallet.isArchived) {
-              <app-badge tone="neutral">Архивный</app-badge>
-            }
-          </div>
-
-          <p class="wallet-card__balance">{{ formatMoney(wallet.currentBalance, currencyCode(wallet.currencyId)) }}</p>
-        </app-card>
-      }
+  <app-dialog
+    [open]="discardTarget() !== null"
+    titleText="Отменить изменения?"
+    size="sm"
+    (dismissRequested)="continueEditing()"
+    (closed)="continueEditing()"
+  >
+    <p>Введённые данные не сохранятся.</p>
+    <div dialogActions>
+      <app-button variant="secondary" type="button" (click)="continueEditing()">Продолжить заполнение</app-button>
+      <app-button variant="ghost" type="button" (click)="confirmDiscard()">Отменить изменения</app-button>
     </div>
-  }
-
-  <!-- Rendered once at page level, positioned via the open trigger's own
-       getBoundingClientRect() (see toggleWalletMenu), rather than nested inside
-       its card: `app-card` establishes a stacking context per card
-       (isolation: isolate + backdrop-filter), so a popover nested in one card
-       would paint *behind* any card below it that the popover happens to
-       overlap — confirmed in the browser (the last two items were hidden under
-       the next grid row). Living outside the grid avoids that entirely. -->
-  @if (openMenuWallet(); as wallet) {
-    <div
-      class="wallet-card__menu-popover"
-      [attr.data-wallet-menu-popover]="wallet.id"
-      [style.top.px]="menuPopoverPosition()?.top"
-      [style.bottom.px]="menuPopoverPosition()?.bottom"
-      [style.right.px]="menuPopoverPosition()?.right"
-    >
-      <button type="button" class="wallet-card__menu-item" (click)="selectWalletMenuAction(wallet, 'edit')">Изменить</button>
-      @if (!wallet.isPrimary) {
-        <button type="button" class="wallet-card__menu-item" (click)="selectWalletMenuAction(wallet, 'primary')">
-          Сделать основным
-        </button>
-      }
-      @if (!wallet.isArchived) {
-        <button type="button" class="wallet-card__menu-item" (click)="selectWalletMenuAction(wallet, 'archive')">
-          Архивировать
-        </button>
-      }
-      <button type="button" class="wallet-card__menu-item" (click)="selectWalletMenuAction(wallet, 'currency')">
-        Сменить валюту
-      </button>
-      <button
-        type="button"
-        class="wallet-card__menu-item wallet-card__menu-item--danger"
-        (click)="selectWalletMenuAction(wallet, 'delete')"
-      >
-        Удалить
-      </button>
-      <a
-        class="wallet-card__menu-item"
-        [routerLink]="['/settings/audit']"
-        [queryParams]="{ entityType: 'Wallet', entityId: wallet.id }"
-        (click)="openMenuWalletId.set(null)"
-      >
-        История изменений
-      </a>
-    </div>
-  }
+  </app-dialog>
 
   <app-dialog
     [open]="pendingConfirm() !== null"

@@ -137,15 +137,15 @@ describe('OperationsComponent', () => {
     expect(component.deletedBadgeTitle(deletedOperation)).toBe('Удалена 11.09.2026');
     expect(component.deletedBadgeTitle({ ...deletedOperation, deletedAt: null })).toBe('Удалена');
 
-    const badge = (fixture.nativeElement as HTMLElement).querySelector('tbody tr td.date-col app-badge') as HTMLElement;
+    const badge = (fixture.nativeElement as HTMLElement).querySelector('tbody tr td.status-col app-badge') as HTMLElement;
     expect(badge.getAttribute('title')).toBe('Удалена 11.09.2026');
   });
 
-  it('puts the "Удалена" badge into the date cell (read before the row data) and not into the actions cell', () => {
+  it('puts the "Удалена" badge into the status column (UI v2 journal) and not into the actions cell', () => {
     const fixture = createComponent([deletedOperation]);
     const row = (fixture.nativeElement as HTMLElement).querySelector('tbody tr') as HTMLElement;
 
-    expect(row.querySelector('td:first-child')?.textContent).toContain('Удалена');
+    expect(row.querySelector('td.status-col')?.textContent).toContain('Удалена');
     expect(row.querySelector('td.actions')?.textContent).not.toContain('Удалена');
   });
 
@@ -530,19 +530,19 @@ describe('OperationsComponent', () => {
 
     expect(row.classList.contains('is-system')).toBe(true);
     expect(row.classList.contains('is-deleted')).toBe(false);
-    // The badge sits in the date cell, so a screen reader reads it before the row data.
-    expect(cells[0].textContent).toContain('Система');
-    expect(cells[2].textContent).toContain('Неизвестные траты');
-    expect(cells[2].textContent).not.toContain('Неизвестные доходы');
+    // UI v2 columns: date, operation (title + stated balance note), wallet, amount, status, actions.
+    expect(cells[4].textContent).toContain('Система');
+    expect(cells[1].textContent).toContain('Неизвестные траты');
+    expect(cells[1].textContent).not.toContain('Неизвестные доходы');
     expect(cells[3].textContent?.replace(/\s+/g, ' ').trim()).toBe('−50.00 USD');
-    expect(cells[4].textContent).toContain('Баланс на конец дня: 350.00 USD');
+    expect(cells[1].textContent).toContain('Баланс на конец дня: 350.00 USD');
   });
 
   it('renders a positive correction as "Неизвестные доходы" with an explicit plus sign', () => {
     const fixture = createComponent([positiveCorrection]);
     const cells = (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr td');
 
-    expect(cells[2].textContent).toContain('Неизвестные доходы');
+    expect(cells[1].textContent).toContain('Неизвестные доходы');
     expect(cells[3].textContent?.replace(/\s+/g, ' ').trim()).toBe('+50.00 USD');
   });
 
@@ -558,11 +558,11 @@ describe('OperationsComponent', () => {
     expect(links[0].getAttribute('href')).toContain('entityId=op-corr-neg');
   });
 
-  it('shows "Изменение на сумму" instead of the raw Delta in the adjustment column of an adjustment', () => {
+  it('shows "Изменение на сумму" instead of the raw Delta in the note under the operation title', () => {
     const fixture = createComponent([{ ...operation1, adjustmentMode: 'Delta' }]);
-    const cells = (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr td');
+    const note = (fixture.nativeElement as HTMLElement).querySelector('tbody tr td.type-col .row-note');
 
-    expect(cells[4].textContent?.trim()).toBe('Изменение на сумму');
+    expect(note?.textContent?.trim()).toBe('Изменение на сумму');
   });
 
   it('never offers edit, delete or restore for a correction: its "···" menu does not open at all', () => {
@@ -762,10 +762,10 @@ describe('OperationsComponent', () => {
     const fixture = createComponent([negativeCorrection]);
     const row = rowsOf(fixture)[0];
 
-    const systemBadge = row.querySelector('td.date-col app-badge') as HTMLElement;
+    const systemBadge = row.querySelector('td.status-col app-badge') as HTMLElement;
     expect(systemBadge.textContent?.trim()).toBe('Система');
     expect(systemBadge.getAttribute('title')).toBe('Рассчитано системой по указанному балансу');
-    expect(row.querySelector('td:nth-child(3) app-badge')?.textContent?.trim()).toBe('Неизвестные траты');
+    expect(row.querySelector('td:nth-child(2) app-badge')?.textContent?.trim()).toBe('Неизвестные траты');
     // No "доход"/"расход" side label for a correction and no deletion badge.
     expect(row.querySelector('.amount-category')).toBeNull();
     expect(row.textContent).not.toContain('Удалена');
@@ -781,13 +781,13 @@ describe('OperationsComponent', () => {
     expect(positive.classList.contains('amount--expense')).toBe(false);
   });
 
-  it('uses the wallet name and currency of the correction row and the "Баланс на конец дня" text in the adjustment column', () => {
+  it('uses the wallet name and currency of the correction row and the "Баланс на конец дня" note under its title', () => {
     const fixture = createComponent([positiveCorrection]);
     const cells = rowsOf(fixture)[0].querySelectorAll('td');
 
-    expect(cells[1].textContent).toBe('Наличные USD');
+    expect(cells[2].textContent).toBe('Наличные USD');
     expect(cells[3].textContent).toContain('USD');
-    expect(cells[4].textContent?.trim()).toBe('Баланс на конец дня: 350.00 USD');
+    expect(cells[1].querySelector('.row-note')?.textContent?.trim()).toBe('Баланс на конец дня: 350.00 USD');
   });
 
   it('keeps the "···" button and the full menu for the regular rows next to a correction', () => {
@@ -799,11 +799,11 @@ describe('OperationsComponent', () => {
     expect(correction.querySelector('td.actions')?.textContent).not.toContain('···');
   });
 
-  it('shows the adjustment column per row: stated balance, signed change, or nothing', () => {
+  it('shows the adjustment note per row: stated balance, signed change, or nothing', () => {
     const adjustment: Operation = { ...operation1, id: 'op-adj', adjustmentMode: 'Delta' };
     const fixture = createComponent([operation1, adjustment, negativeCorrection]);
 
-    expect(rowsOf(fixture).map((row) => row.querySelectorAll('td')[4].textContent?.trim())).toEqual([
+    expect(rowsOf(fixture).map((row) => row.querySelector('.row-note')?.textContent?.trim() ?? '')).toEqual([
       '',
       'Изменение на сумму',
       'Баланс на конец дня: 350.00 USD',

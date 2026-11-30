@@ -1,7 +1,12 @@
 <div class="page">
   <div class="page-heading">
-    <h1>Переводы</h1>
-    <app-button variant="primary" (click)="openCreateForm()">Добавить перевод</app-button>
+    <div class="page-heading__text">
+      <h1>Переводы</h1>
+      <p class="page-subtitle">Перемещения между своими кошельками одной валюты. Перевод — одна запись; его части в операциях не редактируются отдельно.</p>
+    </div>
+    <div class="page-heading__actions">
+      <app-button variant="primary" (click)="openCreateForm()">Добавить перевод</app-button>
+    </div>
   </div>
 
   @if (successMessage(); as message) {
@@ -12,7 +17,20 @@
     <app-toast class="page-toast" [message]="message" tone="error" (dismissed)="restoreError.set(null)" />
   }
 
-  <app-card class="filters-card">
+  <button
+    type="button"
+    class="filters-toggle"
+    aria-controls="transfers-filters"
+    [attr.aria-expanded]="filtersExpanded()"
+    (click)="toggleFilters()"
+  >
+    Фильтры
+    @if (hasActiveFilters()) {
+      <span class="filters-toggle__count">· 1</span>
+    }
+  </button>
+
+  <app-card class="filters-card" id="transfers-filters" [class.filters-card--expanded]="filtersExpanded()">
     <form class="filters filters--compact" [formGroup]="filterForm" (ngSubmit)="applyFilters()">
       <app-field label="Кошелек" hint="Учитываются переводы, где кошелек — источник или получатель" class="filters__field">
         <app-select formControlName="walletId">
@@ -34,6 +52,8 @@
     [open]="isFormOpen()"
     titleText="Новый перевод"
     size="md"
+    variant="drawer"
+    closeLabel="Закрыть"
     (dismissRequested)="onFormDismissRequested($event)"
     (closed)="cancelForm()"
   >
@@ -43,6 +63,7 @@
            состояние прошлого открытия при следующем открытии. -->
       <app-transfer-form
         [wallets]="walletOptions()"
+        [presetSourceWalletId]="presetSourceWalletId()"
         [isSubmitting]="isSubmitting()"
         [errorMessage]="submitError()"
         (save)="saveTransfer($event)"
@@ -85,25 +106,28 @@
           <thead>
             <tr>
               <th>Дата</th>
-              <th>Источник</th>
-              <th>Получатель</th>
+              <th>Откуда</th>
+              <th>Куда</th>
               <th class="amount-col">Сумма</th>
-              <th></th>
+              <th>Статус</th>
+              <th><span class="visually-hidden">Действия</span></th>
             </tr>
           </thead>
           <tbody>
             @for (transfer of transfers(); track transfer.id) {
-              <tr [class.is-deleted]="transfer.isDeleted">
-                <td>
-                  {{ transfer.transferDate }}
-                  @if (transfer.isDeleted) {
-                    <app-badge tone="neutral">Удалён</app-badge>
-                  }
+              <tr [class.is-deleted]="transfer.isDeleted" [class.is-group-start]="dateGroupStarts().has(transfer.id)">
+                <td class="date-col">{{ transfer.transferDate }}</td>
+                <td class="wallet-col wallet-col--source">{{ walletName(transfer.sourceWalletId) }}</td>
+                <td class="wallet-col wallet-col--target">
+                  <span class="route-arrow" aria-hidden="true">→ </span>{{ walletName(transfer.targetWalletId) }}
                 </td>
-                <td class="wallet-col">{{ walletName(transfer.sourceWalletId) }}</td>
-                <td class="wallet-col">{{ walletName(transfer.targetWalletId) }}</td>
                 <td class="amount-col">
                   <span class="money">{{ formatMoney(transfer.amount, walletCurrencyCode(transfer.sourceWalletId)) }}</span>
+                </td>
+                <td class="status-col">
+                  @if (transfer.isDeleted) {
+                    <app-badge tone="warning">Удалён</app-badge>
+                  }
                 </td>
                 <td class="actions">
                   <app-button
@@ -155,6 +179,19 @@
     (closed)="onRowActionsDialogClosed()"
   >
     @if (pendingRowActionsTransfer(); as pending) {
+      <!-- UI v2 (03 §3.2 «Деталь»): one transfer — both wallets and the single amount. -->
+      <dl class="detail-list transfer-summary">
+        <dt>Дата</dt>
+        <dd>{{ pending.transferDate }}</dd>
+        <dt>Откуда</dt>
+        <dd>{{ walletName(pending.sourceWalletId) }}</dd>
+        <dt>Куда</dt>
+        <dd>{{ walletName(pending.targetWalletId) }}</dd>
+        <dt>Сумма</dt>
+        <dd class="money">{{ formatMoney(pending.amount, walletCurrencyCode(pending.sourceWalletId)) }}</dd>
+        <dt>Статус</dt>
+        <dd>{{ pending.isDeleted ? 'Удалён' : 'Учтён' }}</dd>
+      </dl>
       <div class="row-actions-list">
         @if (pending.isDeleted) {
           <app-button variant="secondary" type="button" [fullWidth]="true" (click)="restoreFromRowActions(pending)">

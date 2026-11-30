@@ -1,0 +1,282 @@
+// UI v2 journal pages (Operations, Transfers — docs/design/v2/03 §3.2, 05 «Списки», «Фильтры и периоды»).
+// Sass mixins only (no global CSS): each page includes them into its own encapsulated stylesheet.
+// Colours come from the `--lw-*` tokens of styles.scss only.
+
+$mobile-max: 767px;
+/* The table needs ~760 px; below this width (tablet with the rail, phones) rows become a list. */
+$list-max: 899px;
+
+/// Page header with subtitle, the mobile filter toggle, the filter card and the table surface.
+@mixin page-chrome {
+  .page-heading {
+    align-items: flex-start;
+  }
+
+  .page-heading__text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--lw-space-1);
+    min-width: 0;
+  }
+
+  /* The title sits in a wrapper with the subtitle, so styles.scss's `.page-heading > h1` no longer applies. */
+  .page-heading__text > h1 {
+    margin: 0;
+    color: var(--lw-text);
+    font-size: var(--lw-type-page);
+    font-weight: 600;
+    line-height: 1.2;
+  }
+
+  .page-subtitle {
+    margin: 0;
+    max-width: 640px;
+    color: var(--lw-text-secondary);
+    font-size: var(--lw-type-small);
+    line-height: 1.45;
+  }
+
+  .page-heading__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--lw-space-3);
+  }
+
+  .filters-card {
+    display: block;
+    margin-bottom: var(--lw-space-6);
+  }
+
+  /* Desktop shows the toolbar; on mobile it is folded behind «Фильтры · N». */
+  .filters-toggle {
+    display: none;
+  }
+
+  .table-card {
+    display: block;
+    margin-bottom: var(--lw-space-4);
+    border: 1px solid var(--lw-surface-border);
+    border-radius: var(--lw-radius-md);
+    background: var(--lw-glass-strong);
+    overflow: hidden;
+  }
+
+  .app-table {
+    th {
+      font-size: var(--lw-type-badge);
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+
+    tbody tr:hover td {
+      background: var(--lw-accent-soft);
+    }
+
+    .date-col {
+      white-space: nowrap;
+      color: var(--lw-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .wallet-col {
+      min-width: 140px;
+      overflow-wrap: break-word;
+    }
+
+    .amount-col {
+      white-space: nowrap;
+      text-align: right;
+    }
+
+    .status-col {
+      app-badge + app-badge {
+        margin-left: var(--lw-space-1);
+      }
+    }
+
+    td.actions {
+      text-align: right;
+    }
+
+    .history-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--lw-control-height);
+      padding: 0 var(--lw-space-2);
+      color: var(--lw-accent);
+      font-size: var(--lw-type-small);
+      text-decoration: underline;
+      white-space: nowrap;
+      border-radius: var(--lw-radius-sm);
+
+      &:focus-visible {
+        outline: 2px solid var(--lw-focus);
+        outline-offset: 2px;
+      }
+    }
+  }
+
+  @media (max-width: $mobile-max) {
+    .page-heading__actions {
+      width: 100%;
+
+      > app-button {
+        flex: 1 1 140px;
+      }
+    }
+
+    .filters-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--lw-space-1);
+      min-height: var(--lw-control-height);
+      margin-bottom: var(--lw-space-3);
+      padding: 0 var(--lw-space-4);
+      border: 1px solid var(--lw-control-border);
+      border-radius: var(--lw-radius-sm);
+      background: var(--lw-field);
+      color: var(--lw-text);
+      font: inherit;
+      font-size: var(--lw-type-small);
+      font-weight: 500;
+      cursor: pointer;
+
+      &[aria-expanded='true'] {
+        border-color: var(--lw-accent);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--lw-focus);
+        outline-offset: 2px;
+      }
+    }
+
+    .filters-toggle__count {
+      color: var(--lw-accent);
+    }
+
+    .filters-card:not(.filters-card--expanded) {
+      display: none;
+    }
+  }
+}
+
+/// Below 900 px the journal table becomes a list: every row is a two-column grid; the first row of
+/// a date carries the date as a group heading, the other rows keep it for screen readers only.
+/// The caller passes the row grid areas (`date` must be one of them) as the mixin content.
+@mixin mobile-list($table) {
+  @media (max-width: $list-max) {
+    .table-card {
+      border: 0;
+      background: transparent;
+      overflow: visible;
+    }
+
+    .table-scroll {
+      overflow: visible;
+    }
+
+    #{$table} {
+      display: block;
+      min-width: 0;
+      background: transparent;
+
+      thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+
+      tbody {
+        display: flex;
+        flex-direction: column;
+        border: 1px solid var(--lw-surface-border);
+        border-radius: var(--lw-radius-md);
+        background: var(--lw-glass-strong);
+        overflow: hidden;
+      }
+
+      tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 2px var(--lw-space-3);
+        padding: var(--lw-space-3) var(--lw-space-4);
+        border-bottom: 1px solid var(--lw-divider);
+        @content;
+      }
+
+      tr:last-child {
+        border-bottom: 0;
+      }
+
+      tbody tr:hover td {
+        background: transparent;
+      }
+
+      td {
+        display: block;
+        height: auto;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        text-align: left;
+      }
+
+      td:empty {
+        display: none;
+      }
+
+      td.date-col {
+        grid-area: date;
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+
+      tr.is-group-start {
+        padding-top: 0;
+      }
+
+      tr.is-group-start td.date-col {
+        position: static;
+        width: auto;
+        height: auto;
+        overflow: visible;
+        clip: auto;
+        margin: 0 calc(-1 * var(--lw-space-4)) var(--lw-space-2);
+        padding: var(--lw-space-2) var(--lw-space-4);
+        background: var(--lw-surface-raised);
+        color: var(--lw-text-secondary);
+        font-size: var(--lw-type-badge);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+
+      td.amount-col {
+        text-align: right;
+      }
+
+      td.wallet-col {
+        min-width: 0;
+        color: var(--lw-text-secondary);
+        font-size: var(--lw-type-badge);
+      }
+
+      td.actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0 var(--lw-space-1);
+        align-self: center;
+      }
+    }
+  }
+}

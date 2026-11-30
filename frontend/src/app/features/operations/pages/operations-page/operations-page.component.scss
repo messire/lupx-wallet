@@ -1,38 +1,18 @@
-.filters-card {
-  display: block;
-  margin-bottom: var(--lw-space-6);
-}
+@use '../../../../shared/styles/journal' as journal;
 
-/* Два действия заголовка («Указать баланс», «Добавить операцию») переносятся на узком экране. */
-.page-heading__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--lw-space-3);
-}
-
-.toolbar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: var(--lw-space-4);
-}
-
-.table-card {
-  display: block;
-  margin-bottom: var(--lw-space-4);
-}
+/* UI v2 journal (docs/design/v2/03 §3.2, 05 «Списки»): table on desktop, rows grouped by date on
+   mobile. Shared journal geometry lives in shared/styles/_journal.scss (also used by Transfers). */
+@include journal.page-chrome;
 
 .operations-table {
-  min-width: 720px;
+  min-width: 760px;
 
-  tr.transfer-part {
-    color: var(--lw-text-muted);
+  tr.transfer-part td:not(.actions) {
+    color: var(--lw-text-secondary);
   }
 
-  /* Системная запись (корректирующая сумма, ADR-0003 §6): курсив и более спокойный текст
-     — лишь дополнительный признак, главный — текстовый бейдж «Система». Цвет —
-     --lw-text-secondary (контраст на --lw-glass-strong выше нормы 4.5:1, не ниже
-     обычного текста строки); в forced-colors цвета задаёт система, остаются курсив и
-     бейдж. Не перечёркивается и не смешивается с `is-deleted`. */
+  /* Системная запись (корректирующая сумма, ADR-0003 §6): курсив — лишь дополнительный признак,
+     главный — текстовый бейдж «Система». Не перечёркивается и не смешивается с `is-deleted`. */
   tr.is-system td:not(.actions) {
     font-style: italic;
     color: var(--lw-text-secondary);
@@ -42,17 +22,29 @@
     }
   }
 
+  .type-col {
+    min-width: 160px;
+  }
+
+  .row-note {
+    display: block;
+    margin-top: 2px;
+    color: var(--lw-text-muted);
+    font-size: var(--lw-type-badge);
+  }
+
   .amount {
     font-variant-numeric: tabular-nums;
+    font-weight: 600;
     color: var(--lw-text);
   }
 
   .amount--income {
-    color: var(--lw-success);
+    color: var(--lw-positive);
   }
 
   .amount--expense {
-    color: var(--lw-danger);
+    color: var(--lw-negative);
   }
 
   .amount-category {
@@ -60,50 +52,51 @@
     font-size: var(--lw-type-badge);
     color: var(--lw-text-muted);
   }
+}
 
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--lw-space-2);
+@include journal.mobile-list('.operations-table') {
+  /* type | amount / wallet | actions / status | actions */
+  grid-template-areas:
+    'date date'
+    'type amount'
+    'wallet actions'
+    'status actions';
+
+  td.type-col {
+    grid-area: type;
+    min-width: 0;
   }
 
-  /* Badges are atomic inline boxes, so the strike-through of `tr.is-deleted` does not propagate into
-     them (see styles.scss) — the "Удалена" badge next to the date stays legible. */
-  .date-col app-badge {
-    margin-left: var(--lw-space-2);
+  td.wallet-col {
+    grid-area: wallet;
   }
 
-  .history-link {
-    font-size: var(--lw-type-small);
-    color: var(--lw-accent);
-    text-decoration: underline;
-    white-space: nowrap;
+  td.amount-col {
+    grid-area: amount;
+  }
+
+  td.status-col {
+    grid-area: status;
+  }
+
+  td.actions {
+    grid-area: actions;
+  }
+
+  /* Transfer legs and corrections carry text links instead of «···»: give them a row of their own. */
+  &.transfer-part,
+  &.is-system {
+    grid-template-areas:
+      'date date'
+      'type amount'
+      'wallet wallet'
+      'status status'
+      'actions actions';
   }
 }
 
-/* Список действий строки, открываемый по «···» (docs/design/operations.html
-   #row-actions-dialog) — кнопки во всю ширину диалога, а не рядом друг с другом. */
-.row-actions-list {
-  display: grid;
-  gap: var(--lw-space-2);
-}
-
-.row-actions-list__link {
-  display: block;
-  padding: 10px var(--lw-space-4);
-  min-height: var(--lw-control-height);
-  color: var(--lw-text);
-  font-size: var(--lw-type-body);
-  text-decoration: none;
-  border-radius: var(--lw-radius-sm);
-
-  &:hover {
-    background: var(--lw-accent-soft);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--lw-accent);
-    outline-offset: 2px;
-  }
+/* Summary of the record above its actions (UI v2 «Деталь»). */
+.operation-summary {
+  margin: 0 0 var(--lw-space-4);
+  overflow-wrap: anywhere;
 }

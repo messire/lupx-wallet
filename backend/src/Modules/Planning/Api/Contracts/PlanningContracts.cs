@@ -6,8 +6,8 @@ public sealed record MoneyResponse(string Amount, Guid CurrencyId);
 
 public sealed record CursorPageMeta(string? NextCursor, bool HasMore);
 
-/// <summary>Interval defaults to 1; Until and Count are mutually exclusive.</summary>
-public sealed record RecurrenceContract(string Frequency, int? Interval, DateOnly? Until, int? Count);
+/// <summary>Interval defaults to 1; Until and Count are mutually exclusive; DayOfMonth (1–31) only for Monthly.</summary>
+public sealed record RecurrenceContract(string Frequency, int? Interval, DateOnly? Until, int? Count, int? DayOfMonth = null);
 
 /// <summary>Amount is nullable so that a missing field is answered with 400 instead of a zero amount.</summary>
 public sealed record PlannedTransactionWriteRequest(

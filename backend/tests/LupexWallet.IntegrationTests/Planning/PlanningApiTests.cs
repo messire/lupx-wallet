@@ -76,6 +76,32 @@ public sealed class PlanningApiTests(ApiTestFixture fixture) : IntegrationTestBa
     private static object Monthly(int? count = null) => new { Frequency = "Monthly", Interval = 1, Count = count };
 
     [Fact]
+    public async Task Monthly_DayOfMonth_LastDayOfMonth_RoundTripsAndExpands()
+    {
+        var setup = await ArrangeAsync();
+        // Последний день текущего месяца: первое наступление на «31-е или последний день».
+        var lastDay = new DateOnly(Today.Year, Today.Month, DateTime.DaysInMonth(Today.Year, Today.Month));
+        var plan = await CreatePlanAsync(
+            setup.ExpenseTypeId, setup.CurrencyId, lastDay, new { Frequency = "Monthly", Interval = 1, DayOfMonth = 31 });
+        plan.Recurrence.Should().Be(new RecurrenceContract("Monthly", 1, null, null, 31));
+
+        var occurrences = await GetOccurrencesAsync(lastDay, lastDay.AddMonths(4), plan.Id);
+        occurrences.Data.Select(o => o.OccurrenceDate).Should().Equal(
+            Enumerable.Range(0, 5)
+                .Select(i => new DateOnly(lastDay.Year, lastDay.Month, 1).AddMonths(i))
+                .Select(m => new DateOnly(m.Year, m.Month, DateTime.DaysInMonth(m.Year, m.Month)))
+                .Where(d => d <= lastDay.AddMonths(4)));
+
+        (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, new { Frequency = "Weekly", DayOfMonth = 10 }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, new { Frequency = "Monthly", DayOfMonth = 32 }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var notOnDay = new DateOnly(Today.Year, Today.Month, Today.Day == 1 ? 2 : 1);
+        (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, notOnDay, new { Frequency = "Monthly", DayOfMonth = 15 }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Crud_CreateGetListUpdateFinish()
     {
         var setup = await ArrangeAsync();

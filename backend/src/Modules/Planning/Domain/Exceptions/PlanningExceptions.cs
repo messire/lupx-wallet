@@ -29,6 +29,10 @@ public sealed class PlannedDescriptionTooLongException(int maxLength)
 public sealed class RecurrenceUntilBeforeStartException()
     : PlanningDomainException("Дата окончания повторения не может быть раньше даты первого наступления.");
 
+/// <summary>A Monthly rule with a day of month needs a first occurrence date on that day (ADR-0010 §6).</summary>
+public sealed class StartDateNotOnDayOfMonthException()
+    : PlanningDomainException("Дата первого наступления должна приходиться на выбранное число месяца.");
+
 public sealed class PlannedOperationTypeNotFoundException() : PlanningDomainException("Тип операции не найден.");
 
 public sealed class PlannedOperationTypeInactiveException()

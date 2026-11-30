@@ -137,6 +137,10 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("recurrence_count");
 
+                    b.Property<int?>("RecurrenceDayOfMonth")
+                        .HasColumnType("integer")
+                        .HasColumnName("recurrence_day_of_month");
+
                     b.Property<string>("RecurrenceFrequency")
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
@@ -189,6 +193,8 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_planned_transactions_amount_positive", "amount > 0");
 
                             t.HasCheckConstraint("ck_planned_transactions_recurrence_complete", "(recurrence_frequency IS NULL) = (recurrence_interval IS NULL)");
+
+                            t.HasCheckConstraint("ck_planned_transactions_recurrence_day_of_month", "recurrence_day_of_month IS NULL OR (recurrence_frequency = 'Monthly' AND recurrence_day_of_month BETWEEN 1 AND 31)");
 
                             t.HasCheckConstraint("ck_planned_transactions_recurrence_end", "(recurrence_until IS NULL OR recurrence_count IS NULL) AND (recurrence_frequency IS NOT NULL OR (recurrence_until IS NULL AND recurrence_count IS NULL))");
 

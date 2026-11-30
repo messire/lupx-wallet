@@ -50,14 +50,23 @@
   @if (repeats()) {
     <fieldset class="recurrence">
       <legend class="visually-hidden">Правило повторения</legend>
-      <app-field label="Частота" hint="День недели, месяца или года — как у первого наступления; если числа нет в месяце — последний день">
+      <app-field label="Частота" [hint]="showDayOfMonth() ? null : 'День недели или года — как у первого наступления'">
         <app-select formControlName="frequency">
           @for (option of frequencies; track option.value) {
             <app-select-option [value]="option.value" [label]="option.label" />
           }
         </app-select>
       </app-field>
-      <app-field label="Интервал" [error]="intervalError()" hint="1 — каждый период, 2 — через один и т. д.">
+      @if (showDayOfMonth()) {
+        <app-field label="Число месяца" hint="Если такого числа нет в месяце — последний день месяца. Дата первого наступления подстроится">
+          <app-select formControlName="dayOfMonth">
+            @for (option of dayOfMonthOptions; track option.value) {
+              <app-select-option [value]="option.value" [label]="option.label" />
+            }
+          </app-select>
+        </app-field>
+      }
+      <app-field label="Интервал" [error]="intervalError()" [hint]="intervalHint()">
         <input appFieldControl type="number" inputmode="numeric" min="1" max="1000" formControlName="interval" />
       </app-field>
 

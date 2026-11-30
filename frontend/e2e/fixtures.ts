@@ -165,6 +165,9 @@ export async function login(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Войти' }).click();
   // UI v2: after login the app opens the Dashboard (docs/design/v2/07, A01).
   await expect(page).toHaveURL(/\/dashboard$/);
+  // Scenarios start on Wallets (like the cached-session path above), as they did before v2.
+  await page.goto('/wallets');
+  await expect(page).toHaveURL(/\/wallets$/);
   cachedSession = await page.evaluate(
     ({ tokenKey, expiresAtKey }) => {
       const token = localStorage.getItem(tokenKey);

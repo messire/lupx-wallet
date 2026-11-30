@@ -1,0 +1,20 @@
+'use strict';
+// Static demonstration only. No API, no real financial data, no mutations.
+const icons=(id)=>`<svg aria-hidden="true"><use href="#i-${id}"/></svg>`;
+const nav=[['Обзор','dashboard'],['Кошельки','wallet'],['Операции','arrows'],['Планирование','calendar'],['Обязательства','debt'],['Фонды','fund'],['Аналитика','chart']];
+const navItem=(name,icon,active=false,mobile=false)=>`<button class="${mobile?'':'nav-item '}${active?'active':''}" ${active?'aria-current="page"':'data-preview="'+name+'"'} aria-label="${name}">${icons(icon)}<span>${name}</span></button>`;
+document.querySelector('#desktop-nav').innerHTML=nav.map(([n,i],k)=>navItem(n,i,k===0)).join('');
+document.querySelector('#mobile-nav').innerHTML=[['Обзор','dashboard'],['Кошельки','wallet'],['Операции','arrows'],['Планы','calendar'],['Ещё','menu']].map(([n,i],k)=>navItem(n,i,k===0,true)).join('');
+const row=(name,sub,value,icon,tone='')=>`<div class="row">${icon?`<div class="row-icon ${tone}">${icons(icon)}</div>`:''}<div class="row-main"><div class="row-name">${name}</div>${sub?`<div class="row-sub">${sub}</div>`:''}</div><div class="row-value ${tone}">${value}</div></div>`;
+document.querySelector('#payments').innerHTML=[['Аренда','1 декабря','$750','calendar'],['Интернет','5 декабря','$280','calendar'],['Кредит','10 декабря','$420','card']].map(x=>row(...x)).join('');
+document.querySelector('#wallets').innerHTML=[['Основной','USD · свободно $2 800','$6 000','card'],['Наличные','USD · свободно $450','$2 450','cash']].map(x=>row(...x)).join('');
+document.querySelector('#budget').innerHTML=[['Продукты','','$320 / $500'],['Жильё','','$750 / $800'],['Другие категории','','$1 070 / $2 700']].map(x=>row(...x)).join('');
+document.querySelector('#funds').innerHTML=[['Погашение долга','$3 200 / $6 000','53%',53.333],['Резерв','$2 000 / $4 000','50%',50]].map(([n,s,v,p])=>`<div class="fund-row">${row(n,s,v,'fund')}<div class="progress" role="img" aria-label="${v}"><span style="--p:${p}%"></span></div></div>`).join('');
+document.querySelector('#activity').innerHTML=[['Продукты','30 ноября · основной','−$45','up','negative'],['Зарплата','28 ноября · основной','+$6 000','down','positive'],['Перевод','27 ноября · между кошельками','$200','arrows','']].map(x=>row(...x)).join('');
+const themes=['indigo-glass','premium-fintech'];const picker=document.querySelector('#theme-select');
+let saved;try{saved=localStorage.getItem('lw.prototype.theme')}catch{}const requested=new URLSearchParams(location.search).get('theme');
+function setTheme(t){if(!themes.includes(t))t=themes[0];document.documentElement.dataset.theme=t;picker.value=t;try{localStorage.setItem('lw.prototype.theme',t)}catch{}}
+setTheme(themes.includes(requested)?requested:saved);picker.addEventListener('change',()=>setTheme(picker.value));
+const dialog=document.querySelector('#preview-dialog');const title=document.querySelector('#dialog-title');const content=document.querySelector('#dialog-body');let trigger;
+function openPreview(name,source){trigger=source;title.textContent=name;content.textContent='Это автономный визуальный эталон. Рабочий экран и его поведение описаны в спецификации 03-screen-specifications.md.';if(name==='Добавить'||name==='Ещё'){const items=name==='Добавить'?['Расход','Доход','Перевод','Корректировка']:['Обязательства','Фонды','Аналитика','Настройки'];const list=document.createElement('div');list.className='dialog-actions';for(const i of items){const b=document.createElement('button');b.className='secondary';b.textContent=i;b.addEventListener('click',()=>{title.textContent=i;content.textContent='Демонстрация перехода. Реальные формы описаны в спецификации; данные не изменяются.'});list.appendChild(b)}content.appendChild(list)}dialog.showModal()}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-preview]');if(b)openPreview(b.dataset.preview,b)});document.querySelector('#add').addEventListener('click',e=>openPreview('Добавить',e.currentTarget));dialog.querySelectorAll('.close').forEach(b=>b.addEventListener('click',()=>dialog.close()));dialog.addEventListener('close',()=>trigger?.focus());

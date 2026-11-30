@@ -26,16 +26,24 @@
             </app-loading-state>
           }
           @case ('no-primary') {
+            <!-- The only no-primary message of the page (UI v2.1): dependent blocks are not rendered at all. -->
             <div class="onboarding">
-              <app-icon name="wallet" [size]="24" />
-              <div>
-                <p class="onboarding__title">Назначьте основной кошелёк</p>
+              <span class="onboarding__icon"><app-icon name="wallet" [size]="20" /></span>
+              <div class="onboarding__body">
+                @if (facade.walletsLoaded() && facade.wallets().length === 0) {
+                  <p class="onboarding__title">Создайте первый кошелёк</p>
+                } @else {
+                  <p class="onboarding__title">Назначьте основной кошелёк</p>
+                }
                 <p class="onboarding__text">
-                  Сводка считается в валюте основного кошелька. Создайте первый кошелёк или назначьте основной — и здесь
-                  появятся свободные средства, платежи и прогноз.
+                  Сводка, ближайшие платежи, обязательства и прогноз считаются в валюте основного кошелька и появятся
+                  здесь после его назначения.
                 </p>
-                <a class="link" routerLink="/wallets">Перейти к кошелькам <app-icon name="chevron" [size]="16" /></a>
               </div>
+              <a class="onboarding__cta" routerLink="/wallets">
+                {{ facade.walletsLoaded() && facade.wallets().length === 0 ? 'Создать кошелёк' : 'Перейти к кошелькам' }}
+                <app-icon name="chevron" [size]="16" />
+              </a>
             </div>
           }
           @case ('error') {

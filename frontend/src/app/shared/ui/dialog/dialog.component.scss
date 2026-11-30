@@ -15,7 +15,7 @@
   gap: var(--lw-space-4);
   width: calc(100% - 32px);
   max-height: calc(100dvh - 32px);
-  padding: 28px;
+  padding: var(--lw-space-5);
   border: 1px solid var(--lw-surface-border);
   border-radius: var(--lw-radius-lg);
   background: var(--lw-surface);
@@ -110,7 +110,7 @@
   height: 100dvh;
   max-height: 100dvh;
   margin: 0 0 0 auto;
-  padding: var(--lw-space-6);
+  padding: var(--lw-space-5);
   border-radius: var(--lw-radius-lg) 0 0 var(--lw-radius-lg);
 
   .app-dialog__body {

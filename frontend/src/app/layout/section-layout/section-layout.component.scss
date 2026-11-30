@@ -1,12 +1,17 @@
-/* Tabs of a navigation section above the active page; aligned with `.page` (styles.scss). */
+/* Tabs of a navigation section above the active page; aligned with `.page` (styles.scss). The tabs are the first
+   row of the workspace, so they — not the page heading below — sit next to the header actions (UI v2.1): they keep
+   `--lw-shell-actions-reserve` free, and the page below gets no reserve (`--lw-shell-actions-space: 0`). */
 :host {
   display: block;
 }
 
+:host:has(> .section-tabs) {
+  --lw-shell-actions-space: 0px;
+}
+
 .section-tabs {
   max-width: var(--lw-content-width);
-  margin: 0 auto;
-  padding: var(--lw-space-6) var(--lw-space-8) 0;
+  padding: var(--lw-page-inset) calc(var(--lw-page-inset) + var(--lw-shell-actions-reserve, 0px)) 0 var(--lw-page-inset);
 }
 
 .section-tabs__list {
@@ -21,8 +26,8 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  min-height: var(--lw-control-height);
-  padding: 0 var(--lw-space-4);
+  min-height: max(var(--lw-heading-height), var(--lw-control-height));
+  padding: 0 var(--lw-space-3);
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
   color: var(--lw-text-muted);
@@ -48,14 +53,3 @@
   }
 }
 
-@media (max-width: 1099px) {
-  .section-tabs {
-    padding: var(--lw-space-4) var(--lw-space-6) 0;
-  }
-}
-
-@media (max-width: 767px) {
-  .section-tabs {
-    padding: var(--lw-space-3) var(--lw-space-4) 0;
-  }
-}

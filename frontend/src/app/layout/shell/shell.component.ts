@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, ElementRef, HostListener, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  HostListener,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -54,9 +64,13 @@ type OpenMenu = 'add' | 'theme' | 'more' | null;
 
 /**
  * Shell of the authenticated app (UI v2, docs/design/v2/01 + 05):
- * ≥1100px — sidebar 240px collapsible to a 72px rail; 768–1099px — rail; <768px — top bar and
+ * ≥1100px — sidebar (216px since UI v2.1) collapsible to a 72px rail; 768–1099px — rail; <768px — top bar and
  * a fixed bottom navigation with «Ещё». The header carries the theme switch and the global
  * «Добавить» menu. Feature pages mount into the nested <router-outlet>.
+ *
+ * UI v2.1 (issue #21): from 768px the header has no row of its own — its actions sit in the top right corner of the
+ * workspace, on the page heading row. The shell measures them and exposes the width as
+ * `--lw-shell-actions-measured`, so heading rows (styles.scss) reserve that space instead of a magic number.
  */
 @Component({
   selector: 'app-shell',
@@ -82,6 +96,8 @@ export class ShellComponent {
   readonly themeLabel = computed(() => THEMES.find((t) => t.id === this.theme())?.label ?? '');
 
   readonly openMenu = signal<OpenMenu>(null);
+  /** Width of the header actions (theme + «Добавить»), px; 0 until measured. */
+  readonly actionsWidth = signal(0);
   readonly collapsed = signal(this.readCollapsed());
 
   private readonly url = toSignal(
@@ -91,6 +107,19 @@ export class ShellComponent {
     ),
     { initialValue: this.router.url },
   );
+
+  constructor() {
+    const destroyRef = inject(DestroyRef);
+    afterNextRender(() => {
+      const actions = this.host.nativeElement.querySelector<HTMLElement>('.topbar-actions');
+      if (!actions || typeof ResizeObserver === 'undefined') {
+        return;
+      }
+      const observer = new ResizeObserver(() => this.actionsWidth.set(Math.ceil(actions.getBoundingClientRect().width)));
+      observer.observe(actions);
+      destroyRef.onDestroy(() => observer.disconnect());
+    });
+  }
 
   /** «Ещё» is the active bottom tab while the user is in one of its sections. */
   readonly moreActive = computed(() => this.moreNav.some((item) => this.url().startsWith(item.path)));

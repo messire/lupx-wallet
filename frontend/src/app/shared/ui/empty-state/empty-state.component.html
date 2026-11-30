@@ -1,4 +1,4 @@
-<div class="app-empty-state">
+<div class="app-empty-state" [class.app-empty-state--compact]="compact()">
   <h3 class="app-empty-state__title">{{ title() }}</h3>
   @if (description()) {
     <p class="app-empty-state__description">{{ description() }}</p>

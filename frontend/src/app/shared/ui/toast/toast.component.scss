@@ -45,7 +45,7 @@
 }
 
 .app-toast__close:hover {
-  background: rgb(156 142 210 / 27%);
+  background: var(--lw-control-fill-hover);
 }
 
 .app-toast__close:focus-visible {

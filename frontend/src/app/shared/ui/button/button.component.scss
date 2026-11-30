@@ -13,10 +13,10 @@
   justify-content: center;
   gap: var(--lw-space-2);
   min-height: var(--lw-control-height);
-  padding: 10px var(--lw-space-4);
+  padding: 0 var(--lw-space-4);
   border: 1px solid var(--lw-control-border);
   border-radius: var(--lw-radius-sm);
-  background: rgb(112 104 174 / 16%);
+  background: var(--lw-control-fill);
   color: var(--lw-text);
   font: inherit;
   font-weight: 500;
@@ -27,7 +27,7 @@
     border-color var(--lw-motion-fast) ease-out;
 
   &:hover:not(:disabled) {
-    background: rgb(156 142 210 / 27%);
+    background: var(--lw-control-fill-hover);
   }
 
   &:active:not(:disabled) {
@@ -71,7 +71,7 @@
 .app-button--danger {
   border-color: var(--lw-danger);
   color: var(--lw-danger);
-  background: rgb(84 39 87 / 25%);
+  background: var(--lw-danger-fill);
 }
 
 .app-button--icon {

@@ -4,7 +4,37 @@
 
 .app-empty-state {
   text-align: center;
-  padding: 32px 16px;
+  padding: var(--lw-space-6) var(--lw-space-4);
+}
+
+/* Compact: one quiet line inside a card that already has a title (Dashboard blocks, UI v2.1) — no
+   centered hero, the action follows the text. */
+.app-empty-state--compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-1) var(--lw-space-3);
+  padding: 0;
+  text-align: left;
+
+  .app-empty-state__title {
+    margin: 0;
+    color: var(--lw-text-secondary);
+    font-size: var(--lw-type-small);
+    font-weight: 400;
+  }
+
+  .app-empty-state__description {
+    flex-basis: 100%;
+    order: 1;
+    margin: 0;
+    color: var(--lw-text-muted);
+    font-size: var(--lw-type-small);
+  }
+
+  .app-empty-state__action {
+    order: 2;
+  }
 }
 
 .app-empty-state__title {
@@ -14,7 +44,7 @@
 }
 
 .app-empty-state__description {
-  margin: 0 0 20px;
+  margin: 0 0 var(--lw-space-3);
   color: var(--lw-text-secondary);
 }
 

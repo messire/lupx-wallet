@@ -142,6 +142,55 @@ describe('PlanningComponent calendar', () => {
     expect(fixture.nativeElement.querySelector('.day-panel').textContent).toContain('Действия');
   });
 
+  it('moves a plan occurrence by dragging its chip onto another day', () => {
+    const fixture = TestBed.createComponent(PlanningComponent);
+    const component = fixture.componentInstance;
+    component.setView('month');
+    fixture.detectChanges();
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [occurrence] });
+    httpMock.expectOne((req) => req.url === `${api}/loans`).flush(page([]));
+    fixture.detectChanges();
+
+    const chip: HTMLElement = fixture.nativeElement.querySelector('.chip--draggable');
+    const target: HTMLButtonElement = fixture.nativeElement.querySelector(`button.day[data-date="${day('12')}"]`);
+    expect(chip).toBeTruthy();
+    const originalElementFromPoint = document.elementFromPoint;
+    document.elementFromPoint = () => target;
+    try {
+      const pointer = (type: string, x: number) =>
+        new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: 'mouse', button: 0, clientX: x, clientY: 10 });
+      chip.dispatchEvent(pointer('pointerdown', 10));
+      chip.dispatchEvent(pointer('pointermove', 40));
+      fixture.detectChanges();
+      expect(component.drag()?.targetDate).toBe(day('12'));
+      expect(target.classList).toContain('is-drop-target');
+      chip.dispatchEvent(pointer('pointerup', 40));
+      fixture.detectChanges();
+    } finally {
+      document.elementFromPoint = originalElementFromPoint;
+    }
+
+    const move = httpMock.expectOne(`${api}/planned-transactions/p-1/occurrences/${day('05')}/move`);
+    expect(move.request.body).toEqual({ date: day('12') });
+    expect(component.drag()).toBeNull();
+  });
+
+  it('does not drag a loan payment or an executed occurrence', () => {
+    const fixture = TestBed.createComponent(PlanningComponent);
+    const component = fixture.componentInstance;
+    component.setView('month');
+    fixture.detectChanges();
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [{ ...occurrence, status: 'Executed' }] });
+    httpMock.expectOne((req) => req.url === `${api}/loans`).flush(page([loan('l-1')]));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('.chip').length).toBe(2);
+    expect(fixture.nativeElement.querySelector('.chip--draggable')).toBeNull();
+    expect(component.drag()).toBeNull();
+  });
+
   it('the month grid has one Tab stop and moves it with the arrow keys', () => {
     const fixture = TestBed.createComponent(PlanningComponent);
     const component = fixture.componentInstance;

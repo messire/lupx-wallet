@@ -501,6 +501,178 @@ export class PlanningComponent implements OnInit {
     }
   }
 
+  // ---- Drag-and-drop move of an occurrence in the month grid ----
+  // Pointer events cover mouse, pen and touch alike. Mouse/pen start dragging after a small movement; touch starts
+  // after a long press so that a swipe still scrolls the page. The drop target is the day button under the pointer.
+  // Dropping on the original schedule date cancels the move (as «Вернуть по расписанию»); the dialog «Перенести…»
+  // stays the keyboard way.
+
+  readonly drag = signal<OccurrenceDrag | null>(null);
+  private pendingDrag: PendingDrag | null = null;
+  private suppressNextDayClick = false;
+
+  /** Same rule as the «Перенести…» action: an active plan, not skipped and not executed. */
+  isDraggable(event: CalendarEvent): boolean {
+    return (
+      event.kind === 'plan' &&
+      this.isPlanActive(event.occurrence.plannedTransactionId) &&
+      event.occurrence.status !== 'Skipped' &&
+      event.occurrence.status !== 'Executed'
+    );
+  }
+
+  onChipPointerDown(pointer: PointerEvent, event: CalendarEvent): void {
+    if (event.kind !== 'plan' || !this.isDraggable(event) || this.isSubmitting() || (pointer.pointerType === 'mouse' && pointer.button !== 0)) {
+      return;
+    }
+    const element = pointer.currentTarget as HTMLElement;
+    const pending: PendingDrag = {
+      occurrence: event.occurrence,
+      title: this.eventTitle(event),
+      pointerId: pointer.pointerId,
+      startX: pointer.clientX,
+      startY: pointer.clientY,
+      element,
+      timer: null,
+    };
+    if (pointer.pointerType === 'touch') {
+      pending.timer = setTimeout(() => this.startDrag(pending, pending.startX, pending.startY), TOUCH_DRAG_DELAY_MS);
+    }
+    this.pendingDrag = pending;
+    try {
+      element.setPointerCapture(pointer.pointerId);
+    } catch {
+      // Capture is an optimisation: without it the document still receives the pointer events.
+    }
+  }
+
+  onChipPointerMove(pointer: PointerEvent): void {
+    const pending = this.pendingDrag;
+    if (pending && pending.pointerId === pointer.pointerId && !this.drag()) {
+      const distance = Math.hypot(pointer.clientX - pending.startX, pointer.clientY - pending.startY);
+      if (pointer.pointerType === 'touch') {
+        // Moving before the long press ends is a scroll, not a drag.
+        if (distance > DRAG_THRESHOLD_PX) {
+          this.cancelPendingDrag();
+        }
+        return;
+      }
+      if (distance > DRAG_THRESHOLD_PX) {
+        this.startDrag(pending, pointer.clientX, pointer.clientY);
+      }
+    }
+    const drag = this.drag();
+    if (drag && drag.pointerId === pointer.pointerId) {
+      pointer.preventDefault();
+      this.drag.set({ ...drag, x: pointer.clientX, y: pointer.clientY, targetDate: this.dayDateAt(pointer.clientX, pointer.clientY) });
+    }
+  }
+
+  onChipPointerUp(pointer: PointerEvent): void {
+    const drag = this.drag();
+    this.cancelPendingDrag();
+    if (!drag || drag.pointerId !== pointer.pointerId) {
+      return;
+    }
+    this.drag.set(null);
+    this.suppressNextDayClick = true;
+    // The click that follows pointerup (if any) belongs to the drag, not to the day under the pointer.
+    setTimeout(() => (this.suppressNextDayClick = false));
+    const target = this.dayDateAt(pointer.clientX, pointer.clientY);
+    if (target && target !== drag.occurrence.effectiveDate) {
+      this.moveByDrop(drag.occurrence, target);
+    }
+  }
+
+  /**
+   * Touch keeps native panning (no `touch-action: none`), so a swipe that starts on a chip still scrolls. Once the
+   * long press has started a drag, the touch moves are claimed here so the browser does not pan (or cancel the drag).
+   */
+  onChipTouchMove(event: TouchEvent): void {
+    if (this.drag() && event.cancelable) {
+      event.preventDefault();
+    }
+  }
+
+  /** The long press on a draggable chip starts a drag, not the system context menu. */
+  onChipContextMenu(event: MouseEvent, calendarEvent: CalendarEvent): void {
+    if (this.isDraggable(calendarEvent)) {
+      event.preventDefault();
+    }
+  }
+
+  onChipPointerCancel(): void {
+    this.cancelPendingDrag();
+    this.drag.set(null);
+  }
+
+  onDragKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && this.drag()) {
+      event.preventDefault();
+      this.onChipPointerCancel();
+    }
+  }
+
+  onDayClick(date: string): void {
+    if (this.suppressNextDayClick) {
+      this.suppressNextDayClick = false;
+      return;
+    }
+    this.selectDate(date);
+  }
+
+  private startDrag(pending: PendingDrag, x: number, y: number): void {
+    if (this.pendingDrag !== pending) {
+      return;
+    }
+    this.drag.set({
+      occurrence: pending.occurrence,
+      title: pending.title,
+      pointerId: pending.pointerId,
+      x,
+      y,
+      targetDate: this.dayDateAt(x, y),
+    });
+  }
+
+  private cancelPendingDrag(): void {
+    if (this.pendingDrag?.timer) {
+      clearTimeout(this.pendingDrag.timer);
+    }
+    this.pendingDrag = null;
+  }
+
+  /** The date of the month-grid day under the point, if any. */
+  private dayDateAt(x: number, y: number): string | null {
+    if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') {
+      return null;
+    }
+    const element = document.elementFromPoint(x, y);
+    const day = element?.closest<HTMLElement>('.month__grid [data-date]');
+    return day?.dataset['date'] ?? null;
+  }
+
+  private moveByDrop(occurrence: PlannedOccurrence, date: string): void {
+    if (this.isSubmitting()) {
+      return;
+    }
+    this.isSubmitting.set(true);
+    this.actionError.set(null);
+    this.planningService.moveOccurrence(occurrence.plannedTransactionId, occurrence.occurrenceDate, date).subscribe({
+      next: () => {
+        this.isSubmitting.set(false);
+        this.successMessage.set(date === occurrence.occurrenceDate ? 'Перенос отменён' : `Перенесено на ${formatDateText(date)}`);
+        this.selectDate(date);
+        this.reloadAfterOccurrenceChange();
+      },
+      error: (error: unknown) => {
+        this.isSubmitting.set(false);
+        this.actionError.set(extractErrorMessage(error, 'Не удалось перенести наступление.'));
+        this.loadOccurrences();
+      },
+    });
+  }
+
   /** Skip / unskip run right away from the actions dialog: both are reversible. */
   toggleSkip(occurrence: PlannedOccurrence): void {
     this.closeOccurrenceActions();
@@ -944,6 +1116,31 @@ export class PlanningComponent implements OnInit {
       },
     });
   }
+}
+
+const DRAG_THRESHOLD_PX = 6;
+const TOUCH_DRAG_DELAY_MS = 400;
+
+/** A pointer that went down on a draggable chip but has not started dragging yet. */
+interface PendingDrag {
+  occurrence: PlannedOccurrence;
+  title: string;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  element: HTMLElement;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+/** An occurrence being dragged over the month grid. */
+export interface OccurrenceDrag {
+  occurrence: PlannedOccurrence;
+  title: string;
+  pointerId: number;
+  x: number;
+  y: number;
+  /** The day under the pointer; null outside the grid. */
+  targetDate: string | null;
 }
 
 function prefersList(): boolean {

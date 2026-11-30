@@ -141,4 +141,59 @@ public sealed class OccurrenceScheduleTests
         FluentActions.Invoking(() => Rule(RecurrenceFrequency.Daily, count: 0)).Should().Throw<RecurrenceRuleInvalidException>();
         FluentActions.Invoking(() => Rule((RecurrenceFrequency)42)).Should().Throw<RecurrenceRuleInvalidException>();
     }
+    // Число месяца в правиле (ADR-0010 §6).
+
+    [Fact]
+    public void Monthly_DayOfMonth_KeepsDayInEveryMonth()
+    {
+        var rule = RecurrenceRule.Create(RecurrenceFrequency.Monthly, 1, null, null, dayOfMonth: 10);
+        Expand(D(2026, 12, 10), rule, D(2026, 12, 1), D(2027, 3, 31))
+            .Should().Equal(D(2026, 12, 10), D(2027, 1, 10), D(2027, 2, 10), D(2027, 3, 10));
+    }
+
+    [Fact]
+    public void Monthly_DayOfMonth31_IsLastDayOfEveryMonth_StartingFromShortMonth()
+    {
+        // From 30 Nov the plain AddMonths rule would stay on the 30th; with day 31 every month ends on its last day.
+        var rule = RecurrenceRule.Create(RecurrenceFrequency.Monthly, 1, null, null, dayOfMonth: 31);
+        Expand(D(2026, 11, 30), rule, D(2026, 11, 1), D(2027, 4, 30))
+            .Should().Equal(D(2026, 11, 30), D(2026, 12, 31), D(2027, 1, 31), D(2027, 2, 28), D(2027, 3, 31), D(2027, 4, 30));
+    }
+
+    [Fact]
+    public void Monthly_DayOfMonth_WithInterval_AndLeapFebruary()
+    {
+        var rule = RecurrenceRule.Create(RecurrenceFrequency.Monthly, 2, null, null, dayOfMonth: 30);
+        Expand(D(2027, 12, 30), rule, D(2027, 12, 1), D(2028, 6, 30))
+            .Should().Equal(D(2027, 12, 30), D(2028, 2, 29), D(2028, 4, 30), D(2028, 6, 30));
+    }
+
+    [Fact]
+    public void Monthly_DayOfMonth_RangeFarAfterStart_AndCountEnd()
+    {
+        var rule = RecurrenceRule.Create(RecurrenceFrequency.Monthly, 1, null, 3, dayOfMonth: 31);
+        Expand(D(2026, 11, 30), rule, D(2026, 12, 1), D(2030, 1, 1))
+            .Should().Equal(D(2026, 12, 31), D(2027, 1, 31));
+
+        var endless = RecurrenceRule.Create(RecurrenceFrequency.Monthly, 1, null, null, dayOfMonth: 31);
+        Expand(D(2000, 1, 31), endless, D(2026, 2, 1), D(2026, 3, 31)).Should().Equal(D(2026, 2, 28), D(2026, 3, 31));
+        OccurrenceSchedule.IsOccurrence(D(2026, 11, 30), endless, D(2027, 2, 28)).Should().BeTrue();
+        OccurrenceSchedule.IsOccurrence(D(2026, 11, 30), endless, D(2026, 12, 30)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void DayOfMonth_Validation()
+    {
+        FluentActions.Invoking(() => RecurrenceRule.Create(RecurrenceFrequency.Weekly, 1, null, null, dayOfMonth: 10))
+            .Should().Throw<RecurrenceRuleInvalidException>();
+        FluentActions.Invoking(() => RecurrenceRule.Create(RecurrenceFrequency.Monthly, 1, null, null, dayOfMonth: 0))
+            .Should().Throw<RecurrenceRuleInvalidException>();
+        FluentActions.Invoking(() => RecurrenceRule.Create(RecurrenceFrequency.Monthly, 1, null, null, dayOfMonth: 32))
+            .Should().Throw<RecurrenceRuleInvalidException>();
+
+        var last = RecurrenceRule.Create(RecurrenceFrequency.Monthly, 1, null, null, dayOfMonth: 31);
+        last.MatchesDayOfMonth(D(2026, 11, 30)).Should().BeTrue();
+        last.MatchesDayOfMonth(D(2026, 12, 30)).Should().BeFalse();
+        RecurrenceRule.Create(RecurrenceFrequency.Monthly, 1, null, null).MatchesDayOfMonth(D(2026, 12, 30)).Should().BeTrue();
+    }
 }

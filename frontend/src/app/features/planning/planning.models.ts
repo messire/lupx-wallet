@@ -1,7 +1,7 @@
 import { OccurrenceStatus, PlannedOccurrence, Recurrence, RecurrenceFrequency } from '../../data-access/planning/planning-api.models';
 import { Loan, LoanScheduleItem } from '../../data-access/debts/debts-api.models';
 import { BadgeTone } from '@shared/ui/badge/badge.component';
-import { formatDateText, monthGrid } from '@shared/ui/date-input/calendar-date';
+import { formatDateText, monthGrid, splitIsoDate, toIsoDate } from '@shared/ui/date-input/calendar-date';
 
 /** Screen-state helpers of the Planning feature — labels and derived display state, not API models. */
 
@@ -26,13 +26,61 @@ const UNIT: Record<RecurrenceFrequency, string> = {
   Yearly: 'г.',
 };
 
-/** "Разово", "Каждый месяц", "Каждые 2 нед., до 31.12.2026", "Каждый день, 10 раз". */
-export function recurrenceLabel(recurrence: Recurrence | null | undefined): string {
+/** Day of month 31 means «the last day of every month» (ADR-0010 §6): a missing day falls on the month's last day. */
+export const LAST_DAY_OF_MONTH = 31;
+
+/** Options of the «Число месяца» select (values are strings, as select values are): 1…30 and «Последний день» (31). */
+export const DAY_OF_MONTH_OPTIONS: ReadonlyArray<{ value: string; label: string }> = Array.from({ length: LAST_DAY_OF_MONTH }, (_, i) => ({
+  value: String(i + 1),
+  label: i + 1 === LAST_DAY_OF_MONTH ? 'Последний день месяца' : `${i + 1}-е`,
+}));
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** `dayOfMonth` in the given month (1..12), clamped to the month's last day. */
+export function dayInMonth(year: number, month: number, dayOfMonth: number): string {
+  return toIsoDate(year, month, Math.min(dayOfMonth, daysInMonth(year, month)));
+}
+
+/** The first date on or after `fromIsoDate` that falls on `dayOfMonth` (clamped to the month's last day). */
+export function nextDateOnDayOfMonth(fromIsoDate: string, dayOfMonth: number): string {
+  const { year, month } = splitIsoDate(fromIsoDate);
+  const inThisMonth = dayInMonth(year, month, dayOfMonth);
+  if (inThisMonth >= fromIsoDate) {
+    return inThisMonth;
+  }
+  return month === 12 ? dayInMonth(year + 1, 1, dayOfMonth) : dayInMonth(year, month + 1, dayOfMonth);
+}
+
+/** Whether `isoDate` is the last day of its month. */
+export function isLastDayOfMonth(isoDate: string): boolean {
+  const { year, month, day } = splitIsoDate(isoDate);
+  return day === daysInMonth(year, month);
+}
+
+/** "10-го", "в последний день". */
+function monthlyDayLabel(dayOfMonth: number): string {
+  return dayOfMonth >= LAST_DAY_OF_MONTH ? 'в последний день' : `${dayOfMonth}-го`;
+}
+
+/**
+ * "Разово", "Каждый месяц, 10-го", "Каждые 2 нед., до 31.12.2026", "Каждый день, 10 раз". For Monthly the day comes
+ * from `dayOfMonth`, otherwise from `startDate` when it is given.
+ */
+export function recurrenceLabel(recurrence: Recurrence | null | undefined, startDate?: string | null): string {
   if (!recurrence) {
     return 'Разово';
   }
   const interval = recurrence.interval ?? 1;
-  const base = interval === 1 ? SINGLE[recurrence.frequency] : `Каждые ${interval} ${UNIT[recurrence.frequency]}`;
+  let base = interval === 1 ? SINGLE[recurrence.frequency] : `Каждые ${interval} ${UNIT[recurrence.frequency]}`;
+  if (recurrence.frequency === 'Monthly') {
+    const day = recurrence.dayOfMonth ?? (startDate ? splitIsoDate(startDate).day : null);
+    if (day) {
+      base = `${base}, ${monthlyDayLabel(day)}`;
+    }
+  }
   if (recurrence.until) {
     return `${base}, до ${formatDateText(recurrence.until)}`;
   }

@@ -1,3 +1,5 @@
+@use '../../shared/styles/touch';
+
 // Shared block typography/notices of dashboard cards (page and its card components).
 
 // ---------------------------------------------------------------- block
@@ -74,6 +76,7 @@
   align-items: center;
   gap: var(--lw-space-1);
   min-height: 32px;
+  @include touch.touch-target;
   color: var(--lw-accent);
   font-size: var(--lw-type-small);
   font-weight: 500;
@@ -167,6 +170,7 @@
 
 .stale__retry {
   min-height: 32px;
+  @include touch.touch-target;
   padding: 0 var(--lw-space-3);
   border: 1px solid var(--lw-control-border);
   border-radius: var(--lw-radius-sm);

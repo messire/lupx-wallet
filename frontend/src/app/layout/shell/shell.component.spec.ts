@@ -76,6 +76,28 @@ describe('ShellComponent', () => {
     expect(el.querySelector('#add-menu')).toBeNull();
   });
 
+  it('«Добавить» on the same page keeps its applied filters in the URL', async () => {
+    const { fixture, el } = render();
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/operations?walletId=A&dateFrom=2026-11-01');
+    (el.querySelector('[data-menu-trigger="add"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (el.querySelectorAll('#add-menu .menu-item')[0] as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(router.url).toBe('/operations?walletId=A&dateFrom=2026-11-01&create=operation');
+  });
+
+  it('«Добавить» to another page does not carry the current query over', async () => {
+    const { fixture, el } = render();
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/operations?walletId=A');
+    (el.querySelector('[data-menu-trigger="add"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (el.querySelectorAll('#add-menu .menu-item')[1] as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(router.url).toBe('/operations/transfers?create=transfer');
+  });
+
   it('switches the theme from the header without reloading', () => {
     const { fixture, el } = render();
     (el.querySelector('[data-menu-trigger="theme"]') as HTMLButtonElement).click();

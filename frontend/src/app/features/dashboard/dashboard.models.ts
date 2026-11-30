@@ -86,44 +86,7 @@ export function buildComposition(funds: Pick<FreeFunds, 'actualAmount' | 'reserv
   return { kind: 'bar', freeShare: 100 - reservedShare, reservedShare };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// D07 / D08 — progress
-// ---------------------------------------------------------------------------------------------------------------
-
-/**
- * Whole percent `part / whole × 100`, rounded down, computed on scaled BigInts (no `number`). Null when `whole`
- * is zero, negative or invalid — the caller must not divide by a zero limit (02-dashboard.md D07).
- */
-export function percentOf(part: string, whole: string): string | null {
-  if (!isValidAmount(part) || !isValidAmount(whole) || !isPositive(whole)) {
-    return null;
-  }
-  const scale = Math.max(decimals(part), decimals(whole));
-  const partUnits = toUnits(part, scale);
-  const wholeUnits = toUnits(whole, scale);
-  return ((partUnits * 100n) / wholeUnits).toString();
-}
-
-/** Visual width (0…100) of a progress bar for an exact percentage string: clamped, the text keeps the real value. */
-export function progressWidth(percent: string | null): number {
-  if (percent === null) {
-    return 0;
-  }
-  const value = Number.parseInt(percent, 10);
-  return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
-}
-
-function decimals(amount: string): number {
-  return amount.trim().split('.')[1]?.length ?? 0;
-}
-
-function toUnits(amount: string, scale: number): bigint {
-  const trimmed = amount.trim();
-  const negative = trimmed.startsWith('-');
-  const [integerPart, decimalPart = ''] = (negative ? trimmed.slice(1) : trimmed).split('.');
-  const units = BigInt(integerPart + decimalPart.padEnd(scale, '0'));
-  return negative ? -units : units;
-}
+// D07 / D08 — progress percentages: `percentOf` / `meterWidth` from @shared/money/percent.
 
 // ---------------------------------------------------------------------------------------------------------------
 // D09 — recent operations

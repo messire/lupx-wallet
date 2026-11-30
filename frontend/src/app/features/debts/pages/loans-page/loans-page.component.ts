@@ -29,10 +29,9 @@ import {
   PaymentWalletOption,
   SCHEDULE_STATUS_LABELS,
   SCHEDULE_STATUS_TONES,
-  meterWidth,
   paymentStateLabel,
-  percentOf,
 } from '../../debts.models';
+import { meterWidth, percentOf } from '@shared/money/percent';
 import { CreditorCreateDialogComponent } from '../../components/creditor-create-dialog/creditor-create-dialog.component';
 import { LoanScheduleEditorComponent } from '../../components/loan-schedule-editor/loan-schedule-editor.component';
 import { ObligationFormComponent } from '../../components/obligation-form/obligation-form.component';

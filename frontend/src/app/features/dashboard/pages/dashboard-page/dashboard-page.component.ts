@@ -20,10 +20,9 @@ import {
   formatLongDate,
   isNegative,
   isPositive,
-  percentOf,
   plural,
-  progressWidth,
 } from '../../dashboard.models';
+import { meterWidth, percentOf } from '@shared/money/percent';
 
 /** Wallets shown in D06 before the "Все" link. */
 const WALLET_ROWS = 4;
@@ -152,7 +151,7 @@ export class DashboardComponent implements OnInit {
       isOverspent: isNegative(execution.totals.remaining),
       unbudgeted: withCode(execution.unbudgeted.actual),
       percent,
-      width: progressWidth(percent),
+      width: meterWidth(percent),
       categories: execution.categories.slice(0, BUDGET_CATEGORY_ROWS).map((category) => ({
         id: category.expenseCategoryId,
         name: category.name,
@@ -178,7 +177,7 @@ export class DashboardComponent implements OnInit {
         name: fund.name,
         text: `${this.money(fund.reserved)} из ${this.money(fund.targetAmount)}`,
         percent,
-        width: progressWidth(percent),
+        width: meterWidth(percent),
         deficit: isPositive(fund.deficit.amount) ? this.money(fund.deficit) : null,
       };
     }),

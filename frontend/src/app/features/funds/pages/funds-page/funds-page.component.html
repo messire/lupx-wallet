@@ -68,15 +68,10 @@
               </span>
               <span class="money">{{ percent(fund) }}%</span>
             </div>
+            @if (isGoalReached(fund)) {
+              <p class="fund-card__goal tone-positive">Цель достигнута</p>
+            }
             <dl class="detail-list detail-list--compact">
-              <dt>До цели</dt>
-              <dd class="money">
-                @if (isGoalReached(fund)) {
-                  <span class="tone-positive">Цель достигнута</span>
-                } @else {
-                  {{ money(remainingToGoal(fund)) }}
-                }
-              </dd>
               <dt>Дефицит обеспечения</dt>
               <dd class="money">
                 @if (hasDeficit(fund.deficit)) {
@@ -241,8 +236,8 @@
         <dd class="money">{{ money(fund.targetAmount) }}</dd>
         <dt>Зарезервировано</dt>
         <dd class="money">{{ money(fund.reserved) }} ({{ percent(fund) }}%)</dd>
-        <dt>До цели</dt>
-        <dd class="money">{{ isGoalReached(fund) ? 'Цель достигнута' : money(remainingToGoal(fund)) }}</dd>
+        <dt>Цель достигнута</dt>
+        <dd [class.tone-positive]="isGoalReached(fund)">{{ isGoalReached(fund) ? 'да' : 'нет' }}</dd>
         <dt>Дефицит обеспечения</dt>
         <dd class="money" [class.tone-negative]="hasDeficit(fund.deficit)">{{ hasDeficit(fund.deficit) ? money(fund.deficit) : 'нет' }}</dd>
         <dt>Связанное обязательство</dt>

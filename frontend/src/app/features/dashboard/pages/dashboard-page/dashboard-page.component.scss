@@ -1,4 +1,5 @@
 @use '../../dashboard-block';
+@use '../../../../shared/styles/touch';
 
 // Dashboard grid (docs/design/v2/05-responsive-and-interactions.md "Dashboard grid"): container queries on the
 // page width, not the viewport, so the layout follows the space the shell leaves.
@@ -263,6 +264,7 @@
 
 .segmented__item {
   min-height: 32px;
+  @include touch.touch-target;
   padding: 0 var(--lw-space-3);
   border: 1px solid var(--lw-border);
   border-radius: var(--lw-radius-sm);

@@ -120,7 +120,13 @@ export class ShellComponent {
 
   add(action: AddAction): void {
     this.closeMenus();
-    this.router.navigate([action.path], { queryParams: { create: action.create } });
+    // On the same page keep its query (applied filters live in the URL, 05 «Фильтры и периоды»):
+    // the page drops only `create` after opening the form, so the filters stay in the address.
+    const samePage = this.router.url.split(/[?#]/)[0] === action.path;
+    this.router.navigate([action.path], {
+      queryParams: { create: action.create },
+      queryParamsHandling: samePage ? 'merge' : undefined,
+    });
   }
 
   logout(): void {

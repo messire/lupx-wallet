@@ -1,4 +1,5 @@
 @use '../../../../shared/styles/v2-screen' as v2;
+@use '../../../../shared/styles/touch';
 
 @include v2.host;
 @include v2.header;
@@ -56,6 +57,7 @@
 
 .fund-card__link {
   min-height: 32px;
+  @include touch.touch-target;
   font-size: var(--lw-type-small);
 }
 
@@ -100,12 +102,28 @@
   border-top: 1px solid var(--lw-divider);
 }
 
+// Status tones (the page does not include v2.metrics, where they live for metric cards).
+.tone-negative {
+  color: var(--lw-negative);
+}
+
+.tone-positive {
+  color: var(--lw-positive);
+}
+
+.fund-card__goal {
+  margin: 0;
+  font-size: var(--lw-type-small);
+  font-weight: 500;
+}
+
 .fund-note {
   margin: 0 0 var(--lw-space-4);
 }
 
 .title-button {
   min-height: 32px;
+  @include touch.touch-target;
   padding: 0;
   border: 0;
   background: none;

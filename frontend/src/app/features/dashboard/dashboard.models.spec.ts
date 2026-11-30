@@ -3,9 +3,7 @@ import {
   buildRisks,
   formatDayMonth,
   formatLongDate,
-  percentOf,
   plural,
-  progressWidth,
   selectRecentOperations,
 } from './dashboard.models';
 import { forecastFixture, freeFundsFixture, operationFixture, upcomingFixture, usd } from './dashboard.testing';
@@ -33,30 +31,6 @@ describe('dashboard models', () => {
     it('is neutral for a zero balance and draws nothing for a negative balance', () => {
       expect(buildComposition(freeFundsFixture({ actualAmount: usd('0.00'), reservedAmount: usd('0'), freeAmount: usd('0') })).kind).toBe('zero');
       expect(buildComposition(freeFundsFixture({ actualAmount: usd('-5'), reservedAmount: usd('0'), freeAmount: usd('0') })).kind).toBe('negative');
-    });
-  });
-
-  describe('percentOf / progressWidth (D07, D08)', () => {
-    it('computes an exact whole percent without number arithmetic', () => {
-      expect(percentOf('2140.00', '4000')).toBe('53');
-      expect(percentOf('0.1', '0.3')).toBe('33');
-      expect(percentOf('99999999999999999999.99', '99999999999999999999.99')).toBe('100');
-    });
-
-    it('keeps the real value above 100 % while the bar is clamped', () => {
-      const percent = percentOf('4800', '4000');
-      expect(percent).toBe('120');
-      expect(progressWidth(percent)).toBe(100);
-    });
-
-    it('does not divide by a zero limit', () => {
-      expect(percentOf('150', '0')).toBeNull();
-      expect(percentOf('150', '0.00')).toBeNull();
-      expect(progressWidth(null)).toBe(0);
-    });
-
-    it('clamps a negative percentage to an empty bar', () => {
-      expect(progressWidth(percentOf('-10', '100'))).toBe(0);
     });
   });
 

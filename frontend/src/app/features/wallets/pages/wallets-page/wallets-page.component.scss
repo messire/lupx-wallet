@@ -1,3 +1,5 @@
+@use '../../../../shared/styles/touch';
+
 /* UI v2 Wallets (docs/design/v2/03 §3.1, 04, 05). Colours: --lw-* tokens only; a wallet's own
    validated #RRGGBB colour is user data and arrives as --wallet-accent (walletAccentColor()). */
 
@@ -93,6 +95,7 @@
 
 .summary__retry {
   min-height: 36px;
+  @include touch.touch-target;
   padding: 0 var(--lw-space-3);
   border: 1px solid var(--lw-control-border);
   border-radius: var(--lw-radius-sm);
@@ -125,6 +128,7 @@
 
 .list-tabs__tab {
   min-height: 40px;
+  @include touch.touch-target;
   padding: 0 var(--lw-space-4);
   border: 0;
   border-radius: calc(var(--lw-radius-sm) - 2px);

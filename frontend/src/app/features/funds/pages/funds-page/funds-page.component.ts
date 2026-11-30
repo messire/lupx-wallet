@@ -13,7 +13,7 @@ import { Currency } from '../../../../data-access/reference-data/reference-data-
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { Money, compareAmounts, formatMoney, isZeroAmount, ratioToPercent, subtractAmounts } from '@shared/money/money';
+import { Money, compareAmounts, formatMoney, isZeroAmount, ratioToPercent } from '@shared/money/money';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { AllocationFormComponent, AllocationWalletOption } from '../../components/allocation-form/allocation-form.component';
@@ -373,11 +373,6 @@ export class FundsComponent implements OnInit {
   /** The target is reached by the server's own progress ratio (≥ 1), not by a client-side comparison of totals. */
   isGoalReached(fund: Fund): boolean {
     return compareAmounts(fund.progress, '1') >= 0;
-  }
-
-  /** Left to the target: exact decimal `target − reserved` of the same fund (both server values, one currency). */
-  remainingToGoal(fund: Fund): Money {
-    return { amount: subtractAmounts(fund.targetAmount.amount, fund.reserved.amount), currencyId: fund.targetAmount.currencyId };
   }
 
   /** Router link of the debt/loan the fund is linked to (its detail opens on the obligations page). */

@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { NgTemplateOutlet } from '@angular/common';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { EMPTY, Observable, expand, forkJoin, reduce, take } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Loan } from '../../../../data-access/debts/debts-api.models';
@@ -121,8 +121,11 @@ export class PlanningComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
   private readonly debtsService = inject(DebtsApiService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   /** `?planId=` (drill-down from the forecast): the plan detail opens once the plan list has loaded. */
   private pendingPlanId: string | null = null;
+  /** The open plan detail came from `?planId=`: closing it drops the parameter (reload must not reopen it). */
+  private planIdInUrl = false;
 
   protected readonly weekdays = WEEKDAYS;
   protected readonly dayEventLimit = DAY_EVENT_LIMIT;
@@ -168,6 +171,8 @@ export class PlanningComponent implements OnInit {
   readonly view = signal<CalendarView>(prefersList() ? 'list' : 'month');
   readonly today = signal(todayIsoDate());
   readonly selectedDate = signal<string | null>(todayIsoDate());
+  /** Day that holds the grid's Tab stop after arrow-key moves (null — follow the selected day). */
+  readonly focusedDate = signal<string | null>(null);
 
   // loan schedule items — a separate source of the calendar (never PlannedTransactions)
   readonly loans = signal<Loan[]>([]);
@@ -303,6 +308,54 @@ export class PlanningComponent implements OnInit {
 
   selectDate(date: string): void {
     this.selectedDate.set(date);
+    this.focusedDate.set(date);
+  }
+
+  /**
+   * Roving tabindex of the month grid (WAI-ARIA grid pattern): one Tab stop — the focused day, else the selected day,
+   * else today, else the first day of the month; arrows move inside the grid.
+   */
+  readonly tabStopDate = computed(() => {
+    const days = this.weeks().flat();
+    const visible = (date: string | null) => (date && days.some((day) => day.date === date) ? date : null);
+    return (
+      visible(this.focusedDate()) ??
+      visible(this.selectedDate()) ??
+      visible(this.today()) ??
+      days.find((day) => day.inMonth)?.date ??
+      null
+    );
+  });
+
+  /** ←/→ — a day, ↑/↓ — a week, Home/End — the start/end of the week; Enter/Space select the day (native button). */
+  onGridKeydown(event: KeyboardEvent): void {
+    const days = this.weeks().flat();
+    const current = days.findIndex((day) => day.date === this.tabStopDate());
+    if (current < 0) {
+      return;
+    }
+    const weekStart = current - (current % 7);
+    const targets: Record<string, number> = {
+      ArrowLeft: current - 1,
+      ArrowRight: current + 1,
+      ArrowUp: current - 7,
+      ArrowDown: current + 7,
+      Home: weekStart,
+      End: weekStart + 6,
+    };
+    const target = targets[event.key];
+    if (target === undefined) {
+      return;
+    }
+    event.preventDefault();
+    const day = days[target];
+    if (!day) {
+      return;
+    }
+    this.focusedDate.set(day.date);
+    const grid = event.currentTarget as HTMLElement;
+    // The tabindex changes on the next render; focus the button now so the move is immediate.
+    grid.querySelector<HTMLButtonElement>(`[data-date="${day.date}"]`)?.focus();
   }
 
   /**
@@ -380,6 +433,7 @@ export class PlanningComponent implements OnInit {
     this.month.set(month);
     // The selected day follows the month: today in the current month, otherwise nothing until the user picks a day.
     this.selectedDate.set(this.today().startsWith(month) ? this.today() : null);
+    this.focusedDate.set(null);
     this.loadOccurrences();
   }
 
@@ -689,7 +743,9 @@ export class PlanningComponent implements OnInit {
     const plan = this.plans().find((candidate) => candidate.id === id);
     if (plan) {
       this.openPlanDetail(plan);
+      this.planIdInUrl = true;
     } else {
+      this.clearPlanIdParam();
       this.activeTab.set('plans');
       this.actionError.set('План из ссылки не найден в загруженном списке — возможно, он удалён или находится на следующей странице.');
     }
@@ -704,6 +760,20 @@ export class PlanningComponent implements OnInit {
   closePlanDetail(): void {
     this.detailPlan.set(null);
     this.detailOccurrences.set([]);
+    if (this.planIdInUrl) {
+      this.planIdInUrl = false;
+      this.clearPlanIdParam();
+    }
+  }
+
+  /** Drops `?planId=` without a new history entry (as debts/loans/funds do with their link parameters). */
+  private clearPlanIdParam(): void {
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { planId: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   loadPlanDetail(): void {

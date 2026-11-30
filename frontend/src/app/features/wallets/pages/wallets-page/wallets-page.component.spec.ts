@@ -76,7 +76,11 @@ describe('WalletsComponent', () => {
 
   afterEach(() => {
     // The free-funds summary is re-read after every mutation; its own behaviour is covered in wallets-page.v2.spec.ts.
-    httpMock.match((req) => req.url === `${environment.apiBaseUrl}/reporting/free-funds`).forEach((req) => req.flush(freeFunds));
+    // Superseded (cancelled) requests are only drained: only the latest one is answered.
+    httpMock
+      .match((req) => req.url === `${environment.apiBaseUrl}/reporting/free-funds`)
+      .filter((req) => !req.cancelled)
+      .forEach((req) => req.flush(freeFunds));
     httpMock.verify();
   });
 
@@ -126,8 +130,12 @@ describe('WalletsComponent', () => {
   });
 
   it('does not offer archiving for an already archived wallet', () => {
-    const fixture = createComponent([primaryWallet, archivedWallet]);
+    const fixture = createComponent([primaryWallet]);
     const component = fixture.componentInstance;
+    component.selectTab('archived');
+    httpMock
+      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`)
+      .flush({ data: [primaryWallet, archivedWallet], pagination: { nextCursor: null, hasMore: false } });
 
     // The card's actions live inside its "···" menu popover, only rendered while open.
     component.toggleWalletMenu(archivedWallet.id);

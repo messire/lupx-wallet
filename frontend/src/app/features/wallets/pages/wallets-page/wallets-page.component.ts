@@ -1,7 +1,7 @@
 import { Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
-import { finalize } from 'rxjs';
+import { finalize, Subscription } from 'rxjs';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
@@ -31,7 +31,6 @@ import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
-import { CardComponent } from '@shared/ui/card/card.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
@@ -91,7 +90,6 @@ interface FreeFundsState {
     FieldControlDirective,
     CheckboxComponent,
     BadgeComponent,
-    CardComponent,
     DialogComponent,
     EmptyStateComponent,
     LoadingStateComponent,
@@ -124,6 +122,8 @@ export class WalletsComponent implements OnInit {
   protected readonly formatMoney = formatMoney;
 
   readonly wallets = signal<Wallet[]>([]);
+  private walletsRequest?: Subscription;
+  private freeFundsRequest?: Subscription;
   readonly isLoading = signal(false);
   readonly loadError = signal<string | null>(null);
 
@@ -135,7 +135,9 @@ export class WalletsComponent implements OnInit {
    * displayOrder); «Архивные» — the archived wallets of the `includeArchived` list.
    */
   readonly visibleWallets = computed(() =>
-    this.showArchived() ? this.wallets().filter((wallet) => wallet.isArchived) : orderWallets(this.wallets()),
+    this.showArchived()
+      ? this.wallets().filter((wallet) => wallet.isArchived)
+      : orderWallets(this.wallets().filter((wallet) => !wallet.isArchived)),
   );
 
   /** Summary and per-wallet reserve/free funds — independent of the wallet list's own state. */
@@ -298,7 +300,10 @@ export class WalletsComponent implements OnInit {
     // limit: 100 for parity with OperationsComponent.loadWallets() — the grid has no
     // "load more"/paging of its own yet (known gap, see docs/PROGRESS.md), this only
     // raises how many wallets fit on the one page it does show.
-    this.walletsService.list({ includeArchived: this.showArchived(), limit: 100 }).subscribe({
+    // A newer request (tab switch, mutation) supersedes the previous one: a late response of the
+    // other tab must not replace the list.
+    this.walletsRequest?.unsubscribe();
+    this.walletsRequest = this.walletsService.list({ includeArchived: this.showArchived(), limit: 100 }).subscribe({
       next: (page) => {
         this.wallets.set(page.data);
         this.isLoading.set(false);
@@ -324,7 +329,9 @@ export class WalletsComponent implements OnInit {
 
   loadFreeFunds(): void {
     this.freeFunds.update((state) => ({ ...state, status: state.data ? state.status : 'loading', error: null }));
-    this.reportingService.getFreeFunds().subscribe({
+    // Only the latest request counts: a late response of an earlier mutation would show stale reserves.
+    this.freeFundsRequest?.unsubscribe();
+    this.freeFundsRequest = this.reportingService.getFreeFunds().subscribe({
       next: (data) => this.freeFunds.set({ status: 'success', data, error: null }),
       error: (error: unknown) => {
         if (error instanceof HttpErrorResponse && error.status === 404) {

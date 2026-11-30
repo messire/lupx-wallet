@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ActivatedRoute, IsActiveMatchOptions, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { map } from 'rxjs';
 
 /** One tab of a navigation section (route `data.tabs`). */
@@ -29,7 +29,7 @@ export interface SectionTab {
               class="section-tabs__tab"
               [routerLink]="tab.path ? tab.path : './'"
               routerLinkActive="is-active"
-              [routerLinkActiveOptions]="{ exact: tab.path === '' }"
+              [routerLinkActiveOptions]="tab.path ? subsetMatch : exactPathMatch"
               ariaCurrentWhenActive="page"
               >{{ tab.label }}</a
             >
@@ -44,6 +44,25 @@ export interface SectionTab {
 })
 export class SectionLayoutComponent {
   private readonly route = inject(ActivatedRoute);
+
+  /**
+   * Query params, matrix params and fragment never decide the active tab: pages keep their
+   * applied filters / deep links in the query (`/operations?walletId=…`, `/planning?planId=…`),
+   * and `{ exact: true }` would also require an exact query match (no tab would be active).
+   */
+  readonly exactPathMatch: IsActiveMatchOptions = {
+    paths: 'exact',
+    queryParams: 'ignored',
+    matrixParams: 'ignored',
+    fragment: 'ignored',
+  };
+
+  readonly subsetMatch: IsActiveMatchOptions = {
+    paths: 'subset',
+    queryParams: 'ignored',
+    matrixParams: 'ignored',
+    fragment: 'ignored',
+  };
 
   readonly tabs = toSignal(this.route.data.pipe(map((data) => (data['tabs'] as SectionTab[] | undefined) ?? [])), {
     initialValue: [] as SectionTab[],

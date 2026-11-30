@@ -56,17 +56,19 @@ describe('FundsComponent', () => {
     restoreDialog();
   });
 
-  it('shows the amount left to the target and the coverage deficit separately', () => {
+  it('shows target, reserve, server progress and the coverage deficit — no client-computed «До цели»', () => {
     const fixture = setup();
     httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([fund({ deficit: money('50') })]));
     fixture.detectChanges();
 
     const component = fixture.componentInstance;
     const current = component.funds()[0];
-    expect(component.remainingToGoal(current).amount).toBe('749.50');
     expect(component.isGoalReached(current)).toBe(false);
     const text: string = fixture.nativeElement.querySelector('.fund-card').textContent;
-    expect(text).toContain('До цели');
+    // «До цели» (target − reserved) is a financial figure the API does not return — not computed on the client.
+    expect(text).not.toContain('До цели');
+    expect(text).not.toContain('749.50');
+    expect(text).not.toContain('Цель достигнута');
     expect(text).toContain('Дефицит обеспечения');
     expect(text).toContain('25%');
   });

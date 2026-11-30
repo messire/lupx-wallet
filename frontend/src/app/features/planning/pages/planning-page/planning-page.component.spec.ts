@@ -141,6 +141,36 @@ describe('PlanningComponent calendar', () => {
     expect(component.selectedDate()).toBe(day('05'));
     expect(fixture.nativeElement.querySelector('.day-panel').textContent).toContain('Действия');
   });
+
+  it('the month grid has one Tab stop and moves it with the arrow keys', () => {
+    const fixture = TestBed.createComponent(PlanningComponent);
+    const component = fixture.componentInstance;
+    component.setView('month');
+    fixture.detectChanges();
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [occurrence] });
+    httpMock.expectOne((req) => req.url === `${api}/loans`).flush(page([]));
+    component.selectDate(day('05'));
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const tabStops = () => Array.from(el.querySelectorAll<HTMLButtonElement>('button.day[tabindex="0"]'));
+    expect(tabStops().map((button) => button.dataset['date'])).toEqual([day('05')]);
+
+    const grid = el.querySelector<HTMLElement>('[role="grid"]')!;
+    tabStops()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+    expect(tabStops().map((button) => button.dataset['date'])).toEqual([day('06')]);
+    expect(document.activeElement?.getAttribute('data-date')).toBe(day('06'));
+
+    grid.querySelector<HTMLButtonElement>(`[data-date="${day('06')}"]`)!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+    );
+    fixture.detectChanges();
+    expect(tabStops().map((button) => button.dataset['date'])).toEqual([day('13')]);
+    // Moving focus does not change the selected day; Enter/Space (a click) does.
+    expect(component.selectedDate()).toBe(day('05'));
+  });
 });
 
 describe('PlanningComponent ?planId= drill-down', () => {
@@ -195,5 +225,18 @@ describe('PlanningComponent ?planId= drill-down', () => {
     const fixture = await open('p-missing', [plan]);
     expect(fixture.componentInstance.detailPlan()).toBeNull();
     expect(fixture.componentInstance.actionError()).toContain('не найден');
+    await fixture.whenStable();
+    // The broken link is dropped, so a reload does not show the same error again.
+    expect(TestBed.inject(Router).url).toBe('/');
+  });
+
+  it('keeps ?planId= while the detail is open and drops it when the detail closes', async () => {
+    const fixture = await open('p-1', [plan]);
+    const router = TestBed.inject(Router);
+    expect(router.url).toBe('/?planId=p-1');
+
+    fixture.componentInstance.closePlanDetail();
+    await fixture.whenStable();
+    expect(router.url).toBe('/');
   });
 });

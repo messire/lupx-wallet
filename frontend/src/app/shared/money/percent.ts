@@ -1,10 +1,14 @@
-import { isPositiveAmount, isValidAmount } from '@shared/money/money';
+import { isPositiveAmount, isValidAmount } from './money';
 
-/** Screen-state helpers of the Budgeting feature — display only, every amount comes from BudgetExecution. */
+/**
+ * Display percentages of progress bars (budgets, repayments, the Dashboard) — the single implementation shared by the
+ * features (they must not import each other, `npm run check:boundaries`). Every amount comes from the server; this
+ * only turns two server amounts into a whole percentage for a bar and its label.
+ */
 
 /**
  * Whole percent `part / whole × 100` rounded down, on scaled BigInts (never `number`). Null when `whole` is zero,
- * negative or invalid: a zero limit has no meaningful percentage (03 §3.3 — no fake limit, no division by zero).
+ * negative or invalid: a zero limit / original amount has no meaningful percentage (no division by zero).
  */
 export function percentOf(part: string, whole: string): string | null {
   if (!isValidAmount(part) || !isValidAmount(whole) || !isPositiveAmount(whole)) {

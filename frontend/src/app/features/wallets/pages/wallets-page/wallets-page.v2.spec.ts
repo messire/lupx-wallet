@@ -164,6 +164,36 @@ describe('WalletsComponent — UI v2', () => {
     expect(cards(fixture).map((card) => card.querySelector('.wallet-card__name')?.textContent?.trim())).toEqual(['Старый']);
   });
 
+  it('a quick «Архивные» → «Активные» switch ignores the superseded archived response', () => {
+    const fixture = create();
+    fixture.componentInstance.selectTab('archived');
+    const archivedReq = httpMock.expectOne((r) => r.url === `${api}/wallets`);
+    fixture.componentInstance.selectTab('active');
+    const activeReq = httpMock.expectOne((r) => r.url === `${api}/wallets`);
+
+    expect(archivedReq.cancelled).toBe(true);
+    activeReq.flush(page([second, base]));
+    fixture.detectChanges();
+    expect(cards(fixture).map((card) => card.querySelector('.wallet-card__name')?.textContent?.trim())).toEqual(['Основной', 'Наличные']);
+  });
+
+  it('«Активные» never shows archived wallets, whatever the server returned', () => {
+    const fixture = create({ wallets: [second, base, archived] });
+    expect(cards(fixture).map((card) => card.querySelector('.wallet-card__name')?.textContent?.trim())).toEqual(['Основной', 'Наличные']);
+  });
+
+  it('only the latest free-funds request updates the summary', () => {
+    const fixture = create();
+    fixture.componentInstance.loadFreeFunds();
+    const first = httpMock.expectOne(`${api}/reporting/free-funds`);
+    fixture.componentInstance.loadFreeFunds();
+    const latest = httpMock.expectOne(`${api}/reporting/free-funds`);
+
+    expect(first.cancelled).toBe(true);
+    latest.flush({ ...funds, reservedAmount: usd('55.00') });
+    expect(fixture.componentInstance.freeFunds().data?.reservedAmount.amount).toBe('55.00');
+  });
+
   it('the card menu offers prefilled quick actions for an active wallet', () => {
     const fixture = create();
     fixture.componentInstance.toggleWalletMenu('w-2');

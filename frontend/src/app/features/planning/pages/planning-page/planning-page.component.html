@@ -108,7 +108,12 @@
               <span>{{ weekday }}</span>
             }
           </div>
-          <div class="month__grid" role="grid" [attr.aria-label]="formatMonthLabel(month())">
+          <div
+            class="month__grid"
+            role="grid"
+            [attr.aria-label]="formatMonthLabel(month())"
+            (keydown)="onGridKeydown($event)"
+          >
             @for (week of weeks(); track week[0].date) {
               <div class="month__week" role="row">
                 @for (day of week; track day.date) {
@@ -116,6 +121,8 @@
                     <button
                       type="button"
                       class="day"
+                      [attr.data-date]="day.date"
+                      [attr.tabindex]="day.date === tabStopDate() ? 0 : -1"
                       [class.is-today]="day.isToday"
                       [class.is-selected]="selectedDate() === day.date"
                       [attr.aria-pressed]="selectedDate() === day.date"

@@ -1,4 +1,5 @@
 @use '../../../../shared/styles/v2-screen' as v2;
+@use '../../../../shared/styles/touch';
 
 @include v2.host;
 @include v2.header;
@@ -350,6 +351,7 @@
   text-underline-offset: 3px;
   cursor: pointer;
   min-height: 32px;
+  @include touch.touch-target(inline-flex);
 
   &:hover {
     color: var(--lw-accent-hover);

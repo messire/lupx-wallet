@@ -83,6 +83,14 @@ describe('TransfersComponent — URL state and prefill', () => {
     expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { create: null, sourceWalletId: null } }));
   });
 
+  it('prefills the source with the applied wallet filter, not an unapplied draft', () => {
+    const { fixture } = create({ walletId: 'w-1' });
+    fixture.componentInstance.filterForm.patchValue({ walletId: 'w-2' });
+    fixture.componentInstance.openCreateForm();
+
+    expect(fixture.componentInstance.presetSourceWalletId()).toBe('w-1');
+  });
+
   it('marks the first row of each date for the mobile grouping', () => {
     const { fixture } = create({}, [transfer('a', '2026-09-01'), transfer('b', '2026-09-03'), transfer('c', '2026-09-03')]);
     const rows = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr'));

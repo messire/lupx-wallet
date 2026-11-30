@@ -24,7 +24,7 @@ import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
-import { meterWidth, percentOf } from '../../budgeting.models';
+import { meterWidth, percentOf } from '@shared/money/percent';
 
 type BudgetsTab = 'budget' | 'categories';
 

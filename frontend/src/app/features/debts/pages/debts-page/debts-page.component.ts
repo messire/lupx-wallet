@@ -23,10 +23,9 @@ import {
   OBLIGATION_STATUS_TONES,
   ObligationFormValue,
   PaymentWalletOption,
-  meterWidth,
   paymentStateLabel,
-  percentOf,
 } from '../../debts.models';
+import { meterWidth, percentOf } from '@shared/money/percent';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { CreditorCreateDialogComponent } from '../../components/creditor-create-dialog/creditor-create-dialog.component';
 import { ObligationFormComponent } from '../../components/obligation-form/obligation-form.component';

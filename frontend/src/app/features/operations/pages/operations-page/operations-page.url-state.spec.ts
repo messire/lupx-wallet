@@ -163,6 +163,32 @@ describe('OperationsComponent — URL state and prefill', () => {
     expect(fixture.componentInstance.presetWalletId()).toBe('wallet-1');
   });
 
+  it('prefills a new operation with the applied wallet, not an unapplied draft of the filter', () => {
+    setup({ walletId: 'wallet-1' });
+    const { fixture } = create();
+    const component = fixture.componentInstance;
+
+    component.filterForm.patchValue({ walletId: 'wallet-2' });
+    component.openCreateForm();
+
+    expect(component.presetWalletId()).toBe('wallet-1');
+  });
+
+  it('«Загрузить ещё» continues the applied filters, not an unapplied draft', () => {
+    setup({ walletId: 'wallet-1' });
+    const { fixture } = create();
+    const component = fixture.componentInstance;
+    component.nextCursor.set('cursor-2');
+
+    component.filterForm.patchValue({ walletId: 'wallet-2' });
+    component.loadMore();
+
+    const next = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`);
+    expect(next.request.params.get('walletId')).toBe('wallet-1');
+    expect(next.request.params.get('cursor')).toBe('cursor-2');
+    next.flush({ data: [], ...emptyPage });
+  });
+
   it('marks the first row of each date so the mobile list can group rows by date', () => {
     setup({});
     const { fixture } = create([operation('a', '2026-09-01'), operation('b', '2026-09-01'), operation('c', '2026-09-02')]);

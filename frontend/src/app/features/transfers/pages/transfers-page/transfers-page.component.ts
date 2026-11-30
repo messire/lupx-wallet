@@ -112,6 +112,8 @@ export class TransfersComponent implements OnInit {
   readonly filtersExpanded = signal(false);
   /** Source wallet of the create form: the wallet the page was opened from, or the applied filter. */
   readonly presetSourceWalletId = signal<string | null>(null);
+  /** Wallet filter of the last applied load (the form may hold an unapplied draft). */
+  private readonly appliedWalletId = signal<string | null>(null);
 
   /** Ids of rows that start a new date — the mobile list groups rows by date under a date heading. */
   readonly dateGroupStarts = computed(() => {
@@ -173,6 +175,7 @@ export class TransfersComponent implements OnInit {
     this.loadError.set(null);
 
     const filters = this.filterForm.getRawValue();
+    this.appliedWalletId.set(filters.walletId || null);
     this.hasActiveFilters.set(!!filters.walletId);
     this.transfersService.list({ walletId: filters.walletId || undefined }).subscribe({
       next: (page) => {
@@ -220,8 +223,8 @@ export class TransfersComponent implements OnInit {
     }
 
     this.isLoading.set(true);
-    const filters = this.filterForm.getRawValue();
-    this.transfersService.list({ walletId: filters.walletId || undefined, cursor }).subscribe({
+    // The next page continues the applied filter, not an unapplied draft of the filter form.
+    this.transfersService.list({ walletId: this.appliedWalletId() ?? undefined, cursor }).subscribe({
       next: (page) => {
         const result = appendPage(this.transfers(), page);
         this.transfers.set(result.items);
@@ -237,7 +240,7 @@ export class TransfersComponent implements OnInit {
   }
 
   openCreateForm(sourceWalletId: string | null = null): void {
-    this.presetSourceWalletId.set(sourceWalletId ?? (this.hasActiveFilters() ? this.filterForm.getRawValue().walletId || null : null));
+    this.presetSourceWalletId.set(sourceWalletId ?? this.appliedWalletId());
     this.submitError.set(null);
     this.isFormOpen.set(true);
   }

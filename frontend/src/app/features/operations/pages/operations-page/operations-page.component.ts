@@ -139,6 +139,8 @@ export class OperationsComponent implements OnInit {
   readonly hasActiveFilters = signal(false);
   /** Number of filters of the last applied load — the mobile «Фильтры · N» toggle. */
   readonly activeFilterCount = signal(0);
+  /** Filters of the last applied load (the list shows them; the form may hold an unapplied draft). */
+  private readonly appliedFilters = signal({ walletId: '', operationTypeId: '', dateFrom: '', dateTo: '' });
   /** Mobile only: the filter panel is collapsed behind a toggle (05 «Фильтры и периоды»); desktop always shows it. */
   readonly filtersExpanded = signal(false);
 
@@ -252,6 +254,7 @@ export class OperationsComponent implements OnInit {
     this.loadError.set(null);
 
     const filters = this.filterForm.getRawValue();
+    this.appliedFilters.set(filters);
     const count = [filters.walletId, filters.operationTypeId, filters.dateFrom, filters.dateTo].filter(Boolean).length;
     this.hasActiveFilters.set(count > 0);
     this.activeFilterCount.set(count);
@@ -312,7 +315,7 @@ export class OperationsComponent implements OnInit {
 
   /** The wallet of the applied filter — the default wallet of a new operation or stated balance. */
   private filteredWalletId(): string | null {
-    return this.hasActiveFilters() ? this.filterForm.getRawValue().walletId || null : null;
+    return this.appliedFilters().walletId || null;
   }
 
   loadMore(): void {
@@ -322,7 +325,8 @@ export class OperationsComponent implements OnInit {
     }
 
     this.isLoading.set(true);
-    const filters = this.filterForm.getRawValue();
+    // The next page continues the applied filters, not an unapplied draft of the filter form.
+    const filters = this.appliedFilters();
     this.operationsService
       .list({
         walletId: filters.walletId || undefined,

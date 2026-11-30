@@ -141,6 +141,7 @@ public static class FundsEndpointsExtensions
         Money(dto.TargetAmount, dto.CurrencyId),
         Money(dto.ReservedAmount, dto.CurrencyId),
         Format(dto.Progress),
+        Money(dto.RemainingAmount, dto.CurrencyId),
         Money(dto.DeficitAmount, dto.CurrencyId),
         dto.LinkedDebtId,
         dto.LinkedLoanId,

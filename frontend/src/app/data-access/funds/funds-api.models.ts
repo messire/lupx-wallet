@@ -22,6 +22,8 @@ export interface Fund {
   reserved: Money;
   /** reserved / targetAmount as an unrounded decimal string; 1 or more — the target is reached. */
   progress: string;
+  /** Left to the target, max(targetAmount − reserved, 0), computed by the backend. */
+  remaining: Money;
   /** Sum of the allocations' coverage deficits (0 for a closed fund). */
   deficit: Money;
   linkedDebtId?: string | null;

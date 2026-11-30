@@ -18,6 +18,7 @@ function fund(overrides: Partial<Fund>): Fund {
     targetAmount: money('1000.00'),
     reserved: money('250.50'),
     progress: '0.2505',
+    remaining: money('749.50'),
     deficit: money('0'),
     linkedDebtId: null,
     linkedLoanId: null,
@@ -56,17 +57,18 @@ describe('FundsComponent', () => {
     restoreDialog();
   });
 
-  it('shows target, reserve, server progress and the coverage deficit — no client-computed «До цели»', () => {
+  it('shows target, reserve, server progress, the server «До цели» and the coverage deficit', () => {
     const fixture = setup();
-    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([fund({ deficit: money('50') })]));
+    // remaining differs from target − reserved on purpose: the card must show the server value, not compute it.
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([fund({ deficit: money('50'), remaining: money('700.00') })]));
     fixture.detectChanges();
 
     const component = fixture.componentInstance;
     const current = component.funds()[0];
     expect(component.isGoalReached(current)).toBe(false);
     const text: string = fixture.nativeElement.querySelector('.fund-card').textContent;
-    // «До цели» (target − reserved) is a financial figure the API does not return — not computed on the client.
-    expect(text).not.toContain('До цели');
+    expect(text).toContain('До цели');
+    expect(text).toContain('700');
     expect(text).not.toContain('749.50');
     expect(text).not.toContain('Цель достигнута');
     expect(text).toContain('Дефицит обеспечения');

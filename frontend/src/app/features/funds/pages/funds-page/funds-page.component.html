@@ -70,6 +70,8 @@
             </div>
             @if (isGoalReached(fund)) {
               <p class="fund-card__goal tone-positive">Цель достигнута</p>
+            } @else {
+              <p class="fund-card__goal metadata">До цели <span class="money">{{ money(fund.remaining) }}</span></p>
             }
             <dl class="detail-list detail-list--compact">
               <dt>Дефицит обеспечения</dt>
@@ -236,6 +238,8 @@
         <dd class="money">{{ money(fund.targetAmount) }}</dd>
         <dt>Зарезервировано</dt>
         <dd class="money">{{ money(fund.reserved) }} ({{ percent(fund) }}%)</dd>
+        <dt>До цели</dt>
+        <dd class="money">{{ money(fund.remaining) }}</dd>
         <dt>Цель достигнута</dt>
         <dd [class.tone-positive]="isGoalReached(fund)">{{ isGoalReached(fund) ? 'да' : 'нет' }}</dd>
         <dt>Дефицит обеспечения</dt>

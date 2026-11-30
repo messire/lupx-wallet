@@ -3471,7 +3471,7 @@ components:
     Fund:
       type: object
       required:
-        [id, name, currencyId, targetAmount, reserved, progress, deficit, status,
+        [id, name, currencyId, targetAmount, reserved, progress, remaining, deficit, status,
          hasAllocationHistory, allocations, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid, readOnly: true }
@@ -3486,6 +3486,9 @@ components:
           format: decimal
           description: reserved / targetAmount, без округления (ADR-0005); 1 и больше — цель достигнута.
           example: "0.5"
+        remaining:
+          $ref: "#/components/schemas/Money"
+          description: Сколько осталось до цели, max(targetAmount − reserved, 0); 0, когда цель достигнута.
         deficit:
           $ref: "#/components/schemas/Money"
           description: Сумма дефицитов обеспечения по аллокациям фонда (0 у закрытого фонда).

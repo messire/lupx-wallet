@@ -46,7 +46,7 @@ describe('TransfersComponent — URL state and prefill', () => {
     const walletParam = list.request.params.get('walletId');
     list.flush({ data: transfers, ...emptyPage });
     fixture.detectChanges();
-    return { fixture, navigate, walletParam };
+    return { fixture, navigate, walletParam, params };
   }
 
   // Restored after all tests: TestBed tears the component (and its open <dialog>) down after each test.
@@ -64,6 +64,29 @@ describe('TransfersComponent — URL state and prefill', () => {
     const { walletParam, fixture } = create({ walletId: 'w-1' });
     expect(walletParam).toBe('w-1');
     expect(fixture.componentInstance.hasActiveFilters()).toBe(true);
+  });
+
+  it('re-applies the wallet filter when the URL changes on the same page (sidebar link without parameters)', () => {
+    const { fixture, params } = create({ walletId: 'w-1' });
+
+    params.next(convertToParamMap({}));
+
+    const reload = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/transfers`);
+    expect(reload.request.params.get('walletId')).toBeNull();
+    reload.flush({ data: [], ...emptyPage });
+    expect(fixture.componentInstance.filterForm.getRawValue().walletId).toBe('');
+    expect(fixture.componentInstance.hasActiveFilters()).toBe(false);
+  });
+
+  it('does not reload when the URL only echoes the filter just applied', () => {
+    const { fixture, params } = create({});
+    fixture.componentInstance.filterForm.patchValue({ walletId: 'w-2' });
+    fixture.componentInstance.applyFilters();
+    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/transfers`).flush({ data: [], ...emptyPage });
+
+    params.next(convertToParamMap({ walletId: 'w-2' }));
+
+    httpMock.expectNone((r) => r.url === `${environment.apiBaseUrl}/transfers`);
   });
 
   it('writes the applied wallet filter into the URL', () => {

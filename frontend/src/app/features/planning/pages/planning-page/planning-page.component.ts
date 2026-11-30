@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { EMPTY, Observable, expand, forkJoin, reduce, take } from 'rxjs';
+import { EMPTY, Observable, Subscription, expand, forkJoin, reduce, take } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Loan } from '../../../../data-access/debts/debts-api.models';
 import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
@@ -183,6 +183,8 @@ export class PlanningComponent implements OnInit {
   readonly detailOccurrences = signal<PlannedOccurrence[]>([]);
   readonly detailLoading = signal(false);
   readonly detailError = signal<string | null>(null);
+  /** The in-flight detail request: opening another plan or closing the detail cancels it. */
+  private detailRequest?: Subscription;
 
   // plans
   readonly plans = signal<PlannedTransaction[]>([]);
@@ -753,11 +755,17 @@ export class PlanningComponent implements OnInit {
 
   /** Plan detail: rule, upcoming occurrences and the execution history in a ±365-day window (API limit 731 days). */
   openPlanDetail(plan: PlannedTransaction): void {
+    if (this.detailPlan()?.id !== plan.id) {
+      // Another plan's occurrences must not show while this plan's ones load.
+      this.detailOccurrences.set([]);
+    }
     this.detailPlan.set(plan);
     this.loadPlanDetail();
   }
 
   closePlanDetail(): void {
+    this.detailRequest?.unsubscribe();
+    this.detailLoading.set(false);
     this.detailPlan.set(null);
     this.detailOccurrences.set([]);
     if (this.planIdInUrl) {
@@ -784,12 +792,22 @@ export class PlanningComponent implements OnInit {
     const today = this.today();
     this.detailLoading.set(true);
     this.detailError.set(null);
-    this.planningService.listOccurrences({ from: addDays(today, -365), to: addDays(today, 365), plannedTransactionId: plan.id }).subscribe({
+    this.detailRequest?.unsubscribe();
+    // A late response of a previously opened plan must not overwrite the detail shown now (also covered when
+    // the detail was replaced without closePlanDetail, e.g. the «Наступления» action).
+    const isCurrent = (): boolean => this.detailPlan()?.id === plan.id;
+    this.detailRequest = this.planningService.listOccurrences({ from: addDays(today, -365), to: addDays(today, 365), plannedTransactionId: plan.id }).subscribe({
       next: (list) => {
+        if (!isCurrent()) {
+          return;
+        }
         this.detailOccurrences.set([...list.data].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)));
         this.detailLoading.set(false);
       },
       error: (error: unknown) => {
+        if (!isCurrent()) {
+          return;
+        }
         this.detailError.set(extractErrorMessage(error, 'Не удалось загрузить наступления плана.'));
         this.detailLoading.set(false);
       },

@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription } from 'rxjs';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { appendPage } from '@shared/pagination/cursor-page';
@@ -141,6 +142,10 @@ export class OperationsComponent implements OnInit {
   readonly activeFilterCount = signal(0);
   /** Filters of the last applied load (the list shows them; the form may hold an unapplied draft). */
   private readonly appliedFilters = signal({ walletId: '', operationTypeId: '', dateFrom: '', dateTo: '' });
+  /** The first URL emission always loads, even with no filters in it. */
+  private filtersInitialized = false;
+  /** The in-flight list request: a newer filter load cancels it, so a late response can't overwrite the list. */
+  private operationsRequest?: Subscription;
   /** Mobile only: the filter panel is collapsed behind a toggle (05 «Фильтры и периоды»); desktop always shows it. */
   readonly filtersExpanded = signal(false);
 
@@ -188,18 +193,31 @@ export class OperationsComponent implements OnInit {
   );
 
   ngOnInit(): void {
-    // Applied filters come from the URL (a wallet's «Все операции» link, reload, bookmark).
-    const initial = this.route.snapshot.queryParamMap;
-    this.filterForm.reset({
-      walletId: initial.get('walletId') ?? '',
-      operationTypeId: initial.get('operationTypeId') ?? '',
-      dateFrom: initial.get('dateFrom') ?? '',
-      dateTo: initial.get('dateTo') ?? '',
-    });
-
+    // Applied filters come from the URL (a wallet's «Все операции» link, reload, bookmark). The route is
+    // reused while the user stays on /operations, so a later URL change (the sidebar «Операции» link
+    // without parameters, browser back) re-applies the filters from it, not only the first visit.
     // Global «Добавить» (shell header, docs/design/v2/01 «Сквозные сценарии») and a wallet's quick
     // actions open a form here via `?create=` (`&kind=` picks the segment of the operation form).
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const urlFilters = {
+        walletId: params.get('walletId') ?? '',
+        operationTypeId: params.get('operationTypeId') ?? '',
+        dateFrom: params.get('dateFrom') ?? '',
+        dateTo: params.get('dateTo') ?? '',
+      };
+      const applied = this.appliedFilters();
+      const changed =
+        !this.filtersInitialized ||
+        urlFilters.walletId !== applied.walletId ||
+        urlFilters.operationTypeId !== applied.operationTypeId ||
+        urlFilters.dateFrom !== applied.dateFrom ||
+        urlFilters.dateTo !== applied.dateTo;
+      if (changed) {
+        this.filtersInitialized = true;
+        this.filterForm.reset(urlFilters);
+        this.loadOperations();
+      }
+
       const intent = params.get('create');
       if (intent === 'operation') {
         this.openCreateForm(parseOperationKind(params.get('kind')), params.get('walletId'));
@@ -219,7 +237,6 @@ export class OperationsComponent implements OnInit {
     this.loadCurrencies();
     this.loadOperationTypes();
     this.loadBehaviorKinds();
-    this.loadOperations();
   }
 
   loadWallets(): void {
@@ -258,7 +275,8 @@ export class OperationsComponent implements OnInit {
     const count = [filters.walletId, filters.operationTypeId, filters.dateFrom, filters.dateTo].filter(Boolean).length;
     this.hasActiveFilters.set(count > 0);
     this.activeFilterCount.set(count);
-    this.operationsService
+    this.operationsRequest?.unsubscribe();
+    this.operationsRequest = this.operationsService
       .list({
         walletId: filters.walletId || undefined,
         operationTypeId: filters.operationTypeId || undefined,

@@ -36,6 +36,10 @@ export class PlanningApiService {
     return this.http.get<PlannedTransactionPage>(`${this.baseUrl}/planned-transactions`, { params });
   }
 
+  get(id: string): Observable<PlannedTransaction> {
+    return this.http.get<PlannedTransaction>(`${this.baseUrl}/planned-transactions/${id}`);
+  }
+
   create(request: PlannedTransactionWriteRequest): Observable<PlannedTransaction> {
     return this.http.post<PlannedTransaction>(`${this.baseUrl}/planned-transactions`, request);
   }

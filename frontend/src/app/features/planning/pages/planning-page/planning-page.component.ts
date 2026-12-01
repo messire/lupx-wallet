@@ -784,6 +784,9 @@ export class PlanningComponent implements OnInit {
           reset ? 'Сумма плана восстановлена' : applyToFollowing ? 'Сумма изменена для этого и следующих платежей' : 'Сумма наступления изменена',
         );
         this.reloadAfterOccurrenceChange();
+        if (applyToFollowing) {
+          this.reloadPlansAfterAmountChange(occurrence.plannedTransactionId);
+        }
       },
     );
   }
@@ -1125,6 +1128,25 @@ export class PlanningComponent implements OnInit {
     this.loadOccurrences();
     if (this.detailPlan()) {
       this.loadPlanDetail();
+    }
+  }
+
+  /**
+   * A change of this and following amounts changes the plan itself (its amount changes, or its base amount from
+   * the first occurrence): cached plans must not keep the old values, or the plan form would write them back.
+   */
+  private reloadPlansAfterAmountChange(planId: string): void {
+    this.loadPlans();
+    this.reloadPlansLookup();
+    if (this.detailPlan()?.id === planId) {
+      this.planningService.get(planId).subscribe({
+        next: (plan) => {
+          if (this.detailPlan()?.id === plan.id) {
+            this.detailPlan.set(plan);
+          }
+        },
+        error: () => undefined,
+      });
     }
   }
 

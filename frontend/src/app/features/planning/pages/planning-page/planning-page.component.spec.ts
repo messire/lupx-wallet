@@ -231,6 +231,10 @@ describe('PlanningComponent calendar', () => {
     component.saveAmount();
     const put = httpMock.expectOne(`${api}/planned-transactions/p-1/occurrences/${day('05')}/amount`);
     expect(put.request.body).toEqual({ amount: '1500', applyToFollowing: true });
+    put.flush(occurrence);
+
+    // The plan changed too: cached plans are reloaded so the plan form does not write the old amount back.
+    expect(httpMock.match((req) => req.url === `${api}/planned-transactions`).length).toBeGreaterThanOrEqual(2);
   });
 
   it('does not drag a loan payment or an executed occurrence', () => {

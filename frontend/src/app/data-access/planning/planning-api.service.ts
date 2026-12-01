@@ -36,6 +36,10 @@ export class PlanningApiService {
     return this.http.get<PlannedTransactionPage>(`${this.baseUrl}/planned-transactions`, { params });
   }
 
+  get(id: string): Observable<PlannedTransaction> {
+    return this.http.get<PlannedTransaction>(`${this.baseUrl}/planned-transactions/${id}`);
+  }
+
   create(request: PlannedTransactionWriteRequest): Observable<PlannedTransaction> {
     return this.http.post<PlannedTransaction>(`${this.baseUrl}/planned-transactions`, request);
   }
@@ -77,9 +81,18 @@ export class PlanningApiService {
     return this.http.post<PlannedOccurrence>(`${this.occurrenceUrl(planId, occurrenceDate)}/move`, { date });
   }
 
-  /** `null` returns the occurrence to the plan amount. */
-  changeOccurrenceAmount(planId: string, occurrenceDate: string, amount: string | null): Observable<PlannedOccurrence> {
-    return this.http.put<PlannedOccurrence>(`${this.occurrenceUrl(planId, occurrenceDate)}/amount`, { amount });
+  /**
+   * `null` returns the occurrence to the plan amount. `applyToFollowing` sets the amount of this and all
+   * following occurrences (ADR-0010 §6, В12); it needs an amount.
+   */
+  changeOccurrenceAmount(
+    planId: string,
+    occurrenceDate: string,
+    amount: string | null,
+    applyToFollowing = false,
+  ): Observable<PlannedOccurrence> {
+    const body = applyToFollowing ? { amount, applyToFollowing: true } : { amount };
+    return this.http.put<PlannedOccurrence>(`${this.occurrenceUrl(planId, occurrenceDate)}/amount`, body);
   }
 
   /** Creates a regular operation in the same transaction and links it with the occurrence (201). */

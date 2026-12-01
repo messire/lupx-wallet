@@ -8,7 +8,7 @@ namespace LupexWallet.Planning.Infrastructure;
 public sealed class PlannedTransactionRepository(PlanningDbContext dbContext) : IPlannedTransactionRepository
 {
     private IQueryable<PlannedTransaction> WithChildren =>
-        dbContext.PlannedTransactions.Include(x => x.Overrides).Include(x => x.Executions).AsSplitQuery();
+        dbContext.PlannedTransactions.Include(x => x.Overrides).Include(x => x.Executions).Include(x => x.AmountChanges).AsSplitQuery();
 
     public void Add(PlannedTransaction plan) => dbContext.PlannedTransactions.Add(plan);
 

@@ -19,8 +19,12 @@ public sealed record UnskipPlannedOccurrenceCommand(Guid PlannedTransactionId, D
 public sealed record MovePlannedOccurrenceCommand(Guid PlannedTransactionId, DateOnly OccurrenceDate, DateOnly NewDate)
     : IRequest<PlannedOccurrenceDto>, ICommand<PlannedOccurrenceDto>;
 
-/// <summary>PUT /planned-transactions/{id}/occurrences/{date}/amount; null Amount returns to the plan amount.</summary>
-public sealed record ChangePlannedOccurrenceAmountCommand(Guid PlannedTransactionId, DateOnly OccurrenceDate, decimal? Amount)
+/// <summary>
+/// PUT /planned-transactions/{id}/occurrences/{date}/amount; null Amount returns to the plan amount.
+/// ApplyToFollowing changes this and all following occurrences (ADR-0010 §6, В12) and needs an amount.
+/// </summary>
+public sealed record ChangePlannedOccurrenceAmountCommand(
+    Guid PlannedTransactionId, DateOnly OccurrenceDate, decimal? Amount, bool ApplyToFollowing = false)
     : IRequest<PlannedOccurrenceDto>, ICommand<PlannedOccurrenceDto>;
 
 public sealed class ChangePlannedOccurrenceCommandHandlers(
@@ -46,7 +50,19 @@ public sealed class ChangePlannedOccurrenceCommandHandlers(
     public Task<PlannedOccurrenceDto> Handle(ChangePlannedOccurrenceAmountCommand request, CancellationToken cancellationToken) =>
         ChangeAsync(
             request.PlannedTransactionId, request.OccurrenceDate,
-            (plan, current) => plan.ChangeOccurrenceAmount(current, request.Amount), cancellationToken);
+            (plan, current) =>
+            {
+                if (!request.ApplyToFollowing)
+                {
+                    plan.ChangeOccurrenceAmount(current, request.Amount);
+                    return;
+                }
+
+                plan.ChangeAmountFrom(
+                    current,
+                    request.Amount ?? throw new PlanningRequestInvalidException("Укажите сумму для этого и следующих платежей."));
+            },
+            cancellationToken);
 
     private async Task<PlannedOccurrenceDto> ChangeAsync(
         Guid planId, DateOnly occurrenceDate, Action<PlannedTransaction, PlannedOccurrence> change, CancellationToken cancellationToken)

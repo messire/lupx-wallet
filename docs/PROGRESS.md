@@ -2739,3 +2739,12 @@ Ux-parity-ревью нашло молчаливое расхождение: UC-
 **Проверки:** все 636 юнит-тестов фронтенда, `check:boundaries`, `build:deploy`. Production-сборка поднята локально в Chromium (Playwright): service worker активен, `Page.getInstallabilityErrors` и ошибки манифеста пусты.
 
 **Ручная проверка (после деплоя):** открыть https://lupx-wallet.vercel.app в Chrome на Android → меню ⋮ → «Установить приложение» → запуск с иконки, вход, работа экранов.
+
+## Сумма для этого и всех следующих платежей (2026-12-01)
+
+Запрос владельца: при смене суммы платежа поставить галочку «изменить для всех следующих платежей» (аренда подорожала с марта). Владелец выбрал: отдельно изменённые суммы следующих платежей заменяются новой, диалог предупреждает (ADR-0010 §6, В12).
+
+- **Backend:** дочерняя сущность `PlannedAmountChange` (таблица `planning.planned_amount_changes`, миграция `AddPlannedAmountChanges`, только новая таблица — данные не теряются). `PlannedTransaction.AmountOn(date)` и `ChangeAmountFrom` (с первого наступления меняется сама сумма плана). `PUT …/occurrences/{date}/amount` принимает `applyToFollowing`; у плана в ответе `amountChanges`. Событие `PlannedAmountChangedFrom` и запись аудита `AmountChangedFrom` (удалённые изменения `AmountChange[date]`, сброшенные суммы `Override[date].Amount`).
+- **Frontend:** галочка в диалоге «Изменить сумму» (не показывается у разового плана), текст-предупреждение, строки «С dd.mm.yyyy» в детали плана.
+- **Проверки:** юнит-тесты backend (769), интеграционные тесты Planning и Audit на локальном Postgres 16 (62), юнит-тесты и сборка фронтенда.
+

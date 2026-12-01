@@ -96,6 +96,29 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LupexWallet.Planning.Domain.PlannedAmountChange", b =>
+                {
+                    b.Property<Guid>("PlannedTransactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("planned_transaction_id");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.HasKey("PlannedTransactionId", "EffectiveFrom")
+                        .HasName("pk_planned_amount_changes");
+
+                    b.ToTable("planned_amount_changes", "planning", t =>
+                        {
+                            t.HasCheckConstraint("ck_planned_amount_changes_amount_positive", "amount > 0");
+                        });
+                });
+
             modelBuilder.Entity("LupexWallet.Planning.Domain.PlannedTransaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -222,8 +245,20 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_occurrence_overrides_planned_transactions_planned_transacti");
                 });
 
+            modelBuilder.Entity("LupexWallet.Planning.Domain.PlannedAmountChange", b =>
+                {
+                    b.HasOne("LupexWallet.Planning.Domain.PlannedTransaction", null)
+                        .WithMany("AmountChanges")
+                        .HasForeignKey("PlannedTransactionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_planned_amount_changes_planned_transactions_planned_transac");
+                });
+
             modelBuilder.Entity("LupexWallet.Planning.Domain.PlannedTransaction", b =>
                 {
+                    b.Navigation("AmountChanges");
+
                     b.Navigation("Executions");
 
                     b.Navigation("Overrides");

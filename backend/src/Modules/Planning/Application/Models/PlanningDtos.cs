@@ -18,7 +18,8 @@ public sealed record PlannedTransactionDto(
     bool HasExecutions,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    DateTimeOffset? FinishedAt)
+    DateTimeOffset? FinishedAt,
+    IReadOnlyList<PlannedAmountChangeDto> AmountChanges)
 {
     public static PlannedTransactionDto FromDomain(PlannedTransaction plan) => new(
         plan.Id.Value,
@@ -34,8 +35,12 @@ public sealed record PlannedTransactionDto(
         plan.HasExecutions,
         plan.CreatedAt,
         plan.UpdatedAt,
-        plan.FinishedAt);
+        plan.FinishedAt,
+        plan.AmountChanges.OrderBy(c => c.EffectiveFrom).Select(c => new PlannedAmountChangeDto(c.EffectiveFrom, c.Amount)).ToList());
 }
+
+/// <summary>Plan amount from a date on (ADR-0010 §6, В12).</summary>
+public sealed record PlannedAmountChangeDto(DateOnly EffectiveFrom, decimal Amount);
 
 public sealed record PlannedTransactionPageDto(IReadOnlyList<PlannedTransactionDto> Data, string? NextCursor, bool HasMore);
 

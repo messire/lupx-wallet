@@ -44,6 +44,14 @@ export interface PlannedTransaction {
   createdAt: string;
   updatedAt: string;
   finishedAt?: string | null;
+  /** Amount from a date on (ADR-0010 §6, В12), ordered by date. */
+  amountChanges?: PlannedAmountChange[];
+}
+
+/** Plan amount for occurrences on or after `effectiveFrom` (until the next change). */
+export interface PlannedAmountChange {
+  effectiveFrom: string;
+  amount: Money;
 }
 
 export type PlannedTransactionPage = CursorPage<PlannedTransaction>;

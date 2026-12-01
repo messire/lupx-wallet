@@ -288,4 +288,20 @@ describe('PlanningComponent ?planId= drill-down', () => {
     await fixture.whenStable();
     expect(router.url).toBe('/');
   });
+  it('a late response of the previously opened plan does not overwrite the detail shown now', async () => {
+    const other = { ...plan, id: 'p-2', description: 'Связь' };
+    const fixture = await open('p-1', [plan, other]);
+    const detailRequest = (planId: string) =>
+      httpMock.expectOne((req) => req.url === `${api}/planned-occurrences` && req.params.get('plannedTransactionId') === planId);
+    const first = detailRequest('p-1');
+
+    fixture.componentInstance.openPlanDetail(other as never);
+    const second = detailRequest('p-2');
+
+    expect(first.cancelled).toBe(true);
+    expect(fixture.componentInstance.detailOccurrences()).toEqual([]);
+    second.flush(page([{ ...occurrence, plannedTransactionId: 'p-2' }]));
+    expect(fixture.componentInstance.detailOccurrences().map((item) => item.plannedTransactionId)).toEqual(['p-2']);
+    expect(fixture.componentInstance.detailLoading()).toBe(false);
+  });
 });

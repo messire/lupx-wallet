@@ -664,6 +664,11 @@ export class PlanningComponent implements OnInit {
       next: () => {
         this.isSubmitting.set(false);
         this.successMessage.set(date === occurrence.occurrenceDate ? 'Перенос отменён' : `Перенесено на ${formatDateText(date)}`);
+        // A day of the adjacent month shown in the grid: open that month so the moved payment stays visible.
+        const targetMonth = date.slice(0, 7);
+        if (targetMonth !== this.month()) {
+          this.month.set(targetMonth);
+        }
         this.selectDate(date);
         this.reloadAfterOccurrenceChange();
       },

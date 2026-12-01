@@ -176,6 +176,42 @@ describe('PlanningComponent calendar', () => {
     expect(component.drag()).toBeNull();
   });
 
+  it('opens the destination month after a drop on a day of the next month', () => {
+    // A fixed month whose grid ends with days of the next month (December 2026 ends on a Thursday).
+    const fixture = TestBed.createComponent(PlanningComponent);
+    const component = fixture.componentInstance;
+    component.month.set('2026-12');
+    component.setView('month');
+    fixture.detectChanges();
+    flushLookups();
+    const december = { ...occurrence, occurrenceDate: '2026-12-05', effectiveDate: '2026-12-05' };
+    occurrencesRequest().flush({ from: '2026-12-01', to: '2026-12-31', data: [december] });
+    httpMock.expectOne((req) => req.url === `${api}/loans`).flush(page([]));
+    fixture.detectChanges();
+
+    const outside: HTMLButtonElement = fixture.nativeElement.querySelector('button.day[data-date="2027-01-03"]');
+    expect(outside).toBeTruthy();
+    const chip: HTMLElement = fixture.nativeElement.querySelector('.chip--draggable');
+    const originalElementFromPoint = document.elementFromPoint;
+    document.elementFromPoint = () => outside;
+    try {
+      const pointer = (type: string, x: number) =>
+        new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: 'mouse', button: 0, clientX: x, clientY: 10 });
+      chip.dispatchEvent(pointer('pointerdown', 10));
+      chip.dispatchEvent(pointer('pointermove', 40));
+      chip.dispatchEvent(pointer('pointerup', 40));
+    } finally {
+      document.elementFromPoint = originalElementFromPoint;
+    }
+
+    httpMock
+      .expectOne(`${api}/planned-transactions/p-1/occurrences/2026-12-05/move`)
+      .flush({ ...december, effectiveDate: '2027-01-03', isMoved: true });
+    expect(component.month()).toBe('2027-01');
+    expect(component.selectedDate()).toBe('2027-01-03');
+    expect(occurrencesRequest().request.params.get('from')).toBe('2027-01-01');
+  });
+
   it('does not drag a loan payment or an executed occurrence', () => {
     const fixture = TestBed.createComponent(PlanningComponent);
     const component = fixture.componentInstance;

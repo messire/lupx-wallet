@@ -177,18 +177,20 @@ describe('PlanningComponent calendar', () => {
   });
 
   it('opens the destination month after a drop on a day of the next month', () => {
+    // A fixed month whose grid ends with days of the next month (December 2026 ends on a Thursday).
     const fixture = TestBed.createComponent(PlanningComponent);
     const component = fixture.componentInstance;
+    component.month.set('2026-12');
     component.setView('month');
     fixture.detectChanges();
     flushLookups();
-    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [occurrence] });
+    const december = { ...occurrence, occurrenceDate: '2026-12-05', effectiveDate: '2026-12-05' };
+    occurrencesRequest().flush({ from: '2026-12-01', to: '2026-12-31', data: [december] });
     httpMock.expectOne((req) => req.url === `${api}/loans`).flush(page([]));
     fixture.detectChanges();
 
-    const outside: HTMLButtonElement = fixture.nativeElement.querySelector('.month__cell.is-outside:last-child button.day');
-    const target = outside.dataset['date']!;
-    expect(target.slice(0, 7)).not.toBe(month);
+    const outside: HTMLButtonElement = fixture.nativeElement.querySelector('button.day[data-date="2027-01-03"]');
+    expect(outside).toBeTruthy();
     const chip: HTMLElement = fixture.nativeElement.querySelector('.chip--draggable');
     const originalElementFromPoint = document.elementFromPoint;
     document.elementFromPoint = () => outside;
@@ -202,11 +204,12 @@ describe('PlanningComponent calendar', () => {
       document.elementFromPoint = originalElementFromPoint;
     }
 
-    httpMock.expectOne(`${api}/planned-transactions/p-1/occurrences/${day('05')}/move`).flush({ ...occurrence, effectiveDate: target, isMoved: true });
-    expect(component.month()).toBe(target.slice(0, 7));
-    expect(component.selectedDate()).toBe(target);
-    const reload = occurrencesRequest();
-    expect(reload.request.params.get('from')?.slice(0, 7)).toBe(target.slice(0, 7));
+    httpMock
+      .expectOne(`${api}/planned-transactions/p-1/occurrences/2026-12-05/move`)
+      .flush({ ...december, effectiveDate: '2027-01-03', isMoved: true });
+    expect(component.month()).toBe('2027-01');
+    expect(component.selectedDate()).toBe('2027-01-03');
+    expect(occurrencesRequest().request.params.get('from')).toBe('2027-01-01');
   });
 
   it('does not drag a loan payment or an executed occurrence', () => {

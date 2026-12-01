@@ -45,6 +45,7 @@ import { OccurrenceExecuteFormComponent } from '../../components/occurrence-exec
 import { PlanFormComponent, PlanTypeOption } from '../../components/plan-form/plan-form.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
+import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
@@ -95,6 +96,7 @@ interface PeriodTotal {
     PlanFormComponent,
     BadgeComponent,
     ButtonComponent,
+    CheckboxComponent,
     DateInputComponent,
     DialogComponent,
     EmptyStateComponent,
@@ -165,6 +167,7 @@ export class PlanningComponent implements OnInit {
   readonly moveForm = this.formBuilder.nonNullable.group({ date: ['', Validators.required] });
   readonly amountForm = this.formBuilder.nonNullable.group({
     amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
+    applyToFollowing: [false],
   });
 
   // calendar view
@@ -498,7 +501,7 @@ export class PlanningComponent implements OnInit {
       this.moveForm.reset({ date: next.occurrence.effectiveDate });
       this.moveOccurrence.set(next.occurrence);
     } else {
-      this.amountForm.reset({ amount: next.occurrence.plannedAmount.amount });
+      this.amountForm.reset({ amount: next.occurrence.plannedAmount.amount, applyToFollowing: false });
       this.amountOccurrence.set(next.occurrence);
     }
   }
@@ -769,13 +772,17 @@ export class PlanningComponent implements OnInit {
       this.amountForm.markAllAsTouched();
       return;
     }
-    const amount = reset ? null : this.amountForm.getRawValue().amount.trim();
+    const value = this.amountForm.getRawValue();
+    const amount = reset ? null : value.amount.trim();
+    const applyToFollowing = !reset && value.applyToFollowing;
     this.submit(
-      this.planningService.changeOccurrenceAmount(occurrence.plannedTransactionId, occurrence.occurrenceDate, amount),
+      this.planningService.changeOccurrenceAmount(occurrence.plannedTransactionId, occurrence.occurrenceDate, amount, applyToFollowing),
       'Не удалось изменить сумму наступления.',
       () => {
         this.amountOccurrence.set(null);
-        this.successMessage.set(reset ? 'Сумма плана восстановлена' : 'Сумма наступления изменена');
+        this.successMessage.set(
+          reset ? 'Сумма плана восстановлена' : applyToFollowing ? 'Сумма изменена для этого и следующих платежей' : 'Сумма наступления изменена',
+        );
         this.reloadAfterOccurrenceChange();
       },
     );
@@ -1030,6 +1037,12 @@ export class PlanningComponent implements OnInit {
 
   plan(id: string): PlannedTransaction | undefined {
     return this.allPlans().find((plan) => plan.id === id) ?? this.plans().find((plan) => plan.id === id);
+  }
+
+  /** A one-off plan has no following occurrences; an unknown plan keeps the option. */
+  hasFollowingOccurrences(planId: string): boolean {
+    const plan = this.plan(planId);
+    return !plan || !!plan.recurrence;
   }
 
   isPlanActive(id: string): boolean {

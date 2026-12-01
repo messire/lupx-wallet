@@ -62,6 +62,9 @@ describe('PlanningApiService', () => {
     expect(amount.request.method).toBe('PUT');
     expect(amount.request.body).toEqual({ amount: null });
 
+    service.changeOccurrenceAmount('p-1', '2026-11-10', '120', true).subscribe();
+    expect(httpMock.expectOne(`${occurrence}/amount`).request.body).toEqual({ amount: '120', applyToFollowing: true });
+
     httpMock.match(() => true).forEach((req) => req.flush({}));
   });
 

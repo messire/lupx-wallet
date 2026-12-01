@@ -343,6 +343,15 @@ CREATE TABLE planning.occurrence_overrides (
     PRIMARY KEY (planned_transaction_id, occurrence_date)
 );
 
+-- Сумма плана с даты (PlannedAmountChange, ADR-0010 §6, В12): действует для наступлений с исходной датой
+-- от effective_from до следующей записи.
+CREATE TABLE planning.planned_amount_changes (
+    planned_transaction_id  uuid    NOT NULL REFERENCES planning.planned_transactions (id) ON DELETE CASCADE,
+    effective_from          date    NOT NULL,
+    amount                  numeric NOT NULL CHECK (amount > 0),
+    PRIMARY KEY (planned_transaction_id, effective_from)
+);
+
 -- Исполнения наступлений (OccurrenceExecution): связь с реальной операцией.
 CREATE TABLE planning.occurrence_executions (
     id                      uuid        PRIMARY KEY,
@@ -356,13 +365,13 @@ CREATE INDEX ix_occurrence_executions_occurrence ON planning.occurrence_executio
 CREATE UNIQUE INDEX ux_occurrence_executions_operation ON planning.occurrence_executions (operation_id);
 ```
 
-**Наступления не хранятся.** Они вычисляются из `start_date` и `recurrence_*` при каждом запросе; хранятся только отклонения и исполнения. Строка `occurrence_overrides` без отклонений (не пропущено, не перенесено, сумма плана) удаляется. При изменении расписания отклонения дат, которых в нем больше нет, удаляются; исполненные наступления обязаны остаться в расписании.
+**Наступления не хранятся.** Они вычисляются из `start_date` и `recurrence_*` при каждом запросе; хранятся только отклонения и исполнения. Строка `occurrence_overrides` без отклонений (не пропущено, не перенесено, сумма плана) удаляется. Сумма наступления: `occurrence_overrides.amount`, иначе `amount` последней строки `planned_amount_changes` с `effective_from` не позже исходной даты, иначе `planned_transactions.amount`. При изменении расписания отклонения дат, которых в нем больше нет, удаляются; исполненные наступления обязаны остаться в расписании.
 
 **Исполненная сумма читается из `operations`.** `occurrence_executions.amount` — снимок на момент исполнения; при чтении наступлений используется текущая сумма операции через `IOperationFactsLookup` (мягко удаленная операция дает 0). Поэтому удаление, восстановление и редактирование операции исполнения отражаются без подписки на события и без изменения строк `planning`. Снимок используется, только если операции не нашлось.
 
 **Конкурентный доступ.** Команды над планом блокируют его строку (`SELECT … FOR UPDATE`) до конца транзакции — два одновременных исполнения одного наступления не превысят ожидаемую сумму.
 
-**Удаление.** План без исполнений удаляется физически вместе с `occurrence_overrides` (каскад); план с исполнениями только переводится в `Finished` (ADR-0010, §8). Удаление или смена валюты кошелька обнуляют `wallet_id` у его планов. Тип операции и валюта плана (любого статуса) считаются использованными (ADR-0002, §4).
+**Удаление.** План без исполнений удаляется физически вместе с `occurrence_overrides` и `planned_amount_changes` (каскад); план с исполнениями только переводится в `Finished` (ADR-0010, §8). Удаление или смена валюты кошелька обнуляют `wallet_id` у его планов. Тип операции и валюта плана (любого статуса) считаются использованными (ADR-0002, §4).
 
 ## Схема `budgeting`
 

@@ -8,7 +8,7 @@ namespace LupexWallet.Planning.Infrastructure;
 /// <summary>Maps PlannedTransaction to planning.planned_transactions (schema.md).</summary>
 public sealed class PlannedTransactionConfiguration : IEntityTypeConfiguration<PlannedTransaction>
 {
-    /// <summary>Shadow foreign key of both child tables.</summary>
+    /// <summary>Shadow foreign key of the child tables.</summary>
     internal const string ForeignKey = "PlannedTransactionId";
 
     public void Configure(EntityTypeBuilder<PlannedTransaction> builder)
@@ -80,6 +80,27 @@ public sealed class PlannedTransactionConfiguration : IEntityTypeConfiguration<P
 
         builder.HasMany(x => x.Executions).WithOne().HasForeignKey(ForeignKey).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(x => x.Executions).HasField("_executions").UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.HasMany(x => x.AmountChanges).WithOne().HasForeignKey(ForeignKey).OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(x => x.AmountChanges).HasField("_amountChanges").UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+/// <summary>Maps PlannedAmountChange to planning.planned_amount_changes; key — (plan, effective date).</summary>
+public sealed class PlannedAmountChangeConfiguration : IEntityTypeConfiguration<PlannedAmountChange>
+{
+    public void Configure(EntityTypeBuilder<PlannedAmountChange> builder)
+    {
+        builder.ToTable("planned_amount_changes", table =>
+            table.HasCheckConstraint("ck_planned_amount_changes_amount_positive", "amount > 0"));
+
+        builder.Property<PlannedTransactionId>(PlannedTransactionConfiguration.ForeignKey)
+            .HasConversion(id => id.Value, value => new PlannedTransactionId(value))
+            .HasColumnName("planned_transaction_id");
+        builder.HasKey(PlannedTransactionConfiguration.ForeignKey, nameof(PlannedAmountChange.EffectiveFrom));
+
+        builder.Property(x => x.EffectiveFrom).HasColumnName("effective_from").ValueGeneratedNever();
+        builder.Property(x => x.Amount).HasColumnName("amount").HasColumnType("numeric").IsRequired();
     }
 }
 

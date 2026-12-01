@@ -16,5 +16,6 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
         modelBuilder.ApplyConfiguration(new PlannedTransactionConfiguration());
         modelBuilder.ApplyConfiguration(new OccurrenceOverrideConfiguration());
         modelBuilder.ApplyConfiguration(new OccurrenceExecutionConfiguration());
+        modelBuilder.ApplyConfiguration(new PlannedAmountChangeConfiguration());
     }
 }

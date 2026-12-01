@@ -39,5 +39,20 @@ public sealed record PlannedOccurrenceMoved(
 public sealed record PlannedOccurrenceAmountChanged(
     PlannedTransactionId PlannedTransactionId, DateOnly OccurrenceDate, decimal? OldAmount, decimal? NewAmount) : DomainEvent;
 
+/// <summary>
+/// The amount of an occurrence and all following ones changed (ADR-0010 §6, В12). <see cref="RemovedChanges"/> —
+/// later amount changes replaced by this one; <see cref="ResetOverrides"/> — overrides from this date on whose
+/// own amount was reset (child rows the root diff does not see; ADR-0010 §8).
+/// </summary>
+/// <param name="OldAmount">Plan amount of the occurrence before the change, without its own override.</param>
+public sealed record PlannedAmountChangedFrom(
+    PlannedTransactionId PlannedTransactionId, DateOnly EffectiveFrom, decimal OldAmount, decimal NewAmount) : DomainEvent
+{
+    public IReadOnlyList<PlannedAmountChangeSnapshot> RemovedChanges { get; init; } = [];
+    public IReadOnlyList<OccurrenceOverrideSnapshot> ResetOverrides { get; init; } = [];
+}
+
+public sealed record PlannedAmountChangeSnapshot(DateOnly EffectiveFrom, decimal Amount);
+
 public sealed record PlannedOccurrenceExecuted(
     PlannedTransactionId PlannedTransactionId, DateOnly OccurrenceDate, OperationId OperationId, decimal Amount) : DomainEvent;

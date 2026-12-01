@@ -32,7 +32,11 @@ public sealed record PlannedTransactionResponse(
     bool HasExecutions,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    DateTimeOffset? FinishedAt);
+    DateTimeOffset? FinishedAt,
+    IReadOnlyList<PlannedAmountChangeResponse> AmountChanges);
+
+/// <summary>Plan amount from a date on (ADR-0010 §6, В12).</summary>
+public sealed record PlannedAmountChangeResponse(DateOnly EffectiveFrom, MoneyResponse Amount);
 
 public sealed record PlannedTransactionPageResponse(IReadOnlyList<PlannedTransactionResponse> Data, CursorPageMeta Pagination);
 
@@ -59,8 +63,11 @@ public sealed record PlannedOccurrenceListResponse(DateOnly From, DateOnly To, I
 
 public sealed record PlannedOccurrenceMoveRequest(DateOnly? Date);
 
-/// <summary>Amount null returns the occurrence to the plan amount.</summary>
-public sealed record PlannedOccurrenceAmountRequest(decimal? Amount);
+/// <summary>
+/// Amount null returns the occurrence to the plan amount. ApplyToFollowing true sets the amount of this and
+/// all following occurrences (ADR-0010 §6, В12); then Amount is required.
+/// </summary>
+public sealed record PlannedOccurrenceAmountRequest(decimal? Amount, bool? ApplyToFollowing = null);
 
 /// <summary>All fields optional: the plan wallet, the remaining amount and the effective date are used by default.</summary>
 public sealed record PlannedOccurrenceExecuteRequest(Guid? WalletId, decimal? Amount, DateOnly? OperationDate);

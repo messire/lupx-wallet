@@ -102,6 +102,31 @@ public sealed class PlanningApiTests(ApiTestFixture fixture) : IntegrationTestBa
     }
 
     [Fact]
+    public async Task Amount_ApplyToFollowing_ChangesFromDate_AndResetsLaterOverrides()
+    {
+        var setup = await ArrangeAsync();
+        var plan = await CreatePlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, Monthly());
+
+        (await Client.PutAsJsonAsync(OccurrenceUrl(plan.Id, Today.AddMonths(3), "amount"), new { Amount = "90" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var changed = await Client.PutAsJsonAsync(
+            OccurrenceUrl(plan.Id, Today.AddMonths(2), "amount"), new { Amount = "120", ApplyToFollowing = true });
+        changed.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var occurrences = await GetOccurrencesAsync(Today, Today.AddMonths(4), plan.Id);
+        occurrences.Data.Select(o => o.PlannedAmount.Amount).Should().Equal("100", "100", "120", "120", "120");
+        occurrences.Data.Should().OnlyContain(o => !o.IsAmountChanged);
+
+        var reloaded = (await Client.GetFromJsonAsync<PlannedTransactionResponse>($"/api/v1/planned-transactions/{plan.Id}"))!;
+        reloaded.Amount.Amount.Should().Be("100");
+        reloaded.AmountChanges.Should().ContainSingle().Which.Should().Be(
+            new PlannedAmountChangeResponse(Today.AddMonths(2), new LupexWallet.Planning.Api.MoneyResponse("120", setup.CurrencyId)));
+
+        (await Client.PutAsJsonAsync(OccurrenceUrl(plan.Id, Today.AddMonths(1), "amount"), new { Amount = (string?)null, ApplyToFollowing = true }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Crud_CreateGetListUpdateFinish()
     {
         var setup = await ArrangeAsync();

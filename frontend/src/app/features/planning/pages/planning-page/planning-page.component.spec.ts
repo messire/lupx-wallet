@@ -1,3 +1,4 @@
+import { PlannedOccurrence } from '../../../../data-access/planning/planning-api.models';
 import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
@@ -210,6 +211,26 @@ describe('PlanningComponent calendar', () => {
     expect(component.month()).toBe('2027-01');
     expect(component.selectedDate()).toBe('2027-01-03');
     expect(occurrencesRequest().request.params.get('from')).toBe('2027-01-01');
+  });
+
+  it('changes the amount of this and all following payments when the checkbox is set', () => {
+    const fixture = TestBed.createComponent(PlanningComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [occurrence] });
+    httpMock.match((req) => req.url === `${api}/loans`).forEach((req) => req.flush(page([])));
+    fixture.detectChanges();
+
+    component.amountForm.reset({ amount: '1500', applyToFollowing: true });
+    component.amountOccurrence.set(occurrence as PlannedOccurrence);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Изменить для всех следующих платежей');
+    expect(fixture.nativeElement.textContent).toContain('тоже заменятся');
+
+    component.saveAmount();
+    const put = httpMock.expectOne(`${api}/planned-transactions/p-1/occurrences/${day('05')}/amount`);
+    expect(put.request.body).toEqual({ amount: '1500', applyToFollowing: true });
   });
 
   it('does not drag a loan payment or an executed occurrence', () => {

@@ -13,6 +13,7 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
 
     private readonly List<OccurrenceOverride> _overrides = [];
     private readonly List<OccurrenceExecution> _executions = [];
+    private readonly List<PlannedAmountChange> _amountChanges = [];
 
     public OperationTypeId OperationTypeId { get; private set; }
     public PlannedDirection Direction { get; private set; }
@@ -43,6 +44,9 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
 
     public IReadOnlyCollection<OccurrenceOverride> Overrides => _overrides.AsReadOnly();
     public IReadOnlyCollection<OccurrenceExecution> Executions => _executions.AsReadOnly();
+
+    /// <summary>Amount changes from a date on (ADR-0010 §6, В12), in no particular order.</summary>
+    public IReadOnlyCollection<PlannedAmountChange> AmountChanges => _amountChanges.AsReadOnly();
 
     public bool HasExecutions => _executions.Count > 0;
     public bool IsActive => Status == PlannedTransactionStatus.Active;
@@ -160,6 +164,10 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
 
     public bool IsOccurrence(DateOnly occurrenceDate) => OccurrenceSchedule.IsOccurrence(StartDate, Recurrence, occurrenceDate);
 
+    /// <summary>Plan amount of the occurrence with this original date, before its own override.</summary>
+    public decimal AmountOn(DateOnly occurrenceDate) =>
+        _amountChanges.Where(c => c.EffectiveFrom <= occurrenceDate).MaxBy(c => c.EffectiveFrom)?.Amount ?? Amount;
+
     public OccurrenceOverride? FindOverride(DateOnly occurrenceDate) =>
         _overrides.FirstOrDefault(o => o.OccurrenceDate == occurrenceDate);
 
@@ -215,7 +223,7 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
         }
 
         var oldAmount = FindOverride(current.OccurrenceDate)?.Amount;
-        var newAmount = amount == Amount ? null : amount;
+        var newAmount = amount == AmountOn(current.OccurrenceDate) ? null : amount;
         if (oldAmount == newAmount)
         {
             return;
@@ -223,6 +231,55 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
 
         ChangeOverride(current.OccurrenceDate, o => o.SetAmount(newAmount));
         Raise(new PlannedOccurrenceAmountChanged(Id, current.OccurrenceDate, oldAmount, newAmount));
+    }
+
+    /// <summary>
+    /// Sets the amount of this and all following occurrences (ADR-0010 §6, В12). Later amount changes and
+    /// amount overrides of occurrences from this date on are replaced; earlier occurrences keep their amount.
+    /// From the first occurrence the plan amount itself changes.
+    /// </summary>
+    public void ChangeAmountFrom(PlannedOccurrence current, decimal amount)
+    {
+        EnsureCanChange(current);
+        if (amount <= 0)
+        {
+            throw new PlannedAmountMustBePositiveException();
+        }
+
+        var from = current.OccurrenceDate;
+        var oldAmount = AmountOn(from);
+        var removedChanges = _amountChanges.Where(c => c.EffectiveFrom >= from).OrderBy(c => c.EffectiveFrom).ToList();
+        var resetOverrides = _overrides.Where(o => o.OccurrenceDate >= from && o.Amount is not null)
+            .OrderBy(o => o.OccurrenceDate)
+            .Select(o => new OccurrenceOverrideSnapshot(o.OccurrenceDate, o.IsSkipped, o.MovedToDate, o.Amount))
+            .ToList();
+
+        _amountChanges.RemoveAll(removedChanges.Contains);
+        foreach (var snapshot in resetOverrides)
+        {
+            ChangeOverride(snapshot.OccurrenceDate, o => o.SetAmount(null));
+        }
+
+        if (from <= StartDate)
+        {
+            Amount = amount;
+        }
+        else if (AmountOn(from) != amount)
+        {
+            _amountChanges.Add(new PlannedAmountChange(from, amount));
+        }
+
+        if (oldAmount == amount && removedChanges.Count == 0 && resetOverrides.Count == 0)
+        {
+            return;
+        }
+
+        Touch();
+        Raise(new PlannedAmountChangedFrom(Id, from, oldAmount, amount)
+        {
+            RemovedChanges = removedChanges.Select(c => new PlannedAmountChangeSnapshot(c.EffectiveFrom, c.Amount)).ToList(),
+            ResetOverrides = resetOverrides,
+        });
     }
 
     /// <summary>

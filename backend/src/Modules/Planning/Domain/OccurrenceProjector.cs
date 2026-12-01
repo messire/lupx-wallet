@@ -97,7 +97,7 @@ public static class OccurrenceProjector
     {
         var deviation = plan.FindOverride(occurrenceDate);
         var effectiveDate = deviation?.MovedToDate ?? occurrenceDate;
-        var plannedAmount = deviation?.Amount ?? plan.Amount;
+        var plannedAmount = deviation?.Amount ?? plan.AmountOn(occurrenceDate);
 
         var executions = plan.Executions
             .Where(e => e.OccurrenceDate == occurrenceDate)

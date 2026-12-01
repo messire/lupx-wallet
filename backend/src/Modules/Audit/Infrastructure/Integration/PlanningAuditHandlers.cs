@@ -27,6 +27,7 @@ public static class PlanningAuditHandlers
         services.AddScoped<INotificationHandler<DomainEventNotification<PlannedOccurrenceMoved>>, PlannedOccurrenceMovedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<PlannedOccurrenceAmountChanged>>, PlannedOccurrenceAmountChangedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<PlannedOccurrenceExecuted>>, PlannedOccurrenceExecutedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<PlannedAmountChangedFrom>>, PlannedAmountChangedFromAuditHandler>();
     }
 
     internal static AuditFieldChange OccurrenceDate(DateOnly date) =>
@@ -159,6 +160,29 @@ public sealed class PlannedOccurrenceAmountChangedAuditHandler(AuditRecorder rec
                 new AuditFieldChange("Amount", PlanningAuditHandlers.Format(e.OldAmount), PlanningAuditHandlers.Format(e.NewAmount)),
             ],
             cancellationToken);
+    }
+}
+
+/// <summary>
+/// Amount of this and following occurrences (ADR-0010 §6, В12): the new level from EffectiveFrom, later
+/// amount changes it replaced (AmountChange[date] → null) and reset per-occurrence amounts (Override[date] → null).
+/// </summary>
+public sealed class PlannedAmountChangedFromAuditHandler(AuditRecorder recorder)
+    : INotificationHandler<DomainEventNotification<PlannedAmountChangedFrom>>
+{
+    public Task Handle(DomainEventNotification<PlannedAmountChangedFrom> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        var changes = new List<AuditFieldChange>
+        {
+            new("EffectiveFrom", null, PlanningAuditHandlers.Format(e.EffectiveFrom)),
+            new("Amount", PlanningAuditHandlers.Format(e.OldAmount), PlanningAuditHandlers.Format(e.NewAmount)),
+        };
+        changes.AddRange(e.RemovedChanges.Select(c => new AuditFieldChange(
+            $"AmountChange[{PlanningAuditHandlers.Format(c.EffectiveFrom)}]", PlanningAuditHandlers.Format(c.Amount), null)));
+        changes.AddRange(e.ResetOverrides.Select(o => new AuditFieldChange(
+            $"{PlanningAuditHandlers.OverrideField(o.OccurrenceDate)}.Amount", PlanningAuditHandlers.Format(o.Amount), null)));
+        return recorder.RecordAsync(PlanningAuditHandlers.EntityType, e.PlannedTransactionId.Value, "AmountChangedFrom", changes, cancellationToken);
     }
 }
 

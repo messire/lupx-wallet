@@ -1386,9 +1386,13 @@ paths:
       - $ref: "#/components/parameters/OccurrenceDateParam"
     put:
       tags: [Planning]
-      summary: Изменить сумму одного наступления
+      summary: Изменить сумму наступления (одного или этого и всех следующих)
       operationId: changePlannedOccurrenceAmount
-      description: amount = null (или сумма плана) возвращает наступление к сумме плана.
+      description: |
+        amount = null (или действующая сумма плана) возвращает наступление к сумме плана.
+        applyToFollowing = true (ADR-0010 §6, В12) задает сумму этого и всех следующих наступлений:
+        с исходной даты наступления действует новая сумма, более поздние изменения суммы и отдельно
+        измененные суммы следующих наступлений сбрасываются. Для applyToFollowing сумма обязательна (иначе 400).
       requestBody:
         required: true
         content:
@@ -1397,6 +1401,7 @@ paths:
               type: object
               properties:
                 amount: { type: [string, "null"], format: decimal }
+                applyToFollowing: { type: [boolean, "null"], description: "true — этот и все следующие платежи; по умолчанию только этот." }
       responses:
         "200":
           description: OK
@@ -3082,6 +3087,17 @@ components:
         createdAt: { type: string, format: date-time, readOnly: true }
         updatedAt: { type: string, format: date-time, readOnly: true }
         finishedAt: { type: [string, "null"], format: date-time, readOnly: true }
+        amountChanges:
+          type: array
+          readOnly: true
+          description: Сумма плана с даты (ADR-0010 §6, В12), по возрастанию даты. До первой записи действует amount.
+          items: { $ref: "#/components/schemas/PlannedAmountChange" }
+    PlannedAmountChange:
+      type: object
+      required: [effectiveFrom, amount]
+      properties:
+        effectiveFrom: { type: string, format: date, description: "Исходная дата наступления, с которого действует сумма." }
+        amount: { $ref: "#/components/schemas/Money" }
     PlannedTransactionPage:
       type: object
       required: [data, pagination]

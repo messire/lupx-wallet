@@ -107,7 +107,7 @@ public static class PlanningEndpointsExtensions
 
         group.MapPut("/amount", (Guid id, DateOnly date, [FromBody] PlannedOccurrenceAmountRequest request, ISender sender, CancellationToken ct) =>
             Handle(async () =>
-                Results.Ok(ToResponse(await sender.Send(new ChangePlannedOccurrenceAmountCommand(id, date, request.Amount), ct)))))
+                Results.Ok(ToResponse(await sender.Send(new ChangePlannedOccurrenceAmountCommand(id, date, request.Amount, request.ApplyToFollowing ?? false), ct)))))
             .WithName("changePlannedOccurrenceAmount");
 
         group.MapPost("/execute", (
@@ -158,7 +158,8 @@ public static class PlanningEndpointsExtensions
         dto.Id, dto.OperationTypeId, dto.Direction.ToString(), Money(dto.Amount, dto.CurrencyId), dto.WalletId,
         dto.Description, dto.StartDate,
         dto.Recurrence is { } r ? new RecurrenceContract(r.Frequency.ToString(), r.Interval, r.Until, r.Count, r.DayOfMonth) : null,
-        dto.Status.ToString(), dto.HasExecutions, dto.CreatedAt, dto.UpdatedAt, dto.FinishedAt);
+        dto.Status.ToString(), dto.HasExecutions, dto.CreatedAt, dto.UpdatedAt, dto.FinishedAt,
+        dto.AmountChanges.Select(c => new PlannedAmountChangeResponse(c.EffectiveFrom, Money(c.Amount, dto.CurrencyId))).ToList());
 
     private static PlannedOccurrenceResponse ToResponse(PlannedOccurrenceDto dto) => new(
         dto.PlannedTransactionId, dto.OccurrenceDate, dto.EffectiveDate, dto.OperationTypeId, dto.Direction.ToString(),

@@ -435,13 +435,22 @@
   <app-dialog [open]="amountOccurrence() !== null" titleText="Изменить сумму наступления" size="sm" (dismissRequested)="onDismissRequested($event)" (closed)="closeAmount()">
     @if (amountOccurrence(); as occurrence) {
       <form class="entity-form" [formGroup]="amountForm" (ngSubmit)="saveAmount()" novalidate>
-        <p class="metadata entity-form__intro">Меняется только это наступление; остальные — по сумме плана.</p>
         <app-field label="Сумма" [required]="true" [error]="occurrenceAmountError()">
           <div class="input-suffix">
             <input appFieldControl type="text" inputmode="decimal" formControlName="amount" />
             <span class="input-suffix__code">{{ currencyCode(occurrence.plannedAmount.currencyId) }}</span>
           </div>
         </app-field>
+        @if (hasFollowingOccurrences(occurrence.plannedTransactionId)) {
+          <app-checkbox label="Изменить для всех следующих платежей" formControlName="applyToFollowing" />
+        }
+        @if (amountForm.controls.applyToFollowing.value) {
+          <p class="metadata entity-form__intro">
+            Сумма изменится у этого и всех следующих платежей, прошлые останутся как были. Суммы, изменённые отдельно у следующих платежей, тоже заменятся.
+          </p>
+        } @else {
+          <p class="metadata entity-form__intro">Меняется только этот платёж; остальные — по сумме плана.</p>
+        }
         @if (submitError()) {
           <p class="form-error" role="alert">{{ submitError() }}</p>
         }
@@ -464,6 +473,10 @@
         <dd>{{ plan.direction === 'Income' ? 'Доход' : 'Расход' }} · {{ typeName(plan.operationTypeId) }}</dd>
         <dt>Сумма</dt>
         <dd class="money" [class.tone-positive]="plan.direction === 'Income'">{{ plan.direction === 'Income' ? '+' : '−' }}{{ money(plan.amount) }}</dd>
+        @for (change of plan.amountChanges ?? []; track change.effectiveFrom) {
+          <dt>С {{ formatDateText(change.effectiveFrom) }}</dt>
+          <dd class="money" [class.tone-positive]="plan.direction === 'Income'">{{ plan.direction === 'Income' ? '+' : '−' }}{{ money(change.amount) }}</dd>
+        }
         <dt>Повторение</dt>
         <dd>{{ recurrenceLabel(plan.recurrence, plan.startDate) }}</dd>
         <dt>Начало</dt>

@@ -6,11 +6,16 @@
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <link rel="manifest" href="manifest.webmanifest">
+  <!-- Phone status bar colour = page background of the current theme (ThemeService.apply keeps it in sync). -->
+  <meta name="theme-color" content="#1c2147">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- Apply the saved theme before the first paint (ThemeService, key lw.theme.v2). -->
   <script>
     try {
       var t = localStorage.getItem('lw.theme.v2');
       if (t === 'indigo-glass' || t === 'premium-fintech') document.documentElement.setAttribute('data-theme', t);
+      if (t === 'premium-fintech') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#101822');
     } catch (e) {}
   </script>
 </head>

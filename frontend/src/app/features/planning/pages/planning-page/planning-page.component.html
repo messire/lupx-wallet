@@ -112,7 +112,7 @@
             class="month__grid"
             role="grid"
             [attr.aria-label]="formatMonthLabel(month())"
-            (keydown)="onGridKeydown($event)"
+            (keydown)="onGridKeydown($event); onDragKeydown($event)"
           >
             @for (week of weeks(); track week[0].date) {
               <div class="month__week" role="row">
@@ -125,9 +125,10 @@
                       [attr.tabindex]="day.date === tabStopDate() ? 0 : -1"
                       [class.is-today]="day.isToday"
                       [class.is-selected]="selectedDate() === day.date"
+                      [class.is-drop-target]="drag()?.targetDate === day.date"
                       [attr.aria-pressed]="selectedDate() === day.date"
                       [attr.aria-label]="dayLabel(day.date, day.events.length)"
-                      (click)="selectDate(day.date)"
+                      (click)="onDayClick(day.date)"
                     >
                       <span class="day__number">{{ day.day }}</span>
                       @if (day.events.length > 0) {
@@ -139,6 +140,15 @@
                               [class.chip--loan]="event.kind === 'loan'"
                               [class.chip--attention]="eventIsAttention(event)"
                               [class.chip--done]="event.kind === 'plan' ? event.occurrence.status === 'Executed' || event.occurrence.status === 'Skipped' : event.item.status === 'Paid'"
+                              [class.chip--draggable]="isDraggable(event)"
+                              [style.opacity]="event.kind === 'plan' && drag()?.occurrence === event.occurrence ? 0.4 : null"
+                              (pointerdown)="onChipPointerDown($event, event)"
+                              (pointermove)="onChipPointerMove($event)"
+                              (pointerup)="onChipPointerUp($event)"
+                              (pointercancel)="onChipPointerCancel()"
+                              (touchmove)="onChipTouchMove($event)"
+                              (contextmenu)="onChipContextMenu($event, event)"
+                              (lostpointercapture)="onChipPointerCancel()"
                               ><span class="chip__dot"></span><span class="chip__text">{{ eventTitle(event) }}</span></span
                             >
                           }
@@ -158,7 +168,16 @@
             <span><span class="chip__dot"></span> расход</span>
             <span><span class="chip__dot chip__dot--loan"></span> платёж по кредиту</span>
             <span><span class="chip__dot chip__dot--attention"></span> просрочено</span>
+            <span class="metadata">Плановый платёж можно перетащить на другой день, чтобы перенести только его</span>
           </p>
+          @if (drag(); as dragged) {
+            <div class="drag-ghost" aria-hidden="true" [style.left.px]="dragged.x + 12" [style.top.px]="dragged.y + 12">
+              {{ dragged.title }}
+              @if (dragged.targetDate && dragged.targetDate !== dragged.occurrence.effectiveDate) {
+                → {{ formatDateText(dragged.targetDate) }}
+              }
+            </div>
+          }
         </section>
 
         <section class="panel day-panel" aria-live="polite" [attr.aria-label]="selectedDate() ? 'События дня' : 'Выбор дня'">
@@ -306,7 +325,7 @@
                   <td class="amount-col money" data-label="Сумма" [class.tone-positive]="plan.direction === 'Income'">
                     {{ plan.direction === 'Income' ? '+' : '−' }}{{ money(plan.amount) }}
                   </td>
-                  <td data-label="Повторение">{{ recurrenceLabel(plan.recurrence) }}</td>
+                  <td data-label="Повторение">{{ recurrenceLabel(plan.recurrence, plan.startDate) }}</td>
                   <td class="date-col" data-label="Начало">{{ formatDateText(plan.startDate) }}</td>
                   <td data-label="Кошелёк">{{ plan.walletId ? walletName(plan.walletId) : 'Не выбран' }}</td>
                   <td data-label="Статус">
@@ -446,7 +465,7 @@
         <dt>Сумма</dt>
         <dd class="money" [class.tone-positive]="plan.direction === 'Income'">{{ plan.direction === 'Income' ? '+' : '−' }}{{ money(plan.amount) }}</dd>
         <dt>Повторение</dt>
-        <dd>{{ recurrenceLabel(plan.recurrence) }}</dd>
+        <dd>{{ recurrenceLabel(plan.recurrence, plan.startDate) }}</dd>
         <dt>Начало</dt>
         <dd>{{ formatDateText(plan.startDate) }}</dd>
         <dt>Кошелёк</dt>

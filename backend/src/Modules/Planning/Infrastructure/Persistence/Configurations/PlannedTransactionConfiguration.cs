@@ -25,6 +25,10 @@ public sealed class PlannedTransactionConfiguration : IEntityTypeConfiguration<P
             table.HasCheckConstraint(
                 "ck_planned_transactions_recurrence_numbers",
                 "(recurrence_interval IS NULL OR recurrence_interval >= 1) AND (recurrence_count IS NULL OR recurrence_count >= 1)");
+            table.HasCheckConstraint(
+                "ck_planned_transactions_recurrence_day_of_month",
+                "recurrence_day_of_month IS NULL " +
+                "OR (recurrence_frequency = 'Monthly' AND recurrence_day_of_month BETWEEN 1 AND 31)");
         });
 
         builder.HasKey(x => x.Id);
@@ -57,6 +61,7 @@ public sealed class PlannedTransactionConfiguration : IEntityTypeConfiguration<P
         builder.Property(x => x.RecurrenceInterval).HasColumnName("recurrence_interval");
         builder.Property(x => x.RecurrenceUntil).HasColumnName("recurrence_until");
         builder.Property(x => x.RecurrenceCount).HasColumnName("recurrence_count");
+        builder.Property(x => x.RecurrenceDayOfMonth).HasColumnName("recurrence_day_of_month");
 
         builder.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();

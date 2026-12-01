@@ -129,6 +129,66 @@ describe('OperationsComponent — URL state and prefill', () => {
     );
   });
 
+  it('re-applies the filters when the URL changes on the same page (sidebar link without parameters)', () => {
+    setup({ walletId: 'wallet-1', dateFrom: '2026-09-01' });
+    const { fixture } = create();
+    const component = fixture.componentInstance;
+
+    params.next(convertToParamMap({}));
+
+    const reload = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`);
+    expect(reload.request.params.get('walletId')).toBeNull();
+    expect(reload.request.params.get('dateFrom')).toBeNull();
+    reload.flush({ data: [], ...emptyPage });
+    expect(component.filterForm.getRawValue()).toEqual({ walletId: '', operationTypeId: '', dateFrom: '', dateTo: '' });
+    expect(component.activeFilterCount()).toBe(0);
+  });
+
+  it('does not reload when the URL only echoes the filters just applied', () => {
+    setup({});
+    const { fixture } = create();
+    const component = fixture.componentInstance;
+
+    component.filterForm.patchValue({ walletId: 'wallet-1' });
+    component.applyFilters();
+    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`).flush({ data: [], ...emptyPage });
+    params.next(convertToParamMap({ walletId: 'wallet-1' }));
+
+    httpMock.expectNone((r) => r.url === `${environment.apiBaseUrl}/operations`);
+  });
+
+  it('a newer filter load cancels the previous request, so a late response does not overwrite the list', () => {
+    setup({});
+    const { fixture } = create();
+    const component = fixture.componentInstance;
+
+    component.filterForm.patchValue({ walletId: 'wallet-1' });
+    component.applyFilters();
+    const first = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`);
+    component.resetFilters();
+    const second = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`);
+
+    expect(first.cancelled).toBe(true);
+    second.flush({ data: [operation('b', '2026-09-02')], ...emptyPage });
+    expect(component.operations().map((item) => item.id)).toEqual(['b']);
+  });
+
+  it('a URL filter change cancels a pending «Загрузить ещё», so the old page is not appended', () => {
+    setup({ walletId: 'wallet-1' });
+    const { fixture } = create();
+    const component = fixture.componentInstance;
+    component.nextCursor.set('cursor-2');
+
+    component.loadMore();
+    const more = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.params.get('cursor') === 'cursor-2');
+    params.next(convertToParamMap({}));
+    const reload = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && !r.params.has('cursor'));
+
+    expect(more.cancelled).toBe(true);
+    reload.flush({ data: [operation('b', '2026-09-02')], ...emptyPage });
+    expect(component.operations().map((item) => item.id)).toEqual(['b']);
+  });
+
   it('?create=operation&kind=Income&walletId= opens the form with the wallet and the «Доход» segment', () => {
     setup({ create: 'operation', kind: 'Income', walletId: 'wallet-1' });
     const { fixture, navigate } = create();

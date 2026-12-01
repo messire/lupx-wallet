@@ -143,7 +143,7 @@ public static class PlanningEndpointsExtensions
 
     private static RecurrenceInput? ToInput(RecurrenceContract? contract) => contract is null
         ? null
-        : new RecurrenceInput(ParseName<RecurrenceFrequency>(contract.Frequency, "frequency"), contract.Interval, contract.Until, contract.Count);
+        : new RecurrenceInput(ParseName<RecurrenceFrequency>(contract.Frequency, "frequency"), contract.Interval, contract.Until, contract.Count, contract.DayOfMonth);
 
     /// <summary>Only member names, case-insensitive: numbers such as "1" are rejected.</summary>
     private static T ParseName<T>(string? value, string field) where T : struct, Enum =>
@@ -157,7 +157,7 @@ public static class PlanningEndpointsExtensions
     private static PlannedTransactionResponse ToResponse(PlannedTransactionDto dto) => new(
         dto.Id, dto.OperationTypeId, dto.Direction.ToString(), Money(dto.Amount, dto.CurrencyId), dto.WalletId,
         dto.Description, dto.StartDate,
-        dto.Recurrence is { } r ? new RecurrenceContract(r.Frequency.ToString(), r.Interval, r.Until, r.Count) : null,
+        dto.Recurrence is { } r ? new RecurrenceContract(r.Frequency.ToString(), r.Interval, r.Until, r.Count, r.DayOfMonth) : null,
         dto.Status.ToString(), dto.HasExecutions, dto.CreatedAt, dto.UpdatedAt, dto.FinishedAt);
 
     private static PlannedOccurrenceResponse ToResponse(PlannedOccurrenceDto dto) => new(

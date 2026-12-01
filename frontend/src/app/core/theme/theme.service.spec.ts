@@ -31,6 +31,20 @@ describe('ThemeService', () => {
     expect(TestBed.inject(ThemeService).theme()).toBe(DEFAULT_THEME);
   });
 
+  it('keeps the phone status bar colour (theme-color) in sync with the theme', () => {
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.appendChild(meta);
+    try {
+      const service = TestBed.inject(ThemeService);
+      expect(meta.content).toBe('#1c2147');
+      service.setTheme('premium-fintech');
+      expect(meta.content).toBe('#101822');
+    } finally {
+      meta.remove();
+    }
+  });
+
   it('persists a new choice and updates the attribute', () => {
     const service = TestBed.inject(ThemeService);
     service.setTheme('premium-fintech');

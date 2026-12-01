@@ -40,6 +40,22 @@ public sealed class PlannedTransactionTests
     }
 
     [Fact]
+    public void Create_DayOfMonth_StartDateMustFallOnThatDay()
+    {
+        var rule = RecurrenceRule.Create(RecurrenceFrequency.Monthly, 1, null, null, dayOfMonth: 10);
+        FluentActions.Invoking(() => PlannedTransaction.Create(
+                PlannedTransactionId.New(), new OperationTypeId(Guid.NewGuid()), PlannedDirection.Expense, 1m, Currency, null, null,
+                D(2026, 12, 11), rule))
+            .Should().Throw<StartDateNotOnDayOfMonthException>();
+
+        var plan = PlannedTransaction.Create(
+            PlannedTransactionId.New(), new OperationTypeId(Guid.NewGuid()), PlannedDirection.Expense, 1m, Currency, null, null,
+            D(2026, 11, 30), RecurrenceRule.Create(RecurrenceFrequency.Monthly, 1, null, null, dayOfMonth: 31));
+        plan.Recurrence!.DayOfMonth.Should().Be(31);
+        plan.IsOccurrence(D(2026, 12, 31)).Should().BeTrue();
+    }
+
+    [Fact]
     public void Create_TooLongDescription_Throws_BlankBecomesNull()
     {
         FluentActions.Invoking(() => PlannedTransaction.Create(

@@ -2,7 +2,7 @@
 
 ## Статус
 
-Принято — 2026-09-12. Приведено к фактической схеме 2026-09-30. Пересмотрено 2026-11-29: два окружения (production и staging) вместо одного.
+Принято — 2026-09-12. Приведено к фактической схеме 2026-09-30. Пересмотрено 2026-11-29: два окружения (production и staging) вместо одного. Дополнено установкой на телефон (PWA) — 2026-11-28.
 
 **Состояние реализации (2026-11-29):** production работает из `master`. Staging: отдельная база, автодеплой не-master веток через workflow `deploy-staging.yml` (секрет `RAILWAY_STAGING_TOKEN` задан 2026-11-30, первый деплой прошёл).
 
@@ -48,6 +48,16 @@
 - `frontend/vercel.json`: `buildCommand: npm run build:deploy`, `outputDirectory: dist/lupex-wallet-web/browser`, SPA-rewrite на `index.html`.
 - `API_BASE_URL` задаётся в настройках проекта Vercel отдельно: Production → production backend, Preview → staging backend.
 
+### Установка на телефон (PWA)
+
+Android-версия — это тот же frontend, установленный из браузера как PWA (решение пользователя от 2026-11-28). Отдельной сборки, Google Play и ключа подписи нет.
+
+- `frontend/public/manifest.webmanifest`: имя, `display: standalone`, цвет фона и строки состояния `#1c2147` (`--lw-bg` темы Indigo Glass по умолчанию), иконки 192/512 обычные и `maskable` в `frontend/public/icons/` (сделаны из `favicon.png`, у maskable — фон и поле безопасности). В `index.html` — ссылки на манифест, `theme-color` и `apple-touch-icon`; `theme-color` (цвет строки состояния телефона) следует выбранной теме ([ADR-0011](./0011-ui-v2-themes-and-navigation.md)): его выставляют скрипт до первой отрисовки и `ThemeService`.
+- Service worker Angular (`@angular/service-worker`, `frontend/ngsw-config.json`) включён только в production-сборке и кэширует **только оболочку приложения** (JS, CSS, `index.html`, картинки). `dataGroups` нет: запросы к API не кэшируются и всегда идут в сеть, без сети данные не загружаются.
+- Новая версия после деплоя (`core/pwa/app-update.ts`): если service worker скачал её в первые 10 секунд после запуска и пользователь ещё не нажимал на экран и клавиши, страница перезагружается сразу; иначе версия применяется при следующем запуске, чтобы не сбросить открытую форму. Если закэшированную версию уже нельзя отдать (файлы удалены с сервера), страница перезагружается.
+- Origin установленного приложения тот же, что у сайта, поэтому CORS, адрес API и хранение токена (`localStorage`) не меняются.
+- Vercel отдаёт `ngsw-worker.js` и `ngsw.json` как статические файлы с `max-age=0, must-revalidate` по умолчанию, отдельные заголовки не нужны.
+
 ### Циклическая зависимость адресов
 
 Frontend должен знать адрес backend, backend — адрес frontend. Разрывается порядком: сначала Railway (адрес backend) → `API_BASE_URL` в Vercel и деплой frontend (адрес) → `Cors__AllowedOrigins` / `Cors__AllowedOriginPatterns` в Railway. Шаблон для Preview задан один раз и не требует правки на каждую ветку.
@@ -67,6 +77,9 @@ Frontend должен знать адрес backend, backend — адрес fron
 - **PR-окружения Railway** — своё окружение и адрес на каждый PR; Preview на Vercel не знал бы, в какой backend идти.
 - **Preview без backend** — предложено как защита боевых данных; пользователь предпочёл рабочие preview.
 - **Прокси через Vercel rewrites** — пользователь выбрал прямые запросы.
+- **Android-приложение через Capacitor** (APK, публикация в Google Play) — потребовало бы origin `https://localhost` в CORS, абсолютного адреса API, другого хранилища токена, аккаунта Google Play и ключа подписи. Пользователь выбрал PWA.
+- **Нативное Android-приложение** — весь интерфейс пришлось бы писать и поддерживать второй раз.
+- **Офлайн-ввод операций в PWA** — не делали: нужны локальное хранилище и синхронизация с сервером. Остаётся в [docs/IDEAS.md](../../IDEAS.md).
 
 ## Связанные материалы
 

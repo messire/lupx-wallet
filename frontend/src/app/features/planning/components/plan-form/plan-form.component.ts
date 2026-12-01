@@ -5,8 +5,14 @@ import { amountValidator, positiveAmountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { PlannedTransaction, PlannedTransactionWriteRequest, RecurrenceFrequency } from '../../../../data-access/planning/planning-api.models';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
-import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
-import { FREQUENCY_OPTIONS, PlanWalletOption } from '../../planning.models';
+import { splitIsoDate, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import {
+  DAY_OF_MONTH_OPTIONS,
+  FREQUENCY_OPTIONS,
+  PlanWalletOption,
+  isLastDayOfMonth,
+  nextDateOnDayOfMonth,
+} from '../../planning.models';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
@@ -30,6 +36,10 @@ type EndMode = 'never' | 'until' | 'count';
  * from it), amount, currency, optional wallet in that currency, description, the first occurrence date and an optional
  * recurrence rule — frequency, interval and an end (never / until a date / after N occurrences). PATCH replaces every
  * field; once the plan has executions its currency and direction cannot change (the server answers 409).
+ *
+ * Monthly plans carry an explicit day of month (ADR-0010 §6): choosing a day moves the first occurrence date to the
+ * nearest date on that day (on or after the chosen one); choosing another first date takes its day. 31 is «the last
+ * day of every month», so a first date on the last day of a short month keeps 31.
  */
 @Component({
   selector: 'app-plan-form',
@@ -55,6 +65,7 @@ export class PlanFormComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly frequencies = FREQUENCY_OPTIONS;
+  protected readonly dayOfMonthOptions = DAY_OF_MONTH_OPTIONS;
 
   /** Income and expense types (inactive ones only for the edited plan's current type). */
   readonly types = input.required<PlanTypeOption[]>();
@@ -69,7 +80,18 @@ export class PlanFormComponent implements OnInit {
 
   private readonly currencyId = signal('');
   private readonly endMode = signal<EndMode>('never');
+  private readonly frequency = signal<RecurrenceFrequency>('Monthly');
   readonly repeats = signal(false);
+  readonly showDayOfMonth = computed(() => this.repeats() && this.frequency() === 'Monthly');
+  readonly intervalHint = computed(() =>
+    this.frequency() === 'Monthly'
+      ? '1 — каждый месяц, 2 — через месяц и т. д.'
+      : this.frequency() === 'Weekly'
+        ? '1 — каждую неделю, 2 — через неделю и т. д.'
+        : this.frequency() === 'Yearly'
+          ? '1 — каждый год, 2 — через год и т. д.'
+          : '1 — каждый день, 2 — через день и т. д.',
+  );
 
   readonly typeOptions = computed(() => {
     const currentTypeId = this.plan()?.operationTypeId;
@@ -97,6 +119,7 @@ export class PlanFormComponent implements OnInit {
     repeats: [false],
     frequency: ['Monthly' as RecurrenceFrequency],
     interval: [1, [Validators.required, Validators.min(1), Validators.max(1000), Validators.pattern(/^\d+$/)]],
+    dayOfMonth: [String(splitIsoDate(todayIsoDate()).day)],
     endMode: ['never' as EndMode],
     until: [''],
     count: [12, [Validators.required, Validators.min(1), Validators.pattern(/^\d+$/)]],
@@ -114,9 +137,27 @@ export class PlanFormComponent implements OnInit {
     });
     controls.repeats.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.repeats.set(value));
     controls.endMode.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.endMode.set(value));
-    controls.startDate.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() =>
-      controls.until.updateValueAndValidity({ emitEvent: false }),
-    );
+    controls.frequency.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.frequency.set(value));
+    controls.startDate.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((start) => {
+      controls.until.updateValueAndValidity({ emitEvent: false });
+      // The first date sets the day; the last day of a short month keeps «last day» (and any larger day) as is.
+      if (start) {
+        const day = splitIsoDate(start).day;
+        const current = Number(controls.dayOfMonth.value);
+        const keep = isLastDayOfMonth(start) && current > day;
+        if (!keep && current !== day) {
+          controls.dayOfMonth.setValue(String(day), { emitEvent: false });
+        }
+      }
+    });
+    controls.dayOfMonth.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((day) => {
+      const start = controls.startDate.value || todayIsoDate();
+      const next = nextDateOnDayOfMonth(start, Number(day));
+      if (next !== controls.startDate.value) {
+        controls.startDate.setValue(next, { emitEvent: false });
+        controls.until.updateValueAndValidity({ emitEvent: false });
+      }
+    });
 
     effect(() => {
       if (this.isSubmitting()) {
@@ -128,6 +169,7 @@ export class PlanFormComponent implements OnInit {
       for (const [control, active] of [
         [controls.frequency, this.repeats()],
         [controls.interval, this.repeats()],
+        [controls.dayOfMonth, this.showDayOfMonth()],
         [controls.endMode, this.repeats()],
         [controls.until, this.showUntil()],
         [controls.count, this.showCount()],
@@ -158,6 +200,7 @@ export class PlanFormComponent implements OnInit {
       repeats: recurrence !== null,
       frequency: recurrence?.frequency ?? 'Monthly',
       interval: recurrence?.interval ?? 1,
+      dayOfMonth: String(recurrence?.dayOfMonth ?? splitIsoDate(plan.startDate).day),
       endMode: recurrence?.until ? 'until' : recurrence?.count ? 'count' : 'never',
       until: recurrence?.until ?? '',
       count: recurrence?.count ?? 12,
@@ -191,6 +234,7 @@ export class PlanFormComponent implements OnInit {
             interval: Number(value.interval),
             until: value.endMode === 'until' ? value.until : null,
             count: value.endMode === 'count' ? Number(value.count) : null,
+            dayOfMonth: value.frequency === 'Monthly' ? Number(value.dayOfMonth) : null,
           }
         : null,
     });

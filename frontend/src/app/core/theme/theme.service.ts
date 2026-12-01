@@ -8,12 +8,14 @@ export interface ThemeOption {
   id: ThemeId;
   label: string;
   description: string;
+  /** Page background (`--lw-bg`), used as the phone status bar colour of the installed app (PWA). */
+  statusBarColor: string;
 }
 
 /** Theme allowlist in display order; the first one is the default. */
 export const THEMES: readonly ThemeOption[] = [
-  { id: 'indigo-glass', label: 'Indigo Glass 2.0', description: 'Индиго, лавандовый свет, лёгкое стекло' },
-  { id: 'premium-fintech', label: 'Premium Fintech', description: 'Сине-графитовый фон, матовые панели, мятный акцент' },
+  { id: 'indigo-glass', label: 'Indigo Glass 2.0', description: 'Индиго, лавандовый свет, лёгкое стекло', statusBarColor: '#1c2147' },
+  { id: 'premium-fintech', label: 'Premium Fintech', description: 'Сине-графитовый фон, матовые панели, мятный акцент', statusBarColor: '#101822' },
 ];
 
 export const DEFAULT_THEME: ThemeId = 'indigo-glass';
@@ -59,6 +61,10 @@ export class ThemeService {
 
   private apply(theme: ThemeId): void {
     this.document.documentElement.setAttribute('data-theme', theme);
+    const statusBarColor = THEMES.find((option) => option.id === theme)?.statusBarColor;
+    if (statusBarColor) {
+      this.document.querySelector('meta[name="theme-color"]')?.setAttribute('content', statusBarColor);
+    }
   }
 
   private readStoredTheme(): ThemeId {

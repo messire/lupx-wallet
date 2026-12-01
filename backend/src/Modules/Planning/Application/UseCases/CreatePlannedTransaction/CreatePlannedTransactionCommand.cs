@@ -4,10 +4,10 @@ using MediatR;
 
 namespace LupexWallet.Planning.Application;
 
-/// <summary>Repetition input; a missing interval means 1.</summary>
-public sealed record RecurrenceInput(RecurrenceFrequency Frequency, int? Interval, DateOnly? Until, int? Count)
+/// <summary>Repetition input; a missing interval means 1, a missing day of month — the day of the first date.</summary>
+public sealed record RecurrenceInput(RecurrenceFrequency Frequency, int? Interval, DateOnly? Until, int? Count, int? DayOfMonth = null)
 {
-    public RecurrenceRule ToRule() => RecurrenceRule.Create(Frequency, Interval ?? 1, Until, Count);
+    public RecurrenceRule ToRule() => RecurrenceRule.Create(Frequency, Interval ?? 1, Until, Count, DayOfMonth);
 }
 
 /// <summary>POST /planned-transactions (ADR-0010 §6).</summary>

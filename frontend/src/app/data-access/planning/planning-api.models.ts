@@ -8,7 +8,9 @@ export type RecurrenceFrequency = 'Daily' | 'Weekly' | 'Monthly' | 'Yearly';
 
 /**
  * The day of week/month/year is taken from `startDate`; for Monthly a missing day of month falls back to the
- * last day of that month. At most one of `until`/`count` ends the rule; neither — it never ends.
+ * last day of that month. Monthly may set `dayOfMonth` (ADR-0010 §6): every occurrence falls on that day, clamped to the
+ * month's last day (31 = the last day of every month); `startDate` must fall on it. At most one of `until`/`count`
+ * ends the rule; neither — it never ends.
  */
 export interface Recurrence {
   frequency: RecurrenceFrequency;
@@ -18,6 +20,8 @@ export interface Recurrence {
   until?: string | null;
   /** Total occurrences, the first one included. */
   count?: number | null;
+  /** Monthly only: 1…31; null — the day of `startDate`. */
+  dayOfMonth?: number | null;
 }
 
 export type PlanDirection = 'Income' | 'Expense';

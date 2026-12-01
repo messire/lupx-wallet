@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription } from 'rxjs';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { appendPage } from '@shared/pagination/cursor-page';
@@ -114,6 +115,10 @@ export class TransfersComponent implements OnInit {
   readonly presetSourceWalletId = signal<string | null>(null);
   /** Wallet filter of the last applied load (the form may hold an unapplied draft). */
   private readonly appliedWalletId = signal<string | null>(null);
+  /** The first URL emission always loads, even with no filter in it. */
+  private filterInitialized = false;
+  /** The in-flight list request (first page or «Загрузить ещё»): a newer filter load cancels it, so a late response can't overwrite the list. */
+  private transfersRequest?: Subscription;
 
   /** Ids of rows that start a new date — the mobile list groups rows by date under a date heading. */
   readonly dateGroupStarts = computed(() => {
@@ -141,11 +146,18 @@ export class TransfersComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.filterForm.reset({ walletId: this.route.snapshot.queryParamMap.get('walletId') ?? '' });
-
+    // The applied filter comes from the URL. The route is reused while the user stays on /transfers, so
+    // a later URL change (the sidebar «Переводы» link without parameters, browser back) re-applies it.
     // Global «Добавить» (shell header, docs/design/v2/01 «Сквозные сценарии») and a wallet's «Перевод»
     // open the form here via `?create=transfer` (`&sourceWalletId=` preselects the source).
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const urlWalletId = params.get('walletId') ?? '';
+      if (!this.filterInitialized || urlWalletId !== (this.appliedWalletId() ?? '')) {
+        this.filterInitialized = true;
+        this.filterForm.reset({ walletId: urlWalletId });
+        this.loadTransfers();
+      }
+
       if (params.get('create') !== 'transfer') {
         return;
       }
@@ -159,7 +171,6 @@ export class TransfersComponent implements OnInit {
     });
     this.loadWallets();
     this.loadCurrencies();
-    this.loadTransfers();
   }
 
   loadWallets(): void {
@@ -177,7 +188,8 @@ export class TransfersComponent implements OnInit {
     const filters = this.filterForm.getRawValue();
     this.appliedWalletId.set(filters.walletId || null);
     this.hasActiveFilters.set(!!filters.walletId);
-    this.transfersService.list({ walletId: filters.walletId || undefined }).subscribe({
+    this.transfersRequest?.unsubscribe();
+    this.transfersRequest = this.transfersService.list({ walletId: filters.walletId || undefined }).subscribe({
       next: (page) => {
         this.transfers.set(page.data);
         this.nextCursor.set(page.pagination.nextCursor);
@@ -224,7 +236,8 @@ export class TransfersComponent implements OnInit {
 
     this.isLoading.set(true);
     // The next page continues the applied filter, not an unapplied draft of the filter form.
-    this.transfersService.list({ walletId: this.appliedWalletId() ?? undefined, cursor }).subscribe({
+    // Shares the list request slot: a filter load started meanwhile cancels this page, so it can't append to the new list.
+    this.transfersRequest = this.transfersService.list({ walletId: this.appliedWalletId() ?? undefined, cursor }).subscribe({
       next: (page) => {
         const result = appendPage(this.transfers(), page);
         this.transfers.set(result.items);

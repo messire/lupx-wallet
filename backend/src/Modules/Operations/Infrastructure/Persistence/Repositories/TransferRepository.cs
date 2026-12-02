@@ -24,13 +24,18 @@ public sealed class TransferRepository(OperationsDbContext dbContext) : ITransfe
     }
 
     public async Task<TransferPageResult> ListAsync(
-        WalletId? walletId, TransferCursor? afterCursor, int limit, CancellationToken cancellationToken)
+        WalletId? walletId, AccountId? accountId, TransferCursor? afterCursor, int limit, CancellationToken cancellationToken)
     {
         var query = dbContext.Transfers.AsQueryable();
 
         if (walletId is { } id)
         {
             query = query.Where(x => x.SourceWalletId == id || x.TargetWalletId == id);
+        }
+
+        if (accountId is { } account)
+        {
+            query = query.Where(x => x.SourceAccountId == account || x.TargetAccountId == account);
         }
 
         if (afterCursor is not null)

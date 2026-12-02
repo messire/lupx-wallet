@@ -21,13 +21,11 @@ public sealed class DeleteOperationCommandHandlerTests
     private readonly IOperationRepository _operationRepository = Substitute.For<IOperationRepository>();
     private readonly IOperationsUnitOfWork _unitOfWork = Substitute.For<IOperationsUnitOfWork>();
     private readonly IWalletBalanceGateway _walletBalanceGateway = Substitute.For<IWalletBalanceGateway>();
-    private readonly IWalletCorrectionsReconciler _correctionsReconciler = Substitute.For<IWalletCorrectionsReconciler>();
+    private readonly IAccountCorrectionsReconciler _correctionsReconciler = Substitute.For<IAccountCorrectionsReconciler>();
 
     private DeleteOperationCommandHandler CreateHandler() => new(_operationRepository, _unitOfWork, _walletBalanceGateway, _correctionsReconciler);
 
-    private static Operation Income(decimal amount) => Operation.Create(
-        OperationId.New(), WalletId.New(), OperationTypeId.New(), OperationEffectKind.Income,
-        Money(amount), DateOnly.FromDateTime(DateTime.UtcNow), adjustmentMode: null, appliedDelta: Money(amount));
+    private static Operation Income(decimal amount) => AccountTestSupport.CreateOperation(WalletId.New(), OperationEffectKind.Income, Money(amount), DateOnly.FromDateTime(DateTime.UtcNow), Money(amount));
 
     [Fact]
     public async Task Handle_UnknownOperation_ThrowsKeyNotFoundException()
@@ -43,15 +41,14 @@ public sealed class DeleteOperationCommandHandlerTests
     [Fact]
     public async Task Handle_OperationPartOfTransfer_ThrowsOperationPartOfTransferExceptionAndDoesNotTouchBalance()
     {
-        var (_, sourceOperation, _) = Transfer.Create(
-            TransferId.New(), WalletId.New(), WalletId.New(), OperationTypeId.New(), Money(10m), DateOnly.FromDateTime(DateTime.UtcNow));
+        var (_, sourceOperation, _) = AccountTestSupport.CreateTransfer(WalletId.New(), WalletId.New(), Money(10m), DateOnly.FromDateTime(DateTime.UtcNow));
         _operationRepository.Found(sourceOperation);
         var command = new DeleteOperationCommand(sourceOperation.Id.Value);
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<OperationPartOfTransferException>();
-        await _walletBalanceGateway.DidNotReceive().ApplyDeltaAsync(Arg.Any<WalletId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
+        await _walletBalanceGateway.DidNotReceive().ApplyAccountDeltaAsync(Arg.Any<AccountId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -59,17 +56,14 @@ public sealed class DeleteOperationCommandHandlerTests
     {
         // ADR-0002, §3: прежнее правило «граница — сегодня» отменено, удаление допустимо с любой датой.
         var yesterday = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
-        var operation = Operation.Create(
-            OperationId.New(), WalletId.New(), OperationTypeId.New(), OperationEffectKind.Income,
-            Money(70m), yesterday, adjustmentMode: null, appliedDelta: Money(70m));
+        var operation = AccountTestSupport.CreateOperation(WalletId.New(), OperationEffectKind.Income, Money(70m), yesterday, Money(70m));
         _operationRepository.Found(operation);
         var command = new DeleteOperationCommand(operation.Id.Value);
 
         await CreateHandler().Handle(command, CancellationToken.None);
 
         operation.IsDeleted.Should().BeTrue();
-        await _walletBalanceGateway.Received(1).ApplyDeltaAsync(
-            operation.WalletId, Arg.Is<Money>(m => m.Amount == -70m), Arg.Any<CancellationToken>());
+        await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(operation.AccountId, Arg.Is<Money>(m => m.Amount == -70m), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -82,7 +76,7 @@ public sealed class DeleteOperationCommandHandlerTests
         var act = () => CreateHandler().Handle(new DeleteOperationCommand(operation.Id.Value), CancellationToken.None);
 
         await act.Should().ThrowAsync<OperationAlreadyDeletedException>();
-        await _walletBalanceGateway.DidNotReceive().ApplyDeltaAsync(Arg.Any<WalletId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
+        await _walletBalanceGateway.DidNotReceive().ApplyAccountDeltaAsync(Arg.Any<AccountId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
@@ -90,15 +84,12 @@ public sealed class DeleteOperationCommandHandlerTests
     public async Task Handle_NegativeAppliedDelta_ReversesWithPositiveSign()
     {
         // Expense: AppliedDelta = -40, the reversal returns +40 to the wallet.
-        var operation = Operation.Create(
-            OperationId.New(), WalletId.New(), OperationTypeId.New(), OperationEffectKind.Expense,
-            Money(40m), DateOnly.FromDateTime(DateTime.UtcNow), adjustmentMode: null, appliedDelta: Money(-40m));
+        var operation = AccountTestSupport.CreateOperation(WalletId.New(), OperationEffectKind.Expense, Money(40m), DateOnly.FromDateTime(DateTime.UtcNow), Money(-40m));
         _operationRepository.Found(operation);
 
         await CreateHandler().Handle(new DeleteOperationCommand(operation.Id.Value), CancellationToken.None);
 
-        await _walletBalanceGateway.Received(1).ApplyDeltaAsync(
-            operation.WalletId, Arg.Is<Money>(m => m.Amount == 40m), Arg.Any<CancellationToken>());
+        await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(operation.AccountId, Arg.Is<Money>(m => m.Amount == 40m), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -110,9 +101,28 @@ public sealed class DeleteOperationCommandHandlerTests
 
         await CreateHandler().Handle(command, CancellationToken.None);
 
-        await _walletBalanceGateway.Received(1).ApplyDeltaAsync(
-            operation.WalletId, Arg.Is<Money>(m => m.Amount == -70m), Arg.Any<CancellationToken>());
+        await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(operation.AccountId, Arg.Is<Money>(m => m.Amount == -70m), Arg.Any<CancellationToken>());
         operation.IsDeleted.Should().BeTrue();
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_ExpenseWithSpillParts_ReversesTheOwnDeltaAndEveryPart()
+    {
+        var usd = new CurrencyId(Guid.NewGuid());
+        var usdAccount = AccountId.New();
+        var walletId = WalletId.New();
+        var operation = Operation.Create(
+            OperationId.New(), walletId, AccountTestSupport.AccountOf(walletId), OperationTypeId.New(), OperationEffectKind.Expense,
+            Money(150m), DateOnly.FromDateTime(DateTime.UtcNow), null, Money(-100m),
+            [new SpillPartSpec(usdAccount, usd, 55m, 50m, 1.1m, false)]);
+        _operationRepository.Found(operation);
+
+        await CreateHandler().Handle(new DeleteOperationCommand(operation.Id.Value), CancellationToken.None);
+
+        operation.IsDeleted.Should().BeTrue();
+        operation.SpillParts.Should().ContainSingle("the parts stay with the deleted operation for its restore");
+        await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(operation.AccountId, Money(100m), Arg.Any<CancellationToken>());
+        await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(usdAccount, new Money(55m, usd), Arg.Any<CancellationToken>());
     }
 }

@@ -29,6 +29,10 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
                     b.Property<string>("AdjustmentMode")
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
@@ -93,12 +97,15 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
                         .HasDatabaseName("ix_operations_transfer")
                         .HasFilter("transfer_id IS NOT NULL");
 
+                    b.HasIndex("AccountId", "OperationDate")
+                        .HasDatabaseName("ix_operations_account_date");
+
                     b.HasIndex("WalletId", "OperationDate")
                         .HasDatabaseName("ix_operations_wallet_date");
 
-                    b.HasIndex(new[] { "WalletId", "OperationDate" }, "ux_operations_wallet_correction_date")
+                    b.HasIndex(new[] { "AccountId", "OperationDate" }, "ux_operations_account_correction_date")
                         .IsUnique()
-                        .HasDatabaseName("ux_operations_wallet_correction_date")
+                        .HasDatabaseName("ux_operations_account_correction_date")
                         .HasFilter("is_correction");
 
                     b.ToTable("operations", "operations", t =>
@@ -132,6 +139,10 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
 
+                    b.Property<Guid>("SourceAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_account_id");
+
                     b.Property<Guid>("SourceOperationId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_operation_id");
@@ -139,6 +150,14 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
                     b.Property<Guid>("SourceWalletId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_wallet_id");
+
+                    b.Property<Guid>("TargetAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_account_id");
+
+                    b.Property<Guid>("TargetCurrencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_currency_id");
 
                     b.Property<Guid>("TargetOperationId")
                         .HasColumnType("uuid")
@@ -156,11 +175,21 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("amount");
 
+                    b.Property<decimal>("_targetAmount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("target_amount");
+
                     b.HasKey("Id")
                         .HasName("pk_transfers");
 
+                    b.HasIndex("SourceAccountId")
+                        .HasDatabaseName("ix_transfers_source_account");
+
                     b.HasIndex("SourceWalletId")
                         .HasDatabaseName("ix_transfers_source_wallet");
+
+                    b.HasIndex("TargetAccountId")
+                        .HasDatabaseName("ix_transfers_target_account");
 
                     b.HasIndex("TargetWalletId")
                         .HasDatabaseName("ix_transfers_target_wallet");
@@ -169,8 +198,77 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_transfers_amount_positive", "amount > 0");
 
-                            t.HasCheckConstraint("ck_transfers_distinct_wallets", "source_wallet_id <> target_wallet_id");
+                            t.HasCheckConstraint("ck_transfers_distinct_accounts", "source_account_id <> target_account_id");
+
+                            t.HasCheckConstraint("ck_transfers_target_amount_positive", "target_amount > 0");
                         });
+                });
+
+            modelBuilder.Entity("LupexWallet.Operations.Domain.Operation", b =>
+                {
+                    b.OwnsMany("LupexWallet.Operations.Domain.OperationSpillPart", "SpillParts", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid")
+                                .HasColumnName("id");
+
+                            b1.Property<Guid>("AccountId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("account_id");
+
+                            b1.Property<decimal>("Amount")
+                                .HasColumnType("numeric")
+                                .HasColumnName("amount");
+
+                            b1.Property<decimal>("CoveredAmount")
+                                .HasColumnType("numeric")
+                                .HasColumnName("covered_amount");
+
+                            b1.Property<Guid>("CurrencyId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("currency_id");
+
+                            b1.Property<bool>("IsManualRate")
+                                .HasColumnType("boolean")
+                                .HasColumnName("is_manual_rate");
+
+                            b1.Property<Guid>("OperationId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("operation_id");
+
+                            b1.Property<int>("Position")
+                                .HasColumnType("integer")
+                                .HasColumnName("position");
+
+                            b1.Property<decimal>("Rate")
+                                .HasColumnType("numeric")
+                                .HasColumnName("rate");
+
+                            b1.HasKey("Id")
+                                .HasName("pk_operation_spill_parts");
+
+                            b1.HasIndex("AccountId")
+                                .HasDatabaseName("ix_operation_spill_parts_account");
+
+                            b1.HasIndex("OperationId", "AccountId")
+                                .IsUnique()
+                                .HasDatabaseName("ux_operation_spill_parts_operation_account");
+
+                            b1.ToTable("operation_spill_parts", "operations", t =>
+                                {
+                                    t.HasCheckConstraint("ck_operation_spill_parts_amount_negative", "amount < 0");
+
+                                    t.HasCheckConstraint("ck_operation_spill_parts_covered_positive", "covered_amount > 0");
+
+                                    t.HasCheckConstraint("ck_operation_spill_parts_rate_positive", "rate > 0");
+                                });
+
+                            b1.WithOwner()
+                                .HasForeignKey("OperationId")
+                                .HasConstraintName("fk_operation_spill_parts_operations_operation_id");
+                        });
+
+                    b.Navigation("SpillParts");
                 });
 #pragma warning restore 612, 618
         }

@@ -16,7 +16,7 @@ public sealed class RestoreOperationCommandHandler(
     IOperationRepository repository,
     IOperationsUnitOfWork unitOfWork,
     IWalletBalanceGateway walletBalanceGateway,
-    IWalletCorrectionsReconciler correctionsReconciler) : IRequestHandler<RestoreOperationCommand, OperationDto>
+    IAccountCorrectionsReconciler correctionsReconciler) : IRequestHandler<RestoreOperationCommand, OperationDto>
 {
     public async Task<OperationDto> Handle(RestoreOperationCommand request, CancellationToken cancellationToken)
     {
@@ -37,11 +37,10 @@ public sealed class RestoreOperationCommandHandler(
 
         operation.Restore();
 
-        // One net delta: the restored effect plus the change of the wallet's balance corrections.
-        var effect = operation.AppliedDelta;
-        var correctionsChange = await correctionsReconciler.ReconcileAsync(operation.WalletId, [operation], cancellationToken);
-        await WalletBalanceChange.ApplyAsync(
-            walletBalanceGateway, operation.WalletId, effect.Add(new Money(correctionsChange, effect.CurrencyId)), cancellationToken);
+        // One net delta per account (C and the spill parts, as stored — not recomputed, К10: no unarchiving): the restored
+        // effect plus the change of the account's corrections.
+        await new AccountBalanceChanges().Add(operation, 1)
+            .ApplyAsync(walletBalanceGateway, correctionsReconciler, [operation], cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

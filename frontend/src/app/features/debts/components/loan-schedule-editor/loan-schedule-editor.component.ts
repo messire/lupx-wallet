@@ -86,8 +86,8 @@ export class LoanScheduleEditorComponent implements OnInit {
     const target = this.loan().amountToRepay.amount;
     const difference = subtractAmounts(target, total);
     const code = this.currencyCode();
-    const base = `Сумма графика: ${formatAmount(total)} ${code}, сумма к погашению: ${formatAmount(target)} ${code}`;
-    return isZeroAmount(difference) ? base : `${base}. Расхождение: ${formatAmount(difference)} ${code}`;
+    const base = `Сумма графика: ${formatAmount(total, code)} ${code}, сумма к погашению: ${formatAmount(target, code)} ${code}`;
+    return isZeroAmount(difference) ? base : `${base}. Расхождение: ${formatAmount(difference, code)} ${code}`;
   }
 
   submitGenerate(): void {

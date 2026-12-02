@@ -695,4 +695,18 @@ describe('TransfersComponent', () => {
     expect(text).toContain('1 EUR = 1.0832 USD');
     expect(fixture.componentInstance.isConversion(transfer1)).toBe(false);
   });
+
+  it('rounds a converted amount to the currency for display, the rate to 6 decimals (ADR-0012 М19)', () => {
+    const conversion: Transfer = {
+      ...transfer1,
+      amount: { amount: '100.00', currencyId: 'c-eur', currencyCode: 'EUR' },
+      targetAmount: { amount: '108.3249999', currencyId: 'c-usd', currencyCode: 'USD' },
+      rate: '1.083249999',
+    };
+    const fixture = createComponent([conversion]);
+
+    const text = compiledText(fixture);
+    expect(text).toContain('100.00 EUR → 108.32 USD');
+    expect(text).toContain('1 EUR = 1.08325 USD');
+  });
 });

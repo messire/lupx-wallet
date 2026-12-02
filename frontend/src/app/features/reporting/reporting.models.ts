@@ -7,6 +7,7 @@ import {
   UpcomingPaymentKind,
 } from '../../data-access/reporting/reporting-api.models';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
+import { formatRate } from '@shared/money/rate-math';
 
 export const FORECAST_HORIZONS: { value: ForecastHorizon; label: string }[] = [
   { value: 1, label: '1 мес.' },
@@ -42,7 +43,7 @@ export function isNegativeAmount(amount: string): boolean {
 
 /** "1 USD = 92.5 RUB · курс от 13.11.2026, Frankfurter". */
 export function rateLabel(rate: AppliedRate, currencyCode: (id: string) => string): string {
-  return `1 ${currencyCode(rate.fromCurrencyId)} = ${rate.rate} ${currencyCode(rate.toCurrencyId)} · курс от ${formatDateText(rate.rateDate)}, ${rate.source}`;
+  return `1 ${currencyCode(rate.fromCurrencyId)} = ${formatRate(rate.rate)} ${currencyCode(rate.toCurrencyId)} · курс от ${formatDateText(rate.rateDate)}, ${rate.source}`;
 }
 
 /**

@@ -173,7 +173,7 @@ export class DashboardComponent implements OnInit {
     }
     const { execution } = overview;
     const code = this.facade.currencyCode(execution.currencyId);
-    const withCode = (amount: string) => (code ? `${formatAmount(amount)} ${code}` : formatAmount(amount));
+    const withCode = (amount: string) => (code ? `${formatAmount(amount, code)} ${code}` : formatAmount(amount));
     const percent = percentOf(execution.totals.budgetedActual, execution.totals.limit);
     return {
       code,
@@ -187,7 +187,7 @@ export class DashboardComponent implements OnInit {
       categories: execution.categories.slice(0, BUDGET_CATEGORY_ROWS).map((category) => ({
         id: category.expenseCategoryId,
         name: category.name,
-        text: `${formatAmount(category.actual)} / ${formatAmount(category.limit)}`,
+        text: `${formatAmount(category.actual, code)} / ${formatAmount(category.limit, code)}`,
         isOverspent: category.isOverspent,
       })),
       moreCategories: Math.max(0, execution.categories.length - BUDGET_CATEGORY_ROWS),
@@ -266,7 +266,7 @@ export class DashboardComponent implements OnInit {
 
   private recentRow(operation: Operation): RecentRow {
     const code = this.facade.walletCurrencyCode(operation.walletId);
-    const amount = code ? `${formatAmount(operation.amount.amount)} ${code}` : formatAmount(operation.amount.amount);
+    const amount = code ? `${formatAmount(operation.amount.amount, code)} ${code}` : formatAmount(operation.amount.amount);
     const kind = this.facade.behaviorKindCode(operation.operationTypeId);
     const negativeAmount = isNegative(operation.amount.amount);
     const meta = `${formatDayMonth(operation.operationDate)} · ${this.facade.walletName(operation.walletId)}`;

@@ -136,7 +136,7 @@ export class OccurrenceExecuteFormComponent implements OnInit {
     }
     const comparison = compareAmounts(value, expected);
     if (comparison < 0) {
-      return `Частичное исполнение: остаток ${formatAmount(expected)} ${this.currencyCode()} уменьшится, наступление останется ожидаемым`;
+      return `Частичное исполнение: остаток ${formatAmount(expected, this.currencyCode())} ${this.currencyCode()} уменьшится, наступление останется ожидаемым`;
     }
     return comparison > 0 ? 'Сумма больше ожидаемой — это допустимо' : null;
   }

@@ -6,7 +6,7 @@ import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { Money, formatMoney } from '@shared/money/money';
+import { Money, formatAmount, formatMoney } from '@shared/money/money';
 import { formatRate } from '@shared/money/rate-math';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
@@ -459,6 +459,9 @@ export class TransfersComponent implements OnInit {
   /** «1 EUR = 1.0832 USD». */
   rateText(transfer: Transfer): string {
     const from = this.money({ ...transfer.amount, amount: '1' });
-    return `${from} = ${this.money({ ...transfer.targetAmount, amount: formatRate(transfer.rate) })}`;
+    // A rate is not money (ADR-0012 М19): up to 6 decimals, not the target currency's minor unit.
+    const target = transfer.targetAmount;
+    const code = target.currencyCode ?? this.currencies().find((currency) => currency.id === target.currencyId)?.code;
+    return `${from} = ${formatAmount(formatRate(transfer.rate))}${code ? ` ${code}` : ''}`;
   }
 }

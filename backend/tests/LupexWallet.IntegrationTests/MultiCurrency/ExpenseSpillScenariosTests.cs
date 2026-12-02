@@ -144,6 +144,28 @@ public sealed class ExpenseSpillScenariosTests(ApiTestFixture fixture) : Integra
     }
 
     [Fact]
+    public async Task ExplicitPartAboveTheFreeFunds_IsAccepted_AndTakesTheAccountNegative()
+    {
+        var world = await WorldAsync();
+        var wallet = await world.CreateWalletAsync("Банк", (world.Eur, 100m), (world.Usd, 100m));
+        var usdAccount = wallet.Account(world.Usd).Id;
+        var fund = await Client.CreateFundAsync(world.Eur, 1000m, name: "Отпуск");
+        await ReserveAsync(fund.Id, usdAccount, 50m);
+
+        // М20 (К12 = «Разрешить»): free USD is 50 (100 − 50 reserved), the user's bank took 130 USD for 50 EUR (rate 2.6).
+        // The limit of free funds (М10) is only for the automatic spill; an explicit part above it is saved.
+        var expense = await world.ExpenseAsync(wallet.Id, world.Eur, 150m, [Part(usdAccount, 130m, 50m)]);
+
+        var part = expense.Parts.Single(p => p.AccountId == usdAccount);
+        part.Amount.Value.Should().Be(-130m);
+        part.IsManualRate.Should().BeTrue();
+        var after = await world.GetWalletAsync(wallet.Id);
+        after.Balance(world.Eur).Should().Be(0m);
+        after.Balance(world.Usd).Should().Be(-30m, "an explicit part may take the account below zero");
+        await Fixture.AssertWalletInvariantAsync(wallet.Id, "after a part above the free funds");
+    }
+
+    [Fact]
     public async Task NotEnoughAnywhere_OtherAccountsAreEmptied_AndTheRestTakesTheOwnAccountNegative()
     {
         var world = await WorldAsync();

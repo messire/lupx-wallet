@@ -151,6 +151,42 @@ describe('ExpenseSplitPreviewComponent', () => {
     expect(component.parts()).toBeNull();
   });
 
+  it('a part above the free funds of its account is allowed, with a warning on its row (М20, К12)', async () => {
+    await load();
+    expect(text()).not.toContain('Больше свободного');
+
+    component.setRate('acc-usd', '2.5');
+    fixture.detectChanges();
+
+    const warning = (fixture.nativeElement as HTMLElement).querySelector('.split__over-free');
+    expect(warning?.textContent).toContain('Больше свободного на 25.00 USD — счёт уйдёт в минус или заденет резервы фондов');
+    expect(component.valid()).toBe(true);
+    expect(component.parts()).toEqual([{ accountId: 'acc-usd', amount: '125.00', coveredAmount: '50' }]);
+  });
+
+  it('shows converted amounts rounded to the currency, sends them unrounded (М19, К11)', async () => {
+    const example = ownerExample();
+    propose.mockReturnValueOnce(
+      of({
+        ...example,
+        parts: [
+          example.parts[0],
+          { ...example.parts[1], amount: { amount: '-54.1648123', currencyId: USD }, coveredAmount: { amount: '50.0000000', currencyId: EUR }, rate: '1.083296246', free: { amount: '100.123456', currencyId: USD } },
+        ],
+        accountsWithoutRate: ['acc-gbp'],
+      }),
+    );
+    await load();
+
+    expect(text()).toContain('−54.16 USD');
+    expect(text()).toContain('покрывает 50.00 EUR');
+    expect(text()).toContain('свободно 100.12 USD');
+    expect(text()).not.toContain('54.1648');
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('.split__rate-input')!;
+    expect(input.value).toBe('1.083296');
+    expect(component.parts()).toEqual([{ accountId: 'acc-usd', amount: '54.1648123', coveredAmount: '50.0000000' }]);
+  });
+
   it('an invalid rate is pointed out next to the field and blocks saving (R1)', async () => {
     await load();
 

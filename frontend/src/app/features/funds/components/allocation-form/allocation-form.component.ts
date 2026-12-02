@@ -161,7 +161,7 @@ export class AllocationFormComponent implements OnInit {
       return this.accounts().length === 0 ? this.emptyText() : null;
     }
     const prefix = this.mode() === 'reserve' ? 'Свободно на счёте' : 'Зарезервировано на этом счёте';
-    return `${prefix}: ${formatAmount(account.available)} ${account.currencyCode}`;
+    return `${prefix}: ${formatAmount(account.available, account.currencyCode)} ${account.currencyCode}`;
   }
 
   /**
@@ -190,7 +190,7 @@ export class AllocationFormComponent implements OnInit {
     const amount = this.amount().trim();
     const converted = isValidAmount(amount) ? multiplyByRate(amount, state.pair.rate, currencyFractionDigits(this.currencyCode())) : null;
     return converted
-      ? `≈ ${formatAmount(converted)} ${this.currencyCode()} в валюте фонда по курсу ${rateText}; сумма в фонде меняется вместе с курсом`
+      ? `≈ ${formatAmount(converted, this.currencyCode())} ${this.currencyCode()} в валюте фонда по курсу ${rateText}; сумма в фонде меняется вместе с курсом`
       : `В валюту фонда — по текущему курсу: ${rateText}`;
   }
 
@@ -221,7 +221,7 @@ export class AllocationFormComponent implements OnInit {
 
   amountError(): string | null {
     const account = this.selectedAccount();
-    const available = `${formatAmount(account?.available ?? '0')} ${account?.currencyCode ?? ''}`.trim();
+    const available = `${formatAmount(account?.available ?? '0', account?.currencyCode)} ${account?.currencyCode ?? ''}`.trim();
     return fieldError(this.form.controls.amount, {
       required: 'Укажите сумму',
       amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',

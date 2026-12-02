@@ -7,6 +7,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Money, formatAmount, formatMoney, isZeroAmount } from '@shared/money/money';
+import { formatRate } from '@shared/money/rate-math';
 import { Currency, OperationBehaviorKind, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
@@ -725,8 +726,9 @@ export class OperationsComponent implements OnInit {
       return '';
     }
     const items = parts.map((part, index) => {
-      const amount = `${formatAmount(part.amount.amount.replace(/^-/, ''))} ${this.currencyCode(part.amount.currencyId) ?? ''}`.trim();
-      return index === 0 ? amount : `${amount} (курс ${part.rate}${part.isManualRate ? ', вручную' : ''})`;
+      const code = this.currencyCode(part.amount.currencyId) ?? '';
+      const amount = `${formatAmount(part.amount.amount.replace(/^-/, ''), code)} ${code}`.trim();
+      return index === 0 ? amount : `${amount} (курс ${formatRate(part.rate)}${part.isManualRate ? ', вручную' : ''})`;
     });
     return `Списано: ${items.join(' + ')}`;
   }

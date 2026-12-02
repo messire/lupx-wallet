@@ -1,4 +1,5 @@
 import { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
+import { currencyFractionDigits } from './currency-precision';
 
 /**
  * Money (docs/api/openapi.yaml, Money schema) — ADR-0005: a monetary amount is
@@ -65,16 +66,47 @@ export const nonNegativeAmountValidator: ValidatorFn = (control: AbstractControl
 };
 
 /**
- * Formats a monetary amount for display (thousands separators), without
- * converting it to a `number` — the string's precision is preserved as-is.
+ * Formats a monetary amount for display (thousands separators), without converting it to a `number`.
+ * With a currency code the amount is first rounded for display to the currency's minor unit ({@link roundToCurrency},
+ * ADR-0012 М19: converted sums are stored unrounded, only what is shown is rounded); without one the string's precision
+ * is preserved as-is.
  */
-export function formatAmount(amount: string): string {
-  const negative = amount.startsWith('-');
-  const unsigned = negative ? amount.slice(1) : amount;
+export function formatAmount(amount: string, currencyCode?: string | null): string {
+  const shown = currencyCode ? roundToCurrency(amount, currencyCode) : amount;
+  const negative = shown.startsWith('-');
+  const unsigned = negative ? shown.slice(1) : shown;
   const [integerPart, decimalPart] = unsigned.split('.');
-  const withSeparators = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const withSeparators = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
   const sign = negative ? '-' : '';
   return decimalPart !== undefined ? `${sign}${withSeparators}.${decimalPart}` : `${sign}${withSeparators}`;
+}
+
+/**
+ * Rounds an amount half away from zero to at most `fractionDigits` decimals, on the decimal string (never through
+ * `number`, ADR-0005). Only for display (ADR-0012 М19): an amount with fewer decimals is returned unchanged (never
+ * padded), an invalid string as-is; a value that rounds to zero loses its minus ("-0.004" → "0.00").
+ */
+export function roundAmount(amount: string, fractionDigits: number): string {
+  const trimmed = amount.trim();
+  if (!isValidAmount(trimmed)) {
+    return amount;
+  }
+  const negative = trimmed.startsWith('-');
+  const [integerPart, decimalPart = ''] = (negative ? trimmed.slice(1) : trimmed).split('.');
+  const digits = Math.max(0, Math.floor(fractionDigits));
+  if (decimalPart.length <= digits) {
+    return trimmed;
+  }
+  const kept = BigInt(integerPart + decimalPart.slice(0, digits));
+  const rounded = decimalPart.charCodeAt(digits) >= 53 /* '5' */ ? kept + 1n : kept;
+  const text = rounded.toString().padStart(digits + 1, '0');
+  const result = digits > 0 ? `${text.slice(0, text.length - digits)}.${text.slice(text.length - digits)}` : text;
+  return negative && rounded !== 0n ? `-${result}` : result;
+}
+
+/** {@link roundAmount} to the minor unit of a currency (ISO 4217, {@link currencyFractionDigits}; unknown code — 2). */
+export function roundToCurrency(amount: string, currencyCode: string | null | undefined): string {
+  return roundAmount(amount, currencyFractionDigits(currencyCode));
 }
 
 /**
@@ -96,9 +128,12 @@ export function trimFractionZeros(amount: string, minFractionDigits = 2): string
   return trimmed.slice(0, end === dot + 1 ? dot : end);
 }
 
-/** Formats a whole {@link Money}: amount + optional currency code. */
-export function formatMoney(money: Money, currencyCode?: string): string {
-  const formatted = formatAmount(money.amount);
+/**
+ * Formats a whole {@link Money}: amount + optional currency code. The amount is rounded for display to the minor unit
+ * of `currencyCode` (or of `money.currencyCode` when no code is given) — see {@link formatAmount}.
+ */
+export function formatMoney(money: Money, currencyCode?: string | null): string {
+  const formatted = formatAmount(money.amount, currencyCode || money.currencyCode);
   return currencyCode ? `${formatted} ${currencyCode}` : formatted;
 }
 

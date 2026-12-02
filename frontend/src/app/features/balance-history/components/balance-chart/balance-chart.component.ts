@@ -45,6 +45,7 @@ export function buildBalanceGeometry(
   from: string,
   to: string,
   accountingStartDate: string | null = null,
+  currencyCode: string | null = null,
 ): BalanceChartGeometry | null {
   if (snapshots.length === 0) {
     return null;
@@ -92,8 +93,8 @@ export function buildBalanceGeometry(
   const zeroY = round(y(0));
   const maxIndex = values.indexOf(Math.max(...values));
   const minIndex = values.indexOf(Math.min(...values));
-  const maxLabel = formatAmount(sorted[maxIndex].balance.amount);
-  const minLabel = formatAmount(sorted[minIndex].balance.amount);
+  const maxLabel = formatAmount(sorted[maxIndex].balance.amount, currencyCode);
+  const minLabel = formatAmount(sorted[minIndex].balance.amount, currencyCode);
   const beforeStart =
     accountingStartDate && accountingStartDate > from ? { x: 0, width: round(xStart(accountingStartDate)) } : null;
 
@@ -130,7 +131,7 @@ export class BalanceChartComponent {
   protected readonly formatDate = formatDateText;
 
   readonly geometry = computed(() =>
-    buildBalanceGeometry(this.snapshots(), this.from(), this.to(), this.accountingStartDate()),
+    buildBalanceGeometry(this.snapshots(), this.from(), this.to(), this.accountingStartDate(), this.currencyCode()),
   );
 
   readonly showZeroLabel = computed(() => {

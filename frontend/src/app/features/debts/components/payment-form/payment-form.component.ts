@@ -181,7 +181,7 @@ export class PaymentFormComponent implements OnInit {
   }
 
   remainingLabel(): string {
-    return `Остаток: ${formatAmount(this.remainingAmount())} ${this.currencyCode()}`.trim();
+    return `Остаток: ${formatAmount(this.remainingAmount(), this.currencyCode())} ${this.currencyCode()}`.trim();
   }
 
   walletError(): string | null {
@@ -208,7 +208,7 @@ export class PaymentFormComponent implements OnInit {
       required: 'Укажите сумму',
       amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
       positiveAmount: 'Сумма должна быть больше нуля',
-      moreThanRemaining: `Сумма не может превышать остаток (${formatAmount(this.remainingAmount())} ${this.currencyCode()})`,
+      moreThanRemaining: `Сумма не может превышать остаток (${formatAmount(this.remainingAmount(), this.currencyCode())} ${this.currencyCode()})`,
     });
   }
 

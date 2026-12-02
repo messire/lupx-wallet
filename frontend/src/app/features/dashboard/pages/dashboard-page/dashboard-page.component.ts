@@ -41,6 +41,8 @@ interface WalletRow {
   isPrimary: boolean;
   includeInTotal: boolean;
   excludedReason: string | null;
+  /** Some accounts of the wallet have no rate to its display currency and are not in its amounts (ADR-0012). */
+  hasExcludedAccounts: boolean;
 }
 
 interface PaymentRow {
@@ -258,6 +260,7 @@ export class DashboardComponent implements OnInit {
       isPrimary: wallet.isPrimary,
       includeInTotal: wallet.includeInTotal,
       excludedReason,
+      hasExcludedAccounts: !excludedReason && (wallet.excludedAccountIds ?? []).length > 0,
     };
   }
 

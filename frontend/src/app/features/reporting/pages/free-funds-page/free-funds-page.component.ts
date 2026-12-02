@@ -9,7 +9,14 @@ import { PlannedTransaction } from '../../../../data-access/planning/planning-ap
 import { PlanningApiService } from '../../../../data-access/planning/planning-api.service';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
-import { FreeFunds, UpcomingPayment, UpcomingPayments } from '../../../../data-access/reporting/reporting-api.models';
+import {
+  AccountFreeFunds,
+  ExcludedAccount,
+  FreeFunds,
+  UpcomingPayment,
+  UpcomingPayments,
+  WalletFreeFunds,
+} from '../../../../data-access/reporting/reporting-api.models';
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
@@ -24,11 +31,13 @@ import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.co
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
-import { UPCOMING_DAY_OPTIONS, UPCOMING_KIND_LABELS, isNegativeAmount, rateLabel } from '../../reporting.models';
+import { UPCOMING_DAY_OPTIONS, UPCOMING_KIND_LABELS, isNegativeAmount, partiallyExcludedAccounts, rateLabel } from '../../reporting.models';
 
 /**
  * Free funds (#12, ADR-0010 §7, В9): actual / reserved / free / deficit in the primary wallet currency, per-wallet
  * breakdown, and the upcoming payments as a separate list — they are NOT subtracted from free funds.
+ * Stage 2 (ADR-0012): a wallet's amounts are in its display currency, a wallet of several accounts shows them below
+ * (in the account currency); accounts without a rate are named and not counted.
  */
 @Component({
   selector: 'app-free-funds',
@@ -81,6 +90,12 @@ export class FreeFundsComponent implements OnInit {
   readonly hasDeficit = computed(() => {
     const funds = this.freeFunds();
     return !!funds && !isZeroAmount(funds.deficitAmount.amount);
+  });
+
+  /** Accounts excluded for a missing rate whose wallet still counts (a wholly excluded wallet is listed once). */
+  readonly excludedAccounts = computed<ExcludedAccount[]>(() => {
+    const funds = this.freeFunds();
+    return funds ? partiallyExcludedAccounts(funds.excludedWallets, funds.excludedAccounts) : [];
   });
 
   readonly overdueCount = computed(() => this.upcoming()?.items.filter((item) => item.isOverdue).length ?? 0);
@@ -139,6 +154,16 @@ export class FreeFundsComponent implements OnInit {
 
   currencyCode(currencyId: string): string {
     return this.currencies().find((currency) => currency.id === currencyId)?.code ?? '';
+  }
+
+  /** Account rows under a wallet: only when it has several accounts (a single account repeats the wallet row). */
+  walletAccounts(wallet: WalletFreeFunds): AccountFreeFunds[] {
+    const accounts = wallet.accounts ?? [];
+    return accounts.length > 1 ? accounts : [];
+  }
+
+  isAccountExcluded(wallet: WalletFreeFunds, account: AccountFreeFunds): boolean {
+    return (wallet.excludedAccountIds ?? []).includes(account.accountId);
   }
 
   walletName(walletId: string | null | undefined): string {

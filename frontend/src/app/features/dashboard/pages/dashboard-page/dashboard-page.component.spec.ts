@@ -132,6 +132,19 @@ describe('DashboardComponent', () => {
     expect(text).toContain('Основной — Нет курса EUR → USD');
   });
 
+  it('lists an account without a rate of a wallet that still counts (ADR-0012)', () => {
+    const base = freeFundsFixture();
+    const { text } = render({
+      freeFunds: freeFundsFixture({
+        excludedAccounts: [{ walletId: 'w-1', accountId: 'acc-xyz', currencyId: 'c-xyz', reason: 'Нет курса XYZ → USD' }],
+        wallets: [{ ...base.wallets[0], excludedAccountIds: ['acc-xyz'] }],
+      }),
+    });
+    expect(text).toContain('Сумма неполная');
+    expect(text).toContain('Нет курса XYZ → USD');
+    expect(text).toContain('счёт без курса не учтён');
+  });
+
   it('shows the onboarding state without a primary wallet instead of zeros', () => {
     const { element, text } = render({ freeFunds: 'not-found' });
     expect(text).toContain('Назначьте основной кошелёк');

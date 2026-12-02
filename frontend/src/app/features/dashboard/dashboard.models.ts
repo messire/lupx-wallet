@@ -5,6 +5,7 @@ import { Operation } from '../../data-access/operations/operations-api.models';
 import {
   CashFlowForecast,
   DebtsSummaryReport,
+  ExcludedAccount,
   FreeFunds,
   MissingRate,
   UpcomingPayments,
@@ -150,11 +151,16 @@ export function buildRisks(sources: RiskSources, format: RiskFormatters): RiskIt
       linkLabel: 'Детализация',
     });
   }
-  if (freeFunds && freeFunds.excludedWallets.length > 0) {
+  const excludedAccounts = freeFunds ? partiallyExcludedAccounts(freeFunds) : [];
+  if (freeFunds && (freeFunds.excludedWallets.length > 0 || excludedAccounts.length > 0)) {
+    const parts = [
+      ...(freeFunds.excludedWallets.length > 0 ? [walletCountLabel(freeFunds.excludedWallets.length)] : []),
+      ...(excludedAccounts.length > 0 ? [accountCountLabel(excludedAccounts.length)] : []),
+    ];
     risks.push({
       id: 'excluded-wallets',
       tone: 'warning',
-      text: `Сумма неполная: ${walletCountLabel(freeFunds.excludedWallets.length)} без курса не входят в сводку`,
+      text: `Сумма неполная: ${parts.join(' и ')} без курса не входят в сводку`,
       link: '/dashboard/liquidity',
       linkLabel: 'Причины',
     });
@@ -215,6 +221,19 @@ export function plural(count: number, forms: readonly [string, string, string]):
     return forms[1];
   }
   return forms[2];
+}
+
+/**
+ * Accounts left out of the free funds for a missing rate whose wallet still counts with its other accounts (ADR-0012);
+ * a wholly excluded wallet is listed once, among the excluded wallets. Tolerates a response without `excludedAccounts`.
+ */
+export function partiallyExcludedAccounts(freeFunds: FreeFunds): ExcludedAccount[] {
+  const wholeWallets = new Set(freeFunds.excludedWallets.map((excluded) => excluded.walletId));
+  return (freeFunds.excludedAccounts ?? []).filter((excluded) => !wholeWallets.has(excluded.walletId));
+}
+
+function accountCountLabel(count: number): string {
+  return `${count} ${plural(count, ['счёт', 'счёта', 'счетов'])}`;
 }
 
 function walletCountLabel(count: number): string {

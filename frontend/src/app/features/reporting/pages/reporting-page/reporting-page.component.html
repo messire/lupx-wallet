@@ -45,14 +45,22 @@
         @if (ratesNote(total); as note) {
           <p class="metadata">Курс по состоянию на {{ formatDate(note) }}.</p>
         }
-        @if (total.excludedWallets.length > 0) {
+        @if (total.excludedWallets.length > 0 || excludedAccounts(total).length > 0) {
           <div class="notice notice--warning excluded-wallets" role="note">
             <app-icon class="notice__icon" name="alert" [size]="18" />
             <div class="notice__text">
-              <app-badge tone="warning">Не учтено кошельков: {{ total.excludedWallets.length }}</app-badge>
+              @if (total.excludedWallets.length > 0) {
+                <app-badge tone="warning">Не учтено кошельков: {{ total.excludedWallets.length }}</app-badge>
+              }
+              @if (excludedAccounts(total).length > 0) {
+                <app-badge tone="warning">Не учтено счетов: {{ excludedAccounts(total).length }}</app-badge>
+              }
               <ul>
                 @for (excluded of total.excludedWallets; track excluded.walletId) {
                   <li>{{ walletName(excluded.walletId) }} — {{ excluded.reason }}</li>
+                }
+                @for (excluded of excludedAccounts(total); track excluded.accountId) {
+                  <li>{{ walletName(excluded.walletId) }} · счёт {{ currencyCode(excluded.currencyId) }} — {{ excluded.reason }}</li>
                 }
               </ul>
             </div>
@@ -99,15 +107,23 @@
         <p class="metadata">История резервов фондов не хранится, поэтому на прошлую дату резервы не вычитаются.</p>
         <!-- UC-21: the applied rate date is always shown for a historical total, even when it equals the requested date. -->
         <p class="metadata">Курс по состоянию на {{ formatDate(total.ratesAsOfDate) }}.</p>
-        @if (total.excludedWallets.length > 0) {
+        @if (total.excludedWallets.length > 0 || excludedAccounts(total).length > 0) {
           <div class="notice notice--warning excluded-wallets" role="note">
             <app-icon class="notice__icon" name="alert" [size]="18" />
             <div class="notice__text">
-              <app-badge tone="warning">Не учтено кошельков: {{ total.excludedWallets.length }}</app-badge>
+              @if (total.excludedWallets.length > 0) {
+                <app-badge tone="warning">Не учтено кошельков: {{ total.excludedWallets.length }}</app-badge>
+              }
+              @if (excludedAccounts(total).length > 0) {
+                <app-badge tone="warning">Не учтено счетов: {{ excludedAccounts(total).length }}</app-badge>
+              }
               <span class="excluded-wallets__note">Сумма неполная: история курсов ещё загружается, повторите позже</span>
               <ul>
                 @for (excluded of total.excludedWallets; track excluded.walletId) {
                   <li>{{ walletName(excluded.walletId) }} — {{ excluded.reason }}</li>
+                }
+                @for (excluded of excludedAccounts(total); track excluded.accountId) {
+                  <li>{{ walletName(excluded.walletId) }} · счёт {{ currencyCode(excluded.currencyId) }} — {{ excluded.reason }}</li>
                 }
               </ul>
             </div>

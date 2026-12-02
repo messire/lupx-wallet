@@ -8,8 +8,8 @@ import { Currency } from '../../../../data-access/reference-data/reference-data-
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { isNegativeAmount } from '../../reporting.models';
-import { TotalAmount } from '../../../../data-access/reporting/reporting-api.models';
+import { isNegativeAmount, partiallyExcludedAccounts } from '../../reporting.models';
+import { ExcludedAccount, TotalAmount } from '../../../../data-access/reporting/reporting-api.models';
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
@@ -138,6 +138,14 @@ export class ReportingComponent implements OnInit {
 
   walletName(walletId: string): string {
     return this.wallets().find((wallet) => wallet.id === walletId)?.name ?? walletId;
+  }
+
+  /**
+   * Accounts left out of the total for a missing rate, whose wallet still counts with its other accounts (ADR-0012);
+   * a wholly excluded wallet is listed once, in excludedWallets.
+   */
+  excludedAccounts(total: TotalAmount): ExcludedAccount[] {
+    return partiallyExcludedAccounts(total.excludedWallets, total.excludedAccounts);
   }
 
   /**

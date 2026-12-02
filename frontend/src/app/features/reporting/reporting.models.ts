@@ -1,4 +1,11 @@
-import { AppliedRate, ForecastHorizon, ForecastMovementKind, UpcomingPaymentKind } from '../../data-access/reporting/reporting-api.models';
+import {
+  AppliedRate,
+  ExcludedAccount,
+  ExcludedWallet,
+  ForecastHorizon,
+  ForecastMovementKind,
+  UpcomingPaymentKind,
+} from '../../data-access/reporting/reporting-api.models';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 
 export const FORECAST_HORIZONS: { value: ForecastHorizon; label: string }[] = [
@@ -45,4 +52,13 @@ export function rateLabel(rate: AppliedRate, currencyCode: (id: string) => strin
 export function amountToPlotValue(amount: string): number {
   const value = Number.parseFloat(amount);
   return Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * Accounts left out of a total for a missing rate whose wallet still counts with its other accounts (ADR-0012); a wholly
+ * excluded wallet is listed once, among the excluded wallets. Tolerates a response without `excludedAccounts`.
+ */
+export function partiallyExcludedAccounts(excludedWallets: ExcludedWallet[], excludedAccounts: ExcludedAccount[] | undefined): ExcludedAccount[] {
+  const wholeWallets = new Set(excludedWallets.map((excluded) => excluded.walletId));
+  return (excludedAccounts ?? []).filter((excluded) => !wholeWallets.has(excluded.walletId));
 }

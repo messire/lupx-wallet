@@ -1,0 +1,87 @@
+<button
+  #trigger
+  type="button"
+  class="app-month-picker__trigger"
+  aria-haspopup="dialog"
+  [attr.aria-label]="ariaLabel() + ', ' + label()"
+  [attr.aria-expanded]="isOpen()"
+  [attr.aria-controls]="isOpen() ? panelId : null"
+  (click)="toggle()"
+>
+  <span class="app-month-picker__label" aria-live="polite">{{ label() }}</span>
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+    <path d="M3 4.5 6 7.5l3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+</button>
+
+@if (isOpen()) {
+  <div
+    class="app-month-picker__panel"
+    role="dialog"
+    [attr.aria-label]="view() === 'months' ? 'Выбор месяца' : 'Выбор года'"
+    [id]="panelId"
+    [appAnchoredPanel]="triggerElement()"
+    [matchWidth]="false"
+    (keydown)="onPanelKeydown($event)"
+    (focusout)="onPanelFocusout($event)"
+  >
+    <div class="app-month-picker__header">
+      <button
+        type="button"
+        class="app-month-picker__nav"
+        [attr.aria-label]="view() === 'months' ? 'Предыдущий год' : 'Предыдущие годы'"
+        (click)="step(-1)"
+      >‹</button>
+      @if (view() === 'months') {
+        <button type="button" class="app-month-picker__title" aria-label="Выбрать год" (click)="showYears()">
+          <span aria-live="polite">{{ title() }}</span>
+        </button>
+      } @else {
+        <span class="app-month-picker__title is-static" aria-live="polite">{{ title() }}</span>
+      }
+      <button
+        type="button"
+        class="app-month-picker__nav"
+        [attr.aria-label]="view() === 'months' ? 'Следующий год' : 'Следующие годы'"
+        (click)="step(1)"
+      >›</button>
+    </div>
+
+    <div #grid class="app-month-picker__grid" role="group" [attr.aria-label]="title()" (keydown)="onGridKeydown($event)">
+      @if (view() === 'months') {
+        @for (monthNumber of monthNumbers; track monthNumber) {
+          <button
+            type="button"
+            class="app-month-picker__cell"
+            [class.is-current]="isCurrentMonth(monthNumber)"
+            [class.is-selected]="isSelectedMonth(monthNumber)"
+            [attr.data-active]="monthNumber === active() ? 'true' : null"
+            [attr.tabindex]="monthNumber === active() ? 0 : -1"
+            [attr.aria-label]="monthAriaLabel(monthNumber)"
+            [attr.aria-pressed]="isSelectedMonth(monthNumber) ? 'true' : 'false'"
+            [attr.aria-current]="isCurrentMonth(monthNumber) ? 'date' : null"
+            (click)="chooseMonth(monthNumber)"
+          >
+            {{ monthNames[monthNumber - 1] }}
+          </button>
+        }
+      } @else {
+        @for (year of years(); track year) {
+          <button
+            type="button"
+            class="app-month-picker__cell"
+            [class.is-current]="year === currentYear()"
+            [class.is-selected]="year === selectedYear()"
+            [attr.data-active]="year === active() ? 'true' : null"
+            [attr.tabindex]="year === active() ? 0 : -1"
+            [attr.aria-pressed]="year === selectedYear() ? 'true' : 'false'"
+            [attr.aria-current]="year === currentYear() ? 'date' : null"
+            (click)="chooseYear(year)"
+          >
+            {{ year }}
+          </button>
+        }
+      }
+    </div>
+  </div>
+}

@@ -32,7 +32,7 @@
     <div class="calendar-toolbar">
       <div class="period-switcher" role="group" aria-label="Месяц">
         <app-button variant="ghost" [iconOnly]="true" ariaLabel="Предыдущий месяц" (click)="previousMonth()"><app-icon name="chevron-left" /></app-button>
-        <span class="period-switcher__label" aria-live="polite">{{ formatMonthLabel(month()) }}</span>
+        <app-month-picker [month]="month()" (monthChange)="goToMonth($event)" />
         <app-button variant="ghost" [iconOnly]="true" ariaLabel="Следующий месяц" (click)="nextMonth()"><app-icon name="chevron" /></app-button>
         <app-button variant="secondary" [disabled]="isCurrentMonth()" (click)="currentMonth()">Сегодня</app-button>
       </div>

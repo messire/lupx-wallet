@@ -59,6 +59,7 @@ import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
+import { MonthPickerComponent } from '@shared/ui/month-picker/month-picker.component';
 import { addDays, describeDate } from '@shared/ui/date-input/calendar-date';
 
 type PlanningTab = 'occurrences' | 'plans';
@@ -105,6 +106,7 @@ interface PeriodTotal {
     FieldControlDirective,
     IconComponent,
     LoadingStateComponent,
+    MonthPickerComponent,
     SelectComponent,
     SelectOptionDirective,
     SkeletonComponent,

@@ -42,9 +42,13 @@ const transfer1: Transfer = {
   id: 't-1',
   sourceWalletId: 'wallet-1',
   targetWalletId: 'wallet-2',
+  sourceAccountId: 'wallet-1',
+  targetAccountId: 'wallet-2',
   sourceOperationId: 'op-1',
   targetOperationId: 'op-2',
   amount: { amount: '100.00', currencyId: 'c-usd' },
+  targetAmount: { amount: '100.00', currencyId: 'c-usd' },
+  rate: '1',
   transferDate: '2026-09-10',
   createdAt: '2026-09-10T00:00:00Z',
   isDeleted: false,
@@ -197,12 +201,10 @@ describe('TransfersComponent', () => {
     fixture.detectChanges();
 
     const formInstance = transferFormInstance(fixture);
-    formInstance.form.setValue({
-      sourceWalletId: 'wallet-1',
-      targetWalletId: 'wallet-2',
-      amount: '250.00',
-      transferDate: '2026-09-10',
-    });
+    formInstance.form.controls.sourceWalletId.setValue('wallet-1');
+    formInstance.form.controls.targetWalletId.setValue('wallet-2');
+    formInstance.form.controls.amount.setValue('250.00');
+    formInstance.form.controls.transferDate.setValue('2026-09-10');
 
     component.saveTransfer({ sourceWalletId: 'wallet-1', targetWalletId: 'wallet-2', amount: '250.00', transferDate: '2026-09-10' });
 
@@ -626,5 +628,54 @@ describe('TransfersComponent', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.textContent).toContain('Переводов пока нет');
     expect(compiled.textContent).not.toContain('По этим условиям ничего не найдено');
+  });
+  // ---- Stage 2 (ADR-0012 §3): accounts in the form, conversion in the list ----
+
+  it('builds the form options from the wallet accounts and leaves archived wallets out', () => {
+    const fixture = TestBed.createComponent(TransfersComponent);
+    fixture.detectChanges();
+    const multi = {
+      ...walletUsd1,
+      accounts: [
+        { id: 'acc-usd', walletId: 'wallet-1', currencyId: 'c-usd', initialBalance: { amount: '0', currencyId: 'c-usd' }, currentBalance: { amount: '5', currencyId: 'c-usd' }, accountingStartDate: '2026-01-01', hasHistory: true, isArchived: false, createdAt: '' },
+        { id: 'acc-eur', walletId: 'wallet-1', currencyId: 'c-eur', initialBalance: { amount: '0', currencyId: 'c-eur' }, currentBalance: { amount: '5', currencyId: 'c-eur' }, accountingStartDate: '2026-04-01', hasHistory: false, isArchived: true, createdAt: '' },
+      ],
+    };
+    const archived = { ...walletUsd2, id: 'wallet-3', isArchived: true };
+    httpMock
+      .expectOne((req) => req.url === `${environment.apiBaseUrl}/wallets`)
+      .flush({ data: [multi, walletUsd2, archived], pagination: { nextCursor: null, hasMore: false } });
+    httpMock
+      .expectOne((req) => req.url === `${environment.apiBaseUrl}/currencies`)
+      .flush({ data: [...currencies, { id: 'c-eur', code: 'EUR', name: 'Euro' }], pagination: { nextCursor: null, hasMore: false } });
+    httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/transfers`).flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
+
+    expect(fixture.componentInstance.walletOptions()).toEqual([
+      {
+        id: 'wallet-1',
+        name: 'Наличные USD',
+        accounts: [
+          { id: 'acc-usd', currencyId: 'c-usd', currencyCode: 'USD', accountingStartDate: '2026-01-01', isArchived: false },
+          { id: 'acc-eur', currencyId: 'c-eur', currencyCode: 'EUR', accountingStartDate: '2026-04-01', isArchived: true },
+        ],
+      },
+      // A wallet without accounts in the response is read as its single migrated account (id = wallet id).
+      { id: 'wallet-2', name: 'Карта USD', accounts: [{ id: 'wallet-2', currencyId: 'c-usd', currencyCode: 'USD', accountingStartDate: '2026-02-01', isArchived: false }] },
+    ]);
+  });
+
+  it('shows both amounts and the rate of a transfer with conversion', () => {
+    const conversion: Transfer = {
+      ...transfer1,
+      amount: { amount: '100.00', currencyId: 'c-eur', currencyCode: 'EUR' },
+      targetAmount: { amount: '108.32', currencyId: 'c-usd', currencyCode: 'USD' },
+      rate: '1.083200',
+    };
+    const fixture = createComponent([conversion]);
+
+    const text = compiledText(fixture);
+    expect(text).toContain('100.00 EUR → 108.32 USD');
+    expect(text).toContain('1 EUR = 1.0832 USD');
+    expect(fixture.componentInstance.isConversion(transfer1)).toBe(false);
   });
 });

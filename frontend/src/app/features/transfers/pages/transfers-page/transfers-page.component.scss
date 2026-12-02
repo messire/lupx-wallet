@@ -11,6 +11,12 @@
     font-weight: 600;
   }
 
+  /* The rate of a conversion under its amounts (ADR-0012 §3). */
+  .transfer-rate {
+    display: block;
+    font-weight: 400;
+  }
+
   /* The arrow joins «Откуда → Куда» in the mobile row; the desktop table has two columns. */
   .route-arrow {
     display: none;

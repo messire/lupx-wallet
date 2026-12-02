@@ -8,6 +8,8 @@ import { CreateTransferRequest, Transfer, TransferPage } from './transfers-api.m
 export interface TransferListFilters extends CursorPageOptions {
   /** Wallet as the source OR the target (openapi.yaml). */
   walletId?: string;
+  /** Account as the source OR the target (openapi.yaml). */
+  accountId?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -18,6 +20,9 @@ export class TransfersApiService {
     let params = new HttpParams();
     if (filters.walletId) {
       params = params.set('walletId', filters.walletId);
+    }
+    if (filters.accountId) {
+      params = params.set('accountId', filters.accountId);
     }
     params = toCursorParams(filters, params);
 

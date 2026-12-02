@@ -525,3 +525,19 @@ export async function setStatedBalance(
   await expect(dialog).toBeHidden();
   return response.status();
 }
+
+/**
+ * The shared dev DB accumulates wallets across E2E runs (own known limitation,
+ * see docs/PROGRESS.md), so the grid can be tall enough that Playwright's
+ * built-in auto-scroll-then-click races the page's own scroll/reflow and the
+ * click lands before the target has actually settled at its post-scroll
+ * position — confirmed by comparing a plain `.click()` (flaky here) against
+ * `.scrollIntoViewIfNeeded()` + a settle wait + `.click()` (reliable). Not an
+ * app bug: a manual click in a real browser and `el.click()` via
+ * `page.evaluate` both toggle the menu correctly regardless of list length.
+ */
+export async function clickWalletMenuTrigger(trigger: Locator): Promise<void> {
+  await trigger.scrollIntoViewIfNeeded();
+  await trigger.page().waitForTimeout(150);
+  await trigger.click();
+}

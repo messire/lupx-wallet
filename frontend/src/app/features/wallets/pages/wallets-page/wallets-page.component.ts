@@ -960,8 +960,8 @@ export class WalletsComponent implements OnInit {
     if ((pointer.target as HTMLElement | null)?.closest('.wallet-card__menu')) {
       return;
     }
-    const element = pointer.currentTarget as HTMLElement;
     const pending: PendingCardDrag = {
+      element: pointer.currentTarget as HTMLElement,
       sourceId: wallet.id,
       pointerId: pointer.pointerId,
       startX: pointer.clientX,
@@ -972,11 +972,6 @@ export class WalletsComponent implements OnInit {
       pending.timer = setTimeout(() => this.startCardDrag(pending, pending.startX, pending.startY), TOUCH_DRAG_DELAY_MS);
     }
     this.pendingCardDrag = pending;
-    try {
-      element.setPointerCapture(pointer.pointerId);
-    } catch {
-      // Capture is an optimisation: without it the document still receives the pointer events.
-    }
   }
 
   onCardPointerMove(pointer: PointerEvent): void {
@@ -1056,6 +1051,13 @@ export class WalletsComponent implements OnInit {
   private startCardDrag(pending: PendingCardDrag, x: number, y: number): void {
     if (this.pendingCardDrag !== pending) {
       return;
+    }
+    // Captured only once the drag starts: capturing on pointerdown would retarget the click of a plain press to the
+    // card itself, and the card's link would no longer open the wallet.
+    try {
+      pending.element.setPointerCapture(pending.pointerId);
+    } catch {
+      // Capture is an optimisation: without it the card still gets the moves while the pointer stays over it.
     }
     const source = this.walletById(pending.sourceId);
     this.openWalletMenuClosed();
@@ -1275,6 +1277,7 @@ const AUTO_SCROLL_STEP_PX = 6;
 
 /** A pointer that went down on a draggable wallet card but has not started dragging yet. */
 interface PendingCardDrag {
+  element: HTMLElement;
   sourceId: string;
   pointerId: number;
   startX: number;

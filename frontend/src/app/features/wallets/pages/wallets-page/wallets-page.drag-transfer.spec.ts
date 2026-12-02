@@ -220,6 +220,19 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
     expect(fixture.componentInstance.cardDrag()).toBeNull();
   });
 
+  it('captures the pointer only once a drag starts, so a plain press still clicks the link', () => {
+    const fixture = create();
+    const source = cardOf(fixture, 'w-2');
+    const capture = vi.fn();
+    (source as unknown as { setPointerCapture: (id: number) => void }).setPointerCapture = capture;
+    document.elementFromPoint = () => cardOf(fixture, 'w-1');
+    source.dispatchEvent(pointer('pointerdown', 10));
+    expect(capture).not.toHaveBeenCalled();
+    source.dispatchEvent(pointer('pointermove', 60));
+    expect(capture).toHaveBeenCalledWith(1);
+    source.dispatchEvent(pointer('pointercancel', 60));
+  });
+
   it('touch starts dragging only after a long press; an early move is a scroll', () => {
     vi.useFakeTimers();
     try {

@@ -524,6 +524,24 @@ public sealed class OperationsApiTests(ApiTestFixture fixture) : IntegrationTest
     }
 
     [Fact]
+    public async Task ListOperations_IsSortedNewestFirst()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 1000m);
+        var incomeTypeId = await Client.CreateOperationTypeIdAsync("Income");
+        var older = await CreateOperationAsync(wallet.Id, incomeTypeId, 10m, Today.AddDays(-3));
+        var newest = await CreateOperationAsync(wallet.Id, incomeTypeId, 20m, Today.AddDays(-1));
+        var sameDayFirst = await CreateOperationAsync(wallet.Id, incomeTypeId, 30m, Today.AddDays(-2));
+        var sameDayLater = await CreateOperationAsync(wallet.Id, incomeTypeId, 40m, Today.AddDays(-2));
+
+        var listed = await ListOperationsAsync(wallet.Id);
+
+        listed.Select(o => o.Id).Should().Equal(
+            [newest.Id, sameDayLater.Id, sameDayFirst.Id, older.Id],
+            "the date descends; within a day the later entered operation comes first");
+    }
+
+    [Fact]
     public async Task ListOperations_CursorPagination_ReturnsDeletedOperationsWithoutGapsOrDuplicates()
     {
         await AuthenticateAsync();

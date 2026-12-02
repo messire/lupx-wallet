@@ -135,7 +135,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
     // ---- 201 / 200 / the row in the list ----
 
     [Fact]
-    public async Task Put_FirstStatement_Returns201WithCorrectionRowLastInItsDay()
+    public async Task Put_FirstStatement_Returns201WithCorrectionRowFirstInItsDay()
     {
         var setup = await CreateWalletAsync();
         var day = Today.AddDays(-10);
@@ -158,9 +158,9 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
         body.IsDeleted.Should().BeFalse();
 
         var listed = await Client.ListOperationsAsync(setup.Wallet.Id);
-        listed.Select(x => x.OperationDate).Should().BeInAscendingOrder();
-        listed.Where(x => x.OperationDate == day).Select(x => x.IsCorrection).Should().Equal(new[] { false, false, true }, "the correction is the last row of its day");
-        listed.Last().Id.Should().Be(body.Id);
+        listed.Select(x => x.OperationDate).Should().BeInDescendingOrder("the list is newest first");
+        listed.Where(x => x.OperationDate == day).Select(x => x.IsCorrection).Should().Equal(new[] { true, false, false }, "the correction (end of day) is the first row of its day");
+        listed.First().Id.Should().Be(body.Id);
         listed.Single(x => x.Id == expenseId).IsCorrection.Should().BeFalse();
         listed.Where(x => !x.IsCorrection).Should().OnlyContain(x => x.StatedBalance == null);
         await Fixture.AssertWalletInvariantAsync(setup.Wallet.Id);
@@ -549,7 +549,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
         (await CorrectionOnAsync(setup.Wallet.Id, day)).Should().Be(80m);
         (await Client.GetWalletBalanceOnDateAsync(setup.Wallet.Id, day)).Should().Be(350m);
         (await Client.GetWalletBalanceAsync(setup.Wallet.Id)).Should().Be(350m, "the day's end is still the stated balance");
-        (await Client.ListOperationsAsync(setup.Wallet.Id)).Where(x => x.OperationDate == day).Last().IsCorrection.Should().BeTrue();
+        (await Client.ListOperationsAsync(setup.Wallet.Id)).Where(x => x.OperationDate == day).First().IsCorrection.Should().BeTrue();
         await Fixture.AssertWalletInvariantAsync(setup.Wallet.Id);
     }
 
@@ -692,7 +692,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
     // ---- List order, pagination, filters ----
 
     [Fact]
-    public async Task List_CorrectionStaysLastInItsDayEvenWhenAnOperationOfThatDayIsAddedLater()
+    public async Task List_CorrectionStaysFirstInItsDayEvenWhenAnOperationOfThatDayIsAddedLater()
     {
         var setup = await CreateWalletAsync();
         var day = Today.AddDays(-10);
@@ -705,9 +705,9 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
 
         var ofDay = listed.Where(x => x.OperationDate == day).ToList();
         ofDay.Should().HaveCount(3);
-        ofDay.Last().IsCorrection.Should().BeTrue("the correction follows every regular row of its day, whatever the entry order");
+        ofDay.First().IsCorrection.Should().BeTrue("newest first: the correction precedes every regular row of its day, whatever the entry order");
         ofDay.Select(x => x.Id).Should().Contain(late);
-        listed.Last().OperationDate.Should().Be(day.AddDays(1));
+        listed.First().OperationDate.Should().Be(day.AddDays(1));
     }
 
     [Theory]
@@ -731,7 +731,8 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
 
         full.Should().HaveCount(6);
         paged.Select(x => x.Id).Should().Equal(full.Select(x => x.Id), "no gaps, no duplicates, same order");
-        paged.Select(x => x.IsCorrection).Should().Equal(new[] { false, false, true, false, false, true });
+        paged.Select(x => x.IsCorrection).Should().Equal(new[] { true, false, false, true, false, false });
+        paged.Select(x => x.OperationDate).Should().BeInDescendingOrder();
     }
 
     [Fact]
@@ -739,9 +740,10 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
     {
         var setup = await CreateWalletAsync();
         var day = Today.AddDays(-10);
-        var firstId = await Client.CreateOperationReturningIdAsync(setup.Wallet.Id, setup.IncomeTypeId, 100m, day);
+        await Client.CreateOperationReturningIdAsync(setup.Wallet.Id, setup.IncomeTypeId, 100m, day);
         await Client.CreateOperationReturningIdAsync(setup.Wallet.Id, setup.IncomeTypeId, 10m, day.AddDays(1));
-        await Client.CreateOperationReturningIdAsync(setup.Wallet.Id, setup.IncomeTypeId, 20m, day.AddDays(2));
+        var firstId = await Client.CreateOperationReturningIdAsync(setup.Wallet.Id, setup.IncomeTypeId, 20m, day.AddDays(2));
+        // Newest first: the first row of the list is the latest operation.
         var first = await GetOperationAsync(firstId);
         // The former format of the cursor: "<date>|<createdAt>" without the correction flag.
         var oldCursor = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{first.OperationDate:O}|{first.CreatedAt:O}"));
@@ -768,7 +770,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
 
         byType.Should().NotContain(x => x.IsCorrection);
         byType.Should().ContainSingle();
-        byDate.Select(x => x.IsCorrection).Should().Equal(new[] { false, true });
+        byDate.Select(x => x.IsCorrection).Should().Equal(new[] { true, false });
     }
 
     // ---- Wallet currency and lookups ----

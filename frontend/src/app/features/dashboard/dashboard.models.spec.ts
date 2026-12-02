@@ -35,13 +35,13 @@ describe('dashboard models', () => {
   });
 
   describe('selectRecentOperations (D09)', () => {
-    it('takes the newest active operations from an ascending list, skipping deleted ones and transfer legs', () => {
+    it('takes the newest active operations from a newest-first list, skipping deleted ones and transfer legs', () => {
       const operations = [
-        operationFixture('o1', { operationDate: '2026-11-01' }),
-        operationFixture('o2', { operationDate: '2026-11-02', isDeleted: true }),
-        operationFixture('o3', { operationDate: '2026-11-03', transferId: 't-1' }),
-        operationFixture('o4', { operationDate: '2026-11-04' }),
         operationFixture('o5', { operationDate: '2026-11-05' }),
+        operationFixture('o4', { operationDate: '2026-11-04' }),
+        operationFixture('o3', { operationDate: '2026-11-03', transferId: 't-1' }),
+        operationFixture('o2', { operationDate: '2026-11-02', isDeleted: true }),
+        operationFixture('o1', { operationDate: '2026-11-01' }),
       ];
       expect(selectRecentOperations(operations, 2).map((operation) => operation.id)).toEqual(['o5', 'o4']);
       expect(selectRecentOperations(operations, 5).map((operation) => operation.id)).toEqual(['o5', 'o4', 'o1']);

@@ -1,5 +1,5 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
-import { EMPTY, Observable, catchError, expand, map, of, reduce, shareReplay, switchMap, throwError } from 'rxjs';
+import { EMPTY, Observable, catchError, expand, map, of, reduce, shareReplay, switchMap } from 'rxjs';
 import { Budget, BudgetExecution } from '../../data-access/budgeting/budgeting-api.models';
 import { BudgetingApiService } from '../../data-access/budgeting/budgeting-api.service';
 import { FundPage } from '../../data-access/funds/funds-api.models';
@@ -37,7 +37,7 @@ export interface RecentOperations {
 
 /** How many recent operations D09 shows (02-dashboard.md). */
 export const RECENT_OPERATIONS_COUNT = 5;
-/** Look-back windows for D09: GET /operations is sorted by date ascending, so the newest are found by date range. */
+/** Look-back windows for D09: the empty state names the window searched (GET /operations is newest first). */
 export const RECENT_WINDOWS_DAYS = [7, 31, 92] as const;
 /** Page limit of a list endpoint (openapi LimitParam maximum). */
 const PAGE_LIMIT = 100;
@@ -259,8 +259,8 @@ export class DashboardFacade {
           return EMPTY;
         }
         if (index + 1 >= MAX_PAGES_PER_WINDOW) {
-          // Ascending order: stopping early would show older operations as the latest ones.
-          return throwError(() => new Error('too many operations in the window'));
+          // Newest first: the pages already read hold the latest operations, stopping early is safe.
+          return EMPTY;
         }
         return page(current.pagination.nextCursor);
       }),

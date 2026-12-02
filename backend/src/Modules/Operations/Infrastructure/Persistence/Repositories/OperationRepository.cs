@@ -58,17 +58,18 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
             var cursorDate = afterCursor.OperationDate;
             var cursorCreatedAt = afterCursor.CreatedAt;
             var cursorIsCorrection = afterCursor.IsCorrection;
+            // Newest first: (operation_date, is_correction, created_at) descending — a mirror of the ascending ledger order.
             query = query.Where(x =>
-                x.OperationDate > cursorDate ||
+                x.OperationDate < cursorDate ||
                 (x.OperationDate == cursorDate && (
-                    (x.IsCorrection && !cursorIsCorrection) ||
-                    (x.IsCorrection == cursorIsCorrection && x.CreatedAt > cursorCreatedAt))));
+                    (!x.IsCorrection && cursorIsCorrection) ||
+                    (x.IsCorrection == cursorIsCorrection && x.CreatedAt < cursorCreatedAt))));
         }
 
         var items = await query
-            .OrderBy(x => x.OperationDate)
-            .ThenBy(x => x.IsCorrection)
-            .ThenBy(x => x.CreatedAt)
+            .OrderByDescending(x => x.OperationDate)
+            .ThenByDescending(x => x.IsCorrection)
+            .ThenByDescending(x => x.CreatedAt)
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
 

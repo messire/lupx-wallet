@@ -11,8 +11,10 @@ namespace LupexWallet.Wallets.Infrastructure.Persistence.Migrations
     /// the wallet id per wallet, display currency = wallet currency), then display_currency_id NOT NULL.
     /// Nothing is dropped: currency_id, initial_balance_amount and current_balance_amount are no longer mapped and
     /// only lose NOT NULL (new wallets leave them empty); they stay as a snapshot until the owner approves dropping
-    /// them. Only the index ix_wallets_currency is dropped (no data). Down reverts the schema: the legacy columns get
-    /// NOT NULL back only if every row still has them, so Down after creating new wallets fails instead of losing them.
+    /// them. Only the index ix_wallets_currency is dropped (no data). Down fails (RAISE EXCEPTION) while data of several
+    /// accounts exists (a second or archived account, an account with its own id, a wallet without an account, a display
+    /// currency other than the account's); otherwise it copies the single account back into the legacy columns, so no
+    /// balance changed after the migration is lost (review W3 R1), and reverts the schema.
     /// </summary>
     public partial class AddAccounts : Migration
     {
@@ -113,6 +115,32 @@ namespace LupexWallet.Wallets.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Review W3 R1: reverting must not lose stage 2 data silently. Data a single-currency wallet cannot hold (a
+            // second account, an account with its own id, an archived account, a display currency other than the
+            // account's) stops the rollback; otherwise the account is copied back into the legacy wallet columns, so the
+            // balance changed after the migration is not rolled back to the snapshot of the migration day.
+            migrationBuilder.Sql(@"
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM wallets.accounts WHERE id <> wallet_id OR is_archived)
+       OR EXISTS (SELECT 1 FROM wallets.accounts GROUP BY wallet_id HAVING count(*) > 1)
+       OR EXISTS (SELECT 1 FROM wallets.wallets w
+                  WHERE NOT EXISTS (SELECT 1 FROM wallets.accounts a WHERE a.wallet_id = w.id))
+       OR EXISTS (SELECT 1 FROM wallets.wallets w JOIN wallets.accounts a ON a.id = w.id
+                  WHERE w.display_currency_id <> a.currency_id)
+    THEN
+        RAISE EXCEPTION 'AddAccounts (wallets) cannot be reverted: accounts data (several accounts, archived accounts, display currencies) would be lost.';
+    END IF;
+END $$;
+
+UPDATE wallets.wallets w
+SET currency_id = a.currency_id,
+    initial_balance_amount = a.initial_balance_amount,
+    current_balance_amount = a.current_balance_amount,
+    accounting_start_date = a.accounting_start_date
+FROM wallets.accounts a
+WHERE a.id = w.id;");
+
             migrationBuilder.DropTable(
                 name: "accounts",
                 schema: "wallets");

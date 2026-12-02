@@ -5,6 +5,7 @@ using LupexWallet.ExchangeRates.Domain;
 using LupexWallet.ExchangeRates.Infrastructure;
 using LupexWallet.ReferenceData.Domain;
 using LupexWallet.SharedKernel;
+using LupexWallet.Wallets.Application;
 using LupexWallet.Wallets.Domain;
 using NSubstitute;
 using Xunit;
@@ -23,7 +24,12 @@ public sealed class ExchangeRateLookupTests
     private readonly ILatestExchangeRateRepository _latest = Substitute.For<ILatestExchangeRateRepository>();
     private readonly IHistoricalExchangeRateRepository _historical = Substitute.For<IHistoricalExchangeRateRepository>();
 
-    private ExchangeRateLookup CreateLookup() => new(_latest, _historical);
+    private readonly IWalletCurrencySet _currencySet = Substitute.For<IWalletCurrencySet>();
+
+    public ExchangeRateLookupTests() =>
+        _currencySet.GetPrimaryCurrencyIdAsync(Arg.Any<CancellationToken>()).Returns(Eur);
+
+    private ExchangeRateLookup CreateLookup() => new(_latest, _historical, _currencySet);
 
     [Fact]
     public async Task GetHistoricalRate_SameCurrency_ReturnsOneForTheRequestedDateWithoutReadingStorage()
@@ -73,8 +79,8 @@ public sealed class ExchangeRateLookupTests
     [Fact]
     public async Task GetRate_NoQuoteInEitherDirection_ReturnsNull()
     {
-        _latest.GetFromAsync(Arg.Any<IReadOnlyCollection<CurrencyId>>(), Arg.Any<CancellationToken>())
-            .Returns(Array.Empty<ExchangeRateQuote>());
+        _latest.FindAsync(Arg.Any<CurrencyId>(), Arg.Any<CurrencyId>(), Arg.Any<CancellationToken>())
+            .Returns((ExchangeRateQuote?)null);
 
         (await CreateLookup().GetRateAsync(Eur, Usd, CancellationToken.None)).Should().BeNull();
     }
@@ -84,7 +90,9 @@ public sealed class ExchangeRateLookupTests
     {
         var parameterTypes = typeof(ExchangeRateLookup).GetConstructors().Single().GetParameters().Select(p => p.ParameterType).ToList();
 
-        parameterTypes.Should().BeEquivalentTo([typeof(ILatestExchangeRateRepository), typeof(IHistoricalExchangeRateRepository)]);
+        parameterTypes.Should().BeEquivalentTo(
+            [typeof(ILatestExchangeRateRepository), typeof(IHistoricalExchangeRateRepository), typeof(IWalletCurrencySet)],
+            "the primary currency (for cross rates) is read from Wallets, never from the rate service");
     }
 }
 

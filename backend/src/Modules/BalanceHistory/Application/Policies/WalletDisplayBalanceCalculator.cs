@@ -10,7 +10,8 @@ namespace LupexWallet.BalanceHistory.Application;
 /// currency (IExchangeRateLookup; a pair without a direct rate — a cross rate through the primary currency,
 /// ADR-0013 §6):
 /// - on past dates (<see cref="CalculateAsync"/>) — the account balance on D (<see cref="AccountBalanceOnDateCalculator"/>)
-///   at the historical rate of D (the rate of D, otherwise the latest known on D);
+///   at the historical rate of D (the rate of D, otherwise the latest known on D); the rates of the whole range are
+///   loaded once per currency (IExchangeRateLookup.GetHistoricalRatesAsync);
 /// - now (<see cref="ConvertLatestAsync"/>) — current balances at the latest known rates (the same as
 ///   Wallet.currentBalance, ADR-0013 §4).
 /// Rules for both: an account in the display currency needs no rate; an account before its accounting start
@@ -39,6 +40,15 @@ public sealed class WalletDisplayBalanceCalculator(
             balancesByAccount.Add((account, await balanceCalculator.GetRangeAsync(account, from, to, cancellationToken)));
         }
 
+        // Rates of the whole range, once per currency (review W3 R3): a fixed number of queries per currency instead of
+        // one rate resolution per day and account.
+        var ratesByCurrency = new Dictionary<CurrencyId, IReadOnlyDictionary<DateOnly, (decimal Rate, DateOnly RatesAsOfDate)>>();
+        foreach (var currencyId in accounts.Where(a => a.AccountingStartDate <= to).Select(a => a.CurrencyId).Where(c => c != displayCurrencyId).Distinct())
+        {
+            ratesByCurrency[currencyId] = await exchangeRateLookup.GetHistoricalRatesAsync(
+                currencyId, displayCurrencyId, from, to, cancellationToken);
+        }
+
         var points = new List<WalletDisplayBalancePointDto>(to.DayNumber - from.DayNumber + 1);
         for (var date = from; date <= to; date = date.AddDays(1))
         {
@@ -51,7 +61,8 @@ public sealed class WalletDisplayBalanceCalculator(
             var total = await ConvertAsync(
                 amounts,
                 displayCurrencyId,
-                (currencyId, ct) => exchangeRateLookup.GetHistoricalRateAsync(currencyId, displayCurrencyId, onDate, ct),
+                (currencyId, _) => Task.FromResult(
+                    ratesByCurrency[currencyId].TryGetValue(onDate, out var rate) ? rate : ((decimal, DateOnly)?)null),
                 cancellationToken);
 
             points.Add(new WalletDisplayBalancePointDto(date, total.Total, total.RatesAsOfDate, total.ExcludedAccountIds));

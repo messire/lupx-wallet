@@ -37,7 +37,7 @@ public sealed record OperationFact(
     bool IsTransferLeg,
     bool IsCorrection,
     bool IsDeleted,
-    AccountId? AccountId = null,
+    AccountId AccountId,
     IReadOnlyList<OperationPartFact>? Parts = null);
 
 /// <summary>A spill part of an expense taken from another account (ADR-0012 §2, ADR-0013 §5).</summary>

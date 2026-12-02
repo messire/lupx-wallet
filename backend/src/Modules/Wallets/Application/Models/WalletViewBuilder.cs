@@ -1,3 +1,4 @@
+using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Domain;
 
 namespace LupexWallet.Wallets.Application;
@@ -12,7 +13,28 @@ public sealed class WalletViewBuilder(
     IAccountBalanceConverter balanceConverter,
     IEnumerable<IAccountHistorySource> historySources)
 {
-    public async Task<WalletDto> BuildAsync(Wallet wallet, CancellationToken cancellationToken)
+    public async Task<WalletDto> BuildAsync(Wallet wallet, CancellationToken cancellationToken) =>
+        (await BuildManyAsync([wallet], cancellationToken))[0];
+
+    /// <summary>
+    /// Several wallets (GET /wallets): "has history" of all their accounts is read in one batch (review W3 R4), not
+    /// per account.
+    /// </summary>
+    public async Task<IReadOnlyList<WalletDto>> BuildManyAsync(IReadOnlyList<Wallet> wallets, CancellationToken cancellationToken)
+    {
+        var withHistory = await historySources.GetAccountsWithHistoryAsync(
+            wallets.SelectMany(w => w.Accounts).Select(a => a.Id).ToList(), cancellationToken);
+
+        var result = new List<WalletDto>(wallets.Count);
+        foreach (var wallet in wallets)
+        {
+            result.Add(await BuildAsync(wallet, withHistory, cancellationToken));
+        }
+
+        return result;
+    }
+
+    private async Task<WalletDto> BuildAsync(Wallet wallet, IReadOnlySet<AccountId> withHistory, CancellationToken cancellationToken)
     {
         var accounts = wallet.Accounts;
 
@@ -21,11 +43,7 @@ public sealed class WalletViewBuilder(
             wallet.DisplayCurrencyId,
             cancellationToken);
 
-        var accountDtos = new List<AccountDto>(accounts.Count);
-        foreach (var account in accounts)
-        {
-            accountDtos.Add(await BuildAccountAsync(account, cancellationToken));
-        }
+        var accountDtos = accounts.Select(a => AccountDto.FromDomain(a, withHistory.Contains(a.Id))).ToList();
 
         var displayCurrencyAccount = wallet.FindAccountByCurrency(wallet.DisplayCurrencyId);
 

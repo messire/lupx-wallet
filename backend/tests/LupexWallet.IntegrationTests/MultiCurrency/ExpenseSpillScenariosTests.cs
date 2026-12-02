@@ -95,6 +95,28 @@ public sealed class ExpenseSpillScenariosTests(ApiTestFixture fixture) : Integra
     }
 
     [Fact]
+    public async Task Proposal_WithOperationDate_LeavesOutAnAccountStartingLater()
+    {
+        var world = await WorldAsync();
+        var wallet = await world.CreateWalletAsync("Банк", (world.Eur, 10m));
+        var usdAccount = await world.AddAccountAsync(wallet.Id, world.Usd, 100m, start: Today);
+
+        async Task<List<Guid?>> ProposedAccountsAsync(object request)
+        {
+            var proposal = await ReadAsync<System.Text.Json.JsonElement>(
+                await Client.PostAsJsonAsync("/api/v1/operations/expense-split", request), HttpStatusCode.OK);
+            return proposal.GetProperty("parts").EnumerateArray()
+                .Select(p => p.GetProperty("accountId").ValueKind == System.Text.Json.JsonValueKind.Null ? (Guid?)null : p.GetProperty("accountId").GetGuid())
+                .ToList();
+        }
+
+        (await ProposedAccountsAsync(new { WalletId = wallet.Id, CurrencyId = world.Eur, Amount = "50", OperationDate = Today.AddDays(-1) }))
+            .Should().Equal([wallet.Id], "review W3 N4: the USD account starts after the expense date");
+        (await ProposedAccountsAsync(new { WalletId = wallet.Id, CurrencyId = world.Eur, Amount = "50", OperationDate = Today }))
+            .Should().Equal([wallet.Id, usdAccount]);
+    }
+
+    [Fact]
     public async Task OwnersExample_EditedRate_IsStoredAsManualAndApplied()
     {
         var world = await WorldAsync();

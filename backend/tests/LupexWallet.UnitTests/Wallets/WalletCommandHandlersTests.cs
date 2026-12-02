@@ -100,6 +100,8 @@ public sealed class WalletCommandHandlersTests
             });
         var history = Substitute.For<IAccountHistorySource>();
         history.HasHistoryAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>()).Returns(false);
+        history.GetAccountsWithHistoryAsync(Arg.Any<IReadOnlyCollection<AccountId>>(), Arg.Any<CancellationToken>())
+            .Returns(new HashSet<AccountId>());
         return new WalletViewBuilder(converter, [history]);
     }
 

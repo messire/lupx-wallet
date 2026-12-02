@@ -118,7 +118,8 @@ public sealed class LinkedReserveReviewFixesTests
         new(new OperationRestored(Payment, WalletA, new DateOnly(2026, 1, 1)));
 
     private static OperationFact Expense(OperationId id, decimal amount) =>
-        new(id, WalletA, OperationTypeId.New(), Usd, amount, -amount, new DateOnly(2026, 1, 1), false, false, IsDeleted: false);
+        new(id, WalletA, OperationTypeId.New(), Usd, amount, -amount, new DateOnly(2026, 1, 1), false, false, IsDeleted: false,
+            AccountId.OfMigratedWallet(WalletA));
 
     /// <summary>Fund with target 100: the restored spending of 50 (Payment) and another counted spending of <paramref name="other"/>.</summary>
     private static (Fund Fund, OperationFact OtherFact) FundWithSpendings(decimal other)
@@ -183,7 +184,9 @@ public sealed class LinkedReserveReviewFixesTests
     {
         var loanId = Guid.NewGuid();
         var (handler, sender) = RestoredHandler(
-            new LinkedObligationPayment(loanId, WalletA, 100m, IsObligationCancelled: false, RemainingWithoutPayment: 30m));
+            new LinkedObligationPayment(loanId, WalletA, 100m, IsObligationCancelled: false, RemainingWithoutPayment: 30m),
+            spendingFund: null,
+            Expense(Payment, 100m));
 
         await handler.Handle(Restored(), CancellationToken.None);
 
@@ -209,7 +212,9 @@ public sealed class LinkedReserveReviewFixesTests
     {
         var loanId = Guid.NewGuid();
         var (handler, sender) = RestoredHandler(
-            new LinkedObligationPayment(loanId, WalletA, 100m, IsObligationCancelled: false, RemainingWithoutPayment: 400m));
+            new LinkedObligationPayment(loanId, WalletA, 100m, IsObligationCancelled: false, RemainingWithoutPayment: 400m),
+            spendingFund: null,
+            Expense(Payment, 100m));
 
         await handler.Handle(Restored(), CancellationToken.None);
 

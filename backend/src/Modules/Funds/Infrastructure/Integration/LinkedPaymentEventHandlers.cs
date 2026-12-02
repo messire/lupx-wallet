@@ -20,9 +20,8 @@ public sealed class FundsLoanPaymentRecordedHandler(ISender sender)
     public Task Handle(DomainEventNotification<LoanPaymentRecorded> notification, CancellationToken cancellationToken)
     {
         var e = notification.DomainEvent;
-        var shares = e.AccountShares.Count > 0
-            ? e.AccountShares.Where(s => s.Amount > 0m).Select(s => new LinkedReleaseShare(s.AccountId, s.Amount)).ToList()
-            : [new LinkedReleaseShare(AccountId.OfMigratedWallet(e.WalletId), e.Amount.Amount)];
+        // Every payment carries its shares (review W3 N3: no fallback to an account with the wallet's id, which may be gone).
+        var shares = e.AccountShares.Where(s => s.Amount > 0m).Select(s => new LinkedReleaseShare(s.AccountId, s.Amount)).ToList();
         return sender.Send(
             new ReleaseLinkedReserveCommand(null, e.LoanId.Value, e.WalletId.Value, e.OperationId.Value, shares),
             cancellationToken);
@@ -87,9 +86,8 @@ public sealed class FundsOperationRestoredHandler(
         }
 
         var paymentFacts = await factsReader.ReadAsync([e.OperationId], cancellationToken);
-        var paymentShares = paymentFacts.Find(e.OperationId) is null
-            ? [new AccountShare(AccountId.OfMigratedWallet(payment.WalletId), payment.Amount)]
-            : paymentFacts.AccountShares(e.OperationId);
+        // The restored operation is always found; no fallback to an account with the wallet's id (review W3 N3).
+        var paymentShares = paymentFacts.AccountShares(e.OperationId);
         await ReleaseAsync(null, payment.ObligationId, e, paymentShares, payment.Amount, payment.RemainingWithoutPayment, cancellationToken);
     }
 

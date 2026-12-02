@@ -64,6 +64,25 @@ public sealed class ProposeExpenseSplitQueryHandlerTests
     }
 
     [Fact]
+    public async Task OperationDate_AccountStartingLater_IsNotProposed_WithoutDateItIs()
+    {
+        var walletId = WalletId.New();
+        var date = new DateOnly(2026, 11, 10);
+        var eur = Account(walletId, Eur, currentBalance: 10m, accountingStartDate: new DateOnly(2026, 1, 1));
+        var usd = Account(walletId, Usd, currentBalance: 100m, accountingStartDate: date.AddDays(1));
+        _gateway.ArrangeAccounts(walletId, eur, usd);
+        _rates.GetLatestRateWithDateAsync(Eur, Usd, Arg.Any<CancellationToken>()).Returns((1m, new DateOnly(2026, 12, 1)));
+
+        var dated = await CreateHandler().Handle(
+            new ProposeExpenseSplitQuery(walletId.Value, Eur.Value, 50m, OperationDate: date), CancellationToken.None);
+        var undated = await CreateHandler().Handle(new ProposeExpenseSplitQuery(walletId.Value, Eur.Value, 50m), CancellationToken.None);
+
+        dated.Parts.Should().ContainSingle("review W3 N4: POST /operations on that date would reject the USD account");
+        dated.UncoveredAmount.Should().Be(40m);
+        undated.Parts.Select(p => p.AccountId).Should().Equal(eur.Id.Value, usd.Id.Value);
+    }
+
+    [Fact]
     public async Task NoRate_ListsTheAccountsWithoutRateAndLeavesTheRestUncovered()
     {
         var walletId = WalletId.New();

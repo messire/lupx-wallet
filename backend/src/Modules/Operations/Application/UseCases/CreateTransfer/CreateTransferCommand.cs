@@ -36,7 +36,7 @@ public sealed class CreateTransferCommandHandler(
     public async Task<TransferDto> Handle(CreateTransferCommand request, CancellationToken cancellationToken)
     {
         // The wallets are found first (an account never changes its wallet), so that both locks are taken before
-        // anything else is read.
+        // anything else is used.
         var sourceAccountRef = request.SourceAccountId is { } sourceAccountGuid
             ? await FindAccountAsync(sourceAccountGuid, request.SourceWalletId, cancellationToken)
             : null;
@@ -50,6 +50,18 @@ public sealed class CreateTransferCommandHandler(
             ?? (request.TargetWalletId is { } tw ? new WalletId(tw) : throw new AccountRequiredException("Укажите счёт или кошелёк зачисления (targetAccountId или targetWalletId)."));
 
         await unitOfWork.AcquireWalletLocksAsync([sourceWalletId, targetWalletId], cancellationToken);
+
+        // Re-read under the locks (review W3 C1): what was read above only gave the lock keys; the balance and the archive
+        // flag may have been changed by a command that held the lock meanwhile.
+        if (sourceAccountRef is not null)
+        {
+            sourceAccountRef = await FindAccountAsync(sourceAccountRef.Id.Value, request.SourceWalletId, cancellationToken);
+        }
+
+        if (targetAccountRef is not null)
+        {
+            targetAccountRef = await FindAccountAsync(targetAccountRef.Id.Value, request.TargetWalletId, cancellationToken);
+        }
 
         var source = await ResolveSourceAsync(sourceAccountRef, sourceWalletId, cancellationToken);
         var target = await ResolveTargetAsync(request, targetAccountRef, targetWalletId, source, cancellationToken);

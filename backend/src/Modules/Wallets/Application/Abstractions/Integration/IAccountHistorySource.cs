@@ -12,6 +12,9 @@ namespace LupexWallet.Wallets.Application;
 public interface IAccountHistorySource
 {
     Task<bool> HasHistoryAsync(AccountId accountId, CancellationToken cancellationToken);
+
+    /// <summary>The given accounts that have history, with a fixed number of queries (GET /wallets, review W3 R4).</summary>
+    Task<IReadOnlySet<AccountId>> GetAccountsWithHistoryAsync(IReadOnlyCollection<AccountId> accountIds, CancellationToken cancellationToken);
 }
 
 /// <summary>Aggregation over all registered sources with the fail-fast empty-list check (as IWalletHistorySource).</summary>
@@ -39,5 +42,33 @@ public static class AccountHistorySourceExtensions
         }
 
         return false;
+    }
+
+    /// <summary>The union of <see cref="IAccountHistorySource.GetAccountsWithHistoryAsync"/> over all sources.</summary>
+    public static async Task<IReadOnlySet<AccountId>> GetAccountsWithHistoryAsync(
+        this IEnumerable<IAccountHistorySource> sources, IReadOnlyCollection<AccountId> accountIds, CancellationToken cancellationToken)
+    {
+        var materializedSources = sources as ICollection<IAccountHistorySource> ?? sources.ToList();
+        if (materializedSources.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "Не зарегистрировано ни одной реализации IAccountHistorySource — ожидалась реализация " +
+                "Operations.Infrastructure (ADR-0013 §3). Пустой список — ошибка конфигурации DI, не " +
+                "«истории нет» (ADR-0001 §2).");
+        }
+
+        var result = new HashSet<AccountId>();
+        if (accountIds.Count == 0)
+        {
+            return result;
+        }
+
+        // Sequentially: the sources share one connection inside the command's TransactionScope.
+        foreach (var source in materializedSources)
+        {
+            result.UnionWith(await source.GetAccountsWithHistoryAsync(accountIds, cancellationToken));
+        }
+
+        return result;
     }
 }

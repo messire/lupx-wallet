@@ -69,7 +69,7 @@ public sealed class RecordFundSpendingCommandHandler(
         var operation = await spendingRecorder.RecordAsync(
             walletId, operationTypeId, currencyId, request.Amount, request.SpendingDate, request.Parts, cancellationToken);
         var shares = AccountShare.Of(operation);
-        var accountC = operation.AccountId ?? AccountId.OfMigratedWallet(walletId);
+        var accountC = operation.AccountId;
 
         // The amount recorded by Operations is the requested one; convert it again only if it differs (never expected).
         var recordedConverted = operation.Amount == request.Amount && operation.CurrencyId == currencyId

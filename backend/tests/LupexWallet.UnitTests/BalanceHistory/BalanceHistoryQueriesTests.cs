@@ -37,7 +37,17 @@ public sealed class BalanceHistoryQueriesTests
             .Returns(new List<BalanceSnapshot>());
         _operationsLookup.GetDailyAccountDeltasUpToAsync(Arg.Any<AccountId>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
             .Returns(new List<DailyOperationsDelta>());
-        _rates.GetHistoricalRateAsync(Usd, Eur, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns((0.5m, Today.AddDays(-30)));
+        _rates.GetHistoricalRatesAsync(Usd, Eur, Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var rates = new Dictionary<DateOnly, (decimal Rate, DateOnly RatesAsOfDate)>();
+                for (var date = call.ArgAt<DateOnly>(2); date <= call.ArgAt<DateOnly>(3); date = date.AddDays(1))
+                {
+                    rates[date] = (0.5m, Today.AddDays(-30));
+                }
+
+                return (IReadOnlyDictionary<DateOnly, (decimal Rate, DateOnly RatesAsOfDate)>)rates;
+            });
         _rates.GetLatestRateWithDateAsync(Usd, Eur, Arg.Any<CancellationToken>()).Returns((0.8m, Today));
 
         _eur = Account(_walletId, Eur, initialBalance: 100m, currentBalance: 120m, accountingStartDate: Today.AddDays(-10));
@@ -104,7 +114,7 @@ public sealed class BalanceHistoryQueriesTests
         dto.BalanceAmount.Should().Be(120m, "EUR 100 + USD 40 × 0.5");
         dto.CurrencyId.Should().Be(Eur.Value);
         dto.RatesAsOfDate.Should().Be(Today.AddDays(-30));
-        await _rates.Received(1).GetHistoricalRateAsync(Usd, Eur, date, Arg.Any<CancellationToken>());
+        await _rates.Received(1).GetHistoricalRatesAsync(Usd, Eur, date, date, Arg.Any<CancellationToken>());
     }
 
     [Fact]

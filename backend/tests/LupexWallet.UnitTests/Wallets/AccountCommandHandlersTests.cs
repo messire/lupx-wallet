@@ -31,6 +31,10 @@ public sealed class AccountCommandHandlersTests
         var repository = Substitute.For<IWalletRepository>();
         repository.GetByIdAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>()).Returns(wallet);
         repository.GetByAccountIdAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>()).Returns(wallet);
+        repository.GetSnapshotByIdAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>()).Returns(wallet);
+        repository.GetSnapshotByAccountIdAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>()).Returns(wallet);
+        repository.GetCurrentByIdAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>()).Returns(wallet);
+        repository.GetCurrentByAccountIdAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>()).Returns(wallet);
         return repository;
     }
 
@@ -38,6 +42,8 @@ public sealed class AccountCommandHandlersTests
     {
         var source = Substitute.For<IAccountHistorySource>();
         source.HasHistoryAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>()).Returns(hasHistory);
+        source.GetAccountsWithHistoryAsync(Arg.Any<IReadOnlyCollection<AccountId>>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlySet<AccountId>)(hasHistory ? call.Arg<IReadOnlyCollection<AccountId>>().ToHashSet() : new HashSet<AccountId>()));
         return [source];
     }
 
@@ -321,6 +327,28 @@ public sealed class AccountCommandHandlersTests
 
         dto.ExcludedAccountIds.Should().Equal(usd.Id.Value);
         dto.InitialBalanceAmount.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task ViewBuilder_ManyWallets_ReadsHistoryOfAllAccountsInOneBatch()
+    {
+        var first = CreateWallet();
+        var usd = first.AddAccount(AccountId.New(), new Money(10m, Usd), new DateOnly(2026, 1, 1));
+        var second = CreateWallet();
+        var converter = Substitute.For<IAccountBalanceConverter>();
+        converter.ConvertLatestAsync(Arg.Any<IReadOnlyList<AccountAmount>>(), Arg.Any<CurrencyId>(), Arg.Any<CancellationToken>())
+            .Returns(new ConvertedAccountsTotal(0m, null, []));
+        var source = Substitute.For<IAccountHistorySource>();
+        source.GetAccountsWithHistoryAsync(Arg.Any<IReadOnlyCollection<AccountId>>(), Arg.Any<CancellationToken>())
+            .Returns(new HashSet<AccountId> { usd.Id });
+        var builder = new WalletViewBuilder(converter, [source]);
+
+        var dtos = await builder.BuildManyAsync([first, second], CancellationToken.None);
+
+        dtos.SelectMany(d => d.Accounts).Select(a => a.HasHistory).Should().Equal(false, true, false);
+        await source.Received(1).GetAccountsWithHistoryAsync(
+            Arg.Is<IReadOnlyCollection<AccountId>>(ids => ids.Count == 3), Arg.Any<CancellationToken>());
+        await source.DidNotReceiveWithAnyArgs().HasHistoryAsync(default, default);
     }
 
     // ---- WalletBalanceGateway: account members ----

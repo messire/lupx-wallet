@@ -73,7 +73,8 @@ public sealed class RecordFundSpendingCommandHandlerTests
         _accounts.Add(FundsTestDoubles.AccountInfo(id, _walletId, currency, 1000m) with { AccountingStartDate = Today.AddYears(-1) });
 
     private OperationFact Fact(OperationId id, decimal amount, bool deleted) =>
-        new(id, _walletId, _expenseType, Usd, amount, -amount, Today, IsTransferLeg: false, IsCorrection: false, IsDeleted: deleted);
+        new(id, _walletId, _expenseType, Usd, amount, -amount, Today, IsTransferLeg: false, IsCorrection: false, IsDeleted: deleted,
+            AccountId.OfMigratedWallet(_walletId));
 
     private RecordFundSpendingCommandHandler Handler()
     {

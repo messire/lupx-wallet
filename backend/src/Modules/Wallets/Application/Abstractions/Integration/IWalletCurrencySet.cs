@@ -17,6 +17,12 @@ namespace LupexWallet.Wallets.Application;
 public interface IWalletCurrencySet
 {
     Task<WalletCurrencySetResult> GetAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Only the current primary currency (the display currency of the primary wallet), one query — for cross rates
+    /// (ADR-0013 §6), which go through the current primary currency only; null while there is no wallet.
+    /// </summary>
+    Task<CurrencyId?> GetPrimaryCurrencyIdAsync(CancellationToken cancellationToken);
 }
 
 public sealed record WalletCurrencySetResult(

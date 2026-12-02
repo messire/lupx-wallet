@@ -10,8 +10,11 @@ namespace LupexWallet.Operations.Application;
 /// POST /operations/expense-split (docs/api/openapi.yaml; ADR-0012 §2, ADR-0013 §5): the parts an expense would be
 /// split into, computed exactly as POST /operations does without parts — nothing is saved, no account is created.
 /// <paramref name="OperationId"/> — an edit: the current effect of that operation is taken out of the balances.
+/// <paramref name="OperationDate"/> — optional (review W3 N4): accounts whose accounting starts after it are not proposed,
+/// as POST /operations would reject them (invalid-parts); without it the start dates are not checked.
 /// </summary>
-public sealed record ProposeExpenseSplitQuery(Guid WalletId, Guid CurrencyId, decimal Amount, Guid? OperationId = null)
+public sealed record ProposeExpenseSplitQuery(
+    Guid WalletId, Guid CurrencyId, decimal Amount, Guid? OperationId = null, DateOnly? OperationDate = null)
     : IRequest<ExpenseSplitProposalDto>, IQuery<ExpenseSplitProposalDto>;
 
 /// <param name="Parts">Account C first (AccountId null when it does not exist yet, К1), then the accounts in spilling order.</param>
@@ -66,9 +69,9 @@ public sealed class ProposeExpenseSplitQueryHandler(
             excludedEffects = OperationSpillRules.EffectOf(operation);
         }
 
-        // The request has no date (openapi ExpenseSplitRequest): the accounting start dates are not checked here.
+        // Without operationDate (optional in openapi ExpenseSplitRequest) the accounting start dates are not checked.
         var plan = await splitPlanner.ComputeAsync(
-            accounts, own?.Id, currencyId, request.Amount, operationDate: null, excludedEffects, cancellationToken);
+            accounts, own?.Id, currencyId, request.Amount, request.OperationDate, excludedEffects, cancellationToken);
         var split = plan.Split;
 
         var ownCovered = request.Amount - split.CoveredByParts;

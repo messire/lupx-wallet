@@ -11,7 +11,8 @@ public sealed record ArchiveWalletCommand(Guid Id) : IRequest<WalletDto>, IComma
 public sealed class ArchiveWalletCommandHandler(
     IWalletRepository repository,
     IWalletsUnitOfWork unitOfWork,
-    IEnumerable<IWalletReservationProbe> reservationProbes) : IRequestHandler<ArchiveWalletCommand, WalletDto>
+    IEnumerable<IWalletReservationProbe> reservationProbes,
+    WalletViewBuilder viewBuilder) : IRequestHandler<ArchiveWalletCommand, WalletDto>
 {
     public async Task<WalletDto> Handle(ArchiveWalletCommand request, CancellationToken cancellationToken)
     {
@@ -32,6 +33,6 @@ public sealed class ArchiveWalletCommandHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return WalletDto.FromDomain(wallet);
+        return await viewBuilder.BuildAsync(wallet, cancellationToken);
     }
 }

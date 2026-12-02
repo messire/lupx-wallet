@@ -24,6 +24,21 @@ public sealed class LatestExchangeRateRepository(ExchangeRatesDbContext dbContex
     public async Task<IReadOnlyList<ExchangeRateQuote>> GetAllAsync(CancellationToken cancellationToken) =>
         await dbContext.LatestExchangeRates.AsNoTracking().ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<ExchangeRateQuote>> GetFromAsync(
+        IReadOnlyCollection<CurrencyId> fromCurrencyIds, CancellationToken cancellationToken)
+    {
+        // At most two source currencies: one query each keeps the value-converted ids out of an IN list.
+        var result = new List<ExchangeRateQuote>();
+        foreach (var from in fromCurrencyIds.Distinct())
+        {
+            result.AddRange(await dbContext.LatestExchangeRates.AsNoTracking()
+                .Where(q => q.FromCurrencyId == from)
+                .ToListAsync(cancellationToken));
+        }
+
+        return result;
+    }
+
     public Task RemoveAllForCurrencyAsync(CurrencyId currencyId, CancellationToken cancellationToken) =>
         dbContext.LatestExchangeRates
             .Where(q => q.FromCurrencyId == currencyId || q.ToCurrencyId == currencyId)

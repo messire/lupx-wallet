@@ -10,7 +10,11 @@ public interface IWalletRepository
 
     void Remove(Wallet wallet);
 
+    /// <summary>The wallet with all its accounts (archived included).</summary>
     Task<Wallet?> GetByIdAsync(WalletId id, CancellationToken cancellationToken);
+
+    /// <summary>The wallet that owns the account, with all its accounts; null if there is no such account.</summary>
+    Task<Wallet?> GetByAccountIdAsync(AccountId accountId, CancellationToken cancellationToken);
 
     Task<bool> AnyExistsAsync(CancellationToken cancellationToken);
 

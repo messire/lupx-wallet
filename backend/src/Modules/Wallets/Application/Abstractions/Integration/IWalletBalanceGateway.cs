@@ -28,7 +28,8 @@ public interface IWalletBalanceGateway
     /// <summary>
     /// The wallet's account in <paramref name="currencyId"/>; creates it when missing (ADR-0012 М9, М15;
     /// К1, К7, question 8: initial balance 0, accounting start date = the wallet's). An archived account of
-    /// that currency is returned as is (ADR-0013 §3; the business rule is CLARIFICATION К10).
+    /// that currency is returned from the archive automatically (К10 = Б; raises AccountUnarchived) — call it
+    /// only for a NEW operation or transfer, not when re-applying effects of an existing one.
     /// The currency must be active. Saves through the shared unit of work (ambient transaction).
     /// </summary>
     Task<AccountBalanceInfo> EnsureAccountAsync(WalletId walletId, CurrencyId currencyId, CancellationToken cancellationToken);

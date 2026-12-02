@@ -7,9 +7,17 @@ namespace LupexWallet.Wallets.Infrastructure;
 public sealed class WalletDirectory(WalletsDbContext dbContext) : IWalletDirectory
 {
     public async Task<IReadOnlyList<WalletId>> GetAllWalletIdsAsync(CancellationToken cancellationToken) =>
-        await dbContext.Wallets.Select(w => w.Id).ToListAsync(cancellationToken);
+        await dbContext.Wallets.IgnoreAutoIncludes().Select(w => w.Id).ToListAsync(cancellationToken);
 
-    // W0 stub (ADR-0013 §3): implemented in W1 (BE-A, Wallets).
-    public Task<IReadOnlyList<WalletAccountRef>> GetAllAccountsAsync(CancellationToken cancellationToken) =>
-        throw new NotImplementedException("Stage 2 W1 (BE-A): IWalletDirectory.GetAllAccountsAsync.");
+    /// <summary>All accounts of all wallets, archived ones included (snapshots are kept per account, ADR-0013 §8).</summary>
+    public async Task<IReadOnlyList<WalletAccountRef>> GetAllAccountsAsync(CancellationToken cancellationToken)
+    {
+        var rows = await dbContext.Accounts
+            .AsNoTracking()
+            .OrderBy(a => a.CreatedAt)
+            .Select(a => new { a.WalletId, a.Id })
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(r => new WalletAccountRef(r.WalletId, r.Id)).ToList();
+    }
 }

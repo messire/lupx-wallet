@@ -18,6 +18,9 @@ public interface IHistoricalExchangeRateRepository
     Task<HistoricalExchangeRate?> FindClosestBeforeAsync(
         CurrencyId from, CurrencyId to, DateOnly onOrBefore, CancellationToken cancellationToken);
 
+    /// <summary>Distinct target currencies that have history from <paramref name="from"/> (cross rates, ADR-0013 §6).</summary>
+    Task<IReadOnlyList<CurrencyId>> GetTargetsAsync(CurrencyId from, CancellationToken cancellationToken);
+
     /// <summary>Bulk-deletes every rate where the currency is From or To (ADR-0002 §4, currency deletion); bypasses the ChangeTracker.</summary>
     Task RemoveAllForCurrencyAsync(CurrencyId currencyId, CancellationToken cancellationToken);
 

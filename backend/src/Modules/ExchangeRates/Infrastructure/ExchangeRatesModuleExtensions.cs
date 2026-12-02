@@ -1,6 +1,7 @@
 using LupexWallet.BuildingBlocks.Infrastructure;
 using LupexWallet.ExchangeRates.Application;
 using LupexWallet.ReferenceData.Domain;
+using LupexWallet.Wallets.Application;
 using LupexWallet.Wallets.Domain;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -39,6 +40,8 @@ public static class ExchangeRatesModuleExtensions
         services.AddScoped<IHistoricalRateCoverageRepository, HistoricalRateCoverageRepository>();
         services.AddScoped<IExchangeRatesUnitOfWork, ExchangeRatesUnitOfWork>();
         services.AddScoped<IExchangeRateLookup, ExchangeRateLookup>();
+        // ADR-0013 §4: Wallets' consumer-owned port — the wallet balance in the display currency.
+        services.AddScoped<IAccountBalanceConverter, AccountBalanceConverter>();
 
         // Клиент Frankfurter (ADR-0004) — FrankfurterTestableHandler всегда делегирует
         // реальному SocketsHttpHandler в production/разработке; интеграционные тесты
@@ -74,6 +77,8 @@ public static class ExchangeRatesModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<PrimaryWalletChanged>>, PrimaryWalletChangedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletCreated>>, WalletCreatedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>, WalletCurrencyChangedHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<AccountAdded>>, AccountAddedHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<WalletDisplayCurrencyChanged>>, WalletDisplayCurrencyChangedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<CurrencyCreated>>, CurrencyCreatedHandler>();
         // ADR-0002 §4: rates are not "usage" of a currency — they are deleted together with it.
         services.AddScoped<INotificationHandler<DomainEventNotification<CurrencyDeleted>>, CurrencyDeletedHandler>();

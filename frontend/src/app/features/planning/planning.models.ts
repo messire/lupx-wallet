@@ -118,12 +118,43 @@ export function isExecutable(occurrence: PlannedOccurrence): boolean {
   return occurrence.status === 'Expected' || occurrence.status === 'PartiallyExecuted';
 }
 
-/** A wallet offered by the plan and execute forms. */
+/** A wallet offered by the plan and execute forms (any currency, ADR-0012). */
 export interface PlanWalletOption {
   id: string;
   name: string;
+  /** The wallet's display currency. */
+  currencyId: string;
+  /** The date an account created by the execution gets (К1, К4). */
+  accountingStartDate: string;
+  /** The wallet's accounts; absent — read as one account of `currencyId` starting at `accountingStartDate`. */
+  accounts?: PlanAccountOption[];
+}
+
+export interface PlanAccountOption {
+  id: string;
   currencyId: string;
   accountingStartDate: string;
+  isArchived: boolean;
+}
+
+/** The earliest operation date on the wallet in `currencyId`: its account of that currency, else the wallet's date (a new account). */
+export function accountingStartIn(wallet: PlanWalletOption, currencyId: string): string {
+  return wallet.accounts?.find((account) => account.currencyId === currencyId)?.accountingStartDate ?? wallet.accountingStartDate;
+}
+
+/**
+ * «В кошельке нет счёта USD — он будет создан при исполнении» (К1). К10 (variant A for now, docs/PROGRESS.md): an
+ * archived account of the currency takes the operation and stays archived — kept here so another answer changes only this.
+ */
+export function planAccountHint(wallet: PlanWalletOption | undefined, currencyId: string, currencyCode: string): string | null {
+  if (!wallet || !wallet.accounts) {
+    return null;
+  }
+  const account = wallet.accounts.find((candidate) => candidate.currencyId === currencyId);
+  if (!account) {
+    return `В кошельке нет счёта ${currencyCode} — он будет создан при исполнении`;
+  }
+  return account.isArchived ? `Счёт ${currencyCode} этого кошелька в архиве — операция запишется на него, счёт останется в архиве` : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -400,6 +400,7 @@
       <app-occurrence-execute-form
         [occurrence]="occurrence"
         [wallets]="executeWallets()"
+        [currencies]="currencies()"
         [currencyCode]="currencyCode(occurrence.plannedAmount.currencyId)"
         [isSubmitting]="isSubmitting()"
         [errorMessage]="submitError()"

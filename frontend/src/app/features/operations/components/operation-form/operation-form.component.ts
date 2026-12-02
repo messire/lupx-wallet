@@ -293,8 +293,13 @@ export class OperationFormComponent {
 
     const editing = this.editingOperation();
     if (editing) {
-      // Omitted currency keeps the operation's currency (openapi OperationUpdateRequest).
-      const currency = value.currencyId && value.currencyId !== editing.amount.currencyId ? { currencyId: value.currencyId } : {};
+      // Omitted currency keeps the operation's currency (openapi OperationUpdateRequest), except on a move to a
+      // one-account wallet, where the server takes that account's currency: send the selected one explicitly then.
+      const walletChanged = value.walletId !== editing.walletId;
+      const currency =
+        value.currencyId && (walletChanged || value.currencyId !== editing.amount.currencyId)
+          ? { currencyId: value.currencyId }
+          : {};
       const request: UpdateOperationRequest = {
         walletId: value.walletId,
         operationTypeId: value.operationTypeId,

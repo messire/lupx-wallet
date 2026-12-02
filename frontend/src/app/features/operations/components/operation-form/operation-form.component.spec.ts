@@ -188,6 +188,8 @@ describe('OperationFormComponent', () => {
         operationTypeId: 'type-income',
         amount: '150.00',
         operationDate: '2026-09-01',
+        // The selected currency is sent explicitly on a move: an omitted one would take the target account's.
+        currencyId: 'currency-1',
       },
     ]);
   });

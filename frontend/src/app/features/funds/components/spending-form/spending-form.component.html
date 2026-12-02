@@ -47,6 +47,7 @@
     [walletId]="selectedWallet()?.id ?? null"
     [currencyId]="expenseCurrencyId() || null"
     [amount]="amount()"
+    [operationDate]="spendingDate()"
     [currencies]="currencies()"
     [accounts]="walletAccounts()"
     [disabled]="isSubmitting()"

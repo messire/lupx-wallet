@@ -251,6 +251,12 @@
 
     <section class="detail__section detail__section--settings" aria-labelledby="wallet-detail-settings">
       <h3 class="detail__section-title" id="wallet-detail-settings">Настройки</h3>
+      @if (walletNotice(); as message) {
+        <app-toast class="detail__notice" [message]="message" tone="success" (dismissed)="walletNoticeDismissed.emit()" />
+      }
+      @if (walletError(); as error) {
+        <p class="form-error" role="alert">{{ error }}</p>
+      }
       <div class="detail__settings">
         <app-button variant="secondary" type="button" (click)="emit('edit')">Изменить</app-button>
         @if (!w.isPrimary) {

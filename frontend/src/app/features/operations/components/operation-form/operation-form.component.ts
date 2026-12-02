@@ -45,6 +45,7 @@ interface SplitKey {
   walletId: string;
   currencyId: string;
   amount: string;
+  operationDate: string;
 }
 
 /**
@@ -184,6 +185,8 @@ export class OperationFormComponent {
 
   /** The amount text, for the preview (it asks the server once the amount is positive). */
   readonly amountValue = signal('');
+  /** The operation date, for the preview (accounts whose accounting starts later are not proposed). */
+  readonly operationDateValue = signal(this.form.controls.operationDate.value);
   /** Explicit parts from the preview; null — the server splits by itself. */
   private readonly splitParts = signal<OperationPartRequest[] | null>(null);
   /** The form values the preview's parts were computed for. */
@@ -212,6 +215,10 @@ export class OperationFormComponent {
     this.form.controls.amount.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((amount) => this.amountValue.set(amount ?? ''));
+
+    this.form.controls.operationDate.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((date) => this.operationDateValue.set(date ?? ''));
 
     effect(() => {
       const kind = this.presetKind();
@@ -256,6 +263,7 @@ export class OperationFormComponent {
           operationDate: operation.operationDate,
         });
         this.amountValue.set(operation.amount.amount);
+        this.operationDateValue.set(operation.operationDate);
         this.updateSelectedBehaviorKind(operation.operationTypeId);
         this.selectedWalletId.set(operation.walletId);
         this.selectedCurrencyId.set(operation.amount.currencyId);
@@ -315,7 +323,12 @@ export class OperationFormComponent {
   onSplitPartsChange(parts: OperationPartRequest[] | null): void {
     const value = this.form.getRawValue();
     this.splitParts.set(parts);
-    this.splitPartsKey = { walletId: value.walletId, currencyId: value.currencyId, amount: value.amount.trim() };
+    this.splitPartsKey = {
+      walletId: value.walletId,
+      currencyId: value.currencyId,
+      amount: value.amount.trim(),
+      operationDate: value.operationDate,
+    };
   }
 
   onSplitValidChange(valid: boolean): void {
@@ -398,13 +411,22 @@ export class OperationFormComponent {
   }
 
   /** Explicit parts only for an expense whose preview still matches the form (otherwise the server splits). */
-  private partsForSubmit(value: { walletId: string; currencyId: string; amount: string }): OperationPartRequest[] | undefined {
+  private partsForSubmit(value: {
+    walletId: string;
+    currencyId: string;
+    amount: string;
+    operationDate: string;
+  }): OperationPartRequest[] | undefined {
     const parts = this.splitParts();
     const key = this.splitPartsKey;
     if (!this.isExpense() || !parts || !key) {
       return undefined;
     }
-    const matches = key.walletId === value.walletId && key.currencyId === value.currencyId && key.amount === value.amount.trim();
+    const matches =
+      key.walletId === value.walletId &&
+      key.currencyId === value.currencyId &&
+      key.amount === value.amount.trim() &&
+      key.operationDate === value.operationDate;
     return matches ? parts : undefined;
   }
 

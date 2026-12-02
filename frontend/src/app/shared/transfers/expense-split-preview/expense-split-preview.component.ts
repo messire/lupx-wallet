@@ -5,7 +5,7 @@ import { formatAmount, isPositiveAmount } from '@shared/money/money';
 import { currencyFractionDigits } from '@shared/money/currency-precision';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { OperationsApiService } from '../../../data-access/operations/operations-api.service';
-import { ExpenseSplitProposal, OperationPartRequest } from '../../../data-access/operations/operations-api.models';
+import { ExpenseSplitProposal, ExpenseSplitRequest, OperationPartRequest } from '../../../data-access/operations/operations-api.models';
 import { formatRate } from '@shared/money/rate-math';
 import { SplitPreviewRow, SplitView, buildSplitView, needsSplit } from './expense-split';
 
@@ -22,6 +22,8 @@ export interface SplitCurrency {
 }
 
 let nextId = 0;
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * How an expense is going to be taken from the wallet's accounts (ADR-0012 §2, К1–К3, М6, М7; UC-12;
@@ -57,6 +59,12 @@ export class ExpenseSplitPreviewComponent {
   readonly amount = input('');
   /** The operation being edited (UC-13): its own effect is left out of the balances. */
   readonly operationId = input<string | null>(null);
+  /**
+   * The expense date (`yyyy-MM-dd`, the form's operation date): accounts whose accounting starts after it are not
+   * proposed (POST /operations would reject them as invalid-parts). Empty or not a full date — sent without it (the
+   * server then does not check the accounting start dates).
+   */
+  readonly operationDate = input<string | null>(null);
   readonly currencies = input<ReadonlyArray<SplitCurrency>>([]);
   /** The wallet's accounts (id → currency), to name and price the accounts without a rate. */
   readonly accounts = input<ReadonlyArray<{ id: string; currencyId: string }>>([]);
@@ -77,7 +85,11 @@ export class ExpenseSplitPreviewComponent {
     const currencyId = this.currencyId();
     const amount = this.amount().trim();
     const operationId = this.operationId() ?? '';
-    return walletId && currencyId && isPositiveAmount(amount) ? `${walletId}|${currencyId}|${amount}|${operationId}` : '';
+    const date = this.operationDate()?.trim() ?? '';
+    const operationDate = ISO_DATE.test(date) ? date : '';
+    return walletId && currencyId && isPositiveAmount(amount)
+      ? `${walletId}|${currencyId}|${amount}|${operationId}|${operationDate}`
+      : '';
   });
 
   readonly state = signal<ProposalState>({ status: 'none' });
@@ -119,12 +131,19 @@ export class ExpenseSplitPreviewComponent {
           if (!key) {
             return of<ProposalState>({ status: 'none' });
           }
-          const [walletId, currencyId, amount, operationId] = key.split('|');
+          const [walletId, currencyId, amount, operationId, operationDate] = key.split('|');
+          const request: ExpenseSplitRequest = {
+            walletId,
+            currencyId,
+            amount,
+            ...(operationId ? { operationId } : {}),
+            ...(operationDate ? { operationDate } : {}),
+          };
           // A timer, not `of(key).pipe(debounceTime(…))`: debounceTime flushes at once when its source completes, so
           // the request would go out on every keystroke. switchMap above cancels a timer superseded by a newer key.
           return timer(this.debounceMs()).pipe(
             switchMap(() =>
-              this.operationsApi.proposeExpenseSplit({ walletId, currencyId, amount, ...(operationId ? { operationId } : {}) }).pipe(
+              this.operationsApi.proposeExpenseSplit(request).pipe(
                 map((proposal): ProposalState => ({ status: 'ready', proposal, key })),
                 // The preview is a hint: on failure the server still splits the expense by itself.
                 catchError(() => of<ProposalState>({ status: 'error' })),

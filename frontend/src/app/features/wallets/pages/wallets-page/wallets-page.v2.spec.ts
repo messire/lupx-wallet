@@ -395,6 +395,98 @@ describe('WalletsComponent — UI v2', () => {
       expect(detail.querySelector('app-toast')?.textContent).toContain('Счёт USD архивирован');
     });
 
+    it('archiving the wallet from its drawer: the confirmation waits for the server, the outcome is shown in the drawer (C1)', () => {
+      const fixture = create();
+      const component = fixture.componentInstance;
+      const detail = openDetail(fixture);
+      const archiveButton = Array.from(detail.querySelectorAll('.detail__settings button')).find((button) => button.textContent?.includes('Архивировать')) as HTMLButtonElement;
+      archiveButton.click();
+      fixture.detectChanges();
+      expect(component.pendingConfirm()).toEqual({ walletId: 'w-2', action: 'archive' });
+
+      component.confirmPendingAction();
+      expect(component.pendingConfirm()).not.toBeNull();
+      httpMock.expectOne(`${api}/wallets/w-2/archive`).flush(null);
+      fixture.detectChanges();
+
+      expect(component.pendingConfirm()).toBeNull();
+      expect(component.successMessage()).toBeNull();
+      expect(component.walletDetailNotice()).toBe('Кошелек архивирован');
+      const settings = (fixture.nativeElement as HTMLElement).querySelector('app-wallet-detail .detail__section--settings');
+      expect(settings?.querySelector('app-toast')?.textContent).toContain('Кошелек архивирован');
+      // The list, the free funds and the drawer itself are re-read.
+      httpMock.match(() => true);
+    });
+
+    it('a failed «Сделать основным» from the drawer is shown in the drawer, not on the page under it (C1)', () => {
+      const fixture = create();
+      const component = fixture.componentInstance;
+      openDetail(fixture);
+      component.onDetailAction({ action: 'primary', wallet: second });
+      httpMock
+        .expectOne(`${api}/wallets/w-2/set-primary`)
+        .flush({ title: 'Conflict', status: 409, detail: 'Нельзя назначить основным архивный кошелек.' }, { status: 409, statusText: 'Conflict' });
+      fixture.detectChanges();
+
+      expect(component.actionError()).toBeNull();
+      const settings = (fixture.nativeElement as HTMLElement).querySelector('app-wallet-detail .detail__section--settings');
+      expect(settings?.querySelector('[role="alert"]')?.textContent).toContain('Нельзя назначить основным архивный кошелек.');
+    });
+
+    it('a successful «Сделать основным» from the drawer is said in the drawer; from a card — by the page toast', () => {
+      const fixture = create();
+      const component = fixture.componentInstance;
+      component.setPrimary(second);
+      httpMock.expectOne(`${api}/wallets/w-2/set-primary`).flush(null);
+      expect(component.successMessage()).toBe('Кошелек назначен основным');
+      expect(component.walletDetailNotice()).toBeNull();
+      httpMock.match(() => true);
+      component.successMessage.set(null);
+
+      openDetail(fixture);
+      component.onDetailAction({ action: 'primary', wallet: second });
+      httpMock.expectOne(`${api}/wallets/w-2/set-primary`).flush(null);
+      expect(component.walletDetailNotice()).toBe('Кошелек назначен основным');
+      expect(component.successMessage()).toBeNull();
+      httpMock.match(() => true);
+    });
+
+    it('«Добавить счёт» and «Изменить» started from the drawer report their success in the drawer', () => {
+      const fixture = create();
+      const component = fixture.componentInstance;
+      openDetail(fixture);
+
+      component.onDetailAction({ action: 'add-account', wallet: second });
+      component.accountForm.patchValue({ currencyCode: 'EUR', initialBalanceAmount: '0', accountingStartDate: '2026-09-01' });
+      component.submitAddAccount();
+      httpMock.expectOne(`${api}/wallets/w-2/accounts`).flush({});
+      expect(component.accountActionNotice()).toBe('Счёт EUR добавлен в «Наличные»');
+      expect(component.successMessage()).toBeNull();
+      httpMock.match(() => true);
+
+      component.onDetailAction({ action: 'edit', wallet: second });
+      component.editForm.controls.name.setValue('Наличные 2');
+      component.submitEdit();
+      httpMock.expectOne((r) => r.url === `${api}/wallets/w-2` && r.method === 'PATCH').flush({ ...second, name: 'Наличные 2' });
+      expect(component.walletDetailNotice()).toBe('Кошелек сохранён');
+      expect(component.successMessage()).toBeNull();
+      httpMock.match(() => true);
+    });
+
+    it('deleting the wallet from its drawer closes the drawer and says so on the page', () => {
+      const fixture = create();
+      const component = fixture.componentInstance;
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      openDetail(fixture);
+      component.onDetailAction({ action: 'delete', wallet: second });
+      component.confirmPendingAction();
+      httpMock.expectOne(`${api}/wallets/w-2`).flush(null, { status: 204, statusText: 'No Content' });
+
+      expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { wallet: null } }));
+      expect(component.successMessage()).toBe('Кошелек удалён');
+      httpMock.match(() => true);
+    });
+
         it('closing the drawer removes ?wallet= from the URL', () => {
       const fixture = create();
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);

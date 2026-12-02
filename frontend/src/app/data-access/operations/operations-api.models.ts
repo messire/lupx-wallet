@@ -119,6 +119,8 @@ export interface ExpenseSplitRequest {
   amount: string;
   /** Editing an existing operation: its current effect on the accounts is ignored. */
   operationId?: string | null;
+  /** The expense date (`yyyy-MM-dd`): accounts whose accounting starts after it are not proposed. */
+  operationDate?: string | null;
 }
 
 export interface ExpenseSplitProposalPart {

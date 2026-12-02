@@ -1,4 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { ExpenseSplitPreviewComponent } from '@shared/transfers/expense-split-preview/expense-split-preview.component';
 import { of } from 'rxjs';
 import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
 import { PlannedOccurrence, PlannedOccurrenceExecuteRequest } from '../../../../data-access/planning/planning-api.models';
@@ -113,5 +115,15 @@ describe('OccurrenceExecuteFormComponent', () => {
     component.onPartsChange([{ accountId: 'acc-usd2', amount: '1', coveredAmount: '1' }]);
     component.submit();
     expect(emitted).toEqual({ walletId: 'w-usd', amount: '100', operationDate: '2026-11-10' });
+  });
+
+  it('gives the split preview the operation date and follows its changes', () => {
+    create();
+    const preview = () => fixture.debugElement.query(By.directive(ExpenseSplitPreviewComponent)).componentInstance as ExpenseSplitPreviewComponent;
+    expect(preview().operationDate()).toBe('2026-11-10');
+
+    component.form.controls.operationDate.setValue('2026-11-05');
+    fixture.detectChanges();
+    expect(preview().operationDate()).toBe('2026-11-05');
   });
 });

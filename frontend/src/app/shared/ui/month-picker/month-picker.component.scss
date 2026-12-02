@@ -1,0 +1,125 @@
+:host {
+  display: inline-block;
+}
+
+/* Кнопка-подпись переключателя периода: выглядит как текст «Декабрь 2026», по нажатию открывает выбор месяца. */
+.app-month-picker__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lw-space-1);
+  min-width: 140px;
+  min-height: var(--lw-field-height);
+  padding: 0 var(--lw-space-2);
+  border: 0;
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--lw-motion-fast) ease-out;
+
+  svg {
+    flex: none;
+    color: var(--lw-text-secondary);
+  }
+
+  &:hover,
+  &[aria-expanded='true'] {
+    background: var(--lw-accent-soft);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 1px;
+  }
+}
+
+.app-month-picker__panel {
+  --app-panel-max: 420px;
+  width: 296px;
+  padding: var(--lw-space-3);
+}
+
+.app-month-picker__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--lw-space-2);
+}
+
+.app-month-picker__nav,
+.app-month-picker__title,
+.app-month-picker__cell {
+  border: 0;
+  background: transparent;
+  color: var(--lw-text);
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--lw-motion-fast) ease-out;
+
+  &:hover {
+    background: var(--lw-accent-soft);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 1px;
+  }
+}
+
+.app-month-picker__nav {
+  width: 36px;
+  height: 36px;
+  border-radius: calc(var(--lw-radius-sm) - 2px);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.app-month-picker__title {
+  padding: var(--lw-space-1) var(--lw-space-2);
+  border-radius: calc(var(--lw-radius-sm) - 2px);
+  font-size: var(--lw-type-body);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+
+  &.is-static {
+    cursor: default;
+
+    &:hover {
+      background: transparent;
+    }
+  }
+}
+
+.app-month-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+}
+
+.app-month-picker__cell {
+  height: 44px;
+  padding: 0 var(--lw-space-1);
+  border-radius: calc(var(--lw-radius-sm) - 2px);
+  font-size: var(--lw-type-small);
+  font-variant-numeric: tabular-nums;
+
+  /* Текущий месяц/год — контур, не только цвет. */
+  &.is-current {
+    box-shadow: inset 0 0 0 1px var(--lw-accent);
+  }
+
+  &.is-selected {
+    background: var(--lw-primary-fill);
+    color: var(--lw-on-accent);
+    font-weight: 600;
+  }
+}
+
+@media (forced-colors: active) {
+  .app-month-picker__cell.is-selected {
+    outline: 2px solid Highlight;
+  }
+}

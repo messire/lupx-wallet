@@ -71,7 +71,7 @@ test('stating a balance adds a system correction row that follows later operatio
   await createOperation(page, { walletName, typeName: 'E2E расход', amount: '200', date: day20 });
   await expect(rows).toHaveCount(2);
 
-  // Stating 350 on day 20 -> "Неизвестные доходы +50" with the "Система" badge, in that day, after its operation.
+  // Stating 350 on day 20 -> "Неизвестные доходы +50" with the "Система" badge, in that day, before its operation (newest first).
   expect(await setStatedBalance(page, { walletName, date: day20, amount: '350' })).toBe(201);
   await expect(page.getByText(`Баланс на ${day20} указан`)).toBeVisible();
   await expect(rows).toHaveCount(3);
@@ -83,12 +83,12 @@ test('stating a balance adds a system correction row that follows later operatio
   await expect(incomeCorrection.locator('td.status-col app-badge', { hasText: 'Система' })).toBeVisible();
   await expect(incomeCorrection.locator('td.amount-col')).toContainText('+50');
   await expect(incomeCorrection).toContainText('Баланс на конец дня: 350');
-  // Inside the day the correction amount comes after the regular operation: rows are date-ordered, 29 / 20 / 20.
-  await expect(rows.nth(0).locator('td.date-col')).toContainText(day29);
+  // Newest first: 20 (correction, the end of the day) / 20 (operation) / 29.
+  await expect(rows.nth(0)).toHaveClass(/is-system/);
+  await expect(rows.nth(0).locator('td.date-col')).toContainText(day20);
   await expect(rows.nth(1)).not.toHaveClass(/is-system/);
   await expect(rows.nth(1).locator('td.date-col')).toContainText(day20);
-  await expect(rows.nth(2)).toHaveClass(/is-system/);
-  await expect(rows.nth(2).locator('td.date-col')).toContainText(day20);
+  await expect(rows.nth(2).locator('td.date-col')).toContainText(day29);
   // The italic style is a secondary cue (the badge text is the primary one).
   await expect(incomeCorrection.locator('td').first()).toHaveCSS('font-style', 'italic');
 

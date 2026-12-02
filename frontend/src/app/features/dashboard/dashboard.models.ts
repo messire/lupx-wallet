@@ -93,14 +93,16 @@ export function buildComposition(funds: Pick<FreeFunds, 'actualAmount' | 'reserv
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * The newest `count` active fact operations from a list sorted by date ascending (GET /operations order).
+ * The newest `count` active fact operations from a list sorted newest first (GET /operations order).
  * Soft-deleted operations and transfer legs are skipped: a transfer would otherwise appear twice, and mixing
  * the separately paginated transfers list is not done on the client (06-frontend-and-api.md R1).
  */
 export function selectRecentOperations(operations: Operation[], count: number): Operation[] {
   const result: Operation[] = [];
-  for (let index = operations.length - 1; index >= 0 && result.length < count; index--) {
-    const operation = operations[index];
+  for (const operation of operations) {
+    if (result.length >= count) {
+      break;
+    }
     if (!operation.isDeleted && operation.transferId === null) {
       result.push(operation);
     }

@@ -54,8 +54,8 @@ public interface IOperationRepository
     Task<WalletId?> FindWalletIdAsync(OperationId id, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Page ordered by (OperationDate, IsCorrection, CreatedAt) ascending, so a correction follows
-    /// the other operations of its day (ADR-0003, §6). Zero corrections are not listed.
+    /// Page ordered newest first: (OperationDate, IsCorrection, CreatedAt) descending, so a correction
+    /// (the end-of-day balance) precedes the other operations of its day (ADR-0003, §6, п.9). Zero corrections are not listed.
     /// </summary>
     Task<OperationPageResult> ListAsync(OperationListFilter filter, OperationCursor? afterCursor, int limit, CancellationToken cancellationToken);
 

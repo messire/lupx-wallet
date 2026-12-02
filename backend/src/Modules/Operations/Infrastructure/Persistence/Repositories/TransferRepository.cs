@@ -37,14 +37,15 @@ public sealed class TransferRepository(OperationsDbContext dbContext) : ITransfe
         {
             var cursorDate = afterCursor.TransferDate;
             var cursorCreatedAt = afterCursor.CreatedAt;
+            // Newest first: (transfer_date, created_at) descending.
             query = query.Where(x =>
-                x.TransferDate > cursorDate ||
-                (x.TransferDate == cursorDate && x.CreatedAt > cursorCreatedAt));
+                x.TransferDate < cursorDate ||
+                (x.TransferDate == cursorDate && x.CreatedAt < cursorCreatedAt));
         }
 
         var items = await query
-            .OrderBy(x => x.TransferDate)
-            .ThenBy(x => x.CreatedAt)
+            .OrderByDescending(x => x.TransferDate)
+            .ThenByDescending(x => x.CreatedAt)
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
 

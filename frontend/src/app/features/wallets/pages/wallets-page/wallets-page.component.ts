@@ -43,6 +43,9 @@ import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { ColorInputComponent } from '@shared/ui/color-input/color-input.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
+import { CreateTransferRequest } from '../../../../data-access/transfers/transfers-api.models';
+import { TransfersApiService } from '../../../../data-access/transfers/transfers-api.service';
+import { TransferFormComponent, TransferWalletOption } from '@shared/transfers/transfer-form/transfer-form.component';
 
 /** An action awaiting user confirmation before an irreversible API call. */
 interface PendingWalletAction {
@@ -102,6 +105,7 @@ interface FreeFundsState {
     CurrencyActivateDialogComponent,
     IconComponent,
     WalletDetailComponent,
+    TransferFormComponent,
   ],
   templateUrl: './wallets-page.component.html',
   styleUrl: './wallets-page.component.scss',
@@ -114,6 +118,8 @@ export class WalletsComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly transfersService = inject(TransfersApiService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly walletIcon = walletIcon;
   protected readonly accentColor = walletAccentColor;
@@ -153,7 +159,7 @@ export class WalletsComponent implements OnInit {
   /** Re-reads the open detail after a mutation of its wallet. */
   readonly detailReloadKey = signal(0);
   /** Unsaved create/edit input: Escape/«Отмена» first asks (05 «Правила overlays» p.4). */
-  readonly discardTarget = signal<'create' | 'edit' | null>(null);
+  readonly discardTarget = signal<'create' | 'edit' | 'transfer' | null>(null);
 
   readonly walletTypes = signal<ReferenceItem[]>([]);
   readonly walletTypesLoading = signal(false);
@@ -267,6 +273,7 @@ export class WalletsComponent implements OnInit {
   private readonly editNameInput = viewChild<ElementRef<HTMLInputElement>>('editNameInput');
   private readonly currencyFormSelect = viewChild<SelectComponent>('currencyFormSelect');
   private readonly currencySelect = viewChild(CurrencySelectComponent);
+  private readonly transferFormRef = viewChild(TransferFormComponent);
 
   constructor() {
     effect(() => {
@@ -285,6 +292,19 @@ export class WalletsComponent implements OnInit {
 
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => (this.isDestroyed = true));
+    // Capture phase: the click that ends a card drag must not reach the card's link (it would open the detail).
+    const suppressClick = (event: MouseEvent) => {
+      if (this.suppressNextCardClick) {
+        this.suppressNextCardClick = false;
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    this.host.nativeElement.addEventListener('click', suppressClick, true);
+    this.destroyRef.onDestroy(() => {
+      this.host.nativeElement.removeEventListener('click', suppressClick, true);
+      this.cancelCardDrag();
+    });
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       this.detailWalletId.set(params.get('wallet'));
     });
@@ -426,8 +446,10 @@ export class WalletsComponent implements OnInit {
     }
   }
 
-  private closeFormOf(target: 'create' | 'edit'): void {
-    if (target === 'create') {
+  private closeFormOf(target: 'create' | 'edit' | 'transfer'): void {
+    if (target === 'transfer') {
+      this.closeTransfer();
+    } else if (target === 'create') {
       this.cancelForm();
     } else {
       this.cancelEdit();
@@ -837,8 +859,13 @@ export class WalletsComponent implements OnInit {
     }
   }
 
+  // One handler per host event: a second @HostListener for the same event replaces the first.
   @HostListener('document:keydown.escape')
   onDocumentEscapeForMenu(): void {
+    if (this.cardDrag()) {
+      this.onCardPointerCancel();
+      return;
+    }
     if (this.openMenuWalletId()) {
       this.closeWalletMenu();
     }
@@ -871,6 +898,306 @@ export class WalletsComponent implements OnInit {
       this.openMenuWalletId.set(null);
       this.menuPopoverPosition.set(null);
     }
+  }
+
+  // ---- Transfer by dragging one wallet card onto another (UC-16) ----
+  // Same pointer-events approach as the planning calendar: mouse/pen start dragging after a small movement, touch
+  // after a long press so that a swipe still scrolls the page. A card dropped onto another active wallet of the same
+  // currency opens the transfer form with both wallets chosen; the amount and date are entered there and the transfer
+  // is created by the existing POST /transfers. The keyboard way stays the card menu's «Перевод».
+
+  readonly cardDrag = signal<WalletCardDrag | null>(null);
+  private pendingCardDrag: PendingCardDrag | null = null;
+  private suppressNextCardClick = false;
+  private autoScrollTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** Wallets that can take part in a transfer: active, not archived (the «Активные» tab). */
+  private readonly transferableWallets = computed(() => (this.showArchived() ? [] : this.wallets().filter((wallet) => !wallet.isArchived)));
+
+  /** At least two wallets of one currency: otherwise there is nothing to drop a card onto. */
+  readonly canDragTransfer = computed(() => {
+    const seen = new Set<string>();
+    for (const wallet of this.transferableWallets()) {
+      if (seen.has(wallet.currencyId)) {
+        return true;
+      }
+      seen.add(wallet.currencyId);
+    }
+    return false;
+  });
+
+  isCardDraggable(wallet: Wallet): boolean {
+    return !wallet.isArchived && !this.showArchived() && this.canDragTransfer();
+  }
+
+  /** Why the card under the pointer does not take the drop; `null` when it does (or there is no card). */
+  dropBlockReason(drag: WalletCardDrag): string | null {
+    if (!drag.targetId || drag.targetId === drag.sourceId) {
+      return null;
+    }
+    const source = this.walletById(drag.sourceId);
+    const target = this.walletById(drag.targetId);
+    if (!source || !target || target.isArchived) {
+      return 'сюда перевести нельзя';
+    }
+    return source.currencyId === target.currencyId ? null : 'другая валюта, перевод невозможен';
+  }
+
+  /** The drag label follows the pointer but stays inside the viewport near its right edge. */
+  ghostLeft(x: number): number {
+    const width = typeof window === 'undefined' ? 0 : window.innerWidth;
+    return width ? Math.max(0, Math.min(x + 12, width - 292)) : x + 12;
+  }
+
+  isDropTarget(walletId: string): boolean {
+    const drag = this.cardDrag();
+    return !!drag && drag.targetId === walletId && drag.targetId !== drag.sourceId && this.dropBlockReason(drag) === null;
+  }
+
+  isDropBlocked(walletId: string): boolean {
+    const drag = this.cardDrag();
+    return !!drag && drag.targetId === walletId && this.dropBlockReason(drag) !== null;
+  }
+
+  onCardPointerDown(pointer: PointerEvent, wallet: Wallet): void {
+    if (!this.isCardDraggable(wallet) || this.transferTarget() || (pointer.pointerType === 'mouse' && pointer.button !== 0)) {
+      return;
+    }
+    // The card menu is its own control, not a handle.
+    if ((pointer.target as HTMLElement | null)?.closest('.wallet-card__menu')) {
+      return;
+    }
+    const pending: PendingCardDrag = {
+      element: pointer.currentTarget as HTMLElement,
+      sourceId: wallet.id,
+      pointerId: pointer.pointerId,
+      startX: pointer.clientX,
+      startY: pointer.clientY,
+      timer: null,
+    };
+    if (pointer.pointerType === 'touch') {
+      pending.timer = setTimeout(() => this.startCardDrag(pending, pending.startX, pending.startY), TOUCH_DRAG_DELAY_MS);
+    }
+    this.pendingCardDrag = pending;
+  }
+
+  onCardPointerMove(pointer: PointerEvent): void {
+    const pending = this.pendingCardDrag;
+    if (pending && pending.pointerId === pointer.pointerId && !this.cardDrag()) {
+      const distance = Math.hypot(pointer.clientX - pending.startX, pointer.clientY - pending.startY);
+      if (pointer.pointerType === 'touch') {
+        // Moving before the long press ends is a scroll, not a drag.
+        if (distance > DRAG_THRESHOLD_PX) {
+          this.cancelPendingCardDrag();
+        }
+        return;
+      }
+      if (distance > DRAG_THRESHOLD_PX) {
+        this.startCardDrag(pending, pointer.clientX, pointer.clientY);
+      }
+    }
+    const drag = this.cardDrag();
+    if (drag && drag.pointerId === pointer.pointerId) {
+      pointer.preventDefault();
+      this.cardDrag.set({ ...drag, x: pointer.clientX, y: pointer.clientY, targetId: this.walletIdAt(pointer.clientX, pointer.clientY) });
+      this.updateAutoScroll(pointer.clientY);
+    }
+  }
+
+  onCardPointerUp(pointer: PointerEvent): void {
+    const drag = this.cardDrag();
+    this.cancelPendingCardDrag();
+    if (!drag || drag.pointerId !== pointer.pointerId) {
+      return;
+    }
+    this.cancelCardDrag();
+    // The click that follows pointerup (if any) belongs to the drag, not to the card's link.
+    this.suppressNextCardClick = true;
+    setTimeout(() => (this.suppressNextCardClick = false));
+    const finalDrag = { ...drag, targetId: this.walletIdAt(pointer.clientX, pointer.clientY) };
+    if (!finalDrag.targetId || finalDrag.targetId === finalDrag.sourceId) {
+      return;
+    }
+    const reason = this.dropBlockReason(finalDrag);
+    if (reason) {
+      this.actionError.set('Перевод возможен только между активными кошельками одной валюты.');
+      return;
+    }
+    this.openTransfer(finalDrag.sourceId, finalDrag.targetId);
+  }
+
+  /**
+   * Touch keeps native panning (no `touch-action: none`), so a swipe that starts on a card still scrolls. Once the
+   * long press has started a drag, the touch moves are claimed here so the browser does not pan (or cancel the drag).
+   */
+  onCardTouchMove(event: TouchEvent): void {
+    if (this.cardDrag() && event.cancelable) {
+      event.preventDefault();
+    }
+  }
+
+  /** The long press on a draggable card starts a drag, not the system context menu. */
+  onCardContextMenu(event: MouseEvent, wallet: Wallet): void {
+    if (this.isCardDraggable(wallet) && (this.pendingCardDrag || this.cardDrag())) {
+      event.preventDefault();
+    }
+  }
+
+  onCardPointerCancel(): void {
+    this.cancelPendingCardDrag();
+    this.cancelCardDrag();
+  }
+
+  private startCardDrag(pending: PendingCardDrag, x: number, y: number): void {
+    if (this.pendingCardDrag !== pending) {
+      return;
+    }
+    // Captured only once the drag starts: capturing on pointerdown would retarget the click of a plain press to the
+    // card itself, and the card's link would no longer open the wallet.
+    try {
+      pending.element.setPointerCapture(pending.pointerId);
+    } catch {
+      // Capture is an optimisation: without it the card still gets the moves while the pointer stays over it.
+    }
+    const source = this.walletById(pending.sourceId);
+    this.openWalletMenuClosed();
+    this.actionError.set(null);
+    this.cardDrag.set({
+      sourceId: pending.sourceId,
+      sourceName: source?.name ?? '',
+      pointerId: pending.pointerId,
+      x,
+      y,
+      targetId: this.walletIdAt(x, y),
+    });
+  }
+
+  private cancelPendingCardDrag(): void {
+    if (this.pendingCardDrag?.timer) {
+      clearTimeout(this.pendingCardDrag.timer);
+    }
+    this.pendingCardDrag = null;
+  }
+
+  private cancelCardDrag(): void {
+    this.cardDrag.set(null);
+    this.stopAutoScroll();
+  }
+
+  private openWalletMenuClosed(): void {
+    if (this.openMenuWalletId()) {
+      this.openMenuWalletId.set(null);
+      this.menuPopoverPosition.set(null);
+    }
+  }
+
+  /** The id of the wallet card under the point, if any. */
+  private walletIdAt(x: number, y: number): string | null {
+    if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') {
+      return null;
+    }
+    const card = document.elementFromPoint(x, y)?.closest<HTMLElement>('.wallets-grid [data-wallet-id]');
+    return card?.dataset['walletId'] ?? null;
+  }
+
+  /** Near the top/bottom edge of the viewport the page scrolls, so a card below the fold can be reached. */
+  private updateAutoScroll(y: number): void {
+    const height = typeof window === 'undefined' ? 0 : window.innerHeight;
+    const step = y < AUTO_SCROLL_EDGE_PX ? -AUTO_SCROLL_STEP_PX : height && y > height - AUTO_SCROLL_EDGE_PX ? AUTO_SCROLL_STEP_PX : 0;
+    if (step === 0) {
+      this.stopAutoScroll();
+      return;
+    }
+    this.stopAutoScroll();
+    this.autoScrollTimer = setInterval(() => {
+      window.scrollBy(0, step);
+      const drag = this.cardDrag();
+      if (drag) {
+        this.cardDrag.set({ ...drag, targetId: this.walletIdAt(drag.x, drag.y) });
+      }
+    }, 16);
+  }
+
+  private stopAutoScroll(): void {
+    if (this.autoScrollTimer) {
+      clearInterval(this.autoScrollTimer);
+      this.autoScrollTimer = null;
+    }
+  }
+
+  // ---- Transfer form opened by a drop ----
+
+  /** Source and target chosen by the drop; `null` — the transfer dialog is closed. */
+  readonly transferTarget = signal<{ sourceId: string; targetId: string } | null>(null);
+  readonly isTransferSubmitting = signal(false);
+  readonly transferError = signal<string | null>(null);
+
+  readonly transferWalletOptions = computed<TransferWalletOption[]>(() =>
+    this.transferableWallets().map((wallet) => ({
+      id: wallet.id,
+      name: wallet.name,
+      currencyId: wallet.currencyId,
+      currencyCode: this.currencyCode(wallet.currencyId) ?? '',
+      accountingStartDate: wallet.accountingStartDate,
+    })),
+  );
+
+  openTransfer(sourceId: string, targetId: string): void {
+    this.transferError.set(null);
+    this.transferTarget.set({ sourceId, targetId });
+  }
+
+  /** The form's own «Отмена»: a dirty form asks first (05 «Правила overlays» p.4). */
+  requestCloseTransfer(): void {
+    if (this.transferFormRef()?.form.dirty) {
+      this.discardTarget.set('transfer');
+      return;
+    }
+    this.closeTransfer();
+  }
+
+  /** Escape/backdrop/× of the transfer drawer (native `cancel`): same dirty check, the drawer stays open while asking. */
+  onTransferDismissRequested(event: Event): void {
+    if (this.isTransferSubmitting()) {
+      event.preventDefault();
+      return;
+    }
+    if (this.transferFormRef()?.form.dirty) {
+      event.preventDefault();
+      this.discardTarget.set('transfer');
+      return;
+    }
+    this.closeTransfer();
+  }
+
+  closeTransfer(): void {
+    if (this.isTransferSubmitting()) {
+      return;
+    }
+    this.transferTarget.set(null);
+    this.transferError.set(null);
+  }
+
+  saveTransfer(request: CreateTransferRequest): void {
+    if (this.isTransferSubmitting()) {
+      return;
+    }
+    this.isTransferSubmitting.set(true);
+    this.transferError.set(null);
+    this.transfersService.create(request).subscribe({
+      next: () => {
+        this.isTransferSubmitting.set(false);
+        const source = this.walletById(request.sourceWalletId)?.name ?? '';
+        const target = this.walletById(request.targetWalletId)?.name ?? '';
+        this.transferTarget.set(null);
+        this.successMessage.set(source && target ? `Перевод «${source}» → «${target}» создан` : 'Перевод создан');
+        this.refreshAfterMutation();
+      },
+      error: (error: unknown) => {
+        this.isTransferSubmitting.set(false);
+        this.transferError.set(extractErrorMessage(error, 'Не удалось создать перевод.'));
+      },
+    });
   }
 
   private today(): string {
@@ -941,4 +1268,30 @@ export class WalletsComponent implements OnInit {
       amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
     });
   }
+}
+
+const DRAG_THRESHOLD_PX = 6;
+const TOUCH_DRAG_DELAY_MS = 400;
+const AUTO_SCROLL_EDGE_PX = 48;
+const AUTO_SCROLL_STEP_PX = 6;
+
+/** A pointer that went down on a draggable wallet card but has not started dragging yet. */
+interface PendingCardDrag {
+  element: HTMLElement;
+  sourceId: string;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+/** A wallet card being dragged onto another one to start a transfer. */
+export interface WalletCardDrag {
+  sourceId: string;
+  sourceName: string;
+  pointerId: number;
+  x: number;
+  y: number;
+  /** The wallet card under the pointer (may be the source itself or an incompatible wallet). */
+  targetId: string | null;
 }

@@ -39,6 +39,9 @@
       <div class="metric metric--main">
         <p class="metric__label">Фактический баланс</p>
         <p class="metric__value" [class.amount--negative]="isNegative(w.currentBalance)">{{ money(w.currentBalance) }}</p>
+        @if (w.balanceRatesAsOfDate) {
+          <p class="metric__hint">В {{ currencyCode() }} по курсам на {{ w.balanceRatesAsOfDate }}</p>
+        }
       </div>
       @let funds = freeFunds();
       <div class="metric">
@@ -58,6 +61,13 @@
         }
       </div>
     </section>
+
+    @if (excludedAccountCodes().length > 0) {
+      <p class="notice notice--warning" role="status">
+        <app-icon name="alert" [size]="16" />
+        <span>Баланс неполный: нет курса к {{ currencyCode() }} — не учтены счета {{ excludedAccountCodes().join(', ') }}.</span>
+      </p>
+    }
 
     @if (hasDeficit()) {
       <p class="notice notice--danger" role="status">
@@ -90,6 +100,57 @@
     } @else {
       <p class="notice">Кошелёк в архиве: история доступна для просмотра, новые операции из этой панели не предлагаются.</p>
     }
+
+    <section class="detail__section" aria-labelledby="wallet-detail-accounts">
+      <div class="detail__section-head">
+        <h3 class="detail__section-title" id="wallet-detail-accounts">Счета</h3>
+        @if (!w.isArchived) {
+          <button type="button" class="link link--button" (click)="emit('add-account')">
+            <app-icon name="plus" [size]="16" /> Добавить счёт
+          </button>
+        }
+      </div>
+      <p class="muted small">Счёт — часть кошелька в одной валюте. Расход, которому не хватает денег своего счёта, добирается с других счетов по курсу.</p>
+      <ul class="account-list">
+        @for (account of accounts(); track account.id) {
+          @let accountAction = accountActionFor(w, account);
+          <li class="account" [class.account--archived]="account.isArchived" [attr.data-account-id]="account.id">
+            <div class="account__text">
+              <span class="account__title">
+                <span class="account__code">{{ accountCode(account) }}</span>
+                @if (account.isArchived) {
+                  <app-badge tone="neutral">Архивный</app-badge>
+                }
+                @if (isExcluded(account)) {
+                  <app-badge tone="warning">нет курса</app-badge>
+                }
+              </span>
+              <span class="account__meta">Учёт с {{ account.accountingStartDate }}</span>
+            </div>
+            <span class="account__amount" [class.amount--negative]="isNegative(account.currentBalance)">{{ money(account.currentBalance) }}</span>
+            <div class="account__actions">
+              <a
+                class="link link--inline"
+                [routerLink]="['/operations']"
+                [queryParams]="{ create: 'stated-balance', walletId: w.id, accountId: account.id }"
+                [attr.aria-label]="'Указать баланс счёта ' + accountCode(account)"
+              >
+                Указать баланс
+              </a>
+              @if (accountAction === 'archive') {
+                <button type="button" class="account__action" (click)="emitAccount('archive', account)" [attr.aria-label]="'Архивировать счёт ' + accountCode(account)">
+                  Архивировать
+                </button>
+              } @else if (accountAction === 'delete') {
+                <button type="button" class="account__action account__action--danger" (click)="emitAccount('delete', account)" [attr.aria-label]="'Удалить счёт ' + accountCode(account)">
+                  Удалить
+                </button>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    </section>
 
     <section class="detail__section" aria-labelledby="wallet-detail-ops">
       <div class="detail__section-head">
@@ -132,7 +193,7 @@
 
     <section class="detail__section" aria-labelledby="wallet-detail-history">
       <div class="detail__section-head">
-        <h3 class="detail__section-title" id="wallet-detail-history">История фактического баланса</h3>
+        <h3 class="detail__section-title" id="wallet-detail-history">История фактического баланса, {{ currencyCode() }}</h3>
         <a class="link" [routerLink]="['/analytics/balance']">Подробнее <app-icon name="chevron" [size]="16" /></a>
       </div>
       @let hist = history();
@@ -147,6 +208,9 @@
           @if (visibleHistory().length === 0) {
             <p class="muted">За последние {{ windowDays }} дней баланс не менялся.</p>
           } @else {
+            @if (accounts().length > 1) {
+              <p class="muted small">Баланс каждого счёта пересчитан в {{ currencyCode() }} по курсу своей даты.</p>
+            }
             <table class="history-table">
               <caption class="visually-hidden">Баланс на конец дня за последние {{ windowDays }} дней</caption>
               <thead>
@@ -156,10 +220,15 @@
                 </tr>
               </thead>
               <tbody>
-                @for (snapshot of visibleHistory(); track snapshot.date) {
+                @for (point of visibleHistory(); track point.date) {
                   <tr>
-                    <td>{{ snapshot.date }}</td>
-                    <td class="history-table__amount" [class.amount--negative]="isNegative(snapshot.balance)">{{ money(snapshot.balance) }}</td>
+                    <td>{{ point.date }}</td>
+                    <td class="history-table__amount" [class.amount--negative]="isNegative(point.balance)">
+                      {{ money(point.balance) }}
+                      @if (point.excludedAccountIds.length > 0) {
+                        <span class="history-table__note">без {{ excludedCodes(point) }}</span>
+                      }
+                    </td>
                   </tr>
                 }
               </tbody>
@@ -184,7 +253,6 @@
         @if (!w.isPrimary) {
           <app-button variant="secondary" type="button" (click)="emit('primary')">Сделать основным</app-button>
         }
-        <app-button variant="secondary" type="button" (click)="emit('currency')">Сменить валюту</app-button>
         @if (!w.isArchived) {
           <app-button variant="secondary" type="button" (click)="emit('archive')">Архивировать</app-button>
         }

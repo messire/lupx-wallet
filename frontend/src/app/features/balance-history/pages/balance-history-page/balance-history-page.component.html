@@ -3,8 +3,9 @@
     <div class="screen-header__text">
       <h1 class="screen-header__title">История баланса</h1>
       <p class="screen-header__subtitle">
-        Фактический баланс кошелька: сейчас, на выбранную дату и по дням за период. История резервов фондов не хранится,
-        поэтому в прошлом показывается только факт, а не свободные средства.
+        Фактический баланс кошелька: сейчас, на выбранную дату и по дням за период — в валюте отображения кошелька, каждый
+        счёт по курсу своей даты, или по одному счёту в его валюте. История резервов фондов не хранится, поэтому в прошлом
+        показывается только факт, а не свободные средства.
       </p>
     </div>
   </header>
@@ -18,11 +19,28 @@
         }
       </app-select>
     </app-field>
+    @if (selectedWallet() && accounts().length > 1) {
+      <app-field label="Счёт" class="wallet-picker__field">
+        <app-select [formControl]="accountForm.controls.accountId">
+          <app-select-option value="" [label]="'Весь кошелёк — в ' + currencyCode(selectedWallet()!.displayCurrencyId)" />
+          @for (account of accounts(); track account.id) {
+            <app-select-option [value]="account.id" [label]="accountLabel(account)" />
+          }
+        </app-select>
+      </app-field>
+    }
     @if (selectedWallet(); as wallet) {
-      <p class="metadata wallet-accounting-note">
-        Дата начала учёта кошелька «{{ wallet.name }}»: <strong>{{ formatDate(wallet.accountingStartDate) }}</strong>. Баланс до этой
-        даты считается равным 0 — операции и история баланса раньше начала учёта не ведутся.
-      </p>
+      @if (selectedAccount(); as account) {
+        <p class="metadata wallet-accounting-note">
+          Дата начала учёта счёта {{ currencyCode(account.currencyId) }}: <strong>{{ formatDate(account.accountingStartDate) }}</strong>. Баланс
+          до этой даты считается равным 0.
+        </p>
+      } @else {
+        <p class="metadata wallet-accounting-note">
+          Дата начала учёта кошелька «{{ wallet.name }}»: <strong>{{ formatDate(wallet.accountingStartDate) }}</strong>. Баланс до этой
+          даты считается равным 0 — операции и история баланса раньше начала учёта не ведутся.
+        </p>
+      }
     }
   </section>
 
@@ -30,17 +48,38 @@
     <section class="panel" aria-labelledby="current-heading">
       <div class="panel__head">
         <h2 id="current-heading" class="panel__title">Сейчас</h2>
-        <span class="metadata">Текущий режим · {{ currencyCode(wallet.currencyId) }}</span>
+        <span class="metadata">Текущий режим · {{ currencyCode(viewCurrencyId()) }}</span>
       </div>
       <div class="metrics current-metrics">
-        <div class="metric">
-          <p class="metric__label">Фактический баланс</p>
-          <p class="metric__value money" [class.tone-negative]="isNegative(wallet.currentBalance.amount)">
-            {{ formatMoney(wallet.currentBalance, currencyCode(wallet.currencyId)) }}
-          </p>
-          <p class="metric__hint">Меняется только операциями</p>
-        </div>
-        @if (selectedWalletFunds(); as funds) {
+        @if (selectedAccount(); as account) {
+          <div class="metric">
+            <p class="metric__label">Баланс счёта {{ currencyCode(account.currencyId) }}</p>
+            <p class="metric__value money" [class.tone-negative]="isNegative(account.currentBalance.amount)">
+              {{ formatMoney(account.currentBalance, currencyCode(account.currentBalance.currencyId)) }}
+            </p>
+            <p class="metric__hint">{{ account.isArchived ? 'Счёт в архиве' : 'Меняется только операциями' }}</p>
+          </div>
+        } @else {
+          <div class="metric">
+            <p class="metric__label">Фактический баланс</p>
+            <p class="metric__value money" [class.tone-negative]="isNegative(wallet.currentBalance.amount)">
+              {{ formatMoney(wallet.currentBalance, currencyCode(wallet.currentBalance.currencyId)) }}
+            </p>
+            <p class="metric__hint">
+              @if (wallet.balanceRatesAsOfDate) {
+                Сумма счетов по курсам на {{ formatDate(wallet.balanceRatesAsOfDate) }}
+              } @else {
+                Меняется только операциями
+              }
+            </p>
+            @if (excludedAccountCodes().length > 0) {
+              <p class="metric__hint tone-warning">Без курса не учтены: {{ excludedAccountCodes().join(', ') }}</p>
+            }
+          </div>
+        }
+        @if (selectedAccount()) {
+          <!-- Reserve and free funds are per wallet in this report — shown in the «Весь кошелёк» view only. -->
+        } @else if (selectedWalletFunds(); as funds) {
           <div class="metric">
             <p class="metric__label">Резерв в фондах</p>
             <p class="metric__value money">{{ formatMoney(funds.reserved, currencyCode(funds.reserved.currencyId)) }}</p>
@@ -110,8 +149,14 @@
           } @else if (balanceSnapshot(); as snapshot) {
             <p class="metadata">Фактический баланс на {{ formatDate(snapshot.date) }}</p>
             <p class="balance money" [class.tone-negative]="isNegative(snapshot.balance.amount)">
-              {{ formatMoney(snapshot.balance, currencyCode(wallet.currencyId)) }}
+              {{ formatMoney(snapshot.balance, currencyCode(snapshot.balance.currencyId)) }}
             </p>
+            @if (snapshot.ratesAsOfDate) {
+              <p class="metadata">Счета пересчитаны по курсам на {{ formatDate(snapshot.ratesAsOfDate) }}.</p>
+            }
+            @if (snapshot.excludedAccountIds?.length) {
+              <p class="metadata tone-warning">Без курса на эту дату не учтены: {{ accountCodes(snapshot.excludedAccountIds!).join(', ') }}.</p>
+            }
             @if (isBeforeAccountingStart(snapshot.date)) {
               <p class="metadata">
                 <app-badge tone="neutral">до начала учёта</app-badge>
@@ -186,8 +231,8 @@
               [snapshots]="history()"
               [from]="appliedRangeFrom()!"
               [to]="appliedRangeTo()!"
-              [currencyCode]="currencyCode(wallet.currencyId)"
-              [accountingStartDate]="wallet.accountingStartDate"
+              [currencyCode]="currencyCode(viewCurrencyId())"
+              [accountingStartDate]="selectedAccount()?.accountingStartDate ?? wallet.accountingStartDate"
             />
           }
           @if (hasMore()) {
@@ -201,7 +246,7 @@
           class="table-scroll"
           role="region"
           tabindex="0"
-          [attr.aria-label]="'История баланса кошелька «' + wallet.name + '»'"
+          [attr.aria-label]="'История баланса кошелька «' + wallet.name + '»' + (selectedAccount() ? ', счёт ' + currencyCode(selectedAccount()!.currencyId) : '')"
         >
           <table class="app-table data-table history-table">
             <thead>
@@ -215,8 +260,11 @@
               @for (snapshot of history(); track snapshot.date) {
                 <tr>
                   <td class="cell-main date-col">{{ formatDate(snapshot.date) }}</td>
-                  <td class="amount-col money" data-label="Баланс" [class.tone-negative]="isNegative(snapshot.balance.amount)">{{ formatMoney(snapshot.balance, currencyCode(wallet.currencyId)) }}</td>
-                  <td data-label="Примечание">@if (isBeforeAccountingStart(snapshot.date)) {<app-badge tone="neutral">до начала учёта</app-badge>}</td>
+                  <td class="amount-col money" data-label="Баланс" [class.tone-negative]="isNegative(snapshot.balance.amount)">{{ formatMoney(snapshot.balance, currencyCode(snapshot.balance.currencyId)) }}</td>
+                  <td data-label="Примечание">
+                    @if (isBeforeAccountingStart(snapshot.date)) {<app-badge tone="neutral">до начала учёта</app-badge>}
+                    @if (snapshot.excludedAccountIds?.length) {<span class="tone-warning">без курса: {{ accountCodes(snapshot.excludedAccountIds!).join(', ') }}</span>}
+                  </td>
                 </tr>
               }
             </tbody>

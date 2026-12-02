@@ -11,20 +11,24 @@ import { CurrencyOption } from '@shared/currencies/currency-option';
 import { CurrencySelectComponent } from '@shared/currencies/currency-select/currency-select.component';
 import { AvailableCurrency, Currency, ReferenceItem } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
-import { CreateWalletRequest, UpdateWalletRequest, Wallet } from '../../../../data-access/wallets/wallets-api.models';
+import { CreateAccountRequest, CreateWalletRequest, UpdateWalletRequest, Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { FreeFunds, WalletFreeFunds } from '../../../../data-access/reporting/reporting-api.models';
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { WalletDetailComponent } from '../../components/wallet-detail/wallet-detail.component';
 import {
+  activeAccounts,
   isLegacyIcon,
   orderWallets,
+  toTransferWalletOptions,
   WALLET_ICON_OPTIONS,
   walletAccentColor,
+  WalletAccountActionEvent,
   walletIcon,
   WalletListTab,
   WalletMenuAction,
+  WalletTransferOption,
 } from '../../wallets.models';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
@@ -45,7 +49,7 @@ import { ColorInputComponent } from '@shared/ui/color-input/color-input.componen
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { CreateTransferRequest } from '../../../../data-access/transfers/transfers-api.models';
 import { TransfersApiService } from '../../../../data-access/transfers/transfers-api.service';
-import { TransferFormComponent, TransferWalletOption } from '@shared/transfers/transfer-form/transfer-form.component';
+import { TransferFormComponent } from '@shared/transfers/transfer-form/transfer-form.component';
 
 /** An action awaiting user confirmation before an irreversible API call. */
 interface PendingWalletAction {
@@ -61,15 +65,19 @@ interface FreeFundsState {
 }
 
 /**
- * UC-01 (create), UC-02…UC-06 (edit, archive, set primary, change currency,
- * delete) and UC-07 (list) — docs/requirements/user-scenarios.md. walletTypeId is
- * chosen from the ReferenceData module's wallet-type list; the dropdown ends with
- * "+ добавить новый", which opens a dialog and selects the created type (ADR-0009 §7;
- * the same list is managed on features/reference-data). A new wallet's currency is
- * chosen by code from the list of available currencies provided by the
- * exchange-rate service (ADR-0004 §7) — the server activates it on creation, so
- * that picker has no "add" row; changing the currency of an existing wallet picks
- * from the active ones, with "+ добавить новый" activating one more.
+ * UC-01 (create), UC-02…UC-05 (edit, archive, set primary, delete) and UC-07 (list) —
+ * docs/requirements/user-scenarios.md. walletTypeId is chosen from the ReferenceData module's
+ * wallet-type list; the dropdown ends with "+ добавить новый", which opens a dialog and selects the
+ * created type (ADR-0009 §7; the same list is managed on features/reference-data). A new wallet's
+ * currency is chosen by code from the list of available currencies provided by the exchange-rate
+ * service (ADR-0004 §7) — the server activates it on creation, so that picker has no "add" row.
+ *
+ * Stage 2 (ADR-0012, ADR-0013): a wallet is a set of accounts. The currency of a wallet is no longer
+ * changed (UC-06 is replaced): «Добавить счёт» adds an account in another currency (picked by code from
+ * the available list, like a new wallet), an account without operations is deleted and one with
+ * operations archived (М16, К8). The display currency — any active currency (М14, К6) — is a field of
+ * «Изменить», whose dropdown ends with "+ добавить новый" activating one more currency. Balances are
+ * shown in the display currency; each amount is labelled with the currency of its own Money.
  *
  * UI v2 (docs/design/v2/03 §3.1): a summary of actual/reserved/free funds in the primary currency
  * from `GET /reporting/free-funds` (its own loading/error state, incompleteness when wallets are
@@ -198,7 +206,7 @@ export class WalletsComponent implements OnInit {
 
   /** "+ добавить новый" of a wallet-type dropdown (ADR-0009 §7): which form gets the created type; `null` — dialog closed. */
   readonly walletTypeDialogTarget = signal<'create' | 'edit' | null>(null);
-  /** "+ добавить новый" of the active-currency dropdown in "Сменить валюту". */
+  /** "+ добавить новый" of the display-currency dropdown of «Изменить» (any active currency, М14). */
   readonly isActivatingCurrency = signal(false);
 
   readonly form = this.formBuilder.nonNullable.group({
@@ -217,7 +225,7 @@ export class WalletsComponent implements OnInit {
     icon: [''],
   });
 
-  /** UC-02 — PATCH /wallets/{id}, no currency field (see currencyForm below for UC-06). */
+  /** UC-02 — PATCH /wallets/{id}, with the display currency (ADR-0012 М14). */
   readonly editingWallet = signal<Wallet | null>(null);
   readonly isEditSubmitting = signal(false);
   readonly editError = signal<string | null>(null);
@@ -225,6 +233,8 @@ export class WalletsComponent implements OnInit {
   readonly editForm = this.formBuilder.nonNullable.group({
     name: ['', Validators.required],
     walletTypeId: ['', Validators.required],
+    /** Display currency (ADR-0012 М4, М14, К6): any active currency; balances and history are shown in it. */
+    displayCurrencyId: ['', Validators.required],
     purposeDescription: [''],
     includeInTotal: [true],
     displayOrder: [0],
@@ -232,14 +242,26 @@ export class WalletsComponent implements OnInit {
     icon: [''],
   });
 
-  /** UC-06 — PUT /wallets/{id}/currency, a separate small form. */
-  readonly changingCurrencyWalletId = signal<string | null>(null);
-  readonly isCurrencySubmitting = signal(false);
-  readonly currencyError = signal<string | null>(null);
+  /** «Добавить счёт» (ADR-0012 §1) — POST /wallets/{id}/accounts; `null` — the dialog is closed. */
+  readonly addingAccountWallet = signal<Wallet | null>(null);
+  readonly isAccountSubmitting = signal(false);
+  readonly accountError = signal<string | null>(null);
 
-  readonly currencyForm = this.formBuilder.nonNullable.group({
-    currencyId: ['', Validators.required],
+  readonly accountForm = this.formBuilder.nonNullable.group({
+    currencyCode: ['', Validators.required],
+    initialBalanceAmount: ['0', [Validators.required, amountValidator]],
+    accountingStartDate: [this.today(), Validators.required],
   });
+
+  /** Currencies a new account can take: the available list without the wallet's own (archived ones too, М1). */
+  readonly accountCurrencyOptions = computed<CurrencyOption[]>(() => {
+    const wallet = this.addingAccountWallet();
+    const taken = new Set((wallet?.accounts ?? []).map((account) => this.currencyCode(account.currencyId)).filter(Boolean));
+    return this.currencyOptions().filter((option) => !taken.has(option.code));
+  });
+
+  /** Deleting or archiving an account waits for confirmation (М16, К8). */
+  readonly pendingAccountAction = signal<WalletAccountActionEvent | null>(null);
 
   /** UC-03/UC-04 — archiving and deleting are irreversible, require confirmation. */
   readonly pendingConfirm = signal<PendingWalletAction | null>(null);
@@ -267,11 +289,10 @@ export class WalletsComponent implements OnInit {
    *  open-down; a couple of px of slack here has no visible effect either way. */
   private static readonly MENU_POPOVER_MAX_HEIGHT = 420;
 
-  /** First field of the edit/change-currency forms — focused once the form opens
-   *  from a menu selection, since "Изменить"/"Сменить валюту" hand focus to the
+  /** First field of the edit form — focused once the form opens
+   *  from a menu selection, since "Изменить" hands focus to the
    *  opened form rather than back to the "···" trigger. */
   private readonly editNameInput = viewChild<ElementRef<HTMLInputElement>>('editNameInput');
-  private readonly currencyFormSelect = viewChild<SelectComponent>('currencyFormSelect');
   private readonly currencySelect = viewChild(CurrencySelectComponent);
   private readonly transferFormRef = viewChild(TransferFormComponent);
 
@@ -279,11 +300,6 @@ export class WalletsComponent implements OnInit {
     effect(() => {
       if (this.editingWallet()) {
         this.editNameInput()?.nativeElement.focus();
-      }
-    });
-    effect(() => {
-      if (this.changingCurrencyWalletId()) {
-        this.currencyFormSelect()?.focus();
       }
     });
   }
@@ -397,8 +413,8 @@ export class WalletsComponent implements OnInit {
     const { action, wallet } = event;
     if (action === 'edit') {
       this.openEditForm(wallet);
-    } else if (action === 'currency') {
-      this.openChangeCurrency(wallet);
+    } else if (action === 'add-account') {
+      this.openAddAccount(wallet);
     } else if (action === 'primary') {
       this.setPrimary(wallet);
     } else {
@@ -591,25 +607,27 @@ export class WalletsComponent implements OnInit {
     this.loadWalletTypes();
   }
 
-  /** "Сменить валюту": the newly activated currency joins the active list and is selected. */
+  /** Display currency of «Изменить»: the newly activated currency joins the active list and is selected. */
   onCurrencyActivated(created: Currency): void {
     this.isActivatingCurrency.set(false);
     this.currencies.update((currencies) => [...currencies.filter((currency) => currency.id !== created.id), created]);
-    this.currencyForm.controls.currencyId.setValue(created.id);
-    this.currencyForm.controls.currencyId.markAsTouched();
+    this.editForm.controls.displayCurrencyId.setValue(created.id);
+    this.editForm.controls.displayCurrencyId.markAsDirty();
+    this.editForm.controls.displayCurrencyId.markAsTouched();
   }
 
-  // ---- UC-02: edit wallet (PATCH, no currency) ----
+  // ---- UC-02: edit wallet (PATCH), including the display currency (М14) ----
 
   openEditForm(wallet: Wallet): void {
     this.actionError.set(null);
     this.editError.set(null);
-    this.changingCurrencyWalletId.set(null);
+    this.addingAccountWallet.set(null);
     this.editingWallet.set(wallet);
     this.editForm.enable({ emitEvent: false });
     this.editForm.reset({
       name: wallet.name,
       walletTypeId: wallet.walletTypeId,
+      displayCurrencyId: wallet.displayCurrencyId,
       purposeDescription: wallet.purposeDescription ?? '',
       includeInTotal: wallet.includeInTotal,
       displayOrder: wallet.displayOrder,
@@ -656,6 +674,8 @@ export class WalletsComponent implements OnInit {
       displayOrder: raw.displayOrder ?? 0,
       color: raw.color || null,
       icon: raw.icon || null,
+      // Sent only when changed: an omitted value keeps the display currency (openapi WalletUpdateRequest).
+      ...(raw.displayCurrencyId !== wallet.displayCurrencyId && { displayCurrencyId: raw.displayCurrencyId }),
     };
 
     this.walletsService.update(wallet.id, request).subscribe({
@@ -674,47 +694,107 @@ export class WalletsComponent implements OnInit {
     });
   }
 
-  // ---- UC-06: change currency (PUT /wallets/{id}/currency) ----
+  // ---- «Добавить счёт» (POST /wallets/{id}/accounts, ADR-0012 §1, М12) ----
 
-  openChangeCurrency(wallet: Wallet): void {
+  openAddAccount(wallet: Wallet): void {
     this.actionError.set(null);
-    this.currencyError.set(null);
+    this.accountError.set(null);
     this.editingWallet.set(null);
-    this.currencyForm.enable({ emitEvent: false });
-    this.currencyForm.reset({ currencyId: wallet.currencyId });
-    this.changingCurrencyWalletId.set(wallet.id);
+    this.accountForm.enable({ emitEvent: false });
+    this.accountForm.reset({ currencyCode: '', initialBalanceAmount: '0', accountingStartDate: this.today() });
+    this.addingAccountWallet.set(wallet);
   }
 
-  cancelChangeCurrency(): void {
-    this.changingCurrencyWalletId.set(null);
-    this.currencyError.set(null);
+  cancelAddAccount(): void {
+    this.addingAccountWallet.set(null);
+    this.accountError.set(null);
   }
 
-  submitChangeCurrency(): void {
-    const walletId = this.changingCurrencyWalletId();
-    if (!walletId || this.currencyForm.invalid || this.isCurrencySubmitting()) {
+  submitAddAccount(): void {
+    const wallet = this.addingAccountWallet();
+    if (!wallet || this.accountForm.invalid || this.isAccountSubmitting()) {
       return;
     }
 
-    this.isCurrencySubmitting.set(true);
-    this.currencyError.set(null);
-    this.currencyForm.disable({ emitEvent: false });
+    this.isAccountSubmitting.set(true);
+    this.accountError.set(null);
+    this.accountForm.disable({ emitEvent: false });
 
-    this.walletsService.changeCurrency(walletId, this.currencyForm.getRawValue()).subscribe({
+    const raw = this.accountForm.getRawValue();
+    const request: CreateAccountRequest = {
+      currencyCode: raw.currencyCode,
+      initialBalanceAmount: raw.initialBalanceAmount,
+      accountingStartDate: raw.accountingStartDate || null,
+    };
+
+    this.walletsService.addAccount(wallet.id, request).subscribe({
       next: () => {
-        this.isCurrencySubmitting.set(false);
-        this.changingCurrencyWalletId.set(null);
+        this.isAccountSubmitting.set(false);
+        this.addingAccountWallet.set(null);
         this.refreshAfterMutation();
-        this.successMessage.set('Валюта изменена');
+        // The server may have activated the account's currency — the active list labels the balances.
+        this.loadCurrencies();
+        this.successMessage.set(`Счёт ${raw.currencyCode} добавлен в «${wallet.name}»`);
       },
       error: (error: unknown) => {
-        this.isCurrencySubmitting.set(false);
-        this.currencyForm.enable({ emitEvent: false });
-        this.currencyError.set(
-          extractErrorMessage(error, 'Не удалось сменить валюту: у кошелька есть операции, включая удалённые.'),
+        this.isAccountSubmitting.set(false);
+        this.accountForm.enable({ emitEvent: false });
+        this.accountError.set(
+          extractErrorMessage(error, 'Не удалось добавить счёт: проверьте поля; возможно, счёт этой валюты в кошельке уже есть.'),
         );
       },
     });
+  }
+
+  protected accountInitialBalanceError(): string | null {
+    return fieldError(this.accountForm.controls.initialBalanceAmount, {
+      required: 'Укажите начальный баланс',
+      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+    });
+  }
+
+  // ---- Account delete/archive (М16, К8) — confirmed first ----
+
+  onDetailAccountAction(event: WalletAccountActionEvent): void {
+    this.actionError.set(null);
+    this.pendingAccountAction.set(event);
+  }
+
+  cancelAccountAction(): void {
+    this.pendingAccountAction.set(null);
+  }
+
+  confirmAccountAction(): void {
+    const pending = this.pendingAccountAction();
+    if (!pending) {
+      return;
+    }
+    this.pendingAccountAction.set(null);
+    const code = this.currencyCode(pending.account.currencyId) ?? '';
+
+    if (pending.action === 'archive') {
+      this.walletsService.archiveAccount(pending.wallet.id, pending.account.id).subscribe({
+        next: () => {
+          this.refreshAfterMutation();
+          this.successMessage.set(`Счёт ${code} архивирован`);
+        },
+        error: (error: unknown) =>
+          this.actionError.set(
+            extractErrorMessage(error, 'Не удалось архивировать счёт: возможно, его деньги зарезервированы в фонде или это последний счёт кошелька.'),
+          ),
+      });
+    } else {
+      this.walletsService.removeAccount(pending.wallet.id, pending.account.id).subscribe({
+        next: () => {
+          this.refreshAfterMutation();
+          this.successMessage.set(`Счёт ${code} удалён`);
+        },
+        error: (error: unknown) =>
+          this.actionError.set(
+            extractErrorMessage(error, 'Не удалось удалить счёт: у него есть операции (его можно архивировать) или это последний счёт кошелька.'),
+          ),
+      });
+    }
   }
 
   // ---- UC-05: set as primary (POST /wallets/{id}/set-primary) ----
@@ -814,7 +894,7 @@ export class WalletsComponent implements OnInit {
   }
 
   /**
-   * Runs one of the card's actions and closes the menu. "Изменить"/"Сменить валюту"
+   * Runs one of the card's actions and closes the menu. "Изменить"/"Добавить счёт"
    * hand focus to the form they open (see the two `effect()`s in the constructor)
    * instead of the trigger button — closing the menu without refocusing lets that
    * happen; refocusing here first would move focus to the trigger for an instant
@@ -833,9 +913,9 @@ export class WalletsComponent implements OnInit {
       this.openEditForm(wallet);
       return;
     }
-    if (action === 'currency') {
+    if (action === 'add-account') {
       this.openMenuWalletId.set(null);
-      this.openChangeCurrency(wallet);
+      this.openAddAccount(wallet);
       return;
     }
 
@@ -902,9 +982,10 @@ export class WalletsComponent implements OnInit {
 
   // ---- Transfer by dragging one wallet card onto another (UC-16) ----
   // Same pointer-events approach as the planning calendar: mouse/pen start dragging after a small movement, touch
-  // after a long press so that a swipe still scrolls the page. A card dropped onto another active wallet of the same
-  // currency opens the transfer form with both wallets chosen; the amount and date are entered there and the transfer
-  // is created by the existing POST /transfers. The keyboard way stays the card menu's «Перевод».
+  // after a long press so that a swipe still scrolls the page. A card dropped onto another active wallet opens the
+  // transfer form with both wallets chosen — any currencies: a transfer converts between them (ADR-0012 §3), the
+  // accounts, amounts and date are entered in the form and the transfer is created by POST /transfers. The keyboard
+  // way stays the card menu's «Перевод».
 
   readonly cardDrag = signal<WalletCardDrag | null>(null);
   private pendingCardDrag: PendingCardDrag | null = null;
@@ -914,17 +995,8 @@ export class WalletsComponent implements OnInit {
   /** Wallets that can take part in a transfer: active, not archived (the «Активные» tab). */
   private readonly transferableWallets = computed(() => (this.showArchived() ? [] : this.wallets().filter((wallet) => !wallet.isArchived)));
 
-  /** At least two wallets of one currency: otherwise there is nothing to drop a card onto. */
-  readonly canDragTransfer = computed(() => {
-    const seen = new Set<string>();
-    for (const wallet of this.transferableWallets()) {
-      if (seen.has(wallet.currencyId)) {
-        return true;
-      }
-      seen.add(wallet.currencyId);
-    }
-    return false;
-  });
+  /** At least two active wallets: otherwise there is nothing to drop a card onto. */
+  readonly canDragTransfer = computed(() => this.transferableWallets().length >= 2);
 
   isCardDraggable(wallet: Wallet): boolean {
     return !wallet.isArchived && !this.showArchived() && this.canDragTransfer();
@@ -937,10 +1009,7 @@ export class WalletsComponent implements OnInit {
     }
     const source = this.walletById(drag.sourceId);
     const target = this.walletById(drag.targetId);
-    if (!source || !target || target.isArchived) {
-      return 'сюда перевести нельзя';
-    }
-    return source.currencyId === target.currencyId ? null : 'другая валюта, перевод невозможен';
+    return !source || !target || target.isArchived ? 'сюда перевести нельзя' : null;
   }
 
   /** The drag label follows the pointer but stays inside the viewport near its right edge. */
@@ -1020,7 +1089,7 @@ export class WalletsComponent implements OnInit {
     }
     const reason = this.dropBlockReason(finalDrag);
     if (reason) {
-      this.actionError.set('Перевод возможен только между активными кошельками одной валюты.');
+      this.actionError.set('Перевод возможен только между активными кошельками.');
       return;
     }
     this.openTransfer(finalDrag.sourceId, finalDrag.targetId);
@@ -1132,14 +1201,9 @@ export class WalletsComponent implements OnInit {
   readonly isTransferSubmitting = signal(false);
   readonly transferError = signal<string | null>(null);
 
-  readonly transferWalletOptions = computed<TransferWalletOption[]>(() =>
-    this.transferableWallets().map((wallet) => ({
-      id: wallet.id,
-      name: wallet.name,
-      currencyId: wallet.currencyId,
-      currencyCode: this.currencyCode(wallet.currencyId) ?? '',
-      accountingStartDate: wallet.accountingStartDate,
-    })),
+  /** Transfer-form options from `Wallet.accounts` (archived accounts flagged, the form hides them). */
+  readonly transferWalletOptions = computed<WalletTransferOption[]>(() =>
+    toTransferWalletOptions(this.transferableWallets(), (currencyId) => this.currencyCode(currencyId)),
   );
 
   openTransfer(sourceId: string, targetId: string): void {
@@ -1184,11 +1248,13 @@ export class WalletsComponent implements OnInit {
     }
     this.isTransferSubmitting.set(true);
     this.transferError.set(null);
+    // The wallets of the drop name the toast (the request itself may carry accounts instead of wallets).
+    const ends = this.transferTarget();
     this.transfersService.create(request).subscribe({
       next: () => {
         this.isTransferSubmitting.set(false);
-        const source = this.walletById(request.sourceWalletId)?.name ?? '';
-        const target = this.walletById(request.targetWalletId)?.name ?? '';
+        const source = (ends && this.walletById(ends.sourceId)?.name) ?? '';
+        const target = (ends && this.walletById(ends.targetId)?.name) ?? '';
         this.transferTarget.set(null);
         this.successMessage.set(source && target ? `Перевод «${source}» → «${target}» создан` : 'Перевод создан');
         this.refreshAfterMutation();
@@ -1216,9 +1282,27 @@ export class WalletsComponent implements OnInit {
     return this.wallets().find((wallet) => wallet.id === walletId);
   }
 
-  /** "Selected" card (ui-kit §5 "Wallet card") — the edit or change-currency form for this wallet is open. */
+  /** "Selected" card (ui-kit §5 "Wallet card") — the edit or «Добавить счёт» form for this wallet is open. */
   protected isWalletSelected(walletId: string): boolean {
-    return this.editingWallet()?.id === walletId || this.changingCurrencyWalletId() === walletId;
+    return this.editingWallet()?.id === walletId || this.addingAccountWallet()?.id === walletId;
+  }
+
+  /** Accounts shown on a card: the active ones (archived accounts stay in the balance, listed in the detail). */
+  protected cardAccounts(wallet: Wallet) {
+    return activeAccounts(wallet);
+  }
+
+  /** Currency codes of the accounts left out of the wallet balance for a missing rate. */
+  protected excludedAccountCodes(wallet: Wallet): string[] {
+    return wallet.excludedAccountIds.map((id) => {
+      const account = wallet.accounts.find((candidate) => candidate.id === id);
+      return (account && this.currencyCode(account.currencyId)) || 'счёт';
+    });
+  }
+
+  /** An amount with the code of its own currency (each Money carries it), not the wallet's. */
+  protected money(value: Money): string {
+    return formatMoney(value, value.currencyCode ?? this.currencyCode(value.currencyId));
   }
 
   /** This wallet's entry of the free-funds report (its own currency); `null` when the report has none. */

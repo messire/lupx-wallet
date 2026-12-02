@@ -63,7 +63,7 @@ describe('OperationFormComponent', () => {
     const emitted: unknown[] = [];
     component.save.subscribe((value) => emitted.push(value));
 
-    component.form.setValue({
+    component.form.patchValue({
       walletId: 'wallet-1',
       operationTypeId: 'type-income',
       amount: '150.00',
@@ -86,7 +86,7 @@ describe('OperationFormComponent', () => {
     const emitted: unknown[] = [];
     component.save.subscribe((value) => emitted.push(value));
 
-    component.form.setValue({
+    component.form.patchValue({
       walletId: 'wallet-1',
       operationTypeId: 'type-adjustment',
       amount: '-1000.00',

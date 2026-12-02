@@ -13,6 +13,10 @@ const primaryWallet: Wallet = {
   purposeDescription: null,
   currencyId: 'c-usd',
   initialBalance: { amount: '0', currencyId: 'c-usd' },
+  displayCurrencyId: 'c-usd',
+  balanceRatesAsOfDate: null,
+  excludedAccountIds: [],
+  accounts: [],
   accountingStartDate: '2026-01-01',
   currentBalance: { amount: '100', currencyId: 'c-usd' },
   includeInTotal: true,
@@ -216,39 +220,134 @@ describe('WalletsComponent', () => {
     expect(component.actionError()).toBe('Нельзя назначить основным архивный кошелек.');
   });
 
-  it('changes wallet currency and shows a readable error when history exists (409)', () => {
+  it('«Добавить счёт» sends POST /wallets/{id}/accounts with the currency code and refreshes the list (ADR-0012 §1)', () => {
     const fixture = createComponent();
     const component = fixture.componentInstance;
 
-    component.openChangeCurrency(secondaryWallet);
-    component.currencyForm.patchValue({ currencyId: 'c-eur' });
-    component.submitChangeCurrency();
+    component.openAddAccount(secondaryWallet);
+    component.accountForm.patchValue({ currencyCode: 'EUR', initialBalanceAmount: '25.00', accountingStartDate: '2026-09-01' });
+    component.submitAddAccount();
 
-    const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-secondary/currency`);
-    expect(req.request.method).toBe('PUT');
-    expect(req.request.body).toEqual({ currencyId: 'c-eur' });
-    req.flush(
-      { title: 'Conflict', status: 409, detail: 'У кошелька уже есть операции или слепки баланса.' },
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-secondary/accounts`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ currencyCode: 'EUR', initialBalanceAmount: '25.00', accountingStartDate: '2026-09-01' });
+    req.flush({});
+
+    expect(component.addingAccountWallet()).toBeNull();
+    expect(component.successMessage()).toBe('Счёт EUR добавлен в «Второй кошелек»');
+    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
+    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/currencies`).flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
+  });
+
+  it('«Добавить счёт» shows the server message on 409 account-currency-exists and keeps the form open', () => {
+    const fixture = createComponent();
+    const component = fixture.componentInstance;
+
+    component.openAddAccount(secondaryWallet);
+    component.accountForm.patchValue({ currencyCode: 'USD' });
+    component.submitAddAccount();
+
+    httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-secondary/accounts`).flush(
+      { type: 'https://lupexwallet/errors/account-currency-exists', title: 'Conflict', status: 409, detail: 'Счёт в USD в кошельке уже есть.' },
       { status: 409, statusText: 'Conflict' },
     );
 
-    expect(component.currencyError()).toBe('У кошелька уже есть операции или слепки баланса.');
+    expect(component.accountError()).toBe('Счёт в USD в кошельке уже есть.');
+    expect(component.addingAccountWallet()).toEqual(secondaryWallet);
+    expect(component.accountForm.enabled).toBe(true);
   });
 
-  it('uses the fallback currency-change error text (operations, including deleted) when the server sends no detail', () => {
+  it('«Добавить счёт» offers only the currencies the wallet has no account in (М1, archived accounts too)', () => {
+    const fixture = createComponent();
+    const component = fixture.componentInstance;
+    const usdAccount = {
+      id: 'w-secondary',
+      walletId: 'w-secondary',
+      currencyId: 'c-usd',
+      initialBalance: { amount: '0', currencyId: 'c-usd' },
+      currentBalance: { amount: '0', currencyId: 'c-usd' },
+      accountingStartDate: '2026-01-01',
+      hasHistory: true,
+      isArchived: true,
+      createdAt: '',
+    };
+
+    component.openAddAccount({ ...secondaryWallet, accounts: [usdAccount] });
+
+    expect(component.accountCurrencyOptions().map((option) => option.code)).toEqual(['EUR']);
+  });
+
+  it('«Изменить» sends displayCurrencyId only when the display currency changed (М14)', () => {
     const fixture = createComponent();
     const component = fixture.componentInstance;
 
-    component.openChangeCurrency(secondaryWallet);
-    component.currencyForm.patchValue({ currencyId: 'c-eur' });
-    component.submitChangeCurrency();
+    component.openEditForm(secondaryWallet);
+    component.submitEdit();
+    const unchanged = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-secondary`);
+    expect('displayCurrencyId' in unchanged.request.body).toBe(false);
+    unchanged.flush(secondaryWallet);
+    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
 
-    httpMock
-      .expectOne(`${environment.apiBaseUrl}/wallets/w-secondary/currency`)
-      .flush(null, { status: 409, statusText: 'Conflict' });
+    component.openEditForm(secondaryWallet);
+    component.editForm.patchValue({ displayCurrencyId: 'c-eur' });
+    component.submitEdit();
+    const changed = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-secondary`);
+    expect(changed.request.body.displayCurrencyId).toBe('c-eur');
+    changed.flush(secondaryWallet);
+    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
+  });
 
-    expect(component.currencyError()).toBe('Не удалось сменить валюту: у кошелька есть операции, включая удалённые.');
-    expect(component.currencyError()).not.toContain('слепк');
+  it('archives an account with operations after confirmation and shows the server reason on 409 (К8)', () => {
+    const fixture = createComponent();
+    const component = fixture.componentInstance;
+    const account = {
+      id: 'acc-eur',
+      walletId: 'w-secondary',
+      currencyId: 'c-usd',
+      initialBalance: { amount: '0', currencyId: 'c-usd' },
+      currentBalance: { amount: '0', currencyId: 'c-usd' },
+      accountingStartDate: '2026-01-01',
+      hasHistory: true,
+      isArchived: false,
+      createdAt: '',
+    };
+
+    component.onDetailAccountAction({ action: 'archive', wallet: secondaryWallet, account });
+    expect(component.pendingAccountAction()?.action).toBe('archive');
+    component.confirmAccountAction();
+
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-secondary/accounts/acc-eur/archive`);
+    expect(req.request.method).toBe('POST');
+    req.flush(
+      { title: 'Conflict', status: 409, detail: 'Деньги счёта зарезервированы в фонде.' },
+      { status: 409, statusText: 'Conflict' },
+    );
+    expect(component.actionError()).toBe('Деньги счёта зарезервированы в фонде.');
+  });
+
+  it('deletes an account without operations after confirmation and refreshes the list (К8)', () => {
+    const fixture = createComponent();
+    const component = fixture.componentInstance;
+    const account = {
+      id: 'acc-eur',
+      walletId: 'w-secondary',
+      currencyId: 'c-usd',
+      initialBalance: { amount: '0', currencyId: 'c-usd' },
+      currentBalance: { amount: '0', currencyId: 'c-usd' },
+      accountingStartDate: '2026-01-01',
+      hasHistory: false,
+      isArchived: false,
+      createdAt: '',
+    };
+
+    component.onDetailAccountAction({ action: 'delete', wallet: secondaryWallet, account });
+    component.confirmAccountAction();
+
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-secondary/accounts/acc-eur`);
+    expect(req.request.method).toBe('DELETE');
+    req.flush(null);
+    expect(component.successMessage()).toBe('Счёт USD удалён');
+    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
   });
 
   it('uses the fallback delete error text (operations, including deleted) when the server sends no detail', () => {
@@ -446,16 +545,17 @@ describe('WalletsComponent', () => {
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallet-types`).flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
   });
 
-  it('onCurrencyActivated: adds the currency to the active list and selects it in "Сменить валюту"', () => {
+  it('onCurrencyActivated: adds the currency to the active list and selects it as the display currency of «Изменить»', () => {
     const fixture = createComponent();
     const component = fixture.componentInstance;
 
+    component.openEditForm(secondaryWallet);
     component.isActivatingCurrency.set(true);
     component.onCurrencyActivated({ id: 'c-eur', code: 'EUR', name: 'Euro' });
 
     expect(component.isActivatingCurrency()).toBe(false);
     expect(component.currencies().map((currency) => currency.code)).toEqual(['USD', 'EUR']);
-    expect(component.currencyForm.controls.currencyId.value).toBe('c-eur');
+    expect(component.editForm.controls.displayCurrencyId.value).toBe('c-eur');
   });
 
   it('the wallet-type dropdown of the create form ends with "+ добавить новый", which opens the dialog', () => {
@@ -793,16 +893,16 @@ describe('WalletsComponent', () => {
       httpMock.expectNone(`${environment.apiBaseUrl}/currencies/available`);
     });
 
-    it('the change-currency form (UC-06) still offers the active currencies, not the available list', () => {
+    it('the display currency of «Изменить» (М14) offers the active currencies, not the available list', () => {
       const fixture = createOpenForm();
       const component = fixture.componentInstance;
       component.cancelForm();
-      component.openChangeCurrency(secondaryWallet);
+      component.openEditForm(secondaryWallet);
       fixture.detectChanges();
 
-      (root(fixture).querySelector('app-select[formcontrolname="currencyId"] button[role="combobox"]') as HTMLButtonElement).click();
+      (root(fixture).querySelector('app-select[formcontrolname="displayCurrencyId"] button[role="combobox"]') as HTMLButtonElement).click();
       fixture.detectChanges();
-      const options = Array.from(root(fixture).querySelectorAll('app-select[formcontrolname="currencyId"] [role="option"]')).map((o) => o.textContent?.trim());
+      const options = Array.from(root(fixture).querySelectorAll('app-select[formcontrolname="displayCurrencyId"] [role="option"]')).map((o) => o.textContent?.trim());
       // The active currencies, then the "add" row that activates one more (ADR-0009 §7).
       expect(options).toEqual(['USD — US Dollar', '+ добавить новый']);
     });
@@ -940,22 +1040,22 @@ describe('WalletsComponent', () => {
       expect(document.activeElement).toBe(nameInput);
     });
 
-    it('"Сменить валюту": closes the menu, opens the currency form, and moves focus into its select', () => {
+    it('"Добавить счёт": closes the menu and opens the add-account dialog for that wallet', () => {
       const fixture = createComponent();
       const component = fixture.componentInstance;
       fixture.detectChanges();
 
       component.toggleWalletMenu(secondaryWallet.id);
       fixture.detectChanges();
+      const labels = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.wallet-card__menu-item')).map((el) => el.textContent?.trim());
+      expect(labels).toContain('Добавить счёт');
+      expect(labels).not.toContain('Сменить валюту');
 
-      component.selectWalletMenuAction(secondaryWallet, 'currency');
+      component.selectWalletMenuAction(secondaryWallet, 'add-account');
       fixture.detectChanges();
 
       expect(component.openMenuWalletId()).toBeNull();
-      expect(component.changingCurrencyWalletId()).toBe(secondaryWallet.id);
-
-      const currencySelect = fixture.nativeElement.querySelector('app-select[formcontrolname="currencyId"] button[role="combobox"]') as HTMLButtonElement;
-      expect(document.activeElement).toBe(currencySelect);
+      expect(component.addingAccountWallet()).toEqual(secondaryWallet);
     });
 
     it('"Удалить": closes the menu, returns focus to the trigger, and opens the confirm dialog', () => {

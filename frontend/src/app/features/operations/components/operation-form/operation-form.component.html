@@ -37,6 +37,15 @@
     </app-select>
   </app-field>
 
+  <!-- Stage 2 (ADR-0012 §2): the operation has its own currency — any active one; the wallet's account in it is used. -->
+  <app-field label="Валюта" [hint]="currencyNote()" [required]="currencyOptions().length > 0">
+    <app-select formControlName="currencyId" placeholder="— выберите валюту —">
+      @for (currency of currencyOptions(); track currency.id) {
+        <app-select-option [value]="currency.id" [label]="currency.code + ' — ' + currency.name" />
+      }
+    </app-select>
+  </app-field>
+
   <app-field
     [label]="isAdjustment() ? 'Изменение на сумму (+/−)' : 'Сумма'"
     [hint]="amountHint()"
@@ -45,11 +54,86 @@
   >
     <div class="input-suffix">
       <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
-      @if (selectedWalletCurrencyCode(); as currencyCode) {
+      @if (selectedCurrencyCode(); as currencyCode) {
         <span class="input-suffix__code">{{ currencyCode }}</span>
       }
     </div>
   </app-field>
+
+  <!-- Expense split preview (ADR-0012 §2, М7): the server's proposal; the rate of a part from another account is editable. -->
+  <div class="split" aria-live="polite">
+    @switch (split().status) {
+      @case ('loading') {
+        <p class="split__note">Проверяем, хватает ли денег на счёте…</p>
+      }
+      @case ('error') {
+        <p class="split__note">Не удалось рассчитать списание по счетам — сервер распределит расход сам.</p>
+      }
+    }
+    @if (showSplit()) {
+      @let proposal = splitProposal()!;
+      <section class="split__panel" aria-labelledby="split-title">
+        <h3 class="split__title" id="split-title">Списание по счетам</h3>
+        <p class="split__note">
+          Не хватает денег на счёте {{ selectedCurrencyCode() }} — остаток списывается с других счетов кошелька по курсу; курс можно поправить.
+          @if (proposal.ratesAsOfDate) {
+            Курсы на {{ proposal.ratesAsOfDate }}.
+          }
+        </p>
+        <ul class="split__rows">
+          @for (row of splitRows(); track row.accountId ?? 'new') {
+            <li class="split__row" [class.split__row--main]="row.isOperationAccount">
+              <div class="split__head">
+                <span class="split__code">{{ currencyCodeOf(row.currencyId) }}</span>
+                <span class="split__meta">
+                  @if (row.isOperationAccount) {
+                    счёт операции{{ row.accountId ? '' : ' (будет создан)' }}
+                  } @else {
+                    свободно {{ formatAmount(row.free) }} {{ currencyCodeOf(row.currencyId) }}
+                  }
+                </span>
+              </div>
+              <div class="split__amounts">
+                <span class="split__amount">−{{ formatAmount(row.amount) }} {{ currencyCodeOf(row.currencyId) }}</span>
+                @if (!row.isOperationAccount) {
+                  <span class="split__covered">покрывает {{ formatAmount(row.coveredAmount) }} {{ selectedCurrencyCode() }}</span>
+                }
+              </div>
+              @if (!row.isOperationAccount && row.accountId) {
+                <label class="split__rate">
+                  <span class="split__rate-label">Курс, {{ currencyCodeOf(row.currencyId) }} за 1 {{ selectedCurrencyCode() }}</span>
+                  <input
+                    class="split__rate-input"
+                    type="text"
+                    inputmode="decimal"
+                    [value]="rateInputValue(row)"
+                    [attr.aria-invalid]="isRateInvalid(row) ? 'true' : null"
+                    [disabled]="isSubmitting()"
+                    (input)="setRate(row.accountId, $any($event.target).value)"
+                  />
+                </label>
+                @if (isRateInvalid(row)) {
+                  <p class="split__error" role="alert">Курс — положительное число с точкой (например, 1.0825)</p>
+                } @else if (row.isManualRate) {
+                  <button type="button" class="split__reset" [disabled]="isSubmitting()" (click)="resetRate(row.accountId)">
+                    Вернуть текущий курс {{ row.proposedRate }}
+                  </button>
+                }
+              }
+            </li>
+          }
+        </ul>
+        @if (hasUncovered()) {
+          <p class="split__note split__note--warning">
+            Денег на счетах не хватает: счёт {{ selectedCurrencyCode() }} уйдёт в минус на {{ formatAmount(proposal.uncoveredAmount.amount) }} {{ selectedCurrencyCode() }}.
+          </p>
+        }
+        @if (accountsWithoutRateText(); as missing) {
+          <p class="split__note split__note--warning">Нет курса к {{ selectedCurrencyCode() }}: счета {{ missing }} в списании не участвуют.</p>
+        }
+      </section>
+    }
+  </div>
 
   <app-field label="Дата" [error]="operationDateError()" [required]="true">
     <app-date-input formControlName="operationDate" />

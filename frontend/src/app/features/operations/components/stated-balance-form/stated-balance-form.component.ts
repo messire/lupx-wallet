@@ -9,6 +9,7 @@ import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
 import { StatedBalanceLookupService } from '../../stated-balance-lookup.service';
 import { WalletOption } from '../operation-form/operation-form.component';
+import { OperationAccountOption } from '../../operations.models';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
@@ -16,7 +17,9 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 /** Value emitted by {@link StatedBalanceFormComponent}: the balance at the end of `date`. */
 export interface StatedBalanceFormValue {
   walletId: string;
-  /** yyyy-MM-dd, within `[wallet accounting start .. today]`. */
+  /** The account whose balance is stated (ADR-0012 §1); null only for a wallet whose accounts are unknown (stage-1 path). */
+  accountId: string | null;
+  /** yyyy-MM-dd, within `[account accounting start .. today]`. */
   date: string;
   /** Decimal-point string; negative values are allowed. */
   amount: string;
@@ -31,15 +34,18 @@ export type BalanceLookupState =
 
 interface LookupKey {
   walletId: string;
+  accountId: string | null;
   date: string;
 }
 
 /**
- * "Указать баланс на дату" form (UC-24, ADR-0003 §6): the user states the actual wallet
- * balance at the end of a day; the system records the difference with the operations as a
- * correction amount. A repeated input for the same date replaces the previous value.
+ * "Указать баланс на дату" form (UC-24, ADR-0003 §6): the user states the actual balance of a wallet's
+ * account at the end of a day (stage 2: the stated balance belongs to an account, in its currency — ADR-0012 §1);
+ * the system records the difference with the operations as a correction amount. A repeated input for the same date
+ * replaces the previous value. The account is chosen after the wallet; a wallet with one account selects it, and an
+ * archived account is offered too (stating its balance is allowed, as for an archived wallet).
  *
- * The date is limited to `[accountingStartDate of the wallet .. today]` (the server enforces
+ * The date is limited to `[accountingStartDate of the account .. today]` (the server enforces
  * the same range and answers 400 otherwise).
  *
  * Live hint (ADR-0003, §7): once the wallet and the date are valid, "По операциям на конец дня: N" is shown in a polite
@@ -65,6 +71,8 @@ export class StatedBalanceFormComponent {
   readonly errorMessage = input<string | null>(null);
   /** Wallet selected on open (UI v2: «Указать баланс» from a wallet); ignored when not in `wallets`. */
   readonly presetWalletId = input<string | null>(null);
+  /** Account selected on open (the account row of the wallet detail); ignored when not an account of the preset wallet. */
+  readonly presetAccountId = input<string | null>(null);
   private presetWalletApplied = false;
 
   readonly save = output<StatedBalanceFormValue>();
@@ -79,16 +87,32 @@ export class StatedBalanceFormComponent {
 
   readonly today = this.todayIso();
   readonly selectedWalletId = signal<string | null>(null);
+  readonly selectedAccountId = signal<string | null>(null);
 
   private readonly selectedWallet = computed(
     () => this.wallets().find((wallet) => wallet.id === this.selectedWalletId()) ?? null,
   );
-  readonly selectedWalletCurrencyCode = computed(() => this.selectedWallet()?.currencyCode ?? '');
-  /** Lower bound of the date field: the accounting start of the selected wallet. */
-  readonly minDate = computed(() => this.selectedWallet()?.accountingStartDate ?? null);
+  /** Accounts of the selected wallet — active first, archived ones after (still allowed, К8). */
+  readonly accountOptions = computed<OperationAccountOption[]>(() => {
+    const accounts = this.selectedWallet()?.accounts ?? [];
+    return [...accounts.filter((account) => !account.isArchived), ...accounts.filter((account) => account.isArchived)];
+  });
+  private readonly selectedAccount = computed(
+    () => this.accountOptions().find((account) => account.id === this.selectedAccountId()) ?? null,
+  );
+  /** The account's currency; the wallet's code only for a wallet without known accounts. */
+  readonly selectedWalletCurrencyCode = computed(
+    () => this.selectedAccount()?.currencyCode ?? (this.accountOptions().length === 0 ? (this.selectedWallet()?.currencyCode ?? '') : ''),
+  );
+  /** Lower bound of the date field: the accounting start of the selected account (К4), else of the wallet. */
+  readonly minDate = computed(
+    () => this.selectedAccount()?.accountingStartDate ?? (this.accountOptions().length === 0 ? (this.selectedWallet()?.accountingStartDate ?? null) : null),
+  );
 
   readonly form = this.formBuilder.nonNullable.group({
     walletId: ['', Validators.required],
+    // Required once the selected wallet has accounts; read lazily — the `wallets` input is not set during construction.
+    accountId: ['', (control: AbstractControl) => (this.selectedWalletId() && this.accountOptions().length > 0 && !control.value ? { required: true } : null)],
     date: [this.today, [Validators.required, (control: AbstractControl) => this.dateRangeValidator(control)]],
     amount: ['', [Validators.required, amountValidator]],
   });
@@ -119,7 +143,12 @@ export class StatedBalanceFormComponent {
   constructor() {
     this.form.controls.walletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((walletId) => {
       this.selectedWalletId.set(walletId || null);
-      // The allowed date range depends on the wallet.
+      this.selectDefaultAccount();
+    });
+
+    this.form.controls.accountId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((accountId) => {
+      this.selectedAccountId.set(accountId || null);
+      // The allowed date range depends on the account.
       this.form.controls.date.updateValueAndValidity();
     });
 
@@ -127,7 +156,10 @@ export class StatedBalanceFormComponent {
 
     this.lookupRequests
       .pipe(
-        distinctUntilChanged((previous, current) => previous?.walletId === current?.walletId && previous?.date === current?.date),
+        distinctUntilChanged(
+          (previous, current) =>
+            previous?.walletId === current?.walletId && previous?.accountId === current?.accountId && previous?.date === current?.date,
+        ),
         tap(() => this.clearPrefill()),
         // A new wallet/date cancels the request in flight, so a late answer never overwrites a newer one.
         switchMap((key) => (key ? this.lookupState(key) : of<BalanceLookupState>({ status: 'idle' }))),
@@ -163,6 +195,19 @@ export class StatedBalanceFormComponent {
       }
     });
 
+    // The wallet list may be re-read (accounts added): keep a valid account selected.
+    effect(() => {
+      this.accountOptions();
+      untracked(() => {
+        const accountId = this.form.controls.accountId.value;
+        if (!accountId || !this.accountOptions().some((account) => account.id === accountId)) {
+          this.selectDefaultAccount();
+        } else {
+          this.form.controls.accountId.updateValueAndValidity();
+        }
+      });
+    });
+
     effect(() => {
       if (this.isSubmitting()) {
         this.form.disable({ emitEvent: false });
@@ -178,7 +223,7 @@ export class StatedBalanceFormComponent {
       return;
     }
     const value = this.form.getRawValue();
-    this.save.emit({ walletId: value.walletId, date: value.date, amount: value.amount.trim() });
+    this.save.emit({ walletId: value.walletId, accountId: value.accountId || null, date: value.date, amount: value.amount.trim() });
   }
 
   onCancel(): void {
@@ -189,10 +234,18 @@ export class StatedBalanceFormComponent {
     return fieldError(this.form.controls.walletId, 'Выберите кошелек');
   }
 
+  accountError(): string | null {
+    return fieldError(this.form.controls.accountId, 'Выберите счёт');
+  }
+
+  accountLabel(account: OperationAccountOption): string {
+    return account.isArchived ? `${account.currencyCode} (архив)` : account.currencyCode;
+  }
+
   dateError(): string | null {
     return fieldError(this.form.controls.date, {
       required: 'Укажите дату',
-      dateBeforeStart: `Дата не может быть раньше начала учёта кошелька (${this.minDate() ?? ''})`,
+      dateBeforeStart: `Дата не может быть раньше начала учёта ${this.selectedAccount() ? 'счёта' : 'кошелька'} (${this.minDate() ?? ''})`,
       dateInFuture: 'Дата не может быть позже сегодняшней',
     });
   }
@@ -204,16 +257,32 @@ export class StatedBalanceFormComponent {
     });
   }
 
+  /** The preset account (once), else the only active account, else the first account; none for a wallet without accounts. */
+  private selectDefaultAccount(): void {
+    const accounts = this.accountOptions();
+    const preset = this.presetAccountId();
+    const presetAccount = preset && !this.presetAccountApplied ? accounts.find((account) => account.id === preset) : undefined;
+    if (presetAccount) {
+      this.presetAccountApplied = true;
+    }
+    const active = accounts.filter((account) => !account.isArchived);
+    const account = presetAccount ?? (active.length === 1 ? active[0] : (active[0] ?? accounts[0]));
+    this.form.controls.accountId.setValue(account?.id ?? '');
+    this.form.controls.accountId.updateValueAndValidity();
+  }
+
+  private presetAccountApplied = false;
+
   private requestLookup(): void {
-    const { walletId, date } = this.form.controls;
-    const ready = !!walletId.value && walletId.valid && !!date.value && date.valid;
-    this.lookupRequests.next(ready ? { walletId: walletId.value, date: date.value } : null);
+    const { walletId, accountId, date } = this.form.controls;
+    const ready = !!walletId.value && walletId.valid && accountId.valid && !!date.value && date.valid;
+    this.lookupRequests.next(ready ? { walletId: walletId.value, accountId: accountId.value || null, date: date.value } : null);
   }
 
   private lookupState(key: LookupKey): Observable<BalanceLookupState> {
     return concat(
       of<BalanceLookupState>({ status: 'loading' }),
-      this.lookupService.load(key.walletId, key.date).pipe(
+      this.lookupService.load(key.walletId, key.date, key.accountId).pipe(
         map((context): BalanceLookupState => ({ status: 'ready', ...context })),
         // A failed hint is not an error of the form: the balance can still be stated.
         catchError(() => of<BalanceLookupState>({ status: 'error' })),

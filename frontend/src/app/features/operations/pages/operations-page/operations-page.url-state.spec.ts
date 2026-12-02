@@ -15,6 +15,10 @@ const wallet: Wallet = {
   purposeDescription: null,
   currencyId: 'c-usd',
   initialBalance: { amount: '0', currencyId: 'c-usd' },
+  displayCurrencyId: 'c-usd',
+  balanceRatesAsOfDate: null,
+  excludedAccountIds: [],
+  accounts: [],
   accountingStartDate: '2026-01-01',
   currentBalance: { amount: '500', currencyId: 'c-usd' },
   includeInTotal: true,
@@ -269,5 +273,17 @@ describe('OperationsComponent — URL state and prefill', () => {
     expect(summary).toContain('Наличные USD');
     expect(summary).toContain('−10.00 USD');
     expect(summary).toContain('Учтена');
+  });
+
+  it('?create=stated-balance&walletId=&accountId= presets the account of the wallet detail row and clears it from the URL', () => {
+    setup({ create: 'stated-balance', walletId: 'wallet-1', accountId: 'acc-usd' });
+    const { fixture, navigate } = create();
+
+    expect(fixture.componentInstance.isStatedBalanceFormOpen()).toBe(true);
+    expect(fixture.componentInstance.presetAccountId()).toBe('acc-usd');
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { create: null, kind: null, accountId: null } }));
+    httpMock.match(() => true).forEach((req) =>
+      req.flush({ walletId: 'wallet-1', date: '2026-09-01', balance: { amount: '0', currencyId: 'c-usd' }, data: [], ...emptyPage }),
+    );
   });
 });

@@ -11,6 +11,10 @@ const created: Wallet = {
   purposeDescription: null,
   currencyId: 'c-eur',
   initialBalance: { amount: '10', currencyId: 'c-eur' },
+  displayCurrencyId: 'c-eur',
+  balanceRatesAsOfDate: null,
+  excludedAccountIds: [],
+  accounts: [],
   accountingStartDate: '2026-09-01',
   currentBalance: { amount: '10', currencyId: 'c-eur' },
   includeInTotal: true,
@@ -77,5 +81,37 @@ describe('WalletsApiService (ADR-0004 §7: wallets are created by currency code)
     httpMock.expectOne(`${environment.apiBaseUrl}/wallets`).flush(null, { status: 400, statusText: 'Bad Request' });
 
     expect(status).toBe(400);
+  });
+
+  describe('accounts (ADR-0012 §1, К8)', () => {
+    it('addAccount sends POST /wallets/{id}/accounts with the currency code', () => {
+      service.addAccount('w-1', { currencyCode: 'USD', initialBalanceAmount: '5.00', accountingStartDate: '2026-09-01' }).subscribe();
+      const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-1/accounts`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ currencyCode: 'USD', initialBalanceAmount: '5.00', accountingStartDate: '2026-09-01' });
+      req.flush({});
+    });
+
+    it('removeAccount sends DELETE /wallets/{id}/accounts/{accountId}', () => {
+      service.removeAccount('w-1', 'acc-1').subscribe();
+      const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-1/accounts/acc-1`);
+      expect(req.request.method).toBe('DELETE');
+      req.flush(null, { status: 204, statusText: 'No Content' });
+    });
+
+    it('archiveAccount sends POST /wallets/{id}/accounts/{accountId}/archive', () => {
+      service.archiveAccount('w-1', 'acc-1').subscribe();
+      const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-1/accounts/acc-1/archive`);
+      expect(req.request.method).toBe('POST');
+      req.flush({});
+    });
+
+    it('update sends the display currency (М14)', () => {
+      service.update('w-1', { displayCurrencyId: 'c-usd' }).subscribe();
+      const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-1`);
+      expect(req.request.method).toBe('PATCH');
+      expect(req.request.body.displayCurrencyId).toBe('c-usd');
+      req.flush(created);
+    });
   });
 });

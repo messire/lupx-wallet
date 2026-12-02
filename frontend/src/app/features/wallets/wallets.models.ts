@@ -2,10 +2,92 @@
 // no amounts computed here — balances, reserves and free funds come from the server as they are.
 
 import { IconName } from '@shared/ui/icon/icon.component';
-import { Wallet } from '../../data-access/wallets/wallets-api.models';
+import { Account, Wallet } from '../../data-access/wallets/wallets-api.models';
 
-/** Actions of a wallet card's «···» menu and of the wallet detail panel. */
-export type WalletMenuAction = 'edit' | 'primary' | 'archive' | 'currency' | 'delete';
+/**
+ * Actions of a wallet card's «···» menu and of the wallet detail panel. The currency of a wallet is no longer
+ * changed (ADR-0012 §1): another currency is a new account («Добавить счёт»), the display currency is in «Изменить».
+ */
+export type WalletMenuAction = 'edit' | 'primary' | 'archive' | 'add-account' | 'delete';
+
+/** Lifecycle of one account (ADR-0012 М16, К8): without operations it is deleted, with operations archived. */
+export type AccountAction = 'archive' | 'delete';
+
+/** An account action requested from the wallet detail; the page owns the confirmation and the API call. */
+export interface WalletAccountActionEvent {
+  action: AccountAction;
+  wallet: Wallet;
+  account: Account;
+}
+
+/** Accounts offered for new operations, transfers and reserves: archived ones are hidden from the choice (К8). */
+export function activeAccounts(wallet: Wallet): Account[] {
+  return wallet.accounts.filter((account) => !account.isArchived);
+}
+
+/**
+ * What the detail offers for an account: «Удалить» without history, «Архивировать» with it; nothing for an archived
+ * account (no un-archiving, К10 proposal A) or for the last active account of the wallet (`account-is-last`, К10 A).
+ * The server checks the same rules (409); the client only avoids offering an action that is bound to fail.
+ */
+export function accountActionFor(wallet: Wallet, account: Account): AccountAction | null {
+  if (wallet.isArchived || wallet.accounts.length <= 1) {
+    return null;
+  }
+  if (account.isArchived) {
+    return account.hasHistory ? null : 'delete';
+  }
+  if (activeAccounts(wallet).length <= 1) {
+    return null;
+  }
+  return account.hasHistory ? 'archive' : 'delete';
+}
+
+/**
+ * Transfer-form options built from `Wallet.accounts` (the FE-A ↔ FE-B contract of stage 2, docs/PROGRESS.md
+ * «Входы transfer-form»): every account of the wallet, archived ones with `isArchived = true` (the form does
+ * not offer them).
+ */
+export interface WalletTransferAccountOption {
+  id: string;
+  currencyId: string;
+  currencyCode: string;
+  accountingStartDate: string;
+  isArchived: boolean;
+}
+
+export interface WalletTransferOption {
+  id: string;
+  name: string;
+  accounts: WalletTransferAccountOption[];
+  /**
+   * Stage-1 fields of the transfer form, kept only while the form (owned by another W1 call) is migrated to
+   * `accounts`: the display currency and the wallet's accounting start. Remove once the form reads `accounts`.
+   */
+  currencyId: string;
+  currencyCode: string;
+  accountingStartDate: string;
+}
+
+export function toTransferWalletOptions(
+  wallets: readonly Wallet[],
+  currencyCode: (currencyId: string) => string | undefined,
+): WalletTransferOption[] {
+  return wallets.map((wallet) => ({
+    id: wallet.id,
+    name: wallet.name,
+    accounts: wallet.accounts.map((account) => ({
+      id: account.id,
+      currencyId: account.currencyId,
+      currencyCode: currencyCode(account.currencyId) ?? '',
+      accountingStartDate: account.accountingStartDate,
+      isArchived: account.isArchived,
+    })),
+    currencyId: wallet.displayCurrencyId,
+    currencyCode: currencyCode(wallet.displayCurrencyId) ?? '',
+    accountingStartDate: wallet.accountingStartDate,
+  }));
+}
 
 /** Tabs of the wallet list: active wallets (default) and archived ones. */
 export type WalletListTab = 'active' | 'archived';

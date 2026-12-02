@@ -348,6 +348,33 @@
   }
 }
 
+/* Accounts of a multi-currency wallet (ADR-0012 §1): one compact line per currency, in its own currency. */
+.wallet-card__accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wallet-card__account {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--lw-space-3);
+  font-size: var(--lw-type-small);
+}
+
+.wallet-card__account-code {
+  color: var(--lw-text-muted);
+  font-weight: 600;
+}
+
+.wallet-card__account-amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .wallet-card__funds {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

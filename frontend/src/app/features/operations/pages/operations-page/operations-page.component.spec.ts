@@ -14,6 +14,10 @@ const wallet: Wallet = {
   purposeDescription: null,
   currencyId: 'c-usd',
   initialBalance: { amount: '0', currencyId: 'c-usd' },
+  displayCurrencyId: 'c-usd',
+  balanceRatesAsOfDate: null,
+  excludedAccountIds: [],
+  accounts: [],
   accountingStartDate: '2026-01-01',
   currentBalance: { amount: '500', currencyId: 'c-usd' },
   includeInTotal: true,
@@ -616,7 +620,7 @@ describe('OperationsComponent', () => {
     const component = fixture.componentInstance;
     openStatedBalanceDialog(fixture);
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2026-09-10', amount: '350.00' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2026-09-10', amount: '350.00' });
 
     const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`);
     expect(req.request.method).toBe('PUT');
@@ -637,7 +641,7 @@ describe('OperationsComponent', () => {
     const fixture = createComponent([operation1]);
     const component = fixture.componentInstance;
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2026-09-10', amount: '350.00' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2026-09-10', amount: '350.00' });
     httpMock
       .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`)
       .flush(positiveCorrection, { status: 200, statusText: 'OK' });
@@ -651,7 +655,7 @@ describe('OperationsComponent', () => {
     const component = fixture.componentInstance;
     openStatedBalanceDialog(fixture);
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2025-01-01', amount: '1' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2025-01-01', amount: '1' });
     httpMock
       .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2025-01-01`)
       .flush(
@@ -672,13 +676,13 @@ describe('OperationsComponent', () => {
     const fixture = createComponent([operation1]);
     const component = fixture.componentInstance;
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2025-01-01', amount: '1' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2025-01-01', amount: '1' });
     httpMock
       .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2025-01-01`)
       .flush(null, { status: 400, statusText: 'Bad Request' });
-    expect(component.statedBalanceError()).toContain('от начала учёта кошелька до сегодняшнего дня');
+    expect(component.statedBalanceError()).toContain('от начала учёта счёта до сегодняшнего дня');
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2025-01-01', amount: '1' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2025-01-01', amount: '1' });
     httpMock
       .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2025-01-01`)
       .flush(null, { status: 409, statusText: 'Conflict' });
@@ -691,8 +695,8 @@ describe('OperationsComponent', () => {
     const fixture = createComponent([operation1]);
     const component = fixture.componentInstance;
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2026-09-10', amount: '1' });
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2026-09-10', amount: '1' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2026-09-10', amount: '1' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2026-09-10', amount: '1' });
 
     const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`);
     req.flush(positiveCorrection, { status: 201, statusText: 'Created' });
@@ -901,7 +905,7 @@ describe('OperationsComponent', () => {
     const component = fixture.componentInstance;
     const toast = () => (fixture.nativeElement as HTMLElement).querySelector('app-toast .app-toast') as HTMLElement;
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2026-09-10', amount: '350' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2026-09-10', amount: '350' });
     httpMock
       .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`)
       .flush(positiveCorrection, { status: 201, statusText: 'Created' });
@@ -910,7 +914,7 @@ describe('OperationsComponent', () => {
     expect(toast().textContent).toContain('Баланс на 2026-09-10 указан');
     expect(toast().getAttribute('role')).toBe('status');
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2026-09-10', amount: '350' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2026-09-10', amount: '350' });
     httpMock
       .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`)
       .flush(positiveCorrection, { status: 200, statusText: 'OK' });
@@ -958,10 +962,10 @@ describe('OperationsComponent', () => {
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [], ...emptyPage });
     fixture.detectChanges();
 
-    expect(component.statedBalanceError()).toBe('Кошелек не найден — возможно, удалён. Обновите страницу.');
+    expect(component.statedBalanceError()).toBe('Кошелек или счёт не найден — возможно, удалён. Обновите страницу.');
     expect(component.isStatedBalanceFormOpen()).toBe(true);
     expect(root.querySelector('app-stated-balance-form p.form-error[role="alert"]')?.textContent).toContain(
-      'Кошелек не найден — возможно, удалён. Обновите страницу.',
+      'Кошелек или счёт не найден — возможно, удалён. Обновите страницу.',
     );
     // The vanished wallet no longer stays selected in the form.
     expect(selectTrigger(root.querySelector('app-stated-balance-form') as HTMLElement).textContent?.trim()).toBe('— выберите кошелек —');
@@ -974,26 +978,26 @@ describe('OperationsComponent', () => {
     const fixture = createComponent([operation1]);
     const component = fixture.componentInstance;
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2026-02-10', amount: '1' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2026-02-10', amount: '1' });
     httpMock
       .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-02-10`)
       .flush({ title: 'Not Found', status: 404 }, { status: 404, statusText: 'Not Found' });
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [wallet], ...emptyPage });
 
-    expect(component.statedBalanceError()).toBe('Кошелек не найден — возможно, удалён. Обновите страницу.');
+    expect(component.statedBalanceError()).toBe('Кошелек или счёт не найден — возможно, удалён. Обновите страницу.');
   });
 
   it('falls back to a generic text for an error without details and clears the error on the next attempt', () => {
     const fixture = createComponent([operation1]);
     const component = fixture.componentInstance;
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2026-09-10', amount: '1' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2026-09-10', amount: '1' });
     httpMock
       .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`)
       .flush(null, { status: 500, statusText: 'Server Error' });
     expect(component.statedBalanceError()).toBe('Не удалось указать баланс.');
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2026-09-10', amount: '1' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2026-09-10', amount: '1' });
     expect(component.statedBalanceError()).toBeNull();
     httpMock
       .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`)
@@ -1024,14 +1028,14 @@ describe('OperationsComponent', () => {
     const component = fixture.componentInstance;
     const zeroCorrection = { ...positiveCorrection, amount: { amount: '0.00', currencyId: 'c-usd' } };
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2026-09-10', amount: '350' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2026-09-10', amount: '350' });
     httpMock
       .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`)
       .flush(zeroCorrection, { status: 201, statusText: 'Created' });
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`).flush({ data: [], ...emptyPage });
     expect(component.successMessage()).toBe('Баланс на 2026-09-10 указан: совпадает с операциями');
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2026-09-10', amount: '350' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2026-09-10', amount: '350' });
     httpMock
       .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`)
       .flush({ ...zeroCorrection, amount: { amount: '-0', currencyId: 'c-usd' } }, { status: 200, statusText: 'OK' });
@@ -1043,7 +1047,7 @@ describe('OperationsComponent', () => {
     const fixture = createComponent([operation1]);
     const component = fixture.componentInstance;
 
-    component.saveStatedBalance({ walletId: 'wallet-1', date: '2026-09-10', amount: '350' });
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: null, date: '2026-09-10', amount: '350' });
     httpMock
       .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`)
       .flush({ ...positiveCorrection, amount: { amount: '0.01', currencyId: 'c-usd' } }, { status: 200, statusText: 'OK' });
@@ -1162,5 +1166,41 @@ describe('OperationsComponent', () => {
     expect(root.querySelector('app-operation-form p.form-error[role="alert"]')?.textContent).toContain('корректирующая сумма');
     expect(root.querySelector('app-operation-form app-radio-group')).toBeNull();
     expect(root.querySelector('app-operation-form')?.textContent).not.toContain('Новое значение баланса');
+  });
+
+  describe('accounts (ADR-0012 §1, §2)', () => {
+    it('a stated balance of an account goes to PUT /wallets/{id}/accounts/{accountId}/stated-balances/{date}', () => {
+      const fixture = createComponent([operation1]);
+      const component = fixture.componentInstance;
+      openStatedBalanceDialog(fixture);
+
+      component.saveStatedBalance({ walletId: 'wallet-1', accountId: 'acc-usd', date: '2026-09-10', amount: '350.00' });
+
+      const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/accounts/acc-usd/stated-balances/2026-09-10`);
+      expect(req.request.method).toBe('PUT');
+      req.flush(positiveCorrection, { status: 201, statusText: 'Created' });
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`).flush({ data: [operation1], ...emptyPage });
+    });
+
+    it('shows an amount in the operation currency and lists the parts of an expense taken from several accounts', () => {
+      const fixture = createComponent([operation1]);
+      const component = fixture.componentInstance;
+      component.currencies.set([
+        { id: 'c-usd', code: 'USD', name: 'US Dollar' },
+        { id: 'c-eur', code: 'EUR', name: 'Euro' },
+      ]);
+      const split: Operation = {
+        ...operation1,
+        amount: { amount: '150.00', currencyId: 'c-eur' },
+        parts: [
+          { accountId: 'acc-eur', amount: { amount: '-100.00', currencyId: 'c-eur' }, coveredAmount: { amount: '100.00', currencyId: 'c-eur' }, rate: '1', isManualRate: false },
+          { accountId: 'acc-usd', amount: { amount: '-55.20', currencyId: 'c-usd' }, coveredAmount: { amount: '50.00', currencyId: 'c-eur' }, rate: '1.104', isManualRate: true },
+        ],
+      };
+
+      expect(component.money(split.amount)).toContain('EUR');
+      expect(component.partsText(split)).toBe('Списано: 100.00 EUR + 55.20 USD (курс 1.104, вручную)');
+      expect(component.partsText(operation1)).toBe('');
+    });
   });
 });

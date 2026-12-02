@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { BalanceSnapshot } from '../../../../data-access/balance-history/balance-history-api.models';
 import { BalanceChartComponent, buildBalanceGeometry } from './balance-chart.component';
 
-const snap = (date: string, amount: string): BalanceSnapshot => ({ walletId: 'w', date, balance: { amount, currencyId: 'c' } });
+const snap = (date: string, amount: string): BalanceSnapshot => ({ walletId: 'w', accountId: 'w', date, balance: { amount, currencyId: 'c' } });
 
 describe('buildBalanceGeometry', () => {
   it('returns null without snapshots (no invented line)', () => {

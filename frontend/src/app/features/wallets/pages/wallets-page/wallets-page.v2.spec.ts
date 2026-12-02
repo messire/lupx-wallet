@@ -20,6 +20,10 @@ const base: Wallet = {
   purposeDescription: null,
   currencyId: 'c-usd',
   initialBalance: usd('0'),
+  displayCurrencyId: 'c-usd',
+  balanceRatesAsOfDate: null,
+  excludedAccountIds: [],
+  accounts: [],
   accountingStartDate: '2026-01-01',
   currentBalance: usd('100.00'),
   includeInTotal: true,
@@ -212,8 +216,8 @@ describe('WalletsComponent — UI v2', () => {
       httpMock.expectOne((r) => r.url === `${api}/operation-types`).flush(page([{ id: 'ot-1', name: 'Продукты', behaviorKindId: 'bk-e', isActive: true }]));
       httpMock.expectOne(`${api}/operation-behavior-kinds`).flush([{ id: 'bk-e', code: 'Expense', name: 'Расход' }]);
       httpMock.expectOne(`${api}/wallets/${wallet.id}`).flush(wallet);
-      const history = httpMock.expectOne((r) => r.url === `${api}/wallets/${wallet.id}/balance-history`);
-      history.flush(page([{ walletId: wallet.id, date: '2026-09-01', balance: usd('60.00') }, { walletId: wallet.id, date: '2026-09-02', balance: usd('50.00') }]));
+      const history = httpMock.expectOne((r) => r.url === `${api}/wallets/${wallet.id}/display-balance-history`);
+      history.flush(page([{ date: '2026-09-01', balance: usd('60.00'), ratesAsOfDate: null, excludedAccountIds: [] }, { date: '2026-09-02', balance: usd('50.00'), ratesAsOfDate: null, excludedAccountIds: [] }]));
       const ops = httpMock.expectOne((r) => r.url === `${api}/operations`);
       expect(ops.request.params.get('walletId')).toBe(wallet.id);
       ops.flush(
@@ -280,6 +284,42 @@ describe('WalletsComponent — UI v2', () => {
       const detail = openDetail(fixture, archived);
       expect(detail.querySelector('.detail__cta')).toBeNull();
       expect(detail.textContent).toContain('Кошелёк в архиве');
+    });
+
+    it('lists the accounts with their balances, a stated-balance link per account and archive/delete by history (К8)', () => {
+      const fixture = create();
+      const account = (id: string, currencyId: string, hasHistory: boolean, amount: string) => ({
+        id,
+        walletId: 'w-2',
+        currencyId,
+        initialBalance: { amount: '0', currencyId },
+        currentBalance: { amount, currencyId },
+        accountingStartDate: '2026-02-01',
+        hasHistory,
+        isArchived: false,
+        createdAt: '',
+      });
+      const multi: Wallet = {
+        ...second,
+        balanceRatesAsOfDate: '2026-09-01',
+        excludedAccountIds: ['acc-2'],
+        accounts: [account('acc-1', 'c-usd', true, '30.00'), account('acc-2', 'c-usd', false, '5.00')],
+      };
+      const detail = openDetail(fixture, multi);
+      const rows = Array.from(detail.querySelectorAll('.account-list .account'));
+
+      expect(rows.length).toBe(2);
+      expect(words(rows[0] as HTMLElement)).toContain('30.00 USD');
+      expect(words(rows[0] as HTMLElement)).toContain('Учёт с 2026-02-01');
+      expect(words(rows[1] as HTMLElement)).toContain('нет курса');
+      expect(rows[0].querySelector('a')?.getAttribute('href')).toBe('/operations?create=stated-balance&walletId=w-2&accountId=acc-1');
+      expect(rows[0].querySelector('.account__action')?.textContent).toContain('Архивировать');
+      expect(rows[1].querySelector('.account__action')?.textContent).toContain('Удалить');
+
+      (rows[0].querySelector('.account__action') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(fixture.componentInstance.pendingAccountAction()).toEqual(expect.objectContaining({ action: 'archive' }));
+      expect(fixture.componentInstance.pendingAccountAction()?.account.id).toBe('acc-1');
     });
 
     it('closing the drawer removes ?wallet= from the URL', () => {

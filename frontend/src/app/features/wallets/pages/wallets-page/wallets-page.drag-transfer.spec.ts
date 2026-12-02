@@ -20,6 +20,10 @@ const card: Wallet = {
   purposeDescription: null,
   currencyId: 'c-usd',
   initialBalance: usd('0'),
+  displayCurrencyId: 'c-usd',
+  balanceRatesAsOfDate: null,
+  excludedAccountIds: [],
+  accounts: [],
   accountingStartDate: '2026-01-01',
   currentBalance: usd('100.00'),
   includeInTotal: true,
@@ -32,7 +36,7 @@ const card: Wallet = {
   updatedAt: '',
 };
 const cash: Wallet = { ...card, id: 'w-2', name: 'Наличные', isPrimary: false, displayOrder: 1 };
-const euro: Wallet = { ...card, id: 'w-3', name: 'Евро', isPrimary: false, displayOrder: 2, currencyId: 'c-eur', currentBalance: { amount: '10.00', currencyId: 'c-eur' } };
+const euro: Wallet = { ...card, id: 'w-3', name: 'Евро', isPrimary: false, displayOrder: 2, currencyId: 'c-eur', displayCurrencyId: 'c-eur', currentBalance: { amount: '10.00', currencyId: 'c-eur' } };
 
 const funds: FreeFunds = {
   actualAmount: usd('200.00'),
@@ -120,7 +124,7 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
 
   it('highlights a same-currency card under the dragged one and shows a hint', () => {
     const fixture = create();
-    expect(fixture.nativeElement.textContent).toContain('перетащите карточку кошелька на другой кошелек той же валюты');
+    expect(fixture.nativeElement.textContent).toContain('перетащите карточку кошелька на другой кошелек');
 
     const source = cardOf(fixture, 'w-2');
     const target = cardOf(fixture, 'w-1');
@@ -180,7 +184,7 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
     expect(fixture.componentInstance.transferError()).toBeTruthy();
   });
 
-  it('does not open the form on a card of another currency', () => {
+  it('a card of another currency is a valid target: a transfer between currencies goes at a rate (ADR-0012 §3)', () => {
     const fixture = create();
     const source = cardOf(fixture, 'w-1');
     const target = cardOf(fixture, 'w-3');
@@ -188,13 +192,13 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
     source.dispatchEvent(pointer('pointerdown', 10));
     source.dispatchEvent(pointer('pointermove', 60));
     fixture.detectChanges();
-    expect(target.classList).toContain('wallet-card--drop-blocked');
-    expect(fixture.nativeElement.querySelector('.wallet-drag-ghost').textContent).toContain('другая валюта');
+    expect(target.classList).toContain('wallet-card--drop-target');
+    expect(target.classList).not.toContain('wallet-card--drop-blocked');
 
     source.dispatchEvent(pointer('pointerup', 60));
     fixture.detectChanges();
-    expect(fixture.componentInstance.transferTarget()).toBeNull();
-    expect(fixture.componentInstance.actionError()).toBe('Перевод возможен только между активными кошельками одной валюты.');
+    expect(fixture.componentInstance.transferTarget()).toEqual({ sourceId: 'w-1', targetId: 'w-3' });
+    expect(fixture.componentInstance.actionError()).toBeNull();
   });
 
   it('dropping a card back onto itself does nothing, and the click after a drag does not open the wallet', () => {
@@ -270,13 +274,13 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
     }
   });
 
-  it('is off without two wallets of one currency and on the archived tab', () => {
-    const fixture = create([card, euro]);
+  it('is off with a single active wallet', () => {
+    const fixture = create([card]);
     expect(fixture.nativeElement.querySelector('.wallet-card--draggable')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('перетащите карточку');
 
     const source = cardOf(fixture, 'w-1');
-    document.elementFromPoint = () => cardOf(fixture, 'w-3');
+    document.elementFromPoint = () => source;
     source.dispatchEvent(pointer('pointerdown', 10));
     source.dispatchEvent(pointer('pointermove', 60));
     expect(fixture.componentInstance.cardDrag()).toBeNull();

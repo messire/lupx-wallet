@@ -192,4 +192,30 @@ describe('OperationsApiService', () => {
     expect(req.request.method).toBe('DELETE');
     req.flush(null, { status: 204, statusText: 'No Content' });
   });
+
+  describe('accounts and expense split (ADR-0012 §1, §2)', () => {
+    it('setStatedBalance with an account uses PUT /wallets/{id}/accounts/{accountId}/stated-balances/{date}', () => {
+      service.setStatedBalance('wallet-1', '2026-09-10', '350.00', 'acc-usd').subscribe();
+      const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/accounts/acc-usd/stated-balances/2026-09-10`);
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ amount: '350.00' });
+      req.flush(correction, { status: 200, statusText: 'OK' });
+    });
+
+    it('proposeExpenseSplit sends POST /operations/expense-split', () => {
+      const request = { walletId: 'wallet-1', currencyId: 'c-eur', amount: '150.00' };
+      service.proposeExpenseSplit(request).subscribe();
+      const req = httpMock.expectOne(`${environment.apiBaseUrl}/operations/expense-split`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual(request);
+      req.flush({});
+    });
+
+    it('list filters by accountId', () => {
+      service.list({ walletId: 'wallet-1', accountId: 'acc-usd' }).subscribe();
+      const req = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`);
+      expect(req.request.params.get('accountId')).toBe('acc-usd');
+      req.flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
+    });
+  });
 });

@@ -61,11 +61,11 @@ describe('StatedBalanceFormComponent', () => {
 
   it('emits walletId, date and amount (negative allowed) on submit', () => {
     const values = emitted();
-    component.form.setValue({ walletId: 'wallet-1', date: '2026-09-10', amount: '-350.00' });
+    component.form.patchValue({ walletId: 'wallet-1', date: '2026-09-10', amount: '-350.00' });
 
     component.submit();
 
-    expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '-350.00' }]);
+    expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '-350.00', accountId: null }]);
   });
 
   it('does not submit an invalid amount or a missing wallet, and marks the fields as touched', () => {
@@ -81,7 +81,7 @@ describe('StatedBalanceFormComponent', () => {
 
   it('rejects a date before the wallet accounting start and shows the start date', () => {
     const values = emitted();
-    component.form.setValue({ walletId: 'wallet-2', date: '2026-02-28', amount: '1' });
+    component.form.patchValue({ walletId: 'wallet-2', date: '2026-02-28', amount: '1' });
 
     component.submit();
 
@@ -91,7 +91,7 @@ describe('StatedBalanceFormComponent', () => {
 
   it('rejects a date after today', () => {
     const values = emitted();
-    component.form.setValue({ walletId: 'wallet-1', date: '2999-01-01', amount: '1' });
+    component.form.patchValue({ walletId: 'wallet-1', date: '2999-01-01', amount: '1' });
 
     component.submit();
 
@@ -197,7 +197,7 @@ describe('StatedBalanceFormComponent', () => {
   });
 
   it('shows the date error with the accounting start of the chosen wallet next to the date field', () => {
-    component.form.setValue({ walletId: 'wallet-2', date: '2026-02-28', amount: '1' });
+    component.form.patchValue({ walletId: 'wallet-2', date: '2026-02-28', amount: '1' });
     component.submit();
     fixture.detectChanges();
 
@@ -208,7 +208,7 @@ describe('StatedBalanceFormComponent', () => {
 
   it('does not emit anything for an out-of-range date even if the other fields are valid', () => {
     const values = emitted();
-    component.form.setValue({ walletId: 'wallet-2', date: shiftDate(component.today, 1), amount: '10' });
+    component.form.patchValue({ walletId: 'wallet-2', date: shiftDate(component.today, 1), amount: '10' });
 
     component.submit();
 
@@ -220,7 +220,7 @@ describe('StatedBalanceFormComponent', () => {
   it('accepts negative, zero and decimal balances and emits them as the entered strings', () => {
     const values = emitted();
     for (const amount of ['-0.5', '0', '-1500', '1234.56', '0.123456789012345678']) {
-      component.form.setValue({ walletId: 'wallet-1', date: '2026-09-10', amount });
+      component.form.patchValue({ walletId: 'wallet-1', date: '2026-09-10', amount });
       component.submit();
     }
 
@@ -229,16 +229,16 @@ describe('StatedBalanceFormComponent', () => {
 
   it('trims the whitespace around the amount before emitting it', () => {
     const values = emitted();
-    component.form.setValue({ walletId: 'wallet-1', date: '2026-09-10', amount: '  350.00 ' });
+    component.form.patchValue({ walletId: 'wallet-1', date: '2026-09-10', amount: '  350.00 ' });
 
     component.submit();
 
-    expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '350.00' }]);
+    expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '350.00', accountId: null }]);
   });
 
   it('rejects a comma as the decimal separator (like the other money forms) and explains the expected format', () => {
     const values = emitted();
-    component.form.setValue({ walletId: 'wallet-1', date: '2026-09-10', amount: '350,50' });
+    component.form.patchValue({ walletId: 'wallet-1', date: '2026-09-10', amount: '350,50' });
 
     component.submit();
 
@@ -250,7 +250,7 @@ describe('StatedBalanceFormComponent', () => {
   it('rejects malformed amounts', () => {
     const values = emitted();
     for (const amount of ['abc', '1e3', '1.', '.5', '--5', '+5', '1 000', '1.2.3']) {
-      component.form.setValue({ walletId: 'wallet-1', date: '2026-09-10', amount });
+      component.form.patchValue({ walletId: 'wallet-1', date: '2026-09-10', amount });
       component.submit();
       expect(component.form.controls.amount.hasError('amount'), `amount "${amount}"`).toBe(true);
     }
@@ -318,7 +318,7 @@ describe('StatedBalanceFormComponent', () => {
 
     (root().querySelector('button[type="submit"]') as HTMLButtonElement).click();
 
-    expect(values).toEqual([{ walletId: 'wallet-2', date: '2026-04-15', amount: '-120.75' }]);
+    expect(values).toEqual([{ walletId: 'wallet-2', date: '2026-04-15', amount: '-120.75', accountId: null }]);
   });
 
   // ---- Blocking while the request is in flight ----
@@ -338,7 +338,7 @@ describe('StatedBalanceFormComponent', () => {
 
   it('does not emit on a submit click while the request is in flight', () => {
     const values = emitted();
-    component.form.setValue({ walletId: 'wallet-1', date: '2026-09-10', amount: '10' });
+    component.form.patchValue({ walletId: 'wallet-1', date: '2026-09-10', amount: '10' });
     fixture.componentRef.setInput('isSubmitting', true);
     fixture.detectChanges();
 
@@ -349,7 +349,7 @@ describe('StatedBalanceFormComponent', () => {
   });
 
   it('unblocks the fields again with the entered values intact when the request fails', () => {
-    component.form.setValue({ walletId: 'wallet-1', date: '2026-09-10', amount: '350' });
+    component.form.patchValue({ walletId: 'wallet-1', date: '2026-09-10', amount: '350' });
     fixture.componentRef.setInput('isSubmitting', true);
     fixture.detectChanges();
 
@@ -613,7 +613,7 @@ describe('StatedBalanceFormComponent', () => {
 
     component.form.controls.amount.setValue('350');
     component.submit();
-    expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '350' }]);
+    expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '350', accountId: null }]);
   });
 
   it('recovers from a failed lookup when the date changes', () => {
@@ -651,5 +651,74 @@ describe('StatedBalanceFormComponent', () => {
     expect(component.form.controls.walletId.value).toBe('wallet-2');
     expect(component.selectedWalletCurrencyCode()).toBe('EUR');
     httpMock.match(() => true).forEach((req) => req.flush({ data: [], pagination: { nextCursor: null, hasMore: false } }));
+  });
+
+  describe('accounts (ADR-0012 §1)', () => {
+    const multi = [
+      {
+        id: 'wallet-3',
+        name: 'Поездка',
+        currencyCode: 'EUR',
+        accountingStartDate: '2026-01-01',
+        accounts: [
+          { id: 'acc-old', currencyId: 'c-gel', currencyCode: 'GEL', accountingStartDate: '2026-01-01', isArchived: true },
+          { id: 'acc-eur', currencyId: 'c-eur', currencyCode: 'EUR', accountingStartDate: '2026-01-01', isArchived: false },
+          { id: 'acc-usd', currencyId: 'c-usd', currencyCode: 'USD', accountingStartDate: '2026-05-01', isArchived: false },
+        ],
+      },
+    ];
+
+    function useMulti(presetAccountId: string | null = null): void {
+      fixture.componentRef.setInput('wallets', multi);
+      fixture.componentRef.setInput('presetAccountId', presetAccountId);
+      fixture.componentRef.setInput('presetWalletId', 'wallet-3');
+      fixture.detectChanges();
+    }
+
+    it('lists active accounts first and selects the preset account of the wallet detail', () => {
+      useMulti('acc-usd');
+
+      expect(component.accountOptions().map((account) => account.id)).toEqual(['acc-eur', 'acc-usd', 'acc-old']);
+      expect(component.form.controls.accountId.value).toBe('acc-usd');
+      expect(component.selectedWalletCurrencyCode()).toBe('USD');
+      expect(component.minDate()).toBe('2026-05-01');
+      expect(component.accountLabel(multi[0].accounts[0])).toBe('GEL (архив)');
+    });
+
+    it('without a preset selects the first active account and emits it with the value', () => {
+      useMulti();
+      const values = emitted();
+      expect(component.form.controls.accountId.value).toBe('acc-eur');
+
+      component.form.patchValue({ date: '2026-09-10', amount: '10' });
+      component.submit();
+
+      expect(values).toEqual([{ walletId: 'wallet-3', accountId: 'acc-eur', date: '2026-09-10', amount: '10' }]);
+    });
+
+    it('requires an account and checks the date against the accounting start of the account', () => {
+      useMulti('acc-usd');
+      const values = emitted();
+      component.form.patchValue({ date: '2026-04-01', amount: '10' });
+      component.submit();
+      fixture.detectChanges();
+      expect(values).toEqual([]);
+      expect(component.dateError()).toBe('Дата не может быть раньше начала учёта счёта (2026-05-01)');
+
+      component.form.controls.accountId.setValue('');
+      expect(component.accountError()).toBe('Выберите счёт');
+    });
+
+    it('asks for the balance and the correction of the chosen account', () => {
+      useMulti('acc-usd');
+      component.form.controls.date.setValue('2026-09-10');
+
+      const balance = httpMock.expectOne((r) => r.url === `${api}/wallets/wallet-3/balance` && r.params.get('date') === '2026-09-10');
+      expect(balance.request.params.get('accountId')).toBe('acc-usd');
+      const operations = httpMock.expectOne(
+        (r) => r.url === `${api}/operations` && r.params.get('walletId') === 'wallet-3' && r.params.get('dateFrom') === '2026-09-10',
+      );
+      expect(operations.request.params.get('accountId')).toBe('acc-usd');
+    });
   });
 });

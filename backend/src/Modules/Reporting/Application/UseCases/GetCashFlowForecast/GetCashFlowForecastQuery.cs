@@ -48,7 +48,7 @@ public sealed class GetCashFlowForecastQueryHandler(
 {
     public async Task<CashFlowForecastDto?> Handle(GetCashFlowForecastQuery request, CancellationToken cancellationToken)
     {
-        var wallets = await walletTotalsSource.GetAllAsync(cancellationToken);
+        var wallets = await walletTotalsSource.GetAllWithAccountsAsync(cancellationToken);
         var primary = wallets.FirstOrDefault(w => w.IsPrimary);
         if (primary is null)
         {
@@ -57,21 +57,36 @@ public sealed class GetCashFlowForecastQueryHandler(
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var to = today.AddMonths(request.Months);
-        var converter = new LatestRateConverter(exchangeRateLookup, currencyLookup, primary.CurrencyId);
+        var converter = new LatestRateConverter(exchangeRateLookup, currencyLookup, primary.DisplayCurrencyId);
 
-        // Start: actual balances of the "include in total" wallets — reserves do not leave the wallet.
+        // Start: actual balances of the accounts of the "include in total" wallets (archived accounts
+        // included, К8) — reserves do not leave the account. An account without a rate is left out.
         var startBalance = 0m;
-        var excludedWallets = new List<ExcludedWalletDto>();
-        foreach (var wallet in wallets.Where(w => w.IncludeInTotal))
+        var includedWallets = wallets.Where(w => w.IncludeInTotal).ToList();
+        var exclusions = new AccountExclusions();
+        foreach (var wallet in includedWallets)
         {
-            var rate = await converter.RateAsync(wallet.CurrencyId, cancellationToken);
-            if (rate is null)
+            foreach (var account in wallet.Accounts)
             {
-                excludedWallets.Add(new ExcludedWalletDto(wallet.WalletId.Value, await converter.NoRateReasonAsync(wallet.CurrencyId, cancellationToken)));
-                continue;
-            }
+                var rate = await converter.RateAsync(account.CurrencyId, cancellationToken);
+                if (rate is null)
+                {
+                    exclusions.Add(wallet.WalletId, account, await converter.NoRateReasonAsync(account.CurrencyId, cancellationToken));
+                    continue;
+                }
 
-            startBalance += wallet.CurrentBalance * rate.Value;
+                startBalance += account.CurrentBalance * rate.Value;
+            }
+        }
+
+        // The forecast contract keeps its shape (no excludedAccounts): a wallet none of whose accounts
+        // entered the start balance is in excludedWallets, as before; an account left out of a wallet that
+        // still counts is reported in missingRates (one item per account), so no exclusion is silent.
+        var excludedWallets = exclusions.FullyExcludedWallets(includedWallets);
+        var fullyExcluded = excludedWallets.Select(w => w.WalletId).ToHashSet();
+        foreach (var account in exclusions.Accounts.Where(a => !fullyExcluded.Contains(a.WalletId)))
+        {
+            converter.CountMissing(new CurrencyId(account.CurrencyId));
         }
 
         // A planned item bound to a wallet that is left out of the total (or excluded for a missing rate) does not move the total.
@@ -119,7 +134,7 @@ public sealed class GetCashFlowForecastQueryHandler(
         var ratesAsOf = converter.RatesAsOfDate(today);
 
         return new CashFlowForecastDto(
-            primary.CurrencyId.Value,
+            primary.DisplayCurrencyId.Value,
             today,
             to,
             request.Months,
@@ -144,7 +159,7 @@ public sealed class GetCashFlowForecastQueryHandler(
     {
         var list = new List<string>
         {
-            "Начальный остаток — текущие фактические балансы кошельков с признаком «в общей сумме»; резервы фондов деньги из кошелька не выводят.",
+            "Начальный остаток — текущие фактические балансы счетов кошельков с признаком «в общей сумме» (включая архивные счета); резервы фондов деньги со счёта не выводят.",
             "Учитываются ожидаемые наступления плановых операций (с пропусками, переносами и частичным исполнением) и неоплаченные платежи по графикам кредитов.",
             $"Просроченные плановые операции (не старше {GetUpcomingPaymentsQuery.OverdueLookbackDays} дней) и платежи по кредитам учитываются на сегодня.",
             "Плановую операцию нельзя связать с кредитом, поэтому платёж по кредиту учитывается один раз — по графику.",

@@ -10,8 +10,10 @@ namespace LupexWallet.IntegrationTests.Reporting;
 // DTO для десериализации ответов Reporting API (docs/api/openapi.yaml, схема TotalAmount).
 public sealed record ReportingMoneyResponse(string Amount, Guid CurrencyId);
 public sealed record ExcludedWalletResponse(Guid WalletId, string Reason);
+public sealed record ExcludedAccountResponse(Guid WalletId, Guid AccountId, Guid CurrencyId, string Reason);
 public sealed record TotalAmountResponse(
-    DateOnly? Date, ReportingMoneyResponse Amount, DateOnly RatesAsOfDate, IReadOnlyList<ExcludedWalletResponse> ExcludedWallets);
+    DateOnly? Date, ReportingMoneyResponse Amount, DateOnly RatesAsOfDate, IReadOnlyList<ExcludedWalletResponse> ExcludedWallets,
+    IReadOnlyList<ExcludedAccountResponse>? ExcludedAccounts = null);
 
 /// <summary>
 /// Reporting API (docs/api/openapi.yaml, тег Reporting) — GET /total-amount, текущая (UC-19)
@@ -72,6 +74,10 @@ public sealed class ReportingApiTests(ApiTestFixture fixture) : IntegrationTestB
 
         decimal.Parse(body.Amount.Amount, CultureInfo.InvariantCulture).Should().Be(100m, "кошелек без курса исключается из суммы (риск №6), а не блокирует ответ и не считается 1:1");
         body.ExcludedWallets.Should().ContainSingle(w => w.WalletId == unratedWallet.Id && w.Reason == "Курс валюты XYZ недоступен.");
+
+        // Stage 2 (ADR-0012): the wallet's only account is listed in excludedAccounts with the same reason.
+        body.ExcludedAccounts.Should().ContainSingle(a =>
+            a.WalletId == unratedWallet.Id && a.CurrencyId == unratedCurrency.Id && a.Reason == "Курс валюты XYZ недоступен.");
     }
 
     [Fact]

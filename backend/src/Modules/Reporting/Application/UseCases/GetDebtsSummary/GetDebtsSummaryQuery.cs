@@ -37,13 +37,13 @@ public sealed class GetDebtsSummaryQueryHandler(
 {
     public async Task<DebtsSummaryReportDto?> Handle(GetDebtsSummaryQuery request, CancellationToken cancellationToken)
     {
-        var primary = (await walletTotalsSource.GetAllAsync(cancellationToken)).FirstOrDefault(w => w.IsPrimary);
+        var primary = (await walletTotalsSource.GetAllWithAccountsAsync(cancellationToken)).FirstOrDefault(w => w.IsPrimary);
         if (primary is null)
         {
             return null;
         }
 
-        var converter = new LatestRateConverter(exchangeRateLookup, currencyLookup, primary.CurrencyId);
+        var converter = new LatestRateConverter(exchangeRateLookup, currencyLookup, primary.DisplayCurrencyId);
         var obligations = await debtObligationsLookup.ListOpenObligationsAsync(cancellationToken);
 
         var loans = new List<ObligationRemainingDto>();
@@ -56,7 +56,7 @@ public sealed class GetDebtsSummaryQueryHandler(
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         return new DebtsSummaryReportDto(
-            primary.CurrencyId.Value,
+            primary.DisplayCurrencyId.Value,
             loans.Sum(l => l.ConvertedAmount ?? 0m),
             loans.Count,
             loans.OrderByDescending(l => l.ConvertedAmount ?? 0m).ThenBy(l => l.Name).ToList(),

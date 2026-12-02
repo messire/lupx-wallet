@@ -16,8 +16,15 @@ public sealed record PaymentResponse(
     Guid Id, Guid OperationId, Guid WalletId, MoneyResponse Amount, DateOnly PaymentDate,
     bool IsCounted, bool IsOperationDeleted, DateTimeOffset CreatedAt);
 
-/// <summary>Nullable fields so a missing value is answered with 400, not read as zero/default.</summary>
-public sealed record PaymentCreateRequest(Guid? WalletId, Guid? OperationTypeId, decimal? Amount, DateOnly? PaymentDate);
+/// <summary>
+/// Nullable fields so a missing value is answered with 400, not read as zero/default. Parts — explicit spill parts
+/// from other accounts (ADR-0012 М7, К9), as in OperationCreateRequest.
+/// </summary>
+public sealed record PaymentCreateRequest(
+    Guid? WalletId, Guid? OperationTypeId, decimal? Amount, DateOnly? PaymentDate, IReadOnlyList<OperationPartRequest>? Parts = null);
+
+/// <summary>OperationPartRequest of openapi.yaml: Amount in the account currency, CoveredAmount in the operation currency.</summary>
+public sealed record OperationPartRequest(Guid? AccountId, decimal? Amount, decimal? CoveredAmount);
 
 public sealed record LoanScheduleItemResponse(
     DateOnly DueDate, MoneyResponse Amount, MoneyResponse PaidAmount, MoneyResponse OutstandingAmount, string Status);

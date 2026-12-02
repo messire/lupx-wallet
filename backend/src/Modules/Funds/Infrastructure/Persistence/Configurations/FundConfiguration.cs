@@ -46,7 +46,6 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
         builder.Property(f => f.ClosedAt).HasColumnName("closed_at");
 
         builder.Ignore(f => f.Target);
-        builder.Ignore(f => f.Reserved);
         builder.Ignore(f => f.HasAllocationHistory);
         builder.Ignore(f => f.HasSpendings);
         builder.Ignore(f => f.IsActive);

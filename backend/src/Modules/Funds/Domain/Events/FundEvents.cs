@@ -11,9 +11,18 @@ public sealed record FundClosed(FundId FundId) : DomainEvent;
 
 public sealed record FundDeleted(FundId FundId) : DomainEvent;
 
-/// <summary>An allocation was created or increased. Amounts are in the fund currency.</summary>
+/// <summary>
+/// An allocation was created or increased. Stage 2 (ADR-0012 М3): the allocation is per account, amounts are in the
+/// account currency (<see cref="CurrencyId"/>); <see cref="WalletId"/> is the account's wallet.
+/// </summary>
 public sealed record FundReserved(
-    FundId FundId, WalletId WalletId, CurrencyId CurrencyId, decimal Amount, decimal OldAllocation, decimal NewAllocation) : DomainEvent
+    FundId FundId,
+    WalletId WalletId,
+    AccountId AccountId,
+    CurrencyId CurrencyId,
+    decimal Amount,
+    decimal OldAllocation,
+    decimal NewAllocation) : DomainEvent
 {
     public FundReserveReason Reason { get; init; } = FundReserveReason.Manual;
 
@@ -23,17 +32,26 @@ public sealed record FundReserved(
 
 /// <summary>
 /// A spending expense was recorded and linked to the fund (ADR-0010 §4; the former DebtRepaymentRecorded).
-/// Amount is in the fund currency.
+/// Amount is in the operation currency (ADR-0012 М8); AccountId — account C of the operation; ManualRate — units of
+/// the fund currency per one unit of the operation currency, null for the current rate.
 /// </summary>
 public sealed record FundSpendingRecorded(FundId FundId, WalletId WalletId, OperationId OperationId, Money Amount) : DomainEvent
 {
     public DateOnly SpendingDate { get; init; }
+
+    public AccountId? AccountId { get; init; }
+
+    public decimal? ManualRate { get; init; }
 }
 
-/// <summary>An allocation was decreased: by the user, by closing the fund, by a spending of the fund or a linked loan payment.</summary>
+/// <summary>
+/// An allocation was decreased: by the user, by closing the fund, by a spending of the fund or a linked loan payment.
+/// Amounts are in the account currency (<see cref="CurrencyId"/>).
+/// </summary>
 public sealed record FundReleased(
     FundId FundId,
     WalletId WalletId,
+    AccountId AccountId,
     CurrencyId CurrencyId,
     decimal Amount,
     decimal OldAllocation,

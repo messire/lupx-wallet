@@ -70,6 +70,11 @@ public sealed record PlannedOccurrenceMoveRequest(DateOnly? Date);
 public sealed record PlannedOccurrenceAmountRequest(decimal? Amount, bool? ApplyToFollowing = null);
 
 /// <summary>All fields optional: the plan wallet, the remaining amount and the effective date are used by default.</summary>
-public sealed record PlannedOccurrenceExecuteRequest(Guid? WalletId, decimal? Amount, DateOnly? OperationDate);
+/// <summary>Parts — explicit spill parts from other accounts (expense only, ADR-0012 М7), as in OperationCreateRequest.</summary>
+public sealed record PlannedOccurrenceExecuteRequest(
+    Guid? WalletId, decimal? Amount, DateOnly? OperationDate, IReadOnlyList<OperationPartRequest>? Parts = null);
+
+/// <summary>OperationPartRequest of openapi.yaml: Amount in the account currency, CoveredAmount in the operation currency.</summary>
+public sealed record OperationPartRequest(Guid? AccountId, decimal? Amount, decimal? CoveredAmount);
 
 public sealed record PlannedOccurrenceExecutionResultResponse(PlannedOccurrenceResponse Occurrence, Guid OperationId);

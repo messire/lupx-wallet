@@ -108,15 +108,28 @@ public sealed class Loan : AggregateRoot<LoanId>
     public IReadOnlyList<LoanScheduleItemState> EvaluateSchedule(decimal countedPaid, DateOnly today) =>
         LoanScheduleCalculator.Evaluate(OrderedSchedule(), countedPaid, today);
 
+    /// <param name="accountShares">
+    /// What the payment expense took from each account of the wallet, in the account currency (ADR-0012 §2, К9);
+    /// carried by <see cref="LoanPaymentRecorded"/> so that Funds releases linked reserves per account (B9).
+    /// </param>
     public LoanPayment RecordPayment(
-        OperationId operationId, WalletId walletId, Money amount, DateOnly paymentDate, decimal countedPaid)
+        OperationId operationId,
+        WalletId walletId,
+        Money amount,
+        DateOnly paymentDate,
+        decimal countedPaid,
+        IReadOnlyList<LoanPaymentAccountShare>? accountShares = null)
     {
         EnsureCanAcceptPayment(amount, countedPaid);
 
         var payment = LoanPayment.Create(operationId, walletId, amount.Amount, paymentDate);
         _payments.Add(payment);
         UpdatedAt = DateTimeOffset.UtcNow;
-        Raise(new LoanPaymentRecorded(Id, walletId, operationId, amount) { PaymentDate = paymentDate });
+        Raise(new LoanPaymentRecorded(Id, walletId, operationId, amount)
+        {
+            PaymentDate = paymentDate,
+            AccountShares = accountShares ?? [],
+        });
         return payment;
     }
 

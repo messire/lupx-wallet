@@ -24,25 +24,15 @@ public sealed class FundCommandHandlersTests
     {
         var repository = Substitute.For<IFundRepository>();
         repository.GetByIdAsync(Arg.Any<FundId>(), Arg.Any<CancellationToken>()).Returns(fund);
-        repository.GetReservedByWalletAsync(Arg.Any<CancellationToken>()).Returns([]);
+        repository.ReturnsReserved();
         return repository;
     }
 
-    private static IWalletTotalsSource Wallets(params (WalletId Id, decimal Balance)[] wallets)
-    {
-        var source = Substitute.For<IWalletTotalsSource>();
-        source.GetAllAsync(Arg.Any<CancellationToken>())
-            .Returns(wallets.Select(w => new WalletTotalInfo(w.Id, Usd, w.Balance, true, false)).ToList());
-        return source;
-    }
+    private static IWalletTotalsSource Wallets(params (WalletId Id, decimal Balance)[] wallets) =>
+        FundsTestDoubles.Wallets(Usd, wallets);
 
-    private static IWalletBalanceGateway Gateway(WalletId walletId, decimal balance)
-    {
-        var gateway = Substitute.For<IWalletBalanceGateway>();
-        gateway.GetAsync(walletId, Arg.Any<CancellationToken>())
-            .Returns(new WalletBalanceInfo(walletId, Usd, new Money(0m, Usd), new Money(balance, Usd), new DateOnly(2026, 1, 1), false));
-        return gateway;
-    }
+    private static FundAccountResolver Resolver(WalletId walletId, decimal balance) =>
+        new(FundsTestDoubles.Gateway(FundsTestDoubles.AccountInfo(walletId.Account(), walletId, Usd, balance)));
 
     private static FundLinkValidator NoLinks() => new(Substitute.For<IDebtObligationsLookup>());
 
@@ -56,7 +46,7 @@ public sealed class FundCommandHandlersTests
         var repository = RepositoryReturning(null);
         var currencyLookup = Substitute.For<ICurrencyLookup>();
         var handler = new CreateFundCommandHandler(
-            repository, Substitute.For<IFundsUnitOfWork>(), currencyLookup, NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts()));
+            repository, Substitute.For<IFundsUnitOfWork>(), currencyLookup, NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates()));
 
         var act = () => handler.Handle(new CreateFundCommand("Фонд", 10m, Guid.NewGuid(), null, null, null), CancellationToken.None);
 
@@ -71,7 +61,7 @@ public sealed class FundCommandHandlersTests
         var unitOfWork = Substitute.For<IFundsUnitOfWork>();
         var currencyLookup = Substitute.For<ICurrencyLookup>();
         currencyLookup.GetAsync(Usd, Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(Usd, "USD"));
-        var handler = new CreateFundCommandHandler(repository, unitOfWork, currencyLookup, NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts()));
+        var handler = new CreateFundCommandHandler(repository, unitOfWork, currencyLookup, NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates()));
 
         var dto = await handler.Handle(new CreateFundCommand("Фонд", 200m, Usd.Value, null, null, null), CancellationToken.None);
 
@@ -87,7 +77,7 @@ public sealed class FundCommandHandlersTests
     {
         var repository = RepositoryReturning(null);
         var handler = new UpdateFundCommandHandler(
-            repository, Substitute.For<IFundsUnitOfWork>(), Substitute.For<ICurrencyLookup>(), NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts()));
+            repository, Substitute.For<IFundsUnitOfWork>(), Substitute.For<ICurrencyLookup>(), NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates()));
 
         var act = () => handler.Handle(new UpdateFundCommand(Guid.NewGuid(), "x", 1m, Usd.Value, null, null, null), CancellationToken.None);
 
@@ -129,7 +119,7 @@ public sealed class FundCommandHandlersTests
         var fund = CreateFund();
         fund.Reserve(WalletA, Usd, 5m);
         var repository = RepositoryReturning(fund);
-        var handler = new CloseFundCommandHandler(repository, Substitute.For<IFundsUnitOfWork>(), new FundViewBuilder(repository, Wallets((WalletA, 0m)), NoFacts()));
+        var handler = new CloseFundCommandHandler(repository, Substitute.For<IFundsUnitOfWork>(), new FundViewBuilder(repository, Wallets((WalletA, 0m)), NoFacts(), FundsTestDoubles.NoRates()));
 
         var dto = await handler.Handle(new CloseFundCommand(fund.Id.Value), CancellationToken.None);
 
@@ -152,9 +142,9 @@ public sealed class FundCommandHandlersTests
         unitOfWork.When(u => u.AcquireWalletLockAsync(WalletA, Arg.Any<CancellationToken>())).Do(_ => calls.Add("lock"));
         unitOfWork.When(u => u.SaveChangesAsync(Arg.Any<CancellationToken>())).Do(_ => calls.Add("save"));
         var handler = new ReserveFundCommandHandler(
-            repository, unitOfWork, new ReservationPolicy(repository, Gateway(WalletA, 100m)), new FundViewBuilder(repository, Wallets((WalletA, 100m)), NoFacts()));
+            repository, unitOfWork, Resolver(WalletA, 100m), new ReservationPolicy(repository), new FundViewBuilder(repository, Wallets((WalletA, 100m)), NoFacts(), FundsTestDoubles.NoRates()));
 
-        var dto = await handler.Handle(new ReserveFundCommand(fund.Id.Value, WalletA.Value, 40m), CancellationToken.None);
+        var dto = await handler.Handle(new ReserveFundCommand(fund.Id.Value, null, WalletA.Value, 40m), CancellationToken.None);
 
         calls.Should().Equal("lock", "read-fund", "save");
         dto.ReservedAmount.Should().Be(40m);
@@ -165,9 +155,9 @@ public sealed class FundCommandHandlersTests
     {
         var repository = RepositoryReturning(null);
         var handler = new ReserveFundCommandHandler(
-            repository, Substitute.For<IFundsUnitOfWork>(), new ReservationPolicy(repository, Gateway(WalletA, 100m)), new FundViewBuilder(repository, Wallets(), NoFacts()));
+            repository, Substitute.For<IFundsUnitOfWork>(), Resolver(WalletA, 100m), new ReservationPolicy(repository), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates()));
 
-        var act = () => handler.Handle(new ReserveFundCommand(Guid.NewGuid(), WalletA.Value, 1m), CancellationToken.None);
+        var act = () => handler.Handle(new ReserveFundCommand(Guid.NewGuid(), null, WalletA.Value, 1m), CancellationToken.None);
 
         await act.Should().ThrowAsync<FundNotFoundException>();
     }
@@ -179,9 +169,9 @@ public sealed class FundCommandHandlersTests
         fund.Reserve(WalletA, Usd, 40m);
         var repository = RepositoryReturning(fund);
         var unitOfWork = Substitute.For<IFundsUnitOfWork>();
-        var handler = new ReleaseFundCommandHandler(repository, unitOfWork, new FundViewBuilder(repository, Wallets((WalletA, 100m)), NoFacts()));
+        var handler = new ReleaseFundCommandHandler(repository, unitOfWork, Resolver(WalletA, 100m), new FundViewBuilder(repository, Wallets((WalletA, 100m)), NoFacts(), FundsTestDoubles.NoRates()));
 
-        var dto = await handler.Handle(new ReleaseFundCommand(fund.Id.Value, WalletA.Value, 15m), CancellationToken.None);
+        var dto = await handler.Handle(new ReleaseFundCommand(fund.Id.Value, null, WalletA.Value, 15m), CancellationToken.None);
 
         dto.ReservedAmount.Should().Be(25m);
         await unitOfWork.Received(1).AcquireWalletLockAsync(WalletA, Arg.Any<CancellationToken>());
@@ -197,6 +187,9 @@ public sealed class FundCommandHandlersTests
         return (new ReleaseLinkedReserveCommandHandler(repository, unitOfWork), unitOfWork);
     }
 
+    private static ReleaseLinkedReserveCommand Linked(Guid? fundId, Guid? loanId, WalletId walletId, decimal amount) =>
+        new(fundId, loanId, walletId.Value, Guid.NewGuid(), [new LinkedReleaseShare(walletId.Account(), amount)]);
+
     [Fact]
     public async Task ReleaseLinked_SpendingBelowAllocation_ReleasesTheSpending()
     {
@@ -204,7 +197,7 @@ public sealed class FundCommandHandlersTests
         fund.Reserve(WalletA, Usd, 100m);
         var (handler, unitOfWork) = LinkedHandler(fund);
 
-        var released = await handler.Handle(new ReleaseLinkedReserveCommand(fund.Id.Value, null, WalletA.Value, 30m, Guid.NewGuid()), CancellationToken.None);
+        var released = await handler.Handle(Linked(fund.Id.Value, null, WalletA, 30m), CancellationToken.None);
 
         released.Should().Be(30m);
         fund.AllocatedOn(WalletA).Should().Be(70m);
@@ -221,7 +214,7 @@ public sealed class FundCommandHandlersTests
         fund.Reserve(WalletB, Usd, 50m);
         var (handler, _) = LinkedHandler(fund);
 
-        var released = await handler.Handle(new ReleaseLinkedReserveCommand(null, loanId, WalletA.Value, 30m, Guid.NewGuid()), CancellationToken.None);
+        var released = await handler.Handle(Linked(null, loanId, WalletA, 30m), CancellationToken.None);
 
         released.Should().Be(20m);
         fund.AllocatedOn(WalletA).Should().Be(0m);
@@ -238,7 +231,7 @@ public sealed class FundCommandHandlersTests
         second.Reserve(WalletA, Usd, 10m);
         var (handler, _) = LinkedHandler(first, second);
 
-        var released = await handler.Handle(new ReleaseLinkedReserveCommand(null, loanId, WalletA.Value, 15m, Guid.NewGuid()), CancellationToken.None);
+        var released = await handler.Handle(Linked(null, loanId, WalletA, 15m), CancellationToken.None);
 
         released.Should().Be(15m);
         first.AllocatedOn(WalletA).Should().Be(0m);
@@ -252,7 +245,7 @@ public sealed class FundCommandHandlersTests
         fund.Reserve(WalletB, Usd, 10m);
         var (handler, unitOfWork) = LinkedHandler(fund);
 
-        var released = await handler.Handle(new ReleaseLinkedReserveCommand(fund.Id.Value, null, WalletA.Value, 15m, Guid.NewGuid()), CancellationToken.None);
+        var released = await handler.Handle(Linked(fund.Id.Value, null, WalletA, 15m), CancellationToken.None);
 
         released.Should().Be(0m);
         await unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
@@ -266,7 +259,7 @@ public sealed class FundCommandHandlersTests
         var (handler, _) = LinkedHandler();
 
         var act = () => handler.Handle(
-            new ReleaseLinkedReserveCommand(withFund ? Guid.NewGuid() : null, withLoan ? Guid.NewGuid() : null, WalletA.Value, 1m, Guid.NewGuid()),
+            Linked(withFund ? Guid.NewGuid() : null, withLoan ? Guid.NewGuid() : null, WalletA, 1m),
             CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
@@ -282,12 +275,10 @@ public sealed class FundCommandHandlersTests
         fund.Reserve(WalletB, Usd, 200m);
         var repository = Substitute.For<IFundRepository>();
         // WalletA also holds 100 of another fund: reserved 400, balance 250 → deficit 150.
-        repository.GetReservedByWalletAsync(Arg.Any<CancellationToken>()).Returns(
-        [
-            new WalletReservation(WalletA, Usd, 400m),
-            new WalletReservation(WalletB, Usd, 200m),
-        ]);
-        var builder = new FundViewBuilder(repository, Wallets((WalletA, 250m), (WalletB, 1000m)), NoFacts());
+        repository.ReturnsReserved(
+            new AccountReservation(WalletA, WalletA.Account(), Usd, 400m),
+            new AccountReservation(WalletB, WalletB.Account(), Usd, 200m));
+        var builder = new FundViewBuilder(repository, Wallets((WalletA, 250m), (WalletB, 1000m)), NoFacts(), FundsTestDoubles.NoRates());
 
         var dto = await builder.BuildAsync(fund, CancellationToken.None);
 
@@ -306,15 +297,19 @@ public sealed class FundCommandHandlersTests
     public async Task WalletSummaries_ShowBalanceReservedFreeAndDeficit()
     {
         var repository = Substitute.For<IFundRepository>();
-        repository.GetReservedByWalletAsync(Arg.Any<CancellationToken>()).Returns([new WalletReservation(WalletA, Usd, 400m)]);
-        var builder = new FundViewBuilder(repository, Wallets((WalletA, 250m), (WalletB, 1000m)), NoFacts());
+        repository.ReturnsReserved(new AccountReservation(WalletA, WalletA.Account(), Usd, 400m));
+        var builder = new FundViewBuilder(repository, Wallets((WalletA, 250m), (WalletB, 1000m)), NoFacts(), FundsTestDoubles.NoRates());
 
         var summaries = await builder.BuildWalletSummariesAsync(CancellationToken.None);
 
         summaries.Should().BeEquivalentTo(new[]
         {
-            new WalletReservationDto(WalletA.Value, Usd.Value, 250m, 400m, -150m, 150m),
-            new WalletReservationDto(WalletB.Value, Usd.Value, 1000m, 0m, 1000m, 0m),
+            new WalletReservationDto(
+                WalletA.Value, Usd.Value, 250m, 400m, -150m, 150m,
+                [new AccountReservationDto(WalletA.Value, Usd.Value, false, 250m, 400m, -150m, 150m)], null, []),
+            new WalletReservationDto(
+                WalletB.Value, Usd.Value, 1000m, 0m, 1000m, 0m,
+                [new AccountReservationDto(WalletB.Value, Usd.Value, false, 1000m, 0m, 1000m, 0m)], null, []),
         });
     }
 }

@@ -38,7 +38,7 @@ public sealed class UpdatePlannedTransactionCommandHandler(
         await references.EnsureCurrencyAsync(currencyId, plan.CurrencyId, cancellationToken);
         if (walletId is { } wallet)
         {
-            await references.GetWalletInCurrencyAsync(wallet, currencyId, cancellationToken);
+            await references.GetWalletAccountsAsync(wallet, cancellationToken);
         }
 
         plan.Update(

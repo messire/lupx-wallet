@@ -60,7 +60,7 @@ public sealed class LinkedReserveReviewFixesTests
         var handler = new ReleaseLinkedReserveCommandHandler(repository, Substitute.For<IFundsUnitOfWork>());
 
         var released = await handler.Handle(
-            new ReleaseLinkedReserveCommand(Guid.NewGuid(), null, WalletA.Value, 40m, Payment.Value) { PaymentAmount = 80m },
+            new ReleaseLinkedReserveCommand(Guid.NewGuid(), null, WalletA.Value, Payment.Value, [new LinkedReleaseShare(WalletA.Account(), 40m, 80m)]),
             CancellationToken.None);
 
         released.Should().Be(40m);
@@ -77,10 +77,9 @@ public sealed class LinkedReserveReviewFixesTests
         fund.ReleaseForPayment(WalletA, Payment, 100m);
         var repository = Substitute.For<IFundRepository>();
         repository.GetActiveWithLinkedReleaseAsync(Payment, Arg.Any<CancellationToken>()).Returns([fund]);
-        repository.GetReservedOnWalletAsync(WalletA, Arg.Any<CancellationToken>()).Returns(0m);
-        var gateway = Substitute.For<IWalletBalanceGateway>();
-        gateway.GetAsync(WalletA, Arg.Any<CancellationToken>())
-            .Returns(new WalletBalanceInfo(WalletA, Usd, new Money(0m, Usd), new Money(500m, Usd), new DateOnly(2026, 1, 1), IsArchived: true));
+        repository.GetReservedOnAccountAsync(WalletA.Account(), Arg.Any<CancellationToken>()).Returns(0m);
+        var gateway = FundsTestDoubles.Gateway(
+            FundsTestDoubles.AccountInfo(WalletA.Account(), WalletA, Usd, 500m, walletArchived: true));
         var unitOfWork = Substitute.For<IFundsUnitOfWork>();
 
         var restored = await new RestoreLinkedReserveCommandHandler(repository, unitOfWork, gateway)
@@ -104,8 +103,16 @@ public sealed class LinkedReserveReviewFixesTests
         funds.GetBySpendingOperationAsync(Payment, Arg.Any<CancellationToken>()).Returns(spendingFund);
         var factsLookup = Substitute.For<IOperationFactsLookup>();
         factsLookup.GetByIdsAsync(Arg.Any<IReadOnlyCollection<OperationId>>(), Arg.Any<CancellationToken>()).Returns(facts.ToList());
-        return (new FundsOperationRestoredHandler(sender, funds, new PaymentFactsReader(factsLookup), lookup), sender);
+        var factsReader = new PaymentFactsReader(factsLookup);
+        var viewBuilder = new FundViewBuilder(funds, FundsTestDoubles.Wallets(Usd), factsReader, FundsTestDoubles.NoRates());
+        return (new FundsOperationRestoredHandler(sender, funds, factsReader, lookup, viewBuilder), sender);
     }
+
+    private static bool IsShare(ReleaseLinkedReserveCommand command, decimal amount, decimal paymentAmount) =>
+        command.Shares.Count == 1
+        && command.Shares[0].AccountId == WalletA.Account()
+        && command.Shares[0].Amount == amount
+        && command.Shares[0].PaymentAmount == paymentAmount;
 
     private static DomainEventNotification<OperationRestored> Restored() =>
         new(new OperationRestored(Payment, WalletA, new DateOnly(2026, 1, 1)));
@@ -133,7 +140,7 @@ public sealed class LinkedReserveReviewFixesTests
 
         await sender.Received(1).Send(
             Arg.Is<ReleaseLinkedReserveCommand>(c =>
-                c.FundId == fund.Id.Value && c.LoanId == null && c.WalletId == WalletA.Value && c.Amount == 30m && c.PaymentAmount == 50m),
+                c.FundId == fund.Id.Value && c.LoanId == null && c.WalletId == WalletA.Value && IsShare(c, 30m, 50m)),
             Arg.Any<CancellationToken>());
     }
 
@@ -182,7 +189,7 @@ public sealed class LinkedReserveReviewFixesTests
 
         await sender.Received(1).Send(
             Arg.Is<ReleaseLinkedReserveCommand>(c =>
-                c.LoanId == loanId && c.FundId == null && c.WalletId == WalletA.Value && c.Amount == 30m && c.PaymentAmount == 100m),
+                c.LoanId == loanId && c.FundId == null && c.WalletId == WalletA.Value && IsShare(c, 30m, 100m)),
             Arg.Any<CancellationToken>());
     }
 
@@ -207,7 +214,7 @@ public sealed class LinkedReserveReviewFixesTests
         await handler.Handle(Restored(), CancellationToken.None);
 
         await sender.Received(1).Send(
-            Arg.Is<ReleaseLinkedReserveCommand>(c => c.LoanId == loanId && c.FundId == null && c.Amount == 100m),
+            Arg.Is<ReleaseLinkedReserveCommand>(c => c.LoanId == loanId && c.FundId == null && IsShare(c, 100m, 100m)),
             Arg.Any<CancellationToken>());
     }
 }

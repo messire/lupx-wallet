@@ -41,8 +41,9 @@ export class FinancialSummaryComponent {
     if (!funds) {
       return null;
     }
-    const [integer, fraction] = formatAmount(funds.freeAmount.amount).split('.');
-    return { integer, fraction: fraction !== undefined ? `.${fraction}` : '', code: this.code(funds.freeAmount) };
+    const code = this.code(funds.freeAmount);
+    const [integer, fraction] = formatAmount(funds.freeAmount.amount, code).split('.');
+    return { integer, fraction: fraction !== undefined ? `.${fraction}` : '', code };
   });
 
   /** Wholly excluded wallets, then accounts without a rate of the wallets that still count (ADR-0012). */

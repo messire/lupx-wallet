@@ -200,7 +200,11 @@ test('adds an account in the wallet detail; the owner example −150 EUR spills 
 
   // The rate of the USD part is editable: 1.2 USD for 1 EUR → −60 USD.
   const rateInput = rows.nth(1).getByLabel('Курс, USD за 1 EUR');
+  // М20 (К12): 50 EUR at 2.5 = 125 USD, more than the free 100 USD — allowed, with a warning on the row.
+  await rateInput.fill('2.5');
+  await expect(rows.nth(1).locator('.split__over-free')).toContainText(/Больше свободного на 25(\.0+)?\s*USD — счёт уйдёт в минус/);
   await rateInput.fill('1.2');
+  await expect(rows.nth(1).locator('.split__over-free')).toHaveCount(0);
   await expect(rows.nth(1)).toContainText(/−60(\.0+)?\s*USD/);
   await expect(rows.nth(1).getByRole('button', { name: /Вернуть текущий курс/ })).toBeVisible();
   await submitOperation(page, dialog);

@@ -16,6 +16,9 @@
               <span class="split__covered">{{ cover }}</span>
             }
           </div>
+          @if (overFreeText(row); as overFree) {
+            <p class="split__note split__note--warning split__over-free">{{ overFree }}</p>
+          }
           @if (row.kind !== 'operation' && row.accountId; as accountId) {
             @let error = rateErrorText(row);
             <label class="split__rate">

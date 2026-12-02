@@ -280,13 +280,13 @@ export class SpendingFormComponent implements OnInit {
   }
 
   remainingLabel(): string {
-    return `Осталось до цели: ${formatAmount(this.remainingAmount())} ${this.currencyCode()}`.trim();
+    return `Осталось до цели: ${formatAmount(this.remainingAmount(), this.currencyCode())} ${this.currencyCode()}`.trim();
   }
 
   /** «Основная карта — резерв 200.00 USD» for a wallet holding the fund's reserve. */
   walletLabel(wallet: SpendingWalletOption): string {
     return wallet.reserved && isPositiveAmount(wallet.reserved)
-      ? `${wallet.name} — резерв ${formatAmount(wallet.reserved)} ${this.currencyCode()}`.trim()
+      ? `${wallet.name} — резерв ${formatAmount(wallet.reserved, this.currencyCode())} ${this.currencyCode()}`.trim()
       : wallet.name;
   }
 
@@ -324,8 +324,8 @@ export class SpendingFormComponent implements OnInit {
       amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
       positiveAmount: 'Сумма должна быть больше нуля',
       moreThanRemaining: this.isOtherCurrency()
-        ? `В пересчёте сумма больше остатка до цели (${formatAmount(this.remainingAmount())} ${this.currencyCode()})`
-        : `Сумма не может превышать остаток до цели (${formatAmount(this.remainingAmount())} ${this.currencyCode()})`,
+        ? `В пересчёте сумма больше остатка до цели (${formatAmount(this.remainingAmount(), this.currencyCode())} ${this.currencyCode()})`
+        : `Сумма не может превышать остаток до цели (${formatAmount(this.remainingAmount(), this.currencyCode())} ${this.currencyCode()})`,
     });
   }
 
@@ -363,7 +363,7 @@ export class SpendingFormComponent implements OnInit {
       return null;
     }
     const manual = this.manualRate().trim() !== '' && this.form.controls.manualRate.valid;
-    return `В валюте фонда: ${formatAmount(converted)} ${this.currencyCode()} (${manual ? 'по вашему курсу' : 'по текущему курсу, может измениться вместе с ним'})`;
+    return `В валюте фонда: ${formatAmount(converted, this.currencyCode())} ${this.currencyCode()} (${manual ? 'по вашему курсу' : 'по текущему курсу, может измениться вместе с ним'})`;
   }
 
   dateError(): string | null {

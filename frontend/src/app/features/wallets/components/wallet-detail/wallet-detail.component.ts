@@ -237,7 +237,7 @@ export class WalletDetailComponent {
 
   /** Every amount carries its own currency: the wallet in the display currency, an account or an operation in theirs. */
   protected money(value: Money): string {
-    // Padding zeros of a converted sum ("0.00000") are dropped like elsewhere; the value itself is never rounded.
+    // Padding zeros of a converted sum ("0.00000") are dropped; formatMoney rounds it to the currency for display (М19).
     return formatMoney({ ...value, amount: trimFractionZeros(value.amount) }, value.currencyCode ?? this.codeOf(value.currencyId));
   }
 

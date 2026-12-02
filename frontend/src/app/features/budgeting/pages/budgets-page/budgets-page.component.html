@@ -206,7 +206,7 @@
               <ul class="rates-list metadata">
                 @for (rate of exec.appliedRates; track rate.fromCurrencyId + rate.operationDate) {
                   <li>
-                    {{ currencyCode(rate.fromCurrencyId) }} → {{ budgetCurrencyCode() }} на {{ rate.operationDate }}: {{ rate.rate }}
+                    {{ currencyCode(rate.fromCurrencyId) }} → {{ budgetCurrencyCode() }} на {{ rate.operationDate }}: {{ formatRate(rate.rate) }}
                     @if (rate.isFallback) {
                       (курс от {{ rate.rateDate }} — ближайший более ранний)
                     }

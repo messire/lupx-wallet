@@ -1381,7 +1381,7 @@ export class WalletsComponent implements OnInit {
 
   /** An amount with the code of its own currency (each Money carries it), not the wallet's. */
   protected money(value: Money): string {
-    // Padding zeros of a converted sum ("0.00000") are dropped; the value itself is never rounded.
+    // Padding zeros of a converted sum ("0.00000") are dropped; formatMoney rounds it to the currency for display (М19).
     return formatMoney({ ...value, amount: trimFractionZeros(value.amount) }, value.currencyCode ?? this.currencyCode(value.currencyId));
   }
 

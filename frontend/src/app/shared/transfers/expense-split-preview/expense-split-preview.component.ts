@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { catchError, map, of, startWith, switchMap, timer } from 'rxjs';
-import { formatAmount, isPositiveAmount } from '@shared/money/money';
+import { compareAmounts, formatAmount, isPositiveAmount, isValidAmount, subtractAmounts } from '@shared/money/money';
 import { currencyFractionDigits } from '@shared/money/currency-precision';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { OperationsApiService } from '../../../data-access/operations/operations-api.service';
@@ -185,8 +185,10 @@ export class ExpenseSplitPreviewComponent {
     return this.currencies().find((currency) => currency.id === currencyId)?.code ?? '';
   }
 
+  /** An amount for display, rounded to the currency's minor unit (ADR-0012 М19; the parts keep their precision). */
   money(amount: string, currencyId: string): string {
-    return `${formatAmount(amount)} ${this.code(currencyId)}`.trim();
+    const code = this.code(currencyId);
+    return `${formatAmount(amount, code || null)} ${code}`.trim();
   }
 
   formatRate(rate: string): string {
@@ -234,6 +236,22 @@ export class ExpenseSplitPreviewComponent {
 
   amountText(row: SplitPreviewRow): string {
     return row.amount && isPositiveAmount(row.amount) ? `−${this.money(row.amount, row.currencyId)}` : '—';
+  }
+
+  /**
+   * ADR-0012 М20 (К12): a part at a corrected rate may take more than the free funds of its account (balance − fund
+   * reserves, К2) — it is saved, the account's free funds go below zero. The proposal does not carry the free funds of
+   * an account without a rate, so such a row gets no warning.
+   */
+  overFreeText(row: SplitPreviewRow): string | null {
+    if (row.kind !== 'spill' || row.free === null || !isValidAmount(row.amount) || !isValidAmount(row.free)) {
+      return null;
+    }
+    if (compareAmounts(row.amount, row.free) <= 0) {
+      return null;
+    }
+    const excess = this.money(subtractAmounts(row.amount, row.free), row.currencyId);
+    return `Больше свободного на ${excess} — счёт уйдёт в минус или заденет резервы фондов.`;
   }
 
   introText(proposal: ExpenseSplitProposal): string {

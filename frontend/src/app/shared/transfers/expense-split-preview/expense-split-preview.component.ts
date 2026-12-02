@@ -5,13 +5,8 @@ import { compareAmounts, formatAmount, isPositiveAmount, isValidAmount, isZeroAm
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { extractErrorMessage } from '../../../core/http/problem-details';
 import { OperationsApiService } from '../../../data-access/operations/operations-api.service';
-import {
-  ExpenseSplitProposal,
-  ExpenseSplitProposalPart,
-  OperationPartRequest,
-  proposeExpenseSplit,
-} from '../../../data-access/transfers/accounts-contract';
-import { absAmount, formatRate, multiplyByRate } from '../rate-math';
+import { ExpenseSplitProposal, ExpenseSplitProposalPart, OperationPartRequest } from '../../../data-access/operations/operations-api.models';
+import { absAmount, formatRate, multiplyByRate } from '@shared/money/rate-math';
 
 type ProposalState =
   | { status: 'none' }
@@ -125,7 +120,7 @@ export class ExpenseSplitPreviewComponent {
           return of(key).pipe(
             debounceTime(this.debounceMs()),
             switchMap(() =>
-              proposeExpenseSplit(this.operationsApi, { walletId, currencyId, amount }).pipe(
+              this.operationsApi.proposeExpenseSplit({ walletId, currencyId, amount }).pipe(
                 map((proposal): ProposalState => ({ status: 'ready', proposal, key })),
                 catchError((error: unknown) =>
                   of<ProposalState>({ status: 'error', message: extractErrorMessage(error, 'Не удалось рассчитать списание по счетам.') }),

@@ -1,4 +1,3 @@
-import { walletAccounts } from '../../../../data-access/transfers/accounts-contract';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
@@ -161,7 +160,7 @@ export class LoansComponent implements OnInit {
         name: wallet.name,
         currencyId: wallet.currencyId,
         accountingStartDate: wallet.accountingStartDate,
-        accounts: walletAccounts(wallet).map((account) => ({
+        accounts: wallet.accounts.map((account) => ({
           id: account.id,
           currencyId: account.currencyId,
           accountingStartDate: account.accountingStartDate,

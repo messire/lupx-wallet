@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Observable, of, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { OperationsApiService } from '../../../data-access/operations/operations-api.service';
-import { ExpenseSplitProposal, ExpenseSplitRequest, OperationPartRequest } from '../../../data-access/transfers/accounts-contract';
+import { ExpenseSplitProposal, ExpenseSplitRequest, OperationPartRequest } from '../../../data-access/operations/operations-api.models';
 import { ExpenseSplitPreviewComponent } from './expense-split-preview.component';
 
 const EUR = 'c-eur';

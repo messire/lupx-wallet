@@ -7,7 +7,7 @@ namespace LupexWallet.Wallets.Application;
 /// <summary>
 /// POST /wallets/{walletId}/accounts/{accountId}/archive (ADR-0012 М16, К8; ADR-0013 §9). A reserve of an
 /// active fund blocks archiving (as for a wallet, ADR-0010 §4); the last not archived account is not archived
-/// (К10, proposal A). Repeated archiving returns the account unchanged.
+/// (К10 «Б»). Repeated archiving returns the account unchanged.
 /// </summary>
 public sealed record ArchiveAccountCommand(Guid WalletId, Guid AccountId) : IRequest<AccountDto>, ICommand<AccountDto>;
 

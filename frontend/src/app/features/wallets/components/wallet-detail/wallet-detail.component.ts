@@ -281,7 +281,7 @@ export class WalletDetailComponent {
 
   protected operationMeta(operation: Operation): string {
     const parts = [operation.operationDate];
-    if ((operation.parts?.length ?? 0) > 1) {
+    if (operation.parts.length > 1) {
       parts.push(`списано со счетов: ${(operation.parts ?? []).map((part) => this.money({ ...part.amount, amount: part.amount.amount.replace(/^-/, '') })).join(', ')}`);
     }
     if (operation.transferId) {

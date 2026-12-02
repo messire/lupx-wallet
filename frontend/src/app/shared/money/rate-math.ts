@@ -1,8 +1,7 @@
-import { isValidAmount } from '../money/money';
+import { isValidAmount } from './money';
 
-// Exact decimal arithmetic for conversions by an exchange rate (ADR-0005: never through `number`). Kept next to the
-// transfer form, its first user (ADR-0012 §3, М2); funds, planning and debts use it too. Candidate for shared/money
-// once the shared files are open again (docs/PROGRESS.md, «Этап 2», W1 — shared/money is frozen in W1).
+// Exact decimal arithmetic for conversions by an exchange rate (ADR-0005: never through `number`): transfers
+// (ADR-0012 §3, М2), the expense split preview (М7), funds, planning and debts.
 
 interface Scaled {
   units: bigint;

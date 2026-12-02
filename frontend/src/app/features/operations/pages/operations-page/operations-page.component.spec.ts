@@ -37,6 +37,8 @@ const behaviorKinds = [{ id: 'bk-exp', code: 'Expense', name: 'Расход' }];
 const operation1: Operation = {
   id: 'op-1',
   walletId: 'wallet-1',
+  accountId: 'wallet-1',
+  parts: [],
   operationTypeId: 'ot-exp',
   amount: { amount: '12.50', currencyId: 'c-usd' },
   operationDate: '2026-09-10',

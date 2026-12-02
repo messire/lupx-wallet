@@ -120,6 +120,8 @@ describe('OperationFormComponent', () => {
     const operation: Operation = {
       id: 'op-1',
       walletId: 'wallet-1',
+      accountId: 'wallet-1',
+      parts: [],
       operationTypeId: 'type-income',
       amount: { amount: '150.00', currencyId: 'currency-1' },
       operationDate: '2026-09-01',
@@ -157,6 +159,8 @@ describe('OperationFormComponent', () => {
     const operation: Operation = {
       id: 'op-1',
       walletId: 'wallet-1',
+      accountId: 'wallet-1',
+      parts: [],
       operationTypeId: 'type-income',
       amount: { amount: '150.00', currencyId: 'currency-1' },
       operationDate: '2026-09-01',
@@ -192,6 +196,8 @@ describe('OperationFormComponent', () => {
     const adjustment: Operation = {
       id: 'op-adj',
       walletId: 'wallet-1',
+      accountId: 'wallet-1',
+      parts: [],
       operationTypeId: 'type-adjustment',
       amount: { amount: '-40.00', currencyId: 'currency-1' },
       operationDate: '2026-09-01',
@@ -317,6 +323,8 @@ describe('OperationFormComponent', () => {
       fixture.componentRef.setInput('editingOperation', {
         id: 'op-1',
         walletId: 'wallet-1',
+        accountId: 'wallet-1',
+        parts: [],
         operationTypeId: 'type-income',
         amount: { amount: '10', currencyId: 'c' },
         operationDate: '2026-09-01',

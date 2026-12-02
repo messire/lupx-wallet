@@ -106,17 +106,6 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
         return rows.Select(r => new AccountReservation(r.WalletId, r.AccountId, r.CurrencyId, r.Reserved)).ToList();
     }
 
-    public async Task<IReadOnlyList<WalletReservation>> GetReservedByWalletAsync(CancellationToken cancellationToken)
-    {
-        var rows = await ActiveAllocations()
-            .Where(a => a.Amount != 0m)
-            .GroupBy(a => new { a.WalletId, a.CurrencyId })
-            .Select(g => new { g.Key.WalletId, g.Key.CurrencyId, Reserved = g.Sum(a => a.Amount) })
-            .ToListAsync(cancellationToken);
-
-        return rows.Select(r => new WalletReservation(r.WalletId, r.CurrencyId, r.Reserved)).ToList();
-    }
-
     private IQueryable<Fund> WithChildren() =>
         dbContext.Funds
             .Include(f => f.Allocations)

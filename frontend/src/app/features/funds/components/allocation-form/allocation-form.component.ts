@@ -5,10 +5,10 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
 import { amountValidator, compareAmounts, formatAmount, isValidAmount, positiveAmountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
-import { formatRate, multiplyByRate } from '@shared/transfers/rate-math';
+import { formatRate, multiplyByRate } from '@shared/money/rate-math';
 import { ExchangeRatesApiService } from '../../../../data-access/exchange-rates/exchange-rates-api.service';
 import { FundAllocationRequest } from '../../../../data-access/funds/funds-api.models';
-import { ExchangeRatePair, getRatePair } from '../../../../data-access/transfers/accounts-contract';
+import { ExchangeRatePair } from '../../../../data-access/exchange-rates/exchange-rates-api.models';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
@@ -113,7 +113,7 @@ export class AllocationFormComponent implements OnInit {
             return of<RateState>({ status: 'none' });
           }
           const [from, to] = key.split('|');
-          return getRatePair(this.exchangeRatesApi, from, to).pipe(
+          return this.exchangeRatesApi.getRate(from, to).pipe(
             map((pair): RateState => ({ status: 'ready', pair })),
             // 404 — no rate for the pair; any other failure reads the same here: the reserve is still allowed.
             catchError(() => of<RateState>({ status: 'missing' })),

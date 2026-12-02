@@ -720,7 +720,7 @@ export class OperationsComponent implements OnInit {
    * Empty when only the operation's own account was affected.
    */
   partsText(operation: Operation): string {
-    const parts = operation.parts ?? [];
+    const parts = operation.parts;
     if (parts.length < 2) {
       return '';
     }

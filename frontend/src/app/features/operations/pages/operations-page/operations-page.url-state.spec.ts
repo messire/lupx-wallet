@@ -34,6 +34,8 @@ const wallet: Wallet = {
 const operation = (id: string, operationDate: string): Operation => ({
   id,
   walletId: 'wallet-1',
+  accountId: 'wallet-1',
+  parts: [],
   operationTypeId: 'ot-exp',
   amount: { amount: '10.00', currencyId: 'c-usd' },
   operationDate,

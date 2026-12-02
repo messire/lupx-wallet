@@ -15,9 +15,25 @@ const walletUsd1: Wallet = {
   walletTypeId: 'wt-1',
   purposeDescription: null,
   currencyId: 'c-usd',
+  displayCurrencyId: 'c-usd',
   initialBalance: { amount: '0', currencyId: 'c-usd' },
   accountingStartDate: '2026-01-01',
   currentBalance: { amount: '500', currencyId: 'c-usd' },
+  balanceRatesAsOfDate: null,
+  excludedAccountIds: [],
+  accounts: [
+    {
+      id: 'wallet-1',
+      walletId: 'wallet-1',
+      currencyId: 'c-usd',
+      initialBalance: { amount: '0', currencyId: 'c-usd' },
+      currentBalance: { amount: '500', currencyId: 'c-usd' },
+      accountingStartDate: '2026-01-01',
+      hasHistory: true,
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00Z',
+    },
+  ],
   includeInTotal: true,
   isPrimary: true,
   isArchived: false,
@@ -34,6 +50,7 @@ const walletUsd2: Wallet = {
   name: 'Карта USD',
   isPrimary: false,
   accountingStartDate: '2026-02-01',
+  accounts: [{ ...walletUsd1.accounts[0], id: 'wallet-2', walletId: 'wallet-2', accountingStartDate: '2026-02-01' }],
 };
 
 const currencies: Currency[] = [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }];

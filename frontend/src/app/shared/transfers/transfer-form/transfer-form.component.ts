@@ -7,7 +7,7 @@ import { amountValidator, isValidAmount } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { CreateTransferRequest } from '../../../data-access/transfers/transfers-api.models';
-import { ExchangeRatePair, getRatePair } from '../../../data-access/transfers/accounts-contract';
+import { ExchangeRatePair } from '../../../data-access/exchange-rates/exchange-rates-api.models';
 import { ExchangeRatesApiService } from '../../../data-access/exchange-rates/exchange-rates-api.service';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
@@ -15,7 +15,7 @@ import { FieldControlDirective } from '@shared/ui/field/field-control.directive'
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
-import { divideAmounts, formatRate, multiplyByRate } from '../rate-math';
+import { divideAmounts, formatRate, multiplyByRate } from '@shared/money/rate-math';
 
 /** An account of a wallet offered by the transfer form (FE-A ↔ FE-B contract, docs/PROGRESS.md «Этап 2», W1). */
 export interface TransferAccountOption {
@@ -34,18 +34,6 @@ export interface TransferWalletOption {
   id: string;
   name: string;
   accounts: TransferAccountOption[];
-}
-
-/**
- * The single-currency shape of a wallet option used before stage 2 — still accepted so a page that has not moved to
- * accounts keeps working (the wallet is read as one account with the wallet's id, ADR-0013). W1.5: remove.
- */
-export interface LegacyTransferWalletOption {
-  id: string;
-  name: string;
-  currencyId: string;
-  currencyCode: string;
-  accountingStartDate: string;
 }
 
 /** One choice of the target currency: an existing account of the target wallet, or a new one (К7). */
@@ -128,7 +116,7 @@ export class TransferFormComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly exchangeRatesApi = inject(ExchangeRatesApiService);
 
-  readonly wallets = input.required<ReadonlyArray<TransferWalletOption | LegacyTransferWalletOption>>();
+  readonly wallets = input.required<ReadonlyArray<TransferWalletOption>>();
   readonly isSubmitting = input(false);
   readonly errorMessage = input<string | null>(null);
   /** Source wallet selected on open (UI v2: «Перевод» from a wallet); ignored when not in `wallets`. */
@@ -170,20 +158,7 @@ export class TransferFormComponent {
   /** Set while the form itself writes the target amount, so the write is not taken for a user edit. */
   private writingTargetAmount = false;
 
-  /** Wallets in the accounts shape; the legacy single-currency shape is read as one account with the wallet's id. */
-  readonly walletOptions = computed<TransferWalletOption[]>(() =>
-    this.wallets().map((wallet) =>
-      'accounts' in wallet
-        ? wallet
-        : {
-            id: wallet.id,
-            name: wallet.name,
-            accounts: [
-              { id: wallet.id, currencyId: wallet.currencyId, currencyCode: wallet.currencyCode, accountingStartDate: wallet.accountingStartDate, isArchived: false },
-            ],
-          },
-    ),
-  );
+  readonly walletOptions = computed<ReadonlyArray<TransferWalletOption>>(() => this.wallets());
 
   /** Wallets that have an account to transfer from (archived accounts are not offered, К8). */
   readonly sourceWalletOptions = computed(() => this.walletOptions().filter((wallet) => wallet.accounts.some((account) => !account.isArchived)));
@@ -341,7 +316,7 @@ export class TransferFormComponent {
             return of<RateState>({ status: 'none' });
           }
           const [from, to] = pairKey.split('|');
-          return getRatePair(this.exchangeRatesApi, from, to).pipe(
+          return this.exchangeRatesApi.getRate(from, to).pipe(
             map((pair): RateState => ({ status: 'ready', pair })),
             catchError((error: unknown) =>
               of<RateState>(error instanceof HttpErrorResponse && error.status === 404 ? { status: 'missing' } : { status: 'error' }),
@@ -626,20 +601,20 @@ export class TransferFormComponent {
   }
 }
 
-// ---- К10 (docs/PROGRESS.md, CLARIFICATION_NEEDED К10, variant A for now): a currency whose only account in the target
-// wallet is archived. Under A the server records the transfer on that archived account, which stays archived; the
-// form says so. Kept in these two functions so another answer changes only them.
+// ---- К10 (owner's answer «Б», docs/PROGRESS.md; ADR-0012 М18): a currency whose only account in the target wallet is
+// archived. The server records the transfer on that account and returns it from the archive; the form says so. Kept in
+// these functions so another answer changes only them.
 
 function archivedAccountOf(wallet: TransferWalletOption | undefined, currencyId: string): TransferAccountOption | undefined {
   return wallet?.accounts.find((account) => account.isArchived && account.currencyId === currencyId);
 }
 
 function newTargetAccountLabel(currencyCode: string, wallet: TransferWalletOption, currencyId: string): string {
-  return archivedAccountOf(wallet, currencyId) ? `${currencyCode} — счёт в архиве` : `${currencyCode} — новый счёт`;
+  return archivedAccountOf(wallet, currencyId) ? `${currencyCode} — счёт в архиве, вернётся из архива` : `${currencyCode} — новый счёт`;
 }
 
 function newTargetAccountHint(currencyCode: string, wallet: TransferWalletOption | undefined, currencyId: string): string {
   return archivedAccountOf(wallet, currencyId)
-    ? `Счёт ${currencyCode} этого кошелька в архиве — деньги зачислятся на него, счёт останется в архиве`
+    ? `Счёт ${currencyCode} этого кошелька в архиве — он будет возвращён из архива, деньги зачислятся на него`
     : `В кошельке нет счёта ${currencyCode} — он будет создан при переводе`;
 }

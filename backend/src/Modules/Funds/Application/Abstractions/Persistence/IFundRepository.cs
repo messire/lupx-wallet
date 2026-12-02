@@ -33,12 +33,6 @@ public interface IFundRepository
 
     /// <summary>Sum of the allocations of all active funds per account (account currency); accounts without reserves are absent.</summary>
     Task<IReadOnlyList<AccountReservation>> GetReservedByAccountAsync(CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Sum of the allocations of all active funds per wallet and allocation currency; wallets without reserves are
-    /// absent. Kept for the pre-stage-2 port member (one account per migrated wallet — the same result as before).
-    /// </summary>
-    Task<IReadOnlyList<WalletReservation>> GetReservedByWalletAsync(CancellationToken cancellationToken);
 }
 
 public sealed record FundPageResult(IReadOnlyList<Fund> Items, bool HasMore);

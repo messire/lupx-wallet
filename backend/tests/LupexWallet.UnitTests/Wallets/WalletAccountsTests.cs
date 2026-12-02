@@ -175,17 +175,6 @@ public sealed class WalletAccountsTests
     }
 
     [Fact]
-    public void ApplyBalanceDelta_LegacyWalletLevelDelta_GoesToTheAccountOfTheDeltaCurrency()
-    {
-        var (wallet, usd) = WalletWithUsd();
-
-        wallet.ApplyBalanceDelta(new Money(10m, Usd));
-
-        usd.CurrentBalance.Amount.Should().Be(60m);
-        wallet.DomainEvents.OfType<WalletBalanceChanged>().Single().AccountId.Should().Be(usd.Id);
-    }
-
-    [Fact]
     public void RemoveAccount_WithoutHistory_RemovesItAndRaisesAccountRemoved()
     {
         var (wallet, usd) = WalletWithUsd();

@@ -27,7 +27,8 @@ export function activeAccounts(wallet: Wallet): Account[] {
 
 /**
  * What the detail offers for an account: «Удалить» without history, «Архивировать» with it; nothing for an archived
- * account (no un-archiving, К10 proposal A) or for the last active account of the wallet (`account-is-last`, К10 A).
+ * account (no manual un-archiving: a new operation or transfer in its currency returns it from the archive, К10 «Б»,
+ * ADR-0012 М18) or for the last active account of the wallet (`account-is-last`).
  * The server checks the same rules (409); the client only avoids offering an action that is bound to fail.
  */
 export function accountActionFor(wallet: Wallet, account: Account): AccountAction | null {
@@ -60,13 +61,6 @@ export interface WalletTransferOption {
   id: string;
   name: string;
   accounts: WalletTransferAccountOption[];
-  /**
-   * Stage-1 fields of the transfer form, kept only while the form (owned by another W1 call) is migrated to
-   * `accounts`: the display currency and the wallet's accounting start. Remove once the form reads `accounts`.
-   */
-  currencyId: string;
-  currencyCode: string;
-  accountingStartDate: string;
 }
 
 export function toTransferWalletOptions(
@@ -83,9 +77,6 @@ export function toTransferWalletOptions(
       accountingStartDate: account.accountingStartDate,
       isArchived: account.isArchived,
     })),
-    currencyId: wallet.displayCurrencyId,
-    currencyCode: currencyCode(wallet.displayCurrencyId) ?? '',
-    accountingStartDate: wallet.accountingStartDate,
   }));
 }
 

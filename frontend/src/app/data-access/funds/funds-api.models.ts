@@ -4,7 +4,7 @@
 
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
-import { OperationPartRequest } from '../transfers/accounts-contract';
+import { OperationPartRequest } from '../operations/operations-api.models';
 
 export type FundStatus = 'Active' | 'Closed';
 

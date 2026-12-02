@@ -30,7 +30,7 @@ public sealed class StatedBalanceReconciliationHostedServiceTests(ApiTestFixture
         await using var connection = await Fixture.OpenConnectionAsync();
         await connection.ExecuteAsync(
             $"UPDATE operations.operations SET amount = 7, applied_delta_amount = 7 WHERE id = '{correction.Id}'");
-        await connection.ExecuteAsync($"UPDATE wallets.wallets SET current_balance_amount = 1 WHERE id = '{wallet.Id}'");
+        await connection.ExecuteAsync($"UPDATE wallets.accounts SET current_balance_amount = 1 WHERE wallet_id = '{wallet.Id}'");
         return (wallet.Id, correction.Id);
     }
 
@@ -85,7 +85,7 @@ public sealed class StatedBalanceReconciliationHostedServiceTests(ApiTestFixture
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 100m, accountingStartDate: Today.AddDays(-10));
         await using var connection = await Fixture.OpenConnectionAsync();
-        await connection.ExecuteAsync($"UPDATE wallets.wallets SET current_balance_amount = 5 WHERE id = '{wallet.Id}'");
+        await connection.ExecuteAsync($"UPDATE wallets.accounts SET current_balance_amount = 5 WHERE wallet_id = '{wallet.Id}'");
 
         await CreateService().RunPassAsync(CancellationToken.None);
 

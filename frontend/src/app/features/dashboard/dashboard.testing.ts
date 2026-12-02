@@ -112,6 +112,8 @@ export function operationFixture(id: string, overrides: Partial<Operation> = {})
   return {
     id,
     walletId: 'w-1',
+    accountId: 'w-1',
+    parts: [],
     operationTypeId: 'ot-food',
     amount: usd('45.00'),
     operationDate: '2026-11-29',

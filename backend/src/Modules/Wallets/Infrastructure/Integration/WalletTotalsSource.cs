@@ -10,23 +10,6 @@ namespace LupexWallet.Wallets.Infrastructure;
 /// </summary>
 public sealed class WalletTotalsSource(WalletsDbContext dbContext) : IWalletTotalsSource
 {
-    /// <summary>
-    /// Pre-stage-2 contract (kept during W1): one row per wallet with the balance of its compatibility account
-    /// (Wallet.DefaultAccount — for a single-account wallet, that account).
-    /// </summary>
-    public async Task<IReadOnlyList<WalletTotalInfo>> GetAllAsync(CancellationToken cancellationToken)
-    {
-        var wallets = await dbContext.Wallets.AsNoTracking().ToListAsync(cancellationToken);
-
-        return wallets
-            .Select(w =>
-            {
-                var account = w.DefaultAccount;
-                return new WalletTotalInfo(w.Id, account.CurrencyId, account.CurrentBalance.Amount, w.IncludeInTotal, w.IsPrimary);
-            })
-            .ToList();
-    }
-
     public async Task<IReadOnlyList<WalletAccountsTotalInfo>> GetAllWithAccountsAsync(CancellationToken cancellationToken)
     {
         var wallets = await dbContext.Wallets.AsNoTracking().ToListAsync(cancellationToken);

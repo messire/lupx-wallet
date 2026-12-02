@@ -1,54 +1,14 @@
 // Expense split preview helpers (ADR-0012 §2, М7): the server proposes the parts (POST /operations/expense-split),
 // the user may correct the rate of a part taken from another account; the client then sends the parts explicitly.
-// Amounts stay decimal strings (ADR-0005): the only arithmetic here is an exact BigInt multiplication.
+// Amounts stay decimal strings (ADR-0005): the only arithmetic is the exact multiplication of shared/money/rate-math.
 
 import { ExpenseSplitProposal, OperationPartRequest } from '../../data-access/operations/operations-api.models';
 import { isValidAmount } from '@shared/money/money';
-
-/** The amount without its sign ("-55.20" → "55.20"). */
-export function absAmount(amount: string): string {
-  const trimmed = amount.trim();
-  return trimmed.startsWith('-') ? trimmed.slice(1) : trimmed;
-}
+import { absAmount, multiplyByRate } from '@shared/money/rate-math';
 
 function decimals(amount: string): number {
   const dot = amount.indexOf('.');
   return dot < 0 ? 0 : amount.length - dot - 1;
-}
-
-function toScaled(amount: string): { value: bigint; scale: number } {
-  const trimmed = amount.trim();
-  const negative = trimmed.startsWith('-');
-  const unsigned = negative ? trimmed.slice(1) : trimmed;
-  const [integerPart, decimalPart = ''] = unsigned.split('.');
-  const value = BigInt(`${integerPart}${decimalPart}` || '0');
-  return { value: negative ? -value : value, scale: decimalPart.length };
-}
-
-/**
- * Exact `left × right`, rounded half away from zero to `scale` decimal digits. Both arguments must be valid
- * amounts in the contract format. Never goes through `number`.
- */
-export function multiplyAmounts(left: string, right: string, scale: number): string {
-  const a = toScaled(left);
-  const b = toScaled(right);
-  const product = a.value * b.value;
-  const productScale = a.scale + b.scale;
-  let result: bigint;
-  if (productScale <= scale) {
-    result = product * 10n ** BigInt(scale - productScale);
-  } else {
-    const divisor = 10n ** BigInt(productScale - scale);
-    const negative = product < 0n;
-    const magnitude = negative ? -product : product;
-    const rounded = (magnitude + divisor / 2n) / divisor;
-    result = negative ? -rounded : rounded;
-  }
-  const negative = result < 0n;
-  const digits = (negative ? -result : result).toString().padStart(scale + 1, '0');
-  const integerPart = digits.slice(0, digits.length - scale);
-  const decimalPart = digits.slice(digits.length - scale);
-  return `${negative ? '-' : ''}${integerPart}${scale > 0 ? `.${decimalPart}` : ''}`;
 }
 
 /** A rate the user typed: a valid, strictly positive decimal (a comma is accepted as the separator). */
@@ -93,7 +53,7 @@ export function previewRows(proposal: ExpenseSplitProposal, rateOverrides: Reado
     const rate = override ?? part.rate;
     const isManualRate = override !== undefined && override !== part.rate;
     const amount = isManualRate
-      ? multiplyAmounts(part.coveredAmount.amount, rate, Math.max(2, decimals(proposedAmount)))
+      ? (multiplyByRate(part.coveredAmount.amount, rate, Math.max(2, decimals(proposedAmount))) ?? proposedAmount)
       : proposedAmount;
     return {
       accountId: part.accountId,

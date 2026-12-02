@@ -282,7 +282,8 @@ public sealed class AuditApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         // созданный в тесте кошелек всегда становится основным (isFirstWallet), что добавило бы
         // лишнее событие PrimaryWalletChanged/"PrimaryChanged" к отслеживаемому кошельку. Создаем
         // кошелек-затравку первым, чтобы отслеживаемый кошелек ниже НЕ был первым/основным —
-        // тогда его аудит-история состоит ровно из "Created" + N x "Updated".
+        // тогда его аудит-история состоит ровно из "Created" + "AccountAdded" (счёт, созданный вместе с кошельком,
+        // ADR-0012 §1) + N x "Updated".
         await Client.CreateWalletAsync(name: "Затравка (основной)");
         var wallet = await Client.CreateWalletAsync(name: "Кошелек для пагинации");
 
@@ -295,7 +296,7 @@ public sealed class AuditApiTests(ApiTestFixture fixture) : IntegrationTestBase(
 
         var collected = new List<AuditEntryResponse>();
         string? cursor = null;
-        var expectedTotal = 1 + updateCount; // "Created" + N "Updated"
+        var expectedTotal = 2 + updateCount; // "Created" + "AccountAdded" + N "Updated"
 
         do
         {
@@ -313,6 +314,7 @@ public sealed class AuditApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         collected.Should().HaveCount(expectedTotal);
         collected.Select(e => e.Id).Should().OnlyHaveUniqueItems("курсорная пагинация не должна возвращать дубли между страницами");
         collected.Count(e => e.Action == "Created").Should().Be(1);
+        collected.Count(e => e.Action == "AccountAdded").Should().Be(1);
         collected.Count(e => e.Action == "Updated").Should().Be(updateCount);
     }
 
@@ -349,7 +351,7 @@ public sealed class AuditApiTests(ApiTestFixture fixture) : IntegrationTestBase(
 
         var collected = new List<AuditEntryResponse>();
         string? cursor = null;
-        var expectedTotal = 1 + collidingCount; // "Created" (из CreateWalletAsync) + N коллидирующих "Updated"
+        var expectedTotal = 2 + collidingCount; // "Created" + "AccountAdded" (из CreateWalletAsync) + N коллидирующих "Updated"
 
         do
         {
@@ -444,7 +446,7 @@ public sealed class AuditApiTests(ApiTestFixture fixture) : IntegrationTestBase(
             // The state an older format leaves behind: a stale amount and a stale wallet balance.
             await connection.ExecuteAsync(
                 $"UPDATE operations.operations SET amount = 0, applied_delta_amount = 0 WHERE id = '{correction.Id}'");
-            await connection.ExecuteAsync($"UPDATE wallets.wallets SET current_balance_amount = 300 WHERE id = '{wallet.Id}'");
+            await connection.ExecuteAsync($"UPDATE wallets.accounts SET current_balance_amount = 300 WHERE wallet_id = '{wallet.Id}'");
         }
 
         await Fixture.RunCorrectionsReconciliationAsync(wallet.Id);

@@ -198,18 +198,4 @@ public sealed class BalanceOnDateCalculatorsTests
         (await lookup.GetAccountBalanceOnDateAsync(account.Id, Today, CancellationToken.None)).Should().Be(60m);
         (await lookup.GetAccountBalanceOnDateAsync(account.Id, Today.AddDays(-2), CancellationToken.None)).Should().Be(0m);
     }
-
-    [Fact]
-    public async Task Lookup_LegacyWalletMember_ReturnsTheFirstAccount_NullForUnknownWallet()
-    {
-        var first = Account(_walletId, Eur, initialBalance: 5m);
-        var second = Account(_walletId, Usd, initialBalance: 9m);
-        _walletGateway.GetAccountsAsync(_walletId, Arg.Any<CancellationToken>()).Returns(new List<AccountBalanceInfo> { first, second });
-        var unknown = WalletId.New();
-        _walletGateway.GetAccountsAsync(unknown, Arg.Any<CancellationToken>()).Returns(new List<AccountBalanceInfo>());
-        var lookup = new WalletBalanceOnDateLookup(_walletGateway, BalanceCalculator());
-
-        (await lookup.GetBalanceOnDateAsync(_walletId, Today, CancellationToken.None)).Should().Be(5m);
-        (await lookup.GetBalanceOnDateAsync(unknown, Today, CancellationToken.None)).Should().BeNull();
-    }
 }

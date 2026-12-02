@@ -27,14 +27,10 @@ export interface OperationPart {
 export interface Operation {
   id: string;
   walletId: string;
-  /**
-   * The account of the operation currency (account C, ADR-0012 §2); `amount.currencyId` is its currency.
-   * Required in the contract; optional here so a stage-1 response (the deploy window) and stage-1 test fixtures
-   * of other features still type-check — read it as possibly absent.
-   */
-  accountId?: string;
-  /** Spill parts of an expense; empty when only `accountId` is affected. Required in the contract, see `accountId`. */
-  parts?: OperationPart[];
+  /** The account of the operation currency (account C, ADR-0012 §2); `amount.currencyId` is its currency. */
+  accountId: string;
+  /** Spill parts of an expense; empty when only `accountId` is affected. */
+  parts: OperationPart[];
   /** Null only for a correction amount (`isCorrection = true`). */
   operationTypeId: string | null;
   /** For a correction amount: the signed amount calculated by the system. */

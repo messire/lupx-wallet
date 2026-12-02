@@ -19,7 +19,7 @@ public sealed record WalletDisplayBalancePointPageResponse(
 /// Snapshots per account (ADR-0012 М13, ADR-0013 §8) through the API: the cascade touches only the account of the
 /// operation; GET …/balance and …/balance-history with accountId; GET …/display-balance-history (К5) leaves an
 /// account without a rate out of the point; an account removed without history takes its snapshots with it (К8).
-/// Needs the stage 2 Wallets and Operations (accounts, currencyId of an operation) — runs green from W1.5 on.
+/// Needs the stage 2 Wallets and Operations (accounts, currencyId of an operation).
 /// </summary>
 public sealed class AccountSnapshotsApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {

@@ -35,4 +35,18 @@ describe('rate-math', () => {
     expect(absAmount('-12.5')).toBe('12.5');
     expect(absAmount('3')).toBe('3');
   });
+
+  it('multiplyByRate is exact and rounds half away from zero (the expense split preview, М7)', () => {
+    expect(multiplyByRate('50.00', '1.104', 2)).toBe('55.20');
+    expect(multiplyByRate('0.5', '0.05', 2)).toBe('0.03');
+    expect(multiplyByRate('-0.5', '0.05', 2)).toBe('-0.03');
+    expect(multiplyByRate('3', '2', 2)).toBe('6.00');
+    expect(multiplyByRate('0.1', '0.2', 0)).toBe('0');
+    expect(multiplyByRate('12345678901234567890.12', '1.000001', 4)).toBe('12345691246913469124.6879');
+  });
+
+  it('absAmount drops the sign only', () => {
+    expect(absAmount('-55.20')).toBe('55.20');
+    expect(absAmount(' 10 ')).toBe('10');
+  });
 });

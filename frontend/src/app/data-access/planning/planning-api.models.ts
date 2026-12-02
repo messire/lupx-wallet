@@ -1,7 +1,7 @@
 // Mirrors docs/api/openapi.yaml (tag Planning — ADR-0010 §6): PlannedTransaction, Recurrence, PlannedOccurrence
 // and the request schemas. Occurrences are computed by the server from the recurrence rule, not stored.
 
-import { OperationPartRequest } from '../transfers/accounts-contract';
+import { OperationPartRequest } from '../operations/operations-api.models';
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
 

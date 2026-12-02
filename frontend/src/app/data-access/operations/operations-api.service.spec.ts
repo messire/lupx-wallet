@@ -7,6 +7,8 @@ import { OperationsApiService } from './operations-api.service';
 const restored: Operation = {
   id: 'op-1',
   walletId: 'wallet-1',
+  accountId: 'wallet-1',
+  parts: [],
   operationTypeId: 'ot-1',
   amount: { amount: '10.00', currencyId: 'c-usd' },
   operationDate: '2026-09-10',

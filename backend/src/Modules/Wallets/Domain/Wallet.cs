@@ -185,8 +185,8 @@ public sealed class Wallet : AggregateRoot<WalletId>
     public Account GetAccount(AccountId accountId) => FindAccount(accountId) ?? throw new AccountNotFoundException();
 
     /// <summary>
-    /// Compatibility account for the pre-stage-2 wallet-level contract (ADR-0013 §10): the account in the
-    /// display currency if there is one, otherwise the first account. For a migrated or newly created
+    /// The account in the display currency if there is one, otherwise the first account (the deprecated
+    /// wallet-level fields of the contract, ADR-0013 §10, are filled the same way). For a migrated or newly created
     /// single-account wallet it is that account.
     /// </summary>
     public Account DefaultAccount => FindAccountByCurrency(DisplayCurrencyId) ?? Accounts[0];
@@ -288,16 +288,6 @@ public sealed class Wallet : AggregateRoot<WalletId>
         account.ApplyDelta(delta);
         Touch();
         Raise(new WalletBalanceChanged(Id, delta, account.Id));
-    }
-
-    /// <summary>
-    /// Pre-stage-2 wallet-level delta (kept during W1 for consumers not moved to accounts yet): applied to the
-    /// account in the delta currency; no such account → <see cref="WalletCurrencyMismatchException"/>, as before.
-    /// </summary>
-    public void ApplyBalanceDelta(Money delta)
-    {
-        var account = FindAccountByCurrency(delta.CurrencyId) ?? throw new WalletCurrencyMismatchException();
-        ApplyAccountDelta(account.Id, delta);
     }
 
     /// <summary>

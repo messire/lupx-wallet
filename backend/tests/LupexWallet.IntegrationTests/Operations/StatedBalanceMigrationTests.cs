@@ -231,7 +231,7 @@ public sealed class StatedBalanceMigrationTests(ApiTestFixture fixture) : Integr
             await InsertLegacyAsync(connection, IdOf(1), legacy.WalletId, legacy.TypeId, legacy.CurrencyId, d1, null, 500m, 500m, t0);
             // Entered as 350 when the wallet balance was 900: the old formula froze the delta 350 - 900 = -550.
             await InsertLegacyAsync(connection, IdOf(2), legacy.WalletId, legacy.AdjustmentTypeId, legacy.CurrencyId, d2, "Absolute", 350m, -550m, t0.AddHours(1));
-            await ExecAsync(connection, "UPDATE wallets.wallets SET current_balance_amount = -50 WHERE id = @id", ("id", legacy.WalletId));
+            await ExecAsync(connection, "UPDATE wallets.accounts SET current_balance_amount = -50 WHERE wallet_id = @id", ("id", legacy.WalletId));
         }
         finally
         {

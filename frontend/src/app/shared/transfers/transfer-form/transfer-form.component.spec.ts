@@ -3,8 +3,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { dateInputBounds, selectTrigger } from '@shared/testing/form-controls.testing';
 import { ExchangeRatesApiService } from '../../../data-access/exchange-rates/exchange-rates-api.service';
-import { ExchangeRatePair } from '../../../data-access/transfers/accounts-contract';
-import { LegacyTransferWalletOption, TransferFormComponent, TransferWalletOption } from './transfer-form.component';
+import { ExchangeRatePair } from '../../../data-access/exchange-rates/exchange-rates-api.models';
+import { TransferFormComponent, TransferWalletOption } from './transfer-form.component';
 
 const EUR = 'currency-eur';
 const USD = 'currency-usd';
@@ -34,7 +34,7 @@ describe('TransferFormComponent', () => {
     { id: 'wallet-deposit', name: 'Вклад', accounts: [{ id: 'acc-deposit-usd', currencyId: USD, currencyCode: 'USD', accountingStartDate: '2026-01-01', isArchived: false }] },
   ];
 
-  function create(options: TransferWalletOption[] | LegacyTransferWalletOption[] = wallets): void {
+  function create(options: TransferWalletOption[] = wallets): void {
     fixture = TestBed.createComponent(TransferFormComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('wallets', options);
@@ -106,7 +106,7 @@ describe('TransferFormComponent', () => {
     expect(component.isConversion()).toBe(false);
   });
 
-  it('К10 (variant A): a currency whose account in the target wallet is archived is labelled as such', () => {
+  it('К10 «Б»: a currency whose account in the target wallet is archived is labelled as returning from the archive', () => {
     const withGbp: TransferWalletOption[] = [
       ...wallets,
       { id: 'wallet-gbp', name: 'Фунты', accounts: [{ id: 'acc-gbp', currencyId: GBP, currencyCode: 'GBP', accountingStartDate: '2026-01-01', isArchived: false }] },
@@ -114,8 +114,8 @@ describe('TransferFormComponent', () => {
     create(withGbp);
     choose('wallet-gbp', null, 'wallet-cash');
 
-    expect(component.targetCurrencyOptions()[0].label).toBe('GBP — счёт в архиве');
-    expect(component.targetCurrencyHint()).toContain('в архиве');
+    expect(component.targetCurrencyOptions()[0].label).toBe('GBP — счёт в архиве, вернётся из архива');
+    expect(component.targetCurrencyHint()).toContain('будет возвращён из архива');
   });
 
   it('emits the target wallet and currency when the target account does not exist yet (К7)', () => {
@@ -314,25 +314,6 @@ describe('TransferFormComponent', () => {
     expect(component.form.controls.amount.valid).toBe(false);
     component.submit();
     expect(emitted).toEqual([]);
-  });
-
-  it('accepts the single-currency wallet options of a page not moved to accounts yet', () => {
-    const legacy: LegacyTransferWalletOption[] = [
-      { id: 'wallet-1', name: 'Наличные USD', currencyId: USD, currencyCode: 'USD', accountingStartDate: '2026-01-01' },
-      { id: 'wallet-2', name: 'Карта USD', currencyId: USD, currencyCode: 'USD', accountingStartDate: '2026-02-01' },
-    ];
-    create(legacy);
-    const emitted: unknown[] = [];
-    component.save.subscribe((value) => emitted.push(value));
-    choose('wallet-1', null, 'wallet-2');
-    component.form.controls.amount.setValue('10');
-    component.form.controls.transferDate.setValue('2026-09-01');
-
-    component.submit();
-
-    expect(emitted).toEqual([
-      { sourceAccountId: 'wallet-1', targetWalletId: 'wallet-2', targetAccountId: 'wallet-2', amount: '10', targetAmount: null, transferDate: '2026-09-01' },
-    ]);
   });
 
   it('emits cancel', () => {

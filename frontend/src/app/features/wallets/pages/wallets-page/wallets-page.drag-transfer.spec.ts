@@ -13,6 +13,18 @@ const api = environment.apiBaseUrl;
 const usd = (amount: string) => ({ amount, currencyId: 'c-usd' });
 const page = <T>(data: T[]) => ({ data, pagination: { nextCursor: null, hasMore: false } });
 
+const account = (walletId: string, currencyId: string, amount: string): Wallet['accounts'][number] => ({
+  id: walletId,
+  walletId,
+  currencyId,
+  initialBalance: { amount: '0', currencyId },
+  currentBalance: { amount, currencyId },
+  accountingStartDate: '2026-01-01',
+  hasHistory: false,
+  isArchived: false,
+  createdAt: '',
+});
+
 const card: Wallet = {
   id: 'w-1',
   name: 'Карта',
@@ -23,7 +35,7 @@ const card: Wallet = {
   displayCurrencyId: 'c-usd',
   balanceRatesAsOfDate: null,
   excludedAccountIds: [],
-  accounts: [],
+  accounts: [account('w-1', 'c-usd', '100.00')],
   accountingStartDate: '2026-01-01',
   currentBalance: usd('100.00'),
   includeInTotal: true,
@@ -35,8 +47,18 @@ const card: Wallet = {
   createdAt: '',
   updatedAt: '',
 };
-const cash: Wallet = { ...card, id: 'w-2', name: 'Наличные', isPrimary: false, displayOrder: 1 };
-const euro: Wallet = { ...card, id: 'w-3', name: 'Евро', isPrimary: false, displayOrder: 2, currencyId: 'c-eur', displayCurrencyId: 'c-eur', currentBalance: { amount: '10.00', currencyId: 'c-eur' } };
+const cash: Wallet = { ...card, id: 'w-2', name: 'Наличные', isPrimary: false, displayOrder: 1, accounts: [account('w-2', 'c-usd', '100.00')] };
+const euro: Wallet = {
+  ...card,
+  id: 'w-3',
+  name: 'Евро',
+  isPrimary: false,
+  displayOrder: 2,
+  currencyId: 'c-eur',
+  displayCurrencyId: 'c-eur',
+  currentBalance: { amount: '10.00', currencyId: 'c-eur' },
+  accounts: [account('w-3', 'c-eur', '10.00')],
+};
 
 const funds: FreeFunds = {
   actualAmount: usd('200.00'),
@@ -47,6 +69,7 @@ const funds: FreeFunds = {
   rateSource: 'test',
   rates: [],
   excludedWallets: [],
+  excludedAccounts: [],
   wallets: [],
 };
 
@@ -152,14 +175,16 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
     const form = fixture.debugElement.query((el) => el.componentInstance instanceof TransferFormComponent).componentInstance as TransferFormComponent;
     expect(form.form.getRawValue().sourceWalletId).toBe('w-2');
     expect(form.form.getRawValue().targetWalletId).toBe('w-1');
-    // Only same-currency wallets are offered as the target.
-    expect(form.targetWalletOptions().map((wallet) => wallet.id)).toEqual(['w-1']);
+    // Every other wallet is a target, of any currency (ADR-0012 §3: a transfer between currencies goes at a rate).
+    expect(form.targetWalletOptions().map((wallet) => wallet.id)).toEqual(['w-1', 'w-3']);
 
     form.form.controls.amount.setValue('25.50');
     form.submit();
     const post = httpMock.expectOne(`${api}/transfers`);
     expect(post.request.method).toBe('POST');
-    expect(post.request.body).toEqual(expect.objectContaining({ sourceWalletId: 'w-2', targetWalletId: 'w-1', amount: '25.50' }));
+    expect(post.request.body).toEqual(
+      expect.objectContaining({ sourceAccountId: 'w-2', targetWalletId: 'w-1', targetAccountId: 'w-1', amount: '25.50' }),
+    );
     post.flush({});
 
     // Balances and free funds are re-read after the transfer.

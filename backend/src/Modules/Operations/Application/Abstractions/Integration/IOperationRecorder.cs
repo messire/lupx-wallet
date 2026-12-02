@@ -10,15 +10,10 @@ namespace LupexWallet.Operations.Application;
 /// </summary>
 public interface IOperationRecorder
 {
-    Task<RecordedOperation> RecordAsync(
-        WalletId walletId, OperationTypeId operationTypeId, decimal amount, DateOnly operationDate,
-        CancellationToken cancellationToken);
-
     /// <summary>
     /// Stage 2 (ADR-0012 §2, М17; ADR-0013 §3): records an operation in <see cref="OperationRecordRequest.CurrencyId"/>
     /// on the wallet's account of that currency (created when missing, К1); an expense is spilled over the other
     /// accounts exactly as POST /operations does, or by the explicit <see cref="OperationRecordRequest.Parts"/>.
-    /// Replaces the overload above in W1 (Funds, Debts, Planning).
     /// </summary>
     Task<RecordedOperation> RecordAsync(OperationRecordRequest request, CancellationToken cancellationToken);
 }

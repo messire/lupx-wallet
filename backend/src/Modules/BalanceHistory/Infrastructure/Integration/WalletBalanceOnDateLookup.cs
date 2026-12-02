@@ -12,17 +12,6 @@ public sealed class WalletBalanceOnDateLookup(
     IWalletBalanceGateway walletGateway,
     AccountBalanceOnDateCalculator balanceCalculator) : IWalletBalanceOnDateLookup
 {
-    public async Task<decimal?> GetBalanceOnDateAsync(WalletId walletId, DateOnly date, CancellationToken cancellationToken)
-    {
-        var accounts = await walletGateway.GetAccountsAsync(walletId, cancellationToken);
-        if (accounts.Count == 0)
-        {
-            return null;
-        }
-
-        return await balanceCalculator.GetAsync(accounts[0], date, cancellationToken);
-    }
-
     public async Task<decimal?> GetAccountBalanceOnDateAsync(AccountId accountId, DateOnly date, CancellationToken cancellationToken)
     {
         var account = await walletGateway.GetAccountAsync(accountId, cancellationToken);

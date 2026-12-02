@@ -7,7 +7,7 @@ import { PaymentCreateRequest } from '../../../../data-access/debts/debts-api.mo
 import { OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { PaymentWalletOption, paymentAccountHint, paymentAccountingStart, todayIso } from '../../debts.models';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
-import { OperationPartRequest } from '../../../../data-access/transfers/accounts-contract';
+import { OperationPartRequest } from '../../../../data-access/operations/operations-api.models';
 import { ExpenseSplitPreviewComponent } from '@shared/transfers/expense-split-preview/expense-split-preview.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';

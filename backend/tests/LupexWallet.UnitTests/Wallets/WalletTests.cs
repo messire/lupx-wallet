@@ -80,22 +80,22 @@ public sealed class WalletTests
     }
 
     [Fact]
-    public void ApplyBalanceDelta_WithMismatchedCurrency_ThrowsWalletCurrencyMismatchException()
+    public void ApplyAccountDelta_WithMismatchedCurrency_ThrowsAccountCurrencyMismatchException()
     {
         var wallet = CreateWallet(Usd(50m), includeInTotal: true);
 
-        var act = () => wallet.ApplyBalanceDelta(Usd(10m));
+        var act = () => wallet.ApplyAccountDelta(wallet.Accounts[0].Id, Usd(10m));
 
-        act.Should().Throw<WalletCurrencyMismatchException>();
+        act.Should().Throw<AccountCurrencyMismatchException>();
     }
 
     [Fact]
-    public void ApplyBalanceDelta_WithMatchingCurrency_UpdatesCurrentBalanceAndKeepsInitialBalanceUnchanged()
+    public void ApplyAccountDelta_WithMatchingCurrency_UpdatesCurrentBalanceAndKeepsInitialBalanceUnchanged()
     {
         var wallet = CreateWallet(Usd(50m));
         var delta = new Money(20m, wallet.DisplayCurrencyId);
 
-        wallet.ApplyBalanceDelta(delta);
+        wallet.ApplyAccountDelta(wallet.DefaultAccount.Id, delta);
 
         wallet.DefaultAccount.CurrentBalance.Amount.Should().Be(70m);
         wallet.DefaultAccount.InitialBalance.Amount.Should().Be(50m, "InitialBalance не меняется дельтами баланса");

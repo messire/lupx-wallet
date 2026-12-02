@@ -8,7 +8,7 @@ const account = (currencyId: string, isArchived = false): OperationAccountOption
   isArchived,
 });
 
-describe('operation currency helpers (ADR-0012 §1, К1, К10 A)', () => {
+describe('operation currency helpers (ADR-0012 §1, К1, К10 «Б»)', () => {
   it('defaults to the only active account, else the display currency account, else the first active one', () => {
     expect(defaultOperationCurrencyId([account('usd'), account('eur', true)], 'eur')).toBe('usd');
     expect(defaultOperationCurrencyId([account('usd'), account('eur')], 'eur')).toBe('eur');
@@ -21,9 +21,9 @@ describe('operation currency helpers (ADR-0012 §1, К1, К10 A)', () => {
     expect(operationCurrencyNote([account('usd')], 'eur', 'EUR')).toBe('Счёта в EUR в кошельке нет — он будет создан вместе с операцией.');
   });
 
-  it('an archived account: the operation goes to it and it stays archived (К10 A)', () => {
+  it('an archived account: the operation goes to it and returns it from the archive (К10 «Б»)', () => {
     expect(operationCurrencyNote([account('eur', true)], 'eur', 'EUR')).toBe(
-      'Счёт в EUR в архиве — операция будет записана на него, счёт останется архивным.',
+      'Счёт в EUR в архиве — он будет возвращён из архива, операция будет записана на него.',
     );
   });
 

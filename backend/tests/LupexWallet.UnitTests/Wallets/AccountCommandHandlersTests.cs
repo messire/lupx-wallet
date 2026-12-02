@@ -408,17 +408,4 @@ public sealed class AccountCommandHandlersTests
         accounts[1].IsArchived.Should().BeTrue();
         accounts.Should().OnlyContain(a => a.IsWalletArchived);
     }
-
-    [Fact]
-    public async Task Gateway_LegacyGet_SingleAccountWallet_ReturnsThatAccountAsBefore()
-    {
-        var wallet = CreateWallet();
-        var gateway = new WalletBalanceGateway(RepositoryReturning(wallet), _unitOfWork, LookupReturning(true));
-
-        var info = await gateway.GetAsync(wallet.Id, CancellationToken.None);
-
-        info!.CurrencyId.Should().Be(Eur);
-        info.CurrentBalance.Should().Be(new Money(100m, Eur));
-        info.AccountingStartDate.Should().Be(new DateOnly(2026, 1, 1));
-    }
 }

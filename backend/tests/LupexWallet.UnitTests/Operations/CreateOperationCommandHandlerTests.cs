@@ -128,7 +128,6 @@ public sealed class CreateOperationCommandHandlerTests
         dto.CurrencyId.Should().Be(WalletCurrency.Value);
         await _gateway.Received(1).ApplyAccountDeltaAsync(
             AccountOf(walletId), Arg.Is<Money>(m => m.Amount == 40m), Arg.Any<CancellationToken>());
-        await _gateway.DidNotReceive().ApplyDeltaAsync(Arg.Any<WalletId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
         _operationRepository.Received(1).Add(Arg.Any<Operation>());
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }

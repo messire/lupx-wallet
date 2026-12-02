@@ -390,6 +390,8 @@ describe('StatedBalanceFormComponent', () => {
   const correction = (date: string, amount: string, stated: string | null): Operation => ({
     id: 'corr-1',
     walletId: 'wallet-1',
+    accountId: 'wallet-1',
+    parts: [],
     operationTypeId: null,
     amount: { amount, currencyId: 'c-usd' },
     operationDate: date,

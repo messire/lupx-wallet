@@ -76,9 +76,9 @@ export interface SpendingWalletOption {
 }
 
 /**
- * «В кошельке нет счёта USD — он будет создан» for an expense currency the wallet has no account of (К1). К10 (variant A
- * for now, docs/PROGRESS.md): an archived account of that currency takes the expense and stays archived — kept here so
- * another answer changes only this function.
+ * «В кошельке нет счёта USD — он будет создан» for an expense currency the wallet has no account of (К1). К10 «Б»
+ * (ADR-0012 М18): an archived account of that currency takes the expense and is returned from the archive — kept here
+ * so another answer changes only this function.
  */
 export function missingAccountHint(wallet: SpendingWalletOption | undefined, currencyId: string, currencyCode: string): string | null {
   if (!wallet || !currencyId) {
@@ -88,5 +88,5 @@ export function missingAccountHint(wallet: SpendingWalletOption | undefined, cur
   if (!account) {
     return `В кошельке нет счёта ${currencyCode} — он будет создан`;
   }
-  return account.isArchived ? `Счёт ${currencyCode} этого кошелька в архиве — расход запишется на него, счёт останется в архиве` : null;
+  return account.isArchived ? `Счёт ${currencyCode} этого кошелька в архиве — он будет возвращён из архива, расход запишется на него` : null;
 }

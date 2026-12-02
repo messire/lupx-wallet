@@ -1,7 +1,7 @@
 // Mirrors docs/api/openapi.yaml (tags Creditors, Loans — ADR-0010 §3): Creditor, Loan, LoanScheduleItem, Payment and
 // the request schemas. Debts became funds (ADR-0010 В13–В16): see data-access/funds.
 
-import { OperationPartRequest } from '../transfers/accounts-contract';
+import { OperationPartRequest } from '../operations/operations-api.models';
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
 

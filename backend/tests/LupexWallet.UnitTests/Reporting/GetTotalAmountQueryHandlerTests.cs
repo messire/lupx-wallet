@@ -283,7 +283,6 @@ public sealed class GetTotalAmountQueryHandlerTests
         result!.Amount.Should().Be(50m + 20m * 0.8m);
         result.Date.Should().Be(date);
         result.RatesAsOfDate.Should().Be(date.AddDays(-1));
-        await _balanceOnDateLookup.DidNotReceiveWithAnyArgs().GetBalanceOnDateAsync(default, default, default);
     }
 
     [Fact]
@@ -322,7 +321,6 @@ public sealed class GetTotalAmountQueryHandlerTests
         result.ReservedAmount.Should().Be(40m + 10m * 0.5m, "a USD reserve is converted by the USD account rate");
         result.FreeAmount.Should().Be(115m - 45m);
         result.Amount.Should().Be(result.FreeAmount!.Value, "B9: the headline total is the free amount");
-        await _reservations.DidNotReceive().GetReservedByWalletAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -93,12 +93,12 @@ describe('OperationFormComponent — operation currency and expense split (ADR-0
     expect(component.currencyNote()).toBeNull();
   });
 
-  it('says that a missing account is created (К1) and that an archived one is used (К10 A)', () => {
+  it('says that a missing account is created (К1) and that an archived one is used and returned from the archive (К10 «Б»)', () => {
     component.form.controls.walletId.setValue('wallet-1');
     component.form.controls.currencyId.setValue('c-try');
     expect(component.currencyNote()).toContain('Счёта в TRY в кошельке нет');
     component.form.controls.currencyId.setValue('c-gel');
-    expect(component.currencyNote()).toContain('в архиве');
+    expect(component.currencyNote()).toContain('будет возвращён из архива');
   });
 
   it('asks for the split of an expense once (debounced) and shows the parts', async () => {

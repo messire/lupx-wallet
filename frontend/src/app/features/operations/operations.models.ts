@@ -50,14 +50,14 @@ export function defaultOperationCurrencyId(accounts: readonly OperationAccountOp
 /**
  * What happens with the account of the chosen operation currency — a hint under the currency field, `null` when the
  * wallet has an active account in it. No account: it is created with the operation (вопрос 8, К1). An archived
- * account: the operation is written to it and it stays archived (CLARIFICATION К10, variant A — kept here only).
+ * account: the operation is written to it and the account is returned from the archive (К10 «Б», ADR-0012 М18 — kept here only).
  */
 export function operationCurrencyNote(accounts: readonly OperationAccountOption[], currencyId: string, currencyCode: string): string | null {
   const account = accounts.find((candidate) => candidate.currencyId === currencyId);
   if (!account) {
     return `Счёта в ${currencyCode} в кошельке нет — он будет создан вместе с операцией.`;
   }
-  return account.isArchived ? `Счёт в ${currencyCode} в архиве — операция будет записана на него, счёт останется архивным.` : null;
+  return account.isArchived ? `Счёт в ${currencyCode} в архиве — он будет возвращён из архива, операция будет записана на него.` : null;
 }
 
 /** Parses an `OperationKind` from a URL query value (`?kind=`); anything else is `null`. */

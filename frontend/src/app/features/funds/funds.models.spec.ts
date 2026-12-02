@@ -69,7 +69,7 @@ describe('missingAccountHint', () => {
     expect(missingAccountHint(wallet, 'c-usd', 'USD')).toBe('В кошельке нет счёта USD — он будет создан');
   });
 
-  it('К10 (variant A): an archived account takes the expense and stays archived', () => {
-    expect(missingAccountHint(wallet, 'c-gbp', 'GBP')).toContain('в архиве');
+  it('К10 «Б»: an archived account takes the expense and is returned from the archive', () => {
+    expect(missingAccountHint(wallet, 'c-gbp', 'GBP')).toContain('будет возвращён из архива');
   });
 });

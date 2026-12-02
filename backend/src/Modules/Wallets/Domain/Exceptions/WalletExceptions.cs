@@ -4,9 +4,6 @@ public abstract class WalletDomainException(string message) : Exception(message)
 
 public sealed class WalletNameRequiredException() : WalletDomainException("Название кошелька обязательно.");
 
-public sealed class WalletCurrencyMismatchException()
-    : WalletDomainException("В кошельке нет счёта в валюте суммы.");
-
 public sealed class CannotArchivePrimaryWalletException()
     : WalletDomainException("Нельзя архивировать основной кошелек — сначала назначьте другой основным.");
 
@@ -53,7 +50,7 @@ public sealed class AccountCurrencyExistsException()
 public sealed class AccountHasHistoryException()
     : WalletDomainException("Нельзя удалить счёт — по нему есть операции (включая удалённые). Используйте архивирование.");
 
-/// <summary>The last account (delete) or the last not archived account (delete, archive — К10, proposal A).</summary>
+/// <summary>The last account (delete) or the last not archived account (delete, archive; К10 «Б»).</summary>
 public sealed class AccountIsLastException(string message) : WalletDomainException(message)
 {
     public static AccountIsLastException ForDelete() =>

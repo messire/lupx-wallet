@@ -39,6 +39,19 @@ function fund(overrides: Partial<Fund>): Fund {
   };
 }
 
+/** The account of a migrated single-account wallet: its id is the wallet's (ADR-0013 §2). */
+const walletAccount = (walletId: string, currencyId: string) => ({
+  id: walletId,
+  walletId,
+  currencyId,
+  initialBalance: { amount: '0', currencyId },
+  currentBalance: { amount: '0', currencyId },
+  accountingStartDate: '2026-01-01',
+  hasHistory: false,
+  isArchived: false,
+  createdAt: '',
+});
+
 describe('FundsComponent', () => {
   let httpMock: HttpTestingController;
   let restoreDialog: () => void;
@@ -186,9 +199,9 @@ describe('FundsComponent', () => {
     httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
     const component = fixture.componentInstance;
     component.wallets.set([
-      { id: 'w-1', name: 'Карта', currencyId: 'c-rub', isArchived: false, accountingStartDate: '2026-01-01' },
-      { id: 'w-2', name: 'Вклад', currencyId: 'c-usd', isArchived: false, accountingStartDate: '2026-01-01' },
-      { id: 'w-3', name: 'Старый', currencyId: 'c-rub', isArchived: true, accountingStartDate: '2026-01-01' },
+      { id: 'w-1', name: 'Карта', currencyId: 'c-rub', isArchived: false, accountingStartDate: '2026-01-01', accounts: [walletAccount('w-1', 'c-rub')] },
+      { id: 'w-2', name: 'Вклад', currencyId: 'c-usd', isArchived: false, accountingStartDate: '2026-01-01', accounts: [walletAccount('w-2', 'c-usd')] },
+      { id: 'w-3', name: 'Старый', currencyId: 'c-rub', isArchived: true, accountingStartDate: '2026-01-01', accounts: [walletAccount('w-3', 'c-rub')] },
     ] as never);
     component.spendingFund.set(
       fund({

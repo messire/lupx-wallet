@@ -7,14 +7,13 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Money, formatMoney } from '@shared/money/money';
-import { formatRate } from '@shared/transfers/rate-math';
+import { formatRate } from '@shared/money/rate-math';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { CreateTransferRequest, Transfer } from '../../../../data-access/transfers/transfers-api.models';
 import { TransfersApiService } from '../../../../data-access/transfers/transfers-api.service';
-import { walletAccounts } from '../../../../data-access/transfers/accounts-contract';
 import { TransferFormComponent, TransferWalletOption } from '@shared/transfers/transfer-form/transfer-form.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
@@ -140,7 +139,7 @@ export class TransfersComponent implements OnInit {
       .map((wallet) => ({
         id: wallet.id,
         name: wallet.name,
-        accounts: walletAccounts(wallet).map((account) => ({
+        accounts: wallet.accounts.map((account) => ({
           id: account.id,
           currencyId: account.currencyId,
           currencyCode: currencies.get(account.currencyId) ?? '',

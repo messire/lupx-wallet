@@ -11,13 +11,7 @@ namespace LupexWallet.Wallets.Application;
 /// </summary>
 public interface IWalletBalanceGateway
 {
-    Task<WalletBalanceInfo?> GetAsync(WalletId id, CancellationToken cancellationToken);
-
-    /// <summary>Applies a signed delta (positive or negative) to CurrentBalance.</summary>
-    Task ApplyDeltaAsync(WalletId id, Money delta, CancellationToken cancellationToken);
-
-    // ---- Accounts (ADR-0012 §1, ADR-0013 §3). Stage 2 replaces the wallet-level members above;
-    // they are kept until all consumers move to accounts (W1) and then removed. ----
+    // ---- Accounts (ADR-0012 §1, ADR-0013 §3). The wallet-level members of stage 1 are removed. ----
 
     /// <summary>One account, archived included; null if not found.</summary>
     Task<AccountBalanceInfo?> GetAccountAsync(AccountId id, CancellationToken cancellationToken);
@@ -49,11 +43,3 @@ public sealed record AccountBalanceInfo(
     DateOnly AccountingStartDate,
     bool IsArchived,
     bool IsWalletArchived);
-
-public sealed record WalletBalanceInfo(
-    WalletId Id,
-    CurrencyId CurrencyId,
-    Money InitialBalance,
-    Money CurrentBalance,
-    DateOnly AccountingStartDate,
-    bool IsArchived);

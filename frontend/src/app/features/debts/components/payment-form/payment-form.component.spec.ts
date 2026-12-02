@@ -91,7 +91,7 @@ describe('PaymentFormComponent', () => {
 
     component.form.controls.walletId.setValue('w-mix');
     fixture.detectChanges();
-    expect(component.walletHint()).toBe('Счёт RUB этого кошелька в архиве — платёж запишется на него, счёт останется в архиве');
+    expect(component.walletHint()).toBe('Счёт RUB этого кошелька в архиве — он будет возвращён из архива, платёж запишется на него');
     expect(component.minDate()).toBe('2026-05-01');
   });
 

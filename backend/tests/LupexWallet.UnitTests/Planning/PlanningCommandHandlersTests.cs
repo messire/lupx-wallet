@@ -44,8 +44,6 @@ public sealed class PlanningCommandHandlersTests
     {
         var id = WalletId.New();
         var start = accountingStartDate ?? Today.AddYears(-1);
-        _wallets.GetAsync(id, Arg.Any<CancellationToken>()).Returns(new WalletBalanceInfo(
-            id, currencyId, new Money(0m, currencyId), new Money(0m, currencyId), start, false));
         _wallets.GetAccountsAsync(id, Arg.Any<CancellationToken>()).Returns(
         [
             new AccountBalanceInfo(

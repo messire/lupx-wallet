@@ -62,8 +62,8 @@ export function paymentAccountingStart(wallet: PaymentWalletOption, currencyId: 
 }
 
 /**
- * «В кошельке нет счёта USD — он будет создан» (К1, К9). К10 (variant A for now, docs/PROGRESS.md): an archived account of
- * the currency takes the expense and stays archived — kept here so another answer changes only this.
+ * «В кошельке нет счёта USD — он будет создан» (К1, К9). К10 «Б» (ADR-0012 М18): an archived account of the currency
+ * takes the expense and is returned from the archive — kept here so another answer changes only this.
  */
 export function paymentAccountHint(wallet: PaymentWalletOption | undefined, currencyId: string, currencyCode: string): string | null {
   if (!wallet || !wallet.accounts) {
@@ -73,7 +73,7 @@ export function paymentAccountHint(wallet: PaymentWalletOption | undefined, curr
   if (!account) {
     return `В кошельке нет счёта ${currencyCode} — он будет создан при платеже`;
   }
-  return account.isArchived ? `Счёт ${currencyCode} этого кошелька в архиве — платёж запишется на него, счёт останется в архиве` : null;
+  return account.isArchived ? `Счёт ${currencyCode} этого кошелька в архиве — он будет возвращён из архива, платёж запишется на него` : null;
 }
 
 /** Values of the loan create-edit form; `amount` is amountToRepay. */

@@ -36,7 +36,7 @@ const wallet = (accounts: Account[], isArchived = false): Wallet => ({
   updatedAt: '',
 });
 
-describe('wallets view helpers — accounts (ADR-0012 §1, К8, К10 A)', () => {
+describe('wallets view helpers — accounts (ADR-0012 §1, К8, К10 «Б»)', () => {
   const eur = account('acc-eur', 'c-eur', { hasHistory: true });
   const usd = account('acc-usd', 'c-usd', { hasHistory: true });
   const gel = account('acc-gel', 'c-gel');

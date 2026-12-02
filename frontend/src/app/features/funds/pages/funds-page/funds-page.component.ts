@@ -23,8 +23,7 @@ import { ReferenceDataApiService } from '../../../../data-access/reference-data/
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { Money, addAmounts, formatMoney, isZeroAmount, ratioToPercent } from '@shared/money/money';
-import { formatRate } from '@shared/transfers/rate-math';
-import { walletAccounts } from '../../../../data-access/transfers/accounts-contract';
+import { formatRate } from '@shared/money/rate-math';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { appendPage } from '@shared/pagination/cursor-page';
@@ -150,7 +149,7 @@ export class FundsComponent implements OnInit {
         id: wallet.id,
         name: wallet.name,
         accountingStartDate: wallet.accountingStartDate,
-        accounts: walletAccounts(wallet).map((account) => ({
+        accounts: wallet.accounts.map((account) => ({
           id: account.id,
           currencyId: account.currencyId,
           accountingStartDate: account.accountingStartDate,
@@ -192,7 +191,7 @@ export class FundsComponent implements OnInit {
     return this.wallets()
       .filter((wallet) => !wallet.isArchived)
       .flatMap((wallet) =>
-        walletAccounts(wallet)
+        wallet.accounts
           .filter((account) => !account.isArchived)
           .map((account) => ({
             id: account.id,

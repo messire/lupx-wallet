@@ -4,12 +4,13 @@ import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Valida
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
 import { amountValidator, compareAmounts, formatAmount, isPositiveAmount, isValidAmount, positiveAmountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
-import { formatRate, multiplyByRate } from '@shared/transfers/rate-math';
+import { formatRate, multiplyByRate } from '@shared/money/rate-math';
 import { ExpenseSplitPreviewComponent } from '@shared/transfers/expense-split-preview/expense-split-preview.component';
 import { ExchangeRatesApiService } from '../../../../data-access/exchange-rates/exchange-rates-api.service';
 import { FundSpendingRequest } from '../../../../data-access/funds/funds-api.models';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
-import { ExchangeRatePair, OperationPartRequest, getRatePair } from '../../../../data-access/transfers/accounts-contract';
+import { ExchangeRatePair } from '../../../../data-access/exchange-rates/exchange-rates-api.models';
+import { OperationPartRequest } from '../../../../data-access/operations/operations-api.models';
 import { SpendingWalletOption, missingAccountHint } from '../../funds.models';
 import { formatDateText, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { ButtonComponent } from '@shared/ui/button/button.component';
@@ -202,7 +203,7 @@ export class SpendingFormComponent implements OnInit {
             return of<RateState>({ status: 'none' });
           }
           const [from, to] = key.split('|');
-          return getRatePair(this.exchangeRatesApi, from, to).pipe(
+          return this.exchangeRatesApi.getRate(from, to).pipe(
             map((pair): RateState => ({ status: 'ready', pair })),
             catchError(() => of<RateState>({ status: 'missing' })),
             startWith<RateState>({ status: 'loading' }),

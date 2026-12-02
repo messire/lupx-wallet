@@ -6,11 +6,6 @@ namespace LupexWallet.Operations.Infrastructure;
 
 public sealed class OperationRecorder(ISender sender) : IOperationRecorder
 {
-    public Task<RecordedOperation> RecordAsync(
-        WalletId walletId, OperationTypeId operationTypeId, decimal amount, DateOnly operationDate,
-        CancellationToken cancellationToken) =>
-        RecordAsync(new OperationRecordRequest(walletId, operationTypeId, CurrencyId: null, amount, operationDate, Parts: null), cancellationToken);
-
     /// <summary>
     /// Runs the regular CreateOperation use case (ADR-0012 §2, М17, К9): the account of the currency (created when
     /// missing), the spill computed or the explicit parts validated exactly as POST /operations.

@@ -143,8 +143,8 @@ export function accountingStartIn(wallet: PlanWalletOption, currencyId: string):
 }
 
 /**
- * «В кошельке нет счёта USD — он будет создан при исполнении» (К1). К10 (variant A for now, docs/PROGRESS.md): an
- * archived account of the currency takes the operation and stays archived — kept here so another answer changes only this.
+ * «В кошельке нет счёта USD — он будет создан при исполнении» (К1). К10 «Б» (ADR-0012 М18): an archived account of the
+ * currency takes the operation and is returned from the archive — kept here so another answer changes only this.
  */
 export function planAccountHint(wallet: PlanWalletOption | undefined, currencyId: string, currencyCode: string): string | null {
   if (!wallet || !wallet.accounts) {
@@ -154,7 +154,7 @@ export function planAccountHint(wallet: PlanWalletOption | undefined, currencyId
   if (!account) {
     return `В кошельке нет счёта ${currencyCode} — он будет создан при исполнении`;
   }
-  return account.isArchived ? `Счёт ${currencyCode} этого кошелька в архиве — операция запишется на него, счёт останется в архиве` : null;
+  return account.isArchived ? `Счёт ${currencyCode} этого кошелька в архиве — он будет возвращён из архива, операция запишется на него` : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

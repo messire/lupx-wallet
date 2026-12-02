@@ -1,5 +1,5 @@
 import { ExpenseSplitProposal } from '../../data-access/operations/operations-api.models';
-import { absAmount, explicitParts, multiplyAmounts, needsSplit, parseRateInput, previewRows } from './expense-split';
+import { explicitParts, needsSplit, parseRateInput, previewRows } from './expense-split';
 
 const money = (amount: string, currencyId: string) => ({ amount, currencyId });
 
@@ -20,20 +20,6 @@ function proposal(overrides: Partial<ExpenseSplitProposal> = {}): ExpenseSplitPr
 }
 
 describe('expense split helpers (ADR-0012 §2)', () => {
-  it('absAmount drops the sign only', () => {
-    expect(absAmount('-55.20')).toBe('55.20');
-    expect(absAmount(' 10 ')).toBe('10');
-  });
-
-  it('multiplyAmounts is exact and rounds half away from zero', () => {
-    expect(multiplyAmounts('50.00', '1.104', 2)).toBe('55.20');
-    expect(multiplyAmounts('0.5', '0.05', 2)).toBe('0.03');
-    expect(multiplyAmounts('-0.5', '0.05', 2)).toBe('-0.03');
-    expect(multiplyAmounts('3', '2', 2)).toBe('6.00');
-    expect(multiplyAmounts('0.1', '0.2', 0)).toBe('0');
-    expect(multiplyAmounts('12345678901234567890.12', '1.000001', 4)).toBe('12345691246913469124.6879');
-  });
-
   it('parseRateInput accepts a positive decimal with a dot or a comma', () => {
     expect(parseRateInput(' 1,2 ')).toBe('1.2');
     expect(parseRateInput('0.98')).toBe('0.98');

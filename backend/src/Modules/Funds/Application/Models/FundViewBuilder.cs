@@ -101,6 +101,9 @@ public sealed class FundViewBuilder(IFundRepository repository, IWalletTotalsSou
                     s.OperationId.Value,
                     (fact?.WalletId ?? s.WalletId).Value,
                     fact?.Amount ?? s.Amount,
+                    // The operation may have moved to a wallet of another currency (then isCounted = false): its amount
+                    // is shown in its own currency, not labelled with the fund currency.
+                    (fact?.CurrencyId ?? fund.CurrencyId).Value,
                     fact?.OperationDate ?? s.SpendingDate,
                     facts.IsCounted(s.OperationId, fund.CurrencyId)));
             })

@@ -172,7 +172,7 @@ public static class FundsEndpointsExtensions
             .Select(a => new FundAllocationResponse(a.WalletId, Money(a.Amount, dto.CurrencyId), Money(a.DeficitAmount, dto.CurrencyId)))
             .ToList(),
         dto.Spendings
-            .Select(x => new FundSpendingResponse(x.OperationId, x.WalletId, Money(x.Amount, dto.CurrencyId), x.SpendingDate, x.IsCounted))
+            .Select(x => new FundSpendingResponse(x.OperationId, x.WalletId, Money(x.Amount, x.CurrencyId), x.SpendingDate, x.IsCounted))
             .ToList(),
         dto.CreatedAt,
         dto.UpdatedAt,

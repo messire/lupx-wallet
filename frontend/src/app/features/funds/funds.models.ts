@@ -11,7 +11,8 @@ export interface FundSaveError {
 /**
  * Readable messages for the loan link checks of POST/PATCH /funds (api-design.md, «Фонды»):
  * 400 — the linked loan does not exist or its currency differs from the fund currency;
- * 409 — a new link to a cancelled loan. Other errors keep the server's own text.
+ * 409 — a new link to a cancelled loan (recognized by the server's `detail`; other 409s — a concurrent change, a
+ * closed fund — keep the server's own text, as do all other errors).
  * A fund links only to a loan since ADR-0010 В13 (debts are funds themselves).
  */
 export function fundSaveErrorMessage(error: unknown, request: FundWriteRequest): FundSaveError {
@@ -19,7 +20,7 @@ export function fundSaveErrorMessage(error: unknown, request: FundWriteRequest):
   if (!request.linkedLoanId || !(error instanceof HttpErrorResponse)) {
     return { message: fallback, reloadLinks: false };
   }
-  if (error.status === 409) {
+  if (error.status === 409 && fallback.toLowerCase().includes('отменённым кредитом')) {
     return {
       message: 'Выбранный кредит уже отменён — связать с ним фонд нельзя. Выберите другой кредит или уберите связь.',
       reloadLinks: true,
@@ -43,18 +44,23 @@ export function fundSaveErrorMessage(error: unknown, request: FundWriteRequest):
   return { message: fallback, reloadLinks: false };
 }
 
-/** An expense against the goal stops being counted when its operation was soft-deleted (FundSpending.isCounted). */
+/**
+ * An expense against the fund stops being counted (FundSpending.isCounted = false) when its operation was
+ * soft-deleted, is no longer an expense or is no longer in the fund currency — the contract does not say which,
+ * so the label stays neutral and the reasons are given in a hint (SPENDING_NOT_COUNTED_HINT).
+ */
 export function spendingStateLabel(spending: FundSpending): string {
-  return spending.isCounted ? 'Учтён' : 'Операция удалена — не учитывается';
+  return spending.isCounted ? 'Учтён' : 'Не учитывается';
 }
+
+export const SPENDING_NOT_COUNTED_HINT =
+  'Не учитывается: операция удалена, больше не расход или перенесена на кошелёк другой валюты';
 
 /** A wallet an expense against the fund can be paid from: the fund currency, not archived. */
 export interface SpendingWalletOption {
   id: string;
   name: string;
   accountingStartDate: string;
-}
-
-export function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  /** The fund's reserve on this wallet («0» when there is none). */
+  reserved?: string;
 }

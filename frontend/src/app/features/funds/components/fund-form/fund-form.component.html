@@ -31,7 +31,7 @@
     </div>
   </app-field>
 
-  <app-field label="Кредитор" hint="Необязательно. Кому вы должны, если фонд — это долг" [error]="creditorError()">
+  <app-field label="Кредитор" hint="Необязательно. Кому должны, свободный текст — не связан со справочником «Кредиторы»" [error]="creditorError()">
     <input appFieldControl type="text" formControlName="creditorName" maxlength="200" placeholder="Например, «Иван»" />
   </app-field>
 

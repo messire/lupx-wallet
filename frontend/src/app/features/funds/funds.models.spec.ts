@@ -30,6 +30,11 @@ describe('fundSaveErrorMessage', () => {
     expect(result.reloadLinks).toBe(true);
   });
 
+  it('keeps the server text for another 409 even with a loan link (a concurrent change, a closed fund)', () => {
+    const result = fundSaveErrorMessage(problem(409, 'Фонд изменён параллельно — повторите запрос.'), { ...base, linkedLoanId: 'l-1' });
+    expect(result).toEqual({ message: 'Фонд изменён параллельно — повторите запрос.', reloadLinks: false });
+  });
+
   it('keeps the server text for errors unrelated to the link', () => {
     const result = fundSaveErrorMessage(problem(400, 'Название фонда обязательно.'), base);
     expect(result).toEqual({ message: 'Название фонда обязательно.', reloadLinks: false });
@@ -37,9 +42,9 @@ describe('fundSaveErrorMessage', () => {
 });
 
 describe('spendingStateLabel', () => {
-  it('labels an expense whose operation was deleted as not counted', () => {
+  it('labels an expense that is not counted neutrally (deleted, no longer an expense or another currency)', () => {
     const spending = { isCounted: false } as FundSpending;
-    expect(spendingStateLabel(spending)).toBe('Операция удалена — не учитывается');
+    expect(spendingStateLabel(spending)).toBe('Не учитывается');
     expect(spendingStateLabel({ ...spending, isCounted: true })).toBe('Учтён');
   });
 });

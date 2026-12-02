@@ -32,11 +32,12 @@ const OBLIGATIONS_TABS: SectionTab[] = [
 
 /**
  * Debts became funds (ADR-0010 В13–В16): a migrated fund keeps the id of its debt, so an old link
- * `/debts?debtId=…` or `/obligations/debts?debtId=…` opens that fund on «Фонды» (`?fundId=…`).
+ * `/debts?debtId=…` or `/obligations/debts?debtId=…` opens that fund on «Фонды» (`?fundId=…&from=debt`).
+ * A debt merged into an existing fund kept the fund's id, so `from=debt` lets «Фонды» explain a not-found id.
  */
 const redirectDebtsToFunds: RedirectFunction = ({ queryParams }) => {
   const debtId = queryParams['debtId'];
-  return debtId ? `/funds?fundId=${encodeURIComponent(String(debtId))}` : '/funds';
+  return debtId ? `/funds?fundId=${encodeURIComponent(String(debtId))}&from=debt` : '/funds';
 };
 
 const ANALYTICS_TABS: SectionTab[] = [

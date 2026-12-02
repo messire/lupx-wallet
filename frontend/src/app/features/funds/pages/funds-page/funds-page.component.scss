@@ -148,3 +148,18 @@
     border-radius: 4px;
   }
 }
+
+// Fund detail actions: on a phone the secondary ones (history, edit, release) move to «···» (the row actions list).
+.detail-more {
+  display: none;
+}
+
+@media (max-width: 599px) {
+  .detail-secondary {
+    display: none;
+  }
+
+  .detail-more {
+    display: inline-flex;
+  }
+}

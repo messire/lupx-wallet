@@ -55,8 +55,10 @@ export class FundsApiService {
 
   /**
    * An expense against the fund's goal: creates a regular expense operation from a wallet in the fund currency and
-   * releases the fund's reserve on that wallet (not more than its allocation). 409 for a closed fund, 400 for another
-   * currency, an amount ≤ 0 or more than `remaining`.
+   * releases the fund's reserve on that wallet (not more than its allocation). 400 (`fund-validation-error`): a missing
+   * field, an amount ≤ 0, an unknown wallet or operation type, an inactive or non-expense type, a date outside
+   * [wallet accounting start .. today]. 409 (`fund-conflict`): a closed fund, nothing left of the goal, an amount
+   * more than `remaining` (in `detail`), a wallet currency other than the fund currency (api-design.md, «Фонды»).
    */
   recordSpending(id: string, request: FundSpendingRequest): Observable<Fund> {
     return this.http.post<Fund>(`${this.baseUrl}/${id}/spendings`, request);

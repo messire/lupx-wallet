@@ -281,7 +281,7 @@ CREATE TABLE audit.audit_entries (
     id                    uuid        PRIMARY KEY,
     entity_type           varchar(64) NOT NULL,   -- 'Wallet' | 'Operation' | 'Transfer' | 'BalanceSnapshot' | 'ExchangeRateQuote' | 'WalletType' | 'OperationType' | 'Currency'
     entity_id             uuid        NOT NULL,
-    action                 varchar(32) NOT NULL,   -- 'Created' | 'Updated' | 'Deleted' | 'Restored' | 'Archived' | 'Deactivated' | 'SnapshotCreated' | 'SnapshotUpdated' | 'SnapshotDeleted' | 'RatesUpdated' | 'RateUpdateFailed' | 'HistoryLoaded' | ...
+    action                 varchar(32) NOT NULL,   -- 'Created' | 'Updated' | 'Deleted' | 'Restored' | 'Archived' | 'Deactivated' | 'SnapshotCreated' | 'SnapshotUpdated' | 'SnapshotDeleted' | 'RatesUpdated' | 'RateUpdateFailed' | 'HistoryLoaded' | 'Closed' | 'Reserved' | 'Released' | 'SpendingRecorded' (Fund) | 'Cancelled' | 'PaymentRecorded' (Loan) | ...
     occurred_at             timestamptz NOT NULL DEFAULT now(),
     actor_kind               varchar(16) NOT NULL CHECK (actor_kind IN ('User', 'System')),
     actor_system_process     varchar(128),

@@ -71,21 +71,25 @@
               }
             }
             <p class="fund-card__amount money">
-              <span class="metadata">Осталось </span>
-              <strong>{{ money(fund.remaining) }}</strong>
-              <span class="metadata"> из {{ money(fund.targetAmount) }}</span>
+              <span class="metadata">Отложено </span>
+              <strong>{{ money(fund.reserved) }}</strong>
+              <span class="metadata"> · ещё отложить {{ money(fund.toReserve) }}</span>
             </p>
             <div class="fund-card__progress">
               <span class="meter" [class.meter--done]="isGoalReached(fund)" aria-hidden="true">
                 <span class="meter__fill" [style.width.%]="progressValue(fund)"></span>
               </span>
-              <span class="money">{{ percent(fund) }}%</span>
+              <span class="money">покрыто {{ percent(fund) }}%</span>
             </div>
             <dl class="detail-list detail-list--compact">
-              <dt>Потрачено</dt>
-              <dd class="money">{{ money(fund.spent) }}</dd>
-              <dt>Зарезервировано</dt>
-              <dd class="money">{{ money(fund.reserved) }}</dd>
+              <dt>Цель</dt>
+              <dd class="money">{{ money(fund.targetAmount) }}</dd>
+              @if (hasSpent(fund)) {
+                <dt>Потрачено</dt>
+                <dd class="money">{{ money(fund.spent) }}</dd>
+                <dt>Осталось до цели</dt>
+                <dd class="money">{{ money(fund.remaining) }}</dd>
+              }
               <dt>Дефицит обеспечения</dt>
               <dd class="money">
                 @if (hasDeficit(fund.deficit)) {
@@ -99,7 +103,10 @@
               @if (canSpend(fund)) {
                 <app-button variant="secondary" [ariaLabel]="'Расход в счёт фонда: ' + fund.name" (click)="chooseDetailAction('spend', fund)">Расход</app-button>
               }
-              @if (fund.status === 'Active') {
+              @if (loanPaymentTarget(fund); as pay) {
+                <a class="text-link fund-card__link" [routerLink]="pay.path" [queryParams]="pay.query">Внести платёж по кредиту</a>
+              }
+              @if (canReserve(fund)) {
                 <app-button variant="secondary" [ariaLabel]="'Зарезервировать в фонде: ' + fund.name" (click)="chooseDetailAction('reserve', fund)">Зарезервировать</app-button>
               }
               <app-button variant="ghost" [iconOnly]="true" [ariaLabel]="'Действия с фондом: ' + fund.name" (click)="openRowActions(fund)">···</app-button>
@@ -108,8 +115,9 @@
         }
       </ul>
       <p class="metadata fund-note">
-        Осталось — цель минус учтённые расходы в счёт фонда. Процент — доля цели, покрытая расходами и резервом. «Достигнут» — расходы покрыли цель;
-        фонд остаётся активным, пока его не закроют. Дефицит обеспечения — отдельная величина: он появляется, если после расходов в кошельке осталось
+        Отложено — резерв фонда в кошельках, ещё отложить — сколько не хватает до цели с учётом расходов. «Покрыто» — доля цели, покрытая расходами
+        и резервом. Осталось до цели — цель минус учтённые расходы в счёт фонда. «Достигнут» — расходы покрыли цель; фонд остаётся активным, пока его
+        не закроют. У фонда, связанного с кредитом, расход записывается платежом по кредиту — платёж сам снимает резерв фонда. Дефицит обеспечения — отдельная величина: он появляется, если после расходов в кошельке осталось
         меньше денег, чем зарезервировано. Суммы фондов в разных валютах не складываются.
       </p>
       @if (hasMore()) {
@@ -194,13 +202,18 @@
     @if (rowActionsFund(); as fund) {
       <div class="row-actions-list">
         @if (fund.status === 'Active') {
-          <app-button variant="primary" [fullWidth]="true" (click)="chooseRowAction('reserve', fund)">Зарезервировать</app-button>
+          @if (canReserve(fund)) {
+            <app-button variant="primary" [fullWidth]="true" (click)="chooseRowAction('reserve', fund)">Зарезервировать</app-button>
+          }
           @if (fund.allocations.length > 0) {
             <app-button variant="secondary" [fullWidth]="true" (click)="chooseRowAction('release', fund)">Снять резерв</app-button>
           }
         }
         @if (canSpend(fund)) {
           <app-button variant="secondary" [fullWidth]="true" (click)="chooseRowAction('spend', fund)">Расход в счёт фонда</app-button>
+        }
+        @if (loanPaymentTarget(fund); as pay) {
+          <a class="row-actions-list__link" [routerLink]="pay.path" [queryParams]="pay.query" (click)="closeRowActions()">Внести платёж по кредиту</a>
         }
         <app-button variant="secondary" [fullWidth]="true" (click)="chooseRowAction('details', fund)">Резервы и расходы</app-button>
         @if (fund.status === 'Active') {
@@ -227,8 +240,8 @@
   >
     @if (allocationState(); as state) {
       <p class="metadata">
-        Фонд «{{ state.fund.name }}»: зарезервировано {{ money(state.fund.reserved) }}, осталось {{ money(state.fund.remaining) }} из
-        {{ money(state.fund.targetAmount) }}.
+        Фонд «{{ state.fund.name }}»: отложено {{ money(state.fund.reserved) }}, ещё отложить {{ money(state.fund.toReserve) }} (цель
+        {{ money(state.fund.targetAmount) }}).
       </p>
       <app-allocation-form
         [mode]="state.mode"
@@ -266,7 +279,7 @@
         <span class="meter" [class.meter--done]="isGoalReached(fund)" aria-hidden="true">
           <span class="meter__fill" [style.width.%]="progressValue(fund)"></span>
         </span>
-        <span class="money">{{ percent(fund) }}%</span>
+        <span class="money">покрыто {{ percent(fund) }}%</span>
       </div>
       <dl class="detail-list">
         <dt>Статус</dt>
@@ -290,9 +303,9 @@
         <dd class="money">{{ money(fund.targetAmount) }}</dd>
         <dt>Потрачено</dt>
         <dd class="money">{{ money(fund.spent) }}</dd>
-        <dt>Осталось</dt>
+        <dt>Осталось до цели</dt>
         <dd class="money">{{ money(fund.remaining) }}</dd>
-        <dt>Зарезервировано</dt>
+        <dt>Отложено (резерв)</dt>
         <dd class="money">{{ money(fund.reserved) }}</dd>
         <dt>Ещё отложить</dt>
         <dd class="money">{{ money(fund.toReserve) }}</dd>
@@ -360,7 +373,7 @@
                   <td class="cell-main date-col">{{ formatDate(spending.spendingDate) }}</td>
                   <td data-label="Кошелёк">{{ walletName(spending.walletId) }}</td>
                   <td class="amount-col money" data-label="Сумма">{{ money(spending.amount) }}</td>
-                  <td class="actions">
+                  <td class="actions" [attr.title]="spending.isCounted ? null : spendingNotCountedHint">
                     <app-badge [tone]="spending.isCounted ? 'success' : 'neutral'">{{ spendingStateLabel(spending) }}</app-badge>
                   </td>
                 </tr>
@@ -370,24 +383,35 @@
         </div>
         <p class="metadata">
           Расход в счёт фонда — обычная операция расхода. Изменить его можно только через «Операции»: удаление операции снимает расход с учёта и
-          возвращает резерв, восстановление учитывает его снова.
+          возвращает резерв, восстановление учитывает его снова. «Не учитывается» — операция удалена, больше не расход или перенесена на кошелёк
+          другой валюты.
         </p>
+      }
+      @if (fund.status === 'Active' && !canReserve(fund)) {
+        <p class="metadata">Цель покрыта расходами и резервом — откладывать больше не нужно.</p>
       }
       <p class="metadata">Связь с кредитом не резервирует деньги сама — резерв создаётся только командой «Зарезервировать».</p>
     }
     <div dialogActions>
       @if (detailsFund(); as fund) {
-        <a class="text-link" [routerLink]="['/settings/audit']" [queryParams]="{ entityType: 'Fund', entityId: fund.id }">История изменений</a>
+        <!-- On a phone the secondary actions move to «···» (the fund's action list, as on the card). -->
+        <a class="text-link detail-secondary" [routerLink]="['/settings/audit']" [queryParams]="{ entityType: 'Fund', entityId: fund.id }">История изменений</a>
         @if (fund.status === 'Active') {
-          <app-button variant="secondary" (click)="chooseDetailAction('edit', fund)">Изменить</app-button>
+          <app-button class="detail-secondary" variant="secondary" (click)="chooseDetailAction('edit', fund)">Изменить</app-button>
           @if (fund.allocations.length > 0) {
-            <app-button variant="secondary" (click)="chooseDetailAction('release', fund)">Снять резерв</app-button>
+            <app-button class="detail-secondary" variant="secondary" (click)="chooseDetailAction('release', fund)">Снять резерв</app-button>
           }
           @if (canSpend(fund)) {
             <app-button variant="secondary" (click)="chooseDetailAction('spend', fund)">Расход в счёт фонда</app-button>
           }
-          <app-button variant="primary" (click)="chooseDetailAction('reserve', fund)">Зарезервировать</app-button>
+          @if (loanPaymentTarget(fund); as pay) {
+            <a class="text-link" [routerLink]="pay.path" [queryParams]="pay.query">Внести платёж по кредиту</a>
+          }
+          @if (canReserve(fund)) {
+            <app-button variant="primary" (click)="chooseDetailAction('reserve', fund)">Зарезервировать</app-button>
+          }
         }
+        <app-button class="detail-more" variant="ghost" [iconOnly]="true" [ariaLabel]="'Действия с фондом: ' + fund.name" (click)="openMoreFromDetail(fund)">···</app-button>
       }
       <app-button variant="ghost" (click)="closeDetails()">Закрыть</app-button>
     </div>

@@ -467,11 +467,11 @@
                     <span class="row__title">{{ fund.name }}</span>
                     <span class="row__meta">{{ fund.text }}</span>
                   </span>
-                  <span class="row__amount">{{ fund.percent }}%</span>
+                  <span class="row__amount">покрыто {{ fund.percent }}%</span>
                 </div>
                 <app-dashboard-progress
                   [width]="fund.width"
-                  [valueText]="fund.percent + '% цели: ' + fund.text"
+                  [valueText]="'покрыто ' + fund.percent + '% цели: ' + fund.text"
                   [label]="'Прогресс фонда ' + fund.name"
                 />
                 @if (fund.isReached) {

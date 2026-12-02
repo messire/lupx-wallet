@@ -37,7 +37,8 @@ public sealed class FundsOperationDeletedHandler(ISender sender)
 
 /// <summary>
 /// The spending or loan payment expense was restored: it releases the reserve again, like a new spending/payment
-/// of the recorded amount from the operation's current wallet. A no-op for other operations.
+/// from the operation's current wallet — for a fund spending, of the operation's current amount (review of stage 1:
+/// an edited operation releases what `spent` counts, not the amount recorded at linking). A no-op for other operations.
 /// Review v0.4.0, R3: the release is not more than what the fund (or the loan) still needed before the restore
 /// (its target/amount minus the other counted spendings/payments), and nothing is released for a closed fund, a
 /// cancelled loan or a target already covered — a restore never takes a reserve there is nothing left to pay on.
@@ -60,9 +61,14 @@ public sealed class FundsOperationRestoredHandler(
 
             var spending = fund.FindSpending(e.OperationId)!;
             var otherIds = fund.Spendings.Where(s => s.OperationId != e.OperationId).Select(s => s.OperationId).ToList();
-            var facts = await factsReader.ReadAsync(otherIds, cancellationToken);
+            var facts = await factsReader.ReadAsync([.. otherIds, e.OperationId], cancellationToken);
             var remainingWithout = fund.Remaining(facts.CountedTotal(otherIds, fund.CurrencyId));
-            await ReleaseAsync(fund.Id.Value, null, e, spending.Amount, remainingWithout, cancellationToken);
+            // The release follows the operation as it is now (it may have been edited after linking), the same amount
+            // that `spent` counts; the amount recorded at linking only if the operation's facts are unavailable.
+            var currentAmount = facts.Find(e.OperationId) is null
+                ? spending.Amount
+                : facts.CountedAmount(e.OperationId, fund.CurrencyId);
+            await ReleaseAsync(fund.Id.Value, null, e, currentAmount, remainingWithout, cancellationToken);
             return;
         }
 

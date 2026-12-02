@@ -38,7 +38,7 @@ test('creates a fund, records an expense against it: «Осталось» decrea
   const stamp = Date.now();
   const walletName = `E2E фонд кошелёк ${stamp}`;
   const fundName = `E2E фонд ${stamp}`;
-  const typeName = 'E2E расход фонда';
+  const typeName = 'E2E трата фонда';
 
   const walletId = await createWallet(page, { name: walletName, initialBalance: '1000' });
   expect(walletId, 'the wallet id is needed to check its reservation').not.toBe('');
@@ -82,7 +82,8 @@ test('creates a fund, records an expense against it: «Осталось» decrea
     await card.getByRole('button', { name: `Расход в счёт фонда: ${fundName}` }).click();
     const spending = page.getByRole('dialog', { name: 'Расход в счёт фонда' });
     await expect(spending).toBeVisible();
-    await chooseOption(spending, 'walletId', walletName);
+    // The wallet holding the fund's reserve is preselected; its option shows the reserve.
+    await expect(spending.locator('app-select[formcontrolname="walletId"]').getByRole('combobox')).toHaveText(new RegExp(`${walletName} — резерв 200([.,]00)? EUR`));
     await chooseOption(spending, 'operationTypeId', typeName);
     await expect(spending.locator('input[formcontrolname="amount"]')).toHaveValue('');
     await spending.locator('input[formcontrolname="amount"]').fill('150');
@@ -96,8 +97,8 @@ test('creates a fund, records an expense against it: «Осталось» decrea
     await expect(spending).toBeHidden();
     await expect(page.getByText('Расход учтён')).toBeVisible();
 
-    // The card shows what is left: 500 − 150 = 350.
-    await expect(card).toContainText(/Осталось\s*350[.,]00/);
+    // The card shows what is left of the goal: 500 − 150 = 350.
+    await expect(card).toContainText(/Осталось до цели\s*350([.,]00)?\s*EUR/);
 
     // The server agrees: spent 150, remaining 350, the reserve on the wallet released from 200 to 50.
     const { body: fund } = await apiRequest<FundDto>(page, 'GET', `/funds/${fundId}`);

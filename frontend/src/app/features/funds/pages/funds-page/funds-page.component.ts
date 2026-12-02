@@ -26,7 +26,7 @@ import { appendPage } from '@shared/pagination/cursor-page';
 import { AllocationFormComponent, AllocationWalletOption } from '../../components/allocation-form/allocation-form.component';
 import { FundFormComponent, FundLinkOption } from '../../components/fund-form/fund-form.component';
 import { SpendingFormComponent } from '../../components/spending-form/spending-form.component';
-import { SpendingWalletOption, fundSaveErrorMessage, spendingStateLabel } from '../../funds.models';
+import { SPENDING_NOT_COUNTED_HINT, SpendingWalletOption, fundSaveErrorMessage, spendingStateLabel } from '../../funds.models';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
@@ -43,7 +43,8 @@ type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' 
 
 /**
  * Funds (#7, ADR-0010 §4, В13–В16, #13): a fund is a goal or a debt — money reserved from wallets for it and spent
- * against it. Cards show target, spent, what is left (target − spent), reserve, progress, «Достигнут» and the
+ * against it. Cards show what is reserved and what is still to reserve, the coverage percent ((spent + reserved) /
+ * target), spent and what is left of the goal (target − spent) once something was spent, «Достигнут» and the
  * reserve-coverage deficit («дефицит обеспечения резерва», В7); create/edit/close/delete with an optional free-text
  * creditor, start date and loan link (В9); reserve/release per wallet of the fund currency showing the wallet's free
  * funds; «Расход в счёт фонда» (a regular expense that releases the reserve on its wallet) with the history of
@@ -123,17 +124,25 @@ export class FundsComponent implements OnInit {
       .map((loan) => ({ value: loan.id, label: loan.name }));
   });
 
-  /** Non-archived wallets in the currency of the fund the expense is recorded for. */
+  /** Non-archived wallets in the currency of the fund the expense is recorded for, with the fund's reserve on each. */
   readonly spendingWallets = computed<SpendingWalletOption[]>(() => {
     const fund = this.spendingFund();
-    return fund
-      ? this.wallets()
-          .filter((wallet) => !wallet.isArchived && wallet.currencyId === fund.currencyId)
-          .map((wallet) => ({ id: wallet.id, name: wallet.name, accountingStartDate: wallet.accountingStartDate }))
-      : [];
+    if (!fund) {
+      return [];
+    }
+    const reserved = new Map(fund.allocations.map((allocation) => [allocation.walletId, allocation.amount.amount]));
+    return this.wallets()
+      .filter((wallet) => !wallet.isArchived && wallet.currencyId === fund.currencyId)
+      .map((wallet) => ({
+        id: wallet.id,
+        name: wallet.name,
+        accountingStartDate: wallet.accountingStartDate,
+        reserved: reserved.get(wallet.id) ?? '0',
+      }));
   });
 
   protected readonly spendingStateLabel = spendingStateLabel;
+  protected readonly spendingNotCountedHint = SPENDING_NOT_COUNTED_HINT;
   protected readonly formatDate = formatDateText;
 
   readonly allocationWallets = computed<AllocationWalletOption[]>(() => {
@@ -175,12 +184,20 @@ export class FundsComponent implements OnInit {
     this.loadFunds();
     this.loadReservations();
     // Cross-link `?fundId=` (the audit, an old `/debts?debtId=` link — a migrated fund keeps the debt's id) opens the
-    // fund detail, also for a fund outside the first page.
-    const fundId = this.route.snapshot.queryParamMap.get('fundId');
+    // fund detail, also for a fund outside the first page. A debt merged into an existing fund kept the fund's id, so
+    // an old debt link (`from=debt`) may not find it — the message then points to the list instead of «deleted».
+    const query = this.route.snapshot.queryParamMap;
+    const fundId = query.get('fundId');
     if (fundId) {
+      const fromDebt = query.get('from') === 'debt';
       this.fundsService.get(fundId).subscribe({
         next: (fund) => this.detailsFund.set(fund),
-        error: (error: unknown) => this.actionError.set(extractErrorMessage(error, 'Фонд не найден — возможно, он удалён.')),
+        error: (error: unknown) =>
+          this.actionError.set(
+            fromDebt && error instanceof HttpErrorResponse && error.status === 404
+              ? 'Долг перенесён в фонды — найдите его в списке фондов по названию.'
+              : extractErrorMessage(error, 'Фонд не найден — возможно, он удалён.'),
+          ),
       });
     }
   }
@@ -188,7 +205,7 @@ export class FundsComponent implements OnInit {
   closeDetails(): void {
     this.detailsFund.set(null);
     if (this.route.snapshot.queryParamMap.has('fundId')) {
-      void this.router.navigate([], { relativeTo: this.route, queryParams: { fundId: null }, queryParamsHandling: 'merge', replaceUrl: true });
+      void this.router.navigate([], { relativeTo: this.route, queryParams: { fundId: null, from: null }, queryParamsHandling: 'merge', replaceUrl: true });
     }
   }
 
@@ -197,6 +214,12 @@ export class FundsComponent implements OnInit {
     this.closeDetails();
     this.nextRowAction = { action, fund };
     this.onRowActionsClosed();
+  }
+
+  /** «···» of the fund detail on a phone: the detail closes and the fund's action list opens (secondary actions). */
+  openMoreFromDetail(fund: Fund): void {
+    this.closeDetails();
+    this.rowActionsFund.set(fund);
   }
 
   selectTab(id: string): void {
@@ -423,9 +446,30 @@ export class FundsComponent implements OnInit {
     return fund.isReached;
   }
 
-  /** An expense against the goal is possible for an active fund with something left (amount ≤ remaining). */
+  /**
+   * An expense against the fund is possible for an active fund with something left (amount ≤ remaining). Not offered
+   * for a fund linked to a loan: such an expense would not pay the loan — a loan payment releases the fund's reserve
+   * itself (В9), so the fund offers «Внести платёж по кредиту» instead (loanPaymentTarget). The server does not forbid it.
+   */
   canSpend(fund: Fund): boolean {
-    return fund.status === 'Active' && !isZeroAmount(fund.remaining.amount);
+    return fund.status === 'Active' && !fund.linkedLoanId && !isZeroAmount(fund.remaining.amount);
+  }
+
+  /** «Внести платёж по кредиту» of an active fund linked to a loan: the loan's payment form on «Кредиты». */
+  loanPaymentTarget(fund: Fund): { path: string; query: Record<string, string> } | null {
+    return fund.status === 'Active' && fund.linkedLoanId
+      ? { path: '/obligations/loans', query: { loanId: fund.linkedLoanId, action: 'pay' } }
+      : null;
+  }
+
+  /** Reserving more is offered while the goal is not covered by expenses and reserve (toReserve > 0). */
+  canReserve(fund: Fund): boolean {
+    return fund.status === 'Active' && !isZeroAmount(fund.toReserve.amount);
+  }
+
+  /** «Потрачено» and «Осталось до цели» are shown on the card only once something was spent against the fund. */
+  hasSpent(fund: Fund): boolean {
+    return !isZeroAmount(fund.spent.amount);
   }
 
   /** A fund with reserve history or expenses against the goal can only be closed. */

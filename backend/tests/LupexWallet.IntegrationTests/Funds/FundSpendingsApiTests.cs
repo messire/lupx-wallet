@@ -129,6 +129,70 @@ public sealed class FundSpendingsApiTests(ApiTestFixture fixture) : IntegrationT
     }
 
     [Fact]
+    public async Task Restore_OfAnEditedSpending_ReleasesTheOperationsCurrentAmount_NotTheRecordedOne()
+    {
+        // Review of stage 1: spending 150 edited to 100, deleted and restored — the restore releases 100 (what `spent`
+        // counts), not the 150 recorded at linking.
+        var (wallet, expenseTypeId) = await ArrangeAsync(balance: 1000m);
+        var fund = await Client.CreateFundAsync(wallet.CurrencyId, 500m);
+        await Client.ReserveFundAsync(fund.Id, wallet.Id, 300m);
+        var afterSpending = await (await Client.SpendAsync(fund.Id, wallet.Id, expenseTypeId, 150m)).ReadAsync<FundResponse>();
+        afterSpending.Allocations.Single().Amount.Value().Should().Be(150m);
+        var operationId = afterSpending.Spendings.Single().OperationId;
+
+        (await Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
+        {
+            WalletId = wallet.Id,
+            OperationTypeId = expenseTypeId,
+            Amount = 100m,
+            OperationDate = FundsTestHelpers.Today,
+            AdjustmentMode = (string?)null,
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var afterEdit = await Client.GetFundAsync(fund.Id);
+        afterEdit.Spent.Value().Should().Be(100m, "spent follows the operation as it is now");
+        var reservedAfterEdit = afterEdit.Allocations.Single().Amount.Value();
+
+        (await Client.DeleteAsync($"/api/v1/operations/{operationId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var afterDelete = await Client.GetFundAsync(fund.Id);
+        var reservedAfterDelete = afterDelete.Allocations.Single().Amount.Value();
+
+        (await Client.PostAsync($"/api/v1/operations/{operationId}/restore", null)).EnsureSuccessStatusCode();
+        var afterRestore = await Client.GetFundAsync(fund.Id);
+        afterRestore.Spent.Value().Should().Be(100m);
+        afterRestore.Allocations.Single().Amount.Value()
+            .Should().Be(reservedAfterDelete - 100m, "the restore releases the operation's current amount (100), not the recorded 150");
+        reservedAfterEdit.Should().Be(150m, "editing the operation does not move the reserve by itself");
+    }
+
+    [Fact]
+    public async Task Spending_MovedToWalletOfAnotherCurrency_IsNotCounted_AndShownInTheOperationsCurrency()
+    {
+        var (wallet, expenseTypeId) = await ArrangeAsync(balance: 1000m);
+        var otherCurrency = await Client.CreateCurrencyAsync("ZSQ", "Другая");
+        var otherWallet = await Client.CreateWalletAsync(initialBalanceAmount: 1000m, currencyId: otherCurrency.Id, name: "Другой");
+        var fund = await Client.CreateFundAsync(wallet.CurrencyId, 500m);
+        var created = await (await Client.SpendAsync(fund.Id, wallet.Id, expenseTypeId, 120m)).ReadAsync<FundResponse>();
+        var operationId = created.Spendings.Single().OperationId;
+        created.Spendings.Single().Amount.CurrencyId.Should().Be(wallet.CurrencyId);
+
+        (await Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
+        {
+            WalletId = otherWallet.Id,
+            OperationTypeId = expenseTypeId,
+            Amount = 120m,
+            OperationDate = FundsTestHelpers.Today,
+            AdjustmentMode = (string?)null,
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var moved = await Client.GetFundAsync(fund.Id);
+        var spending = moved.Spendings.Single();
+        spending.IsCounted.Should().BeFalse("the operation is no longer in the fund currency");
+        spending.WalletId.Should().Be(otherWallet.Id);
+        spending.Amount.CurrencyId.Should().Be(otherCurrency.Id, "the amount is labelled with the operation's currency, not the fund's");
+        moved.Spent.Value().Should().Be(0m);
+    }
+
+    [Fact]
     public async Task Spending_FromWalletWithoutReserve_IsAllowed()
     {
         var (wallet, expenseTypeId) = await ArrangeAsync();

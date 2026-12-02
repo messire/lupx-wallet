@@ -7,7 +7,7 @@
   <app-field label="Кошелёк" [required]="true" [error]="walletError()" [hint]="walletHint()">
     <app-select formControlName="walletId" placeholder="— выберите кошелёк —" emptyText="Нет подходящих кошельков">
       @for (wallet of wallets(); track wallet.id) {
-        <app-select-option [value]="wallet.id" [label]="wallet.name" />
+        <app-select-option [value]="wallet.id" [label]="walletLabel(wallet)" />
       }
     </app-select>
   </app-field>

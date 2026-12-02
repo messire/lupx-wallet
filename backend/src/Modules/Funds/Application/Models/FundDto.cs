@@ -35,10 +35,11 @@ public sealed record FundAllocationDto(Guid WalletId, decimal Amount, decimal De
 
 /// <summary>
 /// A spending towards the target. Wallet, amount and date are taken from the operation as it is now (it may have
-/// been edited); the values recorded at linking are used only if the operation is gone. IsCounted — the operation
-/// is not deleted, is still an expense and is in the fund currency.
+/// been edited); the values recorded at linking are used only if the operation is gone. CurrencyId — the operation's
+/// currency (the fund currency if the operation is gone). IsCounted — the operation is not deleted, is still an
+/// expense and is in the fund currency.
 /// </summary>
-public sealed record FundSpendingDto(Guid OperationId, Guid WalletId, decimal Amount, DateOnly SpendingDate, bool IsCounted);
+public sealed record FundSpendingDto(Guid OperationId, Guid WalletId, decimal Amount, Guid CurrencyId, DateOnly SpendingDate, bool IsCounted);
 
 public sealed record FundPageDto(IReadOnlyList<FundDto> Data, string? NextCursor, bool HasMore);
 

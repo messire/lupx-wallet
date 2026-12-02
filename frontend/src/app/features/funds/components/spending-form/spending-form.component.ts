@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
-import { amountValidator, compareAmounts, formatAmount, isValidAmount, positiveAmountValidator } from '@shared/money/money';
+import { amountValidator, compareAmounts, formatAmount, isPositiveAmount, isValidAmount, positiveAmountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { FundSpendingRequest } from '../../../../data-access/funds/funds-api.models';
 import { OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
-import { SpendingWalletOption, todayIso } from '../../funds.models';
+import { SpendingWalletOption } from '../../funds.models';
+import { formatDateText, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
@@ -46,7 +47,7 @@ export class SpendingFormComponent implements OnInit {
   readonly cancel = output<void>();
 
   private readonly walletId = signal('');
-  readonly maxDate = todayIso();
+  readonly maxDate = todayIsoDate();
   readonly minDate = computed(() => this.wallets().find((wallet) => wallet.id === this.walletId())?.accountingStartDate ?? null);
 
   private readonly notMoreThanRemaining: ValidatorFn = (control): ValidationErrors | null => {
@@ -73,7 +74,7 @@ export class SpendingFormComponent implements OnInit {
     walletId: ['', Validators.required],
     operationTypeId: ['', Validators.required],
     amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
-    spendingDate: [todayIso(), Validators.required],
+    spendingDate: [todayIsoDate(), Validators.required],
   });
 
   constructor() {
@@ -100,8 +101,13 @@ export class SpendingFormComponent implements OnInit {
 
   ngOnInit(): void {
     const wallets = this.wallets();
-    if (wallets.length === 1) {
-      this.form.controls.walletId.setValue(wallets[0].id);
+    // The only wallet, or the wallet holding the fund's reserve (the largest one if the reserve is on several).
+    const withReserve = wallets
+      .filter((wallet) => wallet.reserved && isPositiveAmount(wallet.reserved))
+      .sort((a, b) => compareAmounts(b.reserved!, a.reserved!));
+    const preselected = wallets.length === 1 ? wallets[0] : withReserve[0];
+    if (preselected) {
+      this.form.controls.walletId.setValue(preselected.id);
     }
     const types = this.operationTypes();
     if (types.length === 1) {
@@ -122,7 +128,14 @@ export class SpendingFormComponent implements OnInit {
   }
 
   remainingLabel(): string {
-    return `Осталось: ${formatAmount(this.remainingAmount())} ${this.currencyCode()}`.trim();
+    return `Осталось до цели: ${formatAmount(this.remainingAmount())} ${this.currencyCode()}`.trim();
+  }
+
+  /** «Основная карта — резерв 200.00 USD» for a wallet holding the fund's reserve. */
+  walletLabel(wallet: SpendingWalletOption): string {
+    return wallet.reserved && isPositiveAmount(wallet.reserved)
+      ? `${wallet.name} — резерв ${formatAmount(wallet.reserved)} ${this.currencyCode()}`.trim()
+      : wallet.name;
   }
 
   walletError(): string | null {
@@ -132,7 +145,7 @@ export class SpendingFormComponent implements OnInit {
   walletHint(): string | null {
     return this.wallets().length === 0
       ? `Нет кошельков в валюте ${this.currencyCode()} — создайте кошелёк в этой валюте`
-      : 'Резерв фонда на этом кошельке уменьшится на сумму расхода. Без резерва расход просто уменьшит остаток';
+      : 'Резерв фонда на этом кошельке уменьшится на сумму расхода. Без резерва расход просто уменьшит остаток до цели';
   }
 
   typeError(): string | null {
@@ -150,15 +163,15 @@ export class SpendingFormComponent implements OnInit {
       required: 'Укажите сумму',
       amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
       positiveAmount: 'Сумма должна быть больше нуля',
-      moreThanRemaining: `Сумма не может превышать остаток (${formatAmount(this.remainingAmount())} ${this.currencyCode()})`,
+      moreThanRemaining: `Сумма не может превышать остаток до цели (${formatAmount(this.remainingAmount())} ${this.currencyCode()})`,
     });
   }
 
   dateError(): string | null {
     return fieldError(this.form.controls.spendingDate, {
       required: 'Укажите дату',
-      tooEarly: `Дата не может быть раньше ${this.minDate()} — начала учёта кошелька`,
-      tooLate: `Дата не может быть позже ${this.maxDate}`,
+      tooEarly: `Дата не может быть раньше ${formatDateText(this.minDate() ?? '')} — начала учёта кошелька`,
+      tooLate: `Дата не может быть позже ${formatDateText(this.maxDate)}`,
     });
   }
 }

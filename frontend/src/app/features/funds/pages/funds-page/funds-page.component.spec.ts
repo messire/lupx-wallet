@@ -63,7 +63,7 @@ describe('FundsComponent', () => {
     restoreDialog();
   });
 
-  it('shows target, spent, the server «Осталось», reserve, server progress and the coverage deficit', () => {
+  it('shows reserve and what is still to reserve, «покрыто N%», spent and the server «Осталось до цели», and the coverage deficit', () => {
     const fixture = setup();
     // remaining differs from target − spent on purpose: the card must show the server value, not compute it.
     httpMock
@@ -75,14 +75,16 @@ describe('FundsComponent', () => {
     const current = component.funds()[0];
     expect(component.isGoalReached(current)).toBe(false);
     const text: string = fixture.nativeElement.querySelector('.fund-card').textContent;
-    expect(text).toContain('Осталось');
+    expect(text).toContain('Отложено');
+    expect(text).toContain('ещё отложить');
+    expect(text).toContain('749.50');
+    expect(text).toContain('Осталось до цели');
     expect(text).toContain('777');
     expect(text).not.toContain('900');
     expect(text).toContain('Потрачено');
-    expect(text).toContain('Зарезервировано');
     expect(text).not.toContain('Достигнут');
     expect(text).toContain('Дефицит обеспечения');
-    expect(text).toContain('35%');
+    expect(text.replace(/\s+/g, ' ')).toContain('покрыто 35%');
     expect(fixture.nativeElement.querySelector('[aria-label="Расход в счёт фонда: Отпуск"]')).not.toBeNull();
   });
 
@@ -132,7 +134,64 @@ describe('FundsComponent', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].classList.contains('is-deleted')).toBe(false);
     expect(rows[1].classList.contains('is-deleted')).toBe(true);
-    expect(rows[1].textContent).toContain('Операция удалена — не учитывается');
+    expect(rows[1].textContent).toContain('Не учитывается');
+    expect(rows[1].querySelector('td[title]')?.getAttribute('title')).toContain('операция удалена, больше не расход или перенесена');
+  });
+
+  it('hides spent and «Осталось до цели» on the card until something was spent', () => {
+    const fixture = setup();
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([fund({})]));
+    fixture.detectChanges();
+    const text: string = fixture.nativeElement.querySelector('.fund-card').textContent;
+    expect(text).not.toContain('Потрачено');
+    expect(text).not.toContain('Осталось до цели');
+    expect(text).toContain('Отложено');
+  });
+
+  it('offers «Внести платёж по кредиту» instead of «Расход» for a fund linked to a loan', () => {
+    const fixture = setup();
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([fund({ linkedLoanId: 'l-1' })]));
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    const current = component.funds()[0];
+    expect(component.canSpend(current)).toBe(false);
+    expect(component.loanPaymentTarget(current)).toEqual({ path: '/obligations/loans', query: { loanId: 'l-1', action: 'pay' } });
+    const card: HTMLElement = fixture.nativeElement.querySelector('.fund-card');
+    expect(card.querySelector('[aria-label="Расход в счёт фонда: Отпуск"]')).toBeNull();
+    const link = [...card.querySelectorAll('a')].find((a) => a.textContent?.includes('Внести платёж по кредиту'));
+    expect(link?.getAttribute('href')).toBe('/obligations/loans?loanId=l-1&action=pay');
+    expect(component.loanPaymentTarget(fund({ linkedLoanId: 'l-1', status: 'Closed' }))).toBeNull();
+  });
+
+  it('hides «Зарезервировать» when the goal is covered (toReserve = 0)', () => {
+    const fixture = setup();
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([fund({ reserved: money('1000.00'), toReserve: money('0'), progress: '1' })]));
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    expect(component.canReserve(component.funds()[0])).toBe(false);
+    expect(fixture.nativeElement.querySelector('[aria-label="Зарезервировать в фонде: Отпуск"]')).toBeNull();
+  });
+
+  it('explains a not-found fund opened from an old debt link (the debt was merged into another fund)', () => {
+    const fixture = setup({ fundId: 'd-1', from: 'debt' });
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
+    httpMock.expectOne(`${api}/funds/d-1`).flush({ status: 404, detail: 'Фонд не найден.' }, { status: 404, statusText: 'Not Found' });
+    expect(fixture.componentInstance.actionError()).toBe('Долг перенесён в фонды — найдите его в списке фондов по названию.');
+  });
+
+  it('passes the fund reserve per wallet to the expense form', () => {
+    const fixture = setup();
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
+    const component = fixture.componentInstance;
+    component.wallets.set([
+      { id: 'w-1', name: 'Карта', currencyId: 'c-rub', isArchived: false, accountingStartDate: '2026-01-01' },
+      { id: 'w-2', name: 'Вклад', currencyId: 'c-rub', isArchived: false, accountingStartDate: '2026-01-01' },
+    ] as never);
+    component.spendingFund.set(fund({ allocations: [{ walletId: 'w-2', amount: money('200.00'), deficit: money('0') }] }));
+    expect(component.spendingWallets().map((wallet) => [wallet.id, wallet.reserved])).toEqual([
+      ['w-1', '0'],
+      ['w-2', '200.00'],
+    ]);
   });
 
   it('records an expense against the fund and reloads funds, reserves and wallets', () => {

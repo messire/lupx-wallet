@@ -77,6 +77,25 @@ export function formatAmount(amount: string): string {
   return decimalPart !== undefined ? `${sign}${withSeparators}.${decimalPart}` : `${sign}${withSeparators}`;
 }
 
+/**
+ * Drops the trailing zeros of the fraction beyond `minFractionDigits` ("0.00000" → "0.00", "12.500" → "12.50",
+ * "1.234500" → "1.2345"). Lossless — a value is never rounded, only its padding zeros go (ADR-0005); the server sends
+ * converted sums with the scale of the computation.
+ */
+export function trimFractionZeros(amount: string, minFractionDigits = 2): string {
+  const trimmed = amount.trim();
+  const dot = trimmed.indexOf('.');
+  if (dot < 0 || !isValidAmount(trimmed)) {
+    return amount;
+  }
+  let end = trimmed.length;
+  const minEnd = dot + 1 + minFractionDigits;
+  while (end > minEnd && trimmed[end - 1] === '0') {
+    end--;
+  }
+  return trimmed.slice(0, end === dot + 1 ? dot : end);
+}
+
 /** Formats a whole {@link Money}: amount + optional currency code. */
 export function formatMoney(money: Money, currencyCode?: string): string {
   const formatted = formatAmount(money.amount);

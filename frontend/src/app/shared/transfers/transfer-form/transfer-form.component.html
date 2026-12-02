@@ -66,7 +66,15 @@
         <p class="metadata rate-line__text" aria-live="polite">{{ text }}</p>
       }
       @if (canUseCurrentRate()) {
-        <app-button variant="ghost" type="button" (click)="useCurrentRate()">По курсу</app-button>
+        <button
+          type="button"
+          class="rate-line__reset"
+          aria-label="По курсу: подставить сумму зачисления по текущему курсу"
+          [disabled]="isSubmitting()"
+          (click)="useCurrentRate()"
+        >
+          По курсу
+        </button>
       }
     </div>
   }

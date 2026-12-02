@@ -75,6 +75,15 @@ describe('AllocationFormComponent', () => {
     expect(component.conversionText()).toBe('Курса USD → EUR пока нет — резерв войдёт в фонд, когда курс появится');
   });
 
+  it('says the reserve is converted later when the rate could not be loaded (N2)', () => {
+    getRate.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })));
+    create();
+    component.form.controls.accountId.setValue('acc-usd');
+    fixture.detectChanges();
+
+    expect(component.conversionText()).toBe('Не удалось загрузить курс — резерв в валюте фонда посчитается позже');
+  });
+
   it('does not reserve more than the free funds of the account, in its currency', () => {
     create();
     component.form.setValue({ accountId: 'acc-usd', amount: '100.01' });

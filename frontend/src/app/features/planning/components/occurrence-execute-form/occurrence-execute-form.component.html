@@ -33,7 +33,9 @@
       [currencies]="currencies()"
       [accounts]="walletAccounts()"
       [disabled]="isSubmitting()"
+      [showErrors]="submitAttempted()"
       (partsChange)="onPartsChange($event)"
+      (validChange)="onSplitValidChange($event)"
     />
   }
 

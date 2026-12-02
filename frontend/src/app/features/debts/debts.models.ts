@@ -62,7 +62,7 @@ export function paymentAccountingStart(wallet: PaymentWalletOption, currencyId: 
 }
 
 /**
- * «В кошельке нет счёта USD — он будет создан» (К1, К9). К10 «Б» (ADR-0012 М18): an archived account of the currency
+ * «Счёта в USD в кошельке нет — он будет создан» (К1, К9). К10 «Б» (ADR-0012 М18): an archived account of the currency
  * takes the expense and is returned from the archive — kept here so another answer changes only this.
  */
 export function paymentAccountHint(wallet: PaymentWalletOption | undefined, currencyId: string, currencyCode: string): string | null {
@@ -71,7 +71,7 @@ export function paymentAccountHint(wallet: PaymentWalletOption | undefined, curr
   }
   const account = wallet.accounts.find((candidate) => candidate.currencyId === currencyId);
   if (!account) {
-    return `В кошельке нет счёта ${currencyCode} — он будет создан при платеже`;
+    return `Счёта в ${currencyCode} в кошельке нет — он будет создан при платеже`;
   }
   return account.isArchived ? `Счёт ${currencyCode} этого кошелька в архиве — он будет возвращён из архива, платёж запишется на него` : null;
 }

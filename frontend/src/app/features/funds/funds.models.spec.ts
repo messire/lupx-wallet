@@ -66,7 +66,7 @@ describe('missingAccountHint', () => {
   });
 
   it('says a missing account is created (К1)', () => {
-    expect(missingAccountHint(wallet, 'c-usd', 'USD')).toBe('В кошельке нет счёта USD — он будет создан');
+    expect(missingAccountHint(wallet, 'c-usd', 'USD')).toBe('Счёта в USD в кошельке нет — он будет создан');
   });
 
   it('К10 «Б»: an archived account takes the expense and is returned from the archive', () => {

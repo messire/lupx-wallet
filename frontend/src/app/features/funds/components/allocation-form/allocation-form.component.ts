@@ -1,3 +1,5 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { currencyFractionDigits } from '@shared/money/currency-precision';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
@@ -30,7 +32,12 @@ export interface AllocationAccountOption {
   available: string;
 }
 
-type RateState = { status: 'none' } | { status: 'loading' } | { status: 'ready'; pair: ExchangeRatePair } | { status: 'missing' };
+type RateState =
+  | { status: 'none' }
+  | { status: 'loading' }
+  | { status: 'ready'; pair: ExchangeRatePair }
+  | { status: 'missing' }
+  | { status: 'error' };
 
 /**
  * Reserve money of an account in a fund, or release a reserve (#7, ADR-0010 §4, В7; ADR-0012 М3). The account may be
@@ -116,7 +123,9 @@ export class AllocationFormComponent implements OnInit {
           return this.exchangeRatesApi.getRate(from, to).pipe(
             map((pair): RateState => ({ status: 'ready', pair })),
             // 404 — no rate for the pair; any other failure reads the same here: the reserve is still allowed.
-            catchError(() => of<RateState>({ status: 'missing' })),
+            catchError((error: unknown) =>
+              of<RateState>(error instanceof HttpErrorResponse && error.status !== 404 ? { status: 'error' } : { status: 'missing' }),
+            ),
             startWith<RateState>({ status: 'loading' }),
           );
         }),
@@ -171,12 +180,15 @@ export class AllocationFormComponent implements OnInit {
     if (state.status === 'missing') {
       return `Курса ${account.currencyCode} → ${this.currencyCode()} пока нет — резерв войдёт в фонд, когда курс появится`;
     }
+    if (state.status === 'error') {
+      return 'Не удалось загрузить курс — резерв в валюте фонда посчитается позже';
+    }
     if (state.status !== 'ready') {
       return null;
     }
     const rateText = `1 ${account.currencyCode} = ${formatRate(state.pair.rate)} ${this.currencyCode()} на ${formatDateText(state.pair.ratesAsOfDate)}`;
     const amount = this.amount().trim();
-    const converted = isValidAmount(amount) ? multiplyByRate(amount, state.pair.rate) : null;
+    const converted = isValidAmount(amount) ? multiplyByRate(amount, state.pair.rate, currencyFractionDigits(this.currencyCode())) : null;
     return converted
       ? `≈ ${formatAmount(converted)} ${this.currencyCode()} в валюте фонда по курсу ${rateText}; сумма в фонде меняется вместе с курсом`
       : `В валюту фонда — по текущему курсу: ${rateText}`;

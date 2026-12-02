@@ -412,6 +412,11 @@
   gap: var(--lw-space-3);
 }
 
+/* «Указать баланс» is a .link (align-self: flex-start for the section links): centred here like the buttons beside it. */
+.account__actions .link {
+  align-self: center;
+}
+
 .account__action {
   min-height: var(--lw-control-height);
   padding: 0;

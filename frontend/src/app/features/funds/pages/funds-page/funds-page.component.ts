@@ -91,7 +91,7 @@ export class FundsComponent implements OnInit {
 
   readonly tabs: TabDefinition[] = [
     { id: 'funds', label: 'Фонды' },
-    { id: 'wallets', label: 'Резервы по кошелькам' },
+    { id: 'wallets', label: 'Резервы по кошелькам и счетам' },
   ];
   readonly activeTab = signal<FundsTab>('funds');
 

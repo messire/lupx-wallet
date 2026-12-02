@@ -136,6 +136,24 @@ export class BalanceHistoryComponent implements OnInit {
   /** «Счёт»: the whole wallet (display currency) or one account (its currency). */
   readonly accountForm = this.formBuilder.nonNullable.group({ accountId: [WHOLE_WALLET] });
   private readonly selectedAccountId = signal(WHOLE_WALLET);
+
+  /**
+   * Start of the shown history (UC-20): the account's own date, or for the whole wallet the earliest date of its
+   * accounts (an added account may start before the wallet), else the wallet's date.
+   */
+  readonly accountingStartDate = computed<string | null>(() => {
+    const account = this.selectedAccount();
+    if (account) {
+      return account.accountingStartDate;
+    }
+    const wallet = this.selectedWallet();
+    if (!wallet) {
+      return null;
+    }
+    return [wallet.accountingStartDate, ...(wallet.accounts ?? []).map((candidate) => candidate.accountingStartDate)]
+      .filter((date): date is string => !!date)
+      .reduce((earliest, date) => (date < earliest ? date : earliest));
+  });
   /** Accounts of the selected wallet — active first, archived ones after (their history still counts, К8). */
   readonly accounts = computed<Account[]>(() => {
     const accounts = this.selectedWallet()?.accounts ?? [];
@@ -258,7 +276,7 @@ export class BalanceHistoryComponent implements OnInit {
 
   /** Q13: balance before the accounting start (of the account, else of the wallet) is treated as 0 — used to highlight such rows. */
   isBeforeAccountingStart(date: string): boolean {
-    const start = this.selectedAccount()?.accountingStartDate ?? this.selectedWallet()?.accountingStartDate;
+    const start = this.accountingStartDate();
     return !!start && date < start;
   }
 

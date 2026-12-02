@@ -50,7 +50,9 @@
     [currencies]="currencies()"
     [accounts]="walletAccounts()"
     [disabled]="isSubmitting()"
+    [showErrors]="submitAttempted()"
     (partsChange)="onPartsChange($event)"
+    (validChange)="onSplitValidChange($event)"
   />
 
   <app-field label="Дата" [required]="true" [error]="dateError()">

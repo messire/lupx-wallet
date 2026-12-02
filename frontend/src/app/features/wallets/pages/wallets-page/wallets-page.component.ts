@@ -1,11 +1,11 @@
 import { Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
-import { finalize, Subscription } from 'rxjs';
+import { finalize, Observable, Subscription } from 'rxjs';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { amountValidator, compareAmounts, formatMoney, isPositiveAmount, Money } from '@shared/money/money';
+import { amountValidator, compareAmounts, formatMoney, isPositiveAmount, Money, trimFractionZeros } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { CurrencyOption } from '@shared/currencies/currency-option';
 import { CurrencySelectComponent } from '@shared/currencies/currency-select/currency-select.component';
@@ -227,6 +227,15 @@ export class WalletsComponent implements OnInit {
 
   /** UC-02 — PATCH /wallets/{id}, with the display currency (ADR-0012 М14). */
   readonly editingWallet = signal<Wallet | null>(null);
+  /**
+   * The display currency of the primary wallet is the app's main currency (UC-32): changing it recalculates the total,
+   * «Обзор», «Аналитика» and the rates — said up front.
+   */
+  readonly displayCurrencyHint = computed(() =>
+    this.editingWallet()?.isPrimary
+      ? 'В ней показываются баланс и история кошелька; счета и операции не меняются. Это основной кошелёк: общая сумма, обзор, аналитика и курсы будут пересчитаны в новой валюте.'
+      : 'В ней показываются баланс и история кошелька; счета и операции не меняются.',
+  );
   readonly isEditSubmitting = signal(false);
   readonly editError = signal<string | null>(null);
 
@@ -262,6 +271,14 @@ export class WalletsComponent implements OnInit {
 
   /** Deleting or archiving an account waits for confirmation (М16, К8). */
   readonly pendingAccountAction = signal<WalletAccountActionEvent | null>(null);
+  /**
+   * The confirmation stays open until the server answers: its error is shown in the dialog, above the wallet drawer —
+   * the page itself is hidden under the modal drawer then (C1).
+   */
+  readonly accountActionInProgress = signal(false);
+  readonly accountActionError = signal<string | null>(null);
+  /** The outcome of an account action, shown inside the wallet detail (the page toast is under the drawer). */
+  readonly accountActionNotice = signal<string | null>(null);
 
   /** UC-03/UC-04 — archiving and deleting are irreversible, require confirmation. */
   readonly pendingConfirm = signal<PendingWalletAction | null>(null);
@@ -322,7 +339,11 @@ export class WalletsComponent implements OnInit {
       this.cancelCardDrag();
     });
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
-      this.detailWalletId.set(params.get('wallet'));
+      const walletId = params.get('wallet');
+      if (walletId !== this.detailWalletId()) {
+        this.accountActionNotice.set(null);
+      }
+      this.detailWalletId.set(walletId);
     });
     this.loadFreeFunds();
     this.loadWallets();
@@ -756,45 +777,51 @@ export class WalletsComponent implements OnInit {
   // ---- Account delete/archive (М16, К8) — confirmed first ----
 
   onDetailAccountAction(event: WalletAccountActionEvent): void {
-    this.actionError.set(null);
+    this.accountActionError.set(null);
+    this.accountActionNotice.set(null);
     this.pendingAccountAction.set(event);
   }
 
   cancelAccountAction(): void {
+    if (this.accountActionInProgress()) {
+      return;
+    }
     this.pendingAccountAction.set(null);
+    this.accountActionError.set(null);
   }
 
   confirmAccountAction(): void {
     const pending = this.pendingAccountAction();
-    if (!pending) {
+    if (!pending || this.accountActionInProgress()) {
       return;
     }
-    this.pendingAccountAction.set(null);
+    this.accountActionInProgress.set(true);
+    this.accountActionError.set(null);
     const code = this.currencyCode(pending.account.currencyId) ?? '';
+    const archive = pending.action === 'archive';
+    const request: Observable<unknown> = archive
+      ? this.walletsService.archiveAccount(pending.wallet.id, pending.account.id)
+      : this.walletsService.removeAccount(pending.wallet.id, pending.account.id);
 
-    if (pending.action === 'archive') {
-      this.walletsService.archiveAccount(pending.wallet.id, pending.account.id).subscribe({
-        next: () => {
-          this.refreshAfterMutation();
-          this.successMessage.set(`Счёт ${code} архивирован`);
-        },
-        error: (error: unknown) =>
-          this.actionError.set(
-            extractErrorMessage(error, 'Не удалось архивировать счёт: возможно, его деньги зарезервированы в фонде или это последний счёт кошелька.'),
+    request.subscribe({
+      next: () => {
+        this.accountActionInProgress.set(false);
+        this.pendingAccountAction.set(null);
+        this.refreshAfterMutation();
+        this.accountActionNotice.set(archive ? `Счёт ${code} архивирован` : `Счёт ${code} удалён`);
+      },
+      error: (error: unknown) => {
+        this.accountActionInProgress.set(false);
+        this.accountActionError.set(
+          extractErrorMessage(
+            error,
+            archive
+              ? 'Не удалось архивировать счёт: возможно, его деньги зарезервированы в фонде или это последний счёт кошелька.'
+              : 'Не удалось удалить счёт: у него есть операции (его можно архивировать) или это последний счёт кошелька.',
           ),
-      });
-    } else {
-      this.walletsService.removeAccount(pending.wallet.id, pending.account.id).subscribe({
-        next: () => {
-          this.refreshAfterMutation();
-          this.successMessage.set(`Счёт ${code} удалён`);
-        },
-        error: (error: unknown) =>
-          this.actionError.set(
-            extractErrorMessage(error, 'Не удалось удалить счёт: у него есть операции (его можно архивировать) или это последний счёт кошелька.'),
-          ),
-      });
-    }
+        );
+      },
+    });
   }
 
   // ---- UC-05: set as primary (POST /wallets/{id}/set-primary) ----
@@ -1287,9 +1314,12 @@ export class WalletsComponent implements OnInit {
     return this.editingWallet()?.id === walletId || this.addingAccountWallet()?.id === walletId;
   }
 
-  /** Accounts shown on a card: the active ones (archived accounts stay in the balance, listed in the detail). */
+  /**
+   * Accounts shown on a card: all of them, archived ones marked — their balance is part of the card's sum (UC-31, UC-33).
+   * Active accounts first.
+   */
   protected cardAccounts(wallet: Wallet) {
-    return activeAccounts(wallet);
+    return [...activeAccounts(wallet), ...wallet.accounts.filter((account) => account.isArchived)];
   }
 
   /** Currency codes of the accounts left out of the wallet balance for a missing rate. */
@@ -1302,7 +1332,8 @@ export class WalletsComponent implements OnInit {
 
   /** An amount with the code of its own currency (each Money carries it), not the wallet's. */
   protected money(value: Money): string {
-    return formatMoney(value, value.currencyCode ?? this.currencyCode(value.currencyId));
+    // Padding zeros of a converted sum ("0.00000") are dropped; the value itself is never rounded.
+    return formatMoney({ ...value, amount: trimFractionZeros(value.amount) }, value.currencyCode ?? this.currencyCode(value.currencyId));
   }
 
   /** This wallet's entry of the free-funds report (its own currency); `null` when the report has none. */

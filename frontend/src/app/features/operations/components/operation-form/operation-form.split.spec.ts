@@ -1,6 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { ExpenseSplitPreviewComponent } from '@shared/transfers/expense-split-preview/expense-split-preview.component';
 import { of } from 'rxjs';
-import { CreateOperationRequest, ExpenseSplitProposal, ExpenseSplitRequest } from '../../../../data-access/operations/operations-api.models';
+import { CreateOperationRequest, ExpenseSplitProposal, ExpenseSplitRequest, Operation } from '../../../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
 import { OperationTypeOption } from '../../operations.models';
 import { OperationFormComponent, WalletOption } from './operation-form.component';
@@ -53,6 +55,7 @@ describe('OperationFormComponent — operation currency and expense split (ADR-0
 
   beforeEach(async () => {
     requests = [];
+    nextProposal = null;
     await TestBed.configureTestingModule({
       imports: [OperationFormComponent],
       providers: [
@@ -61,7 +64,7 @@ describe('OperationFormComponent — operation currency and expense split (ADR-0
           useValue: {
             proposeExpenseSplit: (request: ExpenseSplitRequest) => {
               requests.push(request);
-              return of(proposal);
+              return of(nextProposal ?? proposal);
             },
           },
         },
@@ -79,11 +82,17 @@ describe('OperationFormComponent — operation currency and expense split (ADR-0
   /** The split request is debounced (300 ms). */
   const afterDebounce = () => new Promise((resolve) => setTimeout(resolve, 350));
 
+  let nextProposal: ExpenseSplitProposal | null = null;
+
   async function fillExpense(amount = '150.00'): Promise<void> {
     component.form.patchValue({ walletId: 'wallet-1', operationTypeId: 'type-expense', amount, operationDate: '2026-12-01' });
+    fixture.detectChanges();
     await afterDebounce();
     fixture.detectChanges();
   }
+
+  const preview = () => fixture.debugElement.query(By.directive(ExpenseSplitPreviewComponent))?.componentInstance as ExpenseSplitPreviewComponent | undefined;
+  const text = () => ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
 
   it('a chosen wallet gets the currency of its display account; its active accounts come first', () => {
     component.form.controls.walletId.setValue('wallet-1');
@@ -101,22 +110,23 @@ describe('OperationFormComponent — operation currency and expense split (ADR-0
     expect(component.currencyNote()).toContain('будет возвращён из архива');
   });
 
-  it('asks for the split of an expense once (debounced) and shows the parts', async () => {
+  it('asks for the split of an expense once (debounced) through the shared preview and shows the parts', async () => {
     await fillExpense();
 
-    expect(requests).toEqual([{ walletId: 'wallet-1', currencyId: 'c-eur', amount: '150.00', operationId: null }]);
-    expect(component.showSplit()).toBe(true);
-    expect(component.splitRows().map((row) => [row.currencyId, row.amount])).toEqual([
-      ['c-eur', '100.00'],
-      ['c-usd', '55.20'],
-    ]);
+    expect(requests).toEqual([{ walletId: 'wallet-1', currencyId: 'c-eur', amount: '150.00' }]);
+    expect(preview()?.isVisible()).toBe(true);
+    expect(text()).toContain('−100.00 EUR');
+    expect(text()).toContain('−55.20 USD');
+    expect(text()).toContain('покрывает 50.00 EUR');
+    expect(text()).toContain('Курсы на 30.11.2026');
   });
 
   it('does not ask for a split of an income', async () => {
     component.form.patchValue({ walletId: 'wallet-1', operationTypeId: 'type-income', amount: '150.00' });
+    fixture.detectChanges();
     await afterDebounce();
     expect(requests).toEqual([]);
-    expect(component.showSplit()).toBe(false);
+    expect(preview()).toBeUndefined();
   });
 
   it('without a corrected rate the expense is sent with its currency and without parts', async () => {
@@ -136,36 +146,88 @@ describe('OperationFormComponent — operation currency and expense split (ADR-0
     component.save.subscribe((value) => emitted.push(value as CreateOperationRequest));
     await fillExpense();
 
-    component.setRate('acc-usd', '1,2');
-    expect(component.splitRows()[1]).toEqual(expect.objectContaining({ amount: '60.00', isManualRate: true }));
+    preview()!.setRate('acc-usd', '1,2');
+    fixture.detectChanges();
+    expect(text()).toContain('−60.00 USD');
     component.submit();
 
     expect(emitted[0].parts).toEqual([{ accountId: 'acc-usd', amount: '60.00', coveredAmount: '50.00' }]);
   });
 
-  it('an invalid rate is flagged and not applied; «reset» returns to the current rate', async () => {
+  it('an invalid rate blocks «Создать» (R1); «reset» returns to the current rate', async () => {
+    const emitted: CreateOperationRequest[] = [];
+    component.save.subscribe((value) => emitted.push(value as CreateOperationRequest));
     await fillExpense();
-    const row = () => component.splitRows()[1];
 
-    component.setRate('acc-usd', 'abc');
-    expect(component.isRateInvalid(row())).toBe(true);
-    expect(row().rate).toBe('1.104');
+    preview()!.setRate('acc-usd', 'abc');
+    fixture.detectChanges();
+    expect(component.isSplitBlocking()).toBe(true);
+    const submitButton = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submitButton.disabled).toBe(true);
+    component.submit();
+    expect(emitted).toEqual([]);
 
-    component.setRate('acc-usd', '1.3');
-    component.resetRate('acc-usd');
-    expect(row().rate).toBe('1.104');
-    expect(component.isRateInvalid(row())).toBe(false);
+    preview()!.resetRate('acc-usd');
+    fixture.detectChanges();
+    expect(component.isSplitBlocking()).toBe(false);
+  });
+
+  it('an account without a rate asks for the rate; with it the account covers the rest (UC-12, C3)', async () => {
+    nextProposal = {
+      ...proposal,
+      amount: money('600.00', 'c-eur'),
+      parts: [proposal.parts[0], { ...proposal.parts[1], amount: money('-500.00', 'c-usd'), coveredAmount: money('452.90', 'c-eur') }],
+      uncoveredAmount: money('47.10', 'c-eur'),
+      accountsWithoutRate: ['acc-gel'],
+    };
+    const archivedGelActive = [{ ...wallets[0], accounts: wallets[0].accounts!.map((account) => ({ ...account, isArchived: false })) }];
+    fixture.componentRef.setInput('wallets', archivedGelActive);
+    const emitted: CreateOperationRequest[] = [];
+    component.save.subscribe((value) => emitted.push(value as CreateOperationRequest));
+    await fillExpense('600.00');
+
+    expect(text()).toContain('Курс, GEL за 1 EUR');
+    expect(text()).toContain('Укажите курс — без него денег на счетах не хватит');
+    expect(component.isSplitBlocking()).toBe(true);
+    component.submit();
+    expect(emitted).toEqual([]);
+
+    preview()!.setRate('acc-gel', '3');
+    fixture.detectChanges();
+    expect(component.isSplitBlocking()).toBe(false);
+    component.submit();
+
+    expect(emitted[0].parts).toEqual([
+      { accountId: 'acc-usd', amount: '500.00', coveredAmount: '452.90' },
+      { accountId: 'acc-gel', amount: '141.30', coveredAmount: '47.10' },
+    ]);
   });
 
   it('a changed amount drops the corrected rates and the stale proposal is not used for the parts', async () => {
     const emitted: CreateOperationRequest[] = [];
     component.save.subscribe((value) => emitted.push(value as CreateOperationRequest));
     await fillExpense();
-    component.setRate('acc-usd', '1.2');
+    preview()!.setRate('acc-usd', '1.2');
+    fixture.detectChanges();
 
     component.form.controls.amount.setValue('160.00');
     component.submit();
 
     expect(emitted[0].parts).toBeUndefined();
+  });
+
+  it('an edited operation is left out of the proposal (UC-13)', async () => {
+    fixture.componentRef.setInput('editingOperation', {
+      id: 'op-1',
+      walletId: 'wallet-1',
+      operationTypeId: 'type-expense',
+      amount: money('150.00', 'c-eur'),
+      operationDate: '2026-12-01',
+    } as unknown as Operation);
+    fixture.detectChanges();
+    await afterDebounce();
+    fixture.detectChanges();
+
+    expect(requests.at(-1)).toEqual({ walletId: 'wallet-1', currencyId: 'c-eur', amount: '150.00', operationId: 'op-1' });
   });
 });

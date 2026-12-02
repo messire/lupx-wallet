@@ -73,7 +73,7 @@ describe('OccurrenceExecuteFormComponent', () => {
   it('keeps the plan wallet of another currency and says the account of the plan currency is created (К1)', () => {
     create();
     expect(component.form.controls.walletId.value).toBe('w-usd');
-    expect(component.walletHint()).toBe('В кошельке нет счёта EUR — он будет создан при исполнении');
+    expect(component.walletHint()).toBe('Счёта в EUR в кошельке нет — он будет создан при исполнении');
     expect(component.minDate()).toBe('2026-01-01');
   });
 
@@ -83,6 +83,24 @@ describe('OccurrenceExecuteFormComponent', () => {
     fixture.detectChanges();
     expect(component.walletHint()).toBeNull();
     expect(component.minDate()).toBe('2026-06-01');
+    component.form.controls.operationDate.setValue('2026-05-31');
+    component.form.controls.operationDate.markAsTouched();
+    expect(component.dateError()).toBe('Дата не может быть раньше 01.06.2026 — начала учёта счёта');
+  });
+
+  it('names the wallet date as the bound when the plan currency account is created (N3)', () => {
+    create();
+    component.form.controls.operationDate.setValue('2025-12-31');
+    component.form.controls.operationDate.markAsTouched();
+    expect(component.dateError()).toBe('Дата не может быть раньше 01.01.2026 — начала учёта кошелька');
+  });
+
+  it('does not execute an expense while the split preview has an invalid or missing rate (UC-12)', () => {
+    create();
+    component.form.patchValue({ amount: '100', operationDate: '2026-11-10' });
+    component.onSplitValidChange(false);
+    component.submit();
+    expect(emitted).toBeUndefined();
   });
 
   it('sends explicit parts of an expense, and none for an income', () => {

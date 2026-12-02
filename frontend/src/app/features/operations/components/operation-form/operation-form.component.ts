@@ -1,16 +1,14 @@
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Subject, catchError, debounceTime, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
-import { amountValidator, formatAmount, isPositiveAmount } from '@shared/money/money';
+import { amountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import {
   CreateOperationRequest,
-  ExpenseSplitProposal,
   Operation,
+  OperationPartRequest,
   UpdateOperationRequest,
 } from '../../../../data-access/operations/operations-api.models';
-import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
 import {
   OPERATION_KINDS,
   OperationAccountOption,
@@ -20,7 +18,7 @@ import {
   defaultOperationCurrencyId,
   operationCurrencyNote,
 } from '../../operations.models';
-import { SplitPreviewRow, explicitParts, needsSplit, parseRateInput, previewRows } from '../../expense-split';
+import { ExpenseSplitPreviewComponent } from '@shared/transfers/expense-split-preview/expense-split-preview.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
@@ -42,21 +40,12 @@ export interface WalletOption {
   accounts?: OperationAccountOption[];
 }
 
-/** Key of an expense-split request: the proposal is only used while the form still matches it. */
+/** What the expense split preview was computed for: its parts are only sent while the form still matches. */
 interface SplitKey {
   walletId: string;
   currencyId: string;
   amount: string;
-  operationId: string | null;
 }
-
-type SplitState =
-  | { status: 'idle' }
-  | { status: 'loading'; key: SplitKey }
-  | { status: 'error'; key: SplitKey }
-  | { status: 'ready'; key: SplitKey; proposal: ExpenseSplitProposal };
-
-const SPLIT_DEBOUNCE_MS = 300;
 
 /**
  * Operation create/edit form (UC-11 income, UC-12 expense, UC-13 edit, UC-24
@@ -79,8 +68,9 @@ const SPLIT_DEBOUNCE_MS = 300;
  *
  * Stage 2 (ADR-0012 §2): the operation has a currency — any active currency; the wallet's account in it is used,
  * a missing one is created (К1). An expense the account cannot cover is taken from the other accounts: the form
- * shows the server's proposal (POST /operations/expense-split) and lets the user correct the rate of each part
- * (М7); then the parts are sent explicitly, otherwise the server splits by the same policy.
+ * shows the shared expense split preview (POST /operations/expense-split, the same one as the fund expense, plan
+ * execution and loan payment) where the user corrects the rate of a part (М7) or gives the rate of an account that has
+ * none (UC-12); then the parts are sent explicitly, otherwise the server splits by the same policy.
  */
 @Component({
   selector: 'app-operation-form',
@@ -94,6 +84,7 @@ const SPLIT_DEBOUNCE_MS = 300;
     SelectOptionDirective,
     DateInputComponent,
     OperationTypeCreateDialogComponent,
+    ExpenseSplitPreviewComponent,
   ],
   templateUrl: './operation-form.component.html',
   styleUrl: './operation-form.component.scss',
@@ -102,7 +93,6 @@ const SPLIT_DEBOUNCE_MS = 300;
 export class OperationFormComponent {
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly operationsService = inject(OperationsApiService);
 
   readonly wallets = input.required<WalletOption[]>();
   /** Only active types allowed for direct creation via /operations (excludes behaviorKind = Transfer). */
@@ -128,7 +118,6 @@ export class OperationFormComponent {
   readonly isEditMode = computed(() => this.editingOperation() !== null);
 
   protected readonly kindOptions = OPERATION_KINDS;
-  protected readonly formatAmount = formatAmount;
   /** Selected segment of the create form. */
   readonly kind = signal<OperationKind>('Expense');
   /**
@@ -152,7 +141,7 @@ export class OperationFormComponent {
   readonly selectedWalletId = signal<string | null>(null);
   readonly selectedCurrencyId = signal<string | null>(null);
   private readonly selectedWallet = computed(() => this.wallets().find((wallet) => wallet.id === this.selectedWalletId()) ?? null);
-  private readonly selectedAccounts = computed<OperationAccountOption[]>(() => this.selectedWallet()?.accounts ?? []);
+  readonly selectedAccounts = computed<OperationAccountOption[]>(() => this.selectedWallet()?.accounts ?? []);
 
   /**
    * Currencies of the dropdown: the wallet's active accounts first (the usual choice), then the other active
@@ -191,28 +180,20 @@ export class OperationFormComponent {
     operationDate: [this.today(), Validators.required],
   });
 
-  // ---- Expense split preview (ADR-0012 §2, М7) ----
+  // ---- Expense split preview (ADR-0012 §2, М7; UC-12) ----
 
-  readonly split = signal<SplitState>({ status: 'idle' });
-  /** Rates the user typed, by account id (units of the account currency for 1 unit of the operation currency). */
-  readonly rateOverrides = signal<Record<string, string>>({});
-  /** Raw text of the rate inputs (an invalid entry keeps the last valid rate in `rateOverrides`). */
-  readonly rateInputs = signal<Record<string, string>>({});
-  private readonly splitRequests = new Subject<SplitKey | null>();
+  /** The amount text, for the preview (it asks the server once the amount is positive). */
+  readonly amountValue = signal('');
+  /** Explicit parts from the preview; null — the server splits by itself. */
+  private readonly splitParts = signal<OperationPartRequest[] | null>(null);
+  /** The form values the preview's parts were computed for. */
+  private splitPartsKey: SplitKey | null = null;
+  /** False while a rate in the preview is invalid or a required rate is missing (R1, UC-12). */
+  readonly splitValid = signal(true);
 
-  readonly splitProposal = computed(() => {
-    const state = this.split();
-    return state.status === 'ready' ? state.proposal : null;
-  });
-  readonly splitRows = computed<SplitPreviewRow[]>(() => {
-    const proposal = this.splitProposal();
-    return proposal ? previewRows(proposal, this.rateOverrides()) : [];
-  });
-  /** The preview is shown only when the expense really spills onto other accounts or leaves a negative rest. */
-  readonly showSplit = computed(() => {
-    const proposal = this.splitProposal();
-    return !!proposal && (needsSplit(proposal) || proposal.accountsWithoutRate.length > 0);
-  });
+  /** The preview is asked for an expense only. */
+  readonly showSplitPreview = computed(() => this.isExpense());
+  readonly isSplitBlocking = computed(() => this.isExpense() && !this.splitValid());
 
   constructor() {
     this.form.controls.operationTypeId.valueChanges
@@ -228,39 +209,9 @@ export class OperationFormComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((currencyId) => this.selectedCurrencyId.set(currencyId || null));
 
-    this.form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.requestSplit());
-
-    this.splitRequests
-      .pipe(
-        distinctUntilChanged(
-          (previous, current) =>
-            previous?.walletId === current?.walletId &&
-            previous?.currencyId === current?.currencyId &&
-            previous?.amount === current?.amount &&
-            previous?.operationId === current?.operationId,
-        ),
-        debounceTime(SPLIT_DEBOUNCE_MS),
-        // A newer amount/wallet/currency cancels the request in flight, so a late answer never overwrites a newer one.
-        switchMap((key) => {
-          if (!key) {
-            return of<SplitState>({ status: 'idle' });
-          }
-          return this.operationsService.proposeExpenseSplit(key).pipe(
-            map((proposal): SplitState => ({ status: 'ready', key, proposal })),
-            // The preview is a hint: on failure the server still splits the expense by itself.
-            catchError(() => of<SplitState>({ status: 'error', key })),
-            startWith<SplitState>({ status: 'loading', key }),
-          );
-        }),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe((state) => {
-        if (state.status !== 'loading') {
-          this.rateOverrides.set({});
-          this.rateInputs.set({});
-        }
-        this.split.set(state);
-      });
+    this.form.controls.amount.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((amount) => this.amountValue.set(amount ?? ''));
 
     effect(() => {
       const kind = this.presetKind();
@@ -304,6 +255,7 @@ export class OperationFormComponent {
           amount: operation.amount.amount,
           operationDate: operation.operationDate,
         });
+        this.amountValue.set(operation.amount.amount);
         this.updateSelectedBehaviorKind(operation.operationTypeId);
         this.selectedWalletId.set(operation.walletId);
         this.selectedCurrencyId.set(operation.amount.currencyId);
@@ -322,7 +274,7 @@ export class OperationFormComponent {
   }
 
   submit(): void {
-    if (this.form.invalid || this.isSubmitting()) {
+    if (this.form.invalid || this.isSubmitting() || this.isSplitBlocking()) {
       return;
     }
 
@@ -360,51 +312,15 @@ export class OperationFormComponent {
     this.save.emit(request);
   }
 
-  /** The user corrects the rate of a part taken from another account (М7); an invalid value is shown, not applied. */
-  setRate(accountId: string, raw: string): void {
-    this.rateInputs.update((inputs) => ({ ...inputs, [accountId]: raw }));
-    const rate = parseRateInput(raw);
-    if (rate) {
-      this.rateOverrides.update((overrides) => ({ ...overrides, [accountId]: rate }));
-    }
+  onSplitPartsChange(parts: OperationPartRequest[] | null): void {
+    const value = this.form.getRawValue();
+    this.splitParts.set(parts);
+    this.splitPartsKey = { walletId: value.walletId, currencyId: value.currencyId, amount: value.amount.trim() };
   }
 
-  /** Back to the current rate of the proposal. */
-  resetRate(accountId: string): void {
-    const without = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([id]) => id !== accountId));
-    this.rateInputs.update(without);
-    this.rateOverrides.update(without);
+  onSplitValidChange(valid: boolean): void {
+    this.splitValid.set(valid);
   }
-
-  rateInputValue(row: SplitPreviewRow): string {
-    return (row.accountId && this.rateInputs()[row.accountId]) ?? row.rate;
-  }
-
-  isRateInvalid(row: SplitPreviewRow): boolean {
-    const raw = row.accountId ? this.rateInputs()[row.accountId] : undefined;
-    return raw !== undefined && parseRateInput(raw) === null;
-  }
-
-  currencyCodeOf(currencyId: string): string {
-    return (
-      this.currencies().find((currency) => currency.id === currencyId)?.code ??
-      this.selectedAccounts().find((account) => account.currencyId === currencyId)?.currencyCode ??
-      ''
-    );
-  }
-
-  /** Codes of the accounts the proposal could not use for a missing rate. */
-  readonly accountsWithoutRateText = computed(() =>
-    (this.splitProposal()?.accountsWithoutRate ?? [])
-      .map((id) => this.selectedAccounts().find((account) => account.id === id)?.currencyCode ?? '')
-      .filter(Boolean)
-      .join(', '),
-  );
-
-  readonly hasUncovered = computed(() => {
-    const proposal = this.splitProposal();
-    return !!proposal && isPositiveAmount(proposal.uncoveredAmount.amount);
-  });
 
   /** Switches the create-form segment; a selected type of another kind is cleared (it is no longer offered). */
   selectKind(kind: OperationKind): void {
@@ -431,7 +347,6 @@ export class OperationFormComponent {
     this.form.controls.operationTypeId.setValue(created.operationType.id);
     this.form.controls.operationTypeId.markAsTouched();
     this.selectedBehaviorKindCode.set(created.behaviorKindCode || null);
-    this.requestSplit();
   }
 
   onCancel(): void {
@@ -482,24 +397,15 @@ export class OperationFormComponent {
     this.form.controls.currencyId.setValue(currencyId ?? '');
   }
 
-  private requestSplit(): void {
-    const value = this.form.getRawValue();
-    const amount = value.amount.trim();
-    const ready = this.isExpense() && !!value.walletId && !!value.currencyId && isPositiveAmount(amount);
-    this.splitRequests.next(
-      ready ? { walletId: value.walletId, currencyId: value.currencyId, amount, operationId: this.editingOperation()?.id ?? null } : null,
-    );
-  }
-
-  /** Explicit parts only for an expense whose proposal still matches the form (otherwise the server splits). */
-  private partsForSubmit(value: { walletId: string; currencyId: string; amount: string }) {
-    const state = this.split();
-    if (!this.isExpense() || state.status !== 'ready') {
+  /** Explicit parts only for an expense whose preview still matches the form (otherwise the server splits). */
+  private partsForSubmit(value: { walletId: string; currencyId: string; amount: string }): OperationPartRequest[] | undefined {
+    const parts = this.splitParts();
+    const key = this.splitPartsKey;
+    if (!this.isExpense() || !parts || !key) {
       return undefined;
     }
-    const matches =
-      state.key.walletId === value.walletId && state.key.currencyId === value.currencyId && state.key.amount === value.amount.trim();
-    return matches ? explicitParts(state.proposal, this.splitRows()) : undefined;
+    const matches = key.walletId === value.walletId && key.currencyId === value.currencyId && key.amount === value.amount.trim();
+    return matches ? parts : undefined;
   }
 
   private updateSelectedBehaviorKind(typeId: string | null): void {

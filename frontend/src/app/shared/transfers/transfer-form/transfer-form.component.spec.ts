@@ -102,7 +102,7 @@ describe('TransferFormComponent', () => {
       { currencyId: USD, currencyCode: 'USD', accountId: 'acc-deposit-usd', accountingStartDate: '2026-01-01', label: 'USD' },
     ]);
     expect(component.form.controls.targetCurrencyId.value).toBe(EUR);
-    expect(component.targetCurrencyHint()).toBe('В кошельке нет счёта EUR — он будет создан при переводе');
+    expect(component.targetCurrencyHint()).toBe('Счёта в EUR в кошельке нет — он будет создан при переводе');
     expect(component.isConversion()).toBe(false);
   });
 
@@ -248,13 +248,93 @@ describe('TransferFormComponent', () => {
     expect(component.form.getRawValue().targetWalletId).toBe('');
   });
 
-  it('resets the target whenever the source account changes', () => {
+  it('clears the target when another source wallet leaves no account chosen', () => {
     choose('wallet-card', null, 'wallet-deposit', EUR);
 
     component.form.controls.sourceWalletId.setValue('wallet-cash');
 
     expect(component.form.controls.targetWalletId.value).toBe('');
     expect(component.form.controls.targetCurrencyId.value).toBe('');
+  });
+
+  it('a dropped multi-account wallet keeps the target waiting for the source account, then selects it (UC-16, C2)', () => {
+    fixture.componentRef.setInput('presetSourceWalletId', 'wallet-cash');
+    fixture.componentRef.setInput('presetTargetWalletId', 'wallet-card');
+    fixture.detectChanges();
+
+    expect(component.form.getRawValue().sourceAccountId).toBe('');
+    expect(component.targetWalletHint()).toBe('Получатель «Карта» будет выбран после счёта списания');
+
+    component.form.controls.sourceAccountId.setValue('acc-cash-usd');
+    fixture.detectChanges();
+
+    const raw = component.form.getRawValue();
+    expect(raw.targetWalletId).toBe('wallet-card');
+    // «Карта» has no USD account: by default the source currency, a new account (К7).
+    expect(raw.targetCurrencyId).toBe(USD);
+    expect(component.targetWalletHint()).toBeNull();
+  });
+
+  it('a pending preset target is dropped when the user picks another source wallet', () => {
+    fixture.componentRef.setInput('presetSourceWalletId', 'wallet-cash');
+    fixture.componentRef.setInput('presetTargetWalletId', 'wallet-card');
+    fixture.detectChanges();
+
+    component.form.controls.sourceWalletId.setValue('wallet-deposit');
+    fixture.detectChanges();
+
+    expect(component.form.getRawValue().targetWalletId).toBe('');
+    expect(component.targetWalletHint()).toBeNull();
+  });
+
+  it('changing the source account keeps the target wallet and chooses its currency again (C2)', () => {
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-deposit', USD);
+
+    component.form.controls.sourceAccountId.setValue('acc-cash-usd');
+    fixture.detectChanges();
+
+    expect(component.form.controls.targetWalletId.value).toBe('wallet-deposit');
+    expect(component.form.controls.targetCurrencyId.value).toBe(USD);
+
+    // Within one wallet the target stays while another account is left; its only other account is chosen.
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-cash', USD);
+    component.form.controls.sourceAccountId.setValue('acc-cash-usd');
+    expect(component.form.controls.targetWalletId.value).toBe('wallet-cash');
+    expect(component.form.controls.targetCurrencyId.value).toBe(EUR);
+  });
+
+  it('prefills the target amount to the target currency precision (JPY has no decimals)', () => {
+    const JPY = 'currency-jpy';
+    create([
+      ...wallets,
+      { id: 'wallet-yen', name: 'Иены', accounts: [{ id: 'acc-yen', currencyId: JPY, currencyCode: 'JPY', accountingStartDate: '2026-01-01', isArchived: false }] },
+    ]);
+    getRate.mockReturnValueOnce(of(pair(EUR, JPY, '161.2345')));
+    choose('wallet-card', null, 'wallet-yen', JPY);
+    component.form.controls.amount.setValue('10.55');
+    fixture.detectChanges();
+
+    expect(component.form.controls.targetAmount.value).toBe('1701');
+  });
+
+  it('shows the date bounds as ДД.ММ.ГГГГ', () => {
+    choose('wallet-cash', 'acc-cash-usd', 'wallet-deposit', USD);
+    const today = new Date().toISOString().slice(0, 10).split('-').reverse().join('.');
+    expect(component.transferDateHint()).toBe(`Дата — от 01.03.2026 до ${today}`);
+    component.form.controls.transferDate.setValue('2026-02-15');
+    component.form.controls.transferDate.markAsTouched();
+    expect(component.transferDateError()).toBe('Дата не может быть раньше 01.03.2026 — начала учёта одного из счетов');
+  });
+
+  it('«По курсу» names its action for assistive technology (N7)', () => {
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-deposit', USD);
+    component.form.controls.amount.setValue('100');
+    component.form.controls.targetAmount.setValue('110');
+    fixture.detectChanges();
+
+    const button = (fixture.nativeElement as HTMLElement).querySelector('.rate-line__reset')!;
+    expect(button.textContent?.trim()).toBe('По курсу');
+    expect(button.getAttribute('aria-label')).toContain('По курсу');
   });
 
   it('shows "Сначала выберите источник" before any source is selected, and disables the target select', () => {

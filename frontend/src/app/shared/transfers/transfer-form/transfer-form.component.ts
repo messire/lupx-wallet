@@ -16,6 +16,7 @@ import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { divideAmounts, formatRate, multiplyByRate } from '@shared/money/rate-math';
+import { currencyFractionDigits } from '@shared/money/currency-precision';
 
 /** An account of a wallet offered by the transfer form (FE-A ↔ FE-B contract, docs/PROGRESS.md «Этап 2», W1). */
 export interface TransferAccountOption {
@@ -128,6 +129,12 @@ export class TransferFormComponent {
   /** Target account selected on open (its wallet and currency are selected with it); wins over `presetTargetWalletId`. */
   readonly presetTargetAccountId = input<string | null>(null);
   private presetApplied = false;
+  /**
+   * The preset target (a dropped wallet card, a wallet's or account's link) waits here while the source wallet has
+   * several accounts and the user has not picked the one to transfer from yet (UC-16: both wallets come chosen).
+   */
+  private applyingPresets = false;
+  private readonly pendingTarget = signal<{ walletId: string | null; accountId: string | null } | null>(null);
 
   readonly save = output<CreateTransferRequest>();
   readonly cancel = output<void>();
@@ -277,6 +284,10 @@ export class TransferFormComponent {
 
     const controls = this.form.controls;
     controls.sourceWalletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => {
+      // The preset target belongs to the preset source; another source wallet chosen by the user drops it.
+      if (!this.applyingPresets) {
+        this.pendingTarget.set(null);
+      }
       this.sourceWalletId.set(id);
       // The only account of the wallet is chosen at once; otherwise the user picks the currency.
       const accounts = this.sourceAccountOptions();
@@ -284,8 +295,19 @@ export class TransferFormComponent {
     });
     controls.sourceAccountId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => {
       this.sourceAccountId.set(id);
-      // The target belongs to the previous source (its currency, the same-wallet rule) — it is chosen again.
-      if (controls.targetWalletId.value) {
+      if (this.selectedSourceAccount() && this.pendingTarget()) {
+        this.applyPendingTarget();
+        return;
+      }
+      // The target wallet stays while it can still take the transfer; only its currency is chosen again (it depends on
+      // the source currency, К7). A wallet that no longer fits (the source wallet itself without another account) is cleared.
+      const targetWalletId = controls.targetWalletId.value;
+      if (!targetWalletId) {
+        return;
+      }
+      if (this.targetWalletOptions().some((wallet) => wallet.id === targetWalletId)) {
+        controls.targetCurrencyId.setValue(this.defaultTargetCurrencyId());
+      } else {
         controls.targetWalletId.setValue('');
       }
     });
@@ -343,7 +365,7 @@ export class TransferFormComponent {
       if (!conversion || this.targetAmountEdited()) {
         return;
       }
-      const prefilled = state.status === 'ready' && isValidAmount(amount) ? multiplyByRate(amount, state.pair.rate) : null;
+      const prefilled = state.status === 'ready' && isValidAmount(amount) ? this.amountAtRate(amount, state.pair.rate) : null;
       untracked(() => this.writeTargetAmount(prefilled ?? ''));
     });
 
@@ -410,7 +432,7 @@ export class TransferFormComponent {
     const state = this.rateState();
     const amount = this.amount().trim();
     if (state.status === 'ready' && isValidAmount(amount)) {
-      this.writeTargetAmount(multiplyByRate(amount, state.pair.rate) ?? '');
+      this.writeTargetAmount(this.amountAtRate(amount, state.pair.rate) ?? '');
     }
   }
 
@@ -458,7 +480,8 @@ export class TransferFormComponent {
   /** No techspeak — replaces the field's error/help depending on state. */
   targetWalletHint(): string | null {
     if (!this.selectedSourceAccount()) {
-      return 'Сначала выберите источник';
+      const pending = this.pendingTargetWalletName();
+      return pending ? `Получатель «${pending}» будет выбран после счёта списания` : 'Сначала выберите источник';
     }
     if (this.targetWalletOptions().length === 0) {
       return 'Нет других кошельков и счетов, куда можно перевести';
@@ -537,15 +560,16 @@ export class TransferFormComponent {
   transferDateError(): string | null {
     return fieldError(this.form.controls.transferDate, {
       required: 'Укажите дату',
-      transferDateTooEarly: `Дата не может быть раньше ${this.minTransferDate()} — начала учёта одного из счетов`,
-      transferDateTooLate: `Дата не может быть позже ${this.maxTransferDate}`,
+      transferDateTooEarly: `Дата не может быть раньше ${formatDateText(this.minTransferDate())} — начала учёта одного из счетов`,
+      transferDateTooLate: `Дата не может быть позже ${formatDateText(this.maxTransferDate)}`,
     });
   }
 
   /** Shown below the date field even without an error, so the bound is visible up front. */
   transferDateHint(): string {
     const min = this.minTransferDate();
-    return min ? `Дата — от ${min} до ${this.maxTransferDate}` : `Дата — не позже ${this.maxTransferDate}`;
+    const max = formatDateText(this.maxTransferDate);
+    return min ? `Дата — от ${formatDateText(min)} до ${max}` : `Дата — не позже ${max}`;
   }
 
   /** «Наличные · EUR» — a wallet's account in the source select. */
@@ -558,26 +582,59 @@ export class TransferFormComponent {
     if (controls.sourceWalletId.value) {
       return;
     }
+    const targetAccountId = this.presetTargetAccountId();
+    const targetWalletId = this.presetTargetWalletId();
+    if (targetAccountId || targetWalletId) {
+      this.pendingTarget.set({ walletId: targetWalletId, accountId: targetAccountId });
+    }
+    // Setting the source wallet picks its only account, and choosing the account applies the pending target.
+    this.applyingPresets = true;
     controls.sourceWalletId.setValue(sourceWallet.id);
-    if (sourceAccountId && this.sourceAccountOptions().some((account) => account.id === sourceAccountId)) {
+    this.applyingPresets = false;
+    if (sourceAccountId && !this.selectedSourceAccount() && this.sourceAccountOptions().some((account) => account.id === sourceAccountId)) {
       controls.sourceAccountId.setValue(sourceAccountId);
     }
-    if (!this.selectedSourceAccount()) {
+  }
+
+  /** The wallet of the preset target, while it waits for the source account (named in the hint of the target field). */
+  private pendingTargetWalletName(): string | null {
+    const pending = this.pendingTarget();
+    if (!pending) {
+      return null;
+    }
+    const wallet = pending.accountId
+      ? this.walletOptions().find((candidate) => candidate.accounts.some((account) => account.id === pending.accountId))
+      : this.walletOptions().find((candidate) => candidate.id === pending.walletId);
+    return wallet?.name ?? null;
+  }
+
+  /** Selects the preset target once the source account is known (once: a later change of the source keeps the usual rules). */
+  private applyPendingTarget(): void {
+    const pending = this.pendingTarget();
+    this.pendingTarget.set(null);
+    if (!pending) {
       return;
     }
-    // Setting the source clears the target, so the preset target goes in afterwards.
-    const targetAccountId = this.presetTargetAccountId();
-    const targetWallet = targetAccountId
-      ? this.targetWalletOptions().find((wallet) => wallet.accounts.some((account) => account.id === targetAccountId && !account.isArchived))
-      : this.targetWalletOptions().find((wallet) => wallet.id === this.presetTargetWalletId());
+    const controls = this.form.controls;
+    const targetWallet = pending.accountId
+      ? this.targetWalletOptions().find((wallet) => wallet.accounts.some((account) => account.id === pending.accountId && !account.isArchived))
+      : this.targetWalletOptions().find((wallet) => wallet.id === pending.walletId);
     if (!targetWallet) {
+      if (controls.targetWalletId.value) {
+        controls.targetWalletId.setValue('');
+      }
       return;
     }
     controls.targetWalletId.setValue(targetWallet.id);
-    const targetAccount = targetWallet.accounts.find((account) => account.id === targetAccountId);
+    const targetAccount = targetWallet.accounts.find((account) => account.id === pending.accountId);
     if (targetAccount && this.targetCurrencyOptions().some((option) => option.accountId === targetAccount.id)) {
       controls.targetCurrencyId.setValue(targetAccount.currencyId);
     }
+  }
+
+  /** `amount × rate` to the target currency's digits (ISO 4217: JPY 0, KWD 3). */
+  private amountAtRate(amount: string, rate: string): string | null {
+    return multiplyByRate(amount, rate, currencyFractionDigits(this.selectedTargetCurrency()?.currencyCode));
   }
 
   /** The source currency when the target can take it (К7: «по умолчанию — валюта источника»), else the only choice. */
@@ -616,5 +673,5 @@ function newTargetAccountLabel(currencyCode: string, wallet: TransferWalletOptio
 function newTargetAccountHint(currencyCode: string, wallet: TransferWalletOption | undefined, currencyId: string): string {
   return archivedAccountOf(wallet, currencyId)
     ? `Счёт ${currencyCode} этого кошелька в архиве — он будет возвращён из архива, деньги зачислятся на него`
-    : `В кошельке нет счёта ${currencyCode} — он будет создан при переводе`;
+    : `Счёта в ${currencyCode} в кошельке нет — он будет создан при переводе`;
 }

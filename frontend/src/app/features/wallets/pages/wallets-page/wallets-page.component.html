@@ -376,10 +376,7 @@
           </app-field>
 
           <app-field label="Цвет" [hint]="colorHint(form.controls.color.value)">
-            <div class="color-field">
-              <input appFieldControl type="text" placeholder="#RRGGBB" formControlName="color" />
-              <span class="color-field__preview" aria-hidden="true" [style.--wallet-accent]="accentColor(form.controls.color.value)"></span>
-            </div>
+            <app-color-input formControlName="color" />
           </app-field>
 
           <app-field label="Иконка">
@@ -450,10 +447,7 @@
         </app-field>
 
         <app-field label="Цвет" [hint]="colorHint(editForm.controls.color.value)">
-          <div class="color-field">
-            <input appFieldControl type="text" placeholder="#RRGGBB" formControlName="color" />
-            <span class="color-field__preview" aria-hidden="true" [style.--wallet-accent]="accentColor(editForm.controls.color.value)"></span>
-          </div>
+          <app-color-input formControlName="color" />
         </app-field>
 
         <app-field label="Иконка">

@@ -41,6 +41,7 @@ import { CurrencyActivateDialogComponent } from '../../components/currency-activ
 import { WalletTypeCreateDialogComponent } from '../../components/wallet-type-create-dialog/wallet-type-create-dialog.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
+import { ColorInputComponent } from '@shared/ui/color-input/color-input.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { CreateTransferRequest } from '../../../../data-access/transfers/transfers-api.models';
 import { TransfersApiService } from '../../../../data-access/transfers/transfers-api.service';
@@ -84,6 +85,7 @@ interface FreeFundsState {
     SelectComponent,
     SelectOptionDirective,
     DateInputComponent,
+    ColorInputComponent,
     ReactiveFormsModule,
     FormsModule,
     RouterLink,

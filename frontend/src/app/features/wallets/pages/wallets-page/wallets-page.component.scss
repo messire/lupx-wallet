@@ -483,26 +483,6 @@
   margin: 0 0 var(--lw-space-3);
 }
 
-.color-field {
-  display: flex;
-  align-items: center;
-  gap: var(--lw-space-2);
-
-  input {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-}
-
-.color-field__preview {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--lw-control-border);
-  border-radius: 50%;
-  background: var(--wallet-accent, transparent);
-}
-
 /* Collapsed «Дополнительные настройки» of the create form (native <details>). */
 .advanced-fields {
   border-top: 1px solid var(--lw-divider);

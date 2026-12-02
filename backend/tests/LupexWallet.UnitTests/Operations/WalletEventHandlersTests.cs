@@ -31,12 +31,13 @@ public sealed class WalletEventHandlersTests
         _unitOfWork.When(u => u.AcquireWalletLocksAsync(Arg.Any<IEnumerable<WalletId>>(), Arg.Any<CancellationToken>()))
             .Do(call => _calls.Add("lock:" + string.Join(",", call.Arg<IEnumerable<WalletId>>().Select(x => x.Value))));
         _repository.When(r => r.GetCorrectionsAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>())).Do(_ => _calls.Add("load"));
+        _repository.When(r => r.GetCorrectionsAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>())).Do(_ => _calls.Add("load"));
         _unitOfWork.When(u => u.SaveChangesAsync(Arg.Any<CancellationToken>())).Do(_ => _calls.Add("save"));
     }
 
     private Operation Correction(DateOnly date, decimal stated, decimal amount)
     {
-        var correction = Operation.CreateCorrection(OperationId.New(), _walletId, OldCurrency, date, stated);
+        var correction = AccountTestSupport.CreateCorrection(_walletId, OldCurrency, date, stated);
         correction.ApplyRecalculatedDelta(amount);
         correction.ClearDomainEvents();
         return correction;
@@ -65,6 +66,7 @@ public sealed class WalletEventHandlersTests
             removed.OperationId.Should().Be(correction.Id);
             removed.WalletId.Should().Be(_walletId);
             removed.OperationDate.Should().Be(correction.OperationDate);
+            removed.AccountId.Should().Be(correction.AccountId);
             _repository.Received(1).RemoveCorrection(correction);
         }
 
@@ -135,6 +137,37 @@ public sealed class WalletEventHandlersTests
         await new WalletCurrencyChangedHandler(_repository, _unitOfWork)
             .Handle(Notification(new WalletCurrencyChanged(_walletId, OldCurrency, NewCurrency)), CancellationToken.None);
 
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    // ---- AccountRemoved (ADR-0013 §9, К8) ----
+
+    [Fact]
+    public async Task AccountRemoved_RemovesTheCorrectionsOfThatAccountOnlyAfterTakingTheWalletLock()
+    {
+        var accountId = AccountTestSupport.AccountOf(_walletId);
+        var correction = Correction(Date, 350m, 50m);
+        _repository.GetCorrectionsAsync(accountId, Arg.Any<CancellationToken>()).Returns([correction]);
+
+        await new AccountRemovedHandler(_repository, _unitOfWork)
+            .Handle(Notification(new AccountRemoved(_walletId, accountId, OldCurrency)), CancellationToken.None);
+
+        var removed = correction.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<CorrectionRemoved>().Subject;
+        removed.AccountId.Should().Be(accountId);
+        _repository.Received(1).RemoveCorrection(correction);
+        await _repository.DidNotReceive().GetCorrectionsAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>());
+        _calls.Should().Equal($"lock:{_walletId.Value}", "load", "save");
+    }
+
+    [Fact]
+    public async Task AccountRemoved_AccountWithoutCorrections_DoesNotSave()
+    {
+        _repository.GetCorrectionsAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<Operation>());
+
+        await new AccountRemovedHandler(_repository, _unitOfWork)
+            .Handle(Notification(new AccountRemoved(_walletId, AccountId.New(), OldCurrency)), CancellationToken.None);
+
+        _repository.DidNotReceive().RemoveCorrection(Arg.Any<Operation>());
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 }

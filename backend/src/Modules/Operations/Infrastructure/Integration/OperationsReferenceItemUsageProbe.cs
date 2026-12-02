@@ -20,7 +20,8 @@ public sealed class OperationsReferenceItemUsageProbe(OperationsDbContext dbCont
             ReferenceItemKind.OperationType => dbContext.Operations.AnyAsync(
                 o => o.OperationTypeId == new OperationTypeId(referenceItemId), cancellationToken),
             ReferenceItemKind.Currency => dbContext.Operations.AnyAsync(
-                o => !o.IsCorrection && o.CurrencyId == new CurrencyId(referenceItemId), cancellationToken),
+                o => !o.IsCorrection && (o.CurrencyId == new CurrencyId(referenceItemId)
+                    || o.SpillParts.Any(p => p.CurrencyId == new CurrencyId(referenceItemId))), cancellationToken),
             ReferenceItemKind.WalletType => Task.FromResult(false),
             _ => Task.FromResult(false),
         };

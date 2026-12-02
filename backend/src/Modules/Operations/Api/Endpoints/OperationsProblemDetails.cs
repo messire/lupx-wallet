@@ -36,12 +36,25 @@ public static class OperationsProblemDetails
         _ => null,
     };
 
+    public const string AccountRequiredType = "https://lupexwallet/errors/account-required";
+    public const string CurrencyRequiredType = "https://lupexwallet/errors/currency-required";
+    public const string InvalidPartsType = "https://lupexwallet/errors/invalid-parts";
+    public const string RateRequiredType = "https://lupexwallet/errors/rate-required";
+
+    /// <summary>400; the stage-2 errors carry their own type (docs/api/api-design.md, «Счета и мультивалютность»).</summary>
     public static ProblemDetails Validation(OperationsDomainException ex) => new()
     {
         Status = StatusCodes.Status400BadRequest,
         Title = "Operation validation failed",
         Detail = ex.Message,
-        Type = ValidationType,
+        Type = ex switch
+        {
+            AccountRequiredException => AccountRequiredType,
+            CurrencyRequiredException => CurrencyRequiredType,
+            InvalidSpillPartsException => InvalidPartsType,
+            RateRequiredException => RateRequiredType,
+            _ => ValidationType,
+        },
     };
 
     public static ProblemDetails Conflict(OperationsDomainException ex, string? instance = null) => new()

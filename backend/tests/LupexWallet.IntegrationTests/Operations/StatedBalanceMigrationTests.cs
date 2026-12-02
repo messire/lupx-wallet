@@ -266,7 +266,17 @@ public sealed class StatedBalanceMigrationTests(ApiTestFixture fixture) : Integr
 
         var act = () => MigrateAsync(PreviousMigration);
 
-        var thrown = (await act.Should().ThrowAsync<Exception>()).Which;
+        Exception thrown;
+        try
+        {
+            thrown = (await act.Should().ThrowAsync<Exception>()).Which;
+        }
+        finally
+        {
+            // The later migrations (AddAccounts, stage 2) are reverted before the guard fails: bring the schema back.
+            await MigrateAsync();
+        }
+
         thrown.ToString().Should().Contain("stated balances", "the guard names the reason instead of dropping the columns");
         await using var connection = await Fixture.OpenConnectionAsync();
         (await connection.CountAsync("SELECT count(*) FROM operations.operations WHERE is_correction")).Should().Be(1, "the correction survived");
@@ -300,14 +310,14 @@ public sealed class StatedBalanceMigrationTests(ApiTestFixture fixture) : Integr
             "AND column_name IN ('is_correction', 'stated_balance_amount')")).Should().Be(2);
     }
 
-    // ---- The constraints the migration adds ----
+    // ---- The constraints the migration adds (since AddAccounts the unique date is per account, account_id = wallet_id here) ----
 
     private static string Insert(string columns, string values) =>
-        $"INSERT INTO operations.operations (id, wallet_id, currency_id, operation_date, created_at, updated_at, amount, applied_delta_amount, {columns}) " +
-        $"VALUES (gen_random_uuid(), @wallet, gen_random_uuid(), @date, now(), now(), 0, 0, {values})";
+        $"INSERT INTO operations.operations (id, wallet_id, account_id, currency_id, operation_date, created_at, updated_at, amount, applied_delta_amount, {columns}) " +
+        $"VALUES (gen_random_uuid(), @wallet, @wallet, gen_random_uuid(), @date, now(), now(), 0, 0, {values})";
 
     [Theory]
-    [InlineData("ux_operations_wallet_correction_date", "is_correction, stated_balance_amount", "true, 1")]
+    [InlineData("ux_operations_account_correction_date", "is_correction, stated_balance_amount", "true, 1")]
     [InlineData("ck_operations_correction_shape", "is_correction, stated_balance_amount, operation_type_id", "true, 1, gen_random_uuid()")]
     [InlineData("ck_operations_correction_shape", "is_correction, stated_balance_amount, deleted_at", "true, 1, now()")]
     [InlineData("ck_operations_correction_shape", "is_correction, stated_balance_amount, adjustment_mode", "true, 1, 'Delta'")]

@@ -24,10 +24,10 @@ public sealed class OperationsUnitOfWork(OperationsDbContext dbContext) : IOpera
         catch (DbUpdateException ex) when (
             ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: CorrectionDateIndex })
         {
-            // Two statements of the balance for the same wallet date raced past the wallet lock.
+            // Two statements of the balance for the same account date raced past the wallet lock.
             throw new RecordModifiedConcurrentlyException(ex);
         }
     }
 
-    private const string CorrectionDateIndex = "ux_operations_wallet_correction_date";
+    private const string CorrectionDateIndex = "ux_operations_account_correction_date";
 }

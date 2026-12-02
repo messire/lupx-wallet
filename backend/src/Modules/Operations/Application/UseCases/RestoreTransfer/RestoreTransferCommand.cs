@@ -16,7 +16,7 @@ public sealed class RestoreTransferCommandHandler(
     IOperationRepository operationRepository,
     IOperationsUnitOfWork unitOfWork,
     IWalletBalanceGateway walletBalanceGateway,
-    IWalletCorrectionsReconciler correctionsReconciler) : IRequestHandler<RestoreTransferCommand, TransferDto>
+    IAccountCorrectionsReconciler correctionsReconciler) : IRequestHandler<RestoreTransferCommand, TransferDto>
 {
     public async Task<TransferDto> Handle(RestoreTransferCommand request, CancellationToken cancellationToken)
     {
@@ -36,17 +36,10 @@ public sealed class RestoreTransferCommandHandler(
 
         transfer.Restore(sourceOperation, targetOperation);
 
-        // One net delta per wallet: the restored leg plus the change of that wallet's balance corrections.
+        // One net delta per account: the restored leg plus the change of that account's balance corrections.
         Operation[] legs = [sourceOperation, targetOperation];
-        var sourceCorrectionsChange = await correctionsReconciler.ReconcileAsync(transfer.SourceWalletId, legs, cancellationToken);
-        var targetCorrectionsChange = await correctionsReconciler.ReconcileAsync(transfer.TargetWalletId, legs, cancellationToken);
-
-        await WalletBalanceChange.ApplyAsync(
-            walletBalanceGateway, transfer.SourceWalletId,
-            sourceOperation.AppliedDelta.Add(new Money(sourceCorrectionsChange, sourceOperation.CurrencyId)), cancellationToken);
-        await WalletBalanceChange.ApplyAsync(
-            walletBalanceGateway, transfer.TargetWalletId,
-            targetOperation.AppliedDelta.Add(new Money(targetCorrectionsChange, targetOperation.CurrencyId)), cancellationToken);
+        await new AccountBalanceChanges().Add(sourceOperation, 1).Add(targetOperation, 1)
+            .ApplyAsync(walletBalanceGateway, correctionsReconciler, legs, cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

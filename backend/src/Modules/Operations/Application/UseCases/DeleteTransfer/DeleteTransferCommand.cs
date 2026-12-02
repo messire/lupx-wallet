@@ -13,7 +13,7 @@ public sealed class DeleteTransferCommandHandler(
     IOperationRepository operationRepository,
     IOperationsUnitOfWork unitOfWork,
     IWalletBalanceGateway walletBalanceGateway,
-    IWalletCorrectionsReconciler correctionsReconciler) : IRequestHandler<DeleteTransferCommand>
+    IAccountCorrectionsReconciler correctionsReconciler) : IRequestHandler<DeleteTransferCommand>
 {
     public async Task Handle(DeleteTransferCommand request, CancellationToken cancellationToken)
     {
@@ -34,19 +34,11 @@ public sealed class DeleteTransferCommandHandler(
         // Domain invariants (not already deleted) run before any wallet is touched.
         transfer.SoftDelete(sourceOperation, targetOperation);
 
-        // One net delta per wallet: the reversal of the leg plus the change of that wallet's balance corrections.
+        // One net delta per account: the reversal of the leg plus the change of that account's balance corrections.
+        // An account created by the transfer (К7) stays: the legs are its history.
         Operation[] legs = [sourceOperation, targetOperation];
-        var sourceCorrectionsChange = await correctionsReconciler.ReconcileAsync(transfer.SourceWalletId, legs, cancellationToken);
-        var targetCorrectionsChange = await correctionsReconciler.ReconcileAsync(transfer.TargetWalletId, legs, cancellationToken);
-
-        var sourceReversal = sourceOperation.AppliedDelta.Negate();
-        var targetReversal = targetOperation.AppliedDelta.Negate();
-        await WalletBalanceChange.ApplyAsync(
-            walletBalanceGateway, transfer.SourceWalletId,
-            sourceReversal.Add(new Money(sourceCorrectionsChange, sourceReversal.CurrencyId)), cancellationToken);
-        await WalletBalanceChange.ApplyAsync(
-            walletBalanceGateway, transfer.TargetWalletId,
-            targetReversal.Add(new Money(targetCorrectionsChange, targetReversal.CurrencyId)), cancellationToken);
+        await new AccountBalanceChanges().Add(sourceOperation, -1).Add(targetOperation, -1)
+            .ApplyAsync(walletBalanceGateway, correctionsReconciler, legs, cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }

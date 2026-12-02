@@ -12,7 +12,7 @@ public sealed class DeleteOperationCommandHandler(
     IOperationRepository repository,
     IOperationsUnitOfWork unitOfWork,
     IWalletBalanceGateway walletBalanceGateway,
-    IWalletCorrectionsReconciler correctionsReconciler) : IRequestHandler<DeleteOperationCommand>
+    IAccountCorrectionsReconciler correctionsReconciler) : IRequestHandler<DeleteOperationCommand>
 {
     public async Task Handle(DeleteOperationCommand request, CancellationToken cancellationToken)
     {
@@ -34,11 +34,9 @@ public sealed class DeleteOperationCommandHandler(
         // Domain invariants (not a correction, not a transfer leg, not already deleted) run before the wallet is touched.
         operation.SoftDelete();
 
-        // One net delta: the reversal of the operation plus the change of the wallet's balance corrections.
-        var reversal = operation.AppliedDelta.Negate();
-        var correctionsChange = await correctionsReconciler.ReconcileAsync(operation.WalletId, [operation], cancellationToken);
-        await WalletBalanceChange.ApplyAsync(
-            walletBalanceGateway, operation.WalletId, reversal.Add(new Money(correctionsChange, reversal.CurrencyId)), cancellationToken);
+        // One net delta per account (C and the spill parts): the reversal plus the change of the account's corrections.
+        await new AccountBalanceChanges().Add(operation, -1)
+            .ApplyAsync(walletBalanceGateway, correctionsReconciler, [operation], cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }

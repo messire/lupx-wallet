@@ -201,6 +201,8 @@
         [operationTypes]="expenseTypes()"
         [remainingAmount]="loan.remainingAmount.amount"
         [currencyCode]="currencyCode(loan.currencyId)"
+        [currencyId]="loan.currencyId"
+        [currencies]="currencies()"
         [defaultAmount]="paymentDefaultAmount()"
         submitLabel="Внести платёж"
         [isSubmitting]="isSubmitting()"

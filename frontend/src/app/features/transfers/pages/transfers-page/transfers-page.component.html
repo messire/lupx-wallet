@@ -2,7 +2,7 @@
   <div class="page-heading">
     <div class="page-heading__text">
       <h1>Переводы</h1>
-      <p class="page-subtitle">Перемещения между своими кошельками одной валюты. Перевод — одна запись; его части в операциях не редактируются отдельно.</p>
+      <p class="page-subtitle">Перемещения между счетами своих кошельков, в том числе с конвертацией валюты. Перевод — одна запись; его части в операциях не редактируются отдельно.</p>
     </div>
     <div class="page-heading__actions">
       <app-button variant="primary" (click)="openCreateForm()">Добавить перевод</app-button>
@@ -122,7 +122,10 @@
                   <span class="route-arrow" aria-hidden="true">→ </span>{{ walletName(transfer.targetWalletId) }}
                 </td>
                 <td class="amount-col">
-                  <span class="money">{{ formatMoney(transfer.amount, walletCurrencyCode(transfer.sourceWalletId)) }}</span>
+                  <span class="money">{{ amountText(transfer) }}</span>
+                  @if (isConversion(transfer)) {
+                    <span class="metadata transfer-rate">{{ rateText(transfer) }}</span>
+                  }
                 </td>
                 <td class="status-col">
                   @if (transfer.isDeleted) {
@@ -139,7 +142,7 @@
                       ' → ' +
                       walletName(transfer.targetWalletId) +
                       ', ' +
-                      formatMoney(transfer.amount, walletCurrencyCode(transfer.sourceWalletId)) +
+                      amountText(transfer) +
                       ', ' +
                       transfer.transferDate
                     "
@@ -179,7 +182,7 @@
     (closed)="onRowActionsDialogClosed()"
   >
     @if (pendingRowActionsTransfer(); as pending) {
-      <!-- UI v2 (03 §3.2 «Деталь»): one transfer — both wallets and the single amount. -->
+      <!-- UI v2 (03 §3.2 «Деталь»): one transfer — both wallets, the amounts and the rate of a conversion. -->
       <dl class="detail-list transfer-summary">
         <dt>Дата</dt>
         <dd>{{ pending.transferDate }}</dd>
@@ -187,8 +190,17 @@
         <dd>{{ walletName(pending.sourceWalletId) }}</dd>
         <dt>Куда</dt>
         <dd>{{ walletName(pending.targetWalletId) }}</dd>
-        <dt>Сумма</dt>
-        <dd class="money">{{ formatMoney(pending.amount, walletCurrencyCode(pending.sourceWalletId)) }}</dd>
+        @if (isConversion(pending)) {
+          <dt>Списано</dt>
+          <dd class="money">{{ money(pending.amount) }}</dd>
+          <dt>Зачислено</dt>
+          <dd class="money">{{ money(pending.targetAmount) }}</dd>
+          <dt>Курс</dt>
+          <dd class="money">{{ rateText(pending) }}</dd>
+        } @else {
+          <dt>Сумма</dt>
+          <dd class="money">{{ money(pending.amount) }}</dd>
+        }
         <dt>Статус</dt>
         <dd>{{ pending.isDeleted ? 'Удалён' : 'Учтён' }}</dd>
       </dl>
@@ -227,7 +239,7 @@
     @if (pendingDeleteTransfer(); as pending) {
       <p>
         Перевод от {{ pending.transferDate }} из «{{ walletName(pending.sourceWalletId) }}» в «{{ walletName(pending.targetWalletId) }}»
-        на сумму {{ formatMoney(pending.amount, walletCurrencyCode(pending.sourceWalletId)) }} будет удалён.
+        на сумму {{ amountText(pending) }} будет удалён.
       </p>
       <p class="metadata">
         Запись останется в списке, исключится из расчётов балансов обоих кошельков, её можно восстановить.

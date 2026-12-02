@@ -1,0 +1,99 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
+import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
+import { PlannedOccurrence, PlannedOccurrenceExecuteRequest } from '../../../../data-access/planning/planning-api.models';
+import { PlanWalletOption } from '../../planning.models';
+import { OccurrenceExecuteFormComponent } from './occurrence-execute-form.component';
+
+const EUR = 'c-eur';
+const USD = 'c-usd';
+
+function occurrence(direction: 'Income' | 'Expense' = 'Expense'): PlannedOccurrence {
+  return {
+    plannedTransactionId: 'p-1',
+    occurrenceDate: '2026-11-10',
+    effectiveDate: '2026-11-10',
+    operationTypeId: 'ot-1',
+    direction,
+    walletId: 'w-usd',
+    plannedAmount: { amount: '100', currencyId: EUR },
+    executedAmount: { amount: '0', currencyId: EUR },
+    expectedAmount: { amount: '100', currencyId: EUR },
+    status: 'Expected',
+    isOverdue: true,
+    isMoved: false,
+    isAmountChanged: false,
+    executions: [],
+  } as PlannedOccurrence;
+}
+
+const wallets: PlanWalletOption[] = [
+  {
+    id: 'w-usd',
+    name: 'Доллары',
+    currencyId: USD,
+    accountingStartDate: '2026-01-01',
+    accounts: [{ id: 'acc-usd', currencyId: USD, accountingStartDate: '2026-01-01', isArchived: false }],
+  },
+  {
+    id: 'w-mix',
+    name: 'Наличные',
+    currencyId: EUR,
+    accountingStartDate: '2026-01-01',
+    accounts: [
+      { id: 'acc-eur', currencyId: EUR, accountingStartDate: '2026-06-01', isArchived: false },
+      { id: 'acc-usd2', currencyId: USD, accountingStartDate: '2026-01-01', isArchived: false },
+    ],
+  },
+];
+
+describe('OccurrenceExecuteFormComponent', () => {
+  let fixture: ComponentFixture<OccurrenceExecuteFormComponent>;
+  let component: OccurrenceExecuteFormComponent;
+  let emitted: PlannedOccurrenceExecuteRequest | undefined;
+
+  function create(direction: 'Income' | 'Expense' = 'Expense'): void {
+    fixture = TestBed.createComponent(OccurrenceExecuteFormComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput('occurrence', occurrence(direction));
+    fixture.componentRef.setInput('wallets', wallets);
+    fixture.componentRef.setInput('currencyCode', 'EUR');
+    emitted = undefined;
+    component.save.subscribe((value) => (emitted = value));
+    fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [OccurrenceExecuteFormComponent],
+      providers: [{ provide: OperationsApiService, useValue: { proposeExpenseSplit: vi.fn(() => of(null)) } }],
+    }).compileComponents();
+  });
+
+  it('keeps the plan wallet of another currency and says the account of the plan currency is created (К1)', () => {
+    create();
+    expect(component.form.controls.walletId.value).toBe('w-usd');
+    expect(component.walletHint()).toBe('В кошельке нет счёта EUR — он будет создан при исполнении');
+    expect(component.minDate()).toBe('2026-01-01');
+  });
+
+  it('bounds the date by the account of the plan currency', () => {
+    create();
+    component.form.controls.walletId.setValue('w-mix');
+    fixture.detectChanges();
+    expect(component.walletHint()).toBeNull();
+    expect(component.minDate()).toBe('2026-06-01');
+  });
+
+  it('sends explicit parts of an expense, and none for an income', () => {
+    create();
+    component.onPartsChange([{ accountId: 'acc-usd2', amount: '54.16', coveredAmount: '50' }]);
+    component.submit();
+    expect(emitted?.parts).toEqual([{ accountId: 'acc-usd2', amount: '54.16', coveredAmount: '50' }]);
+
+    create('Income');
+    component.onPartsChange([{ accountId: 'acc-usd2', amount: '1', coveredAmount: '1' }]);
+    component.submit();
+    expect(emitted).toEqual({ walletId: 'w-usd', amount: '100', operationDate: '2026-11-10' });
+  });
+});

@@ -5,7 +5,10 @@ import { amountValidator, compareAmounts, formatAmount, isValidAmount, positiveA
 import { fieldError } from '@shared/forms/field-error';
 import { PaymentCreateRequest } from '../../../../data-access/debts/debts-api.models';
 import { OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
-import { PaymentWalletOption, todayIso } from '../../debts.models';
+import { PaymentWalletOption, paymentAccountHint, paymentAccountingStart, todayIso } from '../../debts.models';
+import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
+import { OperationPartRequest } from '../../../../data-access/transfers/accounts-contract';
+import { ExpenseSplitPreviewComponent } from '@shared/transfers/expense-split-preview/expense-split-preview.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
@@ -18,11 +21,23 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
  * loan currency) with the chosen expense operation type and links it with the loan.
  * Client-side checks mirror the contract (amount > 0 and ≤ remaining, date ≤ today and not before the wallet's
  * accounting start); the server stays the source of truth and its error is shown under the form.
+ *
+ * Stage 2 (ADR-0012, К9): any wallet — the expense is in the loan currency on the wallet's account of it (a missing one
+ * is created); the rest is taken from the other accounts, previewed below the amount, a corrected part rate is sent as `parts`.
  */
 @Component({
   selector: 'app-payment-form',
   standalone: true,
-  imports: [ReactiveFormsModule, ButtonComponent, DateInputComponent, FieldComponent, FieldControlDirective, SelectComponent, SelectOptionDirective],
+  imports: [
+    ReactiveFormsModule,
+    ButtonComponent,
+    DateInputComponent,
+    ExpenseSplitPreviewComponent,
+    FieldComponent,
+    FieldControlDirective,
+    SelectComponent,
+    SelectOptionDirective,
+  ],
   templateUrl: './payment-form.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -30,8 +45,12 @@ export class PaymentFormComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
 
-  /** Wallets in the obligation currency, already filtered by the page. */
+  /** Not archived wallets of any currency. */
   readonly wallets = input.required<PaymentWalletOption[]>();
+  /** The loan currency; empty — the wallet's own date bounds the payment date. */
+  readonly currencyId = input('');
+  /** For the split preview labels. */
+  readonly currencies = input<Currency[]>([]);
   /** Active expense operation types. */
   readonly operationTypes = input.required<OperationType[]>();
   readonly remainingAmount = input.required<string>();
@@ -46,8 +65,18 @@ export class PaymentFormComponent implements OnInit {
   readonly cancel = output<void>();
 
   private readonly walletId = signal('');
+  readonly amount = signal('');
+  private readonly parts = signal<OperationPartRequest[] | null>(null);
+  readonly selectedWallet = computed(() => this.wallets().find((wallet) => wallet.id === this.walletId()));
   readonly maxDate = todayIso();
-  readonly minDate = computed(() => this.wallets().find((wallet) => wallet.id === this.walletId())?.accountingStartDate ?? null);
+  /** The account of the loan currency, else the wallet's date (a new account gets it, К4). */
+  readonly minDate = computed(() => {
+    const wallet = this.selectedWallet();
+    if (!wallet) {
+      return null;
+    }
+    return this.currencyId() ? paymentAccountingStart(wallet, this.currencyId()) : wallet.accountingStartDate;
+  });
 
   private readonly notMoreThanRemaining: ValidatorFn = (control): ValidationErrors | null => {
     const value = String(control.value ?? '').trim();
@@ -81,6 +110,7 @@ export class PaymentFormComponent implements OnInit {
     this.form.controls.amount.addValidators(this.notMoreThanRemaining);
     this.form.controls.paymentDate.addValidators(this.dateRange);
     this.form.controls.walletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.walletId.set(id));
+    this.form.controls.amount.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.amount.set(value));
 
     effect(() => {
       this.minDate();
@@ -122,7 +152,16 @@ export class PaymentFormComponent implements OnInit {
       return;
     }
     const value = this.form.getRawValue();
-    this.save.emit({ ...value, amount: value.amount.trim() });
+    const parts = this.parts();
+    this.save.emit({ ...value, amount: value.amount.trim(), ...(parts ? { parts } : {}) });
+  }
+
+  onPartsChange(parts: OperationPartRequest[] | null): void {
+    this.parts.set(parts);
+  }
+
+  walletAccounts(): { id: string; currencyId: string }[] {
+    return this.selectedWallet()?.accounts ?? [];
   }
 
   remainingLabel(): string {
@@ -134,7 +173,10 @@ export class PaymentFormComponent implements OnInit {
   }
 
   walletHint(): string | null {
-    return this.wallets().length === 0 ? `Нет кошельков в валюте ${this.currencyCode()} — создайте кошелёк в этой валюте` : null;
+    if (this.wallets().length === 0) {
+      return 'Нет кошельков — создайте кошелёк';
+    }
+    return this.currencyId() ? paymentAccountHint(this.selectedWallet(), this.currencyId(), this.currencyCode()) : null;
   }
 
   typeError(): string | null {
@@ -157,7 +199,7 @@ export class PaymentFormComponent implements OnInit {
   dateError(): string | null {
     return fieldError(this.form.controls.paymentDate, {
       required: 'Укажите дату',
-      tooEarly: `Дата не может быть раньше ${this.minDate()} — начала учёта кошелька`,
+      tooEarly: `Дата не может быть раньше ${this.minDate()} — начала учёта счёта`,
       tooLate: `Дата не может быть позже ${this.maxDate}`,
     });
   }

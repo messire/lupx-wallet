@@ -176,7 +176,7 @@
               — {{ formatDayMonth(data.minBalanceDate) }}
             </p>
             @if (data.excludedWallets.length > 0 || data.missingRates.length > 0) {
-              <p class="notice notice--warning"><app-icon name="alert" [size]="16" /><span>Сумма неполная: часть кошельков или плановых сумм без курса не учтена.</span></p>
+              <p class="notice notice--warning"><app-icon name="alert" [size]="16" /><span>Сумма неполная: часть счетов или плановых сумм без курса не учтена.</span></p>
             }
             <div class="block__foot">
               <span class="muted small">
@@ -324,6 +324,8 @@
                       }
                       @if (wallet.excludedReason) {
                         · нет курса
+                      } @else if (wallet.hasExcludedAccounts) {
+                        · счёт без курса не учтён
                       }
                     </span>
                   </span>

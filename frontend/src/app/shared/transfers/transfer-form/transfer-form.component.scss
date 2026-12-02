@@ -12,6 +12,18 @@
   margin: 0;
 }
 
+.rate-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2);
+  margin-top: calc(-1 * var(--lw-space-2));
+}
+
+.rate-line__text {
+  margin: 0;
+}
+
 .form-actions {
   display: flex;
   gap: var(--lw-space-2);

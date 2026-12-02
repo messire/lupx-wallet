@@ -1,0 +1,52 @@
+@if (isVisible()) {
+  <section class="split" aria-label="Списание по счетам">
+    <h3 class="split__title">Списание по счетам</h3>
+    @if (errorText(); as message) {
+      <p class="metadata split__note">{{ message }} Расход всё равно можно сохранить — сервер распределит его сам.</p>
+    } @else if (proposal(); as proposal) {
+      <ul class="split__list">
+        <li class="split__row">
+          <span class="money">{{ firstPartText(proposal) }}</span>
+        </li>
+        @for (part of otherParts(); track part.accountId) {
+          <li class="split__row">
+            <span class="money">
+              Со счёта {{ code(part.currencyId) }}: {{ money(partAmount(part), part.currencyId) }}
+              <span class="metadata">за {{ money(part.coveredAmount.amount, proposal.amount.currencyId) }}, {{ freeText(part) }}</span>
+            </span>
+            @if (part.accountId) {
+              <label class="split__rate">
+                <span class="metadata">Курс: 1 {{ code(proposal.amount.currencyId) }} =</span>
+                <input
+                  class="app-field__input split__rate-input"
+                  type="text"
+                  inputmode="decimal"
+                  [value]="rateValue(part)"
+                  [disabled]="disabled()"
+                  [attr.aria-label]="'Курс для счёта ' + code(part.currencyId)"
+                  [attr.aria-invalid]="rateError(part) ? true : null"
+                  (input)="setManualRate(part.accountId, $any($event.target).value)"
+                />
+                <span class="metadata">{{ code(part.currencyId) }}@if (isManual(part)) { · вручную}</span>
+              </label>
+              @if (rateError(part); as error) {
+                <p class="form-error split__error" role="alert">{{ error }}</p>
+              }
+            }
+          </li>
+        }
+      </ul>
+      @if (uncoveredText(proposal); as text) {
+        <p class="split__note split__note--warning">{{ text }}</p>
+      }
+      @if (withoutRateText(proposal); as text) {
+        <p class="metadata split__note">{{ text }}</p>
+      }
+      @if (ratesDateText(proposal); as text) {
+        <p class="metadata split__note">{{ text }}</p>
+      }
+    }
+  </section>
+} @else if (isLoading()) {
+  <p class="metadata split__loading" aria-live="polite">Считаем списание по счетам…</p>
+}

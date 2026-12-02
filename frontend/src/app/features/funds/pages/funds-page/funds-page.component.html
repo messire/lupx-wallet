@@ -3,8 +3,8 @@
     <div class="screen-header__text">
       <h1 class="screen-header__title">Фонды</h1>
       <p class="screen-header__subtitle">
-        Фонд — цель или долг: резерв откладывает деньги кошельков, расход в счёт фонда уменьшает остаток до цели. Резерв не меняет фактический
-        баланс, расходы не блокируются даже при дефиците обеспечения.
+        Фонд — цель или долг: резерв откладывает деньги счетов в любой валюте, расход в счёт фонда уменьшает остаток до цели. Резерв не меняет
+        фактический баланс, расходы не блокируются даже при дефиците обеспечения.
       </p>
     </div>
     <div class="screen-header__actions">
@@ -99,6 +99,11 @@
                 }
               </dd>
             </dl>
+            @if (missingRatesNote(fund); as note) {
+              <p class="metadata tone-negative fund-card__rates">{{ note }}</p>
+            } @else if (ratesNote(fund); as note) {
+              <p class="metadata fund-card__rates">{{ note }}</p>
+            }
             <div class="fund-card__actions">
               @if (canSpend(fund)) {
                 <app-button variant="secondary" [ariaLabel]="'Расход в счёт фонда: ' + fund.name" (click)="chooseDetailAction('spend', fund)">Расход</app-button>
@@ -115,10 +120,11 @@
         }
       </ul>
       <p class="metadata fund-note">
-        Отложено — резерв фонда в кошельках, ещё отложить — сколько не хватает до цели с учётом расходов. «Покрыто» — доля цели, покрытая расходами
+        Отложено — резерв фонда на счетах кошельков (в другой валюте — по текущему курсу), ещё отложить — сколько не хватает до цели с учётом расходов. «Покрыто» — доля цели, покрытая расходами
         и резервом. Осталось до цели — цель минус учтённые расходы в счёт фонда. «Достигнут» — расходы покрыли цель; фонд остаётся активным, пока его
         не закроют. У фонда, связанного с кредитом, расход записывается платежом по кредиту — платёж сам снимает резерв фонда. Дефицит обеспечения — отдельная величина: он появляется, если после расходов в кошельке осталось
-        меньше денег, чем зарезервировано. Суммы фондов в разных валютах не складываются.
+        меньше денег, чем зарезервировано. Суммы фондов в разных валютах не складываются; резерв и расходы в другой валюте пересчитываются в
+        валюту фонда, поэтому остаток может меняться вместе с курсом.
       </p>
       @if (hasMore()) {
         <div class="load-more">
@@ -167,12 +173,35 @@
                     }
                   </td>
                 </tr>
+                @for (account of reservationAccounts(item); track account.accountId) {
+                  <tr class="account-row">
+                    <td class="cell-main account-row__name">
+                      счёт {{ currencyCode(account.currencyId) }}
+                      @if (account.isArchived) {
+                        <span class="metadata">· в архиве</span>
+                      }
+                    </td>
+                    <td class="amount-col money" data-label="Факт">{{ money(account.balance) }}</td>
+                    <td class="amount-col money" data-label="Зарезервировано">{{ money(account.reserved) }}</td>
+                    <td class="amount-col money" data-label="Свободно" [class.tone-negative]="account.free.amount.startsWith('-')">{{ money(account.free) }}</td>
+                    <td class="amount-col money" data-label="Дефицит обеспечения">
+                      @if (hasDeficit(account.deficit)) {
+                        <span class="tone-negative">{{ money(account.deficit) }}</span>
+                      } @else {
+                        <span class="metadata">нет</span>
+                      }
+                    </td>
+                  </tr>
+                }
               }
             </tbody>
           </table>
         </div>
       </div>
-      <p class="metadata fund-note">Свободно = факт − резервы всех активных фондов (считает сервер). Резервировать можно не больше свободных средств.</p>
+      <p class="metadata fund-note">
+        Свободно = факт − резервы всех активных фондов (считает сервер). Резервировать можно не больше свободных средств счёта. Суммы кошелька — в
+        его валюте отображения по текущему курсу; по счетам — в валюте счёта.
+      </p>
     }
   </div>
 
@@ -245,7 +274,8 @@
       </p>
       <app-allocation-form
         [mode]="state.mode"
-        [wallets]="allocationWallets()"
+        [accounts]="allocationAccounts()"
+        [fundCurrencyId]="state.fund.currencyId"
         [currencyCode]="currencyCode(state.fund.currencyId)"
         [isSubmitting]="isSubmitting()"
         [errorMessage]="submitError()"
@@ -263,6 +293,8 @@
         [wallets]="spendingWallets()"
         [operationTypes]="expenseTypes()"
         [remainingAmount]="fund.remaining.amount"
+        [fundCurrencyId]="fund.currencyId"
+        [currencies]="currencies()"
         [currencyCode]="currencyCode(fund.currencyId)"
         [isSubmitting]="isSubmitting()"
         [errorMessage]="submitError()"
@@ -322,7 +354,12 @@
           }
         </dd>
       </dl>
-      <h3 class="dialog-section-title">Резервы по кошелькам</h3>
+      @if (missingRatesNote(fund); as note) {
+        <p class="metadata tone-negative">{{ note }}</p>
+      } @else if (ratesNote(fund); as note) {
+        <p class="metadata">{{ note }}</p>
+      }
+      <h3 class="dialog-section-title">Резервы по счетам</h3>
       @if (fund.allocations.length === 0) {
         <p class="metadata">В фонде пока нет резервов.</p>
       } @else {
@@ -330,16 +367,22 @@
           <table class="app-table data-table">
             <thead>
               <tr>
-                <th>Кошелёк</th>
+                <th>Счёт</th>
                 <th class="amount-col">Резерв</th>
+                @if (hasOtherCurrencies(fund)) {
+                  <th class="amount-col">В валюте фонда</th>
+                }
                 <th class="amount-col">Дефицит</th>
               </tr>
             </thead>
             <tbody>
-              @for (allocation of fund.allocations; track allocation.walletId) {
+              @for (allocation of fund.allocations; track allocation.accountId) {
                 <tr>
-                  <td class="cell-main">{{ walletName(allocation.walletId) }}</td>
+                  <td class="cell-main">{{ accountLabel(allocation.walletId, allocation.amount.currencyId) }}</td>
                   <td class="amount-col money" data-label="Резерв">{{ money(allocation.amount) }}</td>
+                  @if (hasOtherCurrencies(fund)) {
+                    <td class="amount-col money" data-label="В валюте фонда">{{ allocationConverted(fund, allocation) }}</td>
+                  }
                   <td class="amount-col money" data-label="Дефицит">
                     @if (hasDeficit(allocation.deficit)) {
                       <span class="tone-negative">{{ money(allocation.deficit) }}</span>
@@ -364,6 +407,9 @@
                 <th>Дата</th>
                 <th>Кошелёк</th>
                 <th class="amount-col">Сумма</th>
+                @if (hasOtherCurrencies(fund)) {
+                  <th class="amount-col">В валюте фонда</th>
+                }
                 <th>Учёт</th>
               </tr>
             </thead>
@@ -373,6 +419,9 @@
                   <td class="cell-main date-col">{{ formatDate(spending.spendingDate) }}</td>
                   <td data-label="Кошелёк">{{ walletName(spending.walletId) }}</td>
                   <td class="amount-col money" data-label="Сумма">{{ money(spending.amount) }}</td>
+                  @if (hasOtherCurrencies(fund)) {
+                    <td class="amount-col money" data-label="В валюте фонда">{{ spendingConverted(fund, spending) }}</td>
+                  }
                   <td class="actions" [attr.title]="spending.isCounted ? null : spendingNotCountedHint">
                     <app-badge [tone]="spending.isCounted ? 'success' : 'neutral'">{{ spendingStateLabel(spending) }}</app-badge>
                   </td>
@@ -383,8 +432,8 @@
         </div>
         <p class="metadata">
           Расход в счёт фонда — обычная операция расхода. Изменить его можно только через «Операции»: удаление операции снимает расход с учёта и
-          возвращает резерв, восстановление учитывает его снова. «Не учитывается» — операция удалена, больше не расход или перенесена на кошелёк
-          другой валюты.
+          возвращает резерв, восстановление учитывает его снова. «Не учитывается» — операция удалена или больше не расход. Расход в другой валюте
+          считается в валюте фонда по курсу, указанному при записи, иначе по текущему.
         </p>
       }
       @if (fund.status === 'Active' && !canReserve(fund)) {

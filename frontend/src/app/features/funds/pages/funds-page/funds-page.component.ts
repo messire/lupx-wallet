@@ -8,8 +8,11 @@ import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Loan } from '../../../../data-access/debts/debts-api.models';
 import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
 import {
+  AccountReservation,
   Fund,
+  FundAllocation,
   FundAllocationRequest,
+  FundSpending,
   FundSpendingRequest,
   FundWriteRequest,
   WalletReservation,
@@ -19,11 +22,13 @@ import { Currency, OperationType } from '../../../../data-access/reference-data/
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { Money, formatMoney, isZeroAmount, ratioToPercent } from '@shared/money/money';
+import { Money, addAmounts, formatMoney, isZeroAmount, ratioToPercent } from '@shared/money/money';
+import { formatRate } from '@shared/transfers/rate-math';
+import { walletAccounts } from '../../../../data-access/transfers/accounts-contract';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { appendPage } from '@shared/pagination/cursor-page';
-import { AllocationFormComponent, AllocationWalletOption } from '../../components/allocation-form/allocation-form.component';
+import { AllocationAccountOption, AllocationFormComponent } from '../../components/allocation-form/allocation-form.component';
 import { FundFormComponent, FundLinkOption } from '../../components/fund-form/fund-form.component';
 import { SpendingFormComponent } from '../../components/spending-form/spending-form.component';
 import { SPENDING_NOT_COUNTED_HINT, SpendingWalletOption, fundSaveErrorMessage, spendingStateLabel } from '../../funds.models';
@@ -46,9 +51,12 @@ type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' 
  * against it. Cards show what is reserved and what is still to reserve, the coverage percent ((spent + reserved) /
  * target), spent and what is left of the goal (target − spent) once something was spent, «Достигнут» and the
  * reserve-coverage deficit («дефицит обеспечения резерва», В7); create/edit/close/delete with an optional free-text
- * creditor, start date and loan link (В9); reserve/release per wallet of the fund currency showing the wallet's free
- * funds; «Расход в счёт фонда» (a regular expense that releases the reserve on its wallet) with the history of
- * expenses; and the per-wallet overview (balance, reserved, free, deficit). A reserve never changes a wallet balance.
+ * creditor, start date and loan link (В9); reserve/release per account of any currency showing the account's free
+ * funds and the amount converted into the fund currency (ADR-0012 М3, question 9); «Расход в счёт фонда» (a regular
+ * expense in any currency with an optional manual rate, М8, that releases the reserve on the accounts it touches) with
+ * the history of expenses; and the per-wallet overview with its accounts (balance, reserved, free, deficit). Amounts of
+ * other currencies count in the fund currency at the current rate — its date is shown next to them, and currencies
+ * without a rate are named. A reserve never changes a balance.
  */
 @Component({
   selector: 'app-funds',
@@ -124,19 +132,30 @@ export class FundsComponent implements OnInit {
       .map((loan) => ({ value: loan.id, label: loan.name }));
   });
 
-  /** Non-archived wallets in the currency of the fund the expense is recorded for, with the fund's reserve on each. */
+  /** Non-archived wallets of any currency (ADR-0012 М8), with their accounts and the fund's reserve on each in the fund currency. */
   readonly spendingWallets = computed<SpendingWalletOption[]>(() => {
     const fund = this.spendingFund();
     if (!fund) {
       return [];
     }
-    const reserved = new Map(fund.allocations.map((allocation) => [allocation.walletId, allocation.amount.amount]));
+    const reserved = new Map<string, string>();
+    for (const allocation of fund.allocations) {
+      if (allocation.convertedAmount) {
+        reserved.set(allocation.walletId, addAmounts(reserved.get(allocation.walletId) ?? '0', allocation.convertedAmount.amount));
+      }
+    }
     return this.wallets()
-      .filter((wallet) => !wallet.isArchived && wallet.currencyId === fund.currencyId)
+      .filter((wallet) => !wallet.isArchived)
       .map((wallet) => ({
         id: wallet.id,
         name: wallet.name,
         accountingStartDate: wallet.accountingStartDate,
+        accounts: walletAccounts(wallet).map((account) => ({
+          id: account.id,
+          currencyId: account.currencyId,
+          accountingStartDate: account.accountingStartDate,
+          isArchived: account.isArchived,
+        })),
         reserved: reserved.get(wallet.id) ?? '0',
       }));
   });
@@ -145,22 +164,45 @@ export class FundsComponent implements OnInit {
   protected readonly spendingNotCountedHint = SPENDING_NOT_COUNTED_HINT;
   protected readonly formatDate = formatDateText;
 
-  readonly allocationWallets = computed<AllocationWalletOption[]>(() => {
+  /**
+   * Accounts for a reserve (any currency, ADR-0012 М3: not archived accounts of not archived wallets, with their free
+   * funds) or a release (the fund's allocations).
+   */
+  readonly allocationAccounts = computed<AllocationAccountOption[]>(() => {
     const state = this.allocationState();
     if (!state) {
       return [];
     }
     if (state.mode === 'release') {
       return state.fund.allocations.map((allocation) => ({
-        id: allocation.walletId,
-        name: this.walletName(allocation.walletId),
+        id: allocation.accountId,
+        walletId: allocation.walletId,
+        label: this.accountLabel(allocation.walletId, allocation.amount.currencyId),
+        currencyId: allocation.amount.currencyId,
+        currencyCode: allocation.amount.currencyCode ?? this.currencyCode(allocation.amount.currencyId),
         available: allocation.amount.amount,
       }));
     }
-    const free = new Map(this.reservations().map((item) => [item.walletId, item.free.amount]));
+    const free = new Map<string, string>();
+    for (const reservation of this.reservations()) {
+      for (const account of reservation.accounts ?? []) {
+        free.set(account.accountId, account.free.amount);
+      }
+    }
     return this.wallets()
-      .filter((wallet) => !wallet.isArchived && wallet.currencyId === state.fund.currencyId)
-      .map((wallet) => ({ id: wallet.id, name: wallet.name, available: free.get(wallet.id) ?? wallet.currentBalance.amount }));
+      .filter((wallet) => !wallet.isArchived)
+      .flatMap((wallet) =>
+        walletAccounts(wallet)
+          .filter((account) => !account.isArchived)
+          .map((account) => ({
+            id: account.id,
+            walletId: wallet.id,
+            label: this.accountLabel(wallet.id, account.currencyId),
+            currencyId: account.currencyId,
+            currencyCode: this.currencyCode(account.currencyId),
+            available: free.get(account.id) ?? account.currentBalance.amount,
+          })),
+      );
   });
 
   /** Non-archived wallets, plus archived ones that still show a reserve (never expected, but not hidden if it happens). */
@@ -489,6 +531,60 @@ export class FundsComponent implements OnInit {
 
   hasDeficit(money: Money): boolean {
     return !isZeroAmount(money.amount);
+  }
+
+  /** «Наличные · USD» — an account by its wallet and currency. */
+  accountLabel(walletId: string, currencyId: string): string {
+    const code = this.currencyCode(currencyId);
+    return code ? `${this.walletName(walletId)} · ${code}` : this.walletName(walletId);
+  }
+
+  /** «по курсу на 01.12.2026» next to amounts converted into the fund currency (risk «курс меняется без операций»). */
+  ratesNote(fund: Fund): string | null {
+    return fund.ratesAsOfDate ? `Суммы в других валютах — по курсу на ${formatDateText(fund.ratesAsOfDate)}` : null;
+  }
+
+  /** «Нет курса к EUR: USD, GBP — эти суммы не вошли в итоги фонда». */
+  missingRatesNote(fund: Fund): string | null {
+    const ids = fund.missingRateCurrencyIds ?? [];
+    if (ids.length === 0) {
+      return null;
+    }
+    return `Нет курса к ${this.currencyCode(fund.currencyId)}: ${ids.map((id) => this.currencyCode(id) || id).join(', ')} — эти суммы не вошли в итоги фонда`;
+  }
+
+  /** The reserve of an allocation in the fund currency, or why it is not counted. */
+  allocationConverted(fund: Fund, allocation: FundAllocation): string {
+    if (allocation.amount.currencyId === fund.currencyId) {
+      return '—';
+    }
+    return allocation.convertedAmount ? this.money(allocation.convertedAmount) : 'нет курса';
+  }
+
+  /** The expense in the fund currency and the rate it was counted by. */
+  spendingConverted(fund: Fund, spending: FundSpending): string {
+    if (spending.amount.currencyId === fund.currencyId) {
+      return '—';
+    }
+    if (!spending.convertedAmount) {
+      return 'нет курса';
+    }
+    const rate = spending.manualRate ? ` (курс вручную ${formatRate(spending.manualRate)})` : ' (по текущему курсу)';
+    return `${this.money(spending.convertedAmount)}${rate}`;
+  }
+
+  /** A fund holds or spent money in other currencies — the detail shows the converted column. */
+  hasOtherCurrencies(fund: Fund): boolean {
+    return (
+      fund.allocations.some((allocation) => allocation.amount.currencyId !== fund.currencyId) ||
+      fund.spendings.some((spending) => spending.amount.currencyId !== fund.currencyId)
+    );
+  }
+
+  /** Accounts of a wallet in the reservations overview, shown under it when there is more than one. */
+  reservationAccounts(item: WalletReservation): AccountReservation[] {
+    const accounts = item.accounts ?? [];
+    return accounts.length > 1 ? accounts.filter((account) => !account.isArchived || !isZeroAmount(account.balance.amount)) : [];
   }
 
   linkLabel(fund: Fund): string | null {

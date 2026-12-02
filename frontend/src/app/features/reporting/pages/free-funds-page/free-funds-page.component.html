@@ -52,14 +52,25 @@
       </div>
     </section>
 
-    @if (funds.excludedWallets.length > 0) {
+    @if (funds.excludedWallets.length > 0 || excludedAccounts().length > 0) {
       <div class="notice notice--warning" role="note">
         <app-icon class="notice__icon" name="alert" [size]="18" />
         <div class="notice__text">
-          <strong>Сумма неполная — не учтено кошельков: {{ funds.excludedWallets.length }}.</strong>
+          <strong>
+            Сумма неполная —
+            @if (funds.excludedWallets.length > 0) {
+              не учтено кошельков: {{ funds.excludedWallets.length }}{{ excludedAccounts().length > 0 ? ',' : '.' }}
+            }
+            @if (excludedAccounts().length > 0) {
+              не учтено счетов: {{ excludedAccounts().length }}.
+            }
+          </strong>
           <ul class="excluded-list">
             @for (excluded of funds.excludedWallets; track excluded.walletId) {
               <li>{{ walletName(excluded.walletId) }} — {{ excluded.reason }}</li>
+            }
+            @for (excluded of excludedAccounts(); track excluded.accountId) {
+              <li>{{ walletName(excluded.walletId) }} · счёт {{ currencyCode(excluded.currencyId) }} — {{ excluded.reason }}</li>
             }
           </ul>
         </div>
@@ -70,7 +81,7 @@
       <section class="panel panel--flush free-funds-wallets" aria-labelledby="wallets-heading">
         <div class="panel__head">
           <h2 id="wallets-heading" class="panel__title">По кошелькам</h2>
-          <span class="metadata">Суммы в валюте кошелька</span>
+          <span class="metadata">Суммы в валюте кошелька, по счетам — в валюте счёта</span>
         </div>
         <table class="app-table data-table" aria-labelledby="wallets-heading">
           <thead>
@@ -101,6 +112,25 @@
                 <td class="amount-col money" data-label="Свободно" [class.tone-negative]="isNegative(wallet.free.amount)">{{ money(wallet.free) }}</td>
                 <td class="amount-col money" data-label="Дефицит" [class.tone-warning]="!isZero(wallet.deficit.amount)">{{ money(wallet.deficit) }}</td>
               </tr>
+              @for (account of walletAccounts(wallet); track account.accountId) {
+                <tr class="account-row">
+                  <td class="cell-main account-row__name">
+                    Счёт {{ currencyCode(account.currencyId) }}
+                    <span class="wallet-badges">
+                      @if (account.isArchived) {
+                        <app-badge tone="neutral">В архиве</app-badge>
+                      }
+                      @if (isAccountExcluded(wallet, account)) {
+                        <app-badge tone="warning">Нет курса — не в сумме кошелька</app-badge>
+                      }
+                    </span>
+                  </td>
+                  <td class="amount-col money" data-label="Баланс" [class.tone-negative]="isNegative(account.balance.amount)">{{ money(account.balance) }}</td>
+                  <td class="amount-col money" data-label="Резерв">{{ money(account.reserved) }}</td>
+                  <td class="amount-col money" data-label="Свободно" [class.tone-negative]="isNegative(account.free.amount)">{{ money(account.free) }}</td>
+                  <td class="amount-col money" data-label="Дефицит" [class.tone-warning]="!isZero(account.deficit.amount)">{{ money(account.deficit) }}</td>
+                </tr>
+              }
             } @empty {
               <tr>
                 <td colspan="5" class="metadata">Кошельков пока нет</td>

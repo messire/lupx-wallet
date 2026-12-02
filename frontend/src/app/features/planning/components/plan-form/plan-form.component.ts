@@ -33,7 +33,7 @@ type EndMode = 'never' | 'until' | 'count';
 
 /**
  * Planned transaction create/edit form (#9, ADR-0010 §6): an income or expense operation type (the direction comes
- * from it), amount, currency, optional wallet in that currency, description, the first occurrence date and an optional
+ * from it), amount, currency, optional wallet (any currency, ADR-0012), description, the first occurrence date and an optional
  * recurrence rule — frequency, interval and an end (never / until a date / after N occurrences). PATCH replaces every
  * field; once the plan has executions its currency and direction cannot change (the server answers 409).
  *
@@ -98,7 +98,8 @@ export class PlanFormComponent implements OnInit {
     return this.types().filter((option) => option.type.isActive || option.type.id === currentTypeId);
   });
 
-  readonly walletOptions = computed(() => this.wallets().filter((wallet) => wallet.currencyId === this.currencyId()));
+  /** Any wallet (ADR-0012): the plan's operation is created in the plan currency on the wallet's account of it. */
+  readonly walletOptions = computed(() => this.wallets());
   readonly currencyCode = computed(() => this.currencies().find((currency) => currency.id === this.currencyId())?.code ?? '');
   readonly showUntil = computed(() => this.repeats() && this.endMode() === 'until');
   readonly showCount = computed(() => this.repeats() && this.endMode() === 'count');
@@ -128,13 +129,8 @@ export class PlanFormComponent implements OnInit {
   constructor() {
     this.form.controls.until.addValidators([Validators.required, this.untilAfterStart]);
     const controls = this.form.controls;
-    controls.currencyId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => {
-      this.currencyId.set(id);
-      // A wallet of another currency no longer fits the plan.
-      if (controls.walletId.value && !this.wallets().some((wallet) => wallet.id === controls.walletId.value && wallet.currencyId === id)) {
-        controls.walletId.setValue('');
-      }
-    });
+    // The wallet stays when the currency changes: a wallet of any currency fits the plan (ADR-0012, api-design.md).
+    controls.currencyId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.currencyId.set(id));
     controls.repeats.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.repeats.set(value));
     controls.endMode.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.endMode.set(value));
     controls.frequency.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.frequency.set(value));
@@ -269,8 +265,7 @@ export class PlanFormComponent implements OnInit {
   }
 
   walletHint(): string {
-    return this.currencyId() && this.walletOptions().length === 0
-      ? 'Нет кошельков в этой валюте — кошелёк можно выбрать при исполнении'
-      : 'Необязательно. Подставится при исполнении';
+    return 'Необязательно. Подставится при исполнении; операция будет в валюте плана на счёте этой валюты (нет счёта — он будет создан)';
   }
+
 }

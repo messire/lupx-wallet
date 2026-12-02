@@ -26,9 +26,9 @@ describe('PlanFormComponent', () => {
     fixture.detectChanges();
   });
 
-  it('preselects the only currency and offers only wallets of that currency', () => {
+  it('preselects the only currency and offers wallets of any currency (ADR-0012)', () => {
     expect(component.form.controls.currencyId.value).toBe('c-rub');
-    expect(component.walletOptions().map((wallet) => wallet.id)).toEqual(['w-rub']);
+    expect(component.walletOptions().map((wallet) => wallet.id)).toEqual(['w-rub', 'w-usd']);
   });
 
   it('emits a one-off plan without recurrence', () => {

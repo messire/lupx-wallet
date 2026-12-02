@@ -20,14 +20,38 @@
     </app-select>
   </app-field>
 
-  <app-field label="Сумма" [required]="true" [error]="amountError()">
+  <app-field label="Валюта расхода" [hint]="currencyHint()">
+    <app-select formControlName="currencyId" emptyText="Нет активных валют">
+      @for (currency of currencies(); track currency.id) {
+        <app-select-option [value]="currency.id" [label]="currency.id === fundCurrencyId() ? currency.code + ' — валюта фонда' : currency.code" />
+      }
+    </app-select>
+  </app-field>
+
+  <app-field label="Сумма" [required]="true" [error]="amountError()" [hint]="convertedText()">
     <div class="input-suffix">
       <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
-      @if (currencyCode()) {
-        <span class="input-suffix__code">{{ currencyCode() }}</span>
+      @if (expenseCurrencyCode()) {
+        <span class="input-suffix__code">{{ expenseCurrencyCode() }}</span>
       }
     </div>
   </app-field>
+
+  @if (isOtherCurrency()) {
+    <app-field [label]="'Курс вручную: ' + currencyCode() + ' за 1 ' + expenseCurrencyCode()" [error]="manualRateError()" [hint]="manualRateHint()">
+      <input appFieldControl type="text" inputmode="decimal" placeholder="по текущему курсу" formControlName="manualRate" />
+    </app-field>
+  }
+
+  <app-expense-split-preview
+    [walletId]="selectedWallet()?.id ?? null"
+    [currencyId]="expenseCurrencyId() || null"
+    [amount]="amount()"
+    [currencies]="currencies()"
+    [accounts]="walletAccounts()"
+    [disabled]="isSubmitting()"
+    (partsChange)="onPartsChange($event)"
+  />
 
   <app-field label="Дата" [required]="true" [error]="dateError()">
     <app-date-input formControlName="spendingDate" [min]="minDate()" [max]="maxDate" />

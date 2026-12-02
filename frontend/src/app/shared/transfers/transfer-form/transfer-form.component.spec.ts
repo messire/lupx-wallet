@@ -4,7 +4,7 @@ import { Observable, Subject, of, throwError } from 'rxjs';
 import { dateInputBounds, selectTrigger } from '@shared/testing/form-controls.testing';
 import { ExchangeRatesApiService } from '../../../data-access/exchange-rates/exchange-rates-api.service';
 import { ExchangeRatePair } from '../../../data-access/exchange-rates/exchange-rates-api.models';
-import { TransferFormComponent, TransferWalletOption } from './transfer-form.component';
+import { TransferFormComponent, TransferMode, TransferWalletOption } from './transfer-form.component';
 
 const EUR = 'currency-eur';
 const USD = 'currency-usd';
@@ -19,19 +19,21 @@ describe('TransferFormComponent', () => {
   let component: TransferFormComponent;
   let getRate: ReturnType<typeof vi.fn<(from: string, to: string) => Observable<ExchangeRatePair>>>;
 
-  // «Наличные» has EUR and USD (and an archived GBP); «Карта» has only EUR; «Вклад» only USD.
+  // «Наличные» (shown in EUR) has EUR and USD (and an archived GBP); «Карта» (EUR) has only EUR; «Вклад» (USD) only USD.
   const wallets: TransferWalletOption[] = [
     {
       id: 'wallet-cash',
       name: 'Наличные',
+      displayCurrencyId: EUR,
+      displayCurrencyCode: 'EUR',
       accounts: [
         { id: 'acc-cash-eur', currencyId: EUR, currencyCode: 'EUR', accountingStartDate: '2026-01-01', isArchived: false },
         { id: 'acc-cash-usd', currencyId: USD, currencyCode: 'USD', accountingStartDate: '2026-03-01', isArchived: false },
         { id: 'acc-cash-gbp', currencyId: GBP, currencyCode: 'GBP', accountingStartDate: '2026-01-01', isArchived: true },
       ],
     },
-    { id: 'wallet-card', name: 'Карта', accounts: [{ id: 'acc-card-eur', currencyId: EUR, currencyCode: 'EUR', accountingStartDate: '2026-02-01', isArchived: false }] },
-    { id: 'wallet-deposit', name: 'Вклад', accounts: [{ id: 'acc-deposit-usd', currencyId: USD, currencyCode: 'USD', accountingStartDate: '2026-01-01', isArchived: false }] },
+    { id: 'wallet-card', name: 'Карта', displayCurrencyId: EUR, displayCurrencyCode: 'EUR', accounts: [{ id: 'acc-card-eur', currencyId: EUR, currencyCode: 'EUR', accountingStartDate: '2026-02-01', isArchived: false }] },
+    { id: 'wallet-deposit', name: 'Вклад', displayCurrencyId: USD, displayCurrencyCode: 'USD', accounts: [{ id: 'acc-deposit-usd', currencyId: USD, currencyCode: 'USD', accountingStartDate: '2026-01-01', isArchived: false }] },
   ];
 
   function create(options: TransferWalletOption[] = wallets): void {
@@ -41,13 +43,17 @@ describe('TransferFormComponent', () => {
     fixture.detectChanges();
   }
 
-  function choose(source: string, sourceAccount: string | null, target: string, currency?: string): void {
+  /** `currency` — within one wallet the target account's currency; between wallets the mode is chosen instead. */
+  function choose(source: string, sourceAccount: string | null, target: string, currency?: string, mode?: TransferMode): void {
     const controls = component.form.controls;
     controls.sourceWalletId.setValue(source);
     if (sourceAccount) {
       controls.sourceAccountId.setValue(sourceAccount);
     }
     controls.targetWalletId.setValue(target);
+    if (mode) {
+      controls.mode.setValue(mode);
+    }
     if (currency) {
       controls.targetCurrencyId.setValue(currency);
     }
@@ -94,34 +100,112 @@ describe('TransferFormComponent', () => {
     expect(component.form.controls.targetCurrencyId.value).toBe(USD);
   });
 
-  it('defaults the target currency to the source currency and offers to create a missing account (К7)', () => {
+  it('К13: to another wallet «Конвертация» is the default — the display currency of the receiver, at the rate', () => {
     choose('wallet-card', null, 'wallet-deposit');
+    fixture.detectChanges();
 
-    expect(component.targetCurrencyOptions()).toEqual([
-      { currencyId: EUR, currencyCode: 'EUR', accountId: null, accountingStartDate: null, label: 'EUR — новый счёт' },
-      { currencyId: USD, currencyCode: 'USD', accountId: 'acc-deposit-usd', accountingStartDate: '2026-01-01', label: 'USD' },
-    ]);
+    expect(component.form.controls.mode.value).toBe('convert');
+    expect(component.showModeSwitch()).toBe(true);
+    expect(component.form.controls.targetCurrencyId.value).toBe(USD);
+    expect(component.isConversion()).toBe(true);
+    expect(component.targetAccountText()).toBe('Зачисление на счёт USD');
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Конвертация в USD — валюту кошелька');
+    expect(text).toContain('Перемещение в EUR — без конвертации');
+    // Between two wallets the mode decides the currency — there is no currency select.
+    expect((fixture.nativeElement as HTMLElement).querySelector('app-select[formcontrolname="targetCurrencyId"]')).toBeNull();
+  });
+
+  it('К13: «Перемещение» keeps the source currency and creates the account in the receiver when it is missing (К7)', () => {
+    choose('wallet-card', null, 'wallet-deposit', undefined, 'move');
+
     expect(component.form.controls.targetCurrencyId.value).toBe(EUR);
-    expect(component.targetCurrencyHint()).toBe('Счёта в EUR в кошельке нет — он будет создан при переводе');
+    expect(component.selectedTargetCurrency()).toEqual({ currencyId: EUR, currencyCode: 'EUR', accountId: null, accountingStartDate: null, label: 'EUR — новый счёт' });
     expect(component.isConversion()).toBe(false);
+    expect(component.targetAccountText()).toBe('Счёта в EUR в кошельке нет — он будет создан при переводе');
+
+    // Back to «Конвертация» — the display currency again.
+    component.form.controls.mode.setValue('convert');
+    expect(component.form.controls.targetCurrencyId.value).toBe(USD);
+  });
+
+  it('К13: «Конвертация» creates the display-currency account when the receiver has none (М15)', () => {
+    const shownInGbp: TransferWalletOption[] = [
+      ...wallets,
+      { id: 'wallet-trip', name: 'Поездка', displayCurrencyId: GBP, displayCurrencyCode: 'GBP', accounts: [{ id: 'acc-trip-eur', currencyId: EUR, currencyCode: 'EUR', accountingStartDate: '2026-01-01', isArchived: false }] },
+    ];
+    create(shownInGbp);
+    const emitted: unknown[] = [];
+    component.save.subscribe((value) => emitted.push(value));
+    choose('wallet-deposit', null, 'wallet-trip');
+    component.form.controls.amount.setValue('10');
+    component.form.controls.transferDate.setValue('2026-09-01');
+    fixture.detectChanges();
+
+    expect(getRate).toHaveBeenCalledWith(USD, GBP);
+    expect(component.targetAccountText()).toBe('Счёта в GBP в кошельке нет — он будет создан при переводе');
+    component.submit();
+    expect(emitted).toEqual([
+      { sourceAccountId: 'acc-deposit-usd', targetWalletId: 'wallet-trip', targetCurrencyId: GBP, amount: '10', targetAmount: '9.23', transferDate: '2026-09-01' },
+    ]);
+  });
+
+  it('К13: when the source currency is the receiver display currency both modes credit the same account, no conversion', () => {
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-card');
+
+    expect(component.form.controls.targetCurrencyId.value).toBe(EUR);
+    expect(component.isConversion()).toBe(false);
+    expect(component.targetAccountText()).toBe('Зачисление на счёт EUR — без конвертации');
+    component.form.controls.mode.setValue('move');
+    expect(component.selectedTargetCurrency()?.accountId).toBe('acc-card-eur');
+  });
+
+  it('К13: within one wallet there is no mode — the display-currency account is offered first, other accounts can be chosen', () => {
+    choose('wallet-cash', 'acc-cash-usd', 'wallet-cash');
+    fixture.detectChanges();
+
+    expect(component.showModeSwitch()).toBe(false);
+    expect(component.form.controls.targetCurrencyId.value).toBe(EUR);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Счёт зачисления');
+    expect((fixture.nativeElement as HTMLElement).querySelector('app-radio-group')).toBeNull();
+  });
+
+  it('К13: within one wallet a display currency without an account is offered as a new account', () => {
+    const shownInGbp: TransferWalletOption[] = [
+      {
+        id: 'wallet-trip',
+        name: 'Поездка',
+        displayCurrencyId: GBP,
+        displayCurrencyCode: 'GBP',
+        accounts: [
+          { id: 'acc-trip-eur', currencyId: EUR, currencyCode: 'EUR', accountingStartDate: '2026-01-01', isArchived: false },
+          { id: 'acc-trip-usd', currencyId: USD, currencyCode: 'USD', accountingStartDate: '2026-01-01', isArchived: false },
+        ],
+      },
+    ];
+    create(shownInGbp);
+    choose('wallet-trip', 'acc-trip-eur', 'wallet-trip');
+
+    expect(component.targetCurrencyOptions().map((option) => option.label)).toEqual(['GBP — новый счёт', 'USD']);
+    expect(component.form.controls.targetCurrencyId.value).toBe(GBP);
   });
 
   it('К10 «Б»: a currency whose account in the target wallet is archived is labelled as returning from the archive', () => {
     const withGbp: TransferWalletOption[] = [
       ...wallets,
-      { id: 'wallet-gbp', name: 'Фунты', accounts: [{ id: 'acc-gbp', currencyId: GBP, currencyCode: 'GBP', accountingStartDate: '2026-01-01', isArchived: false }] },
+      { id: 'wallet-gbp', name: 'Фунты', displayCurrencyId: GBP, displayCurrencyCode: 'GBP', accounts: [{ id: 'acc-gbp', currencyId: GBP, currencyCode: 'GBP', accountingStartDate: '2026-01-01', isArchived: false }] },
     ];
     create(withGbp);
-    choose('wallet-gbp', null, 'wallet-cash');
+    choose('wallet-gbp', null, 'wallet-cash', undefined, 'move');
 
-    expect(component.targetCurrencyOptions()[0].label).toBe('GBP — счёт в архиве, вернётся из архива');
-    expect(component.targetCurrencyHint()).toContain('будет возвращён из архива');
+    expect(component.selectedTargetCurrency()?.label).toBe('GBP — счёт в архиве, вернётся из архива');
+    expect(component.targetAccountText()).toContain('будет возвращён из архива');
   });
 
   it('emits the target wallet and currency when the target account does not exist yet (К7)', () => {
     const emitted: unknown[] = [];
     component.save.subscribe((value) => emitted.push(value));
-    choose('wallet-card', null, 'wallet-deposit', EUR);
+    choose('wallet-card', null, 'wallet-deposit', undefined, 'move');
     component.form.controls.amount.setValue('250.50');
     component.form.controls.transferDate.setValue('2026-09-01');
 
@@ -223,8 +307,26 @@ describe('TransferFormComponent', () => {
     expect(raw.sourceWalletId).toBe('wallet-card');
     expect(raw.sourceAccountId).toBe('acc-card-eur');
     expect(raw.targetWalletId).toBe('wallet-deposit');
-    expect(raw.targetCurrencyId).toBe(EUR);
+    // К13: a dropped card opens with the default mode — «Конвертация» into the receiver's display currency.
+    expect(raw.mode).toBe('convert');
+    expect(raw.targetCurrencyId).toBe(USD);
     expect(component.form.dirty).toBe(false);
+  });
+
+  it('a preset target account of another wallet in the source currency selects «Перемещение» (К13)', () => {
+    fixture.componentRef.setInput('presetSourceAccountId', 'acc-cash-usd');
+    fixture.componentRef.setInput('presetTargetAccountId', 'acc-deposit-usd');
+    fixture.detectChanges();
+    expect(component.form.getRawValue().mode).toBe('convert'); // «Вклад» is shown in USD — the conversion target too
+
+    create();
+    fixture.componentRef.setInput('presetSourceAccountId', 'acc-deposit-usd');
+    fixture.componentRef.setInput('presetTargetAccountId', 'acc-cash-usd');
+    fixture.detectChanges();
+    const raw = component.form.getRawValue();
+    expect(raw.mode).toBe('move');
+    expect(raw.targetCurrencyId).toBe(USD);
+    expect(component.selectedTargetCurrency()?.accountId).toBe('acc-cash-usd');
   });
 
   it('selects preset accounts with their wallets and currencies', () => {
@@ -270,8 +372,8 @@ describe('TransferFormComponent', () => {
 
     const raw = component.form.getRawValue();
     expect(raw.targetWalletId).toBe('wallet-card');
-    // «Карта» has no USD account: by default the source currency, a new account (К7).
-    expect(raw.targetCurrencyId).toBe(USD);
+    // К13: by default «Конвертация» — into «Карта»'s display currency EUR.
+    expect(raw.targetCurrencyId).toBe(EUR);
     expect(component.targetWalletHint()).toBeNull();
   });
 
@@ -307,7 +409,7 @@ describe('TransferFormComponent', () => {
     const JPY = 'currency-jpy';
     create([
       ...wallets,
-      { id: 'wallet-yen', name: 'Иены', accounts: [{ id: 'acc-yen', currencyId: JPY, currencyCode: 'JPY', accountingStartDate: '2026-01-01', isArchived: false }] },
+      { id: 'wallet-yen', name: 'Иены', displayCurrencyId: JPY, displayCurrencyCode: 'JPY', accounts: [{ id: 'acc-yen', currencyId: JPY, currencyCode: 'JPY', accountingStartDate: '2026-01-01', isArchived: false }] },
     ]);
     getRate.mockReturnValueOnce(of(pair(EUR, JPY, '161.2345')));
     choose('wallet-card', null, 'wallet-yen', JPY);

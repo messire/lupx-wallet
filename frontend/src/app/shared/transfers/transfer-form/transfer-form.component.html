@@ -35,9 +35,20 @@
     </app-select>
   </app-field>
 
-  @if (selectedTargetWallet()) {
-    <app-field label="Валюта зачисления" [error]="targetCurrencyError()" [hint]="targetCurrencyHint()" [required]="true">
-      <app-select formControlName="targetCurrencyId" placeholder="— выберите валюту —" emptyText="Нет подходящих счетов">
+  @if (showModeSwitch()) {
+    <div class="transfer-mode">
+      <span class="transfer-mode__label" [id]="modeLabelId">Как зачислить</span>
+      <app-radio-group formControlName="mode" [ariaLabelledBy]="modeLabelId">
+        <app-radio-option value="convert" [label]="convertModeLabel()" />
+        <app-radio-option value="move" [label]="moveModeLabel()" />
+      </app-radio-group>
+      @if (targetAccountText(); as text) {
+        <p class="metadata transfer-mode__target" aria-live="polite">{{ text }}</p>
+      }
+    </div>
+  } @else if (isSameWallet()) {
+    <app-field label="Счёт зачисления" [error]="targetCurrencyError()" [hint]="targetCurrencyHint()" [required]="true">
+      <app-select formControlName="targetCurrencyId" placeholder="— выберите счёт —" emptyText="Нет подходящих счетов">
         @for (option of targetCurrencyOptions(); track option.currencyId) {
           <app-select-option [value]="option.currencyId" [label]="option.label" />
         }

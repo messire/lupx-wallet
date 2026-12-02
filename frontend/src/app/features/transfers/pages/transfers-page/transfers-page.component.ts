@@ -139,6 +139,8 @@ export class TransfersComponent implements OnInit {
       .map((wallet) => ({
         id: wallet.id,
         name: wallet.name,
+        displayCurrencyId: wallet.displayCurrencyId,
+        displayCurrencyCode: currencies.get(wallet.displayCurrencyId) ?? '',
         accounts: wallet.accounts.map((account) => ({
           id: account.id,
           currencyId: account.currencyId,

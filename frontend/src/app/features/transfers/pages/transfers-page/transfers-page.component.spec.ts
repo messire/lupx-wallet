@@ -671,13 +671,15 @@ describe('TransfersComponent', () => {
       {
         id: 'wallet-1',
         name: 'Наличные USD',
+        displayCurrencyId: 'c-usd',
+        displayCurrencyCode: 'USD',
         accounts: [
           { id: 'acc-usd', currencyId: 'c-usd', currencyCode: 'USD', accountingStartDate: '2026-01-01', isArchived: false },
           { id: 'acc-eur', currencyId: 'c-eur', currencyCode: 'EUR', accountingStartDate: '2026-04-01', isArchived: true },
         ],
       },
       // A wallet without accounts in the response is read as its single migrated account (id = wallet id).
-      { id: 'wallet-2', name: 'Карта USD', accounts: [{ id: 'wallet-2', currencyId: 'c-usd', currencyCode: 'USD', accountingStartDate: '2026-02-01', isArchived: false }] },
+      { id: 'wallet-2', name: 'Карта USD', displayCurrencyId: 'c-usd', displayCurrencyCode: 'USD', accounts: [{ id: 'wallet-2', currencyId: 'c-usd', currencyCode: 'USD', accountingStartDate: '2026-02-01', isArchived: false }] },
     ]);
   });
 

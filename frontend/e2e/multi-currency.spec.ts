@@ -17,7 +17,8 @@ import {
 /**
  * Stage 2 — multi-currency wallets (ADR-0012 М1–М18): accounts in a wallet, an expense spilled over to other
  * accounts with an editable rate, an account created by an operation in a new currency, a transfer between
- * currencies with an editable target amount, the display currency of a wallet, archive/auto-return (К10 «Б»)
+ * currencies with an editable target amount, the transfer mode «Конвертация»/«Перемещение» between wallets (К13),
+ * the display currency of a wallet, archive/auto-return (К10 «Б»)
  * and delete of an account.
  *
  * Rates: the assertions do not depend on the rate itself — the spill rate and the target amount are set by
@@ -260,6 +261,8 @@ test('a transfer between currencies prefills the target amount by the rate and t
   await chooseOption(dialog, 'sourceWalletId', walletName);
   await chooseOption(dialog, 'sourceAccountId', 'EUR');
   await chooseOption(dialog, 'targetWalletId', walletName);
+  // Within one wallet there is no mode switch (К13): the target account is chosen; the only other one is preselected.
+  await expect(dialog.getByRole('radio')).toHaveCount(0);
   await chooseOption(dialog, 'targetCurrencyId', 'USD');
   await dialog.locator('input[formcontrolname="amount"]').fill('10');
 
@@ -282,6 +285,60 @@ test('a transfer between currencies prefills the target amount by the rate and t
 
   expect(Number((await accountIn(page, walletId, 'EUR'))!.currentBalance.amount)).toBe(90);
   expect(Number((await accountIn(page, walletId, 'USD'))!.currentBalance.amount)).toBe(11);
+});
+
+test('a transfer to another wallet: «Конвертация» into its display currency by default, «Перемещение» keeps the currency (К13)', async ({ page }) => {
+  const stamp = Date.now();
+  const sourceName = `E2E К13 источник ${stamp}`;
+  const targetName = `E2E К13 получатель ${stamp}`;
+  const startDate = isoDateDaysAgo(10);
+  const sourceId = await createWallet(page, { name: sourceName, initialBalance: '100', accountingStartDate: startDate });
+  const targetId = await createWallet(page, { name: targetName, initialBalance: '0', accountingStartDate: startDate, currencyCode: 'USD' });
+  await ensureTransferOperationType(page);
+  await ensureRate(page, 'EUR', 'USD');
+
+  async function openTransfer(): Promise<Locator> {
+    await page.goto('/transfers');
+    await page.locator('.page-heading').getByRole('button', { name: 'Добавить перевод' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Новый перевод' });
+    await expect(dialog).toBeVisible();
+    await chooseOption(dialog, 'sourceWalletId', sourceName);
+    await chooseOption(dialog, 'targetWalletId', targetName);
+    return dialog;
+  }
+
+  async function submitTransfer(dialog: Locator): Promise<void> {
+    const [response] = await Promise.all([
+      page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/v1/transfers'),
+      dialog.getByRole('button', { name: 'Создать', exact: true }).click(),
+    ]);
+    expect(response.status(), `POST /transfers answered ${response.status()}`).toBe(201);
+    await expect(dialog).toBeHidden();
+  }
+
+  // «Конвертация» is the default: into the receiver's display currency USD, the target amount at the rate.
+  let dialog = await openTransfer();
+  await expect(dialog.getByRole('radio', { name: /^Конвертация в USD/ })).toBeChecked();
+  await expect(dialog.locator('.transfer-mode__target')).toHaveText('Зачисление на счёт USD');
+  await dialog.locator('input[formcontrolname="amount"]').fill('10');
+  const targetAmount = dialog.locator('input[formcontrolname="targetAmount"]');
+  await expect(targetAmount).not.toHaveValue('');
+  await expect(dialog.locator('.rate-line__text')).toContainText(/Курс: 1 EUR = [\d.]+ USD/);
+  await targetAmount.fill('11');
+  await submitTransfer(dialog);
+  expect(Number((await accountIn(page, targetId, 'USD'))!.currentBalance.amount)).toBe(11);
+
+  // «Перемещение»: the same currency EUR, no conversion; the receiver gets a new EUR account.
+  dialog = await openTransfer();
+  await dialog.getByRole('radio', { name: /^Перемещение в EUR/ }).check();
+  await expect(dialog.locator('.transfer-mode__target')).toHaveText('Счёта в EUR в кошельке нет — он будет создан при переводе');
+  await dialog.locator('input[formcontrolname="amount"]').fill('5');
+  await expect(dialog.locator('input[formcontrolname="targetAmount"]')).toHaveCount(0);
+  await submitTransfer(dialog);
+
+  expect(Number((await accountIn(page, sourceId, 'EUR'))!.currentBalance.amount)).toBe(85);
+  expect(Number((await accountIn(page, targetId, 'EUR'))!.currentBalance.amount)).toBe(5);
+  expect(Number((await accountIn(page, targetId, 'USD'))!.currentBalance.amount)).toBe(11);
 });
 
 test('changing the display currency shows the wallet balance converted at the current rate (М4, М14)', async ({ page }) => {

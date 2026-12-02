@@ -71,6 +71,8 @@ describe('wallets view helpers — accounts (ADR-0012 §1, К8, К10 «Б»)', (
     const [option] = toTransferWalletOptions([wallet([eur, account('old', 'c-usd', { isArchived: true })])], (id) => codes[id]);
     expect(option.id).toBe('w-1');
     expect(option.name).toBe('Поездка');
+    expect(option.displayCurrencyId).toBe('c-eur');
+    expect(option.displayCurrencyCode).toBe('EUR');
     expect(option.accounts).toEqual([
       { id: 'acc-eur', currencyId: 'c-eur', currencyCode: 'EUR', accountingStartDate: '2026-01-01', isArchived: false },
       { id: 'old', currencyId: 'c-usd', currencyCode: 'USD', accountingStartDate: '2026-01-01', isArchived: true },

@@ -15,6 +15,8 @@ import { FieldControlDirective } from '@shared/ui/field/field-control.directive'
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
+import { RadioGroupComponent } from '@shared/ui/radio/radio-group.component';
+import { RadioOptionComponent } from '@shared/ui/radio/radio-option.component';
 import { divideAmounts, formatRate, multiplyByRate } from '@shared/money/rate-math';
 import { currencyFractionDigits } from '@shared/money/currency-precision';
 
@@ -34,8 +36,20 @@ export interface TransferAccountOption {
 export interface TransferWalletOption {
   id: string;
   name: string;
+  /** The wallet's display currency — where «Конвертация» puts the money (К13, ADR-0012 М21). */
+  displayCurrencyId: string;
+  /** Resolved by the page from /currencies (the display currency may have no account in the wallet, М14). */
+  displayCurrencyCode: string;
   accounts: TransferAccountOption[];
 }
+
+/**
+ * How a transfer to another wallet is credited (К13, ADR-0012 М21): `convert` — into the target wallet's display
+ * currency, at the rate (the default); `move` — into the source account's currency, no conversion.
+ */
+export type TransferMode = 'convert' | 'move';
+
+let nextFormId = 0;
 
 /** One choice of the target currency: an existing account of the target wallet, or a new one (К7). */
 export interface TransferTargetCurrencyOption {
@@ -95,9 +109,13 @@ const transferRouteValidator: ValidatorFn = (control): ValidationErrors | null =
 };
 
 /**
- * Transfer create form (UC-16, ADR-0012 §3, М2, К7): from an account of a wallet to a wallet and a currency — any two
- * different accounts, of one wallet or of two. The target account is the target wallet's account of the chosen
- * currency; when the wallet has none, the server creates it during the transfer (К7). Between different currencies the
+ * Transfer create form (UC-16, ADR-0012 §3, М2, К7, К13): from an account of a wallet to a wallet and a currency — any
+ * two different accounts, of one wallet or of two. Between two wallets the mode decides the target currency (К13, М21):
+ * «Конвертация» (default) — the target wallet's display currency, «Перемещение» — the source currency; the form names
+ * the account that is credited. Within one wallet there is nothing to move (the same currency is the same account), so
+ * the mode is not shown and the target account is chosen among the wallet's other accounts, its display currency first.
+ * The target account is the target wallet's account of the target currency; when the wallet has none, the server
+ * creates it during the transfer (К7, М15). Between different currencies the
  * amount to put on the target is prefilled from the current rate (GET /exchange-rates/rate, a cross rate through the
  * primary currency when there is no direct one) and can be edited; the rate and its date are shown. Without a rate the
  * target amount has to be typed (the server answers 400 `rate-required` otherwise).
@@ -107,7 +125,17 @@ const transferRouteValidator: ValidatorFn = (control): ValidationErrors | null =
 @Component({
   selector: 'app-transfer-form',
   standalone: true,
-  imports: [SelectComponent, SelectOptionDirective, DateInputComponent, ReactiveFormsModule, ButtonComponent, FieldComponent, FieldControlDirective],
+  imports: [
+    SelectComponent,
+    SelectOptionDirective,
+    DateInputComponent,
+    RadioGroupComponent,
+    RadioOptionComponent,
+    ReactiveFormsModule,
+    ButtonComponent,
+    FieldComponent,
+    FieldControlDirective,
+  ],
   templateUrl: './transfer-form.component.html',
   styleUrl: './transfer-form.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -140,12 +168,15 @@ export class TransferFormComponent {
   readonly cancel = output<void>();
 
   readonly maxTransferDate = this.today();
+  /** Id of the mode group's caption (`aria-labelledby` of the radio group). */
+  readonly modeLabelId = `transfer-mode-label-${nextFormId++}`;
 
   readonly form = this.formBuilder.nonNullable.group(
     {
       sourceWalletId: ['', Validators.required],
       sourceAccountId: ['', Validators.required],
       targetWalletId: ['', Validators.required],
+      mode: ['convert' as TransferMode],
       targetCurrencyId: ['', Validators.required],
       amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
       targetAmount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
@@ -157,6 +188,7 @@ export class TransferFormComponent {
   private readonly sourceWalletId = signal('');
   private readonly sourceAccountId = signal('');
   private readonly targetWalletId = signal('');
+  readonly mode = signal<TransferMode>('convert');
   private readonly targetCurrencyId = signal('');
   private readonly amount = signal('');
   private readonly targetAmount = signal('');
@@ -196,9 +228,28 @@ export class TransferFormComponent {
 
   readonly selectedTargetWallet = computed(() => this.targetWalletOptions().find((wallet) => wallet.id === this.targetWalletId()));
 
+  /** A transfer between accounts of one wallet: no mode, the target account is chosen (К13, ADR-0012 М21). */
+  readonly isSameWallet = computed(() => !!this.selectedTargetWallet() && this.targetWalletId() === this.sourceWalletId());
+
+  /** The mode switch is shown for a transfer to another wallet only. */
+  readonly showModeSwitch = computed(() => !!this.selectedSourceAccount() && !!this.selectedTargetWallet() && !this.isSameWallet());
+
+  /** «Конвертация в USD — валюту кошелька» / «Перемещение в EUR — без конвертации» (К13). */
+  readonly convertModeLabel = computed(() => {
+    const code = this.selectedTargetWallet()?.displayCurrencyCode;
+    return code ? `Конвертация в ${code} — валюту кошелька` : 'Конвертация в валюту кошелька';
+  });
+
+  readonly moveModeLabel = computed(() => {
+    const code = this.selectedSourceCurrencyCode();
+    return code ? `Перемещение в ${code} — без конвертации` : 'Перемещение без конвертации';
+  });
+
   /**
-   * Currencies of the target: the target wallet's accounts, plus the source currency (К7: an account of it is created
-   * in the target wallet when there is none). Within one wallet — only its other accounts.
+   * Target currencies the form can credit, each with its account in the target wallet (`accountId = null` — none, it is
+   * created, or an archived one is returned, К7, К10). Another wallet: the display currency («Конвертация») and the
+   * source currency («Перемещение»); the mode picks one. One wallet: its other accounts, plus its display currency when
+   * it has no account of it yet (М15) — the user picks one.
    */
   readonly targetCurrencyOptions = computed<TransferTargetCurrencyOption[]>(() => {
     const source = this.selectedSourceAccount();
@@ -206,7 +257,13 @@ export class TransferFormComponent {
     if (!source || !wallet) {
       return [];
     }
-    const sameWallet = wallet.id === this.sourceWalletId();
+    if (wallet.id !== this.sourceWalletId()) {
+      const candidates = [targetOptionFor(wallet, wallet.displayCurrencyId, wallet.displayCurrencyCode)];
+      if (source.currencyId !== wallet.displayCurrencyId) {
+        candidates.push(targetOptionFor(wallet, source.currencyId, source.currencyCode));
+      }
+      return candidates;
+    }
     const options: TransferTargetCurrencyOption[] = wallet.accounts
       .filter((account) => !account.isArchived && account.id !== source.id)
       .map((account) => ({
@@ -216,14 +273,8 @@ export class TransferFormComponent {
         accountingStartDate: account.accountingStartDate,
         label: account.currencyCode,
       }));
-    if (!sameWallet && !options.some((option) => option.currencyId === source.currencyId)) {
-      options.unshift({
-        currencyId: source.currencyId,
-        currencyCode: source.currencyCode,
-        accountId: null,
-        accountingStartDate: null,
-        label: newTargetAccountLabel(source.currencyCode, wallet, source.currencyId),
-      });
+    if (wallet.displayCurrencyId !== source.currencyId && !options.some((option) => option.currencyId === wallet.displayCurrencyId)) {
+      options.unshift(targetOptionFor(wallet, wallet.displayCurrencyId, wallet.displayCurrencyCode));
     }
     return options;
   });
@@ -314,6 +365,13 @@ export class TransferFormComponent {
     controls.targetWalletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => {
       this.targetWalletId.set(id);
       controls.targetCurrencyId.setValue(this.defaultTargetCurrencyId());
+    });
+    // К13: between two wallets the mode decides the target currency.
+    controls.mode.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((mode) => {
+      this.mode.set(mode);
+      if (this.selectedTargetWallet() && !this.isSameWallet()) {
+        controls.targetCurrencyId.setValue(this.defaultTargetCurrencyId());
+      }
     });
     controls.targetCurrencyId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.targetCurrencyId.set(id));
     controls.amount.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.amount.set(value));
@@ -500,6 +558,22 @@ export class TransferFormComponent {
     return newTargetAccountHint(target.currencyCode, this.selectedTargetWallet(), target.currencyId);
   }
 
+  /**
+   * Under the mode switch: which account of the target wallet is credited (К13) — «Зачисление на счёт USD», a new
+   * account, or one returned from the archive (К10).
+   */
+  targetAccountText(): string | null {
+    const target = this.selectedTargetCurrency();
+    if (!target) {
+      return null;
+    }
+    if (target.accountId) {
+      const conversion = this.isConversion() ? '' : ' — без конвертации';
+      return `Зачисление на счёт ${target.currencyCode}${conversion}`;
+    }
+    return newTargetAccountHint(target.currencyCode, this.selectedTargetWallet(), target.currencyId);
+  }
+
   amountError(): string | null {
     return fieldError(this.form.controls.amount, {
       required: 'Укажите сумму',
@@ -627,8 +701,20 @@ export class TransferFormComponent {
     }
     controls.targetWalletId.setValue(targetWallet.id);
     const targetAccount = targetWallet.accounts.find((account) => account.id === pending.accountId);
-    if (targetAccount && this.targetCurrencyOptions().some((option) => option.accountId === targetAccount.id)) {
-      controls.targetCurrencyId.setValue(targetAccount.currencyId);
+    if (!targetAccount) {
+      return;
+    }
+    if (this.isSameWallet()) {
+      if (this.targetCurrencyOptions().some((option) => option.accountId === targetAccount.id)) {
+        controls.targetCurrencyId.setValue(targetAccount.currencyId);
+      }
+      return;
+    }
+    // Another wallet: the account is reached by the mode whose currency it has (К13); any other one keeps the default.
+    if (targetAccount.currencyId === targetWallet.displayCurrencyId) {
+      controls.mode.setValue('convert');
+    } else if (targetAccount.currencyId === this.selectedSourceAccount()?.currencyId) {
+      controls.mode.setValue('move');
     }
   }
 
@@ -637,12 +723,22 @@ export class TransferFormComponent {
     return multiplyByRate(amount, rate, currencyFractionDigits(this.selectedTargetCurrency()?.currencyCode));
   }
 
-  /** The source currency when the target can take it (К7: «по умолчанию — валюта источника»), else the only choice. */
+  /**
+   * К13: another wallet — the currency of the mode (the display currency for «Конвертация», the source currency for
+   * «Перемещение»); one wallet — its display currency when it is not the source's, else the only other account.
+   */
   private defaultTargetCurrencyId(): string {
+    const source = this.selectedSourceAccount();
+    const wallet = this.selectedTargetWallet();
+    if (!source || !wallet) {
+      return '';
+    }
+    if (!this.isSameWallet()) {
+      return this.form.controls.mode.value === 'move' ? source.currencyId : wallet.displayCurrencyId;
+    }
     const options = this.targetCurrencyOptions();
-    const sourceCurrencyId = this.selectedSourceAccount()?.currencyId;
-    if (options.some((option) => option.currencyId === sourceCurrencyId)) {
-      return sourceCurrencyId!;
+    if (options.some((option) => option.currencyId === wallet.displayCurrencyId)) {
+      return wallet.displayCurrencyId;
     }
     return options.length === 1 ? options[0].currencyId : '';
   }
@@ -661,6 +757,14 @@ export class TransferFormComponent {
 // ---- К10 (owner's answer «Б», docs/PROGRESS.md; ADR-0012 М18): a currency whose only account in the target wallet is
 // archived. The server records the transfer on that account and returns it from the archive; the form says so. Kept in
 // these functions so another answer changes only them.
+
+/** The target of one currency in a wallet: its not archived account, or none (created or returned from the archive). */
+function targetOptionFor(wallet: TransferWalletOption, currencyId: string, currencyCode: string): TransferTargetCurrencyOption {
+  const account = wallet.accounts.find((candidate) => !candidate.isArchived && candidate.currencyId === currencyId);
+  return account
+    ? { currencyId, currencyCode, accountId: account.id, accountingStartDate: account.accountingStartDate, label: currencyCode }
+    : { currencyId, currencyCode, accountId: null, accountingStartDate: null, label: newTargetAccountLabel(currencyCode, wallet, currencyId) };
+}
 
 function archivedAccountOf(wallet: TransferWalletOption | undefined, currencyId: string): TransferAccountOption | undefined {
   return wallet?.accounts.find((account) => account.isArchived && account.currencyId === currencyId);

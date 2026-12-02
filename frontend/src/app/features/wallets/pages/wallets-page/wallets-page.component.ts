@@ -859,8 +859,13 @@ export class WalletsComponent implements OnInit {
     }
   }
 
+  // One handler per host event: a second @HostListener for the same event replaces the first.
   @HostListener('document:keydown.escape')
   onDocumentEscapeForMenu(): void {
+    if (this.cardDrag()) {
+      this.onCardPointerCancel();
+      return;
+    }
     if (this.openMenuWalletId()) {
       this.closeWalletMenu();
     }
@@ -1041,13 +1046,6 @@ export class WalletsComponent implements OnInit {
   onCardPointerCancel(): void {
     this.cancelPendingCardDrag();
     this.cancelCardDrag();
-  }
-
-  @HostListener('document:keydown.escape')
-  onDocumentEscapeForDrag(): void {
-    if (this.cardDrag()) {
-      this.onCardPointerCancel();
-    }
   }
 
   private startCardDrag(pending: PendingCardDrag, x: number, y: number): void {

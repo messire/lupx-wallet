@@ -233,6 +233,24 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
     source.dispatchEvent(pointer('pointercancel', 60));
   });
 
+  it('Escape cancels a drag and still closes the card menu', () => {
+    const fixture = create();
+    const component = fixture.componentInstance;
+    const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    const source = cardOf(fixture, 'w-2');
+    document.elementFromPoint = () => cardOf(fixture, 'w-1');
+    source.dispatchEvent(pointer('pointerdown', 10));
+    source.dispatchEvent(pointer('pointermove', 60));
+    expect(component.cardDrag()).not.toBeNull();
+    escape();
+    expect(component.cardDrag()).toBeNull();
+
+    component.openMenuWalletId.set('w-1');
+    escape();
+    expect(component.openMenuWalletId()).toBeNull();
+  });
+
   it('touch starts dragging only after a long press; an early move is a scroll', () => {
     vi.useFakeTimers();
     try {

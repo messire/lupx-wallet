@@ -31,7 +31,7 @@ public sealed record OperationRecordRequest(
 /// <summary>An explicit spill part from another account (ADR-0012 М7): Amount in the account currency, CoveredAmount in the operation currency, both &gt; 0.</summary>
 public sealed record OperationPartInput(AccountId AccountId, decimal Amount, decimal CoveredAmount);
 
-/// <param name="AccountId">Account C of the operation; null only until W1 fills it.</param>
+/// <param name="AccountId">Account C of the operation (always known since stage 2; review W3 N3).</param>
 /// <param name="Parts">Spill parts taken from other accounts; empty or null when there are none.</param>
 public sealed record RecordedOperation(
     OperationId OperationId,
@@ -39,5 +39,5 @@ public sealed record RecordedOperation(
     CurrencyId CurrencyId,
     decimal Amount,
     DateOnly OperationDate,
-    AccountId? AccountId = null,
+    AccountId AccountId,
     IReadOnlyList<OperationPartFact>? Parts = null);

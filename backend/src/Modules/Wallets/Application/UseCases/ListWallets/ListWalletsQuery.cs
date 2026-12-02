@@ -20,12 +20,8 @@ public sealed class ListWalletsQueryHandler(IWalletRepository repository, Wallet
 
         var page = await repository.ListAsync(request.IncludeArchived, cursor, limit, cancellationToken);
 
-        // Sequentially: the converter and the history sources share the request's connection.
-        var items = new List<WalletDto>(page.Items.Count);
-        foreach (var wallet in page.Items)
-        {
-            items.Add(await viewBuilder.BuildAsync(wallet, cancellationToken));
-        }
+        // "Has history" of all accounts of the page in one batch (review W3 R4).
+        var items = await viewBuilder.BuildManyAsync(page.Items, cancellationToken);
 
         var nextCursor = page.Items.Count > 0
             ? new WalletCursor(page.Items[^1].DisplayOrder, page.Items[^1].CreatedAt).Encode()

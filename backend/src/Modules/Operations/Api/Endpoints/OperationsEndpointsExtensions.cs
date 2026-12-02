@@ -105,7 +105,9 @@ public static class OperationsEndpointsExtensions
             try
             {
                 var dto = await sender.Send(
-                    new ProposeExpenseSplitQuery(request.WalletId, request.CurrencyId, request.Amount, request.OperationId), ct);
+                    new ProposeExpenseSplitQuery(
+                        request.WalletId, request.CurrencyId, request.Amount, request.OperationId, request.OperationDate),
+                    ct);
                 return Results.Ok(ToResponse(dto));
             }
             catch (KeyNotFoundException)

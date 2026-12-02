@@ -11,13 +11,16 @@ namespace LupexWallet.Wallets.Infrastructure;
 /// </summary>
 public sealed class WalletCurrencySet(WalletsDbContext dbContext) : IWalletCurrencySet
 {
-    public async Task<WalletCurrencySetResult> GetAsync(CancellationToken cancellationToken)
-    {
-        var primaryCurrencyId = await dbContext.Wallets
+    public Task<CurrencyId?> GetPrimaryCurrencyIdAsync(CancellationToken cancellationToken) =>
+        dbContext.Wallets
             .IgnoreAutoIncludes()
             .Where(w => w.IsPrimary)
             .Select(w => (CurrencyId?)w.DisplayCurrencyId)
             .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<WalletCurrencySetResult> GetAsync(CancellationToken cancellationToken)
+    {
+        var primaryCurrencyId = await GetPrimaryCurrencyIdAsync(cancellationToken);
 
         var accountCurrencyIds = await dbContext.Accounts
             .Select(a => a.CurrencyId)

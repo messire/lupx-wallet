@@ -36,10 +36,17 @@ public sealed class DisplayCurrencyAndModulesScenariosTests(ApiTestFixture fixtu
         return await ReadAsync<McWallet>(response, HttpStatusCode.OK);
     }
 
+    /// <summary>
+    /// The first wallet is primary and fixes the primary currency EUR, so the display currency of the wallet under test
+    /// can change without changing the primary currency (rates go through the current primary only, review W3 R5).
+    /// </summary>
+    private static Task<McWallet> PrimaryEurWalletAsync(MultiCurrencyWorld world) => world.CreateWalletAsync("Основной", (world.Eur, 0m));
+
     [Fact]
     public async Task WalletBalance_IsTheSumOfItsAccountsInTheDisplayCurrency_AtTheCurrentAndCrossRates()
     {
         var world = await WorldAsync();
+        await PrimaryEurWalletAsync(world);
         var wallet = await world.CreateWalletAsync("Банк", (world.Eur, 100m), (world.Usd, 100m));
 
         wallet.DisplayCurrencyId.Should().Be(world.Eur);
@@ -62,11 +69,32 @@ public sealed class DisplayCurrencyAndModulesScenariosTests(ApiTestFixture fixtu
     }
 
     [Fact]
+    public async Task PrimaryCurrencyChanged_QuotesToTheFormerPrimaryAreNotUsed_UntilTheRefresh()
+    {
+        var world = await WorldAsync();
+        var wallet = await world.CreateWalletAsync("Банк", (world.Eur, 100m), (world.Usd, 100m)); // primary: EUR
+
+        // The primary wallet now shows GBP: GBP is the primary currency; the stored quotes still target EUR.
+        var inGbp = await PatchDisplayCurrencyAsync(wallet, world.Gbp);
+
+        inGbp.ExcludedAccountIds.Should().BeEquivalentTo(
+            new[] { wallet.Account(world.Eur).Id, wallet.Account(world.Usd).Id },
+            "review W3 R5: no rate through the former primary EUR; the accounts are listed, not converted at stale rates");
+        inGbp.CurrentBalance.Value.Should().Be(0m);
+
+        // The refresh stores quotes to GBP (simulated): conversions work again.
+        await world.SetLatestRateAsync(world.Eur, world.Gbp, 0.8m);
+        await world.SetLatestRateAsync(world.Usd, world.Gbp, 0.64m);
+        (await world.GetWalletAsync(wallet.Id)).CurrentBalance.Value.Should().Be(144m);
+    }
+
+    [Fact]
     public async Task DisplayBalanceHistory_ConvertsEveryAccountAtTheRateOfEachDate()
     {
         var world = await WorldAsync();
         var d3 = Today.AddDays(-3);
         var d2 = Today.AddDays(-2);
+        await PrimaryEurWalletAsync(world);
         var wallet = await world.CreateWalletAsync("Банк", (world.Eur, 100m), (world.Usd, 100m));
         await world.IncomeAsync(wallet.Id, world.Usd, 50m, d2);
         await world.SetHistoricalRateAsync(world.Usd, world.Eur, d3, 0.5m);

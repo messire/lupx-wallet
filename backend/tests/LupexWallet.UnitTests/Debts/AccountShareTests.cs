@@ -18,7 +18,7 @@ public sealed class AccountShareTests
     private static readonly AccountId AccountC = AccountId.New();
     private static readonly AccountId EurAccount = AccountId.New();
 
-    private static OperationFact Fact(decimal amount, decimal appliedDelta, AccountId? accountId, params OperationPartFact[] parts) =>
+    private static OperationFact Fact(decimal amount, decimal appliedDelta, AccountId accountId, params OperationPartFact[] parts) =>
         new(OperationId.New(), Wallet, OperationTypeId.New(), Usd, amount, appliedDelta, new DateOnly(2026, 11, 1),
             IsTransferLeg: false, IsCorrection: false, IsDeleted: false, accountId, parts);
 
@@ -36,14 +36,6 @@ public sealed class AccountShareTests
         var shares = AccountShare.Of(Fact(50m, 0m, AccountC, new OperationPartFact(EurAccount, Eur, -45m, 50m, 0.9m, false)));
 
         shares.Should().ContainSingle().Which.Should().Be(new AccountShare(EurAccount, 45m));
-    }
-
-    [Fact]
-    public void Of_OperationWithoutAccount_IsAttributedToTheMigratedWalletAccount()
-    {
-        var shares = AccountShare.Of(Fact(30m, -30m, accountId: null));
-
-        shares.Should().ContainSingle().Which.Should().Be(new AccountShare(AccountId.OfMigratedWallet(Wallet), 30m));
     }
 
     [Fact]

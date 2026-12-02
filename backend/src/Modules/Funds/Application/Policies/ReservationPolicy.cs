@@ -71,7 +71,10 @@ public sealed class FundAccountResolver(IWalletBalanceGateway walletBalanceGatew
         };
     }
 
-    /// <summary>The account read again after the wallet lock was taken (its balance may have changed meanwhile).</summary>
+    /// <summary>
+    /// The account read again after the wallet lock was taken (its balance may have changed meanwhile). The gateway reads
+    /// the database, not a copy tracked by <see cref="ResolveAsync"/> (review W3 C1).
+    /// </summary>
     public async Task<AccountBalanceInfo> ReloadAsync(AccountId accountId, CancellationToken cancellationToken) =>
         await walletBalanceGateway.GetAccountAsync(accountId, cancellationToken) ?? throw new FundAccountNotFoundException();
 }

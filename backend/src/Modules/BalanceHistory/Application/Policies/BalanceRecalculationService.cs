@@ -38,7 +38,8 @@ public sealed class BalanceRecalculationService(
 {
     public async Task RecalculateAccountFromAsync(AccountId accountId, DateOnly fromDate, CancellationToken cancellationToken)
     {
-        // The wallet id is needed for the lock key; the account is re-read under the lock.
+        // The wallet id is needed for the lock key; the account is re-read under the lock. The gateway's read members do
+        // not track (review W3 C1), so the second read returns the state committed before the lock was granted.
         var located = await walletGateway.GetAccountAsync(accountId, cancellationToken);
         if (located is null)
         {

@@ -36,16 +36,31 @@ public sealed class BalanceOnDateCalculatorsTests
             .Returns(new List<BalanceSnapshot>());
         _operationsLookup.GetDailyAccountDeltasUpToAsync(Arg.Any<AccountId>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
             .Returns(new List<DailyOperationsDelta>());
-        _rates.GetHistoricalRateAsync(Arg.Any<CurrencyId>(), Arg.Any<CurrencyId>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
-            .Returns(((decimal, DateOnly)?)null);
+        _rates.GetHistoricalRatesAsync(
+                Arg.Any<CurrencyId>(), Arg.Any<CurrencyId>(), Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var rates = new Dictionary<DateOnly, (decimal Rate, DateOnly RatesAsOfDate)>();
+                for (var date = call.ArgAt<DateOnly>(2); date <= call.ArgAt<DateOnly>(3); date = date.AddDays(1))
+                {
+                    if (_rateTable.TryGetValue((call.ArgAt<CurrencyId>(0), call.ArgAt<CurrencyId>(1), date), out var rate))
+                    {
+                        rates[date] = rate;
+                    }
+                }
+
+                return (IReadOnlyDictionary<DateOnly, (decimal Rate, DateOnly RatesAsOfDate)>)rates;
+            });
     }
 
     private AccountBalanceOnDateCalculator BalanceCalculator() => new(_repository, _operationsLookup);
 
     private WalletDisplayBalanceCalculator DisplayCalculator() => new(BalanceCalculator(), _rates);
 
+    private readonly Dictionary<(CurrencyId From, CurrencyId To, DateOnly Date), (decimal Rate, DateOnly RatesAsOfDate)> _rateTable = [];
+
     private void Rate(CurrencyId from, CurrencyId to, DateOnly date, decimal rate, DateOnly? asOf = null) =>
-        _rates.GetHistoricalRateAsync(from, to, date, Arg.Any<CancellationToken>()).Returns((rate, asOf ?? date));
+        _rateTable[(from, to, date)] = (rate, asOf ?? date);
 
     // ---- AccountBalanceOnDateCalculator ----
 
@@ -121,6 +136,21 @@ public sealed class BalanceOnDateCalculatorsTests
     }
 
     [Fact]
+    public async Task DisplayPoints_LoadTheRatesOfTheRangeOncePerCurrency()
+    {
+        var usd1 = Account(_walletId, Usd, initialBalance: 100m, accountingStartDate: Today.AddDays(-30));
+        var gbp = Account(_walletId, Gbp, initialBalance: 10m, accountingStartDate: Today.AddDays(-30));
+        var from = Today.AddDays(-20);
+
+        var points = await DisplayCalculator().CalculateAsync([usd1, gbp], Eur, from, Today, CancellationToken.None);
+
+        points.Should().HaveCount(21);
+        await _rates.Received(1).GetHistoricalRatesAsync(Usd, Eur, from, Today, Arg.Any<CancellationToken>());
+        await _rates.Received(1).GetHistoricalRatesAsync(Gbp, Eur, from, Today, Arg.Any<CancellationToken>());
+        await _rates.DidNotReceiveWithAnyArgs().GetHistoricalRateAsync(default, default, default, default);
+    }
+
+    [Fact]
     public async Task DisplayPoint_AccountWithoutRateOnTheDate_IsExcludedAndListed()
     {
         var eur = Account(_walletId, Eur, initialBalance: 50m);
@@ -143,7 +173,7 @@ public sealed class BalanceOnDateCalculatorsTests
 
         point.BalanceAmount.Should().Be(50m);
         point.ExcludedAccountIds.Should().BeEmpty("an account before its accounting start is not 'without a rate'");
-        await _rates.DidNotReceive().GetHistoricalRateAsync(Usd, Eur, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
+        await _rates.DidNotReceive().GetHistoricalRatesAsync(Usd, Eur, Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

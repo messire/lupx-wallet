@@ -11,8 +11,9 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
     /// <see cref="AllocationsPerAccountTransfer"/> (account_id = wallet_id, the currency of allocations and spendings =
     /// the fund currency) and only then made NOT NULL; the unique indexes switch from the wallet to the account.
     /// Nothing is dropped except the two unique indexes replaced by their per-account versions: wallet_id stays in all
-    /// three tables. Down reverts the schema only (and fails if a fund meanwhile got allocations on two accounts of one
-    /// wallet — the per-wallet unique index cannot hold them).
+    /// three tables. Down reverts the schema only and fails (RAISE EXCEPTION) while per-account data exists: an allocation
+    /// or spending on an account other than the migrated one (account_id &lt;&gt; wallet_id), in a currency other than the
+    /// fund's, or a spending at a manual rate (review W3 R1).
     /// </summary>
     public partial class AllocationsPerAccount : Migration
     {
@@ -109,6 +110,21 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Review W3 R1: reverting must not reinterpret stage 2 data silently (a spending in another currency or at a
+            // manual rate, a reserve on an account of another currency would read as amounts in the fund currency).
+            migrationBuilder.Sql(@"
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM funds.fund_allocations fa JOIN funds.funds f ON f.id = fa.fund_id
+               WHERE fa.account_id <> fa.wallet_id OR fa.currency_id <> f.currency_id)
+       OR EXISTS (SELECT 1 FROM funds.fund_spendings fs JOIN funds.funds f ON f.id = fs.fund_id
+                  WHERE fs.account_id <> fs.wallet_id OR fs.currency_id <> f.currency_id OR fs.manual_rate IS NOT NULL)
+       OR EXISTS (SELECT 1 FROM funds.fund_linked_releases WHERE account_id <> wallet_id)
+    THEN
+        RAISE EXCEPTION 'AllocationsPerAccount cannot be reverted: per-account data (other accounts, currencies, manual rates) would be lost.';
+    END IF;
+END $$;");
+
             migrationBuilder.DropCheckConstraint(
                 name: "ck_fund_spendings_manual_rate_positive",
                 schema: "funds",

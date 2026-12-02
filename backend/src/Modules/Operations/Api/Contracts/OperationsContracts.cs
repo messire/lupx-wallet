@@ -46,7 +46,9 @@ public sealed record StatedBalanceRequest(decimal? Amount);
 
 public sealed record OperationPageResponse(IReadOnlyList<OperationResponse> Data, CursorPageMeta Pagination);
 
-public sealed record ExpenseSplitRequest(Guid WalletId, Guid CurrencyId, decimal Amount, Guid? OperationId = null);
+/// <param name="OperationDate">Optional date of the expense (review W3 N4): accounts whose accounting starts after it are not proposed.</param>
+public sealed record ExpenseSplitRequest(
+    Guid WalletId, Guid CurrencyId, decimal Amount, Guid? OperationId = null, DateOnly? OperationDate = null);
 
 public sealed record ExpenseSplitProposalPartResponse(
     Guid? AccountId, Guid CurrencyId, MoneyResponse Amount, MoneyResponse CoveredAmount, string Rate, MoneyResponse Free);

@@ -854,8 +854,10 @@ paths:
         Счёта C нет — первая часть с accountId = null (счёт будет создан, К1). Счета, для
         валюты которых нет курса к C, в части не входят и перечислены в accountsWithoutRate
         (их можно добавить в parts с ручным курсом). Если добирание нужно, а accountsWithoutRate
-        не пуст, POST /operations без parts отвечает 400 rate-required — клиент присылает
-        части явно (в том числе принимая предложение как есть).
+        не пуст, POST /operations без parts отвечает 400 rate-required — даже когда счетов с
+        курсом хватило бы на весь расход (ADR-0013 §5): клиент присылает части явно (в том числе
+        принимая предложение как есть). operationDate (необязательно) — дата расхода: счета, учёт
+        которых начинается позже неё, не предлагаются; без даты даты начала учёта не проверяются.
       requestBody:
         required: true
         content:
@@ -3190,6 +3192,12 @@ components:
           type: [string, "null"]
           format: uuid
           description: Правка существующей операции — её текущий эффект на счета не учитывается.
+        operationDate:
+          type: [string, "null"]
+          format: date
+          description: >-
+            Дата расхода (необязательно). Если задана, счета, дата начала учёта которых позже неё, не предлагаются
+            (POST /operations отклонил бы их как invalid-parts). Без даты даты начала учёта не проверяются.
     ExpenseSplitProposalPart:
       type: object
       required: [accountId, currencyId, amount, coveredAmount, rate, free]

@@ -8,6 +8,9 @@ namespace LupexWallet.Wallets.Infrastructure;
 /// <summary>
 /// IWalletBalanceGateway (ADR-0001, ADR-0013 §3). Account members work on the Wallet aggregate, which checks the
 /// account currency and raises WalletBalanceChanged/AccountAdded/AccountUnarchived.
+/// Freshness (review W3 C1): callers read an account before taking the wallet lock (to learn the lock key) and again
+/// under it. Read members therefore return the current database state (no tracking), and write members refresh a copy
+/// tracked earlier in the scope, so a delta is never applied to a balance read before a concurrent commit.
 /// </summary>
 public sealed class WalletBalanceGateway(
     IWalletRepository repository,
@@ -16,19 +19,19 @@ public sealed class WalletBalanceGateway(
 {
     public async Task<AccountBalanceInfo?> GetAccountAsync(AccountId id, CancellationToken cancellationToken)
     {
-        var wallet = await repository.GetByAccountIdAsync(id, cancellationToken);
+        var wallet = await repository.GetSnapshotByAccountIdAsync(id, cancellationToken);
         return wallet is null ? null : ToInfo(wallet, wallet.GetAccount(id));
     }
 
     public async Task<IReadOnlyList<AccountBalanceInfo>> GetAccountsAsync(WalletId walletId, CancellationToken cancellationToken)
     {
-        var wallet = await repository.GetByIdAsync(walletId, cancellationToken);
+        var wallet = await repository.GetSnapshotByIdAsync(walletId, cancellationToken);
         return wallet is null ? [] : wallet.Accounts.Select(a => ToInfo(wallet, a)).ToList();
     }
 
     public async Task<AccountBalanceInfo> EnsureAccountAsync(WalletId walletId, CurrencyId currencyId, CancellationToken cancellationToken)
     {
-        var wallet = await repository.GetByIdAsync(walletId, cancellationToken)
+        var wallet = await repository.GetCurrentByIdAsync(walletId, cancellationToken)
             ?? throw new WalletNotFoundException();
 
         var existing = wallet.FindAccountByCurrency(currencyId);
@@ -56,7 +59,7 @@ public sealed class WalletBalanceGateway(
 
     public async Task ApplyAccountDeltaAsync(AccountId id, Money delta, CancellationToken cancellationToken)
     {
-        var wallet = await repository.GetByAccountIdAsync(id, cancellationToken)
+        var wallet = await repository.GetCurrentByAccountIdAsync(id, cancellationToken)
             ?? throw new AccountNotFoundException();
 
         wallet.ApplyAccountDelta(id, delta);

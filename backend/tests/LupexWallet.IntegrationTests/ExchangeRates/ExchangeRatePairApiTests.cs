@@ -11,11 +11,12 @@ namespace LupexWallet.IntegrationTests.ExchangeRates;
 /// <summary>
 /// GET /exchange-rates/rate (ADR-0012 §3, §5; ADR-0013 §6): a stored quote, its inverse and a cross rate through
 /// the primary currency over the real tables; 404 without a rate, 400 without parameters. Quotes are seeded
-/// directly (the endpoint reads the database only, ADR-0004 §8).
+/// directly (the endpoint reads the database only, ADR-0004 §8). Pairs go through the CURRENT primary currency only
+/// (review W3, R5), so tests with conversions first create the primary wallet in EUR.
 /// </summary>
 public sealed class ExchangeRatePairApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
-    private static readonly Guid Eur = Guid.NewGuid();
+    private Guid Eur { get; set; } = Guid.NewGuid();
     private static readonly Guid Usd = Guid.NewGuid();
     private static readonly Guid Gbp = Guid.NewGuid();
 
@@ -33,6 +34,13 @@ public sealed class ExchangeRatePairApiTests(ApiTestFixture fixture) : Integrati
         await command.ExecuteNonQueryAsync();
     }
 
+    /// <summary>The first wallet is primary; its display currency (EUR) is the primary currency.</summary>
+    private async Task MakeEurPrimaryAsync()
+    {
+        Eur = (await Client.CreateCurrencyAsync("EUR", "Евро")).Id;
+        await Client.CreateWalletAsync(currencyCode: "EUR");
+    }
+
     private async Task<JsonElement> GetPairAsync(Guid from, Guid to)
     {
         var response = await Client.GetAsync($"/api/v1/exchange-rates/rate?from={from}&to={to}");
@@ -44,6 +52,7 @@ public sealed class ExchangeRatePairApiTests(ApiTestFixture fixture) : Integrati
     public async Task Rate_DirectInverseAndCross()
     {
         await AuthenticateAsync();
+        await MakeEurPrimaryAsync();
         await SeedQuoteAsync(Usd, Eur, 0.9m, new DateTimeOffset(2026, 6, 2, 8, 0, 0, TimeSpan.Zero));
         await SeedQuoteAsync(Gbp, Eur, 1.2m, new DateTimeOffset(2026, 6, 1, 8, 0, 0, TimeSpan.Zero));
 
@@ -62,6 +71,21 @@ public sealed class ExchangeRatePairApiTests(ApiTestFixture fixture) : Integrati
         cross.GetProperty("rate").GetString().Should().Be("0.75");
         cross.GetProperty("isCross").GetBoolean().Should().BeTrue();
         cross.GetProperty("ratesAsOfDate").GetString().Should().Be("2026-06-01", "the earlier of the two dates");
+    }
+
+    [Fact]
+    public async Task Rate_QuoteToAFormerPrimaryCurrency_IsNotUsed()
+    {
+        await AuthenticateAsync();
+        await MakeEurPrimaryAsync();
+        await SeedQuoteAsync(Usd, Gbp, 0.5m, new DateTimeOffset(2026, 6, 1, 8, 0, 0, TimeSpan.Zero)); // left from primary GBP
+        await SeedQuoteAsync(Usd, Eur, 0.9m, new DateTimeOffset(2026, 6, 2, 8, 0, 0, TimeSpan.Zero));
+        await SeedQuoteAsync(Gbp, Eur, 1.2m, new DateTimeOffset(2026, 6, 2, 8, 0, 0, TimeSpan.Zero));
+
+        var pair = await GetPairAsync(Usd, Gbp);
+
+        pair.GetProperty("rate").GetString().Should().Be("0.75", "through the current primary EUR, not the stale USD→GBP 0.5");
+        pair.GetProperty("isCross").GetBoolean().Should().BeTrue();
     }
 
     [Fact]

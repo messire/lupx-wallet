@@ -15,6 +15,14 @@ public sealed class HistoricalExchangeRateRepository(ExchangeRatesDbContext dbCo
             .Where(r => r.FromCurrencyId == from && r.ToCurrencyId == to && r.RateDate >= fromDate && r.RateDate <= toDate)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<HistoricalExchangeRate>> ListRangeAsync(
+        CurrencyId from, CurrencyId to, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken) =>
+        await dbContext.HistoricalExchangeRates
+            .AsNoTracking()
+            .Where(r => r.FromCurrencyId == from && r.ToCurrencyId == to && r.RateDate >= fromDate && r.RateDate <= toDate)
+            .OrderBy(r => r.RateDate)
+            .ToListAsync(cancellationToken);
+
     public Task<HistoricalExchangeRate?> FindClosestBeforeAsync(
         CurrencyId from, CurrencyId to, DateOnly onOrBefore, CancellationToken cancellationToken) =>
         dbContext.HistoricalExchangeRates
@@ -22,13 +30,6 @@ public sealed class HistoricalExchangeRateRepository(ExchangeRatesDbContext dbCo
             .Where(r => r.FromCurrencyId == from && r.ToCurrencyId == to && r.RateDate <= onOrBefore)
             .OrderByDescending(r => r.RateDate)
             .FirstOrDefaultAsync(cancellationToken);
-
-    public async Task<IReadOnlyList<CurrencyId>> GetTargetsAsync(CurrencyId from, CancellationToken cancellationToken) =>
-        await dbContext.HistoricalExchangeRates
-            .Where(r => r.FromCurrencyId == from)
-            .Select(r => r.ToCurrencyId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
 
     public Task RemoveAllForCurrencyAsync(CurrencyId currencyId, CancellationToken cancellationToken) =>
         dbContext.HistoricalExchangeRates

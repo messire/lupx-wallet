@@ -39,8 +39,7 @@ public sealed class PaymentFacts(IReadOnlyDictionary<OperationId, OperationFact>
     /// <summary>
     /// What the operation takes from each account it touches, in the account currency, positive (ADR-0012 §2,
     /// ADR-0013 §5: account C — its own share −AppliedDelta, other accounts — their spill parts). Used to release fund
-    /// reserves per account (B9). An operation without AccountId (not filled before stage 2 W1) is attributed to the
-    /// account of the migrated wallet (ADR-0013 §2: account id = wallet id). Empty for an unknown operation.
+    /// reserves per account (B9). Empty for an unknown operation.
     /// </summary>
     public IReadOnlyList<AccountShare> AccountShares(OperationId operationId) =>
         Find(operationId) is { } fact ? AccountShare.Of(fact) : [];
@@ -50,7 +49,7 @@ public sealed class PaymentFacts(IReadOnlyDictionary<OperationId, OperationFact>
 public sealed record AccountShare(AccountId AccountId, decimal Amount)
 {
     public static IReadOnlyList<AccountShare> Of(OperationFact fact) =>
-        Of(fact.AccountId ?? AccountId.OfMigratedWallet(fact.WalletId), -fact.AppliedDelta, fact.Parts);
+        Of(fact.AccountId, -fact.AppliedDelta, fact.Parts);
 
     /// <param name="ownShare">The share of account C, in its currency (positive for an expense).</param>
     public static IReadOnlyList<AccountShare> Of(AccountId accountId, decimal ownShare, IReadOnlyList<OperationPartFact>? parts)
@@ -89,7 +88,7 @@ public sealed record AccountShare(AccountId AccountId, decimal Amount)
     /// </summary>
     public static IReadOnlyList<AccountShare> Of(RecordedOperation operation)
     {
-        var accountId = operation.AccountId ?? AccountId.OfMigratedWallet(operation.WalletId);
+        var accountId = operation.AccountId;
         var covered = (operation.Parts ?? []).Where(p => p.AccountId != accountId).Sum(p => p.CoveredAmount);
         return Of(accountId, operation.Amount - covered, operation.Parts);
     }

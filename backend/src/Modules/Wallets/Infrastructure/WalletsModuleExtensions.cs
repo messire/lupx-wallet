@@ -29,6 +29,7 @@ public static class WalletsModuleExtensions
         services.AddScoped<IWalletRepository, WalletRepository>();
         services.AddScoped<IWalletsUnitOfWork, WalletsUnitOfWork>();
         services.AddScoped<PrimaryWalletPolicy>();
+        services.AddScoped<WalletViewBuilder>();
         services.AddScoped<IWalletBalanceGateway, WalletBalanceGateway>();
         services.AddScoped<IWalletDirectory, WalletDirectory>();
         services.AddScoped<IWalletCurrencySet, WalletCurrencySet>();

@@ -17,7 +17,8 @@ public sealed record WalletCurrencyChanged(WalletId WalletId, CurrencyId OldCurr
 
 /// <summary>Balance changed by applying a delta (ADR-0001); the source operation is not
 /// included — BalanceHistory recalculates from Operation records, not from this event.
-/// Stage 2 (ADR-0013 §1): AccountId — the account whose balance changed; null only until W1 fills it.</summary>
+/// Stage 2 (ADR-0013 §1): AccountId — the account whose balance changed; always filled by the Wallet aggregate
+/// (nullable only for source compatibility of the declaration).</summary>
 public sealed record WalletBalanceChanged(WalletId WalletId, Money Delta, AccountId? AccountId = null) : DomainEvent;
 
 // ---- Stage 2: accounts (ADR-0012 §1, ADR-0013 §1). Declared in W0 so that subscribers (BalanceHistory,
@@ -33,6 +34,12 @@ public sealed record AccountRemoved(WalletId WalletId, AccountId AccountId, Curr
 
 /// <summary>An account with history was archived (М16, К8).</summary>
 public sealed record AccountArchived(WalletId WalletId, AccountId AccountId) : DomainEvent;
+
+/// <summary>
+/// An archived account was returned from the archive automatically because a new operation or transfer in its
+/// currency landed on it (К10, owner's answer — variant Б). There is no explicit unarchive.
+/// </summary>
+public sealed record AccountUnarchived(WalletId WalletId, AccountId AccountId) : DomainEvent;
 
 /// <summary>The wallet display currency changed (М4, М14, К6).</summary>
 public sealed record WalletDisplayCurrencyChanged(WalletId WalletId, CurrencyId OldCurrencyId, CurrencyId NewCurrencyId) : DomainEvent;

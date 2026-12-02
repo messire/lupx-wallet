@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LupexWallet.Wallets.Infrastructure;
 
+/// <summary>Accounts are loaded with the wallet (AutoInclude, WalletConfiguration).</summary>
 public sealed class WalletRepository(WalletsDbContext dbContext) : IWalletRepository
 {
     public void Add(Wallet wallet) => dbContext.Wallets.Add(wallet);
@@ -13,6 +14,9 @@ public sealed class WalletRepository(WalletsDbContext dbContext) : IWalletReposi
 
     public Task<Wallet?> GetByIdAsync(WalletId id, CancellationToken cancellationToken) =>
         dbContext.Wallets.FirstOrDefaultAsync(w => w.Id == id, cancellationToken);
+
+    public Task<Wallet?> GetByAccountIdAsync(AccountId accountId, CancellationToken cancellationToken) =>
+        dbContext.Wallets.FirstOrDefaultAsync(w => w.Accounts.Any(a => a.Id == accountId), cancellationToken);
 
     public Task<bool> AnyExistsAsync(CancellationToken cancellationToken) =>
         dbContext.Wallets.AnyAsync(cancellationToken);

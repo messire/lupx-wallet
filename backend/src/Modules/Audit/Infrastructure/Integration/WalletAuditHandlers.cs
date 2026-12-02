@@ -1,4 +1,7 @@
+using System.Globalization;
+using LupexWallet.Audit.Domain;
 using LupexWallet.BuildingBlocks.Infrastructure;
+using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Domain;
 using MediatR;
 
@@ -50,13 +53,97 @@ public sealed class WalletCurrencyChangedAuditHandler(AuditRecorder recorder) : 
 
 /// <summary>
 /// Covered by "ALL domain events" of the Wallets module and ddd-model.md §5
-/// ("any mutating action ... must produce an AuditEntry") — the effect on wallet balance
-/// (Operations → IWalletBalanceGateway, ADR-0001) is itself a mutation of the Wallet record,
-/// separate from OperationCreated (a different aggregate).
+/// ("any mutating action ... must produce an AuditEntry") — the effect on a balance
+/// (Operations → IWalletBalanceGateway, ADR-0001) is itself a mutation of the wallet record,
+/// separate from OperationCreated (a different aggregate). Stage 2 (ADR-0013 §1): balances live in the
+/// child Account rows, which the aggregate diff (Wallet row only) does not see — the entry is enriched
+/// with the account and the delta from the event: <c>Account[&lt;accountId&gt;].BalanceDelta</c>.
 /// </summary>
 public sealed class WalletBalanceChangedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<WalletBalanceChanged>>
 {
-    public Task Handle(DomainEventNotification<WalletBalanceChanged> notification, CancellationToken cancellationToken) =>
+    public Task Handle(DomainEventNotification<WalletBalanceChanged> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        var accountId = (e.AccountId ?? AccountId.OfMigratedWallet(e.WalletId)).Value;
+        var changes = new List<AuditFieldChange>
+        {
+            new($"Account[{accountId}].BalanceDelta", null, WalletAuditFormat.Money(e.Delta)),
+        };
+
+        return recorder.RecordAsync("Wallet", e.WalletId.Value, "BalanceChanged", changes, cancellationToken);
+    }
+}
+
+// ---- Stage 2: accounts (ADR-0012 §1, ADR-0013 §1, §9; К8, К10). Account rows are children of the Wallet
+// aggregate, so the entries are written under entity type "Wallet" with explicit fields from the event
+// (the change-tracker diff covers the Wallet row only). ----
+
+public sealed class AccountAddedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<AccountAdded>>
+{
+    public Task Handle(DomainEventNotification<AccountAdded> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        var prefix = $"Account[{e.AccountId.Value}]";
+        var changes = new List<AuditFieldChange>
+        {
+            new($"{prefix}.CurrencyId", null, e.CurrencyId.Value.ToString()),
+            new($"{prefix}.InitialBalance", null, WalletAuditFormat.Money(e.InitialBalance)),
+            new($"{prefix}.AccountingStartDate", null, e.AccountingStartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            new($"{prefix}.IsAutomatic", null, e.IsAutomatic ? "true" : "false"),
+        };
+
+        return recorder.RecordAsync("Wallet", e.WalletId.Value, "AccountAdded", changes, cancellationToken);
+    }
+}
+
+public sealed class AccountRemovedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<AccountRemoved>>
+{
+    public Task Handle(DomainEventNotification<AccountRemoved> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        var changes = new List<AuditFieldChange>
+        {
+            new($"Account[{e.AccountId.Value}].CurrencyId", e.CurrencyId.Value.ToString(), null),
+        };
+
+        return recorder.RecordAsync("Wallet", e.WalletId.Value, "AccountRemoved", changes, cancellationToken);
+    }
+}
+
+public sealed class AccountArchivedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<AccountArchived>>
+{
+    public Task Handle(DomainEventNotification<AccountArchived> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        var changes = new List<AuditFieldChange> { new($"Account[{e.AccountId.Value}].IsArchived", "false", "true") };
+
+        return recorder.RecordAsync("Wallet", e.WalletId.Value, "AccountArchived", changes, cancellationToken);
+    }
+}
+
+/// <summary>К10 = Б: an archived account returned from the archive by a new operation or transfer in its currency.</summary>
+public sealed class AccountUnarchivedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<AccountUnarchived>>
+{
+    public Task Handle(DomainEventNotification<AccountUnarchived> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        var changes = new List<AuditFieldChange> { new($"Account[{e.AccountId.Value}].IsArchived", "true", "false") };
+
+        return recorder.RecordAsync("Wallet", e.WalletId.Value, "AccountUnarchived", changes, cancellationToken);
+    }
+}
+
+/// <summary>The diff of the Wallet row carries DisplayCurrencyId old/new (ADR-0006).</summary>
+public sealed class WalletDisplayCurrencyChangedAuditHandler(AuditRecorder recorder)
+    : INotificationHandler<DomainEventNotification<WalletDisplayCurrencyChanged>>
+{
+    public Task Handle(DomainEventNotification<WalletDisplayCurrencyChanged> notification, CancellationToken cancellationToken) =>
         recorder.RecordFromChangeTrackerAsync(
-            notification.DomainEvent, "Wallet", notification.DomainEvent.WalletId.Value, "BalanceChanged", cancellationToken);
+            notification.DomainEvent, "Wallet", notification.DomainEvent.WalletId.Value, "DisplayCurrencyChanged", cancellationToken);
+}
+
+internal static class WalletAuditFormat
+{
+    public static string Money(Money money) =>
+        $"{money.Amount.ToString(CultureInfo.InvariantCulture)} {money.CurrencyId.Value}";
 }

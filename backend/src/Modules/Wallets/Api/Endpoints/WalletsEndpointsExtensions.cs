@@ -12,7 +12,7 @@ namespace LupexWallet.Wallets.Api;
 /// <summary>
 /// HTTP endpoints of the Wallets module (docs/api/openapi.yaml, tag Wallets) — mapped from
 /// Host/Program.cs inside the /api/v1 group, already protected by RequireAuthorization().
-/// UC-01…UC-07 are implemented here; balance/balance-history live in BalanceHistory (tag
+/// UC-01…UC-07 and the account endpoints (stage 2) are implemented here; balance/balance-history live in BalanceHistory (tag
 /// BalanceHistory in openapi.yaml).
 /// </summary>
 public static class WalletsEndpointsExtensions
@@ -93,7 +93,8 @@ public static class WalletsEndpointsExtensions
                         request.IncludeInTotal,
                         request.DisplayOrder,
                         request.Color,
-                        request.Icon);
+                        request.Icon,
+                        request.DisplayCurrencyId);
 
                     var dto = await sender.Send(command, cancellationToken);
                     return Results.Ok(ToResponse(dto));
@@ -172,6 +173,10 @@ public static class WalletsEndpointsExtensions
                 {
                     return ReservationsConflictProblem(ex);
                 }
+                catch (WalletHasSeveralAccountsException ex)
+                {
+                    return TypedConflictProblem(ex, "wallet-has-several-accounts", "Wallet has several accounts");
+                }
                 catch (WalletCurrencyChangeNotAllowedException ex)
                 {
                     return ConflictProblem(ex);
@@ -201,8 +206,101 @@ public static class WalletsEndpointsExtensions
             })
             .WithName("deleteWallet");
 
+        MapAccountEndpoints(group);
+
         return app;
     }
+
+    /// <summary>Accounts of a wallet (ADR-0012 §1, М1, М16; К8; ADR-0013 §9).</summary>
+    private static void MapAccountEndpoints(RouteGroupBuilder group)
+    {
+        group.MapPost("/{walletId:guid}/accounts", async (
+                Guid walletId,
+                [FromBody] AccountCreateRequest request,
+                ISender sender,
+                CancellationToken cancellationToken) =>
+            {
+                try
+                {
+                    var dto = await sender.Send(
+                        new AddAccountCommand(walletId, request.CurrencyCode, request.InitialBalanceAmount, request.AccountingStartDate),
+                        cancellationToken);
+                    return Results.Created($"/api/v1/wallets/{walletId}", ToResponse(dto));
+                }
+                catch (WalletNotFoundException)
+                {
+                    return Results.NotFound();
+                }
+                catch (AccountCurrencyExistsException ex)
+                {
+                    return TypedConflictProblem(ex, "account-currency-exists", "Account currency exists");
+                }
+                catch (CurrencyReferenceNotFoundException ex)
+                {
+                    return ValidationProblem(ex);
+                }
+            })
+            .WithName("addAccount");
+
+        group.MapDelete("/{walletId:guid}/accounts/{accountId:guid}", async (
+                Guid walletId,
+                Guid accountId,
+                ISender sender,
+                CancellationToken cancellationToken) =>
+            {
+                try
+                {
+                    await sender.Send(new DeleteAccountCommand(walletId, accountId), cancellationToken);
+                    return Results.NoContent();
+                }
+                catch (WalletDomainException ex) when (ex is WalletNotFoundException or AccountNotFoundException)
+                {
+                    return Results.NotFound();
+                }
+                catch (WalletDomainException ex) when (AccountConflictProblem(ex) is { } problem)
+                {
+                    return problem;
+                }
+            })
+            .WithName("deleteAccount");
+
+        group.MapPost("/{walletId:guid}/accounts/{accountId:guid}/archive", async (
+                Guid walletId,
+                Guid accountId,
+                ISender sender,
+                CancellationToken cancellationToken) =>
+            {
+                try
+                {
+                    var dto = await sender.Send(new ArchiveAccountCommand(walletId, accountId), cancellationToken);
+                    return Results.Ok(ToResponse(dto));
+                }
+                catch (WalletDomainException ex) when (ex is WalletNotFoundException or AccountNotFoundException)
+                {
+                    return Results.NotFound();
+                }
+                catch (WalletDomainException ex) when (AccountConflictProblem(ex) is { } problem)
+                {
+                    return problem;
+                }
+            })
+            .WithName("archiveAccount");
+    }
+
+    /// <summary>409 types of the account endpoints (docs/api/api-design.md, "Счета и мультивалютность").</summary>
+    private static IResult? AccountConflictProblem(WalletDomainException ex) => ex switch
+    {
+        AccountHasHistoryException => TypedConflictProblem(ex, "account-has-history", "Account has history"),
+        AccountIsLastException => TypedConflictProblem(ex, "account-is-last", "Account is the last one"),
+        AccountHasReservationsException => TypedConflictProblem(ex, "account-has-reservations", "Account has fund reservations"),
+        _ => null,
+    };
+
+    private static IResult TypedConflictProblem(WalletDomainException ex, string type, string title) => Results.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: title,
+        detail: ex.Message,
+        type: $"https://lupexwallet/errors/{type}");
 
     private static IResult ValidationProblem(WalletDomainException ex) => Results.Problem(
         statusCode: StatusCodes.Status400BadRequest,
@@ -233,9 +331,13 @@ public static class WalletsEndpointsExtensions
         dto.WalletTypeId,
         dto.PurposeDescription,
         dto.CurrencyId,
-        new MoneyResponse(dto.InitialBalanceAmount.ToString(CultureInfo.InvariantCulture), dto.CurrencyId),
+        dto.DisplayCurrencyId,
+        Money(dto.InitialBalanceAmount, dto.DisplayCurrencyId),
         dto.AccountingStartDate,
-        new MoneyResponse(dto.CurrentBalanceAmount.ToString(CultureInfo.InvariantCulture), dto.CurrencyId),
+        Money(dto.CurrentBalanceAmount, dto.DisplayCurrencyId),
+        dto.BalanceRatesAsOfDate,
+        dto.ExcludedAccountIds,
+        dto.Accounts.Select(ToResponse).ToList(),
         dto.IncludeInTotal,
         dto.IsPrimary,
         dto.IsArchived,
@@ -244,4 +346,18 @@ public static class WalletsEndpointsExtensions
         dto.Icon,
         dto.CreatedAt,
         dto.UpdatedAt);
+
+    private static AccountResponse ToResponse(AccountDto dto) => new(
+        dto.Id,
+        dto.WalletId,
+        dto.CurrencyId,
+        Money(dto.InitialBalanceAmount, dto.CurrencyId),
+        Money(dto.CurrentBalanceAmount, dto.CurrencyId),
+        dto.AccountingStartDate,
+        dto.HasHistory,
+        dto.IsArchived,
+        dto.CreatedAt);
+
+    private static MoneyResponse Money(decimal amount, Guid currencyId) =>
+        new(amount.ToString(CultureInfo.InvariantCulture), currencyId);
 }

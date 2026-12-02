@@ -60,6 +60,12 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<PrimaryWalletChanged>>, PrimaryWalletChangedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>, WalletCurrencyChangedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletBalanceChanged>>, WalletBalanceChangedAuditHandler>();
+        // Stage 2: accounts and the display currency (ADR-0013 §1; К10 = Б — AccountUnarchived).
+        services.AddScoped<INotificationHandler<DomainEventNotification<AccountAdded>>, AccountAddedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<AccountRemoved>>, AccountRemovedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<AccountArchived>>, AccountArchivedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<AccountUnarchived>>, AccountUnarchivedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<WalletDisplayCurrencyChanged>>, WalletDisplayCurrencyChangedAuditHandler>();
 
         // ReferenceData (3 типа x create/deactivate/delete = 9 событий).
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletTypeCreated>>, WalletTypeCreatedAuditHandler>();

@@ -23,6 +23,13 @@ public sealed class HistoricalExchangeRateRepository(ExchangeRatesDbContext dbCo
             .OrderByDescending(r => r.RateDate)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<CurrencyId>> GetTargetsAsync(CurrencyId from, CancellationToken cancellationToken) =>
+        await dbContext.HistoricalExchangeRates
+            .Where(r => r.FromCurrencyId == from)
+            .Select(r => r.ToCurrencyId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
     public Task RemoveAllForCurrencyAsync(CurrencyId currencyId, CancellationToken cancellationToken) =>
         dbContext.HistoricalExchangeRates
             .Where(r => r.FromCurrencyId == currencyId || r.ToCurrencyId == currencyId)

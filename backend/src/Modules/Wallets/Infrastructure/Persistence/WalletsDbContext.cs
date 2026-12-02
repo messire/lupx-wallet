@@ -8,9 +8,12 @@ public sealed class WalletsDbContext(DbContextOptions<WalletsDbContext> options)
 {
     public DbSet<Wallet> Wallets => Set<Wallet>();
 
+    public DbSet<Account> Accounts => Set<Account>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("wallets");
         modelBuilder.ApplyConfiguration(new WalletConfiguration());
+        modelBuilder.ApplyConfiguration(new AccountConfiguration());
     }
 }

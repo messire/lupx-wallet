@@ -68,6 +68,14 @@ public sealed class ExchangeRateLookupTests
 
         (await CreateLookup().GetRateAsync(Usd, Usd, CancellationToken.None)).Should().Be(1m);
         (await CreateLookup().GetRateAsync(Usd, Eur, CancellationToken.None)).Should().Be(0.91m);
+    }
+
+    [Fact]
+    public async Task GetRate_NoQuoteInEitherDirection_ReturnsNull()
+    {
+        _latest.GetFromAsync(Arg.Any<IReadOnlyCollection<CurrencyId>>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<ExchangeRateQuote>());
+
         (await CreateLookup().GetRateAsync(Eur, Usd, CancellationToken.None)).Should().BeNull();
     }
 
@@ -112,6 +120,29 @@ public sealed class RefreshSignalSubscribersTests
         await new WalletCurrencyChangedHandler(_signal).Handle(
             new DomainEventNotification<WalletCurrencyChanged>(
                 new WalletCurrencyChanged(WalletId.New(), new CurrencyId(Guid.NewGuid()), new CurrencyId(Guid.NewGuid()))),
+            CancellationToken.None);
+
+        _signal.Received(1).RequestRefresh();
+    }
+
+    [Fact]
+    public async Task AccountAdded_RequestsARefresh()
+    {
+        await new AccountAddedHandler(_signal).Handle(
+            new DomainEventNotification<AccountAdded>(new AccountAdded(
+                WalletId.New(), AccountId.New(), new CurrencyId(Guid.NewGuid()), new Money(0m, new CurrencyId(Guid.NewGuid())),
+                new DateOnly(2026, 1, 1), IsAutomatic: true)),
+            CancellationToken.None);
+
+        _signal.Received(1).RequestRefresh();
+    }
+
+    [Fact]
+    public async Task WalletDisplayCurrencyChanged_RequestsARefresh()
+    {
+        await new WalletDisplayCurrencyChangedHandler(_signal).Handle(
+            new DomainEventNotification<WalletDisplayCurrencyChanged>(new WalletDisplayCurrencyChanged(
+                WalletId.New(), new CurrencyId(Guid.NewGuid()), new CurrencyId(Guid.NewGuid()))),
             CancellationToken.None);
 
         _signal.Received(1).RequestRefresh();

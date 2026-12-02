@@ -18,6 +18,9 @@ namespace LupexWallet.Funds.Infrastructure;
 /// <item>Funds without a debt link (including funds linked to a loan) are not touched.</item>
 /// <item>Idempotent: inserts use ON CONFLICT DO NOTHING (fund id, spending id, spending operation_id), the
 /// merge update writes the same values again.</item>
+/// <item>Stage 2: when it is re-run by hand after the migration AllocationsPerAccount, the spendings also get
+/// account_id = wallet_id and currency_id = the debt currency (the columns are NOT NULL there); the statement for the
+/// other shape is never executed, so PL/pgSQL does not resolve its columns.</item>
 /// <item>The legacy column funds.linked_debt_id and the tables debts.debts/debts.debt_repayments are left
 /// as they are (dropping them needs the owner's approval).</item>
 /// </list>
@@ -29,10 +32,15 @@ public static class DebtsToFundsTransfer
         DECLARE
             debt RECORD;
             target_fund uuid;
+            has_account_columns boolean;
         BEGIN
             IF to_regclass('debts.debts') IS NULL OR to_regclass('debts.debt_repayments') IS NULL THEN
                 RETURN;
             END IF;
+
+            has_account_columns := EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'funds' AND table_name = 'fund_spendings' AND column_name = 'account_id');
 
             FOR debt IN
                 SELECT d.id, d.name, d.currency_id, d.original_amount, d.start_date, d.cancelled_at,
@@ -72,11 +80,22 @@ public static class DebtsToFundsTransfer
                     ON CONFLICT (id) DO NOTHING;
                 END IF;
 
-                INSERT INTO funds.fund_spendings (id, fund_id, operation_id, wallet_id, amount, spending_date, created_at)
-                SELECT r.id, target_fund, r.operation_id, r.wallet_id, r.amount, r.repayment_date, r.created_at
-                FROM debts.debt_repayments r
-                WHERE r.debt_id = debt.id
-                ON CONFLICT DO NOTHING;
+                IF has_account_columns THEN
+                    -- Re-run after AllocationsPerAccount (stage 2): account_id = wallet_id, currency = the debt currency.
+                    INSERT INTO funds.fund_spendings
+                        (id, fund_id, operation_id, wallet_id, account_id, amount, currency_id, spending_date, created_at)
+                    SELECT r.id, target_fund, r.operation_id, r.wallet_id, r.wallet_id, r.amount, debt.currency_id,
+                           r.repayment_date, r.created_at
+                    FROM debts.debt_repayments r
+                    WHERE r.debt_id = debt.id
+                    ON CONFLICT DO NOTHING;
+                ELSE
+                    INSERT INTO funds.fund_spendings (id, fund_id, operation_id, wallet_id, amount, spending_date, created_at)
+                    SELECT r.id, target_fund, r.operation_id, r.wallet_id, r.amount, r.repayment_date, r.created_at
+                    FROM debts.debt_repayments r
+                    WHERE r.debt_id = debt.id
+                    ON CONFLICT DO NOTHING;
+                END IF;
             END LOOP;
         END
         $transfer$;

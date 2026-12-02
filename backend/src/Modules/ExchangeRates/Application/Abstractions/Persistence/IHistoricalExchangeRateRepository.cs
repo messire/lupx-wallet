@@ -11,6 +11,10 @@ public interface IHistoricalExchangeRateRepository
     Task<IReadOnlyList<HistoricalExchangeRate>> GetRangeAsync(
         CurrencyId from, CurrencyId to, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken);
 
+    /// <summary>Rows of the pair with RateDate in [<paramref name="fromDate"/>; <paramref name="toDate"/>], ordered by date. No tracking (read path).</summary>
+    Task<IReadOnlyList<HistoricalExchangeRate>> ListRangeAsync(
+        CurrencyId from, CurrencyId to, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken);
+
     /// <summary>
     /// Closest stored date not after <paramref name="onOrBefore"/> (ADR-0004, §8/§9: a date without
     /// a rate, e.g. a weekend, uses the closest earlier one). No tracking.

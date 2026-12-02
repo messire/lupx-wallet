@@ -84,6 +84,27 @@ public sealed class WalletCommandHandlersTests
         return activation;
     }
 
+    /// <summary>Fake converter: same-currency amounts only (a rate is not needed here); no account has history.</summary>
+    internal static WalletViewBuilder ViewBuilder()
+    {
+        var converter = Substitute.For<IAccountBalanceConverter>();
+        converter.ConvertLatestAsync(Arg.Any<IReadOnlyList<AccountAmount>>(), Arg.Any<CurrencyId>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var amounts = call.Arg<IReadOnlyList<AccountAmount>>();
+                var target = call.Arg<CurrencyId>();
+                return new ConvertedAccountsTotal(
+                    amounts.Where(a => a.CurrencyId == target).Sum(a => a.Amount),
+                    null,
+                    amounts.Where(a => a.CurrencyId != target).Select(a => a.AccountId).ToList());
+            });
+        var history = Substitute.For<IAccountHistorySource>();
+        history.HasHistoryAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>()).Returns(false);
+        history.GetAccountsWithHistoryAsync(Arg.Any<IReadOnlyCollection<AccountId>>(), Arg.Any<CancellationToken>())
+            .Returns(new HashSet<AccountId>());
+        return new WalletViewBuilder(converter, [history]);
+    }
+
     // ---- CreateWalletCommand ----
 
     [Fact]
@@ -93,7 +114,7 @@ public sealed class WalletCommandHandlersTests
         var policy = new PrimaryWalletPolicy(repository, Substitute.For<IWalletsUnitOfWork>());
         var handler = new CreateWalletCommandHandler(
             repository, Substitute.For<IWalletsUnitOfWork>(), policy,
-            WalletTypeLookupReturning(null), CurrencyActivationReturning(true));
+            WalletTypeLookupReturning(null), CurrencyActivationReturning(true), ViewBuilder());
 
         var act = () => handler.Handle(
             new CreateWalletCommand("Кошелек", Guid.NewGuid(), "USD", 0m, DateOnly.FromDateTime(DateTime.UtcNow), null, true, 0, null, null),
@@ -109,7 +130,7 @@ public sealed class WalletCommandHandlersTests
         var policy = new PrimaryWalletPolicy(repository, Substitute.For<IWalletsUnitOfWork>());
         var handler = new CreateWalletCommandHandler(
             repository, Substitute.For<IWalletsUnitOfWork>(), policy,
-            WalletTypeLookupReturning(false), CurrencyActivationReturning(true));
+            WalletTypeLookupReturning(false), CurrencyActivationReturning(true), ViewBuilder());
 
         var act = () => handler.Handle(
             new CreateWalletCommand("Кошелек", Guid.NewGuid(), "USD", 0m, DateOnly.FromDateTime(DateTime.UtcNow), null, true, 0, null, null),
@@ -125,7 +146,7 @@ public sealed class WalletCommandHandlersTests
         var policy = new PrimaryWalletPolicy(repository, Substitute.For<IWalletsUnitOfWork>());
         var handler = new CreateWalletCommandHandler(
             repository, Substitute.For<IWalletsUnitOfWork>(), policy,
-            WalletTypeLookupReturning(true), CurrencyActivationReturning(false));
+            WalletTypeLookupReturning(true), CurrencyActivationReturning(false), ViewBuilder());
 
         var act = () => handler.Handle(
             new CreateWalletCommand("Кошелек", Guid.NewGuid(), "USD", 0m, DateOnly.FromDateTime(DateTime.UtcNow), null, true, 0, null, null),
@@ -141,7 +162,7 @@ public sealed class WalletCommandHandlersTests
         var unitOfWork = Substitute.For<IWalletsUnitOfWork>();
         var policy = new PrimaryWalletPolicy(repository, unitOfWork);
         var handler = new CreateWalletCommandHandler(
-            repository, unitOfWork, policy, WalletTypeLookupReturning(true), CurrencyActivationReturning(true));
+            repository, unitOfWork, policy, WalletTypeLookupReturning(true), CurrencyActivationReturning(true), ViewBuilder());
 
         var dto = await handler.Handle(
             new CreateWalletCommand("Кошелек", Guid.NewGuid(), "USD", 100m, DateOnly.FromDateTime(DateTime.UtcNow), null, true, 0, null, null),
@@ -162,7 +183,7 @@ public sealed class WalletCommandHandlersTests
         var activation = Substitute.For<ICurrencyActivation>();
         activation.EnsureActiveAsync("GBP", Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(resolvedId, "GBP"));
         var handler = new CreateWalletCommandHandler(
-            repository, unitOfWork, policy, WalletTypeLookupReturning(true), activation);
+            repository, unitOfWork, policy, WalletTypeLookupReturning(true), activation, ViewBuilder());
 
         var dto = await handler.Handle(
             new CreateWalletCommand("Кошелек", Guid.NewGuid(), "GBP", 5m, DateOnly.FromDateTime(DateTime.UtcNow), null, true, 0, null, null),
@@ -179,7 +200,7 @@ public sealed class WalletCommandHandlersTests
         var unitOfWork = Substitute.For<IWalletsUnitOfWork>();
         var policy = new PrimaryWalletPolicy(repository, unitOfWork);
         var handler = new CreateWalletCommandHandler(
-            repository, unitOfWork, policy, WalletTypeLookupReturning(true), CurrencyActivationReturning(false));
+            repository, unitOfWork, policy, WalletTypeLookupReturning(true), CurrencyActivationReturning(false), ViewBuilder());
 
         var act = () => handler.Handle(
             new CreateWalletCommand("Кошелек", Guid.NewGuid(), "ZZ9", 0m, DateOnly.FromDateTime(DateTime.UtcNow), null, true, 0, null, null),
@@ -197,7 +218,7 @@ public sealed class WalletCommandHandlersTests
         var policy = new PrimaryWalletPolicy(repository, Substitute.For<IWalletsUnitOfWork>());
         var activation = CurrencyActivationReturning(true);
         var handler = new CreateWalletCommandHandler(
-            repository, Substitute.For<IWalletsUnitOfWork>(), policy, WalletTypeLookupReturning(null), activation);
+            repository, Substitute.For<IWalletsUnitOfWork>(), policy, WalletTypeLookupReturning(null), activation, ViewBuilder());
 
         var act = () => handler.Handle(
             new CreateWalletCommand("Кошелек", Guid.NewGuid(), "USD", 0m, DateOnly.FromDateTime(DateTime.UtcNow), null, true, 0, null, null),
@@ -213,7 +234,7 @@ public sealed class WalletCommandHandlersTests
     public async Task UpdateWallet_UnknownWallet_ThrowsWalletNotFoundException()
     {
         var repository = RepositoryReturning(null);
-        var handler = new UpdateWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), WalletTypeLookupReturning(true));
+        var handler = new UpdateWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), WalletTypeLookupReturning(true), CurrencyLookupReturning(true), ViewBuilder());
 
         var act = () => handler.Handle(
             new UpdateWalletCommand(Guid.NewGuid(), "Имя", Guid.NewGuid(), null, true, 0, null, null),
@@ -227,7 +248,7 @@ public sealed class WalletCommandHandlersTests
     {
         var wallet = CreateWallet();
         var repository = RepositoryReturning(wallet);
-        var handler = new UpdateWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), WalletTypeLookupReturning(null));
+        var handler = new UpdateWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), WalletTypeLookupReturning(null), CurrencyLookupReturning(true), ViewBuilder());
 
         var act = () => handler.Handle(
             new UpdateWalletCommand(wallet.Id.Value, "Имя", Guid.NewGuid(), null, true, 0, null, null),
@@ -241,7 +262,7 @@ public sealed class WalletCommandHandlersTests
     {
         var wallet = CreateWallet();
         var repository = RepositoryReturning(wallet);
-        var handler = new UpdateWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), WalletTypeLookupReturning(false));
+        var handler = new UpdateWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), WalletTypeLookupReturning(false), CurrencyLookupReturning(true), ViewBuilder());
 
         var act = () => handler.Handle(
             new UpdateWalletCommand(wallet.Id.Value, "Имя", Guid.NewGuid(), null, true, 0, null, null),
@@ -256,7 +277,7 @@ public sealed class WalletCommandHandlersTests
         var wallet = CreateWallet();
         var repository = RepositoryReturning(wallet);
         var unitOfWork = Substitute.For<IWalletsUnitOfWork>();
-        var handler = new UpdateWalletCommandHandler(repository, unitOfWork, WalletTypeLookupReturning(true));
+        var handler = new UpdateWalletCommandHandler(repository, unitOfWork, WalletTypeLookupReturning(true), CurrencyLookupReturning(true), ViewBuilder());
         var newWalletTypeId = Guid.NewGuid();
 
         var dto = await handler.Handle(
@@ -275,7 +296,7 @@ public sealed class WalletCommandHandlersTests
     public async Task ArchiveWallet_UnknownWallet_ThrowsWalletNotFoundException()
     {
         var repository = RepositoryReturning(null);
-        var handler = new ArchiveWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), NoReservations());
+        var handler = new ArchiveWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), NoReservations(), ViewBuilder());
 
         var act = () => handler.Handle(new ArchiveWalletCommand(Guid.NewGuid()), CancellationToken.None);
 
@@ -287,7 +308,7 @@ public sealed class WalletCommandHandlersTests
     {
         var wallet = CreateWallet(isFirstWallet: true);
         var repository = RepositoryReturning(wallet);
-        var handler = new ArchiveWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), NoReservations());
+        var handler = new ArchiveWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), NoReservations(), ViewBuilder());
 
         var act = () => handler.Handle(new ArchiveWalletCommand(wallet.Id.Value), CancellationToken.None);
 
@@ -300,7 +321,7 @@ public sealed class WalletCommandHandlersTests
         var wallet = CreateWallet(isFirstWallet: false);
         var repository = RepositoryReturning(wallet);
         var unitOfWork = Substitute.For<IWalletsUnitOfWork>();
-        var handler = new ArchiveWalletCommandHandler(repository, unitOfWork, NoReservations());
+        var handler = new ArchiveWalletCommandHandler(repository, unitOfWork, NoReservations(), ViewBuilder());
 
         var dto = await handler.Handle(new ArchiveWalletCommand(wallet.Id.Value), CancellationToken.None);
 
@@ -315,7 +336,7 @@ public sealed class WalletCommandHandlersTests
     {
         var repository = RepositoryReturning(null);
         var policy = new PrimaryWalletPolicy(repository, Substitute.For<IWalletsUnitOfWork>());
-        var handler = new SetPrimaryWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), policy);
+        var handler = new SetPrimaryWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), policy, ViewBuilder());
 
         var act = () => handler.Handle(new SetPrimaryWalletCommand(Guid.NewGuid()), CancellationToken.None);
 
@@ -330,7 +351,7 @@ public sealed class WalletCommandHandlersTests
         var repository = RepositoryReturning(wallet);
         repository.GetCurrentPrimaryAsync(Arg.Any<CancellationToken>()).Returns((Wallet?)null);
         var policy = new PrimaryWalletPolicy(repository, Substitute.For<IWalletsUnitOfWork>());
-        var handler = new SetPrimaryWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), policy);
+        var handler = new SetPrimaryWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), policy, ViewBuilder());
 
         var act = () => handler.Handle(new SetPrimaryWalletCommand(wallet.Id.Value), CancellationToken.None);
 
@@ -346,7 +367,7 @@ public sealed class WalletCommandHandlersTests
         repository.GetCurrentPrimaryAsync(Arg.Any<CancellationToken>()).Returns(previousPrimary);
         var unitOfWork = Substitute.For<IWalletsUnitOfWork>();
         var policy = new PrimaryWalletPolicy(repository, unitOfWork);
-        var handler = new SetPrimaryWalletCommandHandler(repository, unitOfWork, policy);
+        var handler = new SetPrimaryWalletCommandHandler(repository, unitOfWork, policy, ViewBuilder());
 
         var dto = await handler.Handle(new SetPrimaryWalletCommand(target.Id.Value), CancellationToken.None);
 
@@ -429,7 +450,7 @@ public sealed class WalletCommandHandlersTests
     public async Task ChangeWalletCurrency_UnknownWallet_ThrowsWalletNotFoundException()
     {
         var repository = RepositoryReturning(null);
-        var handler = new ChangeWalletCurrencyCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), HistorySources(false), CurrencyLookupReturning(true), NoReservations());
+        var handler = new ChangeWalletCurrencyCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), HistorySources(false), CurrencyLookupReturning(true), NoReservations(), ViewBuilder());
 
         var act = () => handler.Handle(new ChangeWalletCurrencyCommand(Guid.NewGuid(), Guid.NewGuid()), CancellationToken.None);
 
@@ -442,7 +463,7 @@ public sealed class WalletCommandHandlersTests
         var wallet = CreateWallet();
         var repository = RepositoryReturning(wallet);
         var handler = new ChangeWalletCurrencyCommandHandler(
-            repository, Substitute.For<IWalletsUnitOfWork>(), HistorySources(false), CurrencyLookupReturning(false), NoReservations());
+            repository, Substitute.For<IWalletsUnitOfWork>(), HistorySources(false), CurrencyLookupReturning(false), NoReservations(), ViewBuilder());
 
         var act = () => handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, Guid.NewGuid()), CancellationToken.None);
 
@@ -454,7 +475,7 @@ public sealed class WalletCommandHandlersTests
     {
         var wallet = CreateWallet();
         var repository = RepositoryReturning(wallet);
-        var handler = new ChangeWalletCurrencyCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), HistorySources(true, false), CurrencyLookupReturning(true), NoReservations());
+        var handler = new ChangeWalletCurrencyCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), HistorySources(true, false), CurrencyLookupReturning(true), NoReservations(), ViewBuilder());
 
         var act = () => handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, Guid.NewGuid()), CancellationToken.None);
 
@@ -467,7 +488,7 @@ public sealed class WalletCommandHandlersTests
         var wallet = CreateWallet();
         var repository = RepositoryReturning(wallet);
         var unitOfWork = Substitute.For<IWalletsUnitOfWork>();
-        var handler = new ChangeWalletCurrencyCommandHandler(repository, unitOfWork, HistorySources(false, false), CurrencyLookupReturning(true), NoReservations());
+        var handler = new ChangeWalletCurrencyCommandHandler(repository, unitOfWork, HistorySources(false, false), CurrencyLookupReturning(true), NoReservations(), ViewBuilder());
         var newCurrencyId = Guid.NewGuid();
 
         var dto = await handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, newCurrencyId), CancellationToken.None);
@@ -519,7 +540,7 @@ public sealed class WalletCommandHandlersTests
     {
         var wallet = CreateWallet();
         var (repository, unitOfWork, calls) = RecordedCalls(wallet);
-        var handler = new ChangeWalletCurrencyCommandHandler(repository, unitOfWork, HistorySources(false, false), CurrencyLookupReturning(true), NoReservations());
+        var handler = new ChangeWalletCurrencyCommandHandler(repository, unitOfWork, HistorySources(false, false), CurrencyLookupReturning(true), NoReservations(), ViewBuilder());
 
         await handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, Guid.NewGuid()), CancellationToken.None);
 
@@ -531,7 +552,7 @@ public sealed class WalletCommandHandlersTests
     public async Task ChangeWalletCurrency_UnknownWalletAndUnknownCurrency_ReportsTheWalletFirst()
     {
         var handler = new ChangeWalletCurrencyCommandHandler(
-            RepositoryReturning(null), Substitute.For<IWalletsUnitOfWork>(), HistorySources(true), CurrencyLookupReturning(false), NoReservations());
+            RepositoryReturning(null), Substitute.For<IWalletsUnitOfWork>(), HistorySources(true), CurrencyLookupReturning(false), NoReservations(), ViewBuilder());
 
         var act = () => handler.Handle(new ChangeWalletCurrencyCommand(Guid.NewGuid(), Guid.NewGuid()), CancellationToken.None);
 
@@ -544,7 +565,7 @@ public sealed class WalletCommandHandlersTests
         var wallet = CreateWallet();
         var sources = HistorySources(true).ToList();
         var handler = new ChangeWalletCurrencyCommandHandler(
-            RepositoryReturning(wallet), Substitute.For<IWalletsUnitOfWork>(), sources, CurrencyLookupReturning(false), NoReservations());
+            RepositoryReturning(wallet), Substitute.For<IWalletsUnitOfWork>(), sources, CurrencyLookupReturning(false), NoReservations(), ViewBuilder());
 
         var act = () => handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, Guid.NewGuid()), CancellationToken.None);
 
@@ -559,7 +580,7 @@ public sealed class WalletCommandHandlersTests
     {
         var wallet = CreateWallet(isFirstWallet: false);
         var unitOfWork = Substitute.For<IWalletsUnitOfWork>();
-        var handler = new ArchiveWalletCommandHandler(RepositoryReturning(wallet), unitOfWork, Reservations(false, true));
+        var handler = new ArchiveWalletCommandHandler(RepositoryReturning(wallet), unitOfWork, Reservations(false, true), ViewBuilder());
 
         var act = () => handler.Handle(new ArchiveWalletCommand(wallet.Id.Value), CancellationToken.None);
 
@@ -573,7 +594,7 @@ public sealed class WalletCommandHandlersTests
     {
         var wallet = CreateWallet(isFirstWallet: false);
         var (repository, unitOfWork, calls) = RecordedCalls(wallet);
-        var handler = new ArchiveWalletCommandHandler(repository, unitOfWork, NoReservations());
+        var handler = new ArchiveWalletCommandHandler(repository, unitOfWork, NoReservations(), ViewBuilder());
 
         await handler.Handle(new ArchiveWalletCommand(wallet.Id.Value), CancellationToken.None);
 
@@ -585,7 +606,7 @@ public sealed class WalletCommandHandlersTests
     {
         var wallet = CreateWallet(isFirstWallet: false);
         var handler = new ArchiveWalletCommandHandler(
-            RepositoryReturning(wallet), Substitute.For<IWalletsUnitOfWork>(), Array.Empty<IWalletReservationProbe>());
+            RepositoryReturning(wallet), Substitute.For<IWalletsUnitOfWork>(), Array.Empty<IWalletReservationProbe>(), ViewBuilder());
 
         var act = () => handler.Handle(new ArchiveWalletCommand(wallet.Id.Value), CancellationToken.None);
 
@@ -610,14 +631,14 @@ public sealed class WalletCommandHandlersTests
     public async Task ChangeWalletCurrency_WithActiveReservations_ThrowsAndKeepsTheCurrency()
     {
         var wallet = CreateWallet();
-        var currencyId = wallet.CurrencyId;
+        var currencyId = wallet.DisplayCurrencyId;
         var handler = new ChangeWalletCurrencyCommandHandler(
-            RepositoryReturning(wallet), Substitute.For<IWalletsUnitOfWork>(), HistorySources(false), CurrencyLookupReturning(true), Reservations(true));
+            RepositoryReturning(wallet), Substitute.For<IWalletsUnitOfWork>(), HistorySources(false), CurrencyLookupReturning(true), Reservations(true), ViewBuilder());
 
         var act = () => handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, Guid.NewGuid()), CancellationToken.None);
 
         await act.Should().ThrowAsync<WalletHasActiveReservationsException>();
-        wallet.CurrencyId.Should().Be(currencyId);
+        wallet.DisplayCurrencyId.Should().Be(currencyId);
     }
 
     [Fact]
@@ -626,9 +647,9 @@ public sealed class WalletCommandHandlersTests
         var wallet = CreateWallet();
         var probes = Reservations(true).ToList();
         var handler = new ChangeWalletCurrencyCommandHandler(
-            RepositoryReturning(wallet), Substitute.For<IWalletsUnitOfWork>(), HistorySources(false), CurrencyLookupReturning(true), probes);
+            RepositoryReturning(wallet), Substitute.For<IWalletsUnitOfWork>(), HistorySources(false), CurrencyLookupReturning(true), probes, ViewBuilder());
 
-        await handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, wallet.CurrencyId.Value), CancellationToken.None);
+        await handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, wallet.DisplayCurrencyId.Value), CancellationToken.None);
 
         await probes[0].DidNotReceiveWithAnyArgs().HasActiveReservationsAsync(default, default);
     }

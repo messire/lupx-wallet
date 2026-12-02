@@ -43,8 +43,12 @@ public sealed class PlanningCommandHandlersTests
     private WalletId Wallet(CurrencyId currencyId, DateOnly? accountingStartDate = null)
     {
         var id = WalletId.New();
-        _wallets.GetAsync(id, Arg.Any<CancellationToken>()).Returns(new WalletBalanceInfo(
-            id, currencyId, new Money(0m, currencyId), new Money(0m, currencyId), accountingStartDate ?? Today.AddYears(-1), false));
+        var start = accountingStartDate ?? Today.AddYears(-1);
+        _wallets.GetAccountsAsync(id, Arg.Any<CancellationToken>()).Returns(
+        [
+            new AccountBalanceInfo(
+                AccountId.OfMigratedWallet(id), id, currencyId, new Money(0m, currencyId), new Money(0m, currencyId), start, false, false),
+        ]);
         return id;
     }
 
@@ -62,8 +66,10 @@ public sealed class PlanningCommandHandlersTests
         new(_repository, _unitOfWork, new PlannedOccurrenceReader(_facts), References, _recorder);
 
     private void RecorderReturns(WalletId walletId, decimal amount, DateOnly date, OperationId operationId) =>
-        _recorder.RecordAsync(walletId, Arg.Any<OperationTypeId>(), amount, date, Arg.Any<CancellationToken>())
-            .Returns(new RecordedOperation(operationId, walletId, Currency, amount, date));
+        _recorder.RecordAsync(
+                Arg.Is<OperationRecordRequest>(r => r.WalletId == walletId && r.Amount == amount && r.OperationDate == date),
+                Arg.Any<CancellationToken>())
+            .Returns(new RecordedOperation(operationId, walletId, Currency, amount, date, AccountId.OfMigratedWallet(walletId)));
 
     [Fact]
     public async Task Create_ResolvesDirectionFromOperationType()
@@ -93,7 +99,7 @@ public sealed class PlanningCommandHandlersTests
     }
 
     [Fact]
-    public async Task Create_InactiveType_UnknownCurrency_WalletInOtherCurrency_Throw()
+    public async Task Create_InactiveType_UnknownCurrency_UnknownWallet_Throw()
     {
         var handler = new CreatePlannedTransactionCommandHandler(_repository, _unitOfWork, References);
 
@@ -107,13 +113,28 @@ public sealed class PlanningCommandHandlersTests
                 CancellationToken.None))
             .Should().ThrowAsync<PlannedCurrencyNotFoundException>();
 
-        var otherCurrencyWallet = Wallet(new CurrencyId(Guid.NewGuid()));
+        _wallets.GetAccountsAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>()).Returns([]);
         await FluentActions.Awaiting(() => handler.Handle(
-                new CreatePlannedTransactionCommand(OperationType("Expense").Value, 10m, Currency.Value, otherCurrencyWallet.Value, null, Today, null),
+                new CreatePlannedTransactionCommand(OperationType("Expense").Value, 10m, Currency.Value, Guid.NewGuid(), null, Today, null),
                 CancellationToken.None))
-            .Should().ThrowAsync<PlannedWalletCurrencyMismatchException>();
+            .Should().ThrowAsync<PlannedWalletNotFoundException>();
 
         _repository.DidNotReceive().Add(Arg.Any<PlannedTransaction>());
+    }
+
+    [Fact]
+    public async Task Create_WalletWithoutAnAccountOfThePlanCurrency_IsAllowed()
+    {
+        // ADR-0012 К9: the default wallet of a plan may hold any currencies.
+        var handler = new CreatePlannedTransactionCommandHandler(_repository, _unitOfWork, References);
+        var otherCurrencyWallet = Wallet(new CurrencyId(Guid.NewGuid()));
+
+        var dto = await handler.Handle(
+            new CreatePlannedTransactionCommand(OperationType("Expense").Value, 10m, Currency.Value, otherCurrencyWallet.Value, null, Today, null),
+            CancellationToken.None);
+
+        dto.WalletId.Should().Be(otherCurrencyWallet.Value);
+        _repository.Received(1).Add(Arg.Any<PlannedTransaction>());
     }
 
     [Fact]
@@ -130,7 +151,8 @@ public sealed class PlanningCommandHandlersTests
         result.OperationId.Should().Be(operationId.Value);
         result.Occurrence.Status.Should().Be(PlannedOccurrenceStatus.Executed);
         plan.Executions.Should().ContainSingle().Which.OperationId.Should().Be(operationId);
-        await _recorder.Received(1).RecordAsync(walletId, plan.OperationTypeId, 100m, Today.AddMonths(-1), Arg.Any<CancellationToken>());
+        await _recorder.Received(1).RecordAsync(
+            new OperationRecordRequest(walletId, plan.OperationTypeId, Currency, 100m, Today.AddMonths(-1), null), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -181,7 +203,7 @@ public sealed class PlanningCommandHandlersTests
         await FluentActions.Awaiting(() => ExecuteHandler().Handle(
                 new ExecutePlannedOccurrenceCommand(plan.Id.Value, Today.AddMonths(-1), null, null, null), CancellationToken.None))
             .Should().ThrowAsync<PlannedTransactionModifiedConcurrentlyException>();
-        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default, default, default, default, default);
+        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
     }
 
     [Fact]
@@ -214,15 +236,21 @@ public sealed class PlanningCommandHandlersTests
     }
 
     [Fact]
-    public async Task Execute_WalletInOtherCurrency_Throws_WithoutRecording()
+    public async Task Execute_WalletWithoutAnAccountOfThePlanCurrency_RecordsInThePlanCurrency_WithParts()
     {
+        // ADR-0012 К9/К1: Operations creates the account of the plan currency and spills over the other accounts.
         var plan = StoredPlan(OperationType("Expense"), Today);
         var otherWallet = Wallet(new CurrencyId(Guid.NewGuid()));
+        var operationId = OperationId.New();
+        RecorderReturns(otherWallet, 100m, Today, operationId);
+        IReadOnlyList<OperationPartInput> parts = [new OperationPartInput(AccountId.OfMigratedWallet(otherWallet), 90m, 100m)];
 
-        await FluentActions.Awaiting(() => ExecuteHandler().Handle(
-                new ExecutePlannedOccurrenceCommand(plan.Id.Value, Today, otherWallet.Value, null, null), CancellationToken.None))
-            .Should().ThrowAsync<PlannedWalletCurrencyMismatchException>();
-        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default, default, default, default, default);
+        var result = await ExecuteHandler().Handle(
+            new ExecutePlannedOccurrenceCommand(plan.Id.Value, Today, otherWallet.Value, null, null) { Parts = parts }, CancellationToken.None);
+
+        result.OperationId.Should().Be(operationId.Value);
+        await _recorder.Received(1).RecordAsync(
+            new OperationRecordRequest(otherWallet, plan.OperationTypeId, Currency, 100m, Today, parts), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -239,7 +267,7 @@ public sealed class PlanningCommandHandlersTests
         await FluentActions.Awaiting(() => ExecuteHandler().Handle(
                 new ExecutePlannedOccurrenceCommand(plan.Id.Value, Today.AddMonths(-1), null, null, null), CancellationToken.None))
             .Should().ThrowAsync<PlannedExecutionDateOutOfRangeException>();
-        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default, default, default, default, default);
+        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
     }
 
     [Fact]

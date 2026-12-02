@@ -37,6 +37,9 @@ public sealed class LatestRateConverter(IExchangeRateLookup exchangeRateLookup, 
         return amount * rate.Value;
     }
 
+    /// <summary>Counts an item left out for a missing rate that was not converted through <see cref="ConvertAsync"/>.</summary>
+    public void CountMissing(CurrencyId currencyId) => _missing[currencyId] = _missing.GetValueOrDefault(currencyId) + 1;
+
     /// <summary>Rate to the target currency (1 for the target itself), or null; not counted as a missing item.</summary>
     public async Task<decimal?> RateAsync(CurrencyId currencyId, CancellationToken cancellationToken)
     {

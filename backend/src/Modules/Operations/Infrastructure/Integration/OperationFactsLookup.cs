@@ -33,5 +33,9 @@ public sealed class OperationFactsLookup(OperationsDbContext dbContext) : IOpera
 
     private static OperationFact ToFact(Operation x) => new(
         x.Id, x.WalletId, x.OperationTypeId, x.CurrencyId, x.Amount.Amount, x.AppliedDelta.Amount, x.OperationDate,
-        IsTransferLeg: x.TransferId is not null, x.IsCorrection, x.IsDeleted);
+        IsTransferLeg: x.TransferId is not null, x.IsCorrection, x.IsDeleted,
+        x.AccountId, x.SpillParts.Select(p => ToFact(OperationSpillPartDto.FromDomain(p))).ToList());
+
+    internal static OperationPartFact ToFact(OperationSpillPartDto part) => new(
+        new AccountId(part.AccountId), new CurrencyId(part.CurrencyId), part.Amount, part.CoveredAmount, part.Rate, part.IsManualRate);
 }

@@ -1,5 +1,6 @@
 using FluentAssertions;
 using LupexWallet.Debts.Application;
+using LupexWallet.ExchangeRates.Application;
 using LupexWallet.Funds.Application;
 using LupexWallet.Funds.Domain;
 using LupexWallet.Operations.Application;
@@ -19,6 +20,7 @@ namespace LupexWallet.UnitTests.Funds;
 public sealed class RecordFundSpendingCommandHandlerTests
 {
     private static readonly CurrencyId Usd = new(Guid.NewGuid());
+    private static readonly CurrencyId Eur = new(Guid.NewGuid());
     private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.UtcNow);
 
     private readonly IFundRepository _funds = Substitute.For<IFundRepository>();
@@ -28,6 +30,12 @@ public sealed class RecordFundSpendingCommandHandlerTests
     private readonly IWalletBalanceGateway _wallets = Substitute.For<IWalletBalanceGateway>();
     private readonly IWalletTotalsSource _walletTotals = Substitute.For<IWalletTotalsSource>();
     private readonly IOperationRecorder _recorder = Substitute.For<IOperationRecorder>();
+    private readonly ICurrencyLookup _currencies = Substitute.For<ICurrencyLookup>();
+    private IExchangeRateLookup _rates = FundsTestDoubles.NoRates();
+    private readonly List<AccountBalanceInfo> _accounts = [];
+
+    /// <summary>Spill parts the recorder reports for the next operation.</summary>
+    private IReadOnlyList<OperationPartFact>? _nextParts;
 
     private readonly WalletId _walletId = WalletId.New();
     private readonly OperationTypeId _expenseType = OperationTypeId.New();
@@ -37,34 +45,47 @@ public sealed class RecordFundSpendingCommandHandlerTests
     public RecordFundSpendingCommandHandlerTests()
     {
         _funds.GetByIdAsync(_fund.Id, Arg.Any<CancellationToken>()).Returns(_fund);
-        _funds.GetReservedByWalletAsync(Arg.Any<CancellationToken>()).Returns([]);
-        _walletTotals.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
+        _funds.ReturnsReserved();
+        _walletTotals.GetAllWithAccountsAsync(Arg.Any<CancellationToken>()).Returns([]);
         _types.GetAsync(_expenseType, Arg.Any<CancellationToken>())
             .Returns(new OperationTypeLookupResult(_expenseType, "Погашение", new OperationBehaviorKindId(Guid.NewGuid()), "Expense", true));
-        GivenWallet(Usd);
+        GivenAccount(_walletId.Account(), Usd);
+        _wallets.GetAccountsAsync(_walletId, Arg.Any<CancellationToken>()).Returns(_ => (IReadOnlyList<AccountBalanceInfo>)_accounts.ToList());
         _facts.GetByIdsAsync(Arg.Any<IReadOnlyCollection<OperationId>>(), Arg.Any<CancellationToken>()).Returns(ci =>
             ci.Arg<IReadOnlyCollection<OperationId>>().Select(id => _knownFacts.GetValueOrDefault(id)).OfType<OperationFact>().ToList());
-        _recorder.RecordAsync(_walletId, _expenseType, Arg.Any<decimal>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+        _recorder.RecordAsync(Arg.Any<OperationRecordRequest>(), Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
+                var request = ci.Arg<OperationRecordRequest>();
+                var currency = request.CurrencyId ?? Usd;
+                var account = _accounts.FirstOrDefault(a => a.CurrencyId == currency)?.Id ?? AccountId.New();
+                var parts = _nextParts;
+                var own = request.Amount - (parts ?? []).Sum(p => p.CoveredAmount);
                 var id = OperationId.New();
-                _knownFacts[id] = Fact(id, ci.ArgAt<decimal>(2), deleted: false);
-                return new RecordedOperation(id, _walletId, Usd, ci.ArgAt<decimal>(2), ci.ArgAt<DateOnly>(3));
+                _knownFacts[id] = new OperationFact(
+                    id, _walletId, _expenseType, currency, request.Amount, -own, request.OperationDate,
+                    IsTransferLeg: false, IsCorrection: false, IsDeleted: false, account, parts);
+                return new RecordedOperation(id, _walletId, currency, request.Amount, request.OperationDate, account, parts);
             });
     }
 
-    private void GivenWallet(CurrencyId currency) =>
-        _wallets.GetAsync(_walletId, Arg.Any<CancellationToken>()).Returns(new WalletBalanceInfo(
-            _walletId, currency, new Money(0m, currency), new Money(1000m, currency), Today.AddYears(-1), IsArchived: false));
+    private void GivenAccount(AccountId id, CurrencyId currency) =>
+        _accounts.Add(FundsTestDoubles.AccountInfo(id, _walletId, currency, 1000m) with { AccountingStartDate = Today.AddYears(-1) });
 
     private OperationFact Fact(OperationId id, decimal amount, bool deleted) =>
-        new(id, _walletId, _expenseType, Usd, amount, -amount, Today, IsTransferLeg: false, IsCorrection: false, IsDeleted: deleted);
+        new(id, _walletId, _expenseType, Usd, amount, -amount, Today, IsTransferLeg: false, IsCorrection: false, IsDeleted: deleted,
+            AccountId.OfMigratedWallet(_walletId));
 
     private RecordFundSpendingCommandHandler Handler()
     {
         var reader = new PaymentFactsReader(_facts);
         return new RecordFundSpendingCommandHandler(
-            _funds, _unitOfWork, reader, new FundSpendingRecorder(_types, _wallets, _recorder), new FundViewBuilder(_funds, _walletTotals, reader));
+            _funds,
+            _unitOfWork,
+            reader,
+            new FundSpendingRecorder(_types, _currencies, _wallets, _recorder),
+            new CurrentRateConverter(_rates),
+            new FundViewBuilder(_funds, _walletTotals, reader, _rates));
     }
 
     private RecordFundSpendingCommand Command(decimal amount, DateOnly? date = null, OperationTypeId? type = null) =>
@@ -75,7 +96,8 @@ public sealed class RecordFundSpendingCommandHandlerTests
     {
         var dto = await Handler().Handle(Command(40m), CancellationToken.None);
 
-        await _recorder.Received(1).RecordAsync(_walletId, _expenseType, 40m, Today, Arg.Any<CancellationToken>());
+        await _recorder.Received(1).RecordAsync(
+            new OperationRecordRequest(_walletId, _expenseType, Usd, 40m, Today, null), Arg.Any<CancellationToken>());
         await _unitOfWork.Received(1).AcquireWalletLockAsync(_walletId, Arg.Any<CancellationToken>());
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
         dto.SpentAmount.Should().Be(40m);
@@ -140,7 +162,7 @@ public sealed class RecordFundSpendingCommandHandlerTests
         var act = () => Handler().Handle(Command(100.01m), CancellationToken.None);
 
         await act.Should().ThrowAsync<FundSpendingExceedsRemainingException>();
-        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default, default, default, default, default);
+        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
     }
 
     [Fact]
@@ -150,17 +172,112 @@ public sealed class RecordFundSpendingCommandHandlerTests
         var act = () => Handler().Handle(Command(10m), CancellationToken.None);
 
         await act.Should().ThrowAsync<FundClosedException>();
-        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default, default, default, default, default);
+        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+    }
+
+    // ---- Stage 2: another currency, manual rate, parts (ADR-0012 М8, М7; К1) ----
+
+    private RecordFundSpendingCommand EurCommand(decimal amount, decimal? manualRate = null) =>
+        Command(amount) with { CurrencyId = Eur.Value, ManualRate = manualRate };
+
+    [Fact]
+    public async Task OtherCurrency_ConvertedAtTheCurrentRate_CountsTowardsTheFund()
+    {
+        var eurAccount = AccountId.New();
+        GivenAccount(eurAccount, Eur);
+        _rates = FundsTestDoubles.Rates((Eur, Usd, 1.1m));
+
+        var dto = await Handler().Handle(EurCommand(50m), CancellationToken.None);
+
+        await _recorder.Received(1).RecordAsync(
+            new OperationRecordRequest(_walletId, _expenseType, Eur, 50m, Today, null), Arg.Any<CancellationToken>());
+        dto.SpentAmount.Should().Be(55m);
+        var spending = dto.Spendings.Single();
+        spending.CurrencyId.Should().Be(Eur.Value);
+        spending.Amount.Should().Be(50m);
+        spending.AccountId.Should().Be(eurAccount.Value);
+        spending.ConvertedAmount.Should().Be(55m);
+        spending.ManualRate.Should().BeNull();
+        dto.RatesAsOfDate.Should().Be(FundsTestDoubles.RatesDate);
     }
 
     [Fact]
-    public async Task WalletInOtherCurrency_Throws()
+    public async Task OtherCurrency_ManualRate_IsKeptAndUsed_InsteadOfTheCurrentRate()
     {
-        GivenWallet(new CurrencyId(Guid.NewGuid()));
-        var act = () => Handler().Handle(Command(10m), CancellationToken.None);
+        GivenAccount(AccountId.New(), Eur);
+        _rates = FundsTestDoubles.Rates((Eur, Usd, 1.1m));
 
-        await act.Should().ThrowAsync<FundSpendingCurrencyMismatchException>();
-        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default, default, default, default, default);
+        var dto = await Handler().Handle(EurCommand(50m, manualRate: 1.2m), CancellationToken.None);
+
+        dto.SpentAmount.Should().Be(60m);
+        dto.Spendings.Single().ManualRate.Should().Be(1.2m);
+        _fund.Spendings.Single().ManualRate.Should().Be(1.2m);
+    }
+
+    [Fact]
+    public async Task OtherCurrency_WithoutAnAccountOfThatCurrency_RequiresAnActiveCurrency()
+    {
+        // К1: the account is created by Operations; only in an active currency.
+        var act = () => Handler().Handle(EurCommand(10m, manualRate: 1m), CancellationToken.None);
+        await act.Should().ThrowAsync<FundCurrencyNotFoundException>();
+
+        _currencies.GetAsync(Eur, Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(Eur, "EUR"));
+        var dto = await Handler().Handle(EurCommand(10m, manualRate: 1m), CancellationToken.None);
+        dto.SpentAmount.Should().Be(10m);
+    }
+
+    [Fact]
+    public async Task OtherCurrency_NoRateAndNoManualRate_ThrowsRateRequired()
+    {
+        GivenAccount(AccountId.New(), Eur);
+
+        var act = () => Handler().Handle(EurCommand(10m), CancellationToken.None);
+
+        await act.Should().ThrowAsync<FundRateRequiredException>();
+        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task OtherCurrency_RemainingCheckIsOnTheConvertedAmount()
+    {
+        GivenAccount(AccountId.New(), Eur);
+        _rates = FundsTestDoubles.Rates((Eur, Usd, 2m));
+
+        var act = () => Handler().Handle(EurCommand(50.01m), CancellationToken.None);
+
+        await act.Should().ThrowAsync<FundSpendingExceedsRemainingException>();
+        (await Handler().Handle(EurCommand(50m), CancellationToken.None)).IsReached.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NonPositiveManualRate_Throws()
+    {
+        var act = () => Handler().Handle(EurCommand(10m, manualRate: 0m), CancellationToken.None);
+        await act.Should().ThrowAsync<FundManualRateMustBePositiveException>();
+    }
+
+    [Fact]
+    public async Task SpendingWithSpill_ReleasesTheReserveOnEveryAccountItTouched()
+    {
+        // B9: 100 USD — 60 from account C (USD) + 40 covered by the EUR account (36 EUR).
+        var eurAccount = AccountId.New();
+        GivenAccount(eurAccount, Eur);
+        _fund.Reserve(_walletId, Usd, 50m);
+        _fund.Reserve(_walletId, eurAccount, Eur, 30m);
+        _nextParts = [new OperationPartFact(eurAccount, Eur, -36m, 40m, 0.9m, IsManualRate: false)];
+        IReadOnlyList<OperationPartInput> explicitParts = [new OperationPartInput(eurAccount, 36m, 40m)];
+        _rates = FundsTestDoubles.Rates((Eur, Usd, 1.1m));
+
+        var dto = await Handler().Handle(Command(100m) with { Parts = explicitParts }, CancellationToken.None);
+
+        await _recorder.Received(1).RecordAsync(
+            Arg.Is<OperationRecordRequest>(r => r.Parts == explicitParts), Arg.Any<CancellationToken>());
+        var operationId = new OperationId(dto.Spendings.Single().OperationId);
+        _fund.AllocatedOn(_walletId).Should().Be(0m, "60 taken from account C, the reserve was 50");
+        _fund.AllocatedOn(eurAccount).Should().Be(0m, "36 EUR taken from the EUR account, the reserve was 30");
+        _fund.ReleasedBy(operationId, _walletId).Should().Be(50m);
+        _fund.ReleasedBy(operationId, eurAccount).Should().Be(30m);
+        dto.SpentAmount.Should().Be(100m);
     }
 
     [Fact]

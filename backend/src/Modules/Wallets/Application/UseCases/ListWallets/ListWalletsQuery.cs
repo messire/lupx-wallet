@@ -11,7 +11,7 @@ public sealed record ListWalletsQuery(
 
 public sealed record WalletPageDto(IReadOnlyList<WalletDto> Data, string? NextCursor, bool HasMore);
 
-public sealed class ListWalletsQueryHandler(IWalletRepository repository) : IRequestHandler<ListWalletsQuery, WalletPageDto>
+public sealed class ListWalletsQueryHandler(IWalletRepository repository, WalletViewBuilder viewBuilder) : IRequestHandler<ListWalletsQuery, WalletPageDto>
 {
     public async Task<WalletPageDto> Handle(ListWalletsQuery request, CancellationToken cancellationToken)
     {
@@ -20,7 +20,9 @@ public sealed class ListWalletsQueryHandler(IWalletRepository repository) : IReq
 
         var page = await repository.ListAsync(request.IncludeArchived, cursor, limit, cancellationToken);
 
-        var items = page.Items.Select(WalletDto.FromDomain).ToList();
+        // "Has history" of all accounts of the page in one batch (review W3 R4).
+        var items = await viewBuilder.BuildManyAsync(page.Items, cancellationToken);
+
         var nextCursor = page.Items.Count > 0
             ? new WalletCursor(page.Items[^1].DisplayOrder, page.Items[^1].CreatedAt).Encode()
             : null;

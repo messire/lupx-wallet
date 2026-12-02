@@ -2,13 +2,15 @@ using LupexWallet.Debts.Api;
 using LupexWallet.Funds.Api;
 using LupexWallet.Operations.Api;
 using LupexWallet.Planning.Api;
+using LupexWallet.Wallets.Api;
 using Microsoft.AspNetCore.Mvc;
 
 namespace LupexWallet.Api;
 
 /// <summary>
 /// Since v0.4.0 a command of one module runs code of other modules in the same transaction (ADR-0010; the
-/// payment operation of a loan or of a fund spending, the linked reserve released by Funds subscribers, a plan execution). Each
+/// payment operation of a loan or of a fund spending, the linked reserve released by Funds subscribers, a plan execution;
+/// since stage 2 also the account writes of Wallets). Each
 /// endpoint maps only its own module's errors, so an error of another module raised inside the command
 /// reaches this middleware and is answered with the same ProblemDetails (status, type) that module's own
 /// endpoints give, instead of a 500 (docs/api/api-design.md, «Ошибки вложенных команд»). Exceptions no
@@ -23,6 +25,10 @@ public static class ModuleExceptionMapping
         FundsProblemDetails.TryCreate,
         ex => DebtsProblemDetails.TryCreate(ex),
         PlanningProblemDetails.TryCreate,
+
+        // Stage 2: the account writes of IWalletBalanceGateway (EnsureAccountAsync, ApplyAccountDeltaAsync) run inside
+        // the commands of Operations, Funds, Debts and Planning (ADR-0013 §3).
+        WalletsProblemDetails.TryCreate,
     ];
 
     public static ProblemDetails? TryMap(Exception exception)

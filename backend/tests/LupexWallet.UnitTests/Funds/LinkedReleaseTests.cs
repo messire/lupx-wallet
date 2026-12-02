@@ -96,10 +96,8 @@ public sealed class LinkedReleaseTests
     {
         var repository = Substitute.For<IFundRepository>();
         repository.GetActiveWithLinkedReleaseAsync(Payment, Arg.Any<CancellationToken>()).Returns(funds);
-        repository.GetReservedOnWalletAsync(WalletA, Arg.Any<CancellationToken>()).Returns(reservedOnWallet);
-        var gateway = Substitute.For<IWalletBalanceGateway>();
-        gateway.GetAsync(WalletA, Arg.Any<CancellationToken>())
-            .Returns(new WalletBalanceInfo(WalletA, Usd, new Money(0m, Usd), new Money(balance, Usd), new DateOnly(2026, 1, 1), false));
+        repository.GetReservedOnAccountAsync(WalletA.Account(), Arg.Any<CancellationToken>()).Returns(reservedOnWallet);
+        var gateway = FundsTestDoubles.Gateway(FundsTestDoubles.AccountInfo(WalletA.Account(), WalletA, Usd, balance));
         var unitOfWork = Substitute.For<IFundsUnitOfWork>();
         return (new RestoreLinkedReserveCommandHandler(repository, unitOfWork, gateway), unitOfWork);
     }

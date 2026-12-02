@@ -34,7 +34,7 @@ public sealed class PaymentOperationTypeNotExpenseException()
 
 public sealed class PaymentDateOutOfRangeException(DateOnly date, DateOnly accountingStartDate, DateOnly today)
     : DebtsValidationException(
-        $"Дата платежа ({date:yyyy-MM-dd}) должна быть не раньше даты начала учета кошелька " +
+        $"Дата платежа ({date:yyyy-MM-dd}) должна быть не раньше даты начала учета счёта " +
         $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd} UTC).");
 
 public sealed class LoanScheduleItemAmountMustBePositiveException()
@@ -56,8 +56,9 @@ public sealed class LoanAlreadyCancelledException() : DebtsConflictException("К
 public sealed class LoanHasPaymentsException()
     : DebtsConflictException("По кредиту есть платежи — его нельзя удалить, можно только отменить.");
 
+/// <summary>The payment amount is not in the loan currency (the payment expense is always recorded in it, К9).</summary>
 public sealed class PaymentCurrencyMismatchException()
-    : DebtsConflictException("Валюта кошелька должна совпадать с валютой кредита.");
+    : DebtsConflictException("Платёж по кредиту фиксируется в валюте кредита.");
 
 public sealed class PaymentExceedsRemainingException(decimal remaining)
     : DebtsConflictException($"Сумма платежа больше остатка ({remaining.ToString(System.Globalization.CultureInfo.InvariantCulture)}).");

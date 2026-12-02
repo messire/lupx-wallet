@@ -54,6 +54,12 @@
   }
 }
 
+/* Accounts of a multi-currency wallet under its row (ADR-0012 §1). */
+.account-row .account-row__name {
+  padding-left: var(--lw-space-5);
+  color: var(--lw-text-secondary);
+}
+
 .wallet-badges {
   display: inline-flex;
   flex-wrap: wrap;

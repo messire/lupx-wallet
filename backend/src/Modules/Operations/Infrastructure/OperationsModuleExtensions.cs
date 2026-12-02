@@ -35,19 +35,28 @@ public static class OperationsModuleExtensions
         services.AddScoped<IWalletOperationsLookup, WalletOperationsLookup>();
         services.AddScoped<IOperationRecorder, OperationRecorder>();
         services.AddScoped<IOperationFactsLookup, OperationFactsLookup>();
-        services.AddScoped<IWalletCorrectionsReconciler, WalletCorrectionsReconciler>();
+        services.AddScoped<IAccountCorrectionsReconciler, AccountCorrectionsReconciler>();
+
+        // Stage 2 (ADR-0012 §2, ADR-0013 §5): the account of an operation and the spill of an expense.
+        services.AddScoped<OperationAccountResolver>();
+        services.AddScoped<ExpenseSplitPlanner>();
 
         // ADR-0002, §2: единственная реализация Wallets.Application.IWalletHistorySource
         // (удалённые операции считаются историей).
         services.AddScoped<IWalletHistorySource, OperationsWalletHistorySource>();
 
+        // ADR-0013 §3, К8: единственная реализация Wallets.Application.IAccountHistorySource
+        // (операции на счёте и части списания с него, удалённые тоже).
+        services.AddScoped<IAccountHistorySource, OperationsAccountHistorySource>();
+
         // ADR-0002, §4: одна из двух реализаций ReferenceData.Application.IReferenceItemUsageProbe
         // (удалённые операции считаются использованием).
         services.AddScoped<IReferenceItemUsageProbe, OperationsReferenceItemUsageProbe>();
 
-        // ADR-0002, §2: balance corrections are removed with the wallet and follow its currency.
+        // ADR-0002, §2; ADR-0013 §9: balance corrections are removed with the wallet or the account and follow its currency.
         // Registered manually: MediatR scans only *.Application assemblies in Program.cs.
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletDeleted>>, WalletDeletedHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<AccountRemoved>>, AccountRemovedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>, WalletCurrencyChangedHandler>();
 
         // ADR-0003, §6: startup reconciliation of the balance corrections.

@@ -102,11 +102,15 @@ public static class ReportingEndpointsExtensions
     private static IReadOnlyList<ExcludedWalletResponse> Excluded(IReadOnlyList<ExcludedWalletDto> wallets) =>
         wallets.Select(w => new ExcludedWalletResponse(w.WalletId, w.Reason)).ToList();
 
+    private static IReadOnlyList<ExcludedAccountResponse> Excluded(IReadOnlyList<ExcludedAccountDto> accounts) =>
+        accounts.Select(a => new ExcludedAccountResponse(a.WalletId, a.AccountId, a.CurrencyId, a.Reason)).ToList();
+
     private static TotalAmountResponse ToResponse(TotalAmountDto dto) => new(
         dto.Date,
         Money(dto.Amount, dto.CurrencyId),
         dto.RatesAsOfDate,
         Excluded(dto.ExcludedWallets),
+        Excluded(dto.ExcludedAccounts),
         Money(dto.ActualAmount, dto.CurrencyId),
         Money(dto.ReservedAmount, dto.CurrencyId),
         Money(dto.FreeAmount, dto.CurrencyId));
@@ -120,9 +124,16 @@ public static class ReportingEndpointsExtensions
         dto.RateSource,
         Rates(dto.Rates),
         Excluded(dto.ExcludedWallets),
+        Excluded(dto.ExcludedAccounts),
         dto.Wallets.Select(w => new WalletFreeFundsResponse(
-            w.WalletId, w.CurrencyId, w.IncludeInTotal, w.IsPrimary,
-            Money(w.Balance, w.CurrencyId), Money(w.Reserved, w.CurrencyId), Money(w.Free, w.CurrencyId), Money(w.Deficit, w.CurrencyId)))
+            w.WalletId, w.CurrencyId, w.DisplayCurrencyId, w.IncludeInTotal, w.IsPrimary,
+            Money(w.Balance, w.DisplayCurrencyId), Money(w.Reserved, w.DisplayCurrencyId),
+            Money(w.Free, w.DisplayCurrencyId), Money(w.Deficit, w.DisplayCurrencyId),
+            w.Accounts.Select(a => new AccountFreeFundsResponse(
+                a.AccountId, a.CurrencyId, a.IsArchived,
+                Money(a.Balance, a.CurrencyId), Money(a.Reserved, a.CurrencyId), Money(a.Free, a.CurrencyId), Money(a.Deficit, a.CurrencyId)))
+                .ToList(),
+            w.ExcludedAccountIds))
             .ToList());
 
     private static UpcomingPaymentsResponse ToResponse(UpcomingPaymentsDto dto) => new(

@@ -3,20 +3,26 @@ using LupexWallet.SharedKernel;
 namespace LupexWallet.Wallets.Domain;
 
 /// <summary>
-/// Wallet aggregate (ddd-model.md, §2.1). Balances are stored as bare decimal fields plus a
-/// single CurrencyId; Money is computed on read to avoid a duplicate currency_id column per
-/// amount (schema.md).
+/// Wallet aggregate (ddd-model.md, §2.1; ADR-0012 §1, ADR-0013 §1): a set of accounts in different
+/// currencies (<see cref="Account"/>, a child entity) plus the display currency. The wallet balance is not
+/// stored — it is the sum of the accounts converted into the display currency on read (ADR-0013 §4).
+/// The legacy columns currency_id / initial_balance_amount / current_balance_amount stay in the database
+/// (a snapshot at migration time) but are not mapped.
 /// </summary>
 public sealed class Wallet : AggregateRoot<WalletId>
 {
-    private decimal _initialBalanceAmount;
-    private decimal _currentBalanceAmount;
+    private readonly List<Account> _accounts = [];
 
     public string Name { get; private set; } = null!;
     public WalletTypeId WalletTypeId { get; private set; }
     public string? PurposeDescription { get; private set; }
-    public CurrencyId CurrencyId { get; private set; }
+
+    /// <summary>Display currency — any active currency (ADR-0012 М4, М14, К6).</summary>
+    public CurrencyId DisplayCurrencyId { get; private set; }
+
+    /// <summary>Accounting start date of the wallet; the account created with the wallet and automatic accounts get it (К4).</summary>
     public DateOnly AccountingStartDate { get; private set; }
+
     public bool IncludeInTotal { get; private set; }
     public bool IsPrimary { get; private set; }
     public bool IsArchived { get; private set; }
@@ -24,11 +30,11 @@ public sealed class Wallet : AggregateRoot<WalletId>
     public string? Color { get; private set; }
     public string? Icon { get; private set; }
 
-    public Money InitialBalance => new(_initialBalanceAmount, CurrencyId);
-    public Money CurrentBalance => new(_currentBalanceAmount, CurrencyId);
-
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+
+    /// <summary>All accounts, archived included, in creation order.</summary>
+    public IReadOnlyList<Account> Accounts => _accounts.OrderBy(a => a.CreatedAt).ThenBy(a => a.Id.Value).ToList();
 
     private Wallet()
     {
@@ -38,9 +44,11 @@ public sealed class Wallet : AggregateRoot<WalletId>
     private void Touch() => UpdatedAt = DateTimeOffset.UtcNow;
 
     /// <summary>
-    /// Creates a wallet (UC-01). <paramref name="isFirstWallet"/> is determined by the caller
-    /// (Application layer, via IWalletRepository.AnyExistsAsync) — the aggregate itself cannot
-    /// know whether other wallets exist.
+    /// Creates a wallet with one account in the currency of <paramref name="initialBalance"/> (UC-01, ADR-0012 §1);
+    /// the display currency is that currency. The first account reuses the wallet id (ADR-0013 §2: the same rule
+    /// as for migrated wallets, so a single-account wallet looks the same whether it was migrated or created).
+    /// <paramref name="isFirstWallet"/> is determined by the caller (Application layer, via
+    /// IWalletRepository.AnyExistsAsync) — the aggregate itself cannot know whether other wallets exist.
     /// </summary>
     public static Wallet Create(
         WalletId id,
@@ -67,9 +75,7 @@ public sealed class Wallet : AggregateRoot<WalletId>
             Id = id,
             Name = name.Trim(),
             WalletTypeId = walletTypeId,
-            CurrencyId = initialBalance.CurrencyId,
-            _initialBalanceAmount = initialBalance.Amount,
-            _currentBalanceAmount = initialBalance.Amount,
+            DisplayCurrencyId = initialBalance.CurrencyId,
             AccountingStartDate = accountingStartDate,
             PurposeDescription = purposeDescription,
             // Решено, Q8: основной кошелек всегда включен в общую сумму.
@@ -83,7 +89,11 @@ public sealed class Wallet : AggregateRoot<WalletId>
             UpdatedAt = now,
         };
 
+        var account = Account.Create(AccountId.OfMigratedWallet(id), id, initialBalance, accountingStartDate, now);
+        wallet._accounts.Add(account);
+
         wallet.Raise(new WalletCreated(id));
+        wallet.Raise(new AccountAdded(id, account.Id, account.CurrencyId, account.InitialBalance, accountingStartDate, IsAutomatic: false));
         if (isPrimary)
         {
             wallet.Raise(new PrimaryWalletChanged(id, PreviousPrimaryWalletId: null));
@@ -119,6 +129,20 @@ public sealed class Wallet : AggregateRoot<WalletId>
         Raise(new WalletUpdated(Id));
     }
 
+    /// <summary>ADR-0012 М4, М14, К6: any active currency (checked by the caller); balances are not touched.</summary>
+    public void ChangeDisplayCurrency(CurrencyId displayCurrencyId)
+    {
+        if (displayCurrencyId == DisplayCurrencyId)
+        {
+            return;
+        }
+
+        var oldCurrencyId = DisplayCurrencyId;
+        DisplayCurrencyId = displayCurrencyId;
+        Touch();
+        Raise(new WalletDisplayCurrencyChanged(Id, oldCurrencyId, displayCurrencyId));
+    }
+
     public void Archive()
     {
         if (IsPrimary)
@@ -152,35 +176,148 @@ public sealed class Wallet : AggregateRoot<WalletId>
         Touch();
     }
 
+    // ---------------- Accounts (ADR-0012 §1, ADR-0013 §1, §9) ----------------
+
+    public Account? FindAccount(AccountId accountId) => _accounts.FirstOrDefault(a => a.Id == accountId);
+
+    public Account? FindAccountByCurrency(CurrencyId currencyId) => _accounts.FirstOrDefault(a => a.CurrencyId == currencyId);
+
+    public Account GetAccount(AccountId accountId) => FindAccount(accountId) ?? throw new AccountNotFoundException();
+
+    /// <summary>
+    /// The account in the display currency if there is one, otherwise the first account (the deprecated
+    /// wallet-level fields of the contract, ADR-0013 §10, are filled the same way). For a migrated or newly created
+    /// single-account wallet it is that account.
+    /// </summary>
+    public Account DefaultAccount => FindAccountByCurrency(DisplayCurrencyId) ?? Accounts[0];
+
+    /// <summary>
+    /// Adds an account (М1: at most one per currency, an archived account occupies its currency too).
+    /// Explicit addition — any initial balance and start date (К4); automatic — see <see cref="EnsureAccount"/>.
+    /// </summary>
+    public Account AddAccount(AccountId accountId, Money initialBalance, DateOnly accountingStartDate)
+    {
+        var account = AddAccountCore(accountId, initialBalance, accountingStartDate, isAutomatic: false);
+        Touch();
+        return account;
+    }
+
+    /// <summary>
+    /// The account in <paramref name="currencyId"/> for a new operation or transfer; created when missing
+    /// (М9, М15; К1, К7, question 8): initial balance 0, accounting start date = the wallet's (К4). An archived
+    /// account of that currency is used and automatically returned from the archive (К10 = Б, see
+    /// <see cref="ArchivedAccountRules"/>), raising <see cref="AccountUnarchived"/>.
+    /// </summary>
+    public Account EnsureAccount(CurrencyId currencyId, AccountId newAccountId)
+    {
+        var existing = FindAccountByCurrency(currencyId);
+        if (existing is not null)
+        {
+            if (existing.IsArchived)
+            {
+                ArchivedAccountRules.ForNewOperation(existing);
+                Touch();
+                Raise(new AccountUnarchived(Id, existing.Id));
+            }
+
+            return existing;
+        }
+
+        var account = AddAccountCore(newAccountId, Money.Zero(currencyId), AccountingStartDate, isAutomatic: true);
+        Touch();
+        return account;
+    }
+
+    /// <summary>
+    /// Deletes an account without history (М16, К8). The account is removed from the aggregate (EF deletes the
+    /// orphan row); snapshots and corrections are removed by the subscribers of <see cref="AccountRemoved"/>.
+    /// </summary>
+    public void RemoveAccount(AccountId accountId, bool hasHistory, bool hasActiveReservations)
+    {
+        var account = GetAccount(accountId);
+
+        if (_accounts.Count == 1)
+        {
+            throw AccountIsLastException.ForDelete();
+        }
+
+        ArchivedAccountRules.EnsureNotLastActive(this, account);
+
+        if (hasHistory)
+        {
+            throw new AccountHasHistoryException();
+        }
+
+        if (hasActiveReservations)
+        {
+            throw new AccountHasReservationsException();
+        }
+
+        // The display currency stays even when it was this account's currency: it is any active currency (М14).
+        _accounts.Remove(account);
+        Touch();
+        Raise(new AccountRemoved(Id, account.Id, account.CurrencyId));
+    }
+
+    /// <summary>Archives an account (К8). Repeated archiving is a no-op (returns false, no event).</summary>
+    public bool ArchiveAccount(AccountId accountId, bool hasActiveReservations)
+    {
+        var account = GetAccount(accountId);
+        if (account.IsArchived)
+        {
+            return false;
+        }
+
+        if (hasActiveReservations)
+        {
+            throw new AccountHasReservationsException();
+        }
+
+        ArchivedAccountRules.EnsureNotLastActive(this, account);
+
+        account.Archive();
+        Touch();
+        Raise(new AccountArchived(Id, account.Id));
+        return true;
+    }
+
+    /// <summary>Applies a signed delta to the account balance; the delta currency must equal the account currency.</summary>
+    public void ApplyAccountDelta(AccountId accountId, Money delta)
+    {
+        var account = GetAccount(accountId);
+        account.ApplyDelta(delta);
+        Touch();
+        Raise(new WalletBalanceChanged(Id, delta, account.Id));
+    }
+
+    /// <summary>
+    /// Deprecated PUT /wallets/{id}/currency (ADR-0013 §10): only for a wallet with one account and without
+    /// history — changes the currency of that account and the display currency; raises WalletCurrencyChanged
+    /// for the existing subscribers (operations, snapshots and plans follow the wallet currency).
+    /// </summary>
     public void ChangeCurrency(CurrencyId newCurrencyId, bool hasHistory)
     {
+        if (_accounts.Count != 1)
+        {
+            throw new WalletHasSeveralAccountsException();
+        }
+
         if (hasHistory)
         {
             throw new WalletCurrencyChangeNotAllowedException();
         }
 
-        if (newCurrencyId == CurrencyId)
+        var account = _accounts[0];
+        if (newCurrencyId == account.CurrencyId && newCurrencyId == DisplayCurrencyId)
         {
             return;
         }
 
-        var oldCurrencyId = CurrencyId;
-        CurrencyId = newCurrencyId;
+        var oldCurrencyId = account.CurrencyId;
+        account.ChangeCurrency(newCurrencyId);
+        DisplayCurrencyId = newCurrencyId;
         Touch();
         Raise(new WalletCurrencyChanged(Id, oldCurrencyId, newCurrencyId));
-    }
-
-    /// <summary>Applies a signed delta to the current balance; invoked via IWalletBalanceGateway (ADR-0001) from Operations commands.</summary>
-    public void ApplyBalanceDelta(Money delta)
-    {
-        if (delta.CurrencyId != CurrencyId)
-        {
-            throw new WalletCurrencyMismatchException();
-        }
-
-        _currentBalanceAmount += delta.Amount;
-        Touch();
-        Raise(new WalletBalanceChanged(Id, delta));
     }
 
     /// <summary>
@@ -203,4 +340,42 @@ public sealed class Wallet : AggregateRoot<WalletId>
     }
 
     public void MarkAsDeleted() => Raise(new WalletDeleted(Id));
+
+    private Account AddAccountCore(AccountId accountId, Money initialBalance, DateOnly accountingStartDate, bool isAutomatic)
+    {
+        if (FindAccountByCurrency(initialBalance.CurrencyId) is not null)
+        {
+            throw new AccountCurrencyExistsException();
+        }
+
+        var account = Account.Create(accountId, Id, initialBalance, accountingStartDate, DateTimeOffset.UtcNow);
+        _accounts.Add(account);
+        Raise(new AccountAdded(Id, account.Id, account.CurrencyId, account.InitialBalance, accountingStartDate, isAutomatic));
+        return account;
+    }
+}
+
+/// <summary>
+/// Rules of an archived account (docs/PROGRESS.md, К10 — owner's answer: variant Б), kept in one place:
+/// <list type="bullet">
+/// <item>an operation or transfer in the currency of an archived account goes to that account and returns it
+/// from the archive automatically (<see cref="ForNewOperation"/>, called by <see cref="Wallet.EnsureAccount"/>);
+/// changes of existing operations (delete, restore, edit) applied by account id do not unarchive;</item>
+/// <item>the last not archived account of a wallet cannot be archived or deleted (<see cref="EnsureNotLastActive"/>);</item>
+/// <item>there is no explicit unarchive endpoint.</item>
+/// </list>
+/// Archived accounts are not used for spill-over (§2) — that rule lives in Operations (ExpenseSplitPolicy).
+/// </summary>
+public static class ArchivedAccountRules
+{
+    /// <summary>К10-Б: the archived account of the requested currency is returned from the archive.</summary>
+    public static void ForNewOperation(Account archivedAccount) => archivedAccount.Unarchive();
+
+    public static void EnsureNotLastActive(Wallet wallet, Account account)
+    {
+        if (!account.IsArchived && wallet.Accounts.Count(a => !a.IsArchived) == 1)
+        {
+            throw AccountIsLastException.ForLastActive();
+        }
+    }
 }

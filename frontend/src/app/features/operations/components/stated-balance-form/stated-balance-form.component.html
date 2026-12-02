@@ -7,6 +7,16 @@
     </app-select>
   </app-field>
 
+  @if (accountOptions().length > 0) {
+    <app-field label="Счёт" [error]="accountError()" [required]="true" hint="Баланс указывается по счёту, в его валюте.">
+      <app-select formControlName="accountId" placeholder="— выберите счёт —">
+        @for (account of accountOptions(); track account.id) {
+          <app-select-option [value]="account.id" [label]="accountLabel(account)" />
+        }
+      </app-select>
+    </app-field>
+  }
+
   <app-field label="Дата" [error]="dateError()" [required]="true">
     <app-date-input formControlName="date" [min]="minDate()" [max]="today" />
 

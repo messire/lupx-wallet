@@ -35,6 +35,8 @@ public static class BalanceHistoryModuleExtensions
         services.AddScoped<IBalanceSnapshotRepository, BalanceSnapshotRepository>();
         services.AddScoped<IBalanceHistoryUnitOfWork, BalanceHistoryUnitOfWork>();
         services.AddScoped<BalanceRecalculationService>();
+        services.AddScoped<AccountBalanceOnDateCalculator>();
+        services.AddScoped<WalletDisplayBalanceCalculator>();
 
         // Направление "сверху вниз" для Reporting (порт у владельца — ADR-0001, §2, способ c) — см. IWalletBalanceOnDateLookup.
         services.AddScoped<IWalletBalanceOnDateLookup, WalletBalanceOnDateLookup>();
@@ -48,6 +50,9 @@ public static class BalanceHistoryModuleExtensions
         // ADR-0002, §2: snapshots are not wallet history — removed with the wallet, rebuilt on a currency change.
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletDeleted>>, WalletDeletedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>, WalletCurrencyChangedHandler>();
+
+        // К8, ADR-0013 §9: an account without operations is removed together with its snapshots.
+        services.AddScoped<INotificationHandler<DomainEventNotification<AccountRemoved>>, AccountRemovedHandler>();
 
         services.AddHostedService<BalanceSnapshotSchedulerHostedService>();
 

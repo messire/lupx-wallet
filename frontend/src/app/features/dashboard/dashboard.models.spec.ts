@@ -71,6 +71,27 @@ describe('dashboard models', () => {
       expect(risks[4].text).toContain('EUR');
     });
 
+    it('counts accounts excluded for a missing rate whose wallet still counts (ADR-0012)', () => {
+      const risks = buildRisks(
+        {
+          freeFunds: freeFundsFixture({
+            excludedWallets: [{ walletId: 'w-eur', reason: 'Нет курса EUR → USD' }],
+            excludedAccounts: [
+              { walletId: 'w-eur', accountId: 'acc-eur', currencyId: 'c-eur', reason: 'Нет курса EUR → USD' },
+              { walletId: 'w-1', accountId: 'acc-xyz', currencyId: 'c-xyz', reason: 'Нет курса XYZ → USD' },
+              { walletId: 'w-1', accountId: 'acc-abc', currencyId: 'c-abc', reason: 'Нет курса ABC → USD' },
+            ],
+          }),
+          upcoming: null,
+          debts: null,
+          forecast: null,
+        },
+        format,
+      );
+      expect(risks.map((risk) => risk.id)).toEqual(['excluded-wallets']);
+      expect(risks[0].text).toBe('Сумма неполная: 1 кошелёк и 2 счёта без курса не входят в сводку');
+    });
+
     it('is empty when nothing is at risk', () => {
       expect(buildRisks({ freeFunds: freeFundsFixture(), upcoming: upcomingFixture(), debts: null, forecast: forecastFixture({ firstNegativeDate: null }) }, format)).toEqual([]);
     });

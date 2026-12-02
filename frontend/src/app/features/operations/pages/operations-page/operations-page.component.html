@@ -85,6 +85,7 @@
            состояние прошлого открытия при следующем открытии в другом режиме. -->
       <app-operation-form
         [wallets]="walletOptions()"
+        [currencies]="currencyOptions()"
         [operationTypes]="creatableOperationTypeOptions()"
         [editingOperation]="editingOperation()"
         [presetWalletId]="presetWalletId()"
@@ -111,6 +112,7 @@
       <app-stated-balance-form
         [wallets]="walletOptions()"
         [presetWalletId]="presetWalletId()"
+        [presetAccountId]="presetAccountId()"
         [isSubmitting]="isStatedBalanceSubmitting()"
         [errorMessage]="statedBalanceError()"
         (save)="saveStatedBalance($event)"
@@ -181,12 +183,13 @@
                       [class.amount--income]="operationBehaviorKindCode(operation.operationTypeId) === 'Income'"
                       [class.amount--expense]="operationBehaviorKindCode(operation.operationTypeId) === 'Expense'"
                     >
-                      {{ amountSign(operationBehaviorKindCode(operation.operationTypeId)) }}{{
-                        formatMoney(operation.amount, walletCurrencyCode(operation.walletId))
-                      }}
+                      {{ amountSign(operationBehaviorKindCode(operation.operationTypeId)) }}{{ money(operation.amount) }}
                     </span>
                     @if (amountCategoryLabel(operationBehaviorKindCode(operation.operationTypeId)); as categoryLabel) {
                       <span class="amount-category">{{ categoryLabel }}</span>
+                    }
+                    @if (partsText(operation); as parts) {
+                      <span class="row-note">{{ parts }}</span>
                     }
                   }
                 </td>
@@ -263,7 +266,7 @@
     @if (pendingDeleteOperation(); as pending) {
       <p>
         Операция «{{ operationTypeName(pending.operationTypeId) }}» от {{ pending.operationDate }} на сумму
-        {{ formatMoney(pending.amount, walletCurrencyCode(pending.walletId)) }} будет удалена.
+        {{ money(pending.amount) }} будет удалена.
         Запись останется в списке, исключится из расчётов, балансы и история кошелька «{{ walletName(pending.walletId) }}»
         будут пересчитаны. Операцию можно восстановить.
       </p>
@@ -299,8 +302,12 @@
         <dd>{{ walletName(pending.walletId) }}</dd>
         <dt>Сумма</dt>
         <dd class="money">
-          {{ amountSign(operationBehaviorKindCode(pending.operationTypeId)) }}{{ formatMoney(pending.amount, walletCurrencyCode(pending.walletId)) }}
+          {{ amountSign(operationBehaviorKindCode(pending.operationTypeId)) }}{{ money(pending.amount) }}
         </dd>
+        @if (partsText(pending); as parts) {
+          <dt>Счета</dt>
+          <dd>{{ parts }}</dd>
+        }
         <dt>Статус</dt>
         <dd>{{ pending.isDeleted ? deletedBadgeTitle(pending) : 'Учтена' }}</dd>
       </dl>

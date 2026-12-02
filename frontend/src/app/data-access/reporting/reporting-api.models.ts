@@ -9,6 +9,15 @@ export interface ExcludedWallet {
   reason: string;
 }
 
+/** An account excluded from the total because its currency has no exchange rate (ADR-0012). */
+export interface ExcludedAccount {
+  walletId: string;
+  accountId: string;
+  currencyId: string;
+  /** Contains the currency code (and the date for a historical total). */
+  reason: string;
+}
+
 /** The latest known rate applied by a report (rateDate — when the rate was fetched). */
 export interface AppliedRate {
   fromCurrencyId: string;
@@ -36,19 +45,41 @@ export interface TotalAmount {
   freeAmount: Money | null;
   /** The rate date actually applied during conversion — may differ from the requested date. */
   ratesAsOfDate: string;
+  /** Since stage 2 — wallets none of whose accounts got into the total; details — excludedAccounts. */
   excludedWallets: ExcludedWallet[];
+  excludedAccounts: ExcludedAccount[];
 }
 
+/** Amounts of one account, in the account currency. */
+export interface AccountFreeFunds {
+  accountId: string;
+  currencyId: string;
+  isArchived: boolean;
+  balance: Money;
+  reserved: Money;
+  /** balance − reserved, may be negative. */
+  free: Money;
+  deficit: Money;
+}
+
+/** Wallet amounts in its display currency by the latest known rates (accounts without a rate are not counted). */
 export interface WalletFreeFunds {
   walletId: string;
+  /** @deprecated equals displayCurrencyId. */
   currencyId: string;
+  displayCurrencyId: string;
   includeInTotal: boolean;
   isPrimary: boolean;
   balance: Money;
   reserved: Money;
   /** balance − reserved, may be negative. */
   free: Money;
+  /** The sum of the account deficits in the display currency. */
   deficit: Money;
+  /** Per account, in the account currency. */
+  accounts: AccountFreeFunds[];
+  /** Accounts without a rate to the display currency — not in the wallet amounts. */
+  excludedAccountIds: string[];
 }
 
 export interface FreeFunds {
@@ -60,7 +91,8 @@ export interface FreeFunds {
   rateSource: string;
   rates: AppliedRate[];
   excludedWallets: ExcludedWallet[];
-  /** Every wallet (primary first), amounts in the wallet currency. */
+  excludedAccounts: ExcludedAccount[];
+  /** Every wallet (primary first), amounts in the wallet display currency. */
   wallets: WalletFreeFunds[];
 }
 

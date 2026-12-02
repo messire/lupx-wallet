@@ -1,0 +1,64 @@
+@if (isVisible() && view(); as view) {
+  @let prop = proposal()!;
+  <section class="split" [attr.aria-labelledby]="uid + '-title'">
+    <h3 class="split__title" [id]="uid + '-title'">Списание по счетам</h3>
+    <p class="split__note">{{ introText(prop) }}</p>
+    <ul class="split__rows">
+      @for (row of view.rows; track row.accountId ?? 'new') {
+        <li class="split__row" [class.split__row--main]="row.kind === 'operation'">
+          <div class="split__head">
+            <span class="split__code">{{ code(row.currencyId) || '?' }}</span>
+            <span class="split__meta">{{ rowMeta(row, prop) }}</span>
+          </div>
+          <div class="split__amounts">
+            <span class="split__amount">{{ amountText(row) }}</span>
+            @if (coverText(row, prop); as cover) {
+              <span class="split__covered">{{ cover }}</span>
+            }
+          </div>
+          @if (overFreeText(row); as overFree) {
+            <p class="split__note split__note--warning split__over-free">{{ overFree }}</p>
+          }
+          @if (row.kind !== 'operation' && row.accountId; as accountId) {
+            @let error = rateErrorText(row);
+            <label class="split__rate">
+              <span class="split__rate-label">{{ rateLabel(row) }}</span>
+              <input
+                class="split__rate-input"
+                type="text"
+                inputmode="decimal"
+                [placeholder]="row.kind === 'without-rate' ? 'нет курса' : ''"
+                [value]="row.rateInput"
+                [disabled]="disabled()"
+                [attr.aria-invalid]="error ? 'true' : null"
+                [attr.aria-required]="row.rateRequired ? 'true' : null"
+                [attr.aria-describedby]="error ? uid + '-error-' + accountId : null"
+                (input)="setRate(accountId, $any($event.target).value)"
+              />
+            </label>
+            @if (error) {
+              <p class="split__error" role="alert" [id]="uid + '-error-' + accountId">{{ error }}</p>
+            } @else if (row.kind === 'spill' && row.isManualRate) {
+              <button type="button" class="split__reset" [disabled]="disabled()" (click)="resetRate(accountId)">
+                Вернуть текущий курс {{ formatRate(row.proposedRate ?? '') }}
+              </button>
+            }
+          }
+        </li>
+      }
+    </ul>
+    <!-- Only the outcome is announced, not every keystroke of a rate (R7). -->
+    <div class="split__live" aria-live="polite">
+      @if (uncoveredText(view, prop); as text) {
+        <p class="split__note split__note--warning">{{ text }}</p>
+      }
+    </div>
+    @if (unneededText(view, prop); as text) {
+      <p class="split__note">{{ text }}</p>
+    }
+  </section>
+} @else if (isLoading()) {
+  <p class="split__note split__status" role="status">Проверяем, хватает ли денег на счетах…</p>
+} @else if (isError()) {
+  <p class="split__note split__status" role="status">Не удалось рассчитать списание по счетам — сервер распределит расход сам.</p>
+}

@@ -25,4 +25,12 @@ public interface IExchangeRateLookup
     /// </summary>
     Task<(decimal Rate, DateOnly RatesAsOfDate)?> GetHistoricalRateAsync(
         CurrencyId from, CurrencyId to, DateOnly date, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <see cref="GetHistoricalRateAsync"/> for every date of [<paramref name="fromDate"/>; <paramref name="toDate"/>],
+    /// loaded with a fixed number of queries whatever the length of the range (charts, review W3 R3). A date without a
+    /// rate is absent from the result.
+    /// </summary>
+    Task<IReadOnlyDictionary<DateOnly, (decimal Rate, DateOnly RatesAsOfDate)>> GetHistoricalRatesAsync(
+        CurrencyId from, CurrencyId to, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken);
 }

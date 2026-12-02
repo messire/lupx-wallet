@@ -28,7 +28,35 @@ public sealed class WalletDeletedHandler(IOperationRepository repository, IOpera
 
         foreach (var correction in corrections)
         {
-            correction.MarkRemovedWithWallet();
+            correction.MarkRemovedWithAccount();
+            repository.RemoveCorrection(correction);
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+}
+
+/// <summary>
+/// ADR-0013 §9, К8: an account without operations is deleted together with its balance corrections (as a wallet,
+/// ADR-0002, §2). Takes the wallet lock, as the handler above.
+/// </summary>
+public sealed class AccountRemovedHandler(IOperationRepository repository, IOperationsUnitOfWork unitOfWork)
+    : INotificationHandler<DomainEventNotification<AccountRemoved>>
+{
+    public async Task Handle(DomainEventNotification<AccountRemoved> notification, CancellationToken cancellationToken)
+    {
+        var domainEvent = notification.DomainEvent;
+        await unitOfWork.AcquireWalletLocksAsync([domainEvent.WalletId], cancellationToken);
+
+        var corrections = await repository.GetCorrectionsAsync(domainEvent.AccountId, cancellationToken);
+        if (corrections.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var correction in corrections)
+        {
+            correction.MarkRemovedWithAccount();
             repository.RemoveCorrection(correction);
         }
 

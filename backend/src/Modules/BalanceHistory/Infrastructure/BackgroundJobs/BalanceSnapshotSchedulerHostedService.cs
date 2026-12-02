@@ -1,6 +1,5 @@
 using LupexWallet.BalanceHistory.Application;
 using LupexWallet.BuildingBlocks.Infrastructure;
-using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,19 +9,19 @@ using Microsoft.Extensions.Logging;
 namespace LupexWallet.BalanceHistory.Infrastructure;
 
 /// <summary>
-/// Scheduled snapshot pass (ADR-0003, §3/§4): at startup and daily at 12:00 UTC, for every
-/// wallet, sends BackfillWalletBalanceSnapshotsCommand, which recalculates from (latest
-/// snapshot date + 1), or from AccountingStartDate if there are no snapshots yet, up to today.
-/// Both triggers run the same pass, so a failed wallet is healed by the next run.
+/// Scheduled snapshot pass (ADR-0003, §3/§4; ADR-0013 §8): at startup and daily at 12:00 UTC, for every
+/// account of every wallet (archived ones included), sends BackfillAccountBalanceSnapshotsCommand, which
+/// recalculates from (latest snapshot date of the account + 1), or from its AccountingStartDate if there are
+/// no snapshots yet, up to today. Both triggers run the same pass, so a failed account is healed by the next run.
 ///
-/// Each wallet is processed in its own DI scope: DbContext, change tracker and event buffers
-/// are not shared between wallets, so a failure on one wallet (its TransactionScope rolls back
-/// the database, but not the change tracker) cannot leak tracked entities into the next wallet's
-/// transaction. The outer scope is used only to list wallet ids. The command goes through
-/// TransactionBehavior (ADR-0001, §4/§6): a wallet's snapshots, their AuditEntry records and
-/// the advisory lock share one transaction.
+/// Each account is processed in its own DI scope: DbContext, change tracker and event buffers
+/// are not shared between accounts, so a failure on one account (its TransactionScope rolls back
+/// the database, but not the change tracker) cannot leak tracked entities into the next account's
+/// transaction. The outer scope is used only to list accounts. The command goes through
+/// TransactionBehavior (ADR-0001, §4/§6): an account's snapshots, their AuditEntry records and
+/// the wallet advisory lock share one transaction.
 ///
-/// A failure on one wallet does not interrupt the rest (BackfillWalletSafelyAsync). A
+/// A failure on one account does not interrupt the rest (BackfillAccountSafelyAsync). A
 /// whole-pass failure (e.g. the DB is unavailable) is caught in RunPassAsync: BackgroundService
 /// would otherwise stop the host on an unhandled exception from ExecuteAsync.
 /// </summary>
@@ -58,23 +57,23 @@ public sealed class BalanceSnapshotSchedulerHostedService(
     }
 
     /// <summary>
-    /// A single pass over all wallets. Public so that integration tests can run a pass
+    /// A single pass over all accounts. Public so that integration tests can run a pass
     /// without waiting for the schedule (the hosted services are disabled in the test host).
     /// </summary>
     public async Task RunPassAsync(CancellationToken cancellationToken)
     {
         try
         {
-            IReadOnlyList<WalletId> walletIds;
+            IReadOnlyList<WalletAccountRef> accounts;
             await using (var listScope = scopeFactory.CreateAsyncScope())
             {
                 var walletDirectory = listScope.ServiceProvider.GetRequiredService<IWalletDirectory>();
-                walletIds = await walletDirectory.GetAllWalletIdsAsync(cancellationToken);
+                accounts = await walletDirectory.GetAllAccountsAsync(cancellationToken);
             }
 
-            foreach (var walletId in walletIds)
+            foreach (var account in accounts)
             {
-                await BackfillWalletSafelyAsync(walletId, cancellationToken);
+                await BackfillAccountSafelyAsync(account, cancellationToken);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -84,26 +83,28 @@ public sealed class BalanceSnapshotSchedulerHostedService(
         }
     }
 
-    private async Task BackfillWalletSafelyAsync(WalletId walletId, CancellationToken cancellationToken)
+    private async Task BackfillAccountSafelyAsync(WalletAccountRef account, CancellationToken cancellationToken)
     {
         try
         {
-            // Own scope per wallet: separate DbContext/ChangeTracker/event buffers, so snapshots of
-            // a failed wallet stay out of the next wallet's transaction (they would lack AuditEntry,
+            // Own scope per account: separate DbContext/ChangeTracker/event buffers, so snapshots of
+            // a failed account stay out of the next account's transaction (they would lack AuditEntry,
             // ADR-0006).
-            await using var walletScope = scopeFactory.CreateAsyncScope();
+            await using var accountScope = scopeFactory.CreateAsyncScope();
 
             // ADR-0006: mark the scope as System before sending, otherwise AuditEntry records
             // default to User (AuditActorAccessor).
-            walletScope.ServiceProvider.GetRequiredService<IAuditActorAccessor>()
+            accountScope.ServiceProvider.GetRequiredService<IAuditActorAccessor>()
                 .SetSystemActor(nameof(BalanceSnapshotSchedulerHostedService));
 
-            var sender = walletScope.ServiceProvider.GetRequiredService<ISender>();
-            await sender.Send(new BackfillWalletBalanceSnapshotsCommand(walletId), cancellationToken);
+            var sender = accountScope.ServiceProvider.GetRequiredService<ISender>();
+            await sender.Send(new BackfillAccountBalanceSnapshotsCommand(account.AccountId), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogError(ex, "Создание/досоздание слепков баланса для кошелька {WalletId} не выполнено", walletId);
+            logger.LogError(
+                ex, "Создание/досоздание слепков баланса для счёта {AccountId} кошелька {WalletId} не выполнено",
+                account.AccountId, account.WalletId);
         }
     }
 }

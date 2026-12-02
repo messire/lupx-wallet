@@ -177,7 +177,8 @@ test('the "Указать баланс" dialog limits the date, rejects a malfor
 
   // The hint is linked to the amount through aria-describedby.
   const amount = dialog.locator('input[formcontrolname="amount"]');
-  const hint = dialog.locator('.app-field__hint');
+  // Stage 2: the account field has a hint of its own, so the amount's hint is picked by its text.
+  const hint = dialog.locator('.app-field__hint', { hasText: 'Введите фактический баланс на конец дня' });
   await expect(hint).toContainText('Введите фактический баланс на конец дня');
   const hintId = await hint.getAttribute('id');
   await expect(amount).toHaveAttribute('aria-describedby', hintId!);
@@ -191,7 +192,7 @@ test('the "Указать баланс" dialog limits the date, rejects a malfor
   await date.fill(isoDateDaysAgo(31));
   await amount.fill('100');
   await dialog.getByRole('button', { name: 'Указать баланс', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toContainText('раньше начала учёта кошелька');
+  await expect(dialog.getByRole('alert')).toContainText('раньше начала учёта счёта');
   expect(putRequests).toBe(0);
 
   // A comma as the decimal separator is rejected with the expected format spelled out.

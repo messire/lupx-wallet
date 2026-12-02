@@ -122,6 +122,35 @@ describe('ReportingComponent', () => {
     expect(component.walletName('wallet-crypto')).toBe('Крипта');
   });
 
+  it('lists accounts excluded for a missing rate, except those of a wholly excluded wallet (ADR-0012)', () => {
+    const fixture = createComponent();
+
+    httpMock
+      .expectOne((req) => req.url === `${environment.apiBaseUrl}/reporting/total-amount`)
+      .flush({
+        date: null,
+        amount: { amount: '100', currencyId: 'cur-usd' },
+        actualAmount: { amount: '100', currencyId: 'cur-usd' },
+        reservedAmount: { amount: '0', currencyId: 'cur-usd' },
+        freeAmount: { amount: '100', currencyId: 'cur-usd' },
+        ratesAsOfDate: '2026-09-11',
+        excludedWallets: [{ walletId: 'wallet-crypto', reason: 'Курс валюты недоступен.' }],
+        excludedAccounts: [
+          { walletId: 'wallet-crypto', accountId: 'acc-btc', currencyId: 'cur-btc', reason: 'Курс BTC недоступен.' },
+          { walletId: 'wallet-mix', accountId: 'acc-xyz', currencyId: 'cur-xyz', reason: 'Курс XYZ недоступен.' },
+        ],
+      });
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    const total = component.currentTotal()!;
+    expect(component.excludedAccounts(total).map((excluded) => excluded.accountId)).toEqual(['acc-xyz']);
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Не учтено кошельков: 1');
+    expect(text).toContain('Не учтено счетов: 1');
+    expect(text).toContain('Курс XYZ недоступен.');
+  });
+
   it('loads the historical total amount for a selected date (UC-21) and flags a differing ratesAsOfDate', () => {
     const fixture = createComponent();
 

@@ -8,8 +8,10 @@ namespace LupexWallet.Operations.Application;
 
 /// <summary>UC-13 (docs/api/openapi.yaml: PATCH /operations/{id}) — cascading history
 /// recalculation (Q4) is BalanceHistory's responsibility, reacting to OperationUpdated
-/// (ADR-0003). WalletId change is implemented as a move, equivalent to deleting from the old
+/// (ADR-0003). A WalletId change is a move, equivalent to deleting from the old
 /// wallet and creating on the new one (see UpdateOperationCommandHandler.Handle).</summary>
+/// <param name="CurrencyId">New operation currency; null — the current one (on a move to a wallet with one account — that account's).</param>
+/// <param name="Parts">Explicit spill parts; null — recomputed when the amount, date, wallet, currency or kind changes, kept otherwise.</param>
 public sealed record UpdateOperationCommand(
     Guid Id,
     Guid WalletId,
@@ -17,14 +19,18 @@ public sealed record UpdateOperationCommand(
     decimal Amount,
     DateOnly OperationDate,
     AdjustmentMode? AdjustmentMode,
-    OperationsDomainException? AdjustmentModeError = null) : IRequest<OperationDto>, ICommand<OperationDto>;
+    OperationsDomainException? AdjustmentModeError = null,
+    Guid? CurrencyId = null,
+    IReadOnlyList<OperationPartInput>? Parts = null) : IRequest<OperationDto>, ICommand<OperationDto>;
 
 public sealed class UpdateOperationCommandHandler(
     IOperationRepository repository,
     IOperationsUnitOfWork unitOfWork,
     IOperationTypeLookup operationTypeLookup,
     IWalletBalanceGateway walletBalanceGateway,
-    IWalletCorrectionsReconciler correctionsReconciler) : IRequestHandler<UpdateOperationCommand, OperationDto>
+    IAccountCorrectionsReconciler correctionsReconciler,
+    OperationAccountResolver accountResolver,
+    ExpenseSplitPlanner splitPlanner) : IRequestHandler<UpdateOperationCommand, OperationDto>
 {
     public async Task<OperationDto> Handle(UpdateOperationCommand request, CancellationToken cancellationToken)
     {
@@ -66,61 +72,86 @@ public sealed class UpdateOperationCommandHandler(
         }
 
         var effectKind = BehaviorKindMapping.Parse(operationType.BehaviorKindCode);
+        var previousEffectKind = await PreviousEffectKindAsync(operation, operationTypeId, effectKind, cancellationToken);
 
-        if (newWalletId == operation.WalletId)
+        var walletAccounts = await accountResolver.GetWalletAccountsAsync(newWalletId, cancellationToken);
+        var moved = newWalletId != operation.WalletId;
+        var currencyId = request.CurrencyId is { } requested
+            ? new CurrencyId(requested)
+            : moved && walletAccounts.Count == 1
+                // Compatibility (ADR-0013 §10): moving to a wallet with one account follows that account's currency, as before.
+                ? walletAccounts[0].CurrencyId
+                : operation.CurrencyId;
+
+        var intendedDelta = OperationEffectCalculator.ComputeIntendedDelta(
+            effectKind, new Money(request.Amount, currencyId), request.AdjustmentMode);
+        OperationSpillRules.EnsurePartsAllowed(effectKind, request.Parts);
+
+        // The operation stays on its account (even an archived one), or lands on the account of the new wallet/currency.
+        AccountBalanceInfo account;
+        IReadOnlyList<AccountBalanceInfo> accounts;
+        var current = walletAccounts.FirstOrDefault(a => a.Id == operation.AccountId);
+        if (current is not null && current.CurrencyId == currencyId)
         {
-            var wallet = await walletBalanceGateway.GetAsync(operation.WalletId, cancellationToken)
-                ?? throw new WalletReferenceNotFoundException(operation.WalletId.Value);
-
-            OperationDateValidator.EnsureInRange(request.OperationDate, wallet.AccountingStartDate);
-
-            var amount = new Money(request.Amount, wallet.CurrencyId);
-            var previouslyApplied = operation.AppliedDelta;
-            var intendedDelta = OperationEffectCalculator.ComputeIntendedDelta(effectKind, amount, request.AdjustmentMode);
-            var incrementalDelta = OperationEffectCalculator.ComputeIncrementalDelta(intendedDelta, previouslyApplied);
-
-            operation.Update(operationTypeId, effectKind, amount, request.OperationDate, request.AdjustmentMode, appliedDelta: intendedDelta);
-
-            var correctionsChange = await correctionsReconciler.ReconcileAsync(operation.WalletId, [operation], cancellationToken);
-            await WalletBalanceChange.ApplyAsync(
-                walletBalanceGateway, operation.WalletId,
-                incrementalDelta.Add(new Money(correctionsChange, incrementalDelta.CurrencyId)), cancellationToken);
+            (account, accounts) = (current, walletAccounts);
         }
         else
         {
-            // Moving to another wallet (UC-13) is equivalent to deleting from the old wallet and
-            // creating on the new one:
-            // 1. The old wallet gets the reversal of what the operation applied to it.
-            // 2. The intended delta for the new wallet is computed as on a primary create — the
-            //    amount carries the new wallet's currency (the operation's currency follows the new
-            //    wallet; Operation.MoveToWallet, unlike Update, does not enforce currency immutability).
-            // Both wallets then get one net delta each, including their corrections' change.
-            var oldWalletId = operation.WalletId;
-            var oldWalletReversal = operation.AppliedDelta.Negate();
-
-            var newWallet = await walletBalanceGateway.GetAsync(newWalletId, cancellationToken)
-                ?? throw new WalletReferenceNotFoundException(request.WalletId);
-
-            OperationDateValidator.EnsureInRange(request.OperationDate, newWallet.AccountingStartDate);
-
-            var amount = new Money(request.Amount, newWallet.CurrencyId);
-            var intendedDelta = OperationEffectCalculator.ComputeIntendedDelta(effectKind, amount, request.AdjustmentMode);
-
-            operation.MoveToWallet(newWalletId, operationTypeId, effectKind, amount, request.OperationDate, request.AdjustmentMode, appliedDelta: intendedDelta);
-
-            var oldCorrectionsChange = await correctionsReconciler.ReconcileAsync(oldWalletId, [operation], cancellationToken);
-            var newCorrectionsChange = await correctionsReconciler.ReconcileAsync(newWalletId, [operation], cancellationToken);
-
-            await WalletBalanceChange.ApplyAsync(
-                walletBalanceGateway, oldWalletId,
-                oldWalletReversal.Add(new Money(oldCorrectionsChange, oldWalletReversal.CurrencyId)), cancellationToken);
-            await WalletBalanceChange.ApplyAsync(
-                walletBalanceGateway, newWalletId,
-                intendedDelta.Add(new Money(newCorrectionsChange, intendedDelta.CurrencyId)), cancellationToken);
+            (account, accounts) = await accountResolver.PrepareAsync(newWalletId, walletAccounts, currencyId, cancellationToken);
         }
 
+        OperationDateValidator.EnsureInRange(request.OperationDate, account.AccountingStartDate);
+
+        var amount = new Money(request.Amount, currencyId);
+        var splitInputsChanged = moved
+            || account.Id != operation.AccountId
+            || currencyId != operation.CurrencyId
+            || request.Amount != operation.Amount.Amount
+            || request.OperationDate != operation.OperationDate
+            || effectKind != previousEffectKind;
+
+        IReadOnlyList<SpillPartSpec>? parts;
+        if (effectKind != OperationEffectKind.Expense)
+        {
+            parts = [];
+        }
+        else if (request.Parts is not null || splitInputsChanged)
+        {
+            parts = await OperationSpillRules.ResolvePartsAsync(
+                splitPlanner, request.Parts, accounts, account.Id, currencyId, request.Amount, request.OperationDate,
+                OperationSpillRules.EffectOf(operation), cancellationToken);
+        }
+        else
+        {
+            parts = null; // the parts stay as they are (М11: other changes do not recompute them)
+        }
+
+        var covered = (parts ?? operation.SpillParts.Select(p => new SpillPartSpec(
+            p.AccountId, p.CurrencyId, -p.Amount, p.CoveredAmount, p.Rate, p.IsManualRate)).ToList()).Sum(p => p.CoveredAmount);
+        var appliedDelta = intendedDelta.Add(new Money(covered, currencyId));
+
+        // The previous effect is reversed on the previous accounts and the new one applied: one net delta per account.
+        var changes = new AccountBalanceChanges().Add(operation, -1);
+        operation.Update(
+            newWalletId, account.Id, operationTypeId, effectKind, amount, request.OperationDate, request.AdjustmentMode,
+            appliedDelta, parts);
+        changes.Add(operation, 1);
+
+        await changes.ApplyAsync(walletBalanceGateway, correctionsReconciler, [operation], cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return OperationDto.FromDomain(operation);
+    }
+
+    private async Task<OperationEffectKind> PreviousEffectKindAsync(
+        Operation operation, OperationTypeId newTypeId, OperationEffectKind newEffectKind, CancellationToken cancellationToken)
+    {
+        if (operation.OperationTypeId is not { } previousTypeId || previousTypeId == newTypeId)
+        {
+            return newEffectKind;
+        }
+
+        var previousType = await operationTypeLookup.GetAsync(previousTypeId, cancellationToken);
+        return previousType is null ? newEffectKind : BehaviorKindMapping.Parse(previousType.BehaviorKindCode);
     }
 }

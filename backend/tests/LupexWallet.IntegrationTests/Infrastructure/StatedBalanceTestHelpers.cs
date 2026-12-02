@@ -84,24 +84,37 @@ public static class StatedBalanceTestHelpers
     }
 
     /// <summary>
-    /// The invariant of ADR-0003, §6 read from the tables: CurrentBalance must equal InitialBalance plus the sum
-    /// of AppliedDelta of every non-deleted operation of the wallet, corrections included.
+    /// The invariant of ADR-0003, §6 read from the tables, per account (ADR-0012 §1, ADR-0013 §5): CurrentBalance of
+    /// every account of the wallet must equal its InitialBalance plus the AppliedDelta of every non-deleted operation on
+    /// the account (corrections and transfer legs included) plus the spill parts taken from it by non-deleted operations.
     /// </summary>
     public static async Task AssertWalletInvariantAsync(this ApiTestFixture fixture, Guid walletId, string because = "")
     {
         await using var connection = await fixture.OpenConnectionAsync();
         await using var command = connection.CreateCommand();
         command.CommandText =
-            "SELECT w.current_balance_amount, " +
-            "       w.initial_balance_amount + COALESCE((SELECT sum(o.applied_delta_amount) FROM operations.operations o " +
-            "                                            WHERE o.wallet_id = w.id AND o.deleted_at IS NULL), 0) " +
-            "FROM wallets.wallets w WHERE w.id = @w";
+            "SELECT a.id, a.current_balance_amount, " +
+            "       a.initial_balance_amount " +
+            "       + COALESCE((SELECT sum(o.applied_delta_amount) FROM operations.operations o " +
+            "                   WHERE o.account_id = a.id AND o.deleted_at IS NULL), 0) " +
+            "       + COALESCE((SELECT sum(p.amount) FROM operations.operation_spill_parts p " +
+            "                   JOIN operations.operations o ON o.id = p.operation_id " +
+            "                   WHERE p.account_id = a.id AND o.deleted_at IS NULL), 0) " +
+            "FROM wallets.accounts a WHERE a.wallet_id = @w";
         command.Parameters.AddWithValue("w", walletId);
         await using var reader = await command.ExecuteReaderAsync();
-        (await reader.ReadAsync()).Should().BeTrue("the wallet exists");
-        var current = reader.GetDecimal(0);
-        var expected = reader.GetDecimal(1);
-        current.Should().Be(expected, $"CurrentBalance = initial + sum of applied deltas {because}".Trim());
+        var accounts = 0;
+        while (await reader.ReadAsync())
+        {
+            accounts++;
+            var accountId = reader.GetGuid(0);
+            var current = reader.GetDecimal(1);
+            var expected = reader.GetDecimal(2);
+            current.Should().Be(
+                expected, $"CurrentBalance of account {accountId} = initial + sum of applied deltas and spill parts {because}".Trim());
+        }
+
+        accounts.Should().BePositive("the wallet exists and has accounts");
     }
 
     /// <summary>

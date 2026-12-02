@@ -55,6 +55,15 @@ of about a minute between them.
   «Осталось» on the card is 350 and the server's `spent`/`remaining`/`reserved` and the wallet reservation (released
   from 200 to 50); the expense is listed in the fund detail. Closes the fund at the end so the wallet teardown can
   archive the wallet. One `login()`.
+- `multi-currency.spec.ts` — stage 2, multi-currency wallets (ADR-0012): «Добавить счёт» in the wallet detail; the owner
+  example 100 EUR + 100 USD with an expense of −150 EUR — the «Списание по счетам» preview (−100 EUR from the EUR account,
+  50 EUR covered from USD), the edited rate of the USD part (1.2 → −60 USD) and the resulting balances 0 EUR / 40 USD; an
+  expense in a currency the wallet has no account in creates the account (М9); a transfer EUR → USD with the target amount
+  prefilled by the rate and then edited («Ваш курс»); the display currency changed to USD shows the balance converted at
+  `GET /exchange-rates/rate`; an account with operations is archived and a new operation in its currency returns it
+  (К10 «Б», М18); an account without operations is deleted (М16). The assertions do not depend on the rate value; the
+  scenarios wait for the needed pair (`ensureRate`: a new account currency triggers a rates refresh — network required).
+  One `login()`.
 - `responsive-visual.spec.ts` — not a pass/fail suite; captures the Wallets
   screen at 360/768/1440px and at 200% zoom with a long Russian wallet name
   and a large amount, for manual visual review (screenshots saved under

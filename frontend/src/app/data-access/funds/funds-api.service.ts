@@ -44,7 +44,7 @@ export class FundsApiService {
     return this.http.post<Fund>(`${this.baseUrl}/${id}/close`, {});
   }
 
-  /** Not more than the wallet's free funds (409 `fund-insufficient-free-funds` with the available amount in `detail`). */
+  /** From an account of any currency, in its currency; not more than the account's free funds (409 `fund-insufficient-free-funds`, the available amount in `detail`). */
   reserve(id: string, request: FundAllocationRequest): Observable<Fund> {
     return this.http.post<Fund>(`${this.baseUrl}/${id}/reserve`, request);
   }
@@ -54,11 +54,13 @@ export class FundsApiService {
   }
 
   /**
-   * An expense against the fund's goal: creates a regular expense operation from a wallet in the fund currency and
-   * releases the fund's reserve on that wallet (not more than its allocation). 400 (`fund-validation-error`): a missing
-   * field, an amount ≤ 0, an unknown wallet or operation type, an inactive or non-expense type, a date outside
-   * [wallet accounting start .. today]. 409 (`fund-conflict`): a closed fund, nothing left of the goal, an amount
-   * more than `remaining` (in `detail`), a wallet currency other than the fund currency (api-design.md, «Фонды»).
+   * An expense against the fund's goal: creates a regular expense operation (any wallet, `currencyId` or the fund
+   * currency, parts over the accounts as POST /operations) and releases the fund's reserve on every account it touches
+   * (not more than the allocation). The amount is converted into the fund currency by `manualRate` or the current rate
+   * (ADR-0012 М8). 400: a missing field, an amount or a manual rate ≤ 0, an unknown wallet or operation type, an
+   * inactive or non-expense type, a date outside [account accounting start .. today] (`fund-validation-error`), no rate
+   * and no manual rate (`rate-required`). 409 (`fund-conflict`): a closed fund, nothing left of the goal, the converted
+   * amount more than `remaining` (in `detail`).
    */
   recordSpending(id: string, request: FundSpendingRequest): Observable<Fund> {
     return this.http.post<Fund>(`${this.baseUrl}/${id}/spendings`, request);

@@ -67,27 +67,43 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
         return new FundPageResult(items, hasMore);
     }
 
-    public async Task<decimal> GetReservedOnWalletAsync(WalletId walletId, CancellationToken cancellationToken)
+    public async Task<decimal> GetReservedOnAccountAsync(AccountId accountId, CancellationToken cancellationToken)
     {
         var reserved = await ActiveAllocations()
-            .Where(a => a.WalletId == walletId)
+            .Where(a => a.AccountId == accountId)
             .SumAsync(a => a.Amount, cancellationToken);
 
         // An empty sum comes back as COALESCE(..., 0.0); a plain 0 keeps "balance − reserved" at the balance's scale.
         return reserved == 0m ? 0m : reserved;
     }
 
-    public async Task<IReadOnlyList<WalletReservation>> GetReservedByWalletAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<AccountId, decimal>> GetReservedOnAccountsAsync(
+        IReadOnlyCollection<AccountId> accountIds, CancellationToken cancellationToken)
     {
-        var rows = await (
-                from allocation in dbContext.FundAllocations
-                join fund in dbContext.Funds on allocation.FundId equals fund.Id
-                where fund.Status == FundStatus.Active && allocation.Amount != 0m
-                group allocation by new { allocation.WalletId, fund.CurrencyId } into g
-                select new { g.Key.WalletId, g.Key.CurrencyId, Reserved = g.Sum(a => a.Amount) })
+        if (accountIds.Count == 0)
+        {
+            return new Dictionary<AccountId, decimal>();
+        }
+
+        var ids = accountIds.Distinct().ToList();
+        var rows = await ActiveAllocations()
+            .Where(a => ids.Contains(a.AccountId) && a.Amount != 0m)
+            .GroupBy(a => a.AccountId)
+            .Select(g => new { AccountId = g.Key, Reserved = g.Sum(a => a.Amount) })
             .ToListAsync(cancellationToken);
 
-        return rows.Select(r => new WalletReservation(r.WalletId, r.CurrencyId, r.Reserved)).ToList();
+        return rows.ToDictionary(r => r.AccountId, r => r.Reserved);
+    }
+
+    public async Task<IReadOnlyList<AccountReservation>> GetReservedByAccountAsync(CancellationToken cancellationToken)
+    {
+        var rows = await ActiveAllocations()
+            .Where(a => a.Amount != 0m)
+            .GroupBy(a => new { a.WalletId, a.AccountId, a.CurrencyId })
+            .Select(g => new { g.Key.WalletId, g.Key.AccountId, g.Key.CurrencyId, Reserved = g.Sum(a => a.Amount) })
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(r => new AccountReservation(r.WalletId, r.AccountId, r.CurrencyId, r.Reserved)).ToList();
     }
 
     private IQueryable<Fund> WithChildren() =>

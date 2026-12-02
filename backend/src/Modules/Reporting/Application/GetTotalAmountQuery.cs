@@ -8,16 +8,15 @@ using MediatR;
 
 namespace LupexWallet.Reporting.Application;
 
-/// <summary>A wallet excluded from the total (ADR-0004 §9): user decision, happy path (not 409,
-/// not a 1:1 rate) — the wallet is skipped and the reason is returned to the client.</summary>
-public sealed record ExcludedWalletDto(Guid WalletId, string Reason);
-
 /// <summary>
 /// docs/api/openapi.yaml, TotalAmount schema (Money is expanded into Amount+CurrencyId
 /// here and reassembled in Reporting.Api, the same way WalletDto does for Wallet.CurrentBalance).
 /// ADR-0010 §7, B9: the current total is the free amount (reserves of active funds reduce it), so
 /// <see cref="Amount"/> = <see cref="FreeAmount"/>; the actual balance and the reserve are shown next to it.
 /// Reserves have no history, so a historical total has no reserve: Amount = ActualAmount, Reserved/Free are null.
+/// Stage 2 (ADR-0012, ADR-0013): summed over the accounts of the "include in total" wallets, archived
+/// accounts included (К8); an account without a rate is in <see cref="ExcludedAccounts"/>, a wallet
+/// none of whose accounts entered the sum — also in <see cref="ExcludedWallets"/> (compatibility).
 /// </summary>
 public sealed record TotalAmountDto(
     DateOnly? Date,
@@ -25,6 +24,7 @@ public sealed record TotalAmountDto(
     Guid CurrencyId,
     DateOnly RatesAsOfDate,
     IReadOnlyList<ExcludedWalletDto> ExcludedWallets,
+    IReadOnlyList<ExcludedAccountDto> ExcludedAccounts,
     decimal ActualAmount,
     decimal? ReservedAmount,
     decimal? FreeAmount);
@@ -46,22 +46,28 @@ public sealed class GetTotalAmountQueryHandler(
 {
     public async Task<TotalAmountDto?> Handle(GetTotalAmountQuery request, CancellationToken cancellationToken)
     {
-        var wallets = await walletTotalsSource.GetAllAsync(cancellationToken);
+        var wallets = await walletTotalsSource.GetAllWithAccountsAsync(cancellationToken);
         var primary = wallets.FirstOrDefault(w => w.IsPrimary);
         if (primary is null)
         {
             return null;
         }
 
-        var targetCurrencyId = primary.CurrencyId;
+        // Primary currency = display currency of the primary wallet (ADR-0012 §4, question 10).
+        var targetCurrencyId = primary.DisplayCurrencyId;
         var total = 0m;
         var reservedTotal = 0m;
-        var excludedWallets = new List<ExcludedWalletDto>();
+        var exclusions = new AccountExclusions();
 
         // Reserves exist only now (no history): a historical total is the actual balance only.
-        var reservedByWallet = request.Date is null
-            ? (await fundReservationsLookup.GetReservedByWalletAsync(cancellationToken)).ToDictionary(r => r.WalletId, r => r.Reserved)
+        var reservedByAccount = request.Date is null
+            ? (await fundReservationsLookup.GetReservedByAccountAsync(cancellationToken))
+                .GroupBy(r => r.AccountId)
+                .ToDictionary(g => g.Key, g => g.Sum(r => r.Reserved))
             : [];
+
+        // One rate per currency per request (several accounts may share a currency).
+        var rates = new Dictionary<CurrencyId, (decimal Rate, DateOnly Date)?>();
 
         // Несколько разных фактических дат курса возможны только при нескольких разных
         // не-основных валютах (GetHistoricalRateAsync возвращает ближайший более ранний курс,
@@ -71,81 +77,78 @@ public sealed class GetTotalAmountQueryHandler(
         // "насколько устарели данные", а не самую позднюю, которая скрыла бы устаревший курс).
         DateOnly? earliestAppliedRateDate = null;
 
-        foreach (var wallet in wallets.Where(w => w.IncludeInTotal))
+        var includedWallets = wallets.Where(w => w.IncludeInTotal).ToList();
+        foreach (var wallet in includedWallets)
         {
-            decimal walletAmount;
-            if (request.Date is { } date)
+            // Archived accounts still count (К8): balance and history are kept.
+            foreach (var account in wallet.Accounts)
             {
-                var balance = await balanceOnDateLookup.GetBalanceOnDateAsync(wallet.WalletId, date, cancellationToken);
-                if (balance is null)
+                decimal accountAmount;
+                if (request.Date is { } date)
                 {
-                    // Не ожидается в норме (кошелек уже перечислен через IWalletTotalsSource),
-                    // но исключаем с явной причиной вместо падения — на случай рассинхронизации
-                    // между модулями Wallets/BalanceHistory.
-                    excludedWallets.Add(new ExcludedWalletDto(wallet.WalletId.Value, "Не удалось получить баланс кошелька на указанную дату."));
+                    var balance = await balanceOnDateLookup.GetAccountBalanceOnDateAsync(account.AccountId, date, cancellationToken);
+                    if (balance is null)
+                    {
+                        // Не ожидается в норме (счет уже перечислен через IWalletTotalsSource),
+                        // но исключаем с явной причиной вместо падения — на случай рассинхронизации
+                        // между модулями Wallets/BalanceHistory.
+                        exclusions.Add(wallet.WalletId, account, "Не удалось получить баланс счёта на указанную дату.");
+                        continue;
+                    }
+
+                    accountAmount = balance.Value;
+                }
+                else
+                {
+                    accountAmount = account.CurrentBalance;
+                }
+
+                if (account.CurrencyId == targetCurrencyId)
+                {
+                    // Счет уже в основной валюте — без похода в ExchangeRates, курс 1:1.
+                    total += accountAmount;
+                    reservedTotal += reservedByAccount.GetValueOrDefault(account.AccountId);
                     continue;
                 }
 
-                walletAmount = balance.Value;
-            }
-            else
-            {
-                walletAmount = wallet.CurrentBalance;
-            }
-
-            if (wallet.CurrencyId == targetCurrencyId)
-            {
-                // Кошелек уже в валюте основного — без похода в ExchangeRates, курс 1:1.
-                total += walletAmount;
-                reservedTotal += reservedByWallet.GetValueOrDefault(wallet.WalletId);
-                continue;
-            }
-
-            decimal rate;
-            DateOnly appliedRateDate;
-            if (request.Date is { } historicalDate)
-            {
-                var rateResult = await exchangeRateLookup.GetHistoricalRateAsync(
-                    wallet.CurrencyId, targetCurrencyId, historicalDate, cancellationToken);
-                if (rateResult is null)
+                if (!rates.TryGetValue(account.CurrencyId, out var rate))
                 {
-                    excludedWallets.Add(new ExcludedWalletDto(wallet.WalletId.Value, await NoRateReasonAsync(wallet.CurrencyId, historicalDate, cancellationToken)));
+                    // Cross rates for pairs without a direct quote are resolved by ExchangeRates (ADR-0013 §6).
+                    // Current total: the actual date of the latest known rate, as free-funds and the forecast report it
+                    // (LatestRateConverter): total-amount.amount = free-funds.freeAmount, so the dates match too
+                    // (ADR-0010 §7; review v0.4.0, R9). A failed refresh shows the stale date, not today.
+                    rate = request.Date is { } historicalDate
+                        ? await exchangeRateLookup.GetHistoricalRateAsync(account.CurrencyId, targetCurrencyId, historicalDate, cancellationToken)
+                        : await exchangeRateLookup.GetLatestRateWithDateAsync(account.CurrencyId, targetCurrencyId, cancellationToken);
+                    rates[account.CurrencyId] = rate;
+                }
+
+                if (rate is not { } applied)
+                {
+                    exclusions.Add(wallet.WalletId, account, await NoRateReasonAsync(account.CurrencyId, request.Date, cancellationToken));
                     continue;
                 }
 
-                (rate, appliedRateDate) = rateResult.Value;
+                total += accountAmount * applied.Rate;
+                reservedTotal += reservedByAccount.GetValueOrDefault(account.AccountId) * applied.Rate;
+                earliestAppliedRateDate = earliestAppliedRateDate is null || applied.Date < earliestAppliedRateDate
+                    ? applied.Date
+                    : earliestAppliedRateDate;
             }
-            else
-            {
-                var latestRate = await exchangeRateLookup.GetLatestRateWithDateAsync(wallet.CurrencyId, targetCurrencyId, cancellationToken);
-                if (latestRate is null)
-                {
-                    excludedWallets.Add(new ExcludedWalletDto(wallet.WalletId.Value, await NoRateReasonAsync(wallet.CurrencyId, null, cancellationToken)));
-                    continue;
-                }
-
-                // The actual date of the latest known rate, as free-funds and the forecast report it
-                // (LatestRateConverter): total-amount.amount = free-funds.freeAmount, so the dates match too
-                // (ADR-0010 §7; review v0.4.0, R9). A failed refresh shows the stale date, not today.
-                (rate, appliedRateDate) = latestRate.Value;
-            }
-
-            total += walletAmount * rate;
-            reservedTotal += reservedByWallet.GetValueOrDefault(wallet.WalletId) * rate;
-            earliestAppliedRateDate = earliestAppliedRateDate is null || appliedRateDate < earliestAppliedRateDate
-                ? appliedRateDate
-                : earliestAppliedRateDate;
         }
 
         var ratesAsOfDate = earliestAppliedRateDate ?? request.Date ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var excludedWallets = exclusions.FullyExcludedWallets(includedWallets);
 
         if (request.Date is not null)
         {
-            return new TotalAmountDto(request.Date, total, targetCurrencyId.Value, ratesAsOfDate, excludedWallets, total, null, null);
+            return new TotalAmountDto(
+                request.Date, total, targetCurrencyId.Value, ratesAsOfDate, excludedWallets, exclusions.Accounts, total, null, null);
         }
 
         var free = total - reservedTotal;
-        return new TotalAmountDto(null, free, targetCurrencyId.Value, ratesAsOfDate, excludedWallets, total, reservedTotal, free);
+        return new TotalAmountDto(
+            null, free, targetCurrencyId.Value, ratesAsOfDate, excludedWallets, exclusions.Accounts, total, reservedTotal, free);
     }
 
     private async Task<string> NoRateReasonAsync(CurrencyId currencyId, DateOnly? date, CancellationToken cancellationToken)

@@ -9,7 +9,7 @@ namespace LupexWallet.IntegrationTests.BalanceHistory;
 
 // DTO для десериализации ответов BalanceHistory API (docs/api/openapi.yaml).
 public sealed record BalanceMoneyResponse(string Amount, Guid CurrencyId);
-public sealed record BalanceSnapshotResponse(Guid WalletId, DateOnly Date, BalanceMoneyResponse Balance);
+public sealed record BalanceSnapshotResponse(Guid WalletId, DateOnly Date, BalanceMoneyResponse Balance, Guid? AccountId = null);
 public sealed record BalanceCursorPageMeta(string? NextCursor, bool HasMore);
 public sealed record BalanceSnapshotPageResponse(IReadOnlyList<BalanceSnapshotResponse> Data, BalanceCursorPageMeta Pagination);
 

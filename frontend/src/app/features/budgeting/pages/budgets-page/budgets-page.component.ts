@@ -8,6 +8,7 @@ import { BudgetingApiService } from '../../../../data-access/budgeting/budgeting
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { formatAmount } from '@shared/money/money';
+import { formatRate } from '@shared/money/rate-math';
 import { formatMonthLabel, shiftMonth, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { CategoryFormComponent, CategoryFormValue } from '../../components/category-form/category-form.component';
 import { LimitFormComponent, LimitFormValue } from '../../components/limit-form/limit-form.component';
@@ -65,6 +66,7 @@ export class BudgetsComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
 
   protected readonly formatAmount = formatAmount;
+  protected readonly formatRate = formatRate;
   protected readonly formatMonthLabel = formatMonthLabel;
   protected readonly percentOf = percentOf;
   protected readonly meterWidth = meterWidth;
@@ -418,7 +420,7 @@ export class BudgetsComponent implements OnInit {
 
   amount(value: string, currencyId?: string): string {
     const code = currencyId ? this.currencyCode(currencyId) : this.budgetCurrencyCode();
-    return `${formatAmount(value)} ${code}`.trim();
+    return `${formatAmount(value, code)} ${code}`.trim();
   }
 
   /** «Осталось 120.00» or «Перерасход 30.00» — the sign is spelled out, not only colored. */

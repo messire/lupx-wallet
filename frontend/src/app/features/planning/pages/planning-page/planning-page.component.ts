@@ -282,15 +282,24 @@ export class PlanningComponent implements OnInit {
     return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([itemMonth, count]) => ({ month: itemMonth, count }));
   });
 
-  readonly executeWallets = computed<PlanWalletOption[]>(() => {
-    const occurrence = this.executeOccurrence();
-    return occurrence ? this.walletOptions().filter((wallet) => wallet.currencyId === occurrence.plannedAmount.currencyId) : [];
-  });
+  /** Any not archived wallet (ADR-0012: the operation is in the plan currency on the wallet's account of it, К1). */
+  readonly executeWallets = computed<PlanWalletOption[]>(() => (this.executeOccurrence() ? this.walletOptions() : []));
 
   readonly walletOptions = computed<PlanWalletOption[]>(() =>
     this.wallets()
       .filter((wallet) => !wallet.isArchived)
-      .map((wallet) => ({ id: wallet.id, name: wallet.name, currencyId: wallet.currencyId, accountingStartDate: wallet.accountingStartDate })),
+      .map((wallet) => ({
+        id: wallet.id,
+        name: wallet.name,
+        currencyId: wallet.currencyId,
+        accountingStartDate: wallet.accountingStartDate,
+        accounts: wallet.accounts.map((account) => ({
+          id: account.id,
+          currencyId: account.currencyId,
+          accountingStartDate: account.accountingStartDate,
+          isArchived: account.isArchived,
+        })),
+      })),
   );
 
   constructor() {

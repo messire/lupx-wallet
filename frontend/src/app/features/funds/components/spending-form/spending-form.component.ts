@@ -1,11 +1,17 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
+import { catchError, map, of, startWith, switchMap } from 'rxjs';
 import { amountValidator, compareAmounts, formatAmount, isPositiveAmount, isValidAmount, positiveAmountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
+import { formatRate, multiplyByRate } from '@shared/money/rate-math';
+import { ExpenseSplitPreviewComponent } from '@shared/transfers/expense-split-preview/expense-split-preview.component';
+import { ExchangeRatesApiService } from '../../../../data-access/exchange-rates/exchange-rates-api.service';
 import { FundSpendingRequest } from '../../../../data-access/funds/funds-api.models';
-import { OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
-import { SpendingWalletOption } from '../../funds.models';
+import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
+import { ExchangeRatePair } from '../../../../data-access/exchange-rates/exchange-rates-api.models';
+import { OperationPartRequest } from '../../../../data-access/operations/operations-api.models';
+import { SpendingWalletOption, missingAccountHint } from '../../funds.models';
 import { formatDateText, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
@@ -14,32 +20,61 @@ import { FieldControlDirective } from '@shared/ui/field/field-control.directive'
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
+type RateState = { status: 'none' } | { status: 'loading' } | { status: 'ready'; pair: ExchangeRatePair } | { status: 'missing' };
+
+/** A manual rate, when given, is a positive amount; empty means «the current rate». */
+const optionalPositiveRateValidator: ValidatorFn = (control): ValidationErrors | null => {
+  const value = String(control.value ?? '').trim();
+  if (!value) {
+    return null;
+  }
+  return isValidAmount(value) && isPositiveAmount(value) ? null : { rate: true };
+};
+
 /**
- * «Расход в счёт фонда» (ADR-0010 В13–В15, POST /funds/{id}/spendings), modelled on the former debt repayment form:
- * the server creates a regular expense operation from the chosen wallet (in the fund currency) with the chosen expense
- * operation type, links it with the fund and releases the fund's reserve on that wallet (not more than its allocation).
- * A wallet without a reserve is allowed — the expense just lowers what is left. Client-side checks mirror the contract
- * (amount > 0 and ≤ remaining, date ≤ today and not before the wallet's accounting start); the server stays the source
- * of truth and its error is shown under the form.
+ * «Расход в счёт фонда» (ADR-0010 В13–В15, POST /funds/{id}/spendings): the server creates a regular expense operation
+ * from the chosen wallet with the chosen expense operation type, links it with the fund and releases the fund's reserve
+ * on every account the expense touches (not more than the allocation). Since stage 2 (ADR-0012 М8) the wallet may be of
+ * any currency and the expense may be in any active currency (the fund currency by default; a missing account is
+ * created, К1). In the fund currency the expense counts by the manual rate when given, else by the current rate (shown
+ * with its date; question 11 — the remaining amount may then move with the rate). How the expense is taken from the
+ * wallet's accounts is previewed below the amount (ADR-0012 §2), and a corrected part rate (М7) is sent as `parts`.
+ * Client-side checks mirror the contract (amount > 0 and, converted, ≤ remaining; date ≤ today and not before the
+ * account's accounting start); the server stays the source of truth and its error is shown under the form.
  */
 @Component({
   selector: 'app-spending-form',
   standalone: true,
-  imports: [ReactiveFormsModule, ButtonComponent, DateInputComponent, FieldComponent, FieldControlDirective, SelectComponent, SelectOptionDirective],
+  imports: [
+    ReactiveFormsModule,
+    ButtonComponent,
+    DateInputComponent,
+    ExpenseSplitPreviewComponent,
+    FieldComponent,
+    FieldControlDirective,
+    SelectComponent,
+    SelectOptionDirective,
+  ],
   templateUrl: './spending-form.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SpendingFormComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly exchangeRatesApi = inject(ExchangeRatesApiService);
 
-  /** Wallets in the fund currency, already filtered by the page. */
+  /** Not archived wallets of any currency. */
   readonly wallets = input.required<SpendingWalletOption[]>();
   /** Active expense operation types. */
   readonly operationTypes = input.required<OperationType[]>();
-  /** The fund's `remaining` (target − spent). */
+  /** The fund's `remaining` (target − spent), in the fund currency. */
   readonly remainingAmount = input.required<string>();
+  /** The fund currency — the default expense currency. */
+  readonly fundCurrencyId = input('');
+  /** Code of the fund currency. */
   readonly currencyCode = input('');
+  /** Active currencies an expense can be in. */
+  readonly currencies = input<Currency[]>([]);
   readonly isSubmitting = input(false);
   readonly errorMessage = input<string | null>(null);
 
@@ -47,16 +82,70 @@ export class SpendingFormComponent implements OnInit {
   readonly cancel = output<void>();
 
   private readonly walletId = signal('');
-  readonly maxDate = todayIsoDate();
-  readonly minDate = computed(() => this.wallets().find((wallet) => wallet.id === this.walletId())?.accountingStartDate ?? null);
+  private readonly currencyId = signal('');
+  readonly amount = signal('');
+  private readonly manualRate = signal('');
+  /** The expense date, for the split preview (accounts whose accounting starts later are not proposed). */
+  readonly spendingDate = signal(todayIsoDate());
+  /** Explicit parts from the split preview; null — the server splits by itself. */
+  private readonly parts = signal<OperationPartRequest[] | null>(null);
+  /** False while a rate in the split preview is invalid or a required rate is missing (UC-12, М7). */
+  readonly splitValid = signal(true);
+  /** The form tried to save: the preview shows a missing required rate as an error. */
+  readonly submitAttempted = signal(false);
 
-  private readonly notMoreThanRemaining: ValidatorFn = (control): ValidationErrors | null => {
-    const value = String(control.value ?? '').trim();
-    if (!value || !isValidAmount(value)) {
+  readonly maxDate = todayIsoDate();
+  readonly selectedWallet = computed(() => this.wallets().find((wallet) => wallet.id === this.walletId()));
+  readonly expenseCurrencyId = computed(() => this.currencyId() || this.fundCurrencyId());
+  /** The account the expense lands on, else the wallet's date (a new account gets it, К4). */
+  readonly minDate = computed(() => {
+    const wallet = this.selectedWallet();
+    if (!wallet) {
       return null;
     }
-    return compareAmounts(value, this.remainingAmount()) > 0 ? { moreThanRemaining: true } : null;
+    return wallet.accounts.find((account) => account.currencyId === this.expenseCurrencyId())?.accountingStartDate ?? wallet.accountingStartDate;
+  });
+
+  /** The wallet has an account of the expense currency (else the date bound is the wallet's: a new account gets it). */
+  readonly hasCurrencyAccount = computed(() => !!this.selectedWallet()?.accounts.some((account) => account.currencyId === this.expenseCurrencyId()));
+
+  /** Expense in another currency than the fund's — converted, with an optional manual rate (М8). */
+  readonly isOtherCurrency = computed(() => !!this.fundCurrencyId() && this.expenseCurrencyId() !== this.fundCurrencyId());
+
+  /** The current rate expense currency → fund currency (units of the fund currency for 1 unit of the expense one). */
+  readonly rateState = signal<RateState>({ status: 'none' });
+
+  /** The expense in the fund currency: by the manual rate, else by the current one; null — unknown. */
+  readonly convertedAmount = computed<string | null>(() => this.convert(this.amount()));
+
+  /** `amount` in the fund currency (see {@link convertedAmount}); the validator passes the control's own value. */
+  private convert(raw: string): string | null {
+    const amount = raw.trim();
+    if (!isValidAmount(amount)) {
+      return null;
+    }
+    if (!this.isOtherCurrency()) {
+      return amount;
+    }
+    const manual = this.manualRate().trim();
+    if (manual && isValidAmount(manual) && isPositiveAmount(manual)) {
+      return multiplyByRate(amount, manual);
+    }
+    const state = this.rateState();
+    return state.status === 'ready' ? multiplyByRate(amount, state.pair.rate) : null;
+  }
+
+  private readonly notMoreThanRemaining: ValidatorFn = (control): ValidationErrors | null => {
+    const converted = this.convert(String(control.value ?? ''));
+    if (converted === null) {
+      return null;
+    }
+    return compareAmounts(converted, this.remainingAmount()) > 0 ? { moreThanRemaining: true } : null;
   };
+
+  /** Without a current rate the server needs a manual one (400 `rate-required`). */
+  private readonly rateRequired: ValidatorFn = (control): ValidationErrors | null =>
+    this.isOtherCurrency() && this.rateState().status === 'missing' && !String(control.value ?? '').trim() ? { rateRequired: true } : null;
 
   private readonly dateRange: ValidatorFn = (control): ValidationErrors | null => {
     const value = control.value as string;
@@ -73,7 +162,9 @@ export class SpendingFormComponent implements OnInit {
   readonly form = this.formBuilder.nonNullable.group({
     walletId: ['', Validators.required],
     operationTypeId: ['', Validators.required],
+    currencyId: [''],
     amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
+    manualRate: ['', [optionalPositiveRateValidator]],
     spendingDate: [todayIsoDate(), Validators.required],
   });
 
@@ -81,13 +172,30 @@ export class SpendingFormComponent implements OnInit {
     // Attached after construction: the validators read required inputs, which are not set during field init (NG0950).
     this.form.controls.amount.addValidators(this.notMoreThanRemaining);
     this.form.controls.spendingDate.addValidators(this.dateRange);
-    this.form.controls.walletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.walletId.set(id));
+    this.form.controls.manualRate.addValidators(this.rateRequired);
+    const controls = this.form.controls;
+    controls.walletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.walletId.set(id));
+    controls.currencyId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => {
+      this.currencyId.set(id);
+      // A manual rate belongs to the previous currency.
+      controls.manualRate.setValue('');
+    });
+    controls.amount.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.amount.set(value));
+    controls.manualRate.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.manualRate.set(value));
+    controls.spendingDate.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.spendingDate.set(value));
 
     effect(() => {
       this.minDate();
+      this.convertedAmount();
       this.remainingAmount();
       this.form.controls.spendingDate.updateValueAndValidity({ emitEvent: false });
       this.form.controls.amount.updateValueAndValidity({ emitEvent: false });
+    });
+
+    effect(() => {
+      this.rateState();
+      this.isOtherCurrency();
+      this.form.controls.manualRate.updateValueAndValidity({ emitEvent: false });
     });
 
     effect(() => {
@@ -97,6 +205,23 @@ export class SpendingFormComponent implements OnInit {
         this.form.enable({ emitEvent: false });
       }
     });
+
+    toObservable(computed(() => (this.isOtherCurrency() ? `${this.expenseCurrencyId()}|${this.fundCurrencyId()}` : '')))
+      .pipe(
+        switchMap((key) => {
+          if (!key) {
+            return of<RateState>({ status: 'none' });
+          }
+          const [from, to] = key.split('|');
+          return this.exchangeRatesApi.getRate(from, to).pipe(
+            map((pair): RateState => ({ status: 'ready', pair })),
+            catchError(() => of<RateState>({ status: 'missing' })),
+            startWith<RateState>({ status: 'loading' }),
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((state) => this.rateState.set(state));
   }
 
   ngOnInit(): void {
@@ -113,29 +238,60 @@ export class SpendingFormComponent implements OnInit {
     if (types.length === 1) {
       this.form.controls.operationTypeId.setValue(types[0].id);
     }
+    this.form.controls.currencyId.setValue(this.fundCurrencyId());
+  }
+
+  onSplitValidChange(valid: boolean): void {
+    this.splitValid.set(valid);
+  }
+
+  onPartsChange(parts: OperationPartRequest[] | null): void {
+    this.parts.set(parts);
   }
 
   submit(): void {
     if (this.isSubmitting()) {
       return;
     }
-    if (this.form.invalid) {
+    this.submitAttempted.set(true);
+    if (this.form.invalid || !this.splitValid()) {
       this.form.markAllAsTouched();
       return;
     }
     const value = this.form.getRawValue();
-    this.save.emit({ ...value, amount: value.amount.trim() });
+    const manualRate = value.manualRate.trim();
+    const request: FundSpendingRequest = {
+      walletId: value.walletId,
+      operationTypeId: value.operationTypeId,
+      amount: value.amount.trim(),
+      spendingDate: value.spendingDate,
+    };
+    if (this.isOtherCurrency()) {
+      request.currencyId = this.expenseCurrencyId();
+      if (manualRate) {
+        request.manualRate = manualRate;
+      }
+    }
+    const parts = this.parts();
+    if (parts) {
+      request.parts = parts;
+    }
+    this.save.emit(request);
   }
 
   remainingLabel(): string {
-    return `Осталось до цели: ${formatAmount(this.remainingAmount())} ${this.currencyCode()}`.trim();
+    return `Осталось до цели: ${formatAmount(this.remainingAmount(), this.currencyCode())} ${this.currencyCode()}`.trim();
   }
 
   /** «Основная карта — резерв 200.00 USD» for a wallet holding the fund's reserve. */
   walletLabel(wallet: SpendingWalletOption): string {
     return wallet.reserved && isPositiveAmount(wallet.reserved)
-      ? `${wallet.name} — резерв ${formatAmount(wallet.reserved)} ${this.currencyCode()}`.trim()
+      ? `${wallet.name} — резерв ${formatAmount(wallet.reserved, this.currencyCode())} ${this.currencyCode()}`.trim()
       : wallet.name;
+  }
+
+  expenseCurrencyCode(): string {
+    return this.codeOf(this.expenseCurrencyId());
   }
 
   walletError(): string | null {
@@ -144,8 +300,12 @@ export class SpendingFormComponent implements OnInit {
 
   walletHint(): string | null {
     return this.wallets().length === 0
-      ? `Нет кошельков в валюте ${this.currencyCode()} — создайте кошелёк в этой валюте`
-      : 'Резерв фонда на этом кошельке уменьшится на сумму расхода. Без резерва расход просто уменьшит остаток до цели';
+      ? 'Нет кошельков — создайте кошелёк'
+      : 'Резерв фонда на счетах кошелька, с которых будет списан расход, уменьшится на сумму расхода. Без резерва расход просто уменьшит остаток до цели';
+  }
+
+  currencyHint(): string | null {
+    return missingAccountHint(this.selectedWallet(), this.expenseCurrencyId(), this.expenseCurrencyCode());
   }
 
   typeError(): string | null {
@@ -163,15 +323,65 @@ export class SpendingFormComponent implements OnInit {
       required: 'Укажите сумму',
       amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
       positiveAmount: 'Сумма должна быть больше нуля',
-      moreThanRemaining: `Сумма не может превышать остаток до цели (${formatAmount(this.remainingAmount())} ${this.currencyCode()})`,
+      moreThanRemaining: this.isOtherCurrency()
+        ? `В пересчёте сумма больше остатка до цели (${formatAmount(this.remainingAmount(), this.currencyCode())} ${this.currencyCode()})`
+        : `Сумма не может превышать остаток до цели (${formatAmount(this.remainingAmount(), this.currencyCode())} ${this.currencyCode()})`,
     });
+  }
+
+  manualRateError(): string | null {
+    return fieldError(this.form.controls.manualRate, {
+      rate: 'Курс — положительное число с точкой (например, 0.92)',
+      rateRequired: `Курса ${this.expenseCurrencyCode()} → ${this.currencyCode()} нет — укажите его`,
+    });
+  }
+
+  /** The current rate under the manual rate field: «Текущий курс: 1 USD = 0.92 EUR на 01.12.2026». */
+  manualRateHint(): string {
+    const state = this.rateState();
+    const from = this.expenseCurrencyCode();
+    const to = this.currencyCode();
+    switch (state.status) {
+      case 'loading':
+        return 'Загружаем текущий курс…';
+      case 'ready':
+        return `Пусто — по текущему курсу: 1 ${from} = ${formatRate(state.pair.rate)} ${to} на ${formatDateText(state.pair.ratesAsOfDate)}`;
+      case 'missing':
+        return `Курса ${from} → ${to} нет — укажите курс вручную`;
+      default:
+        return '';
+    }
+  }
+
+  /** «В валюте фонда: 138.00 EUR (по вашему курсу)» — what the fund will count. */
+  convertedText(): string | null {
+    if (!this.isOtherCurrency()) {
+      return null;
+    }
+    const converted = this.convertedAmount();
+    if (converted === null) {
+      return null;
+    }
+    const manual = this.manualRate().trim() !== '' && this.form.controls.manualRate.valid;
+    return `В валюте фонда: ${formatAmount(converted, this.currencyCode())} ${this.currencyCode()} (${manual ? 'по вашему курсу' : 'по текущему курсу, может измениться вместе с ним'})`;
   }
 
   dateError(): string | null {
     return fieldError(this.form.controls.spendingDate, {
       required: 'Укажите дату',
-      tooEarly: `Дата не может быть раньше ${formatDateText(this.minDate() ?? '')} — начала учёта кошелька`,
+      tooEarly: `Дата не может быть раньше ${formatDateText(this.minDate() ?? '')} — ${this.hasCurrencyAccount() ? 'начала учёта счёта' : 'начала учёта кошелька'}`,
       tooLate: `Дата не может быть позже ${formatDateText(this.maxDate)}`,
     });
+  }
+
+  walletAccounts(): { id: string; currencyId: string }[] {
+    return this.selectedWallet()?.accounts ?? [];
+  }
+
+  private codeOf(currencyId: string): string {
+    if (currencyId === this.fundCurrencyId() && this.currencyCode()) {
+      return this.currencyCode();
+    }
+    return this.currencies().find((currency) => currency.id === currencyId)?.code ?? '';
   }
 }

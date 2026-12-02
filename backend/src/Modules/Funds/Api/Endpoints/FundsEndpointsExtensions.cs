@@ -1,6 +1,8 @@
 using System.Globalization;
 using LupexWallet.Funds.Application;
 using LupexWallet.Funds.Domain;
+using LupexWallet.Operations.Application;
+using LupexWallet.SharedKernel;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -102,13 +104,13 @@ public static class FundsEndpointsExtensions
         group.MapPost("/{fundId:guid}/reserve", (Guid fundId, [FromBody] FundAllocationRequest request, ISender sender, CancellationToken ct) =>
                 ExecuteAsync(async () => request.Amount is not { } amount
                     ? Validation("Укажите сумму.")
-                    : Results.Ok(ToResponse(await sender.Send(new ReserveFundCommand(fundId, request.WalletId, amount), ct)))))
+                    : Results.Ok(ToResponse(await sender.Send(new ReserveFundCommand(fundId, request.AccountId, request.WalletId, amount), ct)))))
             .WithName("reserveFund");
 
         group.MapPost("/{fundId:guid}/release", (Guid fundId, [FromBody] FundAllocationRequest request, ISender sender, CancellationToken ct) =>
                 ExecuteAsync(async () => request.Amount is not { } amount
                     ? Validation("Укажите сумму.")
-                    : Results.Ok(ToResponse(await sender.Send(new ReleaseFundCommand(fundId, request.WalletId, amount), ct)))))
+                    : Results.Ok(ToResponse(await sender.Send(new ReleaseFundCommand(fundId, request.AccountId, request.WalletId, amount), ct)))))
             .WithName("releaseFund");
 
         group.MapPost("/{fundId:guid}/spendings", (Guid fundId, [FromBody] FundSpendingCreateRequest request, ISender sender, CancellationToken ct) =>
@@ -119,7 +121,21 @@ public static class FundsEndpointsExtensions
                         return Validation("Обязательные поля: walletId, operationTypeId, amount, spendingDate.");
                     }
 
-                    var dto = await sender.Send(new RecordFundSpendingCommand(fundId, walletId, typeId, amount, date), ct);
+                    if (request.Parts is { } parts && parts.Any(p => p is not { AccountId: not null, Amount: not null, CoveredAmount: not null }))
+                    {
+                        return Validation("Обязательные поля части: accountId, amount, coveredAmount.");
+                    }
+
+                    var dto = await sender.Send(
+                        new RecordFundSpendingCommand(fundId, walletId, typeId, amount, date)
+                        {
+                            CurrencyId = request.CurrencyId,
+                            ManualRate = request.ManualRate,
+                            Parts = request.Parts?
+                                .Select(p => new OperationPartInput(new AccountId(p.AccountId!.Value), p.Amount!.Value, p.CoveredAmount!.Value))
+                                .ToList(),
+                        },
+                        ct);
                     return Results.Created($"/api/v1/funds/{fundId}", ToResponse(dto));
                 }))
             .WithName("recordFundSpending");
@@ -169,11 +185,26 @@ public static class FundsEndpointsExtensions
         dto.HasAllocationHistory,
         dto.HasSpendings,
         dto.Allocations
-            .Select(a => new FundAllocationResponse(a.WalletId, Money(a.Amount, dto.CurrencyId), Money(a.DeficitAmount, dto.CurrencyId)))
+            .Select(a => new FundAllocationResponse(
+                a.WalletId,
+                a.AccountId,
+                Money(a.Amount, a.CurrencyId),
+                a.ConvertedAmount is { } converted ? Money(converted, dto.CurrencyId) : null,
+                Money(a.DeficitAmount, a.CurrencyId)))
             .ToList(),
         dto.Spendings
-            .Select(x => new FundSpendingResponse(x.OperationId, x.WalletId, Money(x.Amount, x.CurrencyId), x.SpendingDate, x.IsCounted))
+            .Select(x => new FundSpendingResponse(
+                x.OperationId,
+                x.WalletId,
+                x.AccountId,
+                Money(x.Amount, x.CurrencyId),
+                x.ManualRate is { } rate ? Format(rate) : null,
+                x.ConvertedAmount is { } converted ? Money(converted, dto.CurrencyId) : null,
+                x.SpendingDate,
+                x.IsCounted))
             .ToList(),
+        dto.RatesAsOfDate,
+        dto.MissingRateCurrencyIds,
         dto.CreatedAt,
         dto.UpdatedAt,
         dto.ClosedAt);
@@ -184,5 +215,17 @@ public static class FundsEndpointsExtensions
         Money(dto.BalanceAmount, dto.CurrencyId),
         Money(dto.ReservedAmount, dto.CurrencyId),
         Money(dto.FreeAmount, dto.CurrencyId),
-        Money(dto.DeficitAmount, dto.CurrencyId));
+        Money(dto.DeficitAmount, dto.CurrencyId),
+        dto.Accounts
+            .Select(a => new AccountReservationResponse(
+                a.AccountId,
+                a.CurrencyId,
+                a.IsArchived,
+                Money(a.BalanceAmount, a.CurrencyId),
+                Money(a.ReservedAmount, a.CurrencyId),
+                Money(a.FreeAmount, a.CurrencyId),
+                Money(a.DeficitAmount, a.CurrencyId)))
+            .ToList(),
+        dto.RatesAsOfDate,
+        dto.ExcludedAccountIds);
 }

@@ -1,4 +1,3 @@
-using FluentAssertions;
 using LupexWallet.BalanceHistory.Application;
 using LupexWallet.BalanceHistory.Domain;
 using LupexWallet.BalanceHistory.Infrastructure;
@@ -9,51 +8,144 @@ using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using NSubstitute;
 using Xunit;
+using static LupexWallet.UnitTests.BalanceHistory.BalanceHistoryTestData;
 
 namespace LupexWallet.UnitTests.BalanceHistory;
 
 /// <summary>
-/// CorrectionRecalculatedHandler (ADR-0003, §6): a system change of a correction amount triggers
-/// the same cascade as an operation edit, from the correction date. The recalculation service is
-/// real; its ports are faked.
+/// Operations event subscribers (ADR-0003; ADR-0013 §1, §8): each account in AffectedAccountIds (account C and the
+/// accounts of the spill parts) is recalculated from the operation date; an event without them recalculates every
+/// account of the wallet. The recalculation start is observed through the snapshot range the real service reads.
 /// </summary>
 public sealed class OperationEventHandlersTests
 {
-    private static readonly CurrencyId Currency = new(Guid.NewGuid());
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    private static readonly CurrencyId Eur = new(Guid.NewGuid());
+    private static readonly CurrencyId Usd = new(Guid.NewGuid());
 
     private readonly IBalanceSnapshotRepository _repository = Substitute.For<IBalanceSnapshotRepository>();
     private readonly IBalanceHistoryUnitOfWork _unitOfWork = Substitute.For<IBalanceHistoryUnitOfWork>();
     private readonly IWalletBalanceGateway _walletGateway = Substitute.For<IWalletBalanceGateway>();
     private readonly IWalletOperationsLookup _operationsLookup = Substitute.For<IWalletOperationsLookup>();
 
-    private CorrectionRecalculatedHandler CreateHandler() =>
-        new(new BalanceRecalculationService(_repository, _unitOfWork, _walletGateway, _operationsLookup));
+    private readonly WalletId _walletId = WalletId.New();
+    private readonly AccountBalanceInfo _eur;
+    private readonly AccountBalanceInfo _usd;
+
+    public OperationEventHandlersTests()
+    {
+        _repository.GetRangeAsync(Arg.Any<AccountId>(), Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(new List<BalanceSnapshot>());
+        _operationsLookup.GetDailyAccountDeltasUpToAsync(Arg.Any<AccountId>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(new List<DailyOperationsDelta>());
+
+        _eur = Arrange(Account(_walletId, Eur));
+        _usd = Arrange(Account(_walletId, Usd));
+        _walletGateway.GetAccountsAsync(_walletId, Arg.Any<CancellationToken>()).Returns(new List<AccountBalanceInfo> { _eur, _usd });
+    }
+
+    private AccountBalanceInfo Arrange(AccountBalanceInfo account)
+    {
+        _walletGateway.GetAccountAsync(account.Id, Arg.Any<CancellationToken>()).Returns(account);
+        return account;
+    }
+
+    private BalanceRecalculationService Recalculation() => new(_repository, _unitOfWork, _walletGateway, _operationsLookup);
+
+    private Task RecalculatedFrom(AccountBalanceInfo account, DateOnly from) =>
+        _repository.Received(1).GetRangeAsync(account.Id, from, Today, Arg.Any<CancellationToken>());
+
+    private Task NotRecalculated(AccountBalanceInfo account) =>
+        _repository.DidNotReceive().GetRangeAsync(account.Id, Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
 
     [Fact]
-    public async Task CorrectionRecalculated_RecalculatesWalletFromCorrectionDate()
+    public async Task OperationCreated_WithAffectedAccounts_RecalculatesAccountCAndThePartAccountsOnly()
     {
-        var walletId = WalletId.New();
-        var correctionDate = Today.AddDays(-1);
-        _walletGateway.GetAsync(walletId, Arg.Any<CancellationToken>()).Returns(new WalletBalanceInfo(
-            walletId, Currency, new Money(100m, Currency), new Money(0m, Currency), Today.AddYears(-1), IsArchived: false));
-        _operationsLookup.GetDailyDeltasUpToAsync(walletId, Today, Arg.Any<CancellationToken>())
-            .Returns(new List<DailyOperationsDelta> { new(Today.AddDays(-5), 10m), new(correctionDate, 40m) });
-        _repository.GetRangeAsync(walletId, correctionDate, Today, Arg.Any<CancellationToken>())
-            .Returns(new List<BalanceSnapshot>());
+        var thirdAccount = Arrange(Account(_walletId, new CurrencyId(Guid.NewGuid())));
+        var date = Today.AddDays(-3);
 
-        var added = new List<BalanceSnapshot>();
-        _repository.When(r => r.Add(Arg.Any<BalanceSnapshot>())).Do(call => added.Add(call.Arg<BalanceSnapshot>()));
-
-        await CreateHandler().Handle(
-            new DomainEventNotification<CorrectionRecalculated>(
-                new CorrectionRecalculated(OperationId.New(), walletId, correctionDate)),
+        await new OperationCreatedHandler(Recalculation()).Handle(
+            new DomainEventNotification<OperationCreated>(new OperationCreated(OperationId.New(), _walletId, date, [_eur.Id, _usd.Id])),
             CancellationToken.None);
 
-        await _unitOfWork.Received(1).AcquireWalletLockAsync(walletId, Arg.Any<CancellationToken>());
-        added.Should().HaveCount(2);
-        added.Select(s => s.SnapshotDate).Should().BeEquivalentTo(new[] { correctionDate, Today });
-        added.Should().OnlyContain(s => s.Balance.Amount == 150m, "100 (initial) + 10 + 40 (correction included)");
-        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await RecalculatedFrom(_eur, date);
+        await RecalculatedFrom(_usd, date);
+        await NotRecalculated(thirdAccount);
+    }
+
+    [Fact]
+    public async Task OperationCreated_WithoutAffectedAccounts_RecalculatesEveryAccountOfTheWallet()
+    {
+        var date = Today.AddDays(-2);
+
+        await new OperationCreatedHandler(Recalculation()).Handle(
+            new DomainEventNotification<OperationCreated>(new OperationCreated(OperationId.New(), _walletId, date)),
+            CancellationToken.None);
+
+        await RecalculatedFrom(_eur, date);
+        await RecalculatedFrom(_usd, date);
+    }
+
+    [Fact]
+    public async Task OperationUpdated_PreviousAndCurrentAccounts_EachFromItsDate_SharedAccountFromTheEarlier()
+    {
+        // Moved from (EUR + part USD, 5 days ago) to (USD only, 2 days ago): EUR from -5, USD from min(-5, -2).
+        var previousDate = Today.AddDays(-5);
+        var date = Today.AddDays(-2);
+
+        await new OperationUpdatedHandler(Recalculation()).Handle(
+            new DomainEventNotification<OperationUpdated>(new OperationUpdated(
+                OperationId.New(), _walletId, date, previousDate, _walletId,
+                AffectedAccountIds: [_usd.Id], PreviousAffectedAccountIds: [_eur.Id, _usd.Id])),
+            CancellationToken.None);
+
+        await RecalculatedFrom(_eur, previousDate);
+        await RecalculatedFrom(_usd, previousDate);
+    }
+
+    [Fact]
+    public async Task OperationUpdated_MovedToAnotherWalletWithoutAccountIds_RecalculatesBothWalletsFromTheirDates()
+    {
+        var otherWallet = WalletId.New();
+        var otherAccount = Arrange(Account(otherWallet, Eur));
+        _walletGateway.GetAccountsAsync(otherWallet, Arg.Any<CancellationToken>()).Returns(new List<AccountBalanceInfo> { otherAccount });
+        var previousDate = Today.AddDays(-4);
+        var date = Today.AddDays(-1);
+
+        await new OperationUpdatedHandler(Recalculation()).Handle(
+            new DomainEventNotification<OperationUpdated>(new OperationUpdated(OperationId.New(), otherWallet, date, previousDate, _walletId)),
+            CancellationToken.None);
+
+        await RecalculatedFrom(_eur, previousDate);
+        await RecalculatedFrom(_usd, previousDate);
+        await RecalculatedFrom(otherAccount, date);
+    }
+
+    [Fact]
+    public async Task OperationDeletedAndRestored_RecalculateTheAffectedAccounts()
+    {
+        var date = Today.AddDays(-1);
+
+        await new OperationDeletedHandler(Recalculation()).Handle(
+            new DomainEventNotification<OperationDeleted>(new OperationDeleted(OperationId.New(), _walletId, date, [_usd.Id])),
+            CancellationToken.None);
+        await new OperationRestoredHandler(Recalculation()).Handle(
+            new DomainEventNotification<OperationRestored>(new OperationRestored(OperationId.New(), _walletId, date, [_usd.Id])),
+            CancellationToken.None);
+
+        await _repository.Received(2).GetRangeAsync(_usd.Id, date, Today, Arg.Any<CancellationToken>());
+        await NotRecalculated(_eur);
+    }
+
+    [Fact]
+    public async Task CorrectionRecalculated_WithAccount_RecalculatesThatAccountOnly()
+    {
+        var date = Today.AddDays(-6);
+
+        await new CorrectionRecalculatedHandler(Recalculation()).Handle(
+            new DomainEventNotification<CorrectionRecalculated>(new CorrectionRecalculated(OperationId.New(), _walletId, date, _eur.Id)),
+            CancellationToken.None);
+
+        await RecalculatedFrom(_eur, date);
+        await NotRecalculated(_usd);
     }
 }

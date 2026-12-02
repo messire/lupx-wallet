@@ -15,7 +15,8 @@ public sealed record SetPrimaryWalletCommand(Guid Id) : IRequest<WalletDto>, ICo
 public sealed class SetPrimaryWalletCommandHandler(
     IWalletRepository repository,
     IWalletsUnitOfWork unitOfWork,
-    PrimaryWalletPolicy primaryWalletPolicy) : IRequestHandler<SetPrimaryWalletCommand, WalletDto>
+    PrimaryWalletPolicy primaryWalletPolicy,
+    WalletViewBuilder viewBuilder) : IRequestHandler<SetPrimaryWalletCommand, WalletDto>
 {
     public async Task<WalletDto> Handle(SetPrimaryWalletCommand request, CancellationToken cancellationToken)
     {
@@ -26,6 +27,6 @@ public sealed class SetPrimaryWalletCommandHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return WalletDto.FromDomain(wallet);
+        return await viewBuilder.BuildAsync(wallet, cancellationToken);
     }
 }

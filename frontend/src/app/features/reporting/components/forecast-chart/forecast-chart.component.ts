@@ -49,6 +49,7 @@ export function buildForecastGeometry(
   to: string,
   negativePeriods: NegativePeriod[],
   markers: { minBalanceDate?: string | null; firstNegativeDate?: string | null } = {},
+  currencyCode: string | null = null,
 ): ForecastChartGeometry | null {
   if (days.length === 0) {
     return null;
@@ -81,8 +82,8 @@ export function buildForecastGeometry(
 
   const maxIndex = values.indexOf(Math.max(...values));
   const minIndex = values.indexOf(Math.min(...values));
-  const maxLabel = formatAmount(days[maxIndex].expectedBalance.amount);
-  const minLabel = formatAmount(days[minIndex].expectedBalance.amount);
+  const maxLabel = formatAmount(days[maxIndex].expectedBalance.amount, currencyCode);
+  const minLabel = formatAmount(days[minIndex].expectedBalance.amount, currencyCode);
   const minPoint = markers.minBalanceDate ? points.find((point) => point.date === markers.minBalanceDate) : undefined;
 
   return {
@@ -135,7 +136,7 @@ export class ForecastChartComponent {
     buildForecastGeometry(this.days(), this.from(), this.to(), this.negativePeriods(), {
       minBalanceDate: this.minBalanceDate(),
       firstNegativeDate: this.firstNegativeDate(),
-    }),
+    }, this.currencyCode()),
   );
 
   readonly middle = computed(() => middleDate(this.from(), this.to()));

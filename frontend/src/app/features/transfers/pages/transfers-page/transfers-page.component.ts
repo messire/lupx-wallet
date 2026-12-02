@@ -6,7 +6,8 @@ import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { formatMoney } from '@shared/money/money';
+import { Money, formatAmount, formatMoney } from '@shared/money/money';
+import { formatRate } from '@shared/money/rate-math';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
@@ -28,11 +29,10 @@ import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
 /**
- * UC-16 (transfer between wallets of the same currency), UC-17 (transfers
- * between different currencies are forbidden — enforced by the form's filter
- * and the server's validation). Editing a transfer is not part of the contract —
- * only create, soft delete and restore (ADR-0002: both operation halves are marked
- * deleted/restored atomically, any transfer date; deleted transfers stay in the list).
+ * UC-16, ADR-0012 §3: a transfer between accounts of the user's wallets, of one wallet or of two, in one currency or
+ * with conversion (the target amount at the current rate or the user's own, М2; a missing target account is created,
+ * К7). Editing a transfer is not part of the contract — only create, soft delete and restore (ADR-0002: both operation
+ * halves are marked deleted/restored atomically, any transfer date; deleted transfers stay in the list).
  *
  * UI v2 (docs/design/v2/03 §3.2): the applied wallet filter lives in the URL (`?walletId=`);
  * `?create=transfer&sourceWalletId=…` opens the form with the source preselected (a wallet's
@@ -70,8 +70,6 @@ export class TransfersComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
-
-  protected readonly formatMoney = formatMoney;
 
   private readonly transferFormRef = viewChild(TransferFormComponent);
 
@@ -133,16 +131,24 @@ export class TransfersComponent implements OnInit {
     return starts;
   });
 
-  /** Wallets for the form/filter dropdowns, with currency code and accounting start date. */
+  /** Wallets with their accounts for the form (archived wallets are not offered; archived accounts are hidden by the form). */
   readonly walletOptions = computed<TransferWalletOption[]>(() => {
     const currencies = new Map(this.currencies().map((currency) => [currency.id, currency.code]));
-    return this.wallets().map((wallet) => ({
-      id: wallet.id,
-      name: wallet.name,
-      currencyId: wallet.currencyId,
-      currencyCode: currencies.get(wallet.currencyId) ?? '',
-      accountingStartDate: wallet.accountingStartDate,
-    }));
+    return this.wallets()
+      .filter((wallet) => !wallet.isArchived)
+      .map((wallet) => ({
+        id: wallet.id,
+        name: wallet.name,
+        displayCurrencyId: wallet.displayCurrencyId,
+        displayCurrencyCode: currencies.get(wallet.displayCurrencyId) ?? '',
+        accounts: wallet.accounts.map((account) => ({
+          id: account.id,
+          currencyId: account.currencyId,
+          currencyCode: currencies.get(account.currencyId) ?? '',
+          accountingStartDate: account.accountingStartDate,
+          isArchived: account.isArchived,
+        })),
+      }));
   });
 
   ngOnInit(): void {
@@ -314,7 +320,7 @@ export class TransfersComponent implements OnInit {
       error: (error: unknown) => {
         this.isSubmitting.set(false);
         this.submitError.set(
-          extractErrorMessage(error, 'Не удалось создать перевод: возможно, кошельки имеют разные валюты.'),
+          extractErrorMessage(error, 'Не удалось создать перевод.'),
         );
       },
     });
@@ -437,9 +443,27 @@ export class TransfersComponent implements OnInit {
     return this.wallets().find((wallet) => wallet.id === walletId)?.name ?? walletId;
   }
 
-  /** Currency code by wallet id — for showing an amount with its currency explicitly (ui-kit §5). */
-  walletCurrencyCode(walletId: string): string | undefined {
-    const currencyId = this.wallets().find((wallet) => wallet.id === walletId)?.currencyId;
-    return this.currencies().find((currency) => currency.id === currencyId)?.code;
+  /** An amount with its currency code (ui-kit §5); the code comes with the money or from /currencies. */
+  money(value: Money): string {
+    return formatMoney(value, value.currencyCode ?? this.currencies().find((currency) => currency.id === value.currencyId)?.code);
+  }
+
+  /** A transfer between different currencies (ADR-0012 §3): the target amount and the rate are shown too. */
+  isConversion(transfer: Transfer): boolean {
+    return !!transfer.targetAmount && transfer.targetAmount.currencyId !== transfer.amount.currencyId;
+  }
+
+  /** «100.00 EUR → 108.32 USD» for a conversion, the single amount otherwise. */
+  amountText(transfer: Transfer): string {
+    return this.isConversion(transfer) ? `${this.money(transfer.amount)} → ${this.money(transfer.targetAmount)}` : this.money(transfer.amount);
+  }
+
+  /** «1 EUR = 1.0832 USD». */
+  rateText(transfer: Transfer): string {
+    const from = this.money({ ...transfer.amount, amount: '1' });
+    // A rate is not money (ADR-0012 М19): up to 6 decimals, not the target currency's minor unit.
+    const target = transfer.targetAmount;
+    const code = target.currencyCode ?? this.currencies().find((currency) => currency.id === target.currencyId)?.code;
+    return `${from} = ${formatAmount(formatRate(transfer.rate))}${code ? ` ${code}` : ''}`;
   }
 }

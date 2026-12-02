@@ -32,6 +32,10 @@ public static class FundsModuleExtensions
         services.AddScoped<IFundRepository, FundRepository>();
         services.AddScoped<IFundsUnitOfWork, FundsUnitOfWork>();
         services.AddScoped<ReservationPolicy>();
+        services.AddScoped<FundAccountResolver>();
+
+        // ADR-0012 М3, М8: reserves and spendings in other currencies are converted at the current rates (per request cache).
+        services.AddScoped<CurrentRateConverter>();
         services.AddScoped<FundViewBuilder>();
         services.AddScoped<FundLinkValidator>();
         services.AddScoped<FundSpendingRecorder>();
@@ -48,6 +52,12 @@ public static class FundsModuleExtensions
 
         // ADR-0010 §4: the only implementation of Wallets.Application.IWalletReservationProbe.
         services.AddScoped<IWalletReservationProbe, FundsWalletReservationProbe>();
+
+        // ADR-0013 §3: the only implementations of Wallets.Application.IAccountReservationProbe (К8: an account with a
+        // reserve is neither deleted nor archived) and Operations.Application.IAccountReservedAmountSource (К2 = Б: the
+        // expense spill takes only free funds).
+        services.AddScoped<IAccountReservationProbe, FundsAccountReservationProbe>();
+        services.AddScoped<LupexWallet.Operations.Application.IAccountReservedAmountSource, FundsAccountReservedAmountSource>();
 
         // ADR-0002 §4: one of the implementations of ReferenceData.Application.IReferenceItemUsageProbe.
         services.AddScoped<IReferenceItemUsageProbe, FundsReferenceItemUsageProbe>();

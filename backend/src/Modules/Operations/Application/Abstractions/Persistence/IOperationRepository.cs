@@ -34,13 +34,14 @@ public sealed record OperationCursor(DateOnly OperationDate, DateTimeOffset Crea
     }
 }
 
-public sealed record OperationListFilter(WalletId? WalletId, OperationTypeId? OperationTypeId, DateOnly? DateFrom, DateOnly? DateTo);
+/// <param name="AccountId">Operations on the account or with a spill part taken from it (ADR-0012 §2).</param>
+public sealed record OperationListFilter(
+    WalletId? WalletId, OperationTypeId? OperationTypeId, DateOnly? DateFrom, DateOnly? DateTo, AccountId? AccountId = null);
 
 public sealed record OperationPageResult(IReadOnlyList<Operation> Items, bool HasMore);
 
-/// <summary>A regular (non-correction, non-deleted) operation's effect on a wallet's balance.</summary>
+/// <summary>A regular (non-correction, non-deleted) operation's effect on an account's balance (its AppliedDelta or a spill part).</summary>
 public sealed record WalletLedgerEntry(DateOnly OperationDate, decimal AppliedDelta);
-
 /// <summary>
 /// Soft-deleted rows are never removed (ADR-0002, §3); GetByIdAsync/ListAsync return them too. The
 /// only physical removal is <see cref="RemoveCorrection"/>, together with the wallet (ADR-0002, §2).
@@ -59,24 +60,30 @@ public interface IOperationRepository
     /// </summary>
     Task<OperationPageResult> ListAsync(OperationListFilter filter, OperationCursor? afterCursor, int limit, CancellationToken cancellationToken);
 
-    /// <summary>Tracked corrections of the wallet, ordered by date ascending.</summary>
+    /// <summary>Tracked corrections of the wallet (all its accounts), ordered by date ascending.</summary>
     Task<IReadOnlyList<Operation>> GetCorrectionsAsync(WalletId walletId, CancellationToken cancellationToken);
 
-    /// <summary>Tracked correction of the wallet for the date, or null.</summary>
-    Task<Operation?> GetCorrectionAsync(WalletId walletId, DateOnly operationDate, CancellationToken cancellationToken);
+    /// <summary>Tracked corrections of the account, ordered by date ascending.</summary>
+    Task<IReadOnlyList<Operation>> GetCorrectionsAsync(AccountId accountId, CancellationToken cancellationToken);
+
+    /// <summary>Tracked correction of the account for the date, or null.</summary>
+    Task<Operation?> GetCorrectionAsync(AccountId accountId, DateOnly operationDate, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Non-deleted, non-correction operations of the wallet as read-only projections from the
-    /// database, skipping <paramref name="excludingIds"/> (operations changed by the current command,
-    /// which the caller supplies from memory). When <paramref name="throughDate"/> is set, operations
-    /// dated after it are not read.
+    /// The journal of the account as read-only projections from the database: AppliedDelta of the non-deleted,
+    /// non-correction operations on the account and the amounts of the spill parts taken from it by non-deleted
+    /// operations, skipping <paramref name="excludingIds"/> (operations changed by the current command, which the caller
+    /// supplies from memory). When <paramref name="throughDate"/> is set, operations dated after it are not read.
     /// </summary>
-    Task<IReadOnlyList<WalletLedgerEntry>> GetRegularLedgerAsync(
-        WalletId walletId, IReadOnlyCollection<OperationId> excludingIds, DateOnly? throughDate, CancellationToken cancellationToken);
+    Task<IReadOnlyList<WalletLedgerEntry>> GetAccountLedgerAsync(
+        AccountId accountId, IReadOnlyCollection<OperationId> excludingIds, DateOnly? throughDate, CancellationToken cancellationToken);
 
-    Task<bool> AnyCorrectionsAsync(WalletId walletId, CancellationToken cancellationToken);
+    Task<bool> AnyCorrectionsAsync(AccountId accountId, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<WalletId>> GetWalletIdsWithCorrectionsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Accounts of the wallet that have balance corrections.</summary>
+    Task<IReadOnlyList<AccountId>> GetAccountIdsWithCorrectionsAsync(WalletId walletId, CancellationToken cancellationToken);
 
     /// <summary>Physically removes a correction (it is not soft-deletable); throws for a regular operation.</summary>
     void RemoveCorrection(Operation correction);

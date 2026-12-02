@@ -24,11 +24,15 @@ public interface IFundRepository
     /// <summary>Page ordered by CreatedAt.</summary>
     Task<FundPageResult> ListAsync(bool includeClosed, FundCursor? afterCursor, int limit, CancellationToken cancellationToken);
 
-    /// <summary>Sum of the allocations of all active funds on the wallet, as stored.</summary>
-    Task<decimal> GetReservedOnWalletAsync(WalletId walletId, CancellationToken cancellationToken);
+    /// <summary>Sum of the allocations of all active funds on the account, in the account currency, as stored.</summary>
+    Task<decimal> GetReservedOnAccountAsync(AccountId accountId, CancellationToken cancellationToken);
 
-    /// <summary>Sum of the allocations of all active funds per wallet; wallets without reserves are absent.</summary>
-    Task<IReadOnlyList<WalletReservation>> GetReservedByWalletAsync(CancellationToken cancellationToken);
+    /// <summary>Sum of the allocations of all active funds per requested account; accounts without reserves are absent.</summary>
+    Task<IReadOnlyDictionary<AccountId, decimal>> GetReservedOnAccountsAsync(
+        IReadOnlyCollection<AccountId> accountIds, CancellationToken cancellationToken);
+
+    /// <summary>Sum of the allocations of all active funds per account (account currency); accounts without reserves are absent.</summary>
+    Task<IReadOnlyList<AccountReservation>> GetReservedByAccountAsync(CancellationToken cancellationToken);
 }
 
 public sealed record FundPageResult(IReadOnlyList<Fund> Items, bool HasMore);

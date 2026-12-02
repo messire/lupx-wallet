@@ -16,16 +16,22 @@ export function freeFundsFixture(overrides: Partial<FreeFunds> = {}): FreeFunds 
     rateSource: 'Frankfurter',
     rates: [],
     excludedWallets: [],
+    excludedAccounts: [],
     wallets: [
       {
         walletId: 'w-1',
         currencyId: 'c-usd',
+        displayCurrencyId: 'c-usd',
         includeInTotal: true,
         isPrimary: true,
         balance: usd('6000.00'),
         reserved: usd('3200.00'),
         free: usd('2800.00'),
         deficit: usd('0.00'),
+        accounts: [
+          { accountId: 'w-1', currencyId: 'c-usd', isArchived: false, balance: usd('6000.00'), reserved: usd('3200.00'), free: usd('2800.00'), deficit: usd('0.00') },
+        ],
+        excludedAccountIds: [],
       },
     ],
     ...overrides,
@@ -106,6 +112,8 @@ export function operationFixture(id: string, overrides: Partial<Operation> = {})
   return {
     id,
     walletId: 'w-1',
+    accountId: 'w-1',
+    parts: [],
     operationTypeId: 'ot-food',
     amount: usd('45.00'),
     operationDate: '2026-11-29',

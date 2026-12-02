@@ -285,8 +285,8 @@ public sealed class StatedBalanceConcurrencyTests(ApiTestFixture fixture) : Inte
         var options = new DbContextOptionsBuilder<OperationsDbContext>().UseNpgsql(Fixture.ConnectionString).Options;
         await using var context = new OperationsDbContext(options);
         var unitOfWork = new OperationsUnitOfWork(context);
-        context.Operations.Add(Operation.CreateCorrection(OperationId.New(), walletId, currencyId, date, 100m));
-        context.Operations.Add(Operation.CreateCorrection(OperationId.New(), walletId, currencyId, date, 200m));
+        context.Operations.Add(Operation.CreateCorrection(OperationId.New(), walletId, new AccountId(walletId.Value), currencyId, date, 100m));
+        context.Operations.Add(Operation.CreateCorrection(OperationId.New(), walletId, new AccountId(walletId.Value), currencyId, date, 200m));
 
         var act = () => unitOfWork.SaveChangesAsync(CancellationToken.None);
 

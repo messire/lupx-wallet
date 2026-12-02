@@ -3,23 +3,25 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, injec
 import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { BalanceSnapshot } from '../../../../data-access/balance-history/balance-history-api.models';
+import { WalletDisplayBalancePoint } from '../../../../data-access/balance-history/balance-history-api.models';
 import { BalanceHistoryApiService } from '../../../../data-access/balance-history/balance-history-api.service';
 import { Operation } from '../../../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
 import { Currency, OperationBehaviorKind, OperationType, ReferenceItem } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { WalletFreeFunds } from '../../../../data-access/reporting/reporting-api.models';
-import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
+import { Account, Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { Money, compareAmounts, formatMoney, isPositiveAmount } from '@shared/money/money';
+import { Money, compareAmounts, formatMoney, isPositiveAmount, trimFractionZeros } from '@shared/money/money';
+import { formatDateText } from '@shared/ui/date-input/calendar-date';
+import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
-import { WalletMenuAction, isoDate, walletAccentColor, walletIcon } from '../../wallets.models';
+import { WalletAccountActionEvent, WalletMenuAction, accountActionFor, isoDate, walletAccentColor, walletIcon } from '../../wallets.models';
 
 type LoadStatus = 'loading' | 'success' | 'error';
 
@@ -45,15 +47,16 @@ const PAGE_LIMIT = 100;
  * (`/wallets?wallet=<id>`): the routes file is outside the wallet feature, see implementation-status W3.
  *
  * Reads only existing endpoints: `GET /wallets/{id}` (R4 — also works for an archived wallet that is
- * not in the current list), `GET /wallets/{id}/balance-history` and `GET /operations?walletId=` for the
- * last 30 days. Reserve and free funds of the wallet come from the page's `GET /reporting/free-funds`
- * (`WalletFreeFunds`, in the wallet currency) — nothing is computed here. Lifecycle commands are
- * emitted to the page, which owns the existing dialogs and their rules.
+ * not in the current list; with its accounts, ADR-0012 §1), `GET /wallets/{id}/display-balance-history`
+ * (one history in the display currency at the rate of each date, К5) and `GET /operations?walletId=` for
+ * the last 30 days. Reserve and free funds of the wallet come from the page's `GET /reporting/free-funds`
+ * (`WalletFreeFunds`) — nothing is computed here; every amount is labelled with its own currency.
+ * Lifecycle commands of the wallet and of its accounts are emitted to the page, which owns the dialogs.
  */
 @Component({
   selector: 'app-wallet-detail',
   standalone: true,
-  imports: [RouterLink, BadgeComponent, ButtonComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent],
+  imports: [RouterLink, BadgeComponent, ButtonComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent, ToastComponent],
   templateUrl: './wallet-detail.component.html',
   styleUrl: './wallet-detail.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -73,8 +76,20 @@ export class WalletDetailComponent {
   readonly freeFundsStatus = input<'loading' | 'success' | 'no-primary' | 'error'>('loading');
   readonly currencies = input<Currency[]>([]);
   readonly walletTypes = input<ReferenceItem[]>([]);
+  /** The outcome of an account action (archived / deleted), shown here — the page toast is under the drawer (C1). */
+  readonly notice = input<string | null>(null);
+  readonly noticeDismissed = output<void>();
+  /**
+   * The outcome of a wallet action started here (saved, made primary, archived) and the «Сделать основным» error: shown
+   * in «Настройки» — the page toast and error are under the drawer (C1).
+   */
+  readonly walletNotice = input<string | null>(null);
+  readonly walletError = input<string | null>(null);
+  readonly walletNoticeDismissed = output<void>();
 
   readonly action = output<{ action: WalletMenuAction; wallet: Wallet }>();
+  /** «Удалить»/«Архивировать» of one account (М16, К8); the page confirms and calls the API. */
+  readonly accountAction = output<WalletAccountActionEvent>();
   /** The wallet no longer exists (404): the page closes the panel and refreshes the list. */
   readonly missing = output<void>();
 
@@ -82,9 +97,10 @@ export class WalletDetailComponent {
   protected readonly walletIcon = walletIcon;
   protected readonly accentColor = walletAccentColor;
   protected readonly windowDays = WALLET_DETAIL_WINDOW_DAYS;
+  protected readonly accountActionFor = accountActionFor;
 
   readonly wallet = signal<Block<Wallet>>(loading());
-  readonly history = signal<Block<BalanceSnapshot[]>>(loading());
+  readonly history = signal<Block<WalletDisplayBalancePoint[]>>(loading());
   readonly operations = signal<Block<Operation[]>>(loading());
 
   private readonly operationTypes = signal<OperationType[]>([]);
@@ -92,9 +108,28 @@ export class WalletDetailComponent {
 
   private subscriptions = new Subscription();
 
+  /** Code of the display currency (ADR-0012 М4) — the wallet balance and its history are in it. */
   readonly currencyCode = computed(() => {
     const wallet = this.wallet().data;
-    return wallet ? this.currencies().find((currency) => currency.id === wallet.currencyId)?.code : undefined;
+    return wallet ? this.codeOf(wallet.displayCurrencyId) : undefined;
+  });
+
+  /** All accounts, archived ones last (they stay in the balance and history, К8). */
+  readonly accounts = computed<Account[]>(() => {
+    const accounts = this.wallet().data?.accounts ?? [];
+    return [...accounts.filter((account) => !account.isArchived), ...accounts.filter((account) => account.isArchived)];
+  });
+
+  /** Accounts left out of the wallet balance for a missing rate (their currency codes). */
+  readonly excludedAccountCodes = computed(() => {
+    const wallet = this.wallet().data;
+    if (!wallet) {
+      return [];
+    }
+    return wallet.excludedAccountIds.map((id) => {
+      const account = wallet.accounts.find((candidate) => candidate.id === id);
+      return account ? (this.codeOf(account.currencyId) ?? 'счёт') : 'счёт';
+    });
   });
 
   readonly walletTypeName = computed(() => {
@@ -156,7 +191,7 @@ export class WalletDetailComponent {
     const from = isoDate(WALLET_DETAIL_WINDOW_DAYS);
     const to = isoDate();
     this.subscriptions.add(
-      this.balanceHistoryService.listHistory(walletId, from, to, { limit: PAGE_LIMIT }).subscribe({
+      this.balanceHistoryService.listDisplayHistory(walletId, from, to, { limit: PAGE_LIMIT }).subscribe({
         next: (page) => this.history.set({ status: 'success', data: page.data, error: null, partial: page.pagination.hasMore }),
         error: (error: unknown) =>
           this.history.set({ status: 'error', data: null, error: extractErrorMessage(error, 'Не удалось загрузить историю баланса.'), partial: false }),
@@ -182,6 +217,13 @@ export class WalletDetailComponent {
     }
   }
 
+  emitAccount(action: 'archive' | 'delete', account: Account): void {
+    const wallet = this.wallet().data;
+    if (wallet) {
+      this.accountAction.emit({ action, wallet, account });
+    }
+  }
+
   private newestFirst<T>(block: Block<T[]>): T[] {
     const rows = block.data ?? [];
     return (block.partial ? rows : [...rows].reverse()).slice(0, VISIBLE_ROWS);
@@ -189,8 +231,38 @@ export class WalletDetailComponent {
 
   // ---- Display helpers (no business rules) ----
 
+  private codeOf(currencyId: string): string | undefined {
+    return this.currencies().find((currency) => currency.id === currencyId)?.code;
+  }
+
+  /** Every amount carries its own currency: the wallet in the display currency, an account or an operation in theirs. */
   protected money(value: Money): string {
-    return formatMoney(value, this.currencyCode());
+    // Padding zeros of a converted sum ("0.00000") are dropped; formatMoney rounds it to the currency for display (М19).
+    return formatMoney({ ...value, amount: trimFractionZeros(value.amount) }, value.currencyCode ?? this.codeOf(value.currencyId));
+  }
+
+  protected formatDate(isoDate: string | null | undefined): string {
+    return formatDateText(isoDate);
+  }
+
+  protected accountCode(account: Account): string {
+    return this.codeOf(account.currencyId) ?? '';
+  }
+
+  protected isExcluded(account: Account): boolean {
+    return this.wallet().data?.excludedAccountIds.includes(account.id) ?? false;
+  }
+
+  /** Currency codes of the accounts a point of the history leaves out for a missing rate. */
+  protected excludedCodes(point: WalletDisplayBalancePoint): string {
+    const accounts = this.wallet().data?.accounts ?? [];
+    return point.excludedAccountIds
+      .map((id) => {
+        const account = accounts.find((candidate) => candidate.id === id);
+        return account ? (this.codeOf(account.currencyId) ?? '') : '';
+      })
+      .filter(Boolean)
+      .join(', ');
   }
 
   protected isNegative(value: Money): boolean {
@@ -226,6 +298,9 @@ export class WalletDetailComponent {
 
   protected operationMeta(operation: Operation): string {
     const parts = [operation.operationDate];
+    if (operation.parts.length > 1) {
+      parts.push(`списано со счетов: ${(operation.parts ?? []).map((part) => this.money({ ...part.amount, amount: part.amount.amount.replace(/^-/, '') })).join(', ')}`);
+    }
     if (operation.transferId) {
       parts.push('часть перевода');
     } else if (operation.isCorrection) {

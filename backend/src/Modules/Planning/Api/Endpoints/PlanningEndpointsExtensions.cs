@@ -1,6 +1,8 @@
 using System.Globalization;
+using LupexWallet.Operations.Application;
 using LupexWallet.Planning.Application;
 using LupexWallet.Planning.Domain;
+using LupexWallet.SharedKernel;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -115,8 +117,19 @@ public static class PlanningEndpointsExtensions
             [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] PlannedOccurrenceExecuteRequest? request,
             ISender sender, CancellationToken ct) => Handle(async () =>
         {
+            if (request?.Parts is { } parts && parts.Any(p => p is not { AccountId: not null, Amount: not null, CoveredAmount: not null }))
+            {
+                throw new PlanningRequestInvalidException("Обязательные поля части: accountId, amount, coveredAmount.");
+            }
+
             var result = await sender.Send(
-                new ExecutePlannedOccurrenceCommand(id, date, request?.WalletId, request?.Amount, request?.OperationDate), ct);
+                new ExecutePlannedOccurrenceCommand(id, date, request?.WalletId, request?.Amount, request?.OperationDate)
+                {
+                    Parts = request?.Parts?
+                        .Select(p => new OperationPartInput(new AccountId(p.AccountId!.Value), p.Amount!.Value, p.CoveredAmount!.Value))
+                        .ToList(),
+                },
+                ct);
             return Results.Created(
                 $"/api/v1/operations/{result.OperationId}",
                 new PlannedOccurrenceExecutionResultResponse(ToResponse(result.Occurrence), result.OperationId));

@@ -30,7 +30,8 @@ public sealed class CreateWalletCommandHandler(
     IWalletsUnitOfWork unitOfWork,
     PrimaryWalletPolicy primaryWalletPolicy,
     IWalletTypeLookup walletTypeLookup,
-    ICurrencyActivation currencyActivation) : IRequestHandler<CreateWalletCommand, WalletDto>
+    ICurrencyActivation currencyActivation,
+    WalletViewBuilder viewBuilder) : IRequestHandler<CreateWalletCommand, WalletDto>
 {
     public async Task<WalletDto> Handle(CreateWalletCommand request, CancellationToken cancellationToken)
     {
@@ -64,6 +65,6 @@ public sealed class CreateWalletCommandHandler(
         repository.Add(wallet);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return WalletDto.FromDomain(wallet);
+        return await viewBuilder.BuildAsync(wallet, cancellationToken);
     }
 }

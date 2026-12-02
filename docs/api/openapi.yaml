@@ -18,7 +18,9 @@ tags:
   - name: Auth
     description: Вход по единому паролю приложения (без регистрации/ролей).
   - name: Wallets
-    description: Управление кошельками, основной кошелек, текущий баланс.
+    description: >
+      Управление кошельками и их счетами (счёт — часть кошелька в одной валюте, ADR-0012 §1),
+      валюта отображения, основной кошелек, текущий баланс.
   - name: WalletTypes
     description: Расширяемый справочник типов кошельков.
   - name: OperationTypes
@@ -34,11 +36,17 @@ tags:
       Доходы, расходы, корректировки баланса дельтой и заявленный баланс на дату
       с рассчитываемой системой корректирующей суммой (ADR-0003, §6).
   - name: Transfers
-    description: Переводы между кошельками одной валюты.
+    description: >
+      Переводы между любыми счетами (своего или другого кошелька), между разными валютами —
+      с конвертацией (ADR-0012 §3, М2, М15).
   - name: BalanceHistory
-    description: Текущий и исторический баланс кошелька по слепкам.
+    description: >
+      Текущий и исторический баланс счёта по слепкам; баланс и история кошелька в валюте
+      отображения по курсу каждой даты (ADR-0012 М13).
   - name: ExchangeRates
-    description: Курсы валют от Frankfurter, ручное и автоматическое обновление.
+    description: >
+      Курсы валют от Frankfurter, ручное и автоматическое обновление, курс пары (в том числе
+      кросс-курс через основную валюту, ADR-0012 §5).
   - name: Reporting
     description: Общая сумма по всем кошелькам — текущая и историческая.
   - name: Audit
@@ -115,7 +123,9 @@ paths:
         Валюта задается кодом. Если код есть среди доступных валют, но валюта еще не активна,
         она становится активной в той же транзакции, что и создание кошелька; если уже активна —
         используется существующая. При отклонении создания кошелька активация откатывается
-        (ADR-0004, §7).
+        (ADR-0004, §7). Кошелёк создаётся с одним счётом в этой валюте (ADR-0012 §1); id счёта
+        равен id кошелька (ADR-0013 §2, как у перенесённого кошелька), валюта отображения —
+        валюта счёта.
       requestBody:
         required: true
         content:
@@ -152,8 +162,13 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [Wallets]
-      summary: Изменить атрибуты кошелька (UC-02, без валюты)
+      summary: Изменить атрибуты кошелька и валюту отображения (UC-02)
       operationId: updateWallet
+      description: >
+        Необязательный displayCurrencyId меняет валюту отображения кошелька — любую активную
+        валюту (ADR-0012 М4, М14); балансы счетов и операции не меняются. Пропущенный
+        displayCurrencyId оставляет валюту отображения прежней (совместимость со старым клиентом).
+        Неактивная валюта — 400.
       requestBody:
         required: true
         content:
@@ -238,9 +253,15 @@ paths:
       - $ref: "#/components/parameters/WalletIdParam"
     put:
       tags: [Wallets]
-      summary: Сменить валюту кошелька — только если нет истории (решено, Q15)
+      summary: Сменить валюту кошелька — только если нет истории (решено, Q15; устарело)
       operationId: changeWalletCurrency
+      deprecated: true
       description: >
+        Устарело с этапа 2 (ADR-0012 §1: смена валюты кошелька заменена добавлением счёта —
+        POST /wallets/{walletId}/accounts); удаляется в следующем minor. Работает только для
+        кошелька с одним счётом: меняет валюту этого счёта и валюту отображения кошелька.
+        Кошелёк с несколькими счетами — 409 (type https://lupexwallet/errors/wallet-has-several-accounts).
+
         История кошелька — только операции, включая мягко удаленные (ADR-0002, §2).
         Слепки баланса историей не считаются: при смене валюты они перестраиваются
         в новой валюте (старые удаляются, новые создаются от даты начала учета).
@@ -269,8 +290,101 @@ paths:
           description: >
             У кошелька уже есть операции (включая удаленные; корректирующие суммы
             заявленных балансов операциями не считаются). Деньги кошелька зарезервированы
-            в активном фонде — валюта кошелька должна совпадать с валютой фонда (ADR-0010, §4;
-            type https://lupexwallet/errors/wallet-has-reservations).
+            в активном фонде (ADR-0010, §4; type https://lupexwallet/errors/wallet-has-reservations).
+            В кошельке больше одного счёта (type https://lupexwallet/errors/wallet-has-several-accounts).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /wallets/{walletId}/accounts:
+    parameters:
+      - $ref: "#/components/parameters/WalletIdParam"
+    post:
+      tags: [Wallets]
+      summary: Добавить счёт в кошелёк (ADR-0012 §1, М1, М12)
+      operationId: addAccount
+      description: >
+        В кошельке не больше одного счёта на валюту (М1; архивный счёт тоже занимает валюту).
+        Валюта задаётся кодом, как у POST /wallets: доступная неактивная валюта становится
+        активной в той же транзакции (ADR-0004, §7). Дата начала учёта — своя у счёта (М12, К4):
+        по умолчанию сегодня. Счёт также создаётся автоматически — операцией (М9, вопрос 8) или
+        переводом (М15) в валюте, которой в кошельке нет; тогда дата начала учёта — дата
+        начала учёта кошелька, начальный баланс 0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccountCreateRequest" }
+      responses:
+        "201":
+          description: Счёт добавлен; Location — /wallets/{walletId} (у счёта нет отдельного GET).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "400":
+          description: Ошибка валидации либо валюта недоступна (не активна и не входит в доступные).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >
+            Счёт этой валюты в кошельке уже есть, в том числе архивный (type
+            https://lupexwallet/errors/account-currency-exists).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /wallets/{walletId}/accounts/{accountId}:
+    parameters:
+      - $ref: "#/components/parameters/WalletIdParam"
+      - $ref: "#/components/parameters/AccountIdParam"
+    delete:
+      tags: [Wallets]
+      summary: Удалить счёт без операций (ADR-0012 М16)
+      operationId: deleteAccount
+      description: >
+        Как у кошелька (ADR-0002 §2): история счёта — операции на нём и части списания с него
+        (включая мягко удалённые и ноги переводов); слепки и корректирующие суммы заявленных
+        балансов историей не считаются и удаляются вместе со счётом. Счёт с историей не
+        удаляется, а архивируется (POST …/archive).
+      responses:
+        "204": { description: Удалён вместе со слепками и корректирующими суммами }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >
+            У счёта есть операции — используйте /archive (type
+            https://lupexwallet/errors/account-has-history); это единственный или последний
+            неархивный счёт кошелька (type https://lupexwallet/errors/account-is-last); деньги
+            счёта зарезервированы в активном фонде (type https://lupexwallet/errors/account-has-reservations).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /wallets/{walletId}/accounts/{accountId}/archive:
+    parameters:
+      - $ref: "#/components/parameters/WalletIdParam"
+      - $ref: "#/components/parameters/AccountIdParam"
+    post:
+      tags: [Wallets]
+      summary: Архивировать счёт с операциями (ADR-0012 М16, К8)
+      operationId: archiveAccount
+      description: >
+        Архивный счёт скрыт из выбора для новых операций, переводов и резервов в клиенте, но
+        его баланс входит в баланс кошелька, общую сумму и историю (К8). Счёт без операций
+        можно и архивировать, но обычно его удаляют. Повторное архивирование — 200 без изменений.
+      responses:
+        "200":
+          description: Архивирован
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >
+            Деньги счёта зарезервированы в активном фонде — сначала снимите резерв (type
+            https://lupexwallet/errors/account-has-reservations, как у кошелька, ADR-0010 §4);
+            это последний неархивный счёт кошелька (type https://lupexwallet/errors/account-is-last).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -280,18 +394,29 @@ paths:
       - $ref: "#/components/parameters/WalletIdParam"
     get:
       tags: [BalanceHistory]
-      summary: Баланс кошелька на дату (UC-18, UC-20)
+      summary: Баланс счёта или кошелька на дату (UC-18, UC-20)
       operationId: getWalletBalance
       description: >
-        Без параметра date возвращает текущий баланс. Для даты раньше
-        accounting_start_date возвращает сумму 0 (решено, Q13). Мягко удаленные
+        Без параметра date возвращает текущий баланс. С accountId — баланс счёта в его валюте:
+        для даты раньше даты начала учёта счёта — 0 (решено, Q13). Мягко удаленные
         операции в расчете не учитываются (ADR-0002, §3). Корректирующие суммы заявленных
         балансов (ADR-0003, §6) в расчет входят: баланс на дату заявленного баланса равен
-        заявленному значению.
+        заявленному значению. Части списания с других счетов (ADR-0012 §2) входят в баланс
+        своего счёта.
+
+        Без accountId — баланс кошелька в валюте отображения (accountId = null): сумма
+        балансов счетов на дату, каждый пересчитан по курсу этой даты (последний известный
+        на ту дату, ADR-0012 М13); без date — по последним известным курсам, равен
+        currentBalance кошелька. Счёт без курса в сумму не входит и указан в excludedAccountIds.
+        Для перенесённого кошелька с одним счётом результат прежний.
       parameters:
         - name: date
           in: query
           schema: { type: string, format: date }
+        - name: accountId
+          in: query
+          description: Счёт кошелька; без него — баланс кошелька в валюте отображения.
+          schema: { type: string, format: uuid }
       responses:
         "200":
           description: OK
@@ -305,13 +430,19 @@ paths:
       - $ref: "#/components/parameters/WalletIdParam"
     get:
       tags: [BalanceHistory]
-      summary: История слепков баланса кошелька за период
+      summary: История слепков баланса счетов кошелька за период
       operationId: listWalletBalanceHistory
       description: >
-        Мягко удаленные операции в слепках не учитываются (ADR-0002, §3). Корректирующие
-        суммы заявленных балансов (ADR-0003, §6) в слепки входят: слепок на дату заявленного
-        баланса равен заявленному значению.
+        Слепки хранятся по счёту (ADR-0012 М13). С accountId — слепки одного счёта; без него —
+        слепки всех счетов кошелька (для перенесённого кошелька с одним счётом — прежний
+        результат), порядок — (дата, accountId). Мягко удаленные операции в слепках не
+        учитываются (ADR-0002, §3). Корректирующие суммы заявленных балансов (ADR-0003, §6)
+        в слепки входят: слепок на дату заявленного баланса равен заявленному значению.
+        График кошелька в валюте отображения — GET /wallets/{walletId}/display-balance-history.
       parameters:
+        - name: accountId
+          in: query
+          schema: { type: string, format: uuid }
         - name: from
           in: query
           required: true
@@ -328,6 +459,42 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BalanceSnapshotPage" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /wallets/{walletId}/display-balance-history:
+    parameters:
+      - $ref: "#/components/parameters/WalletIdParam"
+    get:
+      tags: [BalanceHistory]
+      summary: История баланса кошелька в валюте отображения — один график (ADR-0012 М13, К5)
+      operationId: listWalletDisplayBalanceHistory
+      description: >
+        Считается при запросе из слепков счетов (ничего не хранит): точка на дату = сумма
+        балансов счетов на эту дату, каждый пересчитан в валюту отображения кошелька по курсу
+        этой даты — исторический курс, при отсутствии точного — последний известный на ту
+        дату (как бюджеты, ADR-0010 В8); пара без прямого курса — кросс-курсом через основную
+        валюту (ADR-0012 §5). Счёт, для которого курса на дату нет (история курсов ещё не
+        загружена, ADR-0004 §9), в точку не входит и указан в excludedAccountIds. Счёт до своей
+        даты начала учёта даёт 0. Архивные счета входят (К8). Мягко удалённые операции не
+        учитываются. Порядок — по дате, курсорная пагинация как у balance-history.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - $ref: "#/components/parameters/CursorParam"
+        - $ref: "#/components/parameters/LimitParam"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WalletDisplayBalancePointPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ---------- Reference data ----------
@@ -587,11 +754,17 @@ paths:
         (дата операции, признак корректировки, createdAt) по убыванию; внутри одного дня
         корректирующая сумма (баланс на конец дня) идет перед остальными операциями этого
         дня (ADR-0003, §6, п.9). Курсорная пагинация учитывает этот порядок: без дублей и пропусков. Фильтр operationTypeId корректирующие суммы не включает —
-        у них нет типа операции. Фильтры walletId, dateFrom и dateTo применяются к ним как
+        у них нет типа операции. Фильтры walletId, accountId, dateFrom и dateTo применяются к ним как
         к обычным операциям.
       parameters:
         - name: walletId
           in: query
+          schema: { type: string, format: uuid }
+        - name: accountId
+          in: query
+          description: >
+            Операции, затрагивающие счёт: на этом счёте (accountId операции) или со
+            списанием с него (часть в parts[], ADR-0012 §2).
           schema: { type: string, format: uuid }
         - name: operationTypeId
           in: query
@@ -620,8 +793,24 @@ paths:
         Для перевода используйте POST /transfers, а не этот эндпоинт (раздел 4).
         Корректировка — только дельтой (adjustmentMode = Delta); новое значение баланса
         на дату задается через PUT /wallets/{walletId}/stated-balances/{date}.
-        Если на дату операции или позже у кошелька есть заявленный баланс, корректирующие
+        Если на дату операции или позже у счёта есть заявленный баланс, корректирующие
         суммы пересчитываются в той же транзакции (ADR-0003, §6, п.3).
+
+        Счёт (ADR-0012): операция записывается на счёт валюты currencyId (по умолчанию —
+        валюта единственного счёта кошелька). Нет такого счёта — он создаётся автоматически
+        (М9, вопрос 8, К1). Расход (поведение Expense), которому не хватает денег счёта C,
+        добирается с других счетов кошелька (§2): сначала счёт C в пределах положительного
+        баланса, затем другие неархивные счета по убыванию свободных средств (баланс − резервы
+        фондов, М10, К2) в пересчёте на C по текущему курсу, каждый в пределах своих свободных
+        средств; остаток уводит в минус счёт C (М6, вопрос 7). Части считаются по текущим
+        балансам (М11, К3). Клиент может прислать части явно (parts — поправленный курс, М7);
+        предложение частей — POST /operations/expense-split. Доход и корректировка — всегда
+        один счёт C. Счёт, дата начала учёта которого позже даты операции, в добирании не
+        участвует (выведено при реализации из Q13).
+
+        Архивный счёт (К10 «Б», ADR-0012 М18): если счёт валюты currencyId в архиве, операция
+        записывается на него и возвращает его из архива (аудит Wallet/AccountUnarchived).
+        Архивные счета в добирании не участвуют.
       requestBody:
         required: true
         content:
@@ -639,10 +828,49 @@ paths:
             новое значение баланса задается действием «Указать баланс на дату»
             (PUT /wallets/{walletId}/stated-balances/{date}); любое другое неизвестное или
             числовое значение adjustmentMode тоже отклоняется (принимаются только имена
-            членов перечисления).
+            членов перечисления). У кошелька несколько счетов, а currencyId не задан (type
+            https://lupexwallet/errors/currency-required). Части недопустимы (type
+            https://lupexwallet/errors/invalid-parts): не расход; счёт не из кошелька или это
+            счёт C; архивный счёт; дата операции раньше даты начала учёта счёта части; два раза
+            один счёт; сумма или курс не положительны; Σ coveredAmount больше amount. Добирание нужно, у счёта со свободными средствами нет курса к валюте
+            операции, а части не заданы (type https://lupexwallet/errors/rate-required).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /operations/expense-split:
+    post:
+      tags: [Operations]
+      summary: Предложить части списания расхода по счетам (ADR-0012 §2) — без записи
+      operationId: proposeExpenseSplit
+      description: >
+        Ничего не сохраняет. Считает части так же, как POST /operations без parts: счёт C
+        (валюта currencyId) в пределах положительного баланса, затем другие неархивные счета
+        кошелька по убыванию свободных средств (баланс − резервы фондов, К2) в пересчёте на C
+        по текущему курсу (М7 — клиент может поправить курс и прислать части в
+        POST/PATCH /operations), остаток — в минус счёта C. operationId — правка существующей
+        операции: её текущие части и эффект на счета не учитываются (как будто её нет).
+        Счёта C нет — первая часть с accountId = null (счёт будет создан, К1). Счета, для
+        валюты которых нет курса к C, в части не входят и перечислены в accountsWithoutRate
+        (их можно добавить в parts с ручным курсом). Если добирание нужно, а accountsWithoutRate
+        не пуст, POST /operations без parts отвечает 400 rate-required — даже когда счетов с
+        курсом хватило бы на весь расход (ADR-0013 §5): клиент присылает части явно (в том числе
+        принимая предложение как есть). operationDate (необязательно) — дата расхода: счета, учёт
+        которых начинается позже неё, не предлагаются; без даты даты начала учёта не проверяются.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExpenseSplitRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExpenseSplitProposal" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /operations/{operationId}:
@@ -667,9 +895,13 @@ paths:
       summary: Редактировать операцию (UC-13) — каскадный пересчет истории (Q4)
       operationId: updateOperation
       description: >
-        Если изменение влияет на баланс на дату заявленного баланса кошелька (в том числе
-        при переносе на другой кошелек — на оба), корректирующие суммы пересчитываются
-        в той же транзакции (ADR-0003, §6, п.3). Корректирующую сумму редактировать нельзя
+        Если изменение влияет на баланс на дату заявленного баланса счёта (в том числе
+        при переносе на другой кошелек или счёт — на все затронутые счета), корректирующие
+        суммы пересчитываются в той же транзакции (ADR-0003, §6, п.3). Изменение суммы, даты,
+        кошелька или валюты пересчитывает части списания (ADR-0012 §2) по текущим балансам,
+        если parts не переданы явно; правки других операций части не пересчитывают. Перенос
+        операции на архивный счёт (другой кошелёк или валюта) возвращает счёт из архива (К10);
+        операция, остающаяся на своём счёте, архив не снимает. Корректирующую сумму редактировать нельзя
         (§6, п.6) — 409; эта проверка выполняется раньше остальных.
       requestBody:
         required: true
@@ -687,8 +919,10 @@ paths:
             Ошибка валидации, либо adjustmentMode = Absolute: значение не поддерживается,
             новое значение баланса задается действием «Указать баланс на дату»
             (PUT /wallets/{walletId}/stated-balances/{date}); любое другое неизвестное или
-            числовое значение adjustmentMode тоже отклоняется. Порядок ответов: 404, затем 409
-            (корректирующая сумма, удалена, часть перевода, параллельное изменение), затем 400.
+            числовое значение adjustmentMode тоже отклоняется. Ошибки счёта и частей — как у
+            POST /operations (currency-required, invalid-parts, rate-required). Порядок ответов:
+            404, затем 409 (корректирующая сумма, удалена, часть перевода, параллельное
+            изменение), затем 400.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -774,9 +1008,15 @@ paths:
         schema: { type: string, format: date }
     put:
       tags: [Operations]
-      summary: Указать баланс кошелька на конец дня (UC-24, ADR-0003, §6)
+      summary: Указать баланс кошелька с одним счётом на конец дня (UC-24, ADR-0003, §6)
       operationId: setStatedBalance
       description: >
+        С этапа 2 заявленный баланс относится к счёту (ADR-0012 §1) —
+        PUT /wallets/{walletId}/accounts/{accountId}/stated-balances/{date}. Этот путь
+        сохранён для совместимости и работает, только если в кошельке один счёт (заявляется
+        баланс этого счёта); иначе 400 (type https://lupexwallet/errors/account-required).
+        Остальное поведение совпадает с путём счёта.
+
         Заявляет баланс X кошелька на конец дня из пути. Заявленный баланс — факт от
         пользователя, система его не меняет; расхождение с операциями записывается как
         корректирующая сумма на эту дату (§6, п.1–2): X минус баланс на конец дня без нее.
@@ -814,7 +1054,57 @@ paths:
         "400":
           description: >
             Дата вне диапазона [accountingStartDate .. сегодня] либо сумма невалидна
-            (не число). Отрицательная сумма допустима.
+            (не число). Отрицательная сумма допустима. В кошельке больше одного счёта
+            (type https://lupexwallet/errors/account-required).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Запись изменена параллельно — повторите запрос.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /wallets/{walletId}/accounts/{accountId}/stated-balances/{date}:
+    parameters:
+      - $ref: "#/components/parameters/WalletIdParam"
+      - $ref: "#/components/parameters/AccountIdParam"
+      - name: date
+        in: path
+        required: true
+        description: >
+          Дата, на конец дня которой заявляется баланс счёта. Допустимый диапазон — от даты
+          начала учёта счёта (accountingStartDate счёта, К4) до сегодняшней даты включительно.
+        schema: { type: string, format: date }
+    put:
+      tags: [Operations]
+      summary: Указать баланс счёта на конец дня (UC-24, ADR-0003, §6; ADR-0012 §1)
+      operationId: setAccountStatedBalance
+      description: >
+        Как PUT /wallets/{walletId}/stated-balances/{date}, но для счёта: сумма — в валюте
+        счёта, корректирующая сумма — операция на этом счёте (accountId), уникальна по
+        (счёт, дата). В баланс счёта на конец дня входят операции на счёте и части списания
+        с него (ADR-0012 §2). Архивный счёт заявление не запрещает (как архивный кошелёк).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StatedBalanceRequest" }
+      responses:
+        "201":
+          description: Баланс на эту дату заявлен впервые; создана корректирующая сумма.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Operation" }
+        "200":
+          description: Баланс на эту дату уже был заявлен; прежнее значение заменено.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Operation" }
+        "400":
+          description: Дата вне диапазона [accountingStartDate счёта .. сегодня] либо сумма невалидна.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -841,6 +1131,10 @@ paths:
           in: query
           schema: { type: string, format: uuid }
           description: Кошелек как источник ИЛИ получатель.
+        - name: accountId
+          in: query
+          schema: { type: string, format: uuid }
+          description: Счёт как источник ИЛИ получатель.
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
       responses:
@@ -852,8 +1146,25 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [Transfers]
-      summary: Создать перевод между кошельками одной валюты (UC-16)
+      summary: Создать перевод между счетами, в том числе с конвертацией (UC-16, ADR-0012 §3)
       operationId: createTransfer
+      description: >
+        Списание amount со счёта-источника (в его валюте) и зачисление targetAmount на
+        счёт-получатель (в его валюте) — атомарно двумя операциями-ногами. Счета — любые
+        разные, своего кошелька или другого. Одна валюта — targetAmount = amount (Q10,
+        комиссии нет); разные — по умолчанию по текущему курсу (кросс-курс через основную
+        валюту, ADR-0012 §5), клиент может прислать свою сумму зачисления (М2); rate =
+        targetAmount / amount. Добирания с других счетов у перевода нет: источник может
+        уйти в минус, как раньше.
+
+        Получатель задаётся targetAccountId либо парой targetWalletId + targetCurrencyId:
+        если у кошелька-получателя нет счёта этой валюты, он создаётся во время перевода
+        (М15, К7; дата начала учёта — дата кошелька, начальный баланс 0). targetCurrencyId
+        по умолчанию — валюта счёта-источника. Источник — sourceAccountId; старая форма
+        sourceWalletId/targetWalletId без счетов принимается, если у каждого из двух
+        кошельков ровно один счёт (совместимость со старым клиентом). Архивный счёт-источник
+        или счёт-получатель (заданный явно или найденный по валюте) возвращается из архива
+        (К10 «Б», ADR-0012 М18). Удаление и восстановление перевода архив счёта не меняют.
       requestBody:
         required: true
         content:
@@ -865,9 +1176,20 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Transfer" }
-        "400": { $ref: "#/components/responses/BadRequest" }
+        "400":
+          description: >
+            Ошибка валидации; не задан источник или получатель; старая форма без счетов для
+            кошелька с несколькими счетами (type https://lupexwallet/errors/account-required);
+            одна валюта и targetAmount ≠ amount; разные валюты, курса пары нет и targetAmount
+            не задан (type https://lupexwallet/errors/rate-required); targetAmount ≤ 0.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Валюты кошельков не совпадают (раздел 4) либо кошельки совпадают.
+          description: >
+            Источник и получатель — один и тот же счёт. Перевод между разными валютами больше
+            не отклоняется (ADR-0012 М2 отменяет Q9).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -896,8 +1218,9 @@ paths:
       description: >
         Мягкое удаление (ADR-0002, §3) перевода и обеих его операций с любой датой:
         запись остается в БД и в списках с isDeleted = true, исключается из расчетов
-        (баланс кошельков, слепки, общая сумма), запускается каскадный пересчет истории
-        обоих кошельков. Восстановление — POST /transfers/{transferId}/restore.
+        (баланс счетов, слепки, общая сумма), запускается каскадный пересчет истории
+        обоих счетов. Счёт получателя, созданный переводом (К7), остаётся. Восстановление —
+        POST /transfers/{transferId}/restore.
       responses:
         "204": { description: Удален }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -950,6 +1273,46 @@ paths:
               schema: { $ref: "#/components/schemas/LatestExchangeRates" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /exchange-rates/rate:
+    get:
+      tags: [ExchangeRates]
+      summary: Последний известный курс пары валют (ADR-0012 §3, §5)
+      operationId: getExchangeRate
+      description: >
+        Читает только БД (ADR-0004, §8). Курсы хранятся к основной валюте; пары без прямого
+        курса считаются кросс-курсом через неё: rate(from→P) / rate(to→P), ratesAsOfDate —
+        более ранняя из двух дат (isCross = true). Одна валюта — rate = 1, дата — сегодня.
+        Используется клиентом для подстановки суммы зачисления перевода (М2) и курса части
+        списания (М7).
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExchangeRatePair" }
+        "400":
+          description: Не задан from или to (type https://lupexwallet/errors/exchange-rate-validation-error).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: >
+            Курса пары нет — валюта не поддерживается источником или курсы ещё не загружены
+            (type https://lupexwallet/errors/exchange-rate-not-found).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
   /exchange-rates/refresh:
     post:
       tags: [ExchangeRates]
@@ -990,9 +1353,12 @@ paths:
         (actualAmount, reservedAmount, freeAmount). У исторической суммы резервов нет.
         Курсы берутся только из БД, к Frankfurter запрос не обращается (ADR-0004, §8).
         Для даты используется курс на эту дату или ближайший более ранний; ratesAsOfDate —
-        фактически примененная дата. Если подходящего курса нет (в том числе пока история
-        курсов не дозагружена), кошелек исключается из суммы с указанием причины в
-        excludedWallets.
+        фактически примененная дата. Суммируются счета кошельков «в общей сумме» (включая
+        архивные счета, К8), каждый по курсу своей валюты к основной (кросс-курс, ADR-0012 §5).
+        Если подходящего курса нет (в том числе пока история курсов не дозагружена), счёт
+        исключается из суммы с указанием причины в excludedAccounts; кошелёк, все счета
+        которого исключены, дополнительно указан в excludedWallets (совместимость). Основная
+        валюта — валюта отображения основного кошелька (ADR-0012 §4, вопрос 10).
       parameters:
         - name: date
           in: query
@@ -1020,10 +1386,13 @@ paths:
       summary: Свободные средства по кошелькам и сводка (#12, ADR-0010 §7)
       operationId: getFreeFunds
       description: >
-        По каждому кошельку — фактический баланс, зарезервировано (аллокации активных фондов),
-        свободно = баланс − резерв (может быть отрицательным) и дефицит обеспечения резерва.
-        Сводка — по кошелькам «в общей сумме» в валюте основного кошелька по последним известным
-        курсам; кошелёк без курса исключается из сводки с причиной (excludedWallets).
+        По каждому счёту — фактический баланс, зарезервировано (аллокации активных фондов на
+        счёте), свободно = баланс − резерв (может быть отрицательным) и дефицит обеспечения
+        резерва, в валюте счёта; по кошельку — те же суммы в валюте отображения кошелька
+        (ADR-0012 §4). Сводка — по счетам кошельков «в общей сумме» в валюте отображения
+        основного кошелька по последним известным курсам; счёт без курса исключается из
+        сводки с причиной (excludedAccounts; кошелёк без единого учтённого счёта — ещё и в
+        excludedWallets).
       responses:
         "200":
           description: OK
@@ -1094,7 +1463,11 @@ paths:
       summary: Прогноз денежного потока (#10, ADR-0010 §7)
       operationId: getCashFlowForecast
       description: >
-        Read model, считается при запросе. Старт — фактические балансы кошельков «в общей сумме»;
+        Read model, считается при запросе. Старт — фактические балансы счетов кошельков «в общей
+        сумме» (ADR-0012, архивные счета включены), пересчитанные по последним известным курсам;
+        форма ответа прежняя (без excludedAccounts): счёт без курса не входит в старт — если
+        остальные счета кошелька учтены, он указан позицией в missingRates (по одной на счёт),
+        если не учтён ни один счёт кошелька — кошелёк в excludedWallets;
         движения — ожидаемые наступления плановых операций и неоплаченные платежи графиков
         кредитов; просроченные — на сегодня. Валюта расчёта — валюта основного кошелька,
         последние известные курсы; будущее изменение курсов не моделируется (см. assumptions).
@@ -1169,8 +1542,9 @@ paths:
       operationId: createPlannedTransaction
       description: >
         Тип операции — активный, с поведением Income или Expense (плановые переводы в объем
-        не входят); направление плана берется из типа. Валюта — активная. Кошелек необязателен,
-        если указан — в валюте плана. До исполнения план не меняет ни баланс, ни историю баланса.
+        не входят); направление плана берется из типа. Валюта — активная. Кошелек необязателен
+        и может быть любым: ограничение «кошелёк в валюте плана» снято (ADR-0012 «Последствия»,
+        этап 2) — исполнение создаёт операцию в валюте плана на счёте этой валюты. До исполнения план не меняет ни баланс, ни историю баланса.
       requestBody:
         required: true
         content:
@@ -1430,8 +1804,10 @@ paths:
         В одной транзакции создается обычная операция дохода/расхода (как POST /operations:
         баланс, история баланса, корректирующие суммы, аудит) и связывается с наступлением.
         По умолчанию: кошелек плана, сумма — остаток ожидаемой, дата операции — фактическая
-        дата наступления. Кошелек — в валюте плана; дата — в [accountingStartDate кошелька ..
-        сегодня]. Сумма меньше остатка — частичное исполнение: остаток по-прежнему ожидается;
+        дата наступления. Операция создаётся в валюте плана на счёте этой валюты в кошельке
+        (нет счёта — создаётся, К1); расход добирается с других счетов по правилам
+        POST /operations (ADR-0012 §2), необязательные parts — явные части. Ограничения «кошелёк
+        в валюте плана» больше нет. Дата — в [accountingStartDate счёта .. сегодня]. Сумма меньше остатка — частичное исполнение: остаток по-прежнему ожидается;
         больше остатка допустима, наступление считается исполненным. Описание плана в операцию
         не переносится (у операции нет описания). Параллельные команды по одному плану
         выполняются по очереди (блокировка строки плана).
@@ -1448,7 +1824,8 @@ paths:
               schema: { $ref: "#/components/schemas/PlannedOccurrenceExecutionResult" }
         "400":
           description: >
-            Нет кошелька ни в плане, ни в запросе; кошелек не найден или в другой валюте; дата
+            Нет кошелька ни в плане, ни в запросе; кошелек не найден; части недопустимы или нужен
+            курс (operation-validation-error: invalid-parts, rate-required); дата
             операции вне допустимого диапазона (в том числе будущая фактическая дата по умолчанию);
             сумма не положительна; тип операции деактивирован.
           content:
@@ -1458,7 +1835,7 @@ paths:
         "409":
           description: >
             План завершен; наступление пропущено или уже исполнено полностью; кошелек плана
-            сброшен параллельно (удален или сменил валюту, пока исполнение ждало блокировки) —
+            сброшен параллельно (удален, пока исполнение ждало блокировки) —
             повторите запрос. Ошибка создания операции — с type Operations (operation-conflict;
             400 — operation-validation-error), api-design.md, «Ошибки вложенных команд».
           content:
@@ -1707,7 +2084,9 @@ paths:
       summary: Зафиксировать платёж по кредиту расходом из кошелька (ADR-0010, В4)
       description: >
         В одной транзакции создаёт операцию расхода и связывает её с кредитом. Учтённые платежи
-        закрывают самые ранние неоплаченные пункты графика.
+        закрывают самые ранние неоплаченные пункты графика. Расход — в валюте кредита на счёте
+        этой валюты в кошельке; нет счёта — создаётся, недостающее добирается с других счетов
+        по правилам POST /operations (ADR-0012 М17, К9); необязательные parts — явные части.
       operationId: recordLoanPayment
       requestBody:
         required: true
@@ -1730,7 +2109,8 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: >
-            Кредит отменён; остаток равен нулю; сумма больше остатка; валюта кошелька ≠ валюте кредита.
+            Кредит отменён; остаток равен нулю; сумма больше остатка (ограничение «валюта кошелька
+            = валюте кредита» снято, К9).
             Ошибка снятия связанного резерва — type fund-conflict (например, фонд изменен
             параллельно — повторите запрос); ошибка создания операции — type Operations
             (operation-conflict; 400 — operation-validation-error). См. api-design.md,
@@ -2126,11 +2506,14 @@ paths:
       - $ref: "#/components/parameters/FundIdParam"
     post:
       tags: [Funds]
-      summary: Зарезервировать деньги кошелька в фонде (создать или увеличить аллокацию)
+      summary: Зарезервировать деньги счёта в фонде (создать или увеличить аллокацию)
       operationId: reserveFund
       description: >
-        Баланс кошелька не меняется. Сумма не больше свободных средств кошелька =
-        текущий баланс − резервы всех активных фондов по этому кошельку (ADR-0010, В7).
+        Баланс счёта не меняется. Резерв — со счёта любой валюты (ADR-0012 М3, ADR-0010 §4):
+        сумма в валюте счёта, хранится в ней; в валюту фонда пересчитывается по текущему
+        курсу при чтении (вопрос 9). Сумма не больше свободных средств счёта = текущий баланс
+        счёта − резервы всех активных фондов на этом счёте (ADR-0010, В7). Старая форма
+        { walletId, amount } принимается, если у кошелька один счёт.
       requestBody:
         required: true
         content:
@@ -2143,7 +2526,10 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Fund" }
         "400":
-          description: Сумма не указана или не больше нуля; кошелек не найден; валюта кошелька не совпадает с валютой фонда.
+          description: >
+            Сумма не указана или не больше нуля; счёт или кошелек не найден; старая форма без
+            accountId для кошелька с несколькими счетами (type account-required). Ограничения
+            «валюта кошелька = валюте фонда» больше нет (ADR-0012 М3).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -2151,8 +2537,8 @@ paths:
         "409":
           description: >
             Недостаточно свободных средств (type
-            https://lupexwallet/errors/fund-insufficient-free-funds, в detail — доступная сумма);
-            кошелек архивный; фонд закрыт; параллельное изменение.
+            https://lupexwallet/errors/fund-insufficient-free-funds, в detail — доступная сумма
+            в валюте счёта); кошелек или счёт архивный; фонд закрыт; параллельное изменение.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -2162,8 +2548,11 @@ paths:
       - $ref: "#/components/parameters/FundIdParam"
     post:
       tags: [Funds]
-      summary: Снять резерв фонда с кошелька (уменьшить аллокацию)
+      summary: Снять резерв фонда со счёта (уменьшить аллокацию)
       operationId: releaseFund
+      description: >
+        Сумма — в валюте счёта. Старая форма { walletId, amount } принимается, если у кошелька
+        один счёт.
       requestBody:
         required: true
         content:
@@ -2176,13 +2565,15 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Fund" }
         "400":
-          description: Сумма не указана или не больше нуля.
+          description: >
+            Сумма не указана или не больше нуля; счёт или кошелёк не найден; старая форма без
+            accountId для кошелька с несколькими счетами (type account-required).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Сумма больше резерва фонда по этому кошельку; фонд закрыт; параллельное изменение.
+          description: Сумма больше резерва фонда на этом счёте; фонд закрыт; параллельное изменение.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -2195,11 +2586,15 @@ paths:
       summary: Зафиксировать расход в счёт фонда (частичное или полное погашение долга) (ADR-0010, В4, В13)
       description: >
         В одной транзакции создаёт обычную операцию расхода (через Operations — баланс, история,
-        аудит как у POST /operations), связывает её с фондом и снимает резерв этого фонда по
-        кошельку расхода на сумму расхода, но не больше резерва (ADR-0010, В9): общая сумма
-        меняется один раз. Мягкое удаление операции исключает расход из spent и возвращает
-        снятый резерв в пределах свободных средств кошелька; восстановление снова учитывает
-        расход и снимает резерв. Бывшее POST /debts/{id}/repayments.
+        аудит, счёт и добирание с других счетов как у POST /operations, ADR-0012 §2), связывает
+        её с фондом и снимает резерв этого фонда на каждом счёте, затронутом операцией (счёт C
+        и счета частей), на сумму части в валюте счёта, но не больше аллокации (ADR-0010, В9):
+        общая сумма меняется один раз. Валюта расхода — currencyId (по умолчанию валюта фонда).
+        В валюту фонда сумма пересчитывается по ручному курсу manualRate, иначе по текущему
+        (ADR-0012 М8, вопрос 11: при смене курса остаток и «Достигнут» могут измениться);
+        проверка «не больше остатка до цели» — в пересчёте. Мягкое удаление операции исключает
+        расход из spent и возвращает снятый резерв в пределах свободных средств счёта;
+        восстановление снова учитывает расход и снимает резерв. Бывшее POST /debts/{id}/repayments.
       operationId: recordFundSpending
       requestBody:
         required: true
@@ -2214,17 +2609,18 @@ paths:
               schema: { $ref: "#/components/schemas/Fund" }
         "400":
           description: >
-            Нет обязательного поля; сумма ≤ 0; кошелёк или тип операции не найден; тип операции
-            деактивирован или не «Расход»; дата вне [дата начала учёта кошелька .. сегодня]
-            (type fund-validation-error).
+            Нет обязательного поля; сумма ≤ 0; manualRate ≤ 0; кошелёк или тип операции не найден;
+            тип операции деактивирован или не «Расход»; дата вне [дата начала учёта счёта .. сегодня]
+            (type fund-validation-error); нет курса валюты расхода к валюте фонда и не задан
+            manualRate (type rate-required).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: >
-            Фонд закрыт; остаток до цели равен нулю; сумма больше остатка до цели (в detail —
-            остаток); валюта кошелька ≠ валюте фонда; параллельное изменение фонда (type
+            Фонд закрыт; остаток до цели равен нулю; сумма в пересчёте больше остатка до цели
+            (в detail — остаток); параллельное изменение фонда (type
             fund-conflict). Ошибка создания операции — type Operations (operation-conflict;
             400 — operation-validation-error). См. api-design.md, «Ошибки вложенных команд».
           content:
@@ -2234,10 +2630,12 @@ paths:
   /funds/wallet-reservations:
     get:
       tags: [Funds]
-      summary: Резервы по всем кошелькам — баланс, зарезервировано, свободно, дефицит
+      summary: Резервы по всем кошелькам и их счетам — баланс, зарезервировано, свободно, дефицит
       operationId: listWalletReservations
       description: >
-        Все кошельки, включая архивные (у архивного резерв всегда 0). Без пагинации:
+        Все кошельки, включая архивные (у архивного резерв всегда 0). Суммы кошелька — в
+        валюте отображения по текущему курсу (счёт без курса не входит, ratesAsOfDate,
+        excludedAccountIds); по счетам — accounts[] в валюте счёта. Без пагинации:
         список кошельков небольшой и нужен целиком (как GET /currencies/available).
       responses:
         "200":
@@ -2267,6 +2665,11 @@ components:
   parameters:
     WalletIdParam:
       name: walletId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AccountIdParam:
+      name: accountId
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -2355,19 +2758,61 @@ components:
     # ---- Wallets ----
     Wallet:
       type: object
+      description: >
+        Кошелёк — набор счетов в разных валютах (ADR-0012 §1). Баланс кошелька — сумма балансов
+        счетов (включая архивные, К8) в валюте отображения по последним известным курсам
+        (кросс-курс, §5); счёт без курса в сумму не входит и указан в excludedAccountIds.
       required:
-        [id, name, walletTypeId, currencyId, initialBalance, accountingStartDate,
-         currentBalance, includeInTotal, isPrimary, isArchived, displayOrder,
-         createdAt, updatedAt]
+        [id, name, walletTypeId, currencyId, displayCurrencyId, initialBalance, accountingStartDate,
+         currentBalance, balanceRatesAsOfDate, excludedAccountIds, accounts, includeInTotal,
+         isPrimary, isArchived, displayOrder, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid, readOnly: true }
         name: { type: string, maxLength: 200 }
         walletTypeId: { type: string, format: uuid }
         purposeDescription: { type: [string, "null"] }
-        currencyId: { type: string, format: uuid }
-        initialBalance: { $ref: "#/components/schemas/Money" }
-        accountingStartDate: { type: string, format: date }
-        currentBalance: { $ref: "#/components/schemas/Money", readOnly: true }
+        currencyId:
+          type: string
+          format: uuid
+          deprecated: true
+          description: Устарело (этап 2) — равно displayCurrencyId; удаляется в следующем minor.
+        displayCurrencyId:
+          type: string
+          format: uuid
+          description: >
+            Валюта отображения — любая активная валюта (ADR-0012 М4, М14); меняется через
+            PATCH /wallets/{walletId}. У перенесённого кошелька — его прежняя валюта.
+        initialBalance:
+          $ref: "#/components/schemas/Money"
+          deprecated: true
+          description: >
+            Устарело (этап 2) — начальный баланс счёта в валюте отображения, если такой счёт
+            есть, иначе 0 в валюте отображения; начальные балансы — в accounts[].
+        accountingStartDate:
+          type: string
+          format: date
+          description: >
+            Дата начала учёта кошелька; её получают счёт, созданный вместе с кошельком, и счета,
+            созданные автоматически (К4). У каждого счёта — своя дата (accounts[].accountingStartDate).
+        currentBalance:
+          $ref: "#/components/schemas/Money"
+          readOnly: true
+          description: Баланс кошелька в валюте отображения (сумма счетов по последним известным курсам).
+        balanceRatesAsOfDate:
+          type: [string, "null"]
+          format: date
+          readOnly: true
+          description: Самая ранняя дата применённых курсов; null, если пересчёт не понадобился.
+        excludedAccountIds:
+          type: array
+          readOnly: true
+          description: Счета, не вошедшие в currentBalance из-за отсутствия курса к валюте отображения.
+          items: { type: string, format: uuid }
+        accounts:
+          type: array
+          readOnly: true
+          description: Все счета кошелька, включая архивные, в порядке создания.
+          items: { $ref: "#/components/schemas/Account" }
         includeInTotal: { type: boolean }
         isPrimary: { type: boolean, readOnly: true, description: "Меняется только через POST /wallets/{id}/set-primary" }
         isArchived: { type: boolean, readOnly: true }
@@ -2376,6 +2821,51 @@ components:
         icon: { type: [string, "null"] }
         createdAt: { type: string, format: date-time, readOnly: true }
         updatedAt: { type: string, format: date-time, readOnly: true }
+    Account:
+      type: object
+      description: >
+        Счёт — часть кошелька в одной валюте (ADR-0012 §1, М1): не больше одного счёта на валюту
+        в кошельке. Операции, слепки и заявленные балансы относятся к счёту. У счёта
+        перенесённого кошелька и у первого счёта нового кошелька id равен id кошелька (ADR-0013 §2).
+      required: [id, walletId, currencyId, initialBalance, currentBalance, accountingStartDate, hasHistory, isArchived, createdAt]
+      properties:
+        id: { type: string, format: uuid, readOnly: true }
+        walletId: { type: string, format: uuid, readOnly: true }
+        currencyId: { type: string, format: uuid }
+        initialBalance: { $ref: "#/components/schemas/Money" }
+        currentBalance: { $ref: "#/components/schemas/Money", readOnly: true }
+        accountingStartDate:
+          type: string
+          format: date
+          description: Своя дата начала учёта счёта (ADR-0012 М12, К4).
+        hasHistory:
+          type: boolean
+          readOnly: true
+          description: >
+            У счёта есть операции или части списания с него (включая удалённые) — счёт нельзя
+            удалить, только архивировать (М16, К8).
+        isArchived:
+          type: boolean
+          readOnly: true
+          description: >
+            Архивный счёт скрыт из выбора для новых операций, переводов и резервов в клиенте;
+            баланс и история учитываются (К8), в добирании не участвует. Новая операция или
+            перевод в его валюте возвращают его из архива автоматически (К10 «Б», ADR-0012 М18).
+        createdAt: { type: string, format: date-time, readOnly: true }
+    AccountCreateRequest:
+      type: object
+      required: [currencyCode, initialBalanceAmount]
+      properties:
+        currencyCode:
+          type: string
+          maxLength: 16
+          example: "USD"
+          description: Код активной или доступной валюты (как у WalletCreateRequest).
+        initialBalanceAmount: { type: string, format: decimal }
+        accountingStartDate:
+          type: [string, "null"]
+          format: date
+          description: По умолчанию — сегодня (К4).
     WalletCreateRequest:
       type: object
       required: [name, walletTypeId, currencyCode, initialBalanceAmount, accountingStartDate]
@@ -2389,7 +2879,9 @@ components:
           example: "USD"
           description: >
             Код активной или доступной валюты; доступная неактивная валюта становится
-            активной при создании кошелька (ADR-0004, §7).
+            активной при создании кошелька (ADR-0004, §7). Кошелёк создаётся с одним счётом
+            в этой валюте (начальный баланс и дата начала учёта — из запроса); валюта
+            отображения — эта же валюта (ADR-0012 §1).
         initialBalanceAmount: { type: string, format: decimal }
         accountingStartDate: { type: string, format: date }
         includeInTotal: { type: boolean, default: true }
@@ -2409,8 +2901,15 @@ components:
         displayOrder: { type: integer }
         color: { type: [string, "null"] }
         icon: { type: [string, "null"] }
+        displayCurrencyId:
+          type: [string, "null"]
+          format: uuid
+          description: >
+            Новая валюта отображения — любая активная валюта (ADR-0012 М14, К6); пропущено или
+            null — без изменений.
     WalletChangeCurrencyRequest:
       type: object
+      deprecated: true
       required: [currencyId]
       properties:
         currencyId: { type: string, format: uuid }
@@ -2516,10 +3015,23 @@ components:
         amount: «Неизвестные траты» (amount меньше нуля) или «Неизвестные доходы»
         (amount больше нуля). Корректирующая сумма не подлежит мягкому удалению
         (isDeleted всегда false), не редактируется и не восстанавливается (409).
-      required: [id, walletId, operationTypeId, amount, operationDate, isCorrection, statedBalance, isDeleted, deletedAt, createdAt, updatedAt]
+      required: [id, walletId, accountId, operationTypeId, amount, parts, operationDate, isCorrection, statedBalance, isDeleted, deletedAt, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid, readOnly: true }
         walletId: { type: string, format: uuid }
+        accountId:
+          type: string
+          format: uuid
+          description: >
+            Счёт валюты операции (счёт C, ADR-0012 §2); amount.currencyId — его валюта.
+        parts:
+          type: array
+          readOnly: true
+          description: >
+            Части списания расхода по счетам (ADR-0012 §2). Пусто, если операция затрагивает
+            только счёт accountId. Иначе первая часть — счёт C (его эффект, rate = 1), далее
+            счета, с которых добрано, в порядке списания; Σ|coveredAmount| = amount.
+          items: { $ref: "#/components/schemas/OperationPart" }
         operationTypeId:
           type: [string, "null"]
           format: uuid
@@ -2567,6 +3079,35 @@ components:
           description: Момент мягкого удаления; null, если операция не удалена. Для ног перевода совпадает с deletedAt перевода.
         createdAt: { type: string, format: date-time, readOnly: true }
         updatedAt: { type: string, format: date-time, readOnly: true }
+    OperationPart:
+      type: object
+      required: [accountId, amount, coveredAmount, rate, isManualRate]
+      properties:
+        accountId: { type: string, format: uuid }
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Списано со счёта, в валюте счёта, со знаком (отрицательное для расхода).
+        coveredAmount:
+          $ref: "#/components/schemas/Money"
+          description: Покрыто этой частью, в валюте операции (без знака).
+        rate:
+          type: string
+          format: decimal
+          description: "|amount| / coveredAmount — единиц валюты счёта за 1 единицу валюты операции."
+        isManualRate:
+          type: boolean
+          description: Курс задан пользователем (ADR-0012 М7), а не подставлен текущий.
+    OperationPartRequest:
+      type: object
+      description: >
+        Явная часть списания с другого счёта (не со счёта C — его часть = amount − Σ coveredAmount,
+        может уйти в минус). Курс = amount / coveredAmount; isManualRate = true, если он
+        отличается от текущего курса.
+      required: [accountId, amount, coveredAmount]
+      properties:
+        accountId: { type: string, format: uuid }
+        amount: { type: string, format: decimal, description: "Списать со счёта, в валюте счёта, > 0." }
+        coveredAmount: { type: string, format: decimal, description: "Покрыть в валюте операции, > 0." }
     OperationCreateRequest:
       type: object
       required: [walletId, operationTypeId, amount, operationDate]
@@ -2575,6 +3116,18 @@ components:
         operationTypeId: { type: string, format: uuid }
         amount: { type: string, format: decimal }
         operationDate: { type: string, format: date }
+        currencyId:
+          type: [string, "null"]
+          format: uuid
+          description: >
+            Валюта операции (активная). Обязательна, если в кошельке больше одного счёта; иначе
+            по умолчанию — валюта единственного счёта. Нет счёта этой валюты — создаётся (К1).
+        parts:
+          type: [array, "null"]
+          description: >
+            Только для расхода: явные части с других счетов (ADR-0012 М7). null — сервер
+            считает части сам; пустой массив — без добирания (весь расход со счёта C).
+          items: { $ref: "#/components/schemas/OperationPartRequest" }
         adjustmentMode:
           type: string
           enum: [Delta]
@@ -2597,6 +3150,19 @@ components:
         operationTypeId: { type: string, format: uuid }
         amount: { type: string, format: decimal }
         operationDate: { type: string, format: date }
+        currencyId:
+          type: [string, "null"]
+          format: uuid
+          description: >
+            Новая валюта операции — операция переходит на счёт этой валюты (нет — создаётся, К1).
+            Пропущено — валюта прежняя; при переносе на кошелёк с несколькими счетами без
+            счёта прежней валюты счёт создаётся (К1).
+        parts:
+          type: [array, "null"]
+          description: >
+            Как в OperationCreateRequest. Пропущено при изменении суммы, даты, кошелька или
+            валюты — части пересчитываются сервером; иначе остаются прежними.
+          items: { $ref: "#/components/schemas/OperationPartRequest" }
         adjustmentMode:
           type: string
           enum: [Delta]
@@ -2612,9 +3178,62 @@ components:
           type: string
           format: decimal
           description: >
-            Заявленный баланс кошелька на конец дня из пути запроса (ADR-0003, §6, п.1, п.4)
-            в валюте кошелька. Отрицательное значение допустимо.
+            Заявленный баланс счёта на конец дня из пути запроса (ADR-0003, §6, п.1, п.4)
+            в валюте счёта. Отрицательное значение допустимо.
           example: "350.00"
+    ExpenseSplitRequest:
+      type: object
+      required: [walletId, currencyId, amount]
+      properties:
+        walletId: { type: string, format: uuid }
+        currencyId: { type: string, format: uuid }
+        amount: { type: string, format: decimal, description: "Сумма расхода в валюте currencyId, > 0." }
+        operationId:
+          type: [string, "null"]
+          format: uuid
+          description: Правка существующей операции — её текущий эффект на счета не учитывается.
+        operationDate:
+          type: [string, "null"]
+          format: date
+          description: >-
+            Дата расхода (необязательно). Если задана, счета, дата начала учёта которых позже неё, не предлагаются
+            (POST /operations отклонил бы их как invalid-parts). Без даты даты начала учёта не проверяются.
+    ExpenseSplitProposalPart:
+      type: object
+      required: [accountId, currencyId, amount, coveredAmount, rate, free]
+      properties:
+        accountId:
+          type: [string, "null"]
+          format: uuid
+          description: null только у первой части, если счёта валюты операции ещё нет (будет создан, К1).
+        currencyId: { type: string, format: uuid }
+        amount: { $ref: "#/components/schemas/Money", description: "Списать, в валюте счёта, со знаком." }
+        coveredAmount: { $ref: "#/components/schemas/Money", description: "Покрыть, в валюте операции." }
+        rate: { type: string, format: decimal, description: "Текущий курс: единиц валюты счёта за 1 единицу валюты операции." }
+        free:
+          $ref: "#/components/schemas/Money"
+          description: Свободные средства счёта до операции (баланс − резервы фондов, К2), в валюте счёта.
+    ExpenseSplitProposal:
+      type: object
+      required: [walletId, amount, parts, uncoveredAmount, accountsWithoutRate, ratesAsOfDate]
+      properties:
+        walletId: { type: string, format: uuid }
+        amount: { $ref: "#/components/schemas/Money" }
+        parts:
+          type: array
+          description: Первая — счёт C (может уйти в минус), далее счета в порядке добирания.
+          items: { $ref: "#/components/schemas/ExpenseSplitProposalPart" }
+        uncoveredAmount:
+          $ref: "#/components/schemas/Money"
+          description: Сколько не покрыто деньгами счетов — на столько счёт C уйдёт в минус (М6), ≥ 0.
+        accountsWithoutRate:
+          type: array
+          description: Счета со свободными средствами, для валюты которых нет курса к валюте операции.
+          items: { type: string, format: uuid }
+        ratesAsOfDate:
+          type: [string, "null"]
+          format: date
+          description: Самая ранняя дата применённых курсов; null, если пересчёт не понадобился.
     OperationPage:
       type: object
       required: [data, pagination]
@@ -2625,14 +3244,25 @@ components:
     # ---- Transfers ----
     Transfer:
       type: object
-      required: [id, sourceWalletId, targetWalletId, sourceOperationId, targetOperationId, amount, transferDate, isDeleted, deletedAt, createdAt]
+      required: [id, sourceWalletId, targetWalletId, sourceAccountId, targetAccountId, sourceOperationId, targetOperationId, amount, targetAmount, rate, transferDate, isDeleted, deletedAt, createdAt]
       properties:
         id: { type: string, format: uuid, readOnly: true }
         sourceWalletId: { type: string, format: uuid }
         targetWalletId: { type: string, format: uuid }
+        sourceAccountId: { type: string, format: uuid }
+        targetAccountId: { type: string, format: uuid }
         sourceOperationId: { type: string, format: uuid, readOnly: true }
         targetOperationId: { type: string, format: uuid, readOnly: true }
-        amount: { $ref: "#/components/schemas/Money" }
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Сумма списания в валюте счёта-источника.
+        targetAmount:
+          $ref: "#/components/schemas/Money"
+          description: Сумма зачисления в валюте счёта-получателя (ADR-0012 §3); при одной валюте = amount.
+        rate:
+          type: string
+          format: decimal
+          description: targetAmount / amount; 1 при одной валюте.
         transferDate: { type: string, format: date }
         isDeleted:
           type: boolean
@@ -2646,11 +3276,40 @@ components:
         createdAt: { type: string, format: date-time, readOnly: true }
     TransferCreateRequest:
       type: object
-      required: [sourceWalletId, targetWalletId, amount, transferDate]
+      description: >
+        Источник — sourceAccountId (или устаревший sourceWalletId для кошелька с одним счётом).
+        Получатель — targetAccountId, либо targetWalletId + необязательный targetCurrencyId
+        (нет счёта этой валюты — создаётся, К7), либо устаревший targetWalletId для кошелька
+        с одним счётом. targetAccountId и targetWalletId вместе — targetWalletId должен быть
+        кошельком счёта, иначе 400.
+      required: [amount, transferDate]
       properties:
-        sourceWalletId: { type: string, format: uuid }
-        targetWalletId: { type: string, format: uuid }
-        amount: { type: string, format: decimal }
+        sourceAccountId: { type: [string, "null"], format: uuid }
+        targetAccountId: { type: [string, "null"], format: uuid }
+        sourceWalletId:
+          type: [string, "null"]
+          format: uuid
+          deprecated: true
+          description: Устарело — только для кошелька с одним счётом; используйте sourceAccountId.
+        targetWalletId:
+          type: [string, "null"]
+          format: uuid
+          description: >
+            Кошелёк-получатель без указания счёта: счёт выбирается по targetCurrencyId (по
+            умолчанию — валюта источника) и создаётся, если его нет (М15, К7). Без
+            targetCurrencyId для кошелька с одним счётом другой валюты — этот счёт
+            (совместимость со старым клиентом).
+        targetCurrencyId:
+          type: [string, "null"]
+          format: uuid
+          description: Валюта зачисления при задании получателя кошельком; активная валюта.
+        amount: { type: string, format: decimal, description: "Сумма списания в валюте источника, > 0." }
+        targetAmount:
+          type: [string, "null"]
+          format: decimal
+          description: >
+            Сумма зачисления в валюте получателя (М2). null — по текущему курсу; при одной
+            валюте, если задана, должна быть равна amount.
         transferDate: { type: string, format: date }
     TransferPage:
       type: object
@@ -2662,16 +3321,53 @@ components:
     # ---- Balance history ----
     BalanceSnapshot:
       type: object
-      required: [walletId, date, balance]
+      required: [walletId, accountId, date, balance]
       properties:
         walletId: { type: string, format: uuid }
+        accountId:
+          type: [string, "null"]
+          format: uuid
+          description: Счёт слепка; null — баланс кошелька в валюте отображения (GET …/balance без accountId).
         date: { type: string, format: date }
         balance: { $ref: "#/components/schemas/Money" }
+        ratesAsOfDate:
+          type: [string, "null"]
+          format: date
+          description: Только у баланса кошелька — самая ранняя дата применённых курсов; null, если пересчёт не понадобился.
+        excludedAccountIds:
+          type: array
+          description: Только у баланса кошелька — счета без курса, не вошедшие в balance.
+          items: { type: string, format: uuid }
     BalanceSnapshotPage:
       type: object
       required: [data, pagination]
       properties:
         data: { type: array, items: { $ref: "#/components/schemas/BalanceSnapshot" } }
+        pagination: { $ref: "#/components/schemas/CursorPageMeta" }
+
+    WalletDisplayBalancePoint:
+      type: object
+      required: [date, balance, ratesAsOfDate, excludedAccountIds]
+      properties:
+        date: { type: string, format: date }
+        balance:
+          $ref: "#/components/schemas/Money"
+          description: Сумма балансов счетов на конец дня в валюте отображения кошелька по курсу этой даты (М13, К5).
+        ratesAsOfDate:
+          type: [string, "null"]
+          format: date
+          description: Самая ранняя дата применённых исторических курсов (≤ date); null, если пересчёт не понадобился.
+        excludedAccountIds:
+          type: array
+          description: Счета без курса на эту дату — в balance не вошли.
+          items: { type: string, format: uuid }
+    WalletDisplayBalancePointPage:
+      type: object
+      required: [walletId, displayCurrencyId, data, pagination]
+      properties:
+        walletId: { type: string, format: uuid }
+        displayCurrencyId: { type: string, format: uuid }
+        data: { type: array, items: { $ref: "#/components/schemas/WalletDisplayBalancePoint" } }
         pagination: { $ref: "#/components/schemas/CursorPageMeta" }
 
     # ---- Exchange rates ----
@@ -2682,6 +3378,16 @@ components:
         fromCurrencyId: { type: string, format: uuid }
         toCurrencyId: { type: string, format: uuid }
         rate: { type: string, format: decimal }
+    ExchangeRatePair:
+      type: object
+      required: [fromCurrencyId, toCurrencyId, rate, ratesAsOfDate, source, isCross]
+      properties:
+        fromCurrencyId: { type: string, format: uuid }
+        toCurrencyId: { type: string, format: uuid }
+        rate: { type: string, format: decimal, description: "Единиц валюты to за 1 единицу валюты from." }
+        ratesAsOfDate: { type: string, format: date, description: "Дата получения курса; для кросс-курса — более ранняя из двух." }
+        source: { type: string, example: Frankfurter }
+        isCross: { type: boolean, description: "Посчитан через основную валюту (ADR-0012 §5)." }
     LatestExchangeRates:
       type: object
       required: [lastSuccessfulUpdate, rates]
@@ -2697,7 +3403,7 @@ components:
     # ---- Reporting ----
     TotalAmount:
       type: object
-      required: [amount, actualAmount, reservedAmount, freeAmount, ratesAsOfDate, excludedWallets]
+      required: [amount, actualAmount, reservedAmount, freeAmount, ratesAsOfDate, excludedWallets, excludedAccounts]
       properties:
         date:
           type: [string, "null"]
@@ -2732,14 +3438,27 @@ components:
             Кошельки, исключенные из amount из-за отсутствия курса для их валюты
             (валюта не поддерживается источником курсов, либо история курсов еще не загружена —
             ADR-0004, §9): исключение из суммы с явной пометкой является основным путем, не
-            запасным; не 409, не курс 1:1.
+            запасным; не 409, не курс 1:1. С этапа 2 — кошельки, ни один счёт которых не вошёл
+            в сумму; подробности — excludedAccounts.
           items: { $ref: "#/components/schemas/ExcludedWallet" }
+        excludedAccounts:
+          type: array
+          description: Счета, исключённые из amount из-за отсутствия курса их валюты (ADR-0012).
+          items: { $ref: "#/components/schemas/ExcludedAccount" }
     ExcludedWallet:
       type: object
       required: [walletId, reason]
       properties:
         walletId: { type: string, format: uuid }
         reason: { type: string, description: "Человекочитаемая причина исключения кошелька из суммы; для отсутствующего курса содержит код валюты (и дату для исторической суммы)." }
+    ExcludedAccount:
+      type: object
+      required: [walletId, accountId, currencyId, reason]
+      properties:
+        walletId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        currencyId: { type: string, format: uuid }
+        reason: { type: string, description: "Человекочитаемая причина; содержит код валюты (и дату для исторической суммы)." }
     AppliedRate:
       type: object
       required: [fromCurrencyId, toCurrencyId, rate, rateDate, source]
@@ -2760,21 +3479,42 @@ components:
       oneOf:
         - $ref: "#/components/schemas/Money"
         - type: "null"
+    AccountFreeFunds:
+      type: object
+      required: [accountId, currencyId, isArchived, balance, reserved, free, deficit]
+      properties:
+        accountId: { type: string, format: uuid }
+        currencyId: { type: string, format: uuid }
+        isArchived: { type: boolean }
+        balance: { $ref: "#/components/schemas/Money" }
+        reserved: { $ref: "#/components/schemas/Money" }
+        free: { $ref: "#/components/schemas/Money", description: "balance − reserved, может быть отрицательным." }
+        deficit: { $ref: "#/components/schemas/Money", description: "reserved − balance, если > 0, не больше reserved." }
     WalletFreeFunds:
       type: object
-      required: [walletId, currencyId, includeInTotal, isPrimary, balance, reserved, free, deficit]
+      description: >
+        Суммы кошелька — в валюте отображения по последним известным курсам (счета без курса
+        не входят, excludedAccountIds); по счетам — accounts[] в валюте счёта.
+      required: [walletId, currencyId, displayCurrencyId, includeInTotal, isPrimary, balance, reserved, free, deficit, accounts, excludedAccountIds]
       properties:
         walletId: { type: string, format: uuid }
-        currencyId: { type: string, format: uuid }
+        currencyId:
+          type: string
+          format: uuid
+          deprecated: true
+          description: Устарело — равно displayCurrencyId.
+        displayCurrencyId: { type: string, format: uuid }
         includeInTotal: { type: boolean }
         isPrimary: { type: boolean }
         balance: { $ref: "#/components/schemas/Money" }
         reserved: { $ref: "#/components/schemas/Money" }
         free: { $ref: "#/components/schemas/Money", description: "balance − reserved, может быть отрицательным." }
-        deficit: { $ref: "#/components/schemas/Money", description: "Дефицит обеспечения резерва = reserved − balance, если > 0, не больше reserved." }
+        deficit: { $ref: "#/components/schemas/Money", description: "Сумма дефицитов счетов в валюте отображения." }
+        accounts: { type: array, items: { $ref: "#/components/schemas/AccountFreeFunds" } }
+        excludedAccountIds: { type: array, items: { type: string, format: uuid } }
     FreeFunds:
       type: object
-      required: [actualAmount, reservedAmount, freeAmount, deficitAmount, ratesAsOfDate, rateSource, rates, excludedWallets, wallets]
+      required: [actualAmount, reservedAmount, freeAmount, deficitAmount, ratesAsOfDate, rateSource, rates, excludedWallets, excludedAccounts, wallets]
       properties:
         actualAmount: { $ref: "#/components/schemas/Money" }
         reservedAmount: { $ref: "#/components/schemas/Money" }
@@ -2784,9 +3524,10 @@ components:
         rateSource: { type: string, example: Frankfurter }
         rates: { type: array, items: { $ref: "#/components/schemas/AppliedRate" } }
         excludedWallets: { type: array, items: { $ref: "#/components/schemas/ExcludedWallet" } }
+        excludedAccounts: { type: array, items: { $ref: "#/components/schemas/ExcludedAccount" } }
         wallets:
           type: array
-          description: Все кошельки (сначала основной), суммы в валюте кошелька.
+          description: Все кошельки (сначала основной), суммы в валюте отображения кошелька.
           items: { $ref: "#/components/schemas/WalletFreeFunds" }
     UpcomingPayment:
       type: object
@@ -3047,6 +3788,10 @@ components:
         walletId: { type: [string, "null"], format: uuid, description: "По умолчанию — кошелек плана." }
         amount: { type: [string, "null"], format: decimal, description: "По умолчанию — остаток ожидаемой суммы." }
         operationDate: { type: [string, "null"], format: date, description: "По умолчанию — фактическая дата наступления." }
+        parts:
+          type: [array, "null"]
+          description: Только для расхода — явные части с других счетов, как в OperationCreateRequest.
+          items: { $ref: "#/components/schemas/OperationPartRequest" }
     PlannedOccurrenceExecutionResult:
       type: object
       required: [occurrence, operationId]
@@ -3083,7 +3828,8 @@ components:
       type: object
       description: >
         Связь кредита с операцией расхода. Сумма, дата и кошелёк берутся из операции в
-        её текущем виде. isCounted = операция не удалена, остаётся расходом и в валюте кредита.
+        её текущем виде. isCounted = операция не удалена, остаётся расходом и в валюте кредита
+        (валюта операции, а не кошелька — ADR-0012).
       required: [id, operationId, walletId, amount, paymentDate, isCounted, isOperationDeleted, createdAt]
       properties:
         id: { type: string, format: uuid }
@@ -3098,10 +3844,14 @@ components:
       type: object
       required: [walletId, operationTypeId, amount, paymentDate]
       properties:
-        walletId: { type: string, format: uuid, description: Кошелёк в валюте кредита }
+        walletId: { type: string, format: uuid, description: "Любой кошелёк: расход в валюте кредита на его счёте этой валюты (К9)." }
         operationTypeId: { type: string, format: uuid, description: Активный тип операции с поведением Expense }
-        amount: { type: string, format: decimal, description: "> 0 и не больше остатка" }
+        amount: { type: string, format: decimal, description: "> 0 и не больше остатка, в валюте кредита" }
         paymentDate: { type: string, format: date }
+        parts:
+          type: [array, "null"]
+          description: Явные части с других счетов, как в OperationCreateRequest.
+          items: { $ref: "#/components/schemas/OperationPartRequest" }
     LoanScheduleItem:
       type: object
       required: [dueDate, amount, paidAmount, outstandingAmount, status]
@@ -3320,11 +4070,15 @@ components:
       type: object
       description: >
         Фонд — накопление и/или долг (ADR-0010 §4, В13). Учтённые расходы (spent) — расходы
-        фонда, операция которых не удалена, остаётся расходом и в валюте фонда.
+        фонда, операция которых не удалена и остаётся расходом (валюта операции может отличаться
+        от валюты фонда — ADR-0012 М8). Резервы и расходы в других валютах пересчитываются в
+        валюту фонда при чтении: аллокации — по текущему курсу, расходы — по ручному курсу
+        расхода, иначе по текущему (вопросы 9, 11); суммы без курса в reserved/spent не входят,
+        их валюты — в missingRateCurrencyIds.
       required:
         [id, name, currencyId, targetAmount, reserved, spent, progress, remaining, toReserve, deficit,
          isReached, creditorName, startDate, linkedLoanId, status, hasAllocationHistory, hasSpendings,
-         allocations, spendings, createdAt, updatedAt, closedAt]
+         allocations, spendings, ratesAsOfDate, missingRateCurrencyIds, createdAt, updatedAt, closedAt]
       properties:
         id: { type: string, format: uuid, readOnly: true }
         name: { type: string, maxLength: 200 }
@@ -3332,10 +4086,10 @@ components:
         targetAmount: { $ref: "#/components/schemas/Money" }
         reserved:
           $ref: "#/components/schemas/Money"
-          description: Сумма аллокаций фонда.
+          description: Сумма аллокаций фонда в валюте фонда (convertedAmount аллокаций).
         spent:
           $ref: "#/components/schemas/Money"
-          description: Сумма учтённых расходов фонда.
+          description: Сумма учтённых расходов фонда в валюте фонда (convertedAmount расходов).
         progress:
           type: string
           format: decimal
@@ -3378,42 +4132,77 @@ components:
           type: array
           description: Все расходы фонда (и учтённые, и нет) по дате расхода, затем по времени записи.
           items: { $ref: "#/components/schemas/FundSpending" }
+        ratesAsOfDate:
+          type: [string, "null"]
+          format: date
+          description: Самая ранняя дата применённых текущих курсов; null, если пересчёт не понадобился.
+        missingRateCurrencyIds:
+          type: array
+          description: Валюты аллокаций и расходов без курса к валюте фонда — эти суммы не вошли в итоги.
+          items: { type: string, format: uuid }
         createdAt: { type: string, format: date-time, readOnly: true }
         updatedAt: { type: string, format: date-time, readOnly: true }
         closedAt: { type: [string, "null"], format: date-time, readOnly: true }
     FundAllocation:
       type: object
-      required: [walletId, amount, deficit]
+      required: [walletId, accountId, amount, convertedAmount, deficit]
       properties:
         walletId: { type: string, format: uuid }
-        amount: { $ref: "#/components/schemas/Money" }
+        accountId: { type: string, format: uuid }
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Резерв в валюте счёта (ADR-0012 М3, вопрос 9).
+        convertedAmount:
+          $ref: "#/components/schemas/NullableMoney"
+          description: Резерв в валюте фонда по текущему курсу; null — курса нет.
         deficit:
           $ref: "#/components/schemas/Money"
           description: >
-            Дефицит обеспечения кошелька (его резервы всех фондов − баланс, не больше резервов),
-            ограниченный суммой этой аллокации.
+            Дефицит обеспечения счёта (его резервы всех фондов − баланс, не больше резервов),
+            ограниченный суммой этой аллокации, в валюте счёта.
     FundSpending:
       type: object
       description: >
-        Связь фонда с операцией расхода (бывшее погашение долга). Кошелёк, сумма и дата берутся из
-        операции в её текущем виде. amount.currencyId — валюта операции (если операцию перенесли на кошелёк
-        другой валюты, сумма показывается в её валюте, а не в валюте фонда; если операции нет — валюта фонда).
-        isCounted = операция не удалена, остаётся расходом и в валюте фонда.
-      required: [operationId, walletId, amount, spendingDate, isCounted]
+        Связь фонда с операцией расхода (бывшее погашение долга). Кошелёк, счёт, сумма и дата
+        берутся из операции в её текущем виде. amount.currencyId — валюта операции; в валюте фонда —
+        convertedAmount по ручному курсу manualRate, иначе по текущему (ADR-0012 М8).
+        isCounted = операция не удалена и остаётся расходом (валюта больше не обязана совпадать
+        с валютой фонда).
+      required: [operationId, walletId, accountId, amount, manualRate, convertedAmount, spendingDate, isCounted]
       properties:
         operationId: { type: string, format: uuid }
         walletId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid, description: "Счёт C операции." }
         amount: { $ref: "#/components/schemas/Money" }
+        manualRate:
+          type: [string, "null"]
+          format: decimal
+          description: Ручной курс — единиц валюты фонда за 1 единицу валюты операции; null — текущий курс.
+        convertedAmount:
+          $ref: "#/components/schemas/NullableMoney"
+          description: Сумма в валюте фонда; null — курса нет и manualRate не задан.
         spendingDate: { type: string, format: date }
         isCounted: { type: boolean }
     FundSpendingCreateRequest:
       type: object
       required: [walletId, operationTypeId, amount, spendingDate]
       properties:
-        walletId: { type: string, format: uuid, description: Кошелёк в валюте фонда }
+        walletId: { type: string, format: uuid, description: "Любой кошелёк (ADR-0012 М8)." }
         operationTypeId: { type: string, format: uuid, description: Активный тип операции с поведением Expense }
-        amount: { type: string, format: decimal, description: "> 0 и не больше остатка до цели (remaining)" }
+        amount: { type: string, format: decimal, description: "> 0, в валюте currencyId; в пересчёте не больше остатка до цели (remaining)" }
         spendingDate: { type: string, format: date }
+        currencyId:
+          type: [string, "null"]
+          format: uuid
+          description: Валюта расхода; по умолчанию — валюта фонда. Счёта этой валюты нет — создаётся (К1).
+        manualRate:
+          type: [string, "null"]
+          format: decimal
+          description: Ручной курс (> 0) — единиц валюты фонда за 1 единицу валюты расхода; null — текущий курс.
+        parts:
+          type: [array, "null"]
+          description: Явные части с других счетов, как в OperationCreateRequest.
+          items: { $ref: "#/components/schemas/OperationPartRequest" }
     FundCreateRequest:
       type: object
       required: [name, targetAmount, currencyId]
@@ -3437,22 +4226,48 @@ components:
         linkedLoanId: { type: [string, "null"], format: uuid }
     FundAllocationRequest:
       type: object
-      required: [walletId, amount]
+      required: [amount]
+      description: Нужен accountId либо (устаревшее) walletId кошелька с одним счётом.
       properties:
-        walletId: { type: string, format: uuid }
-        amount: { type: string, format: decimal, description: "Больше нуля, в валюте фонда" }
+        accountId: { type: [string, "null"], format: uuid, description: "Счёт любой валюты (ADR-0012 М3)." }
+        walletId:
+          type: [string, "null"]
+          format: uuid
+          deprecated: true
+          description: Устарело — только для кошелька с одним счётом.
+        amount: { type: string, format: decimal, description: "Больше нуля, в валюте счёта" }
     FundPage:
       type: object
       required: [data, pagination]
       properties:
         data: { type: array, items: { $ref: "#/components/schemas/Fund" } }
         pagination: { $ref: "#/components/schemas/CursorPageMeta" }
+    AccountReservation:
+      type: object
+      required: [accountId, currencyId, isArchived, balance, reserved, free, deficit]
+      properties:
+        accountId: { type: string, format: uuid }
+        currencyId: { type: string, format: uuid }
+        isArchived: { type: boolean }
+        balance: { $ref: "#/components/schemas/Money" }
+        reserved: { $ref: "#/components/schemas/Money", description: "Аллокации активных фондов на счёте, в валюте счёта." }
+        free: { $ref: "#/components/schemas/Money", description: "balance − reserved; это предел нового резерва и добирания (К2)." }
+        deficit: { $ref: "#/components/schemas/Money", description: "reserved − balance, если > 0, не больше reserved." }
     WalletReservation:
       type: object
-      required: [walletId, currencyId, balance, reserved, free, deficit]
+      description: >
+        Суммы кошелька — в валюте отображения по текущему курсу (счета без курса не входят);
+        по счетам — accounts[] в валюте счёта.
+      required: [walletId, currencyId, balance, reserved, free, deficit, accounts, ratesAsOfDate, excludedAccountIds]
       properties:
         walletId: { type: string, format: uuid }
-        currencyId: { type: string, format: uuid }
+        accounts: { type: array, items: { $ref: "#/components/schemas/AccountReservation" } }
+        ratesAsOfDate: { type: [string, "null"], format: date }
+        excludedAccountIds: { type: array, items: { type: string, format: uuid } }
+        currencyId:
+          type: string
+          format: uuid
+          description: Валюта отображения кошелька (сумм balance/reserved/free/deficit).
         balance: { $ref: "#/components/schemas/Money" }
         reserved:
           $ref: "#/components/schemas/Money"

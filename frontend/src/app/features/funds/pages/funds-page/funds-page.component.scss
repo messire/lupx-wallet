@@ -55,9 +55,17 @@
   gap: var(--lw-space-1);
 }
 
-.fund-card__creditor {
+.fund-card__creditor,
+.fund-card__rates {
   margin: 0;
   font-size: var(--lw-type-small);
+}
+
+/* Accounts of a multi-currency wallet under its row in «Резервы по кошелькам» (ADR-0012 §1). */
+.account-row .account-row__name {
+  padding-left: var(--lw-space-4);
+  color: var(--lw-text-secondary);
+  font-weight: 400;
 }
 
 .fund-card__title {

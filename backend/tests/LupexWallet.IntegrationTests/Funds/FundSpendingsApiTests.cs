@@ -164,8 +164,14 @@ public sealed class FundSpendingsApiTests(ApiTestFixture fixture) : IntegrationT
         reservedAfterEdit.Should().Be(150m, "editing the operation does not move the reserve by itself");
     }
 
+    /// <summary>
+    /// Stage 2 (ADR-0012 М8): the spending follows its operation. Moved without currencyId to a wallet with one account,
+    /// the operation takes that account's currency (ADR-0013 §10 compatibility, as before stage 2) and still counts,
+    /// converted at the current rate — without a rate it adds nothing. Moved back to the fund currency explicitly (an
+    /// account of it is created in that wallet, К1; no spill — it goes negative), it counts in full again.
+    /// </summary>
     [Fact]
-    public async Task Spending_MovedToWalletOfAnotherCurrency_IsNotCounted_AndShownInTheOperationsCurrency()
+    public async Task Spending_MovedToAnotherWalletAndCurrency_StaysCounted_AndIsShownInTheOperationsCurrency()
     {
         var (wallet, expenseTypeId) = await ArrangeAsync(balance: 1000m);
         var otherCurrency = await Client.CreateCurrencyAsync("ZSQ", "Другая");
@@ -186,10 +192,27 @@ public sealed class FundSpendingsApiTests(ApiTestFixture fixture) : IntegrationT
 
         var moved = await Client.GetFundAsync(fund.Id);
         var spending = moved.Spendings.Single();
-        spending.IsCounted.Should().BeFalse("the operation is no longer in the fund currency");
+        spending.IsCounted.Should().BeTrue("ADR-0012 М8: an expense in another currency still counts towards the fund");
         spending.WalletId.Should().Be(otherWallet.Id);
         spending.Amount.CurrencyId.Should().Be(otherCurrency.Id, "the amount is labelled with the operation's currency, not the fund's");
-        moved.Spent.Value().Should().Be(0m);
+        spending.ConvertedAmount.Should().BeNull("there is no rate between the two test currencies");
+        moved.Spent.Value().Should().Be(0m, "without a rate the spending adds nothing to spent");
+
+        (await Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
+        {
+            WalletId = otherWallet.Id,
+            OperationTypeId = expenseTypeId,
+            Amount = 120m,
+            OperationDate = FundsTestHelpers.Today,
+            CurrencyId = wallet.CurrencyId,
+            Parts = Array.Empty<object>(), // no spill: the other account has no rate to the fund currency (М6, М7)
+            AdjustmentMode = (string?)null,
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var back = await Client.GetFundAsync(fund.Id);
+        back.Spendings.Single().Amount.CurrencyId.Should().Be(wallet.CurrencyId);
+        back.Spendings.Single().WalletId.Should().Be(otherWallet.Id);
+        back.Spent.Value().Should().Be(120m);
     }
 
     [Fact]
@@ -205,15 +228,19 @@ public sealed class FundSpendingsApiTests(ApiTestFixture fixture) : IntegrationT
     }
 
     [Fact]
-    public async Task Spending_Validation_CurrencyMismatchAndClosedAre409_NonExpenseTypeAndMissingFieldsAre400_UnknownFundIs404()
+    public async Task Spending_Validation_ClosedIs409_NonExpenseTypeMissingFieldsAndNoRateAre400_UnknownFundIs404()
     {
         var (wallet, expenseTypeId) = await ArrangeAsync();
         var otherCurrency = await Client.CreateCurrencyAsync("ZSP", "Другая");
-        var otherWallet = await Client.CreateWalletAsync(initialBalanceAmount: 100m, currencyId: otherCurrency.Id, name: "Другой");
         var incomeTypeId = await Client.CreateOperationTypeIdAsync("Income", "Доход");
         var fund = await Client.CreateFundAsync(wallet.CurrencyId, 100m);
 
-        (await Client.SpendAsync(fund.Id, otherWallet.Id, expenseTypeId, 10m)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var noRate = await Client.PostAsJsonAsync($"/api/v1/funds/{fund.Id}/spendings", new
+        {
+            WalletId = wallet.Id, OperationTypeId = expenseTypeId, Amount = "10", CurrencyId = otherCurrency.Id, SpendingDate = FundsTestHelpers.Today,
+        });
+        noRate.StatusCode.Should().Be(HttpStatusCode.BadRequest, "ADR-0012 М8: no current rate and no manual rate");
+        (await noRate.Content.ReadAsStringAsync()).Should().Contain("rate-required");
         (await Client.SpendAsync(fund.Id, wallet.Id, incomeTypeId, 10m)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await Client.SpendAsync(fund.Id, wallet.Id, expenseTypeId, 0m)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await Client.SpendAsync(fund.Id, wallet.Id, expenseTypeId, 10m, FundsTestHelpers.Today.AddDays(1))).StatusCode.Should().Be(HttpStatusCode.BadRequest);

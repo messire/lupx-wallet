@@ -42,5 +42,5 @@ public interface ITransferRepository
 
     /// <summary>Page ordered newest first: (TransferDate, CreatedAt) descending.</summary>
     Task<TransferPageResult> ListAsync(
-        WalletId? walletId, TransferCursor? afterCursor, int limit, CancellationToken cancellationToken);
+        WalletId? walletId, AccountId? accountId, TransferCursor? afterCursor, int limit, CancellationToken cancellationToken);
 }

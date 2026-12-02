@@ -6,27 +6,51 @@ using Xunit;
 namespace LupexWallet.UnitTests.Operations;
 
 /// <summary>
-/// Агрегат Operation (ddd-model.md, §2.4, §5): создание Income/Expense/Adjustment,
-/// защита операций — частей перевода, неизменяемость валюты при редактировании.
+/// Агрегат Operation (ddd-model.md, §2.4, §5): создание Income/Expense/Adjustment, защита операций — частей
+/// перевода, правка с переносом на другой кошелёк/счёт и сменой валюты (ADR-0012 §2), части списания расхода
+/// (ADR-0013 §5) и счета в событиях.
 /// </summary>
 public sealed class OperationTests
 {
     private static readonly CurrencyId Currency = new(Guid.NewGuid());
+    private static readonly CurrencyId Usd = new(Guid.NewGuid());
     private static Money Money(decimal amount) => new(amount, Currency);
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
-    private static Operation CreateIncome(decimal amount = 100m, DateOnly? date = null) => Operation.Create(
-        OperationId.New(), WalletId.New(), OperationTypeId.New(), OperationEffectKind.Income,
-        Money(amount), date ?? DateOnly.FromDateTime(DateTime.UtcNow), adjustmentMode: null, appliedDelta: Money(amount));
+    private static Operation Create(
+        OperationEffectKind kind, Money amount, Money appliedDelta, AdjustmentMode? mode = null,
+        IReadOnlyList<SpillPartSpec>? parts = null, AccountId? accountId = null, DateOnly? date = null) => Operation.Create(
+        OperationId.New(), WalletId.New(), accountId ?? AccountId.New(), OperationTypeId.New(), kind, amount,
+        date ?? Today, mode, appliedDelta, parts);
+
+    private static Operation CreateIncome(decimal amount = 100m, DateOnly? date = null) =>
+        Create(OperationEffectKind.Income, Money(amount), Money(amount), date: date);
+
+    private static void Update(
+        Operation operation, Money amount, Money appliedDelta, DateOnly? date = null, WalletId? walletId = null,
+        AccountId? accountId = null, OperationEffectKind kind = OperationEffectKind.Income, IReadOnlyList<SpillPartSpec>? parts = null) =>
+        operation.Update(
+            walletId ?? operation.WalletId, accountId ?? operation.AccountId, operation.OperationTypeId ?? OperationTypeId.New(), kind,
+            amount, date ?? operation.OperationDate, adjustmentMode: null, appliedDelta, parts);
+
+    private static (Transfer Transfer, Operation Source, Operation Target) CreateTransfer() =>
+        Transfer.Create(
+            TransferId.New(), WalletId.New(), AccountId.New(), WalletId.New(), AccountId.New(), OperationTypeId.New(),
+            Money(10m), Money(10m), Today);
 
     [Fact]
     public void Create_Income_WithPositiveAmount_Succeeds()
     {
-        var operation = CreateIncome(100m);
+        var accountId = AccountId.New();
+        var operation = Create(OperationEffectKind.Income, Money(100m), Money(100m), accountId: accountId);
 
         operation.Amount.Amount.Should().Be(100m);
         operation.AppliedDelta.Amount.Should().Be(100m);
+        operation.AccountId.Should().Be(accountId);
+        operation.SpillParts.Should().BeEmpty();
         operation.AdjustmentMode.Should().BeNull();
         operation.TransferId.Should().BeNull();
+        operation.DomainEvents.OfType<OperationCreated>().Single().AffectedAccountIds.Should().Equal(accountId);
     }
 
     [Theory]
@@ -34,9 +58,7 @@ public sealed class OperationTests
     [InlineData(OperationEffectKind.Expense)]
     public void Create_IncomeOrExpense_WithNonPositiveAmount_ThrowsOperationAmountMustBePositiveException(OperationEffectKind kind)
     {
-        var act = () => Operation.Create(
-            OperationId.New(), WalletId.New(), OperationTypeId.New(), kind,
-            Money(0m), DateOnly.FromDateTime(DateTime.UtcNow), adjustmentMode: null, appliedDelta: Money(0m));
+        var act = () => Create(kind, Money(0m), Money(0m));
 
         act.Should().Throw<OperationAmountMustBePositiveException>();
     }
@@ -44,9 +66,7 @@ public sealed class OperationTests
     [Fact]
     public void Create_Adjustment_WithoutMode_ThrowsAdjustmentModeRequiredException()
     {
-        var act = () => Operation.Create(
-            OperationId.New(), WalletId.New(), OperationTypeId.New(), OperationEffectKind.Adjustment,
-            Money(10m), DateOnly.FromDateTime(DateTime.UtcNow), adjustmentMode: null, appliedDelta: Money(10m));
+        var act = () => Create(OperationEffectKind.Adjustment, Money(10m), Money(10m));
 
         act.Should().Throw<AdjustmentModeRequiredException>();
     }
@@ -56,9 +76,7 @@ public sealed class OperationTests
     [InlineData(OperationEffectKind.Expense)]
     public void Create_NonAdjustment_WithModeSupplied_ThrowsAdjustmentModeNotAllowedException(OperationEffectKind kind)
     {
-        var act = () => Operation.Create(
-            OperationId.New(), WalletId.New(), OperationTypeId.New(), kind,
-            Money(10m), DateOnly.FromDateTime(DateTime.UtcNow), adjustmentMode: AdjustmentMode.Delta, appliedDelta: Money(10m));
+        var act = () => Create(kind, Money(10m), Money(10m), AdjustmentMode.Delta);
 
         act.Should().Throw<AdjustmentModeNotAllowedException>();
     }
@@ -66,54 +84,163 @@ public sealed class OperationTests
     [Fact]
     public void Create_AdjustmentWithMode_DoesNotRequirePositiveAmount()
     {
-        // Корректировка дельтой может быть отрицательной — Adjustment не подпадает под
-        // требование "сумма положительна" (OperationEffectCalculator).
-        var act = () => Operation.Create(
-            OperationId.New(), WalletId.New(), OperationTypeId.New(), OperationEffectKind.Adjustment,
-            Money(-50m), DateOnly.FromDateTime(DateTime.UtcNow), adjustmentMode: AdjustmentMode.Delta, appliedDelta: Money(-50m));
+        var act = () => Create(OperationEffectKind.Adjustment, Money(-50m), Money(-50m), AdjustmentMode.Delta);
 
         act.Should().NotThrow();
     }
 
     [Fact]
-    public void Create_TransferBehaviorWithoutTransferId_ThrowsDirectOperationCreationNotAllowedForBehaviorException()
+    public void Create_TransferBehavior_ThrowsDirectOperationCreationNotAllowedForBehaviorException()
     {
-        var act = () => Operation.Create(
-            OperationId.New(), WalletId.New(), OperationTypeId.New(), OperationEffectKind.Transfer,
-            Money(10m), DateOnly.FromDateTime(DateTime.UtcNow), adjustmentMode: null, appliedDelta: Money(10m), transferId: null);
+        var act = () => Create(OperationEffectKind.Transfer, Money(10m), Money(10m));
 
         act.Should().Throw<DirectOperationCreationNotAllowedForBehaviorException>();
     }
 
+    // ---- Spill parts (ADR-0012 §2, ADR-0013 §5) ----
+
+    [Fact]
+    public void Create_ExpenseWithSpillPart_StoresPartsAndReportsAllAffectedAccounts()
+    {
+        // Пример владельца: 100 EUR + 100 USD, расход −150 EUR → −100 EUR со счёта EUR, 50 EUR покрыто со счёта USD.
+        var eurAccount = AccountId.New();
+        var usdAccount = AccountId.New();
+        var part = new SpillPartSpec(usdAccount, Usd, TakenAmount: 54m, CoveredAmount: 50m, Rate: 1.08m, IsManualRate: false);
+
+        var operation = Create(OperationEffectKind.Expense, Money(150m), Money(-100m), parts: [part], accountId: eurAccount);
+
+        operation.AppliedDelta.Amount.Should().Be(-100m);
+        var stored = operation.SpillParts.Single();
+        stored.AccountId.Should().Be(usdAccount);
+        stored.CurrencyId.Should().Be(Usd);
+        stored.Amount.Should().Be(-54m, "a part is stored signed — taken from the account");
+        stored.CoveredAmount.Should().Be(50m);
+        stored.Rate.Should().Be(1.08m);
+        operation.AffectedAccountIds.Should().Equal(eurAccount, usdAccount);
+        operation.DomainEvents.OfType<OperationCreated>().Single().AffectedAccountIds.Should().Equal(eurAccount, usdAccount);
+    }
+
+    [Fact]
+    public void Create_IncomeWithSpillPart_ThrowsInvalidSpillParts()
+    {
+        var part = new SpillPartSpec(AccountId.New(), Usd, 10m, 10m, 1m, false);
+
+        var act = () => Create(OperationEffectKind.Income, Money(100m), Money(90m), parts: [part]);
+
+        act.Should().Throw<InvalidSpillPartsException>();
+    }
+
+    [Fact]
+    public void Create_SpillPartOnAccountC_ThrowsInvalidSpillParts()
+    {
+        var accountId = AccountId.New();
+        var part = new SpillPartSpec(accountId, Currency, 10m, 10m, 1m, false);
+
+        var act = () => Create(OperationEffectKind.Expense, Money(100m), Money(-90m), parts: [part], accountId: accountId);
+
+        act.Should().Throw<InvalidSpillPartsException>();
+    }
+
+    [Fact]
+    public void Create_TwoPartsOnOneAccount_ThrowsInvalidSpillParts()
+    {
+        var other = AccountId.New();
+        SpillPartSpec[] parts = [new(other, Usd, 10m, 10m, 1m, false), new(other, Usd, 10m, 10m, 1m, false)];
+
+        var act = () => Create(OperationEffectKind.Expense, Money(100m), Money(-80m), parts: parts);
+
+        act.Should().Throw<InvalidSpillPartsException>();
+    }
+
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(10, 0)]
+    [InlineData(-5, 10)]
+    public void Create_NonPositivePartAmounts_ThrowsInvalidSpillParts(decimal taken, decimal covered)
+    {
+        var part = new SpillPartSpec(AccountId.New(), Usd, taken, covered, 1m, false);
+
+        var act = () => Create(OperationEffectKind.Expense, Money(100m), Money(-100m + covered), parts: [part]);
+
+        act.Should().Throw<InvalidSpillPartsException>();
+    }
+
+    [Fact]
+    public void Create_PartsCoveringMoreThanAmount_ThrowsInvalidSpillParts()
+    {
+        var part = new SpillPartSpec(AccountId.New(), Usd, 200m, 120m, 1.6m, true);
+
+        var act = () => Create(OperationEffectKind.Expense, Money(100m), Money(20m), parts: [part]);
+
+        act.Should().Throw<InvalidSpillPartsException>();
+    }
+
+    [Fact]
+    public void Create_ShareOfAccountCNotMatchingParts_IsAProgrammingError()
+    {
+        var part = new SpillPartSpec(AccountId.New(), Usd, 54m, 50m, 1.08m, false);
+
+        var act = () => Create(OperationEffectKind.Expense, Money(150m), Money(-150m), parts: [part]);
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Update_WithoutParts_KeepsTheCurrentParts()
+    {
+        var usdAccount = AccountId.New();
+        var operation = Create(
+            OperationEffectKind.Expense, Money(150m), Money(-100m), parts: [new SpillPartSpec(usdAccount, Usd, 54m, 50m, 1.08m, false)]);
+        var newTypeId = OperationTypeId.New();
+
+        operation.Update(
+            operation.WalletId, operation.AccountId, newTypeId, OperationEffectKind.Expense, Money(150m), operation.OperationDate,
+            adjustmentMode: null, Money(-100m), spillParts: null);
+
+        operation.SpillParts.Should().ContainSingle(p => p.AccountId == usdAccount && p.Amount == -54m);
+        operation.OperationTypeId.Should().Be(newTypeId);
+    }
+
+    [Fact]
+    public void Update_WithEmptyParts_RemovesThemAndReportsPreviousAccounts()
+    {
+        var usdAccount = AccountId.New();
+        var operation = Create(
+            OperationEffectKind.Expense, Money(150m), Money(-100m), parts: [new SpillPartSpec(usdAccount, Usd, 54m, 50m, 1.08m, false)]);
+        operation.ClearDomainEvents();
+
+        Update(operation, Money(150m), Money(-150m), kind: OperationEffectKind.Expense, parts: []);
+
+        operation.SpillParts.Should().BeEmpty();
+        var updated = operation.DomainEvents.OfType<OperationUpdated>().Single();
+        updated.AffectedAccountIds.Should().Equal(operation.AccountId);
+        updated.PreviousAffectedAccountIds.Should().Equal(operation.AccountId, usdAccount);
+    }
+
+    // ---- Update / move (UC-13) ----
+
     [Fact]
     public void Update_OperationPartOfTransfer_ThrowsOperationPartOfTransferException()
     {
-        var transferOperation = Operation.Create(
-            OperationId.New(), WalletId.New(), OperationTypeId.New(), OperationEffectKind.Income,
-            Money(10m), DateOnly.FromDateTime(DateTime.UtcNow), adjustmentMode: null, appliedDelta: Money(10m));
-        // Симулируем часть перевода через CreateForTransfer (internal) недоступен напрямую тестам
-        // другой сборки — используем Transfer.Create, которое его вызывает (см. TransferTests).
-        var (_, sourceOperation, _) = Transfer.Create(
-            TransferId.New(), WalletId.New(), WalletId.New(), OperationTypeId.New(), Money(10m), DateOnly.FromDateTime(DateTime.UtcNow));
+        var (_, sourceOperation, _) = CreateTransfer();
 
-        var act = () => sourceOperation.Update(
-            OperationTypeId.New(), OperationEffectKind.Income, Money(20m),
-            DateOnly.FromDateTime(DateTime.UtcNow), adjustmentMode: null, appliedDelta: Money(20m));
+        var act = () => Update(sourceOperation, Money(20m), Money(20m));
 
         act.Should().Throw<OperationPartOfTransferException>();
     }
 
     [Fact]
-    public void Update_ChangingCurrency_ThrowsOperationCurrencyImmutableException()
+    public void Update_ToAnotherCurrencyAndAccount_AdoptsThem()
     {
+        // ADR-0012 §2: валюта операции меняется вместе со счётом (раньше — OperationCurrencyImmutableException).
         var operation = CreateIncome(100m);
-        var otherCurrency = new Money(100m, new CurrencyId(Guid.NewGuid()));
+        var usdAccount = AccountId.New();
+        var newAmount = new Money(100m, Usd);
 
-        var act = () => operation.Update(
-            operation.OperationTypeId!.Value, OperationEffectKind.Income, otherCurrency,
-            operation.OperationDate, adjustmentMode: null, appliedDelta: otherCurrency);
+        Update(operation, newAmount, newAmount, accountId: usdAccount);
 
-        act.Should().Throw<OperationCurrencyImmutableException>();
+        operation.CurrencyId.Should().Be(Usd);
+        operation.AccountId.Should().Be(usdAccount);
     }
 
     [Fact]
@@ -123,7 +250,9 @@ public sealed class OperationTests
         var newDate = new DateOnly(2026, 1, 5);
         var newTypeId = OperationTypeId.New();
 
-        operation.Update(newTypeId, OperationEffectKind.Income, Money(150m), newDate, adjustmentMode: null, appliedDelta: Money(150m));
+        operation.Update(
+            operation.WalletId, operation.AccountId, newTypeId, OperationEffectKind.Income, Money(150m), newDate,
+            adjustmentMode: null, Money(150m), spillParts: null);
 
         operation.Amount.Amount.Should().Be(150m);
         operation.OperationDate.Should().Be(newDate);
@@ -134,10 +263,79 @@ public sealed class OperationTests
     }
 
     [Fact]
+    public void Update_ToAnotherWallet_UpdatesWalletAndAccountAndRaisesOperationUpdatedWithPrevious()
+    {
+        var operation = CreateIncome(100m, new DateOnly(2026, 1, 10));
+        var previousWalletId = operation.WalletId;
+        var previousAccountId = operation.AccountId;
+        var newWalletId = WalletId.New();
+        var newAccountId = AccountId.New();
+        var newDate = new DateOnly(2026, 1, 5);
+
+        Update(operation, Money(150m), Money(150m), newDate, newWalletId, newAccountId);
+
+        operation.WalletId.Should().Be(newWalletId);
+        operation.AccountId.Should().Be(newAccountId);
+        operation.AppliedDelta.Amount.Should().Be(150m);
+
+        var updatedEvent = operation.DomainEvents.OfType<OperationUpdated>().Single();
+        updatedEvent.WalletId.Should().Be(newWalletId);
+        updatedEvent.PreviousWalletId.Should().Be(previousWalletId);
+        updatedEvent.OperationDate.Should().Be(newDate);
+        updatedEvent.PreviousOperationDate.Should().Be(new DateOnly(2026, 1, 10));
+        updatedEvent.AffectedAccountIds.Should().Equal(newAccountId);
+        updatedEvent.PreviousAffectedAccountIds.Should().Equal(previousAccountId);
+    }
+
+    [Fact]
+    public void Update_SameWallet_RaisesOperationUpdatedWithPreviousWalletIdEqualToCurrent()
+    {
+        var operation = CreateIncome(100m, new DateOnly(2026, 1, 10));
+
+        Update(operation, Money(120m), Money(120m));
+
+        var updatedEvent = operation.DomainEvents.OfType<OperationUpdated>().Single();
+        updatedEvent.PreviousWalletId.Should().Be(operation.WalletId);
+        updatedEvent.WalletId.Should().Be(operation.WalletId);
+    }
+
+    [Fact]
+    public void Update_DeletedOperation_ThrowsOperationIsDeletedExceptionAndKeepsState()
+    {
+        var operation = CreateIncome(100m, new DateOnly(2026, 1, 10));
+        operation.SoftDelete();
+        var updatedAt = operation.UpdatedAt;
+        var walletId = operation.WalletId;
+
+        var act = () => Update(operation, Money(999m), Money(999m), new DateOnly(2026, 1, 5), WalletId.New());
+
+        act.Should().Throw<OperationIsDeletedException>();
+        operation.Amount.Amount.Should().Be(100m);
+        operation.WalletId.Should().Be(walletId);
+        operation.OperationDate.Should().Be(new DateOnly(2026, 1, 10));
+        operation.UpdatedAt.Should().Be(updatedAt);
+        operation.DomainEvents.OfType<OperationUpdated>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Update_AfterRestore_IsAllowedAgain()
+    {
+        var operation = CreateIncome(100m);
+        operation.SoftDelete();
+        operation.Restore();
+
+        var act = () => Update(operation, Money(150m), Money(150m));
+
+        act.Should().NotThrow();
+        operation.Amount.Amount.Should().Be(150m);
+    }
+
+    // ---- Soft delete / restore (ADR-0002, §3) ----
+
+    [Fact]
     public void SoftDelete_OperationPartOfTransfer_ThrowsOperationPartOfTransferException()
     {
-        var (_, sourceOperation, _) = Transfer.Create(
-            TransferId.New(), WalletId.New(), WalletId.New(), OperationTypeId.New(), Money(10m), DateOnly.FromDateTime(DateTime.UtcNow));
+        var (_, sourceOperation, _) = CreateTransfer();
 
         var act = () => sourceOperation.SoftDelete();
 
@@ -157,102 +355,21 @@ public sealed class OperationTests
     }
 
     [Fact]
-    public void SoftDelete_AlreadyDeleted_ThrowsOperationAlreadyDeletedException()
+    public void SoftDelete_RaisesOperationDeletedEventWithAffectedAccounts()
     {
-        var operation = CreateIncome();
-        operation.SoftDelete();
-
-        var act = () => operation.SoftDelete();
-
-        act.Should().Throw<OperationAlreadyDeletedException>();
-    }
-
-    // ---- MoveToWallet (UC-13, решение пользователя от 2026-09-11: перенос операции на другой кошелек) ----
-
-    [Fact]
-    public void MoveToWallet_OperationPartOfTransfer_ThrowsOperationPartOfTransferException()
-    {
-        var (_, sourceOperation, _) = Transfer.Create(
-            TransferId.New(), WalletId.New(), WalletId.New(), OperationTypeId.New(), Money(10m), DateOnly.FromDateTime(DateTime.UtcNow));
-
-        var act = () => sourceOperation.MoveToWallet(
-            WalletId.New(), sourceOperation.OperationTypeId!.Value, OperationEffectKind.Income, Money(10m),
-            sourceOperation.OperationDate, adjustmentMode: null, appliedDelta: Money(10m));
-
-        act.Should().Throw<OperationPartOfTransferException>();
-    }
-
-    [Fact]
-    public void MoveToWallet_DifferentCurrencyThanBefore_DoesNotThrowAndAdoptsNewCurrency()
-    {
-        // В отличие от Update, MoveToWallet не проверяет неизменность валюты — валюта
-        // операции меняется вслед за валютой нового кошелька (как при первичном Create).
-        var operation = CreateIncome(100m, new DateOnly(2026, 1, 10));
-        var newCurrency = new CurrencyId(Guid.NewGuid());
-        var newAmount = new Money(100m, newCurrency);
-        var newWalletId = WalletId.New();
-
-        var act = () => operation.MoveToWallet(
-            newWalletId, operation.OperationTypeId!.Value, OperationEffectKind.Income, newAmount,
-            operation.OperationDate, adjustmentMode: null, appliedDelta: newAmount);
-
-        act.Should().NotThrow();
-        operation.WalletId.Should().Be(newWalletId);
-        operation.CurrencyId.Should().Be(newCurrency);
-        operation.Amount.Amount.Should().Be(100m);
-    }
-
-    [Fact]
-    public void MoveToWallet_ValidChange_UpdatesWalletIdAndRaisesOperationUpdatedWithPreviousWalletId()
-    {
-        var operation = CreateIncome(100m, new DateOnly(2026, 1, 10));
-        var previousWalletId = operation.WalletId;
-        var newWalletId = WalletId.New();
-        var newDate = new DateOnly(2026, 1, 5);
-        var newAmount = Money(150m);
-
-        operation.MoveToWallet(
-            newWalletId, operation.OperationTypeId!.Value, OperationEffectKind.Income, newAmount,
-            newDate, adjustmentMode: null, appliedDelta: newAmount);
-
-        operation.WalletId.Should().Be(newWalletId);
-        operation.OperationDate.Should().Be(newDate);
-        operation.AppliedDelta.Amount.Should().Be(150m);
-
-        var updatedEvent = operation.DomainEvents.OfType<OperationUpdated>().Single();
-        updatedEvent.WalletId.Should().Be(newWalletId);
-        updatedEvent.PreviousWalletId.Should().Be(previousWalletId);
-        updatedEvent.OperationDate.Should().Be(newDate);
-        updatedEvent.PreviousOperationDate.Should().Be(new DateOnly(2026, 1, 10));
-    }
-
-    [Fact]
-    public void Update_SameWallet_RaisesOperationUpdatedWithPreviousWalletIdEqualToCurrent()
-    {
-        var operation = CreateIncome(100m, new DateOnly(2026, 1, 10));
-
-        operation.Update(
-            operation.OperationTypeId!.Value, OperationEffectKind.Income, Money(120m),
-            operation.OperationDate, adjustmentMode: null, appliedDelta: Money(120m));
-
-        var updatedEvent = operation.DomainEvents.OfType<OperationUpdated>().Single();
-        updatedEvent.PreviousWalletId.Should().Be(operation.WalletId);
-        updatedEvent.WalletId.Should().Be(operation.WalletId);
-    }
-
-    [Fact]
-    public void SoftDelete_RaisesOperationDeletedEvent()
-    {
-        var operation = CreateIncome(100m, new DateOnly(2026, 3, 1));
+        var usdAccount = AccountId.New();
+        var operation = Create(
+            OperationEffectKind.Expense, Money(150m), Money(-100m), parts: [new SpillPartSpec(usdAccount, Usd, 54m, 50m, 1.08m, false)],
+            date: new DateOnly(2026, 3, 1));
 
         operation.SoftDelete();
 
         var deletedEvent = operation.DomainEvents.OfType<OperationDeleted>().Single();
         deletedEvent.WalletId.Should().Be(operation.WalletId);
         deletedEvent.OperationDate.Should().Be(new DateOnly(2026, 3, 1));
+        deletedEvent.AffectedAccountIds.Should().Equal(operation.AccountId, usdAccount);
+        operation.SpillParts.Should().ContainSingle("the parts stay with the deleted operation");
     }
-
-    // ---- Soft delete / restore (ADR-0002, §3) ----
 
     [Fact]
     public void SoftDelete_StandaloneOperation_SetsDeletedAtAndRaisesEventWithOperationId()
@@ -295,6 +412,7 @@ public sealed class OperationTests
         restored.OperationId.Should().Be(operation.Id);
         restored.WalletId.Should().Be(operation.WalletId);
         restored.OperationDate.Should().Be(new DateOnly(2026, 3, 1));
+        restored.AffectedAccountIds.Should().Equal(operation.AccountId);
     }
 
     [Fact]
@@ -324,8 +442,7 @@ public sealed class OperationTests
     [Fact]
     public void Restore_OperationPartOfTransfer_ThrowsOperationPartOfTransferException()
     {
-        var (_, sourceOperation, _) = Transfer.Create(
-            TransferId.New(), WalletId.New(), WalletId.New(), OperationTypeId.New(), Money(10m), DateOnly.FromDateTime(DateTime.UtcNow));
+        var (_, sourceOperation, _) = CreateTransfer();
 
         var act = () => sourceOperation.Restore();
 
@@ -343,55 +460,6 @@ public sealed class OperationTests
 
         act.Should().NotThrow();
         operation.IsDeleted.Should().BeTrue();
-    }
-
-    [Fact]
-    public void Update_DeletedOperation_ThrowsOperationIsDeletedExceptionAndKeepsState()
-    {
-        var operation = CreateIncome(100m, new DateOnly(2026, 1, 10));
-        operation.SoftDelete();
-        var updatedAt = operation.UpdatedAt;
-
-        var act = () => operation.Update(
-            OperationTypeId.New(), OperationEffectKind.Income, Money(999m),
-            new DateOnly(2026, 1, 5), adjustmentMode: null, appliedDelta: Money(999m));
-
-        act.Should().Throw<OperationIsDeletedException>();
-        operation.Amount.Amount.Should().Be(100m);
-        operation.OperationDate.Should().Be(new DateOnly(2026, 1, 10));
-        operation.UpdatedAt.Should().Be(updatedAt);
-        operation.DomainEvents.OfType<OperationUpdated>().Should().BeEmpty();
-    }
-
-    [Fact]
-    public void MoveToWallet_DeletedOperation_ThrowsOperationIsDeletedExceptionAndKeepsWallet()
-    {
-        var operation = CreateIncome(100m);
-        var walletId = operation.WalletId;
-        operation.SoftDelete();
-
-        var act = () => operation.MoveToWallet(
-            WalletId.New(), operation.OperationTypeId!.Value, OperationEffectKind.Income, Money(100m),
-            operation.OperationDate, adjustmentMode: null, appliedDelta: Money(100m));
-
-        act.Should().Throw<OperationIsDeletedException>();
-        operation.WalletId.Should().Be(walletId);
-        operation.DomainEvents.OfType<OperationUpdated>().Should().BeEmpty();
-    }
-
-    [Fact]
-    public void Update_AfterRestore_IsAllowedAgain()
-    {
-        var operation = CreateIncome(100m);
-        operation.SoftDelete();
-        operation.Restore();
-
-        var act = () => operation.Update(
-            operation.OperationTypeId!.Value, OperationEffectKind.Income, Money(150m),
-            operation.OperationDate, adjustmentMode: null, appliedDelta: Money(150m));
-
-        act.Should().NotThrow();
-        operation.Amount.Amount.Should().Be(150m);
     }
 
     [Fact]

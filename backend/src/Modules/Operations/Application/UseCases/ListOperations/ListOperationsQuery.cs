@@ -13,7 +13,8 @@ public sealed record ListOperationsQuery(
     DateOnly? DateFrom,
     DateOnly? DateTo,
     string? Cursor,
-    int Limit) : IRequest<OperationPageDto>, IQuery<OperationPageDto>;
+    int Limit,
+    Guid? AccountId = null) : IRequest<OperationPageDto>, IQuery<OperationPageDto>;
 
 public sealed class ListOperationsQueryHandler(IOperationRepository repository) : IRequestHandler<ListOperationsQuery, OperationPageDto>
 {
@@ -26,7 +27,8 @@ public sealed class ListOperationsQueryHandler(IOperationRepository repository) 
             request.WalletId is { } w ? new WalletId(w) : null,
             request.OperationTypeId is { } ot ? new OperationTypeId(ot) : null,
             request.DateFrom,
-            request.DateTo);
+            request.DateTo,
+            request.AccountId is { } a ? new AccountId(a) : null);
 
         var page = await repository.ListAsync(filter, cursor, limit, cancellationToken);
 

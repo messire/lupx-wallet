@@ -37,6 +37,15 @@
     </app-select>
   </app-field>
 
+  <!-- Stage 2 (ADR-0012 §2): the operation has its own currency — any active one; the wallet's account in it is used. -->
+  <app-field label="Валюта" [hint]="currencyNote()" [required]="currencyOptions().length > 0">
+    <app-select formControlName="currencyId" placeholder="— выберите валюту —">
+      @for (currency of currencyOptions(); track currency.id) {
+        <app-select-option [value]="currency.id" [label]="currency.code + ' — ' + currency.name" />
+      }
+    </app-select>
+  </app-field>
+
   <app-field
     [label]="isAdjustment() ? 'Изменение на сумму (+/−)' : 'Сумма'"
     [hint]="amountHint()"
@@ -45,11 +54,28 @@
   >
     <div class="input-suffix">
       <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
-      @if (selectedWalletCurrencyCode(); as currencyCode) {
+      @if (selectedCurrencyCode(); as currencyCode) {
         <span class="input-suffix__code">{{ currencyCode }}</span>
       }
     </div>
   </app-field>
+
+  <!-- Expense split preview (ADR-0012 §2, М7; UC-12): the shared one of every expense form. -->
+  @if (showSplitPreview()) {
+    <app-expense-split-preview
+      [walletId]="selectedWalletId()"
+      [currencyId]="selectedCurrencyId()"
+      [amount]="amountValue()"
+      [operationId]="editingOperation()?.id ?? null"
+      [operationDate]="operationDateValue()"
+      [currencies]="currencies()"
+      [accounts]="selectedAccounts()"
+      [disabled]="isSubmitting()"
+      [showErrors]="true"
+      (partsChange)="onSplitPartsChange($event)"
+      (validChange)="onSplitValidChange($event)"
+    />
+  }
 
   <app-field label="Дата" [error]="operationDateError()" [required]="true">
     <app-date-input formControlName="operationDate" />
@@ -60,7 +86,7 @@
   }
 
   <div class="form-actions">
-    <app-button type="submit" variant="primary" [disabled]="form.invalid" [loading]="isSubmitting()" loadingText="Сохранение…">
+    <app-button type="submit" variant="primary" [disabled]="form.invalid || isSplitBlocking()" [loading]="isSubmitting()" loadingText="Сохранение…">
       {{ isEditMode() ? 'Сохранить' : 'Создать' }}
     </app-button>
     <app-button type="button" variant="secondary" (click)="onCancel()">Отмена</app-button>

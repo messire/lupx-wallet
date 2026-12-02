@@ -8,27 +8,27 @@ namespace LupexWallet.BalanceHistory.Application;
 /// <summary>
 /// The single balance snapshot recalculation mechanism (ddd-model.md, §2.6:
 /// "BalanceRecalculationService"), shared by three triggers that must all use the same
-/// balance-on-date algorithm (ADR-0003):
+/// balance-on-date algorithm (ADR-0003). Stage 2 (ADR-0012 М13, ADR-0013 §8): snapshots are kept
+/// per account, so the unit of recalculation is an account.
 /// 1. Cascading recalculation on a retroactive operation/transfer change (Operations domain
-///    event handlers, see OperationEventHandlers) — fromDate = the operation date (the
-///    earlier of old/new on edit).
+///    event handlers, see OperationEventHandlers) — for every affected account (account C and the
+///    accounts of the spill parts), fromDate = the operation date (the earlier of old/new on edit).
 /// 2. Scheduled daily snapshot creation/update at 12:00 UTC — fromDate = today.
 /// 3. Backfilling missed scheduled runs on application startup — fromDate = the latest
-///    existing snapshot date + 1 (or the wallet's AccountingStartDate if there are no
-///    snapshots yet).
+///    existing snapshot date of the account + 1 (or its AccountingStartDate if there are none yet).
 ///
-/// Recalculates the range [max(fromDate, wallet.AccountingStartDate) .. today] inclusive
+/// Recalculates the range [max(fromDate, account.AccountingStartDate) .. today] inclusive
 /// (decided, Q4 — recalculating a single date only is not allowed). The balance on date D is
-/// the wallet's InitialBalance plus the sum of AppliedDelta over all wallet operations with
-/// OperationDate ≤ D — this value already accounts for the operation kind/behavior (Income/
-/// Expense/Adjustment/Transfer), computed once in Operations.Application
-/// (OperationEffectCalculator) when the operation is created/changed, so it's enough here to
-/// sum the ready-made deltas (IWalletOperationsLookup) without repeating that logic.
+/// the account's InitialBalance plus the sum of the account's daily deltas with date ≤ D
+/// (IWalletOperationsLookup.GetDailyAccountDeltasUpToAsync: AppliedDelta of operations on the
+/// account plus the signed amounts of spill parts taken from it, ADR-0012 §2) — the effect of the
+/// operation kind/behavior is computed once in Operations, so it's enough to sum the ready deltas.
 ///
-/// Balance corrections (ADR-0003, §6) are ordinary operation rows with their own applied
-/// delta, so the balance on a date includes the correction amounts dated on or before it. On the
-/// date of a stated balance the snapshot therefore equals the stated amount X (the correction
-/// is computed as X minus the balance without it).
+/// Balance corrections (ADR-0003, §6) are ordinary operation rows on the account with their own
+/// applied delta, so the snapshot on the date of a stated balance equals the stated amount X.
+///
+/// Concurrency: the per-wallet advisory lock of the account's wallet (the same key Operations takes,
+/// re-entrant within one transaction) serializes recalculations of the wallet's accounts.
 /// </summary>
 public sealed class BalanceRecalculationService(
     IBalanceSnapshotRepository repository,
@@ -36,39 +36,48 @@ public sealed class BalanceRecalculationService(
     IWalletBalanceGateway walletGateway,
     IWalletOperationsLookup operationsLookup)
 {
-    public async Task RecalculateFromAsync(WalletId walletId, DateOnly fromDate, CancellationToken cancellationToken)
+    public async Task RecalculateAccountFromAsync(AccountId accountId, DateOnly fromDate, CancellationToken cancellationToken)
     {
-        // Сериализует конкурентные пересчеты этого кошелька (см. IBalanceHistoryUnitOfWork.
-        // AcquireWalletLockAsync) — до любого чтения/записи, чтобы второй конкурентный
-        // вызов не увидел промежуточное состояние первого.
-        await unitOfWork.AcquireWalletLockAsync(walletId, cancellationToken);
-
-        var wallet = await walletGateway.GetAsync(walletId, cancellationToken);
-        if (wallet is null)
+        // The wallet id is needed for the lock key; the account is re-read under the lock. The gateway's read members do
+        // not track (review W3 C1), so the second read returns the state committed before the lock was granted.
+        var located = await walletGateway.GetAccountAsync(accountId, cancellationToken);
+        if (located is null)
         {
-            // The wallet is already gone (deleted in the same command or by a concurrent one;
-            // its snapshots are removed by WalletDeletedHandler, ADR-0002, §2) — nothing to
-            // recalculate. Not an error: the caller (event handler/background job) must not fail.
+            // The account (or its wallet) is already gone; its snapshots are removed by the
+            // AccountRemoved/WalletDeleted subscribers (ADR-0002, §2). Not an error: the caller
+            // (event handler/background job) must not fail.
+            return;
+        }
+
+        // Сериализует конкурентные пересчеты счетов кошелька (см. IBalanceHistoryUnitOfWork.
+        // AcquireWalletLockAsync) — до чтения/записи слепков, чтобы второй конкурентный
+        // вызов не увидел промежуточное состояние первого.
+        await unitOfWork.AcquireWalletLockAsync(located.WalletId, cancellationToken);
+
+        var account = await walletGateway.GetAccountAsync(accountId, cancellationToken);
+        if (account is null)
+        {
             return;
         }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var effectiveFrom = fromDate < wallet.AccountingStartDate ? wallet.AccountingStartDate : fromDate;
+        var effectiveFrom = fromDate < account.AccountingStartDate ? account.AccountingStartDate : fromDate;
         if (effectiveFrom > today)
         {
             return;
         }
 
-        var deltas = await operationsLookup.GetDailyDeltasUpToAsync(walletId, today, cancellationToken);
+        var deltas = await operationsLookup.GetDailyAccountDeltasUpToAsync(accountId, today, cancellationToken);
         var deltasBeforeFrom = deltas.Where(d => d.OperationDate < effectiveFrom).Sum(d => d.DeltaAmount);
         var deltasFromByDate = deltas
             .Where(d => d.OperationDate >= effectiveFrom)
-            .ToDictionary(d => d.OperationDate, d => d.DeltaAmount);
+            .GroupBy(d => d.OperationDate)
+            .ToDictionary(g => g.Key, g => g.Sum(d => d.DeltaAmount));
 
-        var existingSnapshots = (await repository.GetRangeAsync(walletId, effectiveFrom, today, cancellationToken))
+        var existingSnapshots = (await repository.GetRangeAsync(accountId, effectiveFrom, today, cancellationToken))
             .ToDictionary(s => s.SnapshotDate);
 
-        var runningBalance = wallet.InitialBalance.Amount + deltasBeforeFrom;
+        var runningBalance = account.InitialBalance.Amount + deltasBeforeFrom;
 
         for (var date = effectiveFrom; date <= today; date = date.AddDays(1))
         {
@@ -77,7 +86,7 @@ public sealed class BalanceRecalculationService(
                 runningBalance += dayDelta;
             }
 
-            var balance = new Money(runningBalance, wallet.CurrencyId);
+            var balance = new Money(runningBalance, account.CurrencyId);
 
             if (existingSnapshots.TryGetValue(date, out var existing))
             {
@@ -88,10 +97,24 @@ public sealed class BalanceRecalculationService(
             }
             else
             {
-                repository.Add(BalanceSnapshot.Create(walletId, date, balance));
+                repository.Add(BalanceSnapshot.Create(account.WalletId, accountId, date, balance));
             }
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Recalculates every account of the wallet (archived included) from <paramref name="fromDate"/> —
+    /// for triggers that do not name the accounts (events published before Operations fills
+    /// AffectedAccountIds, the wallet-level backfill command, a wallet currency change).
+    /// </summary>
+    public async Task RecalculateWalletFromAsync(WalletId walletId, DateOnly fromDate, CancellationToken cancellationToken)
+    {
+        var accounts = await walletGateway.GetAccountsAsync(walletId, cancellationToken);
+        foreach (var account in accounts)
+        {
+            await RecalculateAccountFromAsync(account.Id, fromDate, cancellationToken);
+        }
     }
 }

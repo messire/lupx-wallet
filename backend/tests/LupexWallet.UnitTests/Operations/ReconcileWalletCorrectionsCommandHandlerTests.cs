@@ -4,6 +4,7 @@ using LupexWallet.Operations.Domain;
 using LupexWallet.SharedKernel;
 using NSubstitute;
 using Xunit;
+using static LupexWallet.UnitTests.Operations.AccountTestSupport;
 
 namespace LupexWallet.UnitTests.Operations;
 
@@ -23,7 +24,7 @@ public sealed class ReconcileWalletCorrectionsCommandHandlerTests
     private readonly WalletId _walletId = WalletId.New();
 
     private ReconcileWalletCorrectionsCommandHandler CreateHandler() => new(
-        _journal.Repository, _unitOfWork, _journal.Gateway, new WalletCorrectionsReconciler(_journal.Repository, _journal.Gateway));
+        _journal.Repository, _unitOfWork, _journal.Gateway, new AccountCorrectionsReconciler(_journal.Repository, _journal.Gateway));
 
     private static Money Money(decimal amount) => new(amount, OperationJournalFake.Currency);
 
@@ -41,7 +42,7 @@ public sealed class ReconcileWalletCorrectionsCommandHandlerTests
 
         correction.Amount.Amount.Should().Be(-50m);
         correction.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<CorrectionRecalculated>();
-        await _journal.Gateway.Received(1).ApplyDeltaAsync(_walletId, Money(-50m), Arg.Any<CancellationToken>());
+        await _journal.Gateway.Received(1).ApplyAccountDeltaAsync(AccountOf(_walletId), Money(-50m), Arg.Any<CancellationToken>());
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
@@ -56,7 +57,7 @@ public sealed class ReconcileWalletCorrectionsCommandHandlerTests
         await CreateHandler().Handle(new ReconcileWalletCorrectionsCommand(_walletId.Value), CancellationToken.None);
 
         correction.DomainEvents.Should().BeEmpty();
-        await _journal.Gateway.Received(1).ApplyDeltaAsync(_walletId, Money(350m - 999m), Arg.Any<CancellationToken>());
+        await _journal.Gateway.Received(1).ApplyAccountDeltaAsync(AccountOf(_walletId), Money(350m - 999m), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -70,7 +71,7 @@ public sealed class ReconcileWalletCorrectionsCommandHandlerTests
         await CreateHandler().Handle(new ReconcileWalletCorrectionsCommand(_walletId.Value), CancellationToken.None);
 
         correction.DomainEvents.Should().BeEmpty();
-        await _journal.Gateway.DidNotReceive().ApplyDeltaAsync(Arg.Any<WalletId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
+        await _journal.Gateway.DidNotReceive().ApplyAccountDeltaAsync(Arg.Any<AccountId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -82,7 +83,7 @@ public sealed class ReconcileWalletCorrectionsCommandHandlerTests
 
         await CreateHandler().Handle(new ReconcileWalletCorrectionsCommand(_walletId.Value), CancellationToken.None);
 
-        await _journal.Gateway.DidNotReceive().ApplyDeltaAsync(Arg.Any<WalletId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
+        await _journal.Gateway.DidNotReceive().ApplyAccountDeltaAsync(Arg.Any<AccountId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
         _journal.LedgerReads.Should().BeEmpty();
     }
@@ -91,11 +92,12 @@ public sealed class ReconcileWalletCorrectionsCommandHandlerTests
     public async Task UnknownWallet_DoesNothing()
     {
         _journal.PersistedCorrection(_walletId, Sep10, 350m, 50m);
-        _journal.Gateway.GetAsync(_walletId, Arg.Any<CancellationToken>()).Returns((LupexWallet.Wallets.Application.WalletBalanceInfo?)null);
+        _journal.Gateway.GetAccountAsync(AccountOf(_walletId), Arg.Any<CancellationToken>())
+            .Returns((LupexWallet.Wallets.Application.AccountBalanceInfo?)null);
 
         await CreateHandler().Handle(new ReconcileWalletCorrectionsCommand(_walletId.Value), CancellationToken.None);
 
-        await _journal.Gateway.DidNotReceive().ApplyDeltaAsync(Arg.Any<WalletId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
+        await _journal.Gateway.DidNotReceive().ApplyAccountDeltaAsync(Arg.Any<AccountId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
@@ -112,7 +114,7 @@ public sealed class ReconcileWalletCorrectionsCommandHandlerTests
         await CreateHandler().Handle(new ReconcileWalletCorrectionsCommand(_walletId.Value), CancellationToken.None);
 
         // Correction -150; expected balance 0 + 500 - 150 = 350: the balance already agrees, nothing to apply.
-        await _journal.Gateway.DidNotReceive().ApplyDeltaAsync(Arg.Any<WalletId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
+        await _journal.Gateway.DidNotReceive().ApplyAccountDeltaAsync(Arg.Any<AccountId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -122,10 +124,36 @@ public sealed class ReconcileWalletCorrectionsCommandHandlerTests
         var calls = new List<string>();
         _unitOfWork.When(u => u.AcquireWalletLocksAsync(Arg.Any<IEnumerable<WalletId>>(), Arg.Any<CancellationToken>()))
             .Do(_ => calls.Add("lock"));
-        _journal.Gateway.When(g => g.GetAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>())).Do(_ => calls.Add("wallet"));
+        _journal.PersistedCorrection(_walletId, Sep10, 0m, 0m);
+        _journal.Gateway.When(g => g.GetAccountAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>())).Do(_ => calls.Add("account"));
 
         await CreateHandler().Handle(new ReconcileWalletCorrectionsCommand(_walletId.Value), CancellationToken.None);
 
-        calls.Should().StartWith("lock");
+        calls.Should().StartWith("lock").And.Contain("account");
+    }
+
+    [Fact]
+    public async Task EveryAccountWithCorrections_IsReconciledSeparately()
+    {
+        // The wallet's own account (stale) and a second account with its own stale correction.
+        _journal.ArrangeWallet(_walletId, initialBalance: 0m, currentBalance: 999m);
+        _journal.PersistedOperation(_walletId, Sep1, 500m);
+        _journal.PersistedCorrection(_walletId, Sep10, 350m, 0m);
+        var second = Account(_walletId, OperationJournalFake.Currency, currentBalance: 10m);
+        _journal.Gateway.GetAccountAsync(second.Id, Arg.Any<CancellationToken>()).Returns(second);
+        _journal.Repository.GetAccountIdsWithCorrectionsAsync(_walletId, Arg.Any<CancellationToken>())
+            .Returns([AccountOf(_walletId), second.Id]);
+        _journal.Repository.AnyCorrectionsAsync(second.Id, Arg.Any<CancellationToken>()).Returns(true);
+        var secondOnItsAccount = Operation.CreateCorrection(OperationId.New(), _walletId, second.Id, OperationJournalFake.Currency, Sep10, 40m);
+        _journal.Repository.GetCorrectionsAsync(second.Id, Arg.Any<CancellationToken>()).Returns([secondOnItsAccount]);
+
+        await CreateHandler().Handle(new ReconcileWalletCorrectionsCommand(_walletId.Value), CancellationToken.None);
+
+        // Own account: correction -150, expected 500 - 150 = 350, current 999 -> -649.
+        await _journal.Gateway.Received(1).ApplyAccountDeltaAsync(AccountOf(_walletId), Money(350m - 999m), Arg.Any<CancellationToken>());
+        // Second account: no operations, stated 40 -> correction +40, expected 40, current 10 -> +30.
+        secondOnItsAccount.Amount.Amount.Should().Be(40m);
+        await _journal.Gateway.Received(1).ApplyAccountDeltaAsync(second.Id, Money(30m), Arg.Any<CancellationToken>());
+        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 }

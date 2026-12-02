@@ -4,9 +4,20 @@ using LupexWallet.IntegrationTests.Infrastructure;
 
 namespace LupexWallet.IntegrationTests.Funds;
 
-public sealed record FundSpendingResponse(Guid OperationId, Guid WalletId, MoneyResponse Amount, DateOnly SpendingDate, bool IsCounted);
+/// <summary>Stage 2 (ADR-0012 М8): AccountId, ManualRate and ConvertedAmount (in the fund currency) were added.</summary>
+public sealed record FundSpendingResponse(
+    Guid OperationId,
+    Guid WalletId,
+    MoneyResponse Amount,
+    DateOnly SpendingDate,
+    bool IsCounted,
+    Guid AccountId = default,
+    string? ManualRate = null,
+    MoneyResponse? ConvertedAmount = null);
 
-public sealed record FundAllocationResponse(Guid WalletId, MoneyResponse Amount, MoneyResponse Deficit);
+/// <summary>Stage 2 (ADR-0012 М3): the amount is in the account currency; ConvertedAmount — in the fund currency, null without a rate.</summary>
+public sealed record FundAllocationResponse(
+    Guid WalletId, MoneyResponse Amount, MoneyResponse Deficit, Guid AccountId = default, MoneyResponse? ConvertedAmount = null);
 
 /// <summary>Fund as in docs/api/openapi.yaml (schema Fund) after debts were merged into funds (ADR-0010 B13).</summary>
 public sealed record FundResponse(
@@ -29,7 +40,9 @@ public sealed record FundResponse(
     bool HasSpendings,
     List<FundAllocationResponse> Allocations,
     List<FundSpendingResponse> Spendings,
-    DateTimeOffset? ClosedAt);
+    DateTimeOffset? ClosedAt,
+    DateOnly? RatesAsOfDate = null,
+    List<Guid>? MissingRateCurrencyIds = null);
 
 /// <summary>Arrange helpers for fund spendings (POST /funds/{id}/spendings).</summary>
 public static class FundsTestHelpers

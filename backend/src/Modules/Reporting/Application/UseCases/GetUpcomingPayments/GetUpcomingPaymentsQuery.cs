@@ -75,7 +75,7 @@ public sealed class GetUpcomingPaymentsQueryHandler(
 {
     public async Task<UpcomingPaymentsDto?> Handle(GetUpcomingPaymentsQuery request, CancellationToken cancellationToken)
     {
-        var primary = (await walletTotalsSource.GetAllAsync(cancellationToken)).FirstOrDefault(w => w.IsPrimary);
+        var primary = (await walletTotalsSource.GetAllWithAccountsAsync(cancellationToken)).FirstOrDefault(w => w.IsPrimary);
         if (primary is null)
         {
             return null;
@@ -83,7 +83,7 @@ public sealed class GetUpcomingPaymentsQueryHandler(
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var to = today.AddDays(request.Days);
-        var converter = new LatestRateConverter(exchangeRateLookup, currencyLookup, primary.CurrencyId);
+        var converter = new LatestRateConverter(exchangeRateLookup, currencyLookup, primary.DisplayCurrencyId);
 
         var planned = await plannedOccurrencesSource.ListExpectedAsync(
             today.AddDays(-GetUpcomingPaymentsQuery.OverdueLookbackDays), to, cancellationToken);
@@ -112,7 +112,7 @@ public sealed class GetUpcomingPaymentsQueryHandler(
         return new UpcomingPaymentsDto(
             today,
             to,
-            primary.CurrencyId.Value,
+            primary.DisplayCurrencyId.Value,
             ordered.Sum(i => i.ConvertedAmount ?? 0m),
             ordered.Where(i => i.IsOverdue).Sum(i => i.ConvertedAmount ?? 0m),
             converter.RatesAsOfDate(today),

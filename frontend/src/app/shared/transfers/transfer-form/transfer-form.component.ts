@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 import { amountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
-import { CreateTransferRequest } from '../../../../data-access/transfers/transfers-api.models';
+import { CreateTransferRequest } from '../../../data-access/transfers/transfers-api.models';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
@@ -89,6 +89,11 @@ export class TransferFormComponent {
   readonly errorMessage = input<string | null>(null);
   /** Source wallet selected on open (UI v2: «Перевод» from a wallet); ignored when not in `wallets`. */
   readonly presetSourceWalletId = input<string | null>(null);
+  /**
+   * Target wallet selected on open together with the source (wallets page: a card dropped onto another);
+   * ignored unless it is a valid target of the preset source (same currency, not the source itself).
+   */
+  readonly presetTargetWalletId = input<string | null>(null);
   private presetWalletApplied = false;
 
   readonly save = output<CreateTransferRequest>();
@@ -182,6 +187,11 @@ export class TransferFormComponent {
       untracked(() => {
         if (!this.form.controls.sourceWalletId.value) {
           this.form.controls.sourceWalletId.setValue(walletId);
+          // Setting the source clears the target (valueChanges above), so the preset target goes in afterwards.
+          const targetId = this.presetTargetWalletId();
+          if (targetId && this.targetWalletOptions().some((wallet) => wallet.id === targetId)) {
+            this.form.controls.targetWalletId.setValue(targetId);
+          }
         }
       });
     });

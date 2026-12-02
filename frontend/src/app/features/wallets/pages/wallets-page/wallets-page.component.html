@@ -107,14 +107,29 @@
     <!-- Без кнопки: «Добавить кошелек» уже есть в заголовке страницы (не дублировать действие, ui-kit §5). -->
     <app-empty-state title="Кошельков пока нет" description="Создайте первый кошелек, чтобы начать учет" />
   } @else {
-    <ul class="wallets-grid" aria-label="Кошельки">
+    @if (canDragTransfer()) {
+      <p class="wallets-drag-hint metadata">Чтобы перевести деньги, перетащите карточку кошелька на другой кошелек той же валюты (на телефоне — долгое нажатие).</p>
+    }
+    <ul class="wallets-grid" aria-label="Кошельки" [class.is-dragging]="cardDrag() !== null">
       @for (wallet of visibleWallets(); track wallet.id) {
         @let walletFree = walletFunds(wallet.id);
         <li
           class="wallet-card"
+          [attr.data-wallet-id]="wallet.id"
           [class.wallet-card--archived]="wallet.isArchived"
           [class.wallet-card--selected]="isWalletSelected(wallet.id) || detailWalletId() === wallet.id"
+          [class.wallet-card--draggable]="isCardDraggable(wallet)"
+          [class.wallet-card--drag-source]="cardDrag()?.sourceId === wallet.id"
+          [class.wallet-card--drop-target]="isDropTarget(wallet.id)"
+          [class.wallet-card--drop-blocked]="isDropBlocked(wallet.id)"
           [style.--wallet-accent]="accentColor(wallet.color)"
+          (pointerdown)="onCardPointerDown($event, wallet)"
+          (pointermove)="onCardPointerMove($event)"
+          (pointerup)="onCardPointerUp($event)"
+          (pointercancel)="onCardPointerCancel()"
+          (touchmove)="onCardTouchMove($event)"
+          (contextmenu)="onCardContextMenu($event, wallet)"
+          (dragstart)="$event.preventDefault()"
         >
           <div class="wallet-card__header">
             <span class="wallet-card__icon" [class.wallet-card__icon--custom]="accentColor(wallet.color)">
@@ -185,6 +200,17 @@
         </li>
       }
     </ul>
+
+    @if (cardDrag(); as dragged) {
+      <div class="wallet-drag-ghost" aria-hidden="true" [style.left.px]="ghostLeft(dragged.x)" [style.top.px]="dragged.y + 12">
+        {{ dragged.sourceName }}
+        @if (dropBlockReason(dragged); as reason) {
+          <span class="wallet-drag-ghost__blocked">— {{ reason }}</span>
+        } @else if (dragged.targetId && dragged.targetId !== dragged.sourceId) {
+          → {{ walletById(dragged.targetId)?.name }}
+        }
+      </div>
+    }
   }
 
   <!-- Rendered once at page level, positioned via the open trigger's own
@@ -504,6 +530,29 @@
           <app-button type="button" variant="secondary" (click)="cancelChangeCurrency()">Отмена</app-button>
         </div>
       </form>
+    }
+  </app-dialog>
+
+  <!-- Transfer opened by dropping one wallet card onto another: both wallets are chosen, the rest is the usual form. -->
+  <app-dialog
+    [open]="transferTarget() !== null"
+    titleText="Новый перевод"
+    size="md"
+    variant="drawer"
+    closeLabel="Закрыть"
+    (dismissRequested)="onTransferDismissRequested($event)"
+    (closed)="closeTransfer()"
+  >
+    @if (transferTarget(); as transfer) {
+      <app-transfer-form
+        [wallets]="transferWalletOptions()"
+        [presetSourceWalletId]="transfer.sourceId"
+        [presetTargetWalletId]="transfer.targetId"
+        [isSubmitting]="isTransferSubmitting()"
+        [errorMessage]="transferError()"
+        (save)="saveTransfer($event)"
+        (cancel)="requestCloseTransfer()"
+      />
     }
   </app-dialog>
 

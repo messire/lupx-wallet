@@ -7,8 +7,9 @@ namespace LupexWallet.BalanceHistory.Infrastructure;
 
 /// <summary>
 /// Mapping of BalanceSnapshot → balance_history.balance_snapshots (schema.md) — composite
-/// primary key (wallet_id, snapshot_date), no surrogate id (see the comment in
-/// BalanceHistory.Domain.BalanceSnapshot).
+/// primary key (account_id, snapshot_date) since stage 2 (ADR-0013 §8, migration SnapshotsPerAccount),
+/// no surrogate id (see the comment in BalanceHistory.Domain.BalanceSnapshot). wallet_id stays a
+/// required column (listing and removal by wallet).
 /// </summary>
 public sealed class BalanceSnapshotConfiguration : IEntityTypeConfiguration<BalanceSnapshot>
 {
@@ -16,7 +17,12 @@ public sealed class BalanceSnapshotConfiguration : IEntityTypeConfiguration<Bala
     {
         builder.ToTable("balance_snapshots");
 
-        builder.HasKey(x => new { x.WalletId, x.SnapshotDate });
+        builder.HasKey(x => new { x.AccountId, x.SnapshotDate });
+
+        builder.Property(x => x.AccountId)
+            .HasConversion(id => id.Value, value => new AccountId(value))
+            .HasColumnName("account_id")
+            .IsRequired();
 
         builder.Property(x => x.WalletId)
             .HasConversion(id => id.Value, value => new WalletId(value))

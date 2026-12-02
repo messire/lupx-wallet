@@ -25,9 +25,9 @@ namespace LupexWallet.BalanceHistory.Infrastructure.Migrations
 
             modelBuilder.Entity("LupexWallet.BalanceHistory.Domain.BalanceSnapshot", b =>
                 {
-                    b.Property<Guid>("WalletId")
+                    b.Property<Guid>("AccountId")
                         .HasColumnType("uuid")
-                        .HasColumnName("wallet_id");
+                        .HasColumnName("account_id");
 
                     b.Property<DateOnly>("SnapshotDate")
                         .HasColumnType("date")
@@ -45,11 +45,15 @@ namespace LupexWallet.BalanceHistory.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<Guid>("WalletId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("wallet_id");
+
                     b.Property<decimal>("_balanceAmount")
                         .HasColumnType("numeric")
                         .HasColumnName("balance_amount");
 
-                    b.HasKey("WalletId", "SnapshotDate")
+                    b.HasKey("AccountId", "SnapshotDate")
                         .HasName("pk_balance_snapshots");
 
                     b.HasIndex("WalletId", "SnapshotDate")

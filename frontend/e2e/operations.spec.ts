@@ -1,4 +1,4 @@
-import { test, expect, login, createWallet, ensureOperationType, isoDateDaysAgo, chooseOption, dateField } from './fixtures';
+import { test, expect, login, createWallet, ensureOperationType, isoDateDaysAgo, chooseOption, dateField, filterOperationsByWallet } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -53,6 +53,8 @@ test('soft-deletes a past-dated operation: the row stays, struck through with a 
   await dateField(createDialog, 'operationDate').fill(isoDateDaysAgo(10));
   await createDialog.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(createDialog).toBeHidden();
+  // A past-dated row may fall off the first page of a shared database's list — narrow it to this wallet.
+  await filterOperationsByWallet(page, walletName);
 
   const row = page.locator('tbody tr', { hasText: walletName });
   await expect(row).toBeVisible();

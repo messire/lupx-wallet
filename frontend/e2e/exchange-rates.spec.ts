@@ -78,6 +78,11 @@ test('a 502 from the refresh endpoint keeps the previous rows and time, with a v
   const refreshButton = page.locator('.page-heading').getByRole('button', { name: 'Обновить сейчас' });
   await expect(refreshButton).toBeEnabled();
 
+  // The response is captured before it is rendered: wait for the table when there are rates, so the count below
+  // does not race the rendering (with rates in the database it read 0 and took the "no data" branch).
+  if (((latest.get() as { rates?: unknown[] } | undefined)?.rates ?? []).length > 0) {
+    await expect(page.locator('.rates-table tbody tr').first()).toBeVisible();
+  }
   const rowsBefore = await page.locator('.rates-table tbody tr').count();
   const statusValue = page.locator('.rates-status__row p').last();
   const timeBefore = await statusValue.textContent();

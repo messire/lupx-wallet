@@ -1,25 +1,8 @@
-import { Locator } from '@playwright/test';
-import { test, expect, login, createWallet } from './fixtures';
+import { test, expect, login, createWallet, clickWalletMenuTrigger as clickTrigger } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
 });
-
-/**
- * The shared dev DB accumulates wallets across E2E runs (own known limitation,
- * see docs/PROGRESS.md), so the grid can be tall enough that Playwright's
- * built-in auto-scroll-then-click races the page's own scroll/reflow and the
- * click lands before the target has actually settled at its post-scroll
- * position — confirmed by comparing a plain `.click()` (flaky here) against
- * `.scrollIntoViewIfNeeded()` + a settle wait + `.click()` (reliable). Not an
- * app bug: a manual click in a real browser and `el.click()` via
- * `page.evaluate` both toggle the menu correctly regardless of list length.
- */
-async function clickTrigger(trigger: Locator): Promise<void> {
-  await trigger.scrollIntoViewIfNeeded();
-  await trigger.page().waitForTimeout(150);
-  await trigger.click();
-}
 
 test('opens via mouse click, closes via Escape, and returns focus to the trigger', async ({ page }) => {
   const name = `E2E меню ${Date.now()}`;
@@ -47,6 +30,8 @@ test('opens via keyboard (Enter and Space) on the trigger', async ({ page }) => 
 
   const trigger = page.locator('.wallet-card', { hasText: name }).getByRole('button', { name: `Действия: ${name}` });
   await trigger.scrollIntoViewIfNeeded();
+  // Let the scroll settle: a late `scroll` event closes the menu just opened (see clickWalletMenuTrigger).
+  await page.waitForTimeout(150);
   await trigger.focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.wallet-card__menu-popover')).toBeVisible();

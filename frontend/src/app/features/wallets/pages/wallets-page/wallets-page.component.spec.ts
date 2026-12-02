@@ -184,7 +184,7 @@ describe('WalletsComponent', () => {
     expect(component.editingWallet()).toBeNull();
   });
 
-  it('shows a readable error when archiving the primary wallet returns 409', () => {
+  it('shows a readable error when archiving the primary wallet returns 409 — in the confirmation, which stays open (C1)', () => {
     const fixture = createComponent();
     const component = fixture.componentInstance;
 
@@ -192,6 +192,10 @@ describe('WalletsComponent', () => {
     expect(component.pendingConfirm()).toEqual({ walletId: primaryWallet.id, action: 'archive' });
 
     component.confirmPendingAction();
+    // The confirmation waits for the server with a loading button; «Отмена» does nothing meanwhile.
+    expect(component.walletActionInProgress()).toBe(true);
+    component.cancelConfirm();
+    expect(component.pendingConfirm()).not.toBeNull();
 
     const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-primary/archive`);
     expect(req.request.method).toBe('POST');
@@ -200,8 +204,18 @@ describe('WalletsComponent', () => {
       { status: 409, statusText: 'Conflict' },
     );
 
-    expect(component.actionError()).toBe('Нельзя архивировать текущий основной кошелек.');
+    fixture.detectChanges();
+    expect(component.walletActionInProgress()).toBe(false);
+    expect(component.walletActionError()).toBe('Нельзя архивировать текущий основной кошелек.');
+    expect(component.actionError()).toBeNull();
+    expect(component.pendingConfirm()).not.toBeNull();
+    const dialogs = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('app-dialog'));
+    const confirm = dialogs.find((dialog) => dialog.textContent?.includes('будет архивирован и перестанет'))!;
+    expect(confirm.querySelector('[role="alert"]')?.textContent).toContain('Нельзя архивировать текущий основной кошелек.');
+
+    component.cancelConfirm();
     expect(component.pendingConfirm()).toBeNull();
+    expect(component.walletActionError()).toBeNull();
   });
 
   it('sets a wallet as primary and shows a readable error for an archived wallet (409)', () => {
@@ -381,10 +395,10 @@ describe('WalletsComponent', () => {
       .expectOne(`${environment.apiBaseUrl}/wallets/w-secondary`)
       .flush(null, { status: 409, statusText: 'Conflict' });
 
-    expect(component.actionError()).toBe(
+    expect(component.walletActionError()).toBe(
       'Не удалось удалить кошелек: возможно, он основной или у него есть операции, включая удалённые, — используйте архивирование.',
     );
-    expect(component.actionError()).not.toContain('истори');
+    expect(component.walletActionError()).not.toContain('истори');
   });
 
   it('deletes a wallet after confirmation and shows a readable error on 409', () => {
@@ -401,7 +415,8 @@ describe('WalletsComponent', () => {
       { status: 409, statusText: 'Conflict' },
     );
 
-    expect(component.actionError()).toBe('Кошелек имеет историю операций/слепков.');
+    expect(component.walletActionError()).toBe('Кошелек имеет историю операций/слепков.');
+    expect(component.pendingConfirm()).not.toBeNull();
   });
 
   it('names the consequences in the wallet delete confirmation: irreversible, balance snapshots removed, historical total may change', () => {
@@ -447,7 +462,9 @@ describe('WalletsComponent', () => {
       .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`)
       .flush({ data: [primaryWallet], pagination: { nextCursor: null, hasMore: false } });
 
-    expect(component.actionError()).toBeNull();
+    expect(component.walletActionError()).toBeNull();
+    expect(component.pendingConfirm()).toBeNull();
+    expect(component.successMessage()).toBe('Кошелек удалён');
     expect(component.wallets().length).toBe(1);
   });
 

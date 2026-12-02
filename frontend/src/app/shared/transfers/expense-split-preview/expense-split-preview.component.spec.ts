@@ -114,6 +114,28 @@ describe('ExpenseSplitPreviewComponent', () => {
     expect(propose).toHaveBeenCalledWith({ walletId: 'w-1', currencyId: EUR, amount: '150', operationId: 'op-1' });
   });
 
+  it('passes the operation date and asks again when it changes', async () => {
+    fixture.componentRef.setInput('operationDate', '2026-11-20');
+    await load();
+
+    expect(propose).toHaveBeenCalledTimes(1);
+    expect(propose).toHaveBeenLastCalledWith({ walletId: 'w-1', currencyId: EUR, amount: '150', operationDate: '2026-11-20' });
+
+    fixture.componentRef.setInput('operationDate', '2026-11-25');
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(propose).toHaveBeenCalledTimes(2);
+    expect(propose).toHaveBeenLastCalledWith({ walletId: 'w-1', currencyId: EUR, amount: '150', operationDate: '2026-11-25' });
+  });
+
+  it('asks without the date while it is empty or not a full date', async () => {
+    fixture.componentRef.setInput('operationDate', '2026-11');
+    await load();
+
+    expect(propose).toHaveBeenLastCalledWith({ walletId: 'w-1', currencyId: EUR, amount: '150' });
+  });
+
   it('a corrected rate makes the parts explicit with the amount at that rate (М7)', async () => {
     await load();
 

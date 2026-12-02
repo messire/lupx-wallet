@@ -1,4 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { ExpenseSplitPreviewComponent } from '@shared/transfers/expense-split-preview/expense-split-preview.component';
 import { of } from 'rxjs';
 import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
 import { PaymentCreateRequest } from '../../../../data-access/debts/debts-api.models';
@@ -123,5 +125,15 @@ describe('PaymentFormComponent', () => {
       paymentDate: '2026-11-01',
       parts: [{ accountId: 'acc-usd', amount: '10', coveredAmount: '900' }],
     });
+  });
+
+  it('gives the split preview the payment date and follows its changes', () => {
+    create();
+    const preview = () => fixture.debugElement.query(By.directive(ExpenseSplitPreviewComponent)).componentInstance as ExpenseSplitPreviewComponent;
+    expect(preview().operationDate()).toBe(component.form.controls.paymentDate.value);
+
+    component.form.controls.paymentDate.setValue('2026-11-01');
+    fixture.detectChanges();
+    expect(preview().operationDate()).toBe('2026-11-01');
   });
 });

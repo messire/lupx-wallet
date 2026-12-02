@@ -320,6 +320,9 @@
         [walletTypes]="walletTypes()"
         [notice]="accountActionNotice()"
         (noticeDismissed)="accountActionNotice.set(null)"
+        [walletNotice]="walletDetailNotice()"
+        [walletError]="walletDetailError()"
+        (walletNoticeDismissed)="walletDetailNotice.set(null)"
         (action)="onDetailAction($event)"
         (accountAction)="onDetailAccountAction($event)"
         (missing)="onDetailMissing()"
@@ -687,9 +690,18 @@
         }
       }
     }
+    @if (walletActionError(); as error) {
+      <p class="form-error" role="alert">{{ error }}</p>
+    }
     <div dialogActions>
-      <app-button variant="secondary" type="button" (click)="cancelConfirm()">Отмена</app-button>
-      <app-button variant="danger" type="button" (click)="confirmPendingAction()">
+      <app-button variant="secondary" type="button" [disabled]="walletActionInProgress()" (click)="cancelConfirm()">Отмена</app-button>
+      <app-button
+        variant="danger"
+        type="button"
+        [loading]="walletActionInProgress()"
+        [loadingText]="pendingConfirm()?.action === 'archive' ? 'Архивируем…' : 'Удаляем…'"
+        (click)="confirmPendingAction()"
+      >
         {{ pendingConfirm()?.action === 'archive' ? 'Архивировать' : 'Удалить' }}
       </app-button>
     </div>

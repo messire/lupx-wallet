@@ -113,12 +113,39 @@ describe('OperationFormComponent — operation currency and expense split (ADR-0
   it('asks for the split of an expense once (debounced) through the shared preview and shows the parts', async () => {
     await fillExpense();
 
-    expect(requests).toEqual([{ walletId: 'wallet-1', currencyId: 'c-eur', amount: '150.00' }]);
+    expect(requests).toEqual([{ walletId: 'wallet-1', currencyId: 'c-eur', amount: '150.00', operationDate: '2026-12-01' }]);
     expect(preview()?.isVisible()).toBe(true);
     expect(text()).toContain('−100.00 EUR');
     expect(text()).toContain('−55.20 USD');
     expect(text()).toContain('покрывает 50.00 EUR');
     expect(text()).toContain('Курсы на 30.11.2026');
+  });
+
+  it('asks for the split again when the operation date changes', async () => {
+    await fillExpense();
+
+    component.form.controls.operationDate.setValue('2026-11-15');
+    fixture.detectChanges();
+    await afterDebounce();
+
+    expect(requests).toEqual([
+      { walletId: 'wallet-1', currencyId: 'c-eur', amount: '150.00', operationDate: '2026-12-01' },
+      { walletId: 'wallet-1', currencyId: 'c-eur', amount: '150.00', operationDate: '2026-11-15' },
+    ]);
+  });
+
+  it('drops corrected parts computed for another date: the server splits by itself then', async () => {
+    const emitted: CreateOperationRequest[] = [];
+    component.save.subscribe((value) => emitted.push(value as CreateOperationRequest));
+    await fillExpense();
+    preview()!.setRate('acc-usd', '1,2');
+    fixture.detectChanges();
+
+    component.form.controls.operationDate.setValue('2026-11-15');
+    component.submit();
+
+    expect(emitted[0].parts).toBeUndefined();
+    expect(emitted[0].operationDate).toBe('2026-11-15');
   });
 
   it('does not ask for a split of an income', async () => {
@@ -228,6 +255,6 @@ describe('OperationFormComponent — operation currency and expense split (ADR-0
     await afterDebounce();
     fixture.detectChanges();
 
-    expect(requests.at(-1)).toEqual({ walletId: 'wallet-1', currencyId: 'c-eur', amount: '150.00', operationId: 'op-1' });
+    expect(requests.at(-1)).toEqual({ walletId: 'wallet-1', currencyId: 'c-eur', amount: '150.00', operationId: 'op-1', operationDate: '2026-12-01' });
   });
 });

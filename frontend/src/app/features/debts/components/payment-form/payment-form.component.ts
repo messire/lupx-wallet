@@ -67,6 +67,8 @@ export class PaymentFormComponent implements OnInit {
 
   private readonly walletId = signal('');
   readonly amount = signal('');
+  /** The payment date, for the split preview (accounts whose accounting starts later are not proposed). */
+  readonly paymentDate = signal(todayIso());
   private readonly parts = signal<OperationPartRequest[] | null>(null);
   /** False while a rate in the split preview is invalid or a required rate is missing (UC-12, М7). */
   readonly splitValid = signal(true);
@@ -119,6 +121,7 @@ export class PaymentFormComponent implements OnInit {
     this.form.controls.paymentDate.addValidators(this.dateRange);
     this.form.controls.walletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.walletId.set(id));
     this.form.controls.amount.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.amount.set(value));
+    this.form.controls.paymentDate.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.paymentDate.set(value));
 
     effect(() => {
       this.minDate();

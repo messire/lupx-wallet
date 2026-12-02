@@ -282,8 +282,20 @@ export class WalletsComponent implements OnInit {
 
   /** UC-03/UC-04 — archiving and deleting are irreversible, require confirmation. */
   readonly pendingConfirm = signal<PendingWalletAction | null>(null);
-  /** UC-03…UC-05: shared error message for archive/set-primary/delete. */
+  /**
+   * The wallet confirmation stays open until the server answers and shows its error itself: started from the wallet
+   * drawer, the page is hidden under the modal drawer (as for the account actions, C1).
+   */
+  readonly walletActionInProgress = signal(false);
+  readonly walletActionError = signal<string | null>(null);
+  /** UC-03…UC-05: shared error message for archive/set-primary/delete started from a card (not from the drawer). */
   readonly actionError = signal<string | null>(null);
+  /**
+   * The outcome of a wallet action started from the open wallet drawer (saved, made primary, archived) and its
+   * «Сделать основным» error: shown inside the drawer — the page toast and `actionError` are under it.
+   */
+  readonly walletDetailNotice = signal<string | null>(null);
+  readonly walletDetailError = signal<string | null>(null);
 
   /** Wallet card actions collapsed under "···" (ui-kit §5 "Карточка кошелька") — at
    *  most one open at a time, so a single id is enough. Rendered as one popover
@@ -342,6 +354,8 @@ export class WalletsComponent implements OnInit {
       const walletId = params.get('wallet');
       if (walletId !== this.detailWalletId()) {
         this.accountActionNotice.set(null);
+        this.walletDetailNotice.set(null);
+        this.walletDetailError.set(null);
       }
       this.detailWalletId.set(walletId);
     });
@@ -407,6 +421,26 @@ export class WalletsComponent implements OnInit {
   }
 
   /** After a mutation: the list, the summary (balances, reserves, primary currency) and an open detail. */
+  /** The action is on the wallet of the open drawer: its outcome is shown there, not on the page under it. */
+  private isInDetail(walletId: string): boolean {
+    return this.detailWalletId() === walletId;
+  }
+
+  /** Success of a wallet action: inside the open drawer of that wallet, else the page toast. */
+  private showWalletSuccess(walletId: string, message: string): void {
+    if (this.isInDetail(walletId)) {
+      this.walletDetailNotice.set(message);
+    } else {
+      this.successMessage.set(message);
+    }
+  }
+
+  private clearWalletFeedback(): void {
+    this.actionError.set(null);
+    this.walletDetailError.set(null);
+    this.walletDetailNotice.set(null);
+  }
+
   private refreshAfterMutation(): void {
     this.loadWallets();
     this.loadFreeFunds();
@@ -640,7 +674,7 @@ export class WalletsComponent implements OnInit {
   // ---- UC-02: edit wallet (PATCH), including the display currency (М14) ----
 
   openEditForm(wallet: Wallet): void {
-    this.actionError.set(null);
+    this.clearWalletFeedback();
     this.editError.set(null);
     this.addingAccountWallet.set(null);
     this.editingWallet.set(wallet);
@@ -704,7 +738,7 @@ export class WalletsComponent implements OnInit {
         this.isEditSubmitting.set(false);
         this.editingWallet.set(null);
         this.refreshAfterMutation();
-        this.successMessage.set('Кошелек сохранён');
+        this.showWalletSuccess(wallet.id, 'Кошелек сохранён');
       },
       error: (error: unknown) => {
         this.isEditSubmitting.set(false);
@@ -718,7 +752,8 @@ export class WalletsComponent implements OnInit {
   // ---- «Добавить счёт» (POST /wallets/{id}/accounts, ADR-0012 §1, М12) ----
 
   openAddAccount(wallet: Wallet): void {
-    this.actionError.set(null);
+    this.clearWalletFeedback();
+    this.accountActionNotice.set(null);
     this.accountError.set(null);
     this.editingWallet.set(null);
     this.accountForm.enable({ emitEvent: false });
@@ -755,7 +790,13 @@ export class WalletsComponent implements OnInit {
         this.refreshAfterMutation();
         // The server may have activated the account's currency — the active list labels the balances.
         this.loadCurrencies();
-        this.successMessage.set(`Счёт ${raw.currencyCode} добавлен в «${wallet.name}»`);
+        const message = `Счёт ${raw.currencyCode} добавлен в «${wallet.name}»`;
+        // Started from the wallet drawer: said next to its accounts (the page toast is under the drawer).
+        if (this.isInDetail(wallet.id)) {
+          this.accountActionNotice.set(message);
+        } else {
+          this.successMessage.set(message);
+        }
       },
       error: (error: unknown) => {
         this.isAccountSubmitting.set(false);
@@ -827,17 +868,20 @@ export class WalletsComponent implements OnInit {
   // ---- UC-05: set as primary (POST /wallets/{id}/set-primary) ----
 
   setPrimary(wallet: Wallet): void {
-    this.actionError.set(null);
+    this.clearWalletFeedback();
 
     this.walletsService.setPrimary(wallet.id).subscribe({
       next: () => {
         this.refreshAfterMutation();
-        this.successMessage.set('Кошелек назначен основным');
+        this.showWalletSuccess(wallet.id, 'Кошелек назначен основным');
       },
       error: (error: unknown) => {
-        this.actionError.set(
-          extractErrorMessage(error, 'Не удалось назначить кошелек основным: архивный кошелек нельзя сделать основным.'),
-        );
+        const message = extractErrorMessage(error, 'Не удалось назначить кошелек основным: архивный кошелек нельзя сделать основным.');
+        if (this.isInDetail(wallet.id)) {
+          this.walletDetailError.set(message);
+        } else {
+          this.actionError.set(message);
+        }
       },
     });
   }
@@ -845,56 +889,61 @@ export class WalletsComponent implements OnInit {
   // ---- UC-03/UC-04: archive and delete — irreversible actions, require confirmation ----
 
   requestConfirm(walletId: string, action: 'archive' | 'delete'): void {
-    this.actionError.set(null);
+    this.clearWalletFeedback();
+    this.walletActionError.set(null);
     this.pendingConfirm.set({ walletId, action });
   }
 
   cancelConfirm(): void {
-    this.pendingConfirm.set(null);
-  }
-
-  confirmPendingAction(): void {
-    const pending = this.pendingConfirm();
-    if (!pending) {
+    if (this.walletActionInProgress()) {
       return;
     }
     this.pendingConfirm.set(null);
+    this.walletActionError.set(null);
+  }
 
-    if (pending.action === 'archive') {
-      this.walletsService.archive(pending.walletId).subscribe({
-        next: () => {
-          this.refreshAfterMutation();
-          this.successMessage.set('Кошелек архивирован');
-        },
-        error: (error: unknown) => {
-          this.actionError.set(
-            extractErrorMessage(
-              error,
-              'Не удалось архивировать кошелек: нельзя архивировать текущий основной кошелек — сначала назначьте другой основным.',
-            ),
-          );
-        },
-      });
-    } else {
-      this.walletsService.remove(pending.walletId).subscribe({
-        next: () => {
-          if (this.detailWalletId() === pending.walletId) {
-            this.closeDetail();
-          }
-          this.loadWallets();
-          this.loadFreeFunds();
-          this.successMessage.set('Кошелек удалён');
-        },
-        error: (error: unknown) => {
-          this.actionError.set(
-            extractErrorMessage(
-              error,
-              'Не удалось удалить кошелек: возможно, он основной или у него есть операции, включая удалённые, — используйте архивирование.',
-            ),
-          );
-        },
-      });
+  /**
+   * The confirmation waits for the server (C1): an error stays in it; on success it closes and the outcome is said in
+   * the wallet drawer when the action came from there (a deleted wallet closes its drawer — the page toast then).
+   */
+  confirmPendingAction(): void {
+    const pending = this.pendingConfirm();
+    if (!pending || this.walletActionInProgress()) {
+      return;
     }
+    this.walletActionInProgress.set(true);
+    this.walletActionError.set(null);
+    const archive = pending.action === 'archive';
+    const request: Observable<unknown> = archive ? this.walletsService.archive(pending.walletId) : this.walletsService.remove(pending.walletId);
+
+    request.subscribe({
+      next: () => {
+        this.walletActionInProgress.set(false);
+        this.pendingConfirm.set(null);
+        if (archive) {
+          this.refreshAfterMutation();
+          this.showWalletSuccess(pending.walletId, 'Кошелек архивирован');
+          return;
+        }
+        if (this.isInDetail(pending.walletId)) {
+          this.closeDetail();
+        }
+        this.loadWallets();
+        this.loadFreeFunds();
+        this.successMessage.set('Кошелек удалён');
+      },
+      error: (error: unknown) => {
+        this.walletActionInProgress.set(false);
+        this.walletActionError.set(
+          extractErrorMessage(
+            error,
+            archive
+              ? 'Не удалось архивировать кошелек: нельзя архивировать текущий основной кошелек — сначала назначьте другой основным.'
+              : 'Не удалось удалить кошелек: возможно, он основной или у него есть операции, включая удалённые, — используйте архивирование.',
+          ),
+        );
+      },
+    });
   }
 
   // ---- Wallet card "···" menu ----

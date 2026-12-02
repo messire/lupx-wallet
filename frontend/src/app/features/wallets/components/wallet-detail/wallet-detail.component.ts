@@ -79,6 +79,13 @@ export class WalletDetailComponent {
   /** The outcome of an account action (archived / deleted), shown here — the page toast is under the drawer (C1). */
   readonly notice = input<string | null>(null);
   readonly noticeDismissed = output<void>();
+  /**
+   * The outcome of a wallet action started here (saved, made primary, archived) and the «Сделать основным» error: shown
+   * in «Настройки» — the page toast and error are under the drawer (C1).
+   */
+  readonly walletNotice = input<string | null>(null);
+  readonly walletError = input<string | null>(null);
+  readonly walletNoticeDismissed = output<void>();
 
   readonly action = output<{ action: WalletMenuAction; wallet: Wallet }>();
   /** «Удалить»/«Архивировать» of one account (М16, К8); the page confirms and calls the API. */

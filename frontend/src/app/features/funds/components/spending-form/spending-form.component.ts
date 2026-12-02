@@ -85,6 +85,8 @@ export class SpendingFormComponent implements OnInit {
   private readonly currencyId = signal('');
   readonly amount = signal('');
   private readonly manualRate = signal('');
+  /** The expense date, for the split preview (accounts whose accounting starts later are not proposed). */
+  readonly spendingDate = signal(todayIsoDate());
   /** Explicit parts from the split preview; null — the server splits by itself. */
   private readonly parts = signal<OperationPartRequest[] | null>(null);
   /** False while a rate in the split preview is invalid or a required rate is missing (UC-12, М7). */
@@ -180,6 +182,7 @@ export class SpendingFormComponent implements OnInit {
     });
     controls.amount.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.amount.set(value));
     controls.manualRate.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.manualRate.set(value));
+    controls.spendingDate.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.spendingDate.set(value));
 
     effect(() => {
       this.minDate();

@@ -84,10 +84,11 @@ CREATE TABLE wallets.wallets (
     name                    varchar(200) NOT NULL,
     wallet_type_id          uuid         NOT NULL,   -- reference_data.wallet_types.id, без FK (ADR-0001)
     purpose_description     text,
-    currency_id             uuid         NOT NULL,   -- reference_data.currencies.id, без FK
-    initial_balance_amount  numeric      NOT NULL,
-    accounting_start_date   date         NOT NULL,
-    current_balance_amount  numeric      NOT NULL,   -- кэш, синхронизируется событиями Operations (ddd-model.md §2.1)
+    display_currency_id     uuid         NOT NULL,   -- валюта отображения (ADR-0012 §4), reference_data.currencies.id, без FK; этап 2
+    currency_id             uuid,                    -- УСТАРЕЛО (этап 2): валюта до переноса на счета; без маппинга, снимок на момент миграции
+    initial_balance_amount  numeric,                 -- УСТАРЕЛО (этап 2): без маппинга, снимок на момент миграции
+    accounting_start_date   date         NOT NULL,   -- дата кошелька: её получают первый счёт и счета, созданные автоматически (К4)
+    current_balance_amount  numeric,                 -- УСТАРЕЛО (этап 2): без маппинга; балансы — в wallets.accounts
     include_in_total        boolean      NOT NULL DEFAULT true,
     is_primary              boolean      NOT NULL DEFAULT false,
     is_archived             boolean      NOT NULL DEFAULT false,
@@ -107,8 +108,26 @@ CREATE UNIQUE INDEX ux_wallets_single_primary ON wallets.wallets ((is_primary)) 
 
 CREATE INDEX ix_wallets_display_order ON wallets.wallets (display_order) WHERE NOT is_archived;
 CREATE INDEX ix_wallets_wallet_type ON wallets.wallets (wallet_type_id);
-CREATE INDEX ix_wallets_currency ON wallets.wallets (currency_id);
+-- ix_wallets_currency удалён миграцией AddAccounts (этап 2)
+
+-- Этап 2 (ADR-0012 §1, ADR-0013 §1): счёт — дочерняя сущность агрегата Wallet, по одному на валюту.
+CREATE TABLE wallets.accounts (
+    id                      uuid PRIMARY KEY,        -- у перенесённого кошелька и у первого счёта нового кошелька = wallets.id (ADR-0013 §2)
+    wallet_id               uuid         NOT NULL REFERENCES wallets.wallets (id) ON DELETE CASCADE,
+    currency_id             uuid         NOT NULL,   -- reference_data.currencies.id, без FK
+    initial_balance_amount  numeric      NOT NULL,
+    current_balance_amount  numeric      NOT NULL,   -- кэш: initial + Σ applied_delta операций счёта + Σ частей списания с него
+    accounting_start_date   date         NOT NULL,   -- своя у счёта (М12, К4)
+    is_archived             boolean      NOT NULL,   -- К8; возврат из архива — автоматически новой операцией (К10 «Б»)
+    created_at              timestamptz  NOT NULL
+);
+
+-- М1: не больше одного счёта на валюту в кошельке (архивный тоже занимает валюту)
+CREATE UNIQUE INDEX ux_accounts_wallet_currency ON wallets.accounts (wallet_id, currency_id);
+CREATE INDEX ix_accounts_currency ON wallets.accounts (currency_id);
 ```
+
+**Баланс кошелька не хранится** (ADR-0013 §4): `GET /wallets` считает его при чтении — сумма `accounts.current_balance_amount` (архивные включены) в `display_currency_id` по последним курсам. Колонки `currency_id`, `initial_balance_amount`, `current_balance_amount` у `wallets.wallets` после миграции `AddAccounts` стали nullable и не маппятся (данные — снимок на момент миграции); их удаление — отдельным релизом с согласия владельца. Валюта используется (ADR-0002 §4), если она — валюта счёта или валюта отображения кошелька.
 
 `ux_wallets_single_primary` — частичный уникальный индекс на константном условии `is_primary = true`: PostgreSQL позволяет не более одной строки, где это условие истинно, что на уровне БД гарантирует инвариант «ровно один основной кошелек» (в сочетании с обязательностью выбора основного на уровне приложения — БД сама по себе не может заставить *хотя бы один* быть основным, только не более одного).
 
@@ -119,26 +138,38 @@ CREATE SCHEMA operations;
 
 CREATE TABLE operations.transfers (
     id                   uuid PRIMARY KEY,
-    source_wallet_id     uuid        NOT NULL,  -- wallets.wallets.id, без FK
+    source_wallet_id     uuid        NOT NULL,  -- wallets.wallets.id, без FK; с этапа 2 — денормализация для фильтров
     target_wallet_id     uuid        NOT NULL,
+    source_account_id    uuid        NOT NULL,  -- этап 2: wallets.accounts.id, без FK
+    target_account_id    uuid        NOT NULL,
     source_operation_id  uuid        NOT NULL,  -- FK добавляется ниже после создания operations (взаимная ссылка)
     target_operation_id  uuid        NOT NULL,
-    amount                numeric     NOT NULL CHECK (amount > 0),
-    currency_id           uuid        NOT NULL,  -- reference_data.currencies.id, без FK
+    amount                numeric     NOT NULL,  -- списание, в валюте источника
+    currency_id           uuid        NOT NULL,  -- валюта источника, reference_data.currencies.id, без FK
+    target_amount         numeric     NOT NULL,  -- этап 2: зачисление, в валюте получателя; курс = target_amount / amount (не хранится)
+    target_currency_id    uuid        NOT NULL,  -- этап 2: валюта получателя
     transfer_date          date        NOT NULL,
     deleted_at             timestamptz,  -- NULL = не удален; мягкое удаление (ADR-0002 §3), совпадает с deleted_at обеих «ног»
     created_at             timestamptz NOT NULL DEFAULT now(),
 
-    CONSTRAINT ck_transfers_distinct_wallets CHECK (source_wallet_id <> target_wallet_id)
+    CONSTRAINT ck_transfers_amount_positive CHECK (amount > 0),
+    CONSTRAINT ck_transfers_target_amount_positive CHECK (target_amount > 0),
+    -- этап 2: счета разные (перевод между счетами одного кошелька разрешён); заменил ck_transfers_distinct_wallets
+    CONSTRAINT ck_transfers_distinct_accounts CHECK (source_account_id <> target_account_id)
 );
+CREATE INDEX ix_transfers_source_wallet  ON operations.transfers (source_wallet_id);
+CREATE INDEX ix_transfers_target_wallet  ON operations.transfers (target_wallet_id);
+CREATE INDEX ix_transfers_source_account ON operations.transfers (source_account_id);
+CREATE INDEX ix_transfers_target_account ON operations.transfers (target_account_id);
 
 CREATE TABLE operations.operations (
     id                     uuid PRIMARY KEY,
-    wallet_id              uuid         NOT NULL,  -- wallets.wallets.id, без FK
+    wallet_id              uuid         NOT NULL,  -- wallets.wallets.id, без FK; с этапа 2 — денормализация (кошелёк счёта)
+    account_id             uuid         NOT NULL,  -- этап 2: счёт C валюты операции, wallets.accounts.id, без FK
     operation_type_id      uuid,        -- reference_data.operation_types.id, без FK; NULL только у корректирующей суммы (is_correction)
     amount                 numeric      NOT NULL,
-    applied_delta_amount   numeric      NOT NULL,  -- фактически применённая к балансу кошелька знаковая дельта — см. ниже
-    currency_id            uuid         NOT NULL,  -- reference_data.currencies.id, без FK; должна совпадать с currency_id кошелька (проверка в приложении)
+    applied_delta_amount   numeric      NOT NULL,  -- фактически применённая к балансу счёта C знаковая дельта — см. ниже
+    currency_id            uuid         NOT NULL,  -- reference_data.currencies.id, без FK; совпадает с валютой счёта account_id (проверка в приложении)
     operation_date         date         NOT NULL,
     adjustment_mode        varchar(16),  -- 'Delta' | NULL; режима 'Absolute' больше нет (ADR-0003 §6, п.9)
     transfer_id            uuid,        -- FK добавлена ниже как DEFERRABLE (взаимная ссылка с transfers)
@@ -174,12 +205,36 @@ ALTER TABLE operations.transfers
     ADD CONSTRAINT uq_transfers_target_operation UNIQUE (target_operation_id);
 
 CREATE INDEX ix_operations_wallet_date ON operations.operations (wallet_id, operation_date);
+CREATE INDEX ix_operations_account_date ON operations.operations (account_id, operation_date);
 CREATE INDEX ix_operations_operation_type ON operations.operations (operation_type_id);
 CREATE INDEX ix_operations_transfer ON operations.operations (transfer_id) WHERE transfer_id IS NOT NULL;
 
--- Не более одного заявленного баланса на пару (кошелёк, дата): повторный ввод заменяет значение в той же строке (ADR-0003 §6, п.8)
-CREATE UNIQUE INDEX ux_operations_wallet_correction_date ON operations.operations (wallet_id, operation_date) WHERE is_correction;
+-- Не более одного заявленного баланса на пару (счёт, дата): повторный ввод заменяет значение в той же строке (ADR-0003 §6, п.8).
+-- Этап 2: заменил ux_operations_wallet_correction_date (кошелёк, дата); у перенесённого счёта id = id кошелька, поэтому уникальность та же.
+CREATE UNIQUE INDEX ux_operations_account_correction_date ON operations.operations (account_id, operation_date) WHERE is_correction;
+
+-- Этап 2 (ADR-0012 §2, ADR-0013 §5): части списания расхода — дочерние строки операции.
+-- Инвариант (проверка в приложении): −applied_delta_amount + Σ covered_amount = amount.
+CREATE TABLE operations.operation_spill_parts (
+    id              uuid PRIMARY KEY,
+    operation_id    uuid    NOT NULL REFERENCES operations.operations (id) ON DELETE CASCADE,
+    account_id      uuid    NOT NULL,  -- счёт, с которого добрано (не счёт C), wallets.accounts.id, без FK
+    currency_id     uuid    NOT NULL,  -- валюта этого счёта
+    amount          numeric NOT NULL,  -- списано, в валюте счёта, со знаком
+    covered_amount  numeric NOT NULL,  -- покрыто, в валюте операции
+    rate            numeric NOT NULL,  -- |amount| / covered_amount
+    is_manual_rate  boolean NOT NULL,  -- курс поправлен пользователем (М7)
+    position        integer NOT NULL,  -- порядок частей в ответе API
+
+    CONSTRAINT ck_operation_spill_parts_amount_negative CHECK (amount < 0),
+    CONSTRAINT ck_operation_spill_parts_covered_positive CHECK (covered_amount > 0),
+    CONSTRAINT ck_operation_spill_parts_rate_positive CHECK (rate > 0)
+);
+CREATE UNIQUE INDEX ux_operation_spill_parts_operation_account ON operations.operation_spill_parts (operation_id, account_id);
+CREATE INDEX ix_operation_spill_parts_account ON operations.operation_spill_parts (account_id);
 ```
+
+**Части списания и баланс счёта (этап 2).** `applied_delta_amount` — эффект только на счёт C (`account_id`); то, что добрано с других счетов, — строки `operation_spill_parts`, их `amount` — эффект на свой счёт. Текущий баланс счёта (`wallets.accounts.current_balance_amount`) = начальный + Σ `applied_delta_amount` не удалённых операций счёта + Σ `amount` частей списания с него у не удалённых операций; суточные дельты для слепков (`IWalletOperationsLookup.GetDailyAccountDeltasUpToAsync`) считаются так же. Удаление и восстановление операции включают и исключают части вместе с ней. Части — история счёта, с которого списаны (`IAccountHistorySource`): такой счёт не удаляется, только архивируется.
 
 **Про `applied_delta_amount`.** Добавлена при реализации среза Operations (не было в первой версии схемы) — хранит фактически применённую к `wallets.current_balance_amount` знаковую дельту, отдельно от пользовательского ввода (`amount` + `adjustment_mode`). Нужна, чтобы `UpdateOperation`/`DeleteOperation` могли корректно отменить именно тот эффект, который был применён ранее (а `RestoreOperation` — применить его заново). Для обычных операций, включая корректировку дельтой (`adjustment_mode = 'Delta'`), `applied_delta_amount` выводится из `amount` и поведения типа операции; хранится как зафиксированный эффект, чтобы не зависеть от последующих изменений справочника. У корректирующей суммы `amount = applied_delta_amount` — рассчитанная системой сумма со знаком. Режима `Absolute` больше нет: прежняя абсолютная корректировка считала дельту от баланса кошелька в момент ввода и замораживала её — теперь абсолютное значение задаётся заявленным балансом, а его сумма пересчитывается (см. ниже). Подробности — `Operations.Domain.Operation` и `Operations.Application.OperationEffectCalculator` (только `Delta`).
 
@@ -189,7 +244,7 @@ CREATE UNIQUE INDEX ux_operations_wallet_correction_date ON operations.operation
 - `ck_operations_regular_type` — у обычной строки `operation_type_id` обязателен (колонка стала nullable только ради корректирующей суммы);
 - `ck_operations_adjustment_mode` — `adjustment_mode` ∈ {`Delta`} или NULL.
 
-Уникальный частичный индекс `ux_operations_wallet_correction_date` обеспечивает не более одного заявленного баланса на пару (кошелёк, дата); при гонке двух одновременных вводов нарушение уникальности (`23505`) превращается в 409, обычный путь сериализуется advisory lock кошелька. Корректирующие строки не считаются историей кошелька и использованием справочников (`IWalletHistorySource` и `IReferenceItemUsageProbe` их исключают), входят в порт `IWalletOperationsLookup` как обычные дельты (поэтому слепки, баланс на дату и историческая общая сумма их учитывают), физически удаляются только вместе с кошельком, а `currency_id` следует за валютой кошелька. Нулевая корректирующая строка существует, но из `GET /operations` исключается (`is_correction AND amount = 0`); порядок списка — `(operation_date, is_correction, created_at)` по убыванию (сначала новые). Новых индексов, кроме `ux_…`, нет.
+Уникальный частичный индекс `ux_operations_account_correction_date` (до этапа 2 — `ux_operations_wallet_correction_date`) обеспечивает не более одного заявленного баланса на пару (счёт, дата); при гонке двух одновременных вводов нарушение уникальности (`23505`) превращается в 409, обычный путь сериализуется advisory lock кошелька. Корректирующие строки не считаются историей кошелька и использованием справочников (`IWalletHistorySource` и `IReferenceItemUsageProbe` их исключают), входят в порт `IWalletOperationsLookup` как обычные дельты (поэтому слепки, баланс на дату и историческая общая сумма их учитывают), физически удаляются только вместе с кошельком, а `currency_id` следует за валютой кошелька. Нулевая корректирующая строка существует, но из `GET /operations` исключается (`is_correction AND amount = 0`); порядок списка — `(operation_date, is_correction, created_at)` по убыванию (сначала новые). Новых индексов, кроме `ux_…`, нет.
 
 **Миграция `AddStatedBalanceCorrections`** (Operations; преобразование данных — `migrationBuilder.Sql`) превращает прежние абсолютные корректировки (`adjustment_mode = 'Absolute'`) в заявленные балансы ([ADR-0003](../architecture/adr/0003-balance-history.md), §6; решение пользователя 2026-09-30: существующие данные тестовые, «Итог» п.2). Порядок:
 1. Добавляются колонки `is_correction`, `stated_balance_amount`; `operation_type_id` становится nullable.
@@ -210,21 +265,22 @@ CREATE UNIQUE INDEX ux_operations_wallet_correction_date ON operations.operation
 CREATE SCHEMA balance_history;
 
 CREATE TABLE balance_history.balance_snapshots (
-    wallet_id       uuid        NOT NULL,  -- wallets.wallets.id, без FK
+    account_id      uuid        NOT NULL,  -- этап 2: wallets.accounts.id, без FK
+    wallet_id       uuid        NOT NULL,  -- wallets.wallets.id, без FK; с этапа 2 — денормализация (кошелёк счёта)
     snapshot_date   date        NOT NULL,
     balance_amount  numeric     NOT NULL,
-    currency_id     uuid        NOT NULL,  -- reference_data.currencies.id, без FK
+    currency_id     uuid        NOT NULL,  -- валюта счёта, reference_data.currencies.id, без FK
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now(),
 
-    PRIMARY KEY (wallet_id, snapshot_date)  -- явное требование раздела 5: не более одной записи на кошелек и дату
+    PRIMARY KEY (account_id, snapshot_date)  -- раздел 5: не более одной записи на счёт и дату (до этапа 2 — на кошелёк и дату)
 );
 
 CREATE INDEX ix_balance_snapshots_wallet_date_desc
     ON balance_history.balance_snapshots (wallet_id, snapshot_date DESC);
 ```
 
-Составной первичный ключ `(wallet_id, snapshot_date)` напрямую отражает идентичность агрегата `BalanceSnapshot` из DDD-модели — отдельного суррогатного `id` не заводится, он не нужен: снепшот нигде не адресуется по отдельному Id, только по паре.
+Составной первичный ключ `(account_id, snapshot_date)` напрямую отражает идентичность агрегата `BalanceSnapshot` из DDD-модели — отдельного суррогатного `id` не заводится, он не нужен: снепшот нигде не адресуется по отдельному Id, только по паре. С этапа 2 слепки хранятся по счёту (ADR-0012 М13, ADR-0013 §8); график кошелька в валюте отображения (`GET /wallets/{id}/display-balance-history`) считается при запросе из слепков счетов и исторических курсов и не хранится.
 
 ## Схема `exchange_rates`
 
@@ -456,13 +512,17 @@ CREATE INDEX ix_funds_linked_loan ON funds.funds (linked_loan_id) WHERE linked_l
 CREATE TABLE funds.fund_allocations (
     id          uuid PRIMARY KEY,
     fund_id     uuid        NOT NULL REFERENCES funds.funds (id) ON DELETE CASCADE,
-    wallet_id   uuid        NOT NULL,                -- wallets.wallets.id (без FK между схемами)
-    amount      numeric     NOT NULL,
+    wallet_id   uuid        NOT NULL,                -- wallets.wallets.id (без FK между схемами); с этапа 2 — денормализация
+    account_id  uuid        NOT NULL,                -- этап 2: счёт, с которого зарезервировано (wallets.accounts.id, без FK)
+    currency_id uuid        NOT NULL,                -- этап 2: валюта счёта = валюта amount
+    amount      numeric     NOT NULL,                -- в валюте счёта (ADR-0012 М3)
     created_at  timestamptz NOT NULL,
     updated_at  timestamptz NOT NULL,
     CONSTRAINT ck_fund_allocations_amount_non_negative CHECK (amount >= 0)
 );
-CREATE UNIQUE INDEX ux_fund_allocations_fund_wallet ON funds.fund_allocations (fund_id, wallet_id);
+-- этап 2: одна аллокация на пару (фонд, счёт); заменил ux_fund_allocations_fund_wallet
+CREATE UNIQUE INDEX ux_fund_allocations_fund_account ON funds.fund_allocations (fund_id, account_id);
+CREATE INDEX ix_fund_allocations_account ON funds.fund_allocations (account_id);
 CREATE INDEX ix_fund_allocations_wallet ON funds.fund_allocations (wallet_id);
 
 -- В13: расход фонда (бывшее погашение долга) — связь с обычной операцией расхода.
@@ -471,10 +531,14 @@ CREATE TABLE funds.fund_spendings (
     fund_id        uuid        NOT NULL REFERENCES funds.funds (id) ON DELETE CASCADE,
     operation_id   uuid        NOT NULL,             -- operations.operations.id (без FK между схемами)
     wallet_id      uuid        NOT NULL,             -- wallets.wallets.id (без FK)
-    amount         numeric     NOT NULL,             -- сумма на момент записи
+    account_id     uuid        NOT NULL,             -- этап 2: счёт C операции (без FK)
+    amount         numeric     NOT NULL,             -- сумма на момент записи, в валюте операции
+    currency_id    uuid        NOT NULL,             -- этап 2: валюта операции
+    manual_rate    numeric,                          -- этап 2 (М8): единиц валюты фонда за 1 единицу валюты операции; NULL — по текущему курсу
     spending_date  date        NOT NULL,
     created_at     timestamptz NOT NULL,
-    CONSTRAINT ck_fund_spendings_amount_positive CHECK (amount > 0)
+    CONSTRAINT ck_fund_spendings_amount_positive CHECK (amount > 0),
+    CONSTRAINT ck_fund_spendings_manual_rate_positive CHECK (manual_rate IS NULL OR manual_rate > 0)
 );
 CREATE UNIQUE INDEX ux_fund_spendings_operation ON funds.fund_spendings (operation_id);
 CREATE INDEX ix_fund_spendings_fund ON funds.fund_spendings (fund_id);
@@ -485,21 +549,23 @@ CREATE TABLE funds.fund_linked_releases (
     fund_id       uuid        NOT NULL REFERENCES funds.funds (id) ON DELETE CASCADE,
     operation_id  uuid        NOT NULL,              -- operations.operations.id — расход-платёж (без FK между схемами)
     wallet_id     uuid        NOT NULL,              -- кошелёк аллокации, с которой снят резерв (без FK)
-    amount        numeric     NOT NULL,              -- снято сейчас (уменьшается при возврате резерва)
+    account_id    uuid        NOT NULL,              -- этап 2: счёт аллокации (без FK)
+    amount        numeric     NOT NULL,              -- снято сейчас (уменьшается при возврате резерва), в валюте счёта
     created_at    timestamptz NOT NULL,
     updated_at    timestamptz NOT NULL,
     CONSTRAINT ck_fund_linked_releases_amount_non_negative CHECK (amount >= 0)
 );
-CREATE UNIQUE INDEX ux_fund_linked_releases_fund_operation_wallet
-    ON funds.fund_linked_releases (fund_id, operation_id, wallet_id);
+-- этап 2: заменил ux_fund_linked_releases_fund_operation_wallet
+CREATE UNIQUE INDEX ux_fund_linked_releases_fund_operation_account
+    ON funds.fund_linked_releases (fund_id, operation_id, account_id);
 CREATE INDEX ix_fund_linked_releases_operation ON funds.fund_linked_releases (operation_id);
 ```
 
-- **Одна аллокация на пару (фонд, кошелек).** Повторный резерв увеличивает `amount`, снятие — уменьшает. Снятая до нуля аллокация не удаляется: это история резервов, из-за которой фонд нельзя удалить физически (только закрыть, ADR-0010 §8). Закрытие фонда обнуляет все его аллокации.
-- **Валюта аллокации** — валюта фонда; кошелек обязан быть в той же валюте (проверка в приложении, отдельной колонки нет).
-- **Зарезервировано по кошельку** = сумма `amount` аллокаций кошелька по фондам со `status = 'Active'`. Свободные средства и дефицит обеспечения резерва вычисляются при чтении (текущий баланс берется из `wallets`), не хранятся.
-- **Расходы фонда (В13), `fund_spendings`.** Учтён ли расход, решается при чтении по фактам операции (`IOperationFactsLookup`, удалённые включены): операция не удалена, остаётся расходом и в валюте фонда; сумма, кошелёк и дата берутся из операции в текущем виде. `spent`, `remaining`, `toReserve`, `isReached` не хранятся. Фонд с расходами (включая расходы удалённых операций) не удаляется и не меняет валюту.
-- **Снятие резерва платежом (В9), `fund_linked_releases`.** Расход фонда (`POST /funds/{id}/spendings`, в той же команде) снимает резерв самого фонда, платёж по кредиту (событие `LoanPaymentRecorded`) — активных фондов, связанных с этим кредитом, по кошельку платежа — не больше суммы платежа и аллокации, старые фонды первыми; снятое записывается строкой на (фонд, операция, кошелёк). Мягкое удаление операции (`OperationDeleted`) возвращает снятое в активные фонды (старые первыми) в пределах свободных средств кошелька после удаления; `amount` уменьшается на возвращённое, невозвращённое остаётся снятым. Восстановление операции (`OperationRestored`) снимает резерв заново, как новый платёж той же (записанной в Debts или в `fund_spendings`) суммы, но не больше остатка до цели/остатка кредита, и увеличивает `amount` той же строки. Закрытые фонды не участвуют. Таблица — дочерняя сущность агрегата `Fund` (тот же токен `updated_at`). Изменение суммы операции-платежа (`OperationUpdated`) снятый резерв не пересчитывает.
+- **Одна аллокация на пару (фонд, счёт)** (до этапа 2 — на пару (фонд, кошелек)). Повторный резерв увеличивает `amount`, снятие — уменьшает. Снятая до нуля аллокация не удаляется: это история резервов, из-за которой фонд нельзя удалить физически (только закрыть, ADR-0010 §8). Закрытие фонда обнуляет все его аллокации.
+- **Валюта аллокации** — валюта счёта (`currency_id`, этап 2, ADR-0012 М3): резервировать можно со счёта любой валюты; в валюту фонда аллокация пересчитывается по текущему курсу при чтении (не хранится). До этапа 2 валюта аллокации была валютой фонда, поэтому перенесённые аллокации получили `currency_id` фонда.
+- **Зарезервировано по счёту** = сумма `amount` аллокаций счёта по фондам со `status = 'Active'`. Свободные средства и дефицит обеспечения резерва вычисляются при чтении (текущий баланс берется из `wallets.accounts`), не хранятся.
+- **Расходы фонда (В13), `fund_spendings`.** Учтён ли расход, решается при чтении по фактам операции (`IOperationFactsLookup`, удалённые включены): операция не удалена и остаётся расходом (с этапа 2 — в любой валюте; в валюту фонда — по `manual_rate`, иначе по текущему курсу); сумма, кошелёк, счёт и дата берутся из операции в текущем виде. `spent`, `remaining`, `toReserve`, `isReached` не хранятся. Фонд с расходами (включая расходы удалённых операций) не удаляется и не меняет валюту.
+- **Снятие резерва платежом (В9), `fund_linked_releases`.** Расход фонда (`POST /funds/{id}/spendings`, в той же команде) снимает резерв самого фонда, платёж по кредиту (событие `LoanPaymentRecorded`) — активных фондов, связанных с этим кредитом; с этапа 2 — на каждом счёте, затронутом операцией (счёт C и счета частей списания), на сумму части в валюте счёта — не больше аллокации, старые фонды первыми; снятое записывается строкой на (фонд, операция, счёт). Мягкое удаление операции (`OperationDeleted`) возвращает снятое в активные фонды (старые первыми) в пределах свободных средств счёта после удаления; `amount` уменьшается на возвращённое, невозвращённое остаётся снятым. Восстановление операции (`OperationRestored`) снимает резерв заново, как новый платёж той же (записанной в Debts или в `fund_spendings`) суммы, но не больше остатка до цели/остатка кредита, и увеличивает `amount` той же строки. Закрытые фонды не участвуют. Таблица — дочерняя сущность агрегата `Fund` (тот же токен `updated_at`). Изменение суммы операции-платежа (`OperationUpdated`) снятый резерв не пересчитывает.
 - **Конкурентный доступ.** Создание и увеличение резерва выполняются под тем же advisory lock кошелька, что и команды Operations/Wallets (`pg_advisory_xact_lock(hashtextextended(wallet_id, 0))`), поэтому два резерва на один кошелек не могут оба пройти проверку свободных средств. Параллельное изменение одного фонда отсекается проверкой `updated_at` (EF Core concurrency token) → `409`.
 
 ## Схема `debts`
@@ -590,13 +656,30 @@ CREATE INDEX ix_loan_payments_loan ON debts.loan_payments (loan_id);
 
 **Блокировка.** Команды платежа и изменения берут `SELECT ... FOR UPDATE` по строке кредита до чтения остатка, поэтому два параллельных платежа не превысят остаток.
 
+## Этап 2: миграции счетов (ADR-0012, ADR-0013 §2)
+
+Перенос «кошелёк → один счёт» (М5) на проде, без потерь и без удаления данных. Счёт перенесённого кошелька получает `id` кошелька, поэтому ссылки в остальных схемах переносятся как `account_id = wallet_id`: миграции модулей не читают чужие схемы и не зависят от порядка применения (порядок в `Program.cs` прежний: Wallets → … → Operations → BalanceHistory → … → Funds → Debts → Planning).
+
+| Модуль | Миграция | Схема | Перенос данных (константа SQL) |
+|---|---|---|---|
+| Wallets | `20261202142434_AddAccounts` | таблица `accounts` (`ux_accounts_wallet_currency`, `ix_accounts_currency`); `wallets.display_currency_id`; `currency_id`, `initial_balance_amount`, `current_balance_amount` → nullable, без маппинга; `ix_wallets_currency` удалён | `WalletsToAccountsTransfer.Sql`: счёт `id = wallet.id` с валютой, балансами, датой начала учёта и `created_at` кошелька (только для кошельков без счетов, `ON CONFLICT DO NOTHING`); `display_currency_id = currency_id`; затем `display_currency_id NOT NULL` |
+| Operations | `20261202143337_AddAccounts` | `operations.account_id`; `transfers.source_account_id`, `target_account_id`, `target_amount`, `target_currency_id`; таблица `operation_spill_parts`; `ix_operations_account_date`; `ux_operations_account_correction_date` вместо `ux_operations_wallet_correction_date`; `ck_transfers_distinct_accounts` вместо `ck_transfers_distinct_wallets`; `ck_transfers_target_amount_positive`; `ix_transfers_source_account`, `ix_transfers_target_account` | `OperationsAccountsTransfer.Sql`: `account_id = wallet_id`, `source/target_account_id = source/target_wallet_id`, `target_amount = amount`, `target_currency_id = currency_id` (`WHERE … IS NULL`); затем `SET CONSTRAINTS ALL IMMEDIATE` (отложенные FK между `operations` и `transfers` проверяются до `ALTER`) и NOT NULL |
+| BalanceHistory | `20261202142304_SnapshotsPerAccount` | `balance_snapshots.account_id`; PK `(account_id, snapshot_date)` вместо `(wallet_id, snapshot_date)` | `SnapshotsPerAccountTransfer.Sql`: `account_id = wallet_id` (`WHERE account_id IS NULL`); `Down` падает, если у кошелька уже есть слепки нескольких счетов на одну дату (ничего не сливается молча) |
+| Funds | `20261202142840_AllocationsPerAccount` | `account_id` в `fund_allocations`, `fund_linked_releases`, `fund_spendings`; `currency_id` в `fund_allocations`, `fund_spendings`; `fund_spendings.manual_rate` (+ `ck_fund_spendings_manual_rate_positive`); `ux_fund_allocations_fund_account`, `ix_fund_allocations_account`, `ux_fund_linked_releases_fund_operation_account` вместо индексов по кошельку | `AllocationsPerAccountTransfer.Sql`: `account_id = wallet_id` во всех трёх таблицах; `currency_id` аллокаций и расходов = валюта фонда (до этапа 2 они были только в валюте фонда); затем NOT NULL |
+| Planning, Debts, Budgeting, ExchangeRates, Audit, ReferenceData | — | — | не нужны: `wallet_id` остаётся, кросс-курсы считаются при чтении |
+
+- **Идемпотентность.** EF применяет каждую миграцию один раз; SQL переноса написан с `WHERE … IS NULL` / `NOT EXISTS` / `ON CONFLICT DO NOTHING` и вынесен константой, чтобы его можно было повторить вручную без дублей.
+- **Ничего не удаляется.** Остаются `wallets.currency_id`, `initial_balance_amount`, `current_balance_amount` (снимок на момент миграции), `wallet_id` в операциях, переводах, слепках, аллокациях, расходах и снятиях фондов (денормализация для фильтров и истории), `transfers.amount`/`currency_id` (= списание). Удаление — отдельным релизом с согласия владельца.
+- **Окно деплоя.** Старый контейнер до health-check нового пишет строки без `account_id` — после NOT NULL такие записи падают с `500` (не теряются молча); повторить действие после переключения.
+- **Проверки после миграции на проде** (чек-лист релиза): число счетов = числу кошельков, у каждого счёта `id = wallet_id`; нет строк с `account_id IS NULL` в `operations.operations`, `operations.transfers` (`source/target_account_id`), `balance_history.balance_snapshots`, `funds.fund_allocations`, `funds.fund_spendings`, `funds.fund_linked_releases`; `wallets.accounts.current_balance_amount` совпадает со старой `wallets.wallets.current_balance_amount`; нет операций, у которых `currency_id` отличается от валюты кошелька на момент миграции (до этапа 2 таких быть не должно); `dotnet ef migrations has-pending-model-changes` — пусто по всем `DbContext`.
+
 ## Сводная таблица: схема ↔ модуль ↔ таблицы
 
 | Схема | Модуль | Таблицы |
 |---|---|---|
 | `reference_data` | ReferenceData | `operation_behavior_kinds`, `wallet_types`, `operation_types`, `currencies`, `available_currencies` |
-| `wallets` | Wallets | `wallets` |
-| `operations` | Operations | `operations`, `transfers` |
+| `wallets` | Wallets | `wallets`, `accounts` (этап 2) |
+| `operations` | Operations | `operations`, `transfers`, `operation_spill_parts` (этап 2) |
 | `balance_history` | BalanceHistory | `balance_snapshots` |
 | `exchange_rates` | ExchangeRates | `latest_exchange_rates`, `historical_exchange_rates`, `historical_rate_coverage` |
 | `audit` | Audit | `audit_entries` |

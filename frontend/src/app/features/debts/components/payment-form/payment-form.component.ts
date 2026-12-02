@@ -14,8 +14,8 @@ import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
 /**
- * Repayment of a debt / payment of a loan (ADR-0010, В4): the server creates a regular expense operation from the
- * chosen wallet (in the debt/loan currency) with the chosen expense operation type and links it with the obligation.
+ * Payment of a loan (ADR-0010, В4): the server creates a regular expense operation from the chosen wallet (in the
+ * loan currency) with the chosen expense operation type and links it with the loan.
  * Client-side checks mirror the contract (amount > 0 and ≤ remaining, date ≤ today and not before the wallet's
  * accounting start); the server stays the source of truth and its error is shown under the form.
  */

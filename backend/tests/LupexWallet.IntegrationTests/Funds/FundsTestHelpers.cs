@@ -1,0 +1,82 @@
+using System.Globalization;
+using System.Net.Http.Json;
+using LupexWallet.IntegrationTests.Infrastructure;
+
+namespace LupexWallet.IntegrationTests.Funds;
+
+public sealed record FundSpendingResponse(Guid OperationId, Guid WalletId, MoneyResponse Amount, DateOnly SpendingDate, bool IsCounted);
+
+public sealed record FundAllocationResponse(Guid WalletId, MoneyResponse Amount, MoneyResponse Deficit);
+
+/// <summary>Fund as in docs/api/openapi.yaml (schema Fund) after debts were merged into funds (ADR-0010 B13).</summary>
+public sealed record FundResponse(
+    Guid Id,
+    string Name,
+    Guid CurrencyId,
+    MoneyResponse TargetAmount,
+    MoneyResponse Reserved,
+    MoneyResponse Spent,
+    string Progress,
+    MoneyResponse Remaining,
+    MoneyResponse ToReserve,
+    MoneyResponse Deficit,
+    bool IsReached,
+    string? CreditorName,
+    DateOnly? StartDate,
+    Guid? LinkedLoanId,
+    string Status,
+    bool HasAllocationHistory,
+    bool HasSpendings,
+    List<FundAllocationResponse> Allocations,
+    List<FundSpendingResponse> Spendings,
+    DateTimeOffset? ClosedAt);
+
+/// <summary>Arrange helpers for fund spendings (POST /funds/{id}/spendings).</summary>
+public static class FundsTestHelpers
+{
+    public static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+    public static async Task<FundResponse> CreateFundAsync(
+        this HttpClient client, Guid currencyId, decimal target, string name = "Долг", string? creditorName = null,
+        DateOnly? startDate = null, Guid? linkedLoanId = null)
+    {
+        var response = await client.PostAsJsonAsync("/api/v1/funds", new
+        {
+            Name = name,
+            TargetAmount = target.ToString(CultureInfo.InvariantCulture),
+            CurrencyId = currencyId,
+            CreditorName = creditorName,
+            StartDate = startDate,
+            LinkedLoanId = linkedLoanId,
+        });
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException($"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+        }
+
+        return (await response.Content.ReadFromJsonAsync<FundResponse>())!;
+    }
+
+    public static Task<HttpResponseMessage> SpendAsync(
+        this HttpClient client, Guid fundId, Guid walletId, Guid operationTypeId, decimal amount, DateOnly? date = null) =>
+        client.PostAsJsonAsync($"/api/v1/funds/{fundId}/spendings", new
+        {
+            WalletId = walletId,
+            OperationTypeId = operationTypeId,
+            Amount = amount.ToString(CultureInfo.InvariantCulture),
+            SpendingDate = date ?? Today,
+        });
+
+    public static async Task ReserveFundAsync(this HttpClient client, Guid fundId, Guid walletId, decimal amount)
+    {
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/funds/{fundId}/reserve", new { WalletId = walletId, Amount = amount.ToString(CultureInfo.InvariantCulture) });
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException($"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+        }
+    }
+
+    public static async Task<FundResponse> GetFundAsync(this HttpClient client, Guid fundId) =>
+        (await client.GetFromJsonAsync<FundResponse>($"/api/v1/funds/{fundId}"))!;
+}

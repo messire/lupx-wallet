@@ -1,4 +1,5 @@
 using LupexWallet.BuildingBlocks.Infrastructure;
+using LupexWallet.Debts.Application;
 using LupexWallet.Debts.Domain;
 using LupexWallet.Funds.Application;
 using LupexWallet.Operations.Domain;
@@ -8,6 +9,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace LupexWallet.Funds.Infrastructure;
 
@@ -32,10 +34,14 @@ public static class FundsModuleExtensions
         services.AddScoped<ReservationPolicy>();
         services.AddScoped<FundViewBuilder>();
         services.AddScoped<FundLinkValidator>();
+        services.AddScoped<FundSpendingRecorder>();
+
+        // Operation facts behind spendings (a deleted operation stops counting); the same reader Debts uses for loans.
+        services.TryAddScoped<PaymentFactsReader>();
         services.AddScoped<IFundReservationsLookup, FundReservationsLookup>();
 
-        // ADR-0010 §4, B9: a linked debt/loan payment releases the reserve; deleting/restoring its expense undoes/redoes it.
-        services.AddScoped<INotificationHandler<DomainEventNotification<DebtRepaymentRecorded>>, FundsDebtRepaymentRecordedHandler>();
+        // ADR-0010 §4, B9: a linked loan payment releases the reserve (a spending of the fund releases it in its command);
+        // deleting/restoring the expense of either undoes/redoes it.
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanPaymentRecorded>>, FundsLoanPaymentRecordedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationDeleted>>, FundsOperationDeletedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationRestored>>, FundsOperationRestoredHandler>();

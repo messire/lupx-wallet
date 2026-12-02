@@ -205,7 +205,13 @@ export class DashboardComponent implements OnInit {
       return {
         id: fund.id,
         name: fund.name,
-        text: `${this.money(fund.reserved)} из ${this.money(fund.targetAmount)}`,
+        // Since ADR-0010 В13 a fund is a goal or a debt. The percent is the coverage by expenses and reserve, so the text
+        // shows the reserve and what is still to reserve; spent and what is left of the goal only once something was spent.
+        text: [
+          `отложено ${this.money(fund.reserved)} · ещё отложить ${this.money(fund.toReserve)}`,
+          ...(isZeroAmount(fund.spent.amount) ? [] : [`потрачено ${this.money(fund.spent)} · осталось до цели ${this.money(fund.remaining)}`]),
+        ].join(' · '),
+        isReached: fund.isReached,
         percent,
         width: meterWidth(percent),
         deficit: isPositive(fund.deficit.amount) ? this.money(fund.deficit) : null,

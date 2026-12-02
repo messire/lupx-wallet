@@ -385,18 +385,21 @@ export async function ensureOperationType(
   await page.goto('/reference-data');
   await page.getByRole('tab', { name: 'Типы операций' }).click();
 
-  const existingRow = page.locator('.ref-table tr', { hasText: name });
+  // Reference Data keeps all three tab panels in the DOM; the panel is found by its tab's name, so the lookup waits
+  // for the switch to "Типы операций" instead of catching the previous panel that was still shown.
+  const panel = page.getByRole('tabpanel', { name: 'Типы операций' });
+  // The name cell must match exactly: a substring match would take «E2E расход» for an existing «E2E расход фонда»
+  // (specs share one database) and never create it.
+  const exactName = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
+  const existingRow = panel.locator('.ref-table td.cell-main').filter({ hasText: exactName });
   if (await existingRow.count()) {
     return;
   }
 
-  // Reference Data keeps all three tab panels in the DOM; the panel is found by its tab's name, so the lookup waits
-  // for the switch to "Типы операций" instead of catching the previous panel that was still shown.
-  const panel = page.getByRole('tabpanel', { name: 'Типы операций' });
   await panel.locator('input[formcontrolname="name"]').fill(name);
   await chooseOption(panel, 'behaviorKindId', behaviorKindLabel);
   await panel.getByRole('button', { name: 'Добавить', exact: true }).click();
-  await expect(page.locator('.ref-table', { hasText: name })).toBeVisible();
+  await expect(existingRow).toBeVisible();
 }
 
 /**

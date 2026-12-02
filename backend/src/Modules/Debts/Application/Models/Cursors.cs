@@ -27,7 +27,7 @@ public sealed record CreditorCursor(string Name, DateTimeOffset CreatedAt)
     }
 }
 
-/// <summary>Opaque cursor over CreatedAt for the debt and loan lists.</summary>
+/// <summary>Opaque cursor over CreatedAt for the loan list.</summary>
 public static class CreatedAtCursor
 {
     public static string Encode(DateTimeOffset createdAt) =>

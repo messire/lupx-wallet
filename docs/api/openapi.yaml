@@ -48,9 +48,9 @@ tags:
       Плановые операции — разовые и повторяющиеся будущие доходы и расходы, их вычисляемые
       наступления, отклонения и исполнение обычной операцией (ADR-0010, §6).
   - name: Creditors
-    description: Справочник кредиторов модуля Debts — общий для долгов и кредитов (ADR-0010 §3).
-  - name: Debts
-    description: Долги перед кредиторами; погашение — обычный расход из кошелька (ADR-0010 §3, issue #6).
+    description: >
+      Справочник кредиторов модуля Debts для кредитов (ADR-0010 §3). Долги перенесены в фонды
+      (ADR-0010 В13): у фонда кредитор — свободный текст creditorName, не ссылка на справочник.
   - name: Loans
     description: Кредиты с графиком платежей, без процентов (ADR-0010 §3, В5, issue #8).
   - name: ExpenseCategories
@@ -724,8 +724,8 @@ paths:
           description: >
             Операция — корректирующая сумма: ее рассчитывает система, удалить нельзя;
             либо операция — часть перевода (удалите через DELETE /transfers/{id}); либо уже
-            удалена; либо запись изменена параллельно — обновите список. Для расхода-платежа
-            по долгу/кредиту — также ошибка возврата связанного резерва (type fund-conflict,
+            удалена; либо запись изменена параллельно — обновите список. Для расхода в счёт фонда
+            или платежа по кредиту — также ошибка возврата связанного резерва (type fund-conflict,
             например фонд изменен параллельно — повторите запрос; api-design.md, «Ошибки
             вложенных команд»).
           content:
@@ -756,8 +756,8 @@ paths:
             Операция — корректирующая сумма: ее рассчитывает система, восстанавливать
             нельзя; либо операция — часть перевода (восстановите через
             POST /transfers/{id}/restore); либо не удалена; либо запись изменена
-            параллельно — обновите список. Для расхода-платежа по долгу/кредиту — также ошибка
-            повторного снятия связанного резерва (type fund-conflict).
+            параллельно — обновите список. Для расхода в счёт фонда или платежа по кредиту — также
+            ошибка повторного снятия связанного резерва (type fund-conflict).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -1068,12 +1068,13 @@ paths:
   /reporting/debts-summary:
     get:
       tags: [Reporting]
-      summary: Сводка долгов и кредитов в валюте основного кошелька (#6, #8, ADR-0010 §7)
+      summary: Сводка кредитов в валюте основного кошелька (#8, ADR-0010 §7)
       operationId: getReportingDebtsSummary
       description: >
-        Общий долг и разбивка по кредиторам, остаток кредитов отдельным блоком — по последнему
-        известному курсу с датой и источником. Отменённые и погашенные не входят. Суммы в валюте
-        без курса в итоги не входят и перечислены в missingRates.
+        Остаток кредитов — по последнему известному курсу с датой и источником. Отменённые и
+        погашенные не входят. Суммы в валюте без курса в итоги не входят и перечислены в
+        missingRates. Долги перенесены в фонды (ADR-0010 В13): блока долгов в сводке нет,
+        остаток до цели фонда — поле remaining в GET /funds.
       responses:
         "200":
           description: OK
@@ -1527,7 +1528,9 @@ paths:
         "204": { description: Удален }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Кредитор используется долгом или кредитом (включая отменённые) — используйте деактивацию.
+          description: >
+            Кредитор используется кредитом (включая отменённые) или записью долга, оставшейся
+            в БД после переноса долгов в фонды (ADR-0010 В13), — используйте деактивацию.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -1536,7 +1539,7 @@ paths:
     parameters: [{ $ref: "#/components/parameters/IdParam" }]
     post:
       tags: [Creditors]
-      summary: Деактивировать кредитора (нельзя выбрать в новом или изменяемом долге/кредите)
+      summary: Деактивировать кредитора (нельзя выбрать в новом или изменяемом кредите)
       operationId: deactivateCreditor
       responses:
         "200":
@@ -1545,160 +1548,6 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Creditor" }
         "404": { $ref: "#/components/responses/NotFound" }
-
-  /debts:
-    get:
-      tags: [Debts]
-      summary: Список долгов (по дате создания)
-      operationId: listDebts
-      parameters:
-        - $ref: "#/components/parameters/CursorParam"
-        - $ref: "#/components/parameters/LimitParam"
-        - name: creditorId
-          in: query
-          schema: { type: string, format: uuid }
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/DebtPage" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-    post:
-      tags: [Debts]
-      summary: Завести долг (#6). Операция не создаётся (ADR-0010, В3)
-      operationId: createDebt
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/DebtCreateRequest" }
-      responses:
-        "201":
-          description: Создан
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Debt" }
-        "400":
-          description: Нет обязательного поля, сумма ≤ 0, кредитор не найден или деактивирован, валюта не активна.
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
-
-  /debts/summary:
-    get:
-      tags: [Debts]
-      summary: Общий долг и разбивка по кредиторам (#6), по валютам
-      description: >
-        Учитываются неотменённые долги с остатком > 0. Суммы сгруппированы по валюте долга;
-        пересчёт в валюту основного кошелька — задача Reporting (ADR-0010 §7), здесь не выполняется.
-      operationId: getDebtSummary
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/DebtSummary" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-
-  /debts/{id}:
-    parameters: [{ $ref: "#/components/parameters/IdParam" }]
-    get:
-      tags: [Debts]
-      summary: Долг с историей погашений
-      operationId: getDebt
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Debt" }
-        "404": { $ref: "#/components/responses/NotFound" }
-    patch:
-      tags: [Debts]
-      summary: Изменить долг (кредитор, название, исходная сумма, дата). Валюта неизменна
-      operationId: updateDebt
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/DebtUpdateRequest" }
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Debt" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
-    delete:
-      tags: [Debts]
-      summary: Удалить долг без погашений (ADR-0010 §8)
-      operationId: deleteDebt
-      responses:
-        "204": { description: Удален }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: По долгу есть погашения (включая погашения удалённых операций) — используйте отмену.
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
-
-  /debts/{id}/cancel:
-    parameters: [{ $ref: "#/components/parameters/IdParam" }]
-    post:
-      tags: [Debts]
-      summary: Отменить долг (конечный статус Cancelled)
-      operationId: cancelDebt
-      responses:
-        "200":
-          description: Отменён
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Debt" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
-
-  /debts/{id}/repayments:
-    parameters: [{ $ref: "#/components/parameters/IdParam" }]
-    post:
-      tags: [Debts]
-      summary: Зафиксировать погашение (частичное или полное) расходом из кошелька (ADR-0010, В4)
-      description: >
-        В одной транзакции создаёт обычную операцию расхода (через Operations — баланс, история,
-        аудит как у POST /operations) и связывает её с долгом. Мягкое удаление этой операции
-        исключает погашение из расчёта, восстановление — возвращает.
-      operationId: recordDebtRepayment
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/PaymentCreateRequest" }
-      responses:
-        "201":
-          description: Погашение зафиксировано; в ответе — долг с обновлённым остатком
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Debt" }
-        "400":
-          description: >
-            Нет обязательного поля; сумма ≤ 0; кошелёк или тип операции не найден; тип операции
-            деактивирован или не «Расход»; дата вне [дата начала учёта кошелька .. сегодня].
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: >
-            Долг отменён; остаток равен нулю; сумма больше остатка; валюта кошелька ≠ валюте долга.
-            Ошибка снятия связанного резерва — type fund-conflict (например, фонд изменен
-            параллельно — повторите запрос); ошибка создания операции — type Operations
-            (operation-conflict; 400 — operation-validation-error). См. api-design.md,
-            «Ошибки вложенных команд».
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
 
   /loans:
     get:
@@ -1872,7 +1721,9 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Loan" }
         "400":
-          description: Как у POST /debts/{id}/repayments.
+          description: >
+            Нет обязательного поля; сумма ≤ 0; кошелёк или тип операции не найден; тип операции
+            деактивирован или не «Расход»; дата вне [дата начала учёта кошелька .. сегодня].
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -1880,7 +1731,10 @@ paths:
         "409":
           description: >
             Кредит отменён; остаток равен нулю; сумма больше остатка; валюта кошелька ≠ валюте кредита.
-            Ошибки снятия связанного резерва и создания операции — как у POST /debts/{id}/repayments.
+            Ошибка снятия связанного резерва — type fund-conflict (например, фонд изменен
+            параллельно — повторите запрос); ошибка создания операции — type Operations
+            (operation-conflict; 400 — operation-validation-error). См. api-design.md,
+            «Ошибки вложенных команд».
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -2158,10 +2012,12 @@ paths:
       summary: Создать фонд
       operationId: createFund
       description: >
-        Фонд в одной валюте (ADR-0010, В6); валюта — активная (GET /currencies).
-        Связь с долгом или кредитом необязательна, указывается не более одной; долг/кредит
-        должен существовать, быть в валюте фонда и не быть отменённым. Платёж по связанному
-        долгу/кредиту сам снимает резерв фонда по кошельку платежа (ADR-0010, В9).
+        Фонд в одной валюте (ADR-0010, В6); валюта — активная (GET /currencies). Фонд — это и
+        накопление, и долг (ADR-0010 В13): необязательные creditorName (кому должны, свободный
+        текст) и startDate (дата начала). Связь с кредитом необязательна; кредит должен
+        существовать, быть в валюте фонда и не быть отменённым. Платёж по связанному кредиту
+        сам снимает резерв фонда по кошельку платежа (ADR-0010, В9); расход по самому фонду —
+        POST /funds/{fundId}/spendings.
       requestBody:
         required: true
         content:
@@ -2176,13 +2032,13 @@ paths:
         "400":
           description: >
             Пустое или длиннее 200 символов название, целевая сумма не указана или не больше нуля,
-            валюта не активна, указаны одновременно долг и кредит, связанный долг/кредит не найден
+            creditorName длиннее 200 символов, валюта не активна, связанный кредит не найден
             или в другой валюте.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "409":
-          description: Связанный долг или кредит отменён.
+          description: Связанный кредит отменён.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -2224,20 +2080,22 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: >
-            Фонд закрыт; смена валюты фонда, по которому уже были резервы (даже снятые);
-            новая связь с отменённым долгом/кредитом; параллельное изменение фонда.
+            Фонд закрыт; смена валюты фонда, по которому уже были резервы (даже снятые) или
+            есть расходы (hasSpendings); новая связь с отменённым кредитом; параллельное изменение фонда.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
     delete:
       tags: [Funds]
-      summary: Удалить фонд без истории резервов
+      summary: Удалить фонд без истории резервов и без расходов
       operationId: deleteFund
       responses:
         "204": { description: Удален }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: По фонду уже были резервы — фонд не удаляется, а закрывается (ADR-0010, §8).
+          description: >
+            По фонду уже были резервы или есть расходы (включая расходы удалённых операций) —
+            фонд не удаляется, а закрывается (ADR-0010, §8, В13).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -2325,6 +2183,50 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: Сумма больше резерва фонда по этому кошельку; фонд закрыт; параллельное изменение.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /funds/{fundId}/spendings:
+    parameters:
+      - $ref: "#/components/parameters/FundIdParam"
+    post:
+      tags: [Funds]
+      summary: Зафиксировать расход в счёт фонда (частичное или полное погашение долга) (ADR-0010, В4, В13)
+      description: >
+        В одной транзакции создаёт обычную операцию расхода (через Operations — баланс, история,
+        аудит как у POST /operations), связывает её с фондом и снимает резерв этого фонда по
+        кошельку расхода на сумму расхода, но не больше резерва (ADR-0010, В9): общая сумма
+        меняется один раз. Мягкое удаление операции исключает расход из spent и возвращает
+        снятый резерв в пределах свободных средств кошелька; восстановление снова учитывает
+        расход и снимает резерв. Бывшее POST /debts/{id}/repayments.
+      operationId: recordFundSpending
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FundSpendingCreateRequest" }
+      responses:
+        "201":
+          description: Расход зафиксирован; в ответе — фонд с пересчитанными spent/remaining/toReserve
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Fund" }
+        "400":
+          description: >
+            Нет обязательного поля; сумма ≤ 0; кошелёк или тип операции не найден; тип операции
+            деактивирован или не «Расход»; дата вне [дата начала учёта кошелька .. сегодня]
+            (type fund-validation-error).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >
+            Фонд закрыт; остаток до цели равен нулю; сумма больше остатка до цели (в detail —
+            остаток); валюта кошелька ≠ валюте фонда; параллельное изменение фонда (type
+            fund-conflict). Ошибка создания операции — type Operations (operation-conflict;
+            400 — operation-validation-error). См. api-design.md, «Ошибки вложенных команд».
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -2917,14 +2819,6 @@ components:
         rates: { type: array, items: { $ref: "#/components/schemas/AppliedRate" } }
         missingRates: { type: array, items: { $ref: "#/components/schemas/MissingRate" } }
         items: { type: array, items: { $ref: "#/components/schemas/UpcomingPayment" } }
-    CreditorDebt:
-      type: object
-      required: [creditorId, creditorName, amount, debtCount]
-      properties:
-        creditorId: { type: string, format: uuid }
-        creditorName: { type: string }
-        amount: { $ref: "#/components/schemas/Money" }
-        debtCount: { type: integer }
     ObligationRemaining:
       type: object
       required: [id, name, creditorId, creditorName, remainingAmount, convertedAmount]
@@ -2933,16 +2827,13 @@ components:
         name: { type: string }
         creditorId: { type: string, format: uuid }
         creditorName: { type: string }
-        remainingAmount: { $ref: "#/components/schemas/Money", description: "В валюте долга/кредита." }
+        remainingAmount: { $ref: "#/components/schemas/Money", description: "В валюте кредита." }
         convertedAmount: { $ref: "#/components/schemas/NullableMoney" }
     DebtsSummaryReport:
       type: object
-      required: [totalDebtAmount, debtCount, creditors, debts, totalLoanRemainingAmount, loanCount, loans, ratesAsOfDate, rateSource, rates, missingRates]
+      description: Только кредиты — долги перенесены в фонды (ADR-0010 В13).
+      required: [totalLoanRemainingAmount, loanCount, loans, ratesAsOfDate, rateSource, rates, missingRates]
       properties:
-        totalDebtAmount: { $ref: "#/components/schemas/Money" }
-        debtCount: { type: integer }
-        creditors: { type: array, items: { $ref: "#/components/schemas/CreditorDebt" } }
-        debts: { type: array, items: { $ref: "#/components/schemas/ObligationRemaining" } }
         totalLoanRemainingAmount: { $ref: "#/components/schemas/Money" }
         loanCount: { type: integer }
         loans: { type: array, items: { $ref: "#/components/schemas/ObligationRemaining" } }
@@ -3191,8 +3082,8 @@ components:
     Payment:
       type: object
       description: >
-        Связь долга/кредита с операцией расхода. Сумма, дата и кошелёк берутся из операции в
-        её текущем виде. isCounted = операция не удалена, остаётся расходом и в валюте долга/кредита.
+        Связь кредита с операцией расхода. Сумма, дата и кошелёк берутся из операции в
+        её текущем виде. isCounted = операция не удалена, остаётся расходом и в валюте кредита.
       required: [id, operationId, walletId, amount, paymentDate, isCounted, isOperationDeleted, createdAt]
       properties:
         id: { type: string, format: uuid }
@@ -3207,75 +3098,10 @@ components:
       type: object
       required: [walletId, operationTypeId, amount, paymentDate]
       properties:
-        walletId: { type: string, format: uuid, description: Кошелёк в валюте долга/кредита }
+        walletId: { type: string, format: uuid, description: Кошелёк в валюте кредита }
         operationTypeId: { type: string, format: uuid, description: Активный тип операции с поведением Expense }
         amount: { type: string, format: decimal, description: "> 0 и не больше остатка" }
         paymentDate: { type: string, format: date }
-    Debt:
-      type: object
-      required: [id, creditorId, name, currencyId, originalAmount, repaidAmount, remainingAmount, startDate, status, cancelledAt, createdAt, updatedAt, repayments]
-      properties:
-        id: { type: string, format: uuid }
-        creditorId: { type: string, format: uuid }
-        name: { type: string }
-        currencyId: { type: string, format: uuid }
-        originalAmount: { $ref: "#/components/schemas/Money" }
-        repaidAmount: { $ref: "#/components/schemas/Money" }
-        remainingAmount:
-          allOf: [{ $ref: "#/components/schemas/Money" }]
-          description: max(0, originalAmount − repaidAmount)
-        startDate: { type: string, format: date }
-        status: { $ref: "#/components/schemas/ObligationStatus" }
-        cancelledAt: { type: [string, "null"], format: date-time }
-        createdAt: { type: string, format: date-time }
-        updatedAt: { type: string, format: date-time }
-        repayments: { type: array, items: { $ref: "#/components/schemas/Payment" } }
-    DebtCreateRequest:
-      type: object
-      required: [creditorId, name, currencyId, originalAmount, startDate]
-      properties:
-        creditorId: { type: string, format: uuid }
-        name: { type: string, maxLength: 200 }
-        currencyId: { type: string, format: uuid }
-        originalAmount: { type: string, format: decimal }
-        startDate: { type: string, format: date }
-    DebtUpdateRequest:
-      type: object
-      required: [creditorId, name, originalAmount, startDate]
-      properties:
-        creditorId: { type: string, format: uuid }
-        name: { type: string, maxLength: 200 }
-        originalAmount: { type: string, format: decimal }
-        startDate: { type: string, format: date }
-    DebtPage:
-      type: object
-      required: [data, pagination]
-      properties:
-        data: { type: array, items: { $ref: "#/components/schemas/Debt" } }
-        pagination: { $ref: "#/components/schemas/CursorPageMeta" }
-    DebtSummary:
-      type: object
-      required: [currencies]
-      properties:
-        currencies:
-          type: array
-          items:
-            type: object
-            required: [currencyId, totalRemainingAmount, debtCount, creditors]
-            properties:
-              currencyId: { type: string, format: uuid }
-              totalRemainingAmount: { $ref: "#/components/schemas/Money" }
-              debtCount: { type: integer }
-              creditors:
-                type: array
-                items:
-                  type: object
-                  required: [creditorId, creditorName, remainingAmount, debtCount]
-                  properties:
-                    creditorId: { type: string, format: uuid }
-                    creditorName: { type: string }
-                    remainingAmount: { $ref: "#/components/schemas/Money" }
-                    debtCount: { type: integer }
     LoanScheduleItem:
       type: object
       required: [dueDate, amount, paidAmount, outstandingAmount, status]
@@ -3492,9 +3318,13 @@ components:
     # ---- Funds (ADR-0010 §4) ----
     Fund:
       type: object
+      description: >
+        Фонд — накопление и/или долг (ADR-0010 §4, В13). Учтённые расходы (spent) — расходы
+        фонда, операция которых не удалена, остаётся расходом и в валюте фонда.
       required:
-        [id, name, currencyId, targetAmount, reserved, progress, remaining, deficit, status,
-         hasAllocationHistory, allocations, createdAt, updatedAt]
+        [id, name, currencyId, targetAmount, reserved, spent, progress, remaining, toReserve, deficit,
+         isReached, creditorName, startDate, linkedLoanId, status, hasAllocationHistory, hasSpendings,
+         allocations, spendings, createdAt, updatedAt, closedAt]
       properties:
         id: { type: string, format: uuid, readOnly: true }
         name: { type: string, maxLength: 200 }
@@ -3503,27 +3333,51 @@ components:
         reserved:
           $ref: "#/components/schemas/Money"
           description: Сумма аллокаций фонда.
+        spent:
+          $ref: "#/components/schemas/Money"
+          description: Сумма учтённых расходов фонда.
         progress:
           type: string
           format: decimal
-          description: reserved / targetAmount, без округления (ADR-0005); 1 и больше — цель достигнута.
+          description: >
+            min(1, (spent + reserved) / targetAmount), без округления (ADR-0005); 1 — к цели
+            накоплено или потрачено всё.
           example: "0.5"
         remaining:
           $ref: "#/components/schemas/Money"
-          description: Сколько осталось до цели, max(targetAmount − reserved, 0); 0, когда цель достигнута.
+          description: Остаток до цели (остаток долга), max(targetAmount − spent, 0).
+        toReserve:
+          $ref: "#/components/schemas/Money"
+          description: Сколько ещё отложить, max(remaining − reserved, 0).
         deficit:
           $ref: "#/components/schemas/Money"
           description: Сумма дефицитов обеспечения по аллокациям фонда (0 у закрытого фонда).
-        linkedDebtId: { type: [string, "null"], format: uuid }
+        isReached:
+          type: boolean
+          description: Цель достигнута (долг погашен) — remaining = 0. Вычисляется, фонд при этом не закрывается.
+        creditorName:
+          type: [string, "null"]
+          maxLength: 200
+          description: Кому должны — свободный текст (не ссылка на справочник кредиторов).
+        startDate: { type: [string, "null"], format: date, description: Дата начала долга/накопления. }
         linkedLoanId: { type: [string, "null"], format: uuid }
         status: { type: string, enum: [Active, Closed] }
         hasAllocationHistory:
           type: boolean
           description: По фонду были резервы (даже снятые) — фонд нельзя удалить и сменить ему валюту.
+        hasSpendings:
+          type: boolean
+          description: >
+            У фонда есть расходы (включая расходы удалённых операций) — фонд нельзя удалить и
+            сменить ему валюту.
         allocations:
           type: array
           description: Ненулевые аллокации в порядке создания.
           items: { $ref: "#/components/schemas/FundAllocation" }
+        spendings:
+          type: array
+          description: Все расходы фонда (и учтённые, и нет) по дате расхода, затем по времени записи.
+          items: { $ref: "#/components/schemas/FundSpending" }
         createdAt: { type: string, format: date-time, readOnly: true }
         updatedAt: { type: string, format: date-time, readOnly: true }
         closedAt: { type: [string, "null"], format: date-time, readOnly: true }
@@ -3538,6 +3392,28 @@ components:
           description: >
             Дефицит обеспечения кошелька (его резервы всех фондов − баланс, не больше резервов),
             ограниченный суммой этой аллокации.
+    FundSpending:
+      type: object
+      description: >
+        Связь фонда с операцией расхода (бывшее погашение долга). Кошелёк, сумма и дата берутся из
+        операции в её текущем виде. amount.currencyId — валюта операции (если операцию перенесли на кошелёк
+        другой валюты, сумма показывается в её валюте, а не в валюте фонда; если операции нет — валюта фонда).
+        isCounted = операция не удалена, остаётся расходом и в валюте фонда.
+      required: [operationId, walletId, amount, spendingDate, isCounted]
+      properties:
+        operationId: { type: string, format: uuid }
+        walletId: { type: string, format: uuid }
+        amount: { $ref: "#/components/schemas/Money" }
+        spendingDate: { type: string, format: date }
+        isCounted: { type: boolean }
+    FundSpendingCreateRequest:
+      type: object
+      required: [walletId, operationTypeId, amount, spendingDate]
+      properties:
+        walletId: { type: string, format: uuid, description: Кошелёк в валюте фонда }
+        operationTypeId: { type: string, format: uuid, description: Активный тип операции с поведением Expense }
+        amount: { type: string, format: decimal, description: "> 0 и не больше остатка до цели (remaining)" }
+        spendingDate: { type: string, format: date }
     FundCreateRequest:
       type: object
       required: [name, targetAmount, currencyId]
@@ -3545,17 +3421,19 @@ components:
         name: { type: string, maxLength: 200 }
         targetAmount: { type: string, format: decimal }
         currencyId: { type: string, format: uuid }
-        linkedDebtId: { type: [string, "null"], format: uuid }
+        creditorName: { type: [string, "null"], maxLength: 200, description: "Пробелы по краям обрезаются; пустая строка — null." }
+        startDate: { type: [string, "null"], format: date }
         linkedLoanId: { type: [string, "null"], format: uuid }
     FundUpdateRequest:
       type: object
       required: [name, targetAmount, currencyId]
-      description: Все поля передаются целиком; пропущенная связь с долгом/кредитом снимается.
+      description: Все поля передаются целиком; пропущенные creditorName, startDate и связь с кредитом снимаются.
       properties:
         name: { type: string, maxLength: 200 }
         targetAmount: { type: string, format: decimal }
         currencyId: { type: string, format: uuid }
-        linkedDebtId: { type: [string, "null"], format: uuid }
+        creditorName: { type: [string, "null"], maxLength: 200 }
+        startDate: { type: [string, "null"], format: date }
         linkedLoanId: { type: [string, "null"], format: uuid }
     FundAllocationRequest:
       type: object

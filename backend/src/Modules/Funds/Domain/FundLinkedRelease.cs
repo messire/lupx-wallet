@@ -3,8 +3,8 @@ using LupexWallet.SharedKernel;
 namespace LupexWallet.Funds.Domain;
 
 /// <summary>
-/// Reserve released from a fund by one linked debt/loan payment (ADR-0010 §4, B9). Child entity of
-/// <see cref="Fund"/>. <see cref="Amount"/> is what is released now: it decreases when the payment
+/// Reserve released from a fund by one spending of the fund or one linked loan payment (ADR-0010 §4, B9). Child entity of
+/// <see cref="Fund"/>. <see cref="Amount"/> is what is released now: it decreases when the
 /// expense is soft-deleted and the reserve comes back, and grows again when the expense is restored.
 /// </summary>
 public sealed class FundLinkedRelease

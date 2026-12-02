@@ -48,6 +48,18 @@
   gap: var(--lw-space-2);
 }
 
+.fund-card__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--lw-space-1);
+}
+
+.fund-card__creditor {
+  margin: 0;
+  font-size: var(--lw-type-small);
+}
+
 .fund-card__title {
   margin: 0;
   font-size: var(--lw-type-body);
@@ -110,12 +122,6 @@
   color: var(--lw-positive);
 }
 
-.fund-card__goal {
-  margin: 0;
-  font-size: var(--lw-type-small);
-  font-weight: 500;
-}
-
 .fund-note {
   margin: 0 0 var(--lw-panel-gap);
 }
@@ -140,5 +146,20 @@
     outline: 2px solid var(--lw-focus);
     outline-offset: 2px;
     border-radius: 4px;
+  }
+}
+
+// Fund detail actions: on a phone the secondary ones (history, edit, release) move to «···» (the row actions list).
+.detail-more {
+  display: none;
+}
+
+@media (max-width: 599px) {
+  .detail-secondary {
+    display: none;
+  }
+
+  .detail-more {
+    display: inline-flex;
   }
 }

@@ -5,20 +5,28 @@ import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Observable, forkJoin } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { Debt, Loan } from '../../../../data-access/debts/debts-api.models';
+import { Loan } from '../../../../data-access/debts/debts-api.models';
 import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
-import { Fund, FundAllocationRequest, FundWriteRequest, WalletReservation } from '../../../../data-access/funds/funds-api.models';
+import {
+  Fund,
+  FundAllocationRequest,
+  FundSpendingRequest,
+  FundWriteRequest,
+  WalletReservation,
+} from '../../../../data-access/funds/funds-api.models';
 import { FundsApiService } from '../../../../data-access/funds/funds-api.service';
-import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
+import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { Money, compareAmounts, formatMoney, isZeroAmount, ratioToPercent } from '@shared/money/money';
+import { Money, formatMoney, isZeroAmount, ratioToPercent } from '@shared/money/money';
+import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { AllocationFormComponent, AllocationWalletOption } from '../../components/allocation-form/allocation-form.component';
 import { FundFormComponent, FundLinkOption } from '../../components/fund-form/fund-form.component';
-import { fundSaveErrorMessage } from '../../funds.models';
+import { SpendingFormComponent } from '../../components/spending-form/spending-form.component';
+import { SPENDING_NOT_COUNTED_HINT, SpendingWalletOption, fundSaveErrorMessage, spendingStateLabel } from '../../funds.models';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
@@ -31,13 +39,16 @@ import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
 
 type FundsTab = 'funds' | 'wallets';
-type RowAction = 'reserve' | 'release' | 'details' | 'edit' | 'close' | 'delete';
+type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' | 'delete';
 
 /**
- * Funds (#7, ADR-0010 §4, #13): funds with target, reserve, progress and the reserve-coverage deficit
- * («дефицит обеспечения резерва», В7); create/edit/close/delete; an optional link to a debt or a loan (В9);
- * reserve/release per wallet of the fund currency showing the wallet's free funds; and the per-wallet overview
- * (balance, reserved, free, deficit). A reserve never changes a wallet balance.
+ * Funds (#7, ADR-0010 §4, В13–В16, #13): a fund is a goal or a debt — money reserved from wallets for it and spent
+ * against it. Cards show what is reserved and what is still to reserve, the coverage percent ((spent + reserved) /
+ * target), spent and what is left of the goal (target − spent) once something was spent, «Достигнут» and the
+ * reserve-coverage deficit («дефицит обеспечения резерва», В7); create/edit/close/delete with an optional free-text
+ * creditor, start date and loan link (В9); reserve/release per wallet of the fund currency showing the wallet's free
+ * funds; «Расход в счёт фонда» (a regular expense that releases the reserve on its wallet) with the history of
+ * expenses; and the per-wallet overview (balance, reserved, free, deficit). A reserve never changes a wallet balance.
  */
 @Component({
   selector: 'app-funds',
@@ -47,6 +58,7 @@ type RowAction = 'reserve' | 'release' | 'details' | 'edit' | 'close' | 'delete'
     RouterLink,
     AllocationFormComponent,
     FundFormComponent,
+    SpendingFormComponent,
     BadgeComponent,
     ButtonComponent,
     CheckboxComponent,
@@ -78,7 +90,7 @@ export class FundsComponent implements OnInit {
 
   readonly currencies = signal<Currency[]>([]);
   readonly wallets = signal<Wallet[]>([]);
-  readonly debts = signal<Debt[]>([]);
+  readonly expenseTypes = signal<OperationType[]>([]);
   readonly loans = signal<Loan[]>([]);
   readonly reservations = signal<WalletReservation[]>([]);
   readonly reservationsError = signal<string | null>(null);
@@ -95,6 +107,7 @@ export class FundsComponent implements OnInit {
 
   readonly formState = signal<{ fund: Fund | null } | null>(null);
   readonly allocationState = signal<{ mode: 'reserve' | 'release'; fund: Fund } | null>(null);
+  readonly spendingFund = signal<Fund | null>(null);
   readonly detailsFund = signal<Fund | null>(null);
   readonly confirmState = signal<{ action: 'close' | 'delete'; fund: Fund } | null>(null);
   readonly isSubmitting = signal(false);
@@ -103,17 +116,34 @@ export class FundsComponent implements OnInit {
   readonly rowActionsFund = signal<Fund | null>(null);
   private nextRowAction: { action: RowAction; fund: Fund } | null = null;
 
-  /** Active debts/loans to link with, plus the currently linked one of the edited fund. */
+  /** Active loans to link with, plus the currently linked one of the edited fund. */
   readonly linkOptions = computed<FundLinkOption[]>(() => {
     const fund = this.formState()?.fund;
-    const debts = this.debts()
-      .filter((debt) => debt.status === 'Active' || debt.id === fund?.linkedDebtId)
-      .map((debt) => ({ value: `debt:${debt.id}`, label: `Долг: ${debt.name}` }));
-    const loans = this.loans()
+    return this.loans()
       .filter((loan) => loan.status === 'Active' || loan.id === fund?.linkedLoanId)
-      .map((loan) => ({ value: `loan:${loan.id}`, label: `Кредит: ${loan.name}` }));
-    return [...debts, ...loans];
+      .map((loan) => ({ value: loan.id, label: loan.name }));
   });
+
+  /** Non-archived wallets in the currency of the fund the expense is recorded for, with the fund's reserve on each. */
+  readonly spendingWallets = computed<SpendingWalletOption[]>(() => {
+    const fund = this.spendingFund();
+    if (!fund) {
+      return [];
+    }
+    const reserved = new Map(fund.allocations.map((allocation) => [allocation.walletId, allocation.amount.amount]));
+    return this.wallets()
+      .filter((wallet) => !wallet.isArchived && wallet.currencyId === fund.currencyId)
+      .map((wallet) => ({
+        id: wallet.id,
+        name: wallet.name,
+        accountingStartDate: wallet.accountingStartDate,
+        reserved: reserved.get(wallet.id) ?? '0',
+      }));
+  });
+
+  protected readonly spendingStateLabel = spendingStateLabel;
+  protected readonly spendingNotCountedHint = SPENDING_NOT_COUNTED_HINT;
+  protected readonly formatDate = formatDateText;
 
   readonly allocationWallets = computed<AllocationWalletOption[]>(() => {
     const state = this.allocationState();
@@ -153,12 +183,21 @@ export class FundsComponent implements OnInit {
     this.loadLookups();
     this.loadFunds();
     this.loadReservations();
-    // Cross-link `?fundId=` (e.g. from a debt detail) opens the fund detail, also for a fund outside the first page.
-    const fundId = this.route.snapshot.queryParamMap.get('fundId');
+    // Cross-link `?fundId=` (the audit, an old `/debts?debtId=` link — a migrated fund keeps the debt's id) opens the
+    // fund detail, also for a fund outside the first page. A debt merged into an existing fund kept the fund's id, so
+    // an old debt link (`from=debt`) may not find it — the message then points to the list instead of «deleted».
+    const query = this.route.snapshot.queryParamMap;
+    const fundId = query.get('fundId');
     if (fundId) {
+      const fromDebt = query.get('from') === 'debt';
       this.fundsService.get(fundId).subscribe({
         next: (fund) => this.detailsFund.set(fund),
-        error: (error: unknown) => this.actionError.set(extractErrorMessage(error, 'Фонд не найден — возможно, он удалён.')),
+        error: (error: unknown) =>
+          this.actionError.set(
+            fromDebt && error instanceof HttpErrorResponse && error.status === 404
+              ? 'Долг перенесён в фонды — найдите его в списке фондов по названию.'
+              : extractErrorMessage(error, 'Фонд не найден — возможно, он удалён.'),
+          ),
       });
     }
   }
@@ -166,7 +205,7 @@ export class FundsComponent implements OnInit {
   closeDetails(): void {
     this.detailsFund.set(null);
     if (this.route.snapshot.queryParamMap.has('fundId')) {
-      void this.router.navigate([], { relativeTo: this.route, queryParams: { fundId: null }, queryParamsHandling: 'merge', replaceUrl: true });
+      void this.router.navigate([], { relativeTo: this.route, queryParams: { fundId: null, from: null }, queryParamsHandling: 'merge', replaceUrl: true });
     }
   }
 
@@ -175,6 +214,12 @@ export class FundsComponent implements OnInit {
     this.closeDetails();
     this.nextRowAction = { action, fund };
     this.onRowActionsClosed();
+  }
+
+  /** «···» of the fund detail on a phone: the detail closes and the fund's action list opens (secondary actions). */
+  openMoreFromDetail(fund: Fund): void {
+    this.closeDetails();
+    this.rowActionsFund.set(fund);
   }
 
   selectTab(id: string): void {
@@ -186,16 +231,19 @@ export class FundsComponent implements OnInit {
     forkJoin({
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
-      debts: this.debtsService.listDebts({ limit: 100 }),
       loans: this.debtsService.listLoans({ limit: 100 }),
+      types: this.referenceDataService.listOperationTypes({ limit: 100 }),
+      kinds: this.referenceDataService.listOperationBehaviorKinds(),
     }).subscribe({
-      next: ({ currencies, wallets, debts, loans }) => {
+      next: ({ currencies, wallets, loans, types, kinds }) => {
+        const expenseKindIds = new Set(kinds.filter((kind) => kind.code === 'Expense').map((kind) => kind.id));
         this.currencies.set(currencies.data);
         this.wallets.set(wallets.data);
-        this.debts.set(debts.data);
         this.loans.set(loans.data);
+        this.expenseTypes.set(types.data.filter((type) => type.isActive && expenseKindIds.has(type.behaviorKindId)));
       },
-      error: (error: unknown) => this.lookupsError.set(extractErrorMessage(error, 'Не удалось загрузить кошельки, валюты и долги.')),
+      error: (error: unknown) =>
+        this.lookupsError.set(extractErrorMessage(error, 'Не удалось загрузить кошельки, валюты, кредиты и типы расходов.')),
     });
   }
 
@@ -313,6 +361,9 @@ export class FundsComponent implements OnInit {
         this.loadReservations();
         this.allocationState.set({ mode: next.action, fund: next.fund });
         break;
+      case 'spend':
+        this.spendingFund.set(next.fund);
+        break;
       case 'details':
         this.detailsFund.set(next.fund);
         break;
@@ -345,6 +396,26 @@ export class FundsComponent implements OnInit {
     });
   }
 
+  closeSpending(): void {
+    if (!this.isSubmitting()) {
+      this.spendingFund.set(null);
+      this.submitError.set(null);
+    }
+  }
+
+  saveSpending(request: FundSpendingRequest): void {
+    const fund = this.spendingFund();
+    if (!fund) {
+      return;
+    }
+    this.submit(this.fundsService.recordSpending(fund.id, request), 'Не удалось учесть расход.', (updated) => {
+      this.spendingFund.set(null);
+      this.successMessage.set((updated as Fund | null)?.isReached ? 'Расход учтён, цель достигнута' : 'Расход учтён');
+      // The expense changed a wallet balance — free funds and the reserve hints depend on it.
+      this.reloadWallets();
+    });
+  }
+
   closeConfirm(): void {
     if (!this.isSubmitting()) {
       this.confirmState.set(null);
@@ -358,7 +429,7 @@ export class FundsComponent implements OnInit {
       return;
     }
     const request$: Observable<unknown> = state.action === 'close' ? this.fundsService.close(state.fund.id) : this.fundsService.delete(state.fund.id);
-    this.submit(request$, state.action === 'close' ? 'Не удалось закрыть фонд.' : 'Не удалось удалить фонд: по нему уже были резервы, его можно только закрыть.', () => {
+    this.submit(request$, state.action === 'close' ? 'Не удалось закрыть фонд.' : 'Не удалось удалить фонд: по нему уже были резервы или расходы, его можно только закрыть.', () => {
       this.confirmState.set(null);
       this.successMessage.set(state.action === 'close' ? 'Фонд закрыт, резервы сняты' : 'Фонд удалён');
     });
@@ -370,20 +441,45 @@ export class FundsComponent implements OnInit {
     return ratioToPercent(fund.progress);
   }
 
-  /** The target is reached by the server's own progress ratio (≥ 1), not by a client-side comparison of totals. */
+  /** «Достигнут» comes from the server (`isReached`: spent ≥ target); the fund stays active until closed manually. */
   isGoalReached(fund: Fund): boolean {
-    return compareAmounts(fund.progress, '1') >= 0;
+    return fund.isReached;
   }
 
-  /** Router link of the debt/loan the fund is linked to (its detail opens on the obligations page). */
+  /**
+   * An expense against the fund is possible for an active fund with something left (amount ≤ remaining). Not offered
+   * for a fund linked to a loan: such an expense would not pay the loan — a loan payment releases the fund's reserve
+   * itself (В9), so the fund offers «Внести платёж по кредиту» instead (loanPaymentTarget). The server does not forbid it.
+   */
+  canSpend(fund: Fund): boolean {
+    return fund.status === 'Active' && !fund.linkedLoanId && !isZeroAmount(fund.remaining.amount);
+  }
+
+  /** «Внести платёж по кредиту» of an active fund linked to a loan: the loan's payment form on «Кредиты». */
+  loanPaymentTarget(fund: Fund): { path: string; query: Record<string, string> } | null {
+    return fund.status === 'Active' && fund.linkedLoanId
+      ? { path: '/obligations/loans', query: { loanId: fund.linkedLoanId, action: 'pay' } }
+      : null;
+  }
+
+  /** Reserving more is offered while the goal is not covered by expenses and reserve (toReserve > 0). */
+  canReserve(fund: Fund): boolean {
+    return fund.status === 'Active' && !isZeroAmount(fund.toReserve.amount);
+  }
+
+  /** «Потрачено» and «Осталось до цели» are shown on the card only once something was spent against the fund. */
+  hasSpent(fund: Fund): boolean {
+    return !isZeroAmount(fund.spent.amount);
+  }
+
+  /** A fund with reserve history or expenses against the goal can only be closed. */
+  canDelete(fund: Fund): boolean {
+    return !fund.hasAllocationHistory && !fund.hasSpendings;
+  }
+
+  /** Router link of the loan the fund is linked to (its detail opens on the «Кредиты» page). */
   linkTarget(fund: Fund): { path: string; query: Record<string, string> } | null {
-    if (fund.linkedDebtId) {
-      return { path: '/obligations/debts', query: { debtId: fund.linkedDebtId } };
-    }
-    if (fund.linkedLoanId) {
-      return { path: '/obligations/loans', query: { loanId: fund.linkedLoanId } };
-    }
-    return null;
+    return fund.linkedLoanId ? { path: '/obligations/loans', query: { loanId: fund.linkedLoanId } } : null;
   }
 
   progressValue(fund: Fund): number {
@@ -396,13 +492,7 @@ export class FundsComponent implements OnInit {
   }
 
   linkLabel(fund: Fund): string | null {
-    if (fund.linkedDebtId) {
-      return `Долг: ${this.debts().find((debt) => debt.id === fund.linkedDebtId)?.name ?? 'недоступен'}`;
-    }
-    if (fund.linkedLoanId) {
-      return `Кредит: ${this.loans().find((loan) => loan.id === fund.linkedLoanId)?.name ?? 'недоступен'}`;
-    }
-    return null;
+    return fund.linkedLoanId ? `Кредит: ${this.loans().find((loan) => loan.id === fund.linkedLoanId)?.name ?? 'недоступен'}` : null;
   }
 
   currencyCode(id: string): string {
@@ -417,10 +507,14 @@ export class FundsComponent implements OnInit {
     return formatMoney(value, value.currencyCode ?? this.currencyCode(value.currencyId));
   }
 
+  private reloadWallets(): void {
+    this.walletsService.list({ includeArchived: true, limit: 100 }).subscribe({ next: (page) => this.wallets.set(page.data), error: () => undefined });
+  }
+
   private submit(
     request$: Observable<unknown>,
     fallback: string,
-    onSuccess: () => void,
+    onSuccess: (result: unknown) => void,
     mapError: (error: unknown) => string = (error) => extractErrorMessage(error, fallback),
   ): void {
     if (this.isSubmitting()) {
@@ -429,9 +523,9 @@ export class FundsComponent implements OnInit {
     this.isSubmitting.set(true);
     this.submitError.set(null);
     request$.subscribe({
-      next: () => {
+      next: (result) => {
         this.isSubmitting.set(false);
-        onSuccess();
+        onSuccess(result);
         this.loadFunds();
         this.loadReservations();
       },

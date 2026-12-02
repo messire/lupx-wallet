@@ -39,6 +39,7 @@ describe('DashboardComponent', () => {
     freeFunds?: FreeFunds | 'not-found';
     budget?: ReturnType<typeof executionFixture> | null;
     forecast?: ReturnType<typeof forecastFixture>;
+    funds?: unknown[];
   }
 
   function render(answers: Answers = {}) {
@@ -69,7 +70,7 @@ describe('DashboardComponent', () => {
     } else {
       take('/budgets').flush(emptyPage);
     }
-    take('/funds').flush(emptyPage);
+    take('/funds').flush(answers.funds ? { data: answers.funds, pagination: { nextCursor: null, hasMore: false } } : emptyPage);
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
       take('/operations').flush(emptyPage);
     }
@@ -86,11 +87,32 @@ describe('DashboardComponent', () => {
     expect(text).toContain('5 200.00 USD');
     expect(element.querySelector('.composition__bar')).not.toBeNull();
     expect(text).toContain('Аренда');
-    expect(text).toContain('7 000.00 USD');
-    expect(text).toContain('2 активных долга');
+    expect(text).toContain('3 000.00 USD');
+    expect(text).toContain('1 активный кредит');
+    // Debts are funds since ADR-0010 В13: no separate debts total on the Dashboard.
+    expect(element.querySelector('.dash-cell--debts')).toBeNull();
+    expect(text).not.toContain('Остаток долгов');
     expect(element.querySelector('a[href="/dashboard/liquidity"]')).not.toBeNull();
     expect(element.querySelector('a[href="/obligations/loans"]')).not.toBeNull();
     expect(element.querySelector('app-forecast-step-chart svg')).not.toBeNull();
+  });
+
+  it('shows a fund as «отложено · ещё отложить» next to the coverage percent; spent and what is left only once spent', () => {
+    const m = (amount: string) => ({ amount, currencyId: 'c-usd' });
+    const base = {
+      currencyId: 'c-usd', targetAmount: m('3000.00'), creditorName: null, startDate: null, deficit: m('0'), linkedLoanId: null,
+      status: 'Active', hasAllocationHistory: true, allocations: [], createdAt: '', updatedAt: '',
+    };
+    const { text } = render({
+      funds: [
+        { ...base, id: 'f-1', name: 'Отпуск', reserved: m('1800.00'), spent: m('0'), remaining: m('3000.00'), toReserve: m('1200.00'), progress: '0.6', isReached: false, hasSpendings: false, spendings: [] },
+        { ...base, id: 'f-2', name: 'Долг Ивану', reserved: m('100.00'), spent: m('500.00'), remaining: m('2500.00'), toReserve: m('2400.00'), progress: '0.2', isReached: false, hasSpendings: true, spendings: [] },
+      ],
+    });
+    expect(text).toContain('отложено 1 800.00 USD · ещё отложить 1 200.00 USD');
+    expect(text).toContain('покрыто 60%');
+    expect(text).not.toContain('осталось до цели 3 000.00 USD');
+    expect(text).toContain('потрачено 500.00 USD · осталось до цели 2 500.00 USD');
   });
 
   it('renders a deficit as text instead of the composition bar', () => {
@@ -120,7 +142,7 @@ describe('DashboardComponent', () => {
 
   it('without a primary wallet shows one onboarding message, leaves out the dependent blocks and keeps the wallets list (UI v2.1)', () => {
     const { element, text } = render({ freeFunds: 'not-found' });
-    for (const cell of ['risk', 'debts', 'loans', 'minimum', 'forecast', 'payments']) {
+    for (const cell of ['risk', 'loans', 'minimum', 'forecast', 'payments']) {
       expect(element.querySelector(`.dash-cell--${cell}`), cell).toBeNull();
     }
     expect(text).not.toContain('Нужен основной кошелёк');

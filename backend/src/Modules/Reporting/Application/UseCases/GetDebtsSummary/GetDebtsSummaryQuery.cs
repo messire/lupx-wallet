@@ -7,24 +7,17 @@ using MediatR;
 
 namespace LupexWallet.Reporting.Application;
 
-/// <summary>Remaining debt to one creditor, converted to the primary currency.</summary>
-public sealed record CreditorDebtDto(Guid CreditorId, string CreditorName, decimal Amount, int DebtCount);
-
-/// <summary>One open debt or loan; ConvertedAmount is null when its currency has no rate.</summary>
+/// <summary>One open loan; ConvertedAmount is null when its currency has no rate.</summary>
 public sealed record ObligationRemainingDto(
     Guid Id, string Name, Guid CreditorId, string CreditorName, Guid CurrencyId, decimal RemainingAmount, decimal? ConvertedAmount);
 
 /// <summary>
-/// Debts summary in the primary-wallet currency (ADR-0010 §3, §7): total debt and breakdown by
-/// creditor, loans remaining as a separate block. Latest known rates; items without a rate are left
-/// out of the totals and listed in MissingRates.
+/// Loans summary in the primary-wallet currency (ADR-0010 §3, §7). Since debts were merged into funds
+/// (B13; open question 5, variant A) only the loans block is left: funds with a creditor are shown on the
+/// funds page. Latest known rates; items without a rate are left out of the total and listed in MissingRates.
 /// </summary>
 public sealed record DebtsSummaryReportDto(
     Guid CurrencyId,
-    decimal TotalDebtAmount,
-    int DebtCount,
-    IReadOnlyList<CreditorDebtDto> Creditors,
-    IReadOnlyList<ObligationRemainingDto> Debts,
     decimal TotalLoanRemainingAmount,
     int LoanCount,
     IReadOnlyList<ObligationRemainingDto> Loans,
@@ -53,30 +46,17 @@ public sealed class GetDebtsSummaryQueryHandler(
         var converter = new LatestRateConverter(exchangeRateLookup, currencyLookup, primary.CurrencyId);
         var obligations = await debtObligationsLookup.ListOpenObligationsAsync(cancellationToken);
 
-        var debts = new List<ObligationRemainingDto>();
         var loans = new List<ObligationRemainingDto>();
         foreach (var o in obligations)
         {
-            var dto = new ObligationRemainingDto(
+            loans.Add(new ObligationRemainingDto(
                 o.Id, o.Name, o.CreditorId, o.CreditorName, o.CurrencyId.Value, o.RemainingAmount,
-                await converter.ConvertAsync(o.RemainingAmount, o.CurrencyId, cancellationToken));
-            (o.Kind == ObligationKind.Debt ? debts : loans).Add(dto);
+                await converter.ConvertAsync(o.RemainingAmount, o.CurrencyId, cancellationToken)));
         }
-
-        var creditors = debts
-            .Where(d => d.ConvertedAmount is not null)
-            .GroupBy(d => d.CreditorId)
-            .Select(g => new CreditorDebtDto(g.Key, g.First().CreditorName, g.Sum(d => d.ConvertedAmount!.Value), g.Count()))
-            .OrderByDescending(c => c.Amount).ThenBy(c => c.CreditorName)
-            .ToList();
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         return new DebtsSummaryReportDto(
             primary.CurrencyId.Value,
-            debts.Sum(d => d.ConvertedAmount ?? 0m),
-            debts.Count,
-            creditors,
-            debts.OrderByDescending(d => d.ConvertedAmount ?? 0m).ThenBy(d => d.Name).ToList(),
             loans.Sum(l => l.ConvertedAmount ?? 0m),
             loans.Count,
             loans.OrderByDescending(l => l.ConvertedAmount ?? 0m).ThenBy(l => l.Name).ToList(),

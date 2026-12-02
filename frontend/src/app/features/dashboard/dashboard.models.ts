@@ -179,7 +179,7 @@ export function buildRisks(sources: RiskSources, format: RiskFormatters): RiskIt
   }
   const missing = [
     { id: 'missing-upcoming', rates: upcoming?.missingRates ?? [], scope: 'ближайшие платежи', link: '/planning' },
-    { id: 'missing-debts', rates: debts?.missingRates ?? [], scope: 'обязательства', link: '/obligations/debts' },
+    { id: 'missing-debts', rates: debts?.missingRates ?? [], scope: 'кредиты', link: '/obligations/loans' },
     { id: 'missing-forecast', rates: forecast?.missingRates ?? [], scope: 'прогноз', link: '/analytics/forecast' },
   ];
   for (const entry of missing) {

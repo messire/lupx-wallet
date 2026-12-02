@@ -16,7 +16,7 @@ public enum FundReleaseReason
     /// <summary>The fund was closed and all allocations were released.</summary>
     FundClosed,
 
-    /// <summary>A payment of the linked debt/loan released the reserve (ADR-0010 §4, B9).</summary>
+    /// <summary>A spending of the fund or a payment of the linked loan released the reserve (ADR-0010 §4, B9).</summary>
     LinkedPayment,
 }
 
@@ -27,7 +27,7 @@ public enum FundReserveReason
     Manual,
 
     /// <summary>
-    /// The expense of a linked debt/loan payment was soft-deleted and the reserve it had released
+    /// The expense of a spending or a linked loan payment was soft-deleted and the reserve it had released
     /// came back (ADR-0010 §4, B9), within the wallet's free funds.
     /// </summary>
     LinkedPaymentDeleted,

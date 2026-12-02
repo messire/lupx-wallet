@@ -1,7 +1,7 @@
 import { LoanScheduleItemStatus, ObligationStatus, Payment } from '../../data-access/debts/debts-api.models';
 import { BadgeTone } from '@shared/ui/badge/badge.component';
 
-/** Screen-state helpers of the Debts feature (debts and loans pages) — display labels, not API models. */
+/** Screen-state helpers of the Debts feature (loans and creditors pages) — display labels, not API models. */
 
 export const OBLIGATION_STATUS_LABELS: Record<ObligationStatus, string> = {
   Active: 'Активен',
@@ -37,7 +37,7 @@ export function paymentStateLabel(payment: Payment): string {
   return payment.isCounted ? 'Учтён' : 'Не учитывается';
 }
 
-/** A wallet that can pay a debt/loan: same currency, not archived. */
+/** A wallet that can pay a loan: same currency, not archived. */
 export interface PaymentWalletOption {
   id: string;
   name: string;
@@ -45,7 +45,7 @@ export interface PaymentWalletOption {
   accountingStartDate: string;
 }
 
-/** Values of the shared debt/loan create-edit form; `amount` is originalAmount (debt) or amountToRepay (loan). */
+/** Values of the loan create-edit form; `amount` is amountToRepay. */
 export interface ObligationFormValue {
   creditorId: string;
   name: string;

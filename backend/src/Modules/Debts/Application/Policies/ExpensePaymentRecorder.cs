@@ -7,7 +7,7 @@ using LupexWallet.Wallets.Application;
 namespace LupexWallet.Debts.Application;
 
 /// <summary>
-/// Records a debt repayment or a loan payment as a regular expense operation (ADR-0010 §3, B4)
+/// Records a loan payment as a regular expense operation (ADR-0010 §3, B4)
 /// through <see cref="IOperationRecorder"/>, inside the caller's transaction. Checks what
 /// Operations would reject, up front, so the client gets a Debts error instead of an
 /// Operations one.

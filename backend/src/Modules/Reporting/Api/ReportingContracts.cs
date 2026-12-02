@@ -63,16 +63,11 @@ public sealed record UpcomingPaymentsResponse(
     IReadOnlyList<MissingRateResponse> MissingRates,
     IReadOnlyList<UpcomingPaymentResponse> Items);
 
-public sealed record CreditorDebtResponse(Guid CreditorId, string CreditorName, MoneyResponse Amount, int DebtCount);
-
 public sealed record ObligationRemainingResponse(
     Guid Id, string Name, Guid CreditorId, string CreditorName, MoneyResponse RemainingAmount, MoneyResponse? ConvertedAmount);
 
+/// <summary>GET /reporting/debts-summary: only the loans block since debts were merged into funds (ADR-0010 B13).</summary>
 public sealed record DebtsSummaryReportResponse(
-    MoneyResponse TotalDebtAmount,
-    int DebtCount,
-    IReadOnlyList<CreditorDebtResponse> Creditors,
-    IReadOnlyList<ObligationRemainingResponse> Debts,
     MoneyResponse TotalLoanRemainingAmount,
     int LoanCount,
     IReadOnlyList<ObligationRemainingResponse> Loans,

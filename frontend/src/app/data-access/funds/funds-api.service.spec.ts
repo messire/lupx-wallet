@@ -43,6 +43,15 @@ describe('FundsApiService', () => {
     release.flush({});
   });
 
+  it('recordSpending posts the expense against the goal to /funds/{id}/spendings', () => {
+    const body = { walletId: 'w-1', operationTypeId: 'ot-1', amount: '40.00', spendingDate: '2026-12-01' };
+    service.recordSpending('f-1', body).subscribe();
+    const request = httpMock.expectOne(`${base}/f-1/spendings`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(body);
+    request.flush({});
+  });
+
   it('reserve propagates 409 fund-insufficient-free-funds', () => {
     let status: number | undefined;
     service.reserve('f-1', { walletId: 'w-1', amount: '999.00' } as never).subscribe({

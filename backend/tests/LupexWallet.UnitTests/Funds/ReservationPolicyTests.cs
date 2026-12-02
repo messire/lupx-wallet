@@ -14,7 +14,7 @@ public sealed class ReservationPolicyTests
     private static readonly CurrencyId Usd = new(Guid.NewGuid());
     private static readonly WalletId Wallet = new(Guid.NewGuid());
 
-    private static Fund CreateFund() => Fund.Create(FundId.New(), "Фонд", 1000m, Usd, null, null);
+    private static Fund CreateFund() => Fund.Create(FundId.New(), "Фонд", 1000m, Usd, null, null, null);
 
     private static ReservationPolicy Policy(decimal balance, decimal reservedOnWallet, bool archived = false, CurrencyId? currency = null, bool walletExists = true)
     {

@@ -29,26 +29,17 @@ describe('DebtsApiService', () => {
     withInactive.flush({ items: [], nextCursor: null });
   });
 
-  it('listDebts passes the creditor filter as a query parameter', () => {
-    service.listDebts({ creditorId: 'cr-1' }).subscribe();
-    const req = httpMock.expectOne((r) => r.url === `${base}/debts`);
+  it('listLoans passes the creditor filter as a query parameter', () => {
+    service.listLoans({ creditorId: 'cr-1' }).subscribe();
+    const req = httpMock.expectOne((r) => r.url === `${base}/loans`);
     expect(req.request.method).toBe('GET');
     expect(req.request.params.get('creditorId')).toBe('cr-1');
     req.flush({ items: [], nextCursor: null });
   });
 
-  it('recordRepayment posts the payment to /debts/{id}/repayments', () => {
-    const body = { walletId: 'w-1', operationTypeId: 'ot-1', amount: '100.00', date: '2026-11-10' };
-    service.recordRepayment('d-1', body as never).subscribe();
-    const req = httpMock.expectOne(`${base}/debts/d-1/repayments`);
-    expect(req.request.method).toBe('POST');
-    expect(req.request.body).toEqual(body);
-    req.flush({});
-  });
-
-  it('cancelDebt posts an empty body to /debts/{id}/cancel', () => {
-    service.cancelDebt('d-1').subscribe();
-    const req = httpMock.expectOne(`${base}/debts/d-1/cancel`);
+  it('cancelLoan posts an empty body to /loans/{id}/cancel', () => {
+    service.cancelLoan('l-1').subscribe();
+    const req = httpMock.expectOne(`${base}/loans/l-1/cancel`);
     expect(req.request.method).toBe('POST');
     expect(req.request.body).toEqual({});
     req.flush({});

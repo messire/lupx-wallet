@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { CursorPageOptions, toCursorParams } from '../../shared/pagination/cursor-page';
-import { Fund, FundAllocationRequest, FundPage, FundWriteRequest, WalletReservation } from './funds-api.models';
+import { Fund, FundAllocationRequest, FundPage, FundSpendingRequest, FundWriteRequest, WalletReservation } from './funds-api.models';
 
 /** HTTP client of the Funds module (docs/api/openapi.yaml, tag Funds; ADR-0010 §4). */
 @Injectable({ providedIn: 'root' })
@@ -29,12 +29,12 @@ export class FundsApiService {
     return this.http.post<Fund>(this.baseUrl, request);
   }
 
-  /** All fields are sent as a whole (an omitted debt/loan link is removed). */
+  /** All fields are sent as a whole (an omitted loan link, creditor or start date is removed). */
   update(id: string, request: FundWriteRequest): Observable<Fund> {
     return this.http.patch<Fund>(`${this.baseUrl}/${id}`, request);
   }
 
-  /** Only a fund without reserve history (409 otherwise — close it instead). */
+  /** Only a fund without reserve history and spendings (409 otherwise — close it instead). */
   delete(id: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/${id}`);
   }
@@ -51,6 +51,17 @@ export class FundsApiService {
 
   release(id: string, request: FundAllocationRequest): Observable<Fund> {
     return this.http.post<Fund>(`${this.baseUrl}/${id}/release`, request);
+  }
+
+  /**
+   * An expense against the fund's goal: creates a regular expense operation from a wallet in the fund currency and
+   * releases the fund's reserve on that wallet (not more than its allocation). 400 (`fund-validation-error`): a missing
+   * field, an amount ≤ 0, an unknown wallet or operation type, an inactive or non-expense type, a date outside
+   * [wallet accounting start .. today]. 409 (`fund-conflict`): a closed fund, nothing left of the goal, an amount
+   * more than `remaining` (in `detail`), a wallet currency other than the fund currency (api-design.md, «Фонды»).
+   */
+  recordSpending(id: string, request: FundSpendingRequest): Observable<Fund> {
+    return this.http.post<Fund>(`${this.baseUrl}/${id}/spendings`, request);
   }
 
   /** Every wallet, archived ones included; no pagination. */

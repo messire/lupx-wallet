@@ -13,8 +13,8 @@ import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
 /**
- * Create/edit form shared by a debt (#6) and a loan (#8), ADR-0010 §3: creditor, name, currency, amount
- * (original amount of a debt / amount to repay of a loan) and start date. Creating a debt/loan creates no
+ * Loan create/edit form (#8, ADR-0010 §3): creditor, name, currency, amount to repay and start date (debts are funds
+ * since ADR-0010 В13 — the form no longer serves them). Creating a loan creates no
  * operation (В3). The currency is fixed after creation (PATCH has no currency), so it is read-only when editing.
  */
 @Component({
@@ -27,7 +27,6 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
 export class ObligationFormComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
 
-  readonly kind = input<'debt' | 'loan'>('debt');
   readonly creditors = input.required<Creditor[]>();
   readonly currencies = input.required<Currency[]>();
   /** Values of the edited record; `null` — create. */
@@ -46,8 +45,6 @@ export class ObligationFormComponent implements OnInit {
     const currentId = this.initial()?.creditorId;
     return this.creditors().filter((creditor) => creditor.isActive || creditor.id === currentId);
   });
-
-  readonly amountLabel = computed(() => (this.kind() === 'debt' ? 'Сумма долга' : 'Сумма к погашению'));
 
   readonly form = this.formBuilder.nonNullable.group({
     creditorId: ['', Validators.required],

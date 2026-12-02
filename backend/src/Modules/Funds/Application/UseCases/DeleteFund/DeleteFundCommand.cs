@@ -4,7 +4,7 @@ using MediatR;
 
 namespace LupexWallet.Funds.Application;
 
-/// <summary>DELETE /funds/{id}: physical delete, only for a fund that never had a reserve (ADR-0010 §8).</summary>
+/// <summary>DELETE /funds/{id}: physical delete, only for a fund that never had a reserve or a spending (ADR-0010 §8).</summary>
 public sealed record DeleteFundCommand(Guid Id) : IRequest, ICommand<Unit>;
 
 public sealed class DeleteFundCommandHandler(IFundRepository repository, IFundsUnitOfWork unitOfWork)

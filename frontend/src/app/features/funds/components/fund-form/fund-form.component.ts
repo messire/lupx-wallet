@@ -5,27 +5,29 @@ import { fieldError } from '@shared/forms/field-error';
 import { Fund, FundWriteRequest } from '../../../../data-access/funds/funds-api.models';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ButtonComponent } from '@shared/ui/button/button.component';
+import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
-/** One selectable debt or loan to link a fund with («фонд на погашение», ADR-0010 §4, В9). */
+/** One selectable loan to link a fund with («фонд на погашение кредита», ADR-0010 §4, В9). */
 export interface FundLinkOption {
-  /** `debt:<id>` or `loan:<id>`. */
+  /** The loan id. */
   value: string;
   label: string;
 }
 
 /**
- * Fund create/edit form (#7, ADR-0010 §4): name, target amount, one currency (В6) and an optional link to a debt or
- * a loan — a reserve in such a fund is the way to set money aside for that obligation (В9). PATCH replaces every field;
- * the currency cannot change once the fund has had reserves (`hasAllocationHistory`).
+ * Fund create/edit form (#7, ADR-0010 §4, В13–В16): name, target amount, one currency (В6), an optional free-text
+ * creditor and start date (a fund is also a debt — money set aside for whom it is owed to) and an optional link to a
+ * loan — a reserve in such a fund is the way to set money aside for its payments (В9). PATCH replaces every field;
+ * the currency cannot change once the fund has had reserves or expenses against the goal.
  */
 @Component({
   selector: 'app-fund-form',
   standalone: true,
-  imports: [ReactiveFormsModule, ButtonComponent, FieldComponent, FieldControlDirective, SelectComponent, SelectOptionDirective],
+  imports: [ReactiveFormsModule, ButtonComponent, DateInputComponent, FieldComponent, FieldControlDirective, SelectComponent, SelectOptionDirective],
   templateUrl: './fund-form.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -42,13 +44,18 @@ export class FundFormComponent implements OnInit {
   readonly cancel = output<void>();
 
   readonly isEdit = computed(() => this.fund() !== null);
-  readonly currencyLocked = computed(() => this.fund()?.hasAllocationHistory ?? false);
+  readonly currencyLocked = computed(() => {
+    const fund = this.fund();
+    return !!fund && (fund.hasAllocationHistory || fund.hasSpendings);
+  });
 
   readonly form = this.formBuilder.nonNullable.group({
     name: ['', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(200)]],
     targetAmount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
     currencyId: ['', Validators.required],
-    link: [''],
+    creditorName: ['', Validators.maxLength(200)],
+    startDate: [''],
+    linkedLoanId: [''],
   });
 
   constructor() {
@@ -71,7 +78,9 @@ export class FundFormComponent implements OnInit {
         name: fund.name,
         targetAmount: fund.targetAmount.amount,
         currencyId: fund.currencyId,
-        link: fund.linkedDebtId ? `debt:${fund.linkedDebtId}` : fund.linkedLoanId ? `loan:${fund.linkedLoanId}` : '',
+        creditorName: fund.creditorName ?? '',
+        startDate: fund.startDate ?? '',
+        linkedLoanId: fund.linkedLoanId ?? '',
       });
     }
   }
@@ -90,13 +99,13 @@ export class FundFormComponent implements OnInit {
       return;
     }
     const value = this.form.getRawValue();
-    const [linkKind, linkId] = value.link ? value.link.split(':') : ['', ''];
     this.save.emit({
       name: value.name.trim(),
       targetAmount: value.targetAmount.trim(),
       currencyId: value.currencyId,
-      linkedDebtId: linkKind === 'debt' ? linkId : null,
-      linkedLoanId: linkKind === 'loan' ? linkId : null,
+      creditorName: value.creditorName.trim() || null,
+      startDate: value.startDate || null,
+      linkedLoanId: value.linkedLoanId || null,
     });
   }
 
@@ -114,5 +123,13 @@ export class FundFormComponent implements OnInit {
 
   currencyError(): string | null {
     return fieldError(this.form.controls.currencyId, 'Выберите валюту');
+  }
+
+  creditorError(): string | null {
+    return fieldError(this.form.controls.creditorName, { maxlength: 'Не длиннее 200 символов' });
+  }
+
+  startDateError(): string | null {
+    return fieldError(this.form.controls.startDate, { dateFormat: 'Дата — в формате дд.мм.гггг' });
   }
 }

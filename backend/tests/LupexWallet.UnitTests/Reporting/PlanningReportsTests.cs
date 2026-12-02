@@ -211,25 +211,23 @@ public sealed class PlanningReportsTests
     // ---- GetDebtsSummaryQuery ----
 
     [Fact]
-    public async Task DebtsSummary_ConvertsToPrimary_GroupsByCreditor_LoansSeparately()
+    public async Task DebtsSummary_OnlyLoans_ConvertsToPrimary_ItemsWithoutRateOutOfTotal()
     {
         var bank = Guid.NewGuid();
         _debts.ListOpenObligationsAsync(Arg.Any<CancellationToken>()).Returns(
         [
-            new OpenObligation(ObligationKind.Debt, Guid.NewGuid(), "A", bank, "Банк", Eur, 100m),
-            new OpenObligation(ObligationKind.Debt, Guid.NewGuid(), "B", bank, "Банк", Usd, 50m),
-            new OpenObligation(ObligationKind.Debt, Guid.NewGuid(), "C", Guid.NewGuid(), "Друг", Xyz, 7m),
-            new OpenObligation(ObligationKind.Loan, Guid.NewGuid(), "Ипотека", bank, "Банк", Eur, 1000m),
+            new OpenObligation(Guid.NewGuid(), "Ипотека", bank, "Банк", Eur, 1000m),
+            new OpenObligation(Guid.NewGuid(), "Авто", bank, "Банк", Usd, 50m),
+            new OpenObligation(Guid.NewGuid(), "Рассрочка", Guid.NewGuid(), "Магазин", Xyz, 7m),
         ]);
 
         var result = await new GetDebtsSummaryQueryHandler(_wallets, _debts, _rates, _currencies)
             .Handle(new GetDebtsSummaryQuery(), CancellationToken.None);
 
-        result!.TotalDebtAmount.Should().Be(125m);
-        result.DebtCount.Should().Be(3);
-        result.Creditors.Should().ContainSingle().Which.Should().Be(new CreditorDebtDto(bank, "Банк", 125m, 2));
-        result.TotalLoanRemainingAmount.Should().Be(1000m);
-        result.Loans.Should().ContainSingle();
+        result!.TotalLoanRemainingAmount.Should().Be(1025m);
+        result.LoanCount.Should().Be(3);
+        result.Loans.Select(l => l.Name).Should().Equal("Ипотека", "Авто", "Рассрочка");
+        result.Loans.Single(l => l.Name == "Рассрочка").ConvertedAmount.Should().BeNull();
         result.MissingRates.Should().ContainSingle(m => m.CurrencyId == Xyz.Value);
         result.RatesAsOfDate.Should().Be(RateDate);
     }

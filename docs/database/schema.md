@@ -281,7 +281,7 @@ CREATE TABLE audit.audit_entries (
     id                    uuid        PRIMARY KEY,
     entity_type           varchar(64) NOT NULL,   -- 'Wallet' | 'Operation' | 'Transfer' | 'BalanceSnapshot' | 'ExchangeRateQuote' | 'WalletType' | 'OperationType' | 'Currency'
     entity_id             uuid        NOT NULL,
-    action                 varchar(32) NOT NULL,   -- 'Created' | 'Updated' | 'Deleted' | 'Restored' | 'Archived' | 'Deactivated' | 'SnapshotCreated' | 'SnapshotUpdated' | 'SnapshotDeleted' | 'RatesUpdated' | 'RateUpdateFailed' | 'HistoryLoaded' | ...
+    action                 varchar(32) NOT NULL,   -- 'Created' | 'Updated' | 'Deleted' | 'Restored' | 'Archived' | 'Deactivated' | 'SnapshotCreated' | 'SnapshotUpdated' | 'SnapshotDeleted' | 'RatesUpdated' | 'RateUpdateFailed' | 'HistoryLoaded' | 'Closed' | 'Reserved' | 'Released' | 'SpendingRecorded' (Fund) | 'Cancelled' | 'PaymentRecorded' (Loan) | ...
     occurred_at             timestamptz NOT NULL DEFAULT now(),
     actor_kind               varchar(16) NOT NULL CHECK (actor_kind IN ('User', 'System')),
     actor_system_process     varchar(128),
@@ -427,7 +427,7 @@ CREATE INDEX ix_budget_category_limits_category ON budgeting.budget_category_lim
 
 ## Схема `funds`
 
-Фонды и резервирование денег ([ADR-0010](../architecture/adr/0010-financial-planning.md), §4). Резерв не меняет балансы кошельков — это только пометка «эти деньги заняты».
+Фонды и резервирование денег ([ADR-0010](../architecture/adr/0010-financial-planning.md), §4). Резерв не меняет балансы кошельков — это только пометка «эти деньги заняты». С В13 (2026-12-02) фонд — это и накопление, и долг: расходы фонда (`fund_spendings`) — бывшие погашения долгов (миграция Funds `MergeDebtsIntoFunds`).
 
 ```sql
 CREATE SCHEMA funds;
@@ -437,20 +437,20 @@ CREATE TABLE funds.funds (
     name            varchar(200) NOT NULL,
     target_amount   numeric      NOT NULL,
     currency_id     uuid         NOT NULL,          -- reference_data.currencies.id (без FK между схемами)
-    linked_debt_id  uuid,                            -- Debts: долг, на погашение которого копится фонд (без FK)
+    linked_debt_id  uuid,                            -- УСТАРЕЛО (В13): связь с долгом до переноса долгов в фонды; кодом не читается и не пишется, оставлена до решения владельца
     linked_loan_id  uuid,                            -- Debts: кредит (без FK)
+    creditor_name   varchar(200),                    -- кому должны, свободный текст (В13)
+    start_date      date,                            -- дата начала долга/накопления (В13)
     status          varchar(16)  NOT NULL,           -- 'Active' | 'Closed'
     created_at      timestamptz  NOT NULL,
     updated_at      timestamptz  NOT NULL,           -- токен оптимистичной блокировки агрегата
     closed_at       timestamptz,
     CONSTRAINT ck_funds_target_positive CHECK (target_amount > 0),
-    CONSTRAINT ck_funds_single_link     CHECK (linked_debt_id IS NULL OR linked_loan_id IS NULL),
     CONSTRAINT ck_funds_status          CHECK (status IN ('Active', 'Closed')),
     CONSTRAINT ck_funds_closed_at       CHECK ((status = 'Closed') = (closed_at IS NOT NULL))
 );
 CREATE INDEX ix_funds_created_at  ON funds.funds (created_at);
 CREATE INDEX ix_funds_currency    ON funds.funds (currency_id);
-CREATE INDEX ix_funds_linked_debt ON funds.funds (linked_debt_id) WHERE linked_debt_id IS NOT NULL;
 CREATE INDEX ix_funds_linked_loan ON funds.funds (linked_loan_id) WHERE linked_loan_id IS NOT NULL;
 
 CREATE TABLE funds.fund_allocations (
@@ -465,7 +465,21 @@ CREATE TABLE funds.fund_allocations (
 CREATE UNIQUE INDEX ux_fund_allocations_fund_wallet ON funds.fund_allocations (fund_id, wallet_id);
 CREATE INDEX ix_fund_allocations_wallet ON funds.fund_allocations (wallet_id);
 
--- В9: сколько резерва фонда сейчас «снято» одной операцией-платежом связанного долга/кредита.
+-- В13: расход фонда (бывшее погашение долга) — связь с обычной операцией расхода.
+CREATE TABLE funds.fund_spendings (
+    id             uuid PRIMARY KEY,                 -- при переносе — id погашения debts.debt_repayments
+    fund_id        uuid        NOT NULL REFERENCES funds.funds (id) ON DELETE CASCADE,
+    operation_id   uuid        NOT NULL,             -- operations.operations.id (без FK между схемами)
+    wallet_id      uuid        NOT NULL,             -- wallets.wallets.id (без FK)
+    amount         numeric     NOT NULL,             -- сумма на момент записи
+    spending_date  date        NOT NULL,
+    created_at     timestamptz NOT NULL,
+    CONSTRAINT ck_fund_spendings_amount_positive CHECK (amount > 0)
+);
+CREATE UNIQUE INDEX ux_fund_spendings_operation ON funds.fund_spendings (operation_id);
+CREATE INDEX ix_fund_spendings_fund ON funds.fund_spendings (fund_id);
+
+-- В9: сколько резерва фонда сейчас «снято» одной операцией — расходом фонда или платежом связанного кредита.
 CREATE TABLE funds.fund_linked_releases (
     id            uuid PRIMARY KEY,
     fund_id       uuid        NOT NULL REFERENCES funds.funds (id) ON DELETE CASCADE,
@@ -484,12 +498,15 @@ CREATE INDEX ix_fund_linked_releases_operation ON funds.fund_linked_releases (op
 - **Одна аллокация на пару (фонд, кошелек).** Повторный резерв увеличивает `amount`, снятие — уменьшает. Снятая до нуля аллокация не удаляется: это история резервов, из-за которой фонд нельзя удалить физически (только закрыть, ADR-0010 §8). Закрытие фонда обнуляет все его аллокации.
 - **Валюта аллокации** — валюта фонда; кошелек обязан быть в той же валюте (проверка в приложении, отдельной колонки нет).
 - **Зарезервировано по кошельку** = сумма `amount` аллокаций кошелька по фондам со `status = 'Active'`. Свободные средства и дефицит обеспечения резерва вычисляются при чтении (текущий баланс берется из `wallets`), не хранятся.
-- **Снятие резерва платежом (В9), `fund_linked_releases`.** Погашение долга/платёж по кредиту (события `DebtRepaymentRecorded`/`LoanPaymentRecorded`) снимает резерв активных фондов, связанных с этим долгом/кредитом, по кошельку платежа — не больше суммы платежа и аллокации, старые фонды первыми; снятое записывается строкой на (фонд, операция, кошелёк). Мягкое удаление операции (`OperationDeleted`) возвращает снятое в активные фонды (старые первыми) в пределах свободных средств кошелька после удаления; `amount` уменьшается на возвращённое, невозвращённое остаётся снятым. Восстановление операции (`OperationRestored`) снимает резерв заново, как новый платёж той же (записанной в Debts) суммы, и увеличивает `amount` той же строки. Закрытые фонды не участвуют. Таблица — дочерняя сущность агрегата `Fund` (тот же токен `updated_at`). Изменение суммы операции-платежа (`OperationUpdated`) снятый резерв не пересчитывает.
+- **Расходы фонда (В13), `fund_spendings`.** Учтён ли расход, решается при чтении по фактам операции (`IOperationFactsLookup`, удалённые включены): операция не удалена, остаётся расходом и в валюте фонда; сумма, кошелёк и дата берутся из операции в текущем виде. `spent`, `remaining`, `toReserve`, `isReached` не хранятся. Фонд с расходами (включая расходы удалённых операций) не удаляется и не меняет валюту.
+- **Снятие резерва платежом (В9), `fund_linked_releases`.** Расход фонда (`POST /funds/{id}/spendings`, в той же команде) снимает резерв самого фонда, платёж по кредиту (событие `LoanPaymentRecorded`) — активных фондов, связанных с этим кредитом, по кошельку платежа — не больше суммы платежа и аллокации, старые фонды первыми; снятое записывается строкой на (фонд, операция, кошелёк). Мягкое удаление операции (`OperationDeleted`) возвращает снятое в активные фонды (старые первыми) в пределах свободных средств кошелька после удаления; `amount` уменьшается на возвращённое, невозвращённое остаётся снятым. Восстановление операции (`OperationRestored`) снимает резерв заново, как новый платёж той же (записанной в Debts или в `fund_spendings`) суммы, но не больше остатка до цели/остатка кредита, и увеличивает `amount` той же строки. Закрытые фонды не участвуют. Таблица — дочерняя сущность агрегата `Fund` (тот же токен `updated_at`). Изменение суммы операции-платежа (`OperationUpdated`) снятый резерв не пересчитывает.
 - **Конкурентный доступ.** Создание и увеличение резерва выполняются под тем же advisory lock кошелька, что и команды Operations/Wallets (`pg_advisory_xact_lock(hashtextextended(wallet_id, 0))`), поэтому два резерва на один кошелек не могут оба пройти проверку свободных средств. Параллельное изменение одного фонда отсекается проверкой `updated_at` (EF Core concurrency token) → `409`.
 
 ## Схема `debts`
 
-Модуль Debts (ADR-0010 §3): справочник кредиторов, долги (#6) и кредиты с графиком (#8). Денег схема не хранит: погашение и платёж — обычные операции расхода в `operations.operations`, здесь только связь по `operation_id`.
+Модуль Debts (ADR-0010 §3): справочник кредиторов и кредиты с графиком (#8). Денег схема не хранит: платёж — обычная операция расхода в `operations.operations`, здесь только связь по `operation_id`.
+
+**Устаревшие таблицы `debts.debts` и `debts.debt_repayments` (В13, 2026-12-02).** Долги перенесены в фонды миграцией Funds `MergeDebtsIntoFunds` (см. [api-design.md](../api/api-design.md), «Перенос долгов в фонды»). Таблицы остаются в БД без изменений как резервная копия исходных данных: код их не читает и не пишет (миграция Debts `RemoveDebtMapping` только убирает их из модели EF, схему не меняет), кроме проверки «кредитор используется» перед удалением кредитора (FK `fk_debts_creditor`). Удаление таблиц и `funds.funds.linked_debt_id` — отдельное решение владельца.
 
 ```sql
 CREATE SCHEMA debts;
@@ -567,11 +584,11 @@ CREATE UNIQUE INDEX ux_loan_payments_operation ON debts.loan_payments (operation
 CREATE INDEX ix_loan_payments_loan ON debts.loan_payments (loan_id);
 ```
 
-**Что не хранится.** Остаток, статус `Repaid` и статусы пунктов графика («оплачен / частично / просрочен / ожидается») вычисляются при чтении. Источник — факты операций (`IOperationFactsLookup`, удалённые операции включены). Платёж учитывается, если операция не удалена, остаётся расходом и в валюте долга/кредита; сумма берётся из операции в текущем виде. Поэтому мягкое удаление или восстановление операции в Operations не требует синхронизации этой схемы.
+**Что не хранится.** Остаток, статус `Repaid` и статусы пунктов графика («оплачен / частично / просрочен / ожидается») вычисляются при чтении. Источник — факты операций (`IOperationFactsLookup`, удалённые операции включены). Платёж учитывается, если операция не удалена, остаётся расходом и в валюте кредита; сумма берётся из операции в текущем виде. Поэтому мягкое удаление или восстановление операции в Operations не требует синхронизации этой схемы.
 
-**Жизненный цикл (ADR-0010 §8).** Долг или кредит со связанными платежами (включая платежи удалённых операций) не удаляется — `cancelled_at` переводит его в `Cancelled`. Без платежей запись удаляется физически, график — каскадом. Кредитор, на которого ссылается долг или кредит, не удаляется (`ON DELETE RESTRICT` + проверка в приложении), а деактивируется.
+**Жизненный цикл (ADR-0010 §8).** Кредит со связанными платежами (включая платежи удалённых операций) не удаляется — `cancelled_at` переводит его в `Cancelled`. Без платежей запись удаляется физически, график — каскадом. Кредитор, на которого ссылается кредит или устаревшая запись долга, не удаляется (`ON DELETE RESTRICT` + проверка в приложении), а деактивируется.
 
-**Блокировка.** Команды платежа и изменения берут `SELECT ... FOR UPDATE` по строке долга/кредита до чтения остатка, поэтому два параллельных платежа не превысят остаток.
+**Блокировка.** Команды платежа и изменения берут `SELECT ... FOR UPDATE` по строке кредита до чтения остатка, поэтому два параллельных платежа не превысят остаток.
 
 ## Сводная таблица: схема ↔ модуль ↔ таблицы
 
@@ -585,7 +602,7 @@ CREATE INDEX ix_loan_payments_loan ON debts.loan_payments (loan_id);
 | `audit` | Audit | `audit_entries` |
 | `planning` | Planning | `planned_transactions`, `occurrence_overrides`, `occurrence_executions` |
 | `budgeting` | Budgeting | `expense_categories`, `expense_category_operation_types`, `budgets`, `budget_category_limits` |
-| `funds` | Funds | `funds`, `fund_allocations`, `fund_linked_releases` |
-| `debts` | Debts | `creditors`, `debts`, `debt_repayments`, `loans`, `loan_schedule_items`, `loan_payments` |
+| `funds` | Funds | `funds`, `fund_allocations`, `fund_spendings`, `fund_linked_releases` |
+| `debts` | Debts | `creditors`, `loans`, `loan_schedule_items`, `loan_payments`; устаревшие без маппинга — `debts`, `debt_repayments` (В13) |
 
 `Reporting` не владеет таблицами — читает через узкие read-контракты остальных модулей или (как будущая оптимизация) через SQL-представления, объединяющие несколько схем на чтение.

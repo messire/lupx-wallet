@@ -18,7 +18,7 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<string, string> = {
   Currency: 'Валюта',
   ExchangeRateQuote: 'Курс валюты',
   Creditor: 'Кредитор',
-  Debt: 'Долг',
+  Debt: 'Долг (до переноса в фонды)',
   Loan: 'Кредит',
   Fund: 'Фонд',
   ExpenseCategory: 'Категория расходов',
@@ -40,12 +40,19 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   RatesUpdated: 'Курсы обновлены',
   RateUpdateFailed: 'Ошибка обновления курсов',
   HistoryLoaded: 'История курсов загружена',
+  Closed: 'Закрытие',
+  Reserved: 'Зарезервировано',
+  Released: 'Резерв снят',
+  SpendingRecorded: 'Расход учтён',
+  Cancelled: 'Отмена',
+  PaymentRecorded: 'Платёж учтён',
 };
 
 /** «Открыть запись» — the screens that open an entity by id from a query param. */
 const ENTITY_LINKS: Record<string, (id: string) => { path: string; query: Record<string, string> }> = {
   Wallet: (id) => ({ path: '/wallets', query: { wallet: id } }),
-  Debt: (id) => ({ path: '/obligations/debts', query: { debtId: id } }),
+  // History of a debt before ADR-0010 В13: the migrated fund keeps the debt's id.
+  Debt: (id) => ({ path: '/funds', query: { fundId: id, from: 'debt' } }),
   Loan: (id) => ({ path: '/obligations/loans', query: { loanId: id } }),
   Fund: (id) => ({ path: '/funds', query: { fundId: id } }),
   PlannedTransaction: (id) => ({ path: '/planning', query: { planId: id } }),

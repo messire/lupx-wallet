@@ -146,10 +146,6 @@ public static class ReportingEndpointsExtensions
             o.Id, o.Name, o.CreditorId, o.CreditorName, Money(o.RemainingAmount, o.CurrencyId), Money(o.ConvertedAmount, dto.CurrencyId));
 
         return new DebtsSummaryReportResponse(
-            Money(dto.TotalDebtAmount, dto.CurrencyId),
-            dto.DebtCount,
-            dto.Creditors.Select(c => new CreditorDebtResponse(c.CreditorId, c.CreditorName, Money(c.Amount, dto.CurrencyId), c.DebtCount)).ToList(),
-            dto.Debts.Select(Obligation).ToList(),
             Money(dto.TotalLoanRemainingAmount, dto.CurrencyId),
             dto.LoanCount,
             dto.Loans.Select(Obligation).ToList(),

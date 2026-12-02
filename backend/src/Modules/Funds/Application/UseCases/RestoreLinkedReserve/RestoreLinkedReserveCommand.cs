@@ -5,7 +5,7 @@ using MediatR;
 namespace LupexWallet.Funds.Application;
 
 /// <summary>
-/// ADR-0010 §4, B9: the expense of a linked debt/loan payment was soft-deleted — the reserve it
+/// ADR-0010 §4, B9: the expense of a fund spending or a linked loan payment was soft-deleted — the reserve it
 /// released comes back to the still active funds, oldest fund first, within the wallet's free funds
 /// (balance − reserves of active funds, after the deletion). What does not fit stays released. An archived
 /// wallet gets nothing back: its reserve is always 0 (ADR-0010 §4; review v0.4.0, R8).

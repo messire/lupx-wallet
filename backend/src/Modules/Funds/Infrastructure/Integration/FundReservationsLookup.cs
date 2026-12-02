@@ -7,4 +7,8 @@ public sealed class FundReservationsLookup(IFundRepository repository) : IFundRe
 {
     public Task<IReadOnlyList<WalletReservation>> GetReservedByWalletAsync(CancellationToken cancellationToken) =>
         repository.GetReservedByWalletAsync(cancellationToken);
+
+    // W0 stub (ADR-0013 §3): implemented in W1 (BE-D, Funds).
+    public Task<IReadOnlyList<AccountReservation>> GetReservedByAccountAsync(CancellationToken cancellationToken) =>
+        throw new NotImplementedException("Stage 2 W1 (BE-D): IFundReservationsLookup.GetReservedByAccountAsync.");
 }

@@ -18,4 +18,11 @@ public interface IWalletBalanceOnDateLookup
     /// wallets via IWalletTotalsSource, but the contract stays honest).
     /// </summary>
     Task<decimal?> GetBalanceOnDateAsync(WalletId walletId, DateOnly date, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stage 2 (ADR-0012, ADR-0013 §3): account balance on a date in the account currency — the same algorithm
+    /// per account (a date before the account's accounting start date → 0, К4). Null — account not found.
+    /// Replaces <see cref="GetBalanceOnDateAsync"/> for Reporting (historical total) in W1.
+    /// </summary>
+    Task<decimal?> GetAccountBalanceOnDateAsync(AccountId accountId, DateOnly date, CancellationToken cancellationToken);
 }

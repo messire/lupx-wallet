@@ -19,4 +19,8 @@ public sealed class WalletTotalsSource(WalletsDbContext dbContext) : IWalletTota
             .Select(w => new WalletTotalInfo(w.Id, w.CurrencyId, w.CurrentBalance.Amount, w.IncludeInTotal, w.IsPrimary))
             .ToList();
     }
+
+    // W0 stub (ADR-0013 §3): implemented in W1 (BE-A, Wallets).
+    public Task<IReadOnlyList<WalletAccountsTotalInfo>> GetAllWithAccountsAsync(CancellationToken cancellationToken) =>
+        throw new NotImplementedException("Stage 2 W1 (BE-A): IWalletTotalsSource.GetAllWithAccountsAsync.");
 }

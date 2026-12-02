@@ -10,6 +10,9 @@ namespace LupexWallet.Wallets.Application;
 /// active ReferenceData currencies (ADR-0004 §4).
 /// Archived wallets are included — their balance history can still be shown in the
 /// primary currency.
+/// Stage 2 (ADR-0012, ADR-0013 §3; signature unchanged): PrimaryCurrencyId = display currency of the
+/// primary wallet; AllWalletCurrencyIds = currencies of all accounts (archived included) ∪ display
+/// currencies of all wallets; EarliestAccountingStartDate — the earliest among accounts and wallets.
 /// </summary>
 public interface IWalletCurrencySet
 {

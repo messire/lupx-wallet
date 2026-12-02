@@ -24,4 +24,17 @@ public sealed class WalletBalanceGateway(IWalletRepository repository, IWalletsU
         wallet.ApplyBalanceDelta(delta);
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }
+
+    // W0 stubs (ADR-0013 §3): account members are implemented in W1 (BE-A, Wallets).
+    public Task<AccountBalanceInfo?> GetAccountAsync(AccountId id, CancellationToken cancellationToken) =>
+        throw new NotImplementedException("Stage 2 W1 (BE-A): IWalletBalanceGateway.GetAccountAsync.");
+
+    public Task<IReadOnlyList<AccountBalanceInfo>> GetAccountsAsync(WalletId walletId, CancellationToken cancellationToken) =>
+        throw new NotImplementedException("Stage 2 W1 (BE-A): IWalletBalanceGateway.GetAccountsAsync.");
+
+    public Task<AccountBalanceInfo> EnsureAccountAsync(WalletId walletId, CurrencyId currencyId, CancellationToken cancellationToken) =>
+        throw new NotImplementedException("Stage 2 W1 (BE-A): IWalletBalanceGateway.EnsureAccountAsync.");
+
+    public Task ApplyAccountDeltaAsync(AccountId id, Money delta, CancellationToken cancellationToken) =>
+        throw new NotImplementedException("Stage 2 W1 (BE-A): IWalletBalanceGateway.ApplyAccountDeltaAsync.");
 }

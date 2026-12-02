@@ -10,6 +10,22 @@ public readonly record struct WalletId(Guid Value)
     public override string ToString() => Value.ToString();
 }
 
+/// <summary>
+/// Account — the part of a wallet in one currency (ADR-0012 §1). A child entity of the Wallet
+/// aggregate, but referenced by id from other modules (operations, snapshots, fund allocations),
+/// hence the id type lives here. The single account of a wallet migrated at stage 2 reuses the
+/// wallet id (ADR-0013 §2): <c>account_id = wallet_id</c>.
+/// </summary>
+public readonly record struct AccountId(Guid Value)
+{
+    public static AccountId New() => new(Guid.NewGuid());
+
+    /// <summary>Id of the account a pre-stage-2 wallet was migrated into (ADR-0013 §2).</summary>
+    public static AccountId OfMigratedWallet(WalletId walletId) => new(walletId.Value);
+
+    public override string ToString() => Value.ToString();
+}
+
 public readonly record struct WalletTypeId(Guid Value)
 {
     public static WalletTypeId New() => new(Guid.NewGuid());

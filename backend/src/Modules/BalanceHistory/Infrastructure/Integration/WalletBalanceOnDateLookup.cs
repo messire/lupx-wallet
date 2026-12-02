@@ -42,4 +42,8 @@ public sealed class WalletBalanceOnDateLookup(
         var deltas = await operationsLookup.GetDailyDeltasUpToAsync(walletId, date, cancellationToken);
         return wallet.InitialBalance.Amount + deltas.Sum(d => d.DeltaAmount);
     }
+
+    // W0 stub (ADR-0013 §3): implemented in W1 (BE-C, BalanceHistory).
+    public Task<decimal?> GetAccountBalanceOnDateAsync(AccountId accountId, DateOnly date, CancellationToken cancellationToken) =>
+        throw new NotImplementedException("Stage 2 W1 (BE-C): IWalletBalanceOnDateLookup.GetAccountBalanceOnDateAsync.");
 }

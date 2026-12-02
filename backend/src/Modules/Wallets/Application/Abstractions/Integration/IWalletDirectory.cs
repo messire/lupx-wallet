@@ -10,4 +10,12 @@ namespace LupexWallet.Wallets.Application;
 public interface IWalletDirectory
 {
     Task<IReadOnlyList<WalletId>> GetAllWalletIdsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// All accounts of all wallets, archived ones included (ADR-0012: snapshots are kept per account,
+    /// ADR-0013 §3). Replaces <see cref="GetAllWalletIdsAsync"/> for BalanceHistory in W1.
+    /// </summary>
+    Task<IReadOnlyList<WalletAccountRef>> GetAllAccountsAsync(CancellationToken cancellationToken);
 }
+
+public sealed record WalletAccountRef(WalletId WalletId, AccountId AccountId);

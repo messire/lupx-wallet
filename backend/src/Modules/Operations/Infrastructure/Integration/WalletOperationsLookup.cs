@@ -29,4 +29,9 @@ public sealed class WalletOperationsLookup(OperationsDbContext dbContext) : IWal
             .OrderBy(x => x.OperationDate)
             .ToList();
     }
+
+    // W0 stub (ADR-0013 §3): implemented in W1 (BE-B, Operations).
+    public Task<IReadOnlyList<DailyOperationsDelta>> GetDailyAccountDeltasUpToAsync(
+        AccountId accountId, DateOnly throughDate, CancellationToken cancellationToken) =>
+        throw new NotImplementedException("Stage 2 W1 (BE-B): IWalletOperationsLookup.GetDailyAccountDeltasUpToAsync.");
 }

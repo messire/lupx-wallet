@@ -1,0 +1,124 @@
+<div #wrapper class="app-color-input">
+  <input
+    #textInput
+    type="text"
+    autocomplete="off"
+    spellcheck="false"
+    class="app-field__input app-color-input__text"
+    aria-haspopup="dialog"
+    [attr.id]="field?.controlId() ?? null"
+    [attr.aria-label]="ariaLabel()"
+    [attr.aria-describedby]="field?.describedBy() ?? null"
+    [attr.aria-invalid]="field?.invalid() ? 'true' : null"
+    [attr.aria-expanded]="openPanel() === 'palette'"
+    [attr.aria-controls]="openPanel() === 'palette' ? paletteId : null"
+    [placeholder]="placeholder()"
+    [value]="value()"
+    [disabled]="disabled()"
+    (input)="onTextInput($any($event.target).value)"
+    (click)="onTextClick()"
+    (blur)="onTextBlur($event)"
+    (keydown)="onTextKeydown($event)"
+  />
+  <button
+    #swatchButton
+    type="button"
+    class="app-color-input__swatch"
+    aria-label="Выбрать любой цвет"
+    title="Выбрать любой цвет"
+    aria-haspopup="dialog"
+    [class.is-empty]="!previewColor()"
+    [style.--app-color-input-value]="previewColor()"
+    [attr.aria-expanded]="openPanel() === 'picker'"
+    [attr.aria-controls]="openPanel() === 'picker' ? pickerId : null"
+    [disabled]="disabled()"
+    (click)="togglePicker()"
+  ></button>
+</div>
+
+@if (openPanel() === 'palette') {
+  <div
+    class="app-color-input__panel"
+    role="dialog"
+    aria-label="Цвета темы"
+    [id]="paletteId"
+    [appAnchoredPanel]="wrapperElement()"
+    [matchWidth]="false"
+    (keydown)="onPanelKeydown($event)"
+    (focusout)="onPanelFocusout($event)"
+    (mousedown)="$event.preventDefault()"
+  >
+    <div #paletteGrid class="app-color-input__grid" (keydown)="onPaletteKeydown($event)">
+      @for (color of palette(); track color.hex) {
+        <button
+          type="button"
+          class="app-color-input__option"
+          [class.is-selected]="isSelected(color.hex)"
+          [style.--app-color-input-option]="color.hex"
+          [attr.aria-label]="color.name + ', ' + color.hex"
+          [attr.aria-pressed]="isSelected(color.hex) ? 'true' : 'false'"
+          [title]="color.name + ' ' + color.hex"
+          (click)="choose(color.hex)"
+        ></button>
+      }
+    </div>
+  </div>
+}
+
+@if (openPanel() === 'picker') {
+  <div
+    class="app-color-input__panel app-color-input__panel--picker"
+    role="dialog"
+    aria-label="Выбор цвета"
+    [id]="pickerId"
+    [appAnchoredPanel]="wrapperElement()"
+    [matchWidth]="false"
+    (keydown)="onPanelKeydown($event)"
+    (focusout)="onPanelFocusout($event)"
+  >
+    <div
+      #svArea
+      class="app-color-input__sv"
+      role="slider"
+      tabindex="0"
+      aria-label="Насыщенность и яркость"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      [attr.aria-valuenow]="svValueNow()"
+      [attr.aria-valuetext]="svLabel()"
+      [style.--app-color-input-hue]="hueColor()"
+      (pointerdown)="onSvPointer($event)"
+      (pointermove)="onSvPointer($event)"
+      (keydown)="onSvKeydown($event)"
+    >
+      <span
+        class="app-color-input__thumb"
+        aria-hidden="true"
+        [style.left.%]="hsv().s * 100"
+        [style.top.%]="(1 - hsv().v) * 100"
+        [style.background]="pickerHex()"
+      ></span>
+    </div>
+
+    <div
+      class="app-color-input__hue"
+      role="slider"
+      tabindex="0"
+      aria-label="Оттенок"
+      aria-valuemin="0"
+      aria-valuemax="359"
+      [attr.aria-valuenow]="hueValueNow()"
+      (pointerdown)="onHuePointer($event)"
+      (pointermove)="onHuePointer($event)"
+      (keydown)="onHueKeydown($event)"
+    >
+      <span class="app-color-input__thumb" aria-hidden="true" [style.left.%]="(hsv().h / 359) * 100" [style.background]="hueColor()"></span>
+    </div>
+
+    <div class="app-color-input__footer">
+      <span class="app-color-input__current" aria-hidden="true" [style.background]="pickerHex()"></span>
+      <span class="app-color-input__hex" aria-live="polite">{{ pickerHex() }}</span>
+      <button type="button" class="app-color-input__done" (click)="donePicker()">Готово</button>
+    </div>
+  </div>
+}

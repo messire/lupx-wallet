@@ -125,6 +125,39 @@ describe('PlanningComponent calendar', () => {
     expect(fixture.nativeElement.textContent).toContain('Наступления планов показаны полностью');
   });
 
+  it('opens a month chosen in the month picker and loads its occurrences', () => {
+    const fixture = TestBed.createComponent(PlanningComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [] });
+    httpMock.expectOne((req) => req.url === `${api}/loans`).flush(page([]));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const trigger = root.querySelector('app-month-picker .app-month-picker__trigger') as HTMLButtonElement;
+    trigger.click();
+    fixture.detectChanges();
+    (root.querySelector('.app-month-picker__title') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const yearCell = Array.from(root.querySelectorAll<HTMLButtonElement>('.app-month-picker__cell')).at(-1) as HTMLButtonElement;
+    const year = Number(yearCell.textContent?.trim());
+    yearCell.click();
+    fixture.detectChanges();
+    const march = Array.from(root.querySelectorAll<HTMLButtonElement>('.app-month-picker__cell')).find(
+      (button) => button.textContent?.trim() === 'Март',
+    ) as HTMLButtonElement;
+    march.click();
+    fixture.detectChanges();
+
+    expect(component.month()).toBe(`${year}-03`);
+    const request = occurrencesRequest();
+    expect(request.request.params.get('from')).toBe(`${year}-03-01`);
+    expect(request.request.params.get('to')).toBe(`${year}-03-31`);
+    httpMock.match((req) => req.url === `${api}/reporting/upcoming-payments`).forEach((req) => req.flush({ items: [] }));
+    httpMock.match((req) => req.url === `${api}/loans`).forEach((req) => req.flush(page([])));
+  });
+
   it('renders the month grid and opens the day of a clicked cell', () => {
     const fixture = TestBed.createComponent(PlanningComponent);
     const component = fixture.componentInstance;

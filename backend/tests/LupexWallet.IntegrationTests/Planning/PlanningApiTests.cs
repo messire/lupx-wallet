@@ -182,11 +182,9 @@ public sealed class PlanningApiTests(ApiTestFixture fixture) : IntegrationTestBa
     {
         var setup = await ArrangeAsync();
         var transferType = await Client.CreateOperationTypeIdAsync("Transfer", "Перевод-тип");
-        var otherWallet = await Client.CreateWalletAsync(0m, name: "Другая валюта");
-
         (await PostPlanAsync(transferType, setup.CurrencyId, Today)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, amount: "0")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, walletId: otherWallet.Id)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, walletId: Guid.NewGuid())).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, new { Frequency = "Hourly" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, new { Frequency = "1" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, new { Frequency = "Daily", Until = Today, Count = 2 }))
@@ -287,11 +285,10 @@ public sealed class PlanningApiTests(ApiTestFixture fixture) : IntegrationTestBa
     public async Task Execute_Rejections_LeaveNoOperation()
     {
         var setup = await ArrangeAsync(initialBalance: 1000m);
-        var otherWallet = await Client.CreateWalletAsync(0m, name: "Другая валюта");
         var plan = await CreatePlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today.AddDays(-1), Monthly());
 
         (await ExecuteAsync(plan.Id, Today.AddDays(-1))).StatusCode.Should().Be(HttpStatusCode.BadRequest, "no wallet in plan or request");
-        (await ExecuteAsync(plan.Id, Today.AddDays(-1), new { WalletId = otherWallet.Id })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ExecuteAsync(plan.Id, Today.AddDays(-1), new { WalletId = Guid.NewGuid() })).StatusCode.Should().Be(HttpStatusCode.BadRequest, "unknown wallet");
         (await ExecuteAsync(plan.Id, Today.AddDays(-1).AddMonths(1), new { WalletId = setup.Wallet.Id }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest, "the effective date is in the future");
 

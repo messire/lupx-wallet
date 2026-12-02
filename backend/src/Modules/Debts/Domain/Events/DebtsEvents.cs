@@ -26,8 +26,17 @@ public sealed record LoanDeleted(LoanId LoanId) : DomainEvent;
 public sealed record LoanScheduleChanged(
     LoanId LoanId, IReadOnlyList<LoanScheduleEntry> PreviousSchedule, IReadOnlyList<LoanScheduleEntry> NewSchedule) : DomainEvent;
 
-/// <summary>A loan payment expense was recorded and linked; Funds releases reserves on it (ADR-0010 §4, B9).</summary>
+/// <summary>
+/// A loan payment expense was recorded and linked; Funds releases reserves on it (ADR-0010 §4, B9). Amount is in the
+/// loan currency (= the operation currency, К9). AccountShares — what the expense took from each account, in the
+/// account currency (ADR-0012 §2); empty — the whole amount from the account of the migrated wallet (id = wallet id).
+/// </summary>
 public sealed record LoanPaymentRecorded(LoanId LoanId, WalletId WalletId, OperationId OperationId, Money Amount) : DomainEvent
 {
     public DateOnly PaymentDate { get; init; }
+
+    public IReadOnlyList<LoanPaymentAccountShare> AccountShares { get; init; } = [];
 }
+
+/// <summary>What a loan payment expense took from one account, in the account currency (positive).</summary>
+public sealed record LoanPaymentAccountShare(AccountId AccountId, decimal Amount);

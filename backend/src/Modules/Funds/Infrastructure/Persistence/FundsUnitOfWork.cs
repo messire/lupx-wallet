@@ -9,6 +9,7 @@ namespace LupexWallet.Funds.Infrastructure;
 
 public sealed class FundsUnitOfWork(FundsDbContext dbContext) : IFundsUnitOfWork
 {
+    /// <summary>The lock of the wallet whose accounts are changed (shared with Wallets and Operations).</summary>
     public Task AcquireWalletLockAsync(WalletId walletId, CancellationToken cancellationToken) =>
         WalletAdvisoryLock.AcquireAsync(dbContext.Database, walletId, cancellationToken);
 
@@ -29,5 +30,5 @@ public sealed class FundsUnitOfWork(FundsDbContext dbContext) : IFundsUnitOfWork
         }
     }
 
-    private const string AllocationIndex = "ux_fund_allocations_fund_wallet";
+    private const string AllocationIndex = FundAllocationConfiguration.UniqueFundAccountIndex;
 }

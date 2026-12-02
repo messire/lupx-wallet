@@ -104,6 +104,10 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
                     b.Property<decimal>("Amount")
                         .HasColumnType("numeric")
                         .HasColumnName("amount");
@@ -111,6 +115,10 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<Guid>("CurrencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("currency_id");
 
                     b.Property<Guid>("FundId")
                         .HasColumnType("uuid")
@@ -127,12 +135,15 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_fund_allocations");
 
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_fund_allocations_account");
+
                     b.HasIndex("WalletId")
                         .HasDatabaseName("ix_fund_allocations_wallet");
 
-                    b.HasIndex("FundId", "WalletId")
+                    b.HasIndex("FundId", "AccountId")
                         .IsUnique()
-                        .HasDatabaseName("ux_fund_allocations_fund_wallet");
+                        .HasDatabaseName("ux_fund_allocations_fund_account");
 
                     b.ToTable("fund_allocations", "funds", t =>
                         {
@@ -145,6 +156,10 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
 
                     b.Property<decimal>("Amount")
                         .HasColumnType("numeric")
@@ -176,9 +191,9 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.HasIndex("OperationId")
                         .HasDatabaseName("ix_fund_linked_releases_operation");
 
-                    b.HasIndex("FundId", "OperationId", "WalletId")
+                    b.HasIndex("FundId", "OperationId", "AccountId")
                         .IsUnique()
-                        .HasDatabaseName("ux_fund_linked_releases_fund_operation_wallet");
+                        .HasDatabaseName("ux_fund_linked_releases_fund_operation_account");
 
                     b.ToTable("fund_linked_releases", "funds", t =>
                         {
@@ -192,6 +207,10 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
                     b.Property<decimal>("Amount")
                         .HasColumnType("numeric")
                         .HasColumnName("amount");
@@ -200,9 +219,17 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<Guid>("CurrencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("currency_id");
+
                     b.Property<Guid>("FundId")
                         .HasColumnType("uuid")
                         .HasColumnName("fund_id");
+
+                    b.Property<decimal?>("ManualRate")
+                        .HasColumnType("numeric")
+                        .HasColumnName("manual_rate");
 
                     b.Property<Guid>("OperationId")
                         .HasColumnType("uuid")
@@ -229,6 +256,8 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.ToTable("fund_spendings", "funds", t =>
                         {
                             t.HasCheckConstraint("ck_fund_spendings_amount_positive", "amount > 0");
+
+                            t.HasCheckConstraint("ck_fund_spendings_manual_rate_positive", "manual_rate IS NULL OR manual_rate > 0");
                         });
                 });
 

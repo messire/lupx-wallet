@@ -1,6 +1,8 @@
 using System.Globalization;
 using LupexWallet.Debts.Application;
 using LupexWallet.Debts.Domain;
+using LupexWallet.Operations.Application;
+using LupexWallet.SharedKernel;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -128,7 +130,17 @@ public static class DebtsEndpointsExtensions
                 return MissingFields("walletId, operationTypeId, amount, paymentDate");
             }
 
-            var dto = await sender.Send(new RecordLoanPaymentCommand(id, walletId, typeId, amount, date), ct);
+            if (request.Parts is { } parts && parts.Any(p => p is not { AccountId: not null, Amount: not null, CoveredAmount: not null }))
+            {
+                return MissingFields("parts[].accountId, parts[].amount, parts[].coveredAmount");
+            }
+
+            var dto = await sender.Send(
+                new RecordLoanPaymentCommand(id, walletId, typeId, amount, date)
+                {
+                    Parts = request.Parts?.Select(p => new OperationPartInput(new AccountId(p.AccountId!.Value), p.Amount!.Value, p.CoveredAmount!.Value)).ToList(),
+                },
+                ct);
             return Results.Created($"/api/v1/loans/{id}", ToResponse(dto));
         }, $"/api/v1/loans/{id}")).WithName("recordLoanPayment");
     }

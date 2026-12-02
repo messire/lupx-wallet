@@ -205,15 +205,19 @@ public sealed class FundSpendingsApiTests(ApiTestFixture fixture) : IntegrationT
     }
 
     [Fact]
-    public async Task Spending_Validation_CurrencyMismatchAndClosedAre409_NonExpenseTypeAndMissingFieldsAre400_UnknownFundIs404()
+    public async Task Spending_Validation_ClosedIs409_NonExpenseTypeMissingFieldsAndNoRateAre400_UnknownFundIs404()
     {
         var (wallet, expenseTypeId) = await ArrangeAsync();
         var otherCurrency = await Client.CreateCurrencyAsync("ZSP", "Другая");
-        var otherWallet = await Client.CreateWalletAsync(initialBalanceAmount: 100m, currencyId: otherCurrency.Id, name: "Другой");
         var incomeTypeId = await Client.CreateOperationTypeIdAsync("Income", "Доход");
         var fund = await Client.CreateFundAsync(wallet.CurrencyId, 100m);
 
-        (await Client.SpendAsync(fund.Id, otherWallet.Id, expenseTypeId, 10m)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var noRate = await Client.PostAsJsonAsync($"/api/v1/funds/{fund.Id}/spendings", new
+        {
+            WalletId = wallet.Id, OperationTypeId = expenseTypeId, Amount = "10", CurrencyId = otherCurrency.Id, SpendingDate = FundsTestHelpers.Today,
+        });
+        noRate.StatusCode.Should().Be(HttpStatusCode.BadRequest, "ADR-0012 М8: no current rate and no manual rate");
+        (await noRate.Content.ReadAsStringAsync()).Should().Contain("rate-required");
         (await Client.SpendAsync(fund.Id, wallet.Id, incomeTypeId, 10m)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await Client.SpendAsync(fund.Id, wallet.Id, expenseTypeId, 0m)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await Client.SpendAsync(fund.Id, wallet.Id, expenseTypeId, 10m, FundsTestHelpers.Today.AddDays(1))).StatusCode.Should().Be(HttpStatusCode.BadRequest);

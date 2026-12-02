@@ -16,7 +16,7 @@ namespace LupexWallet.IntegrationTests.Funds;
 public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
     private sealed record Money(string Amount, Guid CurrencyId);
-    private sealed record Allocation(Guid WalletId, Money Amount, Money Deficit);
+    private sealed record Allocation(Guid WalletId, Guid AccountId, Money Amount, Money? ConvertedAmount, Money Deficit);
     private sealed record Fund(
         Guid Id, string Name, Guid CurrencyId, Money TargetAmount, Money Reserved, string Progress, Money Remaining, Money ToReserve, Money Deficit,
         Guid? LinkedLoanId, string Status, bool HasAllocationHistory, List<Allocation> Allocations,
@@ -153,17 +153,21 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     }
 
     [Fact]
-    public async Task Reserve_WalletInAnotherCurrency_ReturnsBadRequest()
+    public async Task Reserve_FromAWalletInAnotherCurrency_IsKeptInTheAccountCurrency()
     {
+        // ADR-0012 М3, open question 9 A: a reserve from an account of any currency, in the account currency.
         await AuthenticateAsync();
         var usd = await Client.CreateCurrencyAsync("USD");
         var eur = await Client.CreateCurrencyAsync("EUR");
         var eurWallet = await Client.CreateWalletAsync(1000m, currencyId: eur.Id);
         var fund = await CreateFundAsync(usd.Id);
 
-        var response = await ReserveAsync(fund.Id, eurWallet.Id, "1");
+        var reserved = await ReserveOkAsync(fund.Id, eurWallet.Id, "100");
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var allocation = reserved.Allocations.Single();
+        allocation.AccountId.Should().Be(eurWallet.Id, "the account of a migrated wallet has the wallet's id");
+        allocation.Amount.Should().Be(new Money("100", eur.Id));
+        (await ReserveAsync(fund.Id, eurWallet.Id, "900.01")).StatusCode.Should().Be(HttpStatusCode.Conflict, "only 900 EUR are free");
     }
 
     [Fact]
@@ -388,7 +392,9 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         using (var scope = Fixture.Factory.Services.CreateScope())
         {
             released = await scope.ServiceProvider.GetRequiredService<ISender>()
-                .Send(new ReleaseLinkedReserveCommand(null, loanId, wallet.Id, 250m, Guid.NewGuid()));
+                .Send(new ReleaseLinkedReserveCommand(
+                    null, loanId, wallet.Id, Guid.NewGuid(),
+                    [new LinkedReleaseShare(LupexWallet.SharedKernel.AccountId.OfMigratedWallet(new LupexWallet.SharedKernel.WalletId(wallet.Id)), 250m)]));
         }
 
         released.Should().Be(200m);

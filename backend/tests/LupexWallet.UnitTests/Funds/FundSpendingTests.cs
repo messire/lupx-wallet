@@ -30,7 +30,7 @@ public sealed class FundSpendingTests
             s.OperationId == operationId && s.Amount == 300m && s.WalletId == WalletA && s.SpendingDate == Today && s.FundId == fund.Id);
         fund.HasSpendings.Should().BeTrue();
         fund.DomainEvents.Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new FundSpendingRecorded(fund.Id, WalletA, operationId, new Money(300m, Usd)) { SpendingDate = Today },
+            new FundSpendingRecorded(fund.Id, WalletA, operationId, new Money(300m, Usd)) { SpendingDate = Today, AccountId = WalletA.Account() },
             o => o.Excluding(e => e.EventId).Excluding(e => e.OccurredAt));
     }
 
@@ -71,11 +71,35 @@ public sealed class FundSpendingTests
     }
 
     [Fact]
-    public void RecordSpending_OtherCurrency_Throws()
+    public void RecordSpending_OtherCurrency_KeepsTheOperationCurrencyAndManualRate_ChecksTheConvertedAmount()
+    {
+        // ADR-0012 М8: a spending in another currency; the remaining-amount check is on the amount in the fund currency.
+        var fund = NewFund();
+        var eur = new CurrencyId(Guid.NewGuid());
+        var eurAccount = AccountId.New();
+
+        var act = () => fund.RecordSpending(
+            OperationId.New(), WalletA, eurAccount, new Money(100m, eur), 2m, convertedAmount: 200m, Today, countedSpent: 900m);
+        act.Should().Throw<FundSpendingExceedsRemainingException>().Which.Message.Should().Contain("100");
+
+        var spending = fund.RecordSpending(
+            OperationId.New(), WalletA, eurAccount, new Money(100m, eur), 2m, convertedAmount: 200m, Today, countedSpent: 800m);
+
+        spending.CurrencyId.Should().Be(eur);
+        spending.Amount.Should().Be(100m);
+        spending.ManualRate.Should().Be(2m);
+        spending.AccountId.Should().Be(eurAccount);
+        fund.DomainEvents.OfType<FundSpendingRecorded>().Single().Should()
+            .Match<FundSpendingRecorded>(e => e.ManualRate == 2m && e.AccountId == eurAccount && e.Amount == new Money(100m, eur));
+    }
+
+    [Fact]
+    public void RecordSpending_NonPositiveManualRate_Throws()
     {
         var fund = NewFund();
-        var act = () => fund.RecordSpending(OperationId.New(), WalletA, new Money(1m, new CurrencyId(Guid.NewGuid())), Today, 0m);
-        act.Should().Throw<FundSpendingCurrencyMismatchException>();
+        var act = () => fund.RecordSpending(
+            OperationId.New(), WalletA, AccountId.New(), new Money(1m, new CurrencyId(Guid.NewGuid())), 0m, 1m, Today, 0m);
+        act.Should().Throw<FundManualRateMustBePositiveException>();
     }
 
     [Theory]

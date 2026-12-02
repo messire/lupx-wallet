@@ -50,6 +50,11 @@ of about a minute between them.
   and a v0.4 audit link with query params redirect to the new paths (the «Аудит» tab is current), the Premium Fintech
   theme chosen in the header menu sets `data-theme` on `<html>` and survives a reload and a logout. One form login of
   its own plus `login()`.
+- `funds.spec.ts` — stage 1 of the debt/fund merge (ADR-0010 В13–В16): creates a fund with a free-text creditor
+  (EUR wallet, an expense operation type), reserves 200 of 500, records «Расход в счёт фонда» of 150 and checks that
+  «Осталось» on the card is 350 and the server's `spent`/`remaining`/`reserved` and the wallet reservation (released
+  from 200 to 50); the expense is listed in the fund detail. Closes the fund at the end so the wallet teardown can
+  archive the wallet. One `login()`.
 - `responsive-visual.spec.ts` — not a pass/fail suite; captures the Wallets
   screen at 360/768/1440px and at 200% zoom with a long Russian wallet name
   and a large amount, for manual visual review (screenshots saved under

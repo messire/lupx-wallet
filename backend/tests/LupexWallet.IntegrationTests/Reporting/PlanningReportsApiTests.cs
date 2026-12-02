@@ -3,15 +3,16 @@ using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
 using LupexWallet.IntegrationTests.Debts;
+using LupexWallet.IntegrationTests.Funds;
 using LupexWallet.IntegrationTests.Infrastructure;
 using Xunit;
 
 namespace LupexWallet.IntegrationTests.Reporting;
 
 /// <summary>
-/// ADR-0010 §4 (B9) and §7 through the HTTP API: a linked repayment releases the reserve and the
-/// total amount (= free funds) changes once; deleting/restoring the repayment undoes/redoes the
-/// release; free funds per wallet with deficit; upcoming payments; debts summary; cash-flow forecast.
+/// ADR-0010 §4 (B9, B13) and §7 through the HTTP API: a fund spending releases the reserve and the
+/// total amount (= free funds) changes once; deleting/restoring the spending undoes/redoes the
+/// release; free funds per wallet with deficit; upcoming payments; debts summary (loans only); cash-flow forecast.
 /// </summary>
 public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
@@ -27,10 +28,7 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
     private sealed record UpcomingPayment(string Kind, DateOnly Date, bool IsOverdue, MoneyResponse Amount, MoneyResponse? ConvertedAmount, Guid? LoanId);
     private sealed record UpcomingPayments(DateOnly From, DateOnly To, MoneyResponse TotalAmount, MoneyResponse OverdueAmount, List<UpcomingPayment> Items);
     private sealed record AppliedRate(Guid FromCurrencyId, Guid ToCurrencyId, string Rate, DateOnly RateDate, string Source);
-    private sealed record CreditorDebt(Guid CreditorId, string CreditorName, MoneyResponse Amount, int DebtCount);
-    private sealed record DebtsSummary(
-        MoneyResponse TotalDebtAmount, int DebtCount, List<CreditorDebt> Creditors, MoneyResponse TotalLoanRemainingAmount, int LoanCount,
-        string RateSource, List<AppliedRate> Rates);
+    private sealed record DebtsSummary(MoneyResponse TotalLoanRemainingAmount, int LoanCount, string RateSource, List<AppliedRate> Rates);
     private sealed record Movement(string Kind, DateOnly Date, DateOnly OriginalDate, bool IsOverdue, MoneyResponse ConvertedAmount);
     private sealed record ForecastDay(DateOnly Date, MoneyResponse ExpectedBalance, bool IsNegative, List<Movement> Movements);
     private sealed record NegativePeriod(DateOnly From, DateOnly To);
@@ -52,11 +50,11 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         return (await response.Content.ReadFromJsonAsync<T>())!;
     }
 
-    private async Task<Fund> CreateFundAsync(Guid currencyId, Guid? debtId = null, Guid? loanId = null, string name = "Фонд")
+    private async Task<Fund> CreateFundAsync(Guid currencyId, Guid? loanId = null, string name = "Фонд")
     {
         var response = await Client.PostAsJsonAsync("/api/v1/funds", new
         {
-            Name = name, TargetAmount = "5000", CurrencyId = currencyId, LinkedDebtId = debtId, LinkedLoanId = loanId,
+            Name = name, TargetAmount = "5000", CurrencyId = currencyId, LinkedLoanId = loanId,
         });
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<Fund>())!;
@@ -93,17 +91,15 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         return (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    // ---- B9: linked repayment releases the reserve, deletion restores it ----
+    // ---- B9/B13: a fund spending releases the reserve, deletion restores it ----
 
     [Fact]
-    public async Task Repayment_ReleasesLinkedReserve_TotalChangesOnce_DeleteRestoresAndRestoreReleasesAgain()
+    public async Task FundSpending_ReleasesReserve_TotalChangesOnce_DeleteRestoresAndRestoreReleasesAgain()
     {
         await AuthenticateAsync();
         var eur = await Client.CreateCurrencyAsync("EUR");
         var wallet = await Client.CreateWalletAsync(1000m, currencyId: eur.Id, name: "Основной");
-        var creditor = await Client.CreateCreditorAsync();
-        var debt = await Client.CreateDebtAsync(creditor.Id, eur.Id, 300m);
-        var fund = await CreateFundAsync(eur.Id, debtId: debt.Id, name: "На долг");
+        var fund = await CreateFundAsync(eur.Id, name: "На долг");
         await ReserveAsync(fund.Id, wallet.Id, 300m);
 
         var before = await GetOkAsync<TotalAmount>("/api/v1/reporting/total-amount");
@@ -113,8 +109,8 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         D(before.FreeAmount!).Should().Be(700m);
 
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Погашение");
-        var repaid = await (await Client.PayAsync($"/api/v1/debts/{debt.Id}/repayments", wallet.Id, expenseTypeId, 200m)).ReadAsync<DebtResponse>();
-        var operationId = repaid.Repayments.Single().OperationId;
+        var spent = await (await Client.SpendAsync(fund.Id, wallet.Id, expenseTypeId, 200m)).ReadAsync<FundResponse>();
+        var operationId = spent.Spendings.Single().OperationId;
 
         (await FundReservedAsync(fund.Id)).Should().Be(100m);
         var afterPayment = await GetOkAsync<TotalAmount>("/api/v1/reporting/total-amount");
@@ -124,12 +120,12 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
 
         (await Client.DeleteAsync($"/api/v1/operations/{operationId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        (await FundReservedAsync(fund.Id)).Should().Be(300m, "deleting the repayment brings the released reserve back");
+        (await FundReservedAsync(fund.Id)).Should().Be(300m, "deleting the spending brings the released reserve back");
         D((await GetOkAsync<TotalAmount>("/api/v1/reporting/total-amount")).Amount).Should().Be(700m);
 
         (await Client.PostAsync($"/api/v1/operations/{operationId}/restore", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        (await FundReservedAsync(fund.Id)).Should().Be(100m, "a restored repayment releases the reserve again");
+        (await FundReservedAsync(fund.Id)).Should().Be(100m, "a restored spending releases the reserve again");
         D((await GetOkAsync<TotalAmount>("/api/v1/reporting/total-amount")).Amount).Should().Be(700m);
 
         var audit = await GetOkAsync<AuditPage>($"/api/v1/audit-entries?entityType=Fund&entityId={fund.Id}");
@@ -167,21 +163,21 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
     }
 
     [Fact]
-    public async Task FundLink_IsValidatedAgainstDebts()
+    public async Task FundLink_IsValidatedAgainstLoans()
     {
         await AuthenticateAsync();
         var eur = await Client.CreateCurrencyAsync("EUR");
         var usd = await Client.CreateCurrencyAsync("USD");
         var creditor = await Client.CreateCreditorAsync();
-        var debt = await Client.CreateDebtAsync(creditor.Id, eur.Id, 100m);
+        var loan = await Client.CreateLoanAsync(creditor.Id, eur.Id, 100m);
 
-        (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "x", TargetAmount = "10", CurrencyId = eur.Id, LinkedDebtId = Guid.NewGuid() }))
+        (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "x", TargetAmount = "10", CurrencyId = eur.Id, LinkedLoanId = Guid.NewGuid() }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "x", TargetAmount = "10", CurrencyId = usd.Id, LinkedDebtId = debt.Id }))
+        (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "x", TargetAmount = "10", CurrencyId = usd.Id, LinkedLoanId = loan.Id }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
-        (await Client.PostAsync($"/api/v1/debts/{debt.Id}/cancel", null)).EnsureSuccessStatusCode();
-        (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "x", TargetAmount = "10", CurrencyId = eur.Id, LinkedDebtId = debt.Id }))
+        (await Client.PostAsync($"/api/v1/loans/{loan.Id}/cancel", null)).EnsureSuccessStatusCode();
+        (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "x", TargetAmount = "10", CurrencyId = eur.Id, LinkedLoanId = loan.Id }))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
@@ -284,7 +280,7 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
     }
 
     [Fact]
-    public async Task DebtsSummary_ConvertsToPrimaryCurrencyByLatestRate()
+    public async Task DebtsSummary_LoansOnly_ConvertsToPrimaryCurrencyByLatestRate()
     {
         await AuthenticateAsync();
         var fake = new FrankfurterFake(Fixture.Factory.GetFrankfurterTestOverride()) { DefaultRate = 0.5m };
@@ -294,16 +290,14 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         await Client.CreateWalletAsync(0m, currencyId: usd.Id, name: "USD");
         (await Client.PostAsync("/api/v1/exchange-rates/refresh", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         var bank = await Client.CreateCreditorAsync("Банк");
-        await Client.CreateDebtAsync(bank.Id, eur.Id, 100m);
-        await Client.CreateDebtAsync(bank.Id, usd.Id, 50m);
         await Client.CreateLoanAsync(bank.Id, eur.Id, 1000m);
+        await Client.CreateLoanAsync(bank.Id, usd.Id, 50m);
 
         var report = await GetOkAsync<DebtsSummary>("/api/v1/reporting/debts-summary");
 
-        D(report.TotalDebtAmount).Should().Be(125m);
-        report.TotalDebtAmount.CurrencyId.Should().Be(eur.Id);
-        report.Creditors.Should().ContainSingle(c => c.CreditorId == bank.Id && c.DebtCount == 2);
-        D(report.TotalLoanRemainingAmount).Should().Be(1000m);
+        D(report.TotalLoanRemainingAmount).Should().Be(1025m, "1000 EUR + 50 USD × 0.5");
+        report.TotalLoanRemainingAmount.CurrencyId.Should().Be(eur.Id);
+        report.LoanCount.Should().Be(2);
         report.Rates.Should().ContainSingle(r => r.FromCurrencyId == usd.Id && r.Source == "Frankfurter" && r.RateDate == Today);
         _ = fake;
     }

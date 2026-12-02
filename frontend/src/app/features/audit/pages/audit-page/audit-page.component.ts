@@ -45,7 +45,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
 /** «Открыть запись» — the screens that open an entity by id from a query param. */
 const ENTITY_LINKS: Record<string, (id: string) => { path: string; query: Record<string, string> }> = {
   Wallet: (id) => ({ path: '/wallets', query: { wallet: id } }),
-  Debt: (id) => ({ path: '/obligations/debts', query: { debtId: id } }),
+  // History of a debt before ADR-0010 В13: the migrated fund keeps the debt's id.
+  Debt: (id) => ({ path: '/funds', query: { fundId: id } }),
   Loan: (id) => ({ path: '/obligations/loans', query: { loanId: id } }),
   Fund: (id) => ({ path: '/funds', query: { fundId: id } }),
   PlannedTransaction: (id) => ({ path: '/planning', query: { planId: id } }),

@@ -61,6 +61,24 @@ public sealed class FundReleasedAuditHandler(AuditRecorder recorder, DispatchDom
 }
 
 /// <summary>
+/// A spending towards the target (the former debt repayment): a child entity, so the fund-row diff (UpdatedAt)
+/// is enriched with the spending's values, like a loan payment on the loan's record.
+/// </summary>
+public sealed class FundSpendingRecordedAuditHandler(AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor)
+    : INotificationHandler<DomainEventNotification<FundSpendingRecorded>>
+{
+    public Task Handle(DomainEventNotification<FundSpendingRecorded> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        var changes = interceptor.TakeChanges(e.EventId)
+            .Select(c => new AuditFieldChange(c.FieldName, c.OldValue, c.NewValue))
+            .Concat(DebtsAuditEnrichment.PaymentChanges("Spending", e.OperationId, e.WalletId, e.Amount, e.SpendingDate))
+            .ToList();
+        return recorder.RecordAsync("Fund", e.FundId.Value, "SpendingRecorded", changes, cancellationToken);
+    }
+}
+
+/// <summary>
 /// One entry per allocation change: field "Allocation[walletId]" with old/new amount, plus the reason
 /// (ReleaseReason always; ReserveReason when not manual) and the payment OperationId for B9 changes.
 /// </summary>

@@ -46,46 +46,20 @@ public sealed class CreditorRepository(DebtsDbContext dbContext) : ICreditorRepo
     }
 
     public async Task<bool> IsUsedAsync(CreditorId id, CancellationToken cancellationToken) =>
-        await dbContext.Debts.AnyAsync(x => x.CreditorId == id, cancellationToken)
-        || await dbContext.Loans.AnyAsync(x => x.CreditorId == id, cancellationToken);
-}
+        await dbContext.Loans.AnyAsync(x => x.CreditorId == id, cancellationToken)
+        || await IsUsedByLegacyDebtAsync(id, cancellationToken);
 
-public sealed class DebtRepository(DebtsDbContext dbContext) : IDebtRepository
-{
-    public void Add(Debt debt) => dbContext.Debts.Add(debt);
-
-    public void Remove(Debt debt) => dbContext.Debts.Remove(debt);
-
-    public Task<Debt?> GetByIdAsync(DebtId id, CancellationToken cancellationToken) =>
-        dbContext.Debts.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
-
-    public async Task<Debt?> GetForUpdateAsync(DebtId id, CancellationToken cancellationToken)
-    {
-        await dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM debts.debts WHERE id = {id.Value} FOR UPDATE", cancellationToken);
-        return await GetByIdAsync(id, cancellationToken);
-    }
-
-    public async Task<PageResult<Debt>> ListAsync(
-        CreditorId? creditorId, DateTimeOffset? afterCreatedAt, int limit, CancellationToken cancellationToken)
-    {
-        var query = dbContext.Debts.AsNoTracking();
-        if (creditorId is { } c)
-        {
-            query = query.Where(x => x.CreditorId == c);
-        }
-
-        if (afterCreatedAt is { } after)
-        {
-            query = query.Where(x => x.CreatedAt > after);
-        }
-
-        var items = await query.OrderBy(x => x.CreatedAt).Take(limit + 1).ToListAsync(cancellationToken);
-        return Paging.ToPage(items, limit);
-    }
-
-    public async Task<IReadOnlyList<Debt>> ListNotCancelledAsync(CancellationToken cancellationToken) =>
-        await dbContext.Debts.AsNoTracking().Where(x => x.CancelledAt == null).ToListAsync(cancellationToken);
+    /// <summary>
+    /// debts.debts is no longer mapped (debts were merged into funds, ADR-0010 B13/B16) but is kept until the owner
+    /// approves dropping it, and its FK fk_debts_creditor (ON DELETE RESTRICT) still points to the creditor.
+    /// </summary>
+    private async Task<bool> IsUsedByLegacyDebtAsync(CreditorId id, CancellationToken cancellationToken) =>
+        await dbContext.Database
+            .SqlQuery<bool>($"""
+                SELECT (to_regclass('debts.debts') IS NOT NULL
+                    AND EXISTS (SELECT 1 FROM debts.debts WHERE creditor_id = {id.Value})) AS "Value"
+                """)
+            .SingleAsync(cancellationToken);
 }
 
 public sealed class LoanRepository(DebtsDbContext dbContext) : ILoanRepository

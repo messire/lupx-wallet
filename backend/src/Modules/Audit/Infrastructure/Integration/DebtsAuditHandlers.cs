@@ -8,7 +8,7 @@ using MediatR;
 namespace LupexWallet.Audit.Infrastructure;
 
 /// <summary>
-/// Subscribers to Debts events (ADR-0006, ADR-0010 §8). Repayments, payments and schedule items
+/// Subscribers to Debts events (ADR-0006, ADR-0010 §8): creditors and loans. Payments and schedule items
 /// are child entities: the root's ChangeTracker diff (UpdatedAt) is enriched with the child's
 /// values taken from the event, so the change lands in the owner's record.
 /// </summary>
@@ -34,42 +34,6 @@ public sealed class CreditorDeletedAuditHandler(AuditRecorder recorder) : INotif
 {
     public Task Handle(DomainEventNotification<CreditorDeleted> notification, CancellationToken cancellationToken) =>
         recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Creditor", notification.DomainEvent.CreditorId.Value, "Deleted", cancellationToken);
-}
-
-public sealed class DebtCreatedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<DebtCreated>>
-{
-    public Task Handle(DomainEventNotification<DebtCreated> notification, CancellationToken cancellationToken) =>
-        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Debt", notification.DomainEvent.DebtId.Value, "Created", cancellationToken);
-}
-
-public sealed class DebtUpdatedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<DebtUpdated>>
-{
-    public Task Handle(DomainEventNotification<DebtUpdated> notification, CancellationToken cancellationToken) =>
-        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Debt", notification.DomainEvent.DebtId.Value, "Updated", cancellationToken);
-}
-
-public sealed class DebtCancelledAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<DebtCancelled>>
-{
-    public Task Handle(DomainEventNotification<DebtCancelled> notification, CancellationToken cancellationToken) =>
-        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Debt", notification.DomainEvent.DebtId.Value, "Cancelled", cancellationToken);
-}
-
-public sealed class DebtDeletedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<DebtDeleted>>
-{
-    public Task Handle(DomainEventNotification<DebtDeleted> notification, CancellationToken cancellationToken) =>
-        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Debt", notification.DomainEvent.DebtId.Value, "Deleted", cancellationToken);
-}
-
-public sealed class DebtRepaymentRecordedAuditHandler(AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor)
-    : INotificationHandler<DomainEventNotification<DebtRepaymentRecorded>>
-{
-    public Task Handle(DomainEventNotification<DebtRepaymentRecorded> notification, CancellationToken cancellationToken)
-    {
-        var e = notification.DomainEvent;
-        return DebtsAuditEnrichment.RecordAsync(
-            recorder, interceptor, e, "Debt", e.DebtId.Value, "RepaymentRecorded",
-            DebtsAuditEnrichment.PaymentChanges("Repayment", e.OperationId, e.WalletId, e.Amount, e.RepaymentDate), cancellationToken);
-    }
 }
 
 public sealed class LoanCreatedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<LoanCreated>>

@@ -1,4 +1,4 @@
-import { Routes } from '@angular/router';
+import { RedirectFunction, Routes } from '@angular/router';
 import { authGuard } from './core/auth/auth.guard';
 import { SectionTab } from './layout/section-layout/section-layout.component';
 
@@ -26,9 +26,18 @@ const PLANNING_TABS: SectionTab[] = [
 ];
 
 const OBLIGATIONS_TABS: SectionTab[] = [
-  { path: 'debts', label: 'Долги' },
   { path: 'loans', label: 'Кредиты' },
+  { path: 'creditors', label: 'Кредиторы' },
 ];
+
+/**
+ * Debts became funds (ADR-0010 В13–В16): a migrated fund keeps the id of its debt, so an old link
+ * `/debts?debtId=…` or `/obligations/debts?debtId=…` opens that fund on «Фонды» (`?fundId=…`).
+ */
+const redirectDebtsToFunds: RedirectFunction = ({ queryParams }) => {
+  const debtId = queryParams['debtId'];
+  return debtId ? `/funds?fundId=${encodeURIComponent(String(debtId))}` : '/funds';
+};
 
 const ANALYTICS_TABS: SectionTab[] = [
   { path: 'forecast', label: 'Прогноз' },
@@ -125,28 +134,30 @@ export const routes: Routes = [
         ],
       },
 
-      // --- Обязательства: debts and loans (#6, #8, ADR-0010 §3) ---
+      // --- Кредиты: loans and the creditor dictionary (#8, ADR-0010 §3). Debts are funds since ADR-0010 В13. ---
       {
         path: 'obligations',
-        title: 'Обязательства · LupexWallet',
+        title: 'Кредиты · LupexWallet',
         loadComponent: loadSection,
-        data: { title: 'Обязательства', tabs: OBLIGATIONS_TABS },
+        data: { title: 'Кредиты', tabs: OBLIGATIONS_TABS },
         children: [
-          { path: '', pathMatch: 'full', redirectTo: 'debts' },
-          {
-            path: 'debts',
-            title: 'Долги · LupexWallet',
-            loadComponent: () => import('./features/debts/pages/debts-page/debts-page.component').then((m) => m.DebtsComponent),
-          },
+          { path: '', pathMatch: 'full', redirectTo: 'loans' },
+          { path: 'debts', redirectTo: redirectDebtsToFunds },
           {
             path: 'loans',
             title: 'Кредиты · LupexWallet',
             loadComponent: () => import('./features/debts/pages/loans-page/loans-page.component').then((m) => m.LoansComponent),
           },
+          {
+            path: 'creditors',
+            title: 'Кредиторы · LupexWallet',
+            loadComponent: () =>
+              import('./features/debts/pages/creditors-page/creditors-page.component').then((m) => m.CreditorsComponent),
+          },
         ],
       },
 
-      // --- Фонды (#7, ADR-0010 §4) ---
+      // --- Фонды (#7, ADR-0010 §4): goals and debts — money reserved from wallets and spent against the goal (В13) ---
       {
         path: 'funds',
         title: 'Фонды · LupexWallet',
@@ -228,7 +239,7 @@ export const routes: Routes = [
       // --- Совместимость с путями v0.4 (01 «Совместимость старых маршрутов»): query params сохраняются ---
       { path: 'transfers', redirectTo: 'operations/transfers' },
       { path: 'budgets', redirectTo: 'planning/budgets' },
-      { path: 'debts', redirectTo: 'obligations/debts' },
+      { path: 'debts', redirectTo: redirectDebtsToFunds },
       { path: 'loans', redirectTo: 'obligations/loans' },
       { path: 'free-funds', redirectTo: 'dashboard/liquidity' },
       { path: 'forecast', redirectTo: 'analytics/forecast' },

@@ -3,9 +3,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
 using LupexWallet.BuildingBlocks.Infrastructure;
-using LupexWallet.Debts.Domain;
 using LupexWallet.Funds.Domain;
 using LupexWallet.IntegrationTests.Debts;
+using LupexWallet.IntegrationTests.Funds;
 using LupexWallet.Operations.Domain;
 using MediatR;
 using Microsoft.AspNetCore.TestHost;
@@ -17,7 +17,7 @@ namespace LupexWallet.IntegrationTests.Infrastructure;
 
 /// <summary>
 /// Review v0.4.0, R1 (docs/api/api-design.md, «Ошибки вложенных команд»): an error of another module raised inside a
-/// command — here the Funds subscriber of a debt repayment or of an operation deletion losing a concurrent update of
+/// command — here a Funds subscriber of a fund spending or of an operation deletion losing a concurrent update of
 /// the fund (FundModifiedConcurrentlyException) — is answered with that module's own ProblemDetails (409 fund-conflict),
 /// not a 500, and the whole transaction is rolled back. The concurrent update is simulated by an extra subscriber that
 /// throws the exception the Funds unit of work throws on DbUpdateConcurrencyException.
@@ -26,9 +26,9 @@ public sealed class NestedCommandErrorMappingTests(ApiTestFixture fixture) : Int
 {
     private sealed record Problem(string Type, string Title, int Status, string? Detail);
 
-    private sealed class ConcurrentFundUpdateOnRepayment : INotificationHandler<DomainEventNotification<DebtRepaymentRecorded>>
+    private sealed class ConcurrentFundUpdateOnSpending : INotificationHandler<DomainEventNotification<FundSpendingRecorded>>
     {
-        public Task Handle(DomainEventNotification<DebtRepaymentRecorded> notification, CancellationToken cancellationToken) =>
+        public Task Handle(DomainEventNotification<FundSpendingRecorded> notification, CancellationToken cancellationToken) =>
             throw new FundModifiedConcurrentlyException(new DbUpdateConcurrencyException("simulated"));
     }
 
@@ -49,26 +49,27 @@ public sealed class NestedCommandErrorMappingTests(ApiTestFixture fixture) : Int
     }
 
     [Fact]
-    public async Task DebtRepayment_FundSubscriberConflict_Returns409FundConflict_AndRollsBack()
+    public async Task FundSpending_SubscriberConflict_Returns409FundConflict_AndRollsBack()
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(1000m, name: "Основной");
-        var creditor = await Client.CreateCreditorAsync();
-        var debt = await Client.CreateDebtAsync(creditor.Id, wallet.CurrencyId, 300m);
+        var fund = await Client.CreateFundAsync(wallet.CurrencyId, 300m);
+        await Client.ReserveFundAsync(fund.Id, wallet.Id, 300m);
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Погашение");
         await using var factory = FactoryWith(services =>
-            services.AddScoped<INotificationHandler<DomainEventNotification<DebtRepaymentRecorded>>, ConcurrentFundUpdateOnRepayment>());
+            services.AddScoped<INotificationHandler<DomainEventNotification<FundSpendingRecorded>>, ConcurrentFundUpdateOnSpending>());
         using var faulty = ClientOf(factory);
 
-        var response = await faulty.PayAsync($"/api/v1/debts/{debt.Id}/repayments", wallet.Id, expenseTypeId, 100m);
+        var response = await faulty.SpendAsync(fund.Id, wallet.Id, expenseTypeId, 100m);
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync());
         var problem = (await response.Content.ReadFromJsonAsync<Problem>())!;
         problem.Type.Should().Be("https://lupexwallet/errors/fund-conflict");
         problem.Status.Should().Be(409);
 
-        var after = await Client.GetFromJsonAsync<DebtResponse>($"/api/v1/debts/{debt.Id}");
-        after!.Repayments.Should().BeEmpty("the repayment, its operation and the reserve release are one transaction");
+        var after = await Client.GetFundAsync(fund.Id);
+        after.Spendings.Should().BeEmpty("the spending, its operation and the reserve release are one transaction");
+        after.Reserved.Value().Should().Be(300m);
         (await Client.ListOperationsAsync(wallet.Id)).Should().BeEmpty();
     }
 
@@ -77,11 +78,10 @@ public sealed class NestedCommandErrorMappingTests(ApiTestFixture fixture) : Int
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(1000m, name: "Основной");
-        var creditor = await Client.CreateCreditorAsync();
-        var debt = await Client.CreateDebtAsync(creditor.Id, wallet.CurrencyId, 300m);
+        var fund = await Client.CreateFundAsync(wallet.CurrencyId, 300m);
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Погашение");
-        var repaid = await (await Client.PayAsync($"/api/v1/debts/{debt.Id}/repayments", wallet.Id, expenseTypeId, 100m)).ReadAsync<DebtResponse>();
-        var operationId = repaid.Repayments.Single().OperationId;
+        var spent = await (await Client.SpendAsync(fund.Id, wallet.Id, expenseTypeId, 100m)).ReadAsync<FundResponse>();
+        var operationId = spent.Spendings.Single().OperationId;
         await using var factory = FactoryWith(services =>
             services.AddScoped<INotificationHandler<DomainEventNotification<OperationDeleted>>, ConcurrentFundUpdateOnOperationDeleted>());
         using var faulty = ClientOf(factory);

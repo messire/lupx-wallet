@@ -17,11 +17,20 @@ public sealed record FundReserved(
 {
     public FundReserveReason Reason { get; init; } = FundReserveReason.Manual;
 
-    /// <summary>The deleted payment operation whose released reserve came back; null for a manual reserve.</summary>
+    /// <summary>The deleted spending/payment operation whose released reserve came back; null for a manual reserve.</summary>
     public OperationId? OperationId { get; init; }
 }
 
-/// <summary>An allocation was decreased: by the user, by closing the fund or by a linked debt/loan payment.</summary>
+/// <summary>
+/// A spending expense was recorded and linked to the fund (ADR-0010 §4; the former DebtRepaymentRecorded).
+/// Amount is in the fund currency.
+/// </summary>
+public sealed record FundSpendingRecorded(FundId FundId, WalletId WalletId, OperationId OperationId, Money Amount) : DomainEvent
+{
+    public DateOnly SpendingDate { get; init; }
+}
+
+/// <summary>An allocation was decreased: by the user, by closing the fund, by a spending of the fund or a linked loan payment.</summary>
 public sealed record FundReleased(
     FundId FundId,
     WalletId WalletId,
@@ -31,6 +40,6 @@ public sealed record FundReleased(
     decimal NewAllocation,
     FundReleaseReason Reason) : DomainEvent
 {
-    /// <summary>The payment operation that released the reserve (reason LinkedPayment); otherwise null.</summary>
+    /// <summary>The spending/payment operation that released the reserve (reason LinkedPayment); otherwise null.</summary>
     public OperationId? OperationId { get; init; }
 }

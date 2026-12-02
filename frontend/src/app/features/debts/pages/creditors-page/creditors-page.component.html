@@ -1,0 +1,101 @@
+<div class="page">
+  <header class="screen-header">
+    <div class="screen-header__text">
+      <h1 class="screen-header__title">Кредиторы</h1>
+      <p class="screen-header__subtitle">Справочник кредиторов для кредитов. Используемого кредитора нельзя удалить — его можно деактивировать.</p>
+    </div>
+  </header>
+
+  @if (successMessage(); as message) {
+    <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
+  }
+  @if (actionError(); as message) {
+    <app-toast class="page-toast" [message]="message" tone="error" [autoDismiss]="false" (dismissed)="actionError.set(null)" />
+  }
+
+  <form class="toolbar" [formGroup]="creditorForm" (ngSubmit)="addCreditor()" novalidate>
+    <app-field label="Новый кредитор" class="toolbar__field" [error]="creditorNameError()">
+      <input appFieldControl type="text" formControlName="name" maxlength="200" placeholder="Например, «Банк»" />
+    </app-field>
+    <app-button type="submit" variant="primary" class="app-field-align" [loading]="isAddingCreditor()" loadingText="Сохранение…">Добавить</app-button>
+  </form>
+  <p class="metadata currency-note">Кредитор фонда (цели или долга) — свободный текст в самом фонде, этот справочник его не содержит.</p>
+
+  @if (isLoading() && creditors().length === 0) {
+    <app-loading-state label="Загрузка…">
+      <app-skeleton height="56px" />
+      <app-skeleton height="56px" />
+    </app-loading-state>
+  } @else if (loadError()) {
+    <app-error-state [message]="loadError()!" (retry)="loadCreditors()" />
+  } @else if (creditors().length === 0) {
+    <app-empty-state title="Кредиторов пока нет" description="Добавьте кредитора — его можно выбрать в кредите" />
+  } @else {
+    <div class="panel panel--flush">
+      <div class="table-scroll" role="region" aria-label="Список кредиторов" tabindex="0">
+        <table class="app-table data-table">
+          <thead>
+            <tr>
+              <th>Название</th>
+              <th>Статус</th>
+              <th>Кредиты</th>
+              <th><span class="visually-hidden">Действия</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (creditor of creditors(); track creditor.id) {
+              <tr>
+                <td class="cell-main">{{ creditor.name }}</td>
+                <td data-label="Статус">
+                  <app-badge [tone]="creditor.isActive ? 'success' : 'neutral'">{{ creditor.isActive ? 'Активен' : 'Деактивирован' }}</app-badge>
+                </td>
+                <td data-label="Кредиты">
+                  <a class="text-link" routerLink="/obligations/loans" [queryParams]="{ creditorId: creditor.id }" [attr.aria-label]="'Кредиты кредитора: ' + creditor.name">Кредиты</a>
+                </td>
+                <td class="actions">
+                  <app-button variant="ghost" [ariaLabel]="'Переименовать кредитора: ' + creditor.name" (click)="openRename(creditor)">Переименовать</app-button>
+                  @if (creditor.isActive) {
+                    <app-button variant="ghost" [ariaLabel]="'Деактивировать кредитора: ' + creditor.name" (click)="deactivateCreditor(creditor)">Деактивировать</app-button>
+                  }
+                  <app-button variant="danger" [ariaLabel]="'Удалить кредитора: ' + creditor.name" (click)="requestDeleteCreditor(creditor)">Удалить</app-button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+
+  <!-- Переименование кредитора -->
+  <app-dialog [open]="renameCreditor() !== null" titleText="Переименовать кредитора" size="sm" (dismissRequested)="onRenameDismissRequested($event)" (closed)="closeRename()">
+    @if (renameCreditor()) {
+      <form class="entity-form" [formGroup]="renameForm" (ngSubmit)="submitRename()" novalidate>
+        <app-field label="Название" [required]="true" [error]="renameNameError()">
+          <input appFieldControl type="text" formControlName="name" maxlength="200" />
+        </app-field>
+        @if (renameError()) {
+          <p class="form-error" role="alert">{{ renameError() }}</p>
+        }
+        <div class="form-actions">
+          <app-button type="submit" variant="primary" [loading]="isRenaming()" loadingText="Сохранение…">Сохранить</app-button>
+          <app-button variant="secondary" [disabled]="isRenaming()" (click)="closeRename()">Отмена</app-button>
+        </div>
+      </form>
+    }
+  </app-dialog>
+
+  <!-- Удаление кредитора -->
+  <app-dialog [open]="deleteCreditorTarget() !== null" titleText="Удалить кредитора?" size="sm" (closed)="closeDeleteCreditor()">
+    @if (deleteCreditorTarget(); as creditor) {
+      <p>Кредитор «{{ creditor.name }}» будет удалён. Удалить можно только кредитора, который не используется в кредитах.</p>
+    }
+    @if (deleteCreditorError()) {
+      <p class="form-error" role="alert">{{ deleteCreditorError() }}</p>
+    }
+    <div dialogActions>
+      <app-button variant="secondary" [disabled]="isDeletingCreditor()" (click)="closeDeleteCreditor()">Отмена</app-button>
+      <app-button variant="danger" [loading]="isDeletingCreditor()" loadingText="Удаление…" (click)="confirmDeleteCreditor()">Удалить</app-button>
+    </div>
+  </app-dialog>
+</div>

@@ -87,7 +87,7 @@ export class DashboardFacade {
   });
 
   readonly debts = new DashboardQuery<DebtsSummaryReport>(() => this.reporting.getDebtsSummary(), {
-    errorText: 'Не удалось загрузить обязательства.',
+    errorText: 'Не удалось загрузить кредиты.',
     notFoundMeansNoPrimary: true,
   });
 

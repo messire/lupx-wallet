@@ -5,7 +5,7 @@
 // Three states (issue #21 «Dashboard»):
 //   empty  — no wallets, no primary wallet: reporting endpoints answer the body-less 404 of the backend;
 //   sparse — one primary wallet, a few operations, nothing planned, no budget, no funds;
-//   full   — multi-currency wallets, reserves, plans, debts, loans, funds, budget, operations.
+//   full   — multi-currency wallets, reserves, plans, loans, funds (goals and debts), budget, operations.
 
 export const TODAY = '2026-11-30';
 
@@ -184,10 +184,6 @@ const sparse = {
     items: [],
   },
   '/reporting/debts-summary': {
-    totalDebtAmount: money('0.00'),
-    debtCount: 0,
-    creditors: [],
-    debts: [],
     totalLoanRemainingAmount: money('0.00'),
     loanCount: 0,
     loans: [],
@@ -238,10 +234,15 @@ const fullFunds = [
     targetAmount: money('3000.00'),
     reserved: money('1800.00'),
     progress: '0.6',
-    remaining: money('1200.00'),
+    spent: money('0.00'),
+    remaining: money('3000.00'),
+    toReserve: money('1200.00'),
+    isReached: false,
     deficit: money('0.00'),
     status: 'Active',
     hasAllocationHistory: true,
+    hasSpendings: false,
+    spendings: [],
     allocations: [],
     createdAt: '2026-06-01T00:00:00Z',
     updatedAt: '2026-11-20T00:00:00Z',
@@ -253,10 +254,15 @@ const fullFunds = [
     targetAmount: money('6000.00'),
     reserved: money('2600.00'),
     progress: '0.4333333333',
-    remaining: money('3400.00'),
+    spent: money('0.00'),
+    remaining: money('6000.00'),
+    toReserve: money('3400.00'),
+    isReached: false,
     deficit: money('0.00'),
     status: 'Active',
     hasAllocationHistory: true,
+    hasSpendings: false,
+    spendings: [],
     allocations: [],
     createdAt: '2026-03-01T00:00:00Z',
     updatedAt: '2026-11-20T00:00:00Z',
@@ -268,10 +274,15 @@ const fullFunds = [
     targetAmount: money('1200.00'),
     reserved: money('800.00'),
     progress: '0.6666666667',
-    remaining: money('400.00'),
+    spent: money('0.00'),
+    remaining: money('1200.00'),
+    toReserve: money('400.00'),
+    isReached: false,
     deficit: money('150.00'),
     status: 'Active',
     hasAllocationHistory: true,
+    hasSpendings: false,
+    spendings: [],
     allocations: [],
     createdAt: '2026-09-01T00:00:00Z',
     updatedAt: '2026-11-20T00:00:00Z',
@@ -325,10 +336,6 @@ const full = {
     ],
   },
   '/reporting/debts-summary': {
-    totalDebtAmount: money('1500.00'),
-    debtCount: 2,
-    creditors: [],
-    debts: [],
     totalLoanRemainingAmount: money('8400.00'),
     loanCount: 1,
     loans: [],

@@ -13,23 +13,11 @@ public interface ICreditorRepository
     /// <summary>Ordered by (Name, CreatedAt).</summary>
     Task<PageResult<Creditor>> ListAsync(bool includeInactive, CreditorCursor? afterCursor, int limit, CancellationToken cancellationToken);
 
-    /// <summary>Referenced by any debt or loan, cancelled ones included.</summary>
+    /// <summary>
+    /// Referenced by any loan, cancelled ones included, or by a legacy row of debts.debts (kept until the owner
+    /// approves dropping it, ADR-0010 B16): its FK to the creditor would reject a physical delete.
+    /// </summary>
     Task<bool> IsUsedAsync(CreditorId id, CancellationToken cancellationToken);
-}
-
-public interface IDebtRepository
-{
-    void Add(Debt debt);
-    void Remove(Debt debt);
-    Task<Debt?> GetByIdAsync(DebtId id, CancellationToken cancellationToken);
-
-    /// <summary>Locks the row until the transaction ends (SELECT ... FOR UPDATE), then loads the aggregate.</summary>
-    Task<Debt?> GetForUpdateAsync(DebtId id, CancellationToken cancellationToken);
-
-    /// <summary>Ordered by CreatedAt.</summary>
-    Task<PageResult<Debt>> ListAsync(CreditorId? creditorId, DateTimeOffset? afterCreatedAt, int limit, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<Debt>> ListNotCancelledAsync(CancellationToken cancellationToken);
 }
 
 public interface ILoanRepository

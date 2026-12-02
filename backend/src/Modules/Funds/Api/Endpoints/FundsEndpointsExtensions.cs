@@ -41,7 +41,8 @@ public static class FundsEndpointsExtensions
                     }
 
                     var dto = await sender.Send(
-                        new CreateFundCommand(request.Name ?? string.Empty, target, request.CurrencyId, request.LinkedDebtId, request.LinkedLoanId),
+                        new CreateFundCommand(
+                            request.Name ?? string.Empty, target, request.CurrencyId, request.CreditorName, request.StartDate, request.LinkedLoanId),
                         ct);
                     var response = ToResponse(dto);
                     return Results.Created($"/api/v1/funds/{response.Id}", response);
@@ -78,7 +79,9 @@ public static class FundsEndpointsExtensions
                     }
 
                     var dto = await sender.Send(
-                        new UpdateFundCommand(fundId, request.Name ?? string.Empty, target, request.CurrencyId, request.LinkedDebtId, request.LinkedLoanId),
+                        new UpdateFundCommand(
+                            fundId, request.Name ?? string.Empty, target, request.CurrencyId, request.CreditorName, request.StartDate,
+                            request.LinkedLoanId),
                         ct);
                     return Results.Ok(ToResponse(dto));
                 }))
@@ -107,6 +110,19 @@ public static class FundsEndpointsExtensions
                     ? Validation("Укажите сумму.")
                     : Results.Ok(ToResponse(await sender.Send(new ReleaseFundCommand(fundId, request.WalletId, amount), ct)))))
             .WithName("releaseFund");
+
+        group.MapPost("/{fundId:guid}/spendings", (Guid fundId, [FromBody] FundSpendingCreateRequest request, ISender sender, CancellationToken ct) =>
+                ExecuteAsync(async () =>
+                {
+                    if (request is not { WalletId: { } walletId, OperationTypeId: { } typeId, Amount: { } amount, SpendingDate: { } date })
+                    {
+                        return Validation("Обязательные поля: walletId, operationTypeId, amount, spendingDate.");
+                    }
+
+                    var dto = await sender.Send(new RecordFundSpendingCommand(fundId, walletId, typeId, amount, date), ct);
+                    return Results.Created($"/api/v1/funds/{fundId}", ToResponse(dto));
+                }))
+            .WithName("recordFundSpending");
 
         return app;
     }
@@ -140,15 +156,23 @@ public static class FundsEndpointsExtensions
         dto.CurrencyId,
         Money(dto.TargetAmount, dto.CurrencyId),
         Money(dto.ReservedAmount, dto.CurrencyId),
+        Money(dto.SpentAmount, dto.CurrencyId),
         Format(dto.Progress),
         Money(dto.RemainingAmount, dto.CurrencyId),
+        Money(dto.ToReserveAmount, dto.CurrencyId),
         Money(dto.DeficitAmount, dto.CurrencyId),
-        dto.LinkedDebtId,
+        dto.IsReached,
+        dto.CreditorName,
+        dto.StartDate,
         dto.LinkedLoanId,
         dto.Status.ToString(),
         dto.HasAllocationHistory,
+        dto.HasSpendings,
         dto.Allocations
             .Select(a => new FundAllocationResponse(a.WalletId, Money(a.Amount, dto.CurrencyId), Money(a.DeficitAmount, dto.CurrencyId)))
+            .ToList(),
+        dto.Spendings
+            .Select(x => new FundSpendingResponse(x.OperationId, x.WalletId, Money(x.Amount, dto.CurrencyId), x.SpendingDate, x.IsCounted))
             .ToList(),
         dto.CreatedAt,
         dto.UpdatedAt,

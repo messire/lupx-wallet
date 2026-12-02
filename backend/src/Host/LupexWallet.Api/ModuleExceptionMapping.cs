@@ -8,7 +8,7 @@ namespace LupexWallet.Api;
 
 /// <summary>
 /// Since v0.4.0 a command of one module runs code of other modules in the same transaction (ADR-0010; the
-/// payment operation of a debt, the linked reserve released by Funds subscribers, a plan execution). Each
+/// payment operation of a loan or of a fund spending, the linked reserve released by Funds subscribers, a plan execution). Each
 /// endpoint maps only its own module's errors, so an error of another module raised inside the command
 /// reaches this middleware and is answered with the same ProblemDetails (status, type) that module's own
 /// endpoints give, instead of a 500 (docs/api/api-design.md, «Ошибки вложенных команд»). Exceptions no

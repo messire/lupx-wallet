@@ -86,8 +86,11 @@ describe('DashboardComponent', () => {
     expect(text).toContain('5 200.00 USD');
     expect(element.querySelector('.composition__bar')).not.toBeNull();
     expect(text).toContain('Аренда');
-    expect(text).toContain('7 000.00 USD');
-    expect(text).toContain('2 активных долга');
+    expect(text).toContain('3 000.00 USD');
+    expect(text).toContain('1 активный кредит');
+    // Debts are funds since ADR-0010 В13: no separate debts total on the Dashboard.
+    expect(element.querySelector('.dash-cell--debts')).toBeNull();
+    expect(text).not.toContain('Остаток долгов');
     expect(element.querySelector('a[href="/dashboard/liquidity"]')).not.toBeNull();
     expect(element.querySelector('a[href="/obligations/loans"]')).not.toBeNull();
     expect(element.querySelector('app-forecast-step-chart svg')).not.toBeNull();
@@ -120,7 +123,7 @@ describe('DashboardComponent', () => {
 
   it('without a primary wallet shows one onboarding message, leaves out the dependent blocks and keeps the wallets list (UI v2.1)', () => {
     const { element, text } = render({ freeFunds: 'not-found' });
-    for (const cell of ['risk', 'debts', 'loans', 'minimum', 'forecast', 'payments']) {
+    for (const cell of ['risk', 'loans', 'minimum', 'forecast', 'payments']) {
       expect(element.querySelector(`.dash-cell--${cell}`), cell).toBeNull();
     }
     expect(text).not.toContain('Нужен основной кошелёк');

@@ -18,7 +18,7 @@ public sealed class DebtsAmountMustBePositiveException() : DebtsValidationExcept
 public sealed class CreditorReferenceNotFoundException() : DebtsValidationException("Кредитор не найден.");
 
 public sealed class CreditorReferenceInactiveException()
-    : DebtsValidationException("Кредитор деактивирован — нельзя ссылаться на него в новом или изменяемом долге/кредите.");
+    : DebtsValidationException("Кредитор деактивирован — нельзя ссылаться на него в новом или изменяемом кредите.");
 
 public sealed class DebtsCurrencyReferenceNotFoundException() : DebtsValidationException("Валюта не найдена среди активных.");
 
@@ -30,7 +30,7 @@ public sealed class PaymentOperationTypeInactiveException()
     : DebtsValidationException("Тип операции деактивирован — нельзя использовать его для платежа.");
 
 public sealed class PaymentOperationTypeNotExpenseException()
-    : DebtsValidationException("Платёж по долгу или кредиту фиксируется расходом — выберите тип операции с поведением «Расход».");
+    : DebtsValidationException("Платёж по кредиту фиксируется расходом — выберите тип операции с поведением «Расход».");
 
 public sealed class PaymentDateOutOfRangeException(DateOnly date, DateOnly accountingStartDate, DateOnly today)
     : DebtsValidationException(
@@ -46,15 +46,7 @@ public sealed class LoanScheduleGenerationCountOutOfRangeException(int max)
 // ---- 409 ----
 
 public sealed class CreditorInUseException()
-    : DebtsConflictException("Кредитор используется в долгах или кредитах — его можно только деактивировать.");
-
-public sealed class DebtNotActiveException()
-    : DebtsConflictException("Долг отменён — изменять его и вносить погашения нельзя.");
-
-public sealed class DebtAlreadyCancelledException() : DebtsConflictException("Долг уже отменён.");
-
-public sealed class DebtHasRepaymentsException()
-    : DebtsConflictException("По долгу есть погашения — его нельзя удалить, можно только отменить.");
+    : DebtsConflictException("Кредитор используется в кредитах (или в долгах до их переноса в фонды) — его можно только деактивировать.");
 
 public sealed class LoanNotActiveException()
     : DebtsConflictException("Кредит отменён — изменять его и вносить платежи нельзя.");
@@ -65,7 +57,7 @@ public sealed class LoanHasPaymentsException()
     : DebtsConflictException("По кредиту есть платежи — его нельзя удалить, можно только отменить.");
 
 public sealed class PaymentCurrencyMismatchException()
-    : DebtsConflictException("Валюта кошелька должна совпадать с валютой долга/кредита.");
+    : DebtsConflictException("Валюта кошелька должна совпадать с валютой кредита.");
 
 public sealed class PaymentExceedsRemainingException(decimal remaining)
     : DebtsConflictException($"Сумма платежа больше остатка ({remaining.ToString(System.Globalization.CultureInfo.InvariantCulture)}).");

@@ -42,7 +42,7 @@ public sealed class Loan : AggregateRoot<LoanId>
 
     public static Loan Create(LoanId id, CreditorId creditorId, string name, Money amountToRepay, DateOnly startDate)
     {
-        Debt.EnsurePositive(amountToRepay.Amount);
+        EnsurePositive(amountToRepay.Amount);
         var now = DateTimeOffset.UtcNow;
         var loan = new Loan
         {
@@ -64,7 +64,7 @@ public sealed class Loan : AggregateRoot<LoanId>
     public void Update(CreditorId creditorId, string name, decimal amountToRepay, DateOnly startDate)
     {
         EnsureActive();
-        Debt.EnsurePositive(amountToRepay);
+        EnsurePositive(amountToRepay);
 
         CreditorId = creditorId;
         Name = Creditor.RequireName(name);
@@ -128,7 +128,7 @@ public sealed class Loan : AggregateRoot<LoanId>
             throw new PaymentCurrencyMismatchException();
         }
 
-        Debt.EnsurePositive(amount.Amount);
+        EnsurePositive(amount.Amount);
         var remaining = RemainingAmount(countedPaid).Amount;
         if (remaining <= 0m)
         {
@@ -169,6 +169,14 @@ public sealed class Loan : AggregateRoot<LoanId>
         if (IsCancelled)
         {
             throw new LoanNotActiveException();
+        }
+    }
+
+    internal static void EnsurePositive(decimal amount)
+    {
+        if (amount <= 0m)
+        {
+            throw new DebtsAmountMustBePositiveException();
         }
     }
 }

@@ -51,10 +51,6 @@ export function upcomingFixture(overrides: Partial<UpcomingPayments> = {}): Upco
 
 export function debtsFixture(overrides: Partial<DebtsSummaryReport> = {}): DebtsSummaryReport {
   return {
-    totalDebtAmount: usd('7000.00'),
-    debtCount: 2,
-    creditors: [],
-    debts: [],
     totalLoanRemainingAmount: usd('3000.00'),
     loanCount: 1,
     loans: [],

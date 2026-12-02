@@ -4,22 +4,20 @@ namespace LupexWallet.Debts.Application;
 
 /// <summary>
 /// Read-only port published by Debts (ADR-0001 §2, way c: owned by the data owner, implemented in
-/// Debts.Infrastructure). Consumers: Funds (link validation, B9 payment lookup) and Reporting
-/// (debts summary, upcoming payments, cash-flow forecast — ADR-0010 §7). Paid amounts are derived
-/// from the current operation facts, the same way the Debts API does.
+/// Debts.Infrastructure). Consumers: Funds (loan link validation, B9 payment lookup) and Reporting
+/// (loans summary, upcoming payments, cash-flow forecast — ADR-0010 §7). Paid amounts are derived
+/// from the current operation facts, the same way the Debts API does. Only loans: debts were merged
+/// into funds (ADR-0010 B13).
 /// </summary>
 public interface IDebtObligationsLookup
 {
-    /// <summary>The debt, or null if it does not exist.</summary>
-    Task<ObligationReference?> FindDebtAsync(Guid debtId, CancellationToken cancellationToken);
-
     /// <summary>The loan, or null if it does not exist.</summary>
     Task<ObligationReference?> FindLoanAsync(Guid loanId, CancellationToken cancellationToken);
 
-    /// <summary>The debt repayment or loan payment linked to the operation, or null if the operation pays nothing.</summary>
+    /// <summary>The loan payment linked to the operation, or null if the operation pays no loan.</summary>
     Task<LinkedObligationPayment?> FindPaymentByOperationAsync(OperationId operationId, CancellationToken cancellationToken);
 
-    /// <summary>Not cancelled debts and loans with a remaining amount above zero.</summary>
+    /// <summary>Not cancelled loans with a remaining amount above zero.</summary>
     Task<IReadOnlyList<OpenObligation>> ListOpenObligationsAsync(CancellationToken cancellationToken);
 
     /// <summary>
@@ -30,25 +28,19 @@ public interface IDebtObligationsLookup
     Task<IReadOnlyList<UnpaidLoanScheduleItem>> ListUnpaidScheduleItemsAsync(DateOnly to, CancellationToken cancellationToken);
 }
 
-public enum ObligationKind
-{
-    Debt,
-    Loan,
-}
+public sealed record ObligationReference(Guid Id, CurrencyId CurrencyId, bool IsCancelled);
 
-public sealed record ObligationReference(ObligationKind Kind, Guid Id, CurrencyId CurrencyId, bool IsCancelled);
-
-/// <param name="Amount">Amount recorded when the payment was linked, in the obligation currency.</param>
-/// <param name="IsObligationCancelled">The debt/loan is cancelled.</param>
+/// <param name="Amount">Amount recorded when the payment was linked, in the loan currency.</param>
+/// <param name="IsObligationCancelled">The loan is cancelled.</param>
 /// <param name="RemainingWithoutPayment">
 /// What the obligation still needs when this payment does not count: the obligation amount minus the other counted
 /// payments, never below zero (review v0.4.0, R3 — a restored payment releases a reserve only up to it).
 /// </param>
 public sealed record LinkedObligationPayment(
-    ObligationKind Kind, Guid ObligationId, WalletId WalletId, decimal Amount, bool IsObligationCancelled, decimal RemainingWithoutPayment);
+    Guid ObligationId, WalletId WalletId, decimal Amount, bool IsObligationCancelled, decimal RemainingWithoutPayment);
 
 public sealed record OpenObligation(
-    ObligationKind Kind, Guid Id, string Name, Guid CreditorId, string CreditorName, CurrencyId CurrencyId, decimal RemainingAmount);
+    Guid Id, string Name, Guid CreditorId, string CreditorName, CurrencyId CurrencyId, decimal RemainingAmount);
 
 /// <param name="Status">Never Paid: one of Partial, Overdue, Expected.</param>
 public sealed record UnpaidLoanScheduleItem(

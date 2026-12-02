@@ -6,7 +6,10 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace LupexWallet.Debts.Infrastructure;
 
 // Schema "debts" (schema.md). Ids of other modules (currency, wallet, operation) are plain uuid
-// columns without FK (ADR-0001); FKs are used only inside the schema.
+// columns without FK (ADR-0001); FKs are used only inside the schema. The tables debts.debts and
+// debts.debt_repayments are no longer mapped: debts were merged into funds (ADR-0010 B13, B16) and the
+// Funds migration MergeDebtsIntoFunds copied their rows; the tables are kept until the owner approves
+// dropping them (an irreversible change).
 
 /// <summary>debts.creditors.</summary>
 public sealed class CreditorConfiguration : IEntityTypeConfiguration<Creditor>
@@ -21,58 +24,6 @@ public sealed class CreditorConfiguration : IEntityTypeConfiguration<Creditor>
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
         builder.HasIndex(x => new { x.Name, x.CreatedAt }).HasDatabaseName("ix_creditors_name");
-    }
-}
-
-/// <summary>debts.debts with its child table debts.debt_repayments.</summary>
-public sealed class DebtConfiguration : IEntityTypeConfiguration<Debt>
-{
-    public void Configure(EntityTypeBuilder<Debt> builder)
-    {
-        builder.ToTable("debts", t => t.HasCheckConstraint("ck_debts_original_amount_positive", "original_amount > 0"));
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.Id).HasConversion(id => id.Value, v => new DebtId(v)).HasColumnName("id").ValueGeneratedNever();
-        builder.Property(x => x.CreditorId).HasConversion(id => id.Value, v => new CreditorId(v)).HasColumnName("creditor_id").IsRequired();
-        builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
-        builder.Property(x => x.CurrencyId).HasConversion(id => id.Value, v => new CurrencyId(v)).HasColumnName("currency_id").IsRequired();
-        builder.Property<decimal>("_originalAmount").HasColumnName("original_amount").HasColumnType("numeric").IsRequired();
-        builder.Property(x => x.StartDate).HasColumnName("start_date").IsRequired();
-        builder.Property(x => x.CancelledAt).HasColumnName("cancelled_at");
-        builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
-        builder.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
-        builder.Ignore(x => x.OriginalAmount);
-        builder.Ignore(x => x.IsCancelled);
-
-        builder.HasOne<Creditor>().WithMany().HasForeignKey(x => x.CreditorId)
-            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_debts_creditor");
-        builder.HasIndex(x => x.CreditorId).HasDatabaseName("ix_debts_creditor");
-        builder.HasIndex(x => x.CurrencyId).HasDatabaseName("ix_debts_currency");
-        builder.HasIndex(x => x.CreatedAt).HasDatabaseName("ix_debts_created_at");
-
-        builder.HasMany(x => x.Repayments).WithOne().HasForeignKey("DebtId")
-            .OnDelete(DeleteBehavior.Cascade).HasConstraintName("fk_debt_repayments_debt");
-        builder.Navigation(x => x.Repayments).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
-    }
-}
-
-public sealed class DebtRepaymentConfiguration : IEntityTypeConfiguration<DebtRepayment>
-{
-    public void Configure(EntityTypeBuilder<DebtRepayment> builder)
-    {
-        builder.ToTable("debt_repayments", t => t.HasCheckConstraint("ck_debt_repayments_amount_positive", "amount > 0"));
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
-        builder.Property<DebtId>("DebtId").HasConversion(id => id.Value, v => new DebtId(v)).HasColumnName("debt_id").IsRequired();
-        builder.Property(x => x.OperationId).HasConversion(id => id.Value, v => new OperationId(v)).HasColumnName("operation_id").IsRequired();
-        builder.Property(x => x.WalletId).HasConversion(id => id.Value, v => new WalletId(v)).HasColumnName("wallet_id").IsRequired();
-        builder.Property<decimal>("_amount").HasColumnName("amount").HasColumnType("numeric").IsRequired();
-        builder.Property(x => x.RepaymentDate).HasColumnName("repayment_date").IsRequired();
-        builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
-        builder.Ignore(x => x.Amount);
-
-        // One operation repays at most one debt or loan payment.
-        builder.HasIndex(x => x.OperationId).IsUnique().HasDatabaseName("ux_debt_repayments_operation");
-        builder.HasIndex("DebtId").HasDatabaseName("ix_debt_repayments_debt");
     }
 }
 

@@ -3,7 +3,7 @@ using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Funds.Application;
 
-/// <summary>Repository port of the Fund aggregate; loads funds with their allocations.</summary>
+/// <summary>Repository port of the Fund aggregate; loads funds with their allocations, linked releases and spendings.</summary>
 public interface IFundRepository
 {
     void Add(Fund fund);
@@ -12,8 +12,11 @@ public interface IFundRepository
 
     Task<Fund?> GetByIdAsync(FundId id, CancellationToken cancellationToken);
 
-    /// <summary>Active funds linked to the debt or loan, oldest first.</summary>
-    Task<IReadOnlyList<Fund>> GetActiveLinkedAsync(Guid? debtId, Guid? loanId, CancellationToken cancellationToken);
+    /// <summary>The fund itself (<paramref name="fundId"/>) or the funds linked to the loan, only active ones, oldest first.</summary>
+    Task<IReadOnlyList<Fund>> GetActiveLinkedAsync(Guid? fundId, Guid? loanId, CancellationToken cancellationToken);
+
+    /// <summary>The fund (active or closed) that has a spending of the operation, or null.</summary>
+    Task<Fund?> GetBySpendingOperationAsync(OperationId operationId, CancellationToken cancellationToken);
 
     /// <summary>Active funds that keep a non-zero reserve released by the payment operation (B9), oldest first.</summary>
     Task<IReadOnlyList<Fund>> GetActiveWithLinkedReleaseAsync(OperationId operationId, CancellationToken cancellationToken);

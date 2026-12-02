@@ -5,12 +5,16 @@ using MediatR;
 
 namespace LupexWallet.Funds.Application;
 
-/// <summary>POST /funds (ADR-0010 §4). The currency must be active; a debt/loan link is checked by FundLinkValidator.</summary>
+/// <summary>
+/// POST /funds (ADR-0010 §4). The currency must be active; a loan link is checked by FundLinkValidator.
+/// The creditor is free text (B15), the start date is optional.
+/// </summary>
 public sealed record CreateFundCommand(
     string Name,
     decimal TargetAmount,
     Guid CurrencyId,
-    Guid? LinkedDebtId,
+    string? CreditorName,
+    DateOnly? StartDate,
     Guid? LinkedLoanId) : IRequest<FundDto>, ICommand<FundDto>;
 
 public sealed class CreateFundCommandHandler(
@@ -26,8 +30,8 @@ public sealed class CreateFundCommandHandler(
         _ = await currencyLookup.GetAsync(currencyId, cancellationToken) ?? throw new FundCurrencyNotFoundException();
 
         var fund = Fund.Create(
-            FundId.New(), request.Name, request.TargetAmount, currencyId, request.LinkedDebtId, request.LinkedLoanId);
-        await linkValidator.EnsureValidAsync(request.LinkedDebtId, request.LinkedLoanId, currencyId, isNewLink: true, cancellationToken);
+            FundId.New(), request.Name, request.TargetAmount, currencyId, request.CreditorName, request.StartDate, request.LinkedLoanId);
+        await linkValidator.EnsureValidAsync(request.LinkedLoanId, currencyId, isNewLink: true, cancellationToken);
 
         repository.Add(fund);
         await unitOfWork.SaveChangesAsync(cancellationToken);

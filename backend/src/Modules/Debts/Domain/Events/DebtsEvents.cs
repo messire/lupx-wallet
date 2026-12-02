@@ -2,7 +2,8 @@ using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Debts.Domain;
 
-// Domain events of the Debts module (ADR-0010 §3, §8). Audit subscribes to all of them.
+// Domain events of the Debts module (ADR-0010 §3, §8): creditors and loans. Audit subscribes to all of them.
+// Debts (Debt aggregate) were merged into funds on 2026-12-02 (ADR-0010 B13): their events are gone.
 // Repaid/overdue states are derived from operation facts on read, so they have no events.
 
 public sealed record CreditorCreated(CreditorId CreditorId) : DomainEvent;
@@ -12,20 +13,6 @@ public sealed record CreditorRenamed(CreditorId CreditorId) : DomainEvent;
 public sealed record CreditorDeactivated(CreditorId CreditorId) : DomainEvent;
 
 public sealed record CreditorDeleted(CreditorId CreditorId) : DomainEvent;
-
-public sealed record DebtCreated(DebtId DebtId) : DomainEvent;
-
-public sealed record DebtUpdated(DebtId DebtId) : DomainEvent;
-
-public sealed record DebtCancelled(DebtId DebtId) : DomainEvent;
-
-public sealed record DebtDeleted(DebtId DebtId) : DomainEvent;
-
-/// <summary>A repayment expense was recorded and linked; Funds releases reserves on it (ADR-0010 §4, B9).</summary>
-public sealed record DebtRepaymentRecorded(DebtId DebtId, WalletId WalletId, OperationId OperationId, Money Amount) : DomainEvent
-{
-    public DateOnly RepaymentDate { get; init; }
-}
 
 public sealed record LoanCreated(LoanId LoanId) : DomainEvent;
 

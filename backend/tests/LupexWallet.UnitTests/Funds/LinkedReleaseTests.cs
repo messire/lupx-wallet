@@ -11,7 +11,7 @@ namespace LupexWallet.UnitTests.Funds;
 
 /// <summary>
 /// ADR-0010 §4, B9: a linked payment releases the reserve and remembers it per operation; deleting
-/// the expense restores it within the wallet's free funds; the fund link is validated against Debts.
+/// the expense restores it within the wallet's free funds; the loan link is validated against Debts.
 /// </summary>
 public sealed class LinkedReleaseTests
 {
@@ -20,7 +20,7 @@ public sealed class LinkedReleaseTests
     private static readonly WalletId WalletA = new(Guid.NewGuid());
     private static readonly OperationId Payment = new(Guid.NewGuid());
 
-    private static Fund LinkedFund(Guid? debtId = null) => Fund.Create(FundId.New(), "На долг", 1000m, Usd, debtId ?? Guid.NewGuid(), null);
+    private static Fund LinkedFund() => Fund.Create(FundId.New(), "На кредит", 1000m, Usd, null, null, Guid.NewGuid());
 
     // ---- Domain ----
 
@@ -168,25 +168,17 @@ public sealed class LinkedReleaseTests
 
     // ---- FundLinkValidator ----
 
-    private static FundLinkValidator Validator(ObligationReference? debt = null, ObligationReference? loan = null)
+    private static FundLinkValidator Validator(ObligationReference? loan = null)
     {
         var lookup = Substitute.For<IDebtObligationsLookup>();
-        lookup.FindDebtAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(debt);
         lookup.FindLoanAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(loan);
         return new FundLinkValidator(lookup);
     }
 
     [Fact]
-    public async Task Validator_UnknownDebt_Throws()
-    {
-        var act = () => Validator().EnsureValidAsync(Guid.NewGuid(), null, Usd, isNewLink: true, CancellationToken.None);
-        await act.Should().ThrowAsync<FundLinkedDebtNotFoundException>();
-    }
-
-    [Fact]
     public async Task Validator_UnknownLoan_Throws()
     {
-        var act = () => Validator().EnsureValidAsync(null, Guid.NewGuid(), Usd, isNewLink: true, CancellationToken.None);
+        var act = () => Validator().EnsureValidAsync(Guid.NewGuid(), Usd, isNewLink: true, CancellationToken.None);
         await act.Should().ThrowAsync<FundLinkedLoanNotFoundException>();
     }
 
@@ -194,8 +186,8 @@ public sealed class LinkedReleaseTests
     public async Task Validator_OtherCurrency_Throws()
     {
         var id = Guid.NewGuid();
-        var act = () => Validator(debt: new ObligationReference(ObligationKind.Debt, id, Eur, false))
-            .EnsureValidAsync(id, null, Usd, isNewLink: true, CancellationToken.None);
+        var act = () => Validator(loan: new ObligationReference(id, Eur, false))
+            .EnsureValidAsync(id, Usd, isNewLink: true, CancellationToken.None);
         await act.Should().ThrowAsync<FundLinkCurrencyMismatchException>();
     }
 
@@ -203,11 +195,11 @@ public sealed class LinkedReleaseTests
     public async Task Validator_CancelledLoan_NewLinkThrows_ExistingLinkPasses()
     {
         var id = Guid.NewGuid();
-        var validator = Validator(loan: new ObligationReference(ObligationKind.Loan, id, Usd, IsCancelled: true));
+        var validator = Validator(loan: new ObligationReference(id, Usd, IsCancelled: true));
 
-        await validator.Invoking(v => v.EnsureValidAsync(null, id, Usd, isNewLink: true, CancellationToken.None))
+        await validator.Invoking(v => v.EnsureValidAsync(id, Usd, isNewLink: true, CancellationToken.None))
             .Should().ThrowAsync<FundLinkedObligationCancelledException>();
-        await validator.Invoking(v => v.EnsureValidAsync(null, id, Usd, isNewLink: false, CancellationToken.None))
+        await validator.Invoking(v => v.EnsureValidAsync(id, Usd, isNewLink: false, CancellationToken.None))
             .Should().NotThrowAsync();
     }
 
@@ -216,9 +208,8 @@ public sealed class LinkedReleaseTests
     {
         var lookup = Substitute.For<IDebtObligationsLookup>();
 
-        await new FundLinkValidator(lookup).EnsureValidAsync(null, null, Usd, isNewLink: true, CancellationToken.None);
+        await new FundLinkValidator(lookup).EnsureValidAsync(null, Usd, isNewLink: true, CancellationToken.None);
 
-        await lookup.DidNotReceiveWithAnyArgs().FindDebtAsync(default, default);
         await lookup.DidNotReceiveWithAnyArgs().FindLoanAsync(default, default);
     }
 }

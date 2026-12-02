@@ -99,28 +99,21 @@ export interface UpcomingPayments {
   items: UpcomingPayment[];
 }
 
-export interface CreditorDebt {
-  creditorId: string;
-  creditorName: string;
-  amount: Money;
-  debtCount: number;
-}
-
 export interface ObligationRemaining {
   id: string;
   name: string;
   creditorId: string;
   creditorName: string;
-  /** In the debt/loan currency. */
+  /** In the loan currency. */
   remainingAmount: Money;
   convertedAmount: Money | null;
 }
 
+/**
+ * GET /reporting/debts-summary — since ADR-0010 В13 only loans (debts are funds, shown on their own page;
+ * docs/PROGRESS.md, stage 1, question 5 A).
+ */
 export interface DebtsSummaryReport {
-  totalDebtAmount: Money;
-  debtCount: number;
-  creditors: CreditorDebt[];
-  debts: ObligationRemaining[];
   totalLoanRemainingAmount: Money;
   loanCount: number;
   loans: ObligationRemaining[];

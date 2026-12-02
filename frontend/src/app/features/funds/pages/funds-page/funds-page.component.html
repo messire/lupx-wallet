@@ -3,7 +3,8 @@
     <div class="screen-header__text">
       <h1 class="screen-header__title">Фонды</h1>
       <p class="screen-header__subtitle">
-        Резерв откладывает деньги кошелька под цель, но не меняет фактический баланс. Расходы не блокируются даже при дефиците обеспечения.
+        Фонд — цель или долг: резерв откладывает деньги кошельков, расход в счёт фонда уменьшает остаток до цели. Резерв не меняет фактический
+        баланс, расходы не блокируются даже при дефиците обеспечения.
       </p>
     </div>
     <div class="screen-header__actions">
@@ -42,7 +43,10 @@
     } @else if (loadError()) {
       <app-error-state [message]="loadError()!" (retry)="loadFunds()" />
     } @else if (funds().length === 0) {
-      <app-empty-state title="Фондов пока нет" description="Создайте фонд, чтобы откладывать деньги под цель или на погашение долга" />
+      <app-empty-state
+        title="Фондов пока нет"
+        description="Создайте фонд, чтобы откладывать деньги под цель — например, отпуск — или на возврат долга и видеть, сколько осталось"
+      />
     } @else {
       <ul class="fund-grid" aria-label="Список фондов">
         @for (fund of funds(); track fund.id) {
@@ -51,15 +55,24 @@
               <h2 class="fund-card__title">
                 <button type="button" class="title-button" (click)="detailsFund.set(fund)">{{ fund.name }}</button>
               </h2>
-              <app-badge [tone]="fund.status === 'Active' ? 'accent' : 'neutral'">{{ fund.status === 'Active' ? 'Активен' : 'Закрыт' }}</app-badge>
+              <span class="fund-card__badges">
+                @if (isGoalReached(fund)) {
+                  <app-badge tone="success">Достигнут</app-badge>
+                }
+                <app-badge [tone]="fund.status === 'Active' ? 'accent' : 'neutral'">{{ fund.status === 'Active' ? 'Активен' : 'Закрыт' }}</app-badge>
+              </span>
             </div>
+            @if (fund.creditorName) {
+              <p class="fund-card__creditor metadata">Кредитор: {{ fund.creditorName }}</p>
+            }
             @if (linkLabel(fund); as link) {
               @if (linkTarget(fund); as target) {
                 <a class="text-link fund-card__link" [routerLink]="target.path" [queryParams]="target.query">{{ link }}</a>
               }
             }
             <p class="fund-card__amount money">
-              <strong>{{ money(fund.reserved) }}</strong>
+              <span class="metadata">Осталось </span>
+              <strong>{{ money(fund.remaining) }}</strong>
               <span class="metadata"> из {{ money(fund.targetAmount) }}</span>
             </p>
             <div class="fund-card__progress">
@@ -68,12 +81,11 @@
               </span>
               <span class="money">{{ percent(fund) }}%</span>
             </div>
-            @if (isGoalReached(fund)) {
-              <p class="fund-card__goal tone-positive">Цель достигнута</p>
-            } @else {
-              <p class="fund-card__goal metadata">До цели <span class="money">{{ money(fund.remaining) }}</span></p>
-            }
             <dl class="detail-list detail-list--compact">
+              <dt>Потрачено</dt>
+              <dd class="money">{{ money(fund.spent) }}</dd>
+              <dt>Зарезервировано</dt>
+              <dd class="money">{{ money(fund.reserved) }}</dd>
               <dt>Дефицит обеспечения</dt>
               <dd class="money">
                 @if (hasDeficit(fund.deficit)) {
@@ -84,6 +96,9 @@
               </dd>
             </dl>
             <div class="fund-card__actions">
+              @if (canSpend(fund)) {
+                <app-button variant="secondary" [ariaLabel]="'Расход в счёт фонда: ' + fund.name" (click)="chooseDetailAction('spend', fund)">Расход</app-button>
+              }
               @if (fund.status === 'Active') {
                 <app-button variant="secondary" [ariaLabel]="'Зарезервировать в фонде: ' + fund.name" (click)="chooseDetailAction('reserve', fund)">Зарезервировать</app-button>
               }
@@ -93,8 +108,9 @@
         }
       </ul>
       <p class="metadata fund-note">
-        Процент — доля цели, покрытая резервом. Дефицит обеспечения — отдельная величина: он появляется, если после расходов в кошельке осталось меньше
-        денег, чем зарезервировано. Суммы фондов в разных валютах не складываются.
+        Осталось — цель минус учтённые расходы в счёт фонда. Процент — доля цели, покрытая расходами и резервом. «Достигнут» — расходы покрыли цель;
+        фонд остаётся активным, пока его не закроют. Дефицит обеспечения — отдельная величина: он появляется, если после расходов в кошельке осталось
+        меньше денег, чем зарезервировано. Суммы фондов в разных валютах не складываются.
       </p>
       @if (hasMore()) {
         <div class="load-more">
@@ -183,12 +199,15 @@
             <app-button variant="secondary" [fullWidth]="true" (click)="chooseRowAction('release', fund)">Снять резерв</app-button>
           }
         }
-        <app-button variant="secondary" [fullWidth]="true" (click)="chooseRowAction('details', fund)">Резервы по кошелькам</app-button>
+        @if (canSpend(fund)) {
+          <app-button variant="secondary" [fullWidth]="true" (click)="chooseRowAction('spend', fund)">Расход в счёт фонда</app-button>
+        }
+        <app-button variant="secondary" [fullWidth]="true" (click)="chooseRowAction('details', fund)">Резервы и расходы</app-button>
         @if (fund.status === 'Active') {
           <app-button variant="secondary" [fullWidth]="true" (click)="chooseRowAction('edit', fund)">Изменить</app-button>
           <app-button variant="danger" [fullWidth]="true" (click)="chooseRowAction('close', fund)">Закрыть фонд</app-button>
         }
-        @if (!fund.hasAllocationHistory) {
+        @if (canDelete(fund)) {
           <app-button variant="danger" [fullWidth]="true" (click)="chooseRowAction('delete', fund)">Удалить</app-button>
         }
         <a class="row-actions-list__link" [routerLink]="['/settings/audit']" [queryParams]="{ entityType: 'Fund', entityId: fund.id }" (click)="closeRowActions()">
@@ -207,7 +226,10 @@
     (closed)="closeAllocation()"
   >
     @if (allocationState(); as state) {
-      <p class="metadata">Фонд «{{ state.fund.name }}»: зарезервировано {{ money(state.fund.reserved) }} из {{ money(state.fund.targetAmount) }}.</p>
+      <p class="metadata">
+        Фонд «{{ state.fund.name }}»: зарезервировано {{ money(state.fund.reserved) }}, осталось {{ money(state.fund.remaining) }} из
+        {{ money(state.fund.targetAmount) }}.
+      </p>
       <app-allocation-form
         [mode]="state.mode"
         [wallets]="allocationWallets()"
@@ -216,6 +238,23 @@
         [errorMessage]="submitError()"
         (save)="saveAllocation($event)"
         (cancel)="closeAllocation()"
+      />
+    }
+  </app-dialog>
+
+  <!-- Расход в счёт фонда -->
+  <app-dialog [open]="spendingFund() !== null" titleText="Расход в счёт фонда" size="md" (dismissRequested)="onDismissRequested($event)" (closed)="closeSpending()">
+    @if (spendingFund(); as fund) {
+      <p class="metadata">Фонд «{{ fund.name }}»: потрачено {{ money(fund.spent) }} из {{ money(fund.targetAmount) }}, зарезервировано {{ money(fund.reserved) }}.</p>
+      <app-spending-form
+        [wallets]="spendingWallets()"
+        [operationTypes]="expenseTypes()"
+        [remainingAmount]="fund.remaining.amount"
+        [currencyCode]="currencyCode(fund.currencyId)"
+        [isSubmitting]="isSubmitting()"
+        [errorMessage]="submitError()"
+        (save)="saveSpending($event)"
+        (cancel)="closeSpending()"
       />
     }
   </app-dialog>
@@ -232,19 +271,34 @@
       <dl class="detail-list">
         <dt>Статус</dt>
         <dd>
-          <app-badge [tone]="fund.status === 'Active' ? 'accent' : 'neutral'">{{ fund.status === 'Active' ? 'Активен' : 'Закрыт' }}</app-badge>
+          <span class="fund-card__badges">
+            @if (isGoalReached(fund)) {
+              <app-badge tone="success">Достигнут</app-badge>
+            }
+            <app-badge [tone]="fund.status === 'Active' ? 'accent' : 'neutral'">{{ fund.status === 'Active' ? 'Активен' : 'Закрыт' }}</app-badge>
+          </span>
         </dd>
+        @if (fund.creditorName) {
+          <dt>Кредитор</dt>
+          <dd>{{ fund.creditorName }}</dd>
+        }
+        @if (fund.startDate) {
+          <dt>Дата начала</dt>
+          <dd>{{ formatDate(fund.startDate) }}</dd>
+        }
         <dt>Цель</dt>
         <dd class="money">{{ money(fund.targetAmount) }}</dd>
-        <dt>Зарезервировано</dt>
-        <dd class="money">{{ money(fund.reserved) }} ({{ percent(fund) }}%)</dd>
-        <dt>До цели</dt>
+        <dt>Потрачено</dt>
+        <dd class="money">{{ money(fund.spent) }}</dd>
+        <dt>Осталось</dt>
         <dd class="money">{{ money(fund.remaining) }}</dd>
-        <dt>Цель достигнута</dt>
-        <dd [class.tone-positive]="isGoalReached(fund)">{{ isGoalReached(fund) ? 'да' : 'нет' }}</dd>
+        <dt>Зарезервировано</dt>
+        <dd class="money">{{ money(fund.reserved) }}</dd>
+        <dt>Ещё отложить</dt>
+        <dd class="money">{{ money(fund.toReserve) }}</dd>
         <dt>Дефицит обеспечения</dt>
         <dd class="money" [class.tone-negative]="hasDeficit(fund.deficit)">{{ hasDeficit(fund.deficit) ? money(fund.deficit) : 'нет' }}</dd>
-        <dt>Связанное обязательство</dt>
+        <dt>Кредит</dt>
         <dd>
           @if (linkLabel(fund); as link) {
             @if (linkTarget(fund); as target) {
@@ -286,7 +340,40 @@
           </table>
         </div>
       }
-      <p class="metadata">Связь с долгом или кредитом не резервирует деньги сама — резерв создаётся только командой «Зарезервировать».</p>
+      <h3 class="dialog-section-title">Расходы в счёт фонда</h3>
+      @if (fund.spendings.length === 0) {
+        <p class="metadata">Расходов в счёт фонда пока не было.</p>
+      } @else {
+        <div class="table-scroll" role="region" aria-label="История расходов в счёт фонда" tabindex="0">
+          <table class="app-table data-table">
+            <thead>
+              <tr>
+                <th>Дата</th>
+                <th>Кошелёк</th>
+                <th class="amount-col">Сумма</th>
+                <th>Учёт</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (spending of fund.spendings; track spending.operationId) {
+                <tr [class.is-deleted]="!spending.isCounted">
+                  <td class="cell-main date-col">{{ formatDate(spending.spendingDate) }}</td>
+                  <td data-label="Кошелёк">{{ walletName(spending.walletId) }}</td>
+                  <td class="amount-col money" data-label="Сумма">{{ money(spending.amount) }}</td>
+                  <td class="actions">
+                    <app-badge [tone]="spending.isCounted ? 'success' : 'neutral'">{{ spendingStateLabel(spending) }}</app-badge>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="metadata">
+          Расход в счёт фонда — обычная операция расхода. Изменить его можно только через «Операции»: удаление операции снимает расход с учёта и
+          возвращает резерв, восстановление учитывает его снова.
+        </p>
+      }
+      <p class="metadata">Связь с кредитом не резервирует деньги сама — резерв создаётся только командой «Зарезервировать».</p>
     }
     <div dialogActions>
       @if (detailsFund(); as fund) {
@@ -295,6 +382,9 @@
           <app-button variant="secondary" (click)="chooseDetailAction('edit', fund)">Изменить</app-button>
           @if (fund.allocations.length > 0) {
             <app-button variant="secondary" (click)="chooseDetailAction('release', fund)">Снять резерв</app-button>
+          }
+          @if (canSpend(fund)) {
+            <app-button variant="secondary" (click)="chooseDetailAction('spend', fund)">Расход в счёт фонда</app-button>
           }
           <app-button variant="primary" (click)="chooseDetailAction('reserve', fund)">Зарезервировать</app-button>
         }

@@ -24,7 +24,6 @@ public static class DebtsModuleExtensions
             .AddInterceptors(provider.GetRequiredService<DispatchDomainEventsInterceptor>()));
 
         services.AddScoped<ICreditorRepository, CreditorRepository>();
-        services.AddScoped<IDebtRepository, DebtRepository>();
         services.AddScoped<ILoanRepository, LoanRepository>();
         services.AddScoped<IDebtsUnitOfWork, DebtsUnitOfWork>();
         services.AddScoped<PaymentFactsReader>();
@@ -34,7 +33,7 @@ public static class DebtsModuleExtensions
         // ADR-0010 §4, §7: Debts-owned read port for Funds and Reporting.
         services.AddScoped<IDebtObligationsLookup, DebtObligationsLookup>();
 
-        // ADR-0002 §4: currencies referenced by debts/loans are in use.
+        // ADR-0002 §4: currencies referenced by loans are in use.
         services.AddScoped<IReferenceItemUsageProbe, DebtsReferenceItemUsageProbe>();
 
         return services;

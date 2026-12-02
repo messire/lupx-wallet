@@ -81,11 +81,11 @@ const SCREENS = [
   { id: 'transfers', path: '/operations/transfers' },
   { id: 'planning', path: '/planning' },
   { id: 'budgets', path: '/planning/budgets' },
-  { id: 'debts', path: '/obligations/debts' },
   { id: 'loans', path: '/obligations/loans' },
+  { id: 'creditors', path: '/obligations/creditors' },
   { id: 'funds', path: '/funds' },
   // Detail drawers opened by their query parameter (the loan one shows the payment schedule).
-  { id: 'debt-detail', path: '/obligations/debts?debtId=d-1', states: ['full'], prepare: waitForDialog },
+  { id: 'debt-fund-detail', path: '/funds?fundId=d-1', states: ['full'], prepare: waitForDialog },
   { id: 'loan-detail', path: '/obligations/loans?loanId=l-1', states: ['full'], prepare: waitForDialog },
   { id: 'fund-detail', path: '/funds?fundId=f-2', states: ['full'], prepare: waitForDialog },
   { id: 'forecast', path: '/analytics/forecast' },
@@ -125,7 +125,6 @@ const FORMS = [
   { id: 'form-transfer', path: '/operations/transfers', button: 'Добавить перевод' },
   { id: 'form-plan', path: '/planning', button: 'Добавить план' },
   { id: 'form-budget', path: '/planning/budgets', button: 'Создать бюджет' },
-  { id: 'form-debt', path: '/obligations/debts', button: 'Добавить долг' },
   { id: 'form-loan', path: '/obligations/loans', button: 'Добавить кредит' },
   { id: 'form-fund', path: '/funds', button: 'Создать фонд' },
 ].map((form) => ({

@@ -7,7 +7,7 @@ namespace LupexWallet.Funds.Api;
 /// <summary>
 /// Single mapping of Funds errors to ProblemDetails (docs/api/api-design.md, «Ошибки вложенных команд»).
 /// Used by the Funds endpoints and by the Host for a Funds error raised inside another module's command
-/// (the linked reserve released or restored by a debt payment, an operation delete or restore).
+/// (the linked reserve released or restored by a loan payment, an operation delete or restore).
 /// FundNotFoundException is not mapped: the Funds endpoints answer it with 404 themselves.
 /// </summary>
 public static class FundsProblemDetails

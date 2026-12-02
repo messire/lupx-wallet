@@ -11,7 +11,7 @@ import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
 
 /**
- * "+ добавить кредитора" for the creditor dropdown of the debt/loan form (ADR-0009 §7): a small dialog with the
+ * "+ добавить кредитора" for the creditor dropdown of the loan form (ADR-0009 §7): a small dialog with the
  * creditor's name (POST /creditors). On success emits the created creditor, which the caller adds to its list and
  * selects in the form. A server error stays in the dialog with the typed name kept.
  */

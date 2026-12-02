@@ -48,6 +48,18 @@
   gap: var(--lw-space-2);
 }
 
+.fund-card__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--lw-space-1);
+}
+
+.fund-card__creditor {
+  margin: 0;
+  font-size: var(--lw-type-small);
+}
+
 .fund-card__title {
   margin: 0;
   font-size: var(--lw-type-body);
@@ -108,12 +120,6 @@
 
 .tone-positive {
   color: var(--lw-positive);
-}
-
-.fund-card__goal {
-  margin: 0;
-  font-size: var(--lw-type-small);
-  font-weight: 500;
 }
 
 .fund-note {

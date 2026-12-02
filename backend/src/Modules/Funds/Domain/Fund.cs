@@ -3,24 +3,33 @@ using LupexWallet.SharedKernel;
 namespace LupexWallet.Funds.Domain;
 
 /// <summary>
-/// Fund aggregate (ADR-0010 §4): money of one currency set aside in one or several wallets.
-/// A reserve never changes wallet balances. The free-funds check of a new reserve is a
-/// collection invariant over all funds and is done by ReservationPolicy (Application) before
+/// Fund aggregate (ADR-0010 §4): a target of one currency — a debt, a holiday, anything (B13) —
+/// with money of one or several wallets set aside for it (allocations) and the expenses already
+/// made towards it (spendings, the former debt repayments). A reserve never changes wallet
+/// balances; a spending is a regular expense operation, the fund keeps only the link. Which
+/// spendings count is decided by the caller from operation facts, so the spent and remaining
+/// amounts are computed, never stored. The free-funds check of a new reserve is a collection
+/// invariant over all funds and is done by ReservationPolicy (Application) before
 /// <see cref="Reserve"/> is called.
 /// </summary>
 public sealed class Fund : AggregateRoot<FundId>
 {
     public const int MaxNameLength = 200;
+    public const int MaxCreditorNameLength = 200;
 
     private readonly List<FundAllocation> _allocations = [];
     private readonly List<FundLinkedRelease> _linkedReleases = [];
+    private readonly List<FundSpending> _spendings = [];
 
     public string Name { get; private set; } = null!;
     public decimal TargetAmount { get; private set; }
     public CurrencyId CurrencyId { get; private set; }
 
-    /// <summary>Optional link to a debt (Debts module). Plain id, not validated here.</summary>
-    public Guid? LinkedDebtId { get; private set; }
+    /// <summary>Optional creditor, free text (B15); the creditor dictionary is for loans only.</summary>
+    public string? CreditorName { get; private set; }
+
+    /// <summary>Optional start date (for a debt — when it arose; open question 3, variant A).</summary>
+    public DateOnly? StartDate { get; private set; }
 
     /// <summary>Optional link to a loan (Debts module). Plain id, not validated here.</summary>
     public Guid? LinkedLoanId { get; private set; }
@@ -32,8 +41,11 @@ public sealed class Fund : AggregateRoot<FundId>
 
     public IReadOnlyList<FundAllocation> Allocations => _allocations.AsReadOnly();
 
-    /// <summary>Reserves released by linked debt/loan payments, per payment operation and wallet (B9).</summary>
+    /// <summary>Reserves released by spendings and linked loan payments, per operation and wallet (B9).</summary>
     public IReadOnlyList<FundLinkedRelease> LinkedReleases => _linkedReleases.AsReadOnly();
+
+    /// <summary>Expenses made towards the target, including those of deleted operations (they stop counting).</summary>
+    public IReadOnlyList<FundSpending> Spendings => _spendings.AsReadOnly();
 
     public Money Target => new(TargetAmount, CurrencyId);
 
@@ -43,6 +55,9 @@ public sealed class Fund : AggregateRoot<FundId>
     /// <summary>True once any reserve was ever made; such a fund is closed, not deleted (ADR-0010 §8).</summary>
     public bool HasAllocationHistory => _allocations.Count > 0;
 
+    /// <summary>True once any spending was linked (even of a since deleted operation).</summary>
+    public bool HasSpendings => _spendings.Count > 0;
+
     public bool IsActive => Status == FundStatus.Active;
 
     private Fund()
@@ -51,9 +66,9 @@ public sealed class Fund : AggregateRoot<FundId>
     }
 
     public static Fund Create(
-        FundId id, string name, decimal targetAmount, CurrencyId currencyId, Guid? linkedDebtId, Guid? linkedLoanId)
+        FundId id, string name, decimal targetAmount, CurrencyId currencyId, string? creditorName, DateOnly? startDate, Guid? linkedLoanId)
     {
-        ValidateDetails(name, targetAmount, linkedDebtId, linkedLoanId);
+        ValidateDetails(name, targetAmount, creditorName);
 
         var now = DateTimeOffset.UtcNow;
         var fund = new Fund
@@ -62,7 +77,8 @@ public sealed class Fund : AggregateRoot<FundId>
             Name = name.Trim(),
             TargetAmount = targetAmount,
             CurrencyId = currencyId,
-            LinkedDebtId = linkedDebtId,
+            CreditorName = NormalizeCreditorName(creditorName),
+            StartDate = startDate,
             LinkedLoanId = linkedLoanId,
             Status = FundStatus.Active,
             CreatedAt = now,
@@ -73,13 +89,17 @@ public sealed class Fund : AggregateRoot<FundId>
         return fund;
     }
 
-    /// <summary>Full replacement of the editable fields. The currency can change only before the first reserve.</summary>
-    public void Update(string name, decimal targetAmount, CurrencyId currencyId, Guid? linkedDebtId, Guid? linkedLoanId)
+    /// <summary>
+    /// Full replacement of the editable fields. The currency can change only before the first reserve
+    /// and the first spending.
+    /// </summary>
+    public void Update(
+        string name, decimal targetAmount, CurrencyId currencyId, string? creditorName, DateOnly? startDate, Guid? linkedLoanId)
     {
         EnsureActive();
-        ValidateDetails(name, targetAmount, linkedDebtId, linkedLoanId);
+        ValidateDetails(name, targetAmount, creditorName);
 
-        if (currencyId != CurrencyId && HasAllocationHistory)
+        if (currencyId != CurrencyId && (HasAllocationHistory || HasSpendings))
         {
             throw new FundCurrencyChangeNotAllowedException();
         }
@@ -87,7 +107,8 @@ public sealed class Fund : AggregateRoot<FundId>
         Name = name.Trim();
         TargetAmount = targetAmount;
         CurrencyId = currencyId;
-        LinkedDebtId = linkedDebtId;
+        CreditorName = NormalizeCreditorName(creditorName);
+        StartDate = startDate;
         LinkedLoanId = linkedLoanId;
         UpdatedAt = DateTimeOffset.UtcNow;
 
@@ -148,7 +169,7 @@ public sealed class Fund : AggregateRoot<FundId>
     }
 
     /// <summary>
-    /// ADR-0010 §4, B9: a payment of the linked debt/loan releases the reserve on the paying wallet,
+    /// ADR-0010 §4, B9: a spending of the fund or a payment of the linked loan releases the reserve on the paying wallet,
     /// not more than the allocation. Returns the released amount (0 for a closed fund or no allocation).
     /// </summary>
     public decimal ReleaseUpTo(WalletId walletId, decimal amount)
@@ -202,7 +223,7 @@ public sealed class Fund : AggregateRoot<FundId>
     public decimal ReleasedBy(OperationId operationId, WalletId walletId) => FindLinkedRelease(operationId, walletId)?.Amount ?? 0m;
 
     /// <summary>
-    /// The payment expense was soft-deleted (ADR-0010 §4, B9): gives back what it released on the
+    /// The spending or loan payment expense was soft-deleted (ADR-0010 §4, B9): gives back what it released on the
     /// wallet, not more than <paramref name="maxAmount"/> (the wallet's free funds, checked by the
     /// caller). Returns the restored amount; 0 for a closed fund.
     /// </summary>
@@ -230,6 +251,59 @@ public sealed class Fund : AggregateRoot<FundId>
         return restored;
     }
 
+    /// <summary>What is left to the target: target minus counted spendings, never below zero.</summary>
+    public decimal Remaining(decimal countedSpent) => Math.Max(0m, TargetAmount - countedSpent);
+
+    /// <summary>The target is reached once counted spendings cover it (open question 2, variant A: not closed automatically).</summary>
+    public bool IsReached(decimal countedSpent) => countedSpent >= TargetAmount;
+
+    /// <summary>
+    /// Validation of a spending, shared by the command (before the operation is created) and
+    /// <see cref="RecordSpending"/>. <paramref name="countedSpent"/> is the sum of the spendings
+    /// that currently count (their operations are not deleted).
+    /// </summary>
+    public void EnsureCanAcceptSpending(Money amount, decimal countedSpent)
+    {
+        EnsureActive();
+        if (amount.CurrencyId != CurrencyId)
+        {
+            throw new FundSpendingCurrencyMismatchException();
+        }
+
+        EnsurePositive(amount.Amount);
+        var remaining = Remaining(countedSpent);
+        if (remaining <= 0m)
+        {
+            throw new FundNothingToSpendException();
+        }
+
+        if (amount.Amount > remaining)
+        {
+            throw new FundSpendingExceedsRemainingException(remaining);
+        }
+    }
+
+    /// <summary>
+    /// Links an already recorded expense operation as a spending towards the target (ADR-0010 §4).
+    /// The reserve on the paying wallet is released separately (<see cref="ReleaseForPayment"/>, B9).
+    /// </summary>
+    public FundSpending RecordSpending(
+        OperationId operationId, WalletId walletId, Money amount, DateOnly spendingDate, decimal countedSpent)
+    {
+        EnsureCanAcceptSpending(amount, countedSpent);
+
+        var now = DateTimeOffset.UtcNow;
+        var spending = FundSpending.Create(Id, operationId, walletId, amount.Amount, spendingDate, now);
+        _spendings.Add(spending);
+        UpdatedAt = now;
+
+        Raise(new FundSpendingRecorded(Id, walletId, operationId, amount) { SpendingDate = spendingDate });
+        return spending;
+    }
+
+    /// <summary>The spending linked to the operation, or null.</summary>
+    public FundSpending? FindSpending(OperationId operationId) => _spendings.FirstOrDefault(s => s.OperationId == operationId);
+
     /// <summary>Closes the fund and releases all allocations (ADR-0010 §4). Closed is final.</summary>
     public void Close()
     {
@@ -247,10 +321,10 @@ public sealed class Fund : AggregateRoot<FundId>
         Raise(new FundClosed(Id));
     }
 
-    /// <summary>A fund with allocation history is closed, not deleted (ADR-0010 §8).</summary>
+    /// <summary>A fund with allocation history or spendings is closed, not deleted (ADR-0010 §8).</summary>
     public void EnsureCanBeDeleted()
     {
-        if (HasAllocationHistory)
+        if (HasAllocationHistory || HasSpendings)
         {
             throw new FundDeletionNotAllowedException();
         }
@@ -288,7 +362,10 @@ public sealed class Fund : AggregateRoot<FundId>
         }
     }
 
-    private static void ValidateDetails(string name, decimal targetAmount, Guid? linkedDebtId, Guid? linkedLoanId)
+    private static string? NormalizeCreditorName(string? creditorName) =>
+        string.IsNullOrWhiteSpace(creditorName) ? null : creditorName.Trim();
+
+    private static void ValidateDetails(string name, decimal targetAmount, string? creditorName)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -305,9 +382,9 @@ public sealed class Fund : AggregateRoot<FundId>
             throw new FundTargetAmountMustBePositiveException();
         }
 
-        if (linkedDebtId is not null && linkedLoanId is not null)
+        if (NormalizeCreditorName(creditorName) is { Length: > MaxCreditorNameLength })
         {
-            throw new FundLinkAmbiguousException();
+            throw new FundCreditorNameTooLongException(MaxCreditorNameLength);
         }
     }
 }

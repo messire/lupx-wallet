@@ -12,8 +12,8 @@ public sealed class FundTests
     private static readonly WalletId WalletA = new(Guid.NewGuid());
     private static readonly WalletId WalletB = new(Guid.NewGuid());
 
-    private static Fund CreateFund(decimal target = 1000m, Guid? debtId = null, Guid? loanId = null) =>
-        Fund.Create(FundId.New(), "Отпуск", target, Usd, debtId, loanId);
+    private static Fund CreateFund(decimal target = 1000m, Guid? loanId = null) =>
+        Fund.Create(FundId.New(), "Отпуск", target, Usd, creditorName: null, startDate: null, loanId);
 
     [Fact]
     public void Create_ValidFund_IsActiveWithoutReserve()
@@ -31,7 +31,7 @@ public sealed class FundTests
     [InlineData("   ")]
     public void Create_EmptyName_Throws(string name)
     {
-        var act = () => Fund.Create(FundId.New(), name, 1m, Usd, null, null);
+        var act = () => Fund.Create(FundId.New(), name, 1m, Usd, null, null, null);
 
         act.Should().Throw<FundNameRequiredException>();
     }
@@ -39,7 +39,7 @@ public sealed class FundTests
     [Fact]
     public void Create_TooLongName_Throws()
     {
-        var act = () => Fund.Create(FundId.New(), new string('x', Fund.MaxNameLength + 1), 1m, Usd, null, null);
+        var act = () => Fund.Create(FundId.New(), new string('x', Fund.MaxNameLength + 1), 1m, Usd, null, null, null);
 
         act.Should().Throw<FundNameTooLongException>();
     }
@@ -55,11 +55,22 @@ public sealed class FundTests
     }
 
     [Fact]
-    public void Create_LinkedToDebtAndLoan_Throws()
+    public void Create_WithCreditorAndStartDate_TrimsCreditor_BlankCreditorBecomesNull()
     {
-        var act = () => CreateFund(debtId: Guid.NewGuid(), loanId: Guid.NewGuid());
+        var date = new DateOnly(2026, 1, 15);
+        var fund = Fund.Create(FundId.New(), "Долг Ивану", 500m, Usd, "  Иван  ", date, null);
 
-        act.Should().Throw<FundLinkAmbiguousException>();
+        fund.CreditorName.Should().Be("Иван");
+        fund.StartDate.Should().Be(date);
+        Fund.Create(FundId.New(), "Отпуск", 1m, Usd, "   ", null, null).CreditorName.Should().BeNull();
+    }
+
+    [Fact]
+    public void Create_TooLongCreditorName_Throws()
+    {
+        var act = () => Fund.Create(FundId.New(), "Долг", 1m, Usd, new string('x', Fund.MaxCreditorNameLength + 1), null, null);
+
+        act.Should().Throw<FundCreditorNameTooLongException>();
     }
 
     [Fact]
@@ -209,7 +220,7 @@ public sealed class FundTests
 
         fund.Invoking(f => f.Reserve(WalletA, Usd, 1m)).Should().Throw<FundClosedException>();
         fund.Invoking(f => f.Release(WalletA, 1m)).Should().Throw<FundClosedException>();
-        fund.Invoking(f => f.Update("Новое", 5m, Usd, null, null)).Should().Throw<FundClosedException>();
+        fund.Invoking(f => f.Update("Новое", 5m, Usd, null, null, null)).Should().Throw<FundClosedException>();
         fund.Invoking(f => f.Close()).Should().Throw<FundClosedException>();
     }
 
@@ -219,12 +230,15 @@ public sealed class FundTests
         var fund = CreateFund();
         var eur = new CurrencyId(Guid.NewGuid());
 
-        fund.Update(" Машина ", 5000m, eur, Guid.NewGuid(), null);
+        var loanId = Guid.NewGuid();
+        fund.Update(" Машина ", 5000m, eur, "Банк", new DateOnly(2026, 3, 1), loanId);
 
         fund.Name.Should().Be("Машина");
         fund.CurrencyId.Should().Be(eur);
         fund.TargetAmount.Should().Be(5000m);
-        fund.LinkedDebtId.Should().NotBeNull();
+        fund.CreditorName.Should().Be("Банк");
+        fund.StartDate.Should().Be(new DateOnly(2026, 3, 1));
+        fund.LinkedLoanId.Should().Be(loanId);
     }
 
     [Fact]
@@ -234,7 +248,7 @@ public sealed class FundTests
         fund.Reserve(WalletA, Usd, 1m);
         fund.Release(WalletA, 1m);
 
-        var act = () => fund.Update("Отпуск", 1000m, new CurrencyId(Guid.NewGuid()), null, null);
+        var act = () => fund.Update("Отпуск", 1000m, new CurrencyId(Guid.NewGuid()), null, null, null);
 
         act.Should().Throw<FundCurrencyChangeNotAllowedException>();
     }
@@ -245,7 +259,7 @@ public sealed class FundTests
         var fund = CreateFund();
         fund.Reserve(WalletA, Usd, 1m);
 
-        fund.Update("Отпуск 2", 2000m, Usd, null, null);
+        fund.Update("Отпуск 2", 2000m, Usd, null, null, null);
 
         fund.TargetAmount.Should().Be(2000m);
     }

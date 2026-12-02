@@ -6,11 +6,6 @@ import { CursorPageOptions, toCursorParams } from '../../shared/pagination/curso
 import {
   Creditor,
   CreditorPage,
-  Debt,
-  DebtCreateRequest,
-  DebtPage,
-  DebtSummary,
-  DebtUpdateRequest,
   Loan,
   LoanCreateRequest,
   LoanPage,
@@ -25,9 +20,9 @@ export interface ObligationListFilters extends CursorPageOptions {
 }
 
 /**
- * HTTP client of the Debts module (docs/api/openapi.yaml, tags Creditors, Debts, Loans; ADR-0010 §3):
- * the creditor dictionary shared by debts and loans, debts with repayments, loans with a schedule and payments.
- * A repayment/payment creates a regular expense operation on the server — the client never creates it separately.
+ * HTTP client of the Debts module (docs/api/openapi.yaml, tags Creditors, Loans; ADR-0010 §3): the creditor dictionary
+ * of loans and loans with a schedule and payments. A payment creates a regular expense operation on the server — the
+ * client never creates it separately. Debts are funds since ADR-0010 В13 (`/debts` is gone; see FundsApiService).
  */
 @Injectable({ providedIn: 'root' })
 export class DebtsApiService {
@@ -55,43 +50,9 @@ export class DebtsApiService {
     return this.http.post<Creditor>(`${this.baseUrl}/creditors/${id}/deactivate`, {});
   }
 
-  /** 409 while a debt or a loan uses the creditor (ADR-0002 §4) — deactivate instead. */
+  /** 409 while a loan uses the creditor (ADR-0002 §4) — deactivate instead. */
   deleteCreditor(id: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/creditors/${id}`);
-  }
-
-  listDebts(filters: ObligationListFilters = {}): Observable<DebtPage> {
-    return this.http.get<DebtPage>(`${this.baseUrl}/debts`, { params: this.obligationParams(filters) });
-  }
-
-  getDebtSummary(): Observable<DebtSummary> {
-    return this.http.get<DebtSummary>(`${this.baseUrl}/debts/summary`);
-  }
-
-  getDebt(id: string): Observable<Debt> {
-    return this.http.get<Debt>(`${this.baseUrl}/debts/${id}`);
-  }
-
-  createDebt(request: DebtCreateRequest): Observable<Debt> {
-    return this.http.post<Debt>(`${this.baseUrl}/debts`, request);
-  }
-
-  updateDebt(id: string, request: DebtUpdateRequest): Observable<Debt> {
-    return this.http.patch<Debt>(`${this.baseUrl}/debts/${id}`, request);
-  }
-
-  /** Only a debt without repayments (409 otherwise — cancel it instead, ADR-0010 §8). */
-  deleteDebt(id: string): Observable<void> {
-    return this.http.delete<void>(`${this.baseUrl}/debts/${id}`);
-  }
-
-  cancelDebt(id: string): Observable<Debt> {
-    return this.http.post<Debt>(`${this.baseUrl}/debts/${id}/cancel`, {});
-  }
-
-  /** 201 with the recalculated debt. */
-  recordRepayment(id: string, request: PaymentCreateRequest): Observable<Debt> {
-    return this.http.post<Debt>(`${this.baseUrl}/debts/${id}/repayments`, request);
   }
 
   listLoans(filters: ObligationListFilters = {}): Observable<LoanPage> {

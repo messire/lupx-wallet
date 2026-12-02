@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { fundSaveErrorMessage } from './funds.models';
+import { FundSpending } from '../../data-access/funds/funds-api.models';
+import { fundSaveErrorMessage, spendingStateLabel } from './funds.models';
 
 const base = { name: 'Отпуск', targetAmount: '100.00', currencyId: 'c-rub' };
 
@@ -8,15 +9,15 @@ function problem(status: number, detail: string): HttpErrorResponse {
 }
 
 describe('fundSaveErrorMessage', () => {
-  it('maps 409 on a debt link to a cancelled-debt message and asks to reload the list', () => {
-    const result = fundSaveErrorMessage(problem(409, 'Нельзя связать фонд с отменённым долгом или кредитом.'), { ...base, linkedDebtId: 'd-1' });
-    expect(result.message).toContain('Выбранный долг уже отменён');
+  it('maps 409 on a loan link to a cancelled-loan message and asks to reload the list', () => {
+    const result = fundSaveErrorMessage(problem(409, 'Нельзя связать фонд с отменённым кредитом.'), { ...base, linkedLoanId: 'l-1' });
+    expect(result.message).toContain('Выбранный кредит уже отменён');
     expect(result.reloadLinks).toBe(true);
   });
 
   it('maps 400 currency mismatch on a loan link', () => {
     const result = fundSaveErrorMessage(
-      problem(400, 'Валюта связанного долга или кредита должна совпадать с валютой фонда.'),
+      problem(400, 'Валюта связанного кредита должна совпадать с валютой фонда.'),
       { ...base, linkedLoanId: 'l-1' },
     );
     expect(result.message).toContain('Валюта выбранного кредита отличается от валюты фонда');
@@ -32,5 +33,13 @@ describe('fundSaveErrorMessage', () => {
   it('keeps the server text for errors unrelated to the link', () => {
     const result = fundSaveErrorMessage(problem(400, 'Название фонда обязательно.'), base);
     expect(result).toEqual({ message: 'Название фонда обязательно.', reloadLinks: false });
+  });
+});
+
+describe('spendingStateLabel', () => {
+  it('labels an expense whose operation was deleted as not counted', () => {
+    const spending = { isCounted: false } as FundSpending;
+    expect(spendingStateLabel(spending)).toBe('Операция удалена — не учитывается');
+    expect(spendingStateLabel({ ...spending, isCounted: true })).toBe('Учтён');
   });
 });

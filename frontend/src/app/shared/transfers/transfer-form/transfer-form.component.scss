@@ -12,6 +12,22 @@
   margin: 0;
 }
 
+.transfer-mode {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-2);
+}
+
+/* Same look as a field label (app-field__label) — the group is a field of radios. */
+.transfer-mode__label {
+  font-size: var(--lw-type-small);
+  color: var(--lw-text-secondary);
+}
+
+.transfer-mode__target {
+  margin: 0;
+}
+
 .rate-line {
   display: flex;
   flex-wrap: wrap;

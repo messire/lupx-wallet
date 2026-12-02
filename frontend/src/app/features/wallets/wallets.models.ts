@@ -60,6 +60,9 @@ export interface WalletTransferAccountOption {
 export interface WalletTransferOption {
   id: string;
   name: string;
+  /** The wallet's display currency: the target of «Конвертация» (К13, ADR-0012 М21). */
+  displayCurrencyId: string;
+  displayCurrencyCode: string;
   accounts: WalletTransferAccountOption[];
 }
 
@@ -70,6 +73,8 @@ export function toTransferWalletOptions(
   return wallets.map((wallet) => ({
     id: wallet.id,
     name: wallet.name,
+    displayCurrencyId: wallet.displayCurrencyId,
+    displayCurrencyCode: currencyCode(wallet.displayCurrencyId) ?? '',
     accounts: wallet.accounts.map((account) => ({
       id: account.id,
       currencyId: account.currencyId,

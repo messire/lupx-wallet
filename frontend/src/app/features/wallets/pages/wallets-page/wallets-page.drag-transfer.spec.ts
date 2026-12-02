@@ -224,6 +224,13 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
     fixture.detectChanges();
     expect(fixture.componentInstance.transferTarget()).toEqual({ sourceId: 'w-1', targetId: 'w-3' });
     expect(fixture.componentInstance.actionError()).toBeNull();
+
+    // К13 (ADR-0012 М21): the form opens with the default mode — «Конвертация» into the receiver's display currency,
+    // so the current rate of the pair is asked for at once.
+    const rate = httpMock.expectOne((r) => r.urlWithParams.startsWith(`${api}/exchange-rates/rate`));
+    expect(rate.request.urlWithParams).toContain('from=c-usd');
+    expect(rate.request.urlWithParams).toContain('to=c-eur');
+    rate.flush({ fromCurrencyId: 'c-usd', toCurrencyId: 'c-eur', rate: '0.9232', ratesAsOfDate: '2026-12-01', source: 'Frankfurter', isCross: false });
   });
 
   it('dropping a card back onto itself does nothing, and the click after a drag does not open the wallet', () => {

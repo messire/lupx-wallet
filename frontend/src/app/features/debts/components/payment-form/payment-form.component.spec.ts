@@ -55,6 +55,21 @@ describe('PaymentFormComponent', () => {
 
     expect(emitted).toBeUndefined();
     expect(component.form.controls.paymentDate.hasError('tooEarly')).toBe(true);
+    // No account of the loan currency yet: the bound is the wallet's (the new account gets its date, N3).
+    expect(component.dateError()).toBe('Дата не может быть раньше 01.03.2026 — начала учёта кошелька');
+  });
+
+  it('does not save while the split preview has an invalid or missing rate (UC-12, R1)', () => {
+    create();
+    component.form.patchValue({ amount: '100.00', paymentDate: '2026-11-01' });
+    component.onSplitValidChange(false);
+    component.submit();
+    expect(emitted).toBeUndefined();
+    expect(component.submitAttempted()).toBe(true);
+
+    component.onSplitValidChange(true);
+    component.submit();
+    expect(emitted).toBeDefined();
   });
 
   it('emits the payment with a trimmed amount equal to the remaining one', () => {
@@ -86,7 +101,7 @@ describe('PaymentFormComponent', () => {
     create(null, [usdWallet, mixWallet]);
     component.form.controls.walletId.setValue('w-usd');
     fixture.detectChanges();
-    expect(component.walletHint()).toBe('В кошельке нет счёта RUB — он будет создан при платеже');
+    expect(component.walletHint()).toBe('Счёта в RUB в кошельке нет — он будет создан при платеже');
     expect(component.minDate()).toBe('2026-01-01');
 
     component.form.controls.walletId.setValue('w-mix');

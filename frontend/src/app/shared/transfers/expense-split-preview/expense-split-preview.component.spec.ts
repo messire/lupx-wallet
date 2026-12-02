@@ -29,6 +29,7 @@ describe('ExpenseSplitPreviewComponent', () => {
   let component: ExpenseSplitPreviewComponent;
   let propose: ReturnType<typeof vi.fn<(request: ExpenseSplitRequest) => Observable<ExpenseSplitProposal>>>;
   let emitted: (OperationPartRequest[] | null)[];
+  let validity: boolean[];
 
   beforeEach(async () => {
     propose = vi.fn(() => of(ownerExample()));
@@ -40,6 +41,8 @@ describe('ExpenseSplitPreviewComponent', () => {
     component = fixture.componentInstance;
     emitted = [];
     component.partsChange.subscribe((parts) => emitted.push(parts));
+    validity = [];
+    component.validChange.subscribe((valid) => validity.push(valid));
     fixture.componentRef.setInput('debounceMs', 0);
     fixture.componentRef.setInput('currencies', [
       { id: EUR, code: 'EUR' },
@@ -73,42 +76,122 @@ describe('ExpenseSplitPreviewComponent', () => {
     expect(component.isVisible()).toBe(false);
   });
 
+  const text = () => ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+
   it('shows how 150 EUR is taken from 100 EUR + 100 USD, and leaves the parts to the server', async () => {
     await load();
 
     expect(propose).toHaveBeenCalledWith({ walletId: 'w-1', currencyId: EUR, amount: '150' });
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('Со счёта EUR: 100 EUR');
-    expect(text).toContain('Со счёта USD: 54.16 USD');
-    expect(text).toContain('за 50 EUR, свободно 100 USD');
-    expect(text).toContain('Курсы на 01.12.2026');
+    expect(text()).toContain('−100 EUR');
+    expect(text()).toContain('−54.16 USD');
+    expect(text()).toContain('свободно 100 USD');
+    expect(text()).toContain('покрывает 50 EUR');
+    expect(text()).toContain('Курсы на 01.12.2026');
     expect(component.parts()).toBeNull();
     expect(emitted.at(-1)).toBeNull();
+    expect(validity.at(-1)).toBe(true);
+  });
+
+  it('asks once the typing stops (debounce), not on every keystroke', async () => {
+    fixture.componentRef.setInput('debounceMs', 30);
+    fixture.componentRef.setInput('walletId', 'w-1');
+    fixture.componentRef.setInput('currencyId', EUR);
+    for (const amount of ['1', '15', '150']) {
+      fixture.componentRef.setInput('amount', amount);
+      fixture.detectChanges();
+    }
+    expect(propose).not.toHaveBeenCalled();
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(propose).toHaveBeenCalledTimes(1);
+    expect(propose).toHaveBeenCalledWith({ walletId: 'w-1', currencyId: EUR, amount: '150' });
+  });
+
+  it('passes the edited operation to the proposal (UC-13)', async () => {
+    fixture.componentRef.setInput('operationId', 'op-1');
+    await load();
+
+    expect(propose).toHaveBeenCalledWith({ walletId: 'w-1', currencyId: EUR, amount: '150', operationId: 'op-1' });
   });
 
   it('a corrected rate makes the parts explicit with the amount at that rate (М7)', async () => {
     await load();
 
-    component.setManualRate('acc-usd', '1.1');
+    component.setRate('acc-usd', '1.1');
     fixture.detectChanges();
 
     expect(component.parts()).toEqual([{ accountId: 'acc-usd', amount: '55.00', coveredAmount: '50' }]);
     expect(emitted.at(-1)).toEqual([{ accountId: 'acc-usd', amount: '55.00', coveredAmount: '50' }]);
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('вручную');
+    expect(text()).toContain('Вернуть текущий курс 1.0832');
 
-    // An invalid rate is pointed out and does not change the parts.
-    component.setManualRate('acc-usd', 'abc');
+    component.resetRate('acc-usd');
     fixture.detectChanges();
-    expect(component.rateError(ownerExample().parts[1])).toContain('Курс');
     expect(component.parts()).toBeNull();
   });
 
-  it('sends the proposal parts explicitly when an account has no rate (the server needs them, rate-required)', async () => {
+  it('an invalid rate is pointed out next to the field and blocks saving (R1)', async () => {
+    await load();
+
+    component.setRate('acc-usd', 'abc');
+    fixture.detectChanges();
+
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('.split__rate-input')!;
+    const error = (fixture.nativeElement as HTMLElement).querySelector('.split__error')!;
+    expect(error.textContent).toContain('Курс — положительное число');
+    expect(input.getAttribute('aria-describedby')).toBe(error.id);
+    expect(component.valid()).toBe(false);
+    expect(validity.at(-1)).toBe(false);
+  });
+
+  it('labels the rate field «Курс, USD за 1 EUR»', async () => {
+    await load();
+    const label = (fixture.nativeElement as HTMLElement).querySelector('.split__rate-label')!;
+    expect(label.textContent).toContain('Курс, USD за 1 EUR');
+  });
+
+  it('sends the proposal parts explicitly when an account without a rate is not needed (the server needs them, rate-required)', async () => {
     propose.mockReturnValueOnce(of({ ...ownerExample(), accountsWithoutRate: ['acc-gbp'] }));
     await load();
 
     expect(component.parts()).toEqual([{ accountId: 'acc-usd', amount: '54.16', coveredAmount: '50' }]);
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Нет курса к EUR — не участвуют счета: GBP');
+    expect(text()).toContain('Нет курса к EUR для счетов GBP — они не нужны');
+    expect(component.valid()).toBe(true);
+  });
+
+  it('an account without a rate gets an empty rate field; the rate is required while money is short (UC-12, C3)', async () => {
+    propose.mockReturnValueOnce(
+      of({
+        ...ownerExample(),
+        amount: { amount: '250', currencyId: EUR },
+        parts: ownerExample().parts.map((part, index) => (index === 1 ? { ...part, amount: { amount: '-100', currencyId: USD }, coveredAmount: { amount: '92.32', currencyId: EUR } } : part)),
+        uncoveredAmount: { amount: '57.68', currencyId: EUR },
+        accountsWithoutRate: ['acc-gbp'],
+      }),
+    );
+    await load('250');
+
+    expect(text()).toContain('GBP');
+    expect(text()).toContain('нет курса к EUR');
+    expect(text()).toContain('Курс, GBP за 1 EUR');
+    expect(text()).toContain('счёт EUR уйдёт в минус на 57.68 EUR');
+    expect(component.valid()).toBe(false);
+    // The error is said once the form tries to save.
+    expect(text()).not.toContain('Укажите курс — без него');
+    fixture.componentRef.setInput('showErrors', true);
+    fixture.detectChanges();
+    expect(text()).toContain('Укажите курс — без него денег на счетах не хватит');
+
+    component.setRate('acc-gbp', '0.85');
+    fixture.detectChanges();
+
+    expect(component.valid()).toBe(true);
+    expect(validity.at(-1)).toBe(true);
+    expect(component.parts()).toEqual([
+      { accountId: 'acc-usd', amount: '100', coveredAmount: '92.32' },
+      { accountId: 'acc-gbp', amount: '49.03', coveredAmount: '57.68' },
+    ]);
+    expect(text()).toContain('−49.03 GBP');
+    expect(text()).not.toContain('уйдёт в минус');
   });
 
   it('names a shortfall and an account that is created (К1, М6)', async () => {
@@ -124,9 +207,8 @@ describe('ExpenseSplitPreviewComponent', () => {
     );
     await load('30');
 
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('Счёт EUR будет создан: 30 EUR');
-    expect(text).toContain('Денег на счетах не хватает на 30 EUR — счёт EUR уйдёт в минус');
+    expect(text()).toContain('счёт операции (будет создан)');
+    expect(text()).toContain('Денег на счетах не хватает: счёт EUR уйдёт в минус на 30 EUR');
     expect(component.parts()).toBeNull();
   });
 
@@ -148,8 +230,8 @@ describe('ExpenseSplitPreviewComponent', () => {
     propose.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })));
     await load();
 
-    expect(component.isVisible()).toBe(true);
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('сервер распределит его сам');
+    expect(text()).toContain('сервер распределит расход сам');
     expect(component.parts()).toBeNull();
+    expect(component.valid()).toBe(true);
   });
 });

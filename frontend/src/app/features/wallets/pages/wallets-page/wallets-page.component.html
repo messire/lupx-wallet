@@ -141,7 +141,7 @@
                 <a class="wallet-card__link" [routerLink]="[]" [queryParams]="{ wallet: wallet.id }" queryParamsHandling="merge">{{ wallet.name }}</a>
               </h3>
               <p class="wallet-card__type">
-                {{ walletTypeName(wallet.walletTypeId) }}@if (walletTypeName(wallet.walletTypeId)) {<span aria-hidden="true"> · </span>}<span class="wallet-card__currency">{{ currencyCode(wallet.displayCurrencyId) }}</span>
+                {{ walletTypeName(wallet.walletTypeId) }}@if (walletTypeName(wallet.walletTypeId)) {<span aria-hidden="true"> · </span>}<span title="Валюта отображения"><span class="visually-hidden">валюта отображения </span><span aria-hidden="true">в </span><span class="wallet-card__currency">{{ currencyCode(wallet.displayCurrencyId) }}</span></span>
               </p>
               @if (isWalletSelected(wallet.id)) {
                 <span class="wallet-card__selected-flag">Открыто для редактирования</span>
@@ -179,12 +179,15 @@
             <span class="visually-hidden">Фактический баланс: </span>{{ money(wallet.currentBalance) }}
           </p>
 
-          <!-- Accounts (ADR-0012 §1): shown when the wallet holds more than one currency; each in its own currency. -->
-          @if (cardAccounts(wallet).length > 1) {
+          <!-- Accounts (ADR-0012 §1): shown when the wallet holds more than one currency, archived ones too (their balance
+               is part of the card's sum, UC-31/UC-33); each in its own currency. -->
+          @if (wallet.accounts.length > 1) {
             <ul class="wallet-card__accounts" aria-label="Счета кошелька">
               @for (account of cardAccounts(wallet); track account.id) {
-                <li class="wallet-card__account">
-                  <span class="wallet-card__account-code">{{ currencyCode(account.currencyId) }}</span>
+                <li class="wallet-card__account" [class.wallet-card__account--archived]="account.isArchived">
+                  <span class="wallet-card__account-code">
+                    {{ currencyCode(account.currencyId) }}@if (account.isArchived) {<span class="wallet-card__account-flag"> · в архиве</span>}
+                  </span>
                   <span class="wallet-card__account-amount" [class.amount--negative]="isNegative(account.currentBalance)">{{ money(account.currentBalance) }}</span>
                 </li>
               }
@@ -315,6 +318,8 @@
         [freeFundsStatus]="freeFunds().status"
         [currencies]="currencies()"
         [walletTypes]="walletTypes()"
+        [notice]="accountActionNotice()"
+        (noticeDismissed)="accountActionNotice.set(null)"
         (action)="onDetailAction($event)"
         (accountAction)="onDetailAccountAction($event)"
         (missing)="onDetailMissing()"
@@ -458,7 +463,7 @@
           label="Валюта отображения"
           [required]="true"
           [error]="currenciesLoadError()"
-          hint="В ней показываются баланс и история кошелька; счета и операции не меняются."
+          [hint]="displayCurrencyHint()"
         >
           <app-select
             formControlName="displayCurrencyId"
@@ -589,9 +594,14 @@
   >
     @if (pendingAccountAction(); as pending) {
       @if (pending.action === 'archive') {
+        @let accountCode = currencyCode(pending.account.currencyId);
         <p>
-          Счёт {{ currencyCode(pending.account.currencyId) }} кошелька «{{ pending.wallet.name }}» будет архивирован: его не будет в выборе для
-          новых операций и переводов, а баланс и история останутся в кошельке.
+          Счёт {{ accountCode }} кошелька «{{ pending.wallet.name }}» будет архивирован: его не будет в выборе для новых операций и
+          переводов, и расходы в других валютах не будут добирать с него деньги. Баланс и история останутся в кошельке.
+        </p>
+        <p class="muted">
+          Отдельной кнопки «вернуть из архива» нет: новая операция или перевод в {{ accountCode }} в этом кошельке вернут счёт из архива
+          автоматически.
         </p>
       } @else {
         <p>
@@ -600,9 +610,19 @@
         </p>
       }
     }
+    @if (accountActionError(); as error) {
+      <p class="form-error" role="alert">{{ error }}</p>
+    }
     <div dialogActions>
-      <app-button variant="secondary" type="button" (click)="cancelAccountAction()">Отмена</app-button>
-      <app-button variant="danger" type="button" (click)="confirmAccountAction()">
+      <app-button variant="secondary" type="button" [disabled]="accountActionInProgress()" (click)="cancelAccountAction()">Отмена</app-button>
+      <!-- Archiving is undone by a new operation in the currency (К10), so it is not styled as a destructive action. -->
+      <app-button
+        [variant]="pendingAccountAction()?.action === 'archive' ? 'primary' : 'danger'"
+        type="button"
+        [loading]="accountActionInProgress()"
+        [loadingText]="pendingAccountAction()?.action === 'archive' ? 'Архивируем…' : 'Удаляем…'"
+        (click)="confirmAccountAction()"
+      >
         {{ pendingAccountAction()?.action === 'archive' ? 'Архивировать' : 'Удалить' }}
       </app-button>
     </div>

@@ -297,7 +297,7 @@ describe('WalletsComponent', () => {
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
   });
 
-  it('archives an account with operations after confirmation and shows the server reason on 409 (К8)', () => {
+  it('archives an account with operations after confirmation and shows the server reason on 409 in the open dialog (К8, C1)', () => {
     const fixture = createComponent();
     const component = fixture.componentInstance;
     const account = {
@@ -315,6 +315,9 @@ describe('WalletsComponent', () => {
     component.onDetailAccountAction({ action: 'archive', wallet: secondaryWallet, account });
     expect(component.pendingAccountAction()?.action).toBe('archive');
     component.confirmAccountAction();
+    // The confirmation waits for the server — it stays above the wallet drawer with a loading button.
+    expect(component.pendingAccountAction()).not.toBeNull();
+    expect(component.accountActionInProgress()).toBe(true);
 
     const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-secondary/accounts/acc-eur/archive`);
     expect(req.request.method).toBe('POST');
@@ -322,7 +325,22 @@ describe('WalletsComponent', () => {
       { title: 'Conflict', status: 409, detail: 'Деньги счёта зарезервированы в фонде.' },
       { status: 409, statusText: 'Conflict' },
     );
-    expect(component.actionError()).toBe('Деньги счёта зарезервированы в фонде.');
+    fixture.detectChanges();
+    expect(component.accountActionInProgress()).toBe(false);
+    expect(component.pendingAccountAction()).not.toBeNull();
+    expect(component.accountActionError()).toBe('Деньги счёта зарезервированы в фонде.');
+    // Not on the page under the modal drawer, but inside the confirmation dialog.
+    expect(component.actionError()).toBeNull();
+    const dialogs = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('app-dialog'));
+    const confirm = dialogs.find((dialog) => dialog.textContent?.includes('будет архивирован'))!;
+    expect(confirm.querySelector('[role="alert"]')?.textContent).toContain('Деньги счёта зарезервированы в фонде.');
+    // It says how the account comes back and that it no longer covers other expenses (R2).
+    expect(confirm.textContent).toContain('вернут счёт из архива');
+    expect(confirm.textContent).toContain('не будут добирать с него деньги');
+
+    component.cancelAccountAction();
+    expect(component.pendingAccountAction()).toBeNull();
+    expect(component.accountActionError()).toBeNull();
   });
 
   it('deletes an account without operations after confirmation and refreshes the list (К8)', () => {
@@ -346,7 +364,9 @@ describe('WalletsComponent', () => {
     const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-secondary/accounts/acc-eur`);
     expect(req.request.method).toBe('DELETE');
     req.flush(null);
-    expect(component.successMessage()).toBe('Счёт USD удалён');
+    // Said inside the wallet detail (the page toast would be under the drawer, C1); the dialog closes.
+    expect(component.accountActionNotice()).toBe('Счёт USD удалён');
+    expect(component.pendingAccountAction()).toBeNull();
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
   });
 

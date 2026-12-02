@@ -13,6 +13,7 @@ import {
   positiveAmountValidator,
   ratioToPercent,
   subtractAmounts,
+  trimFractionZeros,
 } from './money';
 
 describe('addAmounts', () => {
@@ -256,5 +257,17 @@ describe('subtractAmounts', () => {
 
   it('keeps leading zeros of the fraction', () => {
     expect(subtractAmounts('1', '0.995')).toBe('0.005');
+  });
+});
+
+describe('trimFractionZeros', () => {
+  it('drops padding zeros beyond two digits, never rounds', () => {
+    expect(trimFractionZeros('0.00000')).toBe('0.00');
+    expect(trimFractionZeros('12.500')).toBe('12.50');
+    expect(trimFractionZeros('396.26797100000000000000000000')).toBe('396.267971');
+    expect(trimFractionZeros('-1.234500')).toBe('-1.2345');
+    expect(trimFractionZeros('5.1')).toBe('5.1');
+    expect(trimFractionZeros('100')).toBe('100');
+    expect(trimFractionZeros('12.000', 0)).toBe('12');
   });
 });

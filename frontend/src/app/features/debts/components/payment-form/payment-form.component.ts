@@ -10,6 +10,7 @@ import { Currency } from '../../../../data-access/reference-data/reference-data-
 import { OperationPartRequest } from '../../../../data-access/operations/operations-api.models';
 import { ExpenseSplitPreviewComponent } from '@shared/transfers/expense-split-preview/expense-split-preview.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
+import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
@@ -67,6 +68,10 @@ export class PaymentFormComponent implements OnInit {
   private readonly walletId = signal('');
   readonly amount = signal('');
   private readonly parts = signal<OperationPartRequest[] | null>(null);
+  /** False while a rate in the split preview is invalid or a required rate is missing (UC-12, М7). */
+  readonly splitValid = signal(true);
+  /** The form tried to save: the preview shows a missing required rate as an error. */
+  readonly submitAttempted = signal(false);
   readonly selectedWallet = computed(() => this.wallets().find((wallet) => wallet.id === this.walletId()));
   readonly maxDate = todayIso();
   /** The account of the loan currency, else the wallet's date (a new account gets it, К4). */
@@ -85,6 +90,9 @@ export class PaymentFormComponent implements OnInit {
     }
     return compareAmounts(value, this.remainingAmount()) > 0 ? { moreThanRemaining: true } : null;
   };
+
+  /** The wallet has an account of the loan currency (else the date bound is the wallet's: a new account gets it). */
+  readonly hasCurrencyAccount = computed(() => !!this.selectedWallet()?.accounts?.some((account) => account.currencyId === this.currencyId()));
 
   private readonly dateRange: ValidatorFn = (control): ValidationErrors | null => {
     const value = control.value as string;
@@ -147,13 +155,18 @@ export class PaymentFormComponent implements OnInit {
     if (this.isSubmitting()) {
       return;
     }
-    if (this.form.invalid) {
+    this.submitAttempted.set(true);
+    if (this.form.invalid || !this.splitValid()) {
       this.form.markAllAsTouched();
       return;
     }
     const value = this.form.getRawValue();
     const parts = this.parts();
     this.save.emit({ ...value, amount: value.amount.trim(), ...(parts ? { parts } : {}) });
+  }
+
+  onSplitValidChange(valid: boolean): void {
+    this.splitValid.set(valid);
   }
 
   onPartsChange(parts: OperationPartRequest[] | null): void {
@@ -199,8 +212,8 @@ export class PaymentFormComponent implements OnInit {
   dateError(): string | null {
     return fieldError(this.form.controls.paymentDate, {
       required: 'Укажите дату',
-      tooEarly: `Дата не может быть раньше ${this.minDate()} — начала учёта счёта`,
-      tooLate: `Дата не может быть позже ${this.maxDate}`,
+      tooEarly: `Дата не может быть раньше ${formatDateText(this.minDate())} — ${this.hasCurrencyAccount() ? 'начала учёта счёта' : 'начала учёта кошелька'}`,
+      tooLate: `Дата не может быть позже ${formatDateText(this.maxDate)}`,
     });
   }
 }

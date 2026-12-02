@@ -1,18 +1,19 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { catchError, debounceTime, map, of, startWith, switchMap } from 'rxjs';
-import { compareAmounts, formatAmount, isPositiveAmount, isValidAmount, isZeroAmount } from '@shared/money/money';
+import { catchError, map, of, startWith, switchMap, timer } from 'rxjs';
+import { formatAmount, isPositiveAmount } from '@shared/money/money';
+import { currencyFractionDigits } from '@shared/money/currency-precision';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
-import { extractErrorMessage } from '../../../core/http/problem-details';
 import { OperationsApiService } from '../../../data-access/operations/operations-api.service';
-import { ExpenseSplitProposal, ExpenseSplitProposalPart, OperationPartRequest } from '../../../data-access/operations/operations-api.models';
-import { absAmount, formatRate, multiplyByRate } from '@shared/money/rate-math';
+import { ExpenseSplitProposal, OperationPartRequest } from '../../../data-access/operations/operations-api.models';
+import { formatRate } from '@shared/money/rate-math';
+import { SplitPreviewRow, SplitView, buildSplitView, needsSplit } from './expense-split';
 
 type ProposalState =
   | { status: 'none' }
   | { status: 'loading' }
   | { status: 'ready'; proposal: ExpenseSplitProposal; key: string }
-  | { status: 'error'; message: string };
+  | { status: 'error' };
 
 /** A currency id → code pair for the labels (the page's /currencies list). */
 export interface SplitCurrency {
@@ -20,16 +21,23 @@ export interface SplitCurrency {
   code: string;
 }
 
+let nextId = 0;
+
 /**
- * How an expense is going to be taken from the wallet's accounts (ADR-0012 §2, К1–К3; POST /operations/expense-split):
- * the account of the expense currency first, then the other accounts by their free funds at the current rate; what is
- * not covered takes the expense account below zero; an account without a rate does not take part. Shown under the
- * expense forms that create an operation on the server — fund expense, plan execution, loan payment — whose requests
- * take the same optional `parts`.
+ * How an expense is going to be taken from the wallet's accounts (ADR-0012 §2, К1–К3, М6, М7; UC-12;
+ * POST /operations/expense-split): the account of the expense currency first, then the other accounts by their free
+ * funds at the current rate; what is not covered takes the expense account below zero. The one preview of every form
+ * that records an expense — the operation form, fund expense, plan execution, loan payment — whose requests take the
+ * same optional `parts`.
  *
- * The rate of a part can be corrected (М7): the part then takes `covered × rate` from its account. `partsChange` emits
- * `null` while the server's own split is fine (it computes the same), or the explicit parts — after a corrected rate,
- * or when some account has no rate (the server answers 400 `rate-required` to a request without parts then).
+ * The rate of a part can be corrected (М7): the part then takes `covered × rate` from its account. An account with free
+ * funds and no rate to the expense currency gets an empty rate field (UC-12: «пользователь указывает курс вручную»):
+ * while the expense is not covered the rate is required, and with it the account covers the rest.
+ *
+ * `partsChange` emits `null` while the server's own split is fine (it computes the same), or the explicit parts — after
+ * a corrected rate, or when some account has no rate (the server answers 400 `rate-required` to a request without
+ * parts then). `validChange` emits `false` while a rate is invalid or a required rate is missing: the form does not
+ * save then (the parts would differ from what the preview shows).
  */
 @Component({
   selector: 'app-expense-split-preview',
@@ -41,28 +49,35 @@ export interface SplitCurrency {
 export class ExpenseSplitPreviewComponent {
   private readonly operationsApi = inject(OperationsApiService);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly uid = `split-${nextId++}`;
 
   readonly walletId = input<string | null>(null);
   readonly currencyId = input<string | null>(null);
   /** The expense amount in `currencyId` (the form's raw text; nothing is asked until it is a positive amount). */
   readonly amount = input('');
+  /** The operation being edited (UC-13): its own effect is left out of the balances. */
+  readonly operationId = input<string | null>(null);
   readonly currencies = input<ReadonlyArray<SplitCurrency>>([]);
-  /** The wallet's accounts (id → currency), to name the accounts without a rate by their currency. */
+  /** The wallet's accounts (id → currency), to name and price the accounts without a rate. */
   readonly accounts = input<ReadonlyArray<{ id: string; currencyId: string }>>([]);
   readonly disabled = input(false);
+  /** The form tried to save: a missing required rate is shown as an error, not only as a hint. */
+  readonly showErrors = input(false);
   /** Debounce of the proposal request while the user types, ms. */
   readonly debounceMs = input(300);
 
   readonly partsChange = output<OperationPartRequest[] | null>();
+  readonly validChange = output<boolean>();
 
-  /** The corrected rates by account id (the user's text). */
-  readonly manualRates = signal<Record<string, string>>({});
+  /** The text of the rate fields by account id (corrected rates and rates of the accounts without one). */
+  readonly rateInputs = signal<Record<string, string>>({});
 
   private readonly requestKey = computed(() => {
     const walletId = this.walletId();
     const currencyId = this.currencyId();
     const amount = this.amount().trim();
-    return walletId && currencyId && isPositiveAmount(amount) ? `${walletId}|${currencyId}|${amount}` : '';
+    const operationId = this.operationId() ?? '';
+    return walletId && currencyId && isPositiveAmount(amount) ? `${walletId}|${currencyId}|${amount}|${operationId}` : '';
   });
 
   readonly state = signal<ProposalState>({ status: 'none' });
@@ -72,42 +87,30 @@ export class ExpenseSplitPreviewComponent {
     return state.status === 'ready' && state.key === this.requestKey() ? state.proposal : null;
   });
 
-  /** The parts taken from other accounts (the first part is the account of the expense currency). */
-  readonly otherParts = computed(() => this.proposal()?.parts.slice(1) ?? []);
-
-  /** Worth showing: more than one account, a shortfall, a new account or an account without a rate. */
-  readonly isVisible = computed(() => {
-    const state = this.state();
-    if (state.status === 'error') {
-      return true;
-    }
+  readonly view = computed<SplitView | null>(() => {
     const proposal = this.proposal();
     if (!proposal) {
-      return false;
+      return null;
     }
-    return (
-      proposal.parts.length > 1 ||
-      !isZeroAmount(proposal.uncoveredAmount.amount) ||
-      proposal.accountsWithoutRate.length > 0 ||
-      proposal.parts[0]?.accountId === null
-    );
+    return buildSplitView(proposal, {
+      rateInputs: this.rateInputs(),
+      accountCurrency: (accountId) => this.accounts().find((account) => account.id === accountId)?.currencyId ?? null,
+      fractionDigits: (currencyId) => currencyFractionDigits(this.code(currencyId)),
+      formatRate: (rate) => formatRate(rate),
+    });
+  });
+
+  /** Worth showing: the expense spills onto other accounts, leaves a negative rest, or an account has no rate. */
+  readonly isVisible = computed(() => {
+    const proposal = this.proposal();
+    return !!proposal && (needsSplit(proposal) || proposal.accountsWithoutRate.length > 0);
   });
 
   /** What the request carries as `parts` (see the class comment). */
-  readonly parts = computed<OperationPartRequest[] | null>(() => {
-    const proposal = this.proposal();
-    if (!proposal) {
-      return null;
-    }
-    const rates = this.manualRates();
-    const edited = this.otherParts().some((part) => part.accountId && this.validManualRate(rates[part.accountId]) !== null);
-    if (!edited && proposal.accountsWithoutRate.length === 0) {
-      return null;
-    }
-    return this.otherParts()
-      .filter((part): part is ExpenseSplitProposalPart & { accountId: string } => part.accountId !== null)
-      .map((part) => ({ accountId: part.accountId, amount: this.partAmount(part), coveredAmount: part.coveredAmount.amount }));
-  });
+  readonly parts = computed<OperationPartRequest[] | null>(() => this.view()?.parts ?? null);
+
+  /** False while a rate is invalid or a required rate is missing. */
+  readonly valid = computed(() => this.view()?.valid ?? true);
 
   constructor() {
     toObservable(this.requestKey)
@@ -116,15 +119,15 @@ export class ExpenseSplitPreviewComponent {
           if (!key) {
             return of<ProposalState>({ status: 'none' });
           }
-          const [walletId, currencyId, amount] = key.split('|');
-          return of(key).pipe(
-            debounceTime(this.debounceMs()),
+          const [walletId, currencyId, amount, operationId] = key.split('|');
+          // A timer, not `of(key).pipe(debounceTime(…))`: debounceTime flushes at once when its source completes, so
+          // the request would go out on every keystroke. switchMap above cancels a timer superseded by a newer key.
+          return timer(this.debounceMs()).pipe(
             switchMap(() =>
-              this.operationsApi.proposeExpenseSplit({ walletId, currencyId, amount }).pipe(
+              this.operationsApi.proposeExpenseSplit({ walletId, currencyId, amount, ...(operationId ? { operationId } : {}) }).pipe(
                 map((proposal): ProposalState => ({ status: 'ready', proposal, key })),
-                catchError((error: unknown) =>
-                  of<ProposalState>({ status: 'error', message: extractErrorMessage(error, 'Не удалось рассчитать списание по счетам.') }),
-                ),
+                // The preview is a hint: on failure the server still splits the expense by itself.
+                catchError(() => of<ProposalState>({ status: 'error' })),
               ),
             ),
             startWith<ProposalState>({ status: 'loading' }),
@@ -134,7 +137,9 @@ export class ExpenseSplitPreviewComponent {
       )
       .subscribe((state) => {
         // A new proposal starts from the current rates again.
-        this.manualRates.set({});
+        if (state.status !== 'loading') {
+          this.rateInputs.set({});
+        }
         this.state.set(state);
       });
 
@@ -142,33 +147,19 @@ export class ExpenseSplitPreviewComponent {
       const parts = this.parts();
       untracked(() => this.partsChange.emit(parts));
     });
+    effect(() => {
+      const valid = this.valid();
+      untracked(() => this.validChange.emit(valid));
+    });
   }
 
-  setManualRate(accountId: string, value: string): void {
-    this.manualRates.update((rates) => ({ ...rates, [accountId]: value }));
+  setRate(accountId: string, value: string): void {
+    this.rateInputs.update((inputs) => ({ ...inputs, [accountId]: value }));
   }
 
-  /** The rate field's value: the corrected one, or the current rate of the proposal. */
-  rateValue(part: ExpenseSplitProposalPart): string {
-    return (part.accountId && this.manualRates()[part.accountId]) ?? formatRate(part.rate);
-  }
-
-  rateError(part: ExpenseSplitProposalPart): string | null {
-    const value = part.accountId ? this.manualRates()[part.accountId] : undefined;
-    if (value === undefined || value.trim() === '' || this.validManualRate(value) !== null) {
-      return null;
-    }
-    return 'Курс — положительное число с точкой (например, 1.0832)';
-  }
-
-  isManual(part: ExpenseSplitProposalPart): boolean {
-    return !!part.accountId && this.validManualRate(this.manualRates()[part.accountId]) !== null;
-  }
-
-  /** «54.16» — taken from the part's account: covered × corrected rate, or the proposal's own amount. */
-  partAmount(part: ExpenseSplitProposalPart): string {
-    const manual = part.accountId ? this.validManualRate(this.manualRates()[part.accountId]) : null;
-    return (manual ? multiplyByRate(part.coveredAmount.amount, manual) : null) ?? absAmount(part.amount.amount);
+  /** Back to the current rate of the proposal. */
+  resetRate(accountId: string): void {
+    this.rateInputs.update((inputs) => Object.fromEntries(Object.entries(inputs).filter(([id]) => id !== accountId)));
   }
 
   code(currencyId: string): string {
@@ -179,58 +170,88 @@ export class ExpenseSplitPreviewComponent {
     return `${formatAmount(amount)} ${this.code(currencyId)}`.trim();
   }
 
-  firstPartText(proposal: ExpenseSplitProposal): string {
-    const first = proposal.parts[0];
-    if (!first) {
-      return '';
+  formatRate(rate: string): string {
+    return formatRate(rate);
+  }
+
+  /** Label of a rate field: «Курс, USD за 1 EUR». */
+  rateLabel(row: SplitPreviewRow): string {
+    return `Курс, ${this.code(row.currencyId) || '?'} за 1 ${this.code(this.currencyId() ?? '')}`;
+  }
+
+  rateErrorText(row: SplitPreviewRow): string | null {
+    if (row.rateInvalid) {
+      return row.rateInput.trim() === ''
+        ? 'Укажите курс или верните текущий'
+        : 'Курс — положительное число с точкой (например, 1.0832)';
     }
-    const code = this.code(first.currencyId);
-    const taken = this.money(absAmount(first.amount.amount), first.currencyId);
-    return first.accountId === null ? `Счёт ${code} будет создан: ${taken}` : `Со счёта ${code}: ${taken}`;
+    if (row.rateRequired && this.showErrors()) {
+      return `Укажите курс — без него денег на счетах не хватит`;
+    }
+    return null;
   }
 
-  freeText(part: ExpenseSplitProposalPart): string {
-    return `свободно ${this.money(part.free.amount, part.currencyId)}`;
+  rowMeta(row: SplitPreviewRow, proposal: ExpenseSplitProposal): string {
+    switch (row.kind) {
+      case 'operation':
+        return row.accountId ? 'счёт операции' : 'счёт операции (будет создан)';
+      case 'spill':
+        return `свободно ${this.money(row.free ?? '0', row.currencyId)}`;
+      default:
+        return `нет курса к ${this.code(proposal.amount.currencyId)}`;
+    }
   }
 
-  uncoveredText(proposal: ExpenseSplitProposal): string | null {
-    if (isZeroAmount(proposal.uncoveredAmount.amount) || compareAmounts(proposal.uncoveredAmount.amount, '0') < 0) {
+  /** «покрывает 50 EUR», or what an account without a rate still needs. */
+  coverText(row: SplitPreviewRow, proposal: ExpenseSplitProposal): string | null {
+    if (row.kind === 'operation') {
+      return null;
+    }
+    if (row.kind === 'without-rate' && !isPositiveAmount(row.coveredAmount)) {
+      return row.rate ? 'не понадобился' : 'укажите курс, чтобы списать остаток с этого счёта';
+    }
+    return `покрывает ${this.money(row.coveredAmount, proposal.amount.currencyId)}`;
+  }
+
+  amountText(row: SplitPreviewRow): string {
+    return row.amount && isPositiveAmount(row.amount) ? `−${this.money(row.amount, row.currencyId)}` : '—';
+  }
+
+  introText(proposal: ExpenseSplitProposal): string {
+    const code = this.code(proposal.amount.currencyId);
+    const rates = proposal.ratesAsOfDate ? ` Курсы на ${formatDateText(proposal.ratesAsOfDate)}.` : '';
+    return `Денег на счёте ${code} не хватает — остаток списывается с других счетов кошелька по курсу; курс можно поправить.${rates}`;
+  }
+
+  uncoveredText(view: SplitView, proposal: ExpenseSplitProposal): string | null {
+    if (!isPositiveAmount(view.uncovered)) {
       return null;
     }
     const currencyId = proposal.amount.currencyId;
-    return `Денег на счетах не хватает на ${this.money(proposal.uncoveredAmount.amount, currencyId)} — счёт ${this.code(currencyId)} уйдёт в минус`;
+    return `Денег на счетах не хватает: счёт ${this.code(currencyId)} уйдёт в минус на ${this.money(view.uncovered, currencyId)}.`;
   }
 
-  /** Accounts that have free money but no rate to the expense currency do not take part (ADR-0012 §2). */
-  withoutRateText(proposal: ExpenseSplitProposal): string | null {
-    if (proposal.accountsWithoutRate.length === 0) {
+  /** Accounts without a rate that the expense does not need (ADR-0012 §2). */
+  unneededText(view: SplitView, proposal: ExpenseSplitProposal): string | null {
+    if (view.unneededWithoutRate.length === 0) {
       return null;
     }
-    const names = proposal.accountsWithoutRate.map((id) => {
-      const account = this.accounts().find((candidate) => candidate.id === id);
-      return account ? this.code(account.currencyId) || '?' : '?';
+    const codes = view.unneededWithoutRate.map((id) => {
+      const currencyId = this.accounts().find((account) => account.id === id)?.currencyId;
+      return (currencyId && this.code(currencyId)) || '?';
     });
-    const named = names.every((name) => name !== '?');
-    return named
-      ? `Нет курса к ${this.code(proposal.amount.currencyId)} — не участвуют счета: ${names.join(', ')}`
-      : `Нет курса к ${this.code(proposal.amount.currencyId)} — не участвуют счетов: ${names.length}`;
-  }
-
-  ratesDateText(proposal: ExpenseSplitProposal): string | null {
-    return proposal.ratesAsOfDate ? `Курсы на ${formatDateText(proposal.ratesAsOfDate)}` : null;
-  }
-
-  errorText(): string | null {
-    const state = this.state();
-    return state.status === 'error' ? state.message : null;
+    const known = codes.filter((code) => code !== '?');
+    const target = this.code(proposal.amount.currencyId);
+    return known.length === codes.length
+      ? `Нет курса к ${target} для счетов ${known.join(', ')} — они не нужны: денег других счетов хватает.`
+      : `Нет курса к ${target} для части счетов (${codes.length}) — они не нужны: денег других счетов хватает.`;
   }
 
   isLoading(): boolean {
     return this.state().status === 'loading';
   }
 
-  private validManualRate(value: string | undefined): string | null {
-    const trimmed = value?.trim().replace(',', '.') ?? '';
-    return trimmed !== '' && isValidAmount(trimmed) && isPositiveAmount(trimmed) ? trimmed : null;
+  isError(): boolean {
+    return this.state().status === 'error';
   }
 }

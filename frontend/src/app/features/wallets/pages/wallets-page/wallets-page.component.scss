@@ -375,6 +375,14 @@
   white-space: nowrap;
 }
 
+.wallet-card__account--archived .wallet-card__account-amount {
+  color: var(--lw-text-muted);
+}
+
+.wallet-card__account-flag {
+  font-weight: 400;
+}
+
 .wallet-card__funds {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

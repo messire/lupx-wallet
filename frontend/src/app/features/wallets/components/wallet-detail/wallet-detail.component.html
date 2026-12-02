@@ -16,7 +16,7 @@
       <span class="detail__icon" [class.detail__icon--custom]="accentColor(w.color)"><app-icon [name]="walletIcon(w.icon)" [size]="24" /></span>
       <div class="detail__title-block">
         <p class="detail__meta">
-          {{ walletTypeName() }}@if (walletTypeName() && currencyCode()) {<span aria-hidden="true"> · </span>}{{ currencyCode() }}
+          {{ walletTypeName() }}@if (walletTypeName() && currencyCode()) {<span aria-hidden="true"> · </span>}@if (currencyCode()) {<span title="Валюта отображения"><span class="visually-hidden">валюта отображения </span><span aria-hidden="true">в </span>{{ currencyCode() }}</span>}
         </p>
         <div class="detail__badges">
           @if (w.isPrimary) {
@@ -40,7 +40,7 @@
         <p class="metric__label">Фактический баланс</p>
         <p class="metric__value" [class.amount--negative]="isNegative(w.currentBalance)">{{ money(w.currentBalance) }}</p>
         @if (w.balanceRatesAsOfDate) {
-          <p class="metric__hint">В {{ currencyCode() }} по курсам на {{ w.balanceRatesAsOfDate }}</p>
+          <p class="metric__hint">В {{ currencyCode() }} по курсам на {{ formatDate(w.balanceRatesAsOfDate) }}</p>
         }
       </div>
       @let funds = freeFunds();
@@ -110,6 +110,9 @@
           </button>
         }
       </div>
+      @if (notice(); as message) {
+        <app-toast class="detail__notice" [message]="message" tone="success" (dismissed)="noticeDismissed.emit()" />
+      }
       <p class="muted small">Счёт — часть кошелька в одной валюте. Расход, которому не хватает денег своего счёта, добирается с других счетов по курсу.</p>
       <ul class="account-list">
         @for (account of accounts(); track account.id) {
@@ -125,7 +128,7 @@
                   <app-badge tone="warning">нет курса</app-badge>
                 }
               </span>
-              <span class="account__meta">Учёт с {{ account.accountingStartDate }}</span>
+              <span class="account__meta">Учёт с {{ formatDate(account.accountingStartDate) }}</span>
             </div>
             <span class="account__amount" [class.amount--negative]="isNegative(account.currentBalance)">{{ money(account.currentBalance) }}</span>
             <div class="account__actions">

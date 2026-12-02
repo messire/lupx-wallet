@@ -113,7 +113,7 @@ describe('SpendingFormComponent', () => {
     expect(component.convertedAmount()).toBe('720.00');
     expect(component.convertedText()).toContain('В валюте фонда: 720.00 RUB (по текущему курсу');
     expect(component.manualRateHint()).toBe('Пусто — по текущему курсу: 1 USD = 90 RUB на 01.12.2026');
-    expect(component.currencyHint()).toBe('В кошельке нет счёта USD — он будет создан');
+    expect(component.currencyHint()).toBe('Счёта в USD в кошельке нет — он будет создан');
 
     component.form.controls.amount.setValue('9');
     fixture.detectChanges();

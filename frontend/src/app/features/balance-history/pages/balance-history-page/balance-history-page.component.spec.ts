@@ -755,10 +755,10 @@ describe('BalanceHistoryComponent', () => {
       accounts: [account('acc-eur', 'currency-2', { isArchived: true }), account('acc-usd', 'currency-1'), account('acc-gel', 'currency-3', { accountingStartDate: '2026-03-01' })],
     };
 
-    function createMulti() {
+    function createMulti(shown: typeof multiWallet = multiWallet) {
       const fixture = TestBed.createComponent(BalanceHistoryComponent);
       fixture.detectChanges();
-      httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [multiWallet], pagination: { nextCursor: null, hasMore: false } });
+      httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [shown], pagination: { nextCursor: null, hasMore: false } });
       httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/currencies`).flush({
         data: [
           { id: 'currency-1', code: 'USD', name: 'US Dollar' },
@@ -781,6 +781,19 @@ describe('BalanceHistoryComponent', () => {
       expect(component.accountLabel(component.accounts()[2])).toBe('Счёт EUR (архив)');
       expect(component.excludedAccountCodes()).toEqual(['EUR']);
       expect((fixture.nativeElement as HTMLElement).textContent).toContain('Без курса не учтены: EUR');
+    });
+
+    it('the whole wallet starts at the earliest accounting date of its accounts (UC-20, R9)', () => {
+      const fixture = createMulti({
+        ...multiWallet,
+        accounts: [...multiWallet.accounts, account('acc-try', 'currency-1', { accountingStartDate: '2025-11-01' })],
+      });
+      const component = fixture.componentInstance;
+
+      expect(component.accountingStartDate()).toBe('2025-11-01');
+      expect(component.isBeforeAccountingStart('2025-12-01')).toBe(false);
+      expect(component.isBeforeAccountingStart('2025-10-31')).toBe(true);
+      expect((fixture.nativeElement as HTMLElement).querySelector('.wallet-accounting-note')?.textContent).toContain('01.11.2025');
     });
 
     it('one account: balance and history are requested with accountId in the account currency', () => {

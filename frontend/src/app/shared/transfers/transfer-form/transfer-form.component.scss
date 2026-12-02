@@ -24,6 +24,30 @@
   margin: 0;
 }
 
+/* A link-like action right under the rate (no button padding, so it lines up with the text above). */
+.rate-line__reset {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lw-accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--lw-type-small);
+  font-weight: 500;
+  text-decoration: underline;
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+    border-radius: var(--lw-radius-sm);
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+}
+
 .form-actions {
   display: flex;
   gap: var(--lw-space-2);

@@ -173,6 +173,31 @@ describe('WalletsComponent — UI v2', () => {
     expect(cash).toContain('Не входит в итог');
   });
 
+  it('a card lists archived accounts too, marked, as their balance is part of the card sum (UC-31, UC-33, R3)', () => {
+    const account = (id: string, isArchived: boolean, amount: string) => ({
+      id,
+      walletId: 'w-2',
+      currencyId: 'c-usd',
+      initialBalance: usd('0'),
+      currentBalance: usd(amount),
+      accountingStartDate: '2026-01-01',
+      hasHistory: true,
+      isArchived,
+      createdAt: '',
+    });
+    const fixture = create({ wallets: [{ ...second, accounts: [account('acc-old', true, '7.00'), account('acc-1', false, '43.00')] }, base] });
+    const items = Array.from(cards(fixture)[1].querySelectorAll('.wallet-card__account')).map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
+    expect(items).toEqual(['USD43.00 USD', 'USD · в архиве7.00 USD']);
+  });
+
+  it('warns that the display currency of the primary wallet recalculates the totals (UC-32, R5)', () => {
+    const fixture = create();
+    fixture.componentInstance.editingWallet.set(base);
+    expect(fixture.componentInstance.displayCurrencyHint()).toContain('Это основной кошелёк');
+    fixture.componentInstance.editingWallet.set(second);
+    expect(fixture.componentInstance.displayCurrencyHint()).not.toContain('основной');
+  });
+
   it('the card name is a link to the detail (?wallet=), the menu is a separate button', () => {
     const fixture = create();
     const card = cards(fixture)[0];
@@ -337,7 +362,7 @@ describe('WalletsComponent — UI v2', () => {
 
       expect(rows.length).toBe(2);
       expect(words(rows[0] as HTMLElement)).toContain('30.00 USD');
-      expect(words(rows[0] as HTMLElement)).toContain('Учёт с 2026-02-01');
+      expect(words(rows[0] as HTMLElement)).toContain('Учёт с 01.02.2026');
       expect(words(rows[1] as HTMLElement)).toContain('нет курса');
       expect(rows[0].querySelector('a')?.getAttribute('href')).toBe('/operations?create=stated-balance&walletId=w-2&accountId=acc-1');
       expect(rows[0].querySelector('.account__action')?.textContent).toContain('Архивировать');
@@ -349,7 +374,28 @@ describe('WalletsComponent — UI v2', () => {
       expect(fixture.componentInstance.pendingAccountAction()?.account.id).toBe('acc-1');
     });
 
-    it('closing the drawer removes ?wallet= from the URL', () => {
+    it('formats dates as ДД.ММ.ГГГГ, drops padding zeros of a reserve and names the display currency', () => {
+      const fixture = create({
+        funds: { ...funds, wallets: funds.wallets.map((wallet) => (wallet.walletId === 'w-2' ? { ...wallet, reserved: usd('0.00000') } : wallet)) },
+      });
+      const detail = openDetail(fixture, { ...second, balanceRatesAsOfDate: '2026-09-01' });
+      const content = words(detail);
+
+      expect(content).toContain('Резерв 0.00 USD');
+      expect(content).toContain('В USD по курсам на 01.09.2026');
+      expect(detail.querySelector('.detail__meta')?.textContent?.replace(/\s+/g, ' ')).toContain('валюта отображения');
+    });
+
+    it('shows the outcome of an account action inside the drawer, not under it (C1)', () => {
+      const fixture = create();
+      const detail = openDetail(fixture);
+      fixture.componentInstance.accountActionNotice.set('Счёт USD архивирован');
+      fixture.detectChanges();
+
+      expect(detail.querySelector('app-toast')?.textContent).toContain('Счёт USD архивирован');
+    });
+
+        it('closing the drawer removes ?wallet= from the URL', () => {
       const fixture = create();
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       openDetail(fixture);

@@ -37,7 +37,7 @@
         </p>
       } @else {
         <p class="metadata wallet-accounting-note">
-          Дата начала учёта кошелька «{{ wallet.name }}»: <strong>{{ formatDate(wallet.accountingStartDate) }}</strong>. Баланс до этой
+          Дата начала учёта кошелька «{{ wallet.name }}»: <strong>{{ formatDate(accountingStartDate() ?? wallet.accountingStartDate) }}</strong>. Баланс до этой
           даты считается равным 0 — операции и история баланса раньше начала учёта не ведутся.
         </p>
       }
@@ -232,7 +232,7 @@
               [from]="appliedRangeFrom()!"
               [to]="appliedRangeTo()!"
               [currencyCode]="currencyCode(viewCurrencyId())"
-              [accountingStartDate]="selectedAccount()?.accountingStartDate ?? wallet.accountingStartDate"
+              [accountingStartDate]="accountingStartDate() ?? wallet.accountingStartDate"
             />
           }
           @if (hasMore()) {

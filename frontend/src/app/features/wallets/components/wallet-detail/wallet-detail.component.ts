@@ -12,7 +12,9 @@ import { ReferenceDataApiService } from '../../../../data-access/reference-data/
 import { WalletFreeFunds } from '../../../../data-access/reporting/reporting-api.models';
 import { Account, Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { Money, compareAmounts, formatMoney, isPositiveAmount } from '@shared/money/money';
+import { Money, compareAmounts, formatMoney, isPositiveAmount, trimFractionZeros } from '@shared/money/money';
+import { formatDateText } from '@shared/ui/date-input/calendar-date';
+import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
@@ -54,7 +56,7 @@ const PAGE_LIMIT = 100;
 @Component({
   selector: 'app-wallet-detail',
   standalone: true,
-  imports: [RouterLink, BadgeComponent, ButtonComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent],
+  imports: [RouterLink, BadgeComponent, ButtonComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent, ToastComponent],
   templateUrl: './wallet-detail.component.html',
   styleUrl: './wallet-detail.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -74,6 +76,9 @@ export class WalletDetailComponent {
   readonly freeFundsStatus = input<'loading' | 'success' | 'no-primary' | 'error'>('loading');
   readonly currencies = input<Currency[]>([]);
   readonly walletTypes = input<ReferenceItem[]>([]);
+  /** The outcome of an account action (archived / deleted), shown here — the page toast is under the drawer (C1). */
+  readonly notice = input<string | null>(null);
+  readonly noticeDismissed = output<void>();
 
   readonly action = output<{ action: WalletMenuAction; wallet: Wallet }>();
   /** «Удалить»/«Архивировать» of one account (М16, К8); the page confirms and calls the API. */
@@ -225,7 +230,12 @@ export class WalletDetailComponent {
 
   /** Every amount carries its own currency: the wallet in the display currency, an account or an operation in theirs. */
   protected money(value: Money): string {
-    return formatMoney(value, value.currencyCode ?? this.codeOf(value.currencyId));
+    // Padding zeros of a converted sum ("0.00000") are dropped like elsewhere; the value itself is never rounded.
+    return formatMoney({ ...value, amount: trimFractionZeros(value.amount) }, value.currencyCode ?? this.codeOf(value.currencyId));
+  }
+
+  protected formatDate(isoDate: string | null | undefined): string {
+    return formatDateText(isoDate);
   }
 
   protected accountCode(account: Account): string {

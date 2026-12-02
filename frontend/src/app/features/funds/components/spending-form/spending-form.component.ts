@@ -87,6 +87,10 @@ export class SpendingFormComponent implements OnInit {
   private readonly manualRate = signal('');
   /** Explicit parts from the split preview; null — the server splits by itself. */
   private readonly parts = signal<OperationPartRequest[] | null>(null);
+  /** False while a rate in the split preview is invalid or a required rate is missing (UC-12, М7). */
+  readonly splitValid = signal(true);
+  /** The form tried to save: the preview shows a missing required rate as an error. */
+  readonly submitAttempted = signal(false);
 
   readonly maxDate = todayIsoDate();
   readonly selectedWallet = computed(() => this.wallets().find((wallet) => wallet.id === this.walletId()));
@@ -99,6 +103,9 @@ export class SpendingFormComponent implements OnInit {
     }
     return wallet.accounts.find((account) => account.currencyId === this.expenseCurrencyId())?.accountingStartDate ?? wallet.accountingStartDate;
   });
+
+  /** The wallet has an account of the expense currency (else the date bound is the wallet's: a new account gets it). */
+  readonly hasCurrencyAccount = computed(() => !!this.selectedWallet()?.accounts.some((account) => account.currencyId === this.expenseCurrencyId()));
 
   /** Expense in another currency than the fund's — converted, with an optional manual rate (М8). */
   readonly isOtherCurrency = computed(() => !!this.fundCurrencyId() && this.expenseCurrencyId() !== this.fundCurrencyId());
@@ -231,6 +238,10 @@ export class SpendingFormComponent implements OnInit {
     this.form.controls.currencyId.setValue(this.fundCurrencyId());
   }
 
+  onSplitValidChange(valid: boolean): void {
+    this.splitValid.set(valid);
+  }
+
   onPartsChange(parts: OperationPartRequest[] | null): void {
     this.parts.set(parts);
   }
@@ -239,7 +250,8 @@ export class SpendingFormComponent implements OnInit {
     if (this.isSubmitting()) {
       return;
     }
-    if (this.form.invalid) {
+    this.submitAttempted.set(true);
+    if (this.form.invalid || !this.splitValid()) {
       this.form.markAllAsTouched();
       return;
     }
@@ -354,7 +366,7 @@ export class SpendingFormComponent implements OnInit {
   dateError(): string | null {
     return fieldError(this.form.controls.spendingDate, {
       required: 'Укажите дату',
-      tooEarly: `Дата не может быть раньше ${formatDateText(this.minDate() ?? '')} — начала учёта счёта`,
+      tooEarly: `Дата не может быть раньше ${formatDateText(this.minDate() ?? '')} — ${this.hasCurrencyAccount() ? 'начала учёта счёта' : 'начала учёта кошелька'}`,
       tooLate: `Дата не может быть позже ${formatDateText(this.maxDate)}`,
     });
   }

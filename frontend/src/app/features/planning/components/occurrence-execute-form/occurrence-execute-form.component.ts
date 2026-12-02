@@ -4,7 +4,7 @@ import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Valida
 import { amountValidator, compareAmounts, formatAmount, isValidAmount, positiveAmountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { PlannedOccurrence, PlannedOccurrenceExecuteRequest } from '../../../../data-access/planning/planning-api.models';
-import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { formatDateText, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { PlanWalletOption, accountingStartIn, planAccountHint } from '../../planning.models';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { OperationPartRequest } from '../../../../data-access/operations/operations-api.models';
@@ -62,6 +62,10 @@ export class OccurrenceExecuteFormComponent implements OnInit {
   private readonly walletId = signal('');
   readonly amount = signal('');
   private readonly parts = signal<OperationPartRequest[] | null>(null);
+  /** False while a rate in the split preview is invalid or a required rate is missing (UC-12, М7). */
+  readonly splitValid = signal(true);
+  /** The form tried to save: the preview shows a missing required rate as an error. */
+  readonly submitAttempted = signal(false);
   readonly selectedWallet = computed(() => this.wallets().find((wallet) => wallet.id === this.walletId()));
   readonly planCurrencyId = computed(() => this.occurrence().plannedAmount.currencyId);
   readonly isExpense = computed(() => this.occurrence().direction === 'Expense');
@@ -70,6 +74,9 @@ export class OccurrenceExecuteFormComponent implements OnInit {
     const wallet = this.selectedWallet();
     return wallet ? accountingStartIn(wallet, this.planCurrencyId()) : null;
   });
+
+  /** The wallet has an account of the plan currency (else the date bound is the wallet's: a new account gets it). */
+  readonly hasCurrencyAccount = computed(() => !!this.selectedWallet()?.accounts?.some((account) => account.currencyId === this.planCurrencyId()));
 
   private readonly dateRange: ValidatorFn = (control): ValidationErrors | null => {
     const value = control.value as string;
@@ -135,7 +142,8 @@ export class OccurrenceExecuteFormComponent implements OnInit {
     if (this.isSubmitting()) {
       return;
     }
-    if (this.form.invalid) {
+    this.submitAttempted.set(true);
+    if (this.form.invalid || (this.isExpense() && !this.splitValid())) {
       this.form.markAllAsTouched();
       return;
     }
@@ -147,6 +155,10 @@ export class OccurrenceExecuteFormComponent implements OnInit {
       operationDate: value.operationDate,
       ...(parts ? { parts } : {}),
     });
+  }
+
+  onSplitValidChange(valid: boolean): void {
+    this.splitValid.set(valid);
   }
 
   onPartsChange(parts: OperationPartRequest[] | null): void {
@@ -179,8 +191,8 @@ export class OccurrenceExecuteFormComponent implements OnInit {
   dateError(): string | null {
     return fieldError(this.form.controls.operationDate, {
       required: 'Укажите дату',
-      tooEarly: `Дата не может быть раньше ${this.minDate()} — начала учёта счёта`,
-      tooLate: `Дата не может быть позже ${this.maxDate}`,
+      tooEarly: `Дата не может быть раньше ${formatDateText(this.minDate())} — ${this.hasCurrencyAccount() ? 'начала учёта счёта' : 'начала учёта кошелька'}`,
+      tooLate: `Дата не может быть позже ${formatDateText(this.maxDate)}`,
     });
   }
 }

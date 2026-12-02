@@ -4,13 +4,19 @@
 
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
+import { OperationPartRequest } from '../transfers/accounts-contract';
 
 export type FundStatus = 'Active' | 'Closed';
 
+/** A reserve of the fund on one account (ADR-0012 М3): kept in the account currency, converted when read. */
 export interface FundAllocation {
   walletId: string;
+  accountId: string;
+  /** In the account currency (question 9). */
   amount: Money;
-  /** The wallet's reserve-coverage deficit, limited by this allocation. */
+  /** In the fund currency at the current rate; null — no rate. */
+  convertedAmount: Money | null;
+  /** The account's reserve-coverage deficit, limited by this allocation, in the account currency. */
   deficit: Money;
 }
 
@@ -21,7 +27,14 @@ export interface FundAllocation {
 export interface FundSpending {
   operationId: string;
   walletId: string;
+  /** The account of the operation currency. */
+  accountId: string;
+  /** In the operation currency (may differ from the fund currency, ADR-0012 М8). */
   amount: Money;
+  /** Units of the fund currency for 1 unit of the operation currency; null — the current rate is used. */
+  manualRate: string | null;
+  /** In the fund currency (by the manual rate, else the current one); null — no rate and no manual rate. */
+  convertedAmount: Money | null;
   spendingDate: string;
   isCounted: boolean;
 }
@@ -35,9 +48,9 @@ export interface Fund {
   creditorName?: string | null;
   /** Optional start date (for a former debt — the date it arose). */
   startDate?: string | null;
-  /** Sum of the allocations. */
+  /** Sum of the allocations in the fund currency (their convertedAmount). */
   reserved: Money;
-  /** Sum of the counted expenses against the goal. */
+  /** Sum of the counted expenses against the goal in the fund currency (their convertedAmount). */
   spent: Money;
   /** (spent + reserved) / targetAmount, capped at 1, as an unrounded decimal string. */
   progress: string;
@@ -59,6 +72,10 @@ export interface Fund {
   spendings: FundSpending[];
   /** Non-zero allocations in creation order. */
   allocations: FundAllocation[];
+  /** The earliest date of the current rates applied to convert into the fund currency; null — nothing was converted. */
+  ratesAsOfDate: string | null;
+  /** Currencies of allocations and spendings without a rate to the fund currency — left out of the totals. */
+  missingRateCurrencyIds: string[];
   createdAt: string;
   updatedAt: string;
   closedAt?: string | null;
@@ -76,27 +93,54 @@ export interface FundWriteRequest {
   linkedLoanId?: string | null;
 }
 
+/** A reserve/release on an account of any currency (ADR-0012 М3); `walletId` alone is the deprecated single-account form. */
 export interface FundAllocationRequest {
-  walletId: string;
-  /** > 0, in the fund currency. */
+  accountId?: string | null;
+  /** @deprecated Only for a wallet with one account; use `accountId`. */
+  walletId?: string | null;
+  /** > 0, in the account currency. */
   amount: string;
 }
 
 /** An expense against the fund's goal: a regular expense operation is created and linked in the same transaction. */
 export interface FundSpendingRequest {
-  /** A wallet in the fund currency. */
+  /** Any wallet (ADR-0012 М8). */
   walletId: string;
   /** An active operation type with the Expense behavior. */
   operationTypeId: string;
-  /** > 0 and not more than the fund's `remaining`. */
+  /** > 0, in `currencyId`; converted — not more than the fund's `remaining`. */
   amount: string;
   spendingDate: string;
+  /** The expense currency; null/absent — the fund currency. A missing account of it is created (К1). */
+  currencyId?: string | null;
+  /** Units of the fund currency for 1 unit of the expense currency (> 0); null/absent — the current rate. */
+  manualRate?: string | null;
+  /** Explicit parts taken from other accounts, as in OperationCreateRequest; null/absent — the server splits. */
+  parts?: OperationPartRequest[] | null;
 }
 
-/** Per-wallet reservation overview: free = balance − reserved (may be negative); deficit = reserved − balance, if > 0. */
+/** Reserves on one account, in the account currency: free = balance − reserved — the limit of a new reserve (К2). */
+export interface AccountReservation {
+  accountId: string;
+  currencyId: string;
+  isArchived: boolean;
+  balance: Money;
+  reserved: Money;
+  free: Money;
+  deficit: Money;
+}
+
+/**
+ * Per-wallet reservation overview in the wallet's display currency at the current rate (accounts without a rate are
+ * left out, `excludedAccountIds`): free = balance − reserved (may be negative); deficit = reserved − balance, if > 0.
+ */
 export interface WalletReservation {
   walletId: string;
+  /** The wallet's display currency (of balance/reserved/free/deficit). */
   currencyId: string;
+  accounts: AccountReservation[];
+  ratesAsOfDate: string | null;
+  excludedAccountIds: string[];
   balance: Money;
   reserved: Money;
   free: Money;

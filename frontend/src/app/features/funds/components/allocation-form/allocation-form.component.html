@@ -1,25 +1,25 @@
 <form class="entity-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
   <p class="metadata entity-form__intro">
     @if (mode() === 'reserve') {
-      Баланс кошелька не изменится: часть его денег будет отмечена как отложенная в фонд.
+      Баланс счёта не изменится: часть его денег будет отмечена как отложенная в фонд. Счёт может быть в любой валюте.
     } @else {
-      Резерв вернётся в свободные средства кошелька. Баланс кошелька не изменится.
+      Резерв вернётся в свободные средства счёта. Баланс счёта не изменится.
     }
   </p>
 
-  <app-field label="Кошелёк" [required]="true" [error]="walletError()" [hint]="availableHint()">
-    <app-select formControlName="walletId" placeholder="— выберите кошелёк —" [emptyText]="emptyText()">
-      @for (wallet of wallets(); track wallet.id) {
-        <app-select-option [value]="wallet.id" [label]="wallet.name" />
+  <app-field label="Счёт" [required]="true" [error]="accountError()" [hint]="availableHint()">
+    <app-select formControlName="accountId" placeholder="— выберите счёт —" [emptyText]="emptyText()">
+      @for (account of accounts(); track account.id) {
+        <app-select-option [value]="account.id" [label]="account.label" />
       }
     </app-select>
   </app-field>
 
-  <app-field label="Сумма" [required]="true" [error]="amountError()">
+  <app-field label="Сумма" [required]="true" [error]="amountError()" [hint]="conversionText()">
     <div class="input-suffix">
       <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
-      @if (currencyCode()) {
-        <span class="input-suffix__code">{{ currencyCode() }}</span>
+      @if (amountCurrencyCode()) {
+        <span class="input-suffix__code">{{ amountCurrencyCode() }}</span>
       }
     </div>
   </app-field>
@@ -27,7 +27,7 @@
   @if (canFillAvailable()) {
     <div>
       <app-button variant="ghost" [disabled]="isSubmitting()" (click)="fillAvailable()">
-        {{ mode() === 'reserve' ? 'Всё свободное' : 'Весь резерв кошелька' }}
+        {{ mode() === 'reserve' ? 'Всё свободное' : 'Весь резерв счёта' }}
       </app-button>
     </div>
   }

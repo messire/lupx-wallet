@@ -46,21 +46,47 @@ export function fundSaveErrorMessage(error: unknown, request: FundWriteRequest):
 
 /**
  * An expense against the fund stops being counted (FundSpending.isCounted = false) when its operation was
- * soft-deleted, is no longer an expense or is no longer in the fund currency — the contract does not say which,
- * so the label stays neutral and the reasons are given in a hint (SPENDING_NOT_COUNTED_HINT).
+ * soft-deleted or is no longer an expense — the contract does not say which, so the label stays neutral and the
+ * reasons are given in a hint (SPENDING_NOT_COUNTED_HINT). Since stage 2 the operation currency may differ from the
+ * fund currency (ADR-0012 М8), so a currency change no longer uncounts it.
  */
 export function spendingStateLabel(spending: FundSpending): string {
   return spending.isCounted ? 'Учтён' : 'Не учитывается';
 }
 
-export const SPENDING_NOT_COUNTED_HINT =
-  'Не учитывается: операция удалена, больше не расход или перенесена на кошелёк другой валюты';
+export const SPENDING_NOT_COUNTED_HINT = 'Не учитывается: операция удалена или больше не расход';
 
-/** A wallet an expense against the fund can be paid from: the fund currency, not archived. */
+/** An account of a wallet an expense against the fund can be taken from (not archived). */
+export interface SpendingAccountOption {
+  id: string;
+  currencyId: string;
+  accountingStartDate: string;
+  isArchived: boolean;
+}
+
+/** A wallet an expense against the fund can be paid from: any currency (ADR-0012 М8), not archived. */
 export interface SpendingWalletOption {
   id: string;
   name: string;
+  /** For an account created by the expense (К1, К4: it gets the wallet's date). */
   accountingStartDate: string;
-  /** The fund's reserve on this wallet («0» when there is none). */
+  accounts: SpendingAccountOption[];
+  /** The fund's reserve on this wallet in the fund currency («0» when there is none). */
   reserved?: string;
+}
+
+/**
+ * «В кошельке нет счёта USD — он будет создан» for an expense currency the wallet has no account of (К1). К10 (variant A
+ * for now, docs/PROGRESS.md): an archived account of that currency takes the expense and stays archived — kept here so
+ * another answer changes only this function.
+ */
+export function missingAccountHint(wallet: SpendingWalletOption | undefined, currencyId: string, currencyCode: string): string | null {
+  if (!wallet || !currencyId) {
+    return null;
+  }
+  const account = wallet.accounts.find((candidate) => candidate.currencyId === currencyId);
+  if (!account) {
+    return `В кошельке нет счёта ${currencyCode} — он будет создан`;
+  }
+  return account.isArchived ? `Счёт ${currencyCode} этого кошелька в архиве — расход запишется на него, счёт останется в архиве` : null;
 }

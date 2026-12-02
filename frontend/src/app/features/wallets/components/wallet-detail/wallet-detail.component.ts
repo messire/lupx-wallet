@@ -104,7 +104,8 @@ export class WalletDetailComponent {
 
   /** Newest first when the window is complete; a partial page keeps the server order (no false "latest"). */
   readonly visibleHistory = computed(() => this.newestFirst(this.history()));
-  readonly visibleOperations = computed(() => this.newestFirst(this.operations()));
+  /** GET /operations is already newest first, so the first page holds the latest rows even when partial. */
+  readonly visibleOperations = computed(() => (this.operations().data ?? []).slice(0, VISIBLE_ROWS));
 
   readonly hasDeficit = computed(() => {
     const funds = this.freeFunds();

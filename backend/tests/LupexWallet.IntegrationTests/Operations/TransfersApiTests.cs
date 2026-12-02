@@ -426,6 +426,29 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         after.Single(t => t.Id == kept.Id).IsDeleted.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task ListTransfers_IsSortedNewestFirstAcrossPages()
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(sourceBalance: 500m, targetBalance: 100m);
+        var older = await CreateTransferAsync(source.Id, target.Id, 10m, Today.AddDays(-3));
+        var newest = await CreateTransferAsync(source.Id, target.Id, 20m, Today.AddDays(-1));
+        var middle = await CreateTransferAsync(source.Id, target.Id, 30m, Today.AddDays(-2));
+
+        var collected = new List<TransferResponse>();
+        string? cursor = null;
+        do
+        {
+            var url = $"/api/v1/transfers?walletId={source.Id}&limit=1" + (cursor is null ? "" : $"&cursor={Uri.EscapeDataString(cursor)}");
+            var page = (await (await Client.GetAsync(url)).Content.ReadFromJsonAsync<TransferPageResponse>())!;
+            collected.AddRange(page.Data);
+            cursor = page.Pagination.HasMore ? page.Pagination.NextCursor : null;
+        }
+        while (cursor is not null);
+
+        collected.Select(t => t.Id).Should().Equal([newest.Id, middle.Id, older.Id], "newest first, no gaps or duplicates between pages");
+    }
+
     private async Task<IReadOnlyList<TransferResponse>> ListTransfersAsync()
     {
         var response = await Client.GetAsync("/api/v1/transfers?limit=100");

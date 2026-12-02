@@ -6,7 +6,7 @@ import { environment } from '../../../../../environments/environment';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { Transfer } from '../../../../data-access/transfers/transfers-api.models';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
-import { TransferFormComponent } from '../../components/transfer-form/transfer-form.component';
+import { TransferFormComponent } from '@shared/transfers/transfer-form/transfer-form.component';
 import { TransfersComponent } from './transfers-page.component';
 
 const walletUsd1: Wallet = {

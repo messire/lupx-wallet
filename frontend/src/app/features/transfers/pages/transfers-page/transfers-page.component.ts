@@ -13,7 +13,7 @@ import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { CreateTransferRequest, Transfer } from '../../../../data-access/transfers/transfers-api.models';
 import { TransfersApiService } from '../../../../data-access/transfers/transfers-api.service';
-import { TransferFormComponent, TransferWalletOption } from '../../components/transfer-form/transfer-form.component';
+import { TransferFormComponent, TransferWalletOption } from '@shared/transfers/transfer-form/transfer-form.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CardComponent } from '@shared/ui/card/card.component';

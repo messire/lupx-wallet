@@ -36,6 +36,25 @@ describe('TransferFormComponent', () => {
     ]);
   });
 
+  it('selects the preset source and target together (a card dropped onto another on the wallets page)', () => {
+    fixture.componentRef.setInput('presetSourceWalletId', 'wallet-1');
+    fixture.componentRef.setInput('presetTargetWalletId', 'wallet-2');
+    fixture.detectChanges();
+
+    expect(component.form.getRawValue().sourceWalletId).toBe('wallet-1');
+    expect(component.form.getRawValue().targetWalletId).toBe('wallet-2');
+    expect(component.form.dirty).toBe(false);
+  });
+
+  it('ignores a preset target of another currency', () => {
+    fixture.componentRef.setInput('presetSourceWalletId', 'wallet-1');
+    fixture.componentRef.setInput('presetTargetWalletId', 'wallet-3');
+    fixture.detectChanges();
+
+    expect(component.form.getRawValue().sourceWalletId).toBe('wallet-1');
+    expect(component.form.getRawValue().targetWalletId).toBe('');
+  });
+
   it('resets an incompatible target when the source wallet changes', () => {
     component.form.controls.sourceWalletId.setValue('wallet-1');
     component.form.controls.targetWalletId.setValue('wallet-2');

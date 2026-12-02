@@ -37,12 +37,43 @@ export function paymentStateLabel(payment: Payment): string {
   return payment.isCounted ? 'Учтён' : 'Не учитывается';
 }
 
-/** A wallet that can pay a loan: same currency, not archived. */
+/** A wallet that can pay a loan: any currency, not archived (К9: the expense is in the loan currency). */
 export interface PaymentWalletOption {
   id: string;
   name: string;
+  /** The wallet's display currency. */
+  currencyId: string;
+  /** The date an account created by the payment gets (К1, К4). */
+  accountingStartDate: string;
+  /** The wallet's accounts; absent — read as one account of `currencyId` starting at `accountingStartDate`. */
+  accounts?: PaymentAccountOption[];
+}
+
+export interface PaymentAccountOption {
+  id: string;
   currencyId: string;
   accountingStartDate: string;
+  isArchived: boolean;
+}
+
+/** The earliest payment date on the wallet in `currencyId`: its account of that currency, else the wallet's date (a new account). */
+export function paymentAccountingStart(wallet: PaymentWalletOption, currencyId: string): string {
+  return wallet.accounts?.find((account) => account.currencyId === currencyId)?.accountingStartDate ?? wallet.accountingStartDate;
+}
+
+/**
+ * «В кошельке нет счёта USD — он будет создан» (К1, К9). К10 (variant A for now, docs/PROGRESS.md): an archived account of
+ * the currency takes the expense and stays archived — kept here so another answer changes only this.
+ */
+export function paymentAccountHint(wallet: PaymentWalletOption | undefined, currencyId: string, currencyCode: string): string | null {
+  if (!wallet || !wallet.accounts) {
+    return null;
+  }
+  const account = wallet.accounts.find((candidate) => candidate.currencyId === currencyId);
+  if (!account) {
+    return `В кошельке нет счёта ${currencyCode} — он будет создан при платеже`;
+  }
+  return account.isArchived ? `Счёт ${currencyCode} этого кошелька в архиве — платёж запишется на него, счёт останется в архиве` : null;
 }
 
 /** Values of the loan create-edit form; `amount` is amountToRepay. */

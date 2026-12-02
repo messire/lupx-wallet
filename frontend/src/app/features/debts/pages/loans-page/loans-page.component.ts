@@ -1,3 +1,4 @@
+import { walletAccounts } from '../../../../data-access/transfers/accounts-contract';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
@@ -152,9 +153,21 @@ export class LoansComponent implements OnInit {
     if (!loan) {
       return [];
     }
+    // Any not archived wallet (К9): the expense is in the loan currency on the wallet's account of it.
     return this.wallets()
-      .filter((wallet) => !wallet.isArchived && wallet.currencyId === loan.currencyId)
-      .map((wallet) => ({ id: wallet.id, name: wallet.name, currencyId: wallet.currencyId, accountingStartDate: wallet.accountingStartDate }));
+      .filter((wallet) => !wallet.isArchived)
+      .map((wallet) => ({
+        id: wallet.id,
+        name: wallet.name,
+        currencyId: wallet.currencyId,
+        accountingStartDate: wallet.accountingStartDate,
+        accounts: walletAccounts(wallet).map((account) => ({
+          id: account.id,
+          currencyId: account.currencyId,
+          accountingStartDate: account.accountingStartDate,
+          isArchived: account.isArchived,
+        })),
+      }));
   });
 
   /** The next payment's outstanding amount, capped by the remaining amount — the prefilled payment amount. */

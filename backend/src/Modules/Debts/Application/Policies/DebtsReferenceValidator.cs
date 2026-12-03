@@ -4,7 +4,7 @@ using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Debts.Application;
 
-/// <summary>Reference checks for creating/changing a debt or a loan (ADR-0002 §4: a deactivated item is not used in new references).</summary>
+/// <summary>Reference checks for creating/changing a loan (ADR-0002 §4: a deactivated item is not used in new references).</summary>
 public sealed class DebtsReferenceValidator(ICreditorRepository creditors, ICurrencyLookup currencyLookup)
 {
     /// <summary>The creditor must exist; it must be active unless it is the unchanged current one.</summary>

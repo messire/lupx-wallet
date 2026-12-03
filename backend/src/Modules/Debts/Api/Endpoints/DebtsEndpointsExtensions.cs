@@ -1,6 +1,8 @@
 using System.Globalization;
 using LupexWallet.Debts.Application;
 using LupexWallet.Debts.Domain;
+using LupexWallet.Operations.Application;
+using LupexWallet.SharedKernel;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -9,13 +11,12 @@ using Microsoft.AspNetCore.Routing;
 
 namespace LupexWallet.Debts.Api;
 
-/// <summary>HTTP endpoints of the Debts module (docs/api/openapi.yaml, tags Creditors, Debts, Loans).</summary>
+/// <summary>HTTP endpoints of the Debts module (docs/api/openapi.yaml, tags Creditors, Loans).</summary>
 public static class DebtsEndpointsExtensions
 {
     public static IEndpointRouteBuilder MapDebtsEndpoints(this IEndpointRouteBuilder app)
     {
         MapCreditors(app);
-        MapDebts(app);
         MapLoans(app);
         return app;
     }
@@ -51,69 +52,6 @@ public static class DebtsEndpointsExtensions
             await sender.Send(new DeleteCreditorCommand(id), ct);
             return Results.NoContent();
         }, $"/api/v1/creditors/{id}")).WithName("deleteCreditor");
-    }
-
-    private static void MapDebts(IEndpointRouteBuilder app)
-    {
-        var group = app.MapGroup("/debts").WithTags("Debts");
-
-        group.MapGet("/", async (
-            ISender sender, CancellationToken ct,
-            [FromQuery] Guid? creditorId = null, [FromQuery] string? cursor = null, [FromQuery] int limit = 20) =>
-        {
-            var page = await sender.Send(new ListDebtsQuery(creditorId, cursor, limit), ct);
-            return Results.Ok(new DebtPageResponse(page.Data.Select(ToResponse).ToList(), new CursorPageMeta(page.NextCursor, page.HasMore)));
-        }).WithName("listDebts");
-
-        group.MapGet("/summary", async (ISender sender, CancellationToken ct) =>
-            Results.Ok(ToResponse(await sender.Send(new GetDebtSummaryQuery(), ct)))).WithName("getDebtSummary");
-
-        group.MapPost("/", ([FromBody] DebtCreateRequest request, ISender sender, CancellationToken ct) => Execute(async () =>
-        {
-            if (request is not { CreditorId: { } creditorId, CurrencyId: { } currencyId, OriginalAmount: { } amount, StartDate: { } startDate })
-            {
-                return MissingFields("creditorId, name, currencyId, originalAmount, startDate");
-            }
-
-            var dto = await sender.Send(new CreateDebtCommand(creditorId, request.Name ?? string.Empty, currencyId, amount, startDate), ct);
-            return Results.Created($"/api/v1/debts/{dto.Id}", ToResponse(dto));
-        })).WithName("createDebt");
-
-        group.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
-            await sender.Send(new GetDebtQuery(id), ct) is { } dto ? Results.Ok(ToResponse(dto)) : Results.NotFound())
-            .WithName("getDebt");
-
-        group.MapPatch("/{id:guid}", (Guid id, [FromBody] DebtUpdateRequest request, ISender sender, CancellationToken ct) => Execute(async () =>
-        {
-            if (request is not { CreditorId: { } creditorId, OriginalAmount: { } amount, StartDate: { } startDate })
-            {
-                return MissingFields("creditorId, name, originalAmount, startDate");
-            }
-
-            var dto = await sender.Send(new UpdateDebtCommand(id, creditorId, request.Name ?? string.Empty, amount, startDate), ct);
-            return Results.Ok(ToResponse(dto));
-        }, $"/api/v1/debts/{id}")).WithName("updateDebt");
-
-        group.MapPost("/{id:guid}/cancel", (Guid id, ISender sender, CancellationToken ct) => Execute(async () =>
-            Results.Ok(ToResponse(await sender.Send(new CancelDebtCommand(id), ct))), $"/api/v1/debts/{id}"))
-            .WithName("cancelDebt");
-
-        group.MapDelete("/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => Execute(async () =>
-        {
-            await sender.Send(new DeleteDebtCommand(id), ct);
-            return Results.NoContent();
-        }, $"/api/v1/debts/{id}")).WithName("deleteDebt");
-
-        group.MapPost("/{id:guid}/repayments", (Guid id, [FromBody] PaymentCreateRequest request, ISender sender, CancellationToken ct) => Execute(async () =>
-        {
-            if (request is not { WalletId: { } walletId, OperationTypeId: { } typeId, Amount: { } amount, PaymentDate: { } date })
-            {
-                return MissingFields("walletId, operationTypeId, amount, paymentDate");
-            }
-
-            var dto = await sender.Send(new RecordDebtRepaymentCommand(id, walletId, typeId, amount, date), ct);
-            return Results.Created($"/api/v1/debts/{id}", ToResponse(dto));
-        }, $"/api/v1/debts/{id}")).WithName("recordDebtRepayment");
     }
 
     private static void MapLoans(IEndpointRouteBuilder app)
@@ -192,7 +130,17 @@ public static class DebtsEndpointsExtensions
                 return MissingFields("walletId, operationTypeId, amount, paymentDate");
             }
 
-            var dto = await sender.Send(new RecordLoanPaymentCommand(id, walletId, typeId, amount, date), ct);
+            if (request.Parts is { } parts && parts.Any(p => p is not { AccountId: not null, Amount: not null, CoveredAmount: not null }))
+            {
+                return MissingFields("parts[].accountId, parts[].amount, parts[].coveredAmount");
+            }
+
+            var dto = await sender.Send(
+                new RecordLoanPaymentCommand(id, walletId, typeId, amount, date)
+                {
+                    Parts = request.Parts?.Select(p => new OperationPartInput(new AccountId(p.AccountId!.Value), p.Amount!.Value, p.CoveredAmount!.Value)).ToList(),
+                },
+                ct);
             return Results.Created($"/api/v1/loans/{id}", ToResponse(dto));
         }, $"/api/v1/loans/{id}")).WithName("recordLoanPayment");
     }
@@ -227,18 +175,6 @@ public static class DebtsEndpointsExtensions
     private static PaymentResponse ToResponse(PaymentDto dto, Guid currencyId) => new(
         dto.Id, dto.OperationId, dto.WalletId, Money(dto.Amount, currencyId), dto.PaymentDate,
         dto.IsCounted, dto.IsOperationDeleted, dto.CreatedAt);
-
-    private static DebtResponse ToResponse(DebtDto dto) => new(
-        dto.Id, dto.CreditorId, dto.Name, dto.CurrencyId,
-        Money(dto.OriginalAmount, dto.CurrencyId), Money(dto.RepaidAmount, dto.CurrencyId), Money(dto.RemainingAmount, dto.CurrencyId),
-        dto.StartDate, dto.Status, dto.CancelledAt, dto.CreatedAt, dto.UpdatedAt,
-        dto.Repayments.Select(x => ToResponse(x, dto.CurrencyId)).ToList());
-
-    private static DebtSummaryResponse ToResponse(DebtSummaryDto dto) => new(
-        dto.Currencies.Select(c => new DebtCurrencySummaryResponse(
-            c.CurrencyId, Money(c.TotalRemainingAmount, c.CurrencyId), c.DebtCount,
-            c.Creditors.Select(x => new DebtCreditorSummaryResponse(x.CreditorId, x.CreditorName, Money(x.RemainingAmount, c.CurrencyId), x.DebtCount)).ToList()))
-        .ToList());
 
     private static LoanScheduleItemResponse ToResponse(LoanScheduleItemDto dto, Guid currencyId) => new(
         dto.DueDate, Money(dto.Amount, currencyId), Money(dto.PaidAmount, currencyId), Money(dto.OutstandingAmount, currencyId), dto.Status);

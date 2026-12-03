@@ -9,6 +9,7 @@ using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using NSubstitute;
 using Xunit;
+using static LupexWallet.UnitTests.Reporting.ReportingWalletBuilder;
 
 namespace LupexWallet.UnitTests.Reporting;
 
@@ -36,20 +37,21 @@ public sealed class PlanningReportsTests
 
     public PlanningReportsTests()
     {
-        _wallets.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new List<WalletTotalInfo>
-        {
-            new(Main, Eur, 1000m, IncludeInTotal: true, IsPrimary: true),
-            new(UsdWallet, Usd, 100m, IncludeInTotal: true, IsPrimary: false),
-            new(Hidden, Eur, 500m, IncludeInTotal: false, IsPrimary: false),
-        });
+        SetupWallets(
+            SingleAccountWallet(Main, Eur, 1000m, includeInTotal: true, isPrimary: true),
+            SingleAccountWallet(UsdWallet, Usd, 100m, includeInTotal: true, isPrimary: false),
+            SingleAccountWallet(Hidden, Eur, 500m, includeInTotal: false, isPrimary: false));
         _rates.GetLatestRateWithDateAsync(Usd, Eur, Arg.Any<CancellationToken>())
             .Returns(((decimal Rate, DateOnly RatesAsOfDate)?)(0.5m, RateDate));
         _currencies.GetAsync(Xyz, Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(Xyz, "XYZ"));
         _planned.ListExpectedAsync(Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns([]);
         _debts.ListUnpaidScheduleItemsAsync(Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns([]);
         _debts.ListOpenObligationsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        _reservations.GetReservedByWalletAsync(Arg.Any<CancellationToken>()).Returns([]);
+        _reservations.GetReservedByAccountAsync(Arg.Any<CancellationToken>()).Returns([]);
     }
+
+    private void SetupWallets(params WalletAccountsTotalInfo[] wallets) =>
+        _wallets.GetAllWithAccountsAsync(Arg.Any<CancellationToken>()).Returns(wallets);
 
     private static ExpectedPlannedOccurrence Planned(DateOnly date, decimal signedAmount, CurrencyId? currency = null, WalletId? wallet = null) =>
         new(PlannedTransactionId.New(), date, date, OperationTypeId.New(), currency ?? Eur, wallet, signedAmount, IsOverdue: date < Today);
@@ -162,10 +164,10 @@ public sealed class PlanningReportsTests
     [Fact]
     public async Task FreeFunds_PerWalletAndSummary_WithDeficit()
     {
-        _reservations.GetReservedByWalletAsync(Arg.Any<CancellationToken>()).Returns(
+        _reservations.GetReservedByAccountAsync(Arg.Any<CancellationToken>()).Returns(
         [
-            new WalletReservation(Main, Eur, 1200m),
-            new WalletReservation(UsdWallet, Usd, 40m),
+            new AccountReservation(Main, AccountId.OfMigratedWallet(Main), Eur, 1200m),
+            new AccountReservation(UsdWallet, AccountId.OfMigratedWallet(UsdWallet), Usd, 40m),
         ]);
 
         var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
@@ -180,6 +182,167 @@ public sealed class PlanningReportsTests
         result.FreeAmount.Should().Be(1050m - 1220m);
         result.DeficitAmount.Should().Be(200m);
         result.Wallets.Should().HaveCount(3, "all wallets are listed, the summary covers only the included ones");
+    }
+
+    [Fact]
+    public async Task FreeFunds_MigratedWallet_HasOneAccountRowAndDeprecatedCurrencyEqualsDisplay()
+    {
+        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
+            .Handle(new GetFreeFundsQuery(), CancellationToken.None);
+
+        var usd = result!.Wallets.Single(w => w.WalletId == UsdWallet.Value);
+        usd.CurrencyId.Should().Be(Usd.Value).And.Be(usd.DisplayCurrencyId);
+        usd.Balance.Should().Be(100m, "a single-account wallet keeps its pre-stage-2 amounts in its own currency");
+        usd.Accounts.Should().ContainSingle().Which.Should().Be(
+            new AccountFreeFundsDto(UsdWallet.Value, Usd.Value, false, 100m, 0m, 100m, 0m));
+        usd.ExcludedAccountIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task FreeFunds_PerAccount_WalletInDisplayCurrency_SurplusDoesNotCoverAnotherAccountsDeficit()
+    {
+        // Main: EUR 100 with a 300 EUR reserve, USD 1000 (archived, К8: still counted) with a 100 USD reserve.
+        var eurAccount = Account(Eur, 100m);
+        var usdAccount = Account(Usd, 1000m, archived: true);
+        SetupWallets(Wallet(Main, Eur, includeInTotal: true, isPrimary: true, eurAccount, usdAccount));
+        _reservations.GetReservedByAccountAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new AccountReservation(Main, eurAccount.AccountId, Eur, 300m),
+            new AccountReservation(Main, usdAccount.AccountId, Usd, 100m),
+        ]);
+
+        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
+            .Handle(new GetFreeFundsQuery(), CancellationToken.None);
+
+        var main = result!.Wallets.Single();
+        main.Accounts.Should().Equal(
+            new AccountFreeFundsDto(eurAccount.AccountId.Value, Eur.Value, false, 100m, 300m, -200m, 200m),
+            new AccountFreeFundsDto(usdAccount.AccountId.Value, Usd.Value, true, 1000m, 100m, 900m, 0m));
+        main.DisplayCurrencyId.Should().Be(Eur.Value);
+        main.Balance.Should().Be(100m + 500m);
+        main.Reserved.Should().Be(300m + 50m);
+        main.Free.Should().Be(600m - 350m);
+        main.Deficit.Should().Be(200m, "reserves are per account: the USD surplus does not cover the EUR shortage");
+        result.DeficitAmount.Should().Be(200m);
+        result.FreeAmount.Should().Be(250m);
+    }
+
+    [Fact]
+    public async Task FreeFunds_WalletDisplayCurrencyDiffersFromPrimary_WalletRowUsesItsOwnDisplayCurrency()
+    {
+        SetupWallets(
+            SingleAccountWallet(Main, Eur, 10m, includeInTotal: true, isPrimary: true),
+            Wallet(UsdWallet, Usd, includeInTotal: true, isPrimary: false, Account(Eur, 10m), Account(Usd, 5m)));
+        _rates.GetLatestRateWithDateAsync(Eur, Usd, Arg.Any<CancellationToken>())
+            .Returns(((decimal Rate, DateOnly RatesAsOfDate)?)(2m, RateDate));
+
+        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
+            .Handle(new GetFreeFundsQuery(), CancellationToken.None);
+
+        var wallet = result!.Wallets.Single(w => w.WalletId == UsdWallet.Value);
+        wallet.DisplayCurrencyId.Should().Be(Usd.Value);
+        wallet.Balance.Should().Be(10m * 2m + 5m);
+        result.ActualAmount.Should().Be(10m + 10m + 5m * 0.5m, "the summary is in the primary currency");
+        result.Rates.Should().ContainSingle(r => r.FromCurrencyId == Usd.Value && r.ToCurrencyId == Eur.Value,
+            "only the rates the summary applied are reported");
+    }
+
+    [Fact]
+    public async Task FreeFunds_AccountWithoutRate_ExcludedFromWalletSumsAndSummaryWithReason()
+    {
+        var xyz = Account(Xyz, 7m);
+        SetupWallets(Wallet(Main, Eur, includeInTotal: true, isPrimary: true, Account(Eur, 100m), xyz));
+
+        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
+            .Handle(new GetFreeFundsQuery(), CancellationToken.None);
+
+        var main = result!.Wallets.Single();
+        main.Balance.Should().Be(100m);
+        main.Accounts.Should().HaveCount(2, "the account is still listed in its own currency");
+        main.ExcludedAccountIds.Should().Equal(xyz.AccountId.Value);
+        result.ActualAmount.Should().Be(100m);
+        result.ExcludedAccounts.Should().ContainSingle().Which.Should().Be(
+            new ExcludedAccountDto(Main.Value, xyz.AccountId.Value, Xyz.Value, "Курс валюты XYZ недоступен."));
+        result.ExcludedWallets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task FreeFunds_WalletWhoseOnlyAccountHasNoRate_IsAlsoInExcludedWallets()
+    {
+        SetupWallets(
+            SingleAccountWallet(Main, Eur, 100m, includeInTotal: true, isPrimary: true),
+            SingleAccountWallet(UsdWallet, Xyz, 7m, includeInTotal: true, isPrimary: false));
+
+        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
+            .Handle(new GetFreeFundsQuery(), CancellationToken.None);
+
+        result!.ExcludedWallets.Should().ContainSingle(w => w.WalletId == UsdWallet.Value && w.Reason == "Курс валюты XYZ недоступен.");
+        result.Wallets.Single(w => w.WalletId == UsdWallet.Value).Balance.Should().Be(7m, "in its own display currency no rate is needed");
+    }
+
+    // ---- GetCashFlowForecastQuery over accounts (ADR-0012) ----
+
+    [Fact]
+    public async Task Forecast_StartIsSumOfAccountsIncludingArchived()
+    {
+        SetupWallets(Wallet(Main, Eur, includeInTotal: true, isPrimary: true,
+            Account(Eur, 100m), Account(Usd, 100m, archived: true)));
+
+        var result = await ForecastHandler().Handle(new GetCashFlowForecastQuery(3), CancellationToken.None);
+
+        result!.StartBalance.Should().Be(100m + 50m);
+        result.ExcludedWallets.Should().BeEmpty();
+        result.MissingRates.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Forecast_AccountWithoutRateInCountedWallet_IsReportedInMissingRates_PlannedOfWalletStays()
+    {
+        SetupWallets(Wallet(Main, Eur, includeInTotal: true, isPrimary: true, Account(Eur, 100m), Account(Xyz, 5m)));
+        _planned.ListExpectedAsync(Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(
+            [Planned(Today.AddDays(2), -10m, wallet: Main)]);
+
+        var result = await ForecastHandler().Handle(new GetCashFlowForecastQuery(3), CancellationToken.None);
+
+        result!.StartBalance.Should().Be(100m);
+        result.ExcludedWallets.Should().BeEmpty();
+        result.MissingRates.Should().ContainSingle(m => m.CurrencyId == Xyz.Value && m.ItemCount == 1);
+        result.EndBalance.Should().Be(90m);
+    }
+
+    [Fact]
+    public async Task Forecast_WalletWithoutAnyRatedAccount_IsExcludedAndItsPlannedSkipped()
+    {
+        SetupWallets(
+            SingleAccountWallet(Main, Eur, 100m, includeInTotal: true, isPrimary: true),
+            SingleAccountWallet(UsdWallet, Xyz, 5m, includeInTotal: true, isPrimary: false));
+        _planned.ListExpectedAsync(Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(
+            [Planned(Today.AddDays(2), -10m, wallet: UsdWallet)]);
+
+        var result = await ForecastHandler().Handle(new GetCashFlowForecastQuery(3), CancellationToken.None);
+
+        result!.ExcludedWallets.Should().ContainSingle(w => w.WalletId == UsdWallet.Value && w.Reason == "Курс валюты XYZ недоступен.");
+        result.MissingRates.Should().BeEmpty("a fully excluded wallet is reported once, as before stage 2");
+        result.EndBalance.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task Reports_CalculationCurrencyIsDisplayCurrencyOfPrimaryWallet()
+    {
+        SetupWallets(Wallet(Main, Usd, includeInTotal: true, isPrimary: true, Account(Eur, 10m)));
+        _rates.GetLatestRateWithDateAsync(Eur, Usd, Arg.Any<CancellationToken>())
+            .Returns(((decimal Rate, DateOnly RatesAsOfDate)?)(2m, RateDate));
+
+        var forecast = await ForecastHandler().Handle(new GetCashFlowForecastQuery(1), CancellationToken.None);
+        var upcoming = await new GetUpcomingPaymentsQueryHandler(_wallets, _planned, _debts, _rates, _currencies)
+            .Handle(new GetUpcomingPaymentsQuery(), CancellationToken.None);
+        var debts = await new GetDebtsSummaryQueryHandler(_wallets, _debts, _rates, _currencies)
+            .Handle(new GetDebtsSummaryQuery(), CancellationToken.None);
+
+        forecast!.CurrencyId.Should().Be(Usd.Value);
+        forecast.StartBalance.Should().Be(20m);
+        upcoming!.CurrencyId.Should().Be(Usd.Value);
+        debts!.CurrencyId.Should().Be(Usd.Value);
     }
 
     // ---- GetUpcomingPaymentsQuery ----
@@ -211,25 +374,23 @@ public sealed class PlanningReportsTests
     // ---- GetDebtsSummaryQuery ----
 
     [Fact]
-    public async Task DebtsSummary_ConvertsToPrimary_GroupsByCreditor_LoansSeparately()
+    public async Task DebtsSummary_OnlyLoans_ConvertsToPrimary_ItemsWithoutRateOutOfTotal()
     {
         var bank = Guid.NewGuid();
         _debts.ListOpenObligationsAsync(Arg.Any<CancellationToken>()).Returns(
         [
-            new OpenObligation(ObligationKind.Debt, Guid.NewGuid(), "A", bank, "Банк", Eur, 100m),
-            new OpenObligation(ObligationKind.Debt, Guid.NewGuid(), "B", bank, "Банк", Usd, 50m),
-            new OpenObligation(ObligationKind.Debt, Guid.NewGuid(), "C", Guid.NewGuid(), "Друг", Xyz, 7m),
-            new OpenObligation(ObligationKind.Loan, Guid.NewGuid(), "Ипотека", bank, "Банк", Eur, 1000m),
+            new OpenObligation(Guid.NewGuid(), "Ипотека", bank, "Банк", Eur, 1000m),
+            new OpenObligation(Guid.NewGuid(), "Авто", bank, "Банк", Usd, 50m),
+            new OpenObligation(Guid.NewGuid(), "Рассрочка", Guid.NewGuid(), "Магазин", Xyz, 7m),
         ]);
 
         var result = await new GetDebtsSummaryQueryHandler(_wallets, _debts, _rates, _currencies)
             .Handle(new GetDebtsSummaryQuery(), CancellationToken.None);
 
-        result!.TotalDebtAmount.Should().Be(125m);
-        result.DebtCount.Should().Be(3);
-        result.Creditors.Should().ContainSingle().Which.Should().Be(new CreditorDebtDto(bank, "Банк", 125m, 2));
-        result.TotalLoanRemainingAmount.Should().Be(1000m);
-        result.Loans.Should().ContainSingle();
+        result!.TotalLoanRemainingAmount.Should().Be(1025m);
+        result.LoanCount.Should().Be(3);
+        result.Loans.Select(l => l.Name).Should().Equal("Ипотека", "Авто", "Рассрочка");
+        result.Loans.Single(l => l.Name == "Рассрочка").ConvertedAmount.Should().BeNull();
         result.MissingRates.Should().ContainSingle(m => m.CurrencyId == Xyz.Value);
         result.RatesAsOfDate.Should().Be(RateDate);
     }

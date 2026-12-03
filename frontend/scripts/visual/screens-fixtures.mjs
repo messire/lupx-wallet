@@ -4,9 +4,9 @@
 //
 // Two states:
 //   full  — multi-currency wallets (USD/EUR/RSD, one archived), operations, transfers, plans, budgets,
-//           debts, a loan with a schedule, funds, forecast, balance history, audit, rates;
+//           a loan with a schedule, funds (goals and debts), forecast, balance history, audit, rates;
 //   empty — no user data: no wallets (reporting answers the body-less 404 of "no primary wallet"),
-//           no operations/plans/budgets/debts/funds; dictionaries (currencies, types) still exist.
+//           no operations/plans/budgets/loans/funds; dictionaries (currencies, types) still exist.
 //
 // The Dashboard reporting blocks (free funds) and ids (w-main, w-eur, …) are taken from dashboard-fixtures.mjs.
 
@@ -334,7 +334,7 @@ function occurrences(q) {
   return { from, to, data };
 }
 
-// ------------------------------------------------------------------ full: debts and loans
+// ------------------------------------------------------------------ full: creditors and loans
 
 const CREDITORS = [
   { id: 'cr-1', name: 'Иван Петров', isActive: true },
@@ -347,39 +347,6 @@ const creditorName = (id) => CREDITORS.find((c) => c.id === id)?.name ?? '';
 function payment(id, amount, date, walletId = 'w-main') {
   return { id, operationId: `op-${id}`, walletId, amount: money(amount), paymentDate: date, isCounted: true, isOperationDeleted: false, createdAt: `${date}T11:00:00Z` };
 }
-
-const DEBTS = [
-  {
-    id: 'd-1',
-    creditorId: 'cr-1',
-    name: 'Займ на ремонт кухни',
-    currencyId: CUR.usd.id,
-    originalAmount: money('1000'),
-    repaidAmount: money('300'),
-    remainingAmount: money('700'),
-    startDate: '2026-08-12',
-    status: 'Active',
-    cancelledAt: null,
-    createdAt: '2026-08-12T10:00:00Z',
-    updatedAt: '2026-11-10T10:00:00Z',
-    repayments: [payment('dr-1', '150', '2026-10-10'), payment('dr-2', '150', '2026-11-10')],
-  },
-  {
-    id: 'd-2',
-    creditorId: 'cr-3',
-    name: 'Билеты на концерт',
-    currencyId: CUR.usd.id,
-    originalAmount: money('800'),
-    repaidAmount: money('0'),
-    remainingAmount: money('800'),
-    startDate: '2026-11-02',
-    status: 'Active',
-    cancelledAt: null,
-    createdAt: '2026-11-02T10:00:00Z',
-    updatedAt: '2026-11-02T10:00:00Z',
-    repayments: [],
-  },
-];
 
 const LOAN_SCHEDULE = Array.from({ length: 24 }, (_, i) => {
   const dueDate = addMonths('2026-07-15', i);
@@ -411,20 +378,6 @@ const LOAN = {
   updatedAt: '2026-11-15T10:00:00Z',
 };
 
-const DEBTS_SUMMARY = {
-  currencies: [
-    {
-      currencyId: CUR.usd.id,
-      totalRemainingAmount: money('1500'),
-      debtCount: 2,
-      creditors: [
-        { creditorId: 'cr-3', creditorName: 'Мария Ковач', remainingAmount: money('800'), debtCount: 1 },
-        { creditorId: 'cr-1', creditorName: 'Иван Петров', remainingAmount: money('700'), debtCount: 1 },
-      ],
-    },
-  ],
-};
-
 const remainingRow = (o) => ({
   id: o.id,
   name: o.name,
@@ -434,13 +387,6 @@ const remainingRow = (o) => ({
   convertedAmount: o.remainingAmount,
 });
 const REPORT_DEBTS_SUMMARY = {
-  totalDebtAmount: money('1500'),
-  debtCount: 2,
-  creditors: [
-    { creditorId: 'cr-3', creditorName: 'Мария Ковач', amount: money('800'), debtCount: 1 },
-    { creditorId: 'cr-1', creditorName: 'Иван Петров', amount: money('700'), debtCount: 1 },
-  ],
-  debts: DEBTS.map(remainingRow),
   totalLoanRemainingAmount: money('8550'),
   loanCount: 1,
   loans: [remainingRow(LOAN)],
@@ -453,21 +399,29 @@ const REPORT_DEBTS_SUMMARY = {
 // ------------------------------------------------------------------ full: funds
 
 const FREE_FUNDS = DASHBOARD.full['/reporting/free-funds'];
-function fund(id, name, cur, target, allocations, extra = {}) {
+function fund(id, name, cur, target, allocations, extra = {}, spendings = []) {
   const reserved = allocations.reduce((s, a) => s + a[1], 0);
+  const spent = spendings.filter((x) => x.isCounted).reduce((s, x) => s + Number(x.amount.amount), 0);
+  const remaining = Math.max(0, target - spent);
   return {
     id,
     name,
     currencyId: cur.id,
     targetAmount: money(target, cur),
+    creditorName: null,
+    startDate: null,
     reserved: money(reserved, cur),
-    progress: String(Math.round((reserved / target) * 10000) / 10000),
-    remaining: money(Math.max(0, target - reserved), cur),
+    spent: money(spent, cur),
+    progress: String(Math.min(1, Math.round(((spent + reserved) / target) * 10000) / 10000)),
+    remaining: money(remaining, cur),
+    toReserve: money(Math.max(0, remaining - reserved), cur),
+    isReached: spent >= target,
     deficit: money(0, cur),
-    linkedDebtId: null,
     linkedLoanId: null,
     status: 'Active',
     hasAllocationHistory: allocations.length > 0,
+    hasSpendings: spendings.length > 0,
+    spendings,
     allocations: allocations.map(([walletId, amount]) => ({ walletId, amount: money(amount, cur), deficit: money(0, cur) })),
     createdAt: '2026-03-01T00:00:00Z',
     updatedAt: '2026-11-20T00:00:00Z',
@@ -479,13 +433,23 @@ const FUNDS = [
   fund('f-1', 'Отпуск летом', CUR.eur, 3000, [['w-eur', 1800]]),
   fund('f-2', 'Резервный фонд', CUR.usd, 6000, [['w-main', 2400], ['w-cash', 200]]),
   fund('f-3', 'Досрочное погашение автокредита', CUR.usd, 1200, [['w-main', 800]], { linkedLoanId: 'l-1' }),
+  // A former debt (ADR-0010 В13–В16): creditor and start date, expenses against it, one of them deleted.
+  fund('d-1', 'Займ на ремонт кухни', CUR.usd, 1000, [['w-main', 200]], { creditorName: 'Иван Петров', startDate: '2026-08-12' }, [
+    { operationId: 'op-dr-1', walletId: 'w-main', amount: money('150'), spendingDate: '2026-10-10', isCounted: true },
+    { operationId: 'op-dr-2', walletId: 'w-main', amount: money('150'), spendingDate: '2026-11-10', isCounted: true },
+    { operationId: 'op-dr-3', walletId: 'w-main', amount: money('50'), spendingDate: '2026-11-12', isCounted: false },
+  ]),
 ];
 const CLOSED_FUND = fund('f-4', 'Новый ноутбук', CUR.usd, 1500, [], {
   status: 'Closed',
   hasAllocationHistory: true,
   closedAt: '2026-09-30T00:00:00Z',
   progress: '1',
+  spent: money(1500),
   remaining: money(0),
+  isReached: true,
+  hasSpendings: true,
+  spendings: [{ operationId: 'op-nb-1', walletId: 'w-main', amount: money(1500), spendingDate: '2026-09-28', isCounted: true }],
 });
 const WALLET_RESERVATIONS = FREE_FUNDS.wallets.map((w) => ({
   walletId: w.walletId,
@@ -769,9 +733,6 @@ const full = [
   ['/budgets', (_, q) => page(BUDGETS.filter((b) => !q.get('month') || b.month === q.get('month')))],
   ['/budgets/:id/execution', ([id]) => EXECUTIONS[id] ?? NOT_FOUND],
   ['/creditors', (_, q) => page(CREDITORS.filter((c) => q.get('includeInactive') === 'true' || c.isActive))],
-  ['/debts', (_, q) => page(DEBTS.filter((d) => !q.get('creditorId') || d.creditorId === q.get('creditorId')))],
-  ['/debts/summary', () => DEBTS_SUMMARY],
-  ['/debts/:id', ([id]) => DEBTS.find((d) => d.id === id) ?? NOT_FOUND],
   ['/loans', (_, q) => page([LOAN].filter((l) => !q.get('creditorId') || l.creditorId === q.get('creditorId')))],
   ['/loans/:id', ([id]) => (id === LOAN.id ? LOAN : NOT_FOUND)],
   ['/funds', (_, q) => page(q.get('includeClosed') === 'true' ? [...FUNDS, CLOSED_FUND] : FUNDS)],
@@ -799,9 +760,6 @@ const empty = [
   ['/budgets', () => page([])],
   ['/budgets/:id/execution', () => NOT_FOUND],
   ['/creditors', () => page([])],
-  ['/debts', () => page([])],
-  ['/debts/summary', () => ({ currencies: [] })],
-  ['/debts/:id', () => NOT_FOUND],
   ['/loans', () => page([])],
   ['/loans/:id', () => NOT_FOUND],
   ['/funds', () => page([])],

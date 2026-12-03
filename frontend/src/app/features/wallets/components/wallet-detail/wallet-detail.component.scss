@@ -316,3 +316,128 @@
     white-space: nowrap;
   }
 }
+
+.history-table__note {
+  display: block;
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-badge);
+  font-weight: 400;
+}
+
+.notice--warning {
+  border-color: var(--lw-warning);
+  color: var(--lw-warning);
+}
+
+.metric__hint {
+  margin: 0;
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-badge);
+}
+
+/* «Добавить счёт» — the section action, styled as the section links next to it. */
+.link--button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--lw-type-small);
+  font-weight: 500;
+}
+
+/* Accounts of the wallet (ADR-0012 §1): currency, balance in its own currency, own actions. */
+.account-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--lw-space-1) var(--lw-space-3);
+  padding: var(--lw-space-2) 0;
+  border-bottom: 1px solid var(--lw-divider);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.account--archived .account__code,
+.account--archived .account__amount {
+  color: var(--lw-text-muted);
+}
+
+.account__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.account__title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2);
+}
+
+.account__code {
+  font-size: var(--lw-type-small);
+  font-weight: 600;
+}
+
+.account__meta {
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-badge);
+}
+
+.account__amount {
+  font-size: var(--lw-type-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.account__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-3);
+}
+
+/* «Указать баланс» is a .link (align-self: flex-start for the section links): centred here like the buttons beside it. */
+.account__actions .link {
+  align-self: center;
+}
+
+.account__action {
+  min-height: var(--lw-control-height);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lw-text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--lw-type-small);
+  text-decoration: underline;
+
+  &:hover {
+    color: var(--lw-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+}
+
+.account__action--danger {
+  color: var(--lw-negative);
+}

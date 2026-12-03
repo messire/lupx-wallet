@@ -60,6 +60,12 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<PrimaryWalletChanged>>, PrimaryWalletChangedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>, WalletCurrencyChangedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletBalanceChanged>>, WalletBalanceChangedAuditHandler>();
+        // Stage 2: accounts and the display currency (ADR-0013 §1; К10 = Б — AccountUnarchived).
+        services.AddScoped<INotificationHandler<DomainEventNotification<AccountAdded>>, AccountAddedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<AccountRemoved>>, AccountRemovedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<AccountArchived>>, AccountArchivedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<AccountUnarchived>>, AccountUnarchivedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<WalletDisplayCurrencyChanged>>, WalletDisplayCurrencyChangedAuditHandler>();
 
         // ReferenceData (3 типа x create/deactivate/delete = 9 событий).
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletTypeCreated>>, WalletTypeCreatedAuditHandler>();
@@ -95,16 +101,11 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<ExchangeRateUpdateFailed>>, ExchangeRateUpdateFailedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<ExchangeRateHistoryLoaded>>, ExchangeRateHistoryLoadedAuditHandler>();
 
-        // Debts (ADR-0010 §3, §8): creditors, debts, loans; repayments/payments/schedule enrich the owner's record.
+        // Debts (ADR-0010 §3, §8): creditors, loans; payments/schedule enrich the owner's record.
         services.AddScoped<INotificationHandler<DomainEventNotification<CreditorCreated>>, CreditorCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<CreditorRenamed>>, CreditorRenamedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<CreditorDeactivated>>, CreditorDeactivatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<CreditorDeleted>>, CreditorDeletedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<DebtCreated>>, DebtCreatedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<DebtUpdated>>, DebtUpdatedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<DebtCancelled>>, DebtCancelledAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<DebtDeleted>>, DebtDeletedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<DebtRepaymentRecorded>>, DebtRepaymentRecordedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanCreated>>, LoanCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanUpdated>>, LoanUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanCancelled>>, LoanCancelledAuditHandler>();
@@ -115,12 +116,13 @@ public static class AuditModuleExtensions
         // Budgeting (ExpenseCategory*, Budget*) — ADR-0010 §8.
         services.AddBudgetingAuditHandlers();
 
-        // ---- Funds (ADR-0010 §4, §8): FundCreated/Updated/Closed/Deleted, FundReserved/Released ----
+        // ---- Funds (ADR-0010 §4, §8): FundCreated/Updated/Closed/Deleted, FundReserved/Released, FundSpendingRecorded ----
         services.AddScoped<INotificationHandler<DomainEventNotification<FundCreated>>, FundCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundUpdated>>, FundUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundClosed>>, FundClosedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundDeleted>>, FundDeletedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundReserved>>, FundReservedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundReleased>>, FundReleasedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<FundSpendingRecorded>>, FundSpendingRecordedAuditHandler>();
     }
 }

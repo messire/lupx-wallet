@@ -1,6 +1,7 @@
-// Mirrors docs/api/openapi.yaml (tags Creditors, Debts, Loans — ADR-0010 §3): Creditor, Debt, DebtSummary,
-// Loan, LoanScheduleItem, Payment and the request schemas.
+// Mirrors docs/api/openapi.yaml (tags Creditors, Loans — ADR-0010 §3): Creditor, Loan, LoanScheduleItem, Payment and
+// the request schemas. Debts became funds (ADR-0010 В13–В16): see data-access/funds.
 
+import { OperationPartRequest } from '../operations/operations-api.models';
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
 
@@ -16,7 +17,7 @@ export type CreditorPage = CursorPage<Creditor>;
 export type ObligationStatus = 'Active' | 'Repaid' | 'Cancelled';
 
 /**
- * A link between a debt/loan and a real expense operation (ADR-0010, В4). Amount, date and wallet are read from
+ * A link between a loan and a real expense operation (ADR-0010, В4). Amount, date and wallet are read from
  * the operation as it is now; a soft-deleted operation stops being counted (`isCounted = false`).
  */
 export interface Payment {
@@ -28,55 +29,6 @@ export interface Payment {
   isCounted: boolean;
   isOperationDeleted: boolean;
   createdAt: string;
-}
-
-export interface Debt {
-  id: string;
-  creditorId: string;
-  name: string;
-  currencyId: string;
-  originalAmount: Money;
-  repaidAmount: Money;
-  /** max(0, originalAmount − repaidAmount). */
-  remainingAmount: Money;
-  startDate: string;
-  status: ObligationStatus;
-  cancelledAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-  repayments: Payment[];
-}
-
-export type DebtPage = CursorPage<Debt>;
-
-export interface DebtCreateRequest {
-  creditorId: string;
-  name: string;
-  currencyId: string;
-  originalAmount: string;
-  startDate: string;
-}
-
-/** The currency of a debt never changes. */
-export type DebtUpdateRequest = Omit<DebtCreateRequest, 'currencyId'>;
-
-export interface DebtSummaryCreditor {
-  creditorId: string;
-  creditorName: string;
-  remainingAmount: Money;
-  debtCount: number;
-}
-
-/** Totals grouped by debt currency — no conversion into the primary wallet's currency here (ADR-0010 §7). */
-export interface DebtSummaryCurrency {
-  currencyId: string;
-  totalRemainingAmount: Money;
-  debtCount: number;
-  creditors: DebtSummaryCreditor[];
-}
-
-export interface DebtSummary {
-  currencies: DebtSummaryCurrency[];
 }
 
 export type LoanScheduleItemStatus = 'Paid' | 'Partial' | 'Overdue' | 'Expected';
@@ -137,13 +89,15 @@ export interface LoanScheduleGenerateRequest {
   numberOfPayments: number;
 }
 
-/** Repayment of a debt / payment of a loan: a regular expense operation is created in the same transaction. */
+/** Payment of a loan: a regular expense operation is created in the same transaction. */
 export interface PaymentCreateRequest {
-  /** A wallet in the debt/loan currency. */
+  /** Any wallet: the expense is in the loan currency on its account of it (К9; a missing one is created). */
   walletId: string;
   /** An active operation type with the Expense behavior. */
   operationTypeId: string;
-  /** > 0 and not more than the remaining amount. */
+  /** > 0 and not more than the remaining amount, in the loan currency. */
   amount: string;
   paymentDate: string;
+  /** Explicit parts taken from other accounts, as in OperationCreateRequest; null/absent — the server splits. */
+  parts?: OperationPartRequest[] | null;
 }

@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { CursorPageOptions, toCursorParams } from '../../shared/pagination/cursor-page';
-import { ChangeWalletCurrencyRequest, CreateWalletRequest, UpdateWalletRequest, Wallet, WalletPage } from './wallets-api.models';
+import { Account, CreateAccountRequest, CreateWalletRequest, UpdateWalletRequest, Wallet, WalletPage } from './wallets-api.models';
 
 @Injectable({ providedIn: 'root' })
 export class WalletsApiService {
@@ -28,7 +28,7 @@ export class WalletsApiService {
     return this.http.post<Wallet>(`${environment.apiBaseUrl}/wallets`, request);
   }
 
-  /** PATCH /wallets/{id} (UC-02). Q8: includeInTotal is silently ignored for the primary wallet, not a 409. */
+  /** PATCH /wallets/{id} (UC-02), also the display currency (М14). Q8: includeInTotal is silently ignored for the primary wallet. */
   update(id: string, request: UpdateWalletRequest): Observable<Wallet> {
     return this.http.patch<Wallet>(`${environment.apiBaseUrl}/wallets/${id}`, request);
   }
@@ -43,13 +43,23 @@ export class WalletsApiService {
     return this.http.post<Wallet>(`${environment.apiBaseUrl}/wallets/${id}/set-primary`, {});
   }
 
-  /** PUT /wallets/{id}/currency (UC-06). 409 — the wallet already has operations/snapshots (Q15). */
-  changeCurrency(id: string, request: ChangeWalletCurrencyRequest): Observable<Wallet> {
-    return this.http.put<Wallet>(`${environment.apiBaseUrl}/wallets/${id}/currency`, request);
-  }
-
-  /** DELETE /wallets/{id} (UC-04). 409 — operation/snapshot history OR the wallet is primary (ADR-0002). */
+  /** DELETE /wallets/{id} (UC-04). 409 — operation history OR the wallet is primary (ADR-0002). */
   remove(id: string): Observable<void> {
     return this.http.delete<void>(`${environment.apiBaseUrl}/wallets/${id}`);
+  }
+
+  /** POST /wallets/{id}/accounts (ADR-0012 §1). 409 `account-currency-exists` — the wallet already has an account in that currency. */
+  addAccount(walletId: string, request: CreateAccountRequest): Observable<Account> {
+    return this.http.post<Account>(`${environment.apiBaseUrl}/wallets/${walletId}/accounts`, request);
+  }
+
+  /** DELETE /wallets/{id}/accounts/{accountId} — only without operations (409 `account-has-history`, `account-is-last`, `account-has-reservations`). */
+  removeAccount(walletId: string, accountId: string): Observable<void> {
+    return this.http.delete<void>(`${environment.apiBaseUrl}/wallets/${walletId}/accounts/${accountId}`);
+  }
+
+  /** POST /wallets/{id}/accounts/{accountId}/archive (К8). 409 `account-has-reservations`, `account-is-last`. */
+  archiveAccount(walletId: string, accountId: string): Observable<Account> {
+    return this.http.post<Account>(`${environment.apiBaseUrl}/wallets/${walletId}/accounts/${accountId}/archive`, {});
   }
 }

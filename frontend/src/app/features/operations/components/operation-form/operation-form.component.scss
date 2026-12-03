@@ -72,6 +72,7 @@
   }
 }
 
+/* Expense split preview (ADR-0012 §2, М7). */
 @media (max-width: 420px) {
   .kind-segments__item {
     padding: 0 var(--lw-space-1);

@@ -17,8 +17,9 @@ public sealed class TransferConfiguration : IEntityTypeConfiguration<Transfer>
     {
         builder.ToTable("transfers", table =>
         {
-            table.HasCheckConstraint("ck_transfers_distinct_wallets", "source_wallet_id <> target_wallet_id");
+            table.HasCheckConstraint("ck_transfers_distinct_accounts", "source_account_id <> target_account_id");
             table.HasCheckConstraint("ck_transfers_amount_positive", "amount > 0");
+            table.HasCheckConstraint("ck_transfers_target_amount_positive", "target_amount > 0");
         });
 
         builder.HasKey(x => x.Id);
@@ -57,6 +58,30 @@ public sealed class TransferConfiguration : IEntityTypeConfiguration<Transfer>
             .HasColumnName("currency_id")
             .IsRequired();
 
+        // ADR-0013 §7; migrated rows: accounts = wallets, target_amount = amount, target_currency_id = currency_id.
+        builder.Property(x => x.SourceAccountId)
+            .HasConversion(id => id.Value, value => new AccountId(value))
+            .HasColumnName("source_account_id")
+            .IsRequired();
+
+        builder.Property(x => x.TargetAccountId)
+            .HasConversion(id => id.Value, value => new AccountId(value))
+            .HasColumnName("target_account_id")
+            .IsRequired();
+
+        builder.Property<decimal>("_targetAmount")
+            .HasColumnName("target_amount")
+            .HasColumnType("numeric")
+            .IsRequired();
+
+        builder.Property(x => x.TargetCurrencyId)
+            .HasConversion(id => id.Value, value => new CurrencyId(value))
+            .HasColumnName("target_currency_id")
+            .IsRequired();
+
+        builder.Ignore(x => x.Rate);
+        builder.Ignore(x => x.TargetAmount);
+
         builder.Property(x => x.TransferDate).HasColumnName("transfer_date").IsRequired();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
 
@@ -67,5 +92,7 @@ public sealed class TransferConfiguration : IEntityTypeConfiguration<Transfer>
 
         builder.HasIndex(x => x.SourceWalletId).HasDatabaseName("ix_transfers_source_wallet");
         builder.HasIndex(x => x.TargetWalletId).HasDatabaseName("ix_transfers_target_wallet");
+        builder.HasIndex(x => x.SourceAccountId).HasDatabaseName("ix_transfers_source_account");
+        builder.HasIndex(x => x.TargetAccountId).HasDatabaseName("ix_transfers_target_account");
     }
 }

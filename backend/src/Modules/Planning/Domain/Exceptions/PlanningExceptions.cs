@@ -45,15 +45,12 @@ public sealed class PlannedCurrencyNotFoundException() : PlanningDomainException
 
 public sealed class PlannedWalletNotFoundException() : PlanningDomainException("Кошелёк не найден.");
 
-public sealed class PlannedWalletCurrencyMismatchException()
-    : PlanningDomainException("Валюта кошелька должна совпадать с валютой плановой операции.");
-
 public sealed class PlannedExecutionWalletRequiredException()
     : PlanningDomainException("Укажите кошелёк, из которого исполняется плановая операция.");
 
 public sealed class PlannedExecutionDateOutOfRangeException(DateOnly date, DateOnly accountingStartDate, DateOnly today)
     : PlanningDomainException(
-        $"Дата операции ({date:yyyy-MM-dd}) должна быть не раньше даты начала учёта кошелька ({accountingStartDate:yyyy-MM-dd}) " +
+        $"Дата операции ({date:yyyy-MM-dd}) должна быть не раньше даты начала учёта счёта ({accountingStartDate:yyyy-MM-dd}) " +
         $"и не позже сегодняшнего дня ({today:yyyy-MM-dd} UTC).");
 
 public sealed class PlannedOccurrenceRangeInvalidException(string message) : PlanningDomainException(message);

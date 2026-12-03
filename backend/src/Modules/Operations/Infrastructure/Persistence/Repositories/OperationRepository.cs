@@ -38,6 +38,11 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
             query = query.Where(x => x.WalletId == walletId);
         }
 
+        if (filter.AccountId is { } accountId)
+        {
+            query = query.Where(x => x.AccountId == accountId || x.SpillParts.Any(p => p.AccountId == accountId));
+        }
+
         if (filter.OperationTypeId is { } operationTypeId)
         {
             query = query.Where(x => x.OperationTypeId == operationTypeId);
@@ -58,17 +63,18 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
             var cursorDate = afterCursor.OperationDate;
             var cursorCreatedAt = afterCursor.CreatedAt;
             var cursorIsCorrection = afterCursor.IsCorrection;
+            // Newest first: (operation_date, is_correction, created_at) descending — a mirror of the ascending ledger order.
             query = query.Where(x =>
-                x.OperationDate > cursorDate ||
+                x.OperationDate < cursorDate ||
                 (x.OperationDate == cursorDate && (
-                    (x.IsCorrection && !cursorIsCorrection) ||
-                    (x.IsCorrection == cursorIsCorrection && x.CreatedAt > cursorCreatedAt))));
+                    (!x.IsCorrection && cursorIsCorrection) ||
+                    (x.IsCorrection == cursorIsCorrection && x.CreatedAt < cursorCreatedAt))));
         }
 
         var items = await query
-            .OrderBy(x => x.OperationDate)
-            .ThenBy(x => x.IsCorrection)
-            .ThenBy(x => x.CreatedAt)
+            .OrderByDescending(x => x.OperationDate)
+            .ThenByDescending(x => x.IsCorrection)
+            .ThenByDescending(x => x.CreatedAt)
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
 
@@ -87,20 +93,26 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
             .OrderBy(x => x.OperationDate)
             .ToListAsync(cancellationToken);
 
-    public Task<Operation?> GetCorrectionAsync(WalletId walletId, DateOnly operationDate, CancellationToken cancellationToken) =>
-        dbContext.Operations.FirstOrDefaultAsync(
-            x => x.WalletId == walletId && x.IsCorrection && x.OperationDate == operationDate, cancellationToken);
+    public async Task<IReadOnlyList<Operation>> GetCorrectionsAsync(AccountId accountId, CancellationToken cancellationToken) =>
+        await dbContext.Operations
+            .Where(x => x.AccountId == accountId && x.IsCorrection)
+            .OrderBy(x => x.OperationDate)
+            .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<WalletLedgerEntry>> GetRegularLedgerAsync(
-        WalletId walletId, IReadOnlyCollection<OperationId> excludingIds, DateOnly? throughDate, CancellationToken cancellationToken)
+    public Task<Operation?> GetCorrectionAsync(AccountId accountId, DateOnly operationDate, CancellationToken cancellationToken) =>
+        dbContext.Operations.FirstOrDefaultAsync(
+            x => x.AccountId == accountId && x.IsCorrection && x.OperationDate == operationDate, cancellationToken);
+
+    public async Task<IReadOnlyList<WalletLedgerEntry>> GetAccountLedgerAsync(
+        AccountId accountId, IReadOnlyCollection<OperationId> excludingIds, DateOnly? throughDate, CancellationToken cancellationToken)
     {
-        var query = dbContext.Operations
+        var operations = dbContext.Operations
             .AsNoTracking()
-            .Where(x => x.WalletId == walletId && !x.IsCorrection && x.DeletedAt == null);
+            .Where(x => !x.IsCorrection && x.DeletedAt == null);
 
         if (throughDate is { } bound)
         {
-            query = query.Where(x => x.OperationDate <= bound);
+            operations = operations.Where(x => x.OperationDate <= bound);
         }
 
         if (excludingIds.Count > 0)
@@ -108,18 +120,30 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
             // A List, not an array: with C# 14 (SDK 10+) Contains on an array binds to the ReadOnlySpan overload, which
             // EF Core cannot evaluate as a query parameter; List<T>.Contains is an instance method and is unaffected.
             var excluded = excludingIds.ToList();
-            query = query.Where(x => !excluded.Contains(x.Id));
+            operations = operations.Where(x => !excluded.Contains(x.Id));
         }
 
-        var rows = await query
+        var own = await operations
+            .Where(x => x.AccountId == accountId)
             .Select(x => new { x.OperationDate, Delta = EF.Property<decimal>(x, AppliedDeltaField) })
             .ToListAsync(cancellationToken);
 
-        return rows.Select(x => new WalletLedgerEntry(x.OperationDate, x.Delta)).ToList();
+        var parts = await operations
+            .SelectMany(x => x.SpillParts.Where(p => p.AccountId == accountId).Select(p => new { x.OperationDate, Delta = p.Amount }))
+            .ToListAsync(cancellationToken);
+
+        return own.Concat(parts).Select(x => new WalletLedgerEntry(x.OperationDate, x.Delta)).ToList();
     }
 
-    public Task<bool> AnyCorrectionsAsync(WalletId walletId, CancellationToken cancellationToken) =>
-        dbContext.Operations.AnyAsync(x => x.WalletId == walletId && x.IsCorrection, cancellationToken);
+    public Task<bool> AnyCorrectionsAsync(AccountId accountId, CancellationToken cancellationToken) =>
+        dbContext.Operations.AnyAsync(x => x.AccountId == accountId && x.IsCorrection, cancellationToken);
+
+    public async Task<IReadOnlyList<AccountId>> GetAccountIdsWithCorrectionsAsync(WalletId walletId, CancellationToken cancellationToken) =>
+        await dbContext.Operations
+            .Where(x => x.WalletId == walletId && x.IsCorrection)
+            .Select(x => x.AccountId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<WalletId>> GetWalletIdsWithCorrectionsAsync(CancellationToken cancellationToken) =>
         await dbContext.Operations

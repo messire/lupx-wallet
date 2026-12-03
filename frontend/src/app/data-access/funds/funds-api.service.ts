@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { CursorPageOptions, toCursorParams } from '../../shared/pagination/cursor-page';
-import { Fund, FundAllocationRequest, FundPage, FundWriteRequest, WalletReservation } from './funds-api.models';
+import { Fund, FundAllocationRequest, FundPage, FundSpendingRequest, FundWriteRequest, WalletReservation } from './funds-api.models';
 
 /** HTTP client of the Funds module (docs/api/openapi.yaml, tag Funds; ADR-0010 §4). */
 @Injectable({ providedIn: 'root' })
@@ -29,12 +29,12 @@ export class FundsApiService {
     return this.http.post<Fund>(this.baseUrl, request);
   }
 
-  /** All fields are sent as a whole (an omitted debt/loan link is removed). */
+  /** All fields are sent as a whole (an omitted loan link, creditor or start date is removed). */
   update(id: string, request: FundWriteRequest): Observable<Fund> {
     return this.http.patch<Fund>(`${this.baseUrl}/${id}`, request);
   }
 
-  /** Only a fund without reserve history (409 otherwise — close it instead). */
+  /** Only a fund without reserve history and spendings (409 otherwise — close it instead). */
   delete(id: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/${id}`);
   }
@@ -44,13 +44,26 @@ export class FundsApiService {
     return this.http.post<Fund>(`${this.baseUrl}/${id}/close`, {});
   }
 
-  /** Not more than the wallet's free funds (409 `fund-insufficient-free-funds` with the available amount in `detail`). */
+  /** From an account of any currency, in its currency; not more than the account's free funds (409 `fund-insufficient-free-funds`, the available amount in `detail`). */
   reserve(id: string, request: FundAllocationRequest): Observable<Fund> {
     return this.http.post<Fund>(`${this.baseUrl}/${id}/reserve`, request);
   }
 
   release(id: string, request: FundAllocationRequest): Observable<Fund> {
     return this.http.post<Fund>(`${this.baseUrl}/${id}/release`, request);
+  }
+
+  /**
+   * An expense against the fund's goal: creates a regular expense operation (any wallet, `currencyId` or the fund
+   * currency, parts over the accounts as POST /operations) and releases the fund's reserve on every account it touches
+   * (not more than the allocation). The amount is converted into the fund currency by `manualRate` or the current rate
+   * (ADR-0012 М8). 400: a missing field, an amount or a manual rate ≤ 0, an unknown wallet or operation type, an
+   * inactive or non-expense type, a date outside [account accounting start .. today] (`fund-validation-error`), no rate
+   * and no manual rate (`rate-required`). 409 (`fund-conflict`): a closed fund, nothing left of the goal, the converted
+   * amount more than `remaining` (in `detail`).
+   */
+  recordSpending(id: string, request: FundSpendingRequest): Observable<Fund> {
+    return this.http.post<Fund>(`${this.baseUrl}/${id}/spendings`, request);
   }
 
   /** Every wallet, archived ones included; no pagination. */

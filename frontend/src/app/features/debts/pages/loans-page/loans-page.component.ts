@@ -152,9 +152,21 @@ export class LoansComponent implements OnInit {
     if (!loan) {
       return [];
     }
+    // Any not archived wallet (К9): the expense is in the loan currency on the wallet's account of it.
     return this.wallets()
-      .filter((wallet) => !wallet.isArchived && wallet.currencyId === loan.currencyId)
-      .map((wallet) => ({ id: wallet.id, name: wallet.name, currencyId: wallet.currencyId, accountingStartDate: wallet.accountingStartDate }));
+      .filter((wallet) => !wallet.isArchived)
+      .map((wallet) => ({
+        id: wallet.id,
+        name: wallet.name,
+        currencyId: wallet.currencyId,
+        accountingStartDate: wallet.accountingStartDate,
+        accounts: wallet.accounts.map((account) => ({
+          id: account.id,
+          currencyId: account.currencyId,
+          accountingStartDate: account.accountingStartDate,
+          isArchived: account.isArchived,
+        })),
+      }));
   });
 
   /** The next payment's outstanding amount, capped by the remaining amount — the prefilled payment amount. */

@@ -1,7 +1,7 @@
 import { LoanScheduleItemStatus, ObligationStatus, Payment } from '../../data-access/debts/debts-api.models';
 import { BadgeTone } from '@shared/ui/badge/badge.component';
 
-/** Screen-state helpers of the Debts feature (debts and loans pages) — display labels, not API models. */
+/** Screen-state helpers of the Debts feature (loans and creditors pages) — display labels, not API models. */
 
 export const OBLIGATION_STATUS_LABELS: Record<ObligationStatus, string> = {
   Active: 'Активен',
@@ -37,15 +37,46 @@ export function paymentStateLabel(payment: Payment): string {
   return payment.isCounted ? 'Учтён' : 'Не учитывается';
 }
 
-/** A wallet that can pay a debt/loan: same currency, not archived. */
+/** A wallet that can pay a loan: any currency, not archived (К9: the expense is in the loan currency). */
 export interface PaymentWalletOption {
   id: string;
   name: string;
+  /** The wallet's display currency. */
   currencyId: string;
+  /** The date an account created by the payment gets (К1, К4). */
   accountingStartDate: string;
+  /** The wallet's accounts; absent — read as one account of `currencyId` starting at `accountingStartDate`. */
+  accounts?: PaymentAccountOption[];
 }
 
-/** Values of the shared debt/loan create-edit form; `amount` is originalAmount (debt) or amountToRepay (loan). */
+export interface PaymentAccountOption {
+  id: string;
+  currencyId: string;
+  accountingStartDate: string;
+  isArchived: boolean;
+}
+
+/** The earliest payment date on the wallet in `currencyId`: its account of that currency, else the wallet's date (a new account). */
+export function paymentAccountingStart(wallet: PaymentWalletOption, currencyId: string): string {
+  return wallet.accounts?.find((account) => account.currencyId === currencyId)?.accountingStartDate ?? wallet.accountingStartDate;
+}
+
+/**
+ * «Счёта в USD в кошельке нет — он будет создан» (К1, К9). К10 «Б» (ADR-0012 М18): an archived account of the currency
+ * takes the expense and is returned from the archive — kept here so another answer changes only this.
+ */
+export function paymentAccountHint(wallet: PaymentWalletOption | undefined, currencyId: string, currencyCode: string): string | null {
+  if (!wallet || !wallet.accounts) {
+    return null;
+  }
+  const account = wallet.accounts.find((candidate) => candidate.currencyId === currencyId);
+  if (!account) {
+    return `Счёта в ${currencyCode} в кошельке нет — он будет создан при платеже`;
+  }
+  return account.isArchived ? `Счёт ${currencyCode} этого кошелька в архиве — он будет возвращён из архива, платёж запишется на него` : null;
+}
+
+/** Values of the loan create-edit form; `amount` is amountToRepay. */
 export interface ObligationFormValue {
   creditorId: string;
   name: string;

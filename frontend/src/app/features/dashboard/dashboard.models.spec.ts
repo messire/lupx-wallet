@@ -35,13 +35,13 @@ describe('dashboard models', () => {
   });
 
   describe('selectRecentOperations (D09)', () => {
-    it('takes the newest active operations from an ascending list, skipping deleted ones and transfer legs', () => {
+    it('takes the newest active operations from a newest-first list, skipping deleted ones and transfer legs', () => {
       const operations = [
-        operationFixture('o1', { operationDate: '2026-11-01' }),
-        operationFixture('o2', { operationDate: '2026-11-02', isDeleted: true }),
-        operationFixture('o3', { operationDate: '2026-11-03', transferId: 't-1' }),
-        operationFixture('o4', { operationDate: '2026-11-04' }),
         operationFixture('o5', { operationDate: '2026-11-05' }),
+        operationFixture('o4', { operationDate: '2026-11-04' }),
+        operationFixture('o3', { operationDate: '2026-11-03', transferId: 't-1' }),
+        operationFixture('o2', { operationDate: '2026-11-02', isDeleted: true }),
+        operationFixture('o1', { operationDate: '2026-11-01' }),
       ];
       expect(selectRecentOperations(operations, 2).map((operation) => operation.id)).toEqual(['o5', 'o4']);
       expect(selectRecentOperations(operations, 5).map((operation) => operation.id)).toEqual(['o5', 'o4', 'o1']);
@@ -69,6 +69,27 @@ describe('dashboard models', () => {
       expect(risks[1].text).toContain('Сумма неполная: 1 кошелёк');
       expect(risks[3].text).toContain('10 декабря');
       expect(risks[4].text).toContain('EUR');
+    });
+
+    it('counts accounts excluded for a missing rate whose wallet still counts (ADR-0012)', () => {
+      const risks = buildRisks(
+        {
+          freeFunds: freeFundsFixture({
+            excludedWallets: [{ walletId: 'w-eur', reason: 'Нет курса EUR → USD' }],
+            excludedAccounts: [
+              { walletId: 'w-eur', accountId: 'acc-eur', currencyId: 'c-eur', reason: 'Нет курса EUR → USD' },
+              { walletId: 'w-1', accountId: 'acc-xyz', currencyId: 'c-xyz', reason: 'Нет курса XYZ → USD' },
+              { walletId: 'w-1', accountId: 'acc-abc', currencyId: 'c-abc', reason: 'Нет курса ABC → USD' },
+            ],
+          }),
+          upcoming: null,
+          debts: null,
+          forecast: null,
+        },
+        format,
+      );
+      expect(risks.map((risk) => risk.id)).toEqual(['excluded-wallets']);
+      expect(risks[0].text).toBe('Сумма неполная: 1 кошелёк и 2 счёта без курса не входят в сводку');
     });
 
     it('is empty when nothing is at risk', () => {

@@ -70,7 +70,7 @@
 
 ## Источники правил
 
-- [Форма перевода](../../frontend/src/app/features/transfers/components/transfer-form/transfer-form.component.ts), [контракт](../../frontend/src/app/data-access/transfers/transfers-api.models.ts).
+- [Форма перевода](../../frontend/src/app/shared/transfers/transfer-form/transfer-form.component.ts), [контракт](../../frontend/src/app/data-access/transfers/transfers-api.models.ts).
 - [Создание перевода: валюты и даты](../../backend/src/Modules/Operations/Application/UseCases/CreateTransfer/CreateTransferCommand.cs), [сумма и две связанные операции](../../backend/src/Modules/Operations/Domain/Transfer.cs).
 - [ADR-0002: запрет удаления прошлых дат](../architecture/adr/0002-record-lifecycle.md).
 - [История баланса](../../frontend/src/app/features/balance-history/pages/balance-history-page/balance-history-page.component.ts).

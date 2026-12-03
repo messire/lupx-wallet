@@ -23,6 +23,53 @@ namespace LupexWallet.Wallets.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("LupexWallet.Wallets.Domain.Account", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("AccountingStartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("accounting_start_date");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CurrencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("currency_id");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_archived");
+
+                    b.Property<Guid>("WalletId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("wallet_id");
+
+                    b.Property<decimal>("_currentBalanceAmount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("current_balance_amount");
+
+                    b.Property<decimal>("_initialBalanceAmount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("initial_balance_amount");
+
+                    b.HasKey("Id")
+                        .HasName("pk_accounts");
+
+                    b.HasIndex("CurrencyId")
+                        .HasDatabaseName("ix_accounts_currency");
+
+                    b.HasIndex("WalletId", "CurrencyId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_accounts_wallet_currency");
+
+                    b.ToTable("accounts", "wallets");
+                });
+
             modelBuilder.Entity("LupexWallet.Wallets.Domain.Wallet", b =>
                 {
                     b.Property<Guid>("Id")
@@ -42,9 +89,9 @@ namespace LupexWallet.Wallets.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<Guid>("CurrencyId")
+                    b.Property<Guid>("DisplayCurrencyId")
                         .HasColumnType("uuid")
-                        .HasColumnName("currency_id");
+                        .HasColumnName("display_currency_id");
 
                     b.Property<int>("DisplayOrder")
                         .HasColumnType("integer")
@@ -85,19 +132,8 @@ namespace LupexWallet.Wallets.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("wallet_type_id");
 
-                    b.Property<decimal>("_currentBalanceAmount")
-                        .HasColumnType("numeric")
-                        .HasColumnName("current_balance_amount");
-
-                    b.Property<decimal>("_initialBalanceAmount")
-                        .HasColumnType("numeric")
-                        .HasColumnName("initial_balance_amount");
-
                     b.HasKey("Id")
                         .HasName("pk_wallets");
-
-                    b.HasIndex("CurrencyId")
-                        .HasDatabaseName("ix_wallets_currency");
 
                     b.HasIndex("DisplayOrder")
                         .HasDatabaseName("ix_wallets_display_order")
@@ -117,6 +153,21 @@ namespace LupexWallet.Wallets.Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_wallets_primary_not_archived", "NOT (is_primary AND is_archived)");
                         });
+                });
+
+            modelBuilder.Entity("LupexWallet.Wallets.Domain.Account", b =>
+                {
+                    b.HasOne("LupexWallet.Wallets.Domain.Wallet", null)
+                        .WithMany("Accounts")
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_accounts_wallets_wallet_id");
+                });
+
+            modelBuilder.Entity("LupexWallet.Wallets.Domain.Wallet", b =>
+                {
+                    b.Navigation("Accounts");
                 });
 #pragma warning restore 612, 618
         }

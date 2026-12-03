@@ -1,10 +1,6 @@
 <form class="entity-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
   <p class="metadata entity-form__intro">
-    @if (kind() === 'debt') {
-      Долг фиксирует, сколько и кому вы должны. Деньги при этом не поступают и не списываются — поступление, если нужно, добавьте обычной операцией дохода.
-    } @else {
-      Кредит — обязательство с графиком платежей. Проценты не учитываются: указывайте сумму, которую нужно вернуть.
-    }
+    Кредит — обязательство с графиком платежей. Проценты не учитываются: указывайте сумму, которую нужно вернуть.
   </p>
 
   <app-field label="Кредитор" [required]="true" [error]="creditorError()">
@@ -16,7 +12,7 @@
   </app-field>
 
   <app-field label="Название" [required]="true" [error]="nameError()">
-    <input appFieldControl type="text" formControlName="name" maxlength="200" [placeholder]="kind() === 'debt' ? 'Например, «Занял на ремонт»' : 'Например, «Ипотека»'" />
+    <input appFieldControl type="text" formControlName="name" maxlength="200" placeholder="Например, «Ипотека»" />
   </app-field>
 
   <app-field label="Валюта" [required]="true" [error]="currencyError()" [hint]="isEdit() ? 'Валюту после создания изменить нельзя' : null" [disabled]="isEdit()">
@@ -27,7 +23,7 @@
     </app-select>
   </app-field>
 
-  <app-field [label]="amountLabel()" [required]="true" [error]="amountError()">
+  <app-field label="Сумма к погашению" [required]="true" [error]="amountError()">
     <div class="input-suffix">
       <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
       @if (currencyCode(); as code) {
@@ -36,7 +32,7 @@
     </div>
   </app-field>
 
-  <app-field [label]="kind() === 'debt' ? 'Дата возникновения' : 'Дата начала'" [required]="true" [error]="startDateError()">
+  <app-field label="Дата начала" [required]="true" [error]="startDateError()">
     <app-date-input formControlName="startDate" />
   </app-field>
 

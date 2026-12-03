@@ -10,16 +10,6 @@ public sealed record PageMeta(string? NextCursor, bool HasMore);
 public sealed record PaymentResponse(
     Guid Id, Guid OperationId, Guid WalletId, MoneyResponse Amount, DateOnly PaymentDate, bool IsCounted, bool IsOperationDeleted);
 
-public sealed record DebtResponse(
-    Guid Id, Guid CreditorId, string Name, Guid CurrencyId, MoneyResponse OriginalAmount, MoneyResponse RepaidAmount,
-    MoneyResponse RemainingAmount, DateOnly StartDate, string Status, DateTimeOffset? CancelledAt, List<PaymentResponse> Repayments);
-
-public sealed record DebtPage(List<DebtResponse> Data, PageMeta Pagination);
-
-public sealed record DebtCreditorSummary(Guid CreditorId, string CreditorName, MoneyResponse RemainingAmount, int DebtCount);
-public sealed record DebtCurrencySummary(Guid CurrencyId, MoneyResponse TotalRemainingAmount, int DebtCount, List<DebtCreditorSummary> Creditors);
-public sealed record DebtSummary(List<DebtCurrencySummary> Currencies);
-
 public sealed record LoanScheduleItemResponse(DateOnly DueDate, MoneyResponse Amount, MoneyResponse PaidAmount, MoneyResponse OutstandingAmount, string Status);
 
 public sealed record LoanResponse(
@@ -39,22 +29,6 @@ public static class DebtsTestHelpers
         var response = await client.PostAsJsonAsync("/api/v1/creditors", new { Name = name });
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<CreditorResponse>())!;
-    }
-
-    public static async Task<DebtResponse> CreateDebtAsync(
-        this HttpClient client, Guid creditorId, Guid currencyId, decimal amount, string name = "Долг")
-    {
-        var response = await client.PostAsJsonAsync("/api/v1/debts", new
-        {
-            CreditorId = creditorId, Name = name, CurrencyId = currencyId, OriginalAmount = amount.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            StartDate = Today.AddMonths(-1),
-        });
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new HttpRequestException($"{response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
-        }
-
-        return (await response.Content.ReadFromJsonAsync<DebtResponse>())!;
     }
 
     public static async Task<LoanResponse> CreateLoanAsync(this HttpClient client, Guid creditorId, Guid currencyId, decimal amount)

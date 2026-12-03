@@ -1,30 +1,34 @@
 import { Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
-import { finalize, Subscription } from 'rxjs';
+import { finalize, Observable, Subscription } from 'rxjs';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { amountValidator, compareAmounts, formatMoney, isPositiveAmount, Money } from '@shared/money/money';
+import { amountValidator, compareAmounts, formatMoney, isPositiveAmount, Money, trimFractionZeros } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { CurrencyOption } from '@shared/currencies/currency-option';
 import { CurrencySelectComponent } from '@shared/currencies/currency-select/currency-select.component';
 import { AvailableCurrency, Currency, ReferenceItem } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
-import { CreateWalletRequest, UpdateWalletRequest, Wallet } from '../../../../data-access/wallets/wallets-api.models';
+import { CreateAccountRequest, CreateWalletRequest, UpdateWalletRequest, Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { FreeFunds, WalletFreeFunds } from '../../../../data-access/reporting/reporting-api.models';
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { WalletDetailComponent } from '../../components/wallet-detail/wallet-detail.component';
 import {
+  activeAccounts,
   isLegacyIcon,
   orderWallets,
+  toTransferWalletOptions,
   WALLET_ICON_OPTIONS,
   walletAccentColor,
+  WalletAccountActionEvent,
   walletIcon,
   WalletListTab,
   WalletMenuAction,
+  WalletTransferOption,
 } from '../../wallets.models';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
@@ -41,7 +45,11 @@ import { CurrencyActivateDialogComponent } from '../../components/currency-activ
 import { WalletTypeCreateDialogComponent } from '../../components/wallet-type-create-dialog/wallet-type-create-dialog.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
+import { ColorInputComponent } from '@shared/ui/color-input/color-input.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
+import { CreateTransferRequest } from '../../../../data-access/transfers/transfers-api.models';
+import { TransfersApiService } from '../../../../data-access/transfers/transfers-api.service';
+import { TransferFormComponent } from '@shared/transfers/transfer-form/transfer-form.component';
 
 /** An action awaiting user confirmation before an irreversible API call. */
 interface PendingWalletAction {
@@ -57,15 +65,19 @@ interface FreeFundsState {
 }
 
 /**
- * UC-01 (create), UC-02…UC-06 (edit, archive, set primary, change currency,
- * delete) and UC-07 (list) — docs/requirements/user-scenarios.md. walletTypeId is
- * chosen from the ReferenceData module's wallet-type list; the dropdown ends with
- * "+ добавить новый", which opens a dialog and selects the created type (ADR-0009 §7;
- * the same list is managed on features/reference-data). A new wallet's currency is
- * chosen by code from the list of available currencies provided by the
- * exchange-rate service (ADR-0004 §7) — the server activates it on creation, so
- * that picker has no "add" row; changing the currency of an existing wallet picks
- * from the active ones, with "+ добавить новый" activating one more.
+ * UC-01 (create), UC-02…UC-05 (edit, archive, set primary, delete) and UC-07 (list) —
+ * docs/requirements/user-scenarios.md. walletTypeId is chosen from the ReferenceData module's
+ * wallet-type list; the dropdown ends with "+ добавить новый", which opens a dialog and selects the
+ * created type (ADR-0009 §7; the same list is managed on features/reference-data). A new wallet's
+ * currency is chosen by code from the list of available currencies provided by the exchange-rate
+ * service (ADR-0004 §7) — the server activates it on creation, so that picker has no "add" row.
+ *
+ * Stage 2 (ADR-0012, ADR-0013): a wallet is a set of accounts. The currency of a wallet is no longer
+ * changed (UC-06 is replaced): «Добавить счёт» adds an account in another currency (picked by code from
+ * the available list, like a new wallet), an account without operations is deleted and one with
+ * operations archived (М16, К8). The display currency — any active currency (М14, К6) — is a field of
+ * «Изменить», whose dropdown ends with "+ добавить новый" activating one more currency. Balances are
+ * shown in the display currency; each amount is labelled with the currency of its own Money.
  *
  * UI v2 (docs/design/v2/03 §3.1): a summary of actual/reserved/free funds in the primary currency
  * from `GET /reporting/free-funds` (its own loading/error state, incompleteness when wallets are
@@ -81,6 +93,7 @@ interface FreeFundsState {
     SelectComponent,
     SelectOptionDirective,
     DateInputComponent,
+    ColorInputComponent,
     ReactiveFormsModule,
     FormsModule,
     RouterLink,
@@ -100,6 +113,7 @@ interface FreeFundsState {
     CurrencyActivateDialogComponent,
     IconComponent,
     WalletDetailComponent,
+    TransferFormComponent,
   ],
   templateUrl: './wallets-page.component.html',
   styleUrl: './wallets-page.component.scss',
@@ -112,6 +126,8 @@ export class WalletsComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly transfersService = inject(TransfersApiService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly walletIcon = walletIcon;
   protected readonly accentColor = walletAccentColor;
@@ -151,7 +167,7 @@ export class WalletsComponent implements OnInit {
   /** Re-reads the open detail after a mutation of its wallet. */
   readonly detailReloadKey = signal(0);
   /** Unsaved create/edit input: Escape/«Отмена» first asks (05 «Правила overlays» p.4). */
-  readonly discardTarget = signal<'create' | 'edit' | null>(null);
+  readonly discardTarget = signal<'create' | 'edit' | 'transfer' | null>(null);
 
   readonly walletTypes = signal<ReferenceItem[]>([]);
   readonly walletTypesLoading = signal(false);
@@ -190,7 +206,7 @@ export class WalletsComponent implements OnInit {
 
   /** "+ добавить новый" of a wallet-type dropdown (ADR-0009 §7): which form gets the created type; `null` — dialog closed. */
   readonly walletTypeDialogTarget = signal<'create' | 'edit' | null>(null);
-  /** "+ добавить новый" of the active-currency dropdown in "Сменить валюту". */
+  /** "+ добавить новый" of the display-currency dropdown of «Изменить» (any active currency, М14). */
   readonly isActivatingCurrency = signal(false);
 
   readonly form = this.formBuilder.nonNullable.group({
@@ -209,14 +225,25 @@ export class WalletsComponent implements OnInit {
     icon: [''],
   });
 
-  /** UC-02 — PATCH /wallets/{id}, no currency field (see currencyForm below for UC-06). */
+  /** UC-02 — PATCH /wallets/{id}, with the display currency (ADR-0012 М14). */
   readonly editingWallet = signal<Wallet | null>(null);
+  /**
+   * The display currency of the primary wallet is the app's main currency (UC-32): changing it recalculates the total,
+   * «Обзор», «Аналитика» and the rates — said up front.
+   */
+  readonly displayCurrencyHint = computed(() =>
+    this.editingWallet()?.isPrimary
+      ? 'В ней показываются баланс и история кошелька; счета и операции не меняются. Это основной кошелёк: общая сумма, обзор, аналитика и курсы будут пересчитаны в новой валюте.'
+      : 'В ней показываются баланс и история кошелька; счета и операции не меняются.',
+  );
   readonly isEditSubmitting = signal(false);
   readonly editError = signal<string | null>(null);
 
   readonly editForm = this.formBuilder.nonNullable.group({
     name: ['', Validators.required],
     walletTypeId: ['', Validators.required],
+    /** Display currency (ADR-0012 М4, М14, К6): any active currency; balances and history are shown in it. */
+    displayCurrencyId: ['', Validators.required],
     purposeDescription: [''],
     includeInTotal: [true],
     displayOrder: [0],
@@ -224,19 +251,51 @@ export class WalletsComponent implements OnInit {
     icon: [''],
   });
 
-  /** UC-06 — PUT /wallets/{id}/currency, a separate small form. */
-  readonly changingCurrencyWalletId = signal<string | null>(null);
-  readonly isCurrencySubmitting = signal(false);
-  readonly currencyError = signal<string | null>(null);
+  /** «Добавить счёт» (ADR-0012 §1) — POST /wallets/{id}/accounts; `null` — the dialog is closed. */
+  readonly addingAccountWallet = signal<Wallet | null>(null);
+  readonly isAccountSubmitting = signal(false);
+  readonly accountError = signal<string | null>(null);
 
-  readonly currencyForm = this.formBuilder.nonNullable.group({
-    currencyId: ['', Validators.required],
+  readonly accountForm = this.formBuilder.nonNullable.group({
+    currencyCode: ['', Validators.required],
+    initialBalanceAmount: ['0', [Validators.required, amountValidator]],
+    accountingStartDate: [this.today(), Validators.required],
   });
+
+  /** Currencies a new account can take: the available list without the wallet's own (archived ones too, М1). */
+  readonly accountCurrencyOptions = computed<CurrencyOption[]>(() => {
+    const wallet = this.addingAccountWallet();
+    const taken = new Set((wallet?.accounts ?? []).map((account) => this.currencyCode(account.currencyId)).filter(Boolean));
+    return this.currencyOptions().filter((option) => !taken.has(option.code));
+  });
+
+  /** Deleting or archiving an account waits for confirmation (М16, К8). */
+  readonly pendingAccountAction = signal<WalletAccountActionEvent | null>(null);
+  /**
+   * The confirmation stays open until the server answers: its error is shown in the dialog, above the wallet drawer —
+   * the page itself is hidden under the modal drawer then (C1).
+   */
+  readonly accountActionInProgress = signal(false);
+  readonly accountActionError = signal<string | null>(null);
+  /** The outcome of an account action, shown inside the wallet detail (the page toast is under the drawer). */
+  readonly accountActionNotice = signal<string | null>(null);
 
   /** UC-03/UC-04 — archiving and deleting are irreversible, require confirmation. */
   readonly pendingConfirm = signal<PendingWalletAction | null>(null);
-  /** UC-03…UC-05: shared error message for archive/set-primary/delete. */
+  /**
+   * The wallet confirmation stays open until the server answers and shows its error itself: started from the wallet
+   * drawer, the page is hidden under the modal drawer (as for the account actions, C1).
+   */
+  readonly walletActionInProgress = signal(false);
+  readonly walletActionError = signal<string | null>(null);
+  /** UC-03…UC-05: shared error message for archive/set-primary/delete started from a card (not from the drawer). */
   readonly actionError = signal<string | null>(null);
+  /**
+   * The outcome of a wallet action started from the open wallet drawer (saved, made primary, archived) and its
+   * «Сделать основным» error: shown inside the drawer — the page toast and `actionError` are under it.
+   */
+  readonly walletDetailNotice = signal<string | null>(null);
+  readonly walletDetailError = signal<string | null>(null);
 
   /** Wallet card actions collapsed under "···" (ui-kit §5 "Карточка кошелька") — at
    *  most one open at a time, so a single id is enough. Rendered as one popover
@@ -259,22 +318,17 @@ export class WalletsComponent implements OnInit {
    *  open-down; a couple of px of slack here has no visible effect either way. */
   private static readonly MENU_POPOVER_MAX_HEIGHT = 420;
 
-  /** First field of the edit/change-currency forms — focused once the form opens
-   *  from a menu selection, since "Изменить"/"Сменить валюту" hand focus to the
+  /** First field of the edit form — focused once the form opens
+   *  from a menu selection, since "Изменить" hands focus to the
    *  opened form rather than back to the "···" trigger. */
   private readonly editNameInput = viewChild<ElementRef<HTMLInputElement>>('editNameInput');
-  private readonly currencyFormSelect = viewChild<SelectComponent>('currencyFormSelect');
   private readonly currencySelect = viewChild(CurrencySelectComponent);
+  private readonly transferFormRef = viewChild(TransferFormComponent);
 
   constructor() {
     effect(() => {
       if (this.editingWallet()) {
         this.editNameInput()?.nativeElement.focus();
-      }
-    });
-    effect(() => {
-      if (this.changingCurrencyWalletId()) {
-        this.currencyFormSelect()?.focus();
       }
     });
   }
@@ -283,8 +337,27 @@ export class WalletsComponent implements OnInit {
 
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => (this.isDestroyed = true));
+    // Capture phase: the click that ends a card drag must not reach the card's link (it would open the detail).
+    const suppressClick = (event: MouseEvent) => {
+      if (this.suppressNextCardClick) {
+        this.suppressNextCardClick = false;
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    this.host.nativeElement.addEventListener('click', suppressClick, true);
+    this.destroyRef.onDestroy(() => {
+      this.host.nativeElement.removeEventListener('click', suppressClick, true);
+      this.cancelCardDrag();
+    });
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
-      this.detailWalletId.set(params.get('wallet'));
+      const walletId = params.get('wallet');
+      if (walletId !== this.detailWalletId()) {
+        this.accountActionNotice.set(null);
+        this.walletDetailNotice.set(null);
+        this.walletDetailError.set(null);
+      }
+      this.detailWalletId.set(walletId);
     });
     this.loadFreeFunds();
     this.loadWallets();
@@ -348,6 +421,26 @@ export class WalletsComponent implements OnInit {
   }
 
   /** After a mutation: the list, the summary (balances, reserves, primary currency) and an open detail. */
+  /** The action is on the wallet of the open drawer: its outcome is shown there, not on the page under it. */
+  private isInDetail(walletId: string): boolean {
+    return this.detailWalletId() === walletId;
+  }
+
+  /** Success of a wallet action: inside the open drawer of that wallet, else the page toast. */
+  private showWalletSuccess(walletId: string, message: string): void {
+    if (this.isInDetail(walletId)) {
+      this.walletDetailNotice.set(message);
+    } else {
+      this.successMessage.set(message);
+    }
+  }
+
+  private clearWalletFeedback(): void {
+    this.actionError.set(null);
+    this.walletDetailError.set(null);
+    this.walletDetailNotice.set(null);
+  }
+
   private refreshAfterMutation(): void {
     this.loadWallets();
     this.loadFreeFunds();
@@ -375,8 +468,8 @@ export class WalletsComponent implements OnInit {
     const { action, wallet } = event;
     if (action === 'edit') {
       this.openEditForm(wallet);
-    } else if (action === 'currency') {
-      this.openChangeCurrency(wallet);
+    } else if (action === 'add-account') {
+      this.openAddAccount(wallet);
     } else if (action === 'primary') {
       this.setPrimary(wallet);
     } else {
@@ -424,8 +517,10 @@ export class WalletsComponent implements OnInit {
     }
   }
 
-  private closeFormOf(target: 'create' | 'edit'): void {
-    if (target === 'create') {
+  private closeFormOf(target: 'create' | 'edit' | 'transfer'): void {
+    if (target === 'transfer') {
+      this.closeTransfer();
+    } else if (target === 'create') {
       this.cancelForm();
     } else {
       this.cancelEdit();
@@ -567,25 +662,27 @@ export class WalletsComponent implements OnInit {
     this.loadWalletTypes();
   }
 
-  /** "Сменить валюту": the newly activated currency joins the active list and is selected. */
+  /** Display currency of «Изменить»: the newly activated currency joins the active list and is selected. */
   onCurrencyActivated(created: Currency): void {
     this.isActivatingCurrency.set(false);
     this.currencies.update((currencies) => [...currencies.filter((currency) => currency.id !== created.id), created]);
-    this.currencyForm.controls.currencyId.setValue(created.id);
-    this.currencyForm.controls.currencyId.markAsTouched();
+    this.editForm.controls.displayCurrencyId.setValue(created.id);
+    this.editForm.controls.displayCurrencyId.markAsDirty();
+    this.editForm.controls.displayCurrencyId.markAsTouched();
   }
 
-  // ---- UC-02: edit wallet (PATCH, no currency) ----
+  // ---- UC-02: edit wallet (PATCH), including the display currency (М14) ----
 
   openEditForm(wallet: Wallet): void {
-    this.actionError.set(null);
+    this.clearWalletFeedback();
     this.editError.set(null);
-    this.changingCurrencyWalletId.set(null);
+    this.addingAccountWallet.set(null);
     this.editingWallet.set(wallet);
     this.editForm.enable({ emitEvent: false });
     this.editForm.reset({
       name: wallet.name,
       walletTypeId: wallet.walletTypeId,
+      displayCurrencyId: wallet.displayCurrencyId,
       purposeDescription: wallet.purposeDescription ?? '',
       includeInTotal: wallet.includeInTotal,
       displayOrder: wallet.displayOrder,
@@ -632,6 +729,8 @@ export class WalletsComponent implements OnInit {
       displayOrder: raw.displayOrder ?? 0,
       color: raw.color || null,
       icon: raw.icon || null,
+      // Sent only when changed: an omitted value keeps the display currency (openapi WalletUpdateRequest).
+      ...(raw.displayCurrencyId !== wallet.displayCurrencyId && { displayCurrencyId: raw.displayCurrencyId }),
     };
 
     this.walletsService.update(wallet.id, request).subscribe({
@@ -639,7 +738,7 @@ export class WalletsComponent implements OnInit {
         this.isEditSubmitting.set(false);
         this.editingWallet.set(null);
         this.refreshAfterMutation();
-        this.successMessage.set('Кошелек сохранён');
+        this.showWalletSuccess(wallet.id, 'Кошелек сохранён');
       },
       error: (error: unknown) => {
         this.isEditSubmitting.set(false);
@@ -650,44 +749,117 @@ export class WalletsComponent implements OnInit {
     });
   }
 
-  // ---- UC-06: change currency (PUT /wallets/{id}/currency) ----
+  // ---- «Добавить счёт» (POST /wallets/{id}/accounts, ADR-0012 §1, М12) ----
 
-  openChangeCurrency(wallet: Wallet): void {
-    this.actionError.set(null);
-    this.currencyError.set(null);
+  openAddAccount(wallet: Wallet): void {
+    this.clearWalletFeedback();
+    this.accountActionNotice.set(null);
+    this.accountError.set(null);
     this.editingWallet.set(null);
-    this.currencyForm.enable({ emitEvent: false });
-    this.currencyForm.reset({ currencyId: wallet.currencyId });
-    this.changingCurrencyWalletId.set(wallet.id);
+    this.accountForm.enable({ emitEvent: false });
+    this.accountForm.reset({ currencyCode: '', initialBalanceAmount: '0', accountingStartDate: this.today() });
+    this.addingAccountWallet.set(wallet);
   }
 
-  cancelChangeCurrency(): void {
-    this.changingCurrencyWalletId.set(null);
-    this.currencyError.set(null);
+  cancelAddAccount(): void {
+    this.addingAccountWallet.set(null);
+    this.accountError.set(null);
   }
 
-  submitChangeCurrency(): void {
-    const walletId = this.changingCurrencyWalletId();
-    if (!walletId || this.currencyForm.invalid || this.isCurrencySubmitting()) {
+  submitAddAccount(): void {
+    const wallet = this.addingAccountWallet();
+    if (!wallet || this.accountForm.invalid || this.isAccountSubmitting()) {
       return;
     }
 
-    this.isCurrencySubmitting.set(true);
-    this.currencyError.set(null);
-    this.currencyForm.disable({ emitEvent: false });
+    this.isAccountSubmitting.set(true);
+    this.accountError.set(null);
+    this.accountForm.disable({ emitEvent: false });
 
-    this.walletsService.changeCurrency(walletId, this.currencyForm.getRawValue()).subscribe({
+    const raw = this.accountForm.getRawValue();
+    const request: CreateAccountRequest = {
+      currencyCode: raw.currencyCode,
+      initialBalanceAmount: raw.initialBalanceAmount,
+      accountingStartDate: raw.accountingStartDate || null,
+    };
+
+    this.walletsService.addAccount(wallet.id, request).subscribe({
       next: () => {
-        this.isCurrencySubmitting.set(false);
-        this.changingCurrencyWalletId.set(null);
+        this.isAccountSubmitting.set(false);
+        this.addingAccountWallet.set(null);
         this.refreshAfterMutation();
-        this.successMessage.set('Валюта изменена');
+        // The server may have activated the account's currency — the active list labels the balances.
+        this.loadCurrencies();
+        const message = `Счёт ${raw.currencyCode} добавлен в «${wallet.name}»`;
+        // Started from the wallet drawer: said next to its accounts (the page toast is under the drawer).
+        if (this.isInDetail(wallet.id)) {
+          this.accountActionNotice.set(message);
+        } else {
+          this.successMessage.set(message);
+        }
       },
       error: (error: unknown) => {
-        this.isCurrencySubmitting.set(false);
-        this.currencyForm.enable({ emitEvent: false });
-        this.currencyError.set(
-          extractErrorMessage(error, 'Не удалось сменить валюту: у кошелька есть операции, включая удалённые.'),
+        this.isAccountSubmitting.set(false);
+        this.accountForm.enable({ emitEvent: false });
+        this.accountError.set(
+          extractErrorMessage(error, 'Не удалось добавить счёт: проверьте поля; возможно, счёт этой валюты в кошельке уже есть.'),
+        );
+      },
+    });
+  }
+
+  protected accountInitialBalanceError(): string | null {
+    return fieldError(this.accountForm.controls.initialBalanceAmount, {
+      required: 'Укажите начальный баланс',
+      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+    });
+  }
+
+  // ---- Account delete/archive (М16, К8) — confirmed first ----
+
+  onDetailAccountAction(event: WalletAccountActionEvent): void {
+    this.accountActionError.set(null);
+    this.accountActionNotice.set(null);
+    this.pendingAccountAction.set(event);
+  }
+
+  cancelAccountAction(): void {
+    if (this.accountActionInProgress()) {
+      return;
+    }
+    this.pendingAccountAction.set(null);
+    this.accountActionError.set(null);
+  }
+
+  confirmAccountAction(): void {
+    const pending = this.pendingAccountAction();
+    if (!pending || this.accountActionInProgress()) {
+      return;
+    }
+    this.accountActionInProgress.set(true);
+    this.accountActionError.set(null);
+    const code = this.currencyCode(pending.account.currencyId) ?? '';
+    const archive = pending.action === 'archive';
+    const request: Observable<unknown> = archive
+      ? this.walletsService.archiveAccount(pending.wallet.id, pending.account.id)
+      : this.walletsService.removeAccount(pending.wallet.id, pending.account.id);
+
+    request.subscribe({
+      next: () => {
+        this.accountActionInProgress.set(false);
+        this.pendingAccountAction.set(null);
+        this.refreshAfterMutation();
+        this.accountActionNotice.set(archive ? `Счёт ${code} архивирован` : `Счёт ${code} удалён`);
+      },
+      error: (error: unknown) => {
+        this.accountActionInProgress.set(false);
+        this.accountActionError.set(
+          extractErrorMessage(
+            error,
+            archive
+              ? 'Не удалось архивировать счёт: возможно, его деньги зарезервированы в фонде или это последний счёт кошелька.'
+              : 'Не удалось удалить счёт: у него есть операции (его можно архивировать) или это последний счёт кошелька.',
+          ),
         );
       },
     });
@@ -696,17 +868,20 @@ export class WalletsComponent implements OnInit {
   // ---- UC-05: set as primary (POST /wallets/{id}/set-primary) ----
 
   setPrimary(wallet: Wallet): void {
-    this.actionError.set(null);
+    this.clearWalletFeedback();
 
     this.walletsService.setPrimary(wallet.id).subscribe({
       next: () => {
         this.refreshAfterMutation();
-        this.successMessage.set('Кошелек назначен основным');
+        this.showWalletSuccess(wallet.id, 'Кошелек назначен основным');
       },
       error: (error: unknown) => {
-        this.actionError.set(
-          extractErrorMessage(error, 'Не удалось назначить кошелек основным: архивный кошелек нельзя сделать основным.'),
-        );
+        const message = extractErrorMessage(error, 'Не удалось назначить кошелек основным: архивный кошелек нельзя сделать основным.');
+        if (this.isInDetail(wallet.id)) {
+          this.walletDetailError.set(message);
+        } else {
+          this.actionError.set(message);
+        }
       },
     });
   }
@@ -714,56 +889,61 @@ export class WalletsComponent implements OnInit {
   // ---- UC-03/UC-04: archive and delete — irreversible actions, require confirmation ----
 
   requestConfirm(walletId: string, action: 'archive' | 'delete'): void {
-    this.actionError.set(null);
+    this.clearWalletFeedback();
+    this.walletActionError.set(null);
     this.pendingConfirm.set({ walletId, action });
   }
 
   cancelConfirm(): void {
-    this.pendingConfirm.set(null);
-  }
-
-  confirmPendingAction(): void {
-    const pending = this.pendingConfirm();
-    if (!pending) {
+    if (this.walletActionInProgress()) {
       return;
     }
     this.pendingConfirm.set(null);
+    this.walletActionError.set(null);
+  }
 
-    if (pending.action === 'archive') {
-      this.walletsService.archive(pending.walletId).subscribe({
-        next: () => {
-          this.refreshAfterMutation();
-          this.successMessage.set('Кошелек архивирован');
-        },
-        error: (error: unknown) => {
-          this.actionError.set(
-            extractErrorMessage(
-              error,
-              'Не удалось архивировать кошелек: нельзя архивировать текущий основной кошелек — сначала назначьте другой основным.',
-            ),
-          );
-        },
-      });
-    } else {
-      this.walletsService.remove(pending.walletId).subscribe({
-        next: () => {
-          if (this.detailWalletId() === pending.walletId) {
-            this.closeDetail();
-          }
-          this.loadWallets();
-          this.loadFreeFunds();
-          this.successMessage.set('Кошелек удалён');
-        },
-        error: (error: unknown) => {
-          this.actionError.set(
-            extractErrorMessage(
-              error,
-              'Не удалось удалить кошелек: возможно, он основной или у него есть операции, включая удалённые, — используйте архивирование.',
-            ),
-          );
-        },
-      });
+  /**
+   * The confirmation waits for the server (C1): an error stays in it; on success it closes and the outcome is said in
+   * the wallet drawer when the action came from there (a deleted wallet closes its drawer — the page toast then).
+   */
+  confirmPendingAction(): void {
+    const pending = this.pendingConfirm();
+    if (!pending || this.walletActionInProgress()) {
+      return;
     }
+    this.walletActionInProgress.set(true);
+    this.walletActionError.set(null);
+    const archive = pending.action === 'archive';
+    const request: Observable<unknown> = archive ? this.walletsService.archive(pending.walletId) : this.walletsService.remove(pending.walletId);
+
+    request.subscribe({
+      next: () => {
+        this.walletActionInProgress.set(false);
+        this.pendingConfirm.set(null);
+        if (archive) {
+          this.refreshAfterMutation();
+          this.showWalletSuccess(pending.walletId, 'Кошелек архивирован');
+          return;
+        }
+        if (this.isInDetail(pending.walletId)) {
+          this.closeDetail();
+        }
+        this.loadWallets();
+        this.loadFreeFunds();
+        this.successMessage.set('Кошелек удалён');
+      },
+      error: (error: unknown) => {
+        this.walletActionInProgress.set(false);
+        this.walletActionError.set(
+          extractErrorMessage(
+            error,
+            archive
+              ? 'Не удалось архивировать кошелек: нельзя архивировать текущий основной кошелек — сначала назначьте другой основным.'
+              : 'Не удалось удалить кошелек: возможно, он основной или у него есть операции, включая удалённые, — используйте архивирование.',
+          ),
+        );
+      },
+    });
   }
 
   // ---- Wallet card "···" menu ----
@@ -790,7 +970,7 @@ export class WalletsComponent implements OnInit {
   }
 
   /**
-   * Runs one of the card's actions and closes the menu. "Изменить"/"Сменить валюту"
+   * Runs one of the card's actions and closes the menu. "Изменить"/"Добавить счёт"
    * hand focus to the form they open (see the two `effect()`s in the constructor)
    * instead of the trigger button — closing the menu without refocusing lets that
    * happen; refocusing here first would move focus to the trigger for an instant
@@ -809,9 +989,9 @@ export class WalletsComponent implements OnInit {
       this.openEditForm(wallet);
       return;
     }
-    if (action === 'currency') {
+    if (action === 'add-account') {
       this.openMenuWalletId.set(null);
-      this.openChangeCurrency(wallet);
+      this.openAddAccount(wallet);
       return;
     }
 
@@ -835,8 +1015,13 @@ export class WalletsComponent implements OnInit {
     }
   }
 
+  // One handler per host event: a second @HostListener for the same event replaces the first.
   @HostListener('document:keydown.escape')
   onDocumentEscapeForMenu(): void {
+    if (this.cardDrag()) {
+      this.onCardPointerCancel();
+      return;
+    }
     if (this.openMenuWalletId()) {
       this.closeWalletMenu();
     }
@@ -871,6 +1056,292 @@ export class WalletsComponent implements OnInit {
     }
   }
 
+  // ---- Transfer by dragging one wallet card onto another (UC-16) ----
+  // Same pointer-events approach as the planning calendar: mouse/pen start dragging after a small movement, touch
+  // after a long press so that a swipe still scrolls the page. A card dropped onto another active wallet opens the
+  // transfer form with both wallets chosen — any currencies: a transfer converts between them (ADR-0012 §3), the
+  // accounts, amounts and date are entered in the form and the transfer is created by POST /transfers. The keyboard
+  // way stays the card menu's «Перевод».
+
+  readonly cardDrag = signal<WalletCardDrag | null>(null);
+  private pendingCardDrag: PendingCardDrag | null = null;
+  private suppressNextCardClick = false;
+  private autoScrollTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** Wallets that can take part in a transfer: active, not archived (the «Активные» tab). */
+  private readonly transferableWallets = computed(() => (this.showArchived() ? [] : this.wallets().filter((wallet) => !wallet.isArchived)));
+
+  /** At least two active wallets: otherwise there is nothing to drop a card onto. */
+  readonly canDragTransfer = computed(() => this.transferableWallets().length >= 2);
+
+  isCardDraggable(wallet: Wallet): boolean {
+    return !wallet.isArchived && !this.showArchived() && this.canDragTransfer();
+  }
+
+  /** Why the card under the pointer does not take the drop; `null` when it does (or there is no card). */
+  dropBlockReason(drag: WalletCardDrag): string | null {
+    if (!drag.targetId || drag.targetId === drag.sourceId) {
+      return null;
+    }
+    const source = this.walletById(drag.sourceId);
+    const target = this.walletById(drag.targetId);
+    return !source || !target || target.isArchived ? 'сюда перевести нельзя' : null;
+  }
+
+  /** The drag label follows the pointer but stays inside the viewport near its right edge. */
+  ghostLeft(x: number): number {
+    const width = typeof window === 'undefined' ? 0 : window.innerWidth;
+    return width ? Math.max(0, Math.min(x + 12, width - 292)) : x + 12;
+  }
+
+  isDropTarget(walletId: string): boolean {
+    const drag = this.cardDrag();
+    return !!drag && drag.targetId === walletId && drag.targetId !== drag.sourceId && this.dropBlockReason(drag) === null;
+  }
+
+  isDropBlocked(walletId: string): boolean {
+    const drag = this.cardDrag();
+    return !!drag && drag.targetId === walletId && this.dropBlockReason(drag) !== null;
+  }
+
+  onCardPointerDown(pointer: PointerEvent, wallet: Wallet): void {
+    if (!this.isCardDraggable(wallet) || this.transferTarget() || (pointer.pointerType === 'mouse' && pointer.button !== 0)) {
+      return;
+    }
+    // The card menu is its own control, not a handle.
+    if ((pointer.target as HTMLElement | null)?.closest('.wallet-card__menu')) {
+      return;
+    }
+    const pending: PendingCardDrag = {
+      element: pointer.currentTarget as HTMLElement,
+      sourceId: wallet.id,
+      pointerId: pointer.pointerId,
+      startX: pointer.clientX,
+      startY: pointer.clientY,
+      timer: null,
+    };
+    if (pointer.pointerType === 'touch') {
+      pending.timer = setTimeout(() => this.startCardDrag(pending, pending.startX, pending.startY), TOUCH_DRAG_DELAY_MS);
+    }
+    this.pendingCardDrag = pending;
+  }
+
+  onCardPointerMove(pointer: PointerEvent): void {
+    const pending = this.pendingCardDrag;
+    if (pending && pending.pointerId === pointer.pointerId && !this.cardDrag()) {
+      const distance = Math.hypot(pointer.clientX - pending.startX, pointer.clientY - pending.startY);
+      if (pointer.pointerType === 'touch') {
+        // Moving before the long press ends is a scroll, not a drag.
+        if (distance > DRAG_THRESHOLD_PX) {
+          this.cancelPendingCardDrag();
+        }
+        return;
+      }
+      if (distance > DRAG_THRESHOLD_PX) {
+        this.startCardDrag(pending, pointer.clientX, pointer.clientY);
+      }
+    }
+    const drag = this.cardDrag();
+    if (drag && drag.pointerId === pointer.pointerId) {
+      pointer.preventDefault();
+      this.cardDrag.set({ ...drag, x: pointer.clientX, y: pointer.clientY, targetId: this.walletIdAt(pointer.clientX, pointer.clientY) });
+      this.updateAutoScroll(pointer.clientY);
+    }
+  }
+
+  onCardPointerUp(pointer: PointerEvent): void {
+    const drag = this.cardDrag();
+    this.cancelPendingCardDrag();
+    if (!drag || drag.pointerId !== pointer.pointerId) {
+      return;
+    }
+    this.cancelCardDrag();
+    // The click that follows pointerup (if any) belongs to the drag, not to the card's link.
+    this.suppressNextCardClick = true;
+    setTimeout(() => (this.suppressNextCardClick = false));
+    const finalDrag = { ...drag, targetId: this.walletIdAt(pointer.clientX, pointer.clientY) };
+    if (!finalDrag.targetId || finalDrag.targetId === finalDrag.sourceId) {
+      return;
+    }
+    const reason = this.dropBlockReason(finalDrag);
+    if (reason) {
+      this.actionError.set('Перевод возможен только между активными кошельками.');
+      return;
+    }
+    this.openTransfer(finalDrag.sourceId, finalDrag.targetId);
+  }
+
+  /**
+   * Touch keeps native panning (no `touch-action: none`), so a swipe that starts on a card still scrolls. Once the
+   * long press has started a drag, the touch moves are claimed here so the browser does not pan (or cancel the drag).
+   */
+  onCardTouchMove(event: TouchEvent): void {
+    if (this.cardDrag() && event.cancelable) {
+      event.preventDefault();
+    }
+  }
+
+  /** The long press on a draggable card starts a drag, not the system context menu. */
+  onCardContextMenu(event: MouseEvent, wallet: Wallet): void {
+    if (this.isCardDraggable(wallet) && (this.pendingCardDrag || this.cardDrag())) {
+      event.preventDefault();
+    }
+  }
+
+  onCardPointerCancel(): void {
+    this.cancelPendingCardDrag();
+    this.cancelCardDrag();
+  }
+
+  private startCardDrag(pending: PendingCardDrag, x: number, y: number): void {
+    if (this.pendingCardDrag !== pending) {
+      return;
+    }
+    // Captured only once the drag starts: capturing on pointerdown would retarget the click of a plain press to the
+    // card itself, and the card's link would no longer open the wallet.
+    try {
+      pending.element.setPointerCapture(pending.pointerId);
+    } catch {
+      // Capture is an optimisation: without it the card still gets the moves while the pointer stays over it.
+    }
+    const source = this.walletById(pending.sourceId);
+    this.openWalletMenuClosed();
+    this.actionError.set(null);
+    this.cardDrag.set({
+      sourceId: pending.sourceId,
+      sourceName: source?.name ?? '',
+      pointerId: pending.pointerId,
+      x,
+      y,
+      targetId: this.walletIdAt(x, y),
+    });
+  }
+
+  private cancelPendingCardDrag(): void {
+    if (this.pendingCardDrag?.timer) {
+      clearTimeout(this.pendingCardDrag.timer);
+    }
+    this.pendingCardDrag = null;
+  }
+
+  private cancelCardDrag(): void {
+    this.cardDrag.set(null);
+    this.stopAutoScroll();
+  }
+
+  private openWalletMenuClosed(): void {
+    if (this.openMenuWalletId()) {
+      this.openMenuWalletId.set(null);
+      this.menuPopoverPosition.set(null);
+    }
+  }
+
+  /** The id of the wallet card under the point, if any. */
+  private walletIdAt(x: number, y: number): string | null {
+    if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') {
+      return null;
+    }
+    const card = document.elementFromPoint(x, y)?.closest<HTMLElement>('.wallets-grid [data-wallet-id]');
+    return card?.dataset['walletId'] ?? null;
+  }
+
+  /** Near the top/bottom edge of the viewport the page scrolls, so a card below the fold can be reached. */
+  private updateAutoScroll(y: number): void {
+    const height = typeof window === 'undefined' ? 0 : window.innerHeight;
+    const step = y < AUTO_SCROLL_EDGE_PX ? -AUTO_SCROLL_STEP_PX : height && y > height - AUTO_SCROLL_EDGE_PX ? AUTO_SCROLL_STEP_PX : 0;
+    if (step === 0) {
+      this.stopAutoScroll();
+      return;
+    }
+    this.stopAutoScroll();
+    this.autoScrollTimer = setInterval(() => {
+      window.scrollBy(0, step);
+      const drag = this.cardDrag();
+      if (drag) {
+        this.cardDrag.set({ ...drag, targetId: this.walletIdAt(drag.x, drag.y) });
+      }
+    }, 16);
+  }
+
+  private stopAutoScroll(): void {
+    if (this.autoScrollTimer) {
+      clearInterval(this.autoScrollTimer);
+      this.autoScrollTimer = null;
+    }
+  }
+
+  // ---- Transfer form opened by a drop ----
+
+  /** Source and target chosen by the drop; `null` — the transfer dialog is closed. */
+  readonly transferTarget = signal<{ sourceId: string; targetId: string } | null>(null);
+  readonly isTransferSubmitting = signal(false);
+  readonly transferError = signal<string | null>(null);
+
+  /** Transfer-form options from `Wallet.accounts` (archived accounts flagged, the form hides them). */
+  readonly transferWalletOptions = computed<WalletTransferOption[]>(() =>
+    toTransferWalletOptions(this.transferableWallets(), (currencyId) => this.currencyCode(currencyId)),
+  );
+
+  openTransfer(sourceId: string, targetId: string): void {
+    this.transferError.set(null);
+    this.transferTarget.set({ sourceId, targetId });
+  }
+
+  /** The form's own «Отмена»: a dirty form asks first (05 «Правила overlays» p.4). */
+  requestCloseTransfer(): void {
+    if (this.transferFormRef()?.form.dirty) {
+      this.discardTarget.set('transfer');
+      return;
+    }
+    this.closeTransfer();
+  }
+
+  /** Escape/backdrop/× of the transfer drawer (native `cancel`): same dirty check, the drawer stays open while asking. */
+  onTransferDismissRequested(event: Event): void {
+    if (this.isTransferSubmitting()) {
+      event.preventDefault();
+      return;
+    }
+    if (this.transferFormRef()?.form.dirty) {
+      event.preventDefault();
+      this.discardTarget.set('transfer');
+      return;
+    }
+    this.closeTransfer();
+  }
+
+  closeTransfer(): void {
+    if (this.isTransferSubmitting()) {
+      return;
+    }
+    this.transferTarget.set(null);
+    this.transferError.set(null);
+  }
+
+  saveTransfer(request: CreateTransferRequest): void {
+    if (this.isTransferSubmitting()) {
+      return;
+    }
+    this.isTransferSubmitting.set(true);
+    this.transferError.set(null);
+    // The wallets of the drop name the toast (the request itself may carry accounts instead of wallets).
+    const ends = this.transferTarget();
+    this.transfersService.create(request).subscribe({
+      next: () => {
+        this.isTransferSubmitting.set(false);
+        const source = (ends && this.walletById(ends.sourceId)?.name) ?? '';
+        const target = (ends && this.walletById(ends.targetId)?.name) ?? '';
+        this.transferTarget.set(null);
+        this.successMessage.set(source && target ? `Перевод «${source}» → «${target}» создан` : 'Перевод создан');
+        this.refreshAfterMutation();
+      },
+      error: (error: unknown) => {
+        this.isTransferSubmitting.set(false);
+        this.transferError.set(extractErrorMessage(error, 'Не удалось создать перевод.'));
+      },
+    });
+  }
+
   private today(): string {
     return new Date().toISOString().slice(0, 10);
   }
@@ -887,9 +1358,31 @@ export class WalletsComponent implements OnInit {
     return this.wallets().find((wallet) => wallet.id === walletId);
   }
 
-  /** "Selected" card (ui-kit §5 "Wallet card") — the edit or change-currency form for this wallet is open. */
+  /** "Selected" card (ui-kit §5 "Wallet card") — the edit or «Добавить счёт» form for this wallet is open. */
   protected isWalletSelected(walletId: string): boolean {
-    return this.editingWallet()?.id === walletId || this.changingCurrencyWalletId() === walletId;
+    return this.editingWallet()?.id === walletId || this.addingAccountWallet()?.id === walletId;
+  }
+
+  /**
+   * Accounts shown on a card: all of them, archived ones marked — their balance is part of the card's sum (UC-31, UC-33).
+   * Active accounts first.
+   */
+  protected cardAccounts(wallet: Wallet) {
+    return [...activeAccounts(wallet), ...wallet.accounts.filter((account) => account.isArchived)];
+  }
+
+  /** Currency codes of the accounts left out of the wallet balance for a missing rate. */
+  protected excludedAccountCodes(wallet: Wallet): string[] {
+    return wallet.excludedAccountIds.map((id) => {
+      const account = wallet.accounts.find((candidate) => candidate.id === id);
+      return (account && this.currencyCode(account.currencyId)) || 'счёт';
+    });
+  }
+
+  /** An amount with the code of its own currency (each Money carries it), not the wallet's. */
+  protected money(value: Money): string {
+    // Padding zeros of a converted sum ("0.00000") are dropped; formatMoney rounds it to the currency for display (М19).
+    return formatMoney({ ...value, amount: trimFractionZeros(value.amount) }, value.currencyCode ?? this.currencyCode(value.currencyId));
   }
 
   /** This wallet's entry of the free-funds report (its own currency); `null` when the report has none. */
@@ -939,4 +1432,30 @@ export class WalletsComponent implements OnInit {
       amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
     });
   }
+}
+
+const DRAG_THRESHOLD_PX = 6;
+const TOUCH_DRAG_DELAY_MS = 400;
+const AUTO_SCROLL_EDGE_PX = 48;
+const AUTO_SCROLL_STEP_PX = 6;
+
+/** A pointer that went down on a draggable wallet card but has not started dragging yet. */
+interface PendingCardDrag {
+  element: HTMLElement;
+  sourceId: string;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+/** A wallet card being dragged onto another one to start a transfer. */
+export interface WalletCardDrag {
+  sourceId: string;
+  sourceName: string;
+  pointerId: number;
+  x: number;
+  y: number;
+  /** The wallet card under the pointer (may be the source itself or an incompatible wallet). */
+  targetId: string | null;
 }

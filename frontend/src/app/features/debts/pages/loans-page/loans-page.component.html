@@ -29,11 +29,6 @@
           <p class="metric__value money">{{ money(report.totalLoanRemainingAmount) }}</p>
           <p class="metric__hint">По курсам на {{ formatDate(report.ratesAsOfDate) }} (источник: {{ report.rateSource }}). Не вычитается из баланса.</p>
         </div>
-        <div class="metric">
-          <p class="metric__label">Долги — отдельно</p>
-          <p class="metric__value money">{{ money(report.totalDebtAmount) }}</p>
-          <a class="text-link" routerLink="/obligations/debts">Открыть долги <app-icon name="chevron" [size]="16" /></a>
-        </div>
       </section>
       @if (report.missingRates.length > 0) {
         <div class="notice notice--warning" role="note">
@@ -159,7 +154,6 @@
   >
     @if (formState()) {
       <app-obligation-form
-        kind="loan"
         [creditors]="creditors()"
         [currencies]="currencies()"
         [initial]="formInitial()"
@@ -207,6 +201,8 @@
         [operationTypes]="expenseTypes()"
         [remainingAmount]="loan.remainingAmount.amount"
         [currencyCode]="currencyCode(loan.currencyId)"
+        [currencyId]="loan.currencyId"
+        [currencies]="currencies()"
         [defaultAmount]="paymentDefaultAmount()"
         submitLabel="Внести платёж"
         [isSubmitting]="isSubmitting()"

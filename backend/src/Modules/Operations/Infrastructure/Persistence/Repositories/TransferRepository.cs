@@ -24,7 +24,7 @@ public sealed class TransferRepository(OperationsDbContext dbContext) : ITransfe
     }
 
     public async Task<TransferPageResult> ListAsync(
-        WalletId? walletId, TransferCursor? afterCursor, int limit, CancellationToken cancellationToken)
+        WalletId? walletId, AccountId? accountId, TransferCursor? afterCursor, int limit, CancellationToken cancellationToken)
     {
         var query = dbContext.Transfers.AsQueryable();
 
@@ -33,18 +33,24 @@ public sealed class TransferRepository(OperationsDbContext dbContext) : ITransfe
             query = query.Where(x => x.SourceWalletId == id || x.TargetWalletId == id);
         }
 
+        if (accountId is { } account)
+        {
+            query = query.Where(x => x.SourceAccountId == account || x.TargetAccountId == account);
+        }
+
         if (afterCursor is not null)
         {
             var cursorDate = afterCursor.TransferDate;
             var cursorCreatedAt = afterCursor.CreatedAt;
+            // Newest first: (transfer_date, created_at) descending.
             query = query.Where(x =>
-                x.TransferDate > cursorDate ||
-                (x.TransferDate == cursorDate && x.CreatedAt > cursorCreatedAt));
+                x.TransferDate < cursorDate ||
+                (x.TransferDate == cursorDate && x.CreatedAt < cursorCreatedAt));
         }
 
         var items = await query
-            .OrderBy(x => x.TransferDate)
-            .ThenBy(x => x.CreatedAt)
+            .OrderByDescending(x => x.TransferDate)
+            .ThenByDescending(x => x.CreatedAt)
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
 

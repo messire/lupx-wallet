@@ -63,7 +63,7 @@ describe('OperationFormComponent', () => {
     const emitted: unknown[] = [];
     component.save.subscribe((value) => emitted.push(value));
 
-    component.form.setValue({
+    component.form.patchValue({
       walletId: 'wallet-1',
       operationTypeId: 'type-income',
       amount: '150.00',
@@ -86,7 +86,7 @@ describe('OperationFormComponent', () => {
     const emitted: unknown[] = [];
     component.save.subscribe((value) => emitted.push(value));
 
-    component.form.setValue({
+    component.form.patchValue({
       walletId: 'wallet-1',
       operationTypeId: 'type-adjustment',
       amount: '-1000.00',
@@ -120,6 +120,8 @@ describe('OperationFormComponent', () => {
     const operation: Operation = {
       id: 'op-1',
       walletId: 'wallet-1',
+      accountId: 'wallet-1',
+      parts: [],
       operationTypeId: 'type-income',
       amount: { amount: '150.00', currencyId: 'currency-1' },
       operationDate: '2026-09-01',
@@ -157,6 +159,8 @@ describe('OperationFormComponent', () => {
     const operation: Operation = {
       id: 'op-1',
       walletId: 'wallet-1',
+      accountId: 'wallet-1',
+      parts: [],
       operationTypeId: 'type-income',
       amount: { amount: '150.00', currencyId: 'currency-1' },
       operationDate: '2026-09-01',
@@ -184,6 +188,8 @@ describe('OperationFormComponent', () => {
         operationTypeId: 'type-income',
         amount: '150.00',
         operationDate: '2026-09-01',
+        // The selected currency is sent explicitly on a move: an omitted one would take the target account's.
+        currencyId: 'currency-1',
       },
     ]);
   });
@@ -192,6 +198,8 @@ describe('OperationFormComponent', () => {
     const adjustment: Operation = {
       id: 'op-adj',
       walletId: 'wallet-1',
+      accountId: 'wallet-1',
+      parts: [],
       operationTypeId: 'type-adjustment',
       amount: { amount: '-40.00', currencyId: 'currency-1' },
       operationDate: '2026-09-01',
@@ -317,6 +325,8 @@ describe('OperationFormComponent', () => {
       fixture.componentRef.setInput('editingOperation', {
         id: 'op-1',
         walletId: 'wallet-1',
+        accountId: 'wallet-1',
+        parts: [],
         operationTypeId: 'type-income',
         amount: { amount: '10', currencyId: 'c' },
         operationDate: '2026-09-01',

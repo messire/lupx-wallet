@@ -16,10 +16,10 @@ namespace LupexWallet.IntegrationTests.Funds;
 public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
     private sealed record Money(string Amount, Guid CurrencyId);
-    private sealed record Allocation(Guid WalletId, Money Amount, Money Deficit);
+    private sealed record Allocation(Guid WalletId, Guid AccountId, Money Amount, Money? ConvertedAmount, Money Deficit);
     private sealed record Fund(
-        Guid Id, string Name, Guid CurrencyId, Money TargetAmount, Money Reserved, string Progress, Money Remaining, Money Deficit,
-        Guid? LinkedDebtId, Guid? LinkedLoanId, string Status, bool HasAllocationHistory, List<Allocation> Allocations,
+        Guid Id, string Name, Guid CurrencyId, Money TargetAmount, Money Reserved, string Progress, Money Remaining, Money ToReserve, Money Deficit,
+        Guid? LinkedLoanId, string Status, bool HasAllocationHistory, List<Allocation> Allocations,
         DateTimeOffset? ClosedAt);
     private sealed record PageMeta(string? NextCursor, bool HasMore);
     private sealed record FundPage(List<Fund> Data, PageMeta Pagination);
@@ -29,9 +29,9 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     private sealed record AuditEntry(string EntityType, Guid EntityId, string Action, List<AuditChange> Changes);
     private sealed record AuditPage(List<AuditEntry> Data);
 
-    private async Task<Fund> CreateFundAsync(Guid currencyId, decimal target = 1000m, string name = "Отпуск", Guid? linkedDebtId = null)
+    private async Task<Fund> CreateFundAsync(Guid currencyId, decimal target = 1000m, string name = "Отпуск", Guid? linkedLoanId = null)
     {
-        var response = await Client.PostAsJsonAsync("/api/v1/funds", new { Name = name, TargetAmount = target.ToString(System.Globalization.CultureInfo.InvariantCulture), CurrencyId = currencyId, LinkedDebtId = linkedDebtId });
+        var response = await Client.PostAsJsonAsync("/api/v1/funds", new { Name = name, TargetAmount = target.ToString(System.Globalization.CultureInfo.InvariantCulture), CurrencyId = currencyId, LinkedLoanId = linkedLoanId });
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<Fund>())!;
     }
@@ -103,8 +103,10 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "Фонд", TargetAmount = "10", CurrencyId = Guid.NewGuid() }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest, "the currency must be active");
-        (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "Фонд", TargetAmount = "10", CurrencyId = currency.Id, LinkedDebtId = Guid.NewGuid(), LinkedLoanId = Guid.NewGuid() }))
-            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "Фонд", TargetAmount = "10", CurrencyId = currency.Id, LinkedLoanId = Guid.NewGuid() }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "the linked loan must exist");
+        (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "Фонд", TargetAmount = "10", CurrencyId = currency.Id, CreditorName = new string('x', 201) }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "the creditor name is at most 200 characters");
     }
 
     [Fact]
@@ -121,7 +123,8 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
 
         after.Reserved.Amount.Should().Be("500.00");
         decimal.Parse(after.Progress, System.Globalization.CultureInfo.InvariantCulture).Should().Be(0.5m);
-        decimal.Parse(after.Remaining.Amount, System.Globalization.CultureInfo.InvariantCulture).Should().Be(500m);
+        decimal.Parse(after.Remaining.Amount, System.Globalization.CultureInfo.InvariantCulture).Should().Be(1000m, "remaining = target − spent (B13)");
+        decimal.Parse(after.ToReserve.Amount, System.Globalization.CultureInfo.InvariantCulture).Should().Be(500m, "toReserve = remaining − reserved");
         after.Allocations.Should().HaveCount(2);
         (await Client.GetFromJsonAsync<WalletResponse>($"/api/v1/wallets/{walletA.Id}"))!.CurrentBalance.Amount.Should().Be("1000");
 
@@ -150,17 +153,21 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     }
 
     [Fact]
-    public async Task Reserve_WalletInAnotherCurrency_ReturnsBadRequest()
+    public async Task Reserve_FromAWalletInAnotherCurrency_IsKeptInTheAccountCurrency()
     {
+        // ADR-0012 М3, open question 9 A: a reserve from an account of any currency, in the account currency.
         await AuthenticateAsync();
         var usd = await Client.CreateCurrencyAsync("USD");
         var eur = await Client.CreateCurrencyAsync("EUR");
         var eurWallet = await Client.CreateWalletAsync(1000m, currencyId: eur.Id);
         var fund = await CreateFundAsync(usd.Id);
 
-        var response = await ReserveAsync(fund.Id, eurWallet.Id, "1");
+        var reserved = await ReserveOkAsync(fund.Id, eurWallet.Id, "100");
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var allocation = reserved.Allocations.Single();
+        allocation.AccountId.Should().Be(eurWallet.Id, "the account of a migrated wallet has the wallet's id");
+        allocation.Amount.Should().Be(new Money("100", eur.Id));
+        (await ReserveAsync(fund.Id, eurWallet.Id, "900.01")).StatusCode.Should().Be(HttpStatusCode.Conflict, "only 900 EUR are free");
     }
 
     [Fact]
@@ -375,8 +382,8 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         var currency = await Client.CreateCurrencyAsync("USD");
         var wallet = await Client.CreateWalletAsync(1000m, currencyId: currency.Id);
         var creditor = await LupexWallet.IntegrationTests.Debts.DebtsTestHelpers.CreateCreditorAsync(Client);
-        var debtId = (await LupexWallet.IntegrationTests.Debts.DebtsTestHelpers.CreateDebtAsync(Client, creditor.Id, currency.Id, 500m)).Id;
-        var linked = await CreateFundAsync(currency.Id, name: "На долг", linkedDebtId: debtId);
+        var loanId = (await LupexWallet.IntegrationTests.Debts.DebtsTestHelpers.CreateLoanAsync(Client, creditor.Id, currency.Id, 500m)).Id;
+        var linked = await CreateFundAsync(currency.Id, name: "На кредит", linkedLoanId: loanId);
         var unrelated = await CreateFundAsync(currency.Id, name: "Другое");
         await ReserveOkAsync(linked.Id, wallet.Id, "200");
         await ReserveOkAsync(unrelated.Id, wallet.Id, "100");
@@ -385,7 +392,9 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         using (var scope = Fixture.Factory.Services.CreateScope())
         {
             released = await scope.ServiceProvider.GetRequiredService<ISender>()
-                .Send(new ReleaseLinkedReserveCommand(debtId, null, wallet.Id, 250m, Guid.NewGuid()));
+                .Send(new ReleaseLinkedReserveCommand(
+                    null, loanId, wallet.Id, Guid.NewGuid(),
+                    [new LinkedReleaseShare(LupexWallet.SharedKernel.AccountId.OfMigratedWallet(new LupexWallet.SharedKernel.WalletId(wallet.Id)), 250m)]));
         }
 
         released.Should().Be(200m);

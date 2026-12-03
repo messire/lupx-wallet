@@ -5,6 +5,8 @@ import { environment } from '../../../environments/environment';
 import { CursorPageOptions, toCursorParams } from '../../shared/pagination/cursor-page';
 import {
   CreateOperationRequest,
+  ExpenseSplitProposal,
+  ExpenseSplitRequest,
   Operation,
   OperationPage,
   StatedBalanceRequest,
@@ -14,6 +16,8 @@ import {
 
 export interface OperationListFilters extends CursorPageOptions {
   walletId?: string;
+  /** Operations on the account or with a spill part from it (ADR-0012 §2). */
+  accountId?: string;
   operationTypeId?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -27,6 +31,9 @@ export class OperationsApiService {
     let params = new HttpParams();
     if (filters.walletId) {
       params = params.set('walletId', filters.walletId);
+    }
+    if (filters.accountId) {
+      params = params.set('accountId', filters.accountId);
     }
     if (filters.operationTypeId) {
       params = params.set('operationTypeId', filters.operationTypeId);
@@ -50,19 +57,31 @@ export class OperationsApiService {
     return this.http.patch<Operation>(`${environment.apiBaseUrl}/operations/${operationId}`, request);
   }
 
+  /**
+   * POST /operations/expense-split — the parts the server would write off for an expense (ADR-0012 §2), nothing is
+   * stored. The client shows them, lets the user correct a rate (М7) and sends the parts in POST/PATCH /operations.
+   */
+  proposeExpenseSplit(request: ExpenseSplitRequest): Observable<ExpenseSplitProposal> {
+    return this.http.post<ExpenseSplitProposal>(`${environment.apiBaseUrl}/operations/expense-split`, request);
+  }
+
   /** Soft delete (ADR-0002 §3): any date; the record stays in the list as `isDeleted`. */
   delete(operationId: string): Observable<void> {
     return this.http.delete<void>(`${environment.apiBaseUrl}/operations/${operationId}`);
   }
 
   /**
-   * States the wallet balance at the end of `date` (ADR-0003 §6). A repeated call for the same date replaces
-   * the previous value: 201 means the balance was stated for the first time, 200 that it was replaced.
+   * States the balance of an account at the end of `date` (ADR-0003 §6, ADR-0012 §1). A repeated call for the same
+   * date replaces the previous value: 201 means the balance was stated for the first time, 200 that it was replaced.
+   * Without `accountId` the compatibility path of a wallet with one account is used (400 `account-required` otherwise).
    */
-  setStatedBalance(walletId: string, date: string, amount: string): Observable<StatedBalanceResult> {
+  setStatedBalance(walletId: string, date: string, amount: string, accountId?: string | null): Observable<StatedBalanceResult> {
     const body: StatedBalanceRequest = { amount };
+    const path = accountId
+      ? `${environment.apiBaseUrl}/wallets/${walletId}/accounts/${accountId}/stated-balances/${date}`
+      : `${environment.apiBaseUrl}/wallets/${walletId}/stated-balances/${date}`;
     return this.http
-      .put<Operation>(`${environment.apiBaseUrl}/wallets/${walletId}/stated-balances/${date}`, body, { observe: 'response' })
+      .put<Operation>(path, body, { observe: 'response' })
       .pipe(map((response) => ({ correction: response.body as Operation, created: response.status === 201 })));
   }
 

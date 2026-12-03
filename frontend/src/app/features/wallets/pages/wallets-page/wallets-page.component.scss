@@ -348,6 +348,41 @@
   }
 }
 
+/* Accounts of a multi-currency wallet (ADR-0012 §1): one compact line per currency, in its own currency. */
+.wallet-card__accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wallet-card__account {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--lw-space-3);
+  font-size: var(--lw-type-small);
+}
+
+.wallet-card__account-code {
+  color: var(--lw-text-muted);
+  font-weight: 600;
+}
+
+.wallet-card__account-amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wallet-card__account--archived .wallet-card__account-amount {
+  color: var(--lw-text-muted);
+}
+
+.wallet-card__account-flag {
+  font-weight: 400;
+}
+
 .wallet-card__funds {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -483,26 +518,6 @@
   margin: 0 0 var(--lw-space-3);
 }
 
-.color-field {
-  display: flex;
-  align-items: center;
-  gap: var(--lw-space-2);
-
-  input {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-}
-
-.color-field__preview {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--lw-control-border);
-  border-radius: 50%;
-  background: var(--wallet-accent, transparent);
-}
-
 /* Collapsed «Дополнительные настройки» of the create form (native <details>). */
 .advanced-fields {
   border-top: 1px solid var(--lw-divider);
@@ -544,6 +559,60 @@
   .wallet-card__balance {
     font-size: 22px;
   }
+}
+
+/* ---- Transfer by dragging a card onto another ---- */
+.wallets-drag-hint {
+  margin: 0 0 var(--lw-panel-inner-gap);
+  color: var(--lw-text-muted);
+}
+
+.wallet-card--draggable {
+  /* Long press on touch starts a drag: no text selection or iOS callout on the way. */
+  -webkit-touch-callout: none;
+}
+
+.wallets-grid.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+
+  .wallet-card__link {
+    cursor: grabbing;
+  }
+}
+
+.wallet-card--drag-source {
+  opacity: 0.5;
+}
+
+.wallet-card--drop-target {
+  border-color: var(--lw-accent);
+  box-shadow:
+    inset 0 0 0 2px var(--lw-accent),
+    var(--lw-shadow);
+  background: var(--lw-accent-soft);
+}
+
+.wallet-card--drop-blocked {
+  border-style: dashed;
+  opacity: 0.7;
+}
+
+.wallet-drag-ghost {
+  position: fixed;
+  z-index: 9;
+  max-width: 280px;
+  padding: 4px 10px;
+  border: 1px solid var(--lw-accent);
+  border-radius: var(--lw-radius-control, 8px);
+  background: var(--lw-surface-raised);
+  box-shadow: var(--lw-shadow);
+  font-size: var(--lw-type-badge);
+  pointer-events: none;
+}
+
+.wallet-drag-ghost__blocked {
+  color: var(--lw-danger, var(--lw-text-muted));
 }
 
 @media (prefers-reduced-motion: reduce) {

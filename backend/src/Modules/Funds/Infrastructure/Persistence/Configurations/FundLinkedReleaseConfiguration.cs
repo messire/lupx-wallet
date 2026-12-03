@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace LupexWallet.Funds.Infrastructure;
 
 /// <summary>
-/// Maps FundLinkedRelease to funds.fund_linked_releases (schema.md). OperationId and WalletId are
-/// plain ids, no FK across schemas.
+/// Maps FundLinkedRelease to funds.fund_linked_releases (schema.md). OperationId, WalletId and AccountId are
+/// plain ids, no FK across schemas. Stage 2 (ADR-0013 §5): one record per fund, operation and account.
 /// </summary>
 public sealed class FundLinkedReleaseConfiguration : IEntityTypeConfiguration<FundLinkedRelease>
 {
@@ -34,13 +34,18 @@ public sealed class FundLinkedReleaseConfiguration : IEntityTypeConfiguration<Fu
             .HasColumnName("wallet_id")
             .IsRequired();
 
+        builder.Property(r => r.AccountId)
+            .HasConversion(id => id.Value, value => new AccountId(value))
+            .HasColumnName("account_id")
+            .IsRequired();
+
         builder.Property(r => r.Amount).HasColumnName("amount").HasColumnType("numeric").IsRequired();
         builder.Property(r => r.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(r => r.UpdatedAt).HasColumnName("updated_at").IsRequired();
 
-        builder.HasIndex(r => new { r.FundId, r.OperationId, r.WalletId })
+        builder.HasIndex(r => new { r.FundId, r.OperationId, r.AccountId })
             .IsUnique()
-            .HasDatabaseName("ux_fund_linked_releases_fund_operation_wallet");
+            .HasDatabaseName("ux_fund_linked_releases_fund_operation_account");
         builder.HasIndex(r => r.OperationId).HasDatabaseName("ix_fund_linked_releases_operation");
     }
 }

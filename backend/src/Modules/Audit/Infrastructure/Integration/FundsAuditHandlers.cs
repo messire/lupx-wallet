@@ -43,7 +43,7 @@ public sealed class FundReservedAuditHandler(AuditRecorder recorder, DispatchDom
     {
         var e = notification.DomainEvent;
         return FundAllocationAudit.RecordAsync(
-            recorder, interceptor, e, e.FundId.Value, "Reserved", e.WalletId.Value, e.OldAllocation, e.NewAllocation,
+            recorder, interceptor, e, e.FundId.Value, "Reserved", e.AccountId.Value, e.OldAllocation, e.NewAllocation,
             e.Reason == FundReserveReason.Manual ? null : ("ReserveReason", e.Reason.ToString()), e.OperationId?.Value, cancellationToken);
     }
 }
@@ -55,14 +55,51 @@ public sealed class FundReleasedAuditHandler(AuditRecorder recorder, DispatchDom
     {
         var e = notification.DomainEvent;
         return FundAllocationAudit.RecordAsync(
-            recorder, interceptor, e, e.FundId.Value, "Released", e.WalletId.Value, e.OldAllocation, e.NewAllocation,
+            recorder, interceptor, e, e.FundId.Value, "Released", e.AccountId.Value, e.OldAllocation, e.NewAllocation,
             ("ReleaseReason", e.Reason.ToString()), e.OperationId?.Value, cancellationToken);
     }
 }
 
 /// <summary>
-/// One entry per allocation change: field "Allocation[walletId]" with old/new amount, plus the reason
-/// (ReleaseReason always; ReserveReason when not manual) and the payment OperationId for B9 changes.
+/// A spending towards the target (the former debt repayment): a child entity, so the fund-row diff (UpdatedAt)
+/// is enriched with the spending's values, like a loan payment on the loan's record. Stage 2 (ADR-0012 М8): the amount
+/// is in the operation currency (Spending.CurrencyId), plus account C (Spending.AccountId) and the manual rate
+/// (Spending.ManualRate, only when given).
+/// </summary>
+public sealed class FundSpendingRecordedAuditHandler(AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor)
+    : INotificationHandler<DomainEventNotification<FundSpendingRecorded>>
+{
+    public Task Handle(DomainEventNotification<FundSpendingRecorded> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        var changes = interceptor.TakeChanges(e.EventId)
+            .Select(c => new AuditFieldChange(c.FieldName, c.OldValue, c.NewValue))
+            .Concat(DebtsAuditEnrichment.PaymentChanges("Spending", e.OperationId, e.WalletId, e.Amount, e.SpendingDate))
+            .Concat(SpendingAccountChanges(e))
+            .ToList();
+        return recorder.RecordAsync("Fund", e.FundId.Value, "SpendingRecorded", changes, cancellationToken);
+    }
+
+    private static IEnumerable<AuditFieldChange> SpendingAccountChanges(FundSpendingRecorded e)
+    {
+        yield return new AuditFieldChange("Spending.CurrencyId", null, e.Amount.CurrencyId.Value.ToString());
+        if (e.AccountId is { } accountId)
+        {
+            yield return new AuditFieldChange("Spending.AccountId", null, accountId.Value.ToString());
+        }
+
+        if (e.ManualRate is { } rate)
+        {
+            yield return new AuditFieldChange("Spending.ManualRate", null, rate.ToString(CultureInfo.InvariantCulture));
+        }
+    }
+}
+
+/// <summary>
+/// One entry per allocation change: field "Allocation[accountId]" with old/new amount in the account currency, plus the
+/// reason (ReleaseReason always; ReserveReason when not manual) and the payment OperationId for B9 changes. Stage 2
+/// (ADR-0012 М3): allocations are per account; for a migrated wallet the account id equals the wallet id (ADR-0013 §2),
+/// so the field of earlier entries ("Allocation[walletId]") names the same allocation.
 /// </summary>
 internal static class FundAllocationAudit
 {
@@ -72,7 +109,7 @@ internal static class FundAllocationAudit
         LupexWallet.SharedKernel.IDomainEvent domainEvent,
         Guid fundId,
         string action,
-        Guid walletId,
+        Guid accountId,
         decimal oldAmount,
         decimal newAmount,
         (string Field, string Value)? reason,
@@ -84,7 +121,7 @@ internal static class FundAllocationAudit
 
         var changes = new List<AuditFieldChange>
         {
-            new($"Allocation[{walletId}]", Format(oldAmount), Format(newAmount)),
+            new($"Allocation[{accountId}]", Format(oldAmount), Format(newAmount)),
         };
         if (reason is { } r)
         {

@@ -20,6 +20,10 @@ const base: Wallet = {
   purposeDescription: null,
   currencyId: 'c-usd',
   initialBalance: usd('0'),
+  displayCurrencyId: 'c-usd',
+  balanceRatesAsOfDate: null,
+  excludedAccountIds: [],
+  accounts: [],
   accountingStartDate: '2026-01-01',
   currentBalance: usd('100.00'),
   includeInTotal: true,
@@ -43,9 +47,34 @@ const funds: FreeFunds = {
   rateSource: 'test',
   rates: [],
   excludedWallets: [],
+  excludedAccounts: [],
   wallets: [
-    { walletId: 'w-1', currencyId: 'c-usd', includeInTotal: true, isPrimary: true, balance: usd('100.00'), reserved: usd('40.00'), free: usd('60.00'), deficit: usd('0') },
-    { walletId: 'w-2', currencyId: 'c-usd', includeInTotal: false, isPrimary: false, balance: usd('50.00'), reserved: usd('70.00'), free: usd('-20.00'), deficit: usd('20.00') },
+    {
+      walletId: 'w-1',
+      currencyId: 'c-usd',
+      displayCurrencyId: 'c-usd',
+      includeInTotal: true,
+      isPrimary: true,
+      balance: usd('100.00'),
+      reserved: usd('40.00'),
+      free: usd('60.00'),
+      deficit: usd('0'),
+      accounts: [{ accountId: 'w-1', currencyId: 'c-usd', isArchived: false, balance: usd('100.00'), reserved: usd('40.00'), free: usd('60.00'), deficit: usd('0') }],
+      excludedAccountIds: [],
+    },
+    {
+      walletId: 'w-2',
+      currencyId: 'c-usd',
+      displayCurrencyId: 'c-usd',
+      includeInTotal: false,
+      isPrimary: false,
+      balance: usd('50.00'),
+      reserved: usd('70.00'),
+      free: usd('-20.00'),
+      deficit: usd('20.00'),
+      accounts: [{ accountId: 'w-2', currencyId: 'c-usd', isArchived: false, balance: usd('50.00'), reserved: usd('70.00'), free: usd('-20.00'), deficit: usd('20.00') }],
+      excludedAccountIds: [],
+    },
   ],
 };
 
@@ -144,6 +173,31 @@ describe('WalletsComponent — UI v2', () => {
     expect(cash).toContain('Не входит в итог');
   });
 
+  it('a card lists archived accounts too, marked, as their balance is part of the card sum (UC-31, UC-33, R3)', () => {
+    const account = (id: string, isArchived: boolean, amount: string) => ({
+      id,
+      walletId: 'w-2',
+      currencyId: 'c-usd',
+      initialBalance: usd('0'),
+      currentBalance: usd(amount),
+      accountingStartDate: '2026-01-01',
+      hasHistory: true,
+      isArchived,
+      createdAt: '',
+    });
+    const fixture = create({ wallets: [{ ...second, accounts: [account('acc-old', true, '7.00'), account('acc-1', false, '43.00')] }, base] });
+    const items = Array.from(cards(fixture)[1].querySelectorAll('.wallet-card__account')).map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
+    expect(items).toEqual(['USD43.00 USD', 'USD · в архиве7.00 USD']);
+  });
+
+  it('warns that the display currency of the primary wallet recalculates the totals (UC-32, R5)', () => {
+    const fixture = create();
+    fixture.componentInstance.editingWallet.set(base);
+    expect(fixture.componentInstance.displayCurrencyHint()).toContain('Это основной кошелёк');
+    fixture.componentInstance.editingWallet.set(second);
+    expect(fixture.componentInstance.displayCurrencyHint()).not.toContain('основной');
+  });
+
   it('the card name is a link to the detail (?wallet=), the menu is a separate button', () => {
     const fixture = create();
     const card = cards(fixture)[0];
@@ -212,8 +266,8 @@ describe('WalletsComponent — UI v2', () => {
       httpMock.expectOne((r) => r.url === `${api}/operation-types`).flush(page([{ id: 'ot-1', name: 'Продукты', behaviorKindId: 'bk-e', isActive: true }]));
       httpMock.expectOne(`${api}/operation-behavior-kinds`).flush([{ id: 'bk-e', code: 'Expense', name: 'Расход' }]);
       httpMock.expectOne(`${api}/wallets/${wallet.id}`).flush(wallet);
-      const history = httpMock.expectOne((r) => r.url === `${api}/wallets/${wallet.id}/balance-history`);
-      history.flush(page([{ walletId: wallet.id, date: '2026-09-01', balance: usd('60.00') }, { walletId: wallet.id, date: '2026-09-02', balance: usd('50.00') }]));
+      const history = httpMock.expectOne((r) => r.url === `${api}/wallets/${wallet.id}/display-balance-history`);
+      history.flush(page([{ date: '2026-09-01', balance: usd('60.00'), ratesAsOfDate: null, excludedAccountIds: [] }, { date: '2026-09-02', balance: usd('50.00'), ratesAsOfDate: null, excludedAccountIds: [] }]));
       const ops = httpMock.expectOne((r) => r.url === `${api}/operations`);
       expect(ops.request.params.get('walletId')).toBe(wallet.id);
       ops.flush(
@@ -221,6 +275,8 @@ describe('WalletsComponent — UI v2', () => {
           {
             id: 'op-1',
             walletId: wallet.id,
+            accountId: wallet.id,
+            parts: [],
             operationTypeId: 'ot-1',
             amount: usd('10.00'),
             operationDate: '2026-09-02',
@@ -282,7 +338,156 @@ describe('WalletsComponent — UI v2', () => {
       expect(detail.textContent).toContain('Кошелёк в архиве');
     });
 
-    it('closing the drawer removes ?wallet= from the URL', () => {
+    it('lists the accounts with their balances, a stated-balance link per account and archive/delete by history (К8)', () => {
+      const fixture = create();
+      const account = (id: string, currencyId: string, hasHistory: boolean, amount: string) => ({
+        id,
+        walletId: 'w-2',
+        currencyId,
+        initialBalance: { amount: '0', currencyId },
+        currentBalance: { amount, currencyId },
+        accountingStartDate: '2026-02-01',
+        hasHistory,
+        isArchived: false,
+        createdAt: '',
+      });
+      const multi: Wallet = {
+        ...second,
+        balanceRatesAsOfDate: '2026-09-01',
+        excludedAccountIds: ['acc-2'],
+        accounts: [account('acc-1', 'c-usd', true, '30.00'), account('acc-2', 'c-usd', false, '5.00')],
+      };
+      const detail = openDetail(fixture, multi);
+      const rows = Array.from(detail.querySelectorAll('.account-list .account'));
+
+      expect(rows.length).toBe(2);
+      expect(words(rows[0] as HTMLElement)).toContain('30.00 USD');
+      expect(words(rows[0] as HTMLElement)).toContain('Учёт с 01.02.2026');
+      expect(words(rows[1] as HTMLElement)).toContain('нет курса');
+      expect(rows[0].querySelector('a')?.getAttribute('href')).toBe('/operations?create=stated-balance&walletId=w-2&accountId=acc-1');
+      expect(rows[0].querySelector('.account__action')?.textContent).toContain('Архивировать');
+      expect(rows[1].querySelector('.account__action')?.textContent).toContain('Удалить');
+
+      (rows[0].querySelector('.account__action') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(fixture.componentInstance.pendingAccountAction()).toEqual(expect.objectContaining({ action: 'archive' }));
+      expect(fixture.componentInstance.pendingAccountAction()?.account.id).toBe('acc-1');
+    });
+
+    it('formats dates as ДД.ММ.ГГГГ, drops padding zeros of a reserve and names the display currency', () => {
+      const fixture = create({
+        funds: { ...funds, wallets: funds.wallets.map((wallet) => (wallet.walletId === 'w-2' ? { ...wallet, reserved: usd('0.00000') } : wallet)) },
+      });
+      const detail = openDetail(fixture, { ...second, balanceRatesAsOfDate: '2026-09-01' });
+      const content = words(detail);
+
+      expect(content).toContain('Резерв 0.00 USD');
+      expect(content).toContain('В USD по курсам на 01.09.2026');
+      expect(detail.querySelector('.detail__meta')?.textContent?.replace(/\s+/g, ' ')).toContain('валюта отображения');
+    });
+
+    it('shows the outcome of an account action inside the drawer, not under it (C1)', () => {
+      const fixture = create();
+      const detail = openDetail(fixture);
+      fixture.componentInstance.accountActionNotice.set('Счёт USD архивирован');
+      fixture.detectChanges();
+
+      expect(detail.querySelector('app-toast')?.textContent).toContain('Счёт USD архивирован');
+    });
+
+    it('archiving the wallet from its drawer: the confirmation waits for the server, the outcome is shown in the drawer (C1)', () => {
+      const fixture = create();
+      const component = fixture.componentInstance;
+      const detail = openDetail(fixture);
+      const archiveButton = Array.from(detail.querySelectorAll('.detail__settings button')).find((button) => button.textContent?.includes('Архивировать')) as HTMLButtonElement;
+      archiveButton.click();
+      fixture.detectChanges();
+      expect(component.pendingConfirm()).toEqual({ walletId: 'w-2', action: 'archive' });
+
+      component.confirmPendingAction();
+      expect(component.pendingConfirm()).not.toBeNull();
+      httpMock.expectOne(`${api}/wallets/w-2/archive`).flush(null);
+      fixture.detectChanges();
+
+      expect(component.pendingConfirm()).toBeNull();
+      expect(component.successMessage()).toBeNull();
+      expect(component.walletDetailNotice()).toBe('Кошелек архивирован');
+      const settings = (fixture.nativeElement as HTMLElement).querySelector('app-wallet-detail .detail__section--settings');
+      expect(settings?.querySelector('app-toast')?.textContent).toContain('Кошелек архивирован');
+      // The list, the free funds and the drawer itself are re-read.
+      httpMock.match(() => true);
+    });
+
+    it('a failed «Сделать основным» from the drawer is shown in the drawer, not on the page under it (C1)', () => {
+      const fixture = create();
+      const component = fixture.componentInstance;
+      openDetail(fixture);
+      component.onDetailAction({ action: 'primary', wallet: second });
+      httpMock
+        .expectOne(`${api}/wallets/w-2/set-primary`)
+        .flush({ title: 'Conflict', status: 409, detail: 'Нельзя назначить основным архивный кошелек.' }, { status: 409, statusText: 'Conflict' });
+      fixture.detectChanges();
+
+      expect(component.actionError()).toBeNull();
+      const settings = (fixture.nativeElement as HTMLElement).querySelector('app-wallet-detail .detail__section--settings');
+      expect(settings?.querySelector('[role="alert"]')?.textContent).toContain('Нельзя назначить основным архивный кошелек.');
+    });
+
+    it('a successful «Сделать основным» from the drawer is said in the drawer; from a card — by the page toast', () => {
+      const fixture = create();
+      const component = fixture.componentInstance;
+      component.setPrimary(second);
+      httpMock.expectOne(`${api}/wallets/w-2/set-primary`).flush(null);
+      expect(component.successMessage()).toBe('Кошелек назначен основным');
+      expect(component.walletDetailNotice()).toBeNull();
+      httpMock.match(() => true);
+      component.successMessage.set(null);
+
+      openDetail(fixture);
+      component.onDetailAction({ action: 'primary', wallet: second });
+      httpMock.expectOne(`${api}/wallets/w-2/set-primary`).flush(null);
+      expect(component.walletDetailNotice()).toBe('Кошелек назначен основным');
+      expect(component.successMessage()).toBeNull();
+      httpMock.match(() => true);
+    });
+
+    it('«Добавить счёт» and «Изменить» started from the drawer report their success in the drawer', () => {
+      const fixture = create();
+      const component = fixture.componentInstance;
+      openDetail(fixture);
+
+      component.onDetailAction({ action: 'add-account', wallet: second });
+      component.accountForm.patchValue({ currencyCode: 'EUR', initialBalanceAmount: '0', accountingStartDate: '2026-09-01' });
+      component.submitAddAccount();
+      httpMock.expectOne(`${api}/wallets/w-2/accounts`).flush({});
+      expect(component.accountActionNotice()).toBe('Счёт EUR добавлен в «Наличные»');
+      expect(component.successMessage()).toBeNull();
+      httpMock.match(() => true);
+
+      component.onDetailAction({ action: 'edit', wallet: second });
+      component.editForm.controls.name.setValue('Наличные 2');
+      component.submitEdit();
+      httpMock.expectOne((r) => r.url === `${api}/wallets/w-2` && r.method === 'PATCH').flush({ ...second, name: 'Наличные 2' });
+      expect(component.walletDetailNotice()).toBe('Кошелек сохранён');
+      expect(component.successMessage()).toBeNull();
+      httpMock.match(() => true);
+    });
+
+    it('deleting the wallet from its drawer closes the drawer and says so on the page', () => {
+      const fixture = create();
+      const component = fixture.componentInstance;
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      openDetail(fixture);
+      component.onDetailAction({ action: 'delete', wallet: second });
+      component.confirmPendingAction();
+      httpMock.expectOne(`${api}/wallets/w-2`).flush(null, { status: 204, statusText: 'No Content' });
+
+      expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { wallet: null } }));
+      expect(component.successMessage()).toBe('Кошелек удалён');
+      httpMock.match(() => true);
+    });
+
+        it('closing the drawer removes ?wallet= from the URL', () => {
       const fixture = create();
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       openDetail(fixture);

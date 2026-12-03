@@ -11,15 +11,19 @@ namespace LupexWallet.Wallets.Application;
 public interface IWalletTotalsSource
 {
     /// <summary>
-    /// All wallets, including archived (Q16: IncludeInTotal is independent of IsArchived —
-    /// the consumer decides inclusion by IncludeInTotal, not archive status).
+    /// All wallets with their accounts (archived wallets and accounts included, К8: archived
+    /// accounts still count; Q16: IncludeInTotal is independent of IsArchived — the consumer decides
+    /// inclusion by IncludeInTotal). ADR-0013 §3.
     /// </summary>
-    Task<IReadOnlyList<WalletTotalInfo>> GetAllAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<WalletAccountsTotalInfo>> GetAllWithAccountsAsync(CancellationToken cancellationToken);
 }
 
-public sealed record WalletTotalInfo(
+public sealed record WalletAccountsTotalInfo(
     WalletId WalletId,
-    CurrencyId CurrencyId,
-    decimal CurrentBalance,
+    CurrencyId DisplayCurrencyId,
     bool IncludeInTotal,
-    bool IsPrimary);
+    bool IsPrimary,
+    bool IsArchived,
+    IReadOnlyList<AccountTotalInfo> Accounts);
+
+public sealed record AccountTotalInfo(AccountId AccountId, CurrencyId CurrencyId, decimal CurrentBalance, bool IsArchived);

@@ -12,7 +12,10 @@ import {
   parseAmountInput,
   positiveAmountValidator,
   ratioToPercent,
+  roundAmount,
+  roundToCurrency,
   subtractAmounts,
+  trimFractionZeros,
 } from './money';
 
 describe('addAmounts', () => {
@@ -183,7 +186,7 @@ describe('formatAmount', () => {
     expect(formatAmount('1000000')).toBe(`1${NBSP}000${NBSP}000`);
   });
 
-  it('keeps the decimal part untouched (no rounding)', () => {
+  it('keeps the decimal part untouched without a currency code (no rounding)', () => {
     expect(formatAmount('1000000.123456789012345678')).toBe(`1${NBSP}000${NBSP}000.123456789012345678`);
   });
 
@@ -202,6 +205,52 @@ describe('formatAmount', () => {
   it('does not add a trailing dot for integer amounts', () => {
     expect(formatAmount('1000')).toBe(`1${NBSP}000`);
   });
+
+  it('rounds to the minor unit of the given currency for display (ADR-0012 М19)', () => {
+    expect(formatAmount('1234.5678', 'EUR')).toBe(`1${NBSP}234.57`);
+    expect(formatAmount('1234.5', 'JPY')).toBe(`1${NBSP}235`);
+    expect(formatAmount('-999.9996', 'KWD')).toBe(`-1${NBSP}000.000`);
+  });
+
+  it('does not pad an amount that has fewer decimals than the currency', () => {
+    expect(formatAmount('108.3', 'EUR')).toBe('108.3');
+    expect(formatAmount('100', 'USD')).toBe('100');
+  });
+});
+
+describe('roundAmount', () => {
+  it('rounds half away from zero on the decimal string', () => {
+    expect(roundAmount('1.005', 2)).toBe('1.01');
+    expect(roundAmount('1.004999', 2)).toBe('1.00');
+    expect(roundAmount('-1.005', 2)).toBe('-1.01');
+    expect(roundAmount('-1.0049', 2)).toBe('-1.00');
+  });
+
+  it('carries into the integer part without losing precision', () => {
+    expect(roundAmount('99999999999999999999.995', 2)).toBe('100000000000000000000.00');
+    expect(roundAmount('0.5', 0)).toBe('1');
+    expect(roundAmount('-0.5', 0)).toBe('-1');
+  });
+
+  it('drops the minus of a value that rounds to zero', () => {
+    expect(roundAmount('-0.004', 2)).toBe('0.00');
+    expect(roundAmount('-0.4', 0)).toBe('0');
+  });
+
+  it('returns an amount with no more decimals than asked unchanged, and an invalid string as-is', () => {
+    expect(roundAmount('12.5', 2)).toBe('12.5');
+    expect(roundAmount('12', 2)).toBe('12');
+    expect(roundAmount('abc', 2)).toBe('abc');
+  });
+});
+
+describe('roundToCurrency', () => {
+  it('uses the ISO 4217 minor unit of the currency, two digits for an unknown code', () => {
+    expect(roundToCurrency('108.3249999', 'EUR')).toBe('108.32');
+    expect(roundToCurrency('1499.5', 'JPY')).toBe('1500');
+    expect(roundToCurrency('1.23456', 'KWD')).toBe('1.235');
+    expect(roundToCurrency('1.23456', null)).toBe('1.23');
+  });
 });
 
 describe('formatMoney', () => {
@@ -211,6 +260,16 @@ describe('formatMoney', () => {
 
   it('appends the currency code when provided', () => {
     expect(formatMoney({ amount: '1000.50', currencyId: 'cur-1' }, 'USD')).toBe(`1${NBSP}000.50 USD`);
+  });
+
+  it('rounds a converted amount to the currency for display, the stored value is untouched', () => {
+    const money = { amount: '108.3249999', currencyId: 'cur-1' };
+    expect(formatMoney(money, 'EUR')).toBe('108.32 EUR');
+    expect(money.amount).toBe('108.3249999');
+  });
+
+  it("rounds by the money's own currency code when no code is passed", () => {
+    expect(formatMoney({ amount: '1499.5', currencyId: 'cur-1', currencyCode: 'JPY' })).toBe(`1${NBSP}500`);
   });
 });
 
@@ -256,5 +315,17 @@ describe('subtractAmounts', () => {
 
   it('keeps leading zeros of the fraction', () => {
     expect(subtractAmounts('1', '0.995')).toBe('0.005');
+  });
+});
+
+describe('trimFractionZeros', () => {
+  it('drops padding zeros beyond two digits, never rounds', () => {
+    expect(trimFractionZeros('0.00000')).toBe('0.00');
+    expect(trimFractionZeros('12.500')).toBe('12.50');
+    expect(trimFractionZeros('396.26797100000000000000000000')).toBe('396.267971');
+    expect(trimFractionZeros('-1.234500')).toBe('-1.2345');
+    expect(trimFractionZeros('5.1')).toBe('5.1');
+    expect(trimFractionZeros('100')).toBe('100');
+    expect(trimFractionZeros('12.000', 0)).toBe('12');
   });
 });

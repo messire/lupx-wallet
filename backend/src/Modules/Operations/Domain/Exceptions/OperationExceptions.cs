@@ -28,11 +28,53 @@ public sealed class DirectOperationCreationNotAllowedForBehaviorException(string
 public sealed class OperationCurrencyImmutableException()
     : OperationsDomainException("Валюта операции неизменяема после создания (совпадает с валютой кошелька на момент создания).");
 
-public sealed class TransferSameWalletException()
-    : OperationsDomainException("Исходный и целевой кошельки перевода должны различаться.");
+/// <summary>A transfer needs two different accounts (ADR-0012 §3); answered with 409.</summary>
+public sealed class TransferSameAccountException()
+    : OperationsDomainException("Счёт списания и счёт зачисления перевода должны различаться.");
 
-public sealed class TransferCurrencyMismatchException()
-    : OperationsDomainException("Перевод разрешен только между кошельками одной валюты.");
+public sealed class TransferTargetAmountMustBePositiveException()
+    : OperationsDomainException("Сумма зачисления перевода должна быть больше нуля.");
+
+/// <summary>Q10: within one currency the credited amount equals the debited one (no fee); answered with 400.</summary>
+public sealed class TransferTargetAmountMismatchException()
+    : OperationsDomainException("Перевод в той же валюте: сумма зачисления должна совпадать с суммой списания.");
+
+// Stage 2 (ADR-0012, ADR-0013; docs/api/api-design.md, «Счета и мультивалютность»): errors with their own problem
+// type (https://lupexwallet/errors/<code>), all answered with 400.
+
+/// <summary>type account-required: the wallet has several accounts, so the request must name one.</summary>
+public sealed class AccountRequiredException(string message)
+    : OperationsDomainException(message);
+
+/// <summary>type currency-required: the wallet has several accounts, so the operation must name its currency.</summary>
+public sealed class CurrencyRequiredException()
+    : OperationsDomainException("В кошельке несколько счетов — укажите валюту операции (currencyId).");
+
+/// <summary>type invalid-parts: explicit spill parts break a rule of ADR-0012 §2 (ADR-0013 §5).</summary>
+public sealed class InvalidSpillPartsException(string message)
+    : OperationsDomainException(message);
+
+/// <summary>
+/// type rate-required: a conversion is needed but there is no rate for the pair — the spill of an expense over an
+/// account without a rate to the operation currency (send the parts explicitly), or a transfer between currencies
+/// without a rate (send targetAmount).
+/// </summary>
+public sealed class RateRequiredException(string message)
+    : OperationsDomainException(message);
+
+/// <summary>The account does not exist or does not belong to the given wallet.</summary>
+public sealed class AccountReferenceNotFoundException(Guid accountId)
+    : OperationsDomainException("Счёт не найден.")
+{
+    public Guid AccountId { get; } = accountId;
+}
+
+/// <summary>The currency of a new account is not an active currency (ADR-0004 §7).</summary>
+public sealed class CurrencyReferenceNotFoundException(Guid currencyId)
+    : OperationsDomainException("Валюта не найдена или не активна.")
+{
+    public Guid CurrencyId { get; } = currencyId;
+}
 
 // Soft-delete lifecycle conflicts (ADR-0002, §3) — all map to HTTP 409. The message goes to
 // Problem.detail and is shown to the user as is, so it carries no identifiers.
@@ -114,7 +156,8 @@ public sealed class WalletReferenceNotFoundException(Guid walletId)
 }
 
 /// <summary>
-/// Operation/transfer date must be within [Wallet.AccountingStartDate .. today] (UTC) — the
+/// Operation/transfer date must be within [Account.AccountingStartDate .. today] (UTC; the account's own date since
+/// stage 2, К4) — the
 /// same bounds that already govern balance history materialization (Q13: "balance before
 /// accounting_start_date is zero, snapshots are not materialized"; today is the upper bound
 /// of the daily snapshot, requirements §5). Without this check, an out-of-range operation
@@ -124,11 +167,11 @@ public sealed class WalletReferenceNotFoundException(Guid walletId)
 /// </summary>
 public sealed class OperationDateOutOfRangeException(DateOnly operationDate, DateOnly accountingStartDate, DateOnly today)
     : OperationsDomainException(
-        $"Дата операции ({operationDate:yyyy-MM-dd}) должна быть не раньше даты начала учета кошелька " +
+        $"Дата операции ({operationDate:yyyy-MM-dd}) должна быть не раньше даты начала учета счёта " +
         $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd} UTC).");
 
 /// <summary>Same bounds as <see cref="OperationDateOutOfRangeException"/>, worded for the date of a stated balance.</summary>
 public sealed class StatedBalanceDateOutOfRangeException(DateOnly date, DateOnly accountingStartDate, DateOnly today)
     : OperationsDomainException(
-        $"Дата баланса ({date:yyyy-MM-dd}) должна быть не раньше даты начала учета кошелька " +
+        $"Дата баланса ({date:yyyy-MM-dd}) должна быть не раньше даты начала учета счёта " +
         $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd} UTC).");

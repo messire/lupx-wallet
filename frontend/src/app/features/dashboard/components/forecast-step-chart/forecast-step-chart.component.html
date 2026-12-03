@@ -50,9 +50,9 @@
           @for (day of days(); track day.date) {
             <tr [class.step-chart__row--negative]="day.isNegative">
               <th scope="row">{{ formatDayMonth(day.date) }}</th>
-              <td>{{ formatAmount(day.netChange.amount) }} {{ currencyCode() }}</td>
+              <td>{{ formatAmount(day.netChange.amount, currencyCode()) }} {{ currencyCode() }}</td>
               <td>
-                {{ formatAmount(day.expectedBalance.amount) }} {{ currencyCode() }}
+                {{ formatAmount(day.expectedBalance.amount, currencyCode()) }} {{ currencyCode() }}
                 @if (day.isNegative) {
                   <span class="step-chart__flag">ниже нуля</span>
                 }

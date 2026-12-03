@@ -8,7 +8,7 @@ namespace LupexWallet.Planning.Application;
 /// <summary>
 /// Validates the references of a plan through other modules' ports (ADR-0001 §2): operation type
 /// (exists, Income/Expense, active unless unchanged), active currency (unless unchanged) and the
-/// optional wallet in the plan currency.
+/// optional wallet — of any currency since stage 2 (ADR-0012 «Последствия»).
 /// </summary>
 public sealed class PlannedTransactionReferences(
     IOperationTypeLookup operationTypeLookup,
@@ -39,17 +39,13 @@ public sealed class PlannedTransactionReferences(
         _ = await currencyLookup.GetAsync(currencyId, cancellationToken) ?? throw new PlannedCurrencyNotFoundException();
     }
 
-    public async Task<WalletBalanceInfo> GetWalletInCurrencyAsync(WalletId walletId, CurrencyId currencyId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The wallet exists (stage 2, ADR-0012 «Последствия»: of any currency). Returns its accounts, archived included.
+    /// </summary>
+    public async Task<IReadOnlyList<AccountBalanceInfo>> GetWalletAccountsAsync(WalletId walletId, CancellationToken cancellationToken)
     {
-        var wallet = await walletBalanceGateway.GetAsync(walletId, cancellationToken)
-            ?? throw new PlannedWalletNotFoundException();
-
-        if (wallet.CurrencyId != currencyId)
-        {
-            throw new PlannedWalletCurrencyMismatchException();
-        }
-
-        return wallet;
+        var accounts = await walletBalanceGateway.GetAccountsAsync(walletId, cancellationToken);
+        return accounts.Count == 0 ? throw new PlannedWalletNotFoundException() : accounts;
     }
 
     public static PlannedDirection ParseDirection(string behaviorKindCode) => behaviorKindCode switch

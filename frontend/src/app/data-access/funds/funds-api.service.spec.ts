@@ -43,6 +43,36 @@ describe('FundsApiService', () => {
     release.flush({});
   });
 
+  it('recordSpending posts the expense against the goal to /funds/{id}/spendings', () => {
+    const body = { walletId: 'w-1', operationTypeId: 'ot-1', amount: '40.00', spendingDate: '2026-12-01' };
+    service.recordSpending('f-1', body).subscribe();
+    const request = httpMock.expectOne(`${base}/f-1/spendings`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(body);
+    request.flush({});
+  });
+
+  it('reserve from an account and a spending in another currency with a manual rate and parts are posted as is', () => {
+    service.reserve('f-1', { accountId: 'acc-usd', amount: '100' }).subscribe();
+    const reserve = httpMock.expectOne(`${base}/f-1/reserve`);
+    expect(reserve.request.body).toEqual({ accountId: 'acc-usd', amount: '100' });
+    reserve.flush({});
+
+    const spending = {
+      walletId: 'w-1',
+      operationTypeId: 'ot-1',
+      amount: '150',
+      spendingDate: '2026-12-01',
+      currencyId: 'c-usd',
+      manualRate: '0.92',
+      parts: [{ accountId: 'acc-gbp', amount: '20', coveredAmount: '25' }],
+    };
+    service.recordSpending('f-1', spending).subscribe();
+    const request = httpMock.expectOne(`${base}/f-1/spendings`);
+    expect(request.request.body).toEqual(spending);
+    request.flush({});
+  });
+
   it('reserve propagates 409 fund-insufficient-free-funds', () => {
     let status: number | undefined;
     service.reserve('f-1', { walletId: 'w-1', amount: '999.00' } as never).subscribe({

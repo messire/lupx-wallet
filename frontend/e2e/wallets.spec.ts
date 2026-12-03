@@ -9,6 +9,7 @@ import {
   selectWalletCurrency,
   trackCurrencyForCleanup,
   pickOrCreateWalletType,
+  clickWalletMenuTrigger,
 } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
@@ -90,7 +91,7 @@ test('confirms deletion through the dialog and removes the wallet', async ({ pag
 
   // "Удалить" lives in the card's "···" menu popover (not on the card itself).
   const card = page.locator('.wallet-card', { hasText: name });
-  await card.getByRole('button', { name: `Действия: ${name}` }).click();
+  await clickWalletMenuTrigger(card.getByRole('button', { name: `Действия: ${name}` }));
   await page.locator('.wallet-card__menu-popover').getByRole('button', { name: 'Удалить' }).click();
 
   const dialog = page.locator('dialog.app-dialog[open]');
@@ -111,7 +112,7 @@ test('Escape closes the delete dialog without deleting and returns focus to the 
 
   const card = page.locator('.wallet-card', { hasText: name });
   const menuTrigger = card.getByRole('button', { name: `Действия: ${name}` });
-  await menuTrigger.click();
+  await clickWalletMenuTrigger(menuTrigger);
   await page.locator('.wallet-card__menu-popover').getByRole('button', { name: 'Удалить' }).click();
 
   const dialog = page.locator('dialog.app-dialog[open]');

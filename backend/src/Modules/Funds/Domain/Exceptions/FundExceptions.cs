@@ -20,18 +20,16 @@ public sealed class FundNameTooLongException(int maxLength)
 public sealed class FundTargetAmountMustBePositiveException()
     : FundValidationException("Целевая сумма фонда должна быть больше нуля.");
 
-public sealed class FundLinkAmbiguousException()
-    : FundValidationException("Фонд можно связать либо с долгом, либо с кредитом, но не с обоими сразу.");
-
-public sealed class FundLinkedDebtNotFoundException() : FundValidationException("Связанный долг не найден.");
+public sealed class FundCreditorNameTooLongException(int maxLength)
+    : FundValidationException($"Кредитор фонда — не длиннее {maxLength} символов.");
 
 public sealed class FundLinkedLoanNotFoundException() : FundValidationException("Связанный кредит не найден.");
 
 public sealed class FundLinkCurrencyMismatchException()
-    : FundValidationException("Валюта связанного долга или кредита должна совпадать с валютой фонда.");
+    : FundValidationException("Валюта связанного кредита должна совпадать с валютой фонда.");
 
 public sealed class FundLinkedObligationCancelledException()
-    : FundConflictException("Нельзя связать фонд с отменённым долгом или кредитом.");
+    : FundConflictException("Нельзя связать фонд с отменённым кредитом.");
 
 public sealed class FundCurrencyNotFoundException()
     : FundValidationException("Валюта не найдена среди активных.");
@@ -41,22 +39,44 @@ public sealed class FundAmountMustBePositiveException()
 
 public sealed class FundWalletNotFoundException() : FundValidationException("Кошелек не найден.");
 
-public sealed class FundWalletCurrencyMismatchException()
-    : FundValidationException("Валюта кошелька должна совпадать с валютой фонда.");
+public sealed class FundAccountNotFoundException() : FundValidationException("Счёт не найден.");
+
+public sealed class FundAccountWalletMismatchException()
+    : FundValidationException("Счёт не принадлежит указанному кошельку.");
+
+/// <summary>
+/// Stage 2 (ADR-0013 §10): the deprecated wallet-only form of a reserve/release for a wallet with several
+/// accounts (HTTP 400, type account-required).
+/// </summary>
+public sealed class FundAccountRequiredException()
+    : FundValidationException("У кошелька несколько счетов — укажите счёт (accountId).");
+
+/// <summary>
+/// ADR-0012 М8: a spending in another currency without a known current rate to the fund currency and without a
+/// manual rate (HTTP 400, type rate-required).
+/// </summary>
+public sealed class FundRateRequiredException()
+    : FundValidationException("Нет курса валюты расхода к валюте фонда — укажите курс вручную (manualRate).");
+
+public sealed class FundManualRateMustBePositiveException()
+    : FundValidationException("Курс вручную должен быть больше нуля.");
+
+public sealed class FundAccountArchivedException()
+    : FundConflictException("Нельзя резервировать деньги архивного счёта.");
 
 public sealed class FundWalletArchivedException()
     : FundConflictException("Нельзя резервировать деньги архивного кошелька.");
 
 public sealed class FundInsufficientFreeFundsException(decimal free)
     : FundConflictException(
-        $"Недостаточно свободных средств кошелька: доступно {free.ToString(System.Globalization.CultureInfo.InvariantCulture)}.")
+        $"Недостаточно свободных средств счёта: доступно {free.ToString(System.Globalization.CultureInfo.InvariantCulture)}.")
 {
     public decimal Free { get; } = free;
 }
 
 public sealed class FundReleaseExceedsAllocationException(decimal allocated)
     : FundConflictException(
-        $"Нельзя снять больше, чем зарезервировано в фонде по этому кошельку: зарезервировано {allocated.ToString(System.Globalization.CultureInfo.InvariantCulture)}.")
+        $"Нельзя снять больше, чем зарезервировано в фонде по этому счёту: зарезервировано {allocated.ToString(System.Globalization.CultureInfo.InvariantCulture)}.")
 {
     public decimal Allocated { get; } = allocated;
 }
@@ -64,10 +84,29 @@ public sealed class FundReleaseExceedsAllocationException(decimal allocated)
 public sealed class FundClosedException() : FundConflictException("Фонд закрыт — изменить его нельзя.");
 
 public sealed class FundCurrencyChangeNotAllowedException()
-    : FundConflictException("Нельзя изменить валюту фонда — по нему уже были резервы.");
+    : FundConflictException("Нельзя изменить валюту фонда — по нему уже были резервы или расходы.");
 
 public sealed class FundDeletionNotAllowedException()
-    : FundConflictException("Нельзя удалить фонд — по нему уже были резервы. Закройте фонд.");
+    : FundConflictException("Нельзя удалить фонд — по нему уже были резервы или расходы. Закройте фонд.");
+
+public sealed class FundSpendingOperationTypeNotFoundException() : FundValidationException("Тип операции не найден.");
+
+public sealed class FundSpendingOperationTypeInactiveException()
+    : FundValidationException("Тип операции деактивирован — нельзя использовать его для расхода.");
+
+public sealed class FundSpendingOperationTypeNotExpenseException()
+    : FundValidationException("Расход в счёт фонда фиксируется расходом — выберите тип операции с поведением «Расход».");
+
+public sealed class FundSpendingDateOutOfRangeException(DateOnly date, DateOnly accountingStartDate, DateOnly today)
+    : FundValidationException(
+        $"Дата расхода ({date:yyyy-MM-dd}) должна быть не раньше даты начала учета счёта " +
+        $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd} UTC).");
+
+public sealed class FundSpendingExceedsRemainingException(decimal remaining)
+    : FundConflictException(
+        $"Сумма расхода больше остатка до цели ({remaining.ToString(System.Globalization.CultureInfo.InvariantCulture)}).");
+
+public sealed class FundNothingToSpendException() : FundConflictException("Цель фонда достигнута — остаток до цели равен нулю.");
 
 public sealed class FundModifiedConcurrentlyException(Exception innerException)
     : FundConflictException("Фонд изменен параллельно — повторите запрос.", innerException);

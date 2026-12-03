@@ -3,19 +3,20 @@ using LupexWallet.SharedKernel;
 namespace LupexWallet.BalanceHistory.Domain;
 
 /// <summary>
-/// BalanceSnapshot aggregate (ddd-model.md, §2.6) — identified by the pair
-/// (WalletId, SnapshotDate), not a separate surrogate Id (docs/database/schema.md:
-/// balance_snapshots has a composite primary key — an explicit requirement of §5, "no more
-/// than one record per wallet and date"). Unlike the other aggregates in the project it
-/// therefore does not inherit AggregateRoot&lt;TId&gt; (built for a single Guid-wrapper Id) —
-/// it implements IHasDomainEvents directly with two identity fields, the same way Operation
-/// stores WalletId/OperationDate as plain properties.
+/// BalanceSnapshot aggregate (ddd-model.md, §2.6) — the balance of one account at the end of a
+/// day. Stage 2 (ADR-0012 М13, ADR-0013 §8): identified by the pair (AccountId, SnapshotDate),
+/// not a separate surrogate Id ("no more than one record per account and date"); WalletId stays
+/// as a denormalized column (listing by wallet, audit entity id, removal together with the
+/// wallet). Unlike the other aggregates in the project it therefore does not inherit
+/// AggregateRoot&lt;TId&gt; (built for a single Guid-wrapper Id) — it implements
+/// IHasDomainEvents directly.
 /// </summary>
 public sealed class BalanceSnapshot : IHasDomainEvents
 {
     private readonly List<IDomainEvent> _domainEvents = [];
     private decimal _balanceAmount;
 
+    public AccountId AccountId { get; private set; }
     public WalletId WalletId { get; private set; }
     public DateOnly SnapshotDate { get; private set; }
     public CurrencyId CurrencyId { get; private set; }
@@ -31,11 +32,13 @@ public sealed class BalanceSnapshot : IHasDomainEvents
         // Только для EF Core.
     }
 
-    public static BalanceSnapshot Create(WalletId walletId, DateOnly snapshotDate, Money balance)
+    /// <param name="balance">The account balance, in the account currency.</param>
+    public static BalanceSnapshot Create(WalletId walletId, AccountId accountId, DateOnly snapshotDate, Money balance)
     {
         var now = DateTimeOffset.UtcNow;
         var snapshot = new BalanceSnapshot
         {
+            AccountId = accountId,
             WalletId = walletId,
             SnapshotDate = snapshotDate,
             CurrencyId = balance.CurrencyId,
@@ -44,7 +47,7 @@ public sealed class BalanceSnapshot : IHasDomainEvents
             UpdatedAt = now,
         };
 
-        snapshot.Raise(new BalanceSnapshotCreated(walletId, snapshotDate, balance));
+        snapshot.Raise(new BalanceSnapshotCreated(walletId, snapshotDate, balance, accountId));
         return snapshot;
     }
 
@@ -66,14 +69,14 @@ public sealed class BalanceSnapshot : IHasDomainEvents
         _balanceAmount = newBalance.Amount;
         UpdatedAt = DateTimeOffset.UtcNow;
 
-        Raise(new BalanceSnapshotUpdated(WalletId, SnapshotDate, oldBalance, newBalance));
+        Raise(new BalanceSnapshotUpdated(WalletId, SnapshotDate, oldBalance, newBalance, AccountId));
     }
 
     /// <summary>
     /// Raises <see cref="BalanceSnapshotDeleted"/> with the balance before removal (ADR-0002, §2).
-    /// The caller removes the snapshot from the repository (wallet deletion, currency change).
+    /// The caller removes the snapshot from the repository (wallet or account deletion, currency change).
     /// </summary>
-    public void MarkAsDeleted() => Raise(new BalanceSnapshotDeleted(WalletId, SnapshotDate, Balance));
+    public void MarkAsDeleted() => Raise(new BalanceSnapshotDeleted(WalletId, SnapshotDate, Balance, AccountId));
 
     private void Raise(IDomainEvent domainEvent) => _domainEvents.Add(domainEvent);
 

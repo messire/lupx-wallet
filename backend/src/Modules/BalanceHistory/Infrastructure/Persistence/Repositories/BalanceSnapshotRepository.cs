@@ -9,14 +9,14 @@ public sealed class BalanceSnapshotRepository(BalanceHistoryDbContext dbContext)
 {
     public void Add(BalanceSnapshot snapshot) => dbContext.BalanceSnapshots.Add(snapshot);
 
-    public Task<BalanceSnapshot?> GetAsync(WalletId walletId, DateOnly snapshotDate, CancellationToken cancellationToken) =>
+    public Task<BalanceSnapshot?> GetAsync(AccountId accountId, DateOnly snapshotDate, CancellationToken cancellationToken) =>
         dbContext.BalanceSnapshots.FirstOrDefaultAsync(
-            x => x.WalletId == walletId && x.SnapshotDate == snapshotDate, cancellationToken);
+            x => x.AccountId == accountId && x.SnapshotDate == snapshotDate, cancellationToken);
 
     public async Task<IReadOnlyList<BalanceSnapshot>> GetRangeAsync(
-        WalletId walletId, DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
+        AccountId accountId, DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
         await dbContext.BalanceSnapshots
-            .Where(x => x.WalletId == walletId && x.SnapshotDate >= from && x.SnapshotDate <= to)
+            .Where(x => x.AccountId == accountId && x.SnapshotDate >= from && x.SnapshotDate <= to)
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<BalanceSnapshot>> GetAllForWalletAsync(WalletId walletId, CancellationToken cancellationToken) =>
@@ -24,21 +24,28 @@ public sealed class BalanceSnapshotRepository(BalanceHistoryDbContext dbContext)
             .Where(x => x.WalletId == walletId)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<BalanceSnapshot>> GetAllForAccountAsync(AccountId accountId, CancellationToken cancellationToken) =>
+        await dbContext.BalanceSnapshots
+            .Where(x => x.AccountId == accountId)
+            .ToListAsync(cancellationToken);
+
     public void Remove(BalanceSnapshot snapshot) => dbContext.BalanceSnapshots.Remove(snapshot);
 
-    public async Task<DateOnly?> GetLatestSnapshotDateAsync(WalletId walletId, CancellationToken cancellationToken)
-    {
-        var latest = await dbContext.BalanceSnapshots
-            .Where(x => x.WalletId == walletId)
+    public async Task<DateOnly?> GetLatestSnapshotDateAsync(AccountId accountId, CancellationToken cancellationToken) =>
+        await dbContext.BalanceSnapshots
+            .Where(x => x.AccountId == accountId)
             .OrderByDescending(x => x.SnapshotDate)
             .Select(x => (DateOnly?)x.SnapshotDate)
             .FirstOrDefaultAsync(cancellationToken);
 
-        return latest;
-    }
-
+    /// <summary>
+    /// Order (snapshot_date, account_id). The tail of the cursor date is read separately and filtered in memory:
+    /// a strongly-typed id behind a value converter has no translatable "greater than", and PostgreSQL orders uuid
+    /// exactly as the ordinal order of the canonical lowercase string, which is what the filter compares.
+    /// </summary>
     public async Task<BalanceSnapshotPageResult> ListAsync(
         WalletId walletId,
+        AccountId? accountId,
         DateOnly from,
         DateOnly to,
         BalanceSnapshotCursor? afterCursor,
@@ -48,21 +55,44 @@ public sealed class BalanceSnapshotRepository(BalanceHistoryDbContext dbContext)
         var query = dbContext.BalanceSnapshots
             .Where(x => x.WalletId == walletId && x.SnapshotDate >= from && x.SnapshotDate <= to);
 
+        if (accountId is { } account)
+        {
+            query = query.Where(x => x.AccountId == account);
+        }
+
+        var items = new List<BalanceSnapshot>();
+
         if (afterCursor is not null)
         {
             var cursorDate = afterCursor.SnapshotDate;
+            if (afterCursor.AccountId is { } cursorAccount)
+            {
+                var cursorKey = cursorAccount.Value.ToString("D");
+                var sameDate = await query
+                    .Where(x => x.SnapshotDate == cursorDate)
+                    .ToListAsync(cancellationToken);
+
+                items.AddRange(sameDate
+                    .Where(x => string.CompareOrdinal(x.AccountId.Value.ToString("D"), cursorKey) > 0)
+                    .OrderBy(x => x.AccountId.Value.ToString("D"), StringComparer.Ordinal));
+            }
+
             query = query.Where(x => x.SnapshotDate > cursorDate);
         }
 
-        var items = await query
-            .OrderBy(x => x.SnapshotDate)
-            .Take(limit + 1)
-            .ToListAsync(cancellationToken);
+        if (items.Count <= limit)
+        {
+            items.AddRange(await query
+                .OrderBy(x => x.SnapshotDate)
+                .ThenBy(x => x.AccountId)
+                .Take(limit + 1 - items.Count)
+                .ToListAsync(cancellationToken));
+        }
 
         var hasMore = items.Count > limit;
         if (hasMore)
         {
-            items.RemoveAt(items.Count - 1);
+            items.RemoveRange(limit, items.Count - limit);
         }
 
         return new BalanceSnapshotPageResult(items, hasMore);

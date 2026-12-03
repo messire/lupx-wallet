@@ -5,7 +5,11 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace LupexWallet.Funds.Infrastructure;
 
-/// <summary>Maps Fund to funds.funds (schema.md).</summary>
+/// <summary>
+/// Maps Fund to funds.funds (schema.md). The legacy column linked_debt_id (a fund linked to a debt before
+/// debts were merged into funds, ADR-0010 B13/B16) is no longer mapped; it stays in the table until the debts
+/// tables are dropped with the owner's approval (docs/PROGRESS.md, stage 1).
+/// </summary>
 public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
 {
     public void Configure(EntityTypeBuilder<Fund> builder)
@@ -13,7 +17,6 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
         builder.ToTable("funds", table =>
         {
             table.HasCheckConstraint("ck_funds_target_positive", "target_amount > 0");
-            table.HasCheckConstraint("ck_funds_single_link", "linked_debt_id IS NULL OR linked_loan_id IS NULL");
             table.HasCheckConstraint("ck_funds_status", "status IN ('Active', 'Closed')");
             table.HasCheckConstraint("ck_funds_closed_at", "(status = 'Closed') = (closed_at IS NOT NULL)");
         });
@@ -32,7 +35,8 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
             .HasColumnName("currency_id")
             .IsRequired();
 
-        builder.Property(f => f.LinkedDebtId).HasColumnName("linked_debt_id");
+        builder.Property(f => f.CreditorName).HasColumnName("creditor_name").HasMaxLength(Fund.MaxCreditorNameLength);
+        builder.Property(f => f.StartDate).HasColumnName("start_date");
         builder.Property(f => f.LinkedLoanId).HasColumnName("linked_loan_id");
 
         builder.Property(f => f.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16).IsRequired();
@@ -42,8 +46,8 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
         builder.Property(f => f.ClosedAt).HasColumnName("closed_at");
 
         builder.Ignore(f => f.Target);
-        builder.Ignore(f => f.Reserved);
         builder.Ignore(f => f.HasAllocationHistory);
+        builder.Ignore(f => f.HasSpendings);
         builder.Ignore(f => f.IsActive);
 
         builder.HasMany(f => f.Allocations)
@@ -62,8 +66,15 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
             .HasField("_linkedReleases")
             .UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        builder.HasMany(f => f.Spendings)
+            .WithOne()
+            .HasForeignKey(s => s.FundId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(f => f.Spendings)
+            .HasField("_spendings")
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
+
         builder.HasIndex(f => f.CreatedAt).HasDatabaseName("ix_funds_created_at");
-        builder.HasIndex(f => f.LinkedDebtId).HasDatabaseName("ix_funds_linked_debt").HasFilter("linked_debt_id IS NOT NULL");
         builder.HasIndex(f => f.LinkedLoanId).HasDatabaseName("ix_funds_linked_loan").HasFilter("linked_loan_id IS NOT NULL");
         builder.HasIndex(f => f.CurrencyId).HasDatabaseName("ix_funds_currency");
     }

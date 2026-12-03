@@ -42,7 +42,7 @@ public sealed class Loan : AggregateRoot<LoanId>
 
     public static Loan Create(LoanId id, CreditorId creditorId, string name, Money amountToRepay, DateOnly startDate)
     {
-        Debt.EnsurePositive(amountToRepay.Amount);
+        EnsurePositive(amountToRepay.Amount);
         var now = DateTimeOffset.UtcNow;
         var loan = new Loan
         {
@@ -64,7 +64,7 @@ public sealed class Loan : AggregateRoot<LoanId>
     public void Update(CreditorId creditorId, string name, decimal amountToRepay, DateOnly startDate)
     {
         EnsureActive();
-        Debt.EnsurePositive(amountToRepay);
+        EnsurePositive(amountToRepay);
 
         CreditorId = creditorId;
         Name = Creditor.RequireName(name);
@@ -108,15 +108,28 @@ public sealed class Loan : AggregateRoot<LoanId>
     public IReadOnlyList<LoanScheduleItemState> EvaluateSchedule(decimal countedPaid, DateOnly today) =>
         LoanScheduleCalculator.Evaluate(OrderedSchedule(), countedPaid, today);
 
+    /// <param name="accountShares">
+    /// What the payment expense took from each account of the wallet, in the account currency (ADR-0012 §2, К9);
+    /// carried by <see cref="LoanPaymentRecorded"/> so that Funds releases linked reserves per account (B9).
+    /// </param>
     public LoanPayment RecordPayment(
-        OperationId operationId, WalletId walletId, Money amount, DateOnly paymentDate, decimal countedPaid)
+        OperationId operationId,
+        WalletId walletId,
+        Money amount,
+        DateOnly paymentDate,
+        decimal countedPaid,
+        IReadOnlyList<LoanPaymentAccountShare>? accountShares = null)
     {
         EnsureCanAcceptPayment(amount, countedPaid);
 
         var payment = LoanPayment.Create(operationId, walletId, amount.Amount, paymentDate);
         _payments.Add(payment);
         UpdatedAt = DateTimeOffset.UtcNow;
-        Raise(new LoanPaymentRecorded(Id, walletId, operationId, amount) { PaymentDate = paymentDate });
+        Raise(new LoanPaymentRecorded(Id, walletId, operationId, amount)
+        {
+            PaymentDate = paymentDate,
+            AccountShares = accountShares ?? [],
+        });
         return payment;
     }
 
@@ -128,7 +141,7 @@ public sealed class Loan : AggregateRoot<LoanId>
             throw new PaymentCurrencyMismatchException();
         }
 
-        Debt.EnsurePositive(amount.Amount);
+        EnsurePositive(amount.Amount);
         var remaining = RemainingAmount(countedPaid).Amount;
         if (remaining <= 0m)
         {
@@ -169,6 +182,14 @@ public sealed class Loan : AggregateRoot<LoanId>
         if (IsCancelled)
         {
             throw new LoanNotActiveException();
+        }
+    }
+
+    internal static void EnsurePositive(decimal amount)
+    {
+        if (amount <= 0m)
+        {
+            throw new DebtsAmountMustBePositiveException();
         }
     }
 }

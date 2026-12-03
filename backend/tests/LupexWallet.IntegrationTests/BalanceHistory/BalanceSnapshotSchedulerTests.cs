@@ -87,9 +87,9 @@ public sealed class BalanceSnapshotSchedulerTests(ApiTestFixture fixture) : Inte
     private async Task<List<Guid>> ReadWalletIdsInPassOrderAsync()
     {
         await using var scope = Fixture.Factory.Services.CreateAsyncScope();
-        var ids = await scope.ServiceProvider.GetRequiredService<IWalletDirectory>()
-            .GetAllWalletIdsAsync(CancellationToken.None);
-        return ids.Select(id => id.Value).ToList();
+        var accounts = await scope.ServiceProvider.GetRequiredService<IWalletDirectory>()
+            .GetAllAccountsAsync(CancellationToken.None);
+        return accounts.Select(a => a.WalletId.Value).Distinct().ToList();
     }
 
     private async Task<NpgsqlConnection> OpenConnectionAsync()

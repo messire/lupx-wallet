@@ -50,40 +50,10 @@
       </section>
     }
 
-    <!-- D03: obligations -->
+    <!-- D03: loans (debts are funds since ADR-0010 В13 — they are in D08) -->
     @let debts = facade.debts.value();
     @let forecast = facade.forecast.value();
     @if (!noPrimary()) {
-    <app-card class="dash-cell dash-cell--debts">
-      <section class="metric" aria-labelledby="dash-debts-title">
-        <span class="metric__icon"><app-icon name="debt" [size]="20" /></span>
-        <div class="metric__body">
-          <h2 class="metric-label" id="dash-debts-title">Остаток долгов</h2>
-          @switch (debts.status) {
-            @case ('loading') {
-              <app-loading-state label="Загрузка долгов…"><app-skeleton width="60%" height="24px" /></app-loading-state>
-            }
-            @case ('error') {
-              @if (!debts.data) {
-                <app-error-state [message]="debts.error ?? ''" (retry)="facade.debts.load()" />
-              }
-            }
-          }
-          @if (debts.data; as data) {
-            <p class="metric-value">{{ money(data.totalDebtAmount) }}</p>
-            <p class="muted small">{{ count(data.debtCount, ['активный долг', 'активных долга', 'активных долгов']) }}</p>
-            @if (data.missingRates.length > 0) {
-              <app-badge tone="warning">Сумма неполная</app-badge>
-            }
-            @if (debts.stale) {
-              <ng-container *ngTemplateOutlet="staleNote; context: { $implicit: debts.status, retry: retryDebts }" />
-            }
-          }
-        </div>
-        <a class="metric__link" routerLink="/obligations/debts" aria-label="Открыть долги"><app-icon name="chevron" [size]="20" /></a>
-      </section>
-    </app-card>
-
     <app-card class="dash-cell dash-cell--loans">
       <section class="metric" aria-labelledby="dash-loans-title">
         <span class="metric__icon"><app-icon name="card" [size]="20" /></span>
@@ -104,6 +74,9 @@
             <p class="muted small">{{ count(data.loanCount, ['активный кредит', 'активных кредита', 'активных кредитов']) }}</p>
             @if (data.missingRates.length > 0) {
               <app-badge tone="warning">Сумма неполная</app-badge>
+            }
+            @if (debts.stale) {
+              <ng-container *ngTemplateOutlet="staleNote; context: { $implicit: debts.status, retry: retryDebts }" />
             }
           }
         </div>
@@ -203,7 +176,7 @@
               — {{ formatDayMonth(data.minBalanceDate) }}
             </p>
             @if (data.excludedWallets.length > 0 || data.missingRates.length > 0) {
-              <p class="notice notice--warning"><app-icon name="alert" [size]="16" /><span>Сумма неполная: часть кошельков или плановых сумм без курса не учтена.</span></p>
+              <p class="notice notice--warning"><app-icon name="alert" [size]="16" /><span>Сумма неполная: часть счетов или плановых сумм без курса не учтена.</span></p>
             }
             <div class="block__foot">
               <span class="muted small">
@@ -351,6 +324,8 @@
                       }
                       @if (wallet.excludedReason) {
                         · нет курса
+                      } @else if (wallet.hasExcludedAccounts) {
+                        · счёт без курса не учтён
                       }
                     </span>
                   </span>
@@ -494,13 +469,16 @@
                     <span class="row__title">{{ fund.name }}</span>
                     <span class="row__meta">{{ fund.text }}</span>
                   </span>
-                  <span class="row__amount">{{ fund.percent }}%</span>
+                  <span class="row__amount">покрыто {{ fund.percent }}%</span>
                 </div>
                 <app-dashboard-progress
                   [width]="fund.width"
-                  [valueText]="fund.percent + '% цели: ' + fund.text"
+                  [valueText]="'покрыто ' + fund.percent + '% цели: ' + fund.text"
                   [label]="'Прогресс фонда ' + fund.name"
                 />
+                @if (fund.isReached) {
+                  <app-badge tone="success">Достигнут</app-badge>
+                }
                 @if (fund.deficit) {
                   <p class="small amount--negative">Дефицит обеспечения: {{ fund.deficit }}</p>
                 }

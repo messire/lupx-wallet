@@ -1,3 +1,5 @@
+using LupexWallet.Debts.Application;
+using LupexWallet.ExchangeRates.Application;
 using LupexWallet.Funds.Domain;
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
@@ -5,10 +7,17 @@ using LupexWallet.Wallets.Application;
 namespace LupexWallet.Funds.Application;
 
 /// <summary>
-/// Builds fund and wallet views with the coverage deficit: reads current wallet balances
-/// (IWalletTotalsSource, one query) and the reserves of all active funds per wallet.
+/// Builds fund and wallet views with the coverage deficit (ADR-0010 §4; ADR-0012 М3, М8, §4): reads the current
+/// account balances (IWalletTotalsSource, one query), the reserves of all active funds per account and the facts of
+/// the spending operations (one query for all funds) — a spending of a deleted operation does not count. Reserves and
+/// spendings in other currencies are converted into the fund currency, wallet sums into the display currency, at the
+/// current rates (one lookup per currency pair per request); amounts without a rate are left out and reported.
 /// </summary>
-public sealed class FundViewBuilder(IFundRepository repository, IWalletTotalsSource walletTotalsSource)
+public sealed class FundViewBuilder(
+    IFundRepository repository,
+    IWalletTotalsSource walletTotalsSource,
+    PaymentFactsReader factsReader,
+    IExchangeRateLookup exchangeRateLookup)
 {
     public async Task<FundDto> BuildAsync(Fund fund, CancellationToken cancellationToken) =>
         (await BuildAsync([fund], cancellationToken))[0];
@@ -20,48 +29,119 @@ public sealed class FundViewBuilder(IFundRepository repository, IWalletTotalsSou
             return [];
         }
 
-        var deficits = await GetWalletDeficitsAsync(cancellationToken);
-        return funds.Select(fund => ToDto(fund, deficits)).ToList();
+        var deficits = await GetAccountDeficitsAsync(cancellationToken);
+        var facts = await factsReader.ReadAsync(funds.SelectMany(f => f.Spendings.Select(s => s.OperationId)), cancellationToken);
+        var converter = new CurrentRateConverter(exchangeRateLookup);
+
+        var result = new List<FundDto>(funds.Count);
+        foreach (var fund in funds)
+        {
+            result.Add(await ToDtoAsync(fund, deficits, facts, converter, cancellationToken));
+        }
+
+        return result;
     }
 
     /// <summary>All wallets, including archived (their reserve is always 0, archiving requires releasing it).</summary>
     public async Task<IReadOnlyList<WalletReservationDto>> BuildWalletSummariesAsync(CancellationToken cancellationToken)
     {
-        var wallets = await walletTotalsSource.GetAllAsync(cancellationToken);
+        var wallets = await walletTotalsSource.GetAllWithAccountsAsync(cancellationToken);
         var reserved = await GetReservedAsync(cancellationToken);
-        return wallets.Select(w => ToSummary(w.WalletId, w.CurrencyId, w.CurrentBalance, reserved)).ToList();
+        var converter = new CurrentRateConverter(exchangeRateLookup);
+
+        var result = new List<WalletReservationDto>(wallets.Count);
+        foreach (var wallet in wallets)
+        {
+            result.Add(await ToSummaryAsync(wallet, reserved, converter, cancellationToken));
+        }
+
+        return result;
     }
 
     public async Task<WalletReservationDto?> BuildWalletSummaryAsync(WalletId walletId, CancellationToken cancellationToken)
     {
-        var wallets = await walletTotalsSource.GetAllAsync(cancellationToken);
+        var wallets = await walletTotalsSource.GetAllWithAccountsAsync(cancellationToken);
         var wallet = wallets.FirstOrDefault(w => w.WalletId == walletId);
         if (wallet is null)
         {
             return null;
         }
 
-        var reserved = await repository.GetReservedOnWalletAsync(walletId, cancellationToken);
-        return ToSummary(wallet.WalletId, wallet.CurrencyId, wallet.CurrentBalance, new Dictionary<WalletId, decimal> { [walletId] = reserved });
+        var reserved = await repository.GetReservedOnAccountsAsync(wallet.Accounts.Select(a => a.AccountId).ToList(), cancellationToken);
+        return await ToSummaryAsync(wallet, reserved, new CurrentRateConverter(exchangeRateLookup), cancellationToken);
     }
 
-    private static WalletReservationDto ToSummary(
-        WalletId walletId, CurrencyId currencyId, decimal balance, IReadOnlyDictionary<WalletId, decimal> reservedByWallet)
+    /// <summary>
+    /// Sum of the spendings that currently count, in the fund currency (ADR-0010 §4; ADR-0012 М8), at the current
+    /// rates; a spending in a currency without a rate and without a manual rate does not count.
+    /// </summary>
+    public async Task<decimal> CountedSpentAsync(
+        Fund fund, PaymentFacts facts, CancellationToken cancellationToken, OperationId? except = null) =>
+        await FundSpendingValuation.CountedSpentAsync(
+            fund, facts, new CurrentRateConverter(exchangeRateLookup).Into(fund.CurrencyId), cancellationToken, except);
+
+    /// <summary>One spending as it is now, with its value in the fund currency at the current rate.</summary>
+    public Task<FundSpendingValue> ValueSpendingAsync(
+        Fund fund, FundSpending spending, PaymentFacts facts, CancellationToken cancellationToken) =>
+        FundSpendingValuation.ValueAsync(
+            fund, spending, facts, new CurrentRateConverter(exchangeRateLookup).Into(fund.CurrencyId), cancellationToken);
+
+    private static async Task<WalletReservationDto> ToSummaryAsync(
+        WalletAccountsTotalInfo wallet,
+        IReadOnlyDictionary<AccountId, decimal> reservedByAccount,
+        CurrentRateConverter converter,
+        CancellationToken cancellationToken)
     {
-        var reserved = reservedByWallet.GetValueOrDefault(walletId);
+        var scope = converter.Into(wallet.DisplayCurrencyId);
+        var accounts = new List<AccountReservationDto>(wallet.Accounts.Count);
+        var excluded = new List<Guid>();
+        decimal balance = 0m, reserved = 0m, deficit = 0m;
+
+        foreach (var account in wallet.Accounts)
+        {
+            var accountReserved = reservedByAccount.GetValueOrDefault(account.AccountId);
+            var accountDeficit = ReservationCoverage.WalletDeficit(account.CurrentBalance, accountReserved);
+            accounts.Add(new AccountReservationDto(
+                account.AccountId.Value,
+                account.CurrencyId.Value,
+                account.IsArchived,
+                account.CurrentBalance,
+                accountReserved,
+                ReservationCoverage.Free(account.CurrentBalance, accountReserved),
+                accountDeficit));
+
+            var convertedBalance = await scope.ConvertAsync(account.CurrentBalance, account.CurrencyId, cancellationToken);
+            var convertedReserved = await scope.ConvertAsync(accountReserved, account.CurrencyId, cancellationToken);
+            var convertedDeficit = await scope.ConvertAsync(accountDeficit, account.CurrencyId, cancellationToken);
+            if (convertedBalance is not { } b || convertedReserved is not { } r || convertedDeficit is not { } d)
+            {
+                excluded.Add(account.AccountId.Value);
+                continue;
+            }
+
+            balance += b;
+            reserved += r;
+            // Per account: a surplus on one account does not cover a reserve on another (as in /reporting/free-funds).
+            deficit += d;
+        }
+
         return new WalletReservationDto(
-            walletId.Value,
-            currencyId.Value,
+            wallet.WalletId.Value,
+            wallet.DisplayCurrencyId.Value,
             balance,
             reserved,
             ReservationCoverage.Free(balance, reserved),
-            ReservationCoverage.WalletDeficit(balance, reserved));
+            deficit,
+            accounts,
+            scope.RatesAsOfDate,
+            excluded);
     }
 
-    private async Task<Dictionary<WalletId, decimal>> GetReservedAsync(CancellationToken cancellationToken) =>
-        (await repository.GetReservedByWalletAsync(cancellationToken)).ToDictionary(r => r.WalletId, r => r.Reserved);
+    private async Task<Dictionary<AccountId, decimal>> GetReservedAsync(CancellationToken cancellationToken) =>
+        (await repository.GetReservedByAccountAsync(cancellationToken)).ToDictionary(r => r.AccountId, r => r.Reserved);
 
-    private async Task<Dictionary<WalletId, decimal>> GetWalletDeficitsAsync(CancellationToken cancellationToken)
+    /// <summary>Coverage deficit per account with reserves, in the account currency (ADR-0010 §4, B7: per account).</summary>
+    private async Task<Dictionary<AccountId, decimal>> GetAccountDeficitsAsync(CancellationToken cancellationToken)
     {
         var reserved = await GetReservedAsync(cancellationToken);
         if (reserved.Count == 0)
@@ -69,38 +149,91 @@ public sealed class FundViewBuilder(IFundRepository repository, IWalletTotalsSou
             return [];
         }
 
-        var wallets = await walletTotalsSource.GetAllAsync(cancellationToken);
+        var wallets = await walletTotalsSource.GetAllWithAccountsAsync(cancellationToken);
         return wallets
-            .Where(w => reserved.ContainsKey(w.WalletId))
-            .ToDictionary(w => w.WalletId, w => ReservationCoverage.WalletDeficit(w.CurrentBalance, reserved[w.WalletId]));
+            .SelectMany(w => w.Accounts)
+            .Where(a => reserved.ContainsKey(a.AccountId))
+            .ToDictionary(a => a.AccountId, a => ReservationCoverage.WalletDeficit(a.CurrentBalance, reserved[a.AccountId]));
     }
 
-    private static FundDto ToDto(Fund fund, IReadOnlyDictionary<WalletId, decimal> walletDeficits)
+    private static async Task<FundDto> ToDtoAsync(
+        Fund fund,
+        IReadOnlyDictionary<AccountId, decimal> accountDeficits,
+        PaymentFacts facts,
+        CurrentRateConverter converter,
+        CancellationToken cancellationToken)
     {
-        var allocations = fund.Allocations
-            .Where(a => a.Amount != 0m)
-            .OrderBy(a => a.CreatedAt)
-            .Select(a => new FundAllocationDto(
-                a.WalletId.Value,
-                a.Amount,
-                fund.IsActive ? ReservationCoverage.AllocationDeficit(a.Amount, walletDeficits.GetValueOrDefault(a.WalletId)) : 0m))
+        var scope = converter.Into(fund.CurrencyId);
+
+        var allocations = new List<FundAllocationDto>();
+        decimal reserved = 0m, deficit = 0m;
+        foreach (var allocation in fund.Allocations.Where(a => a.Amount != 0m).OrderBy(a => a.CreatedAt))
+        {
+            var allocationDeficit = fund.IsActive
+                ? ReservationCoverage.AllocationDeficit(allocation.Amount, accountDeficits.GetValueOrDefault(allocation.AccountId))
+                : 0m;
+            var converted = await scope.ConvertAsync(allocation.Amount, allocation.CurrencyId, cancellationToken);
+            allocations.Add(new FundAllocationDto(
+                allocation.WalletId.Value,
+                allocation.AccountId.Value,
+                allocation.CurrencyId.Value,
+                allocation.Amount,
+                converted,
+                allocationDeficit));
+
+            if (converted is { } value)
+            {
+                reserved += value;
+                deficit += allocationDeficit == 0m
+                    ? 0m
+                    : await scope.ConvertAsync(allocationDeficit, allocation.CurrencyId, cancellationToken) ?? 0m;
+            }
+        }
+
+        var values = new List<FundSpendingValue>(fund.Spendings.Count);
+        foreach (var spending in fund.Spendings)
+        {
+            values.Add(await FundSpendingValuation.ValueAsync(fund, spending, facts, scope, cancellationToken));
+        }
+
+        var spendings = values
+            .OrderBy(v => v.SpendingDate).ThenBy(v => v.Spending.CreatedAt)
+            .Select(v => new FundSpendingDto(
+                v.Spending.OperationId.Value,
+                v.WalletId.Value,
+                v.AccountId.Value,
+                v.Amount,
+                v.CurrencyId.Value,
+                v.ManualRate,
+                v.ConvertedAmount,
+                v.SpendingDate,
+                v.IsCounted))
             .ToList();
 
-        var reserved = fund.Reserved.Amount;
+        var spent = values.Sum(v => v.CountedConverted);
+        var remaining = fund.Remaining(spent);
         return new FundDto(
             fund.Id.Value,
             fund.Name,
             fund.CurrencyId.Value,
             fund.TargetAmount,
             reserved,
-            reserved / fund.TargetAmount,
-            Math.Max(fund.TargetAmount - reserved, 0m),
-            allocations.Sum(a => a.DeficitAmount),
-            fund.LinkedDebtId,
+            spent,
+            Math.Min(1m, (spent + reserved) / fund.TargetAmount),
+            remaining,
+            Math.Max(remaining - reserved, 0m),
+            deficit,
+            fund.IsReached(spent),
+            fund.CreditorName,
+            fund.StartDate,
             fund.LinkedLoanId,
             fund.Status,
             fund.HasAllocationHistory,
+            fund.HasSpendings,
             allocations,
+            spendings,
+            scope.RatesAsOfDate,
+            scope.MissingCurrencyIds.Select(c => c.Value).ToList(),
             fund.CreatedAt,
             fund.UpdatedAt,
             fund.ClosedAt);

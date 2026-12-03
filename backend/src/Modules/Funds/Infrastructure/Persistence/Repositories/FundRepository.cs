@@ -12,21 +12,29 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
     public void Remove(Fund fund) => dbContext.Funds.Remove(fund);
 
     public Task<Fund?> GetByIdAsync(FundId id, CancellationToken cancellationToken) =>
-        dbContext.Funds.Include(f => f.Allocations).Include(f => f.LinkedReleases).FirstOrDefaultAsync(f => f.Id == id, cancellationToken);
+        WithChildren().FirstOrDefaultAsync(f => f.Id == id, cancellationToken);
 
-    public async Task<IReadOnlyList<Fund>> GetActiveLinkedAsync(Guid? debtId, Guid? loanId, CancellationToken cancellationToken) =>
-        await dbContext.Funds
-            .Include(f => f.Allocations)
-            .Include(f => f.LinkedReleases)
-            .Where(f => f.Status == FundStatus.Active)
-            .Where(f => (debtId != null && f.LinkedDebtId == debtId) || (loanId != null && f.LinkedLoanId == loanId))
-            .OrderBy(f => f.CreatedAt)
-            .ToListAsync(cancellationToken);
+    public async Task<IReadOnlyList<Fund>> GetActiveLinkedAsync(Guid? fundId, Guid? loanId, CancellationToken cancellationToken)
+    {
+        var query = WithChildren().Where(f => f.Status == FundStatus.Active);
+        if (fundId is { } value)
+        {
+            var id = new FundId(value);
+            query = query.Where(f => f.Id == id);
+        }
+        else
+        {
+            query = query.Where(f => loanId != null && f.LinkedLoanId == loanId);
+        }
+
+        return await query.OrderBy(f => f.CreatedAt).ToListAsync(cancellationToken);
+    }
+
+    public Task<Fund?> GetBySpendingOperationAsync(OperationId operationId, CancellationToken cancellationToken) =>
+        WithChildren().FirstOrDefaultAsync(f => f.Spendings.Any(s => s.OperationId == operationId), cancellationToken);
 
     public async Task<IReadOnlyList<Fund>> GetActiveWithLinkedReleaseAsync(OperationId operationId, CancellationToken cancellationToken) =>
-        await dbContext.Funds
-            .Include(f => f.Allocations)
-            .Include(f => f.LinkedReleases)
+        await WithChildren()
             .Where(f => f.Status == FundStatus.Active)
             .Where(f => f.LinkedReleases.Any(r => r.OperationId == operationId && r.Amount != 0m))
             .OrderBy(f => f.CreatedAt)
@@ -35,7 +43,7 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
     public async Task<FundPageResult> ListAsync(
         bool includeClosed, FundCursor? afterCursor, int limit, CancellationToken cancellationToken)
     {
-        var query = dbContext.Funds.Include(f => f.Allocations).Include(f => f.LinkedReleases).AsSplitQuery().AsQueryable();
+        var query = WithChildren();
 
         if (!includeClosed)
         {
@@ -59,28 +67,51 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
         return new FundPageResult(items, hasMore);
     }
 
-    public async Task<decimal> GetReservedOnWalletAsync(WalletId walletId, CancellationToken cancellationToken)
+    public async Task<decimal> GetReservedOnAccountAsync(AccountId accountId, CancellationToken cancellationToken)
     {
         var reserved = await ActiveAllocations()
-            .Where(a => a.WalletId == walletId)
+            .Where(a => a.AccountId == accountId)
             .SumAsync(a => a.Amount, cancellationToken);
 
         // An empty sum comes back as COALESCE(..., 0.0); a plain 0 keeps "balance − reserved" at the balance's scale.
         return reserved == 0m ? 0m : reserved;
     }
 
-    public async Task<IReadOnlyList<WalletReservation>> GetReservedByWalletAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<AccountId, decimal>> GetReservedOnAccountsAsync(
+        IReadOnlyCollection<AccountId> accountIds, CancellationToken cancellationToken)
     {
-        var rows = await (
-                from allocation in dbContext.FundAllocations
-                join fund in dbContext.Funds on allocation.FundId equals fund.Id
-                where fund.Status == FundStatus.Active && allocation.Amount != 0m
-                group allocation by new { allocation.WalletId, fund.CurrencyId } into g
-                select new { g.Key.WalletId, g.Key.CurrencyId, Reserved = g.Sum(a => a.Amount) })
+        if (accountIds.Count == 0)
+        {
+            return new Dictionary<AccountId, decimal>();
+        }
+
+        var ids = accountIds.Distinct().ToList();
+        var rows = await ActiveAllocations()
+            .Where(a => ids.Contains(a.AccountId) && a.Amount != 0m)
+            .GroupBy(a => a.AccountId)
+            .Select(g => new { AccountId = g.Key, Reserved = g.Sum(a => a.Amount) })
             .ToListAsync(cancellationToken);
 
-        return rows.Select(r => new WalletReservation(r.WalletId, r.CurrencyId, r.Reserved)).ToList();
+        return rows.ToDictionary(r => r.AccountId, r => r.Reserved);
     }
+
+    public async Task<IReadOnlyList<AccountReservation>> GetReservedByAccountAsync(CancellationToken cancellationToken)
+    {
+        var rows = await ActiveAllocations()
+            .Where(a => a.Amount != 0m)
+            .GroupBy(a => new { a.WalletId, a.AccountId, a.CurrencyId })
+            .Select(g => new { g.Key.WalletId, g.Key.AccountId, g.Key.CurrencyId, Reserved = g.Sum(a => a.Amount) })
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(r => new AccountReservation(r.WalletId, r.AccountId, r.CurrencyId, r.Reserved)).ToList();
+    }
+
+    private IQueryable<Fund> WithChildren() =>
+        dbContext.Funds
+            .Include(f => f.Allocations)
+            .Include(f => f.LinkedReleases)
+            .Include(f => f.Spendings)
+            .AsSplitQuery();
 
     private IQueryable<FundAllocation> ActiveAllocations() =>
         from allocation in dbContext.FundAllocations

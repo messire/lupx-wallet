@@ -1,6 +1,7 @@
 // Mirrors docs/api/openapi.yaml (tag Planning — ADR-0010 §6): PlannedTransaction, Recurrence, PlannedOccurrence
 // and the request schemas. Occurrences are computed by the server from the recurrence rule, not stored.
 
+import { OperationPartRequest } from '../operations/operations-api.models';
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
 
@@ -34,7 +35,10 @@ export interface PlannedTransaction {
   direction: PlanDirection;
   /** Carries the plan currency (`amount.currencyId`). */
   amount: Money;
-  /** Reset to null if the wallet was deleted or changed its currency. */
+  /**
+   * Reset to null if the wallet was deleted. A wallet of any currency (ADR-0012: the operation is created in the plan
+   * currency on the wallet's account of it), so a currency change of the wallet no longer resets it.
+   */
   walletId?: string | null;
   description?: string | null;
   startDate: string;
@@ -109,10 +113,16 @@ export interface PlannedOccurrenceList {
 }
 
 /** Every field is optional: plan wallet, remaining expected amount and effective date by default. */
+/**
+ * The operation is created in the plan currency on the wallet's account of it (a missing one is created, К1); an
+ * expense takes the rest from the other accounts (ADR-0012 §2), `parts` — explicit parts, as in OperationCreateRequest.
+ */
 export interface PlannedOccurrenceExecuteRequest {
   walletId?: string | null;
   amount?: string | null;
   operationDate?: string | null;
+  /** Only for an expense; null/absent — the server splits by itself. */
+  parts?: OperationPartRequest[] | null;
 }
 
 export interface PlannedOccurrenceExecutionResult {

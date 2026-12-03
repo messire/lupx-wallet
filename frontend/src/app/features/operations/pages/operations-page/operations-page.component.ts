@@ -6,7 +6,8 @@ import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Va
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { formatMoney, isZeroAmount } from '@shared/money/money';
+import { Money, formatAmount, formatMoney, isZeroAmount } from '@shared/money/money';
+import { formatRate } from '@shared/money/rate-math';
 import { Currency, OperationBehaviorKind, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
@@ -15,7 +16,7 @@ import { CreateOperationRequest, Operation, StatedBalanceResult, UpdateOperation
 import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
 import { OperationFormComponent, WalletOption } from '../../components/operation-form/operation-form.component';
 import { StatedBalanceFormComponent, StatedBalanceFormValue } from '../../components/stated-balance-form/stated-balance-form.component';
-import { OperationKind, OperationTypeOption, parseOperationKind } from '../../operations.models';
+import { OperationCurrencyOption, OperationKind, OperationTypeOption, parseOperationKind } from '../../operations.models';
 import { BadgeComponent, BadgeTone } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CardComponent } from '@shared/ui/card/card.component';
@@ -45,6 +46,10 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
  * `dateFrom`, `dateTo`) so a wallet can link to its operations and a reload keeps the list;
  * `?create=operation&kind=…` / `?create=stated-balance` open the forms prefilled with the filtered
  * wallet. There is no unified movements feed yet (R1): transfers stay on their own tab.
+ *
+ * Stage 2 (ADR-0012): amounts are shown in the operation's own currency (`amount.currencyId`), an expense taken from
+ * several accounts lists its parts; the forms get the wallets' accounts (operation currency, stated balance per
+ * account; `?create=stated-balance&accountId=` preselects the account).
  *
  * ADR-0002 §3/§5: deletion is soft and allowed for any date. A deleted operation
  * stays in the list (row class `is-deleted` + "Удалена" badge), cannot be edited
@@ -152,6 +157,8 @@ export class OperationsComponent implements OnInit {
   /** Prefill of the create forms: the applied wallet filter, or the wallet the page was opened from. */
   readonly presetWalletId = signal<string | null>(null);
   readonly presetKind = signal<OperationKind | null>(null);
+  /** Account of «Указать баланс» opened from an account row of the wallet detail. */
+  readonly presetAccountId = signal<string | null>(null);
 
   /** Ids of rows that start a new date — the mobile list groups rows by date under a date heading. */
   readonly dateGroupStarts = computed(() => {
@@ -166,16 +173,29 @@ export class OperationsComponent implements OnInit {
     return starts;
   });
 
-  /** Wallets for the form/filter dropdowns. */
+  /** Wallets for the form/filter dropdowns, with their accounts (ADR-0012 §1). */
   readonly walletOptions = computed<WalletOption[]>(() => {
     const currencies = new Map(this.currencies().map((currency) => [currency.id, currency.code]));
     return this.wallets().map((wallet) => ({
       id: wallet.id,
       name: wallet.name,
-      currencyCode: currencies.get(wallet.currencyId) ?? '',
+      currencyCode: currencies.get(wallet.displayCurrencyId ?? wallet.currencyId) ?? '',
       accountingStartDate: wallet.accountingStartDate,
+      displayCurrencyId: wallet.displayCurrencyId ?? wallet.currencyId,
+      accounts: (wallet.accounts ?? []).map((account) => ({
+        id: account.id,
+        currencyId: account.currencyId,
+        currencyCode: currencies.get(account.currencyId) ?? '',
+        accountingStartDate: account.accountingStartDate,
+        isArchived: account.isArchived,
+      })),
     }));
   });
+
+  /** Active currencies — the operation currency is any of them (a missing account is created, К1). */
+  readonly currencyOptions = computed<OperationCurrencyOption[]>(() =>
+    this.currencies().map((currency) => ({ id: currency.id, code: currency.code, name: currency.name })),
+  );
 
   /** All active operation types enriched with the behaviorKind code — for the filter. */
   readonly allOperationTypeOptions = computed<OperationTypeOption[]>(() => {
@@ -222,13 +242,13 @@ export class OperationsComponent implements OnInit {
       if (intent === 'operation') {
         this.openCreateForm(parseOperationKind(params.get('kind')), params.get('walletId'));
       } else if (intent === 'stated-balance') {
-        this.openStatedBalanceForm(params.get('walletId'));
+        this.openStatedBalanceForm(params.get('walletId'), params.get('accountId'));
       } else {
         return;
       }
       this.router.navigate([], {
         relativeTo: this.route,
-        queryParams: { create: null, kind: null },
+        queryParams: params.has('accountId') ? { create: null, kind: null, accountId: null } : { create: null, kind: null },
         queryParamsHandling: 'merge',
         replaceUrl: true,
       });
@@ -377,8 +397,9 @@ export class OperationsComponent implements OnInit {
     this.isFormOpen.set(true);
   }
 
-  openStatedBalanceForm(walletId: string | null = null): void {
+  openStatedBalanceForm(walletId: string | null = null, accountId: string | null = null): void {
     this.presetWalletId.set(walletId ?? this.filteredWalletId());
+    this.presetAccountId.set(accountId);
     this.statedBalanceError.set(null);
     this.isStatedBalanceFormOpen.set(true);
   }
@@ -412,7 +433,7 @@ export class OperationsComponent implements OnInit {
     this.isStatedBalanceSubmitting.set(true);
     this.statedBalanceError.set(null);
 
-    this.operationsService.setStatedBalance(value.walletId, value.date, value.amount).subscribe({
+    this.operationsService.setStatedBalance(value.walletId, value.date, value.amount, value.accountId).subscribe({
       next: (result) => {
         this.isStatedBalanceSubmitting.set(false);
         this.cancelStatedBalanceForm();
@@ -443,7 +464,7 @@ export class OperationsComponent implements OnInit {
   /** 404 always gets the fixed text (the server sends an empty body); 400/409 prefer the server detail. */
   private statedBalanceErrorMessage(error: unknown): string {
     if (error instanceof HttpErrorResponse && error.status === 404) {
-      return 'Кошелек не найден — возможно, удалён. Обновите страницу.';
+      return 'Кошелек или счёт не найден — возможно, удалён. Обновите страницу.';
     }
     return extractErrorMessage(error, this.statedBalanceFallbackError(error));
   }
@@ -451,7 +472,7 @@ export class OperationsComponent implements OnInit {
   private statedBalanceFallbackError(error: unknown): string {
     if (error instanceof HttpErrorResponse) {
       if (error.status === 400) {
-        return 'Проверьте данные: дата должна быть от начала учёта кошелька до сегодняшнего дня, баланс — числом.';
+        return 'Проверьте данные: дата должна быть от начала учёта счёта до сегодняшнего дня, баланс — числом.';
       }
       if (error.status === 409) {
         return 'Запись изменена параллельно — обновите список и повторите действие.';
@@ -648,7 +669,7 @@ export class OperationsComponent implements OnInit {
   /** Accessible name of the row-actions button: date, type and amount identify the row for screen readers. */
   rowActionsLabel(operation: Operation): string {
     const behaviorKindCode = this.operationBehaviorKindCode(operation.operationTypeId);
-    const amount = this.amountSign(behaviorKindCode) + formatMoney(operation.amount, this.walletCurrencyCode(operation.walletId));
+    const amount = this.amountSign(behaviorKindCode) + this.money(operation.amount);
     return `Действия с операцией: ${operation.operationDate}, ${this.operationTypeName(operation.operationTypeId)}, ${amount}`;
   }
 
@@ -669,14 +690,14 @@ export class OperationsComponent implements OnInit {
 
   /** Signed amount of a correction row with an explicit currency: "+50 USD" / "−50 USD" (ui-kit §5). */
   correctionAmountText(operation: Operation): string {
-    const text = formatMoney(operation.amount, this.walletCurrencyCode(operation.walletId));
+    const text = this.money(operation.amount);
     return this.isNegativeAmount(operation) ? `−${text.slice(1)}` : `+${text}`;
   }
 
   /** "Корректировка" column: the stated balance of a correction row, the delta mode of an adjustment, otherwise empty. */
   adjustmentText(operation: Operation): string {
     if (operation.isCorrection && operation.statedBalance) {
-      return `Баланс на конец дня: ${formatMoney(operation.statedBalance, this.walletCurrencyCode(operation.walletId))}`;
+      return `Баланс на конец дня: ${this.money(operation.statedBalance)}`;
     }
     return operation.adjustmentMode === 'Delta' ? 'Изменение на сумму' : '';
   }
@@ -685,10 +706,31 @@ export class OperationsComponent implements OnInit {
     return this.wallets().find((wallet) => wallet.id === walletId)?.name ?? walletId;
   }
 
-  /** Currency code by wallet id — for showing an amount with its currency explicitly (ui-kit §5). */
-  walletCurrencyCode(walletId: string): string | undefined {
-    const currencyId = this.wallets().find((wallet) => wallet.id === walletId)?.currencyId;
+  /** Currency code by id — for showing an amount with its currency explicitly (ui-kit §5). */
+  currencyCode(currencyId: string): string | undefined {
     return this.currencies().find((currency) => currency.id === currencyId)?.code;
+  }
+
+  /** An amount with the code of its own currency (the operation currency, ADR-0012 §2 — not the wallet's). */
+  money(value: Money): string {
+    return formatMoney(value, value.currencyCode ?? this.currencyCode(value.currencyId));
+  }
+
+  /**
+   * Parts of an expense taken from several accounts (ADR-0012 §2): "списано 100 EUR + 55.20 USD (курс 1.104, вручную)".
+   * Empty when only the operation's own account was affected.
+   */
+  partsText(operation: Operation): string {
+    const parts = operation.parts;
+    if (parts.length < 2) {
+      return '';
+    }
+    const items = parts.map((part, index) => {
+      const code = this.currencyCode(part.amount.currencyId) ?? '';
+      const amount = `${formatAmount(part.amount.amount.replace(/^-/, ''), code)} ${code}`.trim();
+      return index === 0 ? amount : `${amount} (курс ${formatRate(part.rate)}${part.isManualRate ? ', вручную' : ''})`;
+    });
+    return `Списано: ${items.join(' + ')}`;
   }
 
   /** Type name; "—" when there is no type (a correction amount has none). */

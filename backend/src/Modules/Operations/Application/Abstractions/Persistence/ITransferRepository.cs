@@ -40,6 +40,7 @@ public interface ITransferRepository
     /// <summary>Both wallets of the transfer without tracking, or null if it does not exist (used to take the wallet locks before loading the aggregate).</summary>
     Task<TransferWalletIds?> FindWalletIdsAsync(TransferId id, CancellationToken cancellationToken);
 
+    /// <summary>Page ordered newest first: (TransferDate, CreatedAt) descending.</summary>
     Task<TransferPageResult> ListAsync(
-        WalletId? walletId, TransferCursor? afterCursor, int limit, CancellationToken cancellationToken);
+        WalletId? walletId, AccountId? accountId, TransferCursor? afterCursor, int limit, CancellationToken cancellationToken);
 }

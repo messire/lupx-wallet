@@ -48,7 +48,7 @@ public sealed class WalletTests
 
         wallet.IsPrimary.Should().BeTrue();
         wallet.IncludeInTotal.Should().BeTrue("основной кошелек всегда включен в общую сумму (Q8)");
-        wallet.CurrentBalance.Should().Be(initialBalance);
+        wallet.DefaultAccount.CurrentBalance.Should().Be(initialBalance);
     }
 
     [Fact]
@@ -80,25 +80,25 @@ public sealed class WalletTests
     }
 
     [Fact]
-    public void ApplyBalanceDelta_WithMismatchedCurrency_ThrowsWalletCurrencyMismatchException()
+    public void ApplyAccountDelta_WithMismatchedCurrency_ThrowsAccountCurrencyMismatchException()
     {
         var wallet = CreateWallet(Usd(50m), includeInTotal: true);
 
-        var act = () => wallet.ApplyBalanceDelta(Usd(10m));
+        var act = () => wallet.ApplyAccountDelta(wallet.Accounts[0].Id, Usd(10m));
 
-        act.Should().Throw<WalletCurrencyMismatchException>();
+        act.Should().Throw<AccountCurrencyMismatchException>();
     }
 
     [Fact]
-    public void ApplyBalanceDelta_WithMatchingCurrency_UpdatesCurrentBalanceAndKeepsInitialBalanceUnchanged()
+    public void ApplyAccountDelta_WithMatchingCurrency_UpdatesCurrentBalanceAndKeepsInitialBalanceUnchanged()
     {
         var wallet = CreateWallet(Usd(50m));
-        var delta = new Money(20m, wallet.CurrencyId);
+        var delta = new Money(20m, wallet.DisplayCurrencyId);
 
-        wallet.ApplyBalanceDelta(delta);
+        wallet.ApplyAccountDelta(wallet.DefaultAccount.Id, delta);
 
-        wallet.CurrentBalance.Amount.Should().Be(70m);
-        wallet.InitialBalance.Amount.Should().Be(50m, "InitialBalance не меняется дельтами баланса");
+        wallet.DefaultAccount.CurrentBalance.Amount.Should().Be(70m);
+        wallet.DefaultAccount.InitialBalance.Amount.Should().Be(50m, "InitialBalance не меняется дельтами баланса");
     }
 
     [Fact]
@@ -171,7 +171,8 @@ public sealed class WalletTests
 
         wallet.ChangeCurrency(newCurrencyId, hasHistory: false);
 
-        wallet.CurrencyId.Should().Be(newCurrencyId);
+        wallet.DefaultAccount.CurrencyId.Should().Be(newCurrencyId);
+        wallet.DisplayCurrencyId.Should().Be(newCurrencyId);
         wallet.DomainEvents.OfType<WalletCurrencyChanged>().Should().ContainSingle();
     }
 
@@ -182,7 +183,7 @@ public sealed class WalletTests
         var updatedAt = wallet.UpdatedAt;
         wallet.ClearDomainEvents();
 
-        wallet.ChangeCurrency(wallet.CurrencyId, hasHistory: false);
+        wallet.ChangeCurrency(wallet.DisplayCurrencyId, hasHistory: false);
 
         wallet.DomainEvents.Should().BeEmpty("no rebuild of snapshots and no audit records for an unchanged currency");
         wallet.UpdatedAt.Should().Be(updatedAt);

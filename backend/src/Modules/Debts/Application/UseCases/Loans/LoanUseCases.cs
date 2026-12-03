@@ -1,4 +1,5 @@
 using LupexWallet.Debts.Domain;
+using LupexWallet.Operations.Application;
 using LupexWallet.SharedKernel;
 using MediatR;
 
@@ -109,9 +110,13 @@ public sealed class DeleteLoanCommandHandler(ILoanRepository repository, IDebtsU
     }
 }
 
-// ---- Record a payment (B4): expense from a wallet in the loan currency, created in the same transaction ----
+// ---- Record a payment (B4): expense in the loan currency from any wallet (К9), created in the same transaction ----
 public sealed record RecordLoanPaymentCommand(Guid LoanId, Guid WalletId, Guid OperationTypeId, decimal Amount, DateOnly PaymentDate)
-    : IRequest<LoanDto>, ICommand<LoanDto>;
+    : IRequest<LoanDto>, ICommand<LoanDto>
+{
+    /// <summary>Explicit spill parts from other accounts (ADR-0012 М7); null — the server computes them.</summary>
+    public IReadOnlyList<OperationPartInput>? Parts { get; init; }
+}
 
 public sealed class RecordLoanPaymentCommandHandler(
     ILoanRepository repository,
@@ -129,11 +134,14 @@ public sealed class RecordLoanPaymentCommandHandler(
         var facts = await factsReader.ReadAsync(loan.Payments.Select(x => x.OperationId), cancellationToken);
         var counted = facts.CountedTotal(loan.Payments.Select(x => x.OperationId), loan.CurrencyId);
 
-        var walletCurrency = await paymentRecorder.ValidateAsync(walletId, operationTypeId, request.PaymentDate, cancellationToken);
-        loan.EnsureCanAcceptPayment(new Money(request.Amount, walletCurrency), counted);
+        await paymentRecorder.ValidateAsync(walletId, loan.CurrencyId, operationTypeId, request.PaymentDate, cancellationToken);
+        loan.EnsureCanAcceptPayment(new Money(request.Amount, loan.CurrencyId), counted);
 
-        var operation = await paymentRecorder.RecordAsync(walletId, operationTypeId, request.Amount, request.PaymentDate, cancellationToken);
-        loan.RecordPayment(operation.OperationId, walletId, new Money(operation.Amount, operation.CurrencyId), operation.OperationDate, counted);
+        var operation = await paymentRecorder.RecordAsync(
+            walletId, operationTypeId, loan.CurrencyId, request.Amount, request.PaymentDate, request.Parts, cancellationToken);
+        var shares = AccountShare.Of(operation).Select(s => new LoanPaymentAccountShare(s.AccountId, s.Amount)).ToList();
+        loan.RecordPayment(
+            operation.OperationId, walletId, new Money(operation.Amount, operation.CurrencyId), operation.OperationDate, counted, shares);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await LoanCommands.ToDtoAsync(loan, factsReader, cancellationToken);

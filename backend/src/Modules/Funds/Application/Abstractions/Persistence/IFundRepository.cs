@@ -3,7 +3,7 @@ using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Funds.Application;
 
-/// <summary>Repository port of the Fund aggregate; loads funds with their allocations.</summary>
+/// <summary>Repository port of the Fund aggregate; loads funds with their allocations, linked releases and spendings.</summary>
 public interface IFundRepository
 {
     void Add(Fund fund);
@@ -12,8 +12,11 @@ public interface IFundRepository
 
     Task<Fund?> GetByIdAsync(FundId id, CancellationToken cancellationToken);
 
-    /// <summary>Active funds linked to the debt or loan, oldest first.</summary>
-    Task<IReadOnlyList<Fund>> GetActiveLinkedAsync(Guid? debtId, Guid? loanId, CancellationToken cancellationToken);
+    /// <summary>The fund itself (<paramref name="fundId"/>) or the funds linked to the loan, only active ones, oldest first.</summary>
+    Task<IReadOnlyList<Fund>> GetActiveLinkedAsync(Guid? fundId, Guid? loanId, CancellationToken cancellationToken);
+
+    /// <summary>The fund (active or closed) that has a spending of the operation, or null.</summary>
+    Task<Fund?> GetBySpendingOperationAsync(OperationId operationId, CancellationToken cancellationToken);
 
     /// <summary>Active funds that keep a non-zero reserve released by the payment operation (B9), oldest first.</summary>
     Task<IReadOnlyList<Fund>> GetActiveWithLinkedReleaseAsync(OperationId operationId, CancellationToken cancellationToken);
@@ -21,11 +24,15 @@ public interface IFundRepository
     /// <summary>Page ordered by CreatedAt.</summary>
     Task<FundPageResult> ListAsync(bool includeClosed, FundCursor? afterCursor, int limit, CancellationToken cancellationToken);
 
-    /// <summary>Sum of the allocations of all active funds on the wallet, as stored.</summary>
-    Task<decimal> GetReservedOnWalletAsync(WalletId walletId, CancellationToken cancellationToken);
+    /// <summary>Sum of the allocations of all active funds on the account, in the account currency, as stored.</summary>
+    Task<decimal> GetReservedOnAccountAsync(AccountId accountId, CancellationToken cancellationToken);
 
-    /// <summary>Sum of the allocations of all active funds per wallet; wallets without reserves are absent.</summary>
-    Task<IReadOnlyList<WalletReservation>> GetReservedByWalletAsync(CancellationToken cancellationToken);
+    /// <summary>Sum of the allocations of all active funds per requested account; accounts without reserves are absent.</summary>
+    Task<IReadOnlyDictionary<AccountId, decimal>> GetReservedOnAccountsAsync(
+        IReadOnlyCollection<AccountId> accountIds, CancellationToken cancellationToken);
+
+    /// <summary>Sum of the allocations of all active funds per account (account currency); accounts without reserves are absent.</summary>
+    Task<IReadOnlyList<AccountReservation>> GetReservedByAccountAsync(CancellationToken cancellationToken);
 }
 
 public sealed record FundPageResult(IReadOnlyList<Fund> Items, bool HasMore);

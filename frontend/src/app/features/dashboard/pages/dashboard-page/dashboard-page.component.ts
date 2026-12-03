@@ -41,6 +41,8 @@ interface WalletRow {
   isPrimary: boolean;
   includeInTotal: boolean;
   excludedReason: string | null;
+  /** Some accounts of the wallet have no rate to its display currency and are not in its amounts (ADR-0012). */
+  hasExcludedAccounts: boolean;
 }
 
 interface PaymentRow {
@@ -171,7 +173,7 @@ export class DashboardComponent implements OnInit {
     }
     const { execution } = overview;
     const code = this.facade.currencyCode(execution.currencyId);
-    const withCode = (amount: string) => (code ? `${formatAmount(amount)} ${code}` : formatAmount(amount));
+    const withCode = (amount: string) => (code ? `${formatAmount(amount, code)} ${code}` : formatAmount(amount));
     const percent = percentOf(execution.totals.budgetedActual, execution.totals.limit);
     return {
       code,
@@ -185,7 +187,7 @@ export class DashboardComponent implements OnInit {
       categories: execution.categories.slice(0, BUDGET_CATEGORY_ROWS).map((category) => ({
         id: category.expenseCategoryId,
         name: category.name,
-        text: `${formatAmount(category.actual)} / ${formatAmount(category.limit)}`,
+        text: `${formatAmount(category.actual, code)} / ${formatAmount(category.limit, code)}`,
         isOverspent: category.isOverspent,
       })),
       moreCategories: Math.max(0, execution.categories.length - BUDGET_CATEGORY_ROWS),
@@ -205,7 +207,13 @@ export class DashboardComponent implements OnInit {
       return {
         id: fund.id,
         name: fund.name,
-        text: `${this.money(fund.reserved)} из ${this.money(fund.targetAmount)}`,
+        // Since ADR-0010 В13 a fund is a goal or a debt. The percent is the coverage by expenses and reserve, so the text
+        // shows the reserve and what is still to reserve; spent and what is left of the goal only once something was spent.
+        text: [
+          `отложено ${this.money(fund.reserved)} · ещё отложить ${this.money(fund.toReserve)}`,
+          ...(isZeroAmount(fund.spent.amount) ? [] : [`потрачено ${this.money(fund.spent)} · осталось до цели ${this.money(fund.remaining)}`]),
+        ].join(' · '),
+        isReached: fund.isReached,
         percent,
         width: meterWidth(percent),
         deficit: isPositive(fund.deficit.amount) ? this.money(fund.deficit) : null,
@@ -252,12 +260,13 @@ export class DashboardComponent implements OnInit {
       isPrimary: wallet.isPrimary,
       includeInTotal: wallet.includeInTotal,
       excludedReason,
+      hasExcludedAccounts: !excludedReason && (wallet.excludedAccountIds ?? []).length > 0,
     };
   }
 
   private recentRow(operation: Operation): RecentRow {
     const code = this.facade.walletCurrencyCode(operation.walletId);
-    const amount = code ? `${formatAmount(operation.amount.amount)} ${code}` : formatAmount(operation.amount.amount);
+    const amount = code ? `${formatAmount(operation.amount.amount, code)} ${code}` : formatAmount(operation.amount.amount);
     const kind = this.facade.behaviorKindCode(operation.operationTypeId);
     const negativeAmount = isNegative(operation.amount.amount);
     const meta = `${formatDayMonth(operation.operationDate)} · ${this.facade.walletName(operation.walletId)}`;

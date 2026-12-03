@@ -5,7 +5,7 @@ import { Operation } from '../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../data-access/operations/operations-api.service';
 import { Money, subtractAmounts } from '../../shared/money/money';
 
-/** What the "Указать баланс" form shows for a wallet and a date (ADR-0003 §6, §7). */
+/** What the "Указать баланс" form shows for an account (or a single-account wallet) and a date (ADR-0003 §6, §7). */
 export interface StatedBalanceContext {
   /** The balance at the end of the date by the operations alone, without the correction amount of that date. */
   operationsBalance: Money;
@@ -30,10 +30,11 @@ export class StatedBalanceLookupService {
   private readonly balanceHistory = inject(BalanceHistoryApiService);
   private readonly operations = inject(OperationsApiService);
 
-  load(walletId: string, date: string): Observable<StatedBalanceContext> {
+  /** With `accountId` — the account's balance in its currency and its correction (ADR-0012 §1). */
+  load(walletId: string, date: string, accountId: string | null = null): Observable<StatedBalanceContext> {
     return forkJoin({
-      snapshot: this.balanceHistory.getBalanceOnDate(walletId, date),
-      correction: this.findCorrection(walletId, date),
+      snapshot: this.balanceHistory.getBalanceOnDate(walletId, date, accountId),
+      correction: this.findCorrection(walletId, date, accountId),
     }).pipe(
       map(({ snapshot, correction }) => ({
         operationsBalance: correction
@@ -44,17 +45,18 @@ export class StatedBalanceLookupService {
     );
   }
 
-  /** The correction amount of the day: it comes last inside its day, so every page of the day is followed. */
-  private findCorrection(walletId: string, date: string): Observable<Operation | null> {
+  /**
+   * The correction amount of the day: it comes last inside its day, so every page of the day is followed. With an
+   * account, only that account's correction counts (the list of an account also has expenses with a part from it).
+   */
+  private findCorrection(walletId: string, date: string, accountId: string | null): Observable<Operation | null> {
     const page = (cursor?: string) =>
-      this.operations.list({ walletId, dateFrom: date, dateTo: date, limit: LOOKUP_PAGE_SIZE, cursor });
+      this.operations.list({ walletId, accountId: accountId ?? undefined, dateFrom: date, dateTo: date, limit: LOOKUP_PAGE_SIZE, cursor });
+    const isCorrection = (operation: Operation) => operation.isCorrection && (!accountId || !operation.accountId || operation.accountId === accountId);
 
     return page().pipe(
       expand((result) => (result.pagination.hasMore && result.pagination.nextCursor ? page(result.pagination.nextCursor) : EMPTY)),
-      reduce<{ data: Operation[] }, Operation | null>(
-        (found, result) => found ?? result.data.find((operation) => operation.isCorrection) ?? null,
-        null,
-      ),
+      reduce<{ data: Operation[] }, Operation | null>((found, result) => found ?? result.data.find(isCorrection) ?? null, null),
     );
   }
 }

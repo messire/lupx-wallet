@@ -12,7 +12,8 @@ public sealed record TransferMoneyResponse(string Amount, Guid CurrencyId);
 public sealed record TransferResponse(
     Guid Id, Guid SourceWalletId, Guid TargetWalletId, Guid SourceOperationId, Guid TargetOperationId,
     TransferMoneyResponse Amount, DateOnly TransferDate, DateTimeOffset CreatedAt,
-    bool IsDeleted, DateTimeOffset? DeletedAt);
+    bool IsDeleted, DateTimeOffset? DeletedAt,
+    Guid SourceAccountId = default, Guid TargetAccountId = default, TransferMoneyResponse? TargetAmount = null, string? Rate = null);
 
 /// <summary>
 /// Transfers API (docs/api/openapi.yaml, тег Transfers) — UC-16: атомарность пары операций,
@@ -64,10 +65,12 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
     }
 
     [Fact]
-    public async Task CreateTransfer_SameWallet_ReturnsConflict()
+    public async Task CreateTransfer_SameWalletWithOneAccount_IsTheSameAccount_ReturnsConflict()
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(100m);
+
+        await Client.CreateOperationTypeIdAsync("Transfer");
 
         var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
@@ -81,14 +84,16 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
     }
 
     [Fact]
-    public async Task CreateTransfer_MismatchedCurrencies_ReturnsConflict()
+    public async Task CreateTransfer_DifferentCurrenciesWithoutRateAndTargetAmount_ReturnsRateRequired()
     {
+        // ADR-0012 М2 cancels Q9: different currencies are no longer a conflict; without a rate the client must send targetAmount.
         await AuthenticateAsync();
         var walletType = await Client.CreateWalletTypeAsync();
         var currencyA = await Client.CreateCurrencyAsync("AAA", "Валюта A");
         var currencyB = await Client.CreateCurrencyAsync("BBB", "Валюта B");
         var source = await Client.CreateWalletAsync(100m, walletTypeId: walletType.Id, currencyId: currencyA.Id);
         var target = await Client.CreateWalletAsync(100m, walletTypeId: walletType.Id, currencyId: currencyB.Id);
+        await Client.CreateOperationTypeIdAsync("Transfer");
 
         var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
@@ -98,7 +103,40 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
             TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
         });
 
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("https://lupexwallet/errors/rate-required");
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task CreateTransfer_DifferentCurrenciesWithTargetAmount_CreditsItAndReportsTheRate()
+    {
+        await AuthenticateAsync();
+        var walletType = await Client.CreateWalletTypeAsync();
+        var currencyA = await Client.CreateCurrencyAsync("AAB", "Валюта A");
+        var currencyB = await Client.CreateCurrencyAsync("BBC", "Валюта B");
+        var source = await Client.CreateWalletAsync(100m, walletTypeId: walletType.Id, currencyId: currencyA.Id);
+        var target = await Client.CreateWalletAsync(100m, walletTypeId: walletType.Id, currencyId: currencyB.Id);
+        await Client.CreateOperationTypeIdAsync("Transfer");
+
+        var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
+        {
+            SourceWalletId = source.Id,
+            TargetWalletId = target.Id,
+            Amount = 10m,
+            TargetAmount = 12.5m,
+            TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<TransferResponse>();
+        body!.SourceAccountId.Should().Be(source.Id, "the account of a migrated wallet has the wallet's id");
+        body.TargetAccountId.Should().Be(target.Id);
+        body.TargetAmount!.Amount.Should().Be("12.5");
+        body.TargetAmount.CurrencyId.Should().Be(currencyB.Id);
+        body.Rate.Should().Be("1.25");
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(90m);
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(112.5m);
     }
 
     [Fact]
@@ -424,6 +462,29 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         after.Single(t => t.Id == removed.Id).IsDeleted.Should().BeTrue();
         after.Single(t => t.Id == removed.Id).DeletedAt.Should().NotBeNull();
         after.Single(t => t.Id == kept.Id).IsDeleted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ListTransfers_IsSortedNewestFirstAcrossPages()
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(sourceBalance: 500m, targetBalance: 100m);
+        var older = await CreateTransferAsync(source.Id, target.Id, 10m, Today.AddDays(-3));
+        var newest = await CreateTransferAsync(source.Id, target.Id, 20m, Today.AddDays(-1));
+        var middle = await CreateTransferAsync(source.Id, target.Id, 30m, Today.AddDays(-2));
+
+        var collected = new List<TransferResponse>();
+        string? cursor = null;
+        do
+        {
+            var url = $"/api/v1/transfers?walletId={source.Id}&limit=1" + (cursor is null ? "" : $"&cursor={Uri.EscapeDataString(cursor)}");
+            var page = (await (await Client.GetAsync(url)).Content.ReadFromJsonAsync<TransferPageResponse>())!;
+            collected.AddRange(page.Data);
+            cursor = page.Pagination.HasMore ? page.Pagination.NextCursor : null;
+        }
+        while (cursor is not null);
+
+        collected.Select(t => t.Id).Should().Equal([newest.Id, middle.Id, older.Id], "newest first, no gaps or duplicates between pages");
     }
 
     private async Task<IReadOnlyList<TransferResponse>> ListTransfersAsync()

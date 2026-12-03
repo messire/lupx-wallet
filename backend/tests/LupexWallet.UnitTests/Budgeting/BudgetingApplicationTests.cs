@@ -39,7 +39,8 @@ public sealed class GetBudgetExecutionQueryHandlerTests
         new(id, code + "-type", OperationBehaviorKindId.New(), code, true);
 
     private static OperationFact Fact(OperationTypeId? type, CurrencyId currency, decimal amount, DateOnly date) =>
-        new(OperationId.New(), WalletId.New(), type, currency, amount, -amount, date, IsTransferLeg: false, IsCorrection: false, IsDeleted: false);
+        new(OperationId.New(), WalletId.New(), type, currency, amount, -amount, date, IsTransferLeg: false, IsCorrection: false, IsDeleted: false,
+            AccountId.New());
 
     private GetBudgetExecutionQueryHandler Handler() => new(_budgets, _categories, _facts, _types, _rates, _currencies);
 

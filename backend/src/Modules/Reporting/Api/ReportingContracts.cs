@@ -2,17 +2,22 @@ namespace LupexWallet.Reporting.Api;
 
 // DTO по контракту docs/api/openapi.yaml (схема TotalAmount, дополнена полем excludedWallets —
 // кошелёк без курса исключается из суммы с причиной, ADR-0004 §9; ADR-0010 §7 — actualAmount,
-// reservedAmount, freeAmount и новые отчёты). Суммы — строки (ADR-0005).
+// reservedAmount, freeAmount и новые отчёты; этап 2, ADR-0012 — счета: excludedAccounts,
+// accounts[] в свободных средствах). Суммы — строки (ADR-0005).
 
 public sealed record MoneyResponse(string Amount, Guid CurrencyId);
 
 public sealed record ExcludedWalletResponse(Guid WalletId, string Reason);
+
+/// <summary>An account left out of a summary for a missing rate (ADR-0012; openapi ExcludedAccount).</summary>
+public sealed record ExcludedAccountResponse(Guid WalletId, Guid AccountId, Guid CurrencyId, string Reason);
 
 public sealed record TotalAmountResponse(
     DateOnly? Date,
     MoneyResponse Amount,
     DateOnly RatesAsOfDate,
     IReadOnlyList<ExcludedWalletResponse> ExcludedWallets,
+    IReadOnlyList<ExcludedAccountResponse> ExcludedAccounts,
     MoneyResponse ActualAmount,
     MoneyResponse? ReservedAmount,
     MoneyResponse? FreeAmount);
@@ -21,9 +26,16 @@ public sealed record AppliedRateResponse(Guid FromCurrencyId, Guid ToCurrencyId,
 
 public sealed record MissingRateResponse(Guid CurrencyId, string Reason, int ItemCount);
 
-public sealed record WalletFreeFundsResponse(
-    Guid WalletId, Guid CurrencyId, bool IncludeInTotal, bool IsPrimary,
+public sealed record AccountFreeFundsResponse(
+    Guid AccountId, Guid CurrencyId, bool IsArchived,
     MoneyResponse Balance, MoneyResponse Reserved, MoneyResponse Free, MoneyResponse Deficit);
+
+/// <summary>Sums in the wallet display currency; <see cref="CurrencyId"/> is deprecated (= DisplayCurrencyId).</summary>
+public sealed record WalletFreeFundsResponse(
+    Guid WalletId, Guid CurrencyId, Guid DisplayCurrencyId, bool IncludeInTotal, bool IsPrimary,
+    MoneyResponse Balance, MoneyResponse Reserved, MoneyResponse Free, MoneyResponse Deficit,
+    IReadOnlyList<AccountFreeFundsResponse> Accounts,
+    IReadOnlyList<Guid> ExcludedAccountIds);
 
 public sealed record FreeFundsResponse(
     MoneyResponse ActualAmount,
@@ -34,6 +46,7 @@ public sealed record FreeFundsResponse(
     string RateSource,
     IReadOnlyList<AppliedRateResponse> Rates,
     IReadOnlyList<ExcludedWalletResponse> ExcludedWallets,
+    IReadOnlyList<ExcludedAccountResponse> ExcludedAccounts,
     IReadOnlyList<WalletFreeFundsResponse> Wallets);
 
 public sealed record UpcomingPaymentResponse(
@@ -63,16 +76,11 @@ public sealed record UpcomingPaymentsResponse(
     IReadOnlyList<MissingRateResponse> MissingRates,
     IReadOnlyList<UpcomingPaymentResponse> Items);
 
-public sealed record CreditorDebtResponse(Guid CreditorId, string CreditorName, MoneyResponse Amount, int DebtCount);
-
 public sealed record ObligationRemainingResponse(
     Guid Id, string Name, Guid CreditorId, string CreditorName, MoneyResponse RemainingAmount, MoneyResponse? ConvertedAmount);
 
+/// <summary>GET /reporting/debts-summary: only the loans block since debts were merged into funds (ADR-0010 B13).</summary>
 public sealed record DebtsSummaryReportResponse(
-    MoneyResponse TotalDebtAmount,
-    int DebtCount,
-    IReadOnlyList<CreditorDebtResponse> Creditors,
-    IReadOnlyList<ObligationRemainingResponse> Debts,
     MoneyResponse TotalLoanRemainingAmount,
     int LoanCount,
     IReadOnlyList<ObligationRemainingResponse> Loans,

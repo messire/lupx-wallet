@@ -37,6 +37,7 @@ export function buildStepChartGeometry(
   from: string,
   to: string,
   negativePeriods: NegativePeriod[],
+  currencyCode: string | null = null,
 ): StepChartGeometry | null {
   if (days.length === 0) {
     return null;
@@ -80,8 +81,8 @@ export function buildStepChartGeometry(
     zeroY,
     negativeAreas,
     points,
-    maxLabel: formatAmount(maxDay.expectedBalance.amount),
-    minLabel: formatAmount(minDay.expectedBalance.amount),
+    maxLabel: formatAmount(maxDay.expectedBalance.amount, currencyCode),
+    minLabel: formatAmount(minDay.expectedBalance.amount, currencyCode),
   };
 }
 
@@ -112,7 +113,7 @@ export class ForecastStepChartComponent {
   protected readonly formatDayMonth = formatDayMonth;
   protected readonly formatAmount = formatAmount;
 
-  readonly geometry = computed(() => buildStepChartGeometry(this.days(), this.from(), this.to(), this.negativePeriods()));
+  readonly geometry = computed(() => buildStepChartGeometry(this.days(), this.from(), this.to(), this.negativePeriods(), this.currencyCode()));
 
   readonly summary = computed(() => {
     const geometry = this.geometry();

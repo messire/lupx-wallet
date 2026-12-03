@@ -12,6 +12,8 @@ namespace LupexWallet.Wallets.Application;
 /// WalletCurrencyChanged (WalletCurrencyChangedHandler). The new currency must be active, i.e. present
 /// in ReferenceData (ICurrencyLookup); an unknown id is a validation error. A wallet holding a reserve
 /// of an active fund keeps its currency (the fund currency, ADR-0010 §4, IWalletReservationProbe).
+/// Deprecated since stage 2 (ADR-0013 §10): works for a single-account wallet only — changes the currency of that
+/// account and the display currency; a wallet with several accounts → WalletHasSeveralAccountsException (409).
 /// </summary>
 public sealed record ChangeWalletCurrencyCommand(Guid Id, Guid CurrencyId) : IRequest<WalletDto>, ICommand<WalletDto>;
 
@@ -20,7 +22,8 @@ public sealed class ChangeWalletCurrencyCommandHandler(
     IWalletsUnitOfWork unitOfWork,
     IEnumerable<IWalletHistorySource> historySources,
     ICurrencyLookup currencyLookup,
-    IEnumerable<IWalletReservationProbe> reservationProbes) : IRequestHandler<ChangeWalletCurrencyCommand, WalletDto>
+    IEnumerable<IWalletReservationProbe> reservationProbes,
+    WalletViewBuilder viewBuilder) : IRequestHandler<ChangeWalletCurrencyCommand, WalletDto>
 {
     public async Task<WalletDto> Handle(ChangeWalletCurrencyCommand request, CancellationToken cancellationToken)
     {
@@ -33,13 +36,18 @@ public sealed class ChangeWalletCurrencyCommandHandler(
         var wallet = await repository.GetByIdAsync(walletId, cancellationToken)
             ?? throw new WalletNotFoundException();
 
+        if (wallet.Accounts.Count != 1)
+        {
+            throw new WalletHasSeveralAccountsException();
+        }
+
         var currencyId = new CurrencyId(request.CurrencyId);
         _ = await currencyLookup.GetAsync(currencyId, cancellationToken)
             ?? throw new CurrencyReferenceNotFoundException();
 
         var hasHistory = await historySources.AnyHasHistoryAsync(walletId, cancellationToken);
 
-        if (!hasHistory && currencyId != wallet.CurrencyId
+        if (!hasHistory && currencyId != wallet.Accounts[0].CurrencyId
             && await reservationProbes.AnyHasActiveReservationsAsync(walletId, cancellationToken))
         {
             throw new WalletHasActiveReservationsException();
@@ -49,6 +57,6 @@ public sealed class ChangeWalletCurrencyCommandHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return WalletDto.FromDomain(wallet);
+        return await viewBuilder.BuildAsync(wallet, cancellationToken);
     }
 }

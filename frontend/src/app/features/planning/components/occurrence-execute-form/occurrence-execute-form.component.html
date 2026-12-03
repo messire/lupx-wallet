@@ -7,7 +7,7 @@
     label="Кошелёк"
     [required]="true"
     [error]="walletError()"
-    [hint]="wallets().length === 0 ? 'Нет кошельков в валюте плана ' + currencyCode() : null"
+    [hint]="walletHint()"
   >
     <app-select formControlName="walletId" placeholder="— выберите кошелёк —" emptyText="Нет подходящих кошельков">
       @for (wallet of wallets(); track wallet.id) {
@@ -24,6 +24,21 @@
       }
     </div>
   </app-field>
+
+  @if (isExpense()) {
+    <app-expense-split-preview
+      [walletId]="selectedWallet()?.id ?? null"
+      [currencyId]="planCurrencyId()"
+      [amount]="amount()"
+      [operationDate]="operationDate()"
+      [currencies]="currencies()"
+      [accounts]="walletAccounts()"
+      [disabled]="isSubmitting()"
+      [showErrors]="submitAttempted()"
+      (partsChange)="onPartsChange($event)"
+      (validChange)="onSplitValidChange($event)"
+    />
+  }
 
   <app-field label="Дата операции" [required]="true" [error]="dateError()">
     <app-date-input formControlName="operationDate" [min]="minDate()" [max]="maxDate" />

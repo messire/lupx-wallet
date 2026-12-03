@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace LupexWallet.Wallets.Infrastructure;
 
-/// <summary>Maps Wallet to wallets.wallets (schema.md).</summary>
+/// <summary>Maps Wallet to wallets.wallets (schema.md); its accounts — AccountConfiguration.</summary>
 public sealed class WalletConfiguration : IEntityTypeConfiguration<Wallet>
 {
     public void Configure(EntityTypeBuilder<Wallet> builder)
@@ -31,19 +31,12 @@ public sealed class WalletConfiguration : IEntityTypeConfiguration<Wallet>
 
         builder.Property(w => w.PurposeDescription).HasColumnName("purpose_description");
 
-        builder.Property(w => w.CurrencyId)
+        // ADR-0012 М4, М14: display currency. The legacy columns currency_id, initial_balance_amount and
+        // current_balance_amount stay in the table (nullable, a snapshot at migration time, ADR-0013 §2) but
+        // are not mapped: balances live in wallets.accounts.
+        builder.Property(w => w.DisplayCurrencyId)
             .HasConversion(id => id.Value, value => new CurrencyId(value))
-            .HasColumnName("currency_id")
-            .IsRequired();
-
-        builder.Property<decimal>("_initialBalanceAmount")
-            .HasColumnName("initial_balance_amount")
-            .HasColumnType("numeric")
-            .IsRequired();
-
-        builder.Property<decimal>("_currentBalanceAmount")
-            .HasColumnName("current_balance_amount")
-            .HasColumnType("numeric")
+            .HasColumnName("display_currency_id")
             .IsRequired();
 
         builder.Property(w => w.AccountingStartDate).HasColumnName("accounting_start_date").IsRequired();
@@ -68,6 +61,15 @@ public sealed class WalletConfiguration : IEntityTypeConfiguration<Wallet>
             .HasDatabaseName("ix_wallets_display_order")
             .HasFilter("NOT is_archived");
         builder.HasIndex(w => w.WalletTypeId).HasDatabaseName("ix_wallets_wallet_type");
-        builder.HasIndex(w => w.CurrencyId).HasDatabaseName("ix_wallets_currency");
+
+        builder.HasMany(w => w.Accounts)
+            .WithOne()
+            .HasForeignKey(a => a.WalletId)
+            .HasConstraintName("fk_accounts_wallets_wallet_id")
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(w => w.Accounts)
+            .HasField("_accounts")
+            .UsePropertyAccessMode(PropertyAccessMode.Field)
+            .AutoInclude();
     }
 }

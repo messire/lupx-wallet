@@ -71,7 +71,7 @@ test('stating a balance adds a system correction row that follows later operatio
   await createOperation(page, { walletName, typeName: 'E2E расход', amount: '200', date: day20 });
   await expect(rows).toHaveCount(2);
 
-  // Stating 350 on day 20 -> "Неизвестные доходы +50" with the "Система" badge, in that day, after its operation.
+  // Stating 350 on day 20 -> "Неизвестные доходы +50" with the "Система" badge, in that day, before its operation (newest first).
   expect(await setStatedBalance(page, { walletName, date: day20, amount: '350' })).toBe(201);
   await expect(page.getByText(`Баланс на ${day20} указан`)).toBeVisible();
   await expect(rows).toHaveCount(3);
@@ -83,12 +83,12 @@ test('stating a balance adds a system correction row that follows later operatio
   await expect(incomeCorrection.locator('td.status-col app-badge', { hasText: 'Система' })).toBeVisible();
   await expect(incomeCorrection.locator('td.amount-col')).toContainText('+50');
   await expect(incomeCorrection).toContainText('Баланс на конец дня: 350');
-  // Inside the day the correction amount comes after the regular operation: rows are date-ordered, 29 / 20 / 20.
-  await expect(rows.nth(0).locator('td.date-col')).toContainText(day29);
+  // Newest first: 20 (correction, the end of the day) / 20 (operation) / 29.
+  await expect(rows.nth(0)).toHaveClass(/is-system/);
+  await expect(rows.nth(0).locator('td.date-col')).toContainText(day20);
   await expect(rows.nth(1)).not.toHaveClass(/is-system/);
   await expect(rows.nth(1).locator('td.date-col')).toContainText(day20);
-  await expect(rows.nth(2)).toHaveClass(/is-system/);
-  await expect(rows.nth(2).locator('td.date-col')).toContainText(day20);
+  await expect(rows.nth(2).locator('td.date-col')).toContainText(day29);
   // The italic style is a secondary cue (the badge text is the primary one).
   await expect(incomeCorrection.locator('td').first()).toHaveCSS('font-style', 'italic');
 
@@ -177,7 +177,8 @@ test('the "Указать баланс" dialog limits the date, rejects a malfor
 
   // The hint is linked to the amount through aria-describedby.
   const amount = dialog.locator('input[formcontrolname="amount"]');
-  const hint = dialog.locator('.app-field__hint');
+  // Stage 2: the account field has a hint of its own, so the amount's hint is picked by its text.
+  const hint = dialog.locator('.app-field__hint', { hasText: 'Введите фактический баланс на конец дня' });
   await expect(hint).toContainText('Введите фактический баланс на конец дня');
   const hintId = await hint.getAttribute('id');
   await expect(amount).toHaveAttribute('aria-describedby', hintId!);
@@ -191,7 +192,7 @@ test('the "Указать баланс" dialog limits the date, rejects a malfor
   await date.fill(isoDateDaysAgo(31));
   await amount.fill('100');
   await dialog.getByRole('button', { name: 'Указать баланс', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toContainText('раньше начала учёта кошелька');
+  await expect(dialog.getByRole('alert')).toContainText('раньше начала учёта счёта');
   expect(putRequests).toBe(0);
 
   // A comma as the decimal separator is rejected with the expected format spelled out.

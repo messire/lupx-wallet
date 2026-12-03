@@ -56,110 +56,6 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
                     b.ToTable("creditors", "debts");
                 });
 
-            modelBuilder.Entity("LupexWallet.Debts.Domain.Debt", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<DateTimeOffset?>("CancelledAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("cancelled_at");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CreditorId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("creditor_id");
-
-                    b.Property<Guid>("CurrencyId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("currency_id");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("name");
-
-                    b.Property<DateOnly>("StartDate")
-                        .HasColumnType("date")
-                        .HasColumnName("start_date");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
-
-                    b.Property<decimal>("_originalAmount")
-                        .HasColumnType("numeric")
-                        .HasColumnName("original_amount");
-
-                    b.HasKey("Id")
-                        .HasName("pk_debts");
-
-                    b.HasIndex("CreatedAt")
-                        .HasDatabaseName("ix_debts_created_at");
-
-                    b.HasIndex("CreditorId")
-                        .HasDatabaseName("ix_debts_creditor");
-
-                    b.HasIndex("CurrencyId")
-                        .HasDatabaseName("ix_debts_currency");
-
-                    b.ToTable("debts", "debts", t =>
-                        {
-                            t.HasCheckConstraint("ck_debts_original_amount_positive", "original_amount > 0");
-                        });
-                });
-
-            modelBuilder.Entity("LupexWallet.Debts.Domain.DebtRepayment", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("DebtId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("debt_id");
-
-                    b.Property<Guid>("OperationId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("operation_id");
-
-                    b.Property<DateOnly>("RepaymentDate")
-                        .HasColumnType("date")
-                        .HasColumnName("repayment_date");
-
-                    b.Property<Guid>("WalletId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("wallet_id");
-
-                    b.Property<decimal>("_amount")
-                        .HasColumnType("numeric")
-                        .HasColumnName("amount");
-
-                    b.HasKey("Id")
-                        .HasName("pk_debt_repayments");
-
-                    b.HasIndex("DebtId")
-                        .HasDatabaseName("ix_debt_repayments_debt");
-
-                    b.HasIndex("OperationId")
-                        .IsUnique()
-                        .HasDatabaseName("ux_debt_repayments_operation");
-
-                    b.ToTable("debt_repayments", "debts", t =>
-                        {
-                            t.HasCheckConstraint("ck_debt_repayments_amount_positive", "amount > 0");
-                        });
-                });
-
             modelBuilder.Entity("LupexWallet.Debts.Domain.Loan", b =>
                 {
                     b.Property<Guid>("Id")
@@ -298,26 +194,6 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("LupexWallet.Debts.Domain.Debt", b =>
-                {
-                    b.HasOne("LupexWallet.Debts.Domain.Creditor", null)
-                        .WithMany()
-                        .HasForeignKey("CreditorId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_debts_creditor");
-                });
-
-            modelBuilder.Entity("LupexWallet.Debts.Domain.DebtRepayment", b =>
-                {
-                    b.HasOne("LupexWallet.Debts.Domain.Debt", null)
-                        .WithMany("Repayments")
-                        .HasForeignKey("DebtId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_debt_repayments_debt");
-                });
-
             modelBuilder.Entity("LupexWallet.Debts.Domain.Loan", b =>
                 {
                     b.HasOne("LupexWallet.Debts.Domain.Creditor", null)
@@ -346,11 +222,6 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_loan_schedule_items_loan");
-                });
-
-            modelBuilder.Entity("LupexWallet.Debts.Domain.Debt", b =>
-                {
-                    b.Navigation("Repayments");
                 });
 
             modelBuilder.Entity("LupexWallet.Debts.Domain.Loan", b =>

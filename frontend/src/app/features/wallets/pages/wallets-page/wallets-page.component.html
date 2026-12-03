@@ -107,14 +107,29 @@
     <!-- Без кнопки: «Добавить кошелек» уже есть в заголовке страницы (не дублировать действие, ui-kit §5). -->
     <app-empty-state title="Кошельков пока нет" description="Создайте первый кошелек, чтобы начать учет" />
   } @else {
-    <ul class="wallets-grid" aria-label="Кошельки">
+    @if (canDragTransfer()) {
+      <p class="wallets-drag-hint metadata">Чтобы перевести деньги, перетащите карточку кошелька на другой кошелек (на телефоне — долгое нажатие); между валютами — по курсу.</p>
+    }
+    <ul class="wallets-grid" aria-label="Кошельки" [class.is-dragging]="cardDrag() !== null">
       @for (wallet of visibleWallets(); track wallet.id) {
         @let walletFree = walletFunds(wallet.id);
         <li
           class="wallet-card"
+          [attr.data-wallet-id]="wallet.id"
           [class.wallet-card--archived]="wallet.isArchived"
           [class.wallet-card--selected]="isWalletSelected(wallet.id) || detailWalletId() === wallet.id"
+          [class.wallet-card--draggable]="isCardDraggable(wallet)"
+          [class.wallet-card--drag-source]="cardDrag()?.sourceId === wallet.id"
+          [class.wallet-card--drop-target]="isDropTarget(wallet.id)"
+          [class.wallet-card--drop-blocked]="isDropBlocked(wallet.id)"
           [style.--wallet-accent]="accentColor(wallet.color)"
+          (pointerdown)="onCardPointerDown($event, wallet)"
+          (pointermove)="onCardPointerMove($event)"
+          (pointerup)="onCardPointerUp($event)"
+          (pointercancel)="onCardPointerCancel()"
+          (touchmove)="onCardTouchMove($event)"
+          (contextmenu)="onCardContextMenu($event, wallet)"
+          (dragstart)="$event.preventDefault()"
         >
           <div class="wallet-card__header">
             <span class="wallet-card__icon" [class.wallet-card__icon--custom]="accentColor(wallet.color)">
@@ -126,7 +141,7 @@
                 <a class="wallet-card__link" [routerLink]="[]" [queryParams]="{ wallet: wallet.id }" queryParamsHandling="merge">{{ wallet.name }}</a>
               </h3>
               <p class="wallet-card__type">
-                {{ walletTypeName(wallet.walletTypeId) }}@if (walletTypeName(wallet.walletTypeId)) {<span aria-hidden="true"> · </span>}<span class="wallet-card__currency">{{ currencyCode(wallet.currencyId) }}</span>
+                {{ walletTypeName(wallet.walletTypeId) }}@if (walletTypeName(wallet.walletTypeId)) {<span aria-hidden="true"> · </span>}<span title="Валюта отображения"><span class="visually-hidden">валюта отображения </span><span aria-hidden="true">в </span><span class="wallet-card__currency">{{ currencyCode(wallet.displayCurrencyId) }}</span></span>
               </p>
               @if (isWalletSelected(wallet.id)) {
                 <span class="wallet-card__selected-flag">Открыто для редактирования</span>
@@ -161,30 +176,62 @@
           </div>
 
           <p class="wallet-card__balance" [class.amount--negative]="isNegative(wallet.currentBalance)">
-            <span class="visually-hidden">Фактический баланс: </span>{{ formatMoney(wallet.currentBalance, currencyCode(wallet.currencyId)) }}
+            <span class="visually-hidden">Фактический баланс: </span>{{ money(wallet.currentBalance) }}
           </p>
+
+          <!-- Accounts (ADR-0012 §1): shown when the wallet holds more than one currency, archived ones too (their balance
+               is part of the card's sum, UC-31/UC-33); each in its own currency. -->
+          @if (wallet.accounts.length > 1) {
+            <ul class="wallet-card__accounts" aria-label="Счета кошелька">
+              @for (account of cardAccounts(wallet); track account.id) {
+                <li class="wallet-card__account" [class.wallet-card__account--archived]="account.isArchived">
+                  <span class="wallet-card__account-code">
+                    {{ currencyCode(account.currencyId) }}@if (account.isArchived) {<span class="wallet-card__account-flag"> · в архиве</span>}
+                  </span>
+                  <span class="wallet-card__account-amount" [class.amount--negative]="isNegative(account.currentBalance)">{{ money(account.currentBalance) }}</span>
+                </li>
+              }
+            </ul>
+          }
+          @if (wallet.excludedAccountIds.length > 0) {
+            <p class="wallet-card__warning">
+              <app-icon name="alert" [size]="16" />
+              Без курса не учтены: {{ excludedAccountCodes(wallet).join(', ') }}
+            </p>
+          }
 
           @if (walletFree) {
             <dl class="wallet-card__funds">
               <div>
                 <dt>Свободно</dt>
-                <dd [class.amount--negative]="isNegative(walletFree.free)">{{ formatMoney(walletFree.free, currencyCode(wallet.currencyId)) }}</dd>
+                <dd [class.amount--negative]="isNegative(walletFree.free)">{{ money(walletFree.free) }}</dd>
               </div>
               <div>
                 <dt>Резерв</dt>
-                <dd>{{ formatMoney(walletFree.reserved, currencyCode(wallet.currencyId)) }}</dd>
+                <dd>{{ money(walletFree.reserved) }}</dd>
               </div>
             </dl>
             @if (hasDeficit(walletFree)) {
               <p class="wallet-card__warning">
                 <app-icon name="alert" [size]="16" />
-                Дефицит обеспечения: {{ formatMoney(walletFree.deficit, currencyCode(wallet.currencyId)) }}
+                Дефицит обеспечения: {{ money(walletFree.deficit) }}
               </p>
             }
           }
         </li>
       }
     </ul>
+
+    @if (cardDrag(); as dragged) {
+      <div class="wallet-drag-ghost" aria-hidden="true" [style.left.px]="ghostLeft(dragged.x)" [style.top.px]="dragged.y + 12">
+        {{ dragged.sourceName }}
+        @if (dropBlockReason(dragged); as reason) {
+          <span class="wallet-drag-ghost__blocked">— {{ reason }}</span>
+        } @else if (dragged.targetId && dragged.targetId !== dragged.sourceId) {
+          → {{ walletById(dragged.targetId)?.name }}
+        }
+      </div>
+    }
   }
 
   <!-- Rendered once at page level, positioned via the open trigger's own
@@ -230,9 +277,11 @@
           Архивировать
         </button>
       }
-      <button type="button" class="wallet-card__menu-item" (click)="selectWalletMenuAction(wallet, 'currency')">
-        Сменить валюту
-      </button>
+      @if (!wallet.isArchived) {
+        <button type="button" class="wallet-card__menu-item" (click)="selectWalletMenuAction(wallet, 'add-account')">
+          Добавить счёт
+        </button>
+      }
       <a
         class="wallet-card__menu-item"
         [routerLink]="['/settings/audit']"
@@ -269,7 +318,13 @@
         [freeFundsStatus]="freeFunds().status"
         [currencies]="currencies()"
         [walletTypes]="walletTypes()"
+        [notice]="accountActionNotice()"
+        (noticeDismissed)="accountActionNotice.set(null)"
+        [walletNotice]="walletDetailNotice()"
+        [walletError]="walletDetailError()"
+        (walletNoticeDismissed)="walletDetailNotice.set(null)"
         (action)="onDetailAction($event)"
+        (accountAction)="onDetailAccountAction($event)"
         (missing)="onDetailMissing()"
       />
     }
@@ -334,6 +389,8 @@
           <app-date-input formControlName="accountingStartDate" />
         </app-field>
 
+        <p class="metadata">Кошелек создаётся со счётом в этой валюте. Счета в других валютах добавляются в карточке кошелька — «Добавить счёт».</p>
+
         <details class="advanced-fields">
           <summary>Дополнительные настройки</summary>
 
@@ -350,10 +407,7 @@
           </app-field>
 
           <app-field label="Цвет" [hint]="colorHint(form.controls.color.value)">
-            <div class="color-field">
-              <input appFieldControl type="text" placeholder="#RRGGBB" formControlName="color" />
-              <span class="color-field__preview" aria-hidden="true" [style.--wallet-accent]="accentColor(form.controls.color.value)"></span>
-            </div>
+            <app-color-input formControlName="color" />
           </app-field>
 
           <app-field label="Иконка">
@@ -380,7 +434,7 @@
     }
   </app-dialog>
 
-  <!-- UC-02: edit (no currency — see «Сменить валюту»). -->
+  <!-- UC-02: edit, with the display currency (ADR-0012 М14). Another currency of money is a new account. -->
   <app-dialog
     [open]="editingWallet() !== null"
     [titleText]="'Изменить кошелек «' + (editingWallet()?.name ?? '') + '»'"
@@ -408,6 +462,24 @@
           </app-select>
         </app-field>
 
+        <app-field
+          label="Валюта отображения"
+          [required]="true"
+          [error]="currenciesLoadError()"
+          [hint]="displayCurrencyHint()"
+        >
+          <app-select
+            formControlName="displayCurrencyId"
+            placeholder="— выберите валюту —"
+            createLabel="+ добавить новый"
+            (createRequested)="isActivatingCurrency.set(true)"
+          >
+            @for (currency of currencies(); track currency.id) {
+              <app-select-option [value]="currency.id" [label]="currency.code + ' — ' + currency.name" />
+            }
+          </app-select>
+        </app-field>
+
         <app-field label="Описание">
           <input appFieldControl type="text" formControlName="purposeDescription" />
         </app-field>
@@ -424,10 +496,7 @@
         </app-field>
 
         <app-field label="Цвет" [hint]="colorHint(editForm.controls.color.value)">
-          <div class="color-field">
-            <input appFieldControl type="text" placeholder="#RRGGBB" formControlName="color" />
-            <span class="color-field__preview" aria-hidden="true" [style.--wallet-accent]="accentColor(editForm.controls.color.value)"></span>
-          </div>
+          <app-color-input formControlName="color" />
         </app-field>
 
         <app-field label="Иконка">
@@ -462,48 +531,126 @@
     }
   </app-dialog>
 
-  <!-- UC-06: change currency — a separate small form, only without history (Q15). -->
+  <!-- «Добавить счёт» (ADR-0012 §1): a currency the wallet has no account in, its own initial balance and accounting start (М12, К4). -->
   <app-dialog
-    [open]="changingCurrencyWalletId() !== null"
-    titleText="Сменить валюту"
+    [open]="addingAccountWallet() !== null"
+    [titleText]="'Новый счёт в «' + (addingAccountWallet()?.name ?? '') + '»'"
     size="sm"
-    (dismissRequested)="isCurrencySubmitting() ? $event.preventDefault() : cancelChangeCurrency()"
-    (closed)="changingCurrencyWalletId() !== null && cancelChangeCurrency()"
+    (dismissRequested)="isAccountSubmitting() ? $event.preventDefault() : cancelAddAccount()"
+    (closed)="addingAccountWallet() !== null && cancelAddAccount()"
   >
-    @if (changingCurrencyWalletId()) {
-      <form class="wallet-form" [formGroup]="currencyForm" (ngSubmit)="submitChangeCurrency()" novalidate>
-        <p class="metadata">Валюту можно сменить, только пока у кошелька нет операций, включая удалённые.</p>
-        <app-field label="Новая валюта" [required]="true" [error]="currenciesLoadError()">
-          <app-select
-            #currencyFormSelect
-            formControlName="currencyId"
-            placeholder="— выберите валюту —"
-            createLabel="+ добавить новый"
-            (createRequested)="isActivatingCurrency.set(true)"
-          >
-            @for (currency of currencies(); track currency.id) {
-              <app-select-option [value]="currency.id" [label]="currency.code + ' — ' + currency.name" />
-            }
-          </app-select>
+    @if (addingAccountWallet()) {
+      <form class="wallet-form" [formGroup]="accountForm" (ngSubmit)="submitAddAccount()" novalidate>
+        <p class="metadata">Счёт — часть кошелька в одной валюте; в кошельке не больше одного счёта на валюту.</p>
+        <app-field
+          label="Валюта"
+          [required]="true"
+          [hint]="availableCurrenciesEmpty() ? emptyAvailableCurrenciesHint : null"
+          [error]="availableCurrenciesLoadError()"
+        >
+          <app-currency-select
+            [currencies]="accountCurrencyOptions()"
+            [placeholder]="availableCurrenciesLoading() ? 'Загрузка…' : '— выберите валюту —'"
+            [emptyListText]="availableCurrenciesLoading() ? 'Загрузка…' : 'Список валют пуст'"
+            formControlName="currencyCode"
+          />
+          @if (availableCurrenciesLoadError()) {
+            <app-button variant="ghost" type="button" (click)="retryAvailableCurrencies()">Повторить</app-button>
+          }
         </app-field>
 
-        @if (currencyError()) {
-          <p class="form-error" role="alert">{{ currencyError() }}</p>
+        <app-field label="Начальный баланс" [required]="true" [error]="accountInitialBalanceError()">
+          <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="initialBalanceAmount" />
+        </app-field>
+
+        <app-field label="Дата начала учета" [required]="true">
+          <app-date-input formControlName="accountingStartDate" />
+        </app-field>
+
+        @if (accountError()) {
+          <p class="form-error" role="alert">{{ accountError() }}</p>
         }
 
         <div class="form-actions">
           <app-button
             type="submit"
             variant="primary"
-            [disabled]="currencyForm.invalid"
-            [loading]="isCurrencySubmitting()"
+            [disabled]="accountForm.invalid"
+            [loading]="isAccountSubmitting()"
             loadingText="Сохранение…"
           >
-            Сменить
+            Добавить
           </app-button>
-          <app-button type="button" variant="secondary" (click)="cancelChangeCurrency()">Отмена</app-button>
+          <app-button type="button" variant="secondary" (click)="cancelAddAccount()">Отмена</app-button>
         </div>
       </form>
+    }
+  </app-dialog>
+
+  <!-- Delete (no operations) or archive (with operations) one account — К8. -->
+  <app-dialog
+    [open]="pendingAccountAction() !== null"
+    [titleText]="pendingAccountAction()?.action === 'archive' ? 'Архивировать счёт' : 'Удалить счёт'"
+    size="sm"
+    (dismissRequested)="cancelAccountAction()"
+    (closed)="cancelAccountAction()"
+  >
+    @if (pendingAccountAction(); as pending) {
+      @if (pending.action === 'archive') {
+        @let accountCode = currencyCode(pending.account.currencyId);
+        <p>
+          Счёт {{ accountCode }} кошелька «{{ pending.wallet.name }}» будет архивирован: его не будет в выборе для новых операций и
+          переводов, и расходы в других валютах не будут добирать с него деньги. Баланс и история останутся в кошельке.
+        </p>
+        <p class="muted">
+          Отдельной кнопки «вернуть из архива» нет: новая операция или перевод в {{ accountCode }} в этом кошельке вернут счёт из архива
+          автоматически.
+        </p>
+      } @else {
+        <p>
+          Счёт {{ currencyCode(pending.account.currencyId) }} кошелька «{{ pending.wallet.name }}» будет удалён без возможности восстановления
+          вместе со слепками его истории и указанными балансами.
+        </p>
+      }
+    }
+    @if (accountActionError(); as error) {
+      <p class="form-error" role="alert">{{ error }}</p>
+    }
+    <div dialogActions>
+      <app-button variant="secondary" type="button" [disabled]="accountActionInProgress()" (click)="cancelAccountAction()">Отмена</app-button>
+      <!-- Archiving is undone by a new operation in the currency (К10), so it is not styled as a destructive action. -->
+      <app-button
+        [variant]="pendingAccountAction()?.action === 'archive' ? 'primary' : 'danger'"
+        type="button"
+        [loading]="accountActionInProgress()"
+        [loadingText]="pendingAccountAction()?.action === 'archive' ? 'Архивируем…' : 'Удаляем…'"
+        (click)="confirmAccountAction()"
+      >
+        {{ pendingAccountAction()?.action === 'archive' ? 'Архивировать' : 'Удалить' }}
+      </app-button>
+    </div>
+  </app-dialog>
+
+  <!-- Transfer opened by dropping one wallet card onto another: both wallets are chosen, the rest is the usual form. -->
+  <app-dialog
+    [open]="transferTarget() !== null"
+    titleText="Новый перевод"
+    size="md"
+    variant="drawer"
+    closeLabel="Закрыть"
+    (dismissRequested)="onTransferDismissRequested($event)"
+    (closed)="closeTransfer()"
+  >
+    @if (transferTarget(); as transfer) {
+      <app-transfer-form
+        [wallets]="transferWalletOptions()"
+        [presetSourceWalletId]="transfer.sourceId"
+        [presetTargetWalletId]="transfer.targetId"
+        [isSubmitting]="isTransferSubmitting()"
+        [errorMessage]="transferError()"
+        (save)="saveTransfer($event)"
+        (cancel)="requestCloseTransfer()"
+      />
     }
   </app-dialog>
 
@@ -543,9 +690,18 @@
         }
       }
     }
+    @if (walletActionError(); as error) {
+      <p class="form-error" role="alert">{{ error }}</p>
+    }
     <div dialogActions>
-      <app-button variant="secondary" type="button" (click)="cancelConfirm()">Отмена</app-button>
-      <app-button variant="danger" type="button" (click)="confirmPendingAction()">
+      <app-button variant="secondary" type="button" [disabled]="walletActionInProgress()" (click)="cancelConfirm()">Отмена</app-button>
+      <app-button
+        variant="danger"
+        type="button"
+        [loading]="walletActionInProgress()"
+        [loadingText]="pendingConfirm()?.action === 'archive' ? 'Архивируем…' : 'Удаляем…'"
+        (click)="confirmPendingAction()"
+      >
         {{ pendingConfirm()?.action === 'archive' ? 'Архивировать' : 'Удалить' }}
       </app-button>
     </div>

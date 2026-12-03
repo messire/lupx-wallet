@@ -13,6 +13,10 @@ const wallet = {
   purposeDescription: null,
   currencyId: 'currency-1',
   initialBalance: { amount: '100.00', currencyId: 'currency-1' },
+  displayCurrencyId: 'currency-1',
+  balanceRatesAsOfDate: null,
+  excludedAccountIds: [],
+  accounts: [],
   accountingStartDate: '2026-01-01',
   currentBalance: { amount: '150.00', currencyId: 'currency-1' },
   includeInTotal: true,
@@ -146,7 +150,7 @@ describe('BalanceHistoryComponent', () => {
     component.rangeForm.setValue({ from: '2026-06-01', to: '2026-01-01' });
     component.showHistory();
 
-    httpMock.expectNone((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`);
+    httpMock.expectNone((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history`);
     expect(component.rangeValidationError()).toContain('не может быть позже');
   });
 
@@ -160,7 +164,7 @@ describe('BalanceHistoryComponent', () => {
 
     const req = httpMock.expectOne(
       (r) =>
-        r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history` &&
+        r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history` &&
         r.params.get('from') === '2026-01-01' &&
         r.params.get('to') === '2026-01-31',
     );
@@ -175,7 +179,7 @@ describe('BalanceHistoryComponent', () => {
 
     component.loadMoreHistory();
     const moreReq = httpMock.expectOne(
-      (r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history` && r.params.get('cursor') === 'cursor-1',
+      (r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history` && r.params.get('cursor') === 'cursor-1',
     );
     moreReq.flush({
       data: [{ walletId: 'wallet-1', date: '2026-01-02', balance: { amount: '20.00', currencyId: 'currency-1' } }],
@@ -195,7 +199,7 @@ describe('BalanceHistoryComponent', () => {
     component.rangeForm.setValue({ from: '2026-01-01', to: '2026-01-31' });
     component.showHistory();
 
-    const req = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`);
+    const req = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history`);
     req.flush(
       { title: 'Bad Request', status: 400, detail: 'Диапазон дат некорректен.' },
       { status: 400, statusText: 'Bad Request' },
@@ -215,7 +219,7 @@ describe('BalanceHistoryComponent', () => {
     component.showHistory();
 
     httpMock
-      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`)
+      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history`)
       .flush({
         data: [
           { walletId: 'wallet-1', date: '2026-09-09', balance: { amount: '300.00', currencyId: 'currency-1' } },
@@ -256,7 +260,7 @@ describe('BalanceHistoryComponent', () => {
     component.showHistory();
 
     httpMock
-      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`)
+      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history`)
       .flush({
         data: [{ walletId: 'wallet-1', date: '2026-01-01', balance: { amount: '10.00', currencyId: 'currency-1' } }],
         pagination: { nextCursor: null, hasMore: false },
@@ -312,12 +316,12 @@ describe('BalanceHistoryComponent', () => {
 
     trigger.next({ walletId: 'wallet-1', from: '2026-01-01', to: '2026-01-10', mode: 'replace' });
     const firstReq = httpMock.expectOne(
-      (r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history` && r.params.get('to') === '2026-01-10',
+      (r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history` && r.params.get('to') === '2026-01-10',
     );
 
     trigger.next({ walletId: 'wallet-1', from: '2026-02-01', to: '2026-02-10', mode: 'replace' });
     const secondReq = httpMock.expectOne(
-      (r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history` && r.params.get('to') === '2026-02-10',
+      (r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history` && r.params.get('to') === '2026-02-10',
     );
 
     expect(firstReq.cancelled).toBe(true);
@@ -359,7 +363,7 @@ describe('BalanceHistoryComponent', () => {
 
     component.rangeForm.setValue({ from: '2026-01-01', to: '2026-01-31' });
     component.showHistory();
-    const req = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`);
+    const req = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history`);
 
     component.walletForm.controls.walletId.setValue('');
     fixture.detectChanges();
@@ -409,7 +413,7 @@ describe('BalanceHistoryComponent', () => {
     component.rangeForm.setValue({ from: '2026-01-01', to: '2026-01-31' });
     component.showHistory();
     httpMock
-      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`)
+      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history`)
       .flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
     fixture.detectChanges();
 
@@ -526,7 +530,7 @@ describe('BalanceHistoryComponent', () => {
     component.rangeForm.setValue({ from: '2026-01-01', to: '' });
     component.showHistory();
 
-    httpMock.expectNone((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`);
+    httpMock.expectNone((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history`);
     expect(component.rangeValidationError()).toContain('Укажите обе даты');
   });
 
@@ -560,7 +564,7 @@ describe('BalanceHistoryComponent', () => {
     component.rangeForm.setValue({ from: '2026-01-01', to: '2026-01-31' });
     component.showHistory();
     httpMock
-      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`)
+      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history`)
       .flush({
         data: [{ walletId: 'wallet-1', date: '2026-01-01', balance: { amount: '10.00', currencyId: 'currency-1' } }],
         pagination: { nextCursor: 'cursor-1', hasMore: true },
@@ -569,7 +573,7 @@ describe('BalanceHistoryComponent', () => {
 
     component.loadMoreHistory();
     httpMock
-      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history` && r.params.get('cursor') === 'cursor-1')
+      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history` && r.params.get('cursor') === 'cursor-1')
       .flush({ title: 'Server error', status: 500, detail: 'Ошибка сервера.' }, { status: 500, statusText: 'Server Error' });
     fixture.detectChanges();
     expect(component.historyLoadError()).toBeTruthy();
@@ -581,7 +585,7 @@ describe('BalanceHistoryComponent', () => {
     expect(compiled.querySelector('app-error-state')).toBeNull();
 
     httpMock
-      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history` && r.params.get('cursor') === 'cursor-1')
+      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history` && r.params.get('cursor') === 'cursor-1')
       .flush({
         data: [{ walletId: 'wallet-1', date: '2026-01-02', balance: { amount: '20.00', currencyId: 'currency-1' } }],
         pagination: { nextCursor: null, hasMore: false },
@@ -632,7 +636,7 @@ describe('BalanceHistoryComponent', () => {
     component.rangeForm.setValue({ from: '2026-01-01', to: '2026-01-31' });
     component.showHistory();
     httpMock
-      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`)
+      .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history`)
       .flush({ title: 'Server error', status: 500, detail: 'Ошибка сервера.' }, { status: 500, statusText: 'Server Error' });
     fixture.detectChanges();
     expect(component.historyLoadError()).toBeTruthy();
@@ -642,10 +646,10 @@ describe('BalanceHistoryComponent', () => {
     fixture.detectChanges();
 
     component.retryHistory();
-    httpMock.expectNone((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history` && r.params.get('from') === '2026-03-01');
+    httpMock.expectNone((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history` && r.params.get('from') === '2026-03-01');
     const retryReq = httpMock.expectOne(
       (r) =>
-        r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history` &&
+        r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history` &&
         r.params.get('from') === '2026-01-01' &&
         r.params.get('to') === '2026-01-31',
     );
@@ -701,7 +705,7 @@ describe('BalanceHistoryComponent', () => {
     component.applyPreset(30);
 
     const today = todayIsoDate();
-    const req = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`);
+    const req = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history`);
     expect(req.request.params.get('to')).toBe(today);
     expect(req.request.params.get('from')).toBe(addDays(today, -29));
     expect(req.request.params.get('limit')).toBe('100');
@@ -724,11 +728,119 @@ describe('BalanceHistoryComponent', () => {
     const fixture = createComponent();
     selectWallet(fixture);
     fixture.componentInstance.applyPreset(90);
-    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`).flush({
+    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history`).flush({
       data: [{ walletId: 'wallet-1', date: '2026-01-01', balance: { amount: '1.00', currencyId: 'currency-1' } }],
       pagination: { nextCursor: 'c-2', hasMore: true },
     });
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelector('.history-partial')?.textContent).toContain('загруженная часть периода');
+  });
+
+  describe('several accounts (ADR-0012 К5)', () => {
+    const account = (id: string, currencyId: string, extra: Partial<{ isArchived: boolean; accountingStartDate: string }> = {}) => ({
+      id,
+      walletId: 'wallet-1',
+      currencyId,
+      initialBalance: { amount: '0', currencyId },
+      currentBalance: { amount: '10.00', currencyId },
+      accountingStartDate: extra.accountingStartDate ?? '2026-01-01',
+      hasHistory: true,
+      isArchived: extra.isArchived ?? false,
+      createdAt: '',
+    });
+    const multiWallet = {
+      ...wallet,
+      balanceRatesAsOfDate: '2026-05-31',
+      excludedAccountIds: ['acc-eur'],
+      accounts: [account('acc-eur', 'currency-2', { isArchived: true }), account('acc-usd', 'currency-1'), account('acc-gel', 'currency-3', { accountingStartDate: '2026-03-01' })],
+    };
+
+    function createMulti(shown: typeof multiWallet = multiWallet) {
+      const fixture = TestBed.createComponent(BalanceHistoryComponent);
+      fixture.detectChanges();
+      httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [shown], pagination: { nextCursor: null, hasMore: false } });
+      httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/currencies`).flush({
+        data: [
+          { id: 'currency-1', code: 'USD', name: 'US Dollar' },
+          { id: 'currency-2', code: 'EUR', name: 'Euro' },
+          { id: 'currency-3', code: 'GEL', name: 'Lari' },
+        ],
+        pagination: { nextCursor: null, hasMore: false },
+      });
+      httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/reporting/free-funds`).flush(freeFunds);
+      fixture.componentInstance.walletForm.controls.walletId.setValue('wallet-1');
+      fixture.detectChanges();
+      return fixture;
+    }
+
+    it('lists active accounts first, archived ones last, and names the accounts left out for a missing rate', () => {
+      const fixture = createMulti();
+      const component = fixture.componentInstance;
+
+      expect(component.accounts().map((a) => a.id)).toEqual(['acc-usd', 'acc-gel', 'acc-eur']);
+      expect(component.accountLabel(component.accounts()[2])).toBe('Счёт EUR (архив)');
+      expect(component.excludedAccountCodes()).toEqual(['EUR']);
+      expect((fixture.nativeElement as HTMLElement).textContent).toContain('Без курса не учтены: EUR');
+    });
+
+    it('the whole wallet starts at the earliest accounting date of its accounts (UC-20, R9)', () => {
+      const fixture = createMulti({
+        ...multiWallet,
+        accounts: [...multiWallet.accounts, account('acc-try', 'currency-1', { accountingStartDate: '2025-11-01' })],
+      });
+      const component = fixture.componentInstance;
+
+      expect(component.accountingStartDate()).toBe('2025-11-01');
+      expect(component.isBeforeAccountingStart('2025-12-01')).toBe(false);
+      expect(component.isBeforeAccountingStart('2025-10-31')).toBe(true);
+      expect((fixture.nativeElement as HTMLElement).querySelector('.wallet-accounting-note')?.textContent).toContain('01.11.2025');
+    });
+
+    it('one account: balance and history are requested with accountId in the account currency', () => {
+      const fixture = createMulti();
+      const component = fixture.componentInstance;
+      component.accountForm.controls.accountId.setValue('acc-gel');
+      fixture.detectChanges();
+
+      expect(component.viewCurrencyId()).toBe('currency-3');
+      expect(component.isBeforeAccountingStart('2026-02-15')).toBe(true);
+
+      component.balanceDateForm.controls.date.setValue('2026-06-01');
+      component.showBalanceOnDate();
+      const balance = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance`);
+      expect(balance.request.params.get('accountId')).toBe('acc-gel');
+      balance.flush({ walletId: 'wallet-1', accountId: 'acc-gel', date: '2026-06-01', balance: { amount: '5.00', currencyId: 'currency-3' } });
+
+      component.applyPreset(30);
+      const history = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance-history`);
+      expect(history.request.params.get('accountId')).toBe('acc-gel');
+      history.flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
+      httpMock.expectNone((r) => r.url.endsWith('/display-balance-history'));
+    });
+
+    it('switching the account resets the results; «Весь кошелёк» goes back to the display-currency history', () => {
+      const fixture = createMulti();
+      const component = fixture.componentInstance;
+      component.balanceDateForm.controls.date.setValue('2026-06-01');
+      component.showBalanceOnDate();
+      httpMock
+        .expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/balance`)
+        .flush({ walletId: 'wallet-1', accountId: null, date: '2026-06-01', balance: { amount: '75.00', currencyId: 'currency-1' }, ratesAsOfDate: '2026-05-31', excludedAccountIds: ['acc-eur'] });
+      fixture.detectChanges();
+      const text = (fixture.nativeElement as HTMLElement).querySelector('.balance-result')?.textContent ?? '';
+      expect(text).toContain('Без курса на эту дату не учтены: EUR');
+
+      component.accountForm.controls.accountId.setValue('acc-usd');
+      expect(component.balanceSnapshot()).toBeNull();
+      component.accountForm.controls.accountId.setValue('');
+      component.applyPreset(7);
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets/wallet-1/display-balance-history`).flush({
+        walletId: 'wallet-1',
+        displayCurrencyId: 'currency-1',
+        data: [{ date: '2026-06-01', balance: { amount: '75.00', currencyId: 'currency-1' }, ratesAsOfDate: '2026-05-31', excludedAccountIds: [] }],
+        pagination: { nextCursor: null, hasMore: false },
+      });
+      expect(component.history()[0]).toEqual(expect.objectContaining({ walletId: 'wallet-1', accountId: null, date: '2026-06-01' }));
+    });
   });
 });

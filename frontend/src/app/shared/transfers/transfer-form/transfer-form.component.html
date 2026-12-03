@@ -1,0 +1,107 @@
+<form class="entity-form" [formGroup]="form" (ngSubmit)="submit()">
+  <p class="metadata form-intro">
+    Между счетами своих кошельков, в том числе в разных валютах. Нет счёта нужной валюты в кошельке-получателе — он будет создан.
+  </p>
+
+  <app-field label="Кошелек-источник" [error]="sourceWalletError()" [required]="true">
+    <app-select formControlName="sourceWalletId" placeholder="— выберите кошелек —">
+      @for (wallet of sourceWalletOptions(); track wallet.id) {
+        <app-select-option [value]="wallet.id" [label]="wallet.name" />
+      }
+    </app-select>
+  </app-field>
+
+  @if (sourceAccountOptions().length > 1) {
+    <app-field label="Счёт списания" [error]="sourceAccountError()" [required]="true">
+      <app-select formControlName="sourceAccountId" placeholder="— выберите валюту счёта —">
+        @for (account of sourceAccountOptions(); track account.id) {
+          <app-select-option [value]="account.id" [label]="accountLabel(account)" />
+        }
+      </app-select>
+    </app-field>
+  }
+
+  <app-field
+    label="Кошелек-получатель"
+    [error]="targetWalletError()"
+    [hint]="targetWalletHint()"
+    [required]="true"
+    [disabled]="form.controls.targetWalletId.disabled"
+  >
+    <app-select formControlName="targetWalletId" [placeholder]="selectedSourceAccount() ? '— выберите кошелек —' : 'Сначала выберите источник'">
+      @for (wallet of targetWalletOptions(); track wallet.id) {
+        <app-select-option [value]="wallet.id" [label]="wallet.name" />
+      }
+    </app-select>
+  </app-field>
+
+  @if (showModeSwitch()) {
+    <div class="transfer-mode">
+      <span class="transfer-mode__label" [id]="modeLabelId">Как зачислить</span>
+      <app-radio-group formControlName="mode" [ariaLabelledBy]="modeLabelId">
+        <app-radio-option value="convert" [label]="convertModeLabel()" />
+        <app-radio-option value="move" [label]="moveModeLabel()" />
+      </app-radio-group>
+      @if (targetAccountText(); as text) {
+        <p class="metadata transfer-mode__target" aria-live="polite">{{ text }}</p>
+      }
+    </div>
+  } @else if (isSameWallet()) {
+    <app-field label="Счёт зачисления" [error]="targetCurrencyError()" [hint]="targetCurrencyHint()" [required]="true">
+      <app-select formControlName="targetCurrencyId" placeholder="— выберите счёт —" emptyText="Нет подходящих счетов">
+        @for (option of targetCurrencyOptions(); track option.currencyId) {
+          <app-select-option [value]="option.currencyId" [label]="option.label" />
+        }
+      </app-select>
+    </app-field>
+  }
+
+  <app-field [label]="isConversion() ? 'Сумма списания' : 'Сумма'" [error]="amountError()" [required]="true">
+    <div class="input-suffix">
+      <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
+      @if (selectedSourceCurrencyCode(); as currencyCode) {
+        <span class="input-suffix__code">{{ currencyCode }}</span>
+      }
+    </div>
+  </app-field>
+
+  @if (isConversion()) {
+    <app-field label="Сумма зачисления" [error]="targetAmountError()" [hint]="ownRateText()" [required]="true">
+      <div class="input-suffix">
+        <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="targetAmount" />
+        <span class="input-suffix__code">{{ selectedTargetCurrency()?.currencyCode }}</span>
+      </div>
+    </app-field>
+    <div class="rate-line">
+      @if (rateText(); as text) {
+        <p class="metadata rate-line__text" aria-live="polite">{{ text }}</p>
+      }
+      @if (canUseCurrentRate()) {
+        <button
+          type="button"
+          class="rate-line__reset"
+          aria-label="По курсу: подставить сумму зачисления по текущему курсу"
+          [disabled]="isSubmitting()"
+          (click)="useCurrentRate()"
+        >
+          По курсу
+        </button>
+      }
+    </div>
+  }
+
+  <app-field label="Дата" [error]="transferDateError()" [hint]="transferDateHint()" [required]="true">
+    <app-date-input formControlName="transferDate" [min]="minTransferDate()" [max]="maxTransferDate" />
+  </app-field>
+
+  @if (errorMessage()) {
+    <p class="form-error" role="alert">{{ errorMessage() }}</p>
+  }
+
+  <div class="form-actions">
+    <app-button type="submit" variant="primary" [disabled]="form.invalid" [loading]="isSubmitting()" loadingText="Сохранение…">
+      Создать
+    </app-button>
+    <app-button type="button" variant="secondary" (click)="onCancel()">Отмена</app-button>
+  </div>
+</form>

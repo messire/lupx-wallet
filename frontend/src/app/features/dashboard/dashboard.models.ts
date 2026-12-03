@@ -5,6 +5,7 @@ import { Operation } from '../../data-access/operations/operations-api.models';
 import {
   CashFlowForecast,
   DebtsSummaryReport,
+  ExcludedAccount,
   FreeFunds,
   MissingRate,
   UpcomingPayments,
@@ -93,14 +94,16 @@ export function buildComposition(funds: Pick<FreeFunds, 'actualAmount' | 'reserv
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * The newest `count` active fact operations from a list sorted by date ascending (GET /operations order).
+ * The newest `count` active fact operations from a list sorted newest first (GET /operations order).
  * Soft-deleted operations and transfer legs are skipped: a transfer would otherwise appear twice, and mixing
  * the separately paginated transfers list is not done on the client (06-frontend-and-api.md R1).
  */
 export function selectRecentOperations(operations: Operation[], count: number): Operation[] {
   const result: Operation[] = [];
-  for (let index = operations.length - 1; index >= 0 && result.length < count; index--) {
-    const operation = operations[index];
+  for (const operation of operations) {
+    if (result.length >= count) {
+      break;
+    }
     if (!operation.isDeleted && operation.transferId === null) {
       result.push(operation);
     }
@@ -148,11 +151,16 @@ export function buildRisks(sources: RiskSources, format: RiskFormatters): RiskIt
       linkLabel: 'Детализация',
     });
   }
-  if (freeFunds && freeFunds.excludedWallets.length > 0) {
+  const excludedAccounts = freeFunds ? partiallyExcludedAccounts(freeFunds) : [];
+  if (freeFunds && (freeFunds.excludedWallets.length > 0 || excludedAccounts.length > 0)) {
+    const parts = [
+      ...(freeFunds.excludedWallets.length > 0 ? [walletCountLabel(freeFunds.excludedWallets.length)] : []),
+      ...(excludedAccounts.length > 0 ? [accountCountLabel(excludedAccounts.length)] : []),
+    ];
     risks.push({
       id: 'excluded-wallets',
       tone: 'warning',
-      text: `Сумма неполная: ${walletCountLabel(freeFunds.excludedWallets.length)} без курса не входят в сводку`,
+      text: `Сумма неполная: ${parts.join(' и ')} без курса не входят в сводку`,
       link: '/dashboard/liquidity',
       linkLabel: 'Причины',
     });
@@ -177,7 +185,7 @@ export function buildRisks(sources: RiskSources, format: RiskFormatters): RiskIt
   }
   const missing = [
     { id: 'missing-upcoming', rates: upcoming?.missingRates ?? [], scope: 'ближайшие платежи', link: '/planning' },
-    { id: 'missing-debts', rates: debts?.missingRates ?? [], scope: 'обязательства', link: '/obligations/debts' },
+    { id: 'missing-debts', rates: debts?.missingRates ?? [], scope: 'кредиты', link: '/obligations/loans' },
     { id: 'missing-forecast', rates: forecast?.missingRates ?? [], scope: 'прогноз', link: '/analytics/forecast' },
   ];
   for (const entry of missing) {
@@ -213,6 +221,19 @@ export function plural(count: number, forms: readonly [string, string, string]):
     return forms[1];
   }
   return forms[2];
+}
+
+/**
+ * Accounts left out of the free funds for a missing rate whose wallet still counts with its other accounts (ADR-0012);
+ * a wholly excluded wallet is listed once, among the excluded wallets. Tolerates a response without `excludedAccounts`.
+ */
+export function partiallyExcludedAccounts(freeFunds: FreeFunds): ExcludedAccount[] {
+  const wholeWallets = new Set(freeFunds.excludedWallets.map((excluded) => excluded.walletId));
+  return (freeFunds.excludedAccounts ?? []).filter((excluded) => !wholeWallets.has(excluded.walletId));
+}
+
+function accountCountLabel(count: number): string {
+  return `${count} ${plural(count, ['счёт', 'счёта', 'счетов'])}`;
 }
 
 function walletCountLabel(count: number): string {

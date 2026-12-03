@@ -1,3 +1,4 @@
+import { partiallyExcludedAccounts } from '../../dashboard.models';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Money, formatAmount } from '@shared/money/money';
@@ -40,17 +41,26 @@ export class FinancialSummaryComponent {
     if (!funds) {
       return null;
     }
-    const [integer, fraction] = formatAmount(funds.freeAmount.amount).split('.');
-    return { integer, fraction: fraction !== undefined ? `.${fraction}` : '', code: this.code(funds.freeAmount) };
+    const code = this.code(funds.freeAmount);
+    const [integer, fraction] = formatAmount(funds.freeAmount.amount, code).split('.');
+    return { integer, fraction: fraction !== undefined ? `.${fraction}` : '', code };
   });
 
-  readonly excludedWalletRows = computed(() =>
-    (this.facade.freeFunds.value().data?.excludedWallets ?? []).map((wallet) => ({
-      id: wallet.walletId,
-      name: this.facade.walletName(wallet.walletId),
-      reason: wallet.reason,
-    })),
-  );
+  /** Wholly excluded wallets, then accounts without a rate of the wallets that still count (ADR-0012). */
+  readonly excludedWalletRows = computed(() => {
+    const funds = this.facade.freeFunds.value().data;
+    if (!funds) {
+      return [];
+    }
+    return [
+      ...funds.excludedWallets.map((wallet) => ({ id: wallet.walletId, name: this.facade.walletName(wallet.walletId), reason: wallet.reason })),
+      ...partiallyExcludedAccounts(funds).map((account) => ({
+        id: account.accountId,
+        name: `${this.facade.walletName(account.walletId)} · счёт ${this.facade.currencyCode(account.currencyId)}`.trim(),
+        reason: account.reason,
+      })),
+    ];
+  });
 
   money(value: Money): string {
     return this.facade.formatMoneyText(value);

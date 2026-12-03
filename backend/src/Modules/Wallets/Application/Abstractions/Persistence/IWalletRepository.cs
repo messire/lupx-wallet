@@ -10,7 +10,30 @@ public interface IWalletRepository
 
     void Remove(Wallet wallet);
 
+    /// <summary>The wallet with all its accounts (archived included).</summary>
     Task<Wallet?> GetByIdAsync(WalletId id, CancellationToken cancellationToken);
+
+    /// <summary>The wallet that owns the account, with all its accounts; null if there is no such account.</summary>
+    Task<Wallet?> GetByAccountIdAsync(AccountId accountId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Read-only copy of the wallet with all its accounts as it is in the database now (not tracked): never the copy
+    /// an earlier read in the same scope left in the change tracker (review W3 C1).
+    /// </summary>
+    Task<Wallet?> GetSnapshotByIdAsync(WalletId id, CancellationToken cancellationToken);
+
+    /// <summary>Read-only copy (not tracked) of the wallet that owns the account; see <see cref="GetSnapshotByIdAsync"/>.</summary>
+    Task<Wallet?> GetSnapshotByAccountIdAsync(AccountId accountId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The tracked wallet for a change, refreshed from the database: a copy already tracked by an earlier read in the same
+    /// scope (possibly taken before the wallet lock) is reloaded unless it has unsaved changes, so a delta is applied to
+    /// the current balance, not to a stale one (review W3 C1, lost update). Call under the wallet lock.
+    /// </summary>
+    Task<Wallet?> GetCurrentByIdAsync(WalletId id, CancellationToken cancellationToken);
+
+    /// <summary>The tracked, refreshed wallet that owns the account; see <see cref="GetCurrentByIdAsync"/>.</summary>
+    Task<Wallet?> GetCurrentByAccountIdAsync(AccountId accountId, CancellationToken cancellationToken);
 
     Task<bool> AnyExistsAsync(CancellationToken cancellationToken);
 

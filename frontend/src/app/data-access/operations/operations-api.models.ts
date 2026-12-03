@@ -1,5 +1,6 @@
-// Mirrors docs/api/openapi.yaml (Operation, OperationCreateRequest,
-// OperationUpdateRequest, StatedBalanceRequest, OperationPage schemas).
+// Mirrors docs/api/openapi.yaml (Operation, OperationPart, OperationPartRequest, OperationCreateRequest,
+// OperationUpdateRequest, StatedBalanceRequest, ExpenseSplitRequest, ExpenseSplitProposalPart,
+// ExpenseSplitProposal, OperationPage schemas).
 
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
@@ -7,9 +8,29 @@ import { Money } from '../../shared/money/money';
 /** The only adjustment mode: a signed change of the balance (ADR-0003 §6). */
 export type AdjustmentMode = 'Delta';
 
+/**
+ * A part of an expense written off one account (ADR-0012 §2). The first part is the account of the
+ * operation currency (its effect, rate 1), then the accounts the rest was taken from, in write-off order.
+ */
+export interface OperationPart {
+  accountId: string;
+  /** Written off the account, in the account currency, signed (negative for an expense). */
+  amount: Money;
+  /** Covered by this part, in the operation currency (unsigned). */
+  coveredAmount: Money;
+  /** |amount| / coveredAmount — units of the account currency for 1 unit of the operation currency. */
+  rate: string;
+  /** The rate was set by the user (М7), not the current one. */
+  isManualRate: boolean;
+}
+
 export interface Operation {
   id: string;
   walletId: string;
+  /** The account of the operation currency (account C, ADR-0012 §2); `amount.currencyId` is its currency. */
+  accountId: string;
+  /** Spill parts of an expense; empty when only `accountId` is affected. */
+  parts: OperationPart[];
   /** Null only for a correction amount (`isCorrection = true`). */
   operationTypeId: string | null;
   /** For a correction amount: the signed amount calculated by the system. */
@@ -36,22 +57,38 @@ export interface Operation {
 
 export type OperationPage = CursorPage<Operation>;
 
+/**
+ * An explicit spill part from another account (not account C — its part is amount − Σ coveredAmount).
+ * The rate is amount / coveredAmount (М7).
+ */
+export interface OperationPartRequest {
+  accountId: string;
+  /** Write off the account, in the account currency, > 0. */
+  amount: string;
+  /** Cover, in the operation currency, > 0. */
+  coveredAmount: string;
+}
+
 export interface CreateOperationRequest {
   walletId: string;
   operationTypeId: string;
   /** Decimal-point string, arbitrary precision (ADR-0005) — see shared/money/money.ts. */
   amount: string;
   operationDate: string;
+  /** Operation currency; required when the wallet has more than one account. No account in it — one is created (К1). */
+  currencyId?: string | null;
+  /** Expense only: explicit parts from other accounts (М7); null/omitted — the server splits; [] — no spill. */
+  parts?: OperationPartRequest[] | null;
   adjustmentMode?: AdjustmentMode;
 }
 
-/** StatedBalanceRequest (openapi.yaml): the balance at the end of the day from the path, in the wallet currency. */
+/** StatedBalanceRequest (openapi.yaml): the balance at the end of the day from the path, in the account currency. */
 export interface StatedBalanceRequest {
   /** Decimal-point string; a negative value is allowed. */
   amount: string;
 }
 
-/** Result of `PUT /wallets/{walletId}/stated-balances/{date}`. */
+/** Result of `PUT /wallets/{walletId}/accounts/{accountId}/stated-balances/{date}`. */
 export interface StatedBalanceResult {
   /** The correction amount of that date (may be zero). */
   correction: Operation;
@@ -67,5 +104,47 @@ export interface UpdateOperationRequest {
   operationTypeId?: string;
   amount?: string;
   operationDate?: string;
+  /** New operation currency (the operation moves to that account); omitted — unchanged. */
+  currencyId?: string | null;
+  /** As in {@link CreateOperationRequest}; omitted after a change of amount/date/wallet/currency — the server re-splits. */
+  parts?: OperationPartRequest[] | null;
   adjustmentMode?: AdjustmentMode;
+}
+
+/** POST /operations/expense-split — a proposal of spill parts, nothing is stored. */
+export interface ExpenseSplitRequest {
+  walletId: string;
+  currencyId: string;
+  /** Expense amount in `currencyId`, > 0. */
+  amount: string;
+  /** Editing an existing operation: its current effect on the accounts is ignored. */
+  operationId?: string | null;
+  /** The expense date (`yyyy-MM-dd`): accounts whose accounting starts after it are not proposed. */
+  operationDate?: string | null;
+}
+
+export interface ExpenseSplitProposalPart {
+  /** null only for the first part when the account of the operation currency does not exist yet (created, К1). */
+  accountId: string | null;
+  currencyId: string;
+  /** Write off, in the account currency, signed. */
+  amount: Money;
+  /** Cover, in the operation currency. */
+  coveredAmount: Money;
+  /** Current rate: units of the account currency for 1 unit of the operation currency. */
+  rate: string;
+  /** Free funds of the account before the operation (balance − fund reserves, К2), in the account currency. */
+  free: Money;
+}
+
+export interface ExpenseSplitProposal {
+  walletId: string;
+  amount: Money;
+  /** The first part is account C (may go negative), then the accounts in spill order. */
+  parts: ExpenseSplitProposalPart[];
+  /** Not covered by the accounts — account C goes negative by this much (М6), ≥ 0. */
+  uncoveredAmount: Money;
+  /** Accounts with free funds whose currency has no rate to the operation currency. */
+  accountsWithoutRate: string[];
+  ratesAsOfDate: string | null;
 }

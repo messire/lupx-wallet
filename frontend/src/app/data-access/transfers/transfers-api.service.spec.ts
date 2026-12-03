@@ -8,9 +8,13 @@ const restored: Transfer = {
   id: 't-1',
   sourceWalletId: 'wallet-1',
   targetWalletId: 'wallet-2',
+  sourceAccountId: 'wallet-1',
+  targetAccountId: 'wallet-2',
   sourceOperationId: 'op-1',
   targetOperationId: 'op-2',
   amount: { amount: '100.00', currencyId: 'c-usd' },
+  targetAmount: { amount: '100.00', currencyId: 'c-usd' },
+  rate: '1',
   transferDate: '2026-09-10',
   createdAt: '2026-09-10T00:00:00Z',
   isDeleted: false,
@@ -50,6 +54,32 @@ describe('TransfersApiService', () => {
       .flush({ title: 'Conflict', status: 409 }, { status: 409, statusText: 'Conflict' });
 
     expect(status).toBe(409);
+  });
+
+  it('list passes the account filter as accountId', () => {
+    service.list({ accountId: 'acc-1' }).subscribe();
+
+    const req = httpMock.expectOne((request) => request.url === `${environment.apiBaseUrl}/transfers`);
+    expect(req.request.params.get('accountId')).toBe('acc-1');
+    req.flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
+  });
+
+  it('create posts the account-based request as is (target wallet + currency, own target amount)', () => {
+    service
+      .create({ sourceAccountId: 'acc-eur', targetWalletId: 'wallet-2', targetCurrencyId: 'c-usd', amount: '100', targetAmount: '108.32', transferDate: '2026-12-01' })
+      .subscribe();
+
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/transfers`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({
+      sourceAccountId: 'acc-eur',
+      targetWalletId: 'wallet-2',
+      targetCurrencyId: 'c-usd',
+      amount: '100',
+      targetAmount: '108.32',
+      transferDate: '2026-12-01',
+    });
+    req.flush(restored);
   });
 
   it('delete sends DELETE /transfers/{id}', () => {

@@ -168,13 +168,13 @@ describe('DashboardFacade', () => {
     // Second window: two pages.
     const secondPage1 = take('/operations');
     secondPage1.flush({
-      data: [operationFixture('o1'), operationFixture('o2'), operationFixture('o3', { transferId: 't' })],
+      data: [operationFixture('o7'), operationFixture('o6'), operationFixture('o5', { isDeleted: true })],
       pagination: { nextCursor: 'next', hasMore: true },
     });
     const secondPage2 = take('/operations');
     expect(secondPage2.request.params.get('cursor')).toBe('next');
     secondPage2.flush({
-      data: [operationFixture('o4'), operationFixture('o5', { isDeleted: true }), operationFixture('o6'), operationFixture('o7')],
+      data: [operationFixture('o4'), operationFixture('o3', { transferId: 't' }), operationFixture('o2'), operationFixture('o1')],
       pagination: { nextCursor: null, hasMore: false },
     });
 

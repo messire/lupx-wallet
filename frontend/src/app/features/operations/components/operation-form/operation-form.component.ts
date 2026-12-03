@@ -3,8 +3,22 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, injec
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { amountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
-import { CreateOperationRequest, Operation, UpdateOperationRequest } from '../../../../data-access/operations/operations-api.models';
-import { OPERATION_KINDS, OperationKind, OperationTypeOption } from '../../operations.models';
+import {
+  CreateOperationRequest,
+  Operation,
+  OperationPartRequest,
+  UpdateOperationRequest,
+} from '../../../../data-access/operations/operations-api.models';
+import {
+  OPERATION_KINDS,
+  OperationAccountOption,
+  OperationCurrencyOption,
+  OperationKind,
+  OperationTypeOption,
+  defaultOperationCurrencyId,
+  operationCurrencyNote,
+} from '../../operations.models';
+import { ExpenseSplitPreviewComponent } from '@shared/transfers/expense-split-preview/expense-split-preview.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
@@ -16,9 +30,22 @@ import { CreatedOperationType, OperationTypeCreateDialogComponent } from '../ope
 export interface WalletOption {
   id: string;
   name: string;
+  /** Code of the display currency (ADR-0012 М4). */
   currencyCode: string;
-  /** Start of the wallet accounting (yyyy-MM-dd); the lower bound of a stated-balance date. */
+  /** Start of the wallet accounting (yyyy-MM-dd). */
   accountingStartDate?: string;
+  /** Display currency of the wallet; the default operation currency when no active account decides it. */
+  displayCurrencyId?: string;
+  /** Accounts of the wallet, archived ones included (ADR-0012 §1). */
+  accounts?: OperationAccountOption[];
+}
+
+/** What the expense split preview was computed for: its parts are only sent while the form still matches. */
+interface SplitKey {
+  walletId: string;
+  currencyId: string;
+  amount: string;
+  operationDate: string;
 }
 
 /**
@@ -39,6 +66,12 @@ export interface WalletOption {
  * The wallet field is also available in edit mode (UC-13) — changing the
  * operation's wallet moves it to another wallet with both balances
  * recalculated (OperationUpdateRequest.walletId, openapi.yaml).
+ *
+ * Stage 2 (ADR-0012 §2): the operation has a currency — any active currency; the wallet's account in it is used,
+ * a missing one is created (К1). An expense the account cannot cover is taken from the other accounts: the form
+ * shows the shared expense split preview (POST /operations/expense-split, the same one as the fund expense, plan
+ * execution and loan payment) where the user corrects the rate of a part (М7) or gives the rate of an account that has
+ * none (UC-12); then the parts are sent explicitly, otherwise the server splits by the same policy.
  */
 @Component({
   selector: 'app-operation-form',
@@ -52,6 +85,7 @@ export interface WalletOption {
     SelectOptionDirective,
     DateInputComponent,
     OperationTypeCreateDialogComponent,
+    ExpenseSplitPreviewComponent,
   ],
   templateUrl: './operation-form.component.html',
   styleUrl: './operation-form.component.scss',
@@ -64,6 +98,8 @@ export class OperationFormComponent {
   readonly wallets = input.required<WalletOption[]>();
   /** Only active types allowed for direct creation via /operations (excludes behaviorKind = Transfer). */
   readonly operationTypes = input.required<OperationTypeOption[]>();
+  /** Active currencies — the choice of the operation currency (ADR-0012 §2, К1). */
+  readonly currencies = input<OperationCurrencyOption[]>([]);
   readonly editingOperation = input<Operation | null>(null);
   readonly isSubmitting = input(false);
   readonly errorMessage = input<string | null>(null);
@@ -101,28 +137,88 @@ export class OperationFormComponent {
   private presetWalletApplied = false;
   readonly selectedBehaviorKindCode = signal<string | null>(null);
   readonly isAdjustment = computed(() => this.selectedBehaviorKindCode() === 'Adjustment');
+  readonly isExpense = computed(() => this.selectedBehaviorKindCode() === 'Expense');
 
-  /** ui-kit §5 "Поля, select, checkbox, radio": сумма и валюта показаны рядом. */
   readonly selectedWalletId = signal<string | null>(null);
-  readonly selectedWalletCurrencyCode = computed(
-    () => this.wallets().find((wallet) => wallet.id === this.selectedWalletId())?.currencyCode ?? '',
-  );
+  readonly selectedCurrencyId = signal<string | null>(null);
+  private readonly selectedWallet = computed(() => this.wallets().find((wallet) => wallet.id === this.selectedWalletId()) ?? null);
+  readonly selectedAccounts = computed<OperationAccountOption[]>(() => this.selectedWallet()?.accounts ?? []);
+
+  /**
+   * Currencies of the dropdown: the wallet's active accounts first (the usual choice), then the other active
+   * currencies (a new account, К1). The currency of an archived account is offered among the rest.
+   */
+  readonly currencyOptions = computed<OperationCurrencyOption[]>(() => {
+    const own = new Set(this.selectedAccounts().filter((account) => !account.isArchived).map((account) => account.currencyId));
+    const currencies = this.currencies();
+    return [...currencies.filter((currency) => own.has(currency.id)), ...currencies.filter((currency) => !own.has(currency.id))];
+  });
+
+  /** ui-kit §5 "Поля, select, checkbox, radio": сумма и валюта показаны рядом — the operation currency. */
+  readonly selectedCurrencyCode = computed(() => {
+    const currencyId = this.selectedCurrencyId();
+    return (
+      this.currencies().find((currency) => currency.id === currencyId)?.code ??
+      this.selectedAccounts().find((account) => account.currencyId === currencyId)?.currencyCode ??
+      (currencyId ? '' : (this.selectedWallet()?.currencyCode ?? ''))
+    );
+  });
+
+  /** Account created or archived account used — said under the currency field. */
+  readonly currencyNote = computed(() => {
+    const currencyId = this.selectedCurrencyId();
+    if (!this.selectedWallet() || !currencyId || !this.selectedWallet()?.accounts) {
+      return null;
+    }
+    return operationCurrencyNote(this.selectedAccounts(), currencyId, this.selectedCurrencyCode());
+  });
 
   readonly form = this.formBuilder.nonNullable.group({
     walletId: ['', Validators.required],
     operationTypeId: ['', Validators.required],
+    currencyId: [''],
     amount: ['', [Validators.required, amountValidator]],
     operationDate: [this.today(), Validators.required],
   });
+
+  // ---- Expense split preview (ADR-0012 §2, М7; UC-12) ----
+
+  /** The amount text, for the preview (it asks the server once the amount is positive). */
+  readonly amountValue = signal('');
+  /** The operation date, for the preview (accounts whose accounting starts later are not proposed). */
+  readonly operationDateValue = signal(this.form.controls.operationDate.value);
+  /** Explicit parts from the preview; null — the server splits by itself. */
+  private readonly splitParts = signal<OperationPartRequest[] | null>(null);
+  /** The form values the preview's parts were computed for. */
+  private splitPartsKey: SplitKey | null = null;
+  /** False while a rate in the preview is invalid or a required rate is missing (R1, UC-12). */
+  readonly splitValid = signal(true);
+
+  /** The preview is asked for an expense only. */
+  readonly showSplitPreview = computed(() => this.isExpense());
+  readonly isSplitBlocking = computed(() => this.isExpense() && !this.splitValid());
 
   constructor() {
     this.form.controls.operationTypeId.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((typeId) => this.updateSelectedBehaviorKind(typeId));
 
-    this.form.controls.walletId.valueChanges
+    this.form.controls.walletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((walletId) => {
+      this.selectedWalletId.set(walletId || null);
+      this.applyDefaultCurrency();
+    });
+
+    this.form.controls.currencyId.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((walletId) => this.selectedWalletId.set(walletId || null));
+      .subscribe((currencyId) => this.selectedCurrencyId.set(currencyId || null));
+
+    this.form.controls.amount.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((amount) => this.amountValue.set(amount ?? ''));
+
+    this.form.controls.operationDate.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((date) => this.operationDateValue.set(date ?? ''));
 
     effect(() => {
       const kind = this.presetKind();
@@ -146,17 +242,31 @@ export class OperationFormComponent {
       });
     });
 
+    // The accounts of the chosen wallet may arrive after the wallet itself (a reload): fill the default currency then.
+    effect(() => {
+      this.wallets();
+      untracked(() => {
+        if (!this.form.controls.currencyId.value) {
+          this.applyDefaultCurrency();
+        }
+      });
+    });
+
     effect(() => {
       const operation = this.editingOperation();
       if (operation) {
         this.form.patchValue({
           walletId: operation.walletId,
           operationTypeId: operation.operationTypeId ?? '',
+          currencyId: operation.amount.currencyId,
           amount: operation.amount.amount,
           operationDate: operation.operationDate,
         });
+        this.amountValue.set(operation.amount.amount);
+        this.operationDateValue.set(operation.operationDate);
         this.updateSelectedBehaviorKind(operation.operationTypeId);
         this.selectedWalletId.set(operation.walletId);
+        this.selectedCurrencyId.set(operation.amount.currencyId);
       }
     });
 
@@ -172,19 +282,31 @@ export class OperationFormComponent {
   }
 
   submit(): void {
-    if (this.form.invalid || this.isSubmitting()) {
+    if (this.form.invalid || this.isSubmitting() || this.isSplitBlocking()) {
       return;
     }
 
     const value = this.form.getRawValue();
     const adjustment = this.isAdjustment() ? { adjustmentMode: 'Delta' as const } : {};
+    const parts = this.partsForSubmit(value);
+    const partsField = parts !== undefined ? { parts } : {};
 
-    if (this.isEditMode()) {
+    const editing = this.editingOperation();
+    if (editing) {
+      // Omitted currency keeps the operation's currency (openapi OperationUpdateRequest), except on a move to a
+      // one-account wallet, where the server takes that account's currency: send the selected one explicitly then.
+      const walletChanged = value.walletId !== editing.walletId;
+      const currency =
+        value.currencyId && (walletChanged || value.currencyId !== editing.amount.currencyId)
+          ? { currencyId: value.currencyId }
+          : {};
       const request: UpdateOperationRequest = {
         walletId: value.walletId,
         operationTypeId: value.operationTypeId,
         amount: value.amount,
         operationDate: value.operationDate,
+        ...currency,
+        ...partsField,
         ...adjustment,
       };
       this.save.emit(request);
@@ -196,9 +318,26 @@ export class OperationFormComponent {
       operationTypeId: value.operationTypeId,
       amount: value.amount,
       operationDate: value.operationDate,
+      ...(value.currencyId && { currencyId: value.currencyId }),
+      ...partsField,
       ...adjustment,
     };
     this.save.emit(request);
+  }
+
+  onSplitPartsChange(parts: OperationPartRequest[] | null): void {
+    const value = this.form.getRawValue();
+    this.splitParts.set(parts);
+    this.splitPartsKey = {
+      walletId: value.walletId,
+      currencyId: value.currencyId,
+      amount: value.amount.trim(),
+      operationDate: value.operationDate,
+    };
+  }
+
+  onSplitValidChange(valid: boolean): void {
+    this.splitValid.set(valid);
   }
 
   /** Switches the create-form segment; a selected type of another kind is cleared (it is no longer offered). */
@@ -262,6 +401,39 @@ export class OperationFormComponent {
         'Чтобы задать фактический баланс на дату, используйте «Указать баланс»'
       : null,
   );
+
+  /**
+   * A chosen wallet of a new operation gets its default currency. An edited operation keeps its currency even when
+   * moved to another wallet (the amount means money of that currency; a missing account is created, К1).
+   */
+  private applyDefaultCurrency(): void {
+    if (this.editingOperation()) {
+      return;
+    }
+    const wallet = this.selectedWallet();
+    const currencyId = wallet ? defaultOperationCurrencyId(wallet.accounts ?? [], wallet.displayCurrencyId ?? null) : null;
+    this.form.controls.currencyId.setValue(currencyId ?? '');
+  }
+
+  /** Explicit parts only for an expense whose preview still matches the form (otherwise the server splits). */
+  private partsForSubmit(value: {
+    walletId: string;
+    currencyId: string;
+    amount: string;
+    operationDate: string;
+  }): OperationPartRequest[] | undefined {
+    const parts = this.splitParts();
+    const key = this.splitPartsKey;
+    if (!this.isExpense() || !parts || !key) {
+      return undefined;
+    }
+    const matches =
+      key.walletId === value.walletId &&
+      key.currencyId === value.currencyId &&
+      key.amount === value.amount.trim() &&
+      key.operationDate === value.operationDate;
+    return matches ? parts : undefined;
+  }
 
   private updateSelectedBehaviorKind(typeId: string | null): void {
     const type = this.operationTypes().find((candidate) => candidate.id === typeId);

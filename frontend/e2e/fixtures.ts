@@ -385,18 +385,21 @@ export async function ensureOperationType(
   await page.goto('/reference-data');
   await page.getByRole('tab', { name: 'Типы операций' }).click();
 
-  const existingRow = page.locator('.ref-table tr', { hasText: name });
+  // Reference Data keeps all three tab panels in the DOM; the panel is found by its tab's name, so the lookup waits
+  // for the switch to "Типы операций" instead of catching the previous panel that was still shown.
+  const panel = page.getByRole('tabpanel', { name: 'Типы операций' });
+  // The name cell must match exactly: a substring match would take «E2E расход» for an existing «E2E расход фонда»
+  // (specs share one database) and never create it.
+  const exactName = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
+  const existingRow = panel.locator('.ref-table td.cell-main').filter({ hasText: exactName });
   if (await existingRow.count()) {
     return;
   }
 
-  // Reference Data keeps all three tab panels in the DOM; the panel is found by its tab's name, so the lookup waits
-  // for the switch to "Типы операций" instead of catching the previous panel that was still shown.
-  const panel = page.getByRole('tabpanel', { name: 'Типы операций' });
   await panel.locator('input[formcontrolname="name"]').fill(name);
   await chooseOption(panel, 'behaviorKindId', behaviorKindLabel);
   await panel.getByRole('button', { name: 'Добавить', exact: true }).click();
-  await expect(page.locator('.ref-table', { hasText: name })).toBeVisible();
+  await expect(existingRow).toBeVisible();
 }
 
 /**
@@ -521,4 +524,20 @@ export async function setStatedBalance(
   ]);
   await expect(dialog).toBeHidden();
   return response.status();
+}
+
+/**
+ * The shared dev DB accumulates wallets across E2E runs (own known limitation,
+ * see docs/PROGRESS.md), so the grid can be tall enough that Playwright's
+ * built-in auto-scroll-then-click races the page's own scroll/reflow and the
+ * click lands before the target has actually settled at its post-scroll
+ * position — confirmed by comparing a plain `.click()` (flaky here) against
+ * `.scrollIntoViewIfNeeded()` + a settle wait + `.click()` (reliable). Not an
+ * app bug: a manual click in a real browser and `el.click()` via
+ * `page.evaluate` both toggle the menu correctly regardless of list length.
+ */
+export async function clickWalletMenuTrigger(trigger: Locator): Promise<void> {
+  await trigger.scrollIntoViewIfNeeded();
+  await trigger.page().waitForTimeout(150);
+  await trigger.click();
 }

@@ -1,6 +1,6 @@
 <form class="entity-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
   <p class="metadata entity-form__intro">
-    Будет создана обычная операция расхода из выбранного кошелька — она появится в операциях и уменьшит баланс.
+    Будет создана обычная операция расхода в валюте кредита из выбранного кошелька — она появится в операциях и уменьшит баланс.
     {{ remainingLabel() }}.
   </p>
 
@@ -28,6 +28,21 @@
       }
     </div>
   </app-field>
+
+  @if (currencyId()) {
+    <app-expense-split-preview
+      [walletId]="selectedWallet()?.id ?? null"
+      [currencyId]="currencyId()"
+      [amount]="amount()"
+      [operationDate]="paymentDate()"
+      [currencies]="currencies()"
+      [accounts]="walletAccounts()"
+      [disabled]="isSubmitting()"
+      [showErrors]="submitAttempted()"
+      (partsChange)="onPartsChange($event)"
+      (validChange)="onSplitValidChange($event)"
+    />
+  }
 
   <app-field label="Дата" [required]="true" [error]="dateError()">
     <app-date-input formControlName="paymentDate" [min]="minDate()" [max]="maxDate" />

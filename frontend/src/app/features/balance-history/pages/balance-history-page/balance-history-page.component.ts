@@ -1,13 +1,13 @@
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { EMPTY, Subject, catchError, map, of, switchMap } from 'rxjs';
+import { EMPTY, Observable, Subject, catchError, map, of, switchMap } from 'rxjs';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { formatMoney, isZeroAmount } from '@shared/money/money';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
-import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
+import { Account, Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { BalanceSnapshot, BalanceSnapshotPage } from '../../../../data-access/balance-history/balance-history-api.models';
 import { BalanceHistoryApiService } from '../../../../data-access/balance-history/balance-history-api.service';
@@ -29,7 +29,7 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 
 /** A `null` request cancels whatever inner request is currently in flight for that scenario (see `switchMap` below) without issuing a new HTTP call — used on wallet change. */
-type BalanceDateRequest = { walletId: string; date?: string } | null;
+type BalanceDateRequest = { walletId: string; accountId: string | null; date?: string } | null;
 
 interface BalanceDateResult {
   snapshot: BalanceSnapshot | null;
@@ -44,7 +44,9 @@ export const HISTORY_PRESETS = [7, 30, 90] as const;
 /** One page covers the longest preset (90 days of daily snapshots); the API maximum is 100. */
 const HISTORY_PAGE_LIMIT = 100;
 
-type HistoryRequest = { walletId: string; from: string; to: string; cursor?: string; mode: HistoryMode } | null;
+/** `accountId` null — the wallet history in its display currency (GET …/display-balance-history, К5). */
+type HistoryRequestParams = { walletId: string; accountId: string | null; from: string; to: string; cursor?: string; mode: HistoryMode };
+type HistoryRequest = HistoryRequestParams | null;
 
 interface HistoryResult {
   mode: HistoryMode;
@@ -52,11 +54,19 @@ interface HistoryResult {
   error: string | null;
 }
 
+/** «Весь кошелёк» in the account picker: the wallet in its display currency. */
+const WHOLE_WALLET = '';
+
 /**
  * UC-18 (wallet balance as of a date), UC-20 (balance history for a period),
  * UC-23 (cascading history recalculation on retroactive edits — a background
  * backend mechanism, ADR-0003; this component just displays the already
  * recalculated result, no separate "recalculated" indicator is needed).
+ *
+ * Stage 2 (ADR-0012 М13, К5): by default the wallet is shown as one history in its display currency — each
+ * account converted at the rate of that date (GET /wallets/{id}/display-balance-history; accounts without a rate
+ * for a date are named next to it). «Счёт» narrows the balance and the history to one account in its own currency
+ * (GET …/balance and …/balance-history with `accountId`).
  *
  * Race protection (plan B6/B7): both scenarios route their requests through a
  * `Subject` + `switchMap`. `switchMap` unsubscribes the previous in-flight
@@ -123,13 +133,50 @@ export class BalanceHistoryComponent implements OnInit {
     () => this.wallets().find((wallet) => wallet.id === this.selectedWalletId()) ?? null,
   );
 
+  /** «Счёт»: the whole wallet (display currency) or one account (its currency). */
+  readonly accountForm = this.formBuilder.nonNullable.group({ accountId: [WHOLE_WALLET] });
+  private readonly selectedAccountId = signal(WHOLE_WALLET);
+
+  /**
+   * Start of the shown history (UC-20): the account's own date, or for the whole wallet the earliest date of its
+   * accounts (an added account may start before the wallet), else the wallet's date.
+   */
+  readonly accountingStartDate = computed<string | null>(() => {
+    const account = this.selectedAccount();
+    if (account) {
+      return account.accountingStartDate;
+    }
+    const wallet = this.selectedWallet();
+    if (!wallet) {
+      return null;
+    }
+    return [wallet.accountingStartDate, ...(wallet.accounts ?? []).map((candidate) => candidate.accountingStartDate)]
+      .filter((date): date is string => !!date)
+      .reduce((earliest, date) => (date < earliest ? date : earliest));
+  });
+  /** Accounts of the selected wallet — active first, archived ones after (their history still counts, К8). */
+  readonly accounts = computed<Account[]>(() => {
+    const accounts = this.selectedWallet()?.accounts ?? [];
+    return [...accounts.filter((account) => !account.isArchived), ...accounts.filter((account) => account.isArchived)];
+  });
+  readonly selectedAccount = computed<Account | null>(
+    () => this.accounts().find((account) => account.id === this.selectedAccountId()) ?? null,
+  );
+  /** Currency of the shown amounts: the account's, else the wallet's display currency. */
+  readonly viewCurrencyId = computed(() => {
+    const wallet = this.selectedWallet();
+    return this.selectedAccount()?.currencyId ?? wallet?.displayCurrencyId ?? wallet?.currencyId ?? '';
+  });
+  /** Accounts left out of the current wallet balance for a missing rate (currency codes). */
+  readonly excludedAccountCodes = computed(() => this.accountCodes(this.selectedWallet()?.excludedAccountIds ?? []));
+
   readonly balanceDateForm = this.formBuilder.nonNullable.group({ date: [''] });
   readonly balanceSnapshot = signal<BalanceSnapshot | null>(null);
   readonly balanceLoading = signal(false);
   readonly balanceError = signal<string | null>(null);
   private readonly balanceDateTrigger$ = new Subject<BalanceDateRequest>();
   /** Parameters of the last dispatched balance-on-date request (successful or failed) — used by `retryBalanceOnDate()` so a retry replays what was actually sent, not the current (possibly-since-edited) form value. */
-  private lastBalanceDateRequest: { walletId: string; date?: string } | null = null;
+  private lastBalanceDateRequest: { walletId: string; accountId: string | null; date?: string } | null = null;
 
   readonly rangeForm = this.formBuilder.nonNullable.group({ from: [''], to: [''] });
   readonly rangeValidationError = signal<string | null>(null);
@@ -140,7 +187,7 @@ export class BalanceHistoryComponent implements OnInit {
   readonly hasMore = signal(false);
   private readonly historyTrigger$ = new Subject<HistoryRequest>();
   /** Parameters of the last dispatched history request (successful or failed, replace or append) — used by `retryHistory()` so a retry replays what was actually sent, not the current (possibly-since-edited) form value. */
-  private lastHistoryRequest: { walletId: string; from: string; to: string; cursor?: string; mode: HistoryMode } | null = null;
+  private lastHistoryRequest: HistoryRequestParams | null = null;
 
   /**
    * Snapshot of the period actually sent to the server (plan B5), captured at
@@ -178,6 +225,13 @@ export class BalanceHistoryComponent implements OnInit {
 
     this.walletForm.controls.walletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((walletId) => {
       this.selectedWalletId.set(walletId);
+      this.accountForm.reset({ accountId: WHOLE_WALLET }, { emitEvent: false });
+      this.selectedAccountId.set(WHOLE_WALLET);
+      this.resetResults();
+    });
+
+    this.accountForm.controls.accountId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((accountId) => {
+      this.selectedAccountId.set(accountId);
       this.resetResults();
     });
 
@@ -220,10 +274,23 @@ export class BalanceHistoryComponent implements OnInit {
     return trimmed.startsWith('-') && !/^-0+(\.0+)?$/.test(trimmed);
   }
 
-  /** Q13: balance before the wallet's accounting start date is treated as 0 — used to highlight such rows. */
+  /** Q13: balance before the accounting start (of the account, else of the wallet) is treated as 0 — used to highlight such rows. */
   isBeforeAccountingStart(date: string): boolean {
-    const wallet = this.selectedWallet();
-    return !!wallet && date < wallet.accountingStartDate;
+    const start = this.accountingStartDate();
+    return !!start && date < start;
+  }
+
+  accountLabel(account: Account): string {
+    const code = this.currencyCode(account.currencyId);
+    return account.isArchived ? `Счёт ${code} (архив)` : `Счёт ${code}`;
+  }
+
+  /** Currency codes of the given accounts of the selected wallet. */
+  accountCodes(accountIds: readonly string[]): string[] {
+    return accountIds.map((id) => {
+      const account = this.selectedWallet()?.accounts?.find((candidate) => candidate.id === id);
+      return account ? this.currencyCode(account.currencyId) || 'счёт' : 'счёт';
+    });
   }
 
   showBalanceOnDate(): void {
@@ -236,7 +303,7 @@ export class BalanceHistoryComponent implements OnInit {
     this.balanceError.set(null);
 
     const date = this.balanceDateForm.getRawValue().date || undefined;
-    this.lastBalanceDateRequest = { walletId, date };
+    this.lastBalanceDateRequest = { walletId, accountId: this.selectedAccountId() || null, date };
     this.balanceDateTrigger$.next(this.lastBalanceDateRequest);
   }
 
@@ -302,7 +369,7 @@ export class BalanceHistoryComponent implements OnInit {
     this.appliedRangeFrom.set(from);
     this.appliedRangeTo.set(to);
 
-    this.lastHistoryRequest = { walletId, from, to, mode: 'replace' };
+    this.lastHistoryRequest = { walletId, accountId: this.selectedAccountId() || null, from, to, mode: 'replace' };
     this.historyTrigger$.next(this.lastHistoryRequest);
   }
 
@@ -319,7 +386,7 @@ export class BalanceHistoryComponent implements OnInit {
     // stays visible on top of the new attempt's own skeleton/result (MINOR-4).
     this.historyLoadError.set(null);
     this.historyLoading.set(true);
-    this.lastHistoryRequest = { walletId, from, to, cursor, mode: 'append' };
+    this.lastHistoryRequest = { walletId, accountId: this.selectedAccountId() || null, from, to, cursor, mode: 'append' };
     this.historyTrigger$.next(this.lastHistoryRequest);
   }
 
@@ -335,8 +402,8 @@ export class BalanceHistoryComponent implements OnInit {
     this.historyTrigger$.next(request);
   }
 
-  private runBalanceDateRequest(request: { walletId: string; date?: string }) {
-    return this.balanceHistoryService.getBalanceOnDate(request.walletId, request.date).pipe(
+  private runBalanceDateRequest(request: { walletId: string; accountId: string | null; date?: string }) {
+    return this.balanceHistoryService.getBalanceOnDate(request.walletId, request.date, request.accountId).pipe(
       map((snapshot): BalanceDateResult => ({ snapshot, error: null })),
       catchError((error: unknown) =>
         of<BalanceDateResult>({ snapshot: null, error: extractErrorMessage(error, 'Не удалось получить баланс на дату.') }),
@@ -344,11 +411,24 @@ export class BalanceHistoryComponent implements OnInit {
     );
   }
 
-  private runHistoryRequest(request: { walletId: string; from: string; to: string; cursor?: string; mode: HistoryMode }) {
-    return this.balanceHistoryService.listHistory(request.walletId, request.from, request.to, {
-      cursor: request.cursor,
-      limit: HISTORY_PAGE_LIMIT,
-    }).pipe(
+  /** One account — its snapshots; the whole wallet — the display-currency points, read as snapshots without an account. */
+  private historyPage(request: HistoryRequestParams): Observable<BalanceSnapshotPage> {
+    const options = { cursor: request.cursor, limit: HISTORY_PAGE_LIMIT };
+    if (request.accountId) {
+      return this.balanceHistoryService.listHistory(request.walletId, request.from, request.to, { ...options, accountId: request.accountId });
+    }
+    return this.balanceHistoryService.listDisplayHistory(request.walletId, request.from, request.to, options).pipe(
+      map(
+        (page): BalanceSnapshotPage => ({
+          data: page.data.map((point) => ({ walletId: request.walletId, accountId: null, ...point })),
+          pagination: page.pagination,
+        }),
+      ),
+    );
+  }
+
+  private runHistoryRequest(request: HistoryRequestParams) {
+    return this.historyPage(request).pipe(
       map((page): HistoryResult => ({ mode: request.mode, page, error: null })),
       catchError((error: unknown) =>
         of<HistoryResult>({

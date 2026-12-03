@@ -6,151 +6,146 @@ using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using NSubstitute;
 using Xunit;
+using static LupexWallet.UnitTests.BalanceHistory.BalanceHistoryTestData;
 
 namespace LupexWallet.UnitTests.BalanceHistory;
 
 /// <summary>
-/// BalanceRecalculationService (ddd-model.md, §2.6; ADR-0003) — единый алгоритм
-/// каскадного пересчета: InitialBalance + сумма AppliedDelta операций до каждой даты,
-/// диапазон [max(fromDate, AccountingStartDate) .. сегодня], сериализация через advisory lock.
+/// BalanceRecalculationService (ddd-model.md, §2.6; ADR-0003; ADR-0013 §8) — the cascade per account:
+/// InitialBalance + the account's daily deltas (operations on the account and spill parts taken from it)
+/// for every date of [max(fromDate, AccountingStartDate) .. today], under the lock of the account's wallet.
 /// </summary>
 public sealed class BalanceRecalculationServiceTests
 {
-    private static readonly CurrencyId Currency = new(Guid.NewGuid());
+    private static readonly CurrencyId Eur = new(Guid.NewGuid());
+    private static readonly CurrencyId Usd = new(Guid.NewGuid());
 
     private readonly IBalanceSnapshotRepository _repository = Substitute.For<IBalanceSnapshotRepository>();
     private readonly IBalanceHistoryUnitOfWork _unitOfWork = Substitute.For<IBalanceHistoryUnitOfWork>();
     private readonly IWalletBalanceGateway _walletGateway = Substitute.For<IWalletBalanceGateway>();
     private readonly IWalletOperationsLookup _operationsLookup = Substitute.For<IWalletOperationsLookup>();
+    private readonly List<BalanceSnapshot> _added = [];
 
-    private BalanceRecalculationService CreateService() =>
-        new(_repository, _unitOfWork, _walletGateway, _operationsLookup);
-
-    private static WalletBalanceInfo Wallet(WalletId id, decimal initialBalance, DateOnly accountingStartDate) => new(
-        id, Currency, new Money(initialBalance, Currency), new Money(0m, Currency), accountingStartDate, IsArchived: false);
-
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
-
-    [Fact]
-    public async Task RecalculateFromAsync_AlwaysAcquiresWalletLockBeforeReadingWallet()
+    public BalanceRecalculationServiceTests()
     {
-        var walletId = WalletId.New();
-        _walletGateway.GetAsync(walletId, Arg.Any<CancellationToken>()).Returns((WalletBalanceInfo?)null);
+        _repository.When(r => r.Add(Arg.Any<BalanceSnapshot>())).Do(call => _added.Add(call.Arg<BalanceSnapshot>()));
+        _repository.GetRangeAsync(Arg.Any<AccountId>(), Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(new List<BalanceSnapshot>());
+        _operationsLookup.GetDailyAccountDeltasUpToAsync(Arg.Any<AccountId>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(new List<DailyOperationsDelta>());
+    }
 
-        await CreateService().RecalculateFromAsync(walletId, Today, CancellationToken.None);
+    private BalanceRecalculationService CreateService() => new(_repository, _unitOfWork, _walletGateway, _operationsLookup);
 
-        await _unitOfWork.Received(1).AcquireWalletLockAsync(walletId, Arg.Any<CancellationToken>());
+    private AccountBalanceInfo Arrange(AccountBalanceInfo account)
+    {
+        _walletGateway.GetAccountAsync(account.Id, Arg.Any<CancellationToken>()).Returns(account);
+        return account;
     }
 
     [Fact]
-    public async Task RecalculateFromAsync_WalletNotFound_ReturnsWithoutThrowingOrSaving()
+    public async Task RecalculateAccountFromAsync_AcquiresTheLockOfTheAccountsWalletBeforeTouchingSnapshots()
     {
         var walletId = WalletId.New();
-        _walletGateway.GetAsync(walletId, Arg.Any<CancellationToken>()).Returns((WalletBalanceInfo?)null);
+        var account = Arrange(Account(walletId, Eur));
 
-        var act = () => CreateService().RecalculateFromAsync(walletId, Today, CancellationToken.None);
+        await CreateService().RecalculateAccountFromAsync(account.Id, Today, CancellationToken.None);
+
+        Received.InOrder(() =>
+        {
+            _unitOfWork.AcquireWalletLockAsync(walletId, Arg.Any<CancellationToken>());
+            _operationsLookup.GetDailyAccountDeltasUpToAsync(account.Id, Today, Arg.Any<CancellationToken>());
+            _repository.GetRangeAsync(account.Id, Today, Today, Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public async Task RecalculateAccountFromAsync_AccountNotFound_ReturnsWithoutLockingOrSaving()
+    {
+        var accountId = AccountId.New();
+        _walletGateway.GetAccountAsync(accountId, Arg.Any<CancellationToken>()).Returns((AccountBalanceInfo?)null);
+
+        var act = () => CreateService().RecalculateAccountFromAsync(accountId, Today, CancellationToken.None);
 
         await act.Should().NotThrowAsync();
+        await _unitOfWork.DidNotReceive().AcquireWalletLockAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>());
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task RecalculateFromAsync_FromDateAfterToday_DoesNothing()
+    public async Task RecalculateAccountFromAsync_FromDateAfterToday_DoesNothing()
     {
-        var walletId = WalletId.New();
-        var wallet = Wallet(walletId, 0m, Today.AddYears(-1));
-        _walletGateway.GetAsync(walletId, Arg.Any<CancellationToken>()).Returns(wallet);
+        var account = Arrange(Account(WalletId.New(), Eur));
 
-        await CreateService().RecalculateFromAsync(walletId, Today.AddDays(5), CancellationToken.None);
+        await CreateService().RecalculateAccountFromAsync(account.Id, Today.AddDays(5), CancellationToken.None);
 
-        _repository.DidNotReceive().Add(Arg.Any<BalanceSnapshot>());
+        _added.Should().BeEmpty();
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task RecalculateFromAsync_FromDateBeforeAccountingStartDate_ClampsRangeToAccountingStartDate()
+    public async Task RecalculateAccountFromAsync_FromDateBeforeAccountStart_ClampsToTheAccountsOwnStartDate()
     {
+        // К4: each account has its own accounting start date (an account added later than the wallet).
+        var account = Arrange(Account(WalletId.New(), Usd, initialBalance: 1000m, accountingStartDate: Today));
+
+        await CreateService().RecalculateAccountFromAsync(account.Id, Today.AddYears(-1), CancellationToken.None);
+
+        _added.Should().ContainSingle(s => s.SnapshotDate == Today && s.Balance.Amount == 1000m);
+        await _repository.Received(1).GetRangeAsync(account.Id, Today, Today, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RecalculateAccountFromAsync_DeltasIncludeSpillParts_SnapshotsFollowTheAccountsRunningBalance()
+    {
+        // The USD account: +200 income two days ago; yesterday a EUR expense took 110 USD from it as a spill part
+        // (ADR-0012 §2) and on the same day a USD expense of 30 — the lookup may return several rows per date.
         var walletId = WalletId.New();
-        var accountingStartDate = Today; // диапазон схлопывается к одному дню (сегодня).
-        var wallet = Wallet(walletId, 1000m, accountingStartDate);
-        _walletGateway.GetAsync(walletId, Arg.Any<CancellationToken>()).Returns(wallet);
-        _operationsLookup.GetDailyDeltasUpToAsync(walletId, Today, Arg.Any<CancellationToken>())
-            .Returns(new List<DailyOperationsDelta>());
-        _repository.GetRangeAsync(walletId, accountingStartDate, Today, Arg.Any<CancellationToken>())
-            .Returns(new List<BalanceSnapshot>());
+        var usd = Arrange(Account(walletId, Usd, initialBalance: 100m));
+        var from = Today.AddDays(-2);
+        _operationsLookup.GetDailyAccountDeltasUpToAsync(usd.Id, Today, Arg.Any<CancellationToken>())
+            .Returns(Deltas((Today.AddDays(-10), 5m), (from, 200m), (from.AddDays(1), -110m), (from.AddDays(1), -30m)));
 
-        await CreateService().RecalculateFromAsync(walletId, accountingStartDate.AddYears(-1), CancellationToken.None);
+        await CreateService().RecalculateAccountFromAsync(usd.Id, from, CancellationToken.None);
 
-        _repository.Received(1).Add(Arg.Is<BalanceSnapshot>(s => s.SnapshotDate == accountingStartDate && s.Balance.Amount == 1000m));
+        _added.Should().HaveCount(3).And.OnlyContain(s => s.AccountId == usd.Id && s.WalletId == walletId && s.CurrencyId == Usd);
+        _added.Single(s => s.SnapshotDate == from).Balance.Amount.Should().Be(305m, "100 + 5 before the range + 200");
+        _added.Single(s => s.SnapshotDate == from.AddDays(1)).Balance.Amount.Should().Be(165m, "305 - 110 (spill part) - 30");
+        _added.Single(s => s.SnapshotDate == Today).Balance.Amount.Should().Be(165m);
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task RecalculateFromAsync_NoExistingSnapshots_CreatesOneForEachDateInRangeWithRunningBalance()
+    public async Task RecalculateAccountFromAsync_ExistingSnapshots_UpdatesOnlyChangedOnes()
     {
-        var walletId = WalletId.New();
-        var fromDate = Today.AddDays(-2);
-        var wallet = Wallet(walletId, 100m, Today.AddYears(-1));
-        _walletGateway.GetAsync(walletId, Arg.Any<CancellationToken>()).Returns(wallet);
-        _operationsLookup.GetDailyDeltasUpToAsync(walletId, Today, Arg.Any<CancellationToken>()).Returns(new List<DailyOperationsDelta>
-        {
-            new(fromDate, 50m),        // +50 в первый день диапазона
-            new(fromDate.AddDays(1), -20m), // -20 на следующий день
-        });
-        _repository.GetRangeAsync(walletId, fromDate, Today, Arg.Any<CancellationToken>()).Returns(new List<BalanceSnapshot>());
+        var account = Arrange(Account(WalletId.New(), Eur, initialBalance: 100m));
+        var changed = Snapshot(account, Today.AddDays(-1), 999m);
+        var unchanged = Snapshot(account, Today, 100m);
+        changed.ClearDomainEvents();
+        unchanged.ClearDomainEvents();
+        _repository.GetRangeAsync(account.Id, Today.AddDays(-1), Today, Arg.Any<CancellationToken>())
+            .Returns(new List<BalanceSnapshot> { changed, unchanged });
 
-        var addedSnapshots = new List<BalanceSnapshot>();
-        _repository.When(r => r.Add(Arg.Any<BalanceSnapshot>())).Do(call => addedSnapshots.Add(call.Arg<BalanceSnapshot>()));
+        await CreateService().RecalculateAccountFromAsync(account.Id, Today.AddDays(-1), CancellationToken.None);
 
-        await CreateService().RecalculateFromAsync(walletId, fromDate, CancellationToken.None);
-
-        // Диапазон [fromDate .. today] включительно: fromDate, fromDate+1, today.
-        addedSnapshots.Should().HaveCount(3);
-        addedSnapshots.Single(s => s.SnapshotDate == fromDate).Balance.Amount.Should().Be(150m, "100 (InitialBalance) + 50");
-        addedSnapshots.Single(s => s.SnapshotDate == fromDate.AddDays(1)).Balance.Amount.Should().Be(130m, "150 - 20");
-        addedSnapshots.Single(s => s.SnapshotDate == Today).Balance.Amount.Should().Be(130m, "без дельт на последующие дни баланс не меняется");
-        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        changed.Balance.Amount.Should().Be(100m);
+        changed.DomainEvents.OfType<BalanceSnapshotUpdated>().Should().ContainSingle();
+        unchanged.DomainEvents.Should().BeEmpty("an unchanged value must not produce an audit entry");
+        _added.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task RecalculateFromAsync_ExistingSnapshotWithChangedBalance_CallsUpdateBalance()
+    public async Task RecalculateWalletFromAsync_RecalculatesEveryAccountOfTheWalletIncludingArchived()
     {
         var walletId = WalletId.New();
-        var date = Today;
-        var wallet = Wallet(walletId, 100m, Today.AddYears(-1));
-        _walletGateway.GetAsync(walletId, Arg.Any<CancellationToken>()).Returns(wallet);
-        _operationsLookup.GetDailyDeltasUpToAsync(walletId, Today, Arg.Any<CancellationToken>())
-            .Returns(new List<DailyOperationsDelta> { new(date, 200m) }); // новый баланс = 300, был 100
+        var eur = Arrange(Account(walletId, Eur, initialBalance: 10m));
+        var usd = Arrange(Account(walletId, Usd, initialBalance: 20m, isArchived: true));
+        _walletGateway.GetAccountsAsync(walletId, Arg.Any<CancellationToken>()).Returns(new List<AccountBalanceInfo> { eur, usd });
 
-        var existingSnapshot = BalanceSnapshot.Create(walletId, date, new Money(100m, Currency));
-        existingSnapshot.ClearDomainEvents();
-        _repository.GetRangeAsync(walletId, date, Today, Arg.Any<CancellationToken>())
-            .Returns(new List<BalanceSnapshot> { existingSnapshot });
+        await CreateService().RecalculateWalletFromAsync(walletId, Today, CancellationToken.None);
 
-        await CreateService().RecalculateFromAsync(walletId, date, CancellationToken.None);
-
-        existingSnapshot.Balance.Amount.Should().Be(300m);
-        existingSnapshot.DomainEvents.OfType<BalanceSnapshotUpdated>().Should().ContainSingle();
-        _repository.DidNotReceive().Add(Arg.Any<BalanceSnapshot>());
-    }
-
-    [Fact]
-    public async Task RecalculateFromAsync_ExistingSnapshotWithUnchangedBalance_DoesNotCallUpdateBalance()
-    {
-        var walletId = WalletId.New();
-        var date = Today;
-        var wallet = Wallet(walletId, 100m, Today.AddYears(-1));
-        _walletGateway.GetAsync(walletId, Arg.Any<CancellationToken>()).Returns(wallet);
-        _operationsLookup.GetDailyDeltasUpToAsync(walletId, Today, Arg.Any<CancellationToken>())
-            .Returns(new List<DailyOperationsDelta>()); // без операций баланс = InitialBalance = 100, как и был
-
-        var existingSnapshot = BalanceSnapshot.Create(walletId, date, new Money(100m, Currency));
-        existingSnapshot.ClearDomainEvents();
-        _repository.GetRangeAsync(walletId, date, Today, Arg.Any<CancellationToken>())
-            .Returns(new List<BalanceSnapshot> { existingSnapshot });
-
-        await CreateService().RecalculateFromAsync(walletId, date, CancellationToken.None);
-
-        existingSnapshot.DomainEvents.Should().BeEmpty("не должно быть лишних записей аудита при отсутствии фактического изменения");
+        _added.Should().HaveCount(2);
+        _added.Should().ContainSingle(s => s.AccountId == eur.Id && s.Balance.Amount == 10m);
+        _added.Should().ContainSingle(s => s.AccountId == usd.Id && s.Balance.Amount == 20m);
     }
 }

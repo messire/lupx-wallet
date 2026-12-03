@@ -24,7 +24,7 @@ public sealed class PlannedOccurrenceReaderTests
     private void FactIs(OperationId id, CurrencyId currency, decimal appliedDelta) =>
         _facts.GetByIdsAsync(Arg.Any<IReadOnlyCollection<OperationId>>(), Arg.Any<CancellationToken>())
             .Returns([new OperationFact(id, new WalletId(Guid.NewGuid()), new OperationTypeId(Guid.NewGuid()), currency,
-                100m, appliedDelta, D(2026, 1, 15), IsTransferLeg: false, IsCorrection: false, IsDeleted: false)]);
+                100m, appliedDelta, D(2026, 1, 15), IsTransferLeg: false, IsCorrection: false, IsDeleted: false, AccountId.New())]);
 
     [Fact]
     public async Task ExecutionOperation_StillAnExpenseInPlanCurrency_CountsAsExecuted()

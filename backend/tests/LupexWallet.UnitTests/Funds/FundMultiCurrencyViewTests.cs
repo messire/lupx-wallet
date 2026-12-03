@@ -167,6 +167,19 @@ public sealed class FundMultiCurrencyViewTests
     }
 
     [Fact]
+    public async Task WalletSummary_DeficitIsSummedPerAccount_SurplusOnAnotherAccountDoesNotCoverIt()
+    {
+        var repository = Reserved(new AccountReservation(Wallet, UsdAccount, Usd, 100m));
+
+        var summary = (await Builder(repository, Accounts(usd: 0m, eur: 120m, gbp: 0m))
+            .BuildWalletSummariesAsync(CancellationToken.None)).Single();
+
+        summary.BalanceAmount.Should().Be(132m, "0 USD + 120 EUR × 1.1");
+        summary.FreeAmount.Should().Be(32m);
+        summary.DeficitAmount.Should().Be(100m, "the USD reserve is uncovered; EUR money is on another account");
+    }
+
+    [Fact]
     public async Task ReleaseLinked_SeveralAccounts_ReleasesEachUpToItsAllocation()
     {
         var loanId = Guid.NewGuid();

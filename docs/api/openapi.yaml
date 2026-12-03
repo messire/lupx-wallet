@@ -4277,7 +4277,7 @@ components:
           description: balance − reserved; может быть отрицательной, если расходы опустили баланс ниже резервов.
         deficit:
           $ref: "#/components/schemas/Money"
-          description: Дефицит обеспечения резерва = reserved − balance, если больше нуля, но не больше reserved.
+          description: Дефицит обеспечения резерва — сумма дефицитов счетов (reserved − balance счёта, если больше нуля, но не больше reserved), пересчитанных в валюту отображения; излишек одного счёта не покрывает резерв другого. Счета без курса не входят.
 
   responses:
     BadRequest:

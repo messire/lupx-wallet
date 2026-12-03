@@ -95,11 +95,12 @@ public sealed class FundViewBuilder(
         var scope = converter.Into(wallet.DisplayCurrencyId);
         var accounts = new List<AccountReservationDto>(wallet.Accounts.Count);
         var excluded = new List<Guid>();
-        decimal balance = 0m, reserved = 0m;
+        decimal balance = 0m, reserved = 0m, deficit = 0m;
 
         foreach (var account in wallet.Accounts)
         {
             var accountReserved = reservedByAccount.GetValueOrDefault(account.AccountId);
+            var accountDeficit = ReservationCoverage.WalletDeficit(account.CurrentBalance, accountReserved);
             accounts.Add(new AccountReservationDto(
                 account.AccountId.Value,
                 account.CurrencyId.Value,
@@ -107,11 +108,12 @@ public sealed class FundViewBuilder(
                 account.CurrentBalance,
                 accountReserved,
                 ReservationCoverage.Free(account.CurrentBalance, accountReserved),
-                ReservationCoverage.WalletDeficit(account.CurrentBalance, accountReserved)));
+                accountDeficit));
 
             var convertedBalance = await scope.ConvertAsync(account.CurrentBalance, account.CurrencyId, cancellationToken);
             var convertedReserved = await scope.ConvertAsync(accountReserved, account.CurrencyId, cancellationToken);
-            if (convertedBalance is not { } b || convertedReserved is not { } r)
+            var convertedDeficit = await scope.ConvertAsync(accountDeficit, account.CurrencyId, cancellationToken);
+            if (convertedBalance is not { } b || convertedReserved is not { } r || convertedDeficit is not { } d)
             {
                 excluded.Add(account.AccountId.Value);
                 continue;
@@ -119,6 +121,8 @@ public sealed class FundViewBuilder(
 
             balance += b;
             reserved += r;
+            // Per account: a surplus on one account does not cover a reserve on another (as in /reporting/free-funds).
+            deficit += d;
         }
 
         return new WalletReservationDto(
@@ -127,7 +131,7 @@ public sealed class FundViewBuilder(
             balance,
             reserved,
             ReservationCoverage.Free(balance, reserved),
-            ReservationCoverage.WalletDeficit(balance, reserved),
+            deficit,
             accounts,
             scope.RatesAsOfDate,
             excluded);

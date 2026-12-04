@@ -15,7 +15,8 @@
 --   2. обычная операция/корректировка, изменённая старой версией (updated_at старой строки новее или отличается
 --      deleted_at): поля транзакции обновляются, её проводки удаляются и создаются заново из старой строки и её частей;
 --   3. удаление/восстановление перевода (deleted_at);
---   4. корректировка, физически удалённая старой версией: её транзакция удаляется (вместе с проводками).
+--   4. корректировка, физически удалённая старой версией: её транзакция удаляется (вместе с проводками);
+--   5. Funds: manual_rate_currency_id расходов фонда с ручным курсом, записанных старой версией.
 -- Ограничения:
 --   - суммы/даты/ноги перевода после переноса не синхронизируются (старая версия перевод не редактирует);
 --   - если новая версия уже записала данные, скрипт прерывается (guard ниже): транзакция не Корректировка без строки в
@@ -43,6 +44,99 @@ BEGIN
         RAISE EXCEPTION 'issue46-catchup: % transaction(s) have no row in the pre-#46 tables — the new version has already written; catch-up is not applicable.', foreign_rows;
     END IF;
 END $$;
+
+-- Порядок: сначала шаги 2 и 4 (изменённые и физически удалённые записи, уже перенесённые миграцией), затем шаг 1
+-- (новые строки). Иначе часть списания, которую старая версия пересоздала с новым id на том же счёте, при повторе
+-- переноса нарушила бы ux_postings_transaction_account до того, как шаг 2 перестроит проводки этой транзакции.
+
+-- ---- 2. Обычные операции и корректировки, изменённые старой версией ----
+DROP TABLE IF EXISTS pg_temp.issue46_type_behavior;
+CREATE TEMP TABLE issue46_type_behavior (id uuid PRIMARY KEY, code text NOT NULL);
+DO $$
+BEGIN
+    IF to_regclass('reference_data.operation_types') IS NULL THEN
+        RETURN;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'reference_data' AND table_name = 'operation_types' AND column_name = 'behavior_kind') THEN
+        EXECUTE 'INSERT INTO issue46_type_behavior (id, code)
+                 SELECT id, behavior_kind FROM reference_data.operation_types WHERE behavior_kind IS NOT NULL
+                 ON CONFLICT (id) DO NOTHING';
+    END IF;
+
+    IF to_regclass('reference_data.operation_behavior_kinds') IS NOT NULL
+       AND EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'reference_data' AND table_name = 'operation_types' AND column_name = 'behavior_kind_id') THEN
+        EXECUTE 'INSERT INTO issue46_type_behavior (id, code)
+                 SELECT ot.id, CASE bk.code WHEN ''Adjustment'' THEN ''DeltaAdjustment'' ELSE bk.code END
+                 FROM reference_data.operation_types ot
+                 JOIN reference_data.operation_behavior_kinds bk ON bk.id = ot.behavior_kind_id
+                 ON CONFLICT (id) DO NOTHING';
+    END IF;
+END $$;
+
+DROP TABLE IF EXISTS pg_temp.issue46_changed;
+CREATE TEMP TABLE issue46_changed AS
+SELECT o.id
+FROM operations.operations o
+JOIN operations.transactions t ON t.id = o.id
+WHERE o.transfer_id IS NULL
+  AND (o.updated_at > t.updated_at OR o.deleted_at IS DISTINCT FROM t.deleted_at);
+
+UPDATE operations.transactions t
+SET kind = CASE
+        WHEN o.is_correction THEN 'StatedBalanceCorrection'
+        WHEN o.adjustment_mode IS NOT NULL THEN 'DeltaAdjustment'
+        WHEN tb.code IN ('Income', 'Expense', 'DeltaAdjustment') THEN tb.code
+        WHEN o.applied_delta_amount < 0
+             OR EXISTS (SELECT 1 FROM operations.operation_spill_parts sp WHERE sp.operation_id = o.id) THEN 'Expense'
+        ELSE 'Income'
+    END,
+    operation_type_id = CASE WHEN o.is_correction THEN NULL ELSE o.operation_type_id END,
+    amount = o.amount,
+    currency_id = o.currency_id,
+    stated_balance_amount = o.stated_balance_amount,
+    operation_date = o.operation_date,
+    updated_at = o.updated_at,
+    deleted_at = o.deleted_at
+FROM operations.operations o
+LEFT JOIN issue46_type_behavior tb ON tb.id = o.operation_type_id
+WHERE t.id = o.id AND o.id IN (SELECT id FROM issue46_changed);
+
+DELETE FROM operations.postings p WHERE p.transaction_id IN (SELECT id FROM issue46_changed);
+
+INSERT INTO operations.postings
+    (id, transaction_id, role, wallet_id, account_id, currency_id, amount, position, covered_amount, rate, is_manual_rate,
+     operation_date, transaction_kind)
+SELECT o.id, o.id, 'Main', o.wallet_id, o.account_id, o.currency_id, o.applied_delta_amount, 0, NULL, NULL, false,
+       t.operation_date, t.kind
+FROM operations.operations o
+JOIN operations.transactions t ON t.id = o.id
+WHERE o.id IN (SELECT id FROM issue46_changed);
+
+INSERT INTO operations.postings
+    (id, transaction_id, role, wallet_id, account_id, currency_id, amount, position, covered_amount, rate, is_manual_rate,
+     operation_date, transaction_kind)
+SELECT sp.id, o.id, 'Spill', o.wallet_id, sp.account_id, sp.currency_id, sp.amount, sp.position + 1, sp.covered_amount,
+       sp.rate, sp.is_manual_rate, t.operation_date, t.kind
+FROM operations.operation_spill_parts sp
+JOIN operations.operations o ON o.id = sp.operation_id
+JOIN operations.transactions t ON t.id = o.id
+WHERE o.id IN (SELECT id FROM issue46_changed);
+
+DROP TABLE IF EXISTS pg_temp.issue46_changed;
+DROP TABLE IF EXISTS pg_temp.issue46_type_behavior;
+
+-- ---- 4. Корректировки, физически удалённые старой версией ----
+DELETE FROM operations.postings p
+USING operations.transactions t
+WHERE p.transaction_id = t.id AND t.kind = 'StatedBalanceCorrection'
+  AND NOT EXISTS (SELECT 1 FROM operations.operations o WHERE o.id = t.id);
+
+DELETE FROM operations.transactions t
+WHERE t.kind = 'StatedBalanceCorrection'
+  AND NOT EXISTS (SELECT 1 FROM operations.operations o WHERE o.id = t.id);
 
 -- ---- 1. Повтор переноса (ON CONFLICT DO NOTHING) ----
 -- BEGIN backfill (копия OperationsUnifiedTransactionsBackfill.Sql)
@@ -143,85 +237,6 @@ ON CONFLICT (id) DO NOTHING;
 DROP TABLE IF EXISTS pg_temp.issue46_type_behavior;
 -- END backfill
 
--- ---- 2. Обычные операции и корректировки, изменённые старой версией ----
-DROP TABLE IF EXISTS pg_temp.issue46_type_behavior;
-CREATE TEMP TABLE issue46_type_behavior (id uuid PRIMARY KEY, code text NOT NULL);
-DO $$
-BEGIN
-    IF to_regclass('reference_data.operation_types') IS NULL THEN
-        RETURN;
-    END IF;
-
-    IF EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_schema = 'reference_data' AND table_name = 'operation_types' AND column_name = 'behavior_kind') THEN
-        EXECUTE 'INSERT INTO issue46_type_behavior (id, code)
-                 SELECT id, behavior_kind FROM reference_data.operation_types WHERE behavior_kind IS NOT NULL
-                 ON CONFLICT (id) DO NOTHING';
-    END IF;
-
-    IF to_regclass('reference_data.operation_behavior_kinds') IS NOT NULL
-       AND EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = 'reference_data' AND table_name = 'operation_types' AND column_name = 'behavior_kind_id') THEN
-        EXECUTE 'INSERT INTO issue46_type_behavior (id, code)
-                 SELECT ot.id, CASE bk.code WHEN ''Adjustment'' THEN ''DeltaAdjustment'' ELSE bk.code END
-                 FROM reference_data.operation_types ot
-                 JOIN reference_data.operation_behavior_kinds bk ON bk.id = ot.behavior_kind_id
-                 ON CONFLICT (id) DO NOTHING';
-    END IF;
-END $$;
-
-DROP TABLE IF EXISTS pg_temp.issue46_changed;
-CREATE TEMP TABLE issue46_changed AS
-SELECT o.id
-FROM operations.operations o
-JOIN operations.transactions t ON t.id = o.id
-WHERE o.transfer_id IS NULL
-  AND (o.updated_at > t.updated_at OR o.deleted_at IS DISTINCT FROM t.deleted_at);
-
-UPDATE operations.transactions t
-SET kind = CASE
-        WHEN o.is_correction THEN 'StatedBalanceCorrection'
-        WHEN o.adjustment_mode IS NOT NULL THEN 'DeltaAdjustment'
-        WHEN tb.code IN ('Income', 'Expense', 'DeltaAdjustment') THEN tb.code
-        WHEN o.applied_delta_amount < 0
-             OR EXISTS (SELECT 1 FROM operations.operation_spill_parts sp WHERE sp.operation_id = o.id) THEN 'Expense'
-        ELSE 'Income'
-    END,
-    operation_type_id = CASE WHEN o.is_correction THEN NULL ELSE o.operation_type_id END,
-    amount = o.amount,
-    currency_id = o.currency_id,
-    stated_balance_amount = o.stated_balance_amount,
-    operation_date = o.operation_date,
-    updated_at = o.updated_at,
-    deleted_at = o.deleted_at
-FROM operations.operations o
-LEFT JOIN issue46_type_behavior tb ON tb.id = o.operation_type_id
-WHERE t.id = o.id AND o.id IN (SELECT id FROM issue46_changed);
-
-DELETE FROM operations.postings p WHERE p.transaction_id IN (SELECT id FROM issue46_changed);
-
-INSERT INTO operations.postings
-    (id, transaction_id, role, wallet_id, account_id, currency_id, amount, position, covered_amount, rate, is_manual_rate,
-     operation_date, transaction_kind)
-SELECT o.id, o.id, 'Main', o.wallet_id, o.account_id, o.currency_id, o.applied_delta_amount, 0, NULL, NULL, false,
-       t.operation_date, t.kind
-FROM operations.operations o
-JOIN operations.transactions t ON t.id = o.id
-WHERE o.id IN (SELECT id FROM issue46_changed);
-
-INSERT INTO operations.postings
-    (id, transaction_id, role, wallet_id, account_id, currency_id, amount, position, covered_amount, rate, is_manual_rate,
-     operation_date, transaction_kind)
-SELECT sp.id, o.id, 'Spill', o.wallet_id, sp.account_id, sp.currency_id, sp.amount, sp.position + 1, sp.covered_amount,
-       sp.rate, sp.is_manual_rate, t.operation_date, t.kind
-FROM operations.operation_spill_parts sp
-JOIN operations.operations o ON o.id = sp.operation_id
-JOIN operations.transactions t ON t.id = o.id
-WHERE o.id IN (SELECT id FROM issue46_changed);
-
-DROP TABLE IF EXISTS pg_temp.issue46_changed;
-DROP TABLE IF EXISTS pg_temp.issue46_type_behavior;
-
 -- ---- 3. Удаление/восстановление переводов ----
 UPDATE operations.transactions t
 SET deleted_at = tr.deleted_at,
@@ -231,14 +246,11 @@ JOIN operations.operations so ON so.id = tr.source_operation_id
 JOIN operations.operations tg ON tg.id = tr.target_operation_id
 WHERE t.id = tr.id AND t.kind = 'Transfer' AND t.deleted_at IS DISTINCT FROM tr.deleted_at;
 
--- ---- 4. Корректировки, физически удалённые старой версией ----
-DELETE FROM operations.postings p
-USING operations.transactions t
-WHERE p.transaction_id = t.id AND t.kind = 'StatedBalanceCorrection'
-  AND NOT EXISTS (SELECT 1 FROM operations.operations o WHERE o.id = t.id);
-
-DELETE FROM operations.transactions t
-WHERE t.kind = 'StatedBalanceCorrection'
-  AND NOT EXISTS (SELECT 1 FROM operations.operations o WHERE o.id = t.id);
+-- ---- 5. Funds: валюта ручного курса расходов фонда, записанных старой версией ----
+-- Старая версия пишет currency_id и manual_rate, но не manual_rate_currency_id; миграция NaturalKeysAndFactsOnly
+-- заполнила его однократно. Без повтора новая версия не увидит ручной курс такого расхода (FundSpending.ManualRateFor).
+UPDATE funds.fund_spendings
+SET manual_rate_currency_id = currency_id
+WHERE manual_rate IS NOT NULL AND manual_rate_currency_id IS NULL AND currency_id IS NOT NULL;
 
 COMMIT;

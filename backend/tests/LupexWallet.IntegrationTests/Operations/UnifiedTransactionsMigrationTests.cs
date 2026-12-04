@@ -296,6 +296,44 @@ DELETE FROM balance_history.balance_snapshots;";
     }
 
     [Fact]
+    public async Task CatchUp_OldVersionRecreatedASpillPartOnTheSameAccount_RebuildsThePostingsWithoutAConflict()
+    {
+        Seed seed;
+        try
+        {
+            seed = await SeedPreviousVersionAsync();
+        }
+        finally
+        {
+            await MigrateAsync();
+        }
+
+        // The old version edits the migrated expense: ReplaceSpillParts recreates the part on the same account with a new id.
+        await using var connection = await Fixture.OpenConnectionAsync();
+        var usd = seed.Bank.Account(seed.World.Usd);
+        var newSpillId = Guid.NewGuid();
+        await ExecAsync(connection, "DELETE FROM operations.operation_spill_parts WHERE id = @id", ("id", seed.SpillId));
+        await ExecAsync(
+            connection,
+            "INSERT INTO operations.operation_spill_parts (id, operation_id, account_id, currency_id, amount, covered_amount, rate, " +
+            "is_manual_rate, position) VALUES (@id, @op, @account, @currency, -24, 20, 1.2, true, 0)",
+            ("id", newSpillId), ("op", seed.ExpenseId), ("account", usd.Id), ("currency", seed.World.Usd));
+        await ExecAsync(connection,
+            "UPDATE operations.operations SET amount = 160, updated_at = now() WHERE id = @id", ("id", seed.ExpenseId));
+        await ExecAsync(connection, AlignBalancesWithOldJournalSql);
+
+        await CatchUpAsync();
+
+        (await VerifyAsync()).Should().BeEmpty();
+        (await connection.CountAsync(
+            "SELECT count(*) FROM operations.postings WHERE id = @id AND transaction_id = @op AND amount = -24 AND covered_amount = 20",
+            ("id", newSpillId), ("op", seed.ExpenseId))).Should().Be(1);
+        (await connection.CountAsync("SELECT count(*) FROM operations.postings WHERE id = @id", ("id", seed.SpillId))).Should().Be(0);
+        (await connection.CountAsync(
+            "SELECT count(*) FROM operations.transactions WHERE id = @id AND amount = 160", ("id", seed.ExpenseId))).Should().Be(1);
+    }
+
+    [Fact]
     public async Task Down_RefusesWhenTheNewVersionRemovedACorrectionPhysically()
     {
         // Review S7, NOTE 2: a correction removed by the new version with its account or wallet is not in

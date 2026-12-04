@@ -62,7 +62,7 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
 
     private async Task ReserveAsync(Guid fundId, Guid walletId, decimal amount)
     {
-        var response = await Client.PostAsJsonAsync($"/api/v1/funds/{fundId}/reserve", new { WalletId = walletId, Amount = amount.ToString(CultureInfo.InvariantCulture) });
+        var response = await Client.PostAsJsonAsync($"/api/v1/funds/{fundId}/reserve", new { AccountId = walletId, Amount = amount.ToString(CultureInfo.InvariantCulture) }); // issue #46 (S3a): the account is required; the first account has the wallet's id
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
     }
 

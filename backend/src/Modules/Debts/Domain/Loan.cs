@@ -13,7 +13,7 @@ public sealed class Loan : AggregateRoot<LoanId>
     /// <summary>Upper bound for a generated schedule (50 years of monthly payments).</summary>
     public const int MaxGeneratedPayments = 600;
 
-    private readonly List<LoanScheduleItem> _scheduleItems = [];
+    private readonly List<LoanScheduleEntry> _schedule = [];
     private readonly List<LoanPayment> _payments = [];
     private decimal _amountToRepay;
 
@@ -29,11 +29,12 @@ public sealed class Loan : AggregateRoot<LoanId>
     public bool IsCancelled => CancelledAt is not null;
     public IReadOnlyList<LoanPayment> Payments => _payments.AsReadOnly();
 
-    public IReadOnlyList<LoanScheduleItem> ScheduleItems => _scheduleItems.AsReadOnly();
+    /// <summary>The schedule as stored: values without identity, <see cref="LoanScheduleEntry.Position"/> — the entered order.</summary>
+    public IReadOnlyList<LoanScheduleEntry> Schedule => _schedule.AsReadOnly();
 
     /// <summary>Schedule ordered by due date (ties keep the entered order).</summary>
     public IReadOnlyList<LoanScheduleEntry> OrderedSchedule() =>
-        _scheduleItems.OrderBy(x => x.DueDate).ThenBy(x => x.Position).Select(x => x.ToEntry()).ToList();
+        _schedule.OrderBy(x => x.DueDate).ThenBy(x => x.Position).ToList();
 
     private Loan()
     {
@@ -84,10 +85,10 @@ public sealed class Loan : AggregateRoot<LoanId>
         }
 
         var previous = OrderedSchedule();
-        _scheduleItems.Clear();
+        _schedule.Clear();
         for (var i = 0; i < entries.Count; i++)
         {
-            _scheduleItems.Add(LoanScheduleItem.Create(entries[i].DueDate, entries[i].Amount, i));
+            _schedule.Add(new LoanScheduleEntry(entries[i].DueDate, entries[i].Amount) { Position = i });
         }
 
         UpdatedAt = DateTimeOffset.UtcNow;
@@ -108,6 +109,7 @@ public sealed class Loan : AggregateRoot<LoanId>
     public IReadOnlyList<LoanScheduleItemState> EvaluateSchedule(decimal countedPaid, DateOnly today) =>
         LoanScheduleCalculator.Evaluate(OrderedSchedule(), countedPaid, today);
 
+    /// <param name="walletId">The paying wallet — for the event (audit, Funds); the payment itself keeps only the operation id.</param>
     /// <param name="accountShares">
     /// What the payment expense took from each account of the wallet, in the account currency (ADR-0012 §2, К9);
     /// carried by <see cref="LoanPaymentRecorded"/> so that Funds releases linked reserves per account (B9).
@@ -122,7 +124,7 @@ public sealed class Loan : AggregateRoot<LoanId>
     {
         EnsureCanAcceptPayment(amount, countedPaid);
 
-        var payment = LoanPayment.Create(operationId, walletId, amount.Amount, paymentDate);
+        var payment = LoanPayment.Create(operationId);
         _payments.Add(payment);
         UpdatedAt = DateTimeOffset.UtcNow;
         Raise(new LoanPaymentRecorded(Id, walletId, operationId, amount)
@@ -194,8 +196,22 @@ public sealed class Loan : AggregateRoot<LoanId>
     }
 }
 
-/// <summary>Schedule item value (due date + amount to pay).</summary>
-public sealed record LoanScheduleEntry(DateOnly DueDate, decimal Amount);
+/// <summary>
+/// Schedule item value (due date + amount to pay). Issue #46 (Р9): the stored schedule is a collection of these values
+/// without identity — the schedule is always replaced as a whole; <see cref="Position"/> is the entered order (0-based),
+/// it breaks ties between items with the same date and, with the loan, is the key of a stored item. Two entries are equal
+/// when their date and amount are (the position is where the value stands, not part of it).
+/// </summary>
+public sealed record LoanScheduleEntry(DateOnly DueDate, decimal Amount)
+{
+    /// <summary>Entered order inside the loan's schedule (set by the loan when it stores the schedule).</summary>
+    public int Position { get; init; }
+
+    public bool Equals(LoanScheduleEntry? other) =>
+        other is not null && DueDate == other.DueDate && Amount == other.Amount;
+
+    public override int GetHashCode() => HashCode.Combine(DueDate, Amount);
+}
 
 /// <summary>Computed state of a schedule item.</summary>
 public sealed record LoanScheduleItemState(DateOnly DueDate, decimal Amount, decimal PaidAmount, LoanScheduleItemStatus Status)
@@ -203,59 +219,24 @@ public sealed record LoanScheduleItemState(DateOnly DueDate, decimal Amount, dec
     public decimal OutstandingAmount => Amount - PaidAmount;
 }
 
-public sealed class LoanScheduleItem
-{
-    private decimal _amount;
-
-    public Guid Id { get; private set; }
-    public DateOnly DueDate { get; private set; }
-
-    /// <summary>Entered order, breaks ties between items with the same date.</summary>
-    public int Position { get; private set; }
-
-    public decimal Amount => _amount;
-
-    private LoanScheduleItem()
-    {
-        // EF Core only.
-    }
-
-    internal static LoanScheduleItem Create(DateOnly dueDate, decimal amount, int position) => new()
-    {
-        Id = Guid.NewGuid(),
-        DueDate = dueDate,
-        _amount = amount,
-        Position = position,
-    };
-
-    internal LoanScheduleEntry ToEntry() => new(DueDate, _amount);
-}
-
-/// <summary>Link between a loan and the expense operation that paid it; the amount is as recorded.</summary>
+/// <summary>
+/// Link between a loan and the expense operation that paid it, keyed by the operation (one operation pays at most one
+/// loan; the payment has no id of its own — issue #46). Wallet, amount and date are not stored: they are read from the
+/// transaction facts every time (Р5; ADR-0010 §3: an edited amount is picked up as is).
+/// </summary>
 public sealed class LoanPayment
 {
-    private decimal _amount;
-
-    public Guid Id { get; private set; }
     public OperationId OperationId { get; private set; }
-    public WalletId WalletId { get; private set; }
-    public DateOnly PaymentDate { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
-
-    public decimal Amount => _amount;
 
     private LoanPayment()
     {
         // EF Core only.
     }
 
-    internal static LoanPayment Create(OperationId operationId, WalletId walletId, decimal amount, DateOnly paymentDate) => new()
+    internal static LoanPayment Create(OperationId operationId) => new()
     {
-        Id = Guid.NewGuid(),
         OperationId = operationId,
-        WalletId = walletId,
-        _amount = amount,
-        PaymentDate = paymentDate,
         CreatedAt = DateTimeOffset.UtcNow,
     };
 }

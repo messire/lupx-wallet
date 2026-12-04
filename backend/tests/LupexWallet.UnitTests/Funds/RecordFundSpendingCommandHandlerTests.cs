@@ -8,6 +8,7 @@ using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using NSubstitute;
+using LupexWallet.UnitTests.Debts;
 using Xunit;
 
 namespace LupexWallet.UnitTests.Funds;
@@ -35,7 +36,7 @@ public sealed class RecordFundSpendingCommandHandlerTests
     private readonly List<AccountBalanceInfo> _accounts = [];
 
     /// <summary>Spill parts the recorder reports for the next operation.</summary>
-    private IReadOnlyList<OperationPartFact>? _nextParts;
+    private IReadOnlyList<PostingFact> _nextSpills = [];
 
     private readonly WalletId _walletId = WalletId.New();
     private readonly OperationTypeId _expenseType = OperationTypeId.New();
@@ -48,7 +49,7 @@ public sealed class RecordFundSpendingCommandHandlerTests
         _funds.ReturnsReserved();
         _walletTotals.GetAllWithAccountsAsync(Arg.Any<CancellationToken>()).Returns([]);
         _types.GetAsync(_expenseType, Arg.Any<CancellationToken>())
-            .Returns(new OperationTypeLookupResult(_expenseType, "Погашение", new OperationBehaviorKindId(Guid.NewGuid()), "Expense", true));
+            .Returns(new OperationTypeLookupResult(_expenseType, "Погашение", OperationKind.Expense, true));
         GivenAccount(_walletId.Account(), Usd);
         _wallets.GetAccountsAsync(_walletId, Arg.Any<CancellationToken>()).Returns(_ => (IReadOnlyList<AccountBalanceInfo>)_accounts.ToList());
         _facts.GetByIdsAsync(Arg.Any<IReadOnlyCollection<OperationId>>(), Arg.Any<CancellationToken>()).Returns(ci =>
@@ -59,13 +60,10 @@ public sealed class RecordFundSpendingCommandHandlerTests
                 var request = ci.Arg<OperationRecordRequest>();
                 var currency = request.CurrencyId ?? Usd;
                 var account = _accounts.FirstOrDefault(a => a.CurrencyId == currency)?.Id ?? AccountId.New();
-                var parts = _nextParts;
-                var own = request.Amount - (parts ?? []).Sum(p => p.CoveredAmount);
                 var id = OperationId.New();
-                _knownFacts[id] = new OperationFact(
-                    id, _walletId, _expenseType, currency, request.Amount, -own, request.OperationDate,
-                    IsTransferLeg: false, IsCorrection: false, IsDeleted: false, account, parts);
-                return new RecordedOperation(id, _walletId, currency, request.Amount, request.OperationDate, account, parts);
+                var spills = _nextSpills.ToArray();
+                _knownFacts[id] = TransactionFacts.Expense(id, _walletId, account, currency, request.Amount, request.OperationDate, false, spills);
+                return TransactionFacts.Recorded(id, _walletId, account, currency, request.Amount, request.OperationDate, spills);
             });
     }
 
@@ -73,8 +71,7 @@ public sealed class RecordFundSpendingCommandHandlerTests
         _accounts.Add(FundsTestDoubles.AccountInfo(id, _walletId, currency, 1000m) with { AccountingStartDate = Today.AddYears(-1) });
 
     private OperationFact Fact(OperationId id, decimal amount, bool deleted) =>
-        new(id, _walletId, _expenseType, Usd, amount, -amount, Today, IsTransferLeg: false, IsCorrection: false, IsDeleted: deleted,
-            AccountId.OfMigratedWallet(_walletId));
+        TransactionFacts.Expense(id, _walletId, AccountId.OfMigratedWallet(_walletId), Usd, amount, Today, deleted);
 
     private RecordFundSpendingCommandHandler Handler()
     {
@@ -212,6 +209,39 @@ public sealed class RecordFundSpendingCommandHandlerTests
         dto.SpentAmount.Should().Be(60m);
         dto.Spendings.Single().ManualRate.Should().Be(1.2m);
         _fund.Spendings.Single().ManualRate.Should().Be(1.2m);
+        _fund.Spendings.Single().ManualRateCurrencyId.Should().Be(Eur, "the rate is kept with the currency it is given for");
+    }
+
+    [Fact]
+    public async Task ManualRate_StopsApplying_OnceTheOperationIsEditedIntoAnotherCurrency()
+    {
+        // ADR-0012 М8 (issue #46, Р5): the manual rate belongs to the currency it was given for; after the operation moved
+        // to another currency the current rate applies (here the fund currency: as is).
+        GivenAccount(AccountId.New(), Eur);
+        var dto = await Handler().Handle(EurCommand(50m, manualRate: 1.2m), CancellationToken.None);
+        var operationId = new OperationId(dto.Spendings.Single().OperationId);
+        var fact = _knownFacts[operationId];
+        _knownFacts[operationId] = fact with { Amount = 40m, CurrencyId = Usd };
+
+        var view = await new FundViewBuilder(_funds, _walletTotals, new PaymentFactsReader(_facts), _rates).BuildAsync(_fund, CancellationToken.None);
+
+        view.SpentAmount.Should().Be(40m);
+        view.Spendings.Single().Amount.Should().Be(40m, "the amount is read from the transaction, not copied at linking");
+        view.Spendings.Single().CurrencyId.Should().Be(Usd.Value);
+    }
+
+    [Fact]
+    public async Task SpendingWhoseOperationBecameADeltaAdjustment_DoesNotCount()
+    {
+        // ADR-0014 §4 (issue #46, §1): the kind decides — a negative delta adjustment is not an expense.
+        var dto = await Handler().Handle(Command(30m), CancellationToken.None);
+        var operationId = new OperationId(dto.Spendings.Single().OperationId);
+        _knownFacts[operationId] = _knownFacts[operationId] with { Kind = OperationKind.DeltaAdjustment, Amount = -30m };
+
+        var view = await new FundViewBuilder(_funds, _walletTotals, new PaymentFactsReader(_facts), _rates).BuildAsync(_fund, CancellationToken.None);
+
+        view.SpentAmount.Should().Be(0m);
+        view.Spendings.Single().IsCounted.Should().BeFalse();
     }
 
     [Fact]
@@ -264,7 +294,7 @@ public sealed class RecordFundSpendingCommandHandlerTests
         GivenAccount(eurAccount, Eur);
         _fund.Reserve(_walletId, Usd, 50m);
         _fund.Reserve(_walletId, eurAccount, Eur, 30m);
-        _nextParts = [new OperationPartFact(eurAccount, Eur, -36m, 40m, 0.9m, IsManualRate: false)];
+        _nextSpills = [TransactionFacts.Spill(eurAccount, _walletId, Eur, 36m, 40m)];
         IReadOnlyList<OperationPartInput> explicitParts = [new OperationPartInput(eurAccount, 36m, 40m)];
         _rates = FundsTestDoubles.Rates((Eur, Usd, 1.1m));
 
@@ -285,7 +315,7 @@ public sealed class RecordFundSpendingCommandHandlerTests
     {
         var incomeType = OperationTypeId.New();
         _types.GetAsync(incomeType, Arg.Any<CancellationToken>())
-            .Returns(new OperationTypeLookupResult(incomeType, "Зарплата", new OperationBehaviorKindId(Guid.NewGuid()), "Income", true));
+            .Returns(new OperationTypeLookupResult(incomeType, "Зарплата", OperationKind.Income, true));
 
         var act = () => Handler().Handle(Command(10m, type: incomeType), CancellationToken.None);
         await act.Should().ThrowAsync<FundSpendingOperationTypeNotExpenseException>();
@@ -296,7 +326,7 @@ public sealed class RecordFundSpendingCommandHandlerTests
     {
         var inactive = OperationTypeId.New();
         _types.GetAsync(inactive, Arg.Any<CancellationToken>())
-            .Returns(new OperationTypeLookupResult(inactive, "Старый", new OperationBehaviorKindId(Guid.NewGuid()), "Expense", false));
+            .Returns(new OperationTypeLookupResult(inactive, "Старый", OperationKind.Expense, false));
 
         await Handler().Invoking(h => h.Handle(Command(10m, type: inactive), CancellationToken.None))
             .Should().ThrowAsync<FundSpendingOperationTypeInactiveException>();

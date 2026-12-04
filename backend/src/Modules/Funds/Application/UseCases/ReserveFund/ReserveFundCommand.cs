@@ -6,10 +6,9 @@ namespace LupexWallet.Funds.Application;
 
 /// <summary>
 /// POST /funds/{id}/reserve: creates or increases the allocation on an account of any currency, in the account currency
-/// (ADR-0010 §4, B7; ADR-0012 М3). <see cref="AccountId"/>, or the deprecated <see cref="WalletId"/> of a wallet with one
-/// account (ADR-0013 §10).
+/// (ADR-0010 §4, B7; ADR-0012 М3). The account is required (issue #46, Р3: the deprecated wallet-only form is removed).
 /// </summary>
-public sealed record ReserveFundCommand(Guid FundId, Guid? AccountId, Guid? WalletId, decimal Amount) : IRequest<FundDto>, ICommand<FundDto>;
+public sealed record ReserveFundCommand(Guid FundId, Guid AccountId, decimal Amount) : IRequest<FundDto>, ICommand<FundDto>;
 
 public sealed class ReserveFundCommandHandler(
     IFundRepository repository,
@@ -20,7 +19,7 @@ public sealed class ReserveFundCommandHandler(
 {
     public async Task<FundDto> Handle(ReserveFundCommand request, CancellationToken cancellationToken)
     {
-        var resolved = await accountResolver.ResolveAsync(request.AccountId, request.WalletId, cancellationToken);
+        var resolved = await accountResolver.ResolveAsync(new AccountId(request.AccountId), cancellationToken);
 
         // Serializes all reserves on the accounts of this wallet (and wallet/account archive/delete), see ReservationPolicy.
         await unitOfWork.AcquireWalletLockAsync(resolved.WalletId, cancellationToken);

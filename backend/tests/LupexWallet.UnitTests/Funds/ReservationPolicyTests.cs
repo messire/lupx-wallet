@@ -129,42 +129,17 @@ public sealed class ReservationPolicyTests
     public async Task Resolve_ByAccount_ReturnsIt()
     {
         var account = await Resolver(Account(UsdAccount, Usd, 1m), Account(EurAccount, Eur, 1m))
-            .ResolveAsync(EurAccount.Value, null, CancellationToken.None);
+            .ResolveAsync(EurAccount, CancellationToken.None);
 
         account.Id.Should().Be(EurAccount);
     }
 
     [Fact]
-    public async Task Resolve_DeprecatedWalletForm_WithOneAccount_ReturnsIt()
-    {
-        var account = await Resolver(Account(UsdAccount, Usd, 1m)).ResolveAsync(null, Wallet.Value, CancellationToken.None);
-
-        account.Id.Should().Be(UsdAccount);
-    }
-
-    [Fact]
-    public async Task Resolve_DeprecatedWalletForm_WithSeveralAccounts_ThrowsAccountRequired()
-    {
-        var act = () => Resolver(Account(UsdAccount, Usd, 1m), Account(EurAccount, Eur, 1m)).ResolveAsync(null, Wallet.Value, CancellationToken.None);
-
-        await act.Should().ThrowAsync<FundAccountRequiredException>();
-    }
-
-    [Fact]
-    public async Task Resolve_UnknownWalletOrAccount_Throws()
+    public async Task Resolve_UnknownAccount_Throws()
     {
         var resolver = Resolver(Account(UsdAccount, Usd, 1m));
 
-        await resolver.Invoking(r => r.ResolveAsync(null, Guid.NewGuid(), CancellationToken.None)).Should().ThrowAsync<FundWalletNotFoundException>();
-        await resolver.Invoking(r => r.ResolveAsync(Guid.NewGuid(), null, CancellationToken.None)).Should().ThrowAsync<FundAccountNotFoundException>();
-        await resolver.Invoking(r => r.ResolveAsync(null, null, CancellationToken.None)).Should().ThrowAsync<FundAccountRequiredException>();
-    }
-
-    [Fact]
-    public async Task Resolve_AccountOfAnotherWallet_Throws()
-    {
-        var act = () => Resolver(Account(UsdAccount, Usd, 1m)).ResolveAsync(UsdAccount.Value, Guid.NewGuid(), CancellationToken.None);
-
-        await act.Should().ThrowAsync<FundAccountWalletMismatchException>();
+        await resolver.Invoking(r => r.ResolveAsync(new AccountId(Guid.NewGuid()), CancellationToken.None))
+            .Should().ThrowAsync<FundAccountNotFoundException>();
     }
 }

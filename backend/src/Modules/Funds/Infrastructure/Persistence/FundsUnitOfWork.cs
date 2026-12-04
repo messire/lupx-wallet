@@ -30,5 +30,5 @@ public sealed class FundsUnitOfWork(FundsDbContext dbContext) : IFundsUnitOfWork
         }
     }
 
-    private const string AllocationIndex = FundAllocationConfiguration.UniqueFundAccountIndex;
+    private const string AllocationIndex = FundAllocationConfiguration.PrimaryKeyName;
 }

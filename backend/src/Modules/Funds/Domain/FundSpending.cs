@@ -4,24 +4,26 @@ namespace LupexWallet.Funds.Domain;
 
 /// <summary>
 /// Spending towards the fund's target (ADR-0010 §4, B13; the former debt repayment): a link between the fund and
-/// the regular expense operation that paid it. Child entity of <see cref="Fund"/>. The amount is in the operation
-/// currency (<see cref="CurrencyId"/>, ADR-0012 М8 — not necessarily the fund currency); <see cref="AccountId"/> is
-/// account C of the operation. <see cref="ManualRate"/> — units of the fund currency per one unit of the operation
-/// currency given by the user; null — the current rate is applied on read (open question 11, variant A). Amount,
-/// account and date are as recorded; whether the spending counts is decided from the operation facts on read
-/// (a soft-deleted operation stops counting, a restored one counts again).
+/// the regular expense operation that paid it. Child entity of <see cref="Fund"/>, keyed by the operation (one operation
+/// is a spending of at most one fund). Issue #46 (ADR-0014 §4, Р5): wallet, account, amount, currency and date are not
+/// stored here — they are read from the transaction facts every time (the operation may have been edited), and whether
+/// the spending counts is decided from them too (a soft-deleted operation stops counting, a restored one counts again).
+/// Only what the user entered and the transaction does not know is kept: <see cref="ManualRate"/> — units of the fund
+/// currency per one unit of <see cref="ManualRateCurrencyId"/>, the operation currency at linking. The manual rate
+/// applies only while the operation stays in that currency; otherwise (and without a manual rate) the current rate is
+/// used on read (ADR-0012 М8; open question 11, variant A).
 /// </summary>
 public sealed class FundSpending
 {
-    public Guid Id { get; private set; }
     public FundId FundId { get; private set; }
     public OperationId OperationId { get; private set; }
-    public WalletId WalletId { get; private set; }
-    public AccountId AccountId { get; private set; }
-    public decimal Amount { get; private set; }
-    public CurrencyId CurrencyId { get; private set; }
+
+    /// <summary>Units of the fund currency per one unit of <see cref="ManualRateCurrencyId"/>; null — the current rate.</summary>
     public decimal? ManualRate { get; private set; }
-    public DateOnly SpendingDate { get; private set; }
+
+    /// <summary>The currency the manual rate is given for (the operation currency at linking); null without a manual rate.</summary>
+    public CurrencyId? ManualRateCurrencyId { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     private FundSpending()
@@ -30,24 +32,16 @@ public sealed class FundSpending
     }
 
     internal static FundSpending Create(
-        FundId fundId,
-        OperationId operationId,
-        WalletId walletId,
-        AccountId accountId,
-        Money amount,
-        decimal? manualRate,
-        DateOnly spendingDate,
-        DateTimeOffset now) => new()
+        FundId fundId, OperationId operationId, decimal? manualRate, CurrencyId operationCurrencyId, DateTimeOffset now) => new()
     {
-        Id = Guid.NewGuid(),
         FundId = fundId,
         OperationId = operationId,
-        WalletId = walletId,
-        AccountId = accountId,
-        Amount = amount.Amount,
-        CurrencyId = amount.CurrencyId,
         ManualRate = manualRate,
-        SpendingDate = spendingDate,
+        ManualRateCurrencyId = manualRate is null ? null : operationCurrencyId,
         CreatedAt = now,
     };
+
+    /// <summary>The manual rate, if it applies to an operation now in <paramref name="operationCurrencyId"/>.</summary>
+    public decimal? ManualRateFor(CurrencyId operationCurrencyId) =>
+        ManualRateCurrencyId == operationCurrencyId ? ManualRate : null;
 }

@@ -7,7 +7,8 @@ namespace LupexWallet.Funds.Infrastructure;
 
 /// <summary>
 /// Maps FundLinkedRelease to funds.fund_linked_releases (schema.md). OperationId, WalletId and AccountId are
-/// plain ids, no FK across schemas. Stage 2 (ADR-0013 §5): one record per fund, operation and account.
+/// plain ids, no FK across schemas. Stage 2 (ADR-0013 §5): one record per fund, operation and account. Issue #46 (Р8,
+/// migration NaturalKeysAndFactsOnly): that triple is the key; the former surrogate column id stays nullable and unmapped.
 /// </summary>
 public sealed class FundLinkedReleaseConfiguration : IEntityTypeConfiguration<FundLinkedRelease>
 {
@@ -16,8 +17,7 @@ public sealed class FundLinkedReleaseConfiguration : IEntityTypeConfiguration<Fu
         builder.ToTable("fund_linked_releases", table =>
             table.HasCheckConstraint("ck_fund_linked_releases_amount_non_negative", "amount >= 0"));
 
-        builder.HasKey(r => r.Id);
-        builder.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
+        builder.HasKey(r => new { r.FundId, r.OperationId, r.AccountId }).HasName("pk_fund_linked_releases");
 
         builder.Property(r => r.FundId)
             .HasConversion(id => id.Value, value => new FundId(value))
@@ -43,9 +43,6 @@ public sealed class FundLinkedReleaseConfiguration : IEntityTypeConfiguration<Fu
         builder.Property(r => r.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(r => r.UpdatedAt).HasColumnName("updated_at").IsRequired();
 
-        builder.HasIndex(r => new { r.FundId, r.OperationId, r.AccountId })
-            .IsUnique()
-            .HasDatabaseName("ux_fund_linked_releases_fund_operation_account");
         builder.HasIndex(r => r.OperationId).HasDatabaseName("ix_fund_linked_releases_operation");
     }
 }

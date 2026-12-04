@@ -4,10 +4,11 @@ using LupexWallet.SharedKernel;
 namespace LupexWallet.Debts.Application;
 
 /// <summary>
-/// Operation facts behind linked repayments/payments, read through Operations' port
-/// (ADR-0010 §3). Amounts and statuses are derived from them on every read instead of being
-/// synced by events: a soft-deleted operation stops counting, a restored one counts again, an
-/// edited amount is picked up as is.
+/// Operation facts behind linked payments and fund spendings, read through Operations' port (ADR-0010 §3). Amounts,
+/// dates, wallets and statuses are derived from them on every read instead of being copied or synced by events: a
+/// soft-deleted operation stops counting, a restored one counts again, an edited amount is picked up as is. Issue #46
+/// (ADR-0014 §4): an expense is a transaction of kind Expense — never "a negative delta"; a delta adjustment, a transfer
+/// or a stated-balance correction is not an expense whatever its sign.
 /// </summary>
 public sealed class PaymentFacts(IReadOnlyDictionary<OperationId, OperationFact> facts)
 {
@@ -15,17 +16,13 @@ public sealed class PaymentFacts(IReadOnlyDictionary<OperationId, OperationFact>
 
     public OperationFact? Find(OperationId operationId) => facts.GetValueOrDefault(operationId);
 
-    /// <summary>
-    /// The operation exists, is not deleted and is still an expense. Stage 2 (ADR-0012 §2): an expense fully covered
-    /// by other accounts leaves account C untouched (AppliedDelta = 0) — its negative spill parts make it an expense.
-    /// </summary>
+    /// <summary>The operation exists, is not deleted and is an expense (<c>Kind == Expense</c>, ADR-0014 §4).</summary>
     public bool IsLiveExpense(OperationId operationId) =>
-        Find(operationId) is { IsDeleted: false } fact
-        && (fact.AppliedDelta < 0m || (fact.Parts?.Any(p => p.Amount < 0m) ?? false));
+        Find(operationId) is { IsDeleted: false, Kind: OperationKind.Expense };
 
     /// <summary>
-    /// A payment counts while its operation exists, is not deleted, is still an expense
-    /// (negative effect) and is still in the obligation's currency.
+    /// A payment counts while its operation exists, is not deleted, is still an expense and is still in the obligation's
+    /// currency.
     /// </summary>
     public bool IsCounted(OperationId operationId, CurrencyId currencyId) =>
         IsLiveExpense(operationId) && Find(operationId)!.CurrencyId == currencyId;
@@ -37,60 +34,43 @@ public sealed class PaymentFacts(IReadOnlyDictionary<OperationId, OperationFact>
         operationIds.Sum(id => CountedAmount(id, currencyId));
 
     /// <summary>
-    /// What the operation takes from each account it touches, in the account currency, positive (ADR-0012 §2,
-    /// ADR-0013 §5: account C — its own share −AppliedDelta, other accounts — their spill parts). Used to release fund
-    /// reserves per account (B9). Empty for an unknown operation.
+    /// What the operation takes from each account it touches, in the account currency, positive: its postings with a
+    /// negative amount (ADR-0014 §4; ADR-0012 §2, ADR-0013 §5 — account C and the accounts of its spill). Used to release
+    /// fund reserves per account (B9). Empty for an unknown operation.
     /// </summary>
     public IReadOnlyList<AccountShare> AccountShares(OperationId operationId) =>
-        Find(operationId) is { } fact ? AccountShare.Of(fact) : [];
+        Find(operationId) is { } fact ? AccountShare.Of(fact.Postings) : [];
 }
 
 /// <summary>What an expense takes from one account, in the account currency (positive).</summary>
 public sealed record AccountShare(AccountId AccountId, decimal Amount)
 {
-    public static IReadOnlyList<AccountShare> Of(OperationFact fact) =>
-        Of(fact.AccountId, -fact.AppliedDelta, fact.Parts);
+    public static IReadOnlyList<AccountShare> Of(OperationFact fact) => Of(fact.Postings);
 
-    /// <param name="ownShare">The share of account C, in its currency (positive for an expense).</param>
-    public static IReadOnlyList<AccountShare> Of(AccountId accountId, decimal ownShare, IReadOnlyList<OperationPartFact>? parts)
+    /// <summary>Shares of a just recorded operation: its postings with a negative amount.</summary>
+    public static IReadOnlyList<AccountShare> Of(RecordedOperation operation) => Of(operation.Postings);
+
+    /// <summary>
+    /// Postings with a negative amount, per account in the order of the postings (account C first), amounts negated.
+    /// A posting of 0 (account C of an expense fully covered by other accounts) takes nothing.
+    /// </summary>
+    public static IReadOnlyList<AccountShare> Of(IReadOnlyList<PostingFact> postings)
     {
         var result = new List<AccountShare>();
-        if (ownShare > 0m)
+        foreach (var posting in postings.Where(p => p.Amount < 0m))
         {
-            result.Add(new AccountShare(accountId, ownShare));
-        }
-
-        foreach (var part in parts ?? [])
-        {
-            // The API lists account C as the first part; the port lists only the other accounts — skip C either way.
-            if (part.AccountId == accountId || part.Amount >= 0m)
-            {
-                continue;
-            }
-
-            var existing = result.FindIndex(s => s.AccountId == part.AccountId);
+            var existing = result.FindIndex(s => s.AccountId == posting.AccountId);
             if (existing >= 0)
             {
-                result[existing] = result[existing] with { Amount = result[existing].Amount - part.Amount };
+                result[existing] = result[existing] with { Amount = result[existing].Amount - posting.Amount };
             }
             else
             {
-                result.Add(new AccountShare(part.AccountId, -part.Amount));
+                result.Add(new AccountShare(posting.AccountId, -posting.Amount));
             }
         }
 
         return result;
-    }
-
-    /// <summary>
-    /// Shares of a just recorded operation (the port does not return AppliedDelta): account C keeps
-    /// Amount − Σ CoveredAmount of the parts (ADR-0013 §5).
-    /// </summary>
-    public static IReadOnlyList<AccountShare> Of(RecordedOperation operation)
-    {
-        var accountId = operation.AccountId;
-        var covered = (operation.Parts ?? []).Where(p => p.AccountId != accountId).Sum(p => p.CoveredAmount);
-        return Of(accountId, operation.Amount - covered, operation.Parts);
     }
 }
 

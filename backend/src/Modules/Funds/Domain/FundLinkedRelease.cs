@@ -6,11 +6,12 @@ namespace LupexWallet.Funds.Domain;
 /// Reserve released from a fund on one account by one spending of the fund or one linked loan payment (ADR-0010 §4,
 /// B9; ADR-0013 §5: on every account the operation touches). Child entity of <see cref="Fund"/>. <see cref="Amount"/>
 /// is what is released now, in the account currency: it decreases when the expense is soft-deleted and the reserve
-/// comes back, and grows again when the expense is restored. <see cref="WalletId"/> is the account's wallet (denormalized).
+/// comes back, and grows again when the expense is restored (partially — within the account's free funds). <see cref="WalletId"/>
+/// is the account's wallet (denormalized). Identified by the fund, the operation and the account (issue #46, Р8: no
+/// surrogate id).
 /// </summary>
 public sealed class FundLinkedRelease
 {
-    public Guid Id { get; private set; }
     public FundId FundId { get; private set; }
     public OperationId OperationId { get; private set; }
     public WalletId WalletId { get; private set; }
@@ -27,7 +28,6 @@ public sealed class FundLinkedRelease
     internal static FundLinkedRelease Create(
         FundId fundId, OperationId operationId, WalletId walletId, AccountId accountId, DateTimeOffset now) => new()
     {
-        Id = Guid.NewGuid(),
         FundId = fundId,
         OperationId = operationId,
         WalletId = walletId,

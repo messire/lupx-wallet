@@ -6,10 +6,11 @@ namespace LupexWallet.Funds.Application;
 
 /// <summary>
 /// The value of a fund spending as it is now (ADR-0010 §4; ADR-0012 М8; open question 11, variant A): wallet, account,
-/// amount, currency and date come from the operation facts (the operation may have been edited), the recorded values
-/// only if the operation is gone. In the fund currency: as is for the fund currency, by the manual rate while the
-/// operation stays in the currency it was recorded in, otherwise at the current rate (null without one).
+/// amount, currency and date come from the transaction facts (the operation may have been edited; issue #46, Р5 — the
+/// link keeps no copies). In the fund currency: as is for the fund currency, by the manual rate while the operation stays
+/// in the currency the rate was given for, otherwise at the current rate (null without one).
 /// </summary>
+/// <param name="AccountId">Account C of the operation (its Main posting).</param>
 public sealed record FundSpendingValue(
     FundSpending Spending,
     WalletId WalletId,
@@ -27,33 +28,39 @@ public sealed record FundSpendingValue(
 
 public static class FundSpendingValuation
 {
-    public static async Task<FundSpendingValue> ValueAsync(
+    /// <summary>
+    /// The spending valued from its transaction; null when the facts have no such transaction. That is unreachable for
+    /// consistent data — transactions are never physically deleted (ADR-0002 §3) and the migration check V7 confirms every
+    /// link has one — such a spending is not shown and does not count.
+    /// </summary>
+    public static async Task<FundSpendingValue?> ValueAsync(
         Fund fund,
         FundSpending spending,
         PaymentFacts facts,
         CurrentRateConverter.ConversionScope scope,
         CancellationToken cancellationToken)
     {
-        var fact = facts.Find(spending.OperationId);
-        var amount = fact?.Amount ?? spending.Amount;
-        var currencyId = fact?.CurrencyId ?? spending.CurrencyId;
+        if (facts.Find(spending.OperationId) is not { } fact)
+        {
+            return null;
+        }
+
         var isCounted = facts.IsLiveExpense(spending.OperationId);
+        var manualRate = spending.ManualRateFor(fact.CurrencyId);
+        decimal? converted = fact.CurrencyId == fund.CurrencyId ? fact.Amount
+            : manualRate is { } rate ? fact.Amount * rate
+            : await scope.ConvertAsync(fact.Amount, fact.CurrencyId, cancellationToken, countsInTotals: isCounted);
 
-        // A manual rate belongs to the currency the spending was recorded in (units of the fund currency per one unit of it).
-        var manualRate = currencyId == spending.CurrencyId ? spending.ManualRate : null;
-        decimal? converted = currencyId == fund.CurrencyId ? amount
-            : manualRate is { } rate ? amount * rate
-            : await scope.ConvertAsync(amount, currencyId, cancellationToken, countsInTotals: isCounted);
-
+        var primary = fact.PrimaryPosting;
         return new FundSpendingValue(
             spending,
-            fact?.WalletId ?? spending.WalletId,
-            fact?.AccountId ?? spending.AccountId,
-            amount,
-            currencyId,
+            primary.WalletId,
+            primary.AccountId,
+            fact.Amount,
+            fact.CurrencyId,
             spending.ManualRate,
             converted,
-            fact?.OperationDate ?? spending.SpendingDate,
+            fact.OperationDate,
             isCounted);
     }
 
@@ -68,7 +75,7 @@ public static class FundSpendingValuation
         var total = 0m;
         foreach (var spending in fund.Spendings.Where(s => s.OperationId != except))
         {
-            total += (await ValueAsync(fund, spending, facts, scope, cancellationToken)).CountedConverted;
+            total += (await ValueAsync(fund, spending, facts, scope, cancellationToken))?.CountedConverted ?? 0m;
         }
 
         return total;

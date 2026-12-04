@@ -43,8 +43,8 @@ public sealed record FundAllocationDto(
     Guid WalletId, Guid AccountId, Guid CurrencyId, decimal Amount, decimal? ConvertedAmount, decimal DeficitAmount);
 
 /// <summary>
-/// A spending towards the target. Wallet, account, amount and date are taken from the operation as it is now (it may
-/// have been edited); the values recorded at linking are used only if the operation is gone. CurrencyId — the operation's
+/// A spending towards the target. Wallet, account (account C), amount, currency and date are taken from the transaction
+/// as it is now (it may have been edited; issue #46, Р5 — the link stores no copies). CurrencyId — the operation's
 /// currency. ConvertedAmount — in the fund currency by ManualRate (while the operation stays in the currency it was
 /// recorded in), otherwise at the current rate; null without a rate. IsCounted — the operation is not deleted and is
 /// still an expense (ADR-0012 М8: its currency may differ from the fund currency).

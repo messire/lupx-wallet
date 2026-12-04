@@ -18,7 +18,7 @@ public sealed class FundsAccountReservationProbe(FundsDbContext dbContext) : IAc
         (from allocation in dbContext.FundAllocations
          join fund in dbContext.Funds on allocation.FundId equals fund.Id
          where fund.Status == FundStatus.Active && allocation.AccountId == accountId && allocation.Amount != 0m
-         select allocation.Id).AnyAsync(cancellationToken);
+         select allocation.AccountId).AnyAsync(cancellationToken);
 }
 
 /// <summary>

@@ -102,15 +102,21 @@ public static class FundsEndpointsExtensions
             .WithName("closeFund");
 
         group.MapPost("/{fundId:guid}/reserve", (Guid fundId, [FromBody] FundAllocationRequest request, ISender sender, CancellationToken ct) =>
-                ExecuteAsync(async () => request.Amount is not { } amount
-                    ? Validation("Укажите сумму.")
-                    : Results.Ok(ToResponse(await sender.Send(new ReserveFundCommand(fundId, request.AccountId, request.WalletId, amount), ct)))))
+                ExecuteAsync(async () => request switch
+                {
+                    { AccountId: null } => Validation("Укажите счёт (accountId)."),
+                    { Amount: null } => Validation("Укажите сумму."),
+                    _ => Results.Ok(ToResponse(await sender.Send(new ReserveFundCommand(fundId, request.AccountId.Value, request.Amount.Value), ct))),
+                }))
             .WithName("reserveFund");
 
         group.MapPost("/{fundId:guid}/release", (Guid fundId, [FromBody] FundAllocationRequest request, ISender sender, CancellationToken ct) =>
-                ExecuteAsync(async () => request.Amount is not { } amount
-                    ? Validation("Укажите сумму.")
-                    : Results.Ok(ToResponse(await sender.Send(new ReleaseFundCommand(fundId, request.AccountId, request.WalletId, amount), ct)))))
+                ExecuteAsync(async () => request switch
+                {
+                    { AccountId: null } => Validation("Укажите счёт (accountId)."),
+                    { Amount: null } => Validation("Укажите сумму."),
+                    _ => Results.Ok(ToResponse(await sender.Send(new ReleaseFundCommand(fundId, request.AccountId.Value, request.Amount.Value), ct))),
+                }))
             .WithName("releaseFund");
 
         group.MapPost("/{fundId:guid}/spendings", (Guid fundId, [FromBody] FundSpendingCreateRequest request, ISender sender, CancellationToken ct) =>

@@ -133,10 +133,6 @@ public sealed class Fund : AggregateRoot<FundId>
             allocation = FundAllocation.Create(Id, walletId, accountId, accountCurrencyId, now);
             _allocations.Add(allocation);
         }
-        else
-        {
-            allocation.FollowAccountCurrency(accountCurrencyId);
-        }
 
         var old = allocation.Amount;
         allocation.SetAmount(old + amount, now);
@@ -273,7 +269,8 @@ public sealed class Fund : AggregateRoot<FundId>
     /// <summary>
     /// Links an already recorded expense operation as a spending towards the target (ADR-0010 §4; ADR-0012 М8: in
     /// any currency). The reserve on the accounts the operation touched is released separately
-    /// (<see cref="ReleaseForPayment"/>, B9).
+    /// (<see cref="ReleaseForPayment"/>, B9). Wallet, account, amount and date go only to the event (audit): the link
+    /// keeps the operation id and the manual rate, the rest is read from the transaction facts (issue #46, Р5).
     /// </summary>
     /// <param name="amount">The operation amount, in the operation currency.</param>
     /// <param name="manualRate">Units of the fund currency per one unit of the operation currency; null — current rate.</param>
@@ -297,7 +294,7 @@ public sealed class Fund : AggregateRoot<FundId>
         EnsureCanAcceptSpending(convertedAmount, countedSpent);
 
         var now = DateTimeOffset.UtcNow;
-        var spending = FundSpending.Create(Id, operationId, walletId, accountId, amount, manualRate, spendingDate, now);
+        var spending = FundSpending.Create(Id, operationId, manualRate, amount.CurrencyId, now);
         _spendings.Add(spending);
         UpdatedAt = now;
 

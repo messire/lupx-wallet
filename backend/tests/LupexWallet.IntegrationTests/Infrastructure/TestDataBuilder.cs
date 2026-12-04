@@ -14,11 +14,27 @@ public sealed record MoneyResponse(string Amount, Guid CurrencyId);
 public sealed record StatedBalanceCorrectionResponse(
     Guid Id, Guid WalletId, Guid? OperationTypeId, MoneyResponse Amount, DateOnly OperationDate,
     string? AdjustmentMode, bool IsCorrection, MoneyResponse? StatedBalance, bool IsDeleted);
+public sealed record WalletAccountResponse(
+    Guid Id, Guid WalletId, Guid CurrencyId, MoneyResponse InitialBalance, MoneyResponse CurrentBalance,
+    DateOnly AccountingStartDate, bool HasHistory, bool IsArchived);
+
+/// <summary>
+/// Schema Wallet. The wallet has no currency or initial balance of its own (ADR-0014 §7: the deprecated
+/// single-account fields are removed from the API); <see cref="CurrencyId"/> and <see cref="InitialBalance"/> are
+/// test shortcuts for the FIRST account — the one created with the wallet (its currency is the creation currency).
+/// </summary>
 public sealed record WalletResponse(
-    Guid Id, string Name, Guid WalletTypeId, string? PurposeDescription, Guid CurrencyId,
-    MoneyResponse InitialBalance, DateOnly AccountingStartDate, MoneyResponse CurrentBalance,
+    Guid Id, string Name, Guid WalletTypeId, string? PurposeDescription, Guid DisplayCurrencyId,
+    DateOnly AccountingStartDate, MoneyResponse CurrentBalance, IReadOnlyList<WalletAccountResponse> Accounts,
     bool IncludeInTotal, bool IsPrimary, bool IsArchived, int DisplayOrder, string? Color, string? Icon,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+{
+    /// <summary>Currency of the first account (the account created with the wallet).</summary>
+    public Guid CurrencyId => Accounts[0].CurrencyId;
+
+    /// <summary>Initial balance of the first account (the account created with the wallet).</summary>
+    public MoneyResponse InitialBalance => Accounts[0].InitialBalance;
+}
 
 /// <summary>
 /// Общие HTTP-хелперы для интеграционных тестов Operations/BalanceHistory/ReferenceData —

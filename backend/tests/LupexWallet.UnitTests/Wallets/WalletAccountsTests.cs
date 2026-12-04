@@ -136,7 +136,7 @@ public sealed class WalletAccountsTests
 
         usd.CurrentBalance.Amount.Should().Be(30m);
         usd.InitialBalance.Amount.Should().Be(50m);
-        wallet.DefaultAccount.CurrentBalance.Amount.Should().Be(100m);
+        wallet.FindAccountByCurrency(Eur)!.CurrentBalance.Amount.Should().Be(100m);
         var changed = wallet.DomainEvents.OfType<WalletBalanceChanged>().Should().ContainSingle().Subject;
         changed.AccountId.Should().Be(usd.Id);
         changed.Delta.Should().Be(new Money(-20m, Usd));
@@ -196,7 +196,7 @@ public sealed class WalletAccountsTests
         wallet.RemoveAccount(eurAccount.Id, hasHistory: false, hasActiveReservations: false);
 
         wallet.DisplayCurrencyId.Should().Be(Eur, "М14: the display currency does not need an account");
-        wallet.DefaultAccount.CurrencyId.Should().Be(Usd);
+        wallet.Accounts.Should().ContainSingle().Which.CurrencyId.Should().Be(Usd);
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public sealed class WalletAccountsTests
     {
         var wallet = CreateWallet();
 
-        var act = () => wallet.RemoveAccount(wallet.DefaultAccount.Id, hasHistory: false, hasActiveReservations: false);
+        var act = () => wallet.RemoveAccount(wallet.Accounts[0].Id, hasHistory: false, hasActiveReservations: false);
 
         act.Should().Throw<AccountIsLastException>();
     }
@@ -291,7 +291,7 @@ public sealed class WalletAccountsTests
     {
         var wallet = CreateWallet();
 
-        var act = () => wallet.ArchiveAccount(wallet.DefaultAccount.Id, hasActiveReservations: false);
+        var act = () => wallet.ArchiveAccount(wallet.Accounts[0].Id, hasActiveReservations: false);
 
         act.Should().Throw<AccountIsLastException>();
     }
@@ -305,7 +305,7 @@ public sealed class WalletAccountsTests
         wallet.ChangeDisplayCurrency(Gbp);
 
         wallet.DisplayCurrencyId.Should().Be(Gbp);
-        wallet.DefaultAccount.CurrentBalance.Should().Be(new Money(100m, Eur), "the first account stays when there is none in the display currency");
+        wallet.Accounts.Should().ContainSingle().Which.CurrentBalance.Should().Be(new Money(100m, Eur), "the account currency is immutable (ADR-0014 §7)");
         var changed = wallet.DomainEvents.OfType<WalletDisplayCurrencyChanged>().Should().ContainSingle().Subject;
         changed.OldCurrencyId.Should().Be(Eur);
         changed.NewCurrencyId.Should().Be(Gbp);
@@ -320,28 +320,5 @@ public sealed class WalletAccountsTests
         wallet.ChangeDisplayCurrency(Eur);
 
         wallet.DomainEvents.Should().BeEmpty();
-    }
-
-    [Fact]
-    public void ChangeCurrency_Deprecated_WalletWithSeveralAccounts_Throws()
-    {
-        var (wallet, _) = WalletWithUsd();
-
-        var act = () => wallet.ChangeCurrency(Gbp, hasHistory: false);
-
-        act.Should().Throw<WalletHasSeveralAccountsException>();
-    }
-
-    [Fact]
-    public void ChangeCurrency_Deprecated_SingleAccount_ChangesAccountAndDisplayCurrencyKeepingTheAccountId()
-    {
-        var wallet = CreateWallet();
-        var accountId = wallet.DefaultAccount.Id;
-
-        wallet.ChangeCurrency(Gbp, hasHistory: false);
-
-        wallet.DefaultAccount.Id.Should().Be(accountId);
-        wallet.DefaultAccount.CurrencyId.Should().Be(Gbp);
-        wallet.DisplayCurrencyId.Should().Be(Gbp);
     }
 }

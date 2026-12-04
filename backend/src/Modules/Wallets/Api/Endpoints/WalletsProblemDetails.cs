@@ -32,7 +32,7 @@ public static class WalletsProblemDetails
 
     private static bool IsConflict(WalletDomainException ex) => ex is
         CannotArchivePrimaryWalletException or CannotSetArchivedWalletAsPrimaryException or CannotDeletePrimaryWalletException
-        or WalletCurrencyChangeNotAllowedException or WalletDeletionNotAllowedException or WalletHasSeveralAccountsException
+        or WalletDeletionNotAllowedException
         or AccountHasHistoryException or AccountIsLastException or AccountHasReservationsException;
 
     private static ProblemDetails Create(int status, string title, string detail, string type) =>

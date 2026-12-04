@@ -15,7 +15,7 @@ namespace LupexWallet.ExchangeRates.Infrastructure;
 /// Composition point for the ExchangeRates module (schema "exchange_rates") — called from
 /// Host/Program.cs. Registers the DbContext, repositories, Frankfurter client, the
 /// background job (rates refresh + history load, ADR-0004) and the event subscribers
-/// (PrimaryWalletChanged, WalletCreated, WalletCurrencyChanged, CurrencyCreated, CurrencyDeleted).
+/// (PrimaryWalletChanged, WalletCreated, AccountAdded, WalletDisplayCurrencyChanged, CurrencyCreated, CurrencyDeleted).
 /// Subscribers and the command handlers of Refresh/Backfill are registered manually (not via
 /// MediatR.RegisterServicesFromAssembly, which in Program.cs scans only *.Application
 /// assemblies, while they live in Infrastructure, see RefreshExchangeRatesCommandHandler.cs).
@@ -76,7 +76,6 @@ public static class ExchangeRatesModuleExtensions
         // ADR-0004 §5, §9: each of these means "something to catch up on" — the subscribers only signal.
         services.AddScoped<INotificationHandler<DomainEventNotification<PrimaryWalletChanged>>, PrimaryWalletChangedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletCreated>>, WalletCreatedHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>, WalletCurrencyChangedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<AccountAdded>>, AccountAddedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletDisplayCurrencyChanged>>, WalletDisplayCurrencyChangedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<CurrencyCreated>>, CurrencyCreatedHandler>();

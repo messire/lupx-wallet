@@ -5,18 +5,16 @@ namespace LupexWallet.Wallets.Api;
 public sealed record MoneyResponse(string Amount, Guid CurrencyId);
 
 /// <summary>
-/// Schema Wallet (stage 2, ADR-0012 §1, ADR-0013 §4, §10). CurrencyId and InitialBalance are deprecated:
-/// CurrencyId = DisplayCurrencyId; InitialBalance — of the account in the display currency (0 if none).
-/// CurrentBalance — the wallet balance in the display currency.
+/// Schema Wallet (stage 2, ADR-0012 §1, ADR-0013 §4). CurrentBalance — the wallet balance in the display currency.
+/// The deprecated single-account fields currencyId/initialBalance are removed (ADR-0014 §7, ADR-0013 §10):
+/// currencies and initial balances are per account (Accounts).
 /// </summary>
 public sealed record WalletResponse(
     Guid Id,
     string Name,
     Guid WalletTypeId,
     string? PurposeDescription,
-    Guid CurrencyId,
     Guid DisplayCurrencyId,
-    MoneyResponse InitialBalance,
     DateOnly AccountingStartDate,
     MoneyResponse CurrentBalance,
     DateOnly? BalanceRatesAsOfDate,
@@ -76,6 +74,3 @@ public sealed record WalletUpdateRequest(
     string? Color,
     string? Icon,
     Guid? DisplayCurrencyId = null);
-
-/// <summary>UC-06 (PUT /wallets/{id}/currency) — Q15; deprecated since stage 2 (single-account wallet only).</summary>
-public sealed record WalletChangeCurrencyRequest(Guid CurrencyId);

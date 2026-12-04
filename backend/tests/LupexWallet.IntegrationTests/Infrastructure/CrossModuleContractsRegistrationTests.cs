@@ -89,8 +89,9 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
     /// <summary>
     /// ADR-0002, §2; ADR-0003, §6: Operations subscribes to the Wallets events by hand (its handlers live in
     /// Infrastructure, MediatR scans only *.Application): a forgotten registration would leave the corrections of a
-    /// deleted wallet behind or in the old currency, and nothing but a delete / currency-change request would show it.
-    /// Both modules react to the same event; each handler is registered exactly once.
+    /// deleted wallet behind, and nothing but a delete request would show it. Both modules react to the same event;
+    /// each handler is registered exactly once. The wallet currency change is removed (ADR-0014 §7): BalanceHistory and
+    /// ExchangeRates no longer subscribe to WalletCurrencyChanged.
     /// </summary>
     [Fact]
     public void WalletEvents_AreHandledByOperationsAndBalanceHistoryExactlyOnceEach()
@@ -99,13 +100,15 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
 
         var deleted = scope.ServiceProvider
             .GetServices<INotificationHandler<DomainEventNotification<WalletDeleted>>>().Select(h => h.GetType()).ToList();
+#pragma warning disable CS0618 // WalletCurrencyChanged is obsolete (ADR-0014 §7); the check makes sure nobody new reacts to it.
         var currencyChanged = scope.ServiceProvider
             .GetServices<INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>>().Select(h => h.GetType()).ToList();
+#pragma warning restore CS0618
 
         deleted.Should().ContainSingle(t => t == typeof(LupexWallet.Operations.Infrastructure.WalletDeletedHandler));
         deleted.Should().ContainSingle(t => t == typeof(LupexWallet.BalanceHistory.Infrastructure.WalletDeletedHandler));
-        currencyChanged.Should().ContainSingle(t => t == typeof(LupexWallet.Operations.Infrastructure.WalletCurrencyChangedHandler));
-        currencyChanged.Should().ContainSingle(t => t == typeof(LupexWallet.BalanceHistory.Infrastructure.WalletCurrencyChangedHandler));
+        currencyChanged.Should().NotContain(t => t.Namespace == "LupexWallet.BalanceHistory.Infrastructure"
+            || t.Namespace == "LupexWallet.ExchangeRates.Infrastructure");
     }
 
     /// <summary>

@@ -24,7 +24,6 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
     private static readonly CurrencyId Currency = new(Guid.NewGuid());
 
     private readonly IOperationRepository _operationRepository = Substitute.For<IOperationRepository>();
-    private readonly ITransferRepository _transferRepository = Substitute.For<ITransferRepository>();
     private readonly IOperationsUnitOfWork _unitOfWork = Substitute.For<IOperationsUnitOfWork>();
     private readonly IOperationTypeLookup _operationTypeLookup = Substitute.For<IOperationTypeLookup>();
     private readonly IWalletBalanceGateway _gateway = Substitute.For<IWalletBalanceGateway>();
@@ -38,7 +37,6 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
         _gateway.When(g => g.GetAccountsAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>())).Do(_ => _calls.Add("read-wallet"));
         _gateway.When(g => g.GetAccountAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>())).Do(_ => _calls.Add("read-wallet"));
         _operationRepository.When(r => r.GetByIdAsync(Arg.Any<OperationId>(), Arg.Any<CancellationToken>())).Do(_ => _calls.Add("read-operation"));
-        _transferRepository.When(r => r.GetByIdAsync(Arg.Any<TransferId>(), Arg.Any<CancellationToken>())).Do(_ => _calls.Add("read-transfer"));
         _operationTypeLookup.When(l => l.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>())).Do(_ => _calls.Add("read-type"));
     }
 
@@ -54,11 +52,11 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
     private void ArrangeCorrectionsChange(WalletId walletId, decimal change) =>
         _reconciler.ReconcileAsync(AccountOf(walletId), Arg.Any<IReadOnlyCollection<Operation>>(), Arg.Any<CancellationToken>()).Returns(change);
 
-    private static OperationTypeLookupResult ActiveType(string code) =>
-        new(OperationTypeId.New(), "Тип", new OperationBehaviorKindId(Guid.NewGuid()), code, IsActive: true);
+    private static OperationTypeLookupResult ActiveType(OperationKind behavior) =>
+        new(OperationTypeId.New(), "Тип", behavior, isActive: true);
 
     private static Operation Income(WalletId walletId, decimal amount) =>
-        CreateOperation(walletId, OperationEffectKind.Income, Money(amount), Today.AddDays(-1), Money(amount));
+        CreateOperation(walletId, OperationKind.Income, Money(amount), Today.AddDays(-1));
 
     private async Task AssertAppliedAsync(WalletId walletId, decimal amount) =>
         await _gateway.Received(1).ApplyAccountDeltaAsync(AccountOf(walletId), Money(amount), Arg.Any<CancellationToken>());
@@ -75,11 +73,11 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
     public async Task CreateOperation_AppliesItsEffectPlusTheCorrectionsChangeAsOneDelta()
     {
         var walletId = ArrangeWallet();
-        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType("Income"));
+        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType(OperationKind.Income));
         ArrangeCorrectionsChange(walletId, -30m);
 
         await CreateCreateHandler().Handle(
-            new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 100m, Today, null), CancellationToken.None);
+            new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 100m, Today, null, Currency.Value), CancellationToken.None);
 
         await AssertAppliedAsync(walletId, 70m);
         await _gateway.Received(1).ApplyAccountDeltaAsync(Arg.Any<AccountId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
@@ -90,11 +88,11 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
     public async Task CreateOperation_FullyAbsorbedByALaterStatedBalance_DoesNotCallTheWalletPort()
     {
         var walletId = ArrangeWallet();
-        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType("Income"));
+        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType(OperationKind.Income));
         ArrangeCorrectionsChange(walletId, -100m);
 
         await CreateCreateHandler().Handle(
-            new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 100m, Today, null), CancellationToken.None);
+            new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 100m, Today, null, Currency.Value), CancellationToken.None);
 
         await AssertNotAppliedAsync(walletId);
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
@@ -104,10 +102,10 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
     public async Task CreateOperation_TakesTheWalletLockBeforeAnyRead()
     {
         var walletId = ArrangeWallet();
-        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType("Income"));
+        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType(OperationKind.Income));
 
         await CreateCreateHandler().Handle(
-            new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 100m, Today, null), CancellationToken.None);
+            new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 100m, Today, null, Currency.Value), CancellationToken.None);
 
         _calls.Should().StartWith($"lock:{walletId.Value}");
         _calls.Count(c => c.StartsWith("lock:")).Should().Be(1);
@@ -124,7 +122,7 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
         var walletId = ArrangeWallet();
         var operation = Income(walletId, 100m);
         _operationRepository.Found(operation);
-        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType("Income"));
+        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType(OperationKind.Income));
         ArrangeCorrectionsChange(walletId, 20m);
 
         await CreateUpdateHandler().Handle(
@@ -140,7 +138,7 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
         var walletId = ArrangeWallet();
         var operation = Income(walletId, 100m);
         _operationRepository.Found(operation);
-        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType("Income"));
+        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType(OperationKind.Income));
         ArrangeCorrectionsChange(walletId, -50m); // a later stated balance absorbs the +50 edit
 
         await CreateUpdateHandler().Handle(
@@ -156,7 +154,7 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
         var newWalletId = ArrangeWallet();
         var operation = Income(oldWalletId, 100m);
         _operationRepository.Found(operation);
-        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType("Income"));
+        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType(OperationKind.Income));
         ArrangeCorrectionsChange(oldWalletId, 30m);
         ArrangeCorrectionsChange(newWalletId, -250m);
 
@@ -176,7 +174,7 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
         var newWalletId = ArrangeWallet();
         var operation = Income(oldWalletId, 100m);
         _operationRepository.Found(operation);
-        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType("Income"));
+        _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType(OperationKind.Income));
 
         await CreateUpdateHandler().Handle(
             new UpdateOperationCommand(operation.Id.Value, newWalletId.Value, Guid.NewGuid(), 100m, operation.OperationDate, null), CancellationToken.None);
@@ -287,7 +285,7 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
     private Operation ArrangeOperationMovedAwayFrom(WalletId lockedWalletId)
     {
         var operation = Income(WalletId.New(), 100m);
-        _operationRepository.FindWalletIdAsync(operation.Id, Arg.Any<CancellationToken>()).Returns(lockedWalletId);
+        _operationRepository.FindWalletIdsAsync(operation.Id, Arg.Any<CancellationToken>()).Returns([lockedWalletId]);
         _operationRepository.GetByIdAsync(operation.Id, Arg.Any<CancellationToken>()).Returns(operation);
         return operation;
     }
@@ -372,7 +370,7 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
     [Fact]
     public async Task UpdateOperation_RejectedAdjustmentModeOfAMissingOperation_StaysNotFound()
     {
-        _operationRepository.FindWalletIdAsync(Arg.Any<OperationId>(), Arg.Any<CancellationToken>()).Returns((WalletId?)null);
+        _operationRepository.FindWalletIdsAsync(Arg.Any<OperationId>(), Arg.Any<CancellationToken>()).Returns((IReadOnlyList<WalletId>?)null);
 
         var act = () => CreateUpdateHandler().Handle(
             new UpdateOperationCommand(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1m, Today, null, new AbsoluteAdjustmentNotSupportedException()),
@@ -383,71 +381,85 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
 
     // ---- Transfers ----
 
-    private (Transfer Transfer, Operation Source, Operation Target) NewTransfer(WalletId source, WalletId target, decimal amount)
+    private Operation NewTransfer(WalletId source, WalletId target, decimal amount)
     {
-        var created = CreateTransfer(source, target, Money(amount), Today.AddDays(-1));
-        _transferRepository.Found(created.Item1);
-        _operationRepository.GetByIdAsync(created.Item1.SourceOperationId, Arg.Any<CancellationToken>()).Returns(created.Item2);
-        _operationRepository.GetByIdAsync(created.Item1.TargetOperationId, Arg.Any<CancellationToken>()).Returns(created.Item3);
-        return created;
+        var transfer = CreateTransfer(source, target, Money(amount), Today.AddDays(-1));
+        _operationRepository.Found(transfer);
+        return transfer;
     }
 
     [Fact]
-    public async Task CreateTransfer_AppliesOneNetDeltaPerWalletAndLocksBothWalletsFirst()
+    public async Task CreateTransfer_AppliesOneNetDeltaPerAccountAndLocksBothWalletsFirst()
     {
         var source = ArrangeWallet();
         var target = ArrangeWallet();
-        _operationTypeLookup.FindActiveByBehaviorKindCodeAsync("Transfer", Arg.Any<CancellationToken>()).Returns(ActiveType("Transfer"));
         ArrangeCorrectionsChange(source, 10m);
         ArrangeCorrectionsChange(target, -60m);
 
         await new CreateTransferCommandHandler(
-                _operationRepository, _transferRepository, _unitOfWork, _operationTypeLookup, _gateway, _reconciler, Resolver(_gateway),
+                _operationRepository, _unitOfWork, _gateway, _reconciler, Resolver(_gateway),
                 Substitute.For<LupexWallet.ExchangeRates.Application.IExchangeRateLookup>())
-            .Handle(new CreateTransferCommand(source.Value, target.Value, 60m, Today), CancellationToken.None);
+            .Handle(new CreateTransferCommand(AccountOf(source).Value, target.Value, 60m, Today), CancellationToken.None);
 
         await AssertAppliedAsync(source, -50m);  // -60 + 10
         await AssertNotAppliedAsync(target);      // +60 - 60
-        _calls.Should().StartWith("lock:" + string.Join("+", new[] { source.Value, target.Value }.Order()));
-        await _reconciler.Received(1).ReconcileAsync(AccountOf(source), Arg.Is<IReadOnlyCollection<Operation>>(x => x.Count == 2), Arg.Any<CancellationToken>());
-        await _reconciler.Received(1).ReconcileAsync(AccountOf(target), Arg.Is<IReadOnlyCollection<Operation>>(x => x.Count == 2), Arg.Any<CancellationToken>());
+        // The source account is read once to learn its wallet (an account never changes its wallet), then both wallets
+        // are locked and every account is read again under the locks.
+        _calls.Should().Equal(
+            "read-wallet", "lock:" + string.Join("+", new[] { source.Value, target.Value }.Order()), "read-wallet", "read-wallet");
+        await _reconciler.Received(1).ReconcileAsync(AccountOf(source), Arg.Is<IReadOnlyCollection<Operation>>(x => x.Count == 1 && x.Single().IsTransfer), Arg.Any<CancellationToken>());
+        await _reconciler.Received(1).ReconcileAsync(AccountOf(target), Arg.Is<IReadOnlyCollection<Operation>>(x => x.Count == 1 && x.Single().IsTransfer), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task DeleteTransfer_AppliesOneNetDeltaPerWalletAndLocksBothWalletsFirst()
+    public async Task DeleteTransfer_AppliesOneNetDeltaPerAccountAndLocksBothWalletsFirst()
     {
         var source = ArrangeWallet();
         var target = ArrangeWallet();
-        var (transfer, _, _) = NewTransfer(source, target, 60m);
+        var transfer = NewTransfer(source, target, 60m);
         ArrangeCorrectionsChange(source, -10m);
         ArrangeCorrectionsChange(target, 60m);
 
-        await new DeleteTransferCommandHandler(_transferRepository, _operationRepository, _unitOfWork, _gateway, _reconciler)
+        await new DeleteTransferCommandHandler(_operationRepository, _unitOfWork, _gateway, _reconciler)
             .Handle(new DeleteTransferCommand(transfer.Id.Value), CancellationToken.None);
 
         await AssertAppliedAsync(source, 50m);   // reversal +60 - 10
         await AssertNotAppliedAsync(target);      // reversal -60 + 60
         _calls.Should().StartWith("lock:" + string.Join("+", new[] { source.Value, target.Value }.Order()));
-        _calls.IndexOf("read-transfer").Should().BeGreaterThan(0);
+        _calls.IndexOf("read-operation").Should().BeGreaterThan(0);
         await _reconciler.Received(1).ReconcileAsync(AccountOf(source), Arg.Is<IReadOnlyCollection<Operation>>(x => x.All(o => o.IsDeleted)), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task RestoreTransfer_AppliesOneNetDeltaPerWalletAndLocksBothWalletsFirst()
+    public async Task RestoreTransfer_AppliesOneNetDeltaPerAccountAndLocksBothWalletsFirst()
     {
         var source = ArrangeWallet();
         var target = ArrangeWallet();
-        var (transfer, sourceLeg, targetLeg) = NewTransfer(source, target, 60m);
-        transfer.SoftDelete(sourceLeg, targetLeg);
+        var transfer = NewTransfer(source, target, 60m);
+        transfer.SoftDelete();
         ArrangeCorrectionsChange(source, 5m);
         ArrangeCorrectionsChange(target, -5m);
 
-        await new RestoreTransferCommandHandler(_transferRepository, _operationRepository, _unitOfWork, _gateway, _reconciler)
+        await new RestoreTransferCommandHandler(_operationRepository, _unitOfWork, _gateway, _reconciler)
             .Handle(new RestoreTransferCommand(transfer.Id.Value), CancellationToken.None);
 
         await AssertAppliedAsync(source, -55m);  // -60 + 5
         await AssertAppliedAsync(target, 55m);   // +60 - 5
         _calls.Should().StartWith("lock:" + string.Join("+", new[] { source.Value, target.Value }.Order()));
         await _reconciler.Received(1).ReconcileAsync(AccountOf(source), Arg.Is<IReadOnlyCollection<Operation>>(x => x.All(o => !o.IsDeleted)), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UpdateOperation_Transfer_ThrowsTransferNotEditableBeforeTouchingTheWallets()
+    {
+        var source = ArrangeWallet();
+        var target = ArrangeWallet();
+        var transfer = NewTransfer(source, target, 60m);
+
+        var act = () => CreateUpdateHandler().Handle(
+            new UpdateOperationCommand(transfer.Id.Value, source.Value, Guid.NewGuid(), 1m, Today, null), CancellationToken.None);
+
+        await act.Should().ThrowAsync<TransferNotEditableException>();
+        await AssertNothingChangedAsync();
     }
 }

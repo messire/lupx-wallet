@@ -72,22 +72,35 @@ internal static class AccountTestSupport
         return source;
     }
 
-    /// <summary>A regular operation on the single account of a migrated wallet.</summary>
+    /// <summary>
+    /// A regular transaction on the single account of a migrated wallet: an income (+amount), an expense (−amount, no
+    /// spill) or a delta adjustment (the signed amount).
+    /// </summary>
     public static Operation CreateOperation(
-        WalletId walletId, OperationEffectKind effectKind, Money amount, DateOnly date, Money appliedDelta,
-        AdjustmentMode? adjustmentMode = null, OperationTypeId? operationTypeId = null) =>
-        Operation.Create(
-            OperationId.New(), walletId, AccountOf(walletId), operationTypeId ?? OperationTypeId.New(), effectKind, amount, date,
-            adjustmentMode, appliedDelta);
+        WalletId walletId, OperationKind kind, Money amount, DateOnly date, OperationTypeId? operationTypeId = null)
+    {
+        var id = OperationId.New();
+        var typeId = operationTypeId ?? OperationTypeId.New();
+        return kind switch
+        {
+            OperationKind.Income => Operation.CreateIncome(id, walletId, AccountOf(walletId), typeId, amount, date),
+            OperationKind.Expense => Operation.CreateExpense(id, walletId, AccountOf(walletId), typeId, amount, date, []),
+            OperationKind.DeltaAdjustment => Operation.CreateDeltaAdjustment(id, walletId, AccountOf(walletId), typeId, amount, date),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+    }
 
-    /// <summary>A correction on the single account of a migrated wallet.</summary>
+    /// <summary>A regular transaction whose posting on the account is <paramref name="delta"/>: an income or an expense by its sign.</summary>
+    public static Operation CreateWithDelta(WalletId walletId, CurrencyId currencyId, DateOnly date, decimal delta) =>
+        CreateOperation(walletId, delta >= 0 ? OperationKind.Income : OperationKind.Expense, new Money(Math.Abs(delta), currencyId), date);
+
+    /// <summary>A stated-balance correction on the single account of a migrated wallet.</summary>
     public static Operation CreateCorrection(WalletId walletId, CurrencyId currencyId, DateOnly date, decimal statedBalance) =>
-        Operation.CreateCorrection(OperationId.New(), walletId, AccountOf(walletId), currencyId, date, statedBalance);
+        Operation.CreateStatedBalanceCorrection(OperationId.New(), walletId, AccountOf(walletId), currencyId, date, statedBalance);
 
-    /// <summary>A transfer between the single accounts of two migrated wallets.</summary>
-    public static (Transfer Transfer, Operation SourceOperation, Operation TargetOperation) CreateTransfer(
-        WalletId sourceWalletId, WalletId targetWalletId, Money amount, DateOnly date, OperationTypeId? operationTypeId = null) =>
-        Transfer.Create(
-            TransferId.New(), sourceWalletId, AccountOf(sourceWalletId), targetWalletId, AccountOf(targetWalletId),
-            operationTypeId ?? OperationTypeId.New(), amount, amount, date);
+    /// <summary>A transfer between the single accounts of two migrated wallets, in one currency.</summary>
+    public static Operation CreateTransfer(WalletId sourceWalletId, WalletId targetWalletId, Money amount, DateOnly date) =>
+        Operation.CreateTransfer(
+            OperationId.New(), sourceWalletId, AccountOf(sourceWalletId), targetWalletId, AccountOf(targetWalletId),
+            amount, amount, date, isManualRate: false);
 }

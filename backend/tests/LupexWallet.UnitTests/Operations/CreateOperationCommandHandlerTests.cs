@@ -38,7 +38,12 @@ public sealed class CreateOperationCommandHandlerTests
             Resolver(_gateway, _currencies), Planner(_reserves, _rates));
 
     private static OperationTypeLookupResult ActiveType(string behaviorCode) =>
-        new(OperationTypeId.New(), "Тип", new OperationBehaviorKindId(Guid.NewGuid()), behaviorCode, IsActive: true);
+        new(OperationTypeId.New(), "Тип", behaviorCode == "Adjustment" ? OperationKind.DeltaAdjustment : Enum.Parse<OperationKind>(behaviorCode),
+            isActive: true);
+
+    private static PostingDto Main(OperationDto dto) => dto.Postings.Single(p => p.Role == PostingRole.Main);
+
+    private static IReadOnlyList<PostingDto> Spills(OperationDto dto) => dto.Postings.Where(p => p.Role == PostingRole.Spill).ToList();
 
     private void ArrangeType(string behaviorCode) =>
         _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(ActiveType(behaviorCode));
@@ -56,7 +61,7 @@ public sealed class CreateOperationCommandHandlerTests
     public async Task Handle_OperationTypeNotFound_ThrowsOperationTypeReferenceNotFoundException()
     {
         _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns((OperationTypeLookupResult?)null);
-        var command = new CreateOperationCommand(Guid.NewGuid(), Guid.NewGuid(), 10m, Today, null);
+        var command = new CreateOperationCommand(Guid.NewGuid(), Guid.NewGuid(), 10m, Today, null, CurrencyId: WalletCurrency.Value);
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
@@ -68,7 +73,7 @@ public sealed class CreateOperationCommandHandlerTests
     {
         var inactiveType = ActiveType("Income") with { IsActive = false };
         _operationTypeLookup.GetAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(inactiveType);
-        var command = new CreateOperationCommand(Guid.NewGuid(), Guid.NewGuid(), 10m, Today, null);
+        var command = new CreateOperationCommand(Guid.NewGuid(), Guid.NewGuid(), 10m, Today, null, CurrencyId: WalletCurrency.Value);
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
@@ -80,7 +85,7 @@ public sealed class CreateOperationCommandHandlerTests
     {
         ArrangeType("Income");
         _gateway.GetAccountsAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<AccountBalanceInfo>());
-        var command = new CreateOperationCommand(Guid.NewGuid(), Guid.NewGuid(), 10m, Today, null);
+        var command = new CreateOperationCommand(Guid.NewGuid(), Guid.NewGuid(), 10m, Today, null, CurrencyId: WalletCurrency.Value);
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
@@ -93,7 +98,7 @@ public sealed class CreateOperationCommandHandlerTests
         ArrangeType("Transfer");
         var walletId = WalletId.New();
         _gateway.ArrangeSingleAccountWallet(walletId, WalletCurrency);
-        var command = new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 10m, Today, null);
+        var command = new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 10m, Today, null, CurrencyId: WalletCurrency.Value);
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
@@ -106,7 +111,7 @@ public sealed class CreateOperationCommandHandlerTests
         ArrangeType("Income");
         var walletId = WalletId.New();
         var account = _gateway.ArrangeSingleAccountWallet(walletId, WalletCurrency, accountingStartDate: Today);
-        var command = new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 10m, account.AccountingStartDate.AddDays(-1), null);
+        var command = new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 10m, account.AccountingStartDate.AddDays(-1), null, CurrencyId: WalletCurrency.Value);
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
@@ -119,7 +124,7 @@ public sealed class CreateOperationCommandHandlerTests
         ArrangeType("Income");
         var walletId = WalletId.New();
         _gateway.ArrangeSingleAccountWallet(walletId, WalletCurrency, currentBalance: 100m);
-        var command = new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 40m, Today, null);
+        var command = new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 40m, Today, null, CurrencyId: WalletCurrency.Value);
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
@@ -138,11 +143,11 @@ public sealed class CreateOperationCommandHandlerTests
         ArrangeType("Expense");
         var walletId = WalletId.New();
         _gateway.ArrangeSingleAccountWallet(walletId, WalletCurrency, currentBalance: 100m);
-        var command = new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 30m, Today, null);
+        var command = new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 30m, Today, null, CurrencyId: WalletCurrency.Value);
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
-        dto.SpillParts.Should().BeEmpty();
+        Spills(dto).Should().BeEmpty();
         await _gateway.Received(1).ApplyAccountDeltaAsync(
             AccountOf(walletId), Arg.Is<Money>(m => m.Amount == -30m), Arg.Any<CancellationToken>());
     }
@@ -153,7 +158,7 @@ public sealed class CreateOperationCommandHandlerTests
         ArrangeType("Adjustment");
         var walletId = WalletId.New();
         _gateway.ArrangeSingleAccountWallet(walletId, WalletCurrency, currentBalance: 100m);
-        var command = new CreateOperationCommand(walletId.Value, Guid.NewGuid(), -25m, Today, AdjustmentMode.Delta);
+        var command = new CreateOperationCommand(walletId.Value, Guid.NewGuid(), -25m, Today, AdjustmentMode.Delta, CurrencyId: WalletCurrency.Value);
 
         await CreateHandler().Handle(command, CancellationToken.None);
 
@@ -162,20 +167,6 @@ public sealed class CreateOperationCommandHandlerTests
     }
 
     // ---- Currency and account (ADR-0012 §1, К1, К10 «Б») ----
-
-    [Fact]
-    public async Task Handle_SeveralAccountsAndNoCurrency_ThrowsCurrencyRequiredException()
-    {
-        ArrangeType("Income");
-        var walletId = WalletId.New();
-        _gateway.ArrangeAccounts(walletId, Account(walletId, Eur), Account(walletId, Usd));
-        var command = new CreateOperationCommand(walletId.Value, Guid.NewGuid(), 10m, Today, null);
-
-        var act = () => CreateHandler().Handle(command, CancellationToken.None);
-
-        await act.Should().ThrowAsync<CurrencyRequiredException>();
-        _operationRepository.DidNotReceive().Add(Arg.Any<Operation>());
-    }
 
     [Fact]
     public async Task Handle_CurrencyOfAnExistingAccount_WritesToThatAccount()
@@ -226,11 +217,11 @@ public sealed class CreateOperationCommandHandlerTests
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
         dto.AccountId.Should().Be(usdAccount.Id.Value);
-        var part = dto.SpillParts.Should().ContainSingle().Subject;
+        var part = Spills(dto).Should().ContainSingle().Subject;
         part.AccountId.Should().Be(eurAccount.Id.Value);
         part.Amount.Should().Be(-20m);
         part.CoveredAmount.Should().Be(40m);
-        dto.AppliedDelta.Should().Be(0m, "the new account had nothing; the whole amount came from EUR");
+        Main(dto).Amount.Should().Be(0m, "the new account had nothing; the whole amount came from EUR");
         await _gateway.Received(1).ApplyAccountDeltaAsync(eurAccount.Id, new Money(-20m, Eur), Arg.Any<CancellationToken>());
         await _gateway.DidNotReceive().ApplyAccountDeltaAsync(usdAccount.Id, Arg.Any<Money>(), Arg.Any<CancellationToken>());
     }
@@ -300,8 +291,8 @@ public sealed class CreateOperationCommandHandlerTests
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
         dto.AccountId.Should().Be(eurAccount.Id.Value);
-        dto.AppliedDelta.Should().Be(-100m, "the EUR account gives all it has");
-        var part = dto.SpillParts.Should().ContainSingle().Subject;
+        Main(dto).Amount.Should().Be(-100m, "the EUR account gives all it has");
+        var part = Spills(dto).Should().ContainSingle().Subject;
         part.AccountId.Should().Be(usdAccount.Id.Value);
         part.CurrencyId.Should().Be(Usd.Value);
         part.CoveredAmount.Should().Be(50m);
@@ -326,9 +317,9 @@ public sealed class CreateOperationCommandHandlerTests
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
-        var part = dto.SpillParts.Should().ContainSingle().Subject;
+        var part = Spills(dto).Should().ContainSingle().Subject;
         part.Amount.Should().Be(-20m, "only the free 20 USD (100 − 80 reserved) are spent");
-        dto.AppliedDelta.Should().Be(-130m, "the rest takes the EUR account into the negative");
+        Main(dto).Amount.Should().Be(-130m, "the rest takes the EUR account into the negative");
     }
 
     [Fact]
@@ -357,8 +348,8 @@ public sealed class CreateOperationCommandHandlerTests
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
-        dto.SpillParts.Should().BeEmpty();
-        dto.AppliedDelta.Should().Be(-150m);
+        Spills(dto).Should().BeEmpty();
+        Main(dto).Amount.Should().Be(-150m);
     }
 
     [Fact]
@@ -376,12 +367,12 @@ public sealed class CreateOperationCommandHandlerTests
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
-        var part = dto.SpillParts.Should().ContainSingle().Subject;
+        var part = Spills(dto).Should().ContainSingle().Subject;
         part.Amount.Should().Be(-60m);
         part.CoveredAmount.Should().Be(50m);
         part.Rate.Should().Be(1.2m);
         part.IsManualRate.Should().BeTrue("1.2 differs from the current 1.1");
-        dto.AppliedDelta.Should().Be(-100m);
+        Main(dto).Amount.Should().Be(-100m);
         await _gateway.Received(1).ApplyAccountDeltaAsync(usdAccount.Id, new Money(-60m, Usd), Arg.Any<CancellationToken>());
     }
 
@@ -399,8 +390,8 @@ public sealed class CreateOperationCommandHandlerTests
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
-        dto.AppliedDelta.Should().Be(0m);
-        dto.SpillParts.Single().IsManualRate.Should().BeTrue("no current rate for the pair");
+        Main(dto).Amount.Should().Be(0m);
+        Spills(dto).Single().IsManualRate.Should().BeTrue("no current rate for the pair");
     }
 
     [Fact]
@@ -414,8 +405,8 @@ public sealed class CreateOperationCommandHandlerTests
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
-        dto.SpillParts.Should().BeEmpty();
-        dto.AppliedDelta.Should().Be(-50m);
+        Spills(dto).Should().BeEmpty();
+        Main(dto).Amount.Should().Be(-50m);
     }
 
     public static TheoryData<string> InvalidPartCases => new() { "own", "foreign", "archived", "duplicate", "zero", "over" };

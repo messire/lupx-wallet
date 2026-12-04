@@ -1,6 +1,7 @@
 using System.Globalization;
 using LupexWallet.Operations.Application;
 using LupexWallet.Operations.Domain;
+using LupexWallet.SharedKernel;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,12 +23,7 @@ public static class OperationsEndpointsExtensions
 
     private static void MapStatedBalances(IEndpointRouteBuilder app)
     {
-        // Compatibility path: only a wallet with one account (otherwise 400 account-required).
-        app.MapPut("/wallets/{walletId:guid}/stated-balances/{date}", (
-            Guid walletId, DateOnly date, [FromBody] StatedBalanceRequest request, ISender sender, CancellationToken ct) =>
-            SetStatedBalanceAsync(walletId, null, date, request, sender, ct))
-            .WithTags("Operations").WithName("setStatedBalance");
-
+        // The path without an account (/wallets/{walletId}/stated-balances/{date}) is removed (ADR-0014 §7).
         app.MapPut("/wallets/{walletId:guid}/accounts/{accountId:guid}/stated-balances/{date}", (
             Guid walletId, Guid accountId, DateOnly date, [FromBody] StatedBalanceRequest request, ISender sender, CancellationToken ct) =>
             SetStatedBalanceAsync(walletId, accountId, date, request, sender, ct))
@@ -35,7 +31,7 @@ public static class OperationsEndpointsExtensions
     }
 
     private static async Task<IResult> SetStatedBalanceAsync(
-        Guid walletId, Guid? accountId, DateOnly date, StatedBalanceRequest request, ISender sender, CancellationToken ct)
+        Guid walletId, Guid accountId, DateOnly date, StatedBalanceRequest request, ISender sender, CancellationToken ct)
     {
         if (request.Amount is not { } amount)
         {
@@ -48,7 +44,7 @@ public static class OperationsEndpointsExtensions
 
         try
         {
-            var result = await sender.Send(new SetStatedBalanceCommand(walletId, date, amount, accountId), ct);
+            var result = await sender.Send(new SetStatedBalanceCommand(walletId, accountId, date, amount), ct);
             var response = ToResponse(result.Operation);
             return result.Created
                 ? Results.Created($"/api/v1/operations/{response.Id}", response)
@@ -76,10 +72,26 @@ public static class OperationsEndpointsExtensions
             ISender sender, CancellationToken ct,
             [FromQuery] Guid? walletId = null, [FromQuery] Guid? operationTypeId = null,
             [FromQuery] DateOnly? dateFrom = null, [FromQuery] DateOnly? dateTo = null,
-            [FromQuery] string? cursor = null, [FromQuery] int limit = 20, [FromQuery] Guid? accountId = null) =>
+            [FromQuery] string? cursor = null, [FromQuery] int limit = 20, [FromQuery] Guid? accountId = null,
+            [FromQuery] string? kind = null) =>
         {
+            OperationKind? kindFilter = null;
+            if (kind is not null)
+            {
+                if (!TryParseName<OperationKind>(kind, out var parsed))
+                {
+                    return Results.Problem(
+                        statusCode: StatusCodes.Status400BadRequest,
+                        title: "Operation validation failed",
+                        detail: "Неизвестный вид транзакции (kind).",
+                        type: OperationsProblemDetails.ValidationType);
+                }
+
+                kindFilter = parsed;
+            }
+
             var page = await sender.Send(
-                new ListOperationsQuery(walletId, operationTypeId, dateFrom, dateTo, cursor, limit, accountId), ct);
+                new ListOperationsQuery(walletId, operationTypeId, dateFrom, dateTo, cursor, limit, accountId, kindFilter), ct);
             return Results.Ok(ToResponse(page));
         }).WithName("listOperations");
 
@@ -87,9 +99,11 @@ public static class OperationsEndpointsExtensions
         {
             try
             {
+                var adjustmentMode = ParseAdjustmentMode(request.AdjustmentMode);
+                var currencyId = request.CurrencyId ?? throw new CurrencyRequiredException();
                 var command = new CreateOperationCommand(
                     request.WalletId, request.OperationTypeId, request.Amount, request.OperationDate,
-                    ParseAdjustmentMode(request.AdjustmentMode), request.CurrencyId, ToPartInputs(request.Parts));
+                    adjustmentMode, currencyId, ToPartInputs(request.Parts));
                 var dto = await sender.Send(command, ct);
                 var response = ToResponse(dto);
                 return Results.Created($"/api/v1/operations/{response.Id}", response);
@@ -148,7 +162,7 @@ public static class OperationsEndpointsExtensions
             }
             catch (OperationsDomainException ex) when (IsLifecycleConflict(ex))
             {
-                // Part of a transfer, soft-deleted (restore first) or changed concurrently — same 409 as DELETE/restore.
+                // A correction, a transfer, soft-deleted (restore first) or changed concurrently — same 409 as DELETE/restore.
                 return ConflictProblem(ex, $"/api/v1/operations/{operationId}");
             }
             catch (OperationsDomainException ex)
@@ -209,16 +223,18 @@ public static class OperationsEndpointsExtensions
         {
             try
             {
+                var sourceAccountId = request.SourceAccountId
+                    ?? throw new AccountRequiredException("Укажите счёт списания (sourceAccountId).");
                 var command = new CreateTransferCommand(
-                    request.SourceWalletId, request.TargetWalletId, request.Amount, request.TransferDate,
-                    request.SourceAccountId, request.TargetAccountId, request.TargetCurrencyId, request.TargetAmount);
+                    sourceAccountId, request.TargetWalletId, request.Amount, request.TransferDate,
+                    request.TargetAccountId, request.TargetCurrencyId, request.TargetAmount);
                 var dto = await sender.Send(command, ct);
                 var response = ToResponse(dto);
                 return Results.Created($"/api/v1/transfers/{response.Id}", response);
             }
             catch (OperationsDomainException ex)
             {
-                return ex is TransferSameAccountException or NoActiveOperationTypeForTransferException
+                return ex is TransferSameAccountException
                     ? ConflictProblem(ex)
                     : ValidationProblem(ex);
             }
@@ -295,16 +311,30 @@ public static class OperationsEndpointsExtensions
             return null;
         }
 
-        foreach (var mode in Enum.GetValues<AdjustmentMode>())
+        if (TryParseName<AdjustmentMode>(value, out var mode))
         {
-            if (string.Equals(mode.ToString(), value, StringComparison.OrdinalIgnoreCase))
-            {
-                return mode;
-            }
+            return mode;
         }
 
         error = new AdjustmentModeUnknownException();
         return null;
+    }
+
+    /// <summary>Only the member names (case-insensitive): numeric strings, which <c>Enum.Parse</c> would accept, are refused.</summary>
+    private static bool TryParseName<TEnum>(string value, out TEnum result)
+        where TEnum : struct, Enum
+    {
+        foreach (var member in Enum.GetValues<TEnum>())
+        {
+            if (string.Equals(member.ToString(), value, StringComparison.OrdinalIgnoreCase))
+            {
+                result = member;
+                return true;
+            }
+        }
+
+        result = default;
+        return false;
     }
 
     private static IResult ValidationProblem(OperationsDomainException ex) => Results.Problem(OperationsProblemDetails.Validation(ex));
@@ -319,28 +349,36 @@ public static class OperationsEndpointsExtensions
 
     private static MoneyResponse Money(decimal amount, Guid currencyId) => new(Format(amount), currencyId);
 
-    private static OperationResponse ToResponse(OperationDto dto) => new(
-        dto.Id, dto.WalletId, dto.AccountId, dto.OperationTypeId, Money(dto.Amount, dto.CurrencyId), PartsOf(dto),
-        dto.OperationDate, dto.AdjustmentMode, dto.IsCorrection,
-        dto.StatedBalanceAmount is { } stated ? Money(stated, dto.CurrencyId) : null,
-        dto.TransferId, dto.CreatedAt, dto.UpdatedAt, dto.IsDeleted, dto.DeletedAt);
-
-    /// <summary>Empty without spill parts; otherwise account C first (its effect, rate 1), then the parts (ADR-0012 §2).</summary>
-    private static IReadOnlyList<OperationPartResponse> PartsOf(OperationDto dto)
+    private static OperationResponse ToResponse(OperationDto dto)
     {
-        if (dto.SpillParts.Count == 0)
-        {
-            return [];
-        }
-
-        var own = new OperationPartResponse(
-            dto.AccountId, Money(dto.AppliedDelta, dto.CurrencyId), Money(-dto.AppliedDelta, dto.CurrencyId), "1", IsManualRate: false);
-        return
-        [
-            own,
-            .. dto.SpillParts.Select(p => new OperationPartResponse(
-                p.AccountId, Money(p.Amount, p.CurrencyId), Money(p.CoveredAmount, dto.CurrencyId), Format(p.Rate), p.IsManualRate)),
-        ];
+        var target = dto.TransferTarget;
+        return new OperationResponse(
+            dto.Id,
+            dto.Kind.ToString(),
+            dto.WalletId,
+            dto.AccountId,
+            dto.OperationTypeId,
+            Money(dto.Amount, dto.CurrencyId),
+            dto.Postings.Select(p => new PostingResponse(
+                p.Role.ToString(),
+                p.WalletId,
+                p.AccountId,
+                Money(p.Amount, p.CurrencyId),
+                p.CoveredAmount is { } covered ? Money(covered, dto.CurrencyId) : null,
+                p.Rate is { } rate ? Format(rate) : null,
+                p.IsManualRate)).ToList(),
+            dto.OperationDate,
+            dto.AdjustmentMode,
+            dto.StatedBalanceAmount is { } stated ? Money(stated, dto.CurrencyId) : null,
+            target is null
+                ? null
+                : new OperationTransferInfoResponse(
+                    target.WalletId, target.AccountId, Money(target.Amount, target.CurrencyId),
+                    Format(target.Rate ?? target.Amount / dto.Amount), target.IsManualRate),
+            dto.CreatedAt,
+            dto.UpdatedAt,
+            dto.IsDeleted,
+            dto.DeletedAt);
     }
 
     private static OperationPageResponse ToResponse(OperationPageDto page) => new(
@@ -358,8 +396,7 @@ public static class OperationsEndpointsExtensions
 
     private static TransferResponse ToResponse(TransferDto dto) => new(
         dto.Id, dto.SourceWalletId, dto.TargetWalletId, dto.SourceAccountId, dto.TargetAccountId,
-        dto.SourceOperationId, dto.TargetOperationId,
-        Money(dto.Amount, dto.CurrencyId), Money(dto.TargetAmount, dto.TargetCurrencyId), Format(dto.Rate),
+        Money(dto.Amount, dto.CurrencyId), Money(dto.TargetAmount, dto.TargetCurrencyId), Format(dto.Rate), dto.IsManualRate,
         dto.TransferDate, dto.CreatedAt, dto.IsDeleted, dto.DeletedAt);
 
     private static TransferPageResponse ToResponse(TransferPageDto page) => new(

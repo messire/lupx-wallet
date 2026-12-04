@@ -34,7 +34,7 @@ public sealed class StatedBalanceCorrectionCalculatorTests
         DateOnly date, decimal initial, IEnumerable<WalletLedgerEntry> ledger,
         IEnumerable<CorrectionInput> corrections, IReadOnlyList<CorrectionAmount> amounts) =>
         initial
-        + ledger.Where(x => x.OperationDate <= date).Sum(x => x.AppliedDelta)
+        + ledger.Where(x => x.OperationDate <= date).Sum(x => x.Amount)
         + corrections.Where(x => x.Date <= date).Sum(x => AmountOf(amounts, x.Id));
 
     private static void AssertEveryStatedBalanceHolds(

@@ -6,8 +6,8 @@ namespace LupexWallet.Operations.Application;
 
 /// <summary>
 /// Recalculates every balance correction of every account of the wallet and brings each account's current balance
-/// back to the invariant: initial balance + the effect of all non-deleted operations on the account and of the spill
-/// parts taken from it, corrections included (ADR-0003, §6; ADR-0012 §1). Run at startup, so it also heals the data
+/// back to the invariant: initial balance + the postings on the account of all non-deleted transactions, corrections
+/// included (ADR-0003, §6; ADR-0012 §1; ADR-0014 §1). Run at startup, so it also heals the data
 /// left by earlier formats; changes nothing — no events, no audit — when everything already agrees.
 /// </summary>
 public sealed record ReconcileWalletCorrectionsCommand(Guid WalletId) : IRequest, ICommand<Unit>;
@@ -46,8 +46,8 @@ public sealed class ReconcileWalletCorrectionsCommandHandler(
             var corrections = await repository.GetCorrectionsAsync(accountId, cancellationToken);
             var regular = await repository.GetAccountLedgerAsync(accountId, [], null, cancellationToken);
             var expected = account.InitialBalance.Amount
-                + regular.Sum(x => x.AppliedDelta)
-                + corrections.Sum(x => x.AppliedDelta.Amount);
+                + regular.Sum(x => x.Amount)
+                + corrections.Sum(x => x.Amount.Amount);
 
             var difference = expected - account.CurrentBalance.Amount;
             if (difference != 0m)

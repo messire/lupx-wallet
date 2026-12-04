@@ -28,11 +28,11 @@ public sealed class AccountCorrectionsReconcilerTests
     private static Money Money(decimal amount) => new(amount, OperationJournalFake.Currency);
 
     private Operation NewIncome(decimal amount, DateOnly date, WalletId? walletId = null) =>
-        CreateOperation(walletId ?? _walletId, OperationEffectKind.Income, Money(amount), date, Money(amount));
+        CreateOperation(walletId ?? _walletId, OperationKind.Income, Money(amount), date);
 
-    private static void Edit(Operation operation, decimal newAmount, DateOnly date) => operation.Update(
-        operation.WalletId, operation.AccountId, operation.OperationTypeId!.Value, OperationEffectKind.Income, Money(newAmount), date,
-        adjustmentMode: null, appliedDelta: Money(newAmount), spillParts: null);
+    private static void Edit(Operation operation, decimal newAmount, DateOnly date) => operation.UpdateRegular(
+        OperationKind.Income, operation.WalletId, operation.AccountId, operation.OperationTypeId!.Value, Money(newAmount), date,
+        spillParts: null);
 
     /// <summary>Persisted +500 (1st) and -200 (10th), and a persisted correction of the 10th with the given stale amount.</summary>
     private (Operation Income, Operation Expense, Operation Correction) ArrangeAdrJournal(decimal staleCorrectionAmount)
@@ -152,9 +152,8 @@ public sealed class AccountCorrectionsReconcilerTests
         var (income, _, correction) = ArrangeAdrJournal(staleCorrectionAmount: 50m);
         _journal.ArrangeWallet(otherWalletId);
         var otherCorrection = _journal.PersistedCorrection(otherWalletId, Sep10, 100m, 100m);
-        income.Update(
-            otherWalletId, AccountOf(otherWalletId), income.OperationTypeId!.Value, OperationEffectKind.Income, Money(500m), Sep1, null,
-            Money(500m), null);
+        income.UpdateRegular(
+            OperationKind.Income, otherWalletId, AccountOf(otherWalletId), income.OperationTypeId!.Value, Money(500m), Sep1, null);
 
         var oldChange = await CreateReconciler().ReconcileAsync(AccountOf(_walletId), [income], CancellationToken.None);
         var newChange = await CreateReconciler().ReconcileAsync(AccountOf(otherWalletId), [income], CancellationToken.None);
@@ -298,9 +297,8 @@ public sealed class AccountCorrectionsReconcilerTests
         var correction = _journal.PersistedCorrection(_walletId, Sep10, 350m, 0m);
         // An EUR expense of another account C of the same wallet takes 100 units from this account.
         var eur = new CurrencyId(Guid.NewGuid());
-        var expense = Operation.Create(
-            OperationId.New(), _walletId, AccountId.New(), OperationTypeId.New(), OperationEffectKind.Expense, new Money(150m, eur), Sep10,
-            null, new Money(-60m, eur),
+        var expense = Operation.CreateExpense(
+            OperationId.New(), _walletId, AccountId.New(), OperationTypeId.New(), new Money(150m, eur), Sep10,
             [new SpillPartSpec(AccountOf(_walletId), OperationJournalFake.Currency, 100m, 90m, 100m / 90m, false)]);
 
         var change = await CreateReconciler().ReconcileAsync(AccountOf(_walletId), [expense], CancellationToken.None);
@@ -316,9 +314,8 @@ public sealed class AccountCorrectionsReconcilerTests
         _journal.ArrangeWallet(_walletId);
         _journal.PersistedOperation(_walletId, Sep1, 500m);
         var eur = new CurrencyId(Guid.NewGuid());
-        var expense = Operation.Create(
-            OperationId.New(), _walletId, AccountId.New(), OperationTypeId.New(), OperationEffectKind.Expense, new Money(150m, eur), Sep1,
-            null, new Money(-60m, eur),
+        var expense = Operation.CreateExpense(
+            OperationId.New(), _walletId, AccountId.New(), OperationTypeId.New(), new Money(150m, eur), Sep1,
             [new SpillPartSpec(AccountOf(_walletId), OperationJournalFake.Currency, 100m, 90m, 100m / 90m, false)]);
         _journal.Persist(expense);
         var correction = _journal.PersistedCorrection(_walletId, Sep10, 350m, 0m);

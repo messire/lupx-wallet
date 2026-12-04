@@ -2,7 +2,6 @@ using FluentAssertions;
 using LupexWallet.ExchangeRates.Application;
 using LupexWallet.Operations.Application;
 using LupexWallet.Operations.Domain;
-using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using NSubstitute;
@@ -12,9 +11,9 @@ using static LupexWallet.UnitTests.Operations.AccountTestSupport;
 namespace LupexWallet.UnitTests.Operations;
 
 /// <summary>
-/// CreateTransferCommandHandler (ADR-0012 §3, ADR-0013 §7): перевод между двумя разными счетами — одного или двух
+/// CreateTransferCommandHandler (ADR-0012 §3, ADR-0013 §7, ADR-0014 §3): перевод между двумя разными счетами — одного или двух
 /// кошельков, в одной валюте или с конвертацией; создание счёта получателя (К7), возврат архивного счёта (К10 «Б»),
-/// выбор более строгой даты начала учёта из двух счетов и применение дельты к обоим счетам.
+/// выбор более строгой даты начала учёта из двух счетов и одна транзакция вида Transfer с двумя проводками на обоих счетах.
 /// </summary>
 public sealed class CreateTransferCommandHandlerTests
 {
@@ -22,40 +21,23 @@ public sealed class CreateTransferCommandHandlerTests
     private static readonly CurrencyId Usd = new(Guid.NewGuid());
 
     private readonly IOperationRepository _operationRepository = Substitute.For<IOperationRepository>();
-    private readonly ITransferRepository _transferRepository = Substitute.For<ITransferRepository>();
     private readonly IOperationsUnitOfWork _unitOfWork = Substitute.For<IOperationsUnitOfWork>();
-    private readonly IOperationTypeLookup _operationTypeLookup = Substitute.For<IOperationTypeLookup>();
     private readonly IWalletBalanceGateway _gateway = Substitute.For<IWalletBalanceGateway>();
     private readonly IAccountCorrectionsReconciler _correctionsReconciler = Substitute.For<IAccountCorrectionsReconciler>();
     private readonly IExchangeRateLookup _rates = Substitute.For<IExchangeRateLookup>();
 
-    public CreateTransferCommandHandlerTests()
-    {
-        _operationTypeLookup.FindActiveByBehaviorKindCodeAsync("Transfer", Arg.Any<CancellationToken>()).Returns(TransferType());
-    }
-
     private CreateTransferCommandHandler CreateHandler() =>
-        new(_operationRepository, _transferRepository, _unitOfWork, _operationTypeLookup, _gateway, _correctionsReconciler,
-            Resolver(_gateway), _rates);
+        new(_operationRepository, _unitOfWork, _gateway, _correctionsReconciler, Resolver(_gateway), _rates);
 
-    private static OperationTypeLookupResult TransferType() =>
-        new(OperationTypeId.New(), "Перевод", new OperationBehaviorKindId(Guid.NewGuid()), "Transfer", IsActive: true);
-
-    [Fact]
-    public async Task Handle_SourceWalletNotFound_ThrowsWalletReferenceNotFoundException()
-    {
-        _gateway.GetAccountsAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<AccountBalanceInfo>());
-        var command = new CreateTransferCommand(Guid.NewGuid(), Guid.NewGuid(), 10m, Today);
-
-        var act = () => CreateHandler().Handle(command, CancellationToken.None);
-
-        await act.Should().ThrowAsync<WalletReferenceNotFoundException>();
-    }
+    /// <summary>The source is the single account of a migrated wallet (id = wallet id), the target — a wallet.</summary>
+    private static CreateTransferCommand WalletToWallet(
+        WalletId source, WalletId target, decimal amount, DateOnly date, decimal? targetAmount = null) =>
+        new(AccountOf(source).Value, target.Value, amount, date, TargetAmount: targetAmount);
 
     [Fact]
     public async Task Handle_SourceAccountNotFound_ThrowsAccountReferenceNotFoundException()
     {
-        var command = new CreateTransferCommand(null, Guid.NewGuid(), 10m, Today, SourceAccountId: Guid.NewGuid());
+        var command = new CreateTransferCommand(Guid.NewGuid(), Guid.NewGuid(), 10m, Today);
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
@@ -63,11 +45,11 @@ public sealed class CreateTransferCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_SourceAccountOfAnotherWallet_ThrowsAccountReferenceNotFoundException()
+    public async Task Handle_TargetAccountOfAnotherWallet_ThrowsAccountReferenceNotFoundException()
     {
-        var walletId = WalletId.New();
-        var account = _gateway.ArrangeSingleAccountWallet(walletId, Eur);
-        var command = new CreateTransferCommand(Guid.NewGuid(), Guid.NewGuid(), 10m, Today, SourceAccountId: account.Id.Value);
+        var source = _gateway.ArrangeSingleAccountWallet(WalletId.New(), Eur);
+        var target = _gateway.ArrangeSingleAccountWallet(WalletId.New(), Eur);
+        var command = new CreateTransferCommand(source.Id.Value, Guid.NewGuid(), 10m, Today, TargetAccountId: target.Id.Value);
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
@@ -75,23 +57,10 @@ public sealed class CreateTransferCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_NoSource_ThrowsAccountRequiredException()
+    public async Task Handle_NoTarget_ThrowsAccountRequiredException()
     {
-        var command = new CreateTransferCommand(null, Guid.NewGuid(), 10m, Today);
-
-        var act = () => CreateHandler().Handle(command, CancellationToken.None);
-
-        await act.Should().ThrowAsync<AccountRequiredException>();
-    }
-
-    [Fact]
-    public async Task Handle_SourceWalletWithSeveralAccountsAndNoSourceAccount_ThrowsAccountRequiredException()
-    {
-        var sourceWalletId = WalletId.New();
-        _gateway.ArrangeAccounts(sourceWalletId, Account(sourceWalletId, Eur), Account(sourceWalletId, Usd));
-        var targetWalletId = WalletId.New();
-        _gateway.ArrangeSingleAccountWallet(targetWalletId, Eur);
-        var command = new CreateTransferCommand(sourceWalletId.Value, targetWalletId.Value, 10m, Today);
+        var source = _gateway.ArrangeSingleAccountWallet(WalletId.New(), Eur);
+        var command = new CreateTransferCommand(source.Id.Value, null, 10m, Today);
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
@@ -103,27 +72,11 @@ public sealed class CreateTransferCommandHandlerTests
     {
         var walletId = WalletId.New();
         var account = _gateway.ArrangeSingleAccountWallet(walletId, Eur);
-        var command = new CreateTransferCommand(null, null, 10m, Today, SourceAccountId: account.Id.Value, TargetAccountId: account.Id.Value);
+        var command = new CreateTransferCommand(account.Id.Value, null, 10m, Today, TargetAccountId: account.Id.Value);
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<TransferSameAccountException>();
-    }
-
-    [Fact]
-    public async Task Handle_NoActiveTransferOperationType_ThrowsNoActiveOperationTypeForTransferException()
-    {
-        var source = WalletId.New();
-        var target = WalletId.New();
-        _gateway.ArrangeSingleAccountWallet(source, Eur);
-        _gateway.ArrangeSingleAccountWallet(target, Eur);
-        _operationTypeLookup.FindActiveByBehaviorKindCodeAsync("Transfer", Arg.Any<CancellationToken>())
-            .Returns((OperationTypeLookupResult?)null);
-        var command = new CreateTransferCommand(source.Value, target.Value, 10m, Today);
-
-        var act = () => CreateHandler().Handle(command, CancellationToken.None);
-
-        await act.Should().ThrowAsync<NoActiveOperationTypeForTransferException>();
     }
 
     [Fact]
@@ -133,7 +86,7 @@ public sealed class CreateTransferCommandHandlerTests
         var target = WalletId.New();
         _gateway.ArrangeSingleAccountWallet(source, Eur, accountingStartDate: Today.AddDays(-5));
         _gateway.ArrangeSingleAccountWallet(target, Eur, accountingStartDate: Today.AddDays(-2)); // the stricter (later) bound
-        var command = new CreateTransferCommand(source.Value, target.Value, 10m, Today.AddDays(-3));
+        var command = WalletToWallet(source, target, 10m, Today.AddDays(-3));
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
@@ -141,13 +94,13 @@ public sealed class CreateTransferCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_DeprecatedWalletForm_SameCurrency_AppliesOppositeDeltasToBothAccountsAndPersistsAll()
+    public async Task Handle_SameCurrency_AppliesOppositePostingsToBothAccountsAndPersistsOneTransaction()
     {
         var source = WalletId.New();
         var target = WalletId.New();
         _gateway.ArrangeSingleAccountWallet(source, Eur);
         _gateway.ArrangeSingleAccountWallet(target, Eur);
-        var command = new CreateTransferCommand(source.Value, target.Value, 60m, Today);
+        var command = WalletToWallet(source, target, 60m, Today);
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
@@ -158,8 +111,7 @@ public sealed class CreateTransferCommandHandlerTests
         dto.TargetAccountId.Should().Be(AccountOf(target).Value);
         await _gateway.Received(1).ApplyAccountDeltaAsync(AccountOf(source), new Money(-60m, Eur), Arg.Any<CancellationToken>());
         await _gateway.Received(1).ApplyAccountDeltaAsync(AccountOf(target), new Money(60m, Eur), Arg.Any<CancellationToken>());
-        _operationRepository.Received(2).Add(Arg.Any<Operation>());
-        _transferRepository.Received(1).Add(Arg.Any<Transfer>());
+        _operationRepository.Received(1).Add(Arg.Is<Operation>(o => o.Kind == OperationKind.Transfer && o.Postings.Count == 2));
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
         await _rates.DidNotReceive().GetRateAsync(Arg.Any<CurrencyId>(), Arg.Any<CurrencyId>(), Arg.Any<CancellationToken>());
     }
@@ -172,7 +124,7 @@ public sealed class CreateTransferCommandHandlerTests
         var eurAccount = _gateway.ArrangeSingleAccountWallet(source, Eur);
         var usdAccount = _gateway.ArrangeSingleAccountWallet(target, Usd);
         _rates.GetRateAsync(Eur, Usd, Arg.Any<CancellationToken>()).Returns(1.08m);
-        var command = new CreateTransferCommand(null, null, 100m, Today, SourceAccountId: eurAccount.Id.Value, TargetAccountId: usdAccount.Id.Value);
+        var command = new CreateTransferCommand(eurAccount.Id.Value, null, 100m, Today, TargetAccountId: usdAccount.Id.Value);
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
@@ -180,6 +132,7 @@ public sealed class CreateTransferCommandHandlerTests
         dto.TargetCurrencyId.Should().Be(Usd.Value);
         dto.TargetAmount.Should().Be(108m);
         dto.Rate.Should().Be(1.08m);
+        dto.IsManualRate.Should().BeFalse();
         await _gateway.Received(1).ApplyAccountDeltaAsync(eurAccount.Id, new Money(-100m, Eur), Arg.Any<CancellationToken>());
         await _gateway.Received(1).ApplyAccountDeltaAsync(usdAccount.Id, new Money(108m, Usd), Arg.Any<CancellationToken>());
     }
@@ -191,14 +144,30 @@ public sealed class CreateTransferCommandHandlerTests
         var target = WalletId.New();
         var eurAccount = _gateway.ArrangeSingleAccountWallet(source, Eur);
         var usdAccount = _gateway.ArrangeSingleAccountWallet(target, Usd);
-        var command = new CreateTransferCommand(
-            null, null, 100m, Today, SourceAccountId: eurAccount.Id.Value, TargetAccountId: usdAccount.Id.Value, TargetAmount: 110m);
+        var command = new CreateTransferCommand(eurAccount.Id.Value, null, 100m, Today, TargetAccountId: usdAccount.Id.Value, TargetAmount: 110m);
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
         dto.TargetAmount.Should().Be(110m);
         dto.Rate.Should().Be(1.1m);
-        await _rates.DidNotReceive().GetRateAsync(Arg.Any<CurrencyId>(), Arg.Any<CurrencyId>(), Arg.Any<CancellationToken>());
+        dto.IsManualRate.Should().BeTrue("there is no current rate for the pair");
+    }
+
+    [Theory]
+    [InlineData(108, false)]
+    [InlineData(110, true)]
+    public async Task Handle_ClientTargetAmount_IsManualOnlyWhenItDiffersFromTheCurrentRate(decimal targetAmount, bool expectedManual)
+    {
+        var eurAccount = _gateway.ArrangeSingleAccountWallet(WalletId.New(), Eur);
+        var usdAccount = _gateway.ArrangeSingleAccountWallet(WalletId.New(), Usd);
+        _rates.GetRateAsync(Eur, Usd, Arg.Any<CancellationToken>()).Returns(1.08m);
+        var command = new CreateTransferCommand(
+            eurAccount.Id.Value, null, 100m, Today, TargetAccountId: usdAccount.Id.Value, TargetAmount: targetAmount);
+
+        var dto = await CreateHandler().Handle(command, CancellationToken.None);
+
+        dto.TargetAmount.Should().Be(targetAmount);
+        dto.IsManualRate.Should().Be(expectedManual);
     }
 
     [Fact]
@@ -208,7 +177,7 @@ public sealed class CreateTransferCommandHandlerTests
         var target = WalletId.New();
         var eurAccount = _gateway.ArrangeSingleAccountWallet(source, Eur);
         var usdAccount = _gateway.ArrangeSingleAccountWallet(target, Usd);
-        var command = new CreateTransferCommand(null, null, 100m, Today, SourceAccountId: eurAccount.Id.Value, TargetAccountId: usdAccount.Id.Value);
+        var command = new CreateTransferCommand(eurAccount.Id.Value, null, 100m, Today, TargetAccountId: usdAccount.Id.Value);
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
@@ -223,7 +192,7 @@ public sealed class CreateTransferCommandHandlerTests
         var target = WalletId.New();
         _gateway.ArrangeSingleAccountWallet(source, Eur);
         _gateway.ArrangeSingleAccountWallet(target, Eur);
-        var command = new CreateTransferCommand(source.Value, target.Value, 100m, Today, TargetAmount: 90m);
+        var command = WalletToWallet(source, target, 100m, Today, targetAmount: 90m);
 
         var act = () => CreateHandler().Handle(command, CancellationToken.None);
 
@@ -238,7 +207,7 @@ public sealed class CreateTransferCommandHandlerTests
         var usdAccount = Account(walletId, Usd);
         _gateway.ArrangeAccounts(walletId, eurAccount, usdAccount);
         _rates.GetRateAsync(Eur, Usd, Arg.Any<CancellationToken>()).Returns(2m);
-        var command = new CreateTransferCommand(null, null, 10m, Today, SourceAccountId: eurAccount.Id.Value, TargetAccountId: usdAccount.Id.Value);
+        var command = new CreateTransferCommand(eurAccount.Id.Value, null, 10m, Today, TargetAccountId: usdAccount.Id.Value);
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
@@ -259,7 +228,7 @@ public sealed class CreateTransferCommandHandlerTests
         _gateway.ArrangeAccounts(targetWalletId, Account(targetWalletId, Usd), Account(targetWalletId, new CurrencyId(Guid.NewGuid())));
         var created = Account(targetWalletId, Eur);
         _gateway.EnsureAccountAsync(targetWalletId, Eur, Arg.Any<CancellationToken>()).Returns(created);
-        var command = new CreateTransferCommand(null, targetWalletId.Value, 30m, Today, SourceAccountId: eurAccount.Id.Value);
+        var command = new CreateTransferCommand(eurAccount.Id.Value, targetWalletId.Value, 30m, Today);
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
@@ -279,31 +248,12 @@ public sealed class CreateTransferCommandHandlerTests
         var created = Account(targetWalletId, Usd);
         _gateway.EnsureAccountAsync(targetWalletId, Usd, Arg.Any<CancellationToken>()).Returns(created);
         _rates.GetRateAsync(Eur, Usd, Arg.Any<CancellationToken>()).Returns(1.5m);
-        var command = new CreateTransferCommand(
-            null, targetWalletId.Value, 10m, Today, SourceAccountId: eurAccount.Id.Value, TargetCurrencyId: Usd.Value);
+        var command = new CreateTransferCommand(eurAccount.Id.Value, targetWalletId.Value, 10m, Today, TargetCurrencyId: Usd.Value);
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
         dto.TargetAccountId.Should().Be(created.Id.Value);
         dto.TargetAmount.Should().Be(15m);
-    }
-
-    [Fact]
-    public async Task Handle_TargetWalletWithOneAccountOfAnotherCurrency_ReceivesOnItWithConversion()
-    {
-        var sourceWalletId = WalletId.New();
-        var eurAccount = _gateway.ArrangeSingleAccountWallet(sourceWalletId, Eur);
-        var targetWalletId = WalletId.New();
-        var usdAccount = _gateway.ArrangeSingleAccountWallet(targetWalletId, Usd);
-        _rates.GetRateAsync(Eur, Usd, Arg.Any<CancellationToken>()).Returns(2m);
-        var command = new CreateTransferCommand(sourceWalletId.Value, targetWalletId.Value, 10m, Today);
-
-        var dto = await CreateHandler().Handle(command, CancellationToken.None);
-
-        dto.TargetAccountId.Should().Be(usdAccount.Id.Value);
-        dto.TargetAmount.Should().Be(20m);
-        await _gateway.DidNotReceive().EnsureAccountAsync(Arg.Any<WalletId>(), Arg.Any<CurrencyId>(), Arg.Any<CancellationToken>());
-        _ = eurAccount;
     }
 
     [Fact]
@@ -315,7 +265,7 @@ public sealed class CreateTransferCommandHandlerTests
         _gateway.ArrangeSingleAccountWallet(targetWalletId, Usd);
         var created = Account(targetWalletId, Eur);
         _gateway.EnsureAccountAsync(targetWalletId, Eur, Arg.Any<CancellationToken>()).Returns(created);
-        var command = new CreateTransferCommand(null, targetWalletId.Value, 10m, Today, SourceAccountId: eurAccount.Id.Value);
+        var command = new CreateTransferCommand(eurAccount.Id.Value, targetWalletId.Value, 10m, Today);
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
@@ -332,7 +282,7 @@ public sealed class CreateTransferCommandHandlerTests
         var archived = Account(targetWalletId, Eur, isArchived: true);
         _gateway.ArrangeAccounts(targetWalletId, archived, Account(targetWalletId, Usd));
         _gateway.EnsureAccountAsync(targetWalletId, Eur, Arg.Any<CancellationToken>()).Returns(archived with { IsArchived = false });
-        var command = new CreateTransferCommand(null, null, 10m, Today, SourceAccountId: eurAccount.Id.Value, TargetAccountId: archived.Id.Value);
+        var command = new CreateTransferCommand(eurAccount.Id.Value, null, 10m, Today, TargetAccountId: archived.Id.Value);
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
@@ -350,7 +300,7 @@ public sealed class CreateTransferCommandHandlerTests
         _gateway.ArrangeSingleAccountWallet(target, Eur);
         _correctionsReconciler.ReconcileAsync(AccountOf(target), Arg.Any<IReadOnlyCollection<Operation>>(), Arg.Any<CancellationToken>())
             .Returns(-60m);
-        var command = new CreateTransferCommand(source.Value, target.Value, 60m, Today);
+        var command = WalletToWallet(source, target, 60m, Today);
 
         await CreateHandler().Handle(command, CancellationToken.None);
 

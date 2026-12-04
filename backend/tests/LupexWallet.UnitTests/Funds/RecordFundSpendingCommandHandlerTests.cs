@@ -57,7 +57,7 @@ public sealed class RecordFundSpendingCommandHandlerTests
             .Returns(ci =>
             {
                 var request = ci.Arg<OperationRecordRequest>();
-                var currency = request.CurrencyId ?? Usd;
+                var currency = request.CurrencyId;
                 var account = _accounts.FirstOrDefault(a => a.CurrencyId == currency)?.Id ?? AccountId.New();
                 var parts = _nextParts;
                 var own = request.Amount - (parts ?? []).Sum(p => p.CoveredAmount);

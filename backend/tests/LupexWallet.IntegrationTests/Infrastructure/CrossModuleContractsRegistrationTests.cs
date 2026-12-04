@@ -104,7 +104,8 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
 
         deleted.Should().ContainSingle(t => t == typeof(LupexWallet.Operations.Infrastructure.WalletDeletedHandler));
         deleted.Should().ContainSingle(t => t == typeof(LupexWallet.BalanceHistory.Infrastructure.WalletDeletedHandler));
-        currencyChanged.Should().ContainSingle(t => t == typeof(LupexWallet.Operations.Infrastructure.WalletCurrencyChangedHandler));
+        currencyChanged.Should().NotContain(t => t.Namespace == "LupexWallet.Operations.Infrastructure",
+            "ADR-0014 §7: the account currency is immutable, Operations no longer follows a wallet currency change");
         currencyChanged.Should().ContainSingle(t => t == typeof(LupexWallet.BalanceHistory.Infrastructure.WalletCurrencyChangedHandler));
     }
 
@@ -126,7 +127,7 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
 
         recalculated.Should().BeEquivalentTo(["LupexWallet.Audit.Infrastructure", "LupexWallet.BalanceHistory.Infrastructure"]);
         removed.Should().BeEquivalentTo(["LupexWallet.Audit.Infrastructure"], "snapshots are removed by BalanceHistory's own WalletDeleted handler");
-        currencyChanged.Should().BeEquivalentTo(["LupexWallet.Audit.Infrastructure"], "a currency change must not start a snapshot cascade");
+        currencyChanged.Should().BeEmpty("ADR-0014 §7: CorrectionCurrencyChanged is no longer raised nor handled");
     }
 
     // ---- Funds (ADR-0010 §4) ----

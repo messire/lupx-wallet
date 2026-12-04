@@ -16,21 +16,19 @@ public static class OperationsProblemDetails
     public const string ConflictType = "https://lupexwallet/errors/operation-conflict";
 
     /// <summary>
-    /// Soft-delete lifecycle violations (ADR-0002, §3) and concurrent modification — all answered
-    /// with 409. TransferLegMismatchException is deliberately absent: it signals corrupted data (500).
+    /// Soft-delete lifecycle violations (ADR-0002, §3), an edit of a transfer or a correction and concurrent
+    /// modification — all answered with 409.
     /// </summary>
     public static bool IsLifecycleConflict(OperationsDomainException ex) => ex is
-        OperationPartOfTransferException or OperationAlreadyDeletedException or OperationNotDeletedException
+        TransferNotEditableException or OperationAlreadyDeletedException or OperationNotDeletedException
         or OperationIsDeletedException or TransferAlreadyDeletedException or TransferNotDeletedException
         or CorrectionNotEditableException or RecordModifiedConcurrentlyException;
 
     /// <summary>
-    /// Default mapping: lifecycle conflict → 409, any other Operations domain error → 400; null for other
-    /// exceptions and for TransferLegMismatchException (corrupted data stays a 500).
+    /// Default mapping: lifecycle conflict → 409, any other Operations domain error → 400; null for other exceptions.
     /// </summary>
     public static ProblemDetails? TryCreate(Exception exception, string? instance = null) => exception switch
     {
-        TransferLegMismatchException => null,
         OperationsDomainException ex when IsLifecycleConflict(ex) => Conflict(ex, instance),
         OperationsDomainException ex => Validation(ex),
         _ => null,

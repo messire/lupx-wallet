@@ -21,15 +21,14 @@ public interface IOperationRecorder
 }
 
 /// <param name="CurrencyId">
-/// Transaction currency. Target contract (ADR-0014 §4, issue #46 Р3): required — the "currency of the wallet's
-/// single account" fallback for null is removed. Stream S1 makes the parameter non-nullable; every caller outside
-/// Operations already passes a currency.
+/// Transaction currency, required (ADR-0014 §4, issue #46 Р3): the "currency of the wallet's single account" fallback is
+/// removed.
 /// </param>
 /// <param name="Parts">Explicit spill parts (expense only); null — the server computes them.</param>
 public sealed record OperationRecordRequest(
     WalletId WalletId,
     OperationTypeId OperationTypeId,
-    CurrencyId? CurrencyId,
+    CurrencyId CurrencyId,
     decimal Amount,
     DateOnly OperationDate,
     IReadOnlyList<OperationPartInput>? Parts);

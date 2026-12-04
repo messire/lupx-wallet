@@ -69,13 +69,15 @@ public sealed class SoftDeleteAuditHandlersTests
     }
 
     [Fact]
-    public async Task TransferRestored_RecordsRestoredActionForTransferEntity()
+    public async Task OperationRestoredOfKindTransfer_RecordsRestoredActionForTransferEntity()
     {
-        var transferId = TransferId.New();
-        var handler = new TransferRestoredAuditHandler(CreateRecorder());
+        var transferId = OperationId.New();
+        var handler = new OperationRestoredAuditHandler(CreateRecorder());
 
         await handler.Handle(
-            new DomainEventNotification<TransferRestored>(new TransferRestored(transferId)), CancellationToken.None);
+            new DomainEventNotification<OperationRestored>(new OperationRestored(
+                transferId, OperationKind.Transfer, new DateOnly(2026, 1, 1), [AccountId.New(), AccountId.New()], [WalletId.New(), WalletId.New()])),
+            CancellationToken.None);
 
         var entry = _recorded.Should().ContainSingle().Subject;
         entry.EntityType.Should().Be("Transfer");
@@ -84,13 +86,15 @@ public sealed class SoftDeleteAuditHandlersTests
     }
 
     [Fact]
-    public async Task TransferDeleted_RecordsDeletedActionForTransferEntity()
+    public async Task OperationDeletedOfKindTransfer_RecordsDeletedActionForTransferEntity()
     {
-        var transferId = TransferId.New();
-        var handler = new TransferDeletedAuditHandler(CreateRecorder());
+        var transferId = OperationId.New();
+        var handler = new OperationDeletedAuditHandler(CreateRecorder());
 
         await handler.Handle(
-            new DomainEventNotification<TransferDeleted>(new TransferDeleted(transferId)), CancellationToken.None);
+            new DomainEventNotification<OperationDeleted>(new OperationDeleted(
+                transferId, OperationKind.Transfer, new DateOnly(2026, 1, 1), [AccountId.New(), AccountId.New()], [WalletId.New(), WalletId.New()])),
+            CancellationToken.None);
 
         var entry = _recorded.Should().ContainSingle().Subject;
         entry.EntityType.Should().Be("Transfer");

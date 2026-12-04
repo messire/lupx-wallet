@@ -40,11 +40,11 @@ public sealed class OperationCorrectionTests
         correction.IsCorrection.Should().BeTrue();
         correction.OperationTypeId.Should().BeNull();
         correction.AdjustmentMode.Should().BeNull();
-        correction.TransferId.Should().BeNull();
+        correction.Kind.Should().Be(OperationKind.StatedBalanceCorrection);
         correction.IsDeleted.Should().BeFalse();
         correction.StatedBalance.Should().Be(Money(350m));
         correction.Amount.Should().Be(Money(0m), "the amount starts at zero and is recalculated by the caller");
-        correction.AppliedDelta.Should().Be(Money(0m));
+        correction.PrimaryPosting.Amount.Should().Be(0m);
         correction.WalletId.Should().Be(walletId);
         correction.AccountId.Should().Be(AccountTestSupport.AccountOf(walletId));
         correction.OperationDate.Should().Be(Date);
@@ -57,7 +57,7 @@ public sealed class OperationCorrectionTests
     [Fact]
     public void RegularOperation_IsNotACorrection()
     {
-        var operation = AccountTestSupport.CreateOperation(WalletId.New(), OperationEffectKind.Income, Money(10m), Date, Money(10m));
+        var operation = AccountTestSupport.CreateOperation(WalletId.New(), OperationKind.Income, Money(10m), Date);
 
         operation.IsCorrection.Should().BeFalse();
         operation.StatedBalance.Should().BeNull();
@@ -108,7 +108,7 @@ public sealed class OperationCorrectionTests
     [Fact]
     public void ReplaceStatedBalance_RegularOperation_Throws()
     {
-        var operation = AccountTestSupport.CreateOperation(WalletId.New(), OperationEffectKind.Income, Money(10m), Date, Money(10m));
+        var operation = AccountTestSupport.CreateOperation(WalletId.New(), OperationKind.Income, Money(10m), Date);
 
         var act = () => operation.ReplaceStatedBalance(Money(1m));
 
@@ -118,14 +118,14 @@ public sealed class OperationCorrectionTests
     // ---- ApplyRecalculatedDelta ----
 
     [Fact]
-    public void ApplyRecalculatedDelta_ChangedAmount_SetsAmountAndAppliedDeltaAndRaisesCorrectionRecalculated()
+    public void ApplyRecalculatedDelta_ChangedAmount_SetsAmountAndMainPostingAndRaisesCorrectionRecalculated()
     {
         var correction = NewCorrection(loadedFromDatabase: true);
 
         correction.ApplyRecalculatedDelta(-150m);
 
         correction.Amount.Should().Be(Money(-150m));
-        correction.AppliedDelta.Should().Be(Money(-150m));
+        correction.PrimaryPosting.Amount.Should().Be(-150m);
         correction.StatedBalance.Should().Be(Money(350m), "the user's statement never changes");
         var raised = correction.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<CorrectionRecalculated>().Subject;
         raised.OperationId.Should().Be(correction.Id);
@@ -182,7 +182,7 @@ public sealed class OperationCorrectionTests
     [Fact]
     public void ApplyRecalculatedDelta_RegularOperation_Throws()
     {
-        var operation = AccountTestSupport.CreateOperation(WalletId.New(), OperationEffectKind.Income, Money(10m), Date, Money(10m));
+        var operation = AccountTestSupport.CreateOperation(WalletId.New(), OperationKind.Income, Money(10m), Date);
 
         var act = () => operation.ApplyRecalculatedDelta(5m);
 
@@ -190,32 +190,6 @@ public sealed class OperationCorrectionTests
     }
 
     // ---- Other system transitions ----
-
-    [Fact]
-    public void RebaseCurrency_NewCurrency_KeepsNumbersAndRaisesCorrectionCurrencyChanged()
-    {
-        var correction = NewCorrection(350m, loadedFromDatabase: true);
-        correction.ApplyRecalculatedDelta(50m);
-        correction.ClearDomainEvents();
-        var newCurrency = new CurrencyId(Guid.NewGuid());
-
-        correction.RebaseCurrency(newCurrency);
-
-        correction.CurrencyId.Should().Be(newCurrency);
-        correction.StatedBalance.Should().Be(new Money(350m, newCurrency));
-        correction.Amount.Should().Be(new Money(50m, newCurrency));
-        correction.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<CorrectionCurrencyChanged>();
-    }
-
-    [Fact]
-    public void RebaseCurrency_SameCurrency_DoesNothing()
-    {
-        var correction = NewCorrection(loadedFromDatabase: true);
-
-        correction.RebaseCurrency(Currency);
-
-        correction.DomainEvents.Should().BeEmpty();
-    }
 
     [Fact]
     public void MarkRemovedWithAccount_RaisesCorrectionRemovedAndDoesNotSoftDelete()
@@ -237,9 +211,8 @@ public sealed class OperationCorrectionTests
     {
         var correction = NewCorrection(loadedFromDatabase: true);
 
-        var act = () => correction.Update(
-            correction.WalletId, correction.AccountId, OperationTypeId.New(), OperationEffectKind.Income, Money(10m), Date, null,
-            Money(10m), null);
+        var act = () => correction.UpdateRegular(
+            OperationKind.Income, correction.WalletId, correction.AccountId, OperationTypeId.New(), Money(10m), Date, null);
 
         act.Should().Throw<CorrectionNotEditableException>();
         correction.OperationTypeId.Should().BeNull();
@@ -252,10 +225,10 @@ public sealed class OperationCorrectionTests
     {
         var correction = NewCorrection(loadedFromDatabase: true);
 
-        // Transfer behaviour and a currency change would fail other checks; the correction check precedes them.
-        var act = () => correction.Update(
-            correction.WalletId, correction.AccountId, OperationTypeId.New(), OperationEffectKind.Transfer,
-            new Money(-5m, new CurrencyId(Guid.NewGuid())), Date, null, Money(1m), null);
+        // Transfer kind and a negative amount would fail other checks; the correction check precedes them.
+        var act = () => correction.UpdateRegular(
+            OperationKind.Transfer, correction.WalletId, correction.AccountId, OperationTypeId.New(),
+            new Money(-5m, new CurrencyId(Guid.NewGuid())), Date, null);
 
         act.Should().Throw<CorrectionNotEditableException>();
     }
@@ -266,8 +239,8 @@ public sealed class OperationCorrectionTests
         var correction = NewCorrection(loadedFromDatabase: true);
         var walletId = correction.WalletId;
 
-        var act = () => correction.Update(
-            WalletId.New(), AccountId.New(), OperationTypeId.New(), OperationEffectKind.Income, Money(10m), Date, null, Money(10m), null);
+        var act = () => correction.UpdateRegular(
+            OperationKind.Income, WalletId.New(), AccountId.New(), OperationTypeId.New(), Money(10m), Date, null);
 
         act.Should().Throw<CorrectionNotEditableException>();
         correction.WalletId.Should().Be(walletId);

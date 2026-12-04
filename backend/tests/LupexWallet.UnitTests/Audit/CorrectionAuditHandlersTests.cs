@@ -67,22 +67,6 @@ public sealed class CorrectionAuditHandlersTests
     }
 
     [Fact]
-    public async Task CorrectionCurrencyChanged_RecordsUpdatedActionForOperationEntity()
-    {
-        var operationId = OperationId.New();
-        var handler = new CorrectionCurrencyChangedAuditHandler(CreateRecorder());
-
-        await handler.Handle(
-            new DomainEventNotification<CorrectionCurrencyChanged>(new CorrectionCurrencyChanged(operationId, WalletId.New())),
-            CancellationToken.None);
-
-        var entry = _recorded.Should().ContainSingle().Subject;
-        entry.EntityType.Should().Be("Operation");
-        entry.EntityId.Should().Be(operationId.Value);
-        entry.Action.Should().Be("Updated");
-    }
-
-    [Fact]
     public void AddAuditModule_RegistersHandlersForAllCorrectionEvents()
     {
         var services = new ServiceCollection();
@@ -97,7 +81,5 @@ public sealed class CorrectionAuditHandlersTests
             && d.ImplementationType == typeof(CorrectionRecalculatedAuditHandler));
         services.Should().Contain(d => d.ServiceType == typeof(INotificationHandler<DomainEventNotification<CorrectionRemoved>>)
             && d.ImplementationType == typeof(CorrectionRemovedAuditHandler));
-        services.Should().Contain(d => d.ServiceType == typeof(INotificationHandler<DomainEventNotification<CorrectionCurrencyChanged>>)
-            && d.ImplementationType == typeof(CorrectionCurrencyChangedAuditHandler));
     }
 }

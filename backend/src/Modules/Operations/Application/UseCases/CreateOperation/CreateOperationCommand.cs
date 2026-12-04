@@ -6,8 +6,11 @@ using MediatR;
 
 namespace LupexWallet.Operations.Application;
 
-/// <summary>UC-11/UC-12/UC-24 (docs/api/openapi.yaml: POST /operations).</summary>
-/// <param name="CurrencyId">Operation currency; null — the currency of the wallet's single account (ADR-0012).</param>
+/// <summary>
+/// UC-11/UC-12/UC-24 (docs/api/openapi.yaml: POST /operations): an income, an expense or a delta adjustment — the kind
+/// is the behavior of the operation type (ADR-0014 §2). A transfer is created by <see cref="CreateTransferCommand"/>.
+/// </summary>
+/// <param name="CurrencyId">Operation currency (required, ADR-0014 §7): the transaction lands on the account of this currency.</param>
 /// <param name="Parts">Explicit spill parts (expense only, М7); null — computed by the server; empty — no spill.</param>
 public sealed record CreateOperationCommand(
     Guid WalletId,
@@ -15,7 +18,7 @@ public sealed record CreateOperationCommand(
     decimal Amount,
     DateOnly OperationDate,
     AdjustmentMode? AdjustmentMode,
-    Guid? CurrencyId = null,
+    Guid CurrencyId,
     IReadOnlyList<OperationPartInput>? Parts = null) : IRequest<OperationDto>, ICommand<OperationDto>;
 
 public sealed class CreateOperationCommandHandler(
@@ -33,43 +36,34 @@ public sealed class CreateOperationCommandHandler(
         await unitOfWork.AcquireWalletLocksAsync([walletId], cancellationToken);
 
         var operationTypeId = new OperationTypeId(request.OperationTypeId);
-        var operationType = await operationTypeLookup.GetAsync(operationTypeId, cancellationToken)
-            ?? throw new OperationTypeReferenceNotFoundException(request.OperationTypeId);
-
-        if (!operationType.IsActive)
-        {
-            throw new OperationTypeReferenceInactiveException(request.OperationTypeId);
-        }
-
-        var effectKind = BehaviorKindMapping.Parse(operationType.BehaviorKindCode);
+        var kind = await RegularOperationTypes.ResolveKindAsync(operationTypeLookup, operationTypeId, cancellationToken);
 
         var walletAccounts = await accountResolver.GetWalletAccountsAsync(walletId, cancellationToken);
-        var currencyId = request.CurrencyId is { } requested
-            ? new CurrencyId(requested)
-            : walletAccounts.Count == 1 ? walletAccounts[0].CurrencyId : throw new CurrencyRequiredException();
+        var currencyId = new CurrencyId(request.CurrencyId);
 
         // Fail on the request shape before an account is created or unarchived.
-        var intendedDelta = OperationEffectCalculator.ComputeIntendedDelta(
-            effectKind, new Money(request.Amount, currencyId), request.AdjustmentMode);
-        OperationSpillRules.EnsurePartsAllowed(effectKind, request.Parts);
+        Operation.ValidateRegularInput(kind, request.Amount, request.AdjustmentMode);
+        OperationSpillRules.EnsurePartsAllowed(kind, request.Parts);
 
         var (account, accounts) = await accountResolver.PrepareAsync(walletId, walletAccounts, currencyId, cancellationToken);
         OperationDateValidator.EnsureInRange(request.OperationDate, account.AccountingStartDate);
 
+        var id = OperationId.New();
         var amount = new Money(request.Amount, currencyId);
-        var parts = effectKind == OperationEffectKind.Expense
-            ? await OperationSpillRules.ResolvePartsAsync(
-                splitPlanner, request.Parts, accounts, account.Id, currencyId, request.Amount, request.OperationDate,
-                excludedEffects: new Dictionary<AccountId, decimal>(), cancellationToken)
-            : [];
+        var operation = kind switch
+        {
+            OperationKind.Income => Operation.CreateIncome(id, walletId, account.Id, operationTypeId, amount, request.OperationDate),
+            OperationKind.DeltaAdjustment => Operation.CreateDeltaAdjustment(
+                id, walletId, account.Id, operationTypeId, amount, request.OperationDate),
+            OperationKind.Expense => Operation.CreateExpense(
+                id, walletId, account.Id, operationTypeId, amount, request.OperationDate,
+                await OperationSpillRules.ResolvePartsAsync(
+                    splitPlanner, request.Parts, accounts, account.Id, currencyId, request.Amount, request.OperationDate,
+                    excludedEffects: new Dictionary<AccountId, decimal>(), cancellationToken)),
+            _ => throw new DirectOperationCreationNotAllowedForBehaviorException(kind.ToString()),
+        };
 
-        var appliedDelta = intendedDelta.Add(new Money(parts.Sum(p => p.CoveredAmount), currencyId));
-
-        var operation = Operation.Create(
-            OperationId.New(), walletId, account.Id, operationTypeId, effectKind, amount,
-            request.OperationDate, request.AdjustmentMode, appliedDelta, parts);
-
-        // One net delta per account: the operation itself plus the change of the account's balance corrections.
+        // One net delta per account: the postings plus the change of the account's balance corrections.
         await new AccountBalanceChanges().Add(operation, 1)
             .ApplyAsync(walletBalanceGateway, correctionsReconciler, [operation], cancellationToken);
 

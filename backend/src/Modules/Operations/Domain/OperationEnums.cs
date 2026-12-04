@@ -1,22 +1,9 @@
 namespace LupexWallet.Operations.Domain;
 
 /// <summary>
-/// Local mirror of ReferenceData.OperationBehaviorKind.Codes for validation inside
-/// Operations.Domain — Domain itself does not depend on ReferenceData; Operations.Application
-/// maps the behavior code (a string from IOperationTypeLookup) to this value before calling
-/// the Operation.Create/Update factory (ADR-0001).
-/// </summary>
-public enum OperationEffectKind
-{
-    Income,
-    Expense,
-    Transfer,
-    Adjustment,
-}
-
-/// <summary>
 /// Manual adjustment input mode. Only a change by an amount: stating the new balance for a date
-/// is a separate action that creates a balance correction (ADR-0003, §6).
+/// is a separate action that creates a stated-balance correction (ADR-0003, §6). Since ADR-0014 the mode is not stored:
+/// it is the input of a transaction of kind DeltaAdjustment and is reported back as Delta for that kind.
 /// </summary>
 public enum AdjustmentMode
 {

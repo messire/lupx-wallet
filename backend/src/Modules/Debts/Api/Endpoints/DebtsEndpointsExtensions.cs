@@ -173,7 +173,7 @@ public static class DebtsEndpointsExtensions
     private static CreditorResponse ToResponse(CreditorDto dto) => new(dto.Id, dto.Name, dto.IsActive);
 
     private static PaymentResponse ToResponse(PaymentDto dto, Guid currencyId) => new(
-        dto.Id, dto.OperationId, dto.WalletId, Money(dto.Amount, currencyId), dto.PaymentDate,
+        dto.OperationId, dto.WalletId, Money(dto.Amount, currencyId), dto.PaymentDate,
         dto.IsCounted, dto.IsOperationDeleted, dto.CreatedAt);
 
     private static LoanScheduleItemResponse ToResponse(LoanScheduleItemDto dto, Guid currencyId) => new(

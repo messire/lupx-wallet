@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net.Http.Json;
+using System.Text.Json;
 using LupexWallet.IntegrationTests.Infrastructure;
 
 namespace LupexWallet.IntegrationTests.Funds;
@@ -80,14 +81,26 @@ public static class FundsTestHelpers
             SpendingDate = date ?? Today,
         });
 
+    /// <summary>
+    /// Reserves on the only account of the wallet: the request needs the account (issue #46, Р3 — the deprecated
+    /// walletId form is removed), so the helper reads it from GET /wallets/{id}.
+    /// </summary>
     public static async Task ReserveFundAsync(this HttpClient client, Guid fundId, Guid walletId, decimal amount)
     {
+        var accountId = await client.SingleAccountIdAsync(walletId);
         var response = await client.PostAsJsonAsync(
-            $"/api/v1/funds/{fundId}/reserve", new { WalletId = walletId, Amount = amount.ToString(CultureInfo.InvariantCulture) });
+            $"/api/v1/funds/{fundId}/reserve", new { AccountId = accountId, Amount = amount.ToString(CultureInfo.InvariantCulture) });
         if (!response.IsSuccessStatusCode)
         {
             throw new HttpRequestException($"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
         }
+    }
+
+    /// <summary>The id of the wallet's only account (GET /wallets/{id}, field accounts).</summary>
+    public static async Task<Guid> SingleAccountIdAsync(this HttpClient client, Guid walletId)
+    {
+        using var wallet = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/wallets/{walletId}"));
+        return wallet.RootElement.GetProperty("accounts").EnumerateArray().Single().GetProperty("id").GetGuid();
     }
 
     public static async Task<FundResponse> GetFundAsync(this HttpClient client, Guid fundId) =>

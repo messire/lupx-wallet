@@ -34,7 +34,7 @@ public sealed class RecordLoanPaymentCommandHandlerTests
     {
         _loans.GetForUpdateAsync(_loan.Id, Arg.Any<CancellationToken>()).Returns(_loan);
         _types.GetAsync(_expenseType, Arg.Any<CancellationToken>())
-            .Returns(new OperationTypeLookupResult(_expenseType, "Кредит", new OperationBehaviorKindId(Guid.NewGuid()), "Expense", true));
+            .Returns(new OperationTypeLookupResult(_expenseType, "Кредит", OperationKind.Expense, true));
         _facts.GetByIdsAsync(Arg.Any<IReadOnlyCollection<OperationId>>(), Arg.Any<CancellationToken>()).Returns([]);
     }
 
@@ -60,8 +60,8 @@ public sealed class RecordLoanPaymentCommandHandlerTests
         var eurAccount = AccountId.New();
         IReadOnlyList<OperationPartInput> parts = [new OperationPartInput(usdAccount, 110m, 100m)];
         var operationId = OperationId.New();
-        _recorder.RecordAsync(Arg.Any<OperationRecordRequest>(), Arg.Any<CancellationToken>()).Returns(new RecordedOperation(
-            operationId, _walletId, Eur, 100m, Today, eurAccount, [new OperationPartFact(usdAccount, Usd, -110m, 100m, 1.1m, false)]));
+        _recorder.RecordAsync(Arg.Any<OperationRecordRequest>(), Arg.Any<CancellationToken>()).Returns(TransactionFacts.Recorded(
+            operationId, _walletId, eurAccount, Eur, 100m, Today, TransactionFacts.Spill(usdAccount, _walletId, Usd, 110m, 100m)));
 
         await Handler().Handle(
             new RecordLoanPaymentCommand(_loan.Id.Value, _walletId.Value, _expenseType.Value, 100m, Today) { Parts = parts },
@@ -73,6 +73,7 @@ public sealed class RecordLoanPaymentCommandHandlerTests
         recorded.Amount.Should().Be(new Money(100m, Eur));
         recorded.AccountShares.Should().ContainSingle().Which.Should().Be(new LoanPaymentAccountShare(usdAccount, 110m),
             "the EUR account was created empty, the whole payment came from the USD account");
+        _loan.Payments.Should().ContainSingle().Which.OperationId.Should().Be(operationId, "the payment keeps only the operation (issue #46, Р5)");
     }
 
     [Fact]

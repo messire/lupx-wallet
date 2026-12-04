@@ -100,9 +100,9 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundAllocation", b =>
                 {
-                    b.Property<Guid>("Id")
+                    b.Property<Guid>("FundId")
                         .HasColumnType("uuid")
-                        .HasColumnName("id");
+                        .HasColumnName("fund_id");
 
                     b.Property<Guid>("AccountId")
                         .HasColumnType("uuid")
@@ -120,10 +120,6 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("currency_id");
 
-                    b.Property<Guid>("FundId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("fund_id");
-
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -132,7 +128,7 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("wallet_id");
 
-                    b.HasKey("Id")
+                    b.HasKey("FundId", "AccountId")
                         .HasName("pk_fund_allocations");
 
                     b.HasIndex("AccountId")
@@ -140,10 +136,6 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
                     b.HasIndex("WalletId")
                         .HasDatabaseName("ix_fund_allocations_wallet");
-
-                    b.HasIndex("FundId", "AccountId")
-                        .IsUnique()
-                        .HasDatabaseName("ux_fund_allocations_fund_account");
 
                     b.ToTable("fund_allocations", "funds", t =>
                         {
@@ -153,9 +145,13 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundLinkedRelease", b =>
                 {
-                    b.Property<Guid>("Id")
+                    b.Property<Guid>("FundId")
                         .HasColumnType("uuid")
-                        .HasColumnName("id");
+                        .HasColumnName("fund_id");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
 
                     b.Property<Guid>("AccountId")
                         .HasColumnType("uuid")
@@ -168,14 +164,6 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
-
-                    b.Property<Guid>("FundId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("fund_id");
-
-                    b.Property<Guid>("OperationId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("operation_id");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -185,15 +173,11 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("wallet_id");
 
-                    b.HasKey("Id")
+                    b.HasKey("FundId", "OperationId", "AccountId")
                         .HasName("pk_fund_linked_releases");
 
                     b.HasIndex("OperationId")
                         .HasDatabaseName("ix_fund_linked_releases_operation");
-
-                    b.HasIndex("FundId", "OperationId", "AccountId")
-                        .IsUnique()
-                        .HasDatabaseName("ux_fund_linked_releases_fund_operation_account");
 
                     b.ToTable("fund_linked_releases", "funds", t =>
                         {
@@ -203,25 +187,13 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundSpending", b =>
                 {
-                    b.Property<Guid>("Id")
+                    b.Property<Guid>("OperationId")
                         .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("AccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("account_id");
-
-                    b.Property<decimal>("Amount")
-                        .HasColumnType("numeric")
-                        .HasColumnName("amount");
+                        .HasColumnName("operation_id");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
-
-                    b.Property<Guid>("CurrencyId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("currency_id");
 
                     b.Property<Guid>("FundId")
                         .HasColumnType("uuid")
@@ -231,32 +203,18 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("manual_rate");
 
-                    b.Property<Guid>("OperationId")
+                    b.Property<Guid?>("ManualRateCurrencyId")
                         .HasColumnType("uuid")
-                        .HasColumnName("operation_id");
+                        .HasColumnName("manual_rate_currency_id");
 
-                    b.Property<DateOnly>("SpendingDate")
-                        .HasColumnType("date")
-                        .HasColumnName("spending_date");
-
-                    b.Property<Guid>("WalletId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("wallet_id");
-
-                    b.HasKey("Id")
+                    b.HasKey("OperationId")
                         .HasName("pk_fund_spendings");
 
                     b.HasIndex("FundId")
                         .HasDatabaseName("ix_fund_spendings_fund");
 
-                    b.HasIndex("OperationId")
-                        .IsUnique()
-                        .HasDatabaseName("ux_fund_spendings_operation");
-
                     b.ToTable("fund_spendings", "funds", t =>
                         {
-                            t.HasCheckConstraint("ck_fund_spendings_amount_positive", "amount > 0");
-
                             t.HasCheckConstraint("ck_fund_spendings_manual_rate_positive", "manual_rate IS NULL OR manual_rate > 0");
                         });
                 });

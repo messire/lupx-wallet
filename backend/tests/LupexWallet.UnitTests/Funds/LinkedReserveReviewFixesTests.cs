@@ -10,6 +10,7 @@ using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using MediatR;
 using NSubstitute;
+using LupexWallet.UnitTests.Debts;
 using Xunit;
 
 namespace LupexWallet.UnitTests.Funds;
@@ -115,27 +116,29 @@ public sealed class LinkedReserveReviewFixesTests
         && command.Shares[0].PaymentAmount == paymentAmount;
 
     private static DomainEventNotification<OperationRestored> Restored() =>
-        new(new OperationRestored(Payment, WalletA, new DateOnly(2026, 1, 1)));
+        new(new OperationRestored(Payment, OperationKind.Expense, new DateOnly(2026, 1, 1), [WalletA.Account()], [WalletA]));
 
     private static OperationFact Expense(OperationId id, decimal amount) =>
-        new(id, WalletA, OperationTypeId.New(), Usd, amount, -amount, new DateOnly(2026, 1, 1), false, false, IsDeleted: false,
-            AccountId.OfMigratedWallet(WalletA));
+        TransactionFacts.Expense(id, WalletA, WalletA.Account(), Usd, amount);
 
-    /// <summary>Fund with target 100: the restored spending of 50 (Payment) and another counted spending of <paramref name="other"/>.</summary>
-    private static (Fund Fund, OperationFact OtherFact) FundWithSpendings(decimal other)
+    /// <summary>
+    /// Fund with target 100: the restored spending of 50 (Payment) and another counted spending of <paramref name="other"/>.
+    /// The facts hold both transactions (the restored one is always found — no copies to fall back to, issue #46 Р5).
+    /// </summary>
+    private static (Fund Fund, OperationFact[] Facts) FundWithSpendings(decimal other)
     {
         var fund = Fund.Create(FundId.New(), "Долг", 100m, Usd, "Иван", null, null);
         var otherId = OperationId.New();
         fund.RecordSpending(Payment, WalletA, new Money(50m, Usd), new DateOnly(2026, 1, 1), 0m);
         fund.RecordSpending(otherId, WalletA, new Money(other, Usd), new DateOnly(2026, 1, 1), 0m);
-        return (fund, Expense(otherId, other));
+        return (fund, [Expense(Payment, 50m), Expense(otherId, other)]);
     }
 
     [Fact]
     public async Task OperationRestored_SpendingOfFund_ReleasesOnlyWhatTheTargetStillNeeded()
     {
-        var (fund, otherFact) = FundWithSpendings(other: 70m);
-        var (handler, sender) = RestoredHandler(null, fund, otherFact);
+        var (fund, facts) = FundWithSpendings(other: 70m);
+        var (handler, sender) = RestoredHandler(null, fund, facts);
 
         await handler.Handle(Restored(), CancellationToken.None);
 
@@ -148,8 +151,8 @@ public sealed class LinkedReserveReviewFixesTests
     [Fact]
     public async Task OperationRestored_SpendingOfFundAlreadyCoveredByOthers_ReleasesNothing()
     {
-        var (fund, otherFact) = FundWithSpendings(other: 100m);
-        var (handler, sender) = RestoredHandler(null, fund, otherFact);
+        var (fund, facts) = FundWithSpendings(other: 100m);
+        var (handler, sender) = RestoredHandler(null, fund, facts);
 
         await handler.Handle(Restored(), CancellationToken.None);
 
@@ -159,9 +162,9 @@ public sealed class LinkedReserveReviewFixesTests
     [Fact]
     public async Task OperationRestored_SpendingOfClosedFund_ReleasesNothing()
     {
-        var (fund, otherFact) = FundWithSpendings(other: 10m);
+        var (fund, facts) = FundWithSpendings(other: 10m);
         fund.Close();
-        var (handler, sender) = RestoredHandler(null, fund, otherFact);
+        var (handler, sender) = RestoredHandler(null, fund, facts);
 
         await handler.Handle(Restored(), CancellationToken.None);
 
@@ -172,7 +175,7 @@ public sealed class LinkedReserveReviewFixesTests
     public async Task OperationRestored_LoanAlreadyRepaidByAnotherPayment_ReleasesNothing()
     {
         var (handler, sender) = RestoredHandler(
-            new LinkedObligationPayment(Guid.NewGuid(), WalletA, 100m, IsObligationCancelled: false, RemainingWithoutPayment: 0m));
+            new LinkedObligationPayment(Guid.NewGuid(), 100m, IsObligationCancelled: false, RemainingWithoutPayment: 0m));
 
         await handler.Handle(Restored(), CancellationToken.None);
 
@@ -184,7 +187,7 @@ public sealed class LinkedReserveReviewFixesTests
     {
         var loanId = Guid.NewGuid();
         var (handler, sender) = RestoredHandler(
-            new LinkedObligationPayment(loanId, WalletA, 100m, IsObligationCancelled: false, RemainingWithoutPayment: 30m),
+            new LinkedObligationPayment(loanId, 100m, IsObligationCancelled: false, RemainingWithoutPayment: 30m),
             spendingFund: null,
             Expense(Payment, 100m));
 
@@ -200,7 +203,7 @@ public sealed class LinkedReserveReviewFixesTests
     public async Task OperationRestored_CancelledLoan_ReleasesNothing()
     {
         var (handler, sender) = RestoredHandler(
-            new LinkedObligationPayment(Guid.NewGuid(), WalletA, 100m, IsObligationCancelled: true, RemainingWithoutPayment: 100m));
+            new LinkedObligationPayment(Guid.NewGuid(), 100m, IsObligationCancelled: true, RemainingWithoutPayment: 100m));
 
         await handler.Handle(Restored(), CancellationToken.None);
 
@@ -212,7 +215,7 @@ public sealed class LinkedReserveReviewFixesTests
     {
         var loanId = Guid.NewGuid();
         var (handler, sender) = RestoredHandler(
-            new LinkedObligationPayment(loanId, WalletA, 100m, IsObligationCancelled: false, RemainingWithoutPayment: 400m),
+            new LinkedObligationPayment(loanId, 100m, IsObligationCancelled: false, RemainingWithoutPayment: 400m),
             spendingFund: null,
             Expense(Payment, 100m));
 

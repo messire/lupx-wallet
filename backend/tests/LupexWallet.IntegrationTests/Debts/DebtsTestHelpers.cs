@@ -7,8 +7,9 @@ public sealed record CreditorResponse(Guid Id, string Name, bool IsActive);
 public sealed record CreditorPage(List<CreditorResponse> Data, PageMeta Pagination);
 public sealed record PageMeta(string? NextCursor, bool HasMore);
 
+/// <summary>Payment of openapi.yaml: keyed by operationId, no id of its own (issue #46).</summary>
 public sealed record PaymentResponse(
-    Guid Id, Guid OperationId, Guid WalletId, MoneyResponse Amount, DateOnly PaymentDate, bool IsCounted, bool IsOperationDeleted);
+    Guid OperationId, Guid WalletId, MoneyResponse Amount, DateOnly PaymentDate, bool IsCounted, bool IsOperationDeleted);
 
 public sealed record LoanScheduleItemResponse(DateOnly DueDate, MoneyResponse Amount, MoneyResponse PaidAmount, MoneyResponse OutstandingAmount, string Status);
 

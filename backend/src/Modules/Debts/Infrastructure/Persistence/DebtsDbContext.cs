@@ -14,7 +14,6 @@ public sealed class DebtsDbContext(DbContextOptions<DebtsDbContext> options) : D
         modelBuilder.HasDefaultSchema("debts");
         modelBuilder.ApplyConfiguration(new CreditorConfiguration());
         modelBuilder.ApplyConfiguration(new LoanConfiguration());
-        modelBuilder.ApplyConfiguration(new LoanScheduleItemConfiguration());
         modelBuilder.ApplyConfiguration(new LoanPaymentConfiguration());
     }
 }

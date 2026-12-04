@@ -47,6 +47,10 @@ public sealed class FundsOperationDeletedHandler(ISender sender)
 /// restore (its target/amount minus the other counted spendings/payments) — the parts are scaled down proportionally
 /// when the operation is worth more than that — and nothing is released for a closed fund, a cancelled loan or a target
 /// already covered: a restore never takes a reserve there is nothing left to pay on.
+/// Issue #46 (Р6; ADR-0010 §3 "an edited amount is picked up as is"): what the operation is worth is its current amount
+/// from the transaction facts for a loan payment too — the same rule as for a fund spending (before, the loan used the
+/// amount recorded at linking). The wallet of the release is the wallet of the transaction's Main posting
+/// (<c>WalletIds[0]</c>).
 /// </summary>
 public sealed class FundsOperationRestoredHandler(
     ISender sender, IFundRepository funds, PaymentFactsReader factsReader, IDebtObligationsLookup obligations, FundViewBuilder viewBuilder)
@@ -70,12 +74,15 @@ public sealed class FundsOperationRestoredHandler(
             var remainingWithout = fund.Remaining(spentWithout);
 
             // The release follows the operation as it is now (it may have been edited after linking), the same value
-            // that `spent` counts; the values recorded at linking only if the operation's facts are unavailable.
+            // that `spent` counts. The restored operation is always found (no copies to fall back to, issue #46 Р5).
             var value = await viewBuilder.ValueSpendingAsync(fund, spending, facts, cancellationToken);
-            var shares = facts.Find(e.OperationId) is null
-                ? [new AccountShare(spending.AccountId, spending.Amount)]
-                : facts.AccountShares(e.OperationId);
-            await ReleaseAsync(fund.Id.Value, null, e, shares, value.ConvertedAmount, remainingWithout, cancellationToken);
+            if (value is null)
+            {
+                return;
+            }
+
+            await ReleaseAsync(
+                fund.Id.Value, null, e, facts.AccountShares(e.OperationId), value.ConvertedAmount, remainingWithout, cancellationToken);
             return;
         }
 
@@ -117,7 +124,7 @@ public sealed class FundsOperationRestoredHandler(
         }
 
         await sender.Send(
-            new ReleaseLinkedReserveCommand(fundId, loanId, e.WalletId.Value, e.OperationId.Value, releaseShares),
+            new ReleaseLinkedReserveCommand(fundId, loanId, e.WalletIds[0].Value, e.OperationId.Value, releaseShares),
             cancellationToken);
     }
 }

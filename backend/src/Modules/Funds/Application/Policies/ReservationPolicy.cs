@@ -38,38 +38,13 @@ public sealed class ReservationPolicy(IFundRepository repository)
 }
 
 /// <summary>
-/// Resolves the account of a reserve or release request (ADR-0013 §10): the account itself, or — the deprecated form —
-/// the only account of the wallet (400 account-required for a wallet with several accounts).
+/// Resolves the account of a reserve or release request (issue #46, Р3: the account is required — the deprecated
+/// "the only account of the wallet" form of ADR-0013 §10 is removed).
 /// </summary>
 public sealed class FundAccountResolver(IWalletBalanceGateway walletBalanceGateway)
 {
-    public async Task<AccountBalanceInfo> ResolveAsync(Guid? accountId, Guid? walletId, CancellationToken cancellationToken)
-    {
-        if (accountId is { } id)
-        {
-            var account = await walletBalanceGateway.GetAccountAsync(new AccountId(id), cancellationToken)
-                ?? throw new FundAccountNotFoundException();
-            if (walletId is { } expectedWallet && account.WalletId.Value != expectedWallet)
-            {
-                throw new FundAccountWalletMismatchException();
-            }
-
-            return account;
-        }
-
-        if (walletId is not { } wallet)
-        {
-            throw new FundAccountRequiredException();
-        }
-
-        var accounts = await walletBalanceGateway.GetAccountsAsync(new WalletId(wallet), cancellationToken);
-        return accounts.Count switch
-        {
-            0 => throw new FundWalletNotFoundException(),
-            1 => accounts[0],
-            _ => throw new FundAccountRequiredException(),
-        };
-    }
+    public async Task<AccountBalanceInfo> ResolveAsync(AccountId accountId, CancellationToken cancellationToken) =>
+        await walletBalanceGateway.GetAccountAsync(accountId, cancellationToken) ?? throw new FundAccountNotFoundException();
 
     /// <summary>
     /// The account read again after the wallet lock was taken (its balance may have changed meanwhile). The gateway reads

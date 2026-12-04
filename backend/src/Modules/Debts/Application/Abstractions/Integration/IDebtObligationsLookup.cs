@@ -30,14 +30,18 @@ public interface IDebtObligationsLookup
 
 public sealed record ObligationReference(Guid Id, CurrencyId CurrencyId, bool IsCancelled);
 
-/// <param name="Amount">Amount recorded when the payment was linked, in the loan currency.</param>
+/// <param name="Amount">
+/// What the payment's operation is worth now, in the loan currency: its current amount from the transaction facts
+/// (issue #46, Р6 — the same rule as for a fund spending; the payment keeps no copy of the amount). Null when the
+/// operation is now in another currency or its transaction is unknown (then the worth is not known).
+/// </param>
 /// <param name="IsObligationCancelled">The loan is cancelled.</param>
 /// <param name="RemainingWithoutPayment">
 /// What the obligation still needs when this payment does not count: the obligation amount minus the other counted
 /// payments, never below zero (review v0.4.0, R3 — a restored payment releases a reserve only up to it).
 /// </param>
 public sealed record LinkedObligationPayment(
-    Guid ObligationId, WalletId WalletId, decimal Amount, bool IsObligationCancelled, decimal RemainingWithoutPayment);
+    Guid ObligationId, decimal? Amount, bool IsObligationCancelled, decimal RemainingWithoutPayment);
 
 public sealed record OpenObligation(
     Guid Id, string Name, Guid CreditorId, string CreditorName, CurrencyId CurrencyId, decimal RemainingAmount);

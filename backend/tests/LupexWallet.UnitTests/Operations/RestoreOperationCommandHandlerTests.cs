@@ -10,8 +10,8 @@ namespace LupexWallet.UnitTests.Operations;
 
 /// <summary>
 /// RestoreOperationCommandHandler (ADR-0002, §3, §6) — revokes soft deletion and re-applies
-/// the stored AppliedDelta with its own sign; restoration is always possible (date, operation type
-/// activity and wallet archival are not re-checked), and a transfer leg is restored only as a whole.
+/// the stored postings with their own signs; restoration is always possible (date, operation type
+/// activity and wallet archival are not re-checked), and a transfer is restored as a whole (one transaction, ADR-0014 §3).
 /// </summary>
 public sealed class RestoreOperationCommandHandlerTests
 {
@@ -25,9 +25,9 @@ public sealed class RestoreOperationCommandHandlerTests
 
     private RestoreOperationCommandHandler CreateHandler() => new(_operationRepository, _unitOfWork, _walletBalanceGateway, _correctionsReconciler);
 
-    private static Operation DeletedOperation(OperationEffectKind kind, decimal amount, decimal appliedDelta, DateOnly? date = null)
+    private static Operation DeletedOperation(OperationKind kind, decimal amount, DateOnly? date = null)
     {
-        var operation = AccountTestSupport.CreateOperation(WalletId.New(), kind, Money(amount), date ?? DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-5), Money(appliedDelta));
+        var operation = AccountTestSupport.CreateOperation(WalletId.New(), kind, Money(amount), date ?? DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-5));
         operation.SoftDelete();
         return operation;
     }
@@ -41,7 +41,7 @@ public sealed class RestoreOperationCommandHandlerTests
     [Fact]
     public async Task Handle_UnknownOperation_ThrowsKeyNotFoundException()
     {
-        _operationRepository.GetByIdAsync(Arg.Any<OperationId>(), Arg.Any<CancellationToken>()).Returns((Operation?)null);
+        _operationRepository.FindWalletIdsAsync(Arg.Any<OperationId>(), Arg.Any<CancellationToken>()).Returns((IReadOnlyList<WalletId>?)null);
 
         var act = () => CreateHandler().Handle(new RestoreOperationCommand(Guid.NewGuid()), CancellationToken.None);
 
@@ -51,7 +51,7 @@ public sealed class RestoreOperationCommandHandlerTests
     [Fact]
     public async Task Handle_DeletedIncome_ReappliesPositiveDeltaSavesAndReturnsActiveDto()
     {
-        var operation = DeletedOperation(OperationEffectKind.Income, 70m, 70m);
+        var operation = DeletedOperation(OperationKind.Income, 70m);
         _operationRepository.Found(operation);
 
         var result = await CreateHandler().Handle(new RestoreOperationCommand(operation.Id.Value), CancellationToken.None);
@@ -67,7 +67,7 @@ public sealed class RestoreOperationCommandHandlerTests
     [Fact]
     public async Task Handle_DeletedExpense_ReappliesNegativeDelta()
     {
-        var operation = DeletedOperation(OperationEffectKind.Expense, 40m, -40m);
+        var operation = DeletedOperation(OperationKind.Expense, 40m);
         _operationRepository.Found(operation);
 
         await CreateHandler().Handle(new RestoreOperationCommand(operation.Id.Value), CancellationToken.None);
@@ -78,7 +78,7 @@ public sealed class RestoreOperationCommandHandlerTests
     [Fact]
     public async Task Handle_DoesNotLookUpWallet_SoDateAndArchivalAreNotRechecked()
     {
-        var operation = DeletedOperation(OperationEffectKind.Income, 70m, 70m, new DateOnly(2000, 1, 1));
+        var operation = DeletedOperation(OperationKind.Income, 70m, new DateOnly(2000, 1, 1));
         _operationRepository.Found(operation);
 
         await CreateHandler().Handle(new RestoreOperationCommand(operation.Id.Value), CancellationToken.None);
@@ -94,16 +94,15 @@ public sealed class RestoreOperationCommandHandlerTests
         var usd = new CurrencyId(Guid.NewGuid());
         var usdAccount = AccountId.New();
         var walletId = WalletId.New();
-        var operation = Operation.Create(
-            OperationId.New(), walletId, AccountTestSupport.AccountOf(walletId), OperationTypeId.New(), OperationEffectKind.Expense,
-            Money(150m), DateOnly.FromDateTime(DateTime.UtcNow), null, Money(-100m),
-            [new SpillPartSpec(usdAccount, usd, 55m, 50m, 1.1m, false)]);
+        var operation = Operation.CreateExpense(
+            OperationId.New(), walletId, AccountTestSupport.AccountOf(walletId), OperationTypeId.New(), Money(150m),
+            DateOnly.FromDateTime(DateTime.UtcNow), [new SpillPartSpec(usdAccount, usd, 55m, 50m, 1.1m, false)]);
         operation.SoftDelete();
         _operationRepository.Found(operation);
 
         var dto = await CreateHandler().Handle(new RestoreOperationCommand(operation.Id.Value), CancellationToken.None);
 
-        dto.SpillParts.Should().ContainSingle().Which.Amount.Should().Be(-55m, "the parts are kept as they were, not recomputed");
+        dto.Postings.Where(p => p.Role == PostingRole.Spill).Should().ContainSingle().Which.Amount.Should().Be(-55m, "the parts are kept as they were, not recomputed");
         await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(operation.AccountId, Money(-100m), Arg.Any<CancellationToken>());
         await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(usdAccount, new Money(-55m, usd), Arg.Any<CancellationToken>());
     }
@@ -111,7 +110,7 @@ public sealed class RestoreOperationCommandHandlerTests
     [Fact]
     public async Task Handle_NotDeletedOperation_ThrowsOperationNotDeletedExceptionAndDoesNotTouchBalance()
     {
-        var operation = AccountTestSupport.CreateOperation(WalletId.New(), OperationEffectKind.Income, Money(10m), DateOnly.FromDateTime(DateTime.UtcNow), Money(10m));
+        var operation = AccountTestSupport.CreateOperation(WalletId.New(), OperationKind.Income, Money(10m), DateOnly.FromDateTime(DateTime.UtcNow));
         _operationRepository.Found(operation);
 
         var act = () => CreateHandler().Handle(new RestoreOperationCommand(operation.Id.Value), CancellationToken.None);
@@ -122,16 +121,34 @@ public sealed class RestoreOperationCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_TransferLeg_ThrowsOperationPartOfTransferExceptionAndDoesNotTouchBalance()
+    public async Task Handle_DeletedTransfer_RestoresItAsAWholeAndReappliesBothPostings()
     {
-        var (transfer, source, target) = AccountTestSupport.CreateTransfer(WalletId.New(), WalletId.New(), Money(10m), DateOnly.FromDateTime(DateTime.UtcNow));
-        transfer.SoftDelete(source, target);
-        _operationRepository.Found(source);
+        var sourceWallet = WalletId.New();
+        var targetWallet = WalletId.New();
+        var transfer = AccountTestSupport.CreateTransfer(sourceWallet, targetWallet, Money(10m), DateOnly.FromDateTime(DateTime.UtcNow));
+        transfer.SoftDelete();
+        _operationRepository.Found(transfer);
 
-        var act = () => CreateHandler().Handle(new RestoreOperationCommand(source.Id.Value), CancellationToken.None);
+        var dto = await CreateHandler().Handle(new RestoreOperationCommand(transfer.Id.Value), CancellationToken.None);
 
-        await act.Should().ThrowAsync<OperationPartOfTransferException>();
+        dto.Kind.Should().Be(OperationKind.Transfer);
+        transfer.IsDeleted.Should().BeFalse();
+        await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(
+            AccountTestSupport.AccountOf(sourceWallet), Money(-10m), Arg.Any<CancellationToken>());
+        await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(
+            AccountTestSupport.AccountOf(targetWallet), Money(10m), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_Correction_ThrowsCorrectionNotEditableAndDoesNotTouchBalance()
+    {
+        var walletId = WalletId.New();
+        var correction = AccountTestSupport.CreateCorrection(walletId, Currency, DateOnly.FromDateTime(DateTime.UtcNow), 10m);
+        _operationRepository.Found(correction);
+
+        var act = () => CreateHandler().Handle(new RestoreOperationCommand(correction.Id.Value), CancellationToken.None);
+
+        await act.Should().ThrowAsync<CorrectionNotEditableException>();
         await _walletBalanceGateway.DidNotReceive().ApplyAccountDeltaAsync(Arg.Any<AccountId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
-        source.IsDeleted.Should().BeTrue();
     }
 }

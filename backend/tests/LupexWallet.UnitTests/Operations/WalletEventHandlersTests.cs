@@ -12,13 +12,12 @@ namespace LupexWallet.UnitTests.Operations;
 
 /// <summary>
 /// Operations subscribers to the Wallets events (ADR-0002, §2; ADR-0003, §6): balance corrections
-/// are not wallet history, so they are removed together with the wallet and follow its currency.
-/// Both handlers take the wallet lock before loading anything.
+/// are not wallet history, so they are removed together with the wallet or its account (ADR-0013 §9).
+/// The handlers take the wallet lock before loading anything.
 /// </summary>
 public sealed class WalletEventHandlersTests
 {
     private static readonly CurrencyId OldCurrency = new(Guid.NewGuid());
-    private static readonly CurrencyId NewCurrency = new(Guid.NewGuid());
     private static readonly DateOnly Date = new(2026, 9, 10);
 
     private readonly IOperationRepository _repository = Substitute.For<IOperationRepository>();
@@ -93,50 +92,6 @@ public sealed class WalletEventHandlersTests
             .Handle(Notification(new WalletDeleted(_walletId)), CancellationToken.None);
 
         _repository.DidNotReceive().RemoveCorrection(Arg.Any<Operation>());
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    // ---- WalletCurrencyChanged ----
-
-    [Fact]
-    public async Task WalletCurrencyChanged_RebasesEveryCorrectionToTheNewCurrencyKeepingTheNumbers()
-    {
-        var first = Correction(Date, 350m, 50m);
-        var second = Correction(Date.AddDays(10), 600m, -150m);
-        ArrangeCorrections(first, second);
-
-        await new WalletCurrencyChangedHandler(_repository, _unitOfWork)
-            .Handle(Notification(new WalletCurrencyChanged(_walletId, OldCurrency, NewCurrency)), CancellationToken.None);
-
-        first.StatedBalance.Should().Be(new Money(350m, NewCurrency));
-        first.Amount.Should().Be(new Money(50m, NewCurrency));
-        second.StatedBalance.Should().Be(new Money(600m, NewCurrency));
-        second.Amount.Should().Be(new Money(-150m, NewCurrency));
-        first.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<CorrectionCurrencyChanged>();
-        second.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<CorrectionCurrencyChanged>();
-        _repository.DidNotReceive().RemoveCorrection(Arg.Any<Operation>());
-        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task WalletCurrencyChanged_TakesTheWalletLockBeforeLoading()
-    {
-        ArrangeCorrections(Correction(Date, 350m, 50m));
-
-        await new WalletCurrencyChangedHandler(_repository, _unitOfWork)
-            .Handle(Notification(new WalletCurrencyChanged(_walletId, OldCurrency, NewCurrency)), CancellationToken.None);
-
-        _calls.Should().Equal($"lock:{_walletId.Value}", "load", "save");
-    }
-
-    [Fact]
-    public async Task WalletCurrencyChanged_WalletWithoutCorrections_DoesNotSave()
-    {
-        ArrangeCorrections();
-
-        await new WalletCurrencyChangedHandler(_repository, _unitOfWork)
-            .Handle(Notification(new WalletCurrencyChanged(_walletId, OldCurrency, NewCurrency)), CancellationToken.None);
-
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 

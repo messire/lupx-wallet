@@ -36,7 +36,10 @@ public sealed record BudgetExecutionDto(
 
 /// <summary>
 /// Budget execution (ADR-0010 §5, B8): per limited category the sum of non-deleted expenses of its
-/// operation types dated within the month, across all wallets. Another currency is converted by the
+/// operation types dated within the month, across all wallets. An expense is a transaction of kind
+/// <see cref="OperationKind.Expense"/> (ADR-0014 §4): transfers, delta adjustments and stated-balance corrections
+/// are never expenses, whatever the sign of their postings. The amount counted is the transaction amount in its
+/// own currency (spill postings on other accounts are not added again). Another currency is converted by the
 /// historical rate on the operation date, or the closest earlier one (ADR-0004 §8). Without any such
 /// rate the operation is excluded and listed with a reason — the same rule as the total amount
 /// (ADR-0004 §9). Null when the budget does not exist.
@@ -47,7 +50,6 @@ public sealed class GetBudgetExecutionQueryHandler(
     IBudgetRepository budgetRepository,
     IExpenseCategoryRepository categoryRepository,
     IOperationFactsLookup operationFacts,
-    IOperationTypeLookup operationTypeLookup,
     IExchangeRateLookup exchangeRateLookup,
     ICurrencyLookup currencyLookup) : IRequestHandler<GetBudgetExecutionQuery, BudgetExecutionDto?>
 {
@@ -72,7 +74,6 @@ public sealed class GetBudgetExecutionQueryHandler(
 
         var facts = await operationFacts.ListInRangeAsync(month.FirstDay, month.LastDay, cancellationToken);
 
-        var isExpenseByType = new Dictionary<OperationTypeId, bool>();
         var rates = new Dictionary<(CurrencyId, DateOnly), AppliedRateDto?>();
         var actualByCategory = limitedCategoryIds.ToDictionary(id => id, _ => 0m);
         var unbudgeted = 0m;
@@ -80,19 +81,7 @@ public sealed class GetBudgetExecutionQueryHandler(
 
         foreach (var fact in facts.OrderBy(f => f.OperationDate))
         {
-            if (fact.IsDeleted || fact.IsCorrection || fact.IsTransferLeg || fact.OperationTypeId is not { } typeId)
-            {
-                continue;
-            }
-
-            if (!isExpenseByType.TryGetValue(typeId, out var isExpense))
-            {
-                var type = await operationTypeLookup.GetAsync(typeId, cancellationToken);
-                isExpense = type?.BehaviorKindCode == ExpenseCategoryMembershipPolicy.ExpenseBehaviorCode;
-                isExpenseByType[typeId] = isExpense;
-            }
-
-            if (!isExpense)
+            if (fact.IsDeleted || fact.Kind != OperationKind.Expense || fact.OperationTypeId is not { } typeId)
             {
                 continue;
             }

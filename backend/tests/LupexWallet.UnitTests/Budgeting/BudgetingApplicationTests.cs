@@ -22,27 +22,26 @@ public sealed class GetBudgetExecutionQueryHandlerTests
     private readonly IBudgetRepository _budgets = Substitute.For<IBudgetRepository>();
     private readonly IExpenseCategoryRepository _categories = Substitute.For<IExpenseCategoryRepository>();
     private readonly IOperationFactsLookup _facts = Substitute.For<IOperationFactsLookup>();
-    private readonly IOperationTypeLookup _types = Substitute.For<IOperationTypeLookup>();
     private readonly IExchangeRateLookup _rates = Substitute.For<IExchangeRateLookup>();
     private readonly ICurrencyLookup _currencies = Substitute.For<ICurrencyLookup>();
 
     public GetBudgetExecutionQueryHandlerTests()
     {
-        _types.GetAsync(Food, Arg.Any<CancellationToken>()).Returns(Type(Food, "Expense"));
-        _types.GetAsync(Fuel, Arg.Any<CancellationToken>()).Returns(Type(Fuel, "Expense"));
-        _types.GetAsync(Salary, Arg.Any<CancellationToken>()).Returns(Type(Salary, "Income"));
         _currencies.GetAsync(Eur, Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(Eur, "EUR"));
         _currencies.GetAsync(Usd, Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(Usd, "USD"));
     }
 
-    private static OperationTypeLookupResult Type(OperationTypeId id, string code) =>
-        new(id, code + "-type", OperationBehaviorKindId.New(), code, true);
-
+    /// <summary>An expense (ADR-0014 §4: the kind decides) of <paramref name="amount"/> on one account.</summary>
     private static OperationFact Fact(OperationTypeId? type, CurrencyId currency, decimal amount, DateOnly date) =>
-        new(OperationId.New(), WalletId.New(), type, currency, amount, -amount, date, IsTransferLeg: false, IsCorrection: false, IsDeleted: false,
-            AccountId.New());
+        Fact(OperationKind.Expense, type, currency, amount, date, -amount);
 
-    private GetBudgetExecutionQueryHandler Handler() => new(_budgets, _categories, _facts, _types, _rates, _currencies);
+    private static OperationFact Fact(
+        OperationKind kind, OperationTypeId? type, CurrencyId currency, decimal amount, DateOnly date, decimal mainPosting,
+        params PostingFact[] spills) =>
+        new(OperationId.New(), kind, type, amount, currency, date, isDeleted: false,
+            [new PostingFact(AccountId.New(), WalletId.New(), currency, mainPosting, PostingRole.Main), .. spills]);
+
+    private GetBudgetExecutionQueryHandler Handler() => new(_budgets, _categories, _facts, _rates, _currencies);
 
     private (Budget Budget, ExpenseCategory Eating) Arrange(CurrencyId budgetCurrency, params OperationFact[] facts)
     {
@@ -69,7 +68,7 @@ public sealed class GetBudgetExecutionQueryHandlerTests
             Fact(Food, Eur, 60m, Day1),
             Fact(Food, Eur, 50m, Day1.AddDays(30)),
             Fact(Fuel, Eur, 20m, Day1),
-            Fact(Salary, Eur, 1000m, Day1),
+            Fact(OperationKind.Income, Salary, Eur, 1000m, Day1, 1000m),
             Fact(null, Eur, 5m, Day1));
 
         var result = (await Handler().Handle(new GetBudgetExecutionQuery(budget.Id.Value), CancellationToken.None))!;
@@ -79,6 +78,36 @@ public sealed class GetBudgetExecutionQueryHandlerTests
         result.UnbudgetedActual.Should().Be(20m);
         (result.TotalLimit, result.TotalBudgetedActual, result.TotalRemaining, result.TotalActual).Should().Be((100m, 110m, -10m, 130m));
         result.Month.Should().Be("2026-10");
+        await _rates.DidNotReceiveWithAnyArgs().GetHistoricalRateAsync(default, default, default, default);
+    }
+
+    [Fact]
+    public async Task OnlyKindExpenseCounts_NegativeDeltaAdjustmentTransferAndCorrectionAreNotExpenses()
+    {
+        // Issue #46 / ADR-0014 §4: an expense is never inferred from a negative posting.
+        var (budget, _) = Arrange(Eur,
+            Fact(Food, Eur, 10m, Day1),
+            Fact(OperationKind.DeltaAdjustment, Food, Eur, -40m, Day1, -40m),
+            Fact(OperationKind.Transfer, null, Eur, 50m, Day1, -50m),
+            Fact(OperationKind.StatedBalanceCorrection, null, Eur, -70m, Day1, -70m));
+
+        var result = (await Handler().Handle(new GetBudgetExecutionQuery(budget.Id.Value), CancellationToken.None))!;
+
+        result.Categories.Single().Actual.Should().Be(10m);
+        result.UnbudgetedActual.Should().Be(0m);
+        result.TotalActual.Should().Be(10m);
+    }
+
+    [Fact]
+    public async Task ExpenseWithSpillPostings_CountsTheTransactionAmountOnce()
+    {
+        // 100 EUR: 30 from the EUR account (Main), 70 EUR covered by a USD account (Spill). The budget sees 100 EUR.
+        var spill = new PostingFact(AccountId.New(), WalletId.New(), Usd, -80m, PostingRole.Spill, CoveredAmount: 70m, Rate: 80m / 70m);
+        var (budget, _) = Arrange(Eur, Fact(OperationKind.Expense, Food, Eur, 100m, Day1, -30m, spill));
+
+        var result = (await Handler().Handle(new GetBudgetExecutionQuery(budget.Id.Value), CancellationToken.None))!;
+
+        result.Categories.Single().Actual.Should().Be(100m);
         await _rates.DidNotReceiveWithAnyArgs().GetHistoricalRateAsync(default, default, default, default);
     }
 
@@ -131,10 +160,10 @@ public sealed class ExpenseCategoryMembershipPolicyTests
     private readonly IOperationTypeLookup _types = Substitute.For<IOperationTypeLookup>();
     private readonly IExpenseCategoryRepository _categories = Substitute.For<IExpenseCategoryRepository>();
 
-    private OperationTypeId AddType(string code, string name, bool isActive = true)
+    private OperationTypeId AddType(OperationKind behavior, string name, bool isActive = true)
     {
         var id = OperationTypeId.New();
-        _types.GetAsync(id, Arg.Any<CancellationToken>()).Returns(new OperationTypeLookupResult(id, name, OperationBehaviorKindId.New(), code, isActive));
+        _types.GetAsync(id, Arg.Any<CancellationToken>()).Returns(new OperationTypeLookupResult(id, name, behavior, isActive));
         return id;
     }
 
@@ -147,8 +176,8 @@ public sealed class ExpenseCategoryMembershipPolicyTests
     [Fact]
     public async Task Rejects_UnknownType_NonExpenseType_TypeOfAnotherCategory()
     {
-        var food = AddType("Expense", "Еда");
-        var salary = AddType("Income", "Зарплата");
+        var food = AddType(OperationKind.Expense, "Еда");
+        var salary = AddType(OperationKind.Income, "Зарплата");
         var other = ExpenseCategory.Create(ExpenseCategoryId.New(), "Питание", [food]);
         var policy = Policy(other);
 
@@ -163,9 +192,9 @@ public sealed class ExpenseCategoryMembershipPolicyTests
     [Fact]
     public async Task OwnMembers_AreNotAConflict_AndAKeptInactiveTypeIsAllowedButNotANewOne()
     {
-        var food = AddType("Expense", "Еда");
-        var oldType = AddType("Expense", "Старое", isActive: false);
-        var newInactive = AddType("Expense", "Новое неактивное", isActive: false);
+        var food = AddType(OperationKind.Expense, "Еда");
+        var oldType = AddType(OperationKind.Expense, "Старое", isActive: false);
+        var newInactive = AddType(OperationKind.Expense, "Новое неактивное", isActive: false);
         var self = ExpenseCategory.Create(ExpenseCategoryId.New(), "Питание", [food, oldType]);
         var policy = Policy(self);
 

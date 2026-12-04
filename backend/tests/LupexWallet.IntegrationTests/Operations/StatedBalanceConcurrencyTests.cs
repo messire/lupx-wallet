@@ -59,10 +59,16 @@ public sealed class StatedBalanceConcurrencyTests(ApiTestFixture fixture) : Inte
     }
 
     private Task<HttpResponseMessage> Put(Guid walletId, DateOnly date, decimal amount) =>
-        Client.PutAsJsonAsync($"/api/v1/wallets/{walletId}/stated-balances/{date:yyyy-MM-dd}", new { Amount = amount });
+        Client.PutAsJsonAsync($"/api/v1/wallets/{walletId}/accounts/{walletId}/stated-balances/{date:yyyy-MM-dd}", new { Amount = amount });
 
-    private Task<HttpResponseMessage> PostOperation(Guid walletId, Guid typeId, decimal amount, DateOnly date) =>
-        Client.PostAsJsonAsync("/api/v1/operations", new { WalletId = walletId, OperationTypeId = typeId, Amount = amount, OperationDate = date });
+    private async Task<HttpResponseMessage> PostOperation(Guid walletId, Guid typeId, decimal amount, DateOnly date)
+    {
+        var currencyId = await Client.GetWalletCurrencyIdAsync(walletId);
+        return await Client.PostAsJsonAsync("/api/v1/operations", new
+        {
+            WalletId = walletId, OperationTypeId = typeId, Amount = amount, OperationDate = date, CurrencyId = currencyId,
+        });
+    }
 
     private Task<HttpResponseMessage> Patch(Guid operationId, Guid walletId, Guid typeId, decimal amount, DateOnly date) =>
         Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
@@ -71,7 +77,7 @@ public sealed class StatedBalanceConcurrencyTests(ApiTestFixture fixture) : Inte
         });
 
     private Task<HttpResponseMessage> PostTransfer(Guid source, Guid target, decimal amount, DateOnly date) =>
-        Client.PostAsJsonAsync("/api/v1/transfers", new { SourceWalletId = source, TargetWalletId = target, Amount = amount, TransferDate = date });
+        Client.PostAsJsonAsync("/api/v1/transfers", new { SourceAccountId = source, TargetWalletId = target, Amount = amount, TransferDate = date });
 
     private async Task<(WalletResponse A, WalletResponse B)> CreateTwoWalletsWithTransferTypeAsync()
     {
@@ -79,7 +85,6 @@ public sealed class StatedBalanceConcurrencyTests(ApiTestFixture fixture) : Inte
         var walletType = await Client.CreateWalletTypeAsync();
         var a = await Client.CreateWalletAsync(1000m, Today.AddDays(-30), "A", walletType.Id, currency.Id);
         var b = await Client.CreateWalletAsync(1000m, Today.AddDays(-30), "B", walletType.Id, currency.Id);
-        await Client.CreateOperationTypeIdAsync("Transfer");
         return (a, b);
     }
 
@@ -196,8 +201,9 @@ public sealed class StatedBalanceConcurrencyTests(ApiTestFixture fixture) : Inte
             _ => (() => Client.PostAsync($"/api/v1/transfers/{transferId}/restore", null), HttpStatusCode.OK),
         };
 
-        // Holding either wallet is enough: the command needs both.
-        var responses = await RunQueuedBehindWalletLockAsync(target.Id, mayHaveReadAlready: command != "create", send);
+        // Holding either wallet is enough: the command needs both. Every transfer command reads first without writing: the
+        // source account to learn its wallet (create, ADR-0014 §7: the source is an account) or the transaction's wallets.
+        var responses = await RunQueuedBehindWalletLockAsync(target.Id, mayHaveReadAlready: true, send);
 
         responses.Single().StatusCode.Should().Be(expected);
         await Fixture.AssertWalletInvariantAsync(source.Id);
@@ -216,8 +222,9 @@ public sealed class StatedBalanceConcurrencyTests(ApiTestFixture fixture) : Inte
         // The test holds the lower wallet. Both requests queue on it first (ascending order), so neither ever holds
         // the higher wallet while waiting for the lower one. With an unordered acquisition the request lower->higher
         // takes the lower wallet and waits for the higher one, which the other request holds: 40P01 and a 500.
+        // Each request reads its source account (without writing) to learn the wallet before it locks.
         var responses = await RunQueuedBehindWalletLockAsync(
-            lower, mayHaveReadAlready: false,
+            lower, mayHaveReadAlready: true,
             () => PostTransfer(lower, higher, 100m, Today.AddDays(-3)),
             () => PostTransfer(higher, lower, 40m, Today.AddDays(-3)));
 
@@ -285,8 +292,8 @@ public sealed class StatedBalanceConcurrencyTests(ApiTestFixture fixture) : Inte
         var options = new DbContextOptionsBuilder<OperationsDbContext>().UseNpgsql(Fixture.ConnectionString).Options;
         await using var context = new OperationsDbContext(options);
         var unitOfWork = new OperationsUnitOfWork(context);
-        context.Operations.Add(Operation.CreateCorrection(OperationId.New(), walletId, new AccountId(walletId.Value), currencyId, date, 100m));
-        context.Operations.Add(Operation.CreateCorrection(OperationId.New(), walletId, new AccountId(walletId.Value), currencyId, date, 200m));
+        context.Operations.Add(Operation.CreateStatedBalanceCorrection(OperationId.New(), walletId, new AccountId(walletId.Value), currencyId, date, 100m));
+        context.Operations.Add(Operation.CreateStatedBalanceCorrection(OperationId.New(), walletId, new AccountId(walletId.Value), currencyId, date, 200m));
 
         var act = () => unitOfWork.SaveChangesAsync(CancellationToken.None);
 

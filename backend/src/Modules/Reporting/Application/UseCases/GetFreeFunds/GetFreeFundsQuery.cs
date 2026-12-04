@@ -15,11 +15,10 @@ public sealed record AccountFreeFundsDto(
 /// <summary>
 /// One wallet's free funds (ADR-0010 §7, #12): sums in the wallet display currency by the latest known
 /// rates (ADR-0012 §4; accounts without a rate are left out and listed in <see cref="ExcludedAccountIds"/>),
-/// per account — <see cref="Accounts"/> in the account currency. <see cref="CurrencyId"/> is deprecated
-/// and equals <see cref="DisplayCurrencyId"/>.
+/// per account — <see cref="Accounts"/> in the account currency.
 /// </summary>
 public sealed record WalletFreeFundsDto(
-    Guid WalletId, Guid CurrencyId, Guid DisplayCurrencyId, bool IncludeInTotal, bool IsPrimary,
+    Guid WalletId, Guid DisplayCurrencyId, bool IncludeInTotal, bool IsPrimary,
     decimal Balance, decimal Reserved, decimal Free, decimal Deficit,
     IReadOnlyList<AccountFreeFundsDto> Accounts,
     IReadOnlyList<Guid> ExcludedAccountIds);
@@ -118,7 +117,7 @@ public sealed class GetFreeFundsQueryHandler(
             }
 
             rows.Add(new WalletFreeFundsDto(
-                wallet.WalletId.Value, wallet.DisplayCurrencyId.Value, wallet.DisplayCurrencyId.Value,
+                wallet.WalletId.Value, wallet.DisplayCurrencyId.Value,
                 wallet.IncludeInTotal, wallet.IsPrimary,
                 walletSums.Actual, walletSums.Reserved, walletSums.Free, walletSums.Deficit,
                 accounts, excludedAccountIds));

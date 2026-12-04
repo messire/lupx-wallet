@@ -6,7 +6,7 @@ import { finalize, forkJoin } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { CurrencyOption } from '@shared/currencies/currency-option';
 import { CurrencySelectComponent } from '@shared/currencies/currency-select/currency-select.component';
-import { AvailableCurrency, Currency, OperationBehaviorKind, OperationType, ReferenceItem } from '../../../../data-access/reference-data/reference-data-api.models';
+import { AvailableCurrency, Currency, OperationBehaviorKind, OperationType, OperationTypeBehavior, ReferenceItem } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
@@ -82,12 +82,6 @@ export class ReferenceDataComponent implements OnInit {
   readonly availableCurrenciesError = signal<string | null>(null);
   readonly behaviorKinds = signal<OperationBehaviorKind[]>([]);
 
-  /**
-   * Transfer is a system-only OperationBehaviorKind (created only as a pair of
-   * transfer operations) — not offered to the user when creating a new operation type.
-   */
-  readonly creatableBehaviorKinds = computed(() => this.behaviorKinds().filter((kind) => kind.code !== 'Transfer'));
-
   /** Available currencies minus the ones already active — nothing to offer twice. */
   readonly addableCurrencies = computed<CurrencyOption[]>(() => {
     const activeCodes = new Set(this.currencies().map((currency) => currency.code));
@@ -115,7 +109,7 @@ export class ReferenceDataComponent implements OnInit {
   });
   readonly operationTypeForm = this.formBuilder.nonNullable.group({
     name: ['', Validators.required],
-    behaviorKindId: ['', Validators.required],
+    behaviorKind: ['' as OperationTypeBehavior | '', Validators.required],
   });
   readonly currencyForm = this.formBuilder.nonNullable.group({
     code: ['', Validators.required],
@@ -184,8 +178,9 @@ export class ReferenceDataComponent implements OnInit {
     this.focusElement(this.tabsComponent()?.panelElementId('currencies'));
   }
 
-  behaviorKindName(id: string): string {
-    return this.behaviorKinds().find((kind) => kind.id === id)?.name ?? '—';
+  /** The list has Income, Expense and DeltaAdjustment; `Transfer` is only on a deactivated pre-#46 type (ADR-0014 §2). */
+  behaviorKindName(code: OperationType['behaviorKind']): string {
+    return this.behaviorKinds().find((kind) => kind.code === code)?.name ?? (code === 'Transfer' ? 'Перевод' : '—');
   }
 
   submitWalletType(): void {
@@ -233,12 +228,15 @@ export class ReferenceDataComponent implements OnInit {
 
     this.actionError.set(null);
     this.isSubmittingOperationType.set(true);
-    const { name, behaviorKindId } = this.operationTypeForm.getRawValue();
+    const { name, behaviorKind } = this.operationTypeForm.getRawValue();
+    if (!behaviorKind) {
+      return;
+    }
 
-    this.referenceDataService.createOperationType(name, behaviorKindId).subscribe({
+    this.referenceDataService.createOperationType(name, behaviorKind).subscribe({
       next: () => {
         this.isSubmittingOperationType.set(false);
-        this.operationTypeForm.reset({ name: '', behaviorKindId: '' });
+        this.operationTypeForm.reset({ name: '', behaviorKind: '' });
         this.reloadOperationTypes();
       },
       error: (error: unknown) => {

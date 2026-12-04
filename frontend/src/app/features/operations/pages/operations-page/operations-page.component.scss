@@ -7,7 +7,7 @@
 .operations-table {
   min-width: 760px;
 
-  tr.transfer-part td:not(.actions) {
+  tr.transfer-row td:not(.actions) {
     color: var(--lw-text-secondary);
   }
 
@@ -83,8 +83,8 @@
     grid-area: actions;
   }
 
-  /* Transfer legs and corrections carry text links instead of «···»: give them a row of their own. */
-  &.transfer-part,
+  /* Transfers and corrections carry text links instead of «···»: give them a row of their own. */
+  &.transfer-row,
   &.is-system {
     grid-template-areas:
       'date date'

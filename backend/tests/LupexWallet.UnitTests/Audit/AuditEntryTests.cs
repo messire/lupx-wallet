@@ -1,10 +1,14 @@
 using FluentAssertions;
 using LupexWallet.Audit.Domain;
+using LupexWallet.SharedKernel;
 using Xunit;
 
 namespace LupexWallet.UnitTests.Audit;
 
-/// <summary>AuditEntry (ddd-model.md §2.8) — агрегат append-only, только Create, без методов изменения.</summary>
+/// <summary>
+/// AuditEntry (ddd-model.md §2.8) — неизменяемая append-only запись, только Create, без методов изменения;
+/// не агрегат и не источник доменных событий (issue #46, Р12), идентичность — по Id.
+/// </summary>
 public sealed class AuditEntryTests
 {
     [Fact]
@@ -63,5 +67,25 @@ public sealed class AuditEntryTests
 
         entries.Select(e => e.OccurredAt).Should().BeInAscendingOrder();
         entries.Select(e => e.OccurredAt).Distinct().Should().HaveCount(entries.Count, "коллизии тиков не должны приводить к одинаковым меткам");
+    }
+
+    [Fact]
+    public void AuditEntry_IsNotAnAggregateAndRaisesNoDomainEvents()
+    {
+        typeof(AuditEntry).Should().NotBeAssignableTo<IHasDomainEvents>("Р12: an append-only record, not an aggregate root");
+        typeof(AuditEntry).GetMethods().Where(m => m.DeclaringType == typeof(AuditEntry) && !m.IsStatic && m.ReturnType == typeof(void))
+            .Should().BeEmpty("no mutation methods");
+        typeof(AuditEntry).GetProperties().Should().OnlyContain(p => p.SetMethod == null || !p.SetMethod.IsPublic, "immutable from outside");
+    }
+
+    [Fact]
+    public void Equality_IsById()
+    {
+        var entry = AuditEntry.Create("Wallet", Guid.NewGuid(), "Created", AuditActor.User());
+        var other = AuditEntry.Create("Wallet", entry.EntityId, "Created", AuditActor.User());
+
+        entry.Should().Be(entry);
+        entry.Equals(other).Should().BeFalse("two records of the same action are different records");
+        entry.GetHashCode().Should().Be(entry.Id.GetHashCode());
     }
 }

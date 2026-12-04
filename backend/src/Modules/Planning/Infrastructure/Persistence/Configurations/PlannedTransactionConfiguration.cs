@@ -129,8 +129,9 @@ public sealed class OccurrenceExecutionConfiguration : IEntityTypeConfiguration<
 {
     public void Configure(EntityTypeBuilder<OccurrenceExecution> builder)
     {
-        builder.ToTable("occurrence_executions", table =>
-            table.HasCheckConstraint("ck_occurrence_executions_amount_positive", "amount > 0"));
+        // The legacy column "amount" (a copy of the operation amount) is not mapped since issue #46 (Р5): it is
+        // nullable and kept until the contract migration. Its CHECK allows NULL (migration ExecutionAmountFromFacts).
+        builder.ToTable("occurrence_executions");
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
@@ -144,7 +145,6 @@ public sealed class OccurrenceExecutionConfiguration : IEntityTypeConfiguration<
             .HasConversion(id => id.Value, value => new OperationId(value))
             .HasColumnName("operation_id")
             .IsRequired();
-        builder.Property(x => x.Amount).HasColumnName("amount").HasColumnType("numeric").IsRequired();
         builder.Property(x => x.ExecutedAt).HasColumnName("executed_at").IsRequired();
 
         builder.HasIndex(PlannedTransactionConfiguration.ForeignKey, nameof(OccurrenceExecution.OccurrenceDate))

@@ -17,8 +17,8 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 /** Value emitted by {@link StatedBalanceFormComponent}: the balance at the end of `date`. */
 export interface StatedBalanceFormValue {
   walletId: string;
-  /** The account whose balance is stated (ADR-0012 §1); null only for a wallet whose accounts are unknown (stage-1 path). */
-  accountId: string | null;
+  /** The account whose balance is stated (ADR-0012 §1); required — the path without an account was removed (ADR-0014 §7). */
+  accountId: string;
   /** yyyy-MM-dd, within `[account accounting start .. today]`. */
   date: string;
   /** Decimal-point string; negative values are allowed. */
@@ -97,6 +97,11 @@ export class StatedBalanceFormComponent {
     const accounts = this.selectedWallet()?.accounts ?? [];
     return [...accounts.filter((account) => !account.isArchived), ...accounts.filter((account) => account.isArchived)];
   });
+  /**
+   * The selected wallet has no accounts known to the form: the required «Счёт» field cannot be shown, so the form says so
+   * under «Кошелек» and does not offer to submit (review S7, UX R5).
+   */
+  readonly noAccounts = computed(() => !!this.selectedWalletId() && this.accountOptions().length === 0);
   private readonly selectedAccount = computed(
     () => this.accountOptions().find((account) => account.id === this.selectedAccountId()) ?? null,
   );
@@ -112,7 +117,7 @@ export class StatedBalanceFormComponent {
   readonly form = this.formBuilder.nonNullable.group({
     walletId: ['', Validators.required],
     // Required once the selected wallet has accounts; read lazily — the `wallets` input is not set during construction.
-    accountId: ['', (control: AbstractControl) => (this.selectedWalletId() && this.accountOptions().length > 0 && !control.value ? { required: true } : null)],
+    accountId: ['', (control: AbstractControl) => (this.selectedWalletId() && !control.value ? { required: true } : null)],
     date: [this.today, [Validators.required, (control: AbstractControl) => this.dateRangeValidator(control)]],
     amount: ['', [Validators.required, amountValidator]],
   });
@@ -223,7 +228,7 @@ export class StatedBalanceFormComponent {
       return;
     }
     const value = this.form.getRawValue();
-    this.save.emit({ walletId: value.walletId, accountId: value.accountId || null, date: value.date, amount: value.amount.trim() });
+    this.save.emit({ walletId: value.walletId, accountId: value.accountId, date: value.date, amount: value.amount.trim() });
   }
 
   onCancel(): void {
@@ -231,6 +236,9 @@ export class StatedBalanceFormComponent {
   }
 
   walletError(): string | null {
+    if (this.noAccounts()) {
+      return 'В кошельке нет счетов: баланс указывается по счёту. Сначала добавьте счёт в кошелёк';
+    }
     return fieldError(this.form.controls.walletId, 'Выберите кошелек');
   }
 

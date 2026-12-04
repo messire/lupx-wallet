@@ -24,9 +24,6 @@ public interface IBalanceSnapshotRepository
 
     void Remove(BalanceSnapshot snapshot);
 
-    /// <summary>The latest (maximum) existing snapshot date for the account, if any — used by the backfill job (ADR-0003).</summary>
-    Task<DateOnly?> GetLatestSnapshotDateAsync(AccountId accountId, CancellationToken cancellationToken);
-
     /// <summary>
     /// A page of snapshots for the period [from, to] ordered by (date, account id) (docs/api/openapi.yaml:
     /// GET /wallets/{id}/balance-history): of one account when <paramref name="accountId"/> is given,

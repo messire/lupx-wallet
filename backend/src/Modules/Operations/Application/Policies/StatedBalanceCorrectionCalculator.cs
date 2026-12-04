@@ -34,7 +34,7 @@ public static class StatedBalanceCorrectionCalculator
         {
             while (next < ledger.Count && ledger[next].OperationDate <= correction.Date)
             {
-                regularSum += ledger[next].AppliedDelta;
+                regularSum += ledger[next].Amount;
                 next++;
             }
 

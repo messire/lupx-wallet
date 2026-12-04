@@ -9,8 +9,8 @@ using Xunit;
 namespace LupexWallet.UnitTests.Wallets;
 
 /// <summary>
-/// Обработчики команд UC-02…UC-06: UpdateWallet/ArchiveWallet/SetPrimaryWallet/
-/// DeleteWallet/ChangeWalletCurrency. Доменные инварианты уже покрыты WalletTests —
+/// Обработчики команд UC-02…UC-05: UpdateWallet/ArchiveWallet/SetPrimaryWallet/
+/// DeleteWallet (смена валюты кошелька удалена, ADR-0014 §7). Доменные инварианты уже покрыты WalletTests —
 /// здесь проверяется маршрутизация (NotFound, делегирование в Wallet/PrimaryWalletPolicy,
 /// вызов SaveChangesAsync, агрегация IWalletHistorySource).
 /// </summary>
@@ -190,7 +190,8 @@ public sealed class WalletCommandHandlersTests
             CancellationToken.None);
 
         await activation.Received(1).EnsureActiveAsync("GBP", Arg.Any<CancellationToken>());
-        dto.CurrencyId.Should().Be(resolvedId.Value);
+        dto.DisplayCurrencyId.Should().Be(resolvedId.Value);
+        dto.Accounts.Should().ContainSingle().Which.CurrencyId.Should().Be(resolvedId.Value);
     }
 
     [Fact]
@@ -444,59 +445,6 @@ public sealed class WalletCommandHandlersTests
         await unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
-    // ---- ChangeWalletCurrencyCommand ----
-
-    [Fact]
-    public async Task ChangeWalletCurrency_UnknownWallet_ThrowsWalletNotFoundException()
-    {
-        var repository = RepositoryReturning(null);
-        var handler = new ChangeWalletCurrencyCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), HistorySources(false), CurrencyLookupReturning(true), NoReservations(), ViewBuilder());
-
-        var act = () => handler.Handle(new ChangeWalletCurrencyCommand(Guid.NewGuid(), Guid.NewGuid()), CancellationToken.None);
-
-        await act.Should().ThrowAsync<WalletNotFoundException>();
-    }
-
-    [Fact]
-    public async Task ChangeWalletCurrency_UnknownCurrency_ThrowsCurrencyReferenceNotFoundException()
-    {
-        var wallet = CreateWallet();
-        var repository = RepositoryReturning(wallet);
-        var handler = new ChangeWalletCurrencyCommandHandler(
-            repository, Substitute.For<IWalletsUnitOfWork>(), HistorySources(false), CurrencyLookupReturning(false), NoReservations(), ViewBuilder());
-
-        var act = () => handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, Guid.NewGuid()), CancellationToken.None);
-
-        await act.Should().ThrowAsync<CurrencyReferenceNotFoundException>();
-    }
-
-    [Fact]
-    public async Task ChangeWalletCurrency_HasHistory_ThrowsWalletCurrencyChangeNotAllowedException()
-    {
-        var wallet = CreateWallet();
-        var repository = RepositoryReturning(wallet);
-        var handler = new ChangeWalletCurrencyCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), HistorySources(true, false), CurrencyLookupReturning(true), NoReservations(), ViewBuilder());
-
-        var act = () => handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, Guid.NewGuid()), CancellationToken.None);
-
-        await act.Should().ThrowAsync<WalletCurrencyChangeNotAllowedException>();
-    }
-
-    [Fact]
-    public async Task ChangeWalletCurrency_NoHistory_ChangesCurrencyAndSaves()
-    {
-        var wallet = CreateWallet();
-        var repository = RepositoryReturning(wallet);
-        var unitOfWork = Substitute.For<IWalletsUnitOfWork>();
-        var handler = new ChangeWalletCurrencyCommandHandler(repository, unitOfWork, HistorySources(false, false), CurrencyLookupReturning(true), NoReservations(), ViewBuilder());
-        var newCurrencyId = Guid.NewGuid();
-
-        var dto = await handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, newCurrencyId), CancellationToken.None);
-
-        dto.CurrencyId.Should().Be(newCurrencyId);
-        await unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
     // ---- Lock order: the wallet advisory lock precedes the wallet row (its subscribers take the lock again) ----
 
     private static (IWalletRepository Repository, IWalletsUnitOfWork UnitOfWork, List<string> Calls) RecordedCalls(Wallet? wallet)
@@ -533,44 +481,6 @@ public sealed class WalletCommandHandlersTests
 
         await act.Should().ThrowAsync<WalletNotFoundException>();
         calls.Should().Equal("lock", "read-wallet");
-    }
-
-    [Fact]
-    public async Task ChangeWalletCurrency_TakesTheWalletLockBeforeReadingTheWalletAndBeforeSaving()
-    {
-        var wallet = CreateWallet();
-        var (repository, unitOfWork, calls) = RecordedCalls(wallet);
-        var handler = new ChangeWalletCurrencyCommandHandler(repository, unitOfWork, HistorySources(false, false), CurrencyLookupReturning(true), NoReservations(), ViewBuilder());
-
-        await handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, Guid.NewGuid()), CancellationToken.None);
-
-        calls.Should().Equal("lock", "read-wallet", "save");
-        await unitOfWork.Received(1).AcquireWalletLockAsync(wallet.Id, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task ChangeWalletCurrency_UnknownWalletAndUnknownCurrency_ReportsTheWalletFirst()
-    {
-        var handler = new ChangeWalletCurrencyCommandHandler(
-            RepositoryReturning(null), Substitute.For<IWalletsUnitOfWork>(), HistorySources(true), CurrencyLookupReturning(false), NoReservations(), ViewBuilder());
-
-        var act = () => handler.Handle(new ChangeWalletCurrencyCommand(Guid.NewGuid(), Guid.NewGuid()), CancellationToken.None);
-
-        await act.Should().ThrowAsync<WalletNotFoundException>("404 comes before the 400 about the currency");
-    }
-
-    [Fact]
-    public async Task ChangeWalletCurrency_UnknownCurrencyAndWalletWithHistory_ReportsTheCurrencyBeforeTheHistory()
-    {
-        var wallet = CreateWallet();
-        var sources = HistorySources(true).ToList();
-        var handler = new ChangeWalletCurrencyCommandHandler(
-            RepositoryReturning(wallet), Substitute.For<IWalletsUnitOfWork>(), sources, CurrencyLookupReturning(false), NoReservations(), ViewBuilder());
-
-        var act = () => handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, Guid.NewGuid()), CancellationToken.None);
-
-        await act.Should().ThrowAsync<CurrencyReferenceNotFoundException>("400 comes before the 409 about the history");
-        await sources[0].DidNotReceiveWithAnyArgs().HasHistoryAsync(default, default);
     }
 
     // ---- Fund reserves (ADR-0010 §4, IWalletReservationProbe) ----
@@ -625,32 +535,5 @@ public sealed class WalletCommandHandlersTests
 
         await act.Should().ThrowAsync<WalletHasActiveReservationsException>();
         repository.DidNotReceive().Remove(Arg.Any<Wallet>());
-    }
-
-    [Fact]
-    public async Task ChangeWalletCurrency_WithActiveReservations_ThrowsAndKeepsTheCurrency()
-    {
-        var wallet = CreateWallet();
-        var currencyId = wallet.DisplayCurrencyId;
-        var handler = new ChangeWalletCurrencyCommandHandler(
-            RepositoryReturning(wallet), Substitute.For<IWalletsUnitOfWork>(), HistorySources(false), CurrencyLookupReturning(true), Reservations(true), ViewBuilder());
-
-        var act = () => handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, Guid.NewGuid()), CancellationToken.None);
-
-        await act.Should().ThrowAsync<WalletHasActiveReservationsException>();
-        wallet.DisplayCurrencyId.Should().Be(currencyId);
-    }
-
-    [Fact]
-    public async Task ChangeWalletCurrency_SameCurrency_DoesNotAskTheReservationProbes()
-    {
-        var wallet = CreateWallet();
-        var probes = Reservations(true).ToList();
-        var handler = new ChangeWalletCurrencyCommandHandler(
-            RepositoryReturning(wallet), Substitute.For<IWalletsUnitOfWork>(), HistorySources(false), CurrencyLookupReturning(true), probes, ViewBuilder());
-
-        await handler.Handle(new ChangeWalletCurrencyCommand(wallet.Id.Value, wallet.DisplayCurrencyId.Value), CancellationToken.None);
-
-        await probes[0].DidNotReceiveWithAnyArgs().HasActiveReservationsAsync(default, default);
     }
 }

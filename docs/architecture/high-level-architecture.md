@@ -51,12 +51,12 @@ backend/src/
       LupexWallet.Wallets.Infrastructure— EF Core DbContext (схема wallets), репозитории
       LupexWallet.Wallets.Api           — маппинг HTTP-эндпоинтов, DTO контракты
 
-    ReferenceData/    (WalletType, OperationType, Currency — активные валюты, AvailableCurrency — список доступных валют из сервиса курсов, OperationBehaviorKind) — те же 4 слоя
-    Operations/        (Operation + OperationSpillPart, Transfer, ExpenseSplitPlanner) — те же 4 слоя
+    ReferenceData/    (WalletType, OperationType, Currency — активные валюты, AvailableCurrency — список доступных валют из сервиса курсов; поведение типа операции — `OperationKind` из SharedKernel, ADR-0014 §6) — те же 4 слоя
+    Operations/        (Operation + Posting — одна транзакция с проводками, ADR-0014; ExpenseSplitPlanner) — те же 4 слоя
     BalanceHistory/    (BalanceSnapshot по счёту, BalanceRecalculationService, фоновая задача снепшота) — те же 4 слоя
     ExchangeRates/      (ExchangeRateQuote, HistoricalExchangeRate, HistoricalRateCoverage, клиент Frankfurter, фоновая задача) — те же 4 слоя. Три обязанности: обновление курсов к основной валюте, обновление списка доступных валют (хранит его ReferenceData), дозагрузка истории курсов (ADR-0004)
     Reporting/          (Total Amount / Historical Total Amount) — только Application + Api + тонкая Infrastructure для read-запросов через схемы
-    Audit/              (AuditEntry, обработчики событий всех модулей) — те же 4 слоя, но Domain предельно простой
+    Audit/              (AuditEntry — журнальная запись, не агрегат (ADR-0014 §9), обработчики событий всех модулей) — те же 4 слоя, но Domain предельно простой
 
   Host/
     LupexWallet.Api      — Program.cs, композиция всех модулей, аутентификация (см. открытый вопрос ниже), Swagger
@@ -87,13 +87,15 @@ frontend/
 | `IAccountHistorySource` | 4 | реализует Operations | Wallets | Есть ли у счёта история (удаление счёта) |
 | `IAccountReservationProbe` | 4 | реализует Funds | Wallets | Есть ли у счёта резервы (удаление и архивирование счёта) |
 | `IAccountReservedAmountSource` | 4 | объявлен в Operations, реализует Funds | Operations | Резервы по счёту — для свободных средств в очереди добирания расхода |
-| `IWalletOperationsLookup` | 3 | Operations | BalanceHistory | `GetDailyAccountDeltasUpToAsync` — дневные дельты счёта (включая части списания) |
-| `IOperationRecorder` | 3 | Operations | Funds, Planning, Debts | `RecordAsync(OperationRecordRequest)` — операция в любой валюте (`CurrencyId`), при необходимости с явными частями списания (`Parts`) |
+| `IWalletOperationsLookup` | 3 | Operations | BalanceHistory | `GetDailyAccountDeltasUpToAsync` — дневные дельты счёта; с 0.9.0 — сумма проводок неудалённых транзакций (ADR-0014 §1) |
+| `IOperationRecorder` | 3 | Operations | Funds, Planning, Debts | `RecordAsync(OperationRecordRequest)` — операция в любой валюте (`CurrencyId` обязателен), при необходимости с явными частями списания (`Parts`); с 0.9.0 возвращает `RecordedOperation` (`OperationId`, `Kind`, `Amount`, `CurrencyId`, `OperationDate`, `Postings`) |
+| `IOperationFactsLookup` | 3 | Operations | Debts, Planning, Budgeting | `GetByIdsAsync`, `ListInRangeAsync` — факты транзакций (`OperationFact`: вид `Kind`, проводки `Postings`); расход определяется по `Kind`, не по знаку суммы; модули-потребители не хранят копий сумм и валют (ADR-0014 §4, §5) |
+| `IOperationTypeLookup` | 3 | ReferenceData | Operations, Funds, Debts, Planning, Budgeting | `GetAsync` — тип операции с поведением `Behavior` (`OperationKind`: Income, Expense или DeltaAdjustment; ADR-0014 §6) |
 | `IFundReservationsLookup` | 3 | Funds | Reporting | `GetReservedByAccountAsync` — резервы по счетам |
 | `IWalletBalanceOnDateLookup` | 3 | BalanceHistory | Reporting | `GetAccountBalanceOnDateAsync` — баланс счёта на дату |
 | `IExchangeRateLookup` | 3 | ExchangeRates | Operations, BalanceHistory, Funds, Budgeting, Reporting | Кросс-курс между любыми активными валютами через основную (текущий и исторический) |
 
-`IWalletHistorySource` и `IWalletReservationProbe` остаются покошелёчными (удаление и архивирование кошелька целиком). На этапе 2 появились ссылки на `ExchangeRates.Application` у Application-проектов BalanceHistory, Budgeting, Funds, Operations и Reporting (способ 3). Новые подписки (способ 5): BalanceHistory и Operations — на `AccountRemoved`, ExchangeRates — на `AccountAdded` и `WalletDisplayCurrencyChanged`; Planning больше не подписан на `WalletCurrencyChanged`.
+`IWalletHistorySource` и `IWalletReservationProbe` остаются покошелёчными (удаление и архивирование кошелька целиком). На этапе 2 появились ссылки на `ExchangeRates.Application` у Application-проектов BalanceHistory, Budgeting, Funds, Operations и Reporting (способ 3). Новые подписки (способ 5): BalanceHistory и Operations — на `AccountRemoved`, ExchangeRates — на `AccountAdded` и `WalletDisplayCurrencyChanged`; Planning больше не подписан на `WalletCurrencyChanged`; в 0.9.0 само событие и смена валюты кошелька удалены (ADR-0014 §7), подписок на него нет ни у одного модуля.
 
 Подробно, с критерием выбора между портом и событием — [ADR-0001](./adr/0001-modular-monolith.md), §2–§3.
 
@@ -126,7 +128,7 @@ frontend/
 | Модуль | Задача | Периодичность | Решение |
 |---|---|---|---|
 | `BalanceHistory` | `BalanceSnapshotSchedulerHostedService` — при старте досоздает пропущенные слепки (с этапа 2 — по одной команде `BackfillAccountBalanceSnapshotsCommand` на счёт, список счетов — `IWalletDirectory.GetAllAccountsAsync`; команда вызывает `BalanceRecalculationService`, каскадно закрывает все пропуски разом), затем ежедневно в 12:00 UTC создает/обновляет слепок на сегодня. Обе обязанности — один `BackgroundService`, т.к. обе используют один и тот же `BalanceRecalculationService`. | ежедневно в 12:00 UTC + однократно при старте | раздел 5 требований, ADR-0003 |
-| `ExchangeRates` | `ExchangeRateRefreshBackgroundService` — проход из двух команд: `RefreshExchangeRatesCommand` (курсы активных валют к основной и список доступных валют), затем `BackfillExchangeRateHistoryCommand` (дозагрузка истории курсов по таблице покрытия). Внеочередной проход — по сигналу после фиксации транзакции: активация валюты, создание кошелька, добавление счёта (в том числе автоматическое), смена валюты отображения, смена валюты кошелька (устаревший путь), смена основного кошелька. После ручного обновления из API — только дозагрузка истории и перезапуск отсчёта | раз в сутки + при старте + по сигналу (отсчёт перезапускается после любого прохода и ручного обновления) | ADR-0004 |
+| `ExchangeRates` | `ExchangeRateRefreshBackgroundService` — проход из двух команд: `RefreshExchangeRatesCommand` (курсы активных валют к основной и список доступных валют), затем `BackfillExchangeRateHistoryCommand` (дозагрузка истории курсов по таблице покрытия). Внеочередной проход — по сигналу после фиксации транзакции: активация валюты, создание кошелька, добавление счёта (в том числе автоматическое), смена валюты отображения, смена основного кошелька (сигнал о смене валюты кошелька удалён вместе с командой в 0.9.0, ADR-0014 §7). После ручного обновления из API — только дозагрузка истории и перезапуск отсчёта | раз в сутки + при старте + по сигналу (отсчёт перезапускается после любого прохода и ручного обновления) | ADR-0004 |
 | `Operations` | `StatedBalanceReconciliationHostedService` — по каждому кошельку, у которого есть корректирующие суммы, отправляет `ReconcileWalletCorrectionsCommand` (команда по-прежнему покошелёчная, внутри пересчитывает каждый счёт кошелька): пересчитывает суммы заявленных балансов и приводит `CurrentBalance` к инварианту. Нужна после миграции прежних абсолютных корректировок в заявленные балансы и как самоисправление; без расхождений ничего не пишет. | однократно при старте | ADR-0003, §6–§7 |
 
 Все задачи идут через команды MediatR в собственном DI-scope с актором `System`. `ExchangeRates` вызывает ту же команду `RefreshExchangeRatesCommand`, что и ручное обновление из API; обе его команды намеренно не `ICommand` (внутри HTTP-вызовы, см. ADR-0001 §4, ADR-0004), каждая выполняется в своём scope. Сигнал фоновому сервису (`Channel`) доставляется только после фиксации транзакции издателя (ADR-0001 §7). `BalanceHistory` отправляет `BackfillWalletBalanceSnapshotsCommand` на каждый кошелёк (`ICommand`) в отдельном scope на кошелёк: слепки кошелька, их аудит и advisory lock пересчёта записываются одной транзакцией `TransactionBehavior`. `Operations` так же отправляет `ReconcileWalletCorrectionsCommand` (`ICommand`) на каждый кошелёк с корректирующими суммами в отдельном scope; ошибка одного кошелька логируется и не останавливает проход и хост.

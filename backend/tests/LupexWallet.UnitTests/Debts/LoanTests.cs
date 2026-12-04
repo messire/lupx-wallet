@@ -78,7 +78,8 @@ public sealed class LoanTests
 
         loan.GenerateSchedule(new DateOnly(2026, 4, 10), 12);
 
-        loan.ScheduleItems.Should().HaveCount(12);
+        loan.Schedule.Should().HaveCount(12);
+        loan.Schedule.Select(x => x.Position).Should().Equal(Enumerable.Range(0, 12));
         loan.OrderedSchedule().Sum(x => x.Amount).Should().Be(1200m);
         var changed = loan.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<LoanScheduleChanged>().Subject;
         changed.PreviousSchedule.Should().ContainSingle();

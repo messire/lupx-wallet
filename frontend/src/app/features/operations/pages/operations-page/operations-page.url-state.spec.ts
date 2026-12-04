@@ -13,8 +13,6 @@ const wallet: Wallet = {
   name: 'Наличные USD',
   walletTypeId: 'wt-1',
   purposeDescription: null,
-  currencyId: 'c-usd',
-  initialBalance: { amount: '0', currencyId: 'c-usd' },
   displayCurrencyId: 'c-usd',
   balanceRatesAsOfDate: null,
   excludedAccountIds: [],
@@ -33,16 +31,16 @@ const wallet: Wallet = {
 
 const operation = (id: string, operationDate: string): Operation => ({
   id,
+  kind: 'Expense',
   walletId: 'wallet-1',
   accountId: 'wallet-1',
-  parts: [],
+  postings: [],
   operationTypeId: 'ot-exp',
   amount: { amount: '10.00', currencyId: 'c-usd' },
   operationDate,
   adjustmentMode: null,
-  isCorrection: false,
   statedBalance: null,
-  transferId: null,
+  transfer: null,
   isDeleted: false,
   deletedAt: null,
   createdAt: '',
@@ -87,8 +85,7 @@ describe('OperationsComponent — URL state and prefill', () => {
       .flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }], ...emptyPage });
     httpMock
       .expectOne((r) => r.url === `${environment.apiBaseUrl}/operation-types`)
-      .flush({ data: [{ id: 'ot-exp', name: 'Продукты', behaviorKindId: 'bk-exp', isActive: true }], ...emptyPage });
-    httpMock.expectOne(`${environment.apiBaseUrl}/operation-behavior-kinds`).flush([{ id: 'bk-exp', code: 'Expense', name: 'Расход' }]);
+      .flush({ data: [{ id: 'ot-exp', name: 'Продукты', behaviorKind: 'Expense', isActive: true }], ...emptyPage });
     const list = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`);
     const listParams = list.request.params;
     list.flush({ data: operations, ...emptyPage });

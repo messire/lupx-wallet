@@ -7,6 +7,8 @@ using LupexWallet.Planning.Api;
 using LupexWallet.Planning.Application;
 using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -181,8 +183,12 @@ public sealed class PlanningApiTests(ApiTestFixture fixture) : IntegrationTestBa
     public async Task Create_Validation()
     {
         var setup = await ArrangeAsync();
-        var transferType = await Client.CreateOperationTypeIdAsync("Transfer", "Перевод-тип");
-        (await PostPlanAsync(transferType, setup.CurrencyId, Today)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // ADR-0014 §2: a plan is an income or an expense — a delta adjustment type is not plannable, and a Transfer
+        // type cannot even be created any more.
+        var adjustmentType = await Client.CreateOperationTypeIdAsync("DeltaAdjustment", "Корректировка-тип");
+        (await PostPlanAsync(adjustmentType, setup.CurrencyId, Today)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Client.PostAsJsonAsync("/api/v1/operation-types", new { Name = "Перевод-тип", BehaviorKind = "Transfer" }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, amount: "0")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, walletId: Guid.NewGuid())).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, new { Frequency = "Hourly" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -279,6 +285,121 @@ public sealed class PlanningApiTests(ApiTestFixture fixture) : IntegrationTestBa
         delete.StatusCode.Should().Be(HttpStatusCode.OK);
         (await delete.Content.ReadFromJsonAsync<PlannedTransactionResponse>())!.Status.Should().Be("Finished");
         (await GetOccurrencesAsync(date, date)).Data.Should().ContainSingle().Which.ExpectedAmount.Amount.Should().Be("0");
+    }
+
+    [Fact]
+    public async Task Execution_FollowsTheOperation_AmountEditKindChange_NoStoredCopy()
+    {
+        // Issue #46, Р5 / ADR-0014 §4: the executed amount is the current amount of the operation; an operation edited
+        // into a type of the other behaviour no longer executes the plan, editing it back counts it again.
+        var setup = await ArrangeAsync(initialBalance: 1000m);
+        var date = Today.AddDays(-2);
+        var plan = await CreatePlanAsync(setup.ExpenseTypeId, setup.CurrencyId, date, walletId: setup.Wallet.Id, amount: "100");
+        var executed = await ExecuteAsync(plan.Id, date);
+        executed.StatusCode.Should().Be(HttpStatusCode.Created, await executed.Content.ReadAsStringAsync());
+        var operationId = (await executed.Content.ReadFromJsonAsync<PlannedOccurrenceExecutionResultResponse>())!.OperationId;
+
+        Task<HttpResponseMessage> PatchAsync(Guid typeId, decimal amount) =>
+            Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
+            {
+                WalletId = setup.Wallet.Id, OperationTypeId = typeId, Amount = amount, OperationDate = date, CurrencyId = setup.CurrencyId,
+            });
+
+        (await PatchAsync(setup.ExpenseTypeId, 60m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var edited = (await GetOccurrencesAsync(date, date)).Data.Single();
+        edited.Status.Should().Be("PartiallyExecuted");
+        edited.ExecutedAmount.Amount.Should().Be("60");
+        edited.ExpectedAmount.Amount.Should().Be("40");
+
+        (await PatchAsync(setup.IncomeTypeId, 60m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var asIncome = (await GetOccurrencesAsync(date, date)).Data.Single();
+        asIncome.Status.Should().Be("Expected");
+        asIncome.ExpectedAmount.Amount.Should().Be("100");
+        asIncome.Executions.Should().ContainSingle().Which.IsOperationDeleted.Should().BeTrue();
+
+        (await PatchAsync(setup.ExpenseTypeId, 100m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await GetOccurrencesAsync(date, date)).Data.Single().Status.Should().Be("Executed");
+
+        // The legacy copy column is no longer written (nullable until the contract migration).
+        await using var connection = new Npgsql.NpgsqlConnection(Fixture.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new Npgsql.NpgsqlCommand(
+            "SELECT amount FROM planning.occurrence_executions WHERE operation_id = @id", connection);
+        command.Parameters.AddWithValue("id", operationId);
+        (await command.ExecuteScalarAsync()).Should().Be(DBNull.Value);
+    }
+
+    [Fact]
+    public async Task ExecutionAmountFromFacts_Down_RefillsTheAmountFromTheTransaction()
+    {
+        // S6 (ADR-0014 §8): an execution recorded by the new version has amount NULL; Down takes the operation's current
+        // amount from operations.transactions (the actual schema) instead of failing, and Up makes it NULL-able again.
+        var setup = await ArrangeAsync(initialBalance: 1000m);
+        var date = Today.AddDays(-2);
+        var plan = await CreatePlanAsync(setup.ExpenseTypeId, setup.CurrencyId, date, walletId: setup.Wallet.Id, amount: "100");
+        var executed = await ExecuteAsync(plan.Id, date);
+        executed.StatusCode.Should().Be(HttpStatusCode.Created, await executed.Content.ReadAsStringAsync());
+        var operationId = (await executed.Content.ReadFromJsonAsync<PlannedOccurrenceExecutionResultResponse>())!.OperationId;
+        (await Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
+        {
+            WalletId = setup.Wallet.Id, OperationTypeId = setup.ExpenseTypeId, Amount = 70m, OperationDate = date, CurrencyId = setup.CurrencyId,
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var connection = await Fixture.OpenConnectionAsync();
+        using (var scope = Fixture.Factory.Services.CreateScope())
+        {
+            var migrator = scope.ServiceProvider.GetRequiredService<LupexWallet.Planning.Infrastructure.PlanningDbContext>()
+                .Database.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
+            try
+            {
+                await migrator.MigrateAsync("20261201122533_AddPlannedAmountChanges");
+                (await connection.CountAsync(
+                    "SELECT count(*) FROM planning.occurrence_executions WHERE operation_id = @id AND amount = 70", ("id", operationId)))
+                    .Should().Be(1, "the current amount of the operation, not the planned 100");
+            }
+            finally
+            {
+                await migrator.MigrateAsync();
+            }
+        }
+
+        (await GetOccurrencesAsync(date, date)).Data.Single().ExecutedAmount.Amount.Should().Be("70");
+    }
+
+    [Fact]
+    public async Task ExecutionAmountFromFacts_Down_OperationTurnedIntoNegativeDeltaAdjustment_RefillsTheUnsignedAmount()
+    {
+        // Review S7, NOTE 4: the old column requires amount > 0; an executed operation later turned into a delta
+        // adjustment of −30 is copied back as 30 instead of breaking the CHECK.
+        var setup = await ArrangeAsync(initialBalance: 1000m);
+        var adjustmentTypeId = await Client.CreateOperationTypeIdAsync("DeltaAdjustment", "Корректировка для отката");
+        var date = Today.AddDays(-2);
+        var plan = await CreatePlanAsync(setup.ExpenseTypeId, setup.CurrencyId, date, walletId: setup.Wallet.Id, amount: "100");
+        var executed = await ExecuteAsync(plan.Id, date);
+        executed.StatusCode.Should().Be(HttpStatusCode.Created, await executed.Content.ReadAsStringAsync());
+        var operationId = (await executed.Content.ReadFromJsonAsync<PlannedOccurrenceExecutionResultResponse>())!.OperationId;
+        var patched = await Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
+        {
+            WalletId = setup.Wallet.Id, OperationTypeId = adjustmentTypeId, Amount = -30m, OperationDate = date,
+            AdjustmentMode = "Delta", CurrencyId = setup.CurrencyId,
+        });
+        patched.StatusCode.Should().Be(HttpStatusCode.OK, await patched.Content.ReadAsStringAsync());
+
+        await using var connection = await Fixture.OpenConnectionAsync();
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var migrator = scope.ServiceProvider.GetRequiredService<LupexWallet.Planning.Infrastructure.PlanningDbContext>()
+            .Database.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
+        try
+        {
+            await migrator.MigrateAsync("20261201122533_AddPlannedAmountChanges");
+            (await connection.CountAsync(
+                "SELECT count(*) FROM planning.occurrence_executions WHERE operation_id = @id AND amount = 30", ("id", operationId)))
+                .Should().Be(1);
+        }
+        finally
+        {
+            await migrator.MigrateAsync();
+        }
     }
 
     [Fact]

@@ -25,7 +25,7 @@ public sealed class SetStatedBalanceCommandHandlerTests
     private SetStatedBalanceCommandHandler CreateHandler(IAccountCorrectionsReconciler? reconciler = null) =>
         new(_journal.Repository, _unitOfWork, _journal.Gateway, reconciler ?? _reconciler);
 
-    private SetStatedBalanceCommand Command(DateOnly date, decimal amount) => new(_walletId.Value, date, amount);
+    private SetStatedBalanceCommand Command(DateOnly date, decimal amount) => new(_walletId.Value, AccountOf(_walletId).Value, date, amount);
 
     private static Money Money(decimal amount) => new(amount, OperationJournalFake.Currency);
 
@@ -152,13 +152,11 @@ public sealed class SetStatedBalanceCommandHandlerTests
     }
 
     [Fact]
-    public async Task UnknownWallet_ThrowsWalletReferenceNotFoundExceptionBeforeAnyChange()
+    public async Task UnknownAccount_ThrowsAccountReferenceNotFoundExceptionBeforeAnyChange()
     {
-        _journal.Gateway.GetAccountsAsync(_walletId, Arg.Any<CancellationToken>()).Returns(Array.Empty<AccountBalanceInfo>());
-
         var act = () => CreateHandler().Handle(Command(Today, 100m), CancellationToken.None);
 
-        await act.Should().ThrowAsync<WalletReferenceNotFoundException>();
+        await act.Should().ThrowAsync<AccountReferenceNotFoundException>();
         await AssertNothingChangedAsync();
     }
 
@@ -168,7 +166,7 @@ public sealed class SetStatedBalanceCommandHandlerTests
         _journal.ArrangeWallet(_walletId);
         _unitOfWork.When(u => u.AcquireWalletLocksAsync(Arg.Any<IEnumerable<WalletId>>(), Arg.Any<CancellationToken>()))
             .Do(call => _calls.Add("lock:" + string.Join(",", call.Arg<IEnumerable<WalletId>>().Select(x => x.Value))));
-        _journal.Gateway.When(g => g.GetAccountsAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>())).Do(_ => _calls.Add("read-wallet"));
+        _journal.Gateway.When(g => g.GetAccountAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>())).Do(_ => _calls.Add("read-wallet"));
         _journal.Repository.When(r => r.GetCorrectionAsync(Arg.Any<AccountId>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()))
             .Do(_ => _calls.Add("read-correction"));
 
@@ -194,18 +192,6 @@ public sealed class SetStatedBalanceCommandHandlerTests
     // ---- Stage 2: per account (ADR-0012 §1, ADR-0013 §5) ----
 
     [Fact]
-    public async Task WalletWithSeveralAccountsAndNoAccount_ThrowsAccountRequiredBeforeAnyChange()
-    {
-        _journal.Gateway.ArrangeAccounts(
-            _walletId, Account(_walletId, OperationJournalFake.Currency), Account(_walletId, new CurrencyId(Guid.NewGuid())));
-
-        var act = () => CreateHandler().Handle(Command(Today, 100m), CancellationToken.None);
-
-        await act.Should().ThrowAsync<AccountRequiredException>();
-        await AssertNothingChangedAsync();
-    }
-
-    [Fact]
     public async Task GivenAccount_CreatesTheCorrectionOnItInItsCurrency()
     {
         var usd = new CurrencyId(Guid.NewGuid());
@@ -214,7 +200,7 @@ public sealed class SetStatedBalanceCommandHandlerTests
         _reconciler.ReconcileAsync(usdAccount.Id, Arg.Any<IReadOnlyCollection<Operation>>(), Arg.Any<CancellationToken>()).Returns(70m);
 
         var result = await CreateHandler().Handle(
-            new SetStatedBalanceCommand(_walletId.Value, Today, 70m, usdAccount.Id.Value), CancellationToken.None);
+            new SetStatedBalanceCommand(_walletId.Value, usdAccount.Id.Value, Today, 70m), CancellationToken.None);
 
         result.Created.Should().BeTrue();
         result.Operation.AccountId.Should().Be(usdAccount.Id.Value);
@@ -230,7 +216,7 @@ public sealed class SetStatedBalanceCommandHandlerTests
         _journal.ArrangeWallet(_walletId);
 
         var act = () => CreateHandler().Handle(
-            new SetStatedBalanceCommand(_walletId.Value, Today, 70m, foreign.Id.Value), CancellationToken.None);
+            new SetStatedBalanceCommand(_walletId.Value, foreign.Id.Value, Today, 70m), CancellationToken.None);
 
         await act.Should().ThrowAsync<AccountReferenceNotFoundException>();
         await AssertNothingChangedAsync();
@@ -245,7 +231,7 @@ public sealed class SetStatedBalanceCommandHandlerTests
         _journal.PersistedCorrection(_walletId, Today, 100m, 0m); // on the wallet's own account
 
         var result = await CreateHandler().Handle(
-            new SetStatedBalanceCommand(_walletId.Value, Today, 70m, usdAccount.Id.Value), CancellationToken.None);
+            new SetStatedBalanceCommand(_walletId.Value, usdAccount.Id.Value, Today, 70m), CancellationToken.None);
 
         result.Created.Should().BeTrue("the correction of the other account on the same date is not this one");
     }

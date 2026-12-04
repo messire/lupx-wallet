@@ -18,8 +18,8 @@ public interface IExchangeRateRefreshSignal
     /// <summary>
     /// Asks the background service for a full pass (RefreshExchangeRatesCommand, then
     /// BackfillExchangeRateHistoryCommand) outside the current transaction — in reaction to
-    /// PrimaryWalletChanged, WalletCurrencyChanged, WalletCreated and CurrencyCreated (ADR-0004
-    /// §5, §9). Unlike NotifyManualRefreshCompleted, nothing has been refreshed yet.
+    /// PrimaryWalletChanged, WalletCreated, AccountAdded, WalletDisplayCurrencyChanged and
+    /// CurrencyCreated (ADR-0004 §5, §9). Unlike NotifyManualRefreshCompleted, nothing has been refreshed yet.
     /// <para>
     /// Called inside a transaction (subscribers run in the publisher's TransactionScope), the
     /// signal is delivered only after that transaction commits; on rollback it is dropped, so the

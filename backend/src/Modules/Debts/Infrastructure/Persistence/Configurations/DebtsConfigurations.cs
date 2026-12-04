@@ -27,7 +27,7 @@ public sealed class CreditorConfiguration : IEntityTypeConfiguration<Creditor>
     }
 }
 
-/// <summary>debts.loans with its child tables debts.loan_schedule_items and debts.loan_payments.</summary>
+/// <summary>debts.loans with its child tables debts.loan_schedule_items (owned values) and debts.loan_payments.</summary>
 public sealed class LoanConfiguration : IEntityTypeConfiguration<Loan>
 {
     public void Configure(EntityTypeBuilder<Loan> builder)
@@ -52,9 +52,20 @@ public sealed class LoanConfiguration : IEntityTypeConfiguration<Loan>
         builder.HasIndex(x => x.CurrencyId).HasDatabaseName("ix_loans_currency");
         builder.HasIndex(x => x.CreatedAt).HasDatabaseName("ix_loans_created_at");
 
-        builder.HasMany(x => x.ScheduleItems).WithOne().HasForeignKey("LoanId")
-            .OnDelete(DeleteBehavior.Cascade).HasConstraintName("fk_loan_schedule_items_loan");
-        builder.Navigation(x => x.ScheduleItems).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
+        // Issue #46 (Р9): the schedule is a collection of values keyed by (loan_id, position); the former surrogate
+        // column id stays nullable and unmapped (migration LoanValuesAndFactsOnly).
+        builder.OwnsMany(x => x.Schedule, schedule =>
+        {
+            schedule.ToTable("loan_schedule_items", t => t.HasCheckConstraint("ck_loan_schedule_items_amount_positive", "amount > 0"));
+            schedule.WithOwner().HasForeignKey("LoanId").HasConstraintName("fk_loan_schedule_items_loan");
+            schedule.Property<LoanId>("LoanId").HasConversion(id => id.Value, v => new LoanId(v)).HasColumnName("loan_id");
+            schedule.Property(x => x.Position).HasColumnName("position").ValueGeneratedNever();
+            schedule.HasKey("LoanId", nameof(LoanScheduleEntry.Position)).HasName("pk_loan_schedule_items");
+            schedule.Property(x => x.DueDate).HasColumnName("due_date").IsRequired();
+            schedule.Property(x => x.Amount).HasColumnName("amount").HasColumnType("numeric").IsRequired();
+            schedule.HasIndex("LoanId", nameof(LoanScheduleEntry.DueDate)).HasDatabaseName("ix_loan_schedule_items_loan_date");
+        });
+        builder.Navigation(x => x.Schedule).HasField("_schedule").UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.HasMany(x => x.Payments).WithOne().HasForeignKey("LoanId")
             .OnDelete(DeleteBehavior.Cascade).HasConstraintName("fk_loan_payments_loan");
@@ -62,38 +73,18 @@ public sealed class LoanConfiguration : IEntityTypeConfiguration<Loan>
     }
 }
 
-public sealed class LoanScheduleItemConfiguration : IEntityTypeConfiguration<LoanScheduleItem>
-{
-    public void Configure(EntityTypeBuilder<LoanScheduleItem> builder)
-    {
-        builder.ToTable("loan_schedule_items", t => t.HasCheckConstraint("ck_loan_schedule_items_amount_positive", "amount > 0"));
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
-        builder.Property<LoanId>("LoanId").HasConversion(id => id.Value, v => new LoanId(v)).HasColumnName("loan_id").IsRequired();
-        builder.Property(x => x.DueDate).HasColumnName("due_date").IsRequired();
-        builder.Property(x => x.Position).HasColumnName("position").IsRequired();
-        builder.Property<decimal>("_amount").HasColumnName("amount").HasColumnType("numeric").IsRequired();
-        builder.Ignore(x => x.Amount);
-        builder.HasIndex("LoanId", nameof(LoanScheduleItem.DueDate)).HasDatabaseName("ix_loan_schedule_items_loan_date");
-    }
-}
-
 public sealed class LoanPaymentConfiguration : IEntityTypeConfiguration<LoanPayment>
 {
     public void Configure(EntityTypeBuilder<LoanPayment> builder)
     {
-        builder.ToTable("loan_payments", t => t.HasCheckConstraint("ck_loan_payments_amount_positive", "amount > 0"));
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        // Issue #46 (Р5): keyed by the operation (one operation pays at most one loan); the former columns id, wallet_id,
+        // amount and payment_date stay nullable and unmapped (migration LoanValuesAndFactsOnly).
+        builder.ToTable("loan_payments");
+        builder.HasKey(x => x.OperationId).HasName("pk_loan_payments");
         builder.Property<LoanId>("LoanId").HasConversion(id => id.Value, v => new LoanId(v)).HasColumnName("loan_id").IsRequired();
-        builder.Property(x => x.OperationId).HasConversion(id => id.Value, v => new OperationId(v)).HasColumnName("operation_id").IsRequired();
-        builder.Property(x => x.WalletId).HasConversion(id => id.Value, v => new WalletId(v)).HasColumnName("wallet_id").IsRequired();
-        builder.Property<decimal>("_amount").HasColumnName("amount").HasColumnType("numeric").IsRequired();
-        builder.Property(x => x.PaymentDate).HasColumnName("payment_date").IsRequired();
+        builder.Property(x => x.OperationId).HasConversion(id => id.Value, v => new OperationId(v)).HasColumnName("operation_id").ValueGeneratedNever();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
-        builder.Ignore(x => x.Amount);
 
-        builder.HasIndex(x => x.OperationId).IsUnique().HasDatabaseName("ux_loan_payments_operation");
         builder.HasIndex("LoanId").HasDatabaseName("ix_loan_payments_loan");
     }
 }

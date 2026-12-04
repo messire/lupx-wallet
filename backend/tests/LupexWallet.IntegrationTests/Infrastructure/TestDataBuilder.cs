@@ -9,16 +9,35 @@ namespace LupexWallet.IntegrationTests.Infrastructure;
 public sealed record ReferenceItemResponse(Guid Id, string Name, bool IsActive);
 public sealed record CurrencyResponse(Guid Id, string Code, string Name);
 public sealed record AvailableCurrencyResponse(string Code, string Name, bool IsActive);
-public sealed record OperationBehaviorKindResponse(Guid Id, string Code, string Name);
+public sealed record OperationBehaviorKindResponse(string Code, string Name);
 public sealed record MoneyResponse(string Amount, Guid CurrencyId);
 public sealed record StatedBalanceCorrectionResponse(
-    Guid Id, Guid WalletId, Guid? OperationTypeId, MoneyResponse Amount, DateOnly OperationDate,
-    string? AdjustmentMode, bool IsCorrection, MoneyResponse? StatedBalance, bool IsDeleted);
+    Guid Id, string Kind, Guid WalletId, Guid AccountId, Guid? OperationTypeId, MoneyResponse Amount, DateOnly OperationDate,
+    string? AdjustmentMode, MoneyResponse? StatedBalance, bool IsDeleted)
+{
+    public bool IsCorrection => Kind == "StatedBalanceCorrection";
+}
+public sealed record WalletAccountResponse(
+    Guid Id, Guid WalletId, Guid CurrencyId, MoneyResponse InitialBalance, MoneyResponse CurrentBalance,
+    DateOnly AccountingStartDate, bool HasHistory, bool IsArchived);
+
+/// <summary>
+/// Schema Wallet. The wallet has no currency or initial balance of its own (ADR-0014 §7: the deprecated
+/// single-account fields are removed from the API); <see cref="CurrencyId"/> and <see cref="InitialBalance"/> are
+/// test shortcuts for the FIRST account — the one created with the wallet (its currency is the creation currency).
+/// </summary>
 public sealed record WalletResponse(
-    Guid Id, string Name, Guid WalletTypeId, string? PurposeDescription, Guid CurrencyId,
-    MoneyResponse InitialBalance, DateOnly AccountingStartDate, MoneyResponse CurrentBalance,
+    Guid Id, string Name, Guid WalletTypeId, string? PurposeDescription, Guid DisplayCurrencyId,
+    DateOnly AccountingStartDate, MoneyResponse CurrentBalance, IReadOnlyList<WalletAccountResponse> Accounts,
     bool IncludeInTotal, bool IsPrimary, bool IsArchived, int DisplayOrder, string? Color, string? Icon,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+{
+    /// <summary>Currency of the first account (the account created with the wallet).</summary>
+    public Guid CurrencyId => Accounts[0].CurrencyId;
+
+    /// <summary>Initial balance of the first account (the account created with the wallet).</summary>
+    public MoneyResponse InitialBalance => Accounts[0].InitialBalance;
+}
 
 /// <summary>
 /// Общие HTTP-хелперы для интеграционных тестов Operations/BalanceHistory/ReferenceData —
@@ -87,17 +106,16 @@ public static class TestDataBuilder
         return (await response.Content.ReadFromJsonAsync<List<OperationBehaviorKindResponse>>())!;
     }
 
-    public static async Task<Guid> GetBehaviorKindIdAsync(this HttpClient client, string code)
-    {
-        var kinds = await client.ListOperationBehaviorKindsAsync();
-        return kinds.Single(k => k.Code == code).Id;
-    }
-
+    /// <summary>
+    /// Creates a type with the behavior code (ADR-0014 §2: Income | Expense | DeltaAdjustment). The pre-#46 code
+    /// "Adjustment" is still accepted here and sent as DeltaAdjustment, so callers need no change; "Transfer" is
+    /// rejected by the API (a transfer has no operation type).
+    /// </summary>
     public static async Task<ReferenceItemResponse> CreateOperationTypeAsync(this HttpClient client, string behaviorKindCode, string? name = null)
     {
-        var behaviorKindId = await client.GetBehaviorKindIdAsync(behaviorKindCode);
+        var behaviorKind = behaviorKindCode == "Adjustment" ? "DeltaAdjustment" : behaviorKindCode;
         var response = await client.PostAsJsonAsync(
-            "/api/v1/operation-types", new { Name = name ?? $"{behaviorKindCode}-тип", BehaviorKindId = behaviorKindId });
+            "/api/v1/operation-types", new { Name = name ?? $"{behaviorKindCode}-тип", BehaviorKind = behaviorKind });
         await response.EnsureSuccessWithBodyAsync();
         var body = await response.Content.ReadFromJsonAsync<OperationTypeResponse>();
         return new ReferenceItemResponse(body!.Id, body.Name, body.IsActive);
@@ -138,14 +156,16 @@ public static class TestDataBuilder
     }
 
     /// <summary>
-    /// States the wallet balance at the end of <paramref name="date"/> (PUT /wallets/{id}/stated-balances/{date});
-    /// returns the status (201 first statement, 200 replacement) and the correction row.
+    /// States the account balance at the end of <paramref name="date"/>
+    /// (PUT /wallets/{walletId}/accounts/{accountId}/stated-balances/{date}; the path without an account is removed,
+    /// ADR-0014 §7); returns the status (201 first statement, 200 replacement) and the correction row.
     /// </summary>
+    /// <param name="accountId">null — the wallet's first account (id = wallet id).</param>
     public static async Task<(HttpStatusCode Status, StatedBalanceCorrectionResponse Correction)> SetStatedBalanceAsync(
-        this HttpClient client, Guid walletId, DateOnly date, decimal amount)
+        this HttpClient client, Guid walletId, DateOnly date, decimal amount, Guid? accountId = null)
     {
         var response = await client.PutAsJsonAsync(
-            $"/api/v1/wallets/{walletId}/stated-balances/{date:yyyy-MM-dd}", new { Amount = amount });
+            $"/api/v1/wallets/{walletId}/accounts/{accountId ?? walletId}/stated-balances/{date:yyyy-MM-dd}", new { Amount = amount });
         await response.EnsureSuccessWithBodyAsync();
         return (response.StatusCode, (await response.Content.ReadFromJsonAsync<StatedBalanceCorrectionResponse>())!);
     }
@@ -176,5 +196,5 @@ public static class TestDataBuilder
 
     private sealed record CurrencyPageResponse(List<CurrencyResponse> Data, PageMeta Pagination);
     private sealed record PageMeta(string? NextCursor, bool HasMore);
-    private sealed record OperationTypeResponse(Guid Id, string Name, Guid BehaviorKindId, bool IsActive);
+    private sealed record OperationTypeResponse(Guid Id, string Name, string BehaviorKind, bool IsActive);
 }

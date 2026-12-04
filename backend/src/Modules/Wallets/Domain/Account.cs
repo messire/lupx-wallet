@@ -16,6 +16,7 @@ public sealed class Account
 
     public AccountId Id { get; private set; }
     public WalletId WalletId { get; private set; }
+    /// <summary>Immutable (ADR-0014 §7).</summary>
     public CurrencyId CurrencyId { get; private set; }
 
     /// <summary>Own accounting start date of the account (ADR-0012 М12, К4).</summary>
@@ -27,6 +28,13 @@ public sealed class Account
     public DateTimeOffset CreatedAt { get; private set; }
 
     public Money InitialBalance => new(_initialBalanceAmount, CurrencyId);
+
+    /// <summary>
+    /// Materialized projection (ADR-0014 §1), not an independent source of truth: always equals
+    /// <see cref="InitialBalance"/> + Σ postings of the account in not deleted transactions. Only Operations moves it
+    /// (<see cref="Wallet.ApplyAccountDelta"/> through IWalletBalanceGateway, in the same transaction as the postings);
+    /// the reconciliation check is V3 of backend/scripts/issue46-verify.sql.
+    /// </summary>
     public Money CurrentBalance => new(_currentBalanceAmount, CurrencyId);
 
     private Account()
@@ -61,7 +69,4 @@ public sealed class Account
 
     /// <summary>К10-Б: only automatically, when a new operation or transfer lands in the account currency.</summary>
     internal void Unarchive() => IsArchived = false;
-
-    /// <summary>Deprecated PUT /wallets/{id}/currency (single-account wallet without history only).</summary>
-    internal void ChangeCurrency(CurrencyId currencyId) => CurrencyId = currencyId;
 }

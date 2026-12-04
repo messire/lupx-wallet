@@ -30,7 +30,6 @@ public static class OperationsModuleExtensions
             .AddInterceptors(provider.GetRequiredService<DispatchDomainEventsInterceptor>()));
 
         services.AddScoped<IOperationRepository, OperationRepository>();
-        services.AddScoped<ITransferRepository, TransferRepository>();
         services.AddScoped<IOperationsUnitOfWork, OperationsUnitOfWork>();
         services.AddScoped<IWalletOperationsLookup, WalletOperationsLookup>();
         services.AddScoped<IOperationRecorder, OperationRecorder>();
@@ -53,11 +52,10 @@ public static class OperationsModuleExtensions
         // (удалённые операции считаются использованием).
         services.AddScoped<IReferenceItemUsageProbe, OperationsReferenceItemUsageProbe>();
 
-        // ADR-0002, §2; ADR-0013 §9: balance corrections are removed with the wallet or the account and follow its currency.
+        // ADR-0002, §2; ADR-0013 §9: balance corrections are removed with the wallet or the account.
         // Registered manually: MediatR scans only *.Application assemblies in Program.cs.
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletDeleted>>, WalletDeletedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<AccountRemoved>>, AccountRemovedHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>, WalletCurrencyChangedHandler>();
 
         // ADR-0003, §6: startup reconciliation of the balance corrections.
         services.AddHostedService<StatedBalanceReconciliationHostedService>();

@@ -144,7 +144,7 @@ public sealed class FundCommandHandlersTests
         var handler = new ReserveFundCommandHandler(
             repository, unitOfWork, Resolver(WalletA, 100m), new ReservationPolicy(repository), new FundViewBuilder(repository, Wallets((WalletA, 100m)), NoFacts(), FundsTestDoubles.NoRates()));
 
-        var dto = await handler.Handle(new ReserveFundCommand(fund.Id.Value, null, WalletA.Value, 40m), CancellationToken.None);
+        var dto = await handler.Handle(new ReserveFundCommand(fund.Id.Value, WalletA.Account().Value, 40m), CancellationToken.None);
 
         calls.Should().Equal("lock", "read-fund", "save");
         dto.ReservedAmount.Should().Be(40m);
@@ -157,7 +157,7 @@ public sealed class FundCommandHandlersTests
         var handler = new ReserveFundCommandHandler(
             repository, Substitute.For<IFundsUnitOfWork>(), Resolver(WalletA, 100m), new ReservationPolicy(repository), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates()));
 
-        var act = () => handler.Handle(new ReserveFundCommand(Guid.NewGuid(), null, WalletA.Value, 1m), CancellationToken.None);
+        var act = () => handler.Handle(new ReserveFundCommand(Guid.NewGuid(), WalletA.Account().Value, 1m), CancellationToken.None);
 
         await act.Should().ThrowAsync<FundNotFoundException>();
     }
@@ -171,7 +171,7 @@ public sealed class FundCommandHandlersTests
         var unitOfWork = Substitute.For<IFundsUnitOfWork>();
         var handler = new ReleaseFundCommandHandler(repository, unitOfWork, Resolver(WalletA, 100m), new FundViewBuilder(repository, Wallets((WalletA, 100m)), NoFacts(), FundsTestDoubles.NoRates()));
 
-        var dto = await handler.Handle(new ReleaseFundCommand(fund.Id.Value, null, WalletA.Value, 15m), CancellationToken.None);
+        var dto = await handler.Handle(new ReleaseFundCommand(fund.Id.Value, WalletA.Account().Value, 15m), CancellationToken.None);
 
         dto.ReservedAmount.Should().Be(25m);
         await unitOfWork.Received(1).AcquireWalletLockAsync(WalletA, Arg.Any<CancellationToken>());

@@ -28,7 +28,7 @@ describe('SpendingFormComponent', () => {
     fixture = TestBed.createComponent(SpendingFormComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('wallets', wallets);
-    fixture.componentRef.setInput('operationTypes', [{ id: 'ot-1', name: 'Отпуск', behaviorKindId: 'bk', isActive: true }]);
+    fixture.componentRef.setInput('operationTypes', [{ id: 'ot-1', name: 'Отпуск', behaviorKind: 'Expense', isActive: true }]);
     fixture.componentRef.setInput('remainingAmount', '750.00');
     fixture.componentRef.setInput('fundCurrencyId', RUB);
     fixture.componentRef.setInput('currencyCode', 'RUB');

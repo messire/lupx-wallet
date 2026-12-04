@@ -2,63 +2,145 @@ using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Operations.Domain;
 
-// Stage 2 (ADR-0013 §3): the optional account parameters are declared in W0 so that subscribers
-// (BalanceHistory, Funds, Audit) can be written in parallel in W1. AffectedAccountIds — every account whose
-// balance the operation changes: account C and the accounts of its spill parts (ADR-0012 §2). Null only until
-// W1 (Operations) fills them.
+// Events of the Operation aggregate — a financial transaction with postings (ADR-0014 §6; ddd-model.md, §6).
+//
+// The balance effect is a synchronous part of every command, not a subscription to these events (ADR-0001).
+// BalanceHistory reacts to OperationCreated/Updated/Deleted/Restored and CorrectionRecalculated with a cascade
+// recalculation of the affected accounts from the earliest affected date (ADR-0003). Deletion is soft only
+// (ADR-0002 §3): Deleted means "marked deleted", Restored — "deletion revoked". A stated-balance correction
+// (ADR-0003 §6) reuses OperationCreated/OperationUpdated when the user states or replaces a balance and adds
+// CorrectionRecalculated (the system changed the amount; raised only when no other event of the aggregate is pending)
+// and CorrectionRemoved (deleted together with its account); BalanceHistory does not cascade on CorrectionRemoved.
 
 /// <summary>
-/// Operation/Transfer aggregate events (ddd-model.md, §6). The wallet balance effect is
-/// required for command correctness and is therefore a synchronous contract, not a
-/// subscription to these events (ADR-0001). BalanceHistory is the first real subscriber
-/// (ADR-0003): it reacts to OperationCreated/Updated/Deleted/Restored to cascade-recalculate
-/// the balance history from the operation date (OperationDate/PreviousOperationDate — the
-/// earliest affected date) through today (ADR-0003). Deletion is soft only (ADR-0002, §3):
-/// OperationDeleted/TransferDeleted mean "marked deleted", and OperationRestored/
-/// TransferRestored mean "deletion revoked"; the row is never physically removed.
-/// TransferCreated/TransferDeleted/TransferRestored need no separate subscriber for
-/// BalanceHistory: both transfer legs already raise their own
-/// OperationCreated/OperationDeleted/OperationRestored (see Operation.CreateForTransfer,
-/// Transfer.SoftDelete, Transfer.Restore).
-///
-/// Balance corrections (ADR-0003, §6) reuse OperationCreated/OperationUpdated when the user
-/// states or replaces a balance, and add three events: CorrectionRecalculated (the system changed
-/// the amount; raised only when no other event of the same aggregate is pending, so one command
-/// yields one audit entry per correction), CorrectionRemoved (the correction was deleted together
-/// with its wallet) and CorrectionCurrencyChanged (the wallet's currency changed and the correction
-/// followed it). BalanceHistory subscribes only to CorrectionRecalculated; the other two must not
-/// trigger a history cascade.
+/// Target shape (ADR-0014 §6): the transaction id, its <see cref="Kind"/>, its date, every account whose balance it
+/// changes (<see cref="AffectedAccountIds"/>: all postings) and the wallets of those accounts
+/// (<see cref="WalletIds"/>: distinct, the wallet of the primary posting — Main or TransferSource — first).
+/// A transfer raises these events once for the whole transaction (no TransferCreated, no leg events).
 /// </summary>
-public sealed record OperationCreated(
-    OperationId OperationId, WalletId WalletId, DateOnly OperationDate,
-    IReadOnlyList<AccountId>? AffectedAccountIds = null) : DomainEvent;
+public sealed record OperationCreated : DomainEvent
+{
+    public OperationCreated(
+        OperationId operationId, OperationKind kind, DateOnly operationDate,
+        IReadOnlyList<AccountId> affectedAccountIds, IReadOnlyList<WalletId> walletIds)
+    {
+        OperationId = operationId;
+        Kind = kind;
+        OperationDate = operationDate;
+        AffectedAccountIds = affectedAccountIds;
+        WalletIds = walletIds;
+    }
+
+    public OperationId OperationId { get; init; }
+    public OperationKind Kind { get; init; }
+    public DateOnly OperationDate { get; init; }
+
+    /// <summary>All accounts of the postings.</summary>
+    public IReadOnlyList<AccountId> AffectedAccountIds { get; init; }
+
+    public IReadOnlyList<WalletId> WalletIds { get; init; }
+
+}
 
 /// <summary>
-/// PreviousWalletId — UC-13 (moving an operation to another wallet): equals WalletId when the
-/// wallet did not change (plain edit). When it differs, the
-/// BalanceHistory.Infrastructure.OperationUpdatedHandler subscriber must recalculate both
-/// wallets — the old one (from PreviousOperationDate, where its balance no longer includes
-/// this operation) and the new one (from OperationDate, where it starts including it), since
-/// each wallet is recalculated independently (IWalletOperationsLookup filters by WalletId).
+/// Target shape (ADR-0014 §6): as <see cref="OperationCreated"/> plus the state before the edit
+/// (<see cref="PreviousKind"/>, <see cref="PreviousOperationDate"/>, <see cref="PreviousAffectedAccountIds"/>, <see cref="PreviousWalletIds"/>).
+/// UC-13 moves an operation to another wallet or account: BalanceHistory recalculates the previous accounts from
+/// PreviousOperationDate and the new ones from OperationDate. Only Income/Expense/DeltaAdjustment are edited
+/// (a transfer and a correction are not; the correction's system recalculation is <see cref="CorrectionRecalculated"/>,
+/// a replaced stated balance raises this event).
 /// </summary>
-public sealed record OperationUpdated(
-    OperationId OperationId, WalletId WalletId, DateOnly OperationDate, DateOnly PreviousOperationDate, WalletId PreviousWalletId,
-    IReadOnlyList<AccountId>? AffectedAccountIds = null, IReadOnlyList<AccountId>? PreviousAffectedAccountIds = null) : DomainEvent;
-public sealed record OperationDeleted(
-    OperationId OperationId, WalletId WalletId, DateOnly OperationDate,
-    IReadOnlyList<AccountId>? AffectedAccountIds = null) : DomainEvent;
-public sealed record OperationRestored(
-    OperationId OperationId, WalletId WalletId, DateOnly OperationDate,
-    IReadOnlyList<AccountId>? AffectedAccountIds = null) : DomainEvent;
+public sealed record OperationUpdated : DomainEvent
+{
+    public OperationUpdated(
+        OperationId operationId, OperationKind kind, OperationKind previousKind, DateOnly operationDate, DateOnly previousOperationDate,
+        IReadOnlyList<AccountId> affectedAccountIds, IReadOnlyList<AccountId> previousAffectedAccountIds,
+        IReadOnlyList<WalletId> walletIds, IReadOnlyList<WalletId> previousWalletIds)
+    {
+        OperationId = operationId;
+        Kind = kind;
+        PreviousKind = previousKind;
+        OperationDate = operationDate;
+        PreviousOperationDate = previousOperationDate;
+        AffectedAccountIds = affectedAccountIds;
+        PreviousAffectedAccountIds = previousAffectedAccountIds;
+        WalletIds = walletIds;
+        PreviousWalletIds = previousWalletIds;
+    }
+
+    public OperationId OperationId { get; init; }
+    public OperationKind Kind { get; init; }
+
+    /// <summary>Kind before the edit: a type of another behavior changes the kind (UC-13; Funds treats "no longer an expense" as deleted).</summary>
+    public OperationKind PreviousKind { get; init; }
+
+    public DateOnly OperationDate { get; init; }
+    public DateOnly PreviousOperationDate { get; init; }
+
+    /// <summary>All accounts of the postings.</summary>
+    public IReadOnlyList<AccountId> AffectedAccountIds { get; init; }
+
+    /// <summary>All accounts of the postings.</summary>
+    public IReadOnlyList<AccountId> PreviousAffectedAccountIds { get; init; }
+
+    public IReadOnlyList<WalletId> WalletIds { get; init; }
+    public IReadOnlyList<WalletId> PreviousWalletIds { get; init; }
+
+
+}
+
+/// <summary>Soft deletion of a transaction of any kind except a correction (ADR-0002 §3). Shape as <see cref="OperationCreated"/>.</summary>
+public sealed record OperationDeleted : DomainEvent
+{
+    public OperationDeleted(
+        OperationId operationId, OperationKind kind, DateOnly operationDate,
+        IReadOnlyList<AccountId> affectedAccountIds, IReadOnlyList<WalletId> walletIds)
+    {
+        OperationId = operationId;
+        Kind = kind;
+        OperationDate = operationDate;
+        AffectedAccountIds = affectedAccountIds;
+        WalletIds = walletIds;
+    }
+
+    public OperationId OperationId { get; init; }
+    public OperationKind Kind { get; init; }
+    public DateOnly OperationDate { get; init; }
+
+    /// <summary>All accounts of the postings.</summary>
+    public IReadOnlyList<AccountId> AffectedAccountIds { get; init; }
+
+    public IReadOnlyList<WalletId> WalletIds { get; init; }
+
+}
+
+/// <summary>Revoked soft deletion (ADR-0002 §3). Shape as <see cref="OperationCreated"/>.</summary>
+public sealed record OperationRestored : DomainEvent
+{
+    public OperationRestored(
+        OperationId operationId, OperationKind kind, DateOnly operationDate,
+        IReadOnlyList<AccountId> affectedAccountIds, IReadOnlyList<WalletId> walletIds)
+    {
+        OperationId = operationId;
+        Kind = kind;
+        OperationDate = operationDate;
+        AffectedAccountIds = affectedAccountIds;
+        WalletIds = walletIds;
+    }
+
+    public OperationId OperationId { get; init; }
+    public OperationKind Kind { get; init; }
+    public DateOnly OperationDate { get; init; }
+
+    /// <summary>All accounts of the postings.</summary>
+    public IReadOnlyList<AccountId> AffectedAccountIds { get; init; }
+
+    public IReadOnlyList<WalletId> WalletIds { get; init; }
+
+}
 
 public sealed record CorrectionRecalculated(
     OperationId OperationId, WalletId WalletId, DateOnly OperationDate, AccountId? AccountId = null) : DomainEvent;
 public sealed record CorrectionRemoved(
     OperationId OperationId, WalletId WalletId, DateOnly OperationDate, AccountId? AccountId = null) : DomainEvent;
-public sealed record CorrectionCurrencyChanged(OperationId OperationId, WalletId WalletId) : DomainEvent;
 
-public sealed record TransferCreated(
-    TransferId TransferId, WalletId SourceWalletId, WalletId TargetWalletId,
-    AccountId? SourceAccountId = null, AccountId? TargetAccountId = null) : DomainEvent;
-public sealed record TransferDeleted(TransferId TransferId) : DomainEvent;
-public sealed record TransferRestored(TransferId TransferId) : DomainEvent;

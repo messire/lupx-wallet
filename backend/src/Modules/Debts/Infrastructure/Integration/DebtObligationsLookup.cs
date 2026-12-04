@@ -25,11 +25,11 @@ public sealed class DebtObligationsLookup(DebtsDbContext dbContext, PaymentFacts
             .FirstOrDefaultAsync(cancellationToken);
         if (loan is not null)
         {
-            var payment = loan.Payments.First(p => p.OperationId == operationId);
             var otherIds = loan.Payments.Where(p => p.OperationId != operationId).Select(p => p.OperationId).ToList();
-            var facts = await factsReader.ReadAsync(otherIds, cancellationToken);
+            var facts = await factsReader.ReadAsync([.. otherIds, operationId], cancellationToken);
+            var worth = facts.Find(operationId) is { } fact && fact.CurrencyId == loan.CurrencyId ? fact.Amount : (decimal?)null;
             return new LinkedObligationPayment(
-                loan.Id.Value, payment.WalletId, payment.Amount, loan.IsCancelled,
+                loan.Id.Value, worth, loan.IsCancelled,
                 loan.RemainingAmount(facts.CountedTotal(otherIds, loan.CurrencyId)).Amount);
         }
 

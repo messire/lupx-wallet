@@ -39,8 +39,9 @@ public static class PlanningModuleExtensions
         // Registered manually: MediatR scans only *.Application assemblies in Program.cs.
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletDeleted>>, PlanningWalletDeletedHandler>();
 
-        // Stage 2 (ADR-0012 «Последствия»): a plan may reference a wallet of any currency, so a wallet currency change
-        // no longer unlinks it (the WalletCurrencyChanged subscriber was removed).
+        // Stage 2 (ADR-0012 «Последствия»): a plan may reference a wallet of any currency. An account currency is
+        // immutable (ADR-0014 §7: Wallet.ChangeCurrency and WalletCurrencyChanged are removed), so there is no
+        // currency-change subscriber.
 
         return services;
     }

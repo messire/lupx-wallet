@@ -47,16 +47,59 @@ public sealed class FundsOperationDeletedHandler(ISender sender)
 /// restore (its target/amount minus the other counted spendings/payments) — the parts are scaled down proportionally
 /// when the operation is worth more than that — and nothing is released for a closed fund, a cancelled loan or a target
 /// already covered: a restore never takes a reserve there is nothing left to pay on.
+/// Issue #46 (Р6; ADR-0010 §3 "an edited amount is picked up as is"): what the operation is worth is its current amount
+/// from the transaction facts for a loan payment too — the same rule as for a fund spending (before, the loan used the
+/// amount recorded at linking). The wallet of the release is the wallet of the transaction's Main posting
+/// (<c>WalletIds[0]</c>). Review S7, R2: a restored transaction that is no longer an expense (its type was changed to
+/// an income or a delta adjustment) releases nothing — it is not counted in `spent` either.
 /// </summary>
 public sealed class FundsOperationRestoredHandler(
     ISender sender, IFundRepository funds, PaymentFactsReader factsReader, IDebtObligationsLookup obligations, FundViewBuilder viewBuilder)
     : INotificationHandler<DomainEventNotification<OperationRestored>>
 {
-    public async Task Handle(DomainEventNotification<OperationRestored> notification, CancellationToken cancellationToken)
+    private readonly LinkedReserveReleaseAgain _releaseAgain = new(sender, funds, factsReader, obligations, viewBuilder);
+
+    public Task Handle(DomainEventNotification<OperationRestored> notification, CancellationToken cancellationToken) =>
+        _releaseAgain.RunAsync(notification.DomainEvent.OperationId, notification.DomainEvent.WalletIds[0], cancellationToken);
+}
+
+/// <summary>
+/// Review S7, R2 (issue #46 §4; ADR-0014, «Реализация: отклонения и уточнения»): a linked expense that stops being an
+/// expense when its type is changed (UC-13: to an income or a delta adjustment) is handled exactly like a deleted one —
+/// the reserve it released comes back by <see cref="RestoreLinkedReserveCommand"/>; one that becomes an expense again is
+/// handled like a restored one (<see cref="FundsOperationRestoredHandler"/>). No new rule: "not an expense" is treated
+/// as "deleted" by the rules already in force. Other edits keep the previous behavior (the release is not recalculated).
+/// </summary>
+public sealed class FundsOperationUpdatedHandler(
+    ISender sender, IFundRepository funds, PaymentFactsReader factsReader, IDebtObligationsLookup obligations, FundViewBuilder viewBuilder)
+    : INotificationHandler<DomainEventNotification<OperationUpdated>>
+{
+    private readonly LinkedReserveReleaseAgain _releaseAgain = new(sender, funds, factsReader, obligations, viewBuilder);
+
+    public async Task Handle(DomainEventNotification<OperationUpdated> notification, CancellationToken cancellationToken)
     {
         var e = notification.DomainEvent;
+        var wasExpense = e.PreviousKind == OperationKind.Expense;
+        var isExpense = e.Kind == OperationKind.Expense;
 
-        var fund = await funds.GetBySpendingOperationAsync(e.OperationId, cancellationToken);
+        if (wasExpense && !isExpense)
+        {
+            await sender.Send(new RestoreLinkedReserveCommand(e.OperationId.Value), cancellationToken);
+        }
+        else if (!wasExpense && isExpense)
+        {
+            await _releaseAgain.RunAsync(e.OperationId, e.WalletIds[0], cancellationToken);
+        }
+    }
+}
+
+/// <summary>The release of a linked expense that counts again (restored, or its type made it an expense again).</summary>
+internal sealed class LinkedReserveReleaseAgain(
+    ISender sender, IFundRepository funds, PaymentFactsReader factsReader, IDebtObligationsLookup obligations, FundViewBuilder viewBuilder)
+{
+    public async Task RunAsync(OperationId operationId, WalletId walletId, CancellationToken cancellationToken)
+    {
+        var fund = await funds.GetBySpendingOperationAsync(operationId, cancellationToken);
         if (fund is not null)
         {
             if (!fund.IsActive)
@@ -64,38 +107,55 @@ public sealed class FundsOperationRestoredHandler(
                 return;
             }
 
-            var spending = fund.FindSpending(e.OperationId)!;
+            var spending = fund.FindSpending(operationId)!;
             var facts = await factsReader.ReadAsync(fund.Spendings.Select(s => s.OperationId), cancellationToken);
-            var spentWithout = await viewBuilder.CountedSpentAsync(fund, facts, cancellationToken, except: e.OperationId);
+            if (!facts.IsLiveExpense(operationId))
+            {
+                return;
+            }
+
+            var spentWithout = await viewBuilder.CountedSpentAsync(fund, facts, cancellationToken, except: operationId);
             var remainingWithout = fund.Remaining(spentWithout);
 
             // The release follows the operation as it is now (it may have been edited after linking), the same value
-            // that `spent` counts; the values recorded at linking only if the operation's facts are unavailable.
+            // that `spent` counts. The restored operation is always found (no copies to fall back to, issue #46 Р5).
             var value = await viewBuilder.ValueSpendingAsync(fund, spending, facts, cancellationToken);
-            var shares = facts.Find(e.OperationId) is null
-                ? [new AccountShare(spending.AccountId, spending.Amount)]
-                : facts.AccountShares(e.OperationId);
-            await ReleaseAsync(fund.Id.Value, null, e, shares, value.ConvertedAmount, remainingWithout, cancellationToken);
+            if (value is null)
+            {
+                return;
+            }
+
+            await ReleaseAsync(
+                fund.Id.Value, null, operationId, walletId, facts.AccountShares(operationId), value.ConvertedAmount,
+                remainingWithout, cancellationToken);
             return;
         }
 
-        var payment = await obligations.FindPaymentByOperationAsync(e.OperationId, cancellationToken);
+        var payment = await obligations.FindPaymentByOperationAsync(operationId, cancellationToken);
         if (payment is null || payment.IsObligationCancelled)
         {
             return;
         }
 
-        var paymentFacts = await factsReader.ReadAsync([e.OperationId], cancellationToken);
+        var paymentFacts = await factsReader.ReadAsync([operationId], cancellationToken);
+        if (!paymentFacts.IsLiveExpense(operationId))
+        {
+            return;
+        }
+
         // The restored operation is always found; no fallback to an account with the wallet's id (review W3 N3).
-        var paymentShares = paymentFacts.AccountShares(e.OperationId);
-        await ReleaseAsync(null, payment.ObligationId, e, paymentShares, payment.Amount, payment.RemainingWithoutPayment, cancellationToken);
+        var paymentShares = paymentFacts.AccountShares(operationId);
+        await ReleaseAsync(
+            null, payment.ObligationId, operationId, walletId, paymentShares, payment.Amount, payment.RemainingWithoutPayment,
+            cancellationToken);
     }
 
     /// <param name="worth">What the operation is worth in the obligation currency; null — unknown (no rate).</param>
     private async Task ReleaseAsync(
         Guid? fundId,
         Guid? loanId,
-        OperationRestored e,
+        OperationId operationId,
+        WalletId walletId,
         IReadOnlyList<AccountShare> shares,
         decimal? worth,
         decimal remainingWithout,
@@ -117,7 +177,7 @@ public sealed class FundsOperationRestoredHandler(
         }
 
         await sender.Send(
-            new ReleaseLinkedReserveCommand(fundId, loanId, e.WalletId.Value, e.OperationId.Value, releaseShares),
+            new ReleaseLinkedReserveCommand(fundId, loanId, walletId.Value, operationId.Value, releaseShares),
             cancellationToken);
     }
 }

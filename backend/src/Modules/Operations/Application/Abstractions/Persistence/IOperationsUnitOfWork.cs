@@ -14,12 +14,12 @@ public interface IOperationsUnitOfWork
 
     /// <summary>
     /// Persists the changes. Throws <see cref="RecordModifiedConcurrentlyException"/> when an
-    /// operation/transfer was changed (deleted, restored, edited) by a concurrent request after
+    /// transaction was changed (deleted, restored, edited) by a concurrent request after
     /// it was loaded — the whole command must then roll back.
     /// </summary>
     Task SaveChangesAsync(CancellationToken cancellationToken);
 }
 
-/// <summary>An operation/transfer was modified by a concurrent request; answered with 409.</summary>
+/// <summary>A transaction was modified by a concurrent request; answered with 409.</summary>
 public sealed class RecordModifiedConcurrentlyException(Exception? innerException = null)
     : OperationsDomainException("Запись изменена параллельно — обновите список и повторите действие.", innerException);

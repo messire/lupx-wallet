@@ -20,7 +20,7 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         DateOnly? Date, MoneyResponse Amount, MoneyResponse ActualAmount, MoneyResponse? ReservedAmount, MoneyResponse? FreeAmount);
     private sealed record Fund(Guid Id, MoneyResponse Reserved);
     private sealed record WalletFreeFunds(
-        Guid WalletId, Guid CurrencyId, bool IncludeInTotal, bool IsPrimary,
+        Guid WalletId, Guid DisplayCurrencyId, bool IncludeInTotal, bool IsPrimary,
         MoneyResponse Balance, MoneyResponse Reserved, MoneyResponse Free, MoneyResponse Deficit);
     private sealed record FreeFunds(
         MoneyResponse ActualAmount, MoneyResponse ReservedAmount, MoneyResponse FreeAmount, MoneyResponse DeficitAmount,
@@ -62,7 +62,7 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
 
     private async Task ReserveAsync(Guid fundId, Guid walletId, decimal amount)
     {
-        var response = await Client.PostAsJsonAsync($"/api/v1/funds/{fundId}/reserve", new { WalletId = walletId, Amount = amount.ToString(CultureInfo.InvariantCulture) });
+        var response = await Client.PostAsJsonAsync($"/api/v1/funds/{fundId}/reserve", new { AccountId = walletId, Amount = amount.ToString(CultureInfo.InvariantCulture) }); // issue #46 (S3a): the account is required; the first account has the wallet's id
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
     }
 
@@ -71,7 +71,11 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
     private async Task SpendAsync(Guid walletId, decimal amount)
     {
         var typeId = await Client.CreateOperationTypeIdAsync("Expense", $"Расход-{Guid.NewGuid():N}");
-        var response = await Client.PostAsJsonAsync("/api/v1/operations", new { WalletId = walletId, OperationTypeId = typeId, Amount = amount, OperationDate = Today });
+        var response = await Client.PostAsJsonAsync("/api/v1/operations", new
+        {
+            WalletId = walletId, CurrencyId = await Client.GetWalletCurrencyIdAsync(walletId), OperationTypeId = typeId, Amount = amount,
+            OperationDate = Today,
+        });
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
     }
 
@@ -208,6 +212,12 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         D(report.FreeAmount).Should().Be(-100m);
         D(report.DeficitAmount).Should().Be(200m);
         report.RateSource.Should().Be("Frankfurter");
+        mainRow.DisplayCurrencyId.Should().Be(eur.Id);
+
+        // ADR-0014 §7: the deprecated WalletFreeFunds.currencyId is gone (openapi 0.9.0).
+        using var json = System.Text.Json.JsonDocument.Parse(await Client.GetStringAsync("/api/v1/reporting/free-funds"));
+        json.RootElement.GetProperty("wallets").EnumerateArray()
+            .Should().OnlyContain(w => w.EnumerateObject().All(p => p.Name != "currencyId"));
     }
 
     // ---- #12: upcoming payments and the debts summary ----

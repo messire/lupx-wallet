@@ -8,9 +8,9 @@ namespace LupexWallet.Operations.Application;
 public static class OperationSpillRules
 {
     /// <summary>Only an expense has spill parts (type invalid-parts); an empty list is allowed for any operation.</summary>
-    public static void EnsurePartsAllowed(OperationEffectKind effectKind, IReadOnlyList<OperationPartInput>? parts)
+    public static void EnsurePartsAllowed(OperationKind kind, IReadOnlyList<OperationPartInput>? parts)
     {
-        if (effectKind != OperationEffectKind.Expense && parts is { Count: > 0 })
+        if (kind != OperationKind.Expense && parts is { Count: > 0 })
         {
             throw new InvalidSpillPartsException("Части списания с других счетов бывают только у расхода.");
         }
@@ -48,7 +48,7 @@ public static class OperationSpillRules
         return ExpenseSplitPlanner.ToSpecs(plan.Split);
     }
 
-    /// <summary>The current effect of an operation per account (AppliedDelta on account C, the parts on theirs).</summary>
+    /// <summary>The current effect of a transaction per account: its postings (none when deleted or a correction).</summary>
     public static IReadOnlyDictionary<AccountId, decimal> EffectOf(Operation operation)
     {
         var effects = new Dictionary<AccountId, decimal>();
@@ -57,10 +57,9 @@ public static class OperationSpillRules
             return effects;
         }
 
-        effects[operation.AccountId] = operation.AppliedDelta.Amount;
-        foreach (var part in operation.SpillParts)
+        foreach (var posting in operation.Postings)
         {
-            effects[part.AccountId] = effects.GetValueOrDefault(part.AccountId) + part.Amount;
+            effects[posting.AccountId] = effects.GetValueOrDefault(posting.AccountId) + posting.Amount;
         }
 
         return effects;

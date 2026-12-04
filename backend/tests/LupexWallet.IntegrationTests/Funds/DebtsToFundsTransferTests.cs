@@ -41,7 +41,8 @@ public sealed class DebtsToFundsTransferTests(ApiTestFixture fixture) : Integrat
     {
         var response = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
-            WalletId = walletId, OperationTypeId = typeId, Amount = amount, OperationDate = FundsTestHelpers.Today,
+            WalletId = walletId, CurrencyId = await Client.GetWalletCurrencyIdAsync(walletId), OperationTypeId = typeId,
+            Amount = amount, OperationDate = FundsTestHelpers.Today,
         });
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();

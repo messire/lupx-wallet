@@ -13,14 +13,10 @@ namespace LupexWallet.BalanceHistory.Infrastructure;
 /// layer must not depend on another module's Infrastructure (high-level-architecture.md, §2).
 /// Registered manually in BalanceHistoryModuleExtensions.
 ///
-/// Stage 2 (ADR-0013 §1, §8): snapshots are per account, so each event recalculates the accounts it
-/// names in AffectedAccountIds (account C and the accounts of its spill parts). An event without them
-/// (published before Operations fills the field) recalculates every account of the wallet — correct,
-/// only more work.
-///
-/// TransferCreated/TransferDeleted/TransferRestored don't need separate subscribers — both
-/// "legs" of a transfer already raise OperationCreated/OperationDeleted/OperationRestored,
-/// so both accounts are recalculated through the leg events (ADR-0002, §3).
+/// Stage 2 (ADR-0013 §1, §8), ADR-0014 §6: snapshots are per account, so each event recalculates the accounts it
+/// names in AffectedAccountIds (every posting: account C and the spill, or both sides of a transfer — a transfer is one
+/// transaction and raises one event). A correction event without an account (CorrectionRecalculated with
+/// AccountId = null) recalculates every account of its wallet — correct, only more work.
 /// </summary>
 internal static class AccountCascade
 {
@@ -85,7 +81,7 @@ public sealed class OperationCreatedHandler(BalanceRecalculationService recalcul
     public Task Handle(DomainEventNotification<OperationCreated> notification, CancellationToken cancellationToken)
     {
         var e = notification.DomainEvent;
-        return AccountCascade.RunAsync(recalculationService, e.WalletId, e.AffectedAccountIds, e.OperationDate, cancellationToken);
+        return AccountCascade.RunAsync(recalculationService, e.WalletIds[0], e.AffectedAccountIds, e.OperationDate, cancellationToken);
     }
 }
 
@@ -101,8 +97,8 @@ public sealed class OperationUpdatedHandler(BalanceRecalculationService recalcul
     {
         var e = notification.DomainEvent;
         var builder = new AccountCascade.Builder();
-        builder.Add(e.PreviousWalletId, e.PreviousAffectedAccountIds, e.PreviousOperationDate);
-        builder.Add(e.WalletId, e.AffectedAccountIds, e.OperationDate);
+        builder.Add(e.PreviousWalletIds[0], e.PreviousAffectedAccountIds, e.PreviousOperationDate);
+        builder.Add(e.WalletIds[0], e.AffectedAccountIds, e.OperationDate);
         return builder.RunAsync(recalculationService, cancellationToken);
     }
 }
@@ -113,7 +109,7 @@ public sealed class OperationDeletedHandler(BalanceRecalculationService recalcul
     public Task Handle(DomainEventNotification<OperationDeleted> notification, CancellationToken cancellationToken)
     {
         var e = notification.DomainEvent;
-        return AccountCascade.RunAsync(recalculationService, e.WalletId, e.AffectedAccountIds, e.OperationDate, cancellationToken);
+        return AccountCascade.RunAsync(recalculationService, e.WalletIds[0], e.AffectedAccountIds, e.OperationDate, cancellationToken);
     }
 }
 
@@ -124,7 +120,7 @@ public sealed class OperationRestoredHandler(BalanceRecalculationService recalcu
     public Task Handle(DomainEventNotification<OperationRestored> notification, CancellationToken cancellationToken)
     {
         var e = notification.DomainEvent;
-        return AccountCascade.RunAsync(recalculationService, e.WalletId, e.AffectedAccountIds, e.OperationDate, cancellationToken);
+        return AccountCascade.RunAsync(recalculationService, e.WalletIds[0], e.AffectedAccountIds, e.OperationDate, cancellationToken);
     }
 }
 

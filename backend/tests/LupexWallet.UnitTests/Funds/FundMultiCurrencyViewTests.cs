@@ -6,6 +6,7 @@ using LupexWallet.Operations.Application;
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using NSubstitute;
+using LupexWallet.UnitTests.Debts;
 using Xunit;
 
 namespace LupexWallet.UnitTests.Funds;
@@ -111,8 +112,7 @@ public sealed class FundMultiCurrencyViewTests
         var facts = Substitute.For<IOperationFactsLookup>();
         facts.GetByIdsAsync(Arg.Any<IReadOnlyCollection<OperationId>>(), Arg.Any<CancellationToken>()).Returns(
         [
-            new OperationFact(operationId, Wallet, OperationTypeId.New(), Eur, 500m, -500m, new DateOnly(2026, 11, 1),
-                false, false, IsDeleted: false, EurAccount),
+            TransactionFacts.Expense(operationId, Wallet, EurAccount, Eur, 500m, new DateOnly(2026, 11, 1)),
         ]);
 
         var dto = await Builder(Reserved(), Accounts(), facts).BuildAsync(fund, CancellationToken.None);
@@ -132,8 +132,7 @@ public sealed class FundMultiCurrencyViewTests
         var facts = Substitute.For<IOperationFactsLookup>();
         facts.GetByIdsAsync(Arg.Any<IReadOnlyCollection<OperationId>>(), Arg.Any<CancellationToken>()).Returns(
         [
-            new OperationFact(operationId, Wallet, OperationTypeId.New(), Eur, 100m, -100m, new DateOnly(2026, 11, 1),
-                false, false, IsDeleted: false, EurAccount),
+            TransactionFacts.Expense(operationId, Wallet, EurAccount, Eur, 100m, new DateOnly(2026, 11, 1)),
         ]);
 
         var dto = await Builder(Reserved(), Accounts(), facts).BuildAsync(fund, CancellationToken.None);

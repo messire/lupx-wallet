@@ -11,8 +11,8 @@ namespace LupexWallet.BalanceHistory.Infrastructure;
 /// Subscribers to Wallets domain events (ADR-0002, §2) — in Infrastructure for the same reason
 /// as OperationEventHandlers (DomainEventNotification + another module's Domain, ADR-0001, §2
 /// way e); registered manually in BalanceHistoryModuleExtensions.
-/// Snapshots are derived data, not wallet history: they are removed with the wallet or the account
-/// and rebuilt when the currency changes.
+/// Snapshots are derived data, not wallet history: they are removed with the wallet or the account.
+/// An account currency is immutable (ADR-0014 §7), so snapshots never change currency.
 ///
 /// Not subscribed (ADR-0013 §8): AccountAdded — a new account gets its snapshots from the next
 /// operation cascade or the scheduled pass, and the read side computes missing dates on the fly (as for a
@@ -71,29 +71,5 @@ public sealed class AccountRemovedHandler(IBalanceSnapshotRepository repository,
         var e = notification.DomainEvent;
         return SnapshotRemoval.RemoveAsync(
             repository, unitOfWork, e.WalletId, ct => repository.GetAllForAccountAsync(e.AccountId, ct), cancellationToken);
-    }
-}
-
-/// <summary>
-/// ADR-0002, §2 (deprecated PUT /wallets/{id}/currency, single-account wallet without operations): the
-/// account currency changes even if it has snapshots. BalanceSnapshot.UpdateBalance rejects a currency change,
-/// so old snapshots are removed (separate SaveChanges — the same (AccountId, SnapshotDate) key must not be
-/// deleted and inserted in one change set) and then rebuilt in the new currency from the accounting start date.
-/// </summary>
-public sealed class WalletCurrencyChangedHandler(
-    IBalanceSnapshotRepository repository,
-    IBalanceHistoryUnitOfWork unitOfWork,
-    BalanceRecalculationService recalculationService)
-    : INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>
-{
-    public async Task Handle(DomainEventNotification<WalletCurrencyChanged> notification, CancellationToken cancellationToken)
-    {
-        var walletId = notification.DomainEvent.WalletId;
-
-        await SnapshotRemoval.RemoveAsync(
-            repository, unitOfWork, walletId, ct => repository.GetAllForWalletAsync(walletId, ct), cancellationToken);
-
-        // DateOnly.MinValue is clamped to each account's accounting start date.
-        await recalculationService.RecalculateWalletFromAsync(walletId, DateOnly.MinValue, cancellationToken);
     }
 }

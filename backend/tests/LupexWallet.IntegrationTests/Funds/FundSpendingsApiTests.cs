@@ -165,8 +165,55 @@ public sealed class FundSpendingsApiTests(ApiTestFixture fixture) : IntegrationT
     }
 
     /// <summary>
-    /// Stage 2 (ADR-0012 М8): the spending follows its operation. Moved without currencyId to a wallet with one account,
-    /// the operation takes that account's currency (ADR-0013 §10 compatibility, as before stage 2) and still counts,
+    /// Review S7, R2 (issue #46 §4): a linked expense whose type is changed to an income or a delta adjustment stops
+    /// being an expense — it is handled like a deleted one (the released reserve comes back); changed back to an expense —
+    /// like a restored one (it releases again). A restore of a transaction that is not an expense releases nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("Income")]
+    [InlineData("DeltaAdjustment")]
+    public async Task Spending_TypeChangedToNonExpense_GivesTheReserveBack_ChangedBack_ReleasesAgain(string behavior)
+    {
+        var (wallet, expenseTypeId) = await ArrangeAsync(balance: 1000m);
+        var otherTypeId = await Client.CreateOperationTypeIdAsync(behavior, $"Не расход {behavior}");
+        var fund = await Client.CreateFundAsync(wallet.CurrencyId, 500m);
+        await Client.ReserveFundAsync(fund.Id, wallet.Id, 300m);
+        var afterSpending = await (await Client.SpendAsync(fund.Id, wallet.Id, expenseTypeId, 200m)).ReadAsync<FundResponse>();
+        afterSpending.Allocations.Single().Amount.Value().Should().Be(100m);
+        var operationId = afterSpending.Spendings.Single().OperationId;
+
+        async Task PatchTypeAsync(Guid typeId) =>
+            (await Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
+            {
+                WalletId = wallet.Id,
+                OperationTypeId = typeId,
+                Amount = 200m,
+                OperationDate = FundsTestHelpers.Today,
+                AdjustmentMode = behavior == "DeltaAdjustment" && typeId == otherTypeId ? "Delta" : (string?)null,
+                CurrencyId = wallet.CurrencyId,
+            })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await PatchTypeAsync(otherTypeId);
+        var afterChange = await Client.GetFundAsync(fund.Id);
+        afterChange.Spent.Value().Should().Be(0m, "not an expense — not counted");
+        afterChange.Spendings.Single().IsCounted.Should().BeFalse();
+        afterChange.Allocations.Single().Amount.Value().Should().Be(300m, "the reserve comes back as on deletion");
+
+        // Deleted and restored while not an expense: nothing is released (and nothing more comes back).
+        (await Client.DeleteAsync($"/api/v1/operations/{operationId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Client.PostAsync($"/api/v1/operations/{operationId}/restore", null)).EnsureSuccessStatusCode();
+        (await Client.GetFundAsync(fund.Id)).Allocations.Single().Amount.Value().Should().Be(300m);
+
+        await PatchTypeAsync(expenseTypeId);
+        var afterBack = await Client.GetFundAsync(fund.Id);
+        afterBack.Spent.Value().Should().Be(200m);
+        afterBack.Spendings.Single().IsCounted.Should().BeTrue();
+        afterBack.Allocations.Single().Amount.Value().Should().Be(100m, "an expense again — released as on restore");
+    }
+
+    /// <summary>
+    /// Stage 2 (ADR-0012 М8): the spending follows its operation. Moved to another wallet in that wallet's currency
+    /// (explicit currencyId — issue #46 Р3 removed the "single account" fallback), the operation still counts,
     /// converted at the current rate — without a rate it adds nothing. Moved back to the fund currency explicitly (an
     /// account of it is created in that wallet, К1; no spill — it goes negative), it counts in full again.
     /// </summary>
@@ -187,6 +234,7 @@ public sealed class FundSpendingsApiTests(ApiTestFixture fixture) : IntegrationT
             OperationTypeId = expenseTypeId,
             Amount = 120m,
             OperationDate = FundsTestHelpers.Today,
+            CurrencyId = otherCurrency.Id,
             AdjustmentMode = (string?)null,
         })).StatusCode.Should().Be(HttpStatusCode.OK);
 

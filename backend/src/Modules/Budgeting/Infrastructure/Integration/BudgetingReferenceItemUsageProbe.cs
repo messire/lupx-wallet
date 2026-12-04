@@ -1,3 +1,4 @@
+using LupexWallet.Budgeting.Domain;
 using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -15,7 +16,9 @@ public sealed class BudgetingReferenceItemUsageProbe(BudgetingDbContext dbContex
         kind switch
         {
             ReferenceItemKind.OperationType => dbContext.ExpenseCategories.AnyAsync(
-                c => c.Members.Any(m => m.OperationTypeId == new OperationTypeId(referenceItemId)), cancellationToken),
+                c => EF.Property<List<ExpenseCategoryMember>>(c, ExpenseCategory.MembersField)
+                    .Any(m => m.OperationTypeId == new OperationTypeId(referenceItemId)),
+                cancellationToken),
             ReferenceItemKind.Currency => dbContext.Budgets.AnyAsync(
                 b => b.CurrencyId == new CurrencyId(referenceItemId), cancellationToken),
             _ => Task.FromResult(false),

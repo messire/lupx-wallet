@@ -2,7 +2,7 @@
   <div class="page-heading">
     <div class="page-heading__text">
       <h1>Операции</h1>
-      <p class="page-subtitle">Доходы, расходы и корректировки по кошелькам. Переводы между кошельками — на вкладке «Переводы».</p>
+      <p class="page-subtitle">Доходы, расходы, корректировки и переводы по кошелькам. Переводы создаются на вкладке «Переводы».</p>
     </div>
     <div class="page-heading__actions">
       <app-button variant="secondary" (click)="openStatedBalanceForm()">Указать баланс</app-button>
@@ -149,21 +149,24 @@
             </tr>
           </thead>
           <tbody>
-            @for (operation of operations(); track operation.id) {
+            @for (row of rows(); track row.key) {
+              @let operation = row.operation;
               <tr
-                [class.transfer-part]="operation.transferId"
+                [class.transfer-row]="operation.kind === 'Transfer'"
                 [class.is-deleted]="operation.isDeleted"
-                [class.is-system]="operation.isCorrection"
-                [class.is-group-start]="dateGroupStarts().has(operation.id)"
+                [class.is-system]="operation.kind === 'StatedBalanceCorrection'"
+                [class.is-group-start]="dateGroupStarts().has(row.key)"
               >
                 <td class="date-col">{{ operation.operationDate }}</td>
                 <td class="type-col">
-                  @if (operation.isCorrection) {
+                  @if (operation.kind === 'StatedBalanceCorrection') {
                     <app-badge [tone]="isNegativeAmount(operation) ? 'danger' : 'success'">
                       {{ correctionTitle(operation) }}
                     </app-badge>
+                  } @else if (operation.kind === 'Transfer') {
+                    <app-badge tone="neutral">Перевод</app-badge>
                   } @else {
-                    <app-badge [tone]="operationTone(operationBehaviorKindCode(operation.operationTypeId))">
+                    <app-badge [tone]="operationTone(operation.kind)">
                       {{ operationTypeName(operation.operationTypeId) }}
                     </app-badge>
                   }
@@ -171,21 +174,25 @@
                     <span class="row-note">{{ adjustment }}</span>
                   }
                 </td>
-                <td class="wallet-col">{{ walletName(operation.walletId) }}</td>
+                <td class="wallet-col">{{ operation.kind === 'Transfer' ? transferRoute(operation) : walletName(operation.walletId) }}</td>
                 <td class="amount-col">
-                  @if (operation.isCorrection) {
+                  @if (operation.kind === 'StatedBalanceCorrection') {
                     <span class="amount" [class.amount--income]="!isNegativeAmount(operation)" [class.amount--expense]="isNegativeAmount(operation)">
                       {{ correctionAmountText(operation) }}
+                    </span>
+                  } @else if (operation.kind === 'Transfer') {
+                    <span class="amount" [class.amount--income]="row.side === 'target'" [class.amount--expense]="row.side === 'source'">
+                      {{ transferAmount(operation, row.side) }}
                     </span>
                   } @else {
                     <span
                       class="amount"
-                      [class.amount--income]="operationBehaviorKindCode(operation.operationTypeId) === 'Income'"
-                      [class.amount--expense]="operationBehaviorKindCode(operation.operationTypeId) === 'Expense'"
+                      [class.amount--income]="operation.kind === 'Income'"
+                      [class.amount--expense]="operation.kind === 'Expense'"
                     >
-                      {{ amountSign(operationBehaviorKindCode(operation.operationTypeId)) }}{{ money(operation.amount) }}
+                      {{ amountSign(operation.kind) }}{{ money(operation.amount) }}
                     </span>
-                    @if (amountCategoryLabel(operationBehaviorKindCode(operation.operationTypeId)); as categoryLabel) {
+                    @if (amountCategoryLabel(operation.kind); as categoryLabel) {
                       <span class="amount-category">{{ categoryLabel }}</span>
                     }
                     @if (partsText(operation); as parts) {
@@ -194,18 +201,15 @@
                   }
                 </td>
                 <td class="status-col">
-                  @if (operation.isCorrection) {
+                  @if (operation.kind === 'StatedBalanceCorrection') {
                     <app-badge tone="neutral" title="Рассчитано системой по указанному балансу">Система</app-badge>
-                  }
-                  @if (operation.transferId) {
-                    <app-badge tone="neutral" title="Часть перевода — управляется с экрана «Переводы»">часть перевода</app-badge>
                   }
                   @if (operation.isDeleted) {
                     <app-badge tone="warning" [title]="deletedBadgeTitle(operation)">Удалена</app-badge>
                   }
                 </td>
                 <td class="actions">
-                  @if (operation.isCorrection) {
+                  @if (operation.kind === 'StatedBalanceCorrection') {
                     <a
                       class="history-link"
                       [routerLink]="['/settings/audit']"
@@ -214,12 +218,12 @@
                     >
                       История изменений
                     </a>
-                  } @else if (operation.transferId) {
-                    <a class="history-link" [routerLink]="['/operations/transfers']">Открыть перевод</a>
+                  } @else if (operation.kind === 'Transfer') {
+                    <a class="history-link" [routerLink]="['/operations/transfers']" [queryParams]="{ walletId: operation.walletId }">Открыть перевод</a>
                     <a
                       class="history-link"
                       [routerLink]="['/settings/audit']"
-                      [queryParams]="{ entityType: 'Operation', entityId: operation.id }"
+                      [queryParams]="{ entityType: 'Transfer', entityId: operation.id }"
                     >
                       История изменений
                     </a>
@@ -302,7 +306,7 @@
         <dd>{{ walletName(pending.walletId) }}</dd>
         <dt>Сумма</dt>
         <dd class="money">
-          {{ amountSign(operationBehaviorKindCode(pending.operationTypeId)) }}{{ money(pending.amount) }}
+          {{ amountSign(pending.kind) }}{{ money(pending.amount) }}
         </dd>
         @if (partsText(pending); as parts) {
           <dt>Счета</dt>

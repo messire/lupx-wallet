@@ -49,6 +49,7 @@ public static class FundsModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanPaymentRecorded>>, FundsLoanPaymentRecordedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationDeleted>>, FundsOperationDeletedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationRestored>>, FundsOperationRestoredHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<OperationUpdated>>, FundsOperationUpdatedHandler>();
 
         // ADR-0010 §4: the only implementation of Wallets.Application.IWalletReservationProbe.
         services.AddScoped<IWalletReservationProbe, FundsWalletReservationProbe>();

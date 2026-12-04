@@ -34,7 +34,7 @@ public sealed class WalletAccountsApiTests(ApiTestFixture fixture) : Integration
     }
 
     [Fact]
-    public async Task NewWallet_HasOneAccountWithTheWalletIdAndTheOldFieldsStillWork()
+    public async Task NewWallet_HasOneAccountWithTheWalletId_AndNoDeprecatedSingleAccountFields()
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 150m);
@@ -43,13 +43,15 @@ public sealed class WalletAccountsApiTests(ApiTestFixture fixture) : Integration
 
         body.GetProperty("displayCurrencyId").GetGuid().Should().Be(wallet.CurrencyId);
         body.GetProperty("currentBalance").GetProperty("amount").GetString().Should().Be("150");
-        body.GetProperty("initialBalance").GetProperty("amount").GetString().Should().Be("150");
+        body.TryGetProperty("currencyId", out _).Should().BeFalse("ADR-0014 §7: the deprecated wallet currency is removed");
+        body.TryGetProperty("initialBalance", out _).Should().BeFalse("ADR-0014 §7: the initial balance belongs to the account");
         body.GetProperty("balanceRatesAsOfDate").ValueKind.Should().Be(JsonValueKind.Null);
         body.GetProperty("excludedAccountIds").GetArrayLength().Should().Be(0);
         var account = body.GetProperty("accounts").EnumerateArray().Should().ContainSingle().Subject;
         account.GetProperty("id").GetGuid().Should().Be(wallet.Id, "ADR-0013 §2: the first account reuses the wallet id");
         account.GetProperty("walletId").GetGuid().Should().Be(wallet.Id);
         account.GetProperty("currencyId").GetGuid().Should().Be(wallet.CurrencyId);
+        account.GetProperty("initialBalance").GetProperty("amount").GetString().Should().Be("150");
         account.GetProperty("hasHistory").GetBoolean().Should().BeFalse();
         account.GetProperty("isArchived").GetBoolean().Should().BeFalse();
     }
@@ -141,7 +143,7 @@ public sealed class WalletAccountsApiTests(ApiTestFixture fixture) : Integration
     }
 
     [Fact]
-    public async Task PatchDisplayCurrency_ChangesIt_AndDeprecatedCurrencyPutIs409ForSeveralAccounts()
+    public async Task PatchDisplayCurrency_ChangesIt_KeepsTheAccountCurrency_AndTheCurrencyPutIsGone()
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 10m);
@@ -155,15 +157,12 @@ public sealed class WalletAccountsApiTests(ApiTestFixture fixture) : Integration
         patch.StatusCode.Should().Be(HttpStatusCode.OK, await patch.Content.ReadAsStringAsync());
         var body = await patch.Content.ReadFromJsonAsync<JsonElement>();
         body.GetProperty("displayCurrencyId").GetGuid().Should().Be(other.Id);
-        body.GetProperty("currencyId").GetGuid().Should().Be(other.Id, "deprecated currencyId = displayCurrencyId");
-        body.GetProperty("initialBalance").GetProperty("amount").GetString().Should().Be("0", "no account in the display currency");
+        body.GetProperty("accounts").EnumerateArray().Should().ContainSingle().Subject
+            .GetProperty("currencyId").GetGuid().Should().Be(wallet.CurrencyId, "ADR-0014 §7: the account currency is immutable");
         body.GetProperty("excludedAccountIds").GetArrayLength().Should().Be(1, "no rate between the two test currencies");
 
-        await AddAccountAsync(wallet.Id, code, 0m);
-        var put = await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = wallet.CurrencyId });
-        put.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await put.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("type").GetString()
-            .Should().Be("https://lupexwallet/errors/wallet-has-several-accounts");
+        var put = await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = other.Id });
+        put.StatusCode.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed);
     }
 
     [Fact]

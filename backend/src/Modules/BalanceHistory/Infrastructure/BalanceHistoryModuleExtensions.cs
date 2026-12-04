@@ -47,9 +47,9 @@ public static class BalanceHistoryModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationRestored>>, OperationRestoredHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<CorrectionRecalculated>>, CorrectionRecalculatedHandler>();
 
-        // ADR-0002, §2: snapshots are not wallet history — removed with the wallet, rebuilt on a currency change.
+        // ADR-0002, §2: snapshots are not wallet history — removed with the wallet (the account currency is immutable,
+        // ADR-0014 §7, so there is no currency-change subscriber).
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletDeleted>>, WalletDeletedHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>, WalletCurrencyChangedHandler>();
 
         // К8, ADR-0013 §9: an account without operations is removed together with its snapshots.
         services.AddScoped<INotificationHandler<DomainEventNotification<AccountRemoved>>, AccountRemovedHandler>();

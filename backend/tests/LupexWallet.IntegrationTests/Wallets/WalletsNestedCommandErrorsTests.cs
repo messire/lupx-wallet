@@ -245,7 +245,7 @@ public sealed class WalletsNestedCommandErrorsTests(ApiTestFixture fixture) : In
 
         var response = await client.PostAsJsonAsync("/api/v1/operations", new
         {
-            WalletId = wallet.Id, OperationTypeId = world.IncomeTypeId, Amount = "5", OperationDate = Today,
+            WalletId = wallet.Id, CurrencyId = world.Eur, OperationTypeId = world.IncomeTypeId, Amount = "5", OperationDate = Today,
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);

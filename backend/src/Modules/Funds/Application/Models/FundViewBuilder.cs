@@ -80,8 +80,8 @@ public sealed class FundViewBuilder(
         await FundSpendingValuation.CountedSpentAsync(
             fund, facts, new CurrentRateConverter(exchangeRateLookup).Into(fund.CurrencyId), cancellationToken, except);
 
-    /// <summary>One spending as it is now, with its value in the fund currency at the current rate.</summary>
-    public Task<FundSpendingValue> ValueSpendingAsync(
+    /// <summary>One spending as it is now, with its value in the fund currency at the current rate; null without its transaction.</summary>
+    public Task<FundSpendingValue?> ValueSpendingAsync(
         Fund fund, FundSpending spending, PaymentFacts facts, CancellationToken cancellationToken) =>
         FundSpendingValuation.ValueAsync(
             fund, spending, facts, new CurrentRateConverter(exchangeRateLookup).Into(fund.CurrencyId), cancellationToken);
@@ -193,7 +193,10 @@ public sealed class FundViewBuilder(
         var values = new List<FundSpendingValue>(fund.Spendings.Count);
         foreach (var spending in fund.Spendings)
         {
-            values.Add(await FundSpendingValuation.ValueAsync(fund, spending, facts, scope, cancellationToken));
+            if (await FundSpendingValuation.ValueAsync(fund, spending, facts, scope, cancellationToken) is { } value)
+            {
+                values.Add(value);
+            }
         }
 
         var spendings = values

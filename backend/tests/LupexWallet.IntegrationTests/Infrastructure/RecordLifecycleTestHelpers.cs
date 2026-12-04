@@ -37,8 +37,11 @@ public static class RecordLifecycleTestHelpers
         return decimal.Parse(body!.Balance.Amount, CultureInfo.InvariantCulture);
     }
 
+    /// <param name="currencyId">The operation currency (required by the API, ADR-0014 §7); null — the currency of the
+    /// wallet's first account, the one created with the wallet.</param>
     public static async Task<Guid> CreateOperationReturningIdAsync(
-        this HttpClient client, Guid walletId, Guid operationTypeId, decimal amount, DateOnly date, string? adjustmentMode = null)
+        this HttpClient client, Guid walletId, Guid operationTypeId, decimal amount, DateOnly date, string? adjustmentMode = null,
+        Guid? currencyId = null)
     {
         var response = await client.PostAsJsonAsync("/api/v1/operations", new
         {
@@ -47,10 +50,19 @@ public static class RecordLifecycleTestHelpers
             Amount = amount,
             OperationDate = date,
             AdjustmentMode = adjustmentMode,
+            CurrencyId = currencyId ?? await client.GetWalletCurrencyIdAsync(walletId),
         });
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         return body.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>The currency of the wallet's first account (created with the wallet, id = wallet id).</summary>
+    public static async Task<Guid> GetWalletCurrencyIdAsync(this HttpClient client, Guid walletId)
+    {
+        var response = await client.GetAsync($"/api/v1/wallets/{walletId}");
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<WalletResponse>())!.CurrencyId;
     }
 
     /// <summary>Materialized snapshots of the wallet in [from..to] as date -> balance (GET /wallets/{id}/balance-history).</summary>

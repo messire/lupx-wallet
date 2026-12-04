@@ -8,7 +8,7 @@ describe('PlanFormComponent', () => {
   let emitted: PlannedTransactionWriteRequest | undefined;
 
   const types: PlanTypeOption[] = [
-    { type: { id: 'ot-rent', name: 'Аренда', behaviorKindId: 'bk-exp', isActive: true }, direction: 'Expense' },
+    { type: { id: 'ot-rent', name: 'Аренда', behaviorKind: 'Expense', isActive: true }, direction: 'Expense' },
   ];
 
   beforeEach(async () => {

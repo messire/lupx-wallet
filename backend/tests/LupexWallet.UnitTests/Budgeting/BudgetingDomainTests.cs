@@ -41,15 +41,27 @@ public sealed class ExpenseCategoryTests
         var add = OperationTypeId.New();
         var category = ExpenseCategory.Create(ExpenseCategoryId.New(), "Еда", [keep, drop]);
         category.ClearDomainEvents();
-        var keptMember = category.Members.Single(m => m.OperationTypeId == keep);
 
         category.Update(null, [keep, add]);
 
         category.OperationTypeIds.Should().BeEquivalentTo([keep, add]);
-        category.Members.Should().Contain(keptMember, "an unchanged member is not re-created");
+        category.Contains(keep).Should().BeTrue();
+        category.Contains(drop).Should().BeFalse();
         var updated = category.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<ExpenseCategoryUpdated>().Subject;
         updated.OldOperationTypeIds.Should().BeEquivalentTo([keep, drop]);
         updated.NewOperationTypeIds.Should().BeEquivalentTo([keep, add]);
+    }
+
+    [Fact]
+    public void OperationTypeIds_IsASet_EnumeratedInStableOrder()
+    {
+        // Issue #46, Р10: the domain holds a set of OperationTypeId; events and DTO get it in a stable order.
+        var ids = Enumerable.Range(0, 5).Select(_ => OperationTypeId.New()).ToList();
+
+        var category = ExpenseCategory.Create(ExpenseCategoryId.New(), "Еда", ids);
+
+        category.OperationTypeIds.Should().BeAssignableTo<IReadOnlySet<OperationTypeId>>();
+        category.OperationTypeIds.Should().Equal(ids.OrderBy(id => id.Value));
     }
 
     [Fact]

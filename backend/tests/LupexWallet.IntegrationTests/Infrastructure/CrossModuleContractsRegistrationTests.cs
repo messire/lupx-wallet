@@ -89,8 +89,9 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
     /// <summary>
     /// ADR-0002, §2; ADR-0003, §6: Operations subscribes to the Wallets events by hand (its handlers live in
     /// Infrastructure, MediatR scans only *.Application): a forgotten registration would leave the corrections of a
-    /// deleted wallet behind or in the old currency, and nothing but a delete / currency-change request would show it.
-    /// Both modules react to the same event; each handler is registered exactly once.
+    /// deleted wallet behind, and nothing but a delete request would show it. Both modules react to the same event;
+    /// each handler is registered exactly once. (ADR-0014 §7: the type WalletCurrencyChanged is
+    /// removed, a wallet currency never changes.)
     /// </summary>
     [Fact]
     public void WalletEvents_AreHandledByOperationsAndBalanceHistoryExactlyOnceEach()
@@ -99,18 +100,14 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
 
         var deleted = scope.ServiceProvider
             .GetServices<INotificationHandler<DomainEventNotification<WalletDeleted>>>().Select(h => h.GetType()).ToList();
-        var currencyChanged = scope.ServiceProvider
-            .GetServices<INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>>().Select(h => h.GetType()).ToList();
 
         deleted.Should().ContainSingle(t => t == typeof(LupexWallet.Operations.Infrastructure.WalletDeletedHandler));
         deleted.Should().ContainSingle(t => t == typeof(LupexWallet.BalanceHistory.Infrastructure.WalletDeletedHandler));
-        currencyChanged.Should().ContainSingle(t => t == typeof(LupexWallet.Operations.Infrastructure.WalletCurrencyChangedHandler));
-        currencyChanged.Should().ContainSingle(t => t == typeof(LupexWallet.BalanceHistory.Infrastructure.WalletCurrencyChangedHandler));
     }
 
     /// <summary>
     /// ADR-0003, §6, ADR-0006: a system recalculation of a correction reaches BalanceHistory (cascade) and Audit
-    /// (Recalculated); a removal and a currency change reach Audit only and must not start a cascade.
+    /// (Recalculated); a removal reaches Audit only and must not start a cascade.
     /// </summary>
     [Fact]
     public void CorrectionEvents_AreHandledByTheExpectedModulesOnly()
@@ -121,12 +118,9 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
             .GetServices<INotificationHandler<DomainEventNotification<CorrectionRecalculated>>>().Select(h => h.GetType().Namespace).ToList();
         var removed = scope.ServiceProvider
             .GetServices<INotificationHandler<DomainEventNotification<CorrectionRemoved>>>().Select(h => h.GetType().Namespace).ToList();
-        var currencyChanged = scope.ServiceProvider
-            .GetServices<INotificationHandler<DomainEventNotification<CorrectionCurrencyChanged>>>().Select(h => h.GetType().Namespace).ToList();
 
         recalculated.Should().BeEquivalentTo(["LupexWallet.Audit.Infrastructure", "LupexWallet.BalanceHistory.Infrastructure"]);
         removed.Should().BeEquivalentTo(["LupexWallet.Audit.Infrastructure"], "snapshots are removed by BalanceHistory's own WalletDeleted handler");
-        currencyChanged.Should().BeEquivalentTo(["LupexWallet.Audit.Infrastructure"], "a currency change must not start a snapshot cascade");
     }
 
     // ---- Funds (ADR-0010 §4) ----

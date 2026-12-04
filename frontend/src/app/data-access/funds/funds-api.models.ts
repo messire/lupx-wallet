@@ -93,11 +93,9 @@ export interface FundWriteRequest {
   linkedLoanId?: string | null;
 }
 
-/** A reserve/release on an account of any currency (ADR-0012 М3); `walletId` alone is the deprecated single-account form. */
+/** A reserve/release on an account of any currency (ADR-0012 М3). */
 export interface FundAllocationRequest {
-  accountId?: string | null;
-  /** @deprecated Only for a wallet with one account; use `accountId`. */
-  walletId?: string | null;
+  accountId: string;
   /** > 0, in the account currency. */
   amount: string;
 }

@@ -20,7 +20,7 @@ export interface Account {
   currentBalance: Money;
   /** The account's own accounting start (ADR-0012 М12, К4). */
   accountingStartDate: string;
-  /** Operations or spill parts exist (deleted ones included): the account can only be archived, not deleted (М16, К8). */
+  /** Postings exist (transactions of any kind, deleted ones included): the account can only be archived, not deleted (М16, К8). */
   hasHistory: boolean;
   /** Hidden from the choice for new operations, transfers and reserves; its balance and history still count (К8). */
   isArchived: boolean;
@@ -32,12 +32,8 @@ export interface Wallet {
   name: string;
   walletTypeId: string;
   purposeDescription: string | null;
-  /** @deprecated stage 2 — equals {@link displayCurrencyId}; removed in the next minor. */
-  currencyId: string;
   /** Display currency — any active currency (ADR-0012 М4, М14, К6); changed via PATCH /wallets/{id}. */
   displayCurrencyId: string;
-  /** @deprecated stage 2 — initial balances live in {@link accounts}. */
-  initialBalance: Money;
   /** Accounting start of the wallet: the account created with it and auto-created accounts get it (К4). */
   accountingStartDate: string;
   /** Sum of the accounts (archived included) in the display currency at the latest rates. */

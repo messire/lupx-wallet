@@ -5,8 +5,8 @@ using LupexWallet.Wallets.Application;
 namespace LupexWallet.Operations.Application;
 
 /// <summary>
-/// The effect of a command on account balances (ADR-0012 §1–§2): collects the signed changes per account — the
-/// operation's AppliedDelta on account C and its spill parts on their accounts — then, for every touched account,
+/// The effect of a command on account balances (ADR-0012 §1–§2, ADR-0014 §6): collects the signed changes per account —
+/// the postings of the transactions, whatever their kind (no separate branch for a transfer) — then, for every touched account,
 /// recalculates the balance corrections (ADR-0003, §6) and applies one net delta through
 /// <see cref="IWalletBalanceGateway.ApplyAccountDeltaAsync"/>. A zero net delta leaves the account untouched.
 /// </summary>
@@ -15,13 +15,12 @@ internal sealed class AccountBalanceChanges
     private readonly List<AccountId> _order = [];
     private readonly Dictionary<AccountId, Money> _deltas = [];
 
-    /// <summary>Adds the operation's effect (<paramref name="sign"/> = 1) or its reversal (−1).</summary>
+    /// <summary>Adds the postings of the transaction (<paramref name="sign"/> = 1) or their reversal (−1).</summary>
     public AccountBalanceChanges Add(Operation operation, int sign)
     {
-        Add(operation.AccountId, new Money(operation.AppliedDelta.Amount * sign, operation.CurrencyId));
-        foreach (var part in operation.SpillParts)
+        foreach (var posting in operation.Postings)
         {
-            Add(part.AccountId, new Money(part.Amount * sign, part.CurrencyId));
+            Add(posting.AccountId, new Money(posting.Amount * sign, posting.CurrencyId));
         }
 
         return this;
@@ -42,7 +41,7 @@ internal sealed class AccountBalanceChanges
         return this;
     }
 
-    /// <param name="pendingOperations">Operations the command created or changed and has not saved yet.</param>
+    /// <param name="pendingOperations">Transactions the command created or changed and has not saved yet.</param>
     public async Task ApplyAsync(
         IWalletBalanceGateway walletBalanceGateway,
         IAccountCorrectionsReconciler correctionsReconciler,

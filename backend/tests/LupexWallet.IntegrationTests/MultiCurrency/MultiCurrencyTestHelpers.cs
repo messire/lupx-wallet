@@ -31,7 +31,20 @@ public sealed record McPart(Guid AccountId, McMoney Amount, McMoney CoveredAmoun
     public decimal RateValue => decimal.Parse(Rate, CultureInfo.InvariantCulture);
 }
 
-public sealed record McOperation(Guid Id, Guid WalletId, Guid AccountId, McMoney Amount, List<McPart> Parts, DateOnly OperationDate, bool IsDeleted);
+public sealed record McPosting(
+    string Role, Guid WalletId, Guid AccountId, McMoney Amount, McMoney? CoveredAmount, string? Rate, bool IsManualRate);
+
+/// <summary>A transaction (ADR-0014 §1): <see cref="Parts"/> are its Spill postings, <see cref="Main"/> the posting on account C.</summary>
+public sealed record McOperation(
+    Guid Id, string Kind, Guid WalletId, Guid AccountId, McMoney Amount, List<McPosting> Postings, DateOnly OperationDate, bool IsDeleted)
+{
+    public McPosting Main => Postings.Single(p => p.Role is "Main" or "TransferSource");
+
+    public List<McPart> Parts => Postings
+        .Where(p => p.Role == "Spill")
+        .Select(p => new McPart(p.AccountId, p.Amount, p.CoveredAmount!, p.Rate!, p.IsManualRate))
+        .ToList();
+}
 
 public sealed record McTransfer(
     Guid Id, Guid SourceWalletId, Guid TargetWalletId, Guid SourceAccountId, Guid TargetAccountId, McMoney Amount, McMoney TargetAmount,
@@ -83,7 +96,7 @@ public sealed class MultiCurrencyWorld
         var gbp = await client.CreateCurrencyAsync("GBP", "Фунт стерлингов");
         var expense = await client.CreateOperationTypeIdAsync("Expense", "Расход");
         var income = await client.CreateOperationTypeIdAsync("Income", "Доход");
-        // Transfers use the system "Перевод" type seeded by migration SeedSystemTransferOperationType.
+        // A transfer has no operation type (ADR-0014 §2).
         var world = new MultiCurrencyWorld(client, fixture, eur.Id, usd.Id, gbp.Id, expense, income);
         if (seedRates)
         {

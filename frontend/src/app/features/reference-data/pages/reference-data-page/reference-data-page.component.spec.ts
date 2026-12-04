@@ -33,10 +33,9 @@ afterAll(() => {
 });
 
 const behaviorKinds: OperationBehaviorKind[] = [
-  { id: 'bk-income', code: 'Income', name: 'Доход' },
-  { id: 'bk-expense', code: 'Expense', name: 'Расход' },
-  { id: 'bk-transfer', code: 'Transfer', name: 'Перевод' },
-  { id: 'bk-adjustment', code: 'Adjustment', name: 'Корректировка' },
+  { code: 'Income', name: 'Доход' },
+  { code: 'Expense', name: 'Расход' },
+  { code: 'DeltaAdjustment', name: 'Корректировка' },
 ];
 
 const availableCurrencies = [
@@ -62,7 +61,7 @@ describe('ReferenceDataComponent', () => {
 
   function createComponent(
     available = availableCurrencies,
-    operationTypes: OperationType[] = [{ id: 'ot-1', name: 'Зарплата', behaviorKindId: 'bk-income', isActive: true }],
+    operationTypes: OperationType[] = [{ id: 'ot-1', name: 'Зарплата', behaviorKind: 'Income', isActive: true }],
   ) {
     const fixture = TestBed.createComponent(ReferenceDataComponent);
     fixture.detectChanges();
@@ -99,29 +98,29 @@ describe('ReferenceDataComponent', () => {
     expect(component.isLoading()).toBe(false);
   });
 
-  it('excludes the system Transfer behavior kind from creatable options', () => {
+  it('offers the computed behavior list (Income, Expense, DeltaAdjustment) for a new type', () => {
     const fixture = createComponent();
     const component = fixture.componentInstance;
 
-    const codes = component.creatableBehaviorKinds().map((kind) => kind.code);
-    expect(codes).toEqual(['Income', 'Expense', 'Adjustment']);
-    expect(codes).not.toContain('Transfer');
+    expect(component.behaviorKinds().map((kind) => kind.code)).toEqual(['Income', 'Expense', 'DeltaAdjustment']);
   });
 
-  it('shows the system transfer type as "Системный" without deactivate/delete actions', () => {
+  it('shows a deactivated pre-#46 «Перевод» type with its behavior name, without a «Системный» badge and without «Удалить» (ADR-0014 §2, §8)', () => {
     const fixture = createComponent(availableCurrencies, [
-      { id: 'ot-sys', name: 'Перевод', behaviorKindId: 'bk-transfer', isActive: true, isSystem: true },
-      { id: 'ot-1', name: 'Зарплата', behaviorKindId: 'bk-income', isActive: true },
+      { id: 'ot-old', name: 'Перевод', behaviorKind: 'Transfer', isActive: false },
+      { id: 'ot-1', name: 'Зарплата', behaviorKind: 'Income', isActive: true },
     ]);
     const rows = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('tr')).filter((row) =>
       row.querySelector('.cell-main'),
     );
-    const systemRow = rows.find((row) => row.querySelector('.cell-main')?.textContent?.trim() === 'Перевод')!;
+    const oldRow = rows.find((row) => row.querySelector('.cell-main')?.textContent?.trim() === 'Перевод')!;
     const userRow = rows.find((row) => row.querySelector('.cell-main')?.textContent?.trim() === 'Зарплата')!;
 
-    expect(systemRow.textContent).toContain('Системный');
-    expect(systemRow.textContent).not.toContain('Деактивировать');
-    expect(systemRow.textContent).not.toContain('Удалить');
+    expect(oldRow.textContent).not.toContain('Системный');
+    expect(oldRow.textContent).toContain('Деактивирован');
+    expect(oldRow.textContent).not.toContain('Деактивировать');
+    expect(oldRow.textContent).not.toContain('Удалить'); // pre-0.9.0 data still refers to it (review S7, UX R6)
+    expect(userRow.textContent).toContain('Доход');
     expect(userRow.textContent).toContain('Деактивировать');
     expect(userRow.textContent).toContain('Удалить');
   });

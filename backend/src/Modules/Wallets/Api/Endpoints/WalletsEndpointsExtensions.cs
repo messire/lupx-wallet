@@ -150,40 +150,6 @@ public static class WalletsEndpointsExtensions
             })
             .WithName("setPrimaryWallet");
 
-        group.MapPut("/{walletId:guid}/currency", async (
-                Guid walletId,
-                [FromBody] WalletChangeCurrencyRequest request,
-                ISender sender,
-                CancellationToken cancellationToken) =>
-            {
-                try
-                {
-                    var dto = await sender.Send(new ChangeWalletCurrencyCommand(walletId, request.CurrencyId), cancellationToken);
-                    return Results.Ok(ToResponse(dto));
-                }
-                catch (WalletNotFoundException)
-                {
-                    return Results.NotFound();
-                }
-                catch (CurrencyReferenceNotFoundException ex)
-                {
-                    return ValidationProblem(ex);
-                }
-                catch (WalletHasActiveReservationsException ex)
-                {
-                    return ReservationsConflictProblem(ex);
-                }
-                catch (WalletHasSeveralAccountsException ex)
-                {
-                    return TypedConflictProblem(ex, "wallet-has-several-accounts", "Wallet has several accounts");
-                }
-                catch (WalletCurrencyChangeNotAllowedException ex)
-                {
-                    return ConflictProblem(ex);
-                }
-            })
-            .WithName("changeWalletCurrency");
-
         group.MapDelete("/{walletId:guid}", async (Guid walletId, ISender sender, CancellationToken cancellationToken) =>
             {
                 try
@@ -330,9 +296,7 @@ public static class WalletsEndpointsExtensions
         dto.Name,
         dto.WalletTypeId,
         dto.PurposeDescription,
-        dto.CurrencyId,
         dto.DisplayCurrencyId,
-        Money(dto.InitialBalanceAmount, dto.DisplayCurrencyId),
         dto.AccountingStartDate,
         Money(dto.CurrentBalanceAmount, dto.DisplayCurrencyId),
         dto.BalanceRatesAsOfDate,

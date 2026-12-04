@@ -11,10 +11,10 @@ namespace LupexWallet.IntegrationTests.Operations;
 
 /// <summary>
 /// The account-level read ports Operations implements, against the real database (ADR-0013 §3, §5, §8; К8):
-/// <see cref="WalletOperationsLookup.GetDailyAccountDeltasUpToAsync"/> — daily deltas of one account: AppliedDelta of
-/// its non-deleted rows (corrections and transfer legs included) plus the spill parts other operations took from it,
+/// <see cref="WalletOperationsLookup.GetDailyAccountDeltasUpToAsync"/> — daily sums of the postings on one account of the
+/// non-deleted transactions (corrections and transfers included, the spill postings other expenses took from it too),
 /// up to the date inclusive; <see cref="OperationsAccountHistorySource.HasHistoryAsync"/> — whether the account has
-/// operations (soft-deleted and transfer legs included) or spill parts, corrections not counted.
+/// postings (soft-deleted transactions and transfers included), corrections not counted (ADR-0014 §1).
 /// </summary>
 public sealed class AccountLookupsTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
@@ -30,16 +30,13 @@ public sealed class AccountLookupsTests(ApiTestFixture fixture) : IntegrationTes
         new(new DbContextOptionsBuilder<OperationsDbContext>().UseNpgsql(Fixture.ConnectionString).Options);
 
     private static Operation Income(WalletId walletId, AccountId accountId, CurrencyId currency, decimal amount, DateOnly date) =>
-        Operation.Create(
-            OperationId.New(), walletId, accountId, OperationTypeId.New(), OperationEffectKind.Income,
-            new Money(amount, currency), date, adjustmentMode: null, appliedDelta: new Money(amount, currency));
+        Operation.CreateIncome(OperationId.New(), walletId, accountId, OperationTypeId.New(), new Money(amount, currency), date);
 
     /// <summary>An EUR expense on <paramref name="ownAccount"/> covering <paramref name="covered"/> EUR with <paramref name="taken"/> USD of <paramref name="spillAccount"/>.</summary>
     private static Operation SpilledExpense(
         WalletId walletId, AccountId ownAccount, AccountId spillAccount, decimal amount, decimal covered, decimal taken, DateOnly date) =>
-        Operation.Create(
-            OperationId.New(), walletId, ownAccount, OperationTypeId.New(), OperationEffectKind.Expense,
-            new Money(amount, Eur), date, adjustmentMode: null, appliedDelta: new Money(-(amount - covered), Eur),
+        Operation.CreateExpense(
+            OperationId.New(), walletId, ownAccount, OperationTypeId.New(), new Money(amount, Eur), date,
             [new SpillPartSpec(spillAccount, Usd, taken, covered, taken / covered, IsManualRate: false)]);
 
     private sealed record Arranged(WalletId WalletId, AccountId Usd, AccountId Eur);
@@ -56,11 +53,11 @@ public sealed class AccountLookupsTests(ApiTestFixture fixture) : IntegrationTes
         var eur = AccountId.New();
         var other = WalletId.New();
 
-        var correction = Operation.CreateCorrection(OperationId.New(), walletId, usd, Usd, Sep10, statedBalance: 420m);
+        var correction = Operation.CreateStatedBalanceCorrection(OperationId.New(), walletId, usd, Usd, Sep10, statedBalance: 420m);
         correction.ApplyRecalculatedDelta(-30m);
-        var (transfer, sourceLeg, targetLeg) = Transfer.Create(
-            TransferId.New(), walletId, usd, other, new AccountId(other.Value), OperationTypeId.New(),
-            new Money(70m, Usd), new Money(70m, Usd), Sep10);
+        var transfer = Operation.CreateTransfer(
+            OperationId.New(), walletId, usd, other, new AccountId(other.Value), new Money(70m, Usd), new Money(70m, Usd), Sep10,
+            isManualRate: false);
         var deletedIncome = Income(walletId, usd, Usd, 1_000m, Sep15);
         deletedIncome.SoftDelete();
         var deletedSpill = SpilledExpense(walletId, eur, usd, 100m, 40m, 50m, Sep15);
@@ -71,14 +68,12 @@ public sealed class AccountLookupsTests(ApiTestFixture fixture) : IntegrationTes
             Income(walletId, usd, Usd, 500m, Sep1),
             SpilledExpense(walletId, eur, usd, 100m, 40m, 50m, Sep1),
             correction,
-            sourceLeg,
-            targetLeg,
+            transfer,
             deletedIncome,
             deletedSpill,
             Income(walletId, usd, Usd, 400m, Sep20),
             SpilledExpense(walletId, eur, usd, 30m, 16m, 20m, Sep20),
             Income(WalletId.New(), AccountId.New(), Usd, 7_000m, Sep1));
-        context.Transfers.Add(transfer);
         await context.SaveChangesAsync();
         return new Arranged(walletId, usd, eur);
     }
@@ -101,7 +96,7 @@ public sealed class AccountLookupsTests(ApiTestFixture fixture) : IntegrationTes
     }
 
     [Fact]
-    public async Task DailyAccountDeltas_OfTheExpensesOwnAccount_HaveOnlyItsAppliedDelta_NotTheParts()
+    public async Task DailyAccountDeltas_OfTheExpensesOwnAccount_HaveOnlyItsMainPosting_NotTheSpill()
     {
         var arranged = await ArrangeAsync();
         await using var context = CreateContext();
@@ -136,21 +131,19 @@ public sealed class AccountLookupsTests(ApiTestFixture fixture) : IntegrationTes
         deleted.SoftDelete();
         var deletedSpill = SpilledExpense(walletId, expenseAccount, withDeletedSpillPartOnly, 10m, 4m, 5m, Sep1);
         deletedSpill.SoftDelete();
-        var (transfer, sourceLeg, targetLeg) = Transfer.Create(
-            TransferId.New(), walletId, expenseAccount, WalletId.New(), withTransferLegOnly, OperationTypeId.New(),
-            new Money(1m, Eur), new Money(1m, Eur), Sep1);
+        var transfer = Operation.CreateTransfer(
+            OperationId.New(), walletId, expenseAccount, WalletId.New(), withTransferLegOnly, new Money(1m, Eur), new Money(1m, Eur), Sep1,
+            isManualRate: false);
 
         await using (var context = CreateContext())
         {
             context.Operations.AddRange(
                 Income(walletId, withIncome, Usd, 5m, Sep1),
                 deleted,
-                Operation.CreateCorrection(OperationId.New(), walletId, withCorrectionOnly, Usd, Sep1, statedBalance: 3m),
+                Operation.CreateStatedBalanceCorrection(OperationId.New(), walletId, withCorrectionOnly, Usd, Sep1, statedBalance: 3m),
                 SpilledExpense(walletId, expenseAccount, withSpillPartOnly, 10m, 4m, 5m, Sep1),
                 deletedSpill,
-                sourceLeg,
-                targetLeg);
-            context.Transfers.Add(transfer);
+                transfer);
             await context.SaveChangesAsync();
         }
 
@@ -162,7 +155,7 @@ public sealed class AccountLookupsTests(ApiTestFixture fixture) : IntegrationTes
         (await Has(withDeletedOnly)).Should().BeTrue("a soft-deleted operation can be restored — it is history (ADR-0002)");
         (await Has(withSpillPartOnly)).Should().BeTrue("money was taken from the account by another operation (ADR-0013 §5)");
         (await Has(withDeletedSpillPartOnly)).Should().BeTrue("the deleted operation can be restored together with its part");
-        (await Has(withTransferLegOnly)).Should().BeTrue("a transfer leg is an operation of the account");
+        (await Has(withTransferLegOnly)).Should().BeTrue("a transfer posting is history of the account");
         (await Has(withCorrectionOnly)).Should().BeFalse("a balance correction is a system row, removed with the account (К8)");
         (await Has(AccountId.New())).Should().BeFalse();
     }

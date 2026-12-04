@@ -3005,3 +3005,352 @@ Ux-parity-ревью нашло молчаливое расхождение: UC-
 - **Тесты:** `wallets-page.drag-transfer.spec.ts` (10), `transfer-form.component.spec.ts` (+2); все юнит-тесты фронтенда, `check:boundaries`, `ng build`. Проверено в Chromium на моках API: мышь на 1440 px, касание с долгим нажатием на Pixel 7.
 - **Ревью (Codex, исправлено):** захват указателя сразу при нажатии перенаправлял клик на саму карточку, и обычный клик мышью переставал открывать кошелек. Захват перенесён на момент начала перетаскивания; проверено в Chromium кликом мыши и касанием.
 - **Найдено в CI (e2e `wallet-card-menu`), исправлено:** второй `@HostListener('document:keydown.escape')` (отмена перетаскивания) заменял первый, и Escape перестал закрывать меню карточки. Обработчики объединены в один, добавлен юнит-тест.
+
+## Issue #46: упрощение доменной модели — план (2026-12-04)
+
+Источник: [issue #46](https://github.com/messire/lupx-wallet/issues/46). Ветка `claude/project-thread-5ry8u2` (= `origin/staging`, `e02b53a`). Код не менялся. План составлен по коду (`backend/src`, `backend/tests`, `frontend/src`), документация использована только для сверки. Решения, которые код не закрывает, вынесены в «Вопросы владельцу» (П46.7). Реализацию можно начинать по рекомендованным вариантам; деструктивные шаги (удаление таблиц и колонок) в этот PR не входят.
+
+### П46.0. Ключевые факты из кода (влияют на объём и риск)
+
+- **На проде переводов нет.** Проверено на копии прод-базы 2026-12-04 (запись «Перевод без ручного типа операции» выше): переводов — 0, типов операций с поведением `Transfer` — 0. Исправление #45 (`SeedSystemTransferOperationType`) пока не выпущено (`CHANGELOG.md`, «Не выпущено»). Перенос переводов в новую модель на проде почти ничего не затрагивает. Миграцию всё равно пишем общей: на staging и в тестах переводы есть.
+- **Таблицы Operations читает только модуль Operations.** Другие модули получают данные через порты (`IOperationFactsLookup`, `IOperationRecorder`, `IWalletOperationsLookup`, `IWalletHistorySource`, `IAccountHistorySource`, `IReferenceItemUsageProbe`) и события. Raw SQL по `operations.*` вне модуля нет. Поэтому замена хранения внутри модуля не трогает схемы других модулей.
+- **Другие модули ссылаются только на id доходов и расходов, а не на ноги переводов.** `FundSpending.OperationId`, `LoanPayment.OperationId`, `OccurrenceExecution.OperationId` и `FundLinkedRelease.OperationId` создаются через `IOperationRecorder`, то есть `CreateOperation`. Он отклоняет поведение `Transfer` (`ValidateForStandaloneCreation`), и `Update` тоже не может превратить операцию в перевод. Исторические `debts.debt_repayments.operation_id` (таблица не замаплена, ADR-0010 В16) тоже ссылаются на расходы. **Вывод:** если id обычных операций сохранятся, все межмодульные ссылки останутся верными без переноса.
+- **Аудит менять нельзя.** `audit.audit_entries` защищена `CREATE RULE audit_entries_no_update/no_delete` (ADR-0006). Записи с типом `Operation` по id ног и с типом `Transfer` по `TransferId` остаются как есть. Поэтому у новой транзакции перевода должен быть id прежнего `TransferId`.
+- **Часть «условных» пунктов уже выполнена:** `CategoryLimit` и `ExpenseCategoryMember` уже без собственного GUID (PK `(budget_id, expense_category_id)` и `(expense_category_id, operation_type_id)`); `OccurrenceOverride` и `PlannedAmountChange` — с естественными ключами по дате; `ExchangeRateQuote`, `HistoricalExchangeRate` и `HistoricalRateCoverage` — простые классы с естественными ключами; `BalanceSnapshot` — не `AggregateRoot` (`IHasDomainEvents`, PK `(account_id, snapshot_date)`).
+- **Расход сейчас определяется по знаку дельты** в трёх местах: `PaymentFacts.IsLiveExpense` (Debts, его использует и Funds: `AppliedDelta < 0 || part.Amount < 0`), `PlannedOccurrenceReader.FulfilsPlan` (Planning: знак `AppliedDelta` против `Direction`), `AccountShare.Of`. Budgeting определяет расход по поведению типа через `IOperationTypeLookup`. Это то самое смешение, которое issue требует убрать.
+
+### П46.1. Граф потребителей по пунктам issue
+
+Обозначения: D/A/I/Api — Domain/Application/Infrastructure/Api; UT/IT — `backend/tests/LupexWallet.UnitTests`/`IntegrationTests`; FE — `frontend/src/app`.
+
+**Operations: `Operation`, `OperationSpillPart`, `AppliedDelta`, `IsCorrection`/`StatedBalance`, `TransferId`.**
+- Код: `Operations/Domain/{Operation,OperationSpillPart,OperationEnums}.cs`, `Domain/Events/OperationEvents.cs`, `Domain/Exceptions/OperationExceptions.cs`; A: все `UseCases/*` (Create/Update/Delete/Restore/Get/List Operation, `SetStatedBalance`, `ReconcileWalletCorrections`, `ProposeExpenseSplit`, 6 use cases переводов), `Policies/*` (`AccountBalanceChanges`, `AccountCorrectionsReconciler`, `StatedBalanceCorrectionCalculator`, `OperationEffectCalculator`, `OperationSpillRules`, `ExpenseSplitPlanner`, `ExpenseSplitPolicy`, `OperationAccountResolver`, `ArchivedAccountRules`, `OperationDateValidator`, `BehaviorKindMapping`), `Models/{OperationDto,TransferDto}.cs`; I: `Persistence/*` (DbContext, UoW с `AcquireWalletLocksAsync`, обе конфигурации, оба репозитория, `OperationsAccountsTransfer.Sql`), `Integration/*` (7 портов и обработчиков), `BackgroundJobs/StatedBalanceReconciliationHostedService.cs`; Api: `OperationsContracts.cs`, `OperationsEndpointsExtensions.cs`, `OperationsProblemDetails.cs`.
+- БД: `operations.operations` (`id, wallet_id, account_id, operation_type_id NULL, currency_id, amount, applied_delta_amount, stated_balance_amount, is_correction, operation_date, adjustment_mode, transfer_id, created_at, updated_at, deleted_at`; CHECK `ck_operations_adjustment_mode`, `ck_operations_correction_stated_balance`, `ck_operations_regular_type` и др.; индексы `ix_operations_wallet_date`, `ix_operations_account_date`, `ix_operations_operation_type`, `ix_operations_transfer`, `ux_operations_account_correction_date`), `operations.operation_spill_parts` (`id, operation_id, account_id, currency_id, amount<0, covered_amount>0, rate>0, is_manual_rate, position`; `ux_operation_spill_parts_operation_account`).
+- API: `/operations` (GET, POST), `/operations/expense-split`, `/operations/{id}` (GET, PATCH, DELETE), `/operations/{id}/restore`, `/wallets/{walletId}/stated-balances/{date}` (устаревший, кошелёк с одним счётом), `/wallets/{walletId}/accounts/{accountId}/stated-balances/{date}`.
+- События → подписчики: `OperationCreated/Updated/Deleted/Restored`, `CorrectionRecalculated` → BalanceHistory `Infrastructure/Integration/OperationEventHandlers.cs`; `OperationDeleted/Restored` → Funds `Infrastructure/Integration/LinkedPaymentEventHandlers.cs`, а также `Funds/Application/UseCases/{ReleaseLinkedReserve,RestoreLinkedReserve}`; всё → Audit `Infrastructure/Integration/OperationsAuditHandlers.cs`; `CorrectionRemoved`, `CorrectionCurrencyChanged` → только Audit.
+- FE: `data-access/operations/*`, `features/operations/**` (operations-page, operation-form, stated-balance-form, stated-balance-lookup.service, operations.models), `features/wallets/components/wallet-detail`, `features/dashboard/**` (dashboard.models: `transferId === null`, dashboard-page, facade), `shared/transfers/expense-split-preview`. Формы, использующие `parts`: `features/funds/components/spending-form`, `features/debts/components/payment-form`, `features/planning/components/occurrence-execute-form`.
+- Тесты: UT `Operations/*` (~25 файлов, включая `OperationTests`, `TransferTests`, `OperationCorrectionTests`, `AccountCorrectionsReconcilerTests`, `OperationJournalFake`, `RepositorySetupExtensions`); IT `Operations/*` (`OperationsApiTests`, `StatedBalanceApiTests`, `AccountLookupsTests`, `OperationRepositoryLedgerTests`, `OperationRecorderIntegrationTests`, `StatedBalanceReconciliationHostedServiceTests`), `MultiCurrency/*`, `Infrastructure/RecordLifecycleTestHelpers.cs`; e2e `operations.spec.ts`, `stated-balance.spec.ts`, `multi-currency.spec.ts`.
+
+**`Transfer`, `ITransferRepository`.**
+- Код: `Operations/Domain/Transfer.cs`; A: `CreateTransfer`, `DeleteTransfer`, `RestoreTransfer`, `GetTransfer`, `ListTransfers`, `Abstractions/Persistence/ITransferRepository.cs`, `Models/TransferDto.cs`; I: `TransferRepository.cs`, `TransferConfiguration.cs`. `IOperationTypeLookup.FindActiveByBehaviorKindCodeAsync("Transfer")` вызывается в `CreateTransferCommand`.
+- БД: `operations.transfers` (`id, source_wallet_id, target_wallet_id, source_account_id, target_account_id, source_operation_id, target_operation_id, amount, currency_id, target_amount, target_currency_id, transfer_date, created_at, deleted_at`; CHECK `ck_transfers_distinct_accounts`, `ck_transfers_amount_positive`, `ck_transfers_target_amount_positive`). Признака ручного курса нет: курс вычисляется как `target_amount/amount`.
+- События: `TransferCreated/Deleted/Restored` → Audit (`TransferCreated/Deleted/RestoredAuditHandler`, тип записи `"Transfer"`). BalanceHistory их не слушает: пересчёт идёт по событиям ног.
+- API: `/transfers` (GET, POST), `/transfers/{id}` (GET, DELETE), `/transfers/{id}/restore`. В `TransferResponse` есть `sourceOperationId`/`targetOperationId`.
+- FE: `data-access/transfers/*`, `features/transfers/pages/transfers-page`, `shared/transfers/transfer-form`, `features/wallets/pages/wallets-page` (перетаскивание), `layout/shell` (быстрое действие), `app.routes.ts`; `transferId` у операции используют operations-page (блокирует правку, удаление и восстановление), wallet-detail (подпись «часть перевода») и dashboard.models; `features/audit` — подпись типа `Transfer`, ссылки на экран нет.
+- Тесты: UT `CreateTransfer/DeleteTransfer/RestoreTransferCommandHandlerTests`, `TransferTests`; IT `OperationsApiTests` (переводы), `Audit/*`; e2e `transfers.spec.ts`, `wallets.spec.ts` (перетаскивание).
+
+**`AccountBalanceChanges`, `AccountCorrectionsReconciler` (`IAccountCorrectionsReconciler`).** Используются только внутри Operations.Application: 7 команд (Create/Update/Delete/Restore Operation, Create/Delete/Restore Transfer), а `SetStatedBalance` и `ReconcileWalletCorrections` вызывают только reconciler. UT: 9 файлов handler-тестов и `AccountCorrectionsReconcilerTests`.
+
+**`IOperationRepository`.** Используется только в Operations (A и I: use cases, reconciler, `WalletEventHandlers`, `StatedBalanceReconciliationHostedService`). UT: `RepositorySetupExtensions`, `OperationJournalFake` и handler-тесты; IT: `OperationRepositoryLedgerTests`, `StatedBalanceReconciliationHostedServiceTests`.
+
+**`IOperationRecorder`** (порт записи). Реализация — `Operations/Infrastructure/Integration/OperationRecorder.cs`. Потребители: `Debts/Application/Policies/ExpensePaymentRecorder.cs` (платёж по кредиту), `Funds/Application/Policies/FundSpendingRecorder.cs` (расход в счёт фонда), `Planning/Application/UseCases/ExecutePlannedOccurrence`. API модулей прокидывают `parts` (`OperationPartInput`) в `Debts/Api`, `Funds/Api`, `Planning/Api`. Тесты: UT `RecordLoanPaymentCommandHandlerTests`, `RecordFundSpendingCommandHandlerTests`, `PlanningCommandHandlersTests`, `OperationRecorderTests`; IT `OperationRecorderIntegrationTests`.
+
+**`IOperationFactsLookup`** (`OperationFact`: `IsTransferLeg`, `IsCorrection`, `AppliedDelta`, `Parts`). Реализация — `OperationFactsLookup.cs`. Потребители: Debts `Application/Policies/PaymentFacts.cs` (`IsLiveExpense`, `IsCounted`, `AccountShares`), его же используют Funds (`FundSpendingValuation`, `FundViewBuilder`, `RecordFundSpendingCommand`, `LinkedPaymentEventHandlers`), Debts `Infrastructure/Integration/DebtObligationsLookup.cs`; Planning `Application/Policies/PlannedOccurrenceReader.cs` (`FulfilsPlan`); Budgeting `GetBudgetExecutionQuery` (`ListInRangeAsync` — единственный потребитель). Тесты: UT `Budgeting/BudgetingApplicationTests`, `Debts/AccountShareTests`, `Funds/{FundCommandHandlersTests,FundMultiCurrencyViewTests,LinkedReserveReviewFixesTests,RecordFundSpendingCommandHandlerTests}`, `Planning/{PlannedOccurrenceReaderTests,PlanningCommandHandlersTests}`.
+
+**`IWalletOperationsLookup`.** Реализация — `WalletOperationsLookup.cs`. Потребители: BalanceHistory `AccountBalanceOnDateCalculator`, `BalanceRecalculationService`. Тесты: UT `BalanceHistory/*` (6 файлов), IT `RecordLifecycleTestHelpers`. Сигнатура `GetDailyAccountDeltasUpToAsync(accountId, date)` от модели не зависит, её можно оставить.
+
+**`OperationBehaviorKind`, `BehaviorKindMapping`, `SystemTransferId`, `OperationEffectKind`.**
+- Код: ReferenceData `Domain/OperationBehaviorKind.cs` (`Codes`, `WellKnownIds` — 4 фиксированных GUID), `Domain/OperationType.cs` (`BehaviorKindId`, `SystemTransferId`, `IsSystem`, `EnsureNotSystem`), `Application/UseCases/OperationBehaviorKinds`, `UseCases/OperationTypes`, `Abstractions/Integration/IOperationTypeLookup.cs` (`BehaviorKindId`, `BehaviorKindCode`, `FindActiveByBehaviorKindCodeAsync`), I: `OperationBehaviorKindConfiguration`, `OperationTypeConfiguration` (`ix_operation_types_behavior_kind`), `OperationBehaviorKindRepository`, `OperationTypeLookup`, `OperationTypeRepository`; `SharedKernel/Ids.cs` (`OperationBehaviorKindId`). Operations: `BehaviorKindMapping` (строка → `OperationEffectKind`), `OperationEnums.cs`. Потребители `IOperationTypeLookup`: Operations (Create/Update Operation, CreateTransfer), Funds `FundSpendingRecorder`, Debts `ExpensePaymentRecorder`, Planning `PlannedTransactionReferences`, Budgeting `ExpenseCategories` (`ExpenseCategoryMembershipPolicy.ExpenseBehaviorCode`) и `GetBudgetExecutionQuery`.
+- БД: `reference_data.operation_behavior_kinds (id, code, name)` — 4 строки; `reference_data.operation_types.behavior_kind_id` (FK); строка системного типа `5f3b0c1e-…` (миграция `20261204150000_SeedSystemTransferOperationType`, пока только на staging).
+- API: `GET /operation-behavior-kinds`, `/operation-types` (фильтр `behaviorKindId`, поле `behaviorKindId`, `isSystem`), `POST /operation-types` (`behaviorKindId`).
+- FE: `data-access/reference-data/*` (`behaviorKindId`, `listOperationBehaviorKinds`), `features/operations/components/operation-type-create-dialog`, `features/operations/pages/operations-page` (знак, цвет и фильтр по коду), `operations.models`, `features/wallets/components/wallet-detail`, `features/dashboard/{facade,dashboard-page}`, `features/budgeting/pages/budgets-page`, `features/funds/pages/funds-page`, `features/debts/pages/loans-page`, `features/planning/pages/planning-page`, `features/reference-data/pages/reference-data-page` (бейдж «Системный»).
+- Тесты: UT `Operations/BehaviorKindMappingTests`, `ReferenceData/OperationTypeTests`; IT `ReferenceData/ReferenceDataApiTests`, фикстура `LupexWalletApiFactory`, которая возвращает системный тип после Respawn; e2e `reference-data.spec.ts`.
+
+**`Currency`, `AvailableCurrency`.** `AvailableCurrency` используют: ReferenceData (`Domain/AvailableCurrency.cs`, `IAvailableCurrencyCatalog`, `AvailableCurrencyCatalog`, `AvailableCurrencyRepository`, `UseCases/Currencies`, `GET /currencies/available`) и ExchangeRates `RefreshExchangeRatesCommandHandler`. `CurrencyId` (GUID записи `Currency`) встречается в доменах 21 файла всех модулей: счета, операции, курсы, фонды, кредиты, бюджеты, планы. БД: `reference_data.currencies (id, code, name)` и `reference_data.available_currencies (code PK, name, updated_at)`, внешнего ключа между ними нет.
+
+**`ChangeCurrency`/`PUT /wallets/{id}/currency`, `RebaseCurrency`, `FollowAccountCurrency`, `WalletCurrencyChanged`.**
+- Код: Wallets `Domain/{Wallet,Account}.cs` (`ChangeCurrency`, `WalletHasSeveralAccountsException`, `WalletCurrencyChangeNotAllowedException`), `Application/UseCases/ChangeWalletCurrency`, `Abstractions/Integration/IWalletHistorySource.cs` (комментарий), `Api/Endpoints/WalletsEndpointsExtensions.cs`, `Api/Contracts/WalletContracts.cs`; подписчики `WalletCurrencyChanged`: BalanceHistory `Integration/WalletEventHandlers.cs`, ExchangeRates `Integration/WalletEventHandlers.cs` и `IExchangeRateRefreshSignal`, Operations `Integration/WalletEventHandlers.cs` (`WalletCurrencyChangedHandler` → `Operation.RebaseCurrency`), Audit `WalletAuditHandlers`; Planning — только комментарий. `FollowAccountCurrency` — Funds `FundAllocation.cs`, `Fund.cs:138` (резерв на счёт, чья валюта сменилась).
+- FE и e2e **не вызывают** `PUT /wallets/{id}/currency`: в `wallets-api.service.ts` этого метода нет. Валюта отображения меняется через `PATCH /wallets/{id}`.
+- Тесты: UT `Wallets/{WalletTests,WalletAccountsTests,WalletCommandHandlersTests}`, `Operations/{OperationCorrectionTests,WalletEventHandlersTests}`, `BalanceHistory/WalletEventHandlersTests`, `ExchangeRates/ExchangeRateLookupTests`; IT `Wallets/{WalletsApiTests,WalletCurrencyActivationApiTests}`, `Operations/WalletCommandsLockOrderTests`, `Infrastructure/CrossModuleContractsRegistrationTests`.
+- Устаревшие поля в контракте (ADR-0013 §10, «удаляются в следующем minor»): `Wallet.currencyId`, `Wallet.initialBalance`, `TransferCreateRequest.sourceWalletId`, `FundAllocationRequest.walletId`, `WalletFreeFunds.currencyId`, `OperationRecordRequest.CurrencyId = null` («валюта единственного счёта»), `/wallets/{walletId}/stated-balances/{date}` без счёта. FE: `wallets-api.models.ts`, `transfers-api.models.ts`, `funds-api.models.ts`, `reporting-api.models.ts` (помечены `@deprecated`), `operations-api.service.ts:81-82` (запасной путь без `accountId`).
+
+**`FundSpending`** (`funds.fund_spendings`: `id, fund_id, operation_id UNIQUE, wallet_id, account_id, amount, currency_id, manual_rate, spending_date, created_at`). Чтение: `FundSpendingValuation.ValueAsync` берёт `fact?.Amount ?? spending.Amount`, `fact?.CurrencyId ?? spending.CurrencyId`, `fact?.WalletId/AccountId/OperationDate ?? …`; ручной курс применяется только если `fact.CurrencyId == spending.CurrencyId`. `LinkedPaymentEventHandlers`: доли счетов `[spending.AccountId, spending.Amount]`, только если факта нет. API: `FundSpendingResponse (operationId, walletId, accountId, amount, manualRate, convertedAmount, spendingDate, isCounted)`. Аудит: поля `Spending.*` берутся из события `FundSpendingRecorded`, а не из строки.
+
+**`LoanPayment`** (`debts.loan_payments`: `id, loan_id, operation_id UNIQUE, wallet_id, amount, payment_date, created_at`). Чтение: `PaymentFacts` (суммы — по факту); `DebtObligationsLookup.FindPaymentByOperationAsync` отдаёт `payment.WalletId, payment.Amount`, а `LinkedPaymentEventHandlers` использует `payment.Amount` как стоимость платежа при восстановлении операции (сохранённую, не текущую). API: `PaymentResponse (id, operationId, walletId, amount, paymentDate, isCounted, isOperationDeleted, createdAt)`; FE `loans-page.component.html:319` — `track payment.id`.
+
+**`OccurrenceExecution`** (`planning.occurrence_executions`: `id, planned_transaction_id, occurrence_date, operation_id UNIQUE, amount, executed_at`). Чтение: `OccurrenceProjector` — `isDeleted ? 0 : fact?.Amount ?? e.Amount`. API: исполнение в `PlannedOccurrence.executions` (`operationId, amount, isOperationDeleted, executedAt`), id не отдаётся.
+
+**`FundAllocation`** (`funds.fund_allocations`: `id` PK, `ux (fund_id, account_id)`, `wallet_id, currency_id, amount`). Внешних ссылок на `Id` нет: `FundAllocationResponse` без id, аудит пишет `Allocation[{accountId}]`, FE ключует по счёту. **`FundLinkedRelease`** (`funds.fund_linked_releases`: `id` PK, `ux (fund_id, operation_id, account_id)`, `ix operation_id`) — `Id` нигде не читается. **`LoanScheduleItem`** (`debts.loan_schedule_items`: `id, loan_id, due_date, amount, position`) — график заменяется целиком (`ReplaceSchedule`/`GenerateSchedule`), `LoanScheduleItemResponse` без id, аудит пишет график строкой (`FormatSchedule`). **`CategoryLimit`** — id нет (см. П46.0).
+
+**`Creditor`.** Debts `Domain/Creditor.cs` (Create/Rename/Deactivate/EnsureCanBeDeleted), API `/creditors` (GET/POST), `/creditors/{id}` (PATCH/DELETE), `/creditors/{id}/deactivate`; `loans.creditor_id` (FK `fk_loans_creditor`); фильтр `/loans?creditorId=`; Reporting `GetDebtsSummaryQuery`/`upcoming-payments` (`creditorId`, `creditorName`); аудит типа `"Creditor"` (4 обработчика). FE: отдельная страница `features/debts/pages/creditors-page` (создание, переименование, деактивация, удаление), `creditor-create-dialog`, `obligation-form` (выбор кредитора), фильтр на `loans-page`, подписи в `free-funds-page` и `dashboard-page`.
+
+**`OccurrenceOverride`, `PlannedAmountChange`** — PK `(planned_transaction_id, occurrence_date)` и `(planned_transaction_id, effective_from)`; менять нечего. **`ExpenseCategoryMember`** — owned-коллекция `budgeting.expense_category_operation_types`, PK `(expense_category_id, operation_type_id)`, `ux operation_type_id`.
+
+**`BalanceSnapshot`** — `IHasDomainEvents`, события `BalanceSnapshotCreated/Updated/Deleted` → Audit `BalanceHistoryAuditHandlers`, BalanceHistory `WalletEventHandlers`. **`ExchangeRateQuote`/`HistoricalExchangeRate`/`HistoricalRateCoverage`** — простые классы, PK `(from, to)` и `(from, to, rate_date)`. **`AuditEntry`** — `AggregateRoot<AuditEntryId>` «только ради Equals по Id», событий не порождает; таблица — append-only по правилам БД.
+
+### П46.2. Решения по условным пунктам
+
+| # | Пункт | Решение | Обоснование из кода |
+|---|---|---|---|
+| Р1 | Объединить `Currency` и `AvailableCurrency` | **Не объединять.** `AvailableCurrency` — техническое зеркало каталога Frankfurter, без событий и без роли агрегата. В документации — так и описать | GUID `Currency.Id` используется в 21 доменном файле всех модулей. Объединение потребовало бы GUID для ~170 строк каталога и признак активности, который ADR-0004 §7 сознательно убрал (миграция `AvailableCurrenciesAndNoDeactivation`). Правило «активированная валюта остаётся, даже если пропала из ответа провайдера» проще при раздельном хранении. Issue прямо допускает этот вариант |
+| Р2 | Удалить `ChangeCurrency`/`PUT /wallets/{id}/currency` | **Удалить** вместе с `RebaseCurrency`, `CorrectionCurrencyChanged`, `WalletCurrencyChanged` и подписчиками (BalanceHistory, ExchangeRates, Operations, Audit), `FollowAccountCurrency`, исключениями `WalletHasSeveralAccounts`/`WalletCurrencyChangeNotAllowed` | Во FE и e2e вызова нет. Команда работает только для кошелька с одним счётом **без истории**, поэтому сценарий полностью покрывают «добавить счёт» (`POST …/accounts`), «сменить валюту отображения» (`PATCH`) и «удалить пустой счёт» (`DELETE …/accounts/{id}`). ADR-0013 §10 уже обещает удалить его в следующем minor. Автосоздание целевого счёта (`EnsureAccount`) этот путь не использует и сохраняется. Валюта счёта становится неизменяемой, и `FollowAccountCurrency` превращается в мёртвый код |
+| Р3 | Убрать legacy single-account fallback | **Убрать** все устаревшие поля по ADR-0013 §10 (список в П46.1), стандартный путь `/wallets/{id}/stated-balances/{date}` без счёта и `OperationRecordRequest.CurrencyId = null` | ADR-0013 §10 обещал это в следующем minor. FE использует запасной путь только в `operations-api.service.ts:82`, его заменяет обязательный `accountId` |
+| Р4 | `Creditor` — справочник или имя | **Оставить справочником** | В UI есть самостоятельное управление: страница «Кредиторы» с созданием, переименованием, деактивацией и удалением, фильтр кредитов по кредитору, группировка в отчётах. Удаление убрало бы функции пользователя. `Fund.CreditorName` — текст по решению владельца В15 (ADR-0010), эту асимметрию не пересматриваем |
+| Р5 | Копии полей в `FundSpending`/`LoanPayment`/`OccurrenceExecution` | **Перестать использовать** `FundSpending.{WalletId, AccountId, Amount, SpendingDate}`, `LoanPayment.{WalletId, Amount, PaymentDate}`, `OccurrenceExecution.Amount`. Все значения берутся из факта транзакции. **Оставить** `FundSpending.ManualRate` и валюту, к которой он относится (переименовать в `ManualRateCurrencyId`, NULL при отсутствии ручного курса), `ExecutedAt`, `OccurrenceDate`, `CreatedAt`. Колонки в этом PR сделать NULL-допустимыми и не маппить. Удаление колонок — отдельной миграцией (ВОПРОС 1) | Факта нет только для несуществующей операции. Операции физически не удаляются (ADR-0002 §3), удаляются только корректирующие суммы, но они не бывают расходами фонда, платежами или исполнениями. Кошелёк с историей удалить нельзя (`IWalletHistorySource` учитывает и мягко удалённые). Fallback на копии недостижим, кроме порчи данных. Миграционная проверка (П46.4, V7) подтвердит, что у каждой ссылки есть транзакция. `ManualRate` нужен с валютой: курс применяется, только пока валюта операции не изменилась (`FundSpendingValuation`). Действующую политику — текущий курс, если ручной неприменим (М8) — не меняем |
+| Р6 | Стоимость платежа по кредиту при восстановлении операции (`LinkedPaymentEventHandlers`) | **Брать сумму из факта операции**, как уже делается для расхода фонда | Сейчас фонд берёт текущую сумму операции, а кредит — сохранённую `LoanPayment.Amount`. Документированное правило ADR-0010 §3 (`PaymentFacts`: «edited amount is picked up as is») требует текущую. Это устраняет расхождение, которое просит issue (§4, последний пункт), не вводя нового правила |
+| Р7 | `FundAllocation` — естественный ключ | **PK `(fund_id, account_id)`**, колонку `id` не маппить (удалить в contract-миграции). Нулевые резервы и ограничения удаления не трогаем | Внешних ссылок на `Id` нет (П46.1). Уникальный индекс `(fund_id, account_id)` уже есть |
+| Р8 | `FundLinkedRelease` — естественный ключ | **PK `(fund_id, operation_id, account_id)`**; `Amount` (реально снятый объём) и частичное восстановление сохраняются | `Id` нигде не читается, уникальный индекс по этим полям уже есть. `operation_id` после миграции — id транзакции (для расходов он не меняется) |
+| Р9 | `LoanScheduleItem` → значение `LoanScheduleEntry` | **Owned-коллекция без GUID**, PK `(loan_id, position)`; статусы и остаток по-прежнему вычисляются (`LoanScheduleItemState`) | График заменяется целиком, id нет ни в API, ни в аудите. Одинаковые даты различает `Position`. До смены PK проверить уникальность `position` в пределах кредита (V9) |
+| Р10 | `CategoryLimit`, `ExpenseCategoryMember` | **В БД ничего не меняем.** В домене `ExpenseCategory` хранит `IReadOnlySet<OperationTypeId>`; owned-тип становится деталью маппинга (необязательно, малый приоритет) | Ключи уже естественные (П46.0) |
+| Р11 | `BalanceSnapshot` | **Оставить как есть**, в документации назвать материализованной проекцией (не агрегатом) | Уже не `AggregateRoot`, ключ естественный. События нужны аудиту и подписчикам. Если перенести их в сервис, сложность не уменьшится |
+| Р12 | `AuditEntry` | **Убрать наследование от `AggregateRoot`** (простой `sealed class` с `AuditEntryId`); таблицу не трогаем | Событий не порождает, наследование только ради Equals |
+| Р13 | `ExchangeRateQuote`/`HistoricalExchangeRate`/`HistoricalRateCoverage` | **Код не менять**, обновить только документацию | Уже простые классы с естественными ключами; объединение актуальных и исторических курсов issue не требует |
+| Р14 | `OperationBehaviorKind` | **Таблицу и GUID убрать из кода.** В SharedKernel — enum `OperationKind { Income, Expense, Transfer, DeltaAdjustment, StatedBalanceCorrection }`; у `OperationType` поле `Behavior` с допустимыми значениями `Income`/`Expense`/`DeltaAdjustment`, в БД — колонка `behavior_kind text` с CHECK. `GET /operation-behavior-kinds` отдаёт вычисляемый список `[{code, name}]`. `SystemTransferId`, `IsSystem`, `SystemOperationTypeProtectedException` и `FindActiveByBehaviorKindCodeAsync` удаляются: у перевода нет типа операции (`operation_type_id IS NULL`, как у корректирующей суммы) | Требование 3 (табличное представление, глоссарий) было решением этапа проектирования. Issue #46 от владельца прямо отменяет его. Требование 3 бизнес-документа касается пользовательских **типов**, а не видов поведения. Отклонённый в #45 вариант «перевод без типа операции» в новой модели становится естественным: CHECK и отчёты переписываются всё равно |
+
+### П46.3. Целевая модель Operations
+
+**Агрегат `Operation`** (имя сохраняется; таблица `operations.transactions`). Поля:
+- `Id: OperationId`;
+- `Kind: OperationKind`;
+- `OperationTypeId?` — обязателен для `Income`/`Expense`/`DeltaAdjustment`, пуст для `Transfer` и `StatedBalanceCorrection`;
+- `OperationDate`;
+- `Amount: Money` — исходная сумма и валюта действия пользователя: для дохода и расхода — сумма в валюте операции, для `DeltaAdjustment` — знаковая дельта, для перевода — сумма списания в валюте источника, для заявленного баланса — вычисленная корректирующая сумма;
+- `StatedBalance: Money?` — только у `StatedBalanceCorrection`;
+- `CreatedAt`, `UpdatedAt`, `DeletedAt?`;
+- `IReadOnlyList<Posting> Postings`.
+
+Колонки `adjustment_mode`, `is_correction`, `transfer_id`, `applied_delta_amount` уходят. `AdjustmentMode` в API выводится из вида `DeltaAdjustment`, а `isCorrection` и `transferId` убираются из контракта (П46.3, API).
+
+**Дочерняя сущность `Posting`** (таблица `operations.postings`):
+- `Id: Guid`;
+- `Role: PostingRole { Main, Spill, TransferSource, TransferTarget }`;
+- `WalletId` и `AccountId` (денормализация для фильтров и блокировок);
+- `CurrencyId` — валюта счёта;
+- `Amount` — знаковая сумма в валюте счёта;
+- `Position`;
+- `CoveredAmount?` — только `Spill`;
+- `Rate?` — `Spill` и `TransferTarget`;
+- `IsManualRate` — `Spill` и `TransferTarget`;
+- `OperationDate` — денормализация: пишет только агрегат, нужна для индекса `(account_id, operation_date)` и уникальности заявленного баланса.
+
+Индексы: `ix_postings_account_date (account_id, operation_date)`, `ix_postings_wallet_date`, `ix_postings_transaction`, `ux_postings_transaction_account` (один счёт — одна проводка в транзакции), `ux_postings_correction_account_date (account_id, operation_date) WHERE role = 'Main' AND kind = 'StatedBalanceCorrection'`. В PostgreSQL частичный индекс по колонке другой таблицы невозможен, поэтому `kind` дублируется в `postings` как неизменяемая колонка `transaction_kind`. Альтернатива — проверка в приложении под блокировкой кошелька, как сейчас: `GetCorrectionAsync` + `pg_advisory_xact_lock`. **Решение исполнителя S1; рекомендация — `transaction_kind` в `postings`**, это сохраняет гарантию на уровне БД, которая есть сейчас.
+
+**Инварианты по видам (проверяет агрегат):**
+- `Income`: ровно одна `Main` с `Amount > 0` на счёте валюты операции, `Amount == header.Amount`.
+- `Expense`: одна `Main` (≤ 0, допускается 0, когда всё покрыто другими счетами — так различие основного счёта не теряется) и 0..n `Spill` (< 0, `CoveredAmount > 0`, `Rate > 0`, разные счета, не счёт `Main`). Инвариант `−Main.Amount + Σ CoveredAmount = header.Amount` сохраняется (сейчас `ValidateSpillParts`).
+- `DeltaAdjustment`: одна `Main`, `Amount == header.Amount` (знак любой).
+- `StatedBalanceCorrection`: одна `Main`, `Amount == header.Amount` (вычисляется системой), `StatedBalance` обязателен.
+- `Transfer`: ровно `TransferSource` (−`header.Amount`, валюта источника) и `TransferTarget` (> 0, валюта получателя, `Rate = target/source`, `IsManualRate`), счета разные; при одной валюте суммы равны (Q10). Других проводок нет.
+
+**Фабрики и методы** — раздельные, без универсального метода с флагами:
+- `CreateIncome(...)`, `CreateExpense(..., spills)`, `CreateDeltaAdjustment(...)`, `CreateTransfer(source, target, amount, targetAmount, isManualRate)`, `CreateStatedBalanceCorrection(...)`;
+- `UpdateRegular(...)` — меняет только `Income`/`Expense`/`DeltaAdjustment`, включая смену типа на тип другого поведения, как сейчас допускает UC-13;
+- `SoftDelete()`/`Restore()` — общие для всех, кроме корректирующей суммы;
+- `ReplaceStatedBalance`, `ApplyRecalculatedDelta`, `MarkRemovedWithAccount` — только для корректирующей суммы.
+
+Перевод не редактируется (409, как сейчас: в API нет PATCH перевода). Проводки отдельно не меняются: `Posting` без публичных мутаторов. Атомарность создания, удаления и восстановления перевода обеспечивается тем, что это один агрегат с одним `DeletedAt`. `TransferLegMismatchException`, `OperationPartOfTransferException`, `SoftDeleteAsTransferLeg` и `CreateForTransfer` уходят.
+
+**События** (`OperationEvents.cs`): `OperationCreated/Updated/Deleted/Restored(OperationId, Kind, OperationDate, PreviousOperationDate?, AffectedAccountIds, PreviousAffectedAccountIds, WalletIds)`, `CorrectionRecalculated`, `CorrectionRemoved`. `TransferCreated/Deleted/Restored` и `CorrectionCurrencyChanged` удаляются.
+- BalanceHistory подписан на те же 4 события и `CorrectionRecalculated`; поле `AffectedAccountIds` уже есть.
+- Аудит: тип записи `"Transfer"` для `Kind == Transfer` (id = прежний `TransferId`, история не рвётся), `"Operation"` для остальных.
+- Funds (`LinkedPaymentEventHandlers`) — без изменений: id расходов прежние.
+
+**Порты.**
+- `IOperationFactsLookup.OperationFact` → `(OperationId, Kind, OperationTypeId?, Amount, CurrencyId, OperationDate, IsDeleted, Postings[] (AccountId, WalletId, CurrencyId, Amount, Role, CoveredAmount?, Rate?, IsManualRate))`. `IsTransferLeg`, `IsCorrection`, `AppliedDelta`, `Parts` убираются.
+- `ListInRangeAsync` отдаёт не удалённые `Income`/`Expense`/`DeltaAdjustment`. Budgeting фильтрует по `Kind == Expense`, вызов `IOperationTypeLookup` в `GetBudgetExecutionQuery` больше не нужен.
+- `PaymentFacts.IsLiveExpense` → `!IsDeleted && Kind == Expense`. `AccountShare.Of` → проводки с `Amount < 0`.
+- `PlannedOccurrenceReader.FulfilsPlan` → `Kind == (Direction == Expense ? Expense : Income) && CurrencyId == plan.CurrencyId`.
+- `IOperationRecorder` — без `CurrencyId = null` (Р3), возвращает `RecordedOperation(OperationId, Kind, Amount, CurrencyId, OperationDate, Postings)`.
+- `IWalletOperationsLookup` — сигнатура прежняя, реализация читает `postings` ⋈ `transactions` (не удалённые).
+- `IOperationTypeLookup` → `OperationTypeLookupResult(Id, Name, OperationKind Behavior, IsActive)`.
+
+**Единый механизм баланса.** `AccountBalanceChanges.Add(Operation, sign)` суммирует `Postings` по счетам, отдельной ветки для перевода нет. `AccountCorrectionsReconciler` и `IOperationRepository.GetAccountLedgerAsync` читают проводки счёта (не удалённые, кроме `StatedBalanceCorrection`, за исключением `excludingIds`). Блокировки: команда берёт `AcquireWalletLocksAsync` по **отсортированному множеству** `WalletIds` всех проводок, старых и новых. Сейчас так делают переводы, теперь — все команды. `ITransferRepository` и `TransferRepository` удаляются; `IOperationRepository.ListAsync(filter)` получает фильтр `Kind?`; `FindWalletIdsAsync(id)` возвращает множество.
+
+**Id при переносе** (П46.0: межмодульные ссылки и аудит):
+- обычная операция или корректирующая сумма: `transactions.id = operations.id`; проводка `Main`: `postings.id = operations.id`;
+- часть списания: `postings.id = operation_spill_parts.id`;
+- перевод: `transactions.id = transfers.id`; проводки `TransferSource`/`TransferTarget`: `postings.id = source_operation_id` / `target_operation_id`, то есть id прежних ног.
+
+Каждая строка старых `operations` и `operation_spill_parts` отображается ровно в одну проводку с тем же id; соответствие проверяется SQL без отдельной таблицы маппинга. `Rate` и `IsManualRate` перенесённых переводов: `Rate = target_amount/amount`, `IsManualRate = false` (признак не хранился, новых потерь нет). `GET /operations/{id}` с id прежней ноги находит транзакцию через `postings.id` — опционально, для старых ссылок; на проде переводов нет.
+
+**API** (minor 0.9.0, несовместимо; при 0.x это допустимо):
+- `Operation`: `kind` вместо `isCorrection`/`transferId`; `parts` → `postings` (уже сейчас «первая часть — счёт C»), у проводки `role`, `walletId`; `accountId`/`walletId` — счёт и кошелёк проводки `Main`/`TransferSource`; `transfer?: {targetWalletId, targetAccountId, targetAmount, rate, isManualRate}`.
+- `/operations?kind=`. `DELETE` и `/restore` работают для любого вида, кроме корректирующей суммы (409). `PATCH` для перевода и корректирующей суммы — 409.
+- `/transfers` (POST — отдельная форма, GET-список, `/{id}` GET/DELETE/restore) — тонкие эндпоинты поверх того же агрегата, `TransferResponse` строится из него; `sourceOperationId`/`targetOperationId` удаляются.
+- `OperationType.behaviorKind` (строка) вместо `behaviorKindId`/`isSystem`; `/operation-types?behaviorKind=`; `/operation-behavior-kinds` — `[{code, name}]`.
+- `PaymentResponse` без `id` (ключ — `operationId`). `FundSpendingResponse`, `PlannedOccurrence.executions` — без изменения формы, значения из факта.
+
+### П46.4. Миграция данных
+
+**Схема по модулям** (порядок применения в `Program.cs` и `LupexWalletApiFactory.MigrateAllAsync`: Wallets → ReferenceData → Operations → … → Funds → Debts → Planning; межсхемных FK нет).
+
+1. **ReferenceData `OperationBehaviorAsCode`** (expand + backfill): добавить `operation_types.behavior_kind text`, заполнить из `operation_behavior_kinds.code` (Adjustment → `DeltaAdjustment`), `NOT NULL` + CHECK `IN ('Income','Expense','DeltaAdjustment','Transfer')`. `Transfer` оставлен только для старых строк, создание с ним запрещает домен. Строки с поведением `Transfer` (системный `5f3b0c1e-…` и возможные созданные через API) получают `is_active = false`. `behavior_kind_id` сделать NULL-допустимой и не маппить; таблицу `operation_behavior_kinds` не удалять.
+2. **Operations `UnifiedTransactions`** (expand + backfill в одной транзакции миграции): создать `operations.transactions` и `operations.postings` (П46.3). Затем `INSERT … SELECT … ON CONFLICT (id) DO NOTHING`:
+   - обычные строки `operations` (`transfer_id IS NULL`): `kind` = `StatedBalanceCorrection` при `is_correction`, иначе по `reference_data.operation_types.behavior_kind_id → operation_behavior_kinds.code`. Чтение через старый FK не зависит от п.1. Межсхемное чтение уже использовалось в `MergeDebtsIntoFunds`; защита — `to_regclass`;
+   - проводка `Main` = `applied_delta_amount` на `account_id`;
+   - части списания → проводки `Spill`;
+   - `transfers` → транзакция `Transfer` + 2 проводки из ног (суммы ног, `deleted_at` перевода).
+   Старые `operations`, `operation_spill_parts`, `transfers` остаются нетронутыми и перестают маппиться. `Down` удаляет новые таблицы.
+3. **Funds `NaturalKeysAndFactsOnly`**:
+   - `fund_allocations`: PK → `(fund_id, account_id)`, `id` NULL-допустимая;
+   - `fund_linked_releases`: PK → `(fund_id, operation_id, account_id)`;
+   - `fund_spendings`: колонки `wallet_id, account_id, amount, spending_date` NULL-допустимые; `currency_id` → `manual_rate_currency_id` (новая колонка, заполнена при `manual_rate IS NOT NULL`), старую сделать NULL-допустимой; PK → `operation_id` или `(fund_id, operation_id)`.
+4. **Debts `LoanValuesAndFactsOnly`**: `loan_schedule_items` PK → `(loan_id, position)` (перед этим нормализовать `position` по `(due_date, position, id)`, если найдутся дубли — V9); `loan_payments`: `wallet_id, amount, payment_date` NULL-допустимые, CHECK `ck_loan_payments_amount_positive` снять или переписать на `amount IS NULL OR amount > 0`; PK → `operation_id`.
+5. **Planning**: `occurrence_executions.amount` NULL-допустимая; PK → `operation_id` (уже уникален) — по желанию исполнителя.
+6. **Wallets**: схему не меняет. Поля `Wallet.currencyId`/`initialBalance` в API были вычисляемыми, ADR-0013 §10.
+
+**Contract-миграции (отдельный PR после подтверждения владельца, ВОПРОС 1):** удаление `operations.operations`, `operation_spill_parts`, `transfers`, `reference_data.operation_behavior_kinds` и `operation_types.behavior_kind_id`, строк типов с поведением `Transfer` (если не используются), неиспользуемых колонок из п.3–5, исторических `debts.debts`/`debt_repayments` (если владелец согласится, ADR-0010 В16). Перед удалением — повторить V1–V10.
+
+**Окно деплоя.** Миграции применяет новый контейнер при старте, старый ещё обслуживает запросы до health-check и пишет в старые таблицы. Такие записи не попадут в новые. Меры:
+- деплой в момент, когда приложением не пользуются (один пользователь);
+- скрипт `backend/scripts/issue46-catchup.sql` — тот же backfill, идемпотентный, плюс `UPDATE` строк, изменённых в старых таблицах после миграции (по `updated_at`/`deleted_at`). Запускается после остановки старого контейнера;
+- затем `issue46-verify.sql`.
+Откат на старую версию корректен только до первой записи новой версией: `Down` удаляет новые таблицы, старые не тронуты.
+
+**Сверка — `backend/scripts/issue46-verify.sql`** (только чтение; ожидаемый результат — 0 строк в каждой проверке, кроме информационных):
+- **V1. Покрытие id.** Каждая строка `operations.operations` с `transfer_id IS NULL` → одна `transactions` с тем же id; каждая строка `operations.operations` → одна `postings` с тем же id; каждая `operation_spill_parts` → одна `postings` с тем же id; каждый `transfers` → одна `transactions` с тем же id и `kind = 'Transfer'`; лишних транзакций и проводок нет (обратная проверка). Отдельно проверить, что `transfers.id` не совпадает ни с одним `operations.id`.
+- **V2. Количество.** `count(postings)` = `count(operations)` + `count(operation_spill_parts)`; `count(transactions)` = `count(operations WHERE transfer_id IS NULL)` + `count(transfers)`; разбивка по `kind`.
+- **V3. Суммы по счетам.** Для каждого `wallets.accounts`: Σ(`applied_delta` не удалённых старых операций) + Σ(`amount` частей не удалённых) = Σ(`postings.amount` не удалённых транзакций) = `current_balance_amount − initial_balance_amount`. Это обновлённый `stage2-reconcile-account-balances.sql`.
+- **V4. Состояние удаления.** `transactions.deleted_at` = `operations.deleted_at` для обычных; = `transfers.deleted_at` для переводов, и обе ноги имели тот же `deleted_at`. Корректирующие суммы не удалены.
+- **V5. Переводы.** Нога-источник: `applied_delta = −transfers.amount`, `account_id = source_account_id`; нога-получатель: `applied_delta = target_amount`, `account_id = target_account_id`; у каждой транзакции `Transfer` ровно 2 проводки.
+- **V6. Виды и инварианты.** `kind` против поведения типа; `adjustment_mode IS NOT NULL ⇔ kind = DeltaAdjustment`; у `Expense` `−Main + Σ covered = amount`; у `Income`/`DeltaAdjustment`/`StatedBalanceCorrection` одна проводка `Main = amount`; не больше одного заявленного баланса на `(account_id, operation_date)`.
+- **V7. Межмодульные ссылки.** `funds.fund_spendings.operation_id`, `debts.loan_payments.operation_id`, `planning.occurrence_executions.operation_id`, `funds.fund_linked_releases.operation_id`, `debts.debt_repayments.operation_id` (если таблица есть) → существуют в `operations.transactions`.
+- **V8. Отличия в поведении (информационно, не ошибка).** Ссылки, где вид транзакции не совпадает с ожиданием: расход фонда или платёж по кредиту на транзакции не вида `Expense`; исполнение плана, у которого вид не совпадает с направлением плана. Сейчас такие ссылки считаются по знаку дельты, после переключения — по виду. Список показать владельцу до выкатки на прод.
+- **V9. Справочники и ключи.** Каждая `operation_types` получила `behavior_kind`; дублей `(loan_id, position)` в `loan_schedule_items` нет; дублей `(fund_id, account_id)` и `(fund_id, operation_id, account_id)` нет.
+- **V10. Слепки.** Для каждого `(account_id, snapshot_date)` в `balance_history.balance_snapshots`: `balance = initial_balance + Σ postings.amount (не удалённых, operation_date ≤ snapshot_date)` — оконной функцией.
+- **Информационно:** число записей аудита по id ног и по id переводов (их не меняем).
+
+**Проверка на копии прод-данных** (как в релизе v0.8.0):
+1. Railway fork сервиса `Postgres`; исходная база не меняется.
+2. Снять «до»: результат V3 и суммы по счетам, `count(*)` по старым таблицам, `GET /reporting/total-amount`, `/reporting/free-funds`, `/funds`, `/loans`, `/budgets/{id}/execution`, `/planned-occurrences` за ±3 месяца.
+3. Применить миграции новым кодом против форка.
+4. Запустить `issue46-verify.sql` и снять те же ответы API «после»; сравнить побайтно, за исключением ожидаемых изменений формы контракта.
+5. Повторить миграцию на уже смигрированной базе (идемпотентность).
+6. `Down` → `Up` (восстановление после сбоя).
+Интеграционные тесты миграции (IT `Operations/UnifiedTransactionsMigrationTests`): заполнить старую схему SQL-ом (обычные, мультивалютный расход с частями, перевод с конвертацией, удалённый перевод, корректирующие суммы, расход фонда, платёж, исполнение плана), применить миграцию, проверить V1–V10.
+
+### П46.5. Порядок работ и потоки
+
+**S0 — контракт** (последовательно, один агент: `architecture-documenter` + `backend-services-engineer`; до старта остальных):
+- ADR-0014 «Единая финансовая транзакция с проводками» (заменяет ddd-model §2.3–§2.5, ADR-0003 §6 в части хранения, ADR-0012 §3/ADR-0013 §5, §7 в части хранения перевода, глоссарий `OperationBehaviorKind`/`Transfer`);
+- `SharedKernel`: `OperationKind`; удалить `OperationBehaviorKindId`;
+- новые сигнатуры портов без реализации: `IOperationFactsLookup`/`OperationFact`, `IOperationRecorder`, `IOperationTypeLookup`, события `OperationEvents.cs`;
+- правка `docs/api/openapi.yaml` (П46.3, API).
+Файлы S0 дальше никто, кроме S1, не меняет.
+
+После S0 — параллельно, одним сообщением:
+
+| Поток | Агент | Трогает (только эти пути) | Зависит от |
+|---|---|---|---|
+| **S1 Operations** | backend-services-engineer | `Modules/Operations/**` (агрегат, проводки, use cases, репозиторий, порты-реализации, `WalletEventHandlers` без `WalletCurrencyChanged`, `/wallets/{id}/stated-balances/{date}` без счёта — удалить, миграция `UnifiedTransactions`), `Modules/Audit/Infrastructure/Integration/OperationsAuditHandlers.cs`, `Modules/BalanceHistory/Infrastructure/Integration/OperationEventHandlers.cs` (если поменяется форма событий), UT/IT `Operations/**`, `MultiCurrency/**`, `backend/scripts/issue46-*.sql` | S0 |
+| **S2 ReferenceData** | backend-services-engineer | `Modules/ReferenceData/**` (enum вместо таблицы, `SystemTransferId`/`IsSystem` удалить, `IOperationTypeLookup`, миграция `OperationBehaviorAsCode`), фикстура IT `Infrastructure/LupexWalletApiFactory` (только пересев системного типа), UT/IT `ReferenceData/**` | S0 |
+| **S3a Funds + Debts** | backend-services-engineer | `Modules/Funds/**`, `Modules/Debts/**` (`PaymentFacts` по `Kind`, Р5–Р9, Р6, `FundAllocationRequest.walletId` удалить, `FollowAccountCurrency` удалить, миграции Funds/Debts), UT/IT `Funds/**`, `Debts/**` | S0 |
+| **S3b Planning + Budgeting + Reporting** | backend-services-engineer | `Modules/Planning/**` (`FulfilsPlan` по `Kind`, `OccurrenceExecution.Amount`, миграция), `Modules/Budgeting/**` (фильтр `Kind == Expense`, Р10), `Modules/Reporting/**` (`WalletFreeFunds.currencyId` удалить; проверка общей суммы, свободных средств, прогноза, предстоящих платежей, сводки обязательств), UT/IT `Planning/**`, `Budgeting/**`, `Reporting/**` | S0 |
+| **S4 Wallets + технические модели** | backend-services-engineer | `Modules/Wallets/**` (Р2, Р3: `ChangeCurrency`, `PUT currency`, `Wallet.currencyId`/`initialBalance`, событие `WalletCurrencyChanged`), подписчики `WalletCurrencyChanged` в `Modules/BalanceHistory/Infrastructure/Integration/WalletEventHandlers.cs`, `Modules/ExchangeRates/**`, `Modules/Audit/Infrastructure/Integration/WalletAuditHandlers.cs`, `Modules/Audit/Domain/AuditEntry.cs` (Р12), `Modules/Planning/Infrastructure/PlanningModuleExtensions.cs` — только комментарий (согласовать с S3b: S3b этот файл не трогает), UT/IT `Wallets/**`, `ExchangeRates/**`, `Infrastructure/CrossModuleContractsRegistrationTests` | S0 |
+| **S5 Frontend** | ui-builder | `frontend/src/app/data-access/{operations,transfers,reference-data,wallets,funds,debts,reporting}/**`, `features/{operations,transfers,wallets,dashboard,reference-data,budgeting,funds,debts,planning,audit}/**`, `shared/transfers/**`, e2e `operations/transfers/stated-balance/multi-currency/reference-data/wallets/funds.spec.ts` | S0 (openapi) |
+
+Пересечения файлов: `Audit/Infrastructure/Integration/*` поделены по файлам (S1 — `OperationsAuditHandlers.cs`, S4 — `WalletAuditHandlers.cs`, `AuditModuleExtensions.cs` — только S1: регистрация удаляемых обработчиков `Transfer*`, `CorrectionCurrencyChanged`, `WalletCurrencyChanged`; S4 передаёт S1 строку для удаления). `BalanceHistory/Infrastructure/BalanceHistoryModuleExtensions.cs` — только S4 (снимает регистрацию `WalletCurrencyChanged`). Регистрация обработчиков Operations в `OperationsModuleExtensions.cs` — S1.
+
+**После параллельной фазы:**
+- **S6:** сборка решения, все UT/IT/e2e — `tdd-test-engineer` + исполнители потоков по своим тестам.
+- **S7:** ревью — `code-quality-reviewer` (включая `dotnet-api-compatibility` по `openapi.yaml` и `postgres-pro` по миграциям) и `ux-parity-reviewer`, параллельно.
+- **S8:** репетиция на Railway fork (П46.4).
+- **S9:** документация — `architecture-documenter`: ddd-model, high-level-architecture §2 и порты, глоссарий, `schema.md`, `api-design.md`, `user-scenarios.md` (UC-13, UC-14, UC-16, UC-17, UC-24), ADR-0002 §3/ADR-0003 §6/ADR-0010 §3, §4 (М8: фактическая политика курса расхода фонда), ADR-0013 §10 «выполнено», `CHANGELOG.md` (0.9.0, minor).
+- **Contract-миграции** — отдельный PR после ответа на ВОПРОС 1.
+
+**Рекомендация по релизу:** #45 (системный тип «Перевод») готов и чинит переводы на проде — выпустить его отдельно, не дожидаясь #46. Миграция п.1 деактивирует этот тип, когда #46 выйдет.
+
+### П46.6. Риски и отклонения от issue
+
+- **Окно деплоя** (П46.4): записи старого контейнера после миграции. Смягчение — деплой без активности, catch-up и verify.
+- **Изменение поведения для «смешанных» ссылок (V8).** Расход фонда, платёж или исполнение плана, у которых операцию потом перевели в тип другого поведения (например, отрицательная корректировка дельтой), сейчас засчитываются по знаку, после — не засчитываются. Это прямое требование issue («не выводить расход из отрицательной дельты»). На проде проверить списком V8 до выкатки.
+- **Стоимость платежа по кредиту при восстановлении** (Р6) — теперь по текущей сумме операции. Расхождение с поведением фонда устранено, правило ADR-0010 §3 не меняется.
+- **История аудита перевода:** записи по id ног (`Operation`) остаются под старыми id, экран аудита по переводу покажет только записи `Transfer`. Новые записи аудита операций получат поля проводок (`Postings[...]`) вместо `AppliedDelta`/`SpillParts[...]`; `AuditRecorder.RecordFromChangeTrackerAsync` для owned-коллекции проверить в S1. На проде переводов нет — потерь нет.
+- **Несовместимый API для старого SPA из кэша service worker:** новая версия применяется при запуске (`core/pwa/app-update.ts`). Риск кратковременный, minor 0.9.0.
+- **Объём:** S1 — крупнейший поток: агрегат, 13 use cases, ~25 файлов UT. Делить его по файлам между агентами нецелесообразно — домен, use cases и репозиторий сильно связаны.
+- **Отклонения от issue:**
+  - (1) старые таблицы и колонки не удаляются в этом PR — деструктивно, нужно согласие (ВОПРОС 1);
+  - (2) `Currency`/`AvailableCurrency`, `Creditor`, `BalanceSnapshot`, курсы — оставлены с обоснованием (Р1, Р4, Р11, Р13);
+  - (3) `CategoryLimit`/`ExpenseCategoryMember`/`OccurrenceOverride`/`PlannedAmountChange` уже соответствуют issue, меняется только документация;
+  - (4) `IsManualRate` у перенесённых переводов = `false` (признак раньше не хранился);
+  - (5) у `postings` денормализованы `operation_date` и `transaction_kind` ради индексов и уникальности, которые сейчас обеспечивает БД.
+
+### П46.7. Вопросы владельцу
+
+**ВОПРОС 1. Когда физически удалять старые таблицы и колонки** (`operations.operations`, `operation_spill_parts`, `transfers`, `reference_data.operation_behavior_kinds`, неиспользуемые колонки фондов, кредитов и планов, тип «Перевод»). Это необратимо. Реализацию не блокирует: план идёт по варианту A.
+- **A (рекомендуется):** отдельной миграцией и отдельным PR после выпуска #46 и проверки на проде — после повторной сверки V1–V10 и вашего «да».
+- **B:** в этом же PR, после репетиции на копии прод-базы.
+- **C:** не удалять, оставить архивом.
+
+**ВОПРОС 2. Как показывать перевод в общем списке «Операции» и в истории кошелька.** Сейчас перевод виден двумя строками-«ногами» с подписью «часть перевода».
+- **A (рекомендуется):** одной строкой «Перевод: Кошелёк A (EUR) → Кошелёк B (USD)» с обеими суммами. В истории кошелька — одна строка с суммой, которая касается этого кошелька; перевод между счетами одного кошелька — одна строка с обоими счетами.
+- **B:** как сейчас — две строки, по одной на сторону; в данных это одна транзакция.
+- **C:** в общем списке переводов не показывать вовсе (только на странице «Переводы»), в истории кошелька — одной строкой.
+Затрагивает только UI и форму ответа `GET /operations`. Блокирует S5 в части списков; остальное в S5 и backend не блокирует. По умолчанию — вариант A.
+
+### П46.8. S0 выполнен (2026-12-04)
+
+Контракт зафиксирован, решение собирается (`dotnet build`: 0 ошибок), unit-тесты проходят (1016/1016) — старые члены контрактов оставлены рядом с новыми и выводятся из них. Это вход для S1–S5.
+
+**Документы:**
+- `docs/architecture/adr/0014-unified-transaction-with-postings.md` — ADR-0014 (модель, `OperationKind`, перевод как транзакция, контракты, id при переносе, удаление смены валюты, миграция без удаления старых таблиц); `docs/architecture/adr/README.md` — строка 0014.
+- `docs/api/openapi.yaml` — целевой контракт по П46.3: схемы `OperationKind`, `OperationTypeBehavior`, `PostingRole`, `Posting`, `OperationTransferInfo`; `Operation` (`kind`, `postings`, `transfer`, `adjustmentMode` только для чтения; без `isCorrection`/`transferId`/`parts`); `/operations?kind=`, `DELETE`/`restore` для любого вида, кроме корректирующей суммы, `PATCH` перевода — 409; `Transfer` без `sourceOperationId`/`targetOperationId`, с `isManualRate`; `TransferCreateRequest` без `sourceWalletId` (`sourceAccountId` обязателен); `OperationType.behaviorKind`, `?behaviorKind=`, `OperationTypeCreateRequest.behaviorKind`, `/operation-behavior-kinds` → `[{code, name}]`, без `isSystem` и 409 системного типа; `OperationCreateRequest.currencyId` обязателен; удалены `PUT /wallets/{id}/currency`, `WalletChangeCurrencyRequest`, `/wallets/{walletId}/stated-balances/{date}`, `Wallet.currencyId`/`initialBalance`, `WalletFreeFunds.currencyId`, `FundAllocationRequest.walletId` (`accountId` обязателен), `Payment.id`. Перевод в `GET /operations` — одной строкой (вариант A вопроса 2, ждёт подтверждения владельца).
+
+**Код контрактов (файлы S0; дальше их меняет только S1, кроме оговорённого ниже):**
+
+| Контракт | Файл | Целевая форма | Старое (`[Obsolete]`, удаляет S6) |
+|---|---|---|---|
+| `OperationKind`, `PostingRole`, `OperationKinds.IsOperationTypeBehavior()`, `PostingRole.IsPrimary()` | `backend/src/BuildingBlocks/SharedKernel/OperationKind.cs` | новый файл | — |
+| `OperationBehaviorKindId`, `TransferId` | `backend/src/BuildingBlocks/SharedKernel/Ids.cs` | удаляются | помечены; `OperationBehaviorKindId` удаляет S2, `TransferId` — S1 (если к S6 ещё есть ссылки — S6) |
+| `IOperationFactsLookup`, `OperationFact`, `PostingFact` | `backend/src/Modules/Operations/Application/Abstractions/Integration/IOperationFactsLookup.cs` | `OperationFact(OperationId, Kind, OperationTypeId?, Amount, CurrencyId, OperationDate, IsDeleted, Postings)`; `PostingFact(AccountId, WalletId, CurrencyId, Amount, Role, CoveredAmount?, Rate?, IsManualRate)`; `PrimaryPosting` (Main/TransferSource) | конструктор старой формы (вид угадывается по знаку), `WalletId`, `AccountId`, `AppliedDelta`, `IsTransferLeg`, `IsCorrection`, `Parts`, тип `OperationPartFact`, мост `LegacyFacts` |
+| `IOperationRecorder`, `RecordedOperation` | `backend/src/Modules/Operations/Application/Abstractions/Integration/IOperationRecorder.cs` | `RecordedOperation(OperationId, Kind, Amount, CurrencyId, OperationDate, Postings)` + `PrimaryPosting` | старый конструктор (считается расходом), `WalletId`, `AccountId`, `Parts`. `OperationRecordRequest.CurrencyId` пока `CurrencyId?` — S1 делает ненулевым (Р3) и правит свои тесты с `CurrencyId: null`; вызовы из Funds/Debts/Planning уже передают валюту |
+| `IOperationTypeLookup`, `OperationTypeLookupResult` | `backend/src/Modules/ReferenceData/Application/Abstractions/Integration/IOperationTypeLookup.cs` | `OperationTypeLookupResult(Id, Name, OperationKind Behavior, IsActive)` | старый конструктор (код → вид, `Adjustment` → `DeltaAdjustment`), `BehaviorKindId` (теперь well-known GUID), `BehaviorKindCode`, метод `FindActiveByBehaviorKindCodeAsync` (S1 перестаёт вызывать, S2 может оставить реализацию до S6) |
+| `OperationCreated/Updated/Deleted/Restored` | `backend/src/Modules/Operations/Domain/Events/OperationEvents.cs` | `(OperationId, Kind, OperationDate, AffectedAccountIds, WalletIds)`; `Updated` — ещё `PreviousOperationDate`, `PreviousAffectedAccountIds`, `PreviousWalletIds`; `WalletIds[0]` — кошелёк основной проводки | старые конструкторы (у них `Kind` = `Income`, не заполнен), свойства `WalletId`/`PreviousWalletId`; `AffectedAccountIds` nullable только из-за старого конструктора. `CorrectionCurrencyChanged`, `TransferCreated/Deleted/Restored` помечены; `CorrectionRecalculated`/`CorrectionRemoved` без изменений |
+| `WalletCurrencyChanged` | `backend/src/Modules/Wallets/Domain/Events/WalletEvents.cs` | удаляется | помечено; S4 перестаёт порождать и снимает подписчиков BalanceHistory/ExchangeRates/Audit, S1 — подписчика Operations, тип удаляет S6 |
+
+**Что использует каждый поток:**
+- **S1:** реализует всё выше на стороне Operations: строит факты, `RecordedOperation` и события **только целевыми конструкторами**; `OperationFactsLookup`, `OperationRecorder`, `WalletOperationsLookup` читают `postings`; удаляет `Transfer`, `ITransferRepository`, `BehaviorKindMapping`, `OperationEffectKind` (заменяется `OperationKind`), `TransferId`; аудит переводов — тип `Transfer` по `Kind`.
+- **S2:** `OperationType.Behavior: OperationKind`, `OperationTypeLookup` — целевой конструктор; `/operation-behavior-kinds` по `OperationKinds.OperationTypeBehaviors`; удаляет `OperationBehaviorKindId`.
+- **S3a (Funds, Debts):** `PaymentFacts.IsLiveExpense` → `!IsDeleted && Kind == Expense`; доли счетов — `Postings` с `Amount < 0`; `OperationDeleted/Restored`: кошелёк — `WalletIds[0]`; `FundSpendingRecorder`/`ExpensePaymentRecorder` — `Behavior == OperationKind.Expense`.
+- **S3b (Planning, Budgeting, Reporting):** `FulfilsPlan` по `Kind`; Budgeting — `Kind == Expense` без `IOperationTypeLookup` в исполнении бюджета, членство категории — `Behavior == Expense`; `PlannedTransactionReferences` — по `Behavior`.
+- **S4:** `ChangeCurrency`, `PUT currency`, `WalletCurrencyChanged` (порождение и подписчики своих модулей).
+- **S5:** только `docs/api/openapi.yaml`.
+
+**Правило перехода:** потоки не удаляют члены, помеченные `[Obsolete]`, из файлов S0 (кроме оговорённых выше владельцев) — иначе ломается сборка соседнего потока; переключают своих потребителей на целевые члены. **S6** удаляет все `[Obsolete]` из этих файлов и мост `LegacyFacts`/`LegacyBehaviorCodes`; после этого предупреждений CS0618 в решении быть не должно.
+
+**Отклонения от плана S0:** (1) `OperationBehaviorKindId` из SharedKernel не удалён, а помечен `[Obsolete]` — его используют ReferenceData и тесты (удаляет S2); (2) `OperationRecordRequest.CurrencyId` остаётся `CurrencyId?` до S1 — иначе ломаются тесты Operations; (3) старые члены выводятся из новых (и наоборот через старые конструкторы), чтобы unit-тесты всех модулей проходили до переключения; (4) `/transfers` сохранены как отдельный ресурс (П46.3), в `Transfer` добавлен `isManualRate`.
+
+### П46.9. S6 выполнен (2026-12-04): сборка, тесты, очистка переходного кода
+
+Отчёт — `docs/issue46/S6-tests.md`. Итог:
+- Удалены все `[Obsolete]`-члены S0 и мосты (`LegacyFacts`, `LegacyBehaviorCodes`, `OperationPartFact`, `FindActiveByBehaviorKindCodeAsync`, `OperationBehaviorKindId`, `TransferId`, `CorrectionCurrencyChanged`, `Transfer*`-события, `WalletCurrencyChanged`, `WalletCurrencyChangedAuditHandler`). `dotnet build --no-incremental` — 0 ошибок, 0 предупреждений; `has-pending-model-changes` пусто для всех 10 DbContext.
+- Unit 1010/1010; integration 496/496 (было 47 падений на стыках потоков); frontend `ng build`, `ng test` 1038/1038, `check:boundaries` — зелёные; e2e локально 41/42 (одно падение — `exchange-rates` требует сети до Frankfurter).
+- **Решение по Down миграций после S1:** `Down` миграций `NaturalKeysAndFactsOnly` (Funds), `LoanValuesAndFactsOnly` (Debts), `ExecutionAmountFromFacts` (Planning) берут копии из `operations.transactions` + проводки `Main`, затем из `operations.operations`; без операции — понятная ошибка `… cannot be reverted`. Миграции не выпущены, `Up`/снапшоты не менялись.
+- Новые регрессионные тесты эквивалентности до/после миграции (`UnifiedTransactionsMigrationTests`): дневные балансы каждого счёта и история; правки задним числом, удаление/восстановление перенесённых расходов с частью списания и переводов; фонд, кредит, план и бюджет без двойного учёта.
+- Исправлено: текст ошибки `currency-required` говорил «в кошельке несколько счетов», хотя валюта обязательна всегда (Р3).
+- Для S9: `docs/database/schema.md` ссылается на устаревший `stage2-reconcile-account-balances.sql` (заменить на `issue46-reconcile-account-balances.sql`), `api-design.md` — «`currencyId` обязателен, если счетов больше одного».
+
+### П46.10. Баги, найденные ревью (S7) и исправленные (2026-12-04)
+
+Отчёты — `docs/issue46/review-code-quality.md`, `docs/issue46/review-ux-parity.md`. Новых бизнес-правил нет.
+- **R1, аудит без проводок.** Diff транзакции включает проводки (`Postings[<accountId>].Role/WalletId/Amount/Rate/…`, как обещал ADR-0014 §6): виден перенос в другой кошелёк/на другой счёт, у перевода — получатель и сумма зачисления. Общий механизм в `DispatchDomainEventsInterceptor` для owned-коллекции с аннотацией `AuditAnnotations.OwnedCollectionLabel` (сейчас только `postings`). Тесты — `AuditApiTests` (перевод, перенос операции).
+- **R2, резерв при смене вида связанного расхода.** Расход фонда/платёж по кредиту, переставший быть расходом (тип → доход или корректировка), обрабатывается как удалённый (`RestoreLinkedReserveCommand`), снова ставший расходом — как восстановленный; восстановление снимает резерв только с `Kind == Expense`. `OperationUpdated.PreviousKind`, `FundsOperationUpdatedHandler`. Зафиксировано в ADR-0014 («Реализация: отклонения и уточнения»), UC-13, UC-29. Тесты — `LinkedReserveReviewFixesTests`, `FundSpendingsApiTests.Spending_TypeChangedToNonExpense_…`.
+- **R3, график кредита с одинаковыми строками.** IT `LoansApiTests.EditSchedule_TwoEqualItems_…` (две и три одинаковые строки, замена тем же и другим графиком) — проходит, ключ `(loan_id, position)` работает; код не менялся.
+- **R5, мёртвый код.** Удалены `Posting.ToSpec()`, устаревший комментарий `BalanceRecalculationService`, индекс `ix_postings_transaction` (из невыпущенной миграции `UnifiedTransactions`, Designer и снапшота; его роль выполняет `ux_postings_transaction_account`), `schema.md`.
+- **NOTE 2, 4 (миграции).** Guard `UnifiedTransactions.Down` отказывает, если новая версия физически удалила корректировку (вернулась бы из `operations.operations`); `ExecutionAmountFromFacts.Down` берёт сумму по модулю (старая колонка `amount > 0`), при нуле — понятная ошибка. Тесты — `UnifiedTransactionsMigrationTests.Down_Refuses…`, `PlanningApiTests.ExecutionAmountFromFacts_Down_…NegativeDeltaAdjustment…`.
+- **UX CRITICAL, требования о переводе.** В `user-scenarios.md` — строка «Изменения исходных требований» (§3, §4: перевод — одна транзакция без типа); поправлены UC-11, UC-15, UC-28 (UC-02, Q15, UC-14, UC-16 уже были исправлены S9); пометки «⚠ Изменено» в `wallet_business_prompt_ru_v2.md` §3, §4 без правки исходного текста.
+- **UX R1–R6.** R1 — `openapi.yaml` reserve/release уже исправлен S9 (проверено). R2 — `api-design.md`: Funds без `account-required` (→ `fund-validation-error`), `409` на удаление типа, на который ссылаются старые данные. R3 — история кошелька догружает кошельки с архивными, если сторона перевода не найдена (имя вместо «другой кошелёк»). R4 — тексты `400` без имён полей («Укажите счёт.», «Укажите счёт списания.», «Укажите валюту операции.», «Неизвестный вид транзакции.», «Укажите счёт или кошелёк зачисления.»). R5 — «Указать баланс» для кошелька без счетов: ошибка «В кошельке нет счетов…», кнопка недоступна. R6 — у типа с поведением `Transfer` нет «Удалить»; backend считает тип используемым, пока на него ссылается `operations.operations` (`409`).
+- **Проверки.** `dotnet build` — 0 ошибок, 0 предупреждений; unit 1016/1016; integration 502/502 (PostgreSQL 16); `has-pending-model-changes` — пусто по 10 DbContext; frontend `ng build`, `ng test` 1040/1040, `check:boundaries` — зелёные.
+- **Остаётся (не дефекты кода):** NOTE 1 (регламент окна деплоя — в чек-лист релиза), S8 — репетиция миграции на копии прод-базы, ВОПРОС 1 и 2 владельцу (П46.7).
+
+### П46.11. S8 — репетиция миграции на копии прод-базы (2026-12-04)
+
+Railway fork `i46-rehearsal` окружения staging (copy-on-write копия, исходные базы не тронуты). В песочнице форка собран backend из ветки `claude/project-thread-5ry8u2` (b0d9bec) и запущен против копии прод-базы (`Postgres`): приложение само применило 6 миграций (`SeedSystemTransferOperationType`, `OperationBehaviorAsCode`, `UnifiedTransactions`, `NaturalKeysAndFactsOnly`, `LoanValuesAndFactsOnly`, `ExecutionAmountFromFacts`), `/health` 200, ошибок в логе нет.
+
+- Данные прода до миграции: 10 операций (1 удалена, 3 корректирующие суммы), 0 переводов, 0 частей списания, 1 резерв фонда, 5 счетов. `PostgresStaging` содержит те же данные (0 переводов), отдельный прогон не нужен.
+- После: 10 транзакций (4 Income, 3 Expense, 3 StatedBalanceCorrection), 10 проводок `Main`, id всех 10 операций сохранены. Балансы всех 5 счетов (`initial`, `current`) совпали до и после построчно. `issue46-reconcile-account-balances.sql` — 0 строк. V8 (изменение учёта со знака на вид) — 0 строк. Резервы, слепки (86 шт., та же сумма) и аудит не изменились (аудит +1 — `RatesUpdated` при старте приложения).
+- `issue46-verify.sql` V10 нашёл 11 строк — **существовавшая до #46 ошибка данных**: у счёта `64ea75a9…` доход 1000 от 2026-11-16 удалён в тот же день, но слепки за 17–22, 24–26, 28–29 ноября остались 1000 (за 23, 27, 30 ноября — 0). Старый журнал (`operations.operations`) даёт те же 0, миграция слепки не трогает. Требует отдельного разбора в BalanceHistory (вне #46).
+
+- 2026-12-04: владелец подтвердил вариант A вопроса 2 (перевод одной строкой «A → B»); вопрос 1 (удаление старых таблиц) открыт.
+
+### П46.12. Ошибка истории баланса: удалённый доход в слепках 17–29.11 (2026-12-04)
+
+По запросу владельца разобрано в рамках #46 (PR 47).
+
+- **Симптом.** Счёт «Копилка» (`64ea75a9…`): доход 1000 от 16.11 удалён в тот же день (00:28 UTC), но слепки за 17–22, 24–26, 28–29.11 = 1000, а за 16, 23, 27, 30.11 и позже = 0. Баланс счёта и журнал операций верные (0), неверна только история баланса.
+- **Что показал аудит слепков** (копия прод-базы в Railway fork). Все неверные слепки созданы плановым проходом в 12:00 UTC. Верные слепки 23.11 (10:38) и 30.11 (01:04) созданы проходом при старте приложения. 27.11 в 12:00 один проход создал слепок с 1000, а следующий сразу исправил его на 0. Последняя ошибка — 29.11. С 30.11 все слепки верные.
+- **Причина (вывод по совокупности фактов, а не прямое наблюдение).** До вечера 29.11 staging-backend был подключён к той же базе `Postgres`, что и прод: проверено 2026-11-29, тогда же staging переключён на `PostgresStaging`. В 12:00 проходили два планировщика из двух разных версий кода. Один из них считал удалённый доход, и его слепок выигрывал, потому что проход идёт «с последнего слепка + 1» и уже созданный слепок другой экземпляр не пересчитывал. Ошибки прекратились ровно после разделения баз. Какая версия считала неверно, по данным установить нельзя.
+- **Почему ошибка не исправилась сама.** Плановый проход начинал «с последнего слепка + 1», поэтому неверный слепок в прошлом оставался навсегда.
+- **Исправление.** Проход при старте и в 12:00 теперь пересчитывает всю историю счёта `[AccountingStartDate .. сегодня]`: создаёт недостающие слепки и исправляет расходящиеся. Записываются и аудитируются только изменённые слепки (`BackfillAccountBalanceSnapshotsCommand`, `BackfillWalletBalanceSnapshotsCommand`; `IBalanceSnapshotRepository.GetLatestSnapshotDateAsync` удалён). ADR-0003 §3 обновлён. Побочный эффект: проход дозаполняет дни от даты начала учёта до первой операции, которые каскад не создавал. После выкатки первый проход на проде исправит 11 слепков «Копилки» с аудитом `SnapshotUpdated` (System).
+- **Тесты.** Unit: `AccountCommand_WithSnapshots_ChecksTheWholeRange_AndCorrectsAWrongPastSnapshot`. Integration: `RunPass_CorrectsAWrongSnapshotInThePast_AndAuditsOnlyTheCorrection`. `StatedBalance_ScheduledSnapshotPass_ChangesNothing` обновлён: первый проход заполняет дни до первой операции, второй ничего не меняет.
+- **Проверено на копии прод-базы** (Railway fork, сборка 6c645b9): проход при старте исправил ровно 11 слепков «Копилки» (11 записей аудита `SnapshotUpdated`, сумма слепков −11 000). После этого `issue46-verify.sql` V10 — 0 строк.

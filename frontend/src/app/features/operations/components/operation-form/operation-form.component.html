@@ -38,7 +38,7 @@
   </app-field>
 
   <!-- Stage 2 (ADR-0012 §2): the operation has its own currency — any active one; the wallet's account in it is used. -->
-  <app-field label="Валюта" [hint]="currencyNote()" [required]="currencyOptions().length > 0">
+  <app-field label="Валюта" [hint]="currencyNote()" [required]="true" [error]="currencyError()">
     <app-select formControlName="currencyId" placeholder="— выберите валюту —">
       @for (currency of currencyOptions(); track currency.id) {
         <app-select-option [value]="currency.id" [label]="currency.code + ' — ' + currency.name" />

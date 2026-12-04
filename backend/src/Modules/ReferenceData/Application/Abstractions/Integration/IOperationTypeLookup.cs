@@ -3,25 +3,33 @@ using LupexWallet.SharedKernel;
 namespace LupexWallet.ReferenceData.Application;
 
 /// <summary>
-/// Narrow read-only contract published by ReferenceData for Operations (ADR-0001) —
-/// synchronous resolution of an operation type's behavior, required for the correctness of
-/// operation/transfer creation commands.
+/// Narrow read-only contract published by ReferenceData (ADR-0001) — synchronous resolution of an operation
+/// type's behavior, required for the correctness of commands that create incomes, expenses and delta
+/// adjustments (Operations, Funds, Debts, Planning) and for budget membership (Budgeting).
+/// The behavior is an <see cref="OperationKind"/> (ADR-0014 §2): Income, Expense or DeltaAdjustment.
 /// </summary>
 public interface IOperationTypeLookup
 {
     Task<OperationTypeLookupResult?> GetAsync(OperationTypeId id, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// First active operation type with the given behavior — takes a behavior code (e.g.
-    /// "Transfer") rather than an Id, so the calling module (Operations) does not need to
-    /// know the system reference's concrete Guid; behavior codes are part of the stable
-    /// dictionary fixed in requirements §3, not a ReferenceData implementation detail. Used
-    /// when creating a transfer — see Operations.Application, CreateTransferCommand.
-    /// Requirements §4 does not describe a transfer as having a user-chosen sub-type, so a
-    /// transfer uses the single existing Transfer-behavior type rather than requesting it
-    /// explicitly from the caller (the /transfers contract is unchanged).
-    /// </summary>
-    Task<OperationTypeLookupResult?> FindActiveByBehaviorKindCodeAsync(string behaviorKindCode, CancellationToken cancellationToken);
 }
 
-public sealed record OperationTypeLookupResult(OperationTypeId Id, string Name, OperationBehaviorKindId BehaviorKindId, string BehaviorKindCode, bool IsActive);
+/// <summary>
+/// Target shape (ADR-0014 §2): <see cref="Id"/>, <see cref="Name"/>, <see cref="Behavior"/>, <see cref="IsActive"/>.
+/// <see cref="Behavior"/> is <see cref="OperationKind.Transfer"/> only for the deactivated legacy rows of the
+/// former system "Transfer" type (migration <c>OperationBehaviorAsCode</c>); such a type cannot be used by any command.
+/// </summary>
+public sealed record OperationTypeLookupResult
+{
+    public OperationTypeLookupResult(OperationTypeId id, string name, OperationKind behavior, bool isActive)
+    {
+        Id = id;
+        Name = name;
+        Behavior = behavior;
+        IsActive = isActive;
+    }
+
+    public OperationTypeId Id { get; init; }
+    public string Name { get; init; }
+    public OperationKind Behavior { get; init; }
+    public bool IsActive { get; init; }
+}

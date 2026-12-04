@@ -1,4 +1,3 @@
-using LupexWallet.Operations.Domain;
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using MediatR;
@@ -6,43 +5,19 @@ using MediatR;
 namespace LupexWallet.Operations.Application;
 
 /// <summary>
-/// UC-16 (docs/api/openapi.yaml: POST /transfers/{id}/restore) — revokes soft deletion of the
-/// transfer and both legs, re-applying each leg's AppliedDelta (ADR-0002, §3).
+/// UC-16 (docs/api/openapi.yaml: POST /transfers/{id}/restore) — revokes soft deletion of the transfer (one transaction),
+/// re-applying both postings (ADR-0002, §3; ADR-0014 §3).
 /// </summary>
 public sealed record RestoreTransferCommand(Guid Id) : IRequest<TransferDto>, ICommand<TransferDto>;
 
 public sealed class RestoreTransferCommandHandler(
-    ITransferRepository transferRepository,
-    IOperationRepository operationRepository,
+    IOperationRepository repository,
     IOperationsUnitOfWork unitOfWork,
     IWalletBalanceGateway walletBalanceGateway,
     IAccountCorrectionsReconciler correctionsReconciler) : IRequestHandler<RestoreTransferCommand, TransferDto>
 {
-    public async Task<TransferDto> Handle(RestoreTransferCommand request, CancellationToken cancellationToken)
-    {
-        var transferId = new TransferId(request.Id);
-
-        var walletIds = await transferRepository.FindWalletIdsAsync(transferId, cancellationToken)
-            ?? throw new KeyNotFoundException($"Transfer {request.Id} не найден.");
-        await unitOfWork.AcquireWalletLocksAsync([walletIds.SourceWalletId, walletIds.TargetWalletId], cancellationToken);
-
-        var transfer = await transferRepository.GetByIdAsync(transferId, cancellationToken)
-            ?? throw new KeyNotFoundException($"Transfer {request.Id} не найден.");
-
-        var sourceOperation = await operationRepository.GetByIdAsync(transfer.SourceOperationId, cancellationToken)
-            ?? throw new KeyNotFoundException($"Operation {transfer.SourceOperationId} (source) не найдена.");
-        var targetOperation = await operationRepository.GetByIdAsync(transfer.TargetOperationId, cancellationToken)
-            ?? throw new KeyNotFoundException($"Operation {transfer.TargetOperationId} (target) не найдена.");
-
-        transfer.Restore(sourceOperation, targetOperation);
-
-        // One net delta per account: the restored leg plus the change of that account's balance corrections.
-        Operation[] legs = [sourceOperation, targetOperation];
-        await new AccountBalanceChanges().Add(sourceOperation, 1).Add(targetOperation, 1)
-            .ApplyAsync(walletBalanceGateway, correctionsReconciler, legs, cancellationToken);
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return TransferDto.FromDomain(transfer);
-    }
+    public async Task<TransferDto> Handle(RestoreTransferCommand request, CancellationToken cancellationToken) =>
+        TransferDto.FromDomain(await OperationLifecycle.RestoreAsync(
+            repository, unitOfWork, walletBalanceGateway, correctionsReconciler, new OperationId(request.Id),
+            OperationKind.Transfer, cancellationToken));
 }

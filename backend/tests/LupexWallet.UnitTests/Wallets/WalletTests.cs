@@ -48,7 +48,7 @@ public sealed class WalletTests
 
         wallet.IsPrimary.Should().BeTrue();
         wallet.IncludeInTotal.Should().BeTrue("основной кошелек всегда включен в общую сумму (Q8)");
-        wallet.DefaultAccount.CurrentBalance.Should().Be(initialBalance);
+        wallet.Accounts[0].CurrentBalance.Should().Be(initialBalance);
     }
 
     [Fact]
@@ -95,10 +95,10 @@ public sealed class WalletTests
         var wallet = CreateWallet(Usd(50m));
         var delta = new Money(20m, wallet.DisplayCurrencyId);
 
-        wallet.ApplyAccountDelta(wallet.DefaultAccount.Id, delta);
+        wallet.ApplyAccountDelta(wallet.Accounts[0].Id, delta);
 
-        wallet.DefaultAccount.CurrentBalance.Amount.Should().Be(70m);
-        wallet.DefaultAccount.InitialBalance.Amount.Should().Be(50m, "InitialBalance не меняется дельтами баланса");
+        wallet.Accounts[0].CurrentBalance.Amount.Should().Be(70m);
+        wallet.Accounts[0].InitialBalance.Amount.Should().Be(50m, "InitialBalance не меняется дельтами баланса");
     }
 
     [Fact]
@@ -154,42 +154,6 @@ public sealed class WalletTests
     }
 
     [Fact]
-    public void ChangeCurrency_WithHistory_ThrowsWalletCurrencyChangeNotAllowedException()
-    {
-        var wallet = CreateWallet();
-
-        var act = () => wallet.ChangeCurrency(new CurrencyId(Guid.NewGuid()), hasHistory: true);
-
-        act.Should().Throw<WalletCurrencyChangeNotAllowedException>();
-    }
-
-    [Fact]
-    public void ChangeCurrency_WithoutHistory_ChangesCurrencyId()
-    {
-        var wallet = CreateWallet();
-        var newCurrencyId = new CurrencyId(Guid.NewGuid());
-
-        wallet.ChangeCurrency(newCurrencyId, hasHistory: false);
-
-        wallet.DefaultAccount.CurrencyId.Should().Be(newCurrencyId);
-        wallet.DisplayCurrencyId.Should().Be(newCurrencyId);
-        wallet.DomainEvents.OfType<WalletCurrencyChanged>().Should().ContainSingle();
-    }
-
-    [Fact]
-    public void ChangeCurrency_ToSameCurrency_IsNoOpWithoutEvent()
-    {
-        var wallet = CreateWallet();
-        var updatedAt = wallet.UpdatedAt;
-        wallet.ClearDomainEvents();
-
-        wallet.ChangeCurrency(wallet.DisplayCurrencyId, hasHistory: false);
-
-        wallet.DomainEvents.Should().BeEmpty("no rebuild of snapshots and no audit records for an unchanged currency");
-        wallet.UpdatedAt.Should().Be(updatedAt);
-    }
-
-    [Fact]
     public void EnsureCanBeDeleted_WithHistory_ThrowsWalletDeletionNotAllowedException()
     {
         var wallet = CreateWallet();
@@ -209,7 +173,7 @@ public sealed class WalletTests
         {
             Record.Exception(() => wallet.Archive())!.Message,
             Record.Exception(() => wallet.EnsureCanBeDeleted(hasHistory: false))!.Message,
-            Record.Exception(() => wallet.ChangeCurrency(new CurrencyId(Guid.NewGuid()), hasHistory: true))!.Message,
+            Record.Exception(() => wallet.EnsureCanBeDeleted(hasHistory: true))!.Message,
             new WalletNotFoundException().Message,
             new CurrencyReferenceNotFoundException().Message,
         };

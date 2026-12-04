@@ -282,11 +282,15 @@ public sealed class BudgetingApiTests(ApiTestFixture fixture) : IntegrationTestB
         await Client.CreateOperationReturningIdAsync(walletA.Id, food, 1000m, MonthStart.AddDays(-1)); // previous month
         var deleted = await Client.CreateOperationReturningIdAsync(walletA.Id, food, 500m, MonthStart.AddDays(6));
         (await Client.DeleteAsync($"/api/v1/operations/{deleted}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        await Client.CreateOperationTypeIdAsync("Transfer");
-        (await Client.PostAsJsonAsync("/api/v1/transfers", new
+        // A transfer is never an expense (ADR-0014 §4), whatever the sign of its source posting.
+        using (var wallet = System.Text.Json.JsonDocument.Parse(await Client.GetStringAsync($"/api/v1/wallets/{walletA.Id}")))
         {
-            SourceWalletId = walletA.Id, TargetWalletId = walletB.Id, Amount = 77m, TransferDate = MonthStart.AddDays(7),
-        })).EnsureSuccessStatusCode();
+            var sourceAccountId = wallet.RootElement.GetProperty("accounts")[0].GetProperty("id").GetGuid();
+            (await Client.PostAsJsonAsync("/api/v1/transfers", new
+            {
+                SourceAccountId = sourceAccountId, TargetWalletId = walletB.Id, Amount = 77m, TransferDate = MonthStart.AddDays(7),
+            })).EnsureSuccessStatusCode();
+        }
 
         var execution = await GetExecutionAsync(budget.Id);
 

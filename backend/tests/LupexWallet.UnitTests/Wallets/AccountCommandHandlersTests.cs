@@ -267,7 +267,7 @@ public sealed class AccountCommandHandlersTests
 
         wallet.DisplayCurrencyId.Should().Be(Usd);
         dto.DisplayCurrencyId.Should().Be(Usd.Value);
-        dto.CurrencyId.Should().Be(Usd.Value, "deprecated currencyId = displayCurrencyId");
+        dto.Accounts.Should().ContainSingle().Which.CurrencyId.Should().Be(Eur.Value, "the account currency is immutable (ADR-0014 §7)");
     }
 
     [Fact]
@@ -307,13 +307,12 @@ public sealed class AccountCommandHandlersTests
         passed.Should().HaveCount(2, "К8: archived accounts count");
         dto.CurrentBalanceAmount.Should().Be(109.2m);
         dto.BalanceRatesAsOfDate.Should().Be(new DateOnly(2026, 6, 1));
-        dto.InitialBalanceAmount.Should().Be(100m, "deprecated: initial balance of the display-currency account");
         dto.Accounts.Select(a => a.CurrencyId).Should().Equal(Eur.Value, Usd.Value);
         dto.Accounts[1].IsArchived.Should().BeTrue();
     }
 
     [Fact]
-    public async Task ViewBuilder_AccountWithoutRate_IsListedAsExcluded_AndNoDisplayAccountGivesZeroInitial()
+    public async Task ViewBuilder_AccountWithoutRate_IsListedAsExcluded()
     {
         var wallet = CreateWallet();
         var usd = wallet.AddAccount(AccountId.New(), new Money(10m, Usd), new DateOnly(2026, 1, 1));
@@ -326,7 +325,6 @@ public sealed class AccountCommandHandlersTests
         var dto = await builder.BuildAsync(wallet, CancellationToken.None);
 
         dto.ExcludedAccountIds.Should().Equal(usd.Id.Value);
-        dto.InitialBalanceAmount.Should().Be(0m);
     }
 
     [Fact]

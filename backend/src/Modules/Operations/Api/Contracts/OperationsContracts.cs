@@ -1,35 +1,43 @@
 namespace LupexWallet.Operations.Api;
 
-// DTO по контракту docs/api/openapi.yaml (схемы Operation, OperationPart, Transfer, Money, ExpenseSplit*, *CreateRequest/*Page).
-// Суммы в запросах — decimal: веб-настройки System.Text.Json принимают и строку ("150.00"), как в контракте.
+// DTO по контракту docs/api/openapi.yaml (схемы Operation, Posting, OperationTransferInfo, Transfer, Money,
+// ExpenseSplit*, *CreateRequest/*Page; ADR-0014). Суммы в запросах — decimal: веб-настройки System.Text.Json принимают и
+// строку ("150.00"), как в контракте.
 
 public sealed record MoneyResponse(string Amount, Guid CurrencyId);
 
 public sealed record CursorPageMeta(string? NextCursor, bool HasMore);
 
-/// <param name="Parts">Empty when only account C is touched; otherwise account C first, then the spill parts (ADR-0012 §2).</param>
+/// <param name="WalletId">Wallet of the primary posting (Main; TransferSource for a transfer).</param>
+/// <param name="AccountId">Account of the primary posting.</param>
+/// <param name="Postings">All postings, the primary one first.</param>
+/// <param name="Transfer">The target side of a transfer; null for any other kind.</param>
 public sealed record OperationResponse(
     Guid Id,
+    string Kind,
     Guid WalletId,
     Guid AccountId,
     Guid? OperationTypeId,
     MoneyResponse Amount,
-    IReadOnlyList<OperationPartResponse> Parts,
+    IReadOnlyList<PostingResponse> Postings,
     DateOnly OperationDate,
     string? AdjustmentMode,
-    bool IsCorrection,
     MoneyResponse? StatedBalance,
-    Guid? TransferId,
+    OperationTransferInfoResponse? Transfer,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     bool IsDeleted,
     DateTimeOffset? DeletedAt);
 
-public sealed record OperationPartResponse(
-    Guid AccountId, MoneyResponse Amount, MoneyResponse CoveredAmount, string Rate, bool IsManualRate);
+public sealed record PostingResponse(
+    string Role, Guid WalletId, Guid AccountId, MoneyResponse Amount, MoneyResponse? CoveredAmount, string? Rate, bool IsManualRate);
+
+public sealed record OperationTransferInfoResponse(
+    Guid TargetWalletId, Guid TargetAccountId, MoneyResponse TargetAmount, string Rate, bool IsManualRate);
 
 public sealed record OperationPartRequest(Guid AccountId, decimal Amount, decimal CoveredAmount);
 
+/// <param name="CurrencyId">Required (ADR-0014 §7); nullable only so that a missing value is answered with 400 currency-required.</param>
 public sealed record OperationCreateRequest(
     Guid WalletId, Guid OperationTypeId, decimal Amount, DateOnly OperationDate, string? AdjustmentMode,
     Guid? CurrencyId = null, IReadOnlyList<OperationPartRequest>? Parts = null);
@@ -67,24 +75,25 @@ public sealed record TransferResponse(
     Guid TargetWalletId,
     Guid SourceAccountId,
     Guid TargetAccountId,
-    Guid SourceOperationId,
-    Guid TargetOperationId,
     MoneyResponse Amount,
     MoneyResponse TargetAmount,
     string Rate,
+    bool IsManualRate,
     DateOnly TransferDate,
     DateTimeOffset CreatedAt,
     bool IsDeleted,
     DateTimeOffset? DeletedAt);
 
-/// <summary>Source: sourceAccountId (or deprecated sourceWalletId); target: targetAccountId, or targetWalletId + targetCurrencyId?.</summary>
+/// <summary>
+/// Source: sourceAccountId (required; nullable only so that a missing value is answered with 400 account-required);
+/// target: targetAccountId, or targetWalletId + targetCurrencyId?.
+/// </summary>
 public sealed record TransferCreateRequest(
-    Guid? SourceWalletId,
-    Guid? TargetWalletId,
+    Guid? SourceAccountId,
     decimal Amount,
     DateOnly TransferDate,
-    Guid? SourceAccountId = null,
     Guid? TargetAccountId = null,
+    Guid? TargetWalletId = null,
     Guid? TargetCurrencyId = null,
     decimal? TargetAmount = null);
 

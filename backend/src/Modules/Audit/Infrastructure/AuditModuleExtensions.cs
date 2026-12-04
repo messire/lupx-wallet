@@ -51,14 +51,12 @@ public static class AuditModuleExtensions
 
     private static void RegisterEventHandlers(IServiceCollection services)
     {
-        // Wallets (WalletCreated/Updated/Archived/Deleted, PrimaryWalletChanged,
-        // WalletCurrencyChanged, WalletBalanceChanged).
+        // Wallets (WalletCreated/Updated/Archived/Deleted, PrimaryWalletChanged, WalletBalanceChanged).
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletCreated>>, WalletCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletUpdated>>, WalletUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletArchived>>, WalletArchivedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletDeleted>>, WalletDeletedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<PrimaryWalletChanged>>, PrimaryWalletChangedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>, WalletCurrencyChangedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletBalanceChanged>>, WalletBalanceChangedAuditHandler>();
         // Stage 2: accounts and the display currency (ADR-0013 §1; К10 = Б — AccountUnarchived).
         services.AddScoped<INotificationHandler<DomainEventNotification<AccountAdded>>, AccountAddedAuditHandler>();
@@ -78,18 +76,14 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<CurrencyRenamed>>, CurrencyRenamedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<CurrencyDeleted>>, CurrencyDeletedAuditHandler>();
 
-        // Operations (OperationCreated/Updated/Deleted/Restored, TransferCreated/Deleted/Restored,
-        // CorrectionRecalculated/Removed/CurrencyChanged).
+        // Operations (OperationCreated/Updated/Deleted/Restored — a transfer is recorded as "Transfer" by its kind,
+        // ADR-0014 §6; CorrectionRecalculated/Removed).
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationCreated>>, OperationCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationUpdated>>, OperationUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationDeleted>>, OperationDeletedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<TransferCreated>>, TransferCreatedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<TransferDeleted>>, TransferDeletedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationRestored>>, OperationRestoredAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<TransferRestored>>, TransferRestoredAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<CorrectionRecalculated>>, CorrectionRecalculatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<CorrectionRemoved>>, CorrectionRemovedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<CorrectionCurrencyChanged>>, CorrectionCurrencyChangedAuditHandler>();
 
         // BalanceHistory (BalanceSnapshotCreated/Updated/Deleted).
         services.AddScoped<INotificationHandler<DomainEventNotification<BalanceSnapshotCreated>>, BalanceSnapshotCreatedAuditHandler>();

@@ -13,7 +13,7 @@ namespace LupexWallet.IntegrationTests.Wallets;
 /// POST /wallets by currencyCode (ADR-0004 §7): a code that is available but not active becomes active in
 /// the same transaction as the wallet, an active code is reused, an unknown code is a 400, and a rejected wallet rolls the
 /// activation back. After the commit (and only then) the background service is asked for a pass (ADR-0004 §9);
-/// PUT /wallets/{id}/currency accepts only an active currency.
+/// PATCH /wallets/{id} accepts only an active display currency (PUT /wallets/{id}/currency is removed, ADR-0014 §7).
 /// </summary>
 public sealed class WalletCurrencyActivationApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
@@ -191,39 +191,64 @@ public sealed class WalletCurrencyActivationApiTests(ApiTestFixture fixture) : I
         _fake.RatesRequests.Should().Contain(r => r.Base == "USD" && r.Quote == "EUR" && r.From != null, "the history of the new currency");
     }
 
+    // PUT /wallets/{id}/currency is removed (ADR-0014 §7); the display currency (PATCH) follows the same rule:
+    // only an active currency is accepted.
+
+    private Task<HttpResponseMessage> PatchDisplayCurrencyAsync(Guid walletId, Guid walletTypeId, Guid displayCurrencyId) =>
+        Client.PatchAsJsonAsync($"/api/v1/wallets/{walletId}", new
+        {
+            Name = "Кошелек", WalletTypeId = walletTypeId, IncludeInTotal = true, DisplayOrder = 0, DisplayCurrencyId = displayCurrencyId,
+        });
+
     [Fact]
-    public async Task ChangeWalletCurrency_UnknownCurrencyId_Returns400()
+    public async Task PatchDisplayCurrency_UnknownCurrencyId_Returns400AndKeepsTheCurrencies()
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(name: "Кошелек");
 
-        var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = Guid.NewGuid() });
+        var response = await PatchDisplayCurrencyAsync(wallet.Id, wallet.WalletTypeId, Guid.NewGuid());
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await Client.GetFromJsonAsync<WalletResponse>($"/api/v1/wallets/{wallet.Id}"))!.CurrencyId.Should().Be(wallet.CurrencyId);
+        var after = (await Client.GetFromJsonAsync<WalletResponse>($"/api/v1/wallets/{wallet.Id}"))!;
+        after.DisplayCurrencyId.Should().Be(wallet.DisplayCurrencyId);
+        after.CurrencyId.Should().Be(wallet.CurrencyId);
     }
 
     [Fact]
-    public async Task ChangeWalletCurrency_UnknownWalletAndUnknownCurrency_Returns404()
+    public async Task PatchDisplayCurrency_UnknownWalletAndUnknownCurrency_Returns404()
     {
         await AuthenticateAsync();
+        var walletType = await Client.CreateWalletTypeAsync($"Тип-{Guid.NewGuid():N}");
 
-        var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{Guid.NewGuid()}/currency", new { CurrencyId = Guid.NewGuid() });
+        var response = await PatchDisplayCurrencyAsync(Guid.NewGuid(), walletType.Id, Guid.NewGuid());
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
-    public async Task ChangeWalletCurrency_ToACurrencyRemovedFromTheActiveSet_Returns400()
+    public async Task PatchDisplayCurrency_ToACurrencyRemovedFromTheActiveSet_Returns400()
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(name: "Кошелек");
         var removed = await Client.CreateCurrencyAsync("GBP", "Pound");
         (await Client.DeleteAsync($"/api/v1/currencies/{removed.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = removed.Id });
+        var response = await PatchDisplayCurrencyAsync(wallet.Id, wallet.WalletTypeId, removed.Id);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, "only an active currency is accepted");
+    }
+
+    [Fact]
+    public async Task PutWalletCurrency_IsRemoved()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(name: "Кошелек");
+        var other = await Client.CreateCurrencyAsync("P" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), "Тест");
+
+        var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = other.Id });
+
+        response.StatusCode.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed);
+        (await Client.GetFromJsonAsync<WalletResponse>($"/api/v1/wallets/{wallet.Id}"))!.CurrencyId.Should().Be(wallet.CurrencyId);
     }
 
     private sealed record CurrencyPage(List<CurrencyResponse> Data);

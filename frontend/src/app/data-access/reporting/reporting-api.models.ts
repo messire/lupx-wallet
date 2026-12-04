@@ -65,8 +65,6 @@ export interface AccountFreeFunds {
 /** Wallet amounts in its display currency by the latest known rates (accounts without a rate are not counted). */
 export interface WalletFreeFunds {
   walletId: string;
-  /** @deprecated equals displayCurrencyId. */
-  currencyId: string;
   displayCurrencyId: string;
   includeInTotal: boolean;
   isPrimary: boolean;

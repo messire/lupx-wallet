@@ -24,7 +24,7 @@ public sealed class StatedBalanceLockReentryTests(ApiTestFixture fixture) : Inte
         response.EnsureSuccessStatusCode();
         var page = await response.Content.ReadFromJsonAsync<JsonElement>();
         var correction = page.GetProperty("data").EnumerateArray()
-            .Where(x => x.GetProperty("isCorrection").GetBoolean())
+            .Where(x => x.GetProperty("kind").GetString() == "StatedBalanceCorrection")
             .Select(x => (decimal?)decimal.Parse(x.GetProperty("amount").GetProperty("amount").GetString()!, CultureInfo.InvariantCulture))
             .SingleOrDefault();
         return correction;

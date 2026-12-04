@@ -9,8 +9,6 @@ const created: Wallet = {
   name: 'Евро',
   walletTypeId: 'wt-1',
   purposeDescription: null,
-  currencyId: 'c-eur',
-  initialBalance: { amount: '10', currencyId: 'c-eur' },
   displayCurrencyId: 'c-eur',
   balanceRatesAsOfDate: null,
   excludedAccountIds: [],

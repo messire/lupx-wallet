@@ -36,7 +36,7 @@ public sealed class FundSpendingRecorder(
             throw new FundSpendingOperationTypeInactiveException();
         }
 
-        if (operationType.BehaviorKindCode != "Expense")
+        if (operationType.Behavior != OperationKind.Expense)
         {
             throw new FundSpendingOperationTypeNotExpenseException();
         }

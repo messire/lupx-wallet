@@ -4,10 +4,10 @@ using MediatR;
 
 namespace LupexWallet.ReferenceData.Application;
 
-public sealed record OperationTypeDto(Guid Id, string Name, Guid BehaviorKindId, bool IsActive)
+public sealed record OperationTypeDto(Guid Id, string Name, Guid BehaviorKindId, bool IsActive, bool IsSystem = false)
 {
     public static OperationTypeDto FromDomain(OperationType entity) =>
-        new(entity.Id.Value, entity.Name, entity.BehaviorKindId.Value, entity.IsActive);
+        new(entity.Id.Value, entity.Name, entity.BehaviorKindId.Value, entity.IsActive, entity.IsSystem);
 }
 
 public sealed record OperationTypePageDto(IReadOnlyList<OperationTypeDto> Data, string? NextCursor, bool HasMore);

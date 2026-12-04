@@ -615,6 +615,11 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OperationType" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Системный тип «Перевод» (`isSystem`) деактивировать нельзя.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 
   /operation-types/{id}:
     parameters: [{ $ref: "#/components/parameters/IdParam" }]
@@ -628,7 +633,7 @@ paths:
         "409":
           description: >
             Тип используется операцией (включая удаленные) —
-            используйте деактивацию.
+            используйте деактивацию; либо тип системный (`isSystem`) и не удаляется.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -2958,6 +2963,12 @@ components:
         name: { type: string, maxLength: 200 }
         behaviorKindId: { type: string, format: uuid }
         isActive: { type: boolean, readOnly: true }
+        isSystem:
+          type: boolean
+          readOnly: true
+          description: >-
+            Системный тип «Перевод» (поведение Transfer), создаётся миграцией; на него ссылаются
+            все переводы. Деактивировать и удалить его нельзя (409).
     OperationTypeCreateRequest:
       type: object
       required: [name, behaviorKindId]

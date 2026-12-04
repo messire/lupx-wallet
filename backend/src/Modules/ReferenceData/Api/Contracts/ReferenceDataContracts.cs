@@ -9,7 +9,7 @@ public sealed record ReferenceItemResponse(Guid Id, string Name, bool IsActive);
 public sealed record ReferenceItemCreateRequest(string Name);
 public sealed record ReferenceItemPageResponse(IReadOnlyList<ReferenceItemResponse> Data, CursorPageMeta Pagination);
 
-public sealed record OperationTypeResponse(Guid Id, string Name, Guid BehaviorKindId, bool IsActive);
+public sealed record OperationTypeResponse(Guid Id, string Name, Guid BehaviorKindId, bool IsActive, bool IsSystem = false);
 public sealed record OperationTypeCreateRequest(string Name, Guid BehaviorKindId);
 public sealed record OperationTypePageResponse(IReadOnlyList<OperationTypeResponse> Data, CursorPageMeta Pagination);
 

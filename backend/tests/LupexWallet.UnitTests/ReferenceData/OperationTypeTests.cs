@@ -46,4 +46,34 @@ public sealed class OperationTypeTests
 
         act.Should().Throw<ReferenceItemInUseException>();
     }
+
+    private static OperationType SystemTransferType() =>
+        OperationType.Create(OperationType.SystemTransferId, "Перевод", OperationBehaviorKind.WellKnownIds.Transfer);
+
+    [Fact]
+    public void SystemTransferType_IsSystem_OtherTypesAreNot()
+    {
+        SystemTransferType().IsSystem.Should().BeTrue();
+        OperationType.Create(OperationTypeId.New(), "Перевод", OperationBehaviorKind.WellKnownIds.Transfer)
+            .IsSystem.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Deactivate_SystemTransferType_ThrowsAndStaysActive()
+    {
+        var operationType = SystemTransferType();
+
+        var act = () => operationType.Deactivate();
+
+        act.Should().Throw<SystemOperationTypeProtectedException>();
+        operationType.IsActive.Should().BeTrue();
+    }
+
+    [Fact]
+    public void EnsureCanBeDeleted_SystemTransferType_ThrowsEvenWhenUnused()
+    {
+        var act = () => SystemTransferType().EnsureCanBeDeleted(isUsed: false);
+
+        act.Should().Throw<SystemOperationTypeProtectedException>();
+    }
 }

@@ -38,3 +38,7 @@ public class ReferenceItemInUseException : ReferenceDataDomainException
 /// <summary>Currency has no deactivated state (ADR-0004 §7), so the message does not suggest it.</summary>
 public sealed class CurrencyInUseException(Guid id, string code)
     : ReferenceItemInUseException(id, $"Валюта {code} используется кошельком или операцией (включая удалённые) — убрать её из активных нельзя.");
+
+/// <summary>The system transfer type is used by every transfer and cannot be deactivated or deleted.</summary>
+public sealed class SystemOperationTypeProtectedException(string name)
+    : ReferenceDataDomainException($"Тип операции «{name}» системный: он нужен для переводов, его нельзя деактивировать или удалить.");

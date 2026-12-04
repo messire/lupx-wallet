@@ -83,7 +83,7 @@ public sealed class MultiCurrencyWorld
         var gbp = await client.CreateCurrencyAsync("GBP", "Фунт стерлингов");
         var expense = await client.CreateOperationTypeIdAsync("Expense", "Расход");
         var income = await client.CreateOperationTypeIdAsync("Income", "Доход");
-        await client.CreateOperationTypeIdAsync("Transfer", "Перевод");
+        // Transfers use the system "Перевод" type seeded by migration SeedSystemTransferOperationType.
         var world = new MultiCurrencyWorld(client, fixture, eur.Id, usd.Id, gbp.Id, expense, income);
         if (seedRates)
         {

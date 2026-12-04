@@ -147,10 +147,14 @@
                     </app-badge>
                   </td>
                   <td class="actions"><div class="ref-table__actions">
-                    @if (item.isActive) {
-                      <app-button variant="ghost" (click)="deactivateOperationType(item)">Деактивировать</app-button>
+                    @if (item.isSystem) {
+                      <app-badge tone="neutral">Системный</app-badge>
+                    } @else {
+                      @if (item.isActive) {
+                        <app-button variant="ghost" (click)="deactivateOperationType(item)">Деактивировать</app-button>
+                      }
+                      <app-button variant="danger" (click)="deleteOperationType(item)">Удалить</app-button>
                     }
-                    <app-button variant="danger" (click)="deleteOperationType(item)">Удалить</app-button>
                   </div></td>
                 </tr>
               }

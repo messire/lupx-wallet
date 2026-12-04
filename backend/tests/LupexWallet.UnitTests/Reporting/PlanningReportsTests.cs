@@ -185,13 +185,13 @@ public sealed class PlanningReportsTests
     }
 
     [Fact]
-    public async Task FreeFunds_MigratedWallet_HasOneAccountRowAndDeprecatedCurrencyEqualsDisplay()
+    public async Task FreeFunds_MigratedWallet_HasOneAccountRowInDisplayCurrency()
     {
         var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
             .Handle(new GetFreeFundsQuery(), CancellationToken.None);
 
         var usd = result!.Wallets.Single(w => w.WalletId == UsdWallet.Value);
-        usd.CurrencyId.Should().Be(Usd.Value).And.Be(usd.DisplayCurrencyId);
+        usd.DisplayCurrencyId.Should().Be(Usd.Value);
         usd.Balance.Should().Be(100m, "a single-account wallet keeps its pre-stage-2 amounts in its own currency");
         usd.Accounts.Should().ContainSingle().Which.Should().Be(
             new AccountFreeFundsDto(UsdWallet.Value, Usd.Value, false, 100m, 0m, 100m, 0m));

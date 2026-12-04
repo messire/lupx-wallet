@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using LupexWallet.Planning.Domain;
 using LupexWallet.SharedKernel;
 
@@ -8,6 +9,13 @@ internal static class PlanningTestData
     public static readonly CurrencyId Currency = new(Guid.NewGuid());
     public static readonly IReadOnlyDictionary<OperationId, ExecutionOperationFact> NoFacts =
         new Dictionary<OperationId, ExecutionOperationFact>();
+
+    /// <summary>
+    /// Facts of the operations recorded by <see cref="Execute"/> (live, with the executed amount). An execution holds no
+    /// copy of the amount since issue #46 (Р5), so the projector needs the fact; operation ids are unique, the registry
+    /// is shared by the tests safely.
+    /// </summary>
+    public static readonly ConcurrentDictionary<OperationId, ExecutionOperationFact> RecordedFacts = new();
 
     public static DateOnly D(int y, int m, int d) => new(y, m, d);
 
@@ -24,13 +32,14 @@ internal static class PlanningTestData
 
     public static PlannedOccurrence Current(PlannedTransaction plan, DateOnly date, DateOnly? today = null,
         IReadOnlyDictionary<OperationId, ExecutionOperationFact>? facts = null) =>
-        OccurrenceProjector.ProjectOne(plan, date, today ?? date, facts ?? NoFacts);
+        OccurrenceProjector.ProjectOne(plan, date, today ?? date, facts ?? RecordedFacts);
 
     public static OperationId Execute(PlannedTransaction plan, DateOnly date, decimal amount,
         IReadOnlyDictionary<OperationId, ExecutionOperationFact>? facts = null)
     {
         var operationId = OperationId.New();
         plan.RecordExecution(Current(plan, date, facts: facts), operationId, amount);
+        RecordedFacts[operationId] = new ExecutionOperationFact(amount, IsDeleted: false);
         return operationId;
     }
 }

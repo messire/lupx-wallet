@@ -29,10 +29,6 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<decimal>("Amount")
-                        .HasColumnType("numeric")
-                        .HasColumnName("amount");
-
                     b.Property<DateTimeOffset>("ExecutedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("executed_at");
@@ -59,10 +55,7 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                     b.HasIndex("PlannedTransactionId", "OccurrenceDate")
                         .HasDatabaseName("ix_occurrence_executions_occurrence");
 
-                    b.ToTable("occurrence_executions", "planning", t =>
-                        {
-                            t.HasCheckConstraint("ck_occurrence_executions_amount_positive", "amount > 0");
-                        });
+                    b.ToTable("occurrence_executions", "planning");
                 });
 
             modelBuilder.Entity("LupexWallet.Planning.Domain.OccurrenceOverride", b =>

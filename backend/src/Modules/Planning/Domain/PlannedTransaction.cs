@@ -149,7 +149,7 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
         Raise(new PlannedTransactionDeleted(Id));
     }
 
-    /// <summary>Drops the default wallet (it was deleted or changed currency); allowed for a finished plan too.</summary>
+    /// <summary>Drops the default wallet (it was deleted); allowed for a finished plan too.</summary>
     public void UnlinkWallet()
     {
         if (WalletId is null)
@@ -285,6 +285,8 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
     /// <summary>
     /// Links a real operation to the occurrence. A partial amount keeps the remainder expected
     /// (ADR-0010 §6); a skipped or fully executed occurrence cannot be executed.
+    /// <paramref name="amount"/> is the amount of the recorded operation: it is checked and reported in the event
+    /// (audit), but not stored — reads take the current amount of the operation (issue #46, Р5).
     /// </summary>
     public OccurrenceExecution RecordExecution(PlannedOccurrence current, OperationId operationId, decimal amount)
     {
@@ -294,7 +296,7 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
             throw new PlannedAmountMustBePositiveException();
         }
 
-        var execution = new OccurrenceExecution(current.OccurrenceDate, operationId, amount, DateTimeOffset.UtcNow);
+        var execution = new OccurrenceExecution(current.OccurrenceDate, operationId, DateTimeOffset.UtcNow);
         _executions.Add(execution);
         Touch();
         Raise(new PlannedOccurrenceExecuted(Id, current.OccurrenceDate, operationId, amount));

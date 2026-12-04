@@ -140,7 +140,7 @@ namespace LupexWallet.Budgeting.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("LupexWallet.Budgeting.Domain.ExpenseCategory", b =>
                 {
-                    b.OwnsMany("LupexWallet.Budgeting.Domain.ExpenseCategoryMember", "Members", b1 =>
+                    b.OwnsMany("LupexWallet.Budgeting.Domain.ExpenseCategoryMember", "_members", b1 =>
                         {
                             b1.Property<Guid>("ExpenseCategoryId")
                                 .HasColumnType("uuid")
@@ -164,7 +164,7 @@ namespace LupexWallet.Budgeting.Infrastructure.Persistence.Migrations
                                 .HasConstraintName("fk_expense_category_operation_types_category");
                         });
 
-                    b.Navigation("Members");
+                    b.Navigation("_members");
                 });
 #pragma warning restore 612, 618
         }

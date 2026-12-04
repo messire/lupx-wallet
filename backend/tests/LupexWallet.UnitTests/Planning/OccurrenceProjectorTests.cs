@@ -16,7 +16,7 @@ public sealed class OccurrenceProjectorTests
 
     private static IReadOnlyList<PlannedOccurrence> Project(PlannedTransaction plan, DateOnly from, DateOnly to,
         IReadOnlyDictionary<OperationId, ExecutionOperationFact>? facts = null) =>
-        OccurrenceProjector.Project(plan, from, to, Today, facts ?? NoFacts);
+        OccurrenceProjector.Project(plan, from, to, Today, facts ?? RecordedFacts);
 
     [Fact]
     public void Plain_Occurrences_AreExpected_PastOnesOverdue()
@@ -80,6 +80,21 @@ public sealed class OccurrenceProjectorTests
         var afterEdit = Current(plan, D(2026, 1, 10), Today, edited);
         afterEdit.Status.Should().Be(PlannedOccurrenceStatus.PartiallyExecuted);
         afterEdit.ExpectedAmount.Should().Be(40m);
+    }
+
+    [Fact]
+    public void ExecutionWithoutOperationFact_CountsNothing_NoStoredAmountToFallBackTo()
+    {
+        // Issue #46, Р5: the execution keeps no copy of the amount; an operation that does not exist is not counted.
+        var plan = Monthly(D(2026, 1, 10), amount: 100m);
+        Execute(plan, D(2026, 1, 10), 100m);
+
+        var occurrence = Current(plan, D(2026, 1, 10), Today, NoFacts);
+
+        occurrence.Status.Should().Be(PlannedOccurrenceStatus.Expected);
+        occurrence.ExecutedAmount.Should().Be(0m);
+        occurrence.ExpectedAmount.Should().Be(100m);
+        occurrence.Executions.Should().ContainSingle().Which.Amount.Should().Be(0m);
     }
 
     [Fact]

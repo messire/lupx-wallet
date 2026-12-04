@@ -282,6 +282,48 @@ public sealed class PlanningApiTests(ApiTestFixture fixture) : IntegrationTestBa
     }
 
     [Fact]
+    public async Task Execution_FollowsTheOperation_AmountEditKindChange_NoStoredCopy()
+    {
+        // Issue #46, Р5 / ADR-0014 §4: the executed amount is the current amount of the operation; an operation edited
+        // into a type of the other behaviour no longer executes the plan, editing it back counts it again.
+        var setup = await ArrangeAsync(initialBalance: 1000m);
+        var date = Today.AddDays(-2);
+        var plan = await CreatePlanAsync(setup.ExpenseTypeId, setup.CurrencyId, date, walletId: setup.Wallet.Id, amount: "100");
+        var executed = await ExecuteAsync(plan.Id, date);
+        executed.StatusCode.Should().Be(HttpStatusCode.Created, await executed.Content.ReadAsStringAsync());
+        var operationId = (await executed.Content.ReadFromJsonAsync<PlannedOccurrenceExecutionResultResponse>())!.OperationId;
+
+        Task<HttpResponseMessage> PatchAsync(Guid typeId, decimal amount) =>
+            Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
+            {
+                WalletId = setup.Wallet.Id, OperationTypeId = typeId, Amount = amount, OperationDate = date, CurrencyId = setup.CurrencyId,
+            });
+
+        (await PatchAsync(setup.ExpenseTypeId, 60m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var edited = (await GetOccurrencesAsync(date, date)).Data.Single();
+        edited.Status.Should().Be("PartiallyExecuted");
+        edited.ExecutedAmount.Amount.Should().Be("60");
+        edited.ExpectedAmount.Amount.Should().Be("40");
+
+        (await PatchAsync(setup.IncomeTypeId, 60m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var asIncome = (await GetOccurrencesAsync(date, date)).Data.Single();
+        asIncome.Status.Should().Be("Expected");
+        asIncome.ExpectedAmount.Amount.Should().Be("100");
+        asIncome.Executions.Should().ContainSingle().Which.IsOperationDeleted.Should().BeTrue();
+
+        (await PatchAsync(setup.ExpenseTypeId, 100m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await GetOccurrencesAsync(date, date)).Data.Single().Status.Should().Be("Executed");
+
+        // The legacy copy column is no longer written (nullable until the contract migration).
+        await using var connection = new Npgsql.NpgsqlConnection(Fixture.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new Npgsql.NpgsqlCommand(
+            "SELECT amount FROM planning.occurrence_executions WHERE operation_id = @id", connection);
+        command.Parameters.AddWithValue("id", operationId);
+        (await command.ExecuteScalarAsync()).Should().Be(DBNull.Value);
+    }
+
+    [Fact]
     public async Task Execute_Rejections_LeaveNoOperation()
     {
         var setup = await ArrangeAsync(initialBalance: 1000m);

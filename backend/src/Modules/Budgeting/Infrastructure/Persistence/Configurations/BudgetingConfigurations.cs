@@ -33,7 +33,9 @@ public sealed class ExpenseCategoryConfiguration : IEntityTypeConfiguration<Expe
             .IsUnique()
             .HasFilter("is_active");
 
-        builder.OwnsMany(x => x.Members, member =>
+        // Р10 (issue #46): the domain holds a set of OperationTypeId; the owned rows are a mapping detail reached
+        // through the private field (no public navigation). The table and keys are unchanged.
+        builder.OwnsMany<ExpenseCategoryMember>(ExpenseCategory.MembersField, member =>
         {
             member.ToTable("expense_category_operation_types");
             member.WithOwner().HasForeignKey("ExpenseCategoryId").HasConstraintName("fk_expense_category_operation_types_category");
@@ -50,7 +52,7 @@ public sealed class ExpenseCategoryConfiguration : IEntityTypeConfiguration<Expe
             member.HasIndex(x => x.OperationTypeId).HasDatabaseName(OperationTypeUniqueIndex).IsUnique();
         });
 
-        builder.Navigation(x => x.Members).HasField("_members").UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(ExpenseCategory.MembersField).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
 

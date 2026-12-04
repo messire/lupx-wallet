@@ -45,15 +45,12 @@ public sealed class WalletViewBuilder(
 
         var accountDtos = accounts.Select(a => AccountDto.FromDomain(a, withHistory.Contains(a.Id))).ToList();
 
-        var displayCurrencyAccount = wallet.FindAccountByCurrency(wallet.DisplayCurrencyId);
-
         return new WalletDto(
             wallet.Id.Value,
             wallet.Name,
             wallet.WalletTypeId.Value,
             wallet.PurposeDescription,
             wallet.DisplayCurrencyId.Value,
-            displayCurrencyAccount?.InitialBalance.Amount ?? 0m,
             wallet.AccountingStartDate,
             converted.Total,
             converted.RatesAsOfDate,

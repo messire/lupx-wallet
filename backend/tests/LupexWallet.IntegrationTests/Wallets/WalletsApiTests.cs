@@ -332,39 +332,35 @@ public sealed class WalletsApiTests(ApiTestFixture fixture) : IntegrationTestBas
         response.StatusCode.Should().Be(HttpStatusCode.Conflict, "у кошелька уже есть история операций (ADR-0002, §2)");
     }
 
+    /// <summary>
+    /// ADR-0014 §7 (Р2): PUT /wallets/{id}/currency is removed; "change the currency of an empty wallet" is covered by
+    /// adding an account in the new currency, switching the display currency and deleting the old empty account.
+    /// </summary>
     [Fact]
-    public async Task ChangeWalletCurrency_WithoutHistory_ReturnsUpdatedWallet()
+    public async Task ReplaceCurrencyOfAnEmptyWallet_AddAccountSwitchDisplayCurrencyDeleteOldAccount()
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(name: "Кошелек");
-        var newCurrency = await Client.CreateCurrencyAsync("EUR", "Евро");
+        var code = "R" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        await Client.CreateCurrencyAsync(code, "Новая валюта");
 
-        var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = newCurrency.Id });
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadFromJsonAsync<WalletResponse>();
-        body!.CurrencyId.Should().Be(newCurrency.Id);
-    }
-
-    [Fact]
-    public async Task ChangeWalletCurrency_WithHistory_ReturnsConflict()
-    {
-        await AuthenticateAsync();
-        var wallet = await Client.CreateWalletAsync(name: "Кошелек", initialBalanceAmount: 100m);
-        var incomeTypeId = await Client.CreateOperationTypeIdAsync("Income");
-        var operationResponse = await Client.PostAsJsonAsync("/api/v1/operations", new
+        var added = await Client.PostAsJsonAsync($"/api/v1/wallets/{wallet.Id}/accounts", new { CurrencyCode = code, InitialBalanceAmount = "25" });
+        added.StatusCode.Should().Be(HttpStatusCode.Created, await added.Content.ReadAsStringAsync());
+        var newAccount = (await added.Content.ReadFromJsonAsync<WalletAccountResponse>())!;
+        var patch = await Client.PatchAsJsonAsync($"/api/v1/wallets/{wallet.Id}", new
         {
-            WalletId = wallet.Id,
-            OperationTypeId = incomeTypeId,
-            Amount = 10m,
-            OperationDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            Name = "Кошелек", wallet.WalletTypeId, IncludeInTotal = true, DisplayOrder = 0, DisplayCurrencyId = newAccount.CurrencyId,
         });
-        operationResponse.EnsureSuccessStatusCode();
-        var newCurrency = await Client.CreateCurrencyAsync("EUR", "Евро");
+        patch.StatusCode.Should().Be(HttpStatusCode.OK, await patch.Content.ReadAsStringAsync());
+        var delete = await Client.DeleteAsync($"/api/v1/wallets/{wallet.Id}/accounts/{wallet.Id}");
+        delete.StatusCode.Should().Be(HttpStatusCode.NoContent, await delete.Content.ReadAsStringAsync());
 
-        var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = newCurrency.Id });
-
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict, "у кошелька уже есть операции (Q15, ADR-0002, §2)");
+        var after = (await Client.GetFromJsonAsync<WalletResponse>($"/api/v1/wallets/{wallet.Id}"))!;
+        after.DisplayCurrencyId.Should().Be(newAccount.CurrencyId);
+        after.Accounts.Should().ContainSingle().Which.CurrencyId.Should().Be(newAccount.CurrencyId);
+        after.CurrentBalance.Amount.Should().Be("25");
+        (await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = wallet.CurrencyId }))
+            .StatusCode.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed);
     }
 
     // ---- Snapshots are derived data, not history (ADR-0002, §2) ----
@@ -445,84 +441,6 @@ public sealed class WalletsApiTests(ApiTestFixture fixture) : IntegrationTestBas
         (await Client.GetAuditEntriesAsync("BalanceSnapshot", wallet.Id)).Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task ChangeWalletCurrency_WithSnapshotsButNoOperations_RebuildsSnapshotsInNewCurrencyAndAuditsBothSides()
-    {
-        await AuthenticateAsync();
-        var startDate = Today.AddDays(-3);
-        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 100m, accountingStartDate: startDate, name: "Со слепками");
-        await Fixture.BackfillSnapshotsAsync(wallet.Id);
-        var newCurrency = await Client.CreateCurrencyAsync("EUR", "Евро");
-
-        var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = newCurrency.Id });
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK, "snapshots are not history (ADR-0002, §2)");
-        var snapshots = await Client.GetSnapshotsAsync(wallet.Id, startDate, Today);
-        snapshots.Should().HaveCount(4, "rebuilt from AccountingStartDate through today");
-        snapshots.Select(s => s.Date).Should().BeEquivalentTo(Enumerable.Range(0, 4).Select(i => startDate.AddDays(i)));
-        snapshots.Should().OnlyContain(s => s.Balance.CurrencyId == newCurrency.Id && s.Balance.Amount == "100");
-        (await CountSnapshotsAsync(wallet.Id)).Should().Be(4, "old snapshots are removed, not duplicated");
-
-        var audit = await Client.GetAuditEntriesAsync("BalanceSnapshot", wallet.Id);
-        audit.Count(e => e.Action == "SnapshotDeleted").Should().Be(4);
-        audit.Count(e => e.Action == "SnapshotCreated").Should().Be(8, "4 original + 4 rebuilt in the new currency");
-        (await Client.GetAuditEntriesAsync("Wallet", wallet.Id)).Should().Contain(e => e.Action == "CurrencyChanged");
-    }
-
-    [Fact]
-    public async Task ChangeWalletCurrency_WithSnapshots_ThenCreateOperationReturnsCreatedAndSnapshotsFollowIt()
-    {
-        // Regression: BalanceSnapshot.UpdateBalance rejects a currency change, so without the rebuild the
-        // first operation in such a wallet would fail inside the command transaction.
-        await AuthenticateAsync();
-        var startDate = Today.AddDays(-3);
-        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 100m, accountingStartDate: startDate, name: "Со слепками");
-        await Fixture.BackfillSnapshotsAsync(wallet.Id);
-        var newCurrency = await Client.CreateCurrencyAsync("EUR", "Евро");
-        (await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = newCurrency.Id }))
-            .StatusCode.Should().Be(HttpStatusCode.OK);
-        var incomeTypeId = await Client.CreateOperationTypeIdAsync("Income");
-
-        var response = await Client.PostAsJsonAsync("/api/v1/operations", new
-        {
-            WalletId = wallet.Id,
-            OperationTypeId = incomeTypeId,
-            Amount = 50m,
-            OperationDate = Today.AddDays(-2),
-            AdjustmentMode = (string?)null,
-        });
-
-        response.StatusCode.Should().Be(HttpStatusCode.Created);
-        var snapshots = (await Client.GetSnapshotsAsync(wallet.Id, startDate, Today)).ToDictionary(s => s.Date);
-        snapshots[Today.AddDays(-3)].Balance.Amount.Should().Be("100");
-        snapshots[Today.AddDays(-2)].Balance.Amount.Should().Be("150");
-        snapshots[Today].Balance.Amount.Should().Be("150");
-        snapshots.Values.Should().OnlyContain(s => s.Balance.CurrencyId == newCurrency.Id);
-
-        // The scheduled/startup pass (backfill command) must not fail on the rebuilt history either.
-        var act = () => Fixture.BackfillSnapshotsAsync(wallet.Id);
-        await act.Should().NotThrowAsync();
-    }
-
-    [Fact]
-    public async Task ChangeWalletCurrency_OnlySoftDeletedOperation_ReturnsConflictAndKeepsSnapshots()
-    {
-        await AuthenticateAsync();
-        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 100m, accountingStartDate: Today.AddDays(-3), name: "С удалённой");
-        var incomeTypeId = await Client.CreateOperationTypeIdAsync("Income");
-        var operationId = await Client.CreateOperationReturningIdAsync(wallet.Id, incomeTypeId, 10m, Today.AddDays(-2));
-        await Client.DeleteAsync($"/api/v1/operations/{operationId}");
-        var snapshotsBefore = await Client.GetSnapshotsAsync(wallet.Id, Today.AddDays(-3), Today);
-        var newCurrency = await Client.CreateCurrencyAsync("EUR", "Евро");
-
-        var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = newCurrency.Id });
-
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict, "soft-deleted operations are history (ADR-0002, §2)");
-        (await Client.GetSnapshotsAsync(wallet.Id, Today.AddDays(-3), Today)).Should().BeEquivalentTo(snapshotsBefore);
-        var walletAfter = (await (await Client.GetAsync($"/api/v1/wallets/{wallet.Id}")).Content.ReadFromJsonAsync<WalletResponse>())!;
-        walletAfter.CurrencyId.Should().Be(wallet.CurrencyId);
-    }
-
     private sealed record CursorPageMeta(string? NextCursor, bool HasMore);
     private sealed record WalletPageResponse(IReadOnlyList<WalletResponse> Data, CursorPageMeta Pagination);
 
@@ -585,37 +503,5 @@ public sealed class WalletsApiTests(ApiTestFixture fixture) : IntegrationTestBas
 
         archiveResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         (await CountCorrectionsAsync(wallet.Id)).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task ChangeWalletCurrency_WithStatedBalancesButNoOperations_FollowsTheCorrectionsToTheNewCurrencyAndNewOperationsWork()
-    {
-        await AuthenticateAsync();
-        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 0m, accountingStartDate: Today.AddDays(-20), name: "Заявленные");
-        var (_, correction) = await Client.SetStatedBalanceAsync(wallet.Id, Today.AddDays(-5), 350m);
-        var newCurrency = await Client.CreateCurrencyAsync("NC" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(), "Новая валюта");
-
-        var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = newCurrency.Id });
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK, "stated balances do not block a currency change");
-        var row = await GetCorrectionRowAsync(correction.Id);
-        row.Amount.CurrencyId.Should().Be(newCurrency.Id);
-        row.StatedBalance!.CurrencyId.Should().Be(newCurrency.Id);
-        row.Amount.Amount.Should().Be("350", "the numbers do not change");
-        row.StatedBalance.Amount.Should().Be("350");
-        (await Client.GetAuditEntriesAsync("Operation", correction.Id)).Should().Contain(e => e.Action == "Updated" && e.ActorKind == "User");
-        (await Client.GetSnapshotsAsync(wallet.Id, Today.AddDays(-5), Today)).Should().OnlyContain(s => s.Balance.CurrencyId == newCurrency.Id);
-
-        // A new operation is accepted and recalculates the correction in the new currency (a currency mismatch would be a 500).
-        var incomeTypeId = await Client.CreateOperationTypeIdAsync("Income");
-        var created = await Client.PostAsJsonAsync("/api/v1/operations", new
-        {
-            WalletId = wallet.Id, OperationTypeId = incomeTypeId, Amount = 100m, OperationDate = Today.AddDays(-8),
-        });
-        created.StatusCode.Should().Be(HttpStatusCode.Created);
-        (await Client.GetWalletBalanceAsync(wallet.Id)).Should().Be(350m, "the stated balance later in time absorbs the +100");
-        (await Client.GetWalletBalanceOnDateAsync(wallet.Id, Today.AddDays(-5))).Should().Be(350m);
-        await Fixture.AssertWalletInvariantAsync(wallet.Id);
-        (await GetCorrectionRowAsync(correction.Id)).Amount.Amount.Should().Be("250");
     }
 }

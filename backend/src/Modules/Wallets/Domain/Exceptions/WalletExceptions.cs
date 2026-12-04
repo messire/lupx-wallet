@@ -13,9 +13,6 @@ public sealed class CannotSetArchivedWalletAsPrimaryException()
 public sealed class CannotDeletePrimaryWalletException()
     : WalletDomainException("Нельзя удалить основной кошелек — сначала назначьте другой основным.");
 
-public sealed class WalletCurrencyChangeNotAllowedException()
-    : WalletDomainException("Нельзя изменить валюту кошелька — по нему уже есть операции (включая удалённые).");
-
 public sealed class WalletDeletionNotAllowedException()
     : WalletDomainException("Нельзя удалить кошелек — у кошелька есть операции (включая удалённые). Используйте архивирование.");
 
@@ -28,7 +25,7 @@ public sealed class WalletTypeReferenceNotFoundException() : WalletDomainExcepti
 public sealed class WalletTypeReferenceInactiveException()
     : WalletDomainException("Тип кошелька деактивирован — нельзя ссылаться на него в новом/изменяемом кошельке.");
 
-/// <summary>ADR-0010 §4: the wallet holds a reserve of an active fund (archive, delete, currency change).</summary>
+/// <summary>ADR-0010 §4: the wallet holds a reserve of an active fund (archive, delete).</summary>
 public sealed class WalletHasActiveReservationsException()
     : WalletDomainException("В кошельке есть деньги, зарезервированные в фондах. Сначала снимите резерв.");
 
@@ -63,7 +60,3 @@ public sealed class AccountIsLastException(string message) : WalletDomainExcepti
 /// <summary>ADR-0010 §4 for an account: a reserve of an active fund blocks delete and archive.</summary>
 public sealed class AccountHasReservationsException()
     : WalletDomainException("Деньги счёта зарезервированы в фондах. Сначала снимите резерв.");
-
-/// <summary>Deprecated PUT /wallets/{id}/currency works for a single-account wallet only (ADR-0013 §10).</summary>
-public sealed class WalletHasSeveralAccountsException()
-    : WalletDomainException("В кошельке несколько счетов — валюту кошелька сменить нельзя. Добавьте счёт в нужной валюте.");

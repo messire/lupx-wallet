@@ -47,18 +47,3 @@ public sealed class WalletDisplayCurrencyChangedHandler(IExchangeRateRefreshSign
         return Task.CompletedTask;
     }
 }
-
-/// <summary>
-/// Reacts to WalletCurrencyChanged (ADR-0004 §5, §9): for the primary wallet this changes the primary
-/// currency, so rates and history to the new currency must be loaded; for another wallet the
-/// pass finds nothing to do. Signals only.
-/// </summary>
-public sealed class WalletCurrencyChangedHandler(IExchangeRateRefreshSignal refreshSignal)
-    : INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>
-{
-    public Task Handle(DomainEventNotification<WalletCurrencyChanged> notification, CancellationToken cancellationToken)
-    {
-        refreshSignal.RequestRefresh();
-        return Task.CompletedTask;
-    }
-}

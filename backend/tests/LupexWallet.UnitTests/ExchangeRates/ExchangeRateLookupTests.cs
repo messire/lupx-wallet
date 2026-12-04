@@ -123,17 +123,6 @@ public sealed class RefreshSignalSubscribersTests
     }
 
     [Fact]
-    public async Task WalletCurrencyChanged_RequestsARefresh()
-    {
-        await new WalletCurrencyChangedHandler(_signal).Handle(
-            new DomainEventNotification<WalletCurrencyChanged>(
-                new WalletCurrencyChanged(WalletId.New(), new CurrencyId(Guid.NewGuid()), new CurrencyId(Guid.NewGuid()))),
-            CancellationToken.None);
-
-        _signal.Received(1).RequestRefresh();
-    }
-
-    [Fact]
     public async Task AccountAdded_RequestsARefresh()
     {
         await new AccountAddedHandler(_signal).Handle(

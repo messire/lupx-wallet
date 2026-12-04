@@ -1,20 +1,25 @@
 // Operations screen state model (not part of the API contract — a derived view
-// of OperationType, enriched with the behaviorKind code, for the form/filter).
+// of OperationType, with its behavior, for the form/filter).
 
-/** Operation type enriched with its behaviorKind code, for the form/filter. */
+import { OperationType, OperationTypeBehavior } from '../../data-access/reference-data/reference-data-api.models';
+
+/** Operation type with its behavior (ADR-0014 §2), for the form/filter. */
 export interface OperationTypeOption {
   id: string;
   name: string;
-  behaviorKindCode: string;
+  behaviorKindCode: OperationType['behaviorKind'];
 }
 
-/** Kind of a directly created operation — the quick form's segments (docs/design/v2/03 §3.2 «Быстрая форма»). */
-export type OperationKind = 'Expense' | 'Income' | 'Adjustment';
+/**
+ * Kind of a directly created operation — the quick form's segments (docs/design/v2/03 §3.2 «Быстрая форма»): the
+ * behaviors of an operation type. A transfer and a stated balance have their own forms.
+ */
+export type OperationFormKind = OperationTypeBehavior;
 
-export const OPERATION_KINDS: readonly { value: OperationKind; label: string }[] = [
+export const OPERATION_KINDS: readonly { value: OperationFormKind; label: string }[] = [
   { value: 'Expense', label: 'Расход' },
   { value: 'Income', label: 'Доход' },
-  { value: 'Adjustment', label: 'Корректировка' },
+  { value: 'DeltaAdjustment', label: 'Корректировка' },
 ];
 
 /** An account of a wallet as the operation forms need it (ADR-0012 §1). */
@@ -60,7 +65,7 @@ export function operationCurrencyNote(accounts: readonly OperationAccountOption[
   return account.isArchived ? `Счёт в ${currencyCode} в архиве — он будет возвращён из архива, операция будет записана на него.` : null;
 }
 
-/** Parses an `OperationKind` from a URL query value (`?kind=`); anything else is `null`. */
-export function parseOperationKind(value: string | null): OperationKind | null {
-  return value === 'Expense' || value === 'Income' || value === 'Adjustment' ? value : null;
+/** Parses an `OperationFormKind` from a URL query value (`?kind=`); anything else is `null`. */
+export function parseOperationKind(value: string | null): OperationFormKind | null {
+  return value === 'Expense' || value === 'Income' || value === 'DeltaAdjustment' ? value : null;
 }

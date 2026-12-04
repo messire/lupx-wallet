@@ -165,7 +165,7 @@ export class BalanceHistoryComponent implements OnInit {
   /** Currency of the shown amounts: the account's, else the wallet's display currency. */
   readonly viewCurrencyId = computed(() => {
     const wallet = this.selectedWallet();
-    return this.selectedAccount()?.currencyId ?? wallet?.displayCurrencyId ?? wallet?.currencyId ?? '';
+    return this.selectedAccount()?.currencyId ?? wallet?.displayCurrencyId ?? '';
   });
   /** Accounts left out of the current wallet balance for a missing rate (currency codes). */
   readonly excludedAccountCodes = computed(() => this.accountCodes(this.selectedWallet()?.excludedAccountIds ?? []));

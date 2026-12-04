@@ -11,8 +11,6 @@ const primaryWallet: Wallet = {
   name: 'Основной кошелек',
   walletTypeId: 'wt-1',
   purposeDescription: null,
-  currencyId: 'c-usd',
-  initialBalance: { amount: '0', currencyId: 'c-usd' },
   displayCurrencyId: 'c-usd',
   balanceRatesAsOfDate: null,
   excludedAccountIds: [],

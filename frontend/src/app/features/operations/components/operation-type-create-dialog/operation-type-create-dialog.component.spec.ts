@@ -7,9 +7,9 @@ import { chooseSelectValue, selectOptionTexts } from '@shared/testing/form-contr
 import { CreatedOperationType, OperationTypeCreateDialogComponent } from './operation-type-create-dialog.component';
 
 const kinds = [
-  { id: 'k-income', code: 'Income', name: 'Доход' },
-  { id: 'k-expense', code: 'Expense', name: 'Расход' },
-  { id: 'k-transfer', code: 'Transfer', name: 'Перевод' },
+  { code: 'Income', name: 'Доход' },
+  { code: 'Expense', name: 'Расход' },
+  { code: 'DeltaAdjustment', name: 'Корректировка' },
 ];
 
 describe('OperationTypeCreateDialogComponent', () => {
@@ -42,23 +42,23 @@ describe('OperationTypeCreateDialogComponent', () => {
 
   const root = () => fixture.nativeElement as HTMLElement;
 
-  it('offers every behavior kind except Transfer', () => {
-    expect(selectOptionTexts(root(), 'behaviorKindId', () => fixture.detectChanges())).toEqual(['Доход', 'Расход']);
+  it('offers the computed list of behaviors (ADR-0014 §2)', () => {
+    expect(selectOptionTexts(root(), 'behaviorKind', () => fixture.detectChanges())).toEqual(['Доход', 'Расход', 'Корректировка']);
   });
 
   it('creates the type with the name and kind and emits it with the kind code', () => {
     const name = root().querySelector('input[formcontrolname="name"]') as HTMLInputElement;
     name.value = 'Зарплата';
     name.dispatchEvent(new Event('input'));
-    chooseSelectValue(root(), 'behaviorKindId', 'k-income', () => fixture.detectChanges());
+    chooseSelectValue(root(), 'behaviorKind', 'Income', () => fixture.detectChanges());
     (root().querySelector('button[type="submit"]') as HTMLButtonElement).click();
 
     const req = httpMock.expectOne(`${environment.apiBaseUrl}/operation-types`);
-    expect(req.request.body).toEqual({ name: 'Зарплата', behaviorKindId: 'k-income' });
-    req.flush({ id: 'ot-new', name: 'Зарплата', behaviorKindId: 'k-income', isActive: true });
+    expect(req.request.body).toEqual({ name: 'Зарплата', behaviorKind: 'Income' });
+    req.flush({ id: 'ot-new', name: 'Зарплата', behaviorKind: 'Income', isActive: true });
 
     expect(created).toEqual([
-      { operationType: { id: 'ot-new', name: 'Зарплата', behaviorKindId: 'k-income', isActive: true }, behaviorKindCode: 'Income' },
+      { operationType: { id: 'ot-new', name: 'Зарплата', behaviorKind: 'Income', isActive: true }, behaviorKindCode: 'Income' },
     ]);
   });
 

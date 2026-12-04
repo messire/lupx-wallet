@@ -105,9 +105,9 @@
           <input type="text" appFieldControl formControlName="name" placeholder="Например, «Зарплата»" />
         </app-field>
         <app-field label="Вид поведения" class="quick-form__field">
-          <app-select formControlName="behaviorKindId" placeholder="— вид поведения —">
-            @for (kind of creatableBehaviorKinds(); track kind.id) {
-              <app-select-option [value]="kind.id" [label]="kind.name" />
+          <app-select formControlName="behaviorKind" placeholder="— вид поведения —">
+            @for (kind of behaviorKinds(); track kind.code) {
+              <app-select-option [value]="kind.code" [label]="kind.name" />
             }
           </app-select>
         </app-field>
@@ -140,21 +140,17 @@
               @for (item of operationTypes(); track item.id) {
                 <tr>
                   <td class="cell-main">{{ item.name }}</td>
-                  <td data-label="Вид поведения">{{ behaviorKindName(item.behaviorKindId) }}</td>
+                  <td data-label="Вид поведения">{{ behaviorKindName(item.behaviorKind) }}</td>
                   <td data-label="Статус">
                     <app-badge [tone]="item.isActive ? 'success' : 'neutral'">
                       {{ item.isActive ? 'Активен' : 'Деактивирован' }}
                     </app-badge>
                   </td>
                   <td class="actions"><div class="ref-table__actions">
-                    @if (item.isSystem) {
-                      <app-badge tone="neutral">Системный</app-badge>
-                    } @else {
-                      @if (item.isActive) {
-                        <app-button variant="ghost" (click)="deactivateOperationType(item)">Деактивировать</app-button>
-                      }
-                      <app-button variant="danger" (click)="deleteOperationType(item)">Удалить</app-button>
+                    @if (item.isActive) {
+                      <app-button variant="ghost" (click)="deactivateOperationType(item)">Деактивировать</app-button>
                     }
+                    <app-button variant="danger" (click)="deleteOperationType(item)">Удалить</app-button>
                   </div></td>
                 </tr>
               }

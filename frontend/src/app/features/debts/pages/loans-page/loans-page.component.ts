@@ -158,7 +158,7 @@ export class LoansComponent implements OnInit {
       .map((wallet) => ({
         id: wallet.id,
         name: wallet.name,
-        currencyId: wallet.currencyId,
+        currencyId: wallet.displayCurrencyId,
         accountingStartDate: wallet.accountingStartDate,
         accounts: wallet.accounts.map((account) => ({
           id: account.id,
@@ -251,14 +251,12 @@ export class LoansComponent implements OnInit {
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
       types: this.referenceDataService.listOperationTypes({ limit: 100 }),
-      kinds: this.referenceDataService.listOperationBehaviorKinds(),
     }).subscribe({
-      next: ({ creditors, currencies, wallets, types, kinds }) => {
-        const expenseKindIds = new Set(kinds.filter((kind) => kind.code === 'Expense').map((kind) => kind.id));
+      next: ({ creditors, currencies, wallets, types }) => {
         this.creditors.set(creditors.data);
         this.currencies.set(currencies.data);
         this.wallets.set(wallets.data);
-        this.expenseTypes.set(types.data.filter((type) => type.isActive && expenseKindIds.has(type.behaviorKindId)));
+        this.expenseTypes.set(types.data.filter((type) => type.isActive && type.behaviorKind === 'Expense'));
       },
       error: (error: unknown) => this.lookupsError.set(extractErrorMessage(error, 'Не удалось загрузить кредиторов, кошельки и справочники.')),
     });

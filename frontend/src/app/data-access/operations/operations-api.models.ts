@@ -1,6 +1,7 @@
-// Mirrors docs/api/openapi.yaml (Operation, OperationPart, OperationPartRequest, OperationCreateRequest,
-// OperationUpdateRequest, StatedBalanceRequest, ExpenseSplitRequest, ExpenseSplitProposalPart,
-// ExpenseSplitProposal, OperationPage schemas).
+// Mirrors docs/api/openapi.yaml (OperationKind, OperationTypeBehavior, PostingRole, Posting, OperationTransferInfo,
+// Operation, OperationPartRequest, OperationCreateRequest, OperationUpdateRequest, StatedBalanceRequest,
+// ExpenseSplitRequest, ExpenseSplitProposalPart, ExpenseSplitProposal, OperationPage schemas). ADR-0014: an operation is
+// one financial transaction with postings on accounts.
 
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
@@ -9,47 +10,75 @@ import { Money } from '../../shared/money/money';
 export type AdjustmentMode = 'Delta';
 
 /**
- * A part of an expense written off one account (ADR-0012 §2). The first part is the account of the
- * operation currency (its effect, rate 1), then the accounts the rest was taken from, in write-off order.
+ * The kind of a financial transaction (ADR-0014 §2). Only `Expense` is an expense: a transfer and the corrections
+ * are not.
  */
-export interface OperationPart {
+export type OperationKind = 'Income' | 'Expense' | 'Transfer' | 'DeltaAdjustment' | 'StatedBalanceCorrection';
+
+/** The behavior of an operation type — the kind of transaction it creates (ADR-0014 §2). */
+export type OperationTypeBehavior = 'Income' | 'Expense' | 'DeltaAdjustment';
+
+/**
+ * The role of a posting (ADR-0014 §1): `Main` — account C of an income, expense, adjustment or correction amount;
+ * `Spill` — an expense written off another account of the wallet (ADR-0012 §2); `TransferSource`/`TransferTarget` —
+ * the debit and the credit of a transfer.
+ */
+export type PostingRole = 'Main' | 'Spill' | 'TransferSource' | 'TransferTarget';
+
+/** A change of one account's balance within a transaction (ADR-0014 §1). */
+export interface Posting {
+  role: PostingRole;
+  walletId: string;
   accountId: string;
-  /** Written off the account, in the account currency, signed (negative for an expense). */
+  /** Change of the account balance, in the account currency, signed (negative for an expense and a transfer debit). */
   amount: Money;
-  /** Covered by this part, in the operation currency (unsigned). */
-  coveredAmount: Money;
-  /** |amount| / coveredAmount — units of the account currency for 1 unit of the operation currency. */
+  /** `Spill` only — covered by this posting, in the operation currency (unsigned); null for the other roles. */
+  coveredAmount: Money | null;
+  /** `Spill` — |amount| / coveredAmount; `TransferTarget` — the transfer rate; null for `Main`/`TransferSource`. */
+  rate: string | null;
+  /** The rate was set by the user (М2, М7); false for `Main`/`TransferSource`. */
+  isManualRate: boolean;
+}
+
+/** The target side of a transfer (posting `TransferTarget`, ADR-0014 §3). */
+export interface OperationTransferInfo {
+  targetWalletId: string;
+  targetAccountId: string;
+  /** Put on the target account, in its currency; equals `amount` for one currency. */
+  targetAmount: Money;
+  /** targetAmount / amount; 1 for one currency. */
   rate: string;
-  /** The rate was set by the user (М7), not the current one. */
+  /** The target amount was set by the user (М2); false for transfers created before issue #46. */
   isManualRate: boolean;
 }
 
 export interface Operation {
   id: string;
+  kind: OperationKind;
+  /** The wallet of the primary posting (`Main`; for a transfer — `TransferSource`, the source wallet). */
   walletId: string;
-  /** The account of the operation currency (account C, ADR-0012 §2); `amount.currencyId` is its currency. */
+  /** The account of the primary posting: account C (ADR-0012 §2); for a transfer — the source account. */
   accountId: string;
-  /** Spill parts of an expense; empty when only `accountId` is affected. */
-  parts: OperationPart[];
-  /** Null only for a correction amount (`isCorrection = true`). */
+  /** All postings in order, never empty: the primary one first, then `Spill` postings or `TransferTarget`. */
+  postings: Posting[];
+  /** Null for a transfer and a correction amount; set for an income, expense and delta adjustment. */
   operationTypeId: string | null;
-  /** For a correction amount: the signed amount calculated by the system. */
+  /**
+   * The amount of the user's action: unsigned for an income/expense; signed delta for an adjustment; the debited amount
+   * in the source currency for a transfer; the signed amount calculated by the system for a correction amount.
+   */
   amount: Money;
   operationDate: string;
-  /** Set only when operationType references behaviorKind = Adjustment (Q3). */
+  /** `Delta` for kind = DeltaAdjustment, null otherwise. */
   adjustmentMode: AdjustmentMode | null;
-  /** ADR-0003 §6: a system record that reconciles the operations with a stated balance.
-   *  It cannot be edited, deleted or restored (409); the client derives its title from the amount sign. */
-  isCorrection: boolean;
-  /** The balance at the end of `operationDate` stated by the user; set only for a correction amount. */
+  /** The balance at the end of `operationDate` stated by the user; set only for kind = StatedBalanceCorrection. */
   statedBalance: Money | null;
-  /** Non-null means the operation is part of a transfer (see UC-17): it cannot be
-   *  edited/deleted directly via /operations, only via /transfers/{transferId}. */
-  transferId: string | null;
-  /** ADR-0002 §3: a soft-deleted operation stays in the list (excluded from balance
+  /** The target of a transfer; set only for kind = Transfer. */
+  transfer: OperationTransferInfo | null;
+  /** ADR-0002 §3: a soft-deleted transaction stays in the list (excluded from balance
    *  calculations), cannot be edited (409) and can be restored. */
   isDeleted: boolean;
-  /** Moment of soft deletion (ISO date-time); null while the operation is active. */
+  /** Moment of soft deletion (ISO date-time); null while the transaction is active. */
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -75,8 +104,8 @@ export interface CreateOperationRequest {
   /** Decimal-point string, arbitrary precision (ADR-0005) — see shared/money/money.ts. */
   amount: string;
   operationDate: string;
-  /** Operation currency; required when the wallet has more than one account. No account in it — one is created (К1). */
-  currencyId?: string | null;
+  /** Operation currency (active), required (ADR-0014 §7). No account in it — one is created (К1). */
+  currencyId: string;
   /** Expense only: explicit parts from other accounts (М7); null/omitted — the server splits; [] — no spill. */
   parts?: OperationPartRequest[] | null;
   adjustmentMode?: AdjustmentMode;
@@ -98,7 +127,7 @@ export interface StatedBalanceResult {
 
 /** OperationUpdateRequest (openapi.yaml) — walletId allows moving the operation to another
  *  wallet (UC-13): the balances of both the source and target wallet are recalculated on
- *  the backend. Not available for operations that are part of a transfer (409). */
+ *  the backend. Only an income, expense or delta adjustment is edited: a transfer and a correction amount — 409. */
 export interface UpdateOperationRequest {
   walletId: string;
   operationTypeId?: string;

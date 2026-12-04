@@ -30,9 +30,9 @@ public sealed record AccountFreeFundsResponse(
     Guid AccountId, Guid CurrencyId, bool IsArchived,
     MoneyResponse Balance, MoneyResponse Reserved, MoneyResponse Free, MoneyResponse Deficit);
 
-/// <summary>Sums in the wallet display currency; <see cref="CurrencyId"/> is deprecated (= DisplayCurrencyId).</summary>
+/// <summary>Sums in the wallet display currency (the deprecated currencyId was removed in 0.9.0, ADR-0014 §7).</summary>
 public sealed record WalletFreeFundsResponse(
-    Guid WalletId, Guid CurrencyId, Guid DisplayCurrencyId, bool IncludeInTotal, bool IsPrimary,
+    Guid WalletId, Guid DisplayCurrencyId, bool IncludeInTotal, bool IsPrimary,
     MoneyResponse Balance, MoneyResponse Reserved, MoneyResponse Free, MoneyResponse Deficit,
     IReadOnlyList<AccountFreeFundsResponse> Accounts,
     IReadOnlyList<Guid> ExcludedAccountIds);

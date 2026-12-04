@@ -52,16 +52,22 @@ public sealed class PlannedOccurrenceReader(IOperationFactsLookup operationFacts
 
         var facts = await operationFactsLookup.GetByIdsAsync(planByOperation.Keys.ToList(), cancellationToken);
 
-        // An operation edited after execution into another currency or the opposite direction no longer
-        // fulfils the plan: it is treated like a deleted one, so the occurrence becomes expected again.
+        // An operation edited after execution into another currency or another kind (e.g. a type of the opposite
+        // behaviour) no longer fulfils the plan: it is treated like a deleted one, so the occurrence becomes expected
+        // again; editing it back counts it again (ADR-0010 §6, ADR-0014 §4).
         return facts.ToDictionary(
             f => f.OperationId,
             f => new ExecutionOperationFact(f.Amount, f.IsDeleted || !FulfilsPlan(f, planByOperation[f.OperationId])));
     }
 
-    private static bool FulfilsPlan(OperationFact fact, PlannedTransaction plan) =>
-        !fact.IsCorrection
-        && !fact.IsTransferLeg
-        && fact.CurrencyId == plan.CurrencyId
-        && (plan.Direction == PlannedDirection.Expense ? fact.AppliedDelta < 0 : fact.AppliedDelta > 0);
+    /// <summary>
+    /// The operation executes the plan while its kind matches the plan direction and its currency is the plan currency
+    /// (ADR-0014 §4: the meaning of a fact is its <see cref="OperationFact.Kind"/>, never the sign of a delta). Transfers,
+    /// delta adjustments and stated-balance corrections never fulfil a plan.
+    /// </summary>
+    public static bool FulfilsPlan(OperationFact fact, PlannedTransaction plan) =>
+        fact.Kind == ExpectedKind(plan.Direction) && fact.CurrencyId == plan.CurrencyId;
+
+    public static OperationKind ExpectedKind(PlannedDirection direction) =>
+        direction == PlannedDirection.Expense ? OperationKind.Expense : OperationKind.Income;
 }

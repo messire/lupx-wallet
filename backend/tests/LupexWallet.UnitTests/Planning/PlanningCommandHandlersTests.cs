@@ -23,20 +23,26 @@ public sealed class PlanningCommandHandlersTests
     private readonly IWalletBalanceGateway _wallets = Substitute.For<IWalletBalanceGateway>();
     private readonly IOperationFactsLookup _facts = Substitute.For<IOperationFactsLookup>();
     private readonly IOperationRecorder _recorder = Substitute.For<IOperationRecorder>();
+    private readonly Dictionary<OperationId, OperationFact> _recordedFacts = [];
 
     public PlanningCommandHandlersTests()
     {
         _currencies.GetAsync(Currency, Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(Currency, "USD"));
-        _facts.GetByIdsAsync(Arg.Any<IReadOnlyCollection<OperationId>>(), Arg.Any<CancellationToken>()).Returns([]);
+        // Facts of the operations the recorder "created": an execution keeps no copy of the amount (issue #46, Р5).
+        _facts.GetByIdsAsync(Arg.Any<IReadOnlyCollection<OperationId>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<OperationId>>()
+                .Where(_recordedFacts.ContainsKey)
+                .Select(id => _recordedFacts[id])
+                .ToList());
     }
 
     private PlannedTransactionReferences References => new(_operationTypes, _currencies, _wallets);
 
-    private OperationTypeId OperationType(string behavior, bool isActive = true)
+    private OperationTypeId OperationType(OperationKind behavior, bool isActive = true)
     {
         var id = new OperationTypeId(Guid.NewGuid());
         _operationTypes.GetAsync(id, Arg.Any<CancellationToken>())
-            .Returns(new OperationTypeLookupResult(id, "Тип", new OperationBehaviorKindId(Guid.NewGuid()), behavior, isActive));
+            .Returns(new OperationTypeLookupResult(id, "Тип", behavior, isActive));
         return id;
     }
 
@@ -65,17 +71,25 @@ public sealed class PlanningCommandHandlersTests
     private ExecutePlannedOccurrenceCommandHandler ExecuteHandler() =>
         new(_repository, _unitOfWork, new PlannedOccurrenceReader(_facts), References, _recorder);
 
-    private void RecorderReturns(WalletId walletId, decimal amount, DateOnly date, OperationId operationId) =>
+    private void RecorderReturns(WalletId walletId, decimal amount, DateOnly date, OperationId operationId)
+    {
+        IReadOnlyList<PostingFact> postings = [new PostingFact(AccountId.OfMigratedWallet(walletId), walletId, Currency, -amount, PostingRole.Main)];
         _recorder.RecordAsync(
                 Arg.Is<OperationRecordRequest>(r => r.WalletId == walletId && r.Amount == amount && r.OperationDate == date),
                 Arg.Any<CancellationToken>())
-            .Returns(new RecordedOperation(operationId, walletId, Currency, amount, date, AccountId.OfMigratedWallet(walletId)));
+            .Returns(_ =>
+            {
+                _recordedFacts[operationId] = new OperationFact(
+                    operationId, OperationKind.Expense, null, amount, Currency, date, false, postings);
+                return new RecordedOperation(operationId, OperationKind.Expense, amount, Currency, date, postings);
+            });
+    }
 
     [Fact]
     public async Task Create_ResolvesDirectionFromOperationType()
     {
         var handler = new CreatePlannedTransactionCommandHandler(_repository, _unitOfWork, References);
-        var income = OperationType("Income");
+        var income = OperationType(OperationKind.Income);
 
         var dto = await handler.Handle(
             new CreatePlannedTransactionCommand(income.Value, 10m, Currency.Value, null, "Зарплата", Today, null), CancellationToken.None);
@@ -86,9 +100,9 @@ public sealed class PlanningCommandHandlersTests
     }
 
     [Theory]
-    [InlineData("Transfer")]
-    [InlineData("Adjustment")]
-    public async Task Create_NonIncomeExpenseType_Throws(string behavior)
+    [InlineData(OperationKind.Transfer)]
+    [InlineData(OperationKind.DeltaAdjustment)]
+    public async Task Create_NonIncomeExpenseType_Throws(OperationKind behavior)
     {
         var handler = new CreatePlannedTransactionCommandHandler(_repository, _unitOfWork, References);
         var type = OperationType(behavior);
@@ -104,18 +118,18 @@ public sealed class PlanningCommandHandlersTests
         var handler = new CreatePlannedTransactionCommandHandler(_repository, _unitOfWork, References);
 
         await FluentActions.Awaiting(() => handler.Handle(
-                new CreatePlannedTransactionCommand(OperationType("Expense", isActive: false).Value, 10m, Currency.Value, null, null, Today, null),
+                new CreatePlannedTransactionCommand(OperationType(OperationKind.Expense, isActive: false).Value, 10m, Currency.Value, null, null, Today, null),
                 CancellationToken.None))
             .Should().ThrowAsync<PlannedOperationTypeInactiveException>();
 
         await FluentActions.Awaiting(() => handler.Handle(
-                new CreatePlannedTransactionCommand(OperationType("Expense").Value, 10m, Guid.NewGuid(), null, null, Today, null),
+                new CreatePlannedTransactionCommand(OperationType(OperationKind.Expense).Value, 10m, Guid.NewGuid(), null, null, Today, null),
                 CancellationToken.None))
             .Should().ThrowAsync<PlannedCurrencyNotFoundException>();
 
         _wallets.GetAccountsAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>()).Returns([]);
         await FluentActions.Awaiting(() => handler.Handle(
-                new CreatePlannedTransactionCommand(OperationType("Expense").Value, 10m, Currency.Value, Guid.NewGuid(), null, Today, null),
+                new CreatePlannedTransactionCommand(OperationType(OperationKind.Expense).Value, 10m, Currency.Value, Guid.NewGuid(), null, Today, null),
                 CancellationToken.None))
             .Should().ThrowAsync<PlannedWalletNotFoundException>();
 
@@ -130,7 +144,7 @@ public sealed class PlanningCommandHandlersTests
         var otherCurrencyWallet = Wallet(new CurrencyId(Guid.NewGuid()));
 
         var dto = await handler.Handle(
-            new CreatePlannedTransactionCommand(OperationType("Expense").Value, 10m, Currency.Value, otherCurrencyWallet.Value, null, Today, null),
+            new CreatePlannedTransactionCommand(OperationType(OperationKind.Expense).Value, 10m, Currency.Value, otherCurrencyWallet.Value, null, Today, null),
             CancellationToken.None);
 
         dto.WalletId.Should().Be(otherCurrencyWallet.Value);
@@ -141,7 +155,7 @@ public sealed class PlanningCommandHandlersTests
     public async Task Execute_Defaults_PlanWallet_RemainingAmount_EffectiveDate()
     {
         var walletId = Wallet(Currency);
-        var plan = StoredPlan(OperationType("Expense"), Today.AddMonths(-1), walletId, amount: 100m);
+        var plan = StoredPlan(OperationType(OperationKind.Expense), Today.AddMonths(-1), walletId, amount: 100m);
         var operationId = OperationId.New();
         RecorderReturns(walletId, 100m, Today.AddMonths(-1), operationId);
 
@@ -160,7 +174,7 @@ public sealed class PlanningCommandHandlersTests
     {
         // Review v0.4.0, R7: Wallets commands lock the wallet, then their Planning subscribers update plan rows.
         var walletId = Wallet(Currency);
-        var plan = StoredPlan(OperationType("Expense"), Today.AddMonths(-1), walletId, amount: 100m);
+        var plan = StoredPlan(OperationType(OperationKind.Expense), Today.AddMonths(-1), walletId, amount: 100m);
         RecorderReturns(walletId, 100m, Today.AddMonths(-1), OperationId.New());
 
         await ExecuteHandler().Handle(
@@ -178,7 +192,7 @@ public sealed class PlanningCommandHandlersTests
     {
         var planWallet = Wallet(Currency);
         var requested = Wallet(Currency);
-        var plan = StoredPlan(OperationType("Expense"), Today.AddMonths(-1), planWallet, amount: 100m);
+        var plan = StoredPlan(OperationType(OperationKind.Expense), Today.AddMonths(-1), planWallet, amount: 100m);
         RecorderReturns(requested, 100m, Today.AddMonths(-1), OperationId.New());
 
         await ExecuteHandler().Handle(
@@ -196,7 +210,7 @@ public sealed class PlanningCommandHandlersTests
     public async Task Execute_DefaultWalletChangedWhileWaitingForTheLock_IsConflict()
     {
         var walletId = Wallet(Currency);
-        var plan = StoredPlan(OperationType("Expense"), Today.AddMonths(-1), walletId, amount: 100m);
+        var plan = StoredPlan(OperationType(OperationKind.Expense), Today.AddMonths(-1), walletId, amount: 100m);
         var readBeforeTheLock = Wallet(Currency);
         _repository.FindWalletIdAsync(plan.Id, Arg.Any<CancellationToken>()).Returns((true, readBeforeTheLock));
 
@@ -211,7 +225,7 @@ public sealed class PlanningCommandHandlersTests
     {
         var walletId = Wallet(Currency);
         var date = Today.AddMonths(-2);
-        var plan = StoredPlan(OperationType("Expense"), date, walletId, amount: 100m);
+        var plan = StoredPlan(OperationType(OperationKind.Expense), date, walletId, amount: 100m);
         RecorderReturns(walletId, 30m, Today, OperationId.New());
         RecorderReturns(walletId, 70m, date, OperationId.New());
 
@@ -228,7 +242,7 @@ public sealed class PlanningCommandHandlersTests
     [Fact]
     public async Task Execute_WithoutAnyWallet_Throws()
     {
-        var plan = StoredPlan(OperationType("Expense"), Today);
+        var plan = StoredPlan(OperationType(OperationKind.Expense), Today);
 
         await FluentActions.Awaiting(() => ExecuteHandler().Handle(
                 new ExecutePlannedOccurrenceCommand(plan.Id.Value, Today, null, null, null), CancellationToken.None))
@@ -239,7 +253,7 @@ public sealed class PlanningCommandHandlersTests
     public async Task Execute_WalletWithoutAnAccountOfThePlanCurrency_RecordsInThePlanCurrency_WithParts()
     {
         // ADR-0012 К9/К1: Operations creates the account of the plan currency and spills over the other accounts.
-        var plan = StoredPlan(OperationType("Expense"), Today);
+        var plan = StoredPlan(OperationType(OperationKind.Expense), Today);
         var otherWallet = Wallet(new CurrencyId(Guid.NewGuid()));
         var operationId = OperationId.New();
         RecorderReturns(otherWallet, 100m, Today, operationId);
@@ -258,7 +272,7 @@ public sealed class PlanningCommandHandlersTests
     {
         var walletId = Wallet(Currency, accountingStartDate: Today.AddDays(-10));
         var start = Today.AddMonths(-1);
-        var plan = StoredPlan(OperationType("Expense"), start, walletId);
+        var plan = StoredPlan(OperationType(OperationKind.Expense), start, walletId);
 
         await FluentActions.Awaiting(() => ExecuteHandler().Handle(
                 new ExecutePlannedOccurrenceCommand(plan.Id.Value, start.AddMonths(2), null, null, null), CancellationToken.None))
@@ -274,7 +288,7 @@ public sealed class PlanningCommandHandlersTests
     public async Task Execute_DeactivatedOperationType_Throws()
     {
         var walletId = Wallet(Currency);
-        var plan = StoredPlan(OperationType("Expense", isActive: false), Today, walletId);
+        var plan = StoredPlan(OperationType(OperationKind.Expense, isActive: false), Today, walletId);
 
         await FluentActions.Awaiting(() => ExecuteHandler().Handle(
                 new ExecutePlannedOccurrenceCommand(plan.Id.Value, Today, null, null, null), CancellationToken.None))
@@ -284,7 +298,7 @@ public sealed class PlanningCommandHandlersTests
     [Fact]
     public async Task Execute_UnknownPlanOrDate_IsNotFound()
     {
-        var plan = StoredPlan(OperationType("Expense"), Today);
+        var plan = StoredPlan(OperationType(OperationKind.Expense), Today);
 
         await FluentActions.Awaiting(() => ExecuteHandler().Handle(
                 new ExecutePlannedOccurrenceCommand(Guid.NewGuid(), Today, null, null, null), CancellationToken.None))
@@ -299,11 +313,11 @@ public sealed class PlanningCommandHandlersTests
     {
         var handler = new DeletePlannedTransactionCommandHandler(_repository, _unitOfWork);
 
-        var empty = StoredPlan(OperationType("Expense"), Today);
+        var empty = StoredPlan(OperationType(OperationKind.Expense), Today);
         (await handler.Handle(new DeletePlannedTransactionCommand(empty.Id.Value), CancellationToken.None)).FinishedPlan.Should().BeNull();
         _repository.Received(1).Remove(empty);
 
-        var executed = StoredPlan(OperationType("Expense"), Today);
+        var executed = StoredPlan(OperationType(OperationKind.Expense), Today);
         Execute(executed, Today, 10m);
         var result = await handler.Handle(new DeletePlannedTransactionCommand(executed.Id.Value), CancellationToken.None);
         result.FinishedPlan!.Status.Should().Be(PlannedTransactionStatus.Finished);

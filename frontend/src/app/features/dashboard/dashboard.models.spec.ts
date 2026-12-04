@@ -35,11 +35,11 @@ describe('dashboard models', () => {
   });
 
   describe('selectRecentOperations (D09)', () => {
-    it('takes the newest active operations from a newest-first list, skipping deleted ones and transfer legs', () => {
+    it('takes the newest active operations from a newest-first list, skipping deleted ones and transfers', () => {
       const operations = [
         operationFixture('o5', { operationDate: '2026-11-05' }),
         operationFixture('o4', { operationDate: '2026-11-04' }),
-        operationFixture('o3', { operationDate: '2026-11-03', transferId: 't-1' }),
+        operationFixture('o3', { operationDate: '2026-11-03', kind: 'Transfer', operationTypeId: null }),
         operationFixture('o2', { operationDate: '2026-11-02', isDeleted: true }),
         operationFixture('o1', { operationDate: '2026-11-01' }),
       ];

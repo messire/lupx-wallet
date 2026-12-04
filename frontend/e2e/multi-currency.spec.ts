@@ -9,7 +9,6 @@ import {
   clickWalletMenuTrigger,
   ensureCurrency,
   ensureOperationType,
-  ensureTransferOperationType,
   isoDateDaysAgo,
   selectOperationKind,
 } from './fixtures';
@@ -251,7 +250,6 @@ test('a transfer between currencies prefills the target amount by the rate and t
   const startDate = isoDateDaysAgo(10);
   const walletId = await createWallet(page, { name: walletName, initialBalance: '100', accountingStartDate: startDate });
   await addAccountViaApi(page, walletId, 'USD', '0', startDate);
-  await ensureTransferOperationType(page);
   await ensureRate(page, 'EUR', 'USD');
 
   await page.goto('/transfers');
@@ -294,7 +292,6 @@ test('a transfer to another wallet: «Конвертация» into its display 
   const startDate = isoDateDaysAgo(10);
   const sourceId = await createWallet(page, { name: sourceName, initialBalance: '100', accountingStartDate: startDate });
   const targetId = await createWallet(page, { name: targetName, initialBalance: '0', accountingStartDate: startDate, currencyCode: 'USD' });
-  await ensureTransferOperationType(page);
   await ensureRate(page, 'EUR', 'USD');
 
   async function openTransfer(): Promise<Locator> {

@@ -57,10 +57,9 @@ describe('DashboardComponent', () => {
       take('/reporting/debts-summary').flush(debtsFixture());
       take('/reporting/cash-flow-forecast').flush(answers.forecast ?? forecastFixture());
     }
-    take('/wallets').flush({ data: [{ id: 'w-1', name: 'Основной', currencyId: 'c-usd', isPrimary: true, currentBalance: { amount: '1234.56', currencyId: 'c-usd' } }], pagination: { nextCursor: null, hasMore: false } });
+    take('/wallets').flush({ data: [{ id: 'w-1', name: 'Основной', displayCurrencyId: 'c-usd', isPrimary: true, currentBalance: { amount: '1234.56', currencyId: 'c-usd' } }], pagination: { nextCursor: null, hasMore: false } });
     take('/currencies').flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }], pagination: { nextCursor: null, hasMore: false } });
-    take('/operation-types').flush({ data: [{ id: 'ot-rent', name: 'Аренда', behaviorKindId: 'bk-exp', isActive: true }], pagination: { nextCursor: null, hasMore: false } });
-    take('/operation-behavior-kinds').flush([{ id: 'bk-exp', code: 'Expense', name: 'Расход' }]);
+    take('/operation-types').flush({ data: [{ id: 'ot-rent', name: 'Аренда', behaviorKind: 'Expense', isActive: true }], pagination: { nextCursor: null, hasMore: false } });
     if (answers.budget) {
       take('/budgets').flush({
         data: [{ id: 'b-usd', month: '2026-11', currencyId: 'c-usd', limits: [], createdAt: '', updatedAt: '' }],

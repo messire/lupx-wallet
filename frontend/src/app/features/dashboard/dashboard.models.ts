@@ -95,8 +95,8 @@ export function buildComposition(funds: Pick<FreeFunds, 'actualAmount' | 'reserv
 
 /**
  * The newest `count` active fact operations from a list sorted newest first (GET /operations order).
- * Soft-deleted operations and transfer legs are skipped: a transfer would otherwise appear twice, and mixing
- * the separately paginated transfers list is not done on the client (06-frontend-and-api.md R1).
+ * Soft-deleted operations and transfers are skipped: the block lists incomes, expenses and adjustments, as before
+ * issue #46 (06-frontend-and-api.md R1).
  */
 export function selectRecentOperations(operations: Operation[], count: number): Operation[] {
   const result: Operation[] = [];
@@ -104,7 +104,7 @@ export function selectRecentOperations(operations: Operation[], count: number): 
     if (result.length >= count) {
       break;
     }
-    if (!operation.isDeleted && operation.transferId === null) {
+    if (!operation.isDeleted && operation.kind !== 'Transfer') {
       result.push(operation);
     }
   }

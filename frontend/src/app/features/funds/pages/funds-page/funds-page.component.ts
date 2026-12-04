@@ -274,14 +274,12 @@ export class FundsComponent implements OnInit {
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
       loans: this.debtsService.listLoans({ limit: 100 }),
       types: this.referenceDataService.listOperationTypes({ limit: 100 }),
-      kinds: this.referenceDataService.listOperationBehaviorKinds(),
     }).subscribe({
-      next: ({ currencies, wallets, loans, types, kinds }) => {
-        const expenseKindIds = new Set(kinds.filter((kind) => kind.code === 'Expense').map((kind) => kind.id));
+      next: ({ currencies, wallets, loans, types }) => {
         this.currencies.set(currencies.data);
         this.wallets.set(wallets.data);
         this.loans.set(loans.data);
-        this.expenseTypes.set(types.data.filter((type) => type.isActive && expenseKindIds.has(type.behaviorKindId)));
+        this.expenseTypes.set(types.data.filter((type) => type.isActive && type.behaviorKind === 'Expense'));
       },
       error: (error: unknown) =>
         this.lookupsError.set(extractErrorMessage(error, 'Не удалось загрузить кошельки, валюты, кредиты и типы расходов.')),

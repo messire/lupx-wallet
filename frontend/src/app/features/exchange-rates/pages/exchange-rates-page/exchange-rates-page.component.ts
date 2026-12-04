@@ -107,7 +107,7 @@ export class ExchangeRatesComponent implements OnInit {
 
   readonly primaryCurrencyCode = computed<string | null>(() => {
     const wallet = this.primaryWallet();
-    return wallet ? this.currencyCode(wallet.currencyId) : null;
+    return wallet ? this.currencyCode(wallet.displayCurrencyId) : null;
   });
 
   /** True once wallets have loaded and none of them is primary — should not

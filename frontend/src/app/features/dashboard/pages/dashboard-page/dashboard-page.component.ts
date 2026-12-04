@@ -156,7 +156,7 @@ export class DashboardComponent implements OnInit {
       .map((wallet) => ({
         id: wallet.id,
         name: wallet.name,
-        currencyCode: this.facade.currencyCode(wallet.currencyId),
+        currencyCode: this.facade.currencyCode(wallet.displayCurrencyId),
         balance: this.money(wallet.currentBalance),
         negative: isNegative(wallet.currentBalance.amount),
       })),
@@ -265,12 +265,12 @@ export class DashboardComponent implements OnInit {
   }
 
   private recentRow(operation: Operation): RecentRow {
-    const code = this.facade.walletCurrencyCode(operation.walletId);
+    const code = this.facade.currencyCode(operation.amount.currencyId);
     const amount = code ? `${formatAmount(operation.amount.amount, code)} ${code}` : formatAmount(operation.amount.amount);
-    const kind = this.facade.behaviorKindCode(operation.operationTypeId);
+    const kind = operation.kind;
     const negativeAmount = isNegative(operation.amount.amount);
     const meta = `${formatDayMonth(operation.operationDate)} · ${this.facade.walletName(operation.walletId)}`;
-    if (operation.isCorrection) {
+    if (kind === 'StatedBalanceCorrection') {
       return {
         id: operation.id,
         title: negativeAmount ? 'Неизвестные траты' : 'Неизвестные доходы',

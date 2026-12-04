@@ -8,6 +8,7 @@ import {
   ExpenseSplitProposal,
   ExpenseSplitRequest,
   Operation,
+  OperationKind,
   OperationPage,
   StatedBalanceRequest,
   StatedBalanceResult,
@@ -15,9 +16,12 @@ import {
 } from './operations-api.models';
 
 export interface OperationListFilters extends CursorPageOptions {
+  /** Transactions with a posting on any account of the wallet (a transfer matches both its source and its target). */
   walletId?: string;
-  /** Operations on the account or with a spill part from it (ADR-0012 §2). */
+  /** Transactions with any posting on the account (ADR-0014 §1). */
   accountId?: string;
+  /** Only transactions of this kind. */
+  kind?: OperationKind;
   operationTypeId?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -34,6 +38,9 @@ export class OperationsApiService {
     }
     if (filters.accountId) {
       params = params.set('accountId', filters.accountId);
+    }
+    if (filters.kind) {
+      params = params.set('kind', filters.kind);
     }
     if (filters.operationTypeId) {
       params = params.set('operationTypeId', filters.operationTypeId);
@@ -65,7 +72,7 @@ export class OperationsApiService {
     return this.http.post<ExpenseSplitProposal>(`${environment.apiBaseUrl}/operations/expense-split`, request);
   }
 
-  /** Soft delete (ADR-0002 §3): any date; the record stays in the list as `isDeleted`. */
+  /** Soft delete (ADR-0002 §3) of a transaction of any kind except a correction amount (409); a transfer is deleted whole. */
   delete(operationId: string): Observable<void> {
     return this.http.delete<void>(`${environment.apiBaseUrl}/operations/${operationId}`);
   }
@@ -73,19 +80,17 @@ export class OperationsApiService {
   /**
    * States the balance of an account at the end of `date` (ADR-0003 §6, ADR-0012 §1). A repeated call for the same
    * date replaces the previous value: 201 means the balance was stated for the first time, 200 that it was replaced.
-   * Without `accountId` the compatibility path of a wallet with one account is used (400 `account-required` otherwise).
+   * The account is required: the path without an account was removed (ADR-0014 §7).
    */
-  setStatedBalance(walletId: string, date: string, amount: string, accountId?: string | null): Observable<StatedBalanceResult> {
+  setStatedBalance(walletId: string, accountId: string, date: string, amount: string): Observable<StatedBalanceResult> {
     const body: StatedBalanceRequest = { amount };
-    const path = accountId
-      ? `${environment.apiBaseUrl}/wallets/${walletId}/accounts/${accountId}/stated-balances/${date}`
-      : `${environment.apiBaseUrl}/wallets/${walletId}/stated-balances/${date}`;
+    const path = `${environment.apiBaseUrl}/wallets/${walletId}/accounts/${accountId}/stated-balances/${date}`;
     return this.http
       .put<Operation>(path, body, { observe: 'response' })
       .pipe(map((response) => ({ correction: response.body as Operation, created: response.status === 201 })));
   }
 
-  /** Restores a soft-deleted operation (409 if it is not deleted or is part of a transfer). */
+  /** Restores a soft-deleted transaction of any kind, a transfer whole (409 if it is not deleted or is a correction amount). */
   restore(operationId: string): Observable<Operation> {
     return this.http.post<Operation>(`${environment.apiBaseUrl}/operations/${operationId}/restore`, {});
   }

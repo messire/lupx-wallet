@@ -159,13 +159,11 @@ export class BudgetsComponent implements OnInit {
     forkJoin({
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
       types: this.referenceDataService.listOperationTypes({ includeInactive: true, limit: 100 }),
-      kinds: this.referenceDataService.listOperationBehaviorKinds(),
       categories: this.budgetingService.listCategories({ includeInactive: true, limit: 100 }),
     }).subscribe({
-      next: ({ currencies, types, kinds, categories }) => {
-        const expenseKindIds = new Set(kinds.filter((kind) => kind.code === 'Expense').map((kind) => kind.id));
+      next: ({ currencies, types, categories }) => {
         this.currencies.set(currencies.data);
-        this.expenseTypes.set(types.data.filter((type) => expenseKindIds.has(type.behaviorKindId)));
+        this.expenseTypes.set(types.data.filter((type) => type.behaviorKind === 'Expense'));
         this.categories.set(categories.data);
       },
       error: (error: unknown) => this.lookupsError.set(extractErrorMessage(error, 'Не удалось загрузить категории и справочники.')),

@@ -17,7 +17,7 @@ describe('PaymentFormComponent', () => {
     component = fixture.componentInstance;
     fixture.componentRef.setInput('wallets', wallets);
     fixture.componentRef.setInput('currencyId', 'c-rub');
-    fixture.componentRef.setInput('operationTypes', [{ id: 'ot-1', name: 'Долги', behaviorKindId: 'bk', isActive: true }]);
+    fixture.componentRef.setInput('operationTypes', [{ id: 'ot-1', name: 'Долги', behaviorKind: 'Expense', isActive: true }]);
     fixture.componentRef.setInput('remainingAmount', '90000.00');
     fixture.componentRef.setInput('currencyCode', 'RUB');
     fixture.componentRef.setInput('defaultAmount', defaultAmount);

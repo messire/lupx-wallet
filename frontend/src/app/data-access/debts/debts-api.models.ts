@@ -17,11 +17,11 @@ export type CreditorPage = CursorPage<Creditor>;
 export type ObligationStatus = 'Active' | 'Repaid' | 'Cancelled';
 
 /**
- * A link between a loan and a real expense operation (ADR-0010, В4). Amount, date and wallet are read from
+ * A link between a loan and a real expense operation (ADR-0010, В4); only a transaction of kind Expense counts (ADR-0014 §4). Amount, date and wallet are read from
  * the operation as it is now; a soft-deleted operation stops being counted (`isCounted = false`).
  */
 export interface Payment {
-  id: string;
+  /** The key of the payment: a payment has no id of its own (issue #46). */
   operationId: string;
   walletId: string;
   amount: Money;

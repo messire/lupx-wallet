@@ -173,14 +173,14 @@
             <p class="muted">Операций за этот период нет.</p>
           } @else {
             <ul class="tx-list">
-              @for (operation of visibleOperations(); track operation.id) {
-                <li class="tx" [class.tx--deleted]="operation.isDeleted">
+              @for (row of visibleOperations(); track row.key) {
+                <li class="tx" [class.tx--deleted]="row.operation.isDeleted">
                   <div class="tx__text">
-                    <span class="tx__title">{{ operationTitle(operation) }}</span>
-                    <span class="tx__meta">{{ operationMeta(operation) }}</span>
+                    <span class="tx__title">{{ operationTitle(row) }}</span>
+                    <span class="tx__meta">{{ operationMeta(row) }}</span>
                   </div>
-                  <span class="tx__amount" [class.amount--positive]="operationTone(operation) === 'positive'" [class.amount--negative]="operationTone(operation) === 'negative'">
-                    {{ operationAmount(operation) }}
+                  <span class="tx__amount" [class.amount--positive]="operationTone(row) === 'positive'" [class.amount--negative]="operationTone(row) === 'negative'">
+                    {{ operationAmount(row) }}
                   </span>
                 </li>
               }

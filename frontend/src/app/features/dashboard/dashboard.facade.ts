@@ -6,7 +6,7 @@ import { FundPage } from '../../data-access/funds/funds-api.models';
 import { FundsApiService } from '../../data-access/funds/funds-api.service';
 import { Operation } from '../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../data-access/operations/operations-api.service';
-import { Currency, OperationBehaviorKind, OperationType } from '../../data-access/reference-data/reference-data-api.models';
+import { Currency, OperationType } from '../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../data-access/reference-data/reference-data-api.service';
 import {
   CashFlowForecast,
@@ -69,7 +69,6 @@ export class DashboardFacade {
   readonly walletsLoaded = signal(false);
   readonly currencies = signal<Currency[]>([]);
   readonly operationTypes = signal<OperationType[]>([]);
-  readonly behaviorKinds = signal<OperationBehaviorKind[]>([]);
 
   /** Explicit budget choice of the user (D07 currency switch); null — the primary currency's budget. */
   private readonly preferredBudgetId = signal<string | null>(null);
@@ -170,18 +169,8 @@ export class DashboardFacade {
     return this.wallets().find((wallet) => wallet.id === walletId)?.name ?? 'Кошелёк';
   }
 
-  walletCurrencyCode(walletId: string): string {
-    return this.currencyCode(this.wallets().find((wallet) => wallet.id === walletId)?.currencyId);
-  }
-
   operationTypeName(operationTypeId: string | null | undefined): string | null {
     return this.operationTypes().find((type) => type.id === operationTypeId)?.name ?? null;
-  }
-
-  /** Behavior kind code ("Income", "Expense", "Adjustment", "Transfer") of an operation type, or ''. */
-  behaviorKindCode(operationTypeId: string | null | undefined): string {
-    const kindId = this.operationTypes().find((type) => type.id === operationTypeId)?.behaviorKindId;
-    return this.behaviorKinds().find((kind) => kind.id === kindId)?.code ?? '';
   }
 
   /** Amount with its currency code (server-provided code first, then the currencies lookup). */
@@ -202,10 +191,6 @@ export class DashboardFacade {
       .listOperationTypes({ includeInactive: true, limit: PAGE_LIMIT })
       .pipe(catchError(() => EMPTY))
       .subscribe((page) => this.operationTypes.set(page.data));
-    this.referenceData
-      .listOperationBehaviorKinds()
-      .pipe(catchError(() => EMPTY))
-      .subscribe((kinds) => this.behaviorKinds.set(kinds));
   }
 
   /**
@@ -221,7 +206,7 @@ export class DashboardFacade {
         }
         return this.walletsLookup$.pipe(
           switchMap((walletsPage) => {
-            const primaryCurrencyId = walletsPage?.data.find((wallet) => wallet.isPrimary)?.currencyId;
+            const primaryCurrencyId = walletsPage?.data.find((wallet) => wallet.isPrimary)?.displayCurrencyId;
             const selected =
               budgets.find((budget) => budget.id === this.preferredBudgetId()) ??
               budgets.find((budget) => budget.currencyId === primaryCurrencyId) ??

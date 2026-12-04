@@ -345,7 +345,7 @@ public sealed class OperationTests
         Update(operation, Money(50m));
 
         var updated = operation.DomainEvents.OfType<OperationUpdated>().Single();
-        updated.PreviousWalletId.Should().Be(updated.WalletId);
+        updated.PreviousWalletIds.Should().Equal(updated.WalletIds);
     }
 
     [Fact]

@@ -276,7 +276,7 @@ DELETE FROM balance_history.balance_snapshots;";
     }
 
     [Fact]
-    public async Task CatchUp_CarriesTheSameBackfillAsTheMigration()
+    public void CatchUp_CarriesTheSameBackfillAsTheMigration()
     {
         Normalize(Script("issue46-catchup.sql")).Should().Contain(Normalize(OperationsUnifiedTransactionsBackfill.Sql.Trim()));
 

@@ -136,10 +136,6 @@ public sealed class OperationBehaviorAsCodeMigrationTests(ApiTestFixture fixture
             (await lookup.GetAsync(new OperationTypeId(Fix), CancellationToken.None))!.Behavior.Should().Be(OperationKind.DeltaAdjustment);
             (await lookup.GetAsync(new OperationTypeId(SystemTransferTypeId), CancellationToken.None))
                 .Should().Be(new OperationTypeLookupResult(new OperationTypeId(SystemTransferTypeId), "Перевод", OperationKind.Transfer, false));
-#pragma warning disable CS0618 // obsolete S0 member: kept until S6, finds no transfer type any more
-            (await lookup.FindActiveByBehaviorKindCodeAsync("Transfer", CancellationToken.None)).Should().BeNull();
-            (await lookup.FindActiveByBehaviorKindCodeAsync("Adjustment", CancellationToken.None))!.Id.Value.Should().Be(Fix);
-#pragma warning restore CS0618
 
             // The legacy name is free among active types again, so a user type can take it.
             var create = await Client.PostAsJsonAsync("/api/v1/operation-types", new { Name = "Перевод", BehaviorKind = "Expense" });

@@ -15,8 +15,8 @@ namespace LupexWallet.BalanceHistory.Infrastructure;
 ///
 /// Stage 2 (ADR-0013 §1, §8), ADR-0014 §6: snapshots are per account, so each event recalculates the accounts it
 /// names in AffectedAccountIds (every posting: account C and the spill, or both sides of a transfer — a transfer is one
-/// transaction and raises one event). An event without them (built by the obsolete constructor) recalculates every
-/// account of the primary wallet — correct, only more work.
+/// transaction and raises one event). A correction event without an account (CorrectionRecalculated with
+/// AccountId = null) recalculates every account of its wallet — correct, only more work.
 /// </summary>
 internal static class AccountCascade
 {

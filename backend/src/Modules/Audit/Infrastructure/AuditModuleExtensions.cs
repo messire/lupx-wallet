@@ -51,8 +51,7 @@ public static class AuditModuleExtensions
 
     private static void RegisterEventHandlers(IServiceCollection services)
     {
-        // Wallets (WalletCreated/Updated/Archived/Deleted, PrimaryWalletChanged, WalletBalanceChanged; WalletCurrencyChanged
-        // is no longer raised — ADR-0014 §7).
+        // Wallets (WalletCreated/Updated/Archived/Deleted, PrimaryWalletChanged, WalletBalanceChanged).
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletCreated>>, WalletCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletUpdated>>, WalletUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletArchived>>, WalletArchivedAuditHandler>();

@@ -50,7 +50,7 @@ public sealed class OperationCorrectionTests
         correction.OperationDate.Should().Be(Date);
         var raised = correction.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<OperationCreated>().Subject;
         raised.OperationId.Should().Be(correction.Id);
-        raised.WalletId.Should().Be(walletId);
+        raised.WalletIds.Should().Equal(walletId);
         raised.OperationDate.Should().Be(Date);
     }
 
@@ -78,8 +78,8 @@ public sealed class OperationCorrectionTests
         var raised = correction.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<OperationUpdated>().Subject;
         raised.OperationDate.Should().Be(Date);
         raised.PreviousOperationDate.Should().Be(Date);
-        raised.WalletId.Should().Be(correction.WalletId);
-        raised.PreviousWalletId.Should().Be(correction.WalletId);
+        raised.WalletIds.Should().Equal(correction.WalletId);
+        raised.PreviousWalletIds.Should().Equal(correction.WalletId);
     }
 
     [Fact]

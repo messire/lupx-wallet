@@ -23,7 +23,7 @@ public sealed class OperationRecorderTests
         new DateOnly(2026, 11, 30), AdjustmentMode: null, StatedBalanceAmount: null, postings, DateTimeOffset.UtcNow,
         DateTimeOffset.UtcNow, IsDeleted: false, DeletedAt: null);
 
-    private static PostingDto Main(Guid walletId, Guid accountId, Guid currencyId, decimal amount) =>
+    private static PostingDto MainPosting(Guid walletId, Guid accountId, Guid currencyId, decimal amount) =>
         new(Guid.NewGuid(), PostingRole.Main, walletId, accountId, currencyId, amount, null, null, false);
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class OperationRecorderTests
         var accountC = Guid.NewGuid();
         var spill = new PostingDto(
             Guid.NewGuid(), PostingRole.Spill, walletId.Value, spillAccount.Value, spillCurrency, -37.5m, 30m, 1.25m, IsManualRate: true);
-        var dto = Dto([Main(walletId.Value, accountC, currencyId.Value, -10m), spill]);
+        var dto = Dto([MainPosting(walletId.Value, accountC, currencyId.Value, -10m), spill]);
         CreateOperationCommand? sent = null;
         _sender.Send(Arg.Do<CreateOperationCommand>(c => sent = c), Arg.Any<CancellationToken>()).Returns(dto);
 
@@ -71,7 +71,7 @@ public sealed class OperationRecorderTests
     {
         CreateOperationCommand? sent = null;
         _sender.Send(Arg.Do<CreateOperationCommand>(c => sent = c), Arg.Any<CancellationToken>())
-            .Returns(Dto([Main(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), -40m)]));
+            .Returns(Dto([MainPosting(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), -40m)]));
 
         var recorded = await new OperationRecorder(_sender).RecordAsync(
             new OperationRecordRequest(WalletId.New(), OperationTypeId.New(), new CurrencyId(Guid.NewGuid()), 40m, new DateOnly(2026, 11, 30), Parts: null),

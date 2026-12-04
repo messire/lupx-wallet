@@ -41,7 +41,7 @@ public sealed class CreateOperationCommandHandlerTests
         new(OperationTypeId.New(), "Тип", behaviorCode == "Adjustment" ? OperationKind.DeltaAdjustment : Enum.Parse<OperationKind>(behaviorCode),
             isActive: true);
 
-    private static PostingDto Main(OperationDto dto) => dto.Postings.Single(p => p.Role == PostingRole.Main);
+    private static PostingDto MainPosting(OperationDto dto) => dto.Postings.Single(p => p.Role == PostingRole.Main);
 
     private static IReadOnlyList<PostingDto> Spills(OperationDto dto) => dto.Postings.Where(p => p.Role == PostingRole.Spill).ToList();
 
@@ -221,7 +221,7 @@ public sealed class CreateOperationCommandHandlerTests
         part.AccountId.Should().Be(eurAccount.Id.Value);
         part.Amount.Should().Be(-20m);
         part.CoveredAmount.Should().Be(40m);
-        Main(dto).Amount.Should().Be(0m, "the new account had nothing; the whole amount came from EUR");
+        MainPosting(dto).Amount.Should().Be(0m, "the new account had nothing; the whole amount came from EUR");
         await _gateway.Received(1).ApplyAccountDeltaAsync(eurAccount.Id, new Money(-20m, Eur), Arg.Any<CancellationToken>());
         await _gateway.DidNotReceive().ApplyAccountDeltaAsync(usdAccount.Id, Arg.Any<Money>(), Arg.Any<CancellationToken>());
     }
@@ -291,7 +291,7 @@ public sealed class CreateOperationCommandHandlerTests
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
         dto.AccountId.Should().Be(eurAccount.Id.Value);
-        Main(dto).Amount.Should().Be(-100m, "the EUR account gives all it has");
+        MainPosting(dto).Amount.Should().Be(-100m, "the EUR account gives all it has");
         var part = Spills(dto).Should().ContainSingle().Subject;
         part.AccountId.Should().Be(usdAccount.Id.Value);
         part.CurrencyId.Should().Be(Usd.Value);
@@ -319,7 +319,7 @@ public sealed class CreateOperationCommandHandlerTests
 
         var part = Spills(dto).Should().ContainSingle().Subject;
         part.Amount.Should().Be(-20m, "only the free 20 USD (100 − 80 reserved) are spent");
-        Main(dto).Amount.Should().Be(-130m, "the rest takes the EUR account into the negative");
+        MainPosting(dto).Amount.Should().Be(-130m, "the rest takes the EUR account into the negative");
     }
 
     [Fact]
@@ -349,7 +349,7 @@ public sealed class CreateOperationCommandHandlerTests
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
         Spills(dto).Should().BeEmpty();
-        Main(dto).Amount.Should().Be(-150m);
+        MainPosting(dto).Amount.Should().Be(-150m);
     }
 
     [Fact]
@@ -372,7 +372,7 @@ public sealed class CreateOperationCommandHandlerTests
         part.CoveredAmount.Should().Be(50m);
         part.Rate.Should().Be(1.2m);
         part.IsManualRate.Should().BeTrue("1.2 differs from the current 1.1");
-        Main(dto).Amount.Should().Be(-100m);
+        MainPosting(dto).Amount.Should().Be(-100m);
         await _gateway.Received(1).ApplyAccountDeltaAsync(usdAccount.Id, new Money(-60m, Usd), Arg.Any<CancellationToken>());
     }
 
@@ -390,7 +390,7 @@ public sealed class CreateOperationCommandHandlerTests
 
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
-        Main(dto).Amount.Should().Be(0m);
+        MainPosting(dto).Amount.Should().Be(0m);
         Spills(dto).Single().IsManualRate.Should().BeTrue("no current rate for the pair");
     }
 
@@ -406,7 +406,7 @@ public sealed class CreateOperationCommandHandlerTests
         var dto = await CreateHandler().Handle(command, CancellationToken.None);
 
         Spills(dto).Should().BeEmpty();
-        Main(dto).Amount.Should().Be(-50m);
+        MainPosting(dto).Amount.Should().Be(-50m);
     }
 
     public static TheoryData<string> InvalidPartCases => new() { "own", "foreign", "archived", "duplicate", "zero", "over" };

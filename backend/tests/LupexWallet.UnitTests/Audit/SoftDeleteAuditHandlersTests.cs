@@ -41,7 +41,7 @@ public sealed class SoftDeleteAuditHandlersTests
         var handler = new OperationRestoredAuditHandler(CreateRecorder());
 
         await handler.Handle(
-            new DomainEventNotification<OperationRestored>(new OperationRestored(operationId, WalletId.New(), new DateOnly(2026, 1, 1))),
+            new DomainEventNotification<OperationRestored>(new OperationRestored(operationId, OperationKind.Income, new DateOnly(2026, 1, 1), [AccountId.New()], [WalletId.New()])),
             CancellationToken.None);
 
         var entry = _recorded.Should().ContainSingle().Subject;
@@ -59,7 +59,7 @@ public sealed class SoftDeleteAuditHandlersTests
         var handler = new OperationDeletedAuditHandler(CreateRecorder());
 
         await handler.Handle(
-            new DomainEventNotification<OperationDeleted>(new OperationDeleted(operationId, WalletId.New(), new DateOnly(2026, 1, 1))),
+            new DomainEventNotification<OperationDeleted>(new OperationDeleted(operationId, OperationKind.Income, new DateOnly(2026, 1, 1), [AccountId.New()], [WalletId.New()])),
             CancellationToken.None);
 
         var entry = _recorded.Should().ContainSingle().Subject;

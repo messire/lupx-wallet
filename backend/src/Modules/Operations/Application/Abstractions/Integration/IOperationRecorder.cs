@@ -39,7 +39,6 @@ public sealed record OperationPartInput(AccountId AccountId, decimal Amount, dec
 /// <summary>
 /// The recorded transaction (ADR-0014 §4). Target shape: <see cref="OperationId"/>, <see cref="Kind"/>,
 /// <see cref="Amount"/>, <see cref="CurrencyId"/>, <see cref="OperationDate"/>, <see cref="Postings"/>.
-/// The obsolete members are the pre-#46 shape derived from the postings; removed in S6.
 /// </summary>
 public sealed record RecordedOperation
 {
@@ -60,32 +59,6 @@ public sealed record RecordedOperation
         Postings = postings;
     }
 
-    /// <summary>
-    /// Pre-#46 shape. It carries no kind: it is assumed to be an Expense (loan payment, fund spending — the main
-    /// callers) with the uncovered rest of the amount on account C. The S1 implementation must use the target constructor.
-    /// </summary>
-    [Obsolete("Issue #46: use the constructor with OperationKind and PostingFact list. Removed in S6.")]
-    public RecordedOperation(
-        OperationId OperationId,
-        WalletId WalletId,
-        CurrencyId CurrencyId,
-        decimal Amount,
-        DateOnly OperationDate,
-        AccountId AccountId,
-        IReadOnlyList<OperationPartFact>? Parts = null)
-        : this(
-            OperationId,
-            OperationKind.Expense,
-            Amount,
-            CurrencyId,
-            OperationDate,
-            LegacyFacts.ToPostings(
-                WalletId, AccountId, CurrencyId,
-                -(Amount - (Parts ?? []).Sum(p => p.CoveredAmount)),
-                isTransferLeg: false, Parts))
-    {
-    }
-
     public OperationId OperationId { get; init; }
     public OperationKind Kind { get; init; }
     public decimal Amount { get; init; }
@@ -94,14 +67,5 @@ public sealed record RecordedOperation
     public IReadOnlyList<PostingFact> Postings { get; init; }
 
     /// <summary>The Main posting (account C of the transaction).</summary>
-    public PostingFact PrimaryPosting => LegacyFacts.Primary(Postings);
-
-    [Obsolete("Issue #46: use PrimaryPosting.WalletId. Removed in S6.")]
-    public WalletId WalletId => PrimaryPosting.WalletId;
-
-    [Obsolete("Issue #46: use PrimaryPosting.AccountId. Removed in S6.")]
-    public AccountId AccountId => PrimaryPosting.AccountId;
-
-    [Obsolete("Issue #46: use Postings with Role == Spill. Removed in S6.")]
-    public IReadOnlyList<OperationPartFact> Parts => LegacyFacts.ToParts(Postings);
+    public PostingFact PrimaryPosting => PostingFacts.Primary(Postings);
 }

@@ -3,9 +3,6 @@ using LupexWallet.SharedKernel;
 namespace LupexWallet.Operations.Domain;
 
 // Events of the Operation aggregate — a financial transaction with postings (ADR-0014 §6; ddd-model.md, §6).
-// Issue #46 S0 declares the target constructors (OperationKind, WalletIds, non-null account lists) next to the
-// pre-#46 ones so that subscribers (BalanceHistory, Funds, Audit) can switch in parallel; the [Obsolete] members are
-// removed in the S6 cleanup.
 //
 // The balance effect is a synchronous part of every command, not a subscription to these events (ADR-0001).
 // BalanceHistory reacts to OperationCreated/Updated/Deleted/Restored and CorrectionRecalculated with a cascade
@@ -20,7 +17,6 @@ namespace LupexWallet.Operations.Domain;
 /// changes (<see cref="AffectedAccountIds"/>: all postings) and the wallets of those accounts
 /// (<see cref="WalletIds"/>: distinct, the wallet of the primary posting — Main or TransferSource — first).
 /// A transfer raises these events once for the whole transaction (no TransferCreated, no leg events).
-/// The obsolete constructor and members are the pre-#46 shape; removed in S6.
 /// </summary>
 public sealed record OperationCreated : DomainEvent
 {
@@ -35,29 +31,15 @@ public sealed record OperationCreated : DomainEvent
         WalletIds = walletIds;
     }
 
-    /// <summary>Pre-#46 shape; <see cref="Kind"/> is not known to it and is reported as Income. S1 switches every producer.</summary>
-    [Obsolete("Issue #46: use the constructor with OperationKind and WalletIds. Removed in S6.")]
-    public OperationCreated(
-        OperationId OperationId, WalletId WalletId, DateOnly OperationDate,
-        IReadOnlyList<AccountId>? AffectedAccountIds = null)
-    {
-        this.OperationId = OperationId;
-        this.OperationDate = OperationDate;
-        this.AffectedAccountIds = AffectedAccountIds;
-        WalletIds = [WalletId];
-    }
-
     public OperationId OperationId { get; init; }
     public OperationKind Kind { get; init; }
     public DateOnly OperationDate { get; init; }
 
-    /// <summary>All accounts of the postings. Null only for an event built by the obsolete constructor without accounts.</summary>
-    public IReadOnlyList<AccountId>? AffectedAccountIds { get; init; }
+    /// <summary>All accounts of the postings.</summary>
+    public IReadOnlyList<AccountId> AffectedAccountIds { get; init; }
 
     public IReadOnlyList<WalletId> WalletIds { get; init; }
 
-    [Obsolete("Issue #46: use WalletIds (the primary wallet is WalletIds[0]). Removed in S6.")]
-    public WalletId WalletId => WalletIds[0];
 }
 
 /// <summary>
@@ -85,40 +67,21 @@ public sealed record OperationUpdated : DomainEvent
         PreviousWalletIds = previousWalletIds;
     }
 
-    /// <summary>Pre-#46 shape; <see cref="Kind"/> is not known to it and is reported as Income. S1 switches every producer.</summary>
-    [Obsolete("Issue #46: use the constructor with OperationKind and WalletIds. Removed in S6.")]
-    public OperationUpdated(
-        OperationId OperationId, WalletId WalletId, DateOnly OperationDate, DateOnly PreviousOperationDate, WalletId PreviousWalletId,
-        IReadOnlyList<AccountId>? AffectedAccountIds = null, IReadOnlyList<AccountId>? PreviousAffectedAccountIds = null)
-    {
-        this.OperationId = OperationId;
-        this.OperationDate = OperationDate;
-        this.PreviousOperationDate = PreviousOperationDate;
-        this.AffectedAccountIds = AffectedAccountIds;
-        this.PreviousAffectedAccountIds = PreviousAffectedAccountIds;
-        WalletIds = [WalletId];
-        PreviousWalletIds = [PreviousWalletId];
-    }
-
     public OperationId OperationId { get; init; }
     public OperationKind Kind { get; init; }
     public DateOnly OperationDate { get; init; }
     public DateOnly PreviousOperationDate { get; init; }
 
-    /// <summary>Null only for an event built by the obsolete constructor without accounts.</summary>
-    public IReadOnlyList<AccountId>? AffectedAccountIds { get; init; }
+    /// <summary>All accounts of the postings.</summary>
+    public IReadOnlyList<AccountId> AffectedAccountIds { get; init; }
 
-    /// <summary>Null only for an event built by the obsolete constructor without accounts.</summary>
-    public IReadOnlyList<AccountId>? PreviousAffectedAccountIds { get; init; }
+    /// <summary>All accounts of the postings.</summary>
+    public IReadOnlyList<AccountId> PreviousAffectedAccountIds { get; init; }
 
     public IReadOnlyList<WalletId> WalletIds { get; init; }
     public IReadOnlyList<WalletId> PreviousWalletIds { get; init; }
 
-    [Obsolete("Issue #46: use WalletIds. Removed in S6.")]
-    public WalletId WalletId => WalletIds[0];
 
-    [Obsolete("Issue #46: use PreviousWalletIds. Removed in S6.")]
-    public WalletId PreviousWalletId => PreviousWalletIds[0];
 }
 
 /// <summary>Soft deletion of a transaction of any kind except a correction (ADR-0002 §3). Shape as <see cref="OperationCreated"/>.</summary>
@@ -135,29 +98,15 @@ public sealed record OperationDeleted : DomainEvent
         WalletIds = walletIds;
     }
 
-    /// <summary>Pre-#46 shape; <see cref="Kind"/> is not known to it and is reported as Income. S1 switches every producer.</summary>
-    [Obsolete("Issue #46: use the constructor with OperationKind and WalletIds. Removed in S6.")]
-    public OperationDeleted(
-        OperationId OperationId, WalletId WalletId, DateOnly OperationDate,
-        IReadOnlyList<AccountId>? AffectedAccountIds = null)
-    {
-        this.OperationId = OperationId;
-        this.OperationDate = OperationDate;
-        this.AffectedAccountIds = AffectedAccountIds;
-        WalletIds = [WalletId];
-    }
-
     public OperationId OperationId { get; init; }
     public OperationKind Kind { get; init; }
     public DateOnly OperationDate { get; init; }
 
-    /// <summary>Null only for an event built by the obsolete constructor without accounts.</summary>
-    public IReadOnlyList<AccountId>? AffectedAccountIds { get; init; }
+    /// <summary>All accounts of the postings.</summary>
+    public IReadOnlyList<AccountId> AffectedAccountIds { get; init; }
 
     public IReadOnlyList<WalletId> WalletIds { get; init; }
 
-    [Obsolete("Issue #46: use WalletIds (the primary wallet is WalletIds[0]). Removed in S6.")]
-    public WalletId WalletId => WalletIds[0];
 }
 
 /// <summary>Revoked soft deletion (ADR-0002 §3). Shape as <see cref="OperationCreated"/>.</summary>
@@ -174,47 +123,19 @@ public sealed record OperationRestored : DomainEvent
         WalletIds = walletIds;
     }
 
-    /// <summary>Pre-#46 shape; <see cref="Kind"/> is not known to it and is reported as Income. S1 switches every producer.</summary>
-    [Obsolete("Issue #46: use the constructor with OperationKind and WalletIds. Removed in S6.")]
-    public OperationRestored(
-        OperationId OperationId, WalletId WalletId, DateOnly OperationDate,
-        IReadOnlyList<AccountId>? AffectedAccountIds = null)
-    {
-        this.OperationId = OperationId;
-        this.OperationDate = OperationDate;
-        this.AffectedAccountIds = AffectedAccountIds;
-        WalletIds = [WalletId];
-    }
-
     public OperationId OperationId { get; init; }
     public OperationKind Kind { get; init; }
     public DateOnly OperationDate { get; init; }
 
-    /// <summary>Null only for an event built by the obsolete constructor without accounts.</summary>
-    public IReadOnlyList<AccountId>? AffectedAccountIds { get; init; }
+    /// <summary>All accounts of the postings.</summary>
+    public IReadOnlyList<AccountId> AffectedAccountIds { get; init; }
 
     public IReadOnlyList<WalletId> WalletIds { get; init; }
 
-    [Obsolete("Issue #46: use WalletIds (the primary wallet is WalletIds[0]). Removed in S6.")]
-    public WalletId WalletId => WalletIds[0];
 }
 
 public sealed record CorrectionRecalculated(
     OperationId OperationId, WalletId WalletId, DateOnly OperationDate, AccountId? AccountId = null) : DomainEvent;
 public sealed record CorrectionRemoved(
     OperationId OperationId, WalletId WalletId, DateOnly OperationDate, AccountId? AccountId = null) : DomainEvent;
-/// <summary>Removed by ADR-0014 §7 together with PUT /wallets/{id}/currency (S1 stops raising it, S6 deletes the type).</summary>
-[Obsolete("ADR-0014 §7: the account currency is immutable. Removed in issue #46.")]
-public sealed record CorrectionCurrencyChanged(OperationId OperationId, WalletId WalletId) : DomainEvent;
 
-/// <summary>Removed by ADR-0014 §3: a transfer raises OperationCreated/Deleted/Restored with Kind = Transfer.</summary>
-[Obsolete("ADR-0014 §3: use Operation* events with Kind == Transfer. Removed in issue #46 (stream S1).")]
-public sealed record TransferCreated(
-    TransferId TransferId, WalletId SourceWalletId, WalletId TargetWalletId,
-    AccountId? SourceAccountId = null, AccountId? TargetAccountId = null) : DomainEvent;
-/// <summary>Removed by ADR-0014 §3: a transfer raises OperationCreated/Deleted/Restored with Kind = Transfer.</summary>
-[Obsolete("ADR-0014 §3: use Operation* events with Kind == Transfer. Removed in issue #46 (stream S1).")]
-public sealed record TransferDeleted(TransferId TransferId) : DomainEvent;
-/// <summary>Removed by ADR-0014 §3: a transfer raises OperationCreated/Deleted/Restored with Kind = Transfer.</summary>
-[Obsolete("ADR-0014 §3: use Operation* events with Kind == Transfer. Removed in issue #46 (stream S1).")]
-public sealed record TransferRestored(TransferId TransferId) : DomainEvent;

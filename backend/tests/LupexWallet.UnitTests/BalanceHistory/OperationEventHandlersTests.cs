@@ -14,8 +14,8 @@ namespace LupexWallet.UnitTests.BalanceHistory;
 
 /// <summary>
 /// Operations event subscribers (ADR-0003; ADR-0013 §1, §8): each account in AffectedAccountIds (account C and the
-/// accounts of the spill parts) is recalculated from the operation date; an event without them recalculates every
-/// account of the wallet. The recalculation start is observed through the snapshot range the real service reads.
+/// accounts of the spill parts, or both sides of a transfer — ADR-0014 §6) is recalculated from the operation date.
+/// The recalculation start is observed through the snapshot range the real service reads.
 /// </summary>
 public sealed class OperationEventHandlersTests
 {
@@ -64,7 +64,7 @@ public sealed class OperationEventHandlersTests
         var date = Today.AddDays(-3);
 
         await new OperationCreatedHandler(Recalculation()).Handle(
-            new DomainEventNotification<OperationCreated>(new OperationCreated(OperationId.New(), _walletId, date, [_eur.Id, _usd.Id])),
+            new DomainEventNotification<OperationCreated>(new OperationCreated(OperationId.New(), OperationKind.Expense, date, [_eur.Id, _usd.Id], [_walletId])),
             CancellationToken.None);
 
         await RecalculatedFrom(_eur, date);
@@ -73,16 +73,21 @@ public sealed class OperationEventHandlersTests
     }
 
     [Fact]
-    public async Task OperationCreated_WithoutAffectedAccounts_RecalculatesEveryAccountOfTheWallet()
+    public async Task OperationCreated_TransferBetweenWallets_RecalculatesBothSidesOnly()
     {
+        // ADR-0014 §3, §6: a transfer is one transaction and raises one event naming both postings.
+        var otherWallet = WalletId.New();
+        var otherAccount = Arrange(Account(otherWallet, Usd));
         var date = Today.AddDays(-2);
 
         await new OperationCreatedHandler(Recalculation()).Handle(
-            new DomainEventNotification<OperationCreated>(new OperationCreated(OperationId.New(), _walletId, date)),
+            new DomainEventNotification<OperationCreated>(new OperationCreated(
+                OperationId.New(), OperationKind.Transfer, date, [_eur.Id, otherAccount.Id], [_walletId, otherWallet])),
             CancellationToken.None);
 
         await RecalculatedFrom(_eur, date);
-        await RecalculatedFrom(_usd, date);
+        await RecalculatedFrom(otherAccount, date);
+        await NotRecalculated(_usd);
     }
 
     [Fact]
@@ -94,8 +99,8 @@ public sealed class OperationEventHandlersTests
 
         await new OperationUpdatedHandler(Recalculation()).Handle(
             new DomainEventNotification<OperationUpdated>(new OperationUpdated(
-                OperationId.New(), _walletId, date, previousDate, _walletId,
-                AffectedAccountIds: [_usd.Id], PreviousAffectedAccountIds: [_eur.Id, _usd.Id])),
+                OperationId.New(), OperationKind.Expense, date, previousDate,
+                [_usd.Id], [_eur.Id, _usd.Id], [_walletId], [_walletId])),
             CancellationToken.None);
 
         await RecalculatedFrom(_eur, previousDate);
@@ -103,7 +108,7 @@ public sealed class OperationEventHandlersTests
     }
 
     [Fact]
-    public async Task OperationUpdated_MovedToAnotherWalletWithoutAccountIds_RecalculatesBothWalletsFromTheirDates()
+    public async Task OperationUpdated_MovedToAnotherWallet_RecalculatesPreviousAndNewAccountsFromTheirDates()
     {
         var otherWallet = WalletId.New();
         var otherAccount = Arrange(Account(otherWallet, Eur));
@@ -112,12 +117,14 @@ public sealed class OperationEventHandlersTests
         var date = Today.AddDays(-1);
 
         await new OperationUpdatedHandler(Recalculation()).Handle(
-            new DomainEventNotification<OperationUpdated>(new OperationUpdated(OperationId.New(), otherWallet, date, previousDate, _walletId)),
+            new DomainEventNotification<OperationUpdated>(new OperationUpdated(
+                OperationId.New(), OperationKind.Income, date, previousDate,
+                [otherAccount.Id], [_eur.Id], [otherWallet], [_walletId])),
             CancellationToken.None);
 
         await RecalculatedFrom(_eur, previousDate);
-        await RecalculatedFrom(_usd, previousDate);
         await RecalculatedFrom(otherAccount, date);
+        await NotRecalculated(_usd);
     }
 
     [Fact]
@@ -126,10 +133,10 @@ public sealed class OperationEventHandlersTests
         var date = Today.AddDays(-1);
 
         await new OperationDeletedHandler(Recalculation()).Handle(
-            new DomainEventNotification<OperationDeleted>(new OperationDeleted(OperationId.New(), _walletId, date, [_usd.Id])),
+            new DomainEventNotification<OperationDeleted>(new OperationDeleted(OperationId.New(), OperationKind.Income, date, [_usd.Id], [_walletId])),
             CancellationToken.None);
         await new OperationRestoredHandler(Recalculation()).Handle(
-            new DomainEventNotification<OperationRestored>(new OperationRestored(OperationId.New(), _walletId, date, [_usd.Id])),
+            new DomainEventNotification<OperationRestored>(new OperationRestored(OperationId.New(), OperationKind.Income, date, [_usd.Id], [_walletId])),
             CancellationToken.None);
 
         await _repository.Received(2).GetRangeAsync(_usd.Id, date, Today, Arg.Any<CancellationToken>());

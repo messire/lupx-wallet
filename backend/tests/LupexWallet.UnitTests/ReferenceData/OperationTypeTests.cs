@@ -108,19 +108,4 @@ public sealed class OperationTypeTests
 
         kinds.Select(k => k.Code).Should().Equal(OperationKind.Income, OperationKind.Expense, OperationKind.DeltaAdjustment);
     }
-
-#pragma warning disable CS0618 // S0 transition members are covered until the S6 cleanup removes them
-    [Theory]
-    [InlineData("Income", OperationKind.Income)]
-    [InlineData("Expense", OperationKind.Expense)]
-    [InlineData("Adjustment", OperationKind.DeltaAdjustment)]
-    [InlineData("Transfer", OperationKind.Transfer)]
-    public void LookupResult_LegacyConstructor_MapsOldCodes(string code, OperationKind expected)
-    {
-        var result = new OperationTypeLookupResult(OperationTypeId.New(), "Тип", new OperationBehaviorKindId(Guid.NewGuid()), code, true);
-
-        result.Behavior.Should().Be(expected);
-        result.BehaviorKindCode.Should().Be(code);
-    }
-#pragma warning restore CS0618
 }

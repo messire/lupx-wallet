@@ -45,19 +45,6 @@ public sealed class PrimaryWalletChangedAuditHandler(AuditRecorder recorder) : I
 }
 
 /// <summary>
-/// Dead since issue #46 (ADR-0014 §7): Wallet.ChangeCurrency is removed, nothing raises WalletCurrencyChanged.
-/// Kept only because its registration lives in AuditModuleExtensions (stream S1 removes it); the class is deleted
-/// together with the event type in the S6 cleanup. Existing "CurrencyChanged" audit rows stay as they are (ADR-0006).
-/// </summary>
-[Obsolete("ADR-0014 §7: WalletCurrencyChanged is no longer raised. Removed in issue #46 (S6).")]
-public sealed class WalletCurrencyChangedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>
-{
-    public Task Handle(DomainEventNotification<WalletCurrencyChanged> notification, CancellationToken cancellationToken) =>
-        recorder.RecordFromChangeTrackerAsync(
-            notification.DomainEvent, "Wallet", notification.DomainEvent.WalletId.Value, "CurrencyChanged", cancellationToken);
-}
-
-/// <summary>
 /// Covered by "ALL domain events" of the Wallets module and ddd-model.md §5
 /// ("any mutating action ... must produce an AuditEntry") — the effect on a balance
 /// (Operations → IWalletBalanceGateway, ADR-0001) is itself a mutation of the wallet record,

@@ -56,7 +56,7 @@
   }
 
   <div class="form-actions">
-    <app-button type="submit" variant="primary" [loading]="isSubmitting()" loadingText="Сохранение…">Указать баланс</app-button>
+    <app-button type="submit" variant="primary" [loading]="isSubmitting()" [disabled]="noAccounts()" loadingText="Сохранение…">Указать баланс</app-button>
     <app-button type="button" variant="secondary" [disabled]="isSubmitting()" (click)="onCancel()">Отмена</app-button>
   </div>
 </form>

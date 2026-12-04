@@ -97,6 +97,11 @@ export class StatedBalanceFormComponent {
     const accounts = this.selectedWallet()?.accounts ?? [];
     return [...accounts.filter((account) => !account.isArchived), ...accounts.filter((account) => account.isArchived)];
   });
+  /**
+   * The selected wallet has no accounts known to the form: the required «Счёт» field cannot be shown, so the form says so
+   * under «Кошелек» and does not offer to submit (review S7, UX R5).
+   */
+  readonly noAccounts = computed(() => !!this.selectedWalletId() && this.accountOptions().length === 0);
   private readonly selectedAccount = computed(
     () => this.accountOptions().find((account) => account.id === this.selectedAccountId()) ?? null,
   );
@@ -231,6 +236,9 @@ export class StatedBalanceFormComponent {
   }
 
   walletError(): string | null {
+    if (this.noAccounts()) {
+      return 'В кошельке нет счетов: баланс указывается по счёту. Сначала добавьте счёт в кошелёк';
+    }
     return fieldError(this.form.controls.walletId, 'Выберите кошелек');
   }
 

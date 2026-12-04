@@ -127,12 +127,6 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
                 columns: new[] { "account_id", "operation_date" });
 
             migrationBuilder.CreateIndex(
-                name: "ix_postings_transaction",
-                schema: "operations",
-                table: "postings",
-                column: "transaction_id");
-
-            migrationBuilder.CreateIndex(
                 name: "ix_postings_wallet_date",
                 schema: "operations",
                 table: "postings",
@@ -176,6 +170,17 @@ BEGIN
 
     IF diverged > 0 THEN
         RAISE EXCEPTION 'Cannot revert UnifiedTransactions: % record(s) of operations.transactions were written by the new version (operations, transfers, stated balances) and are absent from the pre-#46 tables; reverting would lose them.', diverged;
+    END IF;
+
+    -- The other way round: a stated-balance correction physically removed by the new version (with its account or wallet)
+    -- would come back from the old table for an account that no longer exists (review S7, NOTE 2).
+    SELECT count(*) INTO diverged
+    FROM operations.operations o
+    WHERE o.is_correction
+      AND NOT EXISTS (SELECT 1 FROM operations.transactions t WHERE t.id = o.id);
+
+    IF diverged > 0 THEN
+        RAISE EXCEPTION 'Cannot revert UnifiedTransactions: % stated-balance correction(s) were removed by the new version together with their account or wallet and would come back from operations.operations.', diverged;
     END IF;
 END $$;";
 

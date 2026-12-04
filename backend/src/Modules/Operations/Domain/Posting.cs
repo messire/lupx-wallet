@@ -92,8 +92,6 @@ public sealed class Posting
 
     /// <summary>The system recalculated a stated-balance correction.</summary>
     internal void SetAmount(decimal amount) => Amount = amount;
-
-    internal PostingSpec ToSpec() => new(Role, WalletId, AccountId, CurrencyId, Amount, CoveredAmount, Rate, IsManualRate);
 }
 
 /// <summary>The values of a posting the aggregate builds (internal: callers pass amounts and spill parts, never postings).</summary>

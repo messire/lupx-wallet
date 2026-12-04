@@ -1,3 +1,4 @@
+using LupexWallet.BuildingBlocks.Infrastructure;
 using LupexWallet.Operations.Domain;
 using LupexWallet.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -103,6 +104,13 @@ public sealed class OperationConfiguration : IEntityTypeConfiguration<Operation>
             table.HasCheckConstraint("ck_postings_transfer_target_positive", "role <> 'TransferTarget' OR (amount > 0 AND rate > 0)");
         });
 
+        // ADR-0014 §6: the postings are part of the audit diff of the transaction ("Postings[<account id>].Amount", …) —
+        // a move to another wallet or account and both sides of a transfer stay visible in the audit. The account is
+        // unique inside a transaction (ux_postings_transaction_account); date and kind repeat the transaction's values.
+        postings.HasAnnotation(AuditAnnotations.OwnedCollectionLabel, nameof(Posting.AccountId));
+        postings.HasAnnotation(
+            AuditAnnotations.ExcludedProperties, new[] { nameof(Posting.OperationDate), nameof(Posting.TransactionKind) });
+
         postings.WithOwner().HasForeignKey("TransactionId");
         postings.Property<OperationId>("TransactionId")
             .HasConversion(id => id.Value, value => new OperationId(value))
@@ -137,9 +145,8 @@ public sealed class OperationConfiguration : IEntityTypeConfiguration<Operation>
 
         postings.HasIndex(p => new { p.AccountId, p.OperationDate }).HasDatabaseName("ix_postings_account_date");
         postings.HasIndex(p => new { p.WalletId, p.OperationDate }).HasDatabaseName("ix_postings_wallet_date");
-        postings.HasIndex("TransactionId").HasDatabaseName("ix_postings_transaction");
-
-        // ADR-0014 §6: one posting per account in a transaction — protects against counting one account twice.
+        // ADR-0014 §6: one posting per account in a transaction — protects against counting one account twice. Its leading
+        // column transaction_id also serves the owner foreign key (no separate index on transaction_id).
         postings.HasIndex("TransactionId", nameof(Posting.AccountId))
             .HasDatabaseName("ux_postings_transaction_account")
             .IsUnique();

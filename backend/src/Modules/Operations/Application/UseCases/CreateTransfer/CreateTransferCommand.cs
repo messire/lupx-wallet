@@ -43,7 +43,7 @@ public sealed class CreateTransferCommandHandler(
             ? await FindAccountAsync(targetAccountGuid, request.TargetWalletId, cancellationToken)
             : null;
         var targetWalletId = targetAccountRef?.WalletId
-            ?? (request.TargetWalletId is { } tw ? new WalletId(tw) : throw new AccountRequiredException("Укажите счёт или кошелёк зачисления (targetAccountId или targetWalletId)."));
+            ?? (request.TargetWalletId is { } tw ? new WalletId(tw) : throw new AccountRequiredException("Укажите счёт или кошелёк зачисления."));
 
         await unitOfWork.AcquireWalletLocksAsync([sourceAccountRef.WalletId, targetWalletId], cancellationToken);
 

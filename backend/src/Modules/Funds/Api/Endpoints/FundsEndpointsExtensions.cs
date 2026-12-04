@@ -104,7 +104,7 @@ public static class FundsEndpointsExtensions
         group.MapPost("/{fundId:guid}/reserve", (Guid fundId, [FromBody] FundAllocationRequest request, ISender sender, CancellationToken ct) =>
                 ExecuteAsync(async () => request switch
                 {
-                    { AccountId: null } => Validation("Укажите счёт (accountId)."),
+                    { AccountId: null } => Validation("Укажите счёт."),
                     { Amount: null } => Validation("Укажите сумму."),
                     _ => Results.Ok(ToResponse(await sender.Send(new ReserveFundCommand(fundId, request.AccountId.Value, request.Amount.Value), ct))),
                 }))
@@ -113,7 +113,7 @@ public static class FundsEndpointsExtensions
         group.MapPost("/{fundId:guid}/release", (Guid fundId, [FromBody] FundAllocationRequest request, ISender sender, CancellationToken ct) =>
                 ExecuteAsync(async () => request switch
                 {
-                    { AccountId: null } => Validation("Укажите счёт (accountId)."),
+                    { AccountId: null } => Validation("Укажите счёт."),
                     { Amount: null } => Validation("Укажите сумму."),
                     _ => Results.Ok(ToResponse(await sender.Send(new ReleaseFundCommand(fundId, request.AccountId.Value, request.Amount.Value), ct))),
                 }))

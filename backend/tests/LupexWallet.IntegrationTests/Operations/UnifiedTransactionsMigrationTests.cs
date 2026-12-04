@@ -229,6 +229,14 @@ DELETE FROM balance_history.balance_snapshots;";
         var operation = await (await Client.GetAsync($"/api/v1/operations/{seed.SourceLegId}")).Content.ReadAsStringAsync();
         operation.Should().Contain(seed.TransferId.ToString(), "a former leg id resolves to its transfer");
 
+        // Review S7, UX R6: a type the legs of the old transfers refer to (in the kept pre-#46 table only — migrated
+        // transfers have no type) is still used: it cannot be deleted while operations.operations is kept.
+        var legTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Тип ноги перевода");
+        await ExecAsync(connection, "UPDATE operations.operations SET operation_type_id = @t WHERE id = @id", ("t", legTypeId), ("id", seed.SourceLegId));
+        (await Client.DeleteAsync($"/api/v1/operation-types/{legTypeId}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var unusedTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Неиспользуемый тип");
+        (await Client.DeleteAsync($"/api/v1/operation-types/{unusedTypeId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
         // A perturbation is found.
         await ExecAsync(connection, "UPDATE operations.postings SET amount = amount - 1 WHERE id = @id", ("id", seed.IncomeId));
         (await VerifyAsync()).Should().Contain(x => x.StartsWith("V3 "));
@@ -285,6 +293,36 @@ DELETE FROM balance_history.balance_snapshots;";
         income.Id.Should().NotBeEmpty();
         var act = CatchUpAsync;
         (await act.Should().ThrowAsync<PostgresException>()).Which.MessageText.Should().Contain("new version has already written");
+    }
+
+    [Fact]
+    public async Task Down_RefusesWhenTheNewVersionRemovedACorrectionPhysically()
+    {
+        // Review S7, NOTE 2: a correction removed by the new version with its account or wallet is not in
+        // operations.transactions any more; going back would revive it from operations.operations — the guard refuses.
+        Seed seed;
+        try
+        {
+            seed = await SeedPreviousVersionAsync();
+        }
+        finally
+        {
+            await MigrateAsync();
+        }
+
+        await using var connection = await Fixture.OpenConnectionAsync();
+        await ExecAsync(connection, "DELETE FROM operations.postings WHERE transaction_id = @id", ("id", seed.CorrectionId));
+        await ExecAsync(connection, "DELETE FROM operations.transactions WHERE id = @id", ("id", seed.CorrectionId));
+
+        try
+        {
+            var act = () => MigrateAsync(PreviousMigration);
+            (await act.Should().ThrowAsync<PostgresException>()).Which.MessageText.Should().Contain("stated-balance correction");
+        }
+        finally
+        {
+            await MigrateAsync();
+        }
     }
 
     [Fact]

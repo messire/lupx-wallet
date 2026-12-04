@@ -100,6 +100,46 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         after.Payments.Single().IsCounted.Should().BeFalse();
     }
 
+    /// <summary>
+    /// Review S7, R3 (issue #46 Р9): a schedule may hold equal items (same date and amount). The owned collection is keyed by
+    /// (loan_id, position), so both are stored and read back, and replacing such a schedule — also by the same values —
+    /// keeps exactly the new items.
+    /// </summary>
+    [Fact]
+    public async Task EditSchedule_TwoEqualItems_AreStoredAndReplacedAsTwoItems()
+    {
+        var (_, _, loan) = await ArrangeAsync(300m);
+        var due = Today.AddMonths(1);
+
+        async Task<LoanResponse> PutAsync(params (DateOnly DueDate, decimal Amount)[] items) =>
+            await (await Client.PutAsJsonAsync($"/api/v1/loans/{loan.Id}/schedule", new
+            {
+                Items = items.Select(i => new { i.DueDate, i.Amount }).ToArray(),
+            })).ReadAsync<LoanResponse>();
+
+        async Task<LoanResponse> GetAsync() => await (await Client.GetAsync($"/api/v1/loans/{loan.Id}")).ReadAsync<LoanResponse>();
+
+        await PutAsync((due, 100m), (due, 100m));
+        var read = await GetAsync();
+        read.Schedule.Select(x => (x.DueDate, x.Amount.Value())).Should().Equal((due, 100m), (due, 100m));
+        read.ScheduledAmount.Value().Should().Be(200m);
+
+        await PutAsync((due, 100m), (due, 100m), (due, 100m));
+        read = await GetAsync();
+        read.Schedule.Should().HaveCount(3);
+        read.ScheduledAmount.Value().Should().Be(300m);
+
+        await PutAsync((due, 100m), (due, 100m));
+        read = await GetAsync();
+        read.Schedule.Select(x => (x.DueDate, x.Amount.Value())).Should().Equal((due, 100m), (due, 100m));
+        read.ScheduledAmount.Value().Should().Be(200m);
+
+        await PutAsync((due.AddMonths(1), 150m), (due, 50m));
+        read = await GetAsync();
+        read.Schedule.Select(x => (x.DueDate, x.Amount.Value())).Should().Equal((due, 50m), (due.AddMonths(1), 150m));
+        read.ScheduledAmount.Value().Should().Be(200m);
+    }
+
     [Fact]
     public async Task EditSchedule_RescheduleDate_IsAudited_AndTermsCanChange()
     {

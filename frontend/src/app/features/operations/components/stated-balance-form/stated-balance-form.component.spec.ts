@@ -92,6 +92,26 @@ describe('StatedBalanceFormComponent', () => {
     expect(component.amountError()).toContain('число с точкой');
   });
 
+  it('says so and does not offer to submit when the chosen wallet has no accounts (review S7, UX R5)', () => {
+    fixture.componentRef.setInput('wallets', [
+      ...wallets,
+      { id: 'wallet-3', name: 'Пустой', currencyCode: 'USD', accountingStartDate: '2026-01-01', accounts: [] },
+    ]);
+    const values = emitted();
+    component.form.patchValue({ walletId: 'wallet-3', date: '2026-09-10', amount: '10' });
+    fixture.detectChanges();
+
+    component.submit();
+    fixture.detectChanges();
+
+    expect(values).toEqual([]);
+    expect(component.noAccounts()).toBe(true);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('В кошельке нет счетов');
+    const submit = (fixture.nativeElement as HTMLElement).querySelector('button[type="submit"]') as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    httpMock.match(() => true);
+  });
+
   it('rejects a date before the wallet accounting start and shows the start date', () => {
     const values = emitted();
     component.form.patchValue({ walletId: 'wallet-2', date: '2026-02-28', amount: '1' });

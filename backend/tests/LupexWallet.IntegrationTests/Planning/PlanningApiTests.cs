@@ -367,6 +367,42 @@ public sealed class PlanningApiTests(ApiTestFixture fixture) : IntegrationTestBa
     }
 
     [Fact]
+    public async Task ExecutionAmountFromFacts_Down_OperationTurnedIntoNegativeDeltaAdjustment_RefillsTheUnsignedAmount()
+    {
+        // Review S7, NOTE 4: the old column requires amount > 0; an executed operation later turned into a delta
+        // adjustment of −30 is copied back as 30 instead of breaking the CHECK.
+        var setup = await ArrangeAsync(initialBalance: 1000m);
+        var adjustmentTypeId = await Client.CreateOperationTypeIdAsync("DeltaAdjustment", "Корректировка для отката");
+        var date = Today.AddDays(-2);
+        var plan = await CreatePlanAsync(setup.ExpenseTypeId, setup.CurrencyId, date, walletId: setup.Wallet.Id, amount: "100");
+        var executed = await ExecuteAsync(plan.Id, date);
+        executed.StatusCode.Should().Be(HttpStatusCode.Created, await executed.Content.ReadAsStringAsync());
+        var operationId = (await executed.Content.ReadFromJsonAsync<PlannedOccurrenceExecutionResultResponse>())!.OperationId;
+        var patched = await Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
+        {
+            WalletId = setup.Wallet.Id, OperationTypeId = adjustmentTypeId, Amount = -30m, OperationDate = date,
+            AdjustmentMode = "Delta", CurrencyId = setup.CurrencyId,
+        });
+        patched.StatusCode.Should().Be(HttpStatusCode.OK, await patched.Content.ReadAsStringAsync());
+
+        await using var connection = await Fixture.OpenConnectionAsync();
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var migrator = scope.ServiceProvider.GetRequiredService<LupexWallet.Planning.Infrastructure.PlanningDbContext>()
+            .Database.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
+        try
+        {
+            await migrator.MigrateAsync("20261201122533_AddPlannedAmountChanges");
+            (await connection.CountAsync(
+                "SELECT count(*) FROM planning.occurrence_executions WHERE operation_id = @id AND amount = 30", ("id", operationId)))
+                .Should().Be(1);
+        }
+        finally
+        {
+            await migrator.MigrateAsync();
+        }
+    }
+
+    [Fact]
     public async Task Execute_Rejections_LeaveNoOperation()
     {
         var setup = await ArrangeAsync(initialBalance: 1000m);

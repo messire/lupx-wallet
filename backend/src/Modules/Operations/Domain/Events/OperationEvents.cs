@@ -44,7 +44,7 @@ public sealed record OperationCreated : DomainEvent
 
 /// <summary>
 /// Target shape (ADR-0014 §6): as <see cref="OperationCreated"/> plus the state before the edit
-/// (<see cref="PreviousOperationDate"/>, <see cref="PreviousAffectedAccountIds"/>, <see cref="PreviousWalletIds"/>).
+/// (<see cref="PreviousKind"/>, <see cref="PreviousOperationDate"/>, <see cref="PreviousAffectedAccountIds"/>, <see cref="PreviousWalletIds"/>).
 /// UC-13 moves an operation to another wallet or account: BalanceHistory recalculates the previous accounts from
 /// PreviousOperationDate and the new ones from OperationDate. Only Income/Expense/DeltaAdjustment are edited
 /// (a transfer and a correction are not; the correction's system recalculation is <see cref="CorrectionRecalculated"/>,
@@ -53,12 +53,13 @@ public sealed record OperationCreated : DomainEvent
 public sealed record OperationUpdated : DomainEvent
 {
     public OperationUpdated(
-        OperationId operationId, OperationKind kind, DateOnly operationDate, DateOnly previousOperationDate,
+        OperationId operationId, OperationKind kind, OperationKind previousKind, DateOnly operationDate, DateOnly previousOperationDate,
         IReadOnlyList<AccountId> affectedAccountIds, IReadOnlyList<AccountId> previousAffectedAccountIds,
         IReadOnlyList<WalletId> walletIds, IReadOnlyList<WalletId> previousWalletIds)
     {
         OperationId = operationId;
         Kind = kind;
+        PreviousKind = previousKind;
         OperationDate = operationDate;
         PreviousOperationDate = previousOperationDate;
         AffectedAccountIds = affectedAccountIds;
@@ -69,6 +70,10 @@ public sealed record OperationUpdated : DomainEvent
 
     public OperationId OperationId { get; init; }
     public OperationKind Kind { get; init; }
+
+    /// <summary>Kind before the edit: a type of another behavior changes the kind (UC-13; Funds treats "no longer an expense" as deleted).</summary>
+    public OperationKind PreviousKind { get; init; }
+
     public DateOnly OperationDate { get; init; }
     public DateOnly PreviousOperationDate { get; init; }
 

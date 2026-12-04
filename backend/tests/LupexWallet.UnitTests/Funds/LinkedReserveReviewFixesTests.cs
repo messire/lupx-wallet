@@ -225,4 +225,83 @@ public sealed class LinkedReserveReviewFixesTests
             Arg.Is<ReleaseLinkedReserveCommand>(c => c.LoanId == loanId && c.FundId == null && IsShare(c, 100m, 100m)),
             Arg.Any<CancellationToken>());
     }
+
+    // ---- Review S7, R2: "not an expense" is handled as "deleted" ----
+
+    private static (FundsOperationUpdatedHandler Handler, ISender Sender) UpdatedHandler(
+        LinkedObligationPayment? payment, params OperationFact[] facts)
+    {
+        var sender = Substitute.For<ISender>();
+        var lookup = Substitute.For<IDebtObligationsLookup>();
+        lookup.FindPaymentByOperationAsync(Payment, Arg.Any<CancellationToken>()).Returns(payment);
+        var funds = Substitute.For<IFundRepository>();
+        var factsLookup = Substitute.For<IOperationFactsLookup>();
+        factsLookup.GetByIdsAsync(Arg.Any<IReadOnlyCollection<OperationId>>(), Arg.Any<CancellationToken>()).Returns(facts.ToList());
+        var factsReader = new PaymentFactsReader(factsLookup);
+        var viewBuilder = new FundViewBuilder(funds, FundsTestDoubles.Wallets(Usd), factsReader, FundsTestDoubles.NoRates());
+        return (new FundsOperationUpdatedHandler(sender, funds, factsReader, lookup, viewBuilder), sender);
+    }
+
+    private static DomainEventNotification<OperationUpdated> Updated(OperationKind previous, OperationKind kind)
+    {
+        var date = new DateOnly(2026, 1, 1);
+        return new(new OperationUpdated(
+            Payment, kind, previous, date, date, [WalletA.Account()], [WalletA.Account()], [WalletA], [WalletA]));
+    }
+
+    [Theory]
+    [InlineData(OperationKind.Income)]
+    [InlineData(OperationKind.DeltaAdjustment)]
+    public async Task OperationUpdated_ExpenseNoLongerAnExpense_GivesTheReserveBackLikeADeletion(OperationKind kind)
+    {
+        var (handler, sender) = UpdatedHandler(null);
+
+        await handler.Handle(Updated(OperationKind.Expense, kind), CancellationToken.None);
+
+        await sender.Received(1).Send(
+            Arg.Is<RestoreLinkedReserveCommand>(c => c.OperationId == Payment.Value), Arg.Any<CancellationToken>());
+        await sender.DidNotReceiveWithAnyArgs().Send(Arg.Any<ReleaseLinkedReserveCommand>(), default);
+    }
+
+    [Fact]
+    public async Task OperationUpdated_BecomesAnExpenseAgain_ReleasesLikeARestore()
+    {
+        var loanId = Guid.NewGuid();
+        var (handler, sender) = UpdatedHandler(
+            new LinkedObligationPayment(loanId, 100m, IsObligationCancelled: false, RemainingWithoutPayment: 400m),
+            Expense(Payment, 100m));
+
+        await handler.Handle(Updated(OperationKind.Income, OperationKind.Expense), CancellationToken.None);
+
+        await sender.Received(1).Send(
+            Arg.Is<ReleaseLinkedReserveCommand>(c => c.LoanId == loanId && IsShare(c, 100m, 100m)), Arg.Any<CancellationToken>());
+        await sender.DidNotReceiveWithAnyArgs().Send(Arg.Any<RestoreLinkedReserveCommand>(), default);
+    }
+
+    [Theory]
+    [InlineData(OperationKind.Expense, OperationKind.Expense)]
+    [InlineData(OperationKind.Income, OperationKind.DeltaAdjustment)]
+    public async Task OperationUpdated_KindKeepsItsExpenseness_DoesNothing(OperationKind previous, OperationKind kind)
+    {
+        var (handler, sender) = UpdatedHandler(
+            new LinkedObligationPayment(Guid.NewGuid(), 100m, IsObligationCancelled: false, RemainingWithoutPayment: 400m),
+            Expense(Payment, 100m));
+
+        await handler.Handle(Updated(previous, kind), CancellationToken.None);
+
+        sender.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task OperationRestored_LoanPaymentThatIsNoLongerAnExpense_ReleasesNothing()
+    {
+        var (handler, sender) = RestoredHandler(
+            new LinkedObligationPayment(Guid.NewGuid(), 100m, IsObligationCancelled: false, RemainingWithoutPayment: 400m),
+            spendingFund: null,
+            TransactionFacts.DeltaAdjustment(Payment, WalletA, WalletA.Account(), Usd, -100m));
+
+        await handler.Handle(Restored(), CancellationToken.None);
+
+        await sender.DidNotReceiveWithAnyArgs().Send(Arg.Any<ReleaseLinkedReserveCommand>(), default);
+    }
 }

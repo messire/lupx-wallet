@@ -246,6 +246,52 @@ public sealed class AuditApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         transferRestored.NewValue.Should().BeNull();
 
         (await Client.GetAuditEntriesAsync("Operation", transferId)).Should().BeEmpty();
+
+        // Review S7, R1 (ADR-0014 §6): the postings are part of the diff — source, target and the credited amount are visible.
+        var created = transferEntries.Single(e => e.Action == "Created").Changes;
+        Field(created, $"Postings[{source.Id}].Role").NewValue.Should().Be("TransferSource");
+        decimal.Parse(Field(created, $"Postings[{source.Id}].Amount").NewValue!, System.Globalization.CultureInfo.InvariantCulture)
+            .Should().Be(-150m);
+        Field(created, $"Postings[{source.Id}].WalletId").NewValue.Should().Be(source.Id.ToString());
+        Field(created, $"Postings[{target.Id}].Role").NewValue.Should().Be("TransferTarget");
+        decimal.Parse(Field(created, $"Postings[{target.Id}].Amount").NewValue!, System.Globalization.CultureInfo.InvariantCulture)
+            .Should().Be(150m);
+        Field(created, $"Postings[{target.Id}].WalletId").NewValue.Should().Be(target.Id.ToString());
+        created.Should().NotContain(c => c.Field.EndsWith(".OperationDate") || c.Field.EndsWith(".TransactionKind"),
+            "values repeated from the transaction are left out");
+    }
+
+    private static AuditFieldChangeResponse Field(IEnumerable<AuditFieldChangeResponse> changes, string field) =>
+        changes.Should().ContainSingle(c => c.Field == field, $"the diff holds {field}").Subject;
+
+    [Fact]
+    public async Task UpdateOperation_MovedToAnotherWallet_AuditShowsTheOldAndTheNewPosting()
+    {
+        // Review S7, R1 (UC-13, ADR-0014 §6): a move to another wallet is visible in the audit — the posting on the old
+        // account is removed (old values), the one on the new account added (new values).
+        await AuthenticateAsync();
+        var walletType = await Client.CreateWalletTypeAsync();
+        var from = await Client.CreateWalletAsync(1000m, Today.AddDays(-10), "Откуда", walletType.Id);
+        var to = await Client.CreateWalletAsync(1000m, Today.AddDays(-10), "Куда", walletType.Id, from.CurrencyId);
+        var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense");
+        var operationId = await Client.CreateOperationReturningIdAsync(from.Id, expenseTypeId, 40m, Today.AddDays(-2));
+
+        (await Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
+        {
+            WalletId = to.Id,
+            OperationTypeId = expenseTypeId,
+            Amount = 40m,
+            OperationDate = Today.AddDays(-2),
+            AdjustmentMode = (string?)null,
+            CurrencyId = from.CurrencyId,
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var updated = (await Client.GetAuditEntriesAsync("Operation", operationId)).Single(e => e.Action == "Updated").Changes;
+        Field(updated, $"Postings[{from.Id}].WalletId").Should().Match<AuditFieldChangeResponse>(
+            c => c.OldValue == from.Id.ToString() && c.NewValue == null);
+        Field(updated, $"Postings[{to.Id}].WalletId").Should().Match<AuditFieldChangeResponse>(
+            c => c.OldValue == null && c.NewValue == to.Id.ToString());
+        Field(updated, $"Postings[{to.Id}].Role").NewValue.Should().Be("Main");
     }
 
     [Fact]

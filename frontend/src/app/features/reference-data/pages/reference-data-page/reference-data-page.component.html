@@ -150,7 +150,10 @@
                     @if (item.isActive) {
                       <app-button variant="ghost" (click)="deactivateOperationType(item)">Деактивировать</app-button>
                     }
-                    <app-button variant="danger" (click)="deleteOperationType(item)">Удалить</app-button>
+                    <!-- The former transfer type stays while the pre-0.9.0 data refers to it (ADR-0014 §8): no «Удалить». -->
+                    @if (item.behaviorKind !== 'Transfer') {
+                      <app-button variant="danger" (click)="deleteOperationType(item)">Удалить</app-button>
+                    }
                   </div></td>
                 </tr>
               }

@@ -99,7 +99,7 @@ public sealed class OperationEventHandlersTests
 
         await new OperationUpdatedHandler(Recalculation()).Handle(
             new DomainEventNotification<OperationUpdated>(new OperationUpdated(
-                OperationId.New(), OperationKind.Expense, date, previousDate,
+                OperationId.New(), OperationKind.Expense, OperationKind.Expense, date, previousDate,
                 [_usd.Id], [_eur.Id, _usd.Id], [_walletId], [_walletId])),
             CancellationToken.None);
 
@@ -118,7 +118,7 @@ public sealed class OperationEventHandlersTests
 
         await new OperationUpdatedHandler(Recalculation()).Handle(
             new DomainEventNotification<OperationUpdated>(new OperationUpdated(
-                OperationId.New(), OperationKind.Income, date, previousDate,
+                OperationId.New(), OperationKind.Income, OperationKind.Income, date, previousDate,
                 [otherAccount.Id], [_eur.Id], [otherWallet], [_walletId])),
             CancellationToken.None);
 

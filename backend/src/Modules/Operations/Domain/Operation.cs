@@ -240,6 +240,7 @@ public sealed class Operation : AggregateRoot<OperationId>
             _ => throw new InvalidOperationException($"Unreachable: {kind}."),
         };
 
+        var previousKind = Kind;
         var previousDate = OperationDate;
         var previousAccounts = AffectedAccountIds;
         var previousWallets = WalletIds;
@@ -253,7 +254,7 @@ public sealed class Operation : AggregateRoot<OperationId>
         ReplacePostings(postings);
 
         Raise(new OperationUpdated(
-            Id, Kind, OperationDate, previousDate, AffectedAccountIds, previousAccounts, WalletIds, previousWallets));
+            Id, Kind, previousKind, OperationDate, previousDate, AffectedAccountIds, previousAccounts, WalletIds, previousWallets));
     }
 
     // ---- Lifecycle ----
@@ -335,7 +336,7 @@ public sealed class Operation : AggregateRoot<OperationId>
         _statedBalanceAmount = statedBalance.Amount;
         UpdatedAt = DateTimeOffset.UtcNow;
         Raise(new OperationUpdated(
-            Id, Kind, OperationDate, OperationDate, AffectedAccountIds, AffectedAccountIds, WalletIds, WalletIds));
+            Id, Kind, Kind, OperationDate, OperationDate, AffectedAccountIds, AffectedAccountIds, WalletIds, WalletIds));
     }
 
     /// <summary>

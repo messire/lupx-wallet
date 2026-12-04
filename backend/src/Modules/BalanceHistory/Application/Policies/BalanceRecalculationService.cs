@@ -10,9 +10,10 @@ namespace LupexWallet.BalanceHistory.Application;
 /// "BalanceRecalculationService"), shared by three triggers that must all use the same
 /// balance-on-date algorithm (ADR-0003). Stage 2 (ADR-0012 М13, ADR-0013 §8): snapshots are kept
 /// per account, so the unit of recalculation is an account.
-/// 1. Cascading recalculation on a retroactive operation/transfer change (Operations domain
-///    event handlers, see OperationEventHandlers) — for every affected account (account C and the
-///    accounts of the spill parts), fromDate = the operation date (the earlier of old/new on edit).
+/// 1. Cascading recalculation on a retroactive transaction change (Operations domain event
+///    handlers, see OperationEventHandlers) — for every account the transaction has a posting on
+///    (OperationCreated/Updated/Deleted/Restored.AffectedAccountIds, both sides of a transfer),
+///    fromDate = the transaction date (the earlier of old/new on edit).
 /// 2. Scheduled daily snapshot creation/update at 12:00 UTC — fromDate = today.
 /// 3. Backfilling missed scheduled runs on application startup — fromDate = the latest
 ///    existing snapshot date of the account + 1 (or its AccountingStartDate if there are none yet).
@@ -20,12 +21,12 @@ namespace LupexWallet.BalanceHistory.Application;
 /// Recalculates the range [max(fromDate, account.AccountingStartDate) .. today] inclusive
 /// (decided, Q4 — recalculating a single date only is not allowed). The balance on date D is
 /// the account's InitialBalance plus the sum of the account's daily deltas with date ≤ D
-/// (IWalletOperationsLookup.GetDailyAccountDeltasUpToAsync: AppliedDelta of operations on the
-/// account plus the signed amounts of spill parts taken from it, ADR-0012 §2) — the effect of the
-/// operation kind/behavior is computed once in Operations, so it's enough to sum the ready deltas.
+/// (IWalletOperationsLookup.GetDailyAccountDeltasUpToAsync: the signed amounts of the postings on
+/// the account of non-deleted transactions, ADR-0014 §1) — the effect of the transaction kind is
+/// computed once in Operations, so it's enough to sum the ready posting amounts.
 ///
-/// Balance corrections (ADR-0003, §6) are ordinary operation rows on the account with their own
-/// applied delta, so the snapshot on the date of a stated balance equals the stated amount X.
+/// Balance corrections (ADR-0003, §6) are ordinary transactions with a posting on the account,
+/// so the snapshot on the date of a stated balance equals the stated amount X.
 ///
 /// Concurrency: the per-wallet advisory lock of the account's wallet (the same key Operations takes,
 /// re-entrant within one transaction) serializes recalculations of the wallet's accounts.

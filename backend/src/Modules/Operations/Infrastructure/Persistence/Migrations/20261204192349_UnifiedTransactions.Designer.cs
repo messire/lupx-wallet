@@ -157,9 +157,6 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
                             b1.HasKey("Id")
                                 .HasName("pk_postings");
 
-                            b1.HasIndex("TransactionId")
-                                .HasDatabaseName("ix_postings_transaction");
-
                             b1.HasIndex("AccountId", "OperationDate")
                                 .HasDatabaseName("ix_postings_account_date");
 

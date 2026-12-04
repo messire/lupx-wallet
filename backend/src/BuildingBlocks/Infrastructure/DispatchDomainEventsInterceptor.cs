@@ -4,6 +4,7 @@ using LupexWallet.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace LupexWallet.BuildingBlocks.Infrastructure;
 
@@ -210,7 +211,75 @@ public sealed class DispatchDomainEventsInterceptor(IDomainEventDispatcher dispa
             }
         }
 
+        AddOwnedCollectionChanges(entry, changes);
         return changes;
+    }
+
+    /// <summary>
+    /// ADR-0014 §6: an owned collection opted in with <see cref="AuditAnnotations.OwnedCollectionLabel"/> is part of the
+    /// owner's diff — each added, changed or removed item adds its fields as "{Navigation}[{label}].{Property}", where the
+    /// label is the value of the property named by the annotation (unique inside the owner). Keys, the owner foreign key
+    /// and the properties listed in <see cref="AuditAnnotations.ExcludedProperties"/> are skipped. A removed item is no
+    /// longer in the collection, so it is found among the Deleted entries of the owned type by its owner key.
+    /// </summary>
+    private static void AddOwnedCollectionChanges(EntityEntry entry, List<EntityFieldChange> changes)
+    {
+        foreach (var collection in entry.Collections)
+        {
+            if (collection.Metadata is not INavigation navigation
+                || !navigation.ForeignKey.IsOwnership
+                || navigation.TargetEntityType.FindAnnotation(AuditAnnotations.OwnedCollectionLabel)?.Value is not string labelProperty)
+            {
+                continue;
+            }
+
+            var targetType = navigation.TargetEntityType;
+            var excluded = targetType.FindAnnotation(AuditAnnotations.ExcludedProperties)?.Value as string[] ?? [];
+            var skipped = (targetType.FindPrimaryKey()?.Properties ?? [])
+                .Concat(navigation.ForeignKey.Properties)
+                .Select(p => p.Name)
+                .Concat(excluded)
+                .ToHashSet();
+
+            var ownerKey = navigation.ForeignKey.PrincipalKey.Properties.Select(p => entry.Property(p.Name).CurrentValue).ToList();
+            var items = entry.Context.ChangeTracker.Entries()
+                .Where(e => e.Metadata == targetType && e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+                .Where(e => navigation.ForeignKey.Properties
+                    .Select(p => e.State == EntityState.Deleted ? e.Property(p.Name).OriginalValue : e.Property(p.Name).CurrentValue)
+                    .SequenceEqual(ownerKey))
+                .ToList();
+
+            foreach (var item in items)
+            {
+                var labelValue = item.State == EntityState.Deleted
+                    ? item.Property(labelProperty).OriginalValue
+                    : item.Property(labelProperty).CurrentValue;
+                var prefix = $"{navigation.Name}[{Format(labelValue)}].";
+
+                foreach (var property in item.Properties)
+                {
+                    var name = property.Metadata.Name;
+                    if (skipped.Contains(name))
+                    {
+                        continue;
+                    }
+
+                    switch (item.State)
+                    {
+                        case EntityState.Added:
+                            changes.Add(new EntityFieldChange(prefix + name, null, Format(property.CurrentValue)));
+                            break;
+                        case EntityState.Deleted:
+                            changes.Add(new EntityFieldChange(prefix + name, Format(property.OriginalValue), null));
+                            break;
+                        case EntityState.Modified when property.IsModified
+                            && !Equals(property.OriginalValue, property.CurrentValue):
+                            changes.Add(new EntityFieldChange(prefix + name, Format(property.OriginalValue), Format(property.CurrentValue)));
+                            break;
+                    }
+                }
+            }
+        }
     }
 
     private static string? Format(object? value) => value switch

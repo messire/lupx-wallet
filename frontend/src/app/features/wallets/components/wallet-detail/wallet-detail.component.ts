@@ -107,6 +107,12 @@ export class WalletDetailComponent {
   readonly operations = signal<Block<Operation[]>>(loading());
 
   private readonly operationTypes = signal<OperationType[]>([]);
+  /**
+   * Wallets of the other side of a transfer missing from `wallets` (the page lists only active or only archived ones):
+   * loaded once with the archived ones, so an archived wallet is named, not «другой кошелёк» (UC-03, UC-16).
+   */
+  private readonly otherWallets = signal<readonly Wallet[]>([]);
+  private otherWalletsRequested = false;
 
   private subscriptions = new Subscription();
 
@@ -202,7 +208,10 @@ export class WalletDetailComponent {
     );
     this.subscriptions.add(
       this.operationsService.list({ walletId, dateFrom: from, dateTo: to, limit: PAGE_LIMIT }).subscribe({
-        next: (page) => this.operations.set({ status: 'success', data: page.data, error: null, partial: page.pagination.hasMore }),
+        next: (page) => {
+          this.operations.set({ status: 'success', data: page.data, error: null, partial: page.pagination.hasMore });
+          this.loadMissingTransferWallets(page.data);
+        },
         error: (error: unknown) =>
           this.operations.set({ status: 'error', data: null, error: extractErrorMessage(error, 'Не удалось загрузить операции.'), partial: false }),
       }),
@@ -211,6 +220,31 @@ export class WalletDetailComponent {
 
   retry(): void {
     this.load(this.walletId());
+  }
+
+  private findWallet(walletId: string): Wallet | undefined {
+    return this.wallets().find((wallet) => wallet.id === walletId) ?? this.otherWallets().find((wallet) => wallet.id === walletId);
+  }
+
+  private loadMissingTransferWallets(operations: readonly Operation[]): void {
+    if (this.otherWalletsRequested) {
+      return;
+    }
+    const missing = operations.some(
+      (operation) =>
+        operation.kind === 'Transfer' &&
+        [operation.walletId, operation.transfer?.targetWalletId].some(
+          (id) => !!id && id !== this.walletId() && !this.findWallet(id),
+        ),
+    );
+    if (!missing) {
+      return;
+    }
+    this.otherWalletsRequested = true;
+    this.walletsService.list({ includeArchived: true, limit: 100 }).subscribe({
+      next: (page) => this.otherWallets.set(page.data),
+      error: () => this.otherWallets.set([]),
+    });
   }
 
   emit(action: WalletMenuAction): void {
@@ -276,7 +310,7 @@ export class WalletDetailComponent {
     walletName: (walletId) =>
       walletId === this.walletId()
         ? (this.wallet().data?.name ?? 'Кошелёк')
-        : (this.wallets().find((wallet) => wallet.id === walletId)?.name ?? 'другой кошелёк'),
+        : (this.findWallet(walletId)?.name ?? 'другой кошелёк'),
     currencyCode: (currencyId) => this.codeOf(currencyId),
     money: (value) => this.money(value),
   };

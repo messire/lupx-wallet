@@ -83,7 +83,7 @@ public static class OperationsEndpointsExtensions
                     return Results.Problem(
                         statusCode: StatusCodes.Status400BadRequest,
                         title: "Operation validation failed",
-                        detail: "Неизвестный вид транзакции (kind).",
+                        detail: "Неизвестный вид транзакции.",
                         type: OperationsProblemDetails.ValidationType);
                 }
 
@@ -224,7 +224,7 @@ public static class OperationsEndpointsExtensions
             try
             {
                 var sourceAccountId = request.SourceAccountId
-                    ?? throw new AccountRequiredException("Укажите счёт списания (sourceAccountId).");
+                    ?? throw new AccountRequiredException("Укажите счёт списания.");
                 var command = new CreateTransferCommand(
                     sourceAccountId, request.TargetWalletId, request.Amount, request.TransferDate,
                     request.TargetAccountId, request.TargetCurrencyId, request.TargetAmount);

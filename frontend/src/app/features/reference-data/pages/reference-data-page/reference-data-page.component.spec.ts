@@ -105,7 +105,7 @@ describe('ReferenceDataComponent', () => {
     expect(component.behaviorKinds().map((kind) => kind.code)).toEqual(['Income', 'Expense', 'DeltaAdjustment']);
   });
 
-  it('shows a deactivated pre-#46 «Перевод» type with its behavior name and without a «Системный» badge (ADR-0014 §2)', () => {
+  it('shows a deactivated pre-#46 «Перевод» type with its behavior name, without a «Системный» badge and without «Удалить» (ADR-0014 §2, §8)', () => {
     const fixture = createComponent(availableCurrencies, [
       { id: 'ot-old', name: 'Перевод', behaviorKind: 'Transfer', isActive: false },
       { id: 'ot-1', name: 'Зарплата', behaviorKind: 'Income', isActive: true },
@@ -119,7 +119,7 @@ describe('ReferenceDataComponent', () => {
     expect(oldRow.textContent).not.toContain('Системный');
     expect(oldRow.textContent).toContain('Деактивирован');
     expect(oldRow.textContent).not.toContain('Деактивировать');
-    expect(oldRow.textContent).toContain('Удалить');
+    expect(oldRow.textContent).not.toContain('Удалить'); // pre-0.9.0 data still refers to it (review S7, UX R6)
     expect(userRow.textContent).toContain('Доход');
     expect(userRow.textContent).toContain('Деактивировать');
     expect(userRow.textContent).toContain('Удалить');

@@ -165,8 +165,8 @@ public sealed class FundSpendingsApiTests(ApiTestFixture fixture) : IntegrationT
     }
 
     /// <summary>
-    /// Stage 2 (ADR-0012 М8): the spending follows its operation. Moved without currencyId to a wallet with one account,
-    /// the operation takes that account's currency (ADR-0013 §10 compatibility, as before stage 2) and still counts,
+    /// Stage 2 (ADR-0012 М8): the spending follows its operation. Moved to another wallet in that wallet's currency
+    /// (explicit currencyId — issue #46 Р3 removed the "single account" fallback), the operation still counts,
     /// converted at the current rate — without a rate it adds nothing. Moved back to the fund currency explicitly (an
     /// account of it is created in that wallet, К1; no spill — it goes negative), it counts in full again.
     /// </summary>
@@ -187,6 +187,7 @@ public sealed class FundSpendingsApiTests(ApiTestFixture fixture) : IntegrationT
             OperationTypeId = expenseTypeId,
             Amount = 120m,
             OperationDate = FundsTestHelpers.Today,
+            CurrencyId = otherCurrency.Id,
             AdjustmentMode = (string?)null,
         })).StatusCode.Should().Be(HttpStatusCode.OK);
 

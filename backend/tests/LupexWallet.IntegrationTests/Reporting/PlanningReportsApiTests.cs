@@ -71,7 +71,11 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
     private async Task SpendAsync(Guid walletId, decimal amount)
     {
         var typeId = await Client.CreateOperationTypeIdAsync("Expense", $"Расход-{Guid.NewGuid():N}");
-        var response = await Client.PostAsJsonAsync("/api/v1/operations", new { WalletId = walletId, OperationTypeId = typeId, Amount = amount, OperationDate = Today });
+        var response = await Client.PostAsJsonAsync("/api/v1/operations", new
+        {
+            WalletId = walletId, CurrencyId = await Client.GetWalletCurrencyIdAsync(walletId), OperationTypeId = typeId, Amount = amount,
+            OperationDate = Today,
+        });
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
     }
 

@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using FluentAssertions;
 using LupexWallet.Debts.Infrastructure;
 using LupexWallet.Funds.Infrastructure;
@@ -231,6 +232,61 @@ public sealed class NaturalKeysAndFactsOnlyMigrationTests(ApiTestFixture fixture
         }
 
         (await Client.GetFundAsync(fundId)).Reserved.Amount.Should().Be("40");
+    }
+
+    [Fact]
+    public async Task Down_WithLinksOfTheNewVersion_RefillsTheCopiesFromTheTransactions()
+    {
+        // S6 (ADR-0014 §8): after UnifiedTransactions the new version writes operations only to operations.transactions /
+        // postings. Down takes the copies from there (Main posting: wallet and account C; the transaction: current amount,
+        // currency and date) instead of failing on every link written since the deployment.
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(1000m, name: "Основной");
+        var typeId = await Client.CreateOperationTypeIdAsync("Expense", "Расход");
+        var fund = await Client.CreateFundAsync(wallet.CurrencyId, 1000m, name: "Отпуск");
+        var spent = await (await Client.SpendAsync(fund.Id, wallet.Id, typeId, 120m)).ReadAsync<FundResponse>();
+        var spendingOperationId = spent.Spendings.Single().OperationId;
+        (await Client.PatchAsJsonAsync($"/api/v1/operations/{spendingOperationId}", new
+        {
+            WalletId = wallet.Id, OperationTypeId = typeId, Amount = 130m, OperationDate = FundsTestHelpers.Today,
+            CurrencyId = wallet.CurrencyId,
+        })).StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+        var creditor = await Client.CreateCreditorAsync();
+        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m);
+        var paid = await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, typeId, 100m)).ReadAsync<LoanResponse>();
+        var paymentOperationId = paid.Payments.Single().OperationId;
+        await using var connection = await Fixture.OpenConnectionAsync();
+        (await connection.CountAsync(
+            "SELECT count(*) FROM operations.operations WHERE id = ANY(@ids)", ("ids", new[] { spendingOperationId, paymentOperationId })))
+            .Should().Be(0, "the new version does not write the old table");
+
+        await MigrateFundsAsync(FundsPrevious);
+        await MigrateDebtsAsync(DebtsPrevious);
+        try
+        {
+            (await connection.CountAsync(
+                """
+                SELECT count(*) FROM funds.fund_spendings
+                WHERE operation_id = @op AND id IS NOT NULL AND wallet_id = @w AND account_id = @w AND amount = 130
+                  AND currency_id = @c AND spending_date = @d
+                """,
+                ("op", spendingOperationId), ("w", wallet.Id), ("c", wallet.CurrencyId), ("d", FundsTestHelpers.Today)))
+                .Should().Be(1, "the copies are the transaction's current values (account C = the first account, id = wallet id)");
+            (await connection.CountAsync(
+                """
+                SELECT count(*) FROM debts.loan_payments
+                WHERE operation_id = @op AND id IS NOT NULL AND wallet_id = @w AND amount = 100 AND payment_date = @d
+                """,
+                ("op", paymentOperationId), ("w", wallet.Id), ("d", DebtsTestHelpers.Today)))
+                .Should().Be(1);
+        }
+        finally
+        {
+            await MigrateFundsAsync();
+            await MigrateDebtsAsync();
+        }
+
+        (await Client.GetFundAsync(fund.Id)).Spendings.Single().Amount.Value().Should().Be(130m);
     }
 
     [Fact]

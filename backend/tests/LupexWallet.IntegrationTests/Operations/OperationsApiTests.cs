@@ -138,10 +138,21 @@ public sealed class OperationsApiTests(ApiTestFixture fixture) : IntegrationTest
     [Fact]
     public async Task CreateOperation_WithTransferBehaviorKindDirectly_ReturnsBadRequest()
     {
-        // Регресс: раньше падало 500 вместо доменного исключения (docs/PROGRESS.md).
+        // Регресс: раньше падало 500 вместо доменного исключения (docs/PROGRESS.md). Issue #46 (ADR-0014 §2): тип с
+        // поведением Transfer через API не создаётся — остаётся только строкой старых данных (миграция
+        // OperationBehaviorAsCode). Даже активная такая строка не делает операцию переводом.
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 100m);
-        var transferTypeId = await Client.CreateOperationTypeIdAsync("Transfer");
+        var transferTypeId = Guid.NewGuid();
+        await using (var connection = new Npgsql.NpgsqlConnection(Fixture.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var insert = new Npgsql.NpgsqlCommand(
+                "INSERT INTO reference_data.operation_types (id, name, behavior_kind, is_active, created_at, updated_at) " +
+                "VALUES (@id, 'Старый перевод', 'Transfer', true, now(), now())", connection);
+            insert.Parameters.AddWithValue("id", transferTypeId);
+            await insert.ExecuteNonQueryAsync();
+        }
 
         var response = await Client.PostAsJsonAsync("/api/v1/operations", new
         {

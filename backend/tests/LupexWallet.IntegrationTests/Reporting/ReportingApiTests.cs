@@ -119,7 +119,6 @@ public sealed class ReportingApiTests(ApiTestFixture fixture) : IntegrationTestB
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var source = await Client.CreateWalletAsync(500m, today.AddDays(-10), "Основной", walletType.Id, currency.Id);
         var target = await Client.CreateWalletAsync(100m, today.AddDays(-10), "Второй", walletType.Id, currency.Id);
-        await Client.CreateOperationTypeIdAsync("Transfer");
         // The target wallet is left out of the total, so the transfer visibly changes the sum.
         var excludeResponse = await Client.PatchAsJsonAsync($"/api/v1/wallets/{target.Id}", new
         {
@@ -134,7 +133,7 @@ public sealed class ReportingApiTests(ApiTestFixture fixture) : IntegrationTestB
         excludeResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var transferResponse = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id,
+            SourceAccountId = source.Id, // the first account of a wallet has the wallet id
             TargetWalletId = target.Id,
             Amount = 200m,
             TransferDate = today.AddDays(-2),

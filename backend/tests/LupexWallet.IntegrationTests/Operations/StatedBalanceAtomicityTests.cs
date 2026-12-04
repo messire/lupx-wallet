@@ -70,7 +70,7 @@ public sealed class StatedBalanceAtomicityTests(ApiTestFixture fixture) : Integr
             .And.Contain(("BalanceSnapshot", "SnapshotUpdated"));
 
         var xmins = new List<string>();
-        xmins.AddRange(await connection.ReadXminsAsync("SELECT xmin::text FROM operations.operations WHERE id = @id", ("id", correction.Id)));
+        xmins.AddRange(await connection.ReadXminsAsync("SELECT xmin::text FROM operations.transactions WHERE id = @id", ("id", correction.Id)));
         xmins.AddRange(await connection.ReadXminsAsync("SELECT xmin::text FROM wallets.wallets WHERE id = @id", ("id", wallet.Id)));
         var snapshotXmins = await connection.ReadXminsAsync(
             "SELECT xmin::text FROM balance_history.balance_snapshots WHERE wallet_id = @id AND snapshot_date >= @from",
@@ -106,8 +106,8 @@ public sealed class StatedBalanceAtomicityTests(ApiTestFixture fixture) : Integr
             .And.Contain(("BalanceSnapshot", "SnapshotUpdated"));
 
         var xmins = new List<string>();
-        xmins.AddRange(await connection.ReadXminsAsync("SELECT xmin::text FROM operations.operations WHERE id = @id", ("id", newId)));
-        xmins.AddRange(await connection.ReadXminsAsync("SELECT xmin::text FROM operations.operations WHERE id = @id", ("id", correction.Id)));
+        xmins.AddRange(await connection.ReadXminsAsync("SELECT xmin::text FROM operations.transactions WHERE id = @id", ("id", newId)));
+        xmins.AddRange(await connection.ReadXminsAsync("SELECT xmin::text FROM operations.transactions WHERE id = @id", ("id", correction.Id)));
         var snapshotXmins = await connection.ReadXminsAsync(
             "SELECT xmin::text FROM balance_history.balance_snapshots WHERE wallet_id = @id AND snapshot_date >= @from AND snapshot_date < @to",
             ("id", wallet.Id), ("from", operationDate), ("to", statedDate));

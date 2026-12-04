@@ -7,6 +7,8 @@ using LupexWallet.Planning.Api;
 using LupexWallet.Planning.Application;
 using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -181,8 +183,12 @@ public sealed class PlanningApiTests(ApiTestFixture fixture) : IntegrationTestBa
     public async Task Create_Validation()
     {
         var setup = await ArrangeAsync();
-        var transferType = await Client.CreateOperationTypeIdAsync("Transfer", "Перевод-тип");
-        (await PostPlanAsync(transferType, setup.CurrencyId, Today)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // ADR-0014 §2: a plan is an income or an expense — a delta adjustment type is not plannable, and a Transfer
+        // type cannot even be created any more.
+        var adjustmentType = await Client.CreateOperationTypeIdAsync("DeltaAdjustment", "Корректировка-тип");
+        (await PostPlanAsync(adjustmentType, setup.CurrencyId, Today)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Client.PostAsJsonAsync("/api/v1/operation-types", new { Name = "Перевод-тип", BehaviorKind = "Transfer" }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, amount: "0")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, walletId: Guid.NewGuid())).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await PostPlanAsync(setup.ExpenseTypeId, setup.CurrencyId, Today, new { Frequency = "Hourly" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -321,6 +327,43 @@ public sealed class PlanningApiTests(ApiTestFixture fixture) : IntegrationTestBa
             "SELECT amount FROM planning.occurrence_executions WHERE operation_id = @id", connection);
         command.Parameters.AddWithValue("id", operationId);
         (await command.ExecuteScalarAsync()).Should().Be(DBNull.Value);
+    }
+
+    [Fact]
+    public async Task ExecutionAmountFromFacts_Down_RefillsTheAmountFromTheTransaction()
+    {
+        // S6 (ADR-0014 §8): an execution recorded by the new version has amount NULL; Down takes the operation's current
+        // amount from operations.transactions (the actual schema) instead of failing, and Up makes it NULL-able again.
+        var setup = await ArrangeAsync(initialBalance: 1000m);
+        var date = Today.AddDays(-2);
+        var plan = await CreatePlanAsync(setup.ExpenseTypeId, setup.CurrencyId, date, walletId: setup.Wallet.Id, amount: "100");
+        var executed = await ExecuteAsync(plan.Id, date);
+        executed.StatusCode.Should().Be(HttpStatusCode.Created, await executed.Content.ReadAsStringAsync());
+        var operationId = (await executed.Content.ReadFromJsonAsync<PlannedOccurrenceExecutionResultResponse>())!.OperationId;
+        (await Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
+        {
+            WalletId = setup.Wallet.Id, OperationTypeId = setup.ExpenseTypeId, Amount = 70m, OperationDate = date, CurrencyId = setup.CurrencyId,
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var connection = await Fixture.OpenConnectionAsync();
+        using (var scope = Fixture.Factory.Services.CreateScope())
+        {
+            var migrator = scope.ServiceProvider.GetRequiredService<LupexWallet.Planning.Infrastructure.PlanningDbContext>()
+                .Database.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
+            try
+            {
+                await migrator.MigrateAsync("20261201122533_AddPlannedAmountChanges");
+                (await connection.CountAsync(
+                    "SELECT count(*) FROM planning.occurrence_executions WHERE operation_id = @id AND amount = 70", ("id", operationId)))
+                    .Should().Be(1, "the current amount of the operation, not the planned 100");
+            }
+            finally
+            {
+                await migrator.MigrateAsync();
+            }
+        }
+
+        (await GetOccurrencesAsync(date, date)).Data.Single().ExecutedAmount.Amount.Should().Be("70");
     }
 
     [Fact]

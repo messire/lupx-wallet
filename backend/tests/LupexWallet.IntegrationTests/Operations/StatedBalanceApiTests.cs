@@ -656,7 +656,6 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
         var walletType = await Client.CreateWalletTypeAsync();
         var source = await Client.CreateWalletAsync(1000m, Today.AddDays(-30), "Источник", walletType.Id, currency.Id);
         var target = await Client.CreateWalletAsync(0m, Today.AddDays(-30), "Назначение", walletType.Id, currency.Id);
-        await Client.CreateOperationTypeIdAsync("Transfer");
         var stated = Today.AddDays(-5);
         await Client.SetStatedBalanceAsync(source.Id, stated, 1000m); // zero
         await Client.SetStatedBalanceAsync(target.Id, stated, 0m);    // zero

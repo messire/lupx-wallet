@@ -18,8 +18,8 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
     /// id becomes nullable and unmapped. The released amount and the partial restore are unchanged.</item>
     /// </list>
     /// Duplicates cannot exist: each new key was a unique index before (check V9). Down restores the previous schema; it
-    /// refills the copies of a spending linked after this migration from <c>operations.operations</c> when that table has
-    /// the operation, and fails (RAISE EXCEPTION, nothing changed) when a spending still has no copies — a rollback is
+    /// refills the copies of a spending linked after this migration from its transaction (<c>operations.transactions</c> and
+    /// the Main posting) or, failing that, from <c>operations.operations</c>, and fails (RAISE EXCEPTION, nothing changed) when a spending still has no copies — a rollback is
     /// correct only until the new version writes data the old one cannot read (ADR-0014 §8).
     /// </summary>
     public partial class NaturalKeysAndFactsOnly : Migration
@@ -111,10 +111,25 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            // Copies of the spendings linked after Up: from the old operations table, when it still has the operation.
+            // Copies of the spendings linked after Up: from the transaction and its Main posting (the actual schema of
+            // Operations since UnifiedTransactions, issue #46 S1), then from the old operations table for what is left.
             migrationBuilder.Sql("""
                 DO $$
                 BEGIN
+                    IF to_regclass('operations.transactions') IS NOT NULL THEN
+                        UPDATE funds.fund_spendings s
+                        SET wallet_id = COALESCE(s.wallet_id, p.wallet_id),
+                            account_id = COALESCE(s.account_id, p.account_id),
+                            amount = COALESCE(s.amount, t.amount),
+                            currency_id = COALESCE(s.currency_id, s.manual_rate_currency_id, t.currency_id),
+                            spending_date = COALESCE(s.spending_date, t.operation_date)
+                        FROM operations.transactions t
+                        JOIN operations.postings p ON p.transaction_id = t.id AND p.role = 'Main'
+                        WHERE t.id = s.operation_id
+                          AND (s.wallet_id IS NULL OR s.account_id IS NULL OR s.amount IS NULL
+                               OR s.currency_id IS NULL OR s.spending_date IS NULL);
+                    END IF;
+
                     IF to_regclass('operations.operations') IS NOT NULL THEN
                         UPDATE funds.fund_spendings s
                         SET wallet_id = COALESCE(s.wallet_id, o.wallet_id),

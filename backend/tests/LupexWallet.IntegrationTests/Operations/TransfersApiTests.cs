@@ -67,8 +67,6 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(100m);
 
-        await Client.CreateOperationTypeIdAsync("Transfer");
-
         var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
             SourceAccountId = wallet.Id,
@@ -90,7 +88,6 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         var currencyB = await Client.CreateCurrencyAsync("BBB", "Валюта B");
         var source = await Client.CreateWalletAsync(100m, walletTypeId: walletType.Id, currencyId: currencyA.Id);
         var target = await Client.CreateWalletAsync(100m, walletTypeId: walletType.Id, currencyId: currencyB.Id);
-        await Client.CreateOperationTypeIdAsync("Transfer");
 
         var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
@@ -114,7 +111,6 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         var currencyB = await Client.CreateCurrencyAsync("BBC", "Валюта B");
         var source = await Client.CreateWalletAsync(100m, walletTypeId: walletType.Id, currencyId: currencyA.Id);
         var target = await Client.CreateWalletAsync(100m, walletTypeId: walletType.Id, currencyId: currencyB.Id);
-        await Client.CreateOperationTypeIdAsync("Transfer");
 
         var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {

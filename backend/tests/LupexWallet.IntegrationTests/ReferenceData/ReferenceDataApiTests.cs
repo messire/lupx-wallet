@@ -92,6 +92,7 @@ public sealed class ReferenceDataApiTests(ApiTestFixture fixture) : IntegrationT
         var operationResponse = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = wallet.Id,
+            CurrencyId = wallet.CurrencyId,
             OperationTypeId = incomeType.Id,
             Amount = 10m,
             OperationDate = DateOnly.FromDateTime(DateTime.UtcNow),

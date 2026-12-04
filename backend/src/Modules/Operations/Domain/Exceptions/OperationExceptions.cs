@@ -50,9 +50,9 @@ public sealed class TransferTargetAmountMismatchException()
 public sealed class AccountRequiredException(string message)
     : OperationsDomainException(message);
 
-/// <summary>type currency-required: the wallet has several accounts, so the operation must name its currency.</summary>
+/// <summary>type currency-required: the operation must name its currency (ADR-0014 §7, issue #46 Р3).</summary>
 public sealed class CurrencyRequiredException()
-    : OperationsDomainException("В кошельке несколько счетов — укажите валюту операции (currencyId).");
+    : OperationsDomainException("Укажите валюту операции (currencyId).");
 
 /// <summary>type invalid-parts: explicit spill parts break a rule of ADR-0012 §2 (ADR-0013 §5).</summary>
 public sealed class InvalidSpillPartsException(string message)

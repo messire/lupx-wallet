@@ -210,17 +210,18 @@ public sealed class AuditApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     }
 
     [Fact]
-    public async Task DeleteAndRestoreTransfer_RecordTransferAndBothLegEntriesWithTheSameDeletedAt()
+    public async Task DeleteAndRestoreTransfer_RecordCreatedDeletedRestoredUnderTheTransferEntityOnly()
     {
+        // ADR-0014 §3, §6: a transfer is one transaction; its audit is written once, as the entity "Transfer" with the
+        // transaction id — there are no leg operations and no "Operation" entries for it.
         await AuthenticateAsync();
         var currency = await Client.CreateCurrencyAsync("AU" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(), "Тестовая валюта");
         var walletType = await Client.CreateWalletTypeAsync();
         var source = await Client.CreateWalletAsync(500m, Today.AddDays(-10), "Источник", walletType.Id, currency.Id);
         var target = await Client.CreateWalletAsync(100m, Today.AddDays(-10), "Назначение", walletType.Id, currency.Id);
-        await Client.CreateOperationTypeIdAsync("Transfer");
         var transferResponse = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id,
+            SourceAccountId = source.Id,
             TargetWalletId = target.Id,
             Amount = 150m,
             TransferDate = Today.AddDays(-4),
@@ -228,8 +229,7 @@ public sealed class AuditApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         transferResponse.EnsureSuccessStatusCode();
         var transfer = (await transferResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>());
         var transferId = transfer.GetProperty("id").GetGuid();
-        var sourceLegId = transfer.GetProperty("sourceOperationId").GetGuid();
-        var targetLegId = transfer.GetProperty("targetOperationId").GetGuid();
+        transfer.TryGetProperty("sourceOperationId", out _).Should().BeFalse("ADR-0014 §3: a transfer has no leg operations");
 
         (await Client.DeleteAsync($"/api/v1/transfers/{transferId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await Client.PostAsync($"/api/v1/transfers/{transferId}/restore", null)).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -245,13 +245,7 @@ public sealed class AuditApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         ParseInstant(transferRestored.OldValue).Should().BeCloseTo(ParseInstant(transferDeleted.NewValue), MicrosecondPrecision);
         transferRestored.NewValue.Should().BeNull();
 
-        foreach (var legId in new[] { sourceLegId, targetLegId })
-        {
-            var legEntries = (await Client.GetAuditEntriesAsync("Operation", legId)).OrderBy(e => e.OccurredAt).ToList();
-            legEntries.Select(e => e.Action).Should().Equal("Created", "Deleted", "Restored");
-            legEntries.Single(e => e.Action == "Deleted").Changes.Should().ContainSingle(c => c.Field == "DeletedAt" && c.NewValue != null && ParseInstant(c.NewValue) == ParseInstant(transferDeleted.NewValue),
-                "the legs share the transfer's DeletedAt");
-        }
+        (await Client.GetAuditEntriesAsync("Operation", transferId)).Should().BeEmpty();
     }
 
     [Fact]
@@ -445,7 +439,8 @@ public sealed class AuditApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         {
             // The state an older format leaves behind: a stale amount and a stale wallet balance.
             await connection.ExecuteAsync(
-                $"UPDATE operations.operations SET amount = 0, applied_delta_amount = 0 WHERE id = '{correction.Id}'");
+                $"UPDATE operations.transactions SET amount = 0 WHERE id = '{correction.Id}'");
+            await connection.ExecuteAsync($"UPDATE operations.postings SET amount = 0 WHERE transaction_id = '{correction.Id}'");
             await connection.ExecuteAsync($"UPDATE wallets.accounts SET current_balance_amount = 300 WHERE wallet_id = '{wallet.Id}'");
         }
 

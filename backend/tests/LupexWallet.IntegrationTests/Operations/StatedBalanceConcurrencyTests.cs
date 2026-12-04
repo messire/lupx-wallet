@@ -85,7 +85,6 @@ public sealed class StatedBalanceConcurrencyTests(ApiTestFixture fixture) : Inte
         var walletType = await Client.CreateWalletTypeAsync();
         var a = await Client.CreateWalletAsync(1000m, Today.AddDays(-30), "A", walletType.Id, currency.Id);
         var b = await Client.CreateWalletAsync(1000m, Today.AddDays(-30), "B", walletType.Id, currency.Id);
-        await Client.CreateOperationTypeIdAsync("Transfer");
         return (a, b);
     }
 

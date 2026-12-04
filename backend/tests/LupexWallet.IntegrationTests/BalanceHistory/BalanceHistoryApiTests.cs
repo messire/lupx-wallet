@@ -30,6 +30,7 @@ public sealed class BalanceHistoryApiTests(ApiTestFixture fixture) : Integration
         var response = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = walletId,
+            CurrencyId = await Client.GetWalletCurrencyIdAsync(walletId),
             OperationTypeId = operationTypeId,
             Amount = amount,
             OperationDate = date,
@@ -256,11 +257,10 @@ public sealed class BalanceHistoryApiTests(ApiTestFixture fixture) : Integration
         var walletType = await Client.CreateWalletTypeAsync();
         var source = await Client.CreateWalletAsync(1000m, accountingStartDate, "Источник", walletType.Id, currency.Id);
         var target = await Client.CreateWalletAsync(200m, accountingStartDate, "Назначение", walletType.Id, currency.Id);
-        await Client.CreateOperationTypeIdAsync("Transfer");
         var transferDate = Today.AddDays(-4);
         var transferResponse = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id,
+            SourceAccountId = source.Id, // the first account of a wallet has the wallet id
             TargetWalletId = target.Id,
             Amount = 150m,
             TransferDate = transferDate,

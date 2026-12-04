@@ -66,6 +66,7 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         var response = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = walletId,
+            CurrencyId = await Client.GetWalletCurrencyIdAsync(walletId),
             OperationTypeId = expenseTypeId,
             Amount = amount,
             OperationDate = DateOnly.FromDateTime(DateTime.UtcNow),
@@ -248,11 +249,10 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     }
 
     [Fact]
-    public async Task WalletWithReserve_CannotBeArchivedDeletedOrChangeCurrency_UntilReleased()
+    public async Task WalletWithReserve_CannotBeArchivedOrDeleted_UntilReleased()
     {
         await AuthenticateAsync();
         var currency = await Client.CreateCurrencyAsync("USD");
-        var otherCurrency = await Client.CreateCurrencyAsync("EUR");
         await Client.CreateWalletAsync(0m, currencyId: currency.Id, name: "Основной");
         var wallet = await Client.CreateWalletAsync(1000m, currencyId: currency.Id);
         var fund = await CreateFundAsync(currency.Id);
@@ -265,9 +265,6 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         var delete = await Client.DeleteAsync($"/api/v1/wallets/{wallet.Id}");
         delete.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await ProblemOf(delete)).Type.Should().Be("https://lupexwallet/errors/wallet-has-reservations");
-
-        var changeCurrency = await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = otherCurrency.Id });
-        changeCurrency.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         (await ReleaseAsync(fund.Id, wallet.Id, "100")).StatusCode.Should().Be(HttpStatusCode.OK);
 

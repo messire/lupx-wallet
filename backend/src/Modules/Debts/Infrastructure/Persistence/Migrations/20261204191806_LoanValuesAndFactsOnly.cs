@@ -15,8 +15,9 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
     /// unmapped — the values are read from the transaction facts; the key moves to operation_id (it was unique already);
     /// the amount CHECK becomes <c>amount IS NULL OR amount &gt; 0</c>.</item>
     /// </list>
-    /// Down restores the previous schema; it refills the copies of a payment linked after this migration from
-    /// <c>operations.operations</c> when that table has the operation and fails (RAISE EXCEPTION, nothing changed) when a
+    /// Down restores the previous schema; it refills the copies of a payment linked after this migration from its
+    /// transaction (<c>operations.transactions</c> and the Main posting) or, failing that, from <c>operations.operations</c>,
+    /// and fails (RAISE EXCEPTION, nothing changed) when a
     /// payment still has no copies (ADR-0014 §8: a rollback is correct only until the new version writes data).
     /// </summary>
     public partial class LoanValuesAndFactsOnly : Migration
@@ -89,9 +90,22 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Copies of the payments linked after Up: from the transaction and its Main posting (the actual schema of
+            // Operations since UnifiedTransactions, issue #46 S1), then from the old operations table for what is left.
             migrationBuilder.Sql("""
                 DO $$
                 BEGIN
+                    IF to_regclass('operations.transactions') IS NOT NULL THEN
+                        UPDATE debts.loan_payments lp
+                        SET wallet_id = COALESCE(lp.wallet_id, m.wallet_id),
+                            amount = COALESCE(lp.amount, t.amount),
+                            payment_date = COALESCE(lp.payment_date, t.operation_date)
+                        FROM operations.transactions t
+                        JOIN operations.postings m ON m.transaction_id = t.id AND m.role = 'Main'
+                        WHERE t.id = lp.operation_id
+                          AND (lp.wallet_id IS NULL OR lp.amount IS NULL OR lp.payment_date IS NULL);
+                    END IF;
+
                     IF to_regclass('operations.operations') IS NOT NULL THEN
                         UPDATE debts.loan_payments p
                         SET wallet_id = COALESCE(p.wallet_id, o.wallet_id),

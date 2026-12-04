@@ -321,6 +321,7 @@ public sealed class WalletsApiTests(ApiTestFixture fixture) : IntegrationTestBas
         var operationResponse = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = secondary.Id,
+            CurrencyId = secondary.CurrencyId,
             OperationTypeId = incomeTypeId,
             Amount = 10m,
             OperationDate = DateOnly.FromDateTime(DateTime.UtcNow),
@@ -450,7 +451,7 @@ public sealed class WalletsApiTests(ApiTestFixture fixture) : IntegrationTestBas
     {
         await using var connection = await Fixture.OpenConnectionAsync();
         return await connection.CountAsync(
-            "SELECT count(*) FROM operations.operations WHERE wallet_id = @walletId AND is_correction", ("walletId", walletId));
+            "SELECT count(*) FROM operations.postings WHERE wallet_id = @walletId AND transaction_kind = 'StatedBalanceCorrection'", ("walletId", walletId));
     }
 
     private async Task<StatedBalanceCorrectionResponse> GetCorrectionRowAsync(Guid id)

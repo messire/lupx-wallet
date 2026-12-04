@@ -188,7 +188,6 @@ public sealed class RecordLifecycleConcurrencyTests(ApiTestFixture fixture) : In
         var walletType = await Client.CreateWalletTypeAsync();
         var source = await Client.CreateWalletAsync(500m, Today.AddDays(-10), "Источник", walletType.Id, currency.Id);
         var target = await Client.CreateWalletAsync(100m, Today.AddDays(-10), "Назначение", walletType.Id, currency.Id);
-        await Client.CreateOperationTypeIdAsync("Transfer");
         var created = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
             SourceAccountId = source.Id,

@@ -1,4 +1,9 @@
+using System.Net;
+using System.Net.Http.Json;
 using FluentAssertions;
+using LupexWallet.IntegrationTests.BalanceHistory;
+using LupexWallet.IntegrationTests.Debts;
+using LupexWallet.IntegrationTests.Funds;
 using LupexWallet.IntegrationTests.Infrastructure;
 using LupexWallet.IntegrationTests.MultiCurrency;
 using LupexWallet.Operations.Infrastructure;
@@ -92,7 +97,7 @@ public sealed class UnifiedTransactionsMigrationTests(ApiTestFixture fixture) : 
     private sealed record Seed(
         Guid IncomeId, Guid ExpenseId, Guid SpillId, Guid AdjustmentId, Guid CorrectionId, Guid DeletedExpenseId,
         Guid TransferId, Guid SourceLegId, Guid TargetLegId, Guid DeletedTransferId, McWallet Bank, McWallet Box,
-        MultiCurrencyWorld World);
+        MultiCurrencyWorld World, Guid AdjustmentTypeId);
 
     private static async Task InsertOperationAsync(
         NpgsqlConnection connection, Guid id, Guid walletId, Guid accountId, Guid currencyId, Guid? typeId, string? mode,
@@ -141,10 +146,12 @@ SET current_balance_amount = a.initial_balance_amount
                 WHERE sp.account_id = a.id AND o.deleted_at IS NULL), 0);
 DELETE FROM balance_history.balance_snapshots;";
 
-    private async Task<Seed> SeedPreviousVersionAsync()
+    /// <param name="extra">More rows of the previous format, inserted before the balances are aligned with the old journal.</param>
+    private async Task<Seed> SeedPreviousVersionAsync(Func<NpgsqlConnection, Seed, Task>? extra = null)
     {
         await AuthenticateAsync();
         var world = await MultiCurrencyWorld.CreateAsync(Client, Fixture);
+        var adjustmentTypeId = await Client.CreateOperationTypeIdAsync("DeltaAdjustment", "Корректировка");
         var bank = await world.CreateWalletAsync("Банк", (world.Eur, 100m), (world.Usd, 200m));
         var box = await world.CreateWalletAsync("Копилка", (world.Usd, 0m));
 
@@ -152,27 +159,32 @@ DELETE FROM balance_history.balance_snapshots;";
 
         var seed = new Seed(
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), bank, box, world);
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), bank, box, world, adjustmentTypeId);
         var eur = bank.Account(world.Eur);
         var usd = bank.Account(world.Usd);
         var boxUsd = box.Account(world.Usd);
         await using var connection = await Fixture.OpenConnectionAsync();
-        await InsertOperationAsync(connection, seed.IncomeId, bank.Id, eur.Id, world.Eur, Guid.NewGuid(), null, 40m, 40m, Today.AddDays(-9));
+        await InsertOperationAsync(connection, seed.IncomeId, bank.Id, eur.Id, world.Eur, world.IncomeTypeId, null, 40m, 40m, Today.AddDays(-9));
         // An expense of 150 EUR: 140 from the EUR account (balance 140), 10 EUR covered by 12 USD.
-        await InsertOperationAsync(connection, seed.ExpenseId, bank.Id, eur.Id, world.Eur, Guid.NewGuid(), null, 150m, -140m, Today.AddDays(-8));
+        await InsertOperationAsync(connection, seed.ExpenseId, bank.Id, eur.Id, world.Eur, world.ExpenseTypeId, null, 150m, -140m, Today.AddDays(-8));
         await ExecAsync(
             connection,
             "INSERT INTO operations.operation_spill_parts (id, operation_id, account_id, currency_id, amount, covered_amount, rate, " +
             "is_manual_rate, position) VALUES (@id, @op, @account, @currency, -12, 10, 1.2, true, 0)",
             ("id", seed.SpillId), ("op", seed.ExpenseId), ("account", usd.Id), ("currency", world.Usd));
-        await InsertOperationAsync(connection, seed.AdjustmentId, bank.Id, usd.Id, world.Usd, Guid.NewGuid(), "Delta", 5m, 5m, Today.AddDays(-7));
+        await InsertOperationAsync(connection, seed.AdjustmentId, bank.Id, usd.Id, world.Usd, adjustmentTypeId, "Delta", 5m, 5m, Today.AddDays(-7));
         await InsertOperationAsync(connection, seed.CorrectionId, bank.Id, usd.Id, world.Usd, null, null, 20m, 20m, Today.AddDays(-6),
             isCorrection: true, stated: 213m);
-        await InsertOperationAsync(connection, seed.DeletedExpenseId, bank.Id, eur.Id, world.Eur, Guid.NewGuid(), null, 7m, -7m,
+        await InsertOperationAsync(connection, seed.DeletedExpenseId, bank.Id, eur.Id, world.Eur, world.ExpenseTypeId, null, 7m, -7m,
             Today.AddDays(-5), deletedAt: DateTimeOffset.UtcNow.AddHours(-20));
         await InsertTransferAsync(connection, seed.TransferId, seed.SourceLegId, seed.TargetLegId, bank, usd, box, boxUsd, 30m, 30m, Today.AddDays(-4));
         await InsertTransferAsync(connection, seed.DeletedTransferId, Guid.NewGuid(), Guid.NewGuid(), bank, eur, box, boxUsd, 10m, 11m,
             Today.AddDays(-3), DateTimeOffset.UtcNow.AddHours(-10));
+        if (extra is not null)
+        {
+            await extra(connection, seed);
+        }
+
         await ExecAsync(connection, AlignBalancesWithOldJournalSql);
         return seed;
     }
@@ -281,5 +293,251 @@ DELETE FROM balance_history.balance_snapshots;";
         Normalize(Script("issue46-catchup.sql")).Should().Contain(Normalize(OperationsUnifiedTransactionsBackfill.Sql.Trim()));
 
         static string Normalize(string sql) => sql.Replace("\r\n", "\n");
+    }
+
+    // ---- S6: equivalence of balances and history before and after the migration (issue #46 acceptance criteria) ----
+
+    /// <summary>
+    /// The daily balance of every account by the previous version's journal (operations.operations with the applied
+    /// delta and operation_spill_parts; transfer legs are ordinary rows there), for the days [from..to]. The old tables
+    /// are kept by the migration, so it can be read after it.
+    /// </summary>
+    private const string OldDailyBalancesSql = @"
+SELECT a.id, d::date,
+       a.initial_balance_amount
+       + COALESCE((SELECT sum(o.applied_delta_amount) FROM operations.operations o
+                   WHERE o.account_id = a.id AND o.deleted_at IS NULL AND o.operation_date <= d::date), 0)
+       + COALESCE((SELECT sum(sp.amount) FROM operations.operation_spill_parts sp
+                   JOIN operations.operations o ON o.id = sp.operation_id
+                   WHERE sp.account_id = a.id AND o.deleted_at IS NULL AND o.operation_date <= d::date), 0)
+FROM wallets.accounts a
+CROSS JOIN generate_series(@from::date, @to::date, interval '1 day') AS d
+WHERE a.wallet_id = ANY(@wallets)";
+
+    private async Task<Dictionary<(Guid AccountId, DateOnly Date), decimal>> OldDailyBalancesAsync(Seed seed, DateOnly from, DateOnly to)
+    {
+        await using var connection = await Fixture.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(OldDailyBalancesSql, connection);
+        command.Parameters.AddWithValue("from", from.ToDateTime(TimeOnly.MinValue));
+        command.Parameters.AddWithValue("to", to.ToDateTime(TimeOnly.MinValue));
+        command.Parameters.AddWithValue("wallets", new[] { seed.Bank.Id, seed.Box.Id });
+        await using var reader = await command.ExecuteReaderAsync();
+        var result = new Dictionary<(Guid, DateOnly), decimal>();
+        while (await reader.ReadAsync())
+        {
+            result[(reader.GetGuid(0), DateOnly.FromDateTime(reader.GetDateTime(1)))] = reader.GetDecimal(2);
+        }
+
+        return result;
+    }
+
+    private async Task<decimal> AccountBalanceOnDateAsync(Guid walletId, Guid accountId, DateOnly date)
+    {
+        var response = await Client.GetAsync($"/api/v1/wallets/{walletId}/balance?date={date:yyyy-MM-dd}&accountId={accountId}");
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<BalanceSnapshotResponse>();
+        return decimal.Parse(body!.Balance.Amount, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private async Task<List<string>> ReconcileAccountBalancesAsync()
+    {
+        await using var connection = await Fixture.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(Script("issue46-reconcile-account-balances.sql"), connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        var rows = new List<string>();
+        while (await reader.ReadAsync())
+        {
+            rows.Add(reader.GetValue(0).ToString()!);
+        }
+
+        return rows;
+    }
+
+    private async Task<Seed> MigratedSeedAsync(Func<NpgsqlConnection, Seed, Task>? extra = null)
+    {
+        try
+        {
+            return await SeedPreviousVersionAsync(extra);
+        }
+        finally
+        {
+            await MigrateAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Migration_KeepsTheDailyBalanceOfEveryAccount_AndTheOperationHistory()
+    {
+        var seed = await MigratedSeedAsync();
+        var from = Today.AddDays(-10);
+        var old = await OldDailyBalancesAsync(seed, from, Today);
+        old.Should().HaveCount(3 * 11, "three accounts, eleven days");
+
+        // The same history through the API (BalanceHistory reads the postings; no snapshot survived the seed).
+        foreach (var ((accountId, date), expected) in old)
+        {
+            var walletId = accountId == seed.Box.Account(seed.World.Usd).Id ? seed.Box.Id : seed.Bank.Id;
+            (await AccountBalanceOnDateAsync(walletId, accountId, date))
+                .Should().Be(expected, $"the balance of account {accountId} on {date} is the one of the previous version");
+        }
+
+        // And straight from the postings.
+        await using var connection = await Fixture.OpenConnectionAsync();
+        (await connection.CountAsync(
+            "SELECT count(*) FROM (" + OldDailyBalancesSql + @") old(account_id, day, balance)
+             WHERE old.balance <> (SELECT a.initial_balance_amount + COALESCE(sum(p.amount), 0)
+                                   FROM wallets.accounts a
+                                   LEFT JOIN operations.postings p ON p.account_id = a.id AND p.operation_date <= old.day::date
+                                       AND EXISTS (SELECT 1 FROM operations.transactions t WHERE t.id = p.transaction_id AND t.deleted_at IS NULL)
+                                   WHERE a.id = old.account_id GROUP BY a.initial_balance_amount)",
+            ("from", from.ToDateTime(TimeOnly.MinValue)), ("to", Today.ToDateTime(TimeOnly.MinValue)),
+            ("wallets", new[] { seed.Bank.Id, seed.Box.Id }))).Should().Be(0);
+
+        // The operation history: every record of the previous version is one row; a transfer — one row instead of two legs.
+        var bankRows = await Client.ListOperationsAsync(seed.Bank.Id);
+        bankRows.Select(o => o.Id).Should().Contain([seed.IncomeId, seed.ExpenseId, seed.AdjustmentId, seed.CorrectionId, seed.TransferId])
+            .And.NotContain([seed.SourceLegId, seed.TargetLegId]);
+        bankRows.Should().ContainSingle(o => o.Id == seed.TransferId).Which.Kind.Should().Be("Transfer");
+        bankRows.Single(o => o.Id == seed.ExpenseId).Amount.Amount.Should().Be("150");
+        bankRows.Single(o => o.Id == seed.ExpenseId).Postings.Should().HaveCount(2, "the Main posting and the spill part");
+        bankRows.Single(o => o.Id == seed.CorrectionId).StatedBalance!.Amount.Should().Be("213");
+        (await Client.ListOperationsAsync(seed.Box.Id)).Select(o => o.Id).Should().Contain(seed.TransferId)
+            .And.NotContain([seed.SourceLegId, seed.TargetLegId]);
+    }
+
+    [Fact]
+    public async Task MigratedRecords_RetroactiveEdit_DeleteAndRestore_KeepBalancesCorrectionsAndHistoryConsistent()
+    {
+        var seed = await MigratedSeedAsync();
+        var world = seed.World;
+        var eur = seed.Bank.Account(world.Eur).Id;
+        var usd = seed.Bank.Account(world.Usd).Id;
+        var boxUsd = seed.Box.Account(world.Usd).Id;
+        async Task<(decimal Eur, decimal Usd, decimal Box)> BalancesAsync()
+        {
+            var bank = await world.GetWalletAsync(seed.Bank.Id);
+            return (bank.Balance(world.Eur), bank.Balance(world.Usd), (await world.GetWalletAsync(seed.Box.Id)).Balance(world.Usd));
+        }
+
+        async Task<decimal> CorrectionAmountAsync() => decimal.Parse(
+            (await Client.ListOperationsAsync(seed.Bank.Id)).Single(o => o.Id == seed.CorrectionId).Amount.Amount,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        (await BalancesAsync()).Should().Be((0m, 183m, 30m));
+        (await CorrectionAmountAsync()).Should().Be(20m);
+
+        // Retroactive edit before the stated balance (USD, day -6 = 213): the correction absorbs it, the balance stays.
+        (await Client.PatchAsJsonAsync($"/api/v1/operations/{seed.AdjustmentId}", new
+        {
+            WalletId = seed.Bank.Id, OperationTypeId = seed.AdjustmentTypeId, Amount = 15m, OperationDate = Today.AddDays(-7),
+            CurrencyId = world.Usd, AdjustmentMode = "Delta",
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await CorrectionAmountAsync()).Should().Be(10m);
+        (await AccountBalanceOnDateAsync(seed.Bank.Id, usd, Today.AddDays(-6))).Should().Be(213m);
+        (await BalancesAsync()).Should().Be((0m, 183m, 30m));
+
+        // Retroactive edit of a migrated income: amount and an earlier date.
+        (await Client.PatchAsJsonAsync($"/api/v1/operations/{seed.IncomeId}", new
+        {
+            WalletId = seed.Bank.Id, OperationTypeId = world.IncomeTypeId, Amount = 60m, OperationDate = Today.AddDays(-10),
+            CurrencyId = world.Eur,
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AccountBalanceOnDateAsync(seed.Bank.Id, eur, Today.AddDays(-10))).Should().Be(160m);
+        (await BalancesAsync()).Should().Be((20m, 183m, 30m));
+
+        // A migrated expense with a spill part: deleted and restored as a whole; on USD the correction absorbs the part.
+        (await Client.DeleteAsync($"/api/v1/operations/{seed.ExpenseId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await BalancesAsync()).Should().Be((160m, 183m, 30m));
+        (await CorrectionAmountAsync()).Should().Be(-2m);
+        (await Client.PostAsync($"/api/v1/operations/{seed.ExpenseId}/restore", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await BalancesAsync()).Should().Be((20m, 183m, 30m));
+        (await CorrectionAmountAsync()).Should().Be(10m);
+
+        // The migrated deleted transfer (10 EUR -> 11 USD): restored, then deleted again — both sides at once.
+        (await Client.PostAsync($"/api/v1/transfers/{seed.DeletedTransferId}/restore", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await BalancesAsync()).Should().Be((10m, 183m, 41m));
+        (await AccountBalanceOnDateAsync(seed.Box.Id, boxUsd, Today.AddDays(-3))).Should().Be(41m);
+        (await AccountBalanceOnDateAsync(seed.Box.Id, boxUsd, Today.AddDays(-4))).Should().Be(30m);
+        (await Client.DeleteAsync($"/api/v1/transfers/{seed.DeletedTransferId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await BalancesAsync()).Should().Be((20m, 183m, 30m));
+
+        // The migrated live transfer through /operations/{id} (ADR-0014: delete and restore any kind but a correction).
+        (await Client.DeleteAsync($"/api/v1/operations/{seed.TransferId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await BalancesAsync()).Should().Be((20m, 213m, 0m), "the transfer of 30 USD returns; USD after the stated date grows");
+        (await Client.PostAsync($"/api/v1/operations/{seed.TransferId}/restore", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await BalancesAsync()).Should().Be((20m, 183m, 30m));
+
+        // issue46-verify.sql compares with the old tables, which the new version no longer writes: the balances are
+        // checked against the postings instead.
+        (await ReconcileAccountBalancesAsync()).Should().BeEmpty();
+        await Fixture.AssertWalletInvariantAsync(seed.Bank.Id);
+        await Fixture.AssertWalletInvariantAsync(seed.Box.Id);
+    }
+
+    [Fact]
+    public async Task MigratedExpenses_LinkedToAFundALoanAPlanAndABudget_AreCountedOnce()
+    {
+        var loanExpenseId = Guid.NewGuid();
+        var planExpenseId = Guid.NewGuid();
+        var expenseDate = Today.AddDays(-8);
+        var seed = await MigratedSeedAsync(async (connection, s) =>
+        {
+            var eur = s.Bank.Account(s.World.Eur);
+            await InsertOperationAsync(connection, loanExpenseId, s.Bank.Id, eur.Id, s.World.Eur, s.World.ExpenseTypeId, null, 50m, -50m, expenseDate);
+            await InsertOperationAsync(connection, planExpenseId, s.Bank.Id, eur.Id, s.World.Eur, s.World.ExpenseTypeId, null, 30m, -30m, expenseDate);
+        });
+        var world = seed.World;
+        await using var connection = await Fixture.OpenConnectionAsync();
+
+        // Fund: the migrated expense with a spill part (150 EUR = 140 EUR + 10 EUR covered by 12 USD) is spent once.
+        var fund = await Client.CreateFundAsync(world.Eur, 1000m, name: "Отпуск");
+        await ExecAsync(connection, "INSERT INTO funds.fund_spendings (fund_id, operation_id, created_at) VALUES (@f, @o, now())",
+            ("f", fund.Id), ("o", seed.ExpenseId));
+        var spent = await Client.GetFundAsync(fund.Id);
+        spent.Spent.Value().Should().Be(150m);
+        spent.Spendings.Should().ContainSingle().Which.Amount.Value().Should().Be(150m);
+
+        // Loan: the payment is the operation amount, once.
+        var creditor = await Client.CreateCreditorAsync();
+        var loan = await Client.CreateLoanAsync(creditor.Id, world.Eur, 500m);
+        await ExecAsync(connection, "INSERT INTO debts.loan_payments (loan_id, operation_id, created_at) VALUES (@l, @o, now())",
+            ("l", loan.Id), ("o", loanExpenseId));
+        var paid = await (await Client.GetAsync($"/api/v1/loans/{loan.Id}")).ReadAsync<LoanResponse>();
+        paid.PaidAmount.Value().Should().Be(50m);
+        paid.RemainingAmount.Value().Should().Be(450m);
+
+        // Plan: a one-off planned expense executed by a migrated expense.
+        var planResponse = await Client.PostAsJsonAsync("/api/v1/planned-transactions", new
+        {
+            OperationTypeId = world.ExpenseTypeId, Amount = "30", CurrencyId = world.Eur, WalletId = seed.Bank.Id,
+            Description = (string?)null, StartDate = expenseDate, Recurrence = (object?)null,
+        });
+        planResponse.StatusCode.Should().Be(HttpStatusCode.Created, await planResponse.Content.ReadAsStringAsync());
+        var planId = (await planResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();
+        await ExecAsync(connection,
+            "INSERT INTO planning.occurrence_executions (id, planned_transaction_id, occurrence_date, operation_id, executed_at) " +
+            "VALUES (gen_random_uuid(), @p, @d, @o, now())",
+            ("p", planId), ("d", expenseDate), ("o", planExpenseId));
+        var occurrences = await Client.GetFromJsonAsync<LupexWallet.Planning.Api.PlannedOccurrenceListResponse>(
+            $"/api/v1/planned-occurrences?from={expenseDate:yyyy-MM-dd}&to={expenseDate:yyyy-MM-dd}&plannedTransactionId={planId}");
+        var occurrence = occurrences!.Data.Should().ContainSingle().Subject;
+        occurrence.Status.Should().Be("Executed");
+        occurrence.ExecutedAmount.Amount.Should().Be("30");
+
+        // Budget of the month: the three live expenses (150 + 50 + 30), each once; the spill part, the transfers, the
+        // delta adjustment, the stated-balance correction and the deleted expense are not expenses of the budget.
+        var category = await (await Client.PostAsJsonAsync("/api/v1/expense-categories",
+            new { Name = "Всё", OperationTypeIds = new[] { world.ExpenseTypeId } })).Content.ReadFromJsonAsync<LupexWallet.IntegrationTests.Budgeting.ExpenseCategoryDtoResponse>();
+        var budgetResponse = await Client.PostAsJsonAsync("/api/v1/budgets", new { Month = $"{expenseDate:yyyy-MM}", CurrencyId = world.Eur });
+        budgetResponse.StatusCode.Should().Be(HttpStatusCode.Created, await budgetResponse.Content.ReadAsStringAsync());
+        var budget = (await budgetResponse.Content.ReadFromJsonAsync<LupexWallet.IntegrationTests.Budgeting.BudgetDtoResponse>())!;
+        (await Client.PutAsJsonAsync($"/api/v1/budgets/{budget.Id}/limits/{category!.Id}", new { Limit = "1000" })).EnsureSuccessStatusCode();
+        var execution = await Client.GetFromJsonAsync<LupexWallet.IntegrationTests.Budgeting.BudgetExecutionDtoResponse>(
+            $"/api/v1/budgets/{budget.Id}/execution");
+        var expectedInMonth = 150m + 50m + 30m;
+        decimal.Parse(execution!.Categories.Single(c => c.ExpenseCategoryId == category.Id).Actual, System.Globalization.CultureInfo.InvariantCulture)
+            .Should().Be(expectedInMonth);
+        decimal.Parse(execution.Totals.Actual, System.Globalization.CultureInfo.InvariantCulture).Should().Be(expectedInMonth);
+        execution.ExcludedOperations.Should().BeEmpty();
     }
 }

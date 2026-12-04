@@ -11,8 +11,9 @@ using static LupexWallet.UnitTests.BalanceHistory.BalanceHistoryTestData;
 namespace LupexWallet.UnitTests.BalanceHistory;
 
 /// <summary>
-/// Backfill commands (ADR-0003, §3/§4; ADR-0013 §8): per account from (latest snapshot of the account + 1) or from
-/// the account's own accounting start date; the wallet command does the same for each account of the wallet.
+/// Backfill commands (ADR-0003, §3/§4; ADR-0013 §8): per account the whole range from the account's own accounting
+/// start date — missing snapshots are created, wrong ones corrected (issue #46, П46.12); the wallet command does the same
+/// for each account of the wallet.
 /// </summary>
 public sealed class BackfillWalletBalanceSnapshotsCommandHandlerTests
 {
@@ -36,19 +37,18 @@ public sealed class BackfillWalletBalanceSnapshotsCommandHandlerTests
 
     private BalanceRecalculationService Recalculation() => new(_repository, _unitOfWork, _walletGateway, _operationsLookup);
 
-    private AccountBalanceInfo Arrange(AccountBalanceInfo account, DateOnly? latestSnapshot)
+    private AccountBalanceInfo Arrange(AccountBalanceInfo account)
     {
         _walletGateway.GetAccountAsync(account.Id, Arg.Any<CancellationToken>()).Returns(account);
-        _repository.GetLatestSnapshotDateAsync(account.Id, Arg.Any<CancellationToken>()).Returns(latestSnapshot);
         return account;
     }
 
     [Fact]
     public async Task AccountCommand_NoSnapshots_StartsFromTheAccountsAccountingStartDate()
     {
-        var account = Arrange(Account(WalletId.New(), Eur, initialBalance: 50m, accountingStartDate: Today.AddDays(-2)), null);
+        var account = Arrange(Account(WalletId.New(), Eur, initialBalance: 50m, accountingStartDate: Today.AddDays(-2)));
 
-        await new BackfillAccountBalanceSnapshotsCommandHandler(_repository, _walletGateway, Recalculation())
+        await new BackfillAccountBalanceSnapshotsCommandHandler(_walletGateway, Recalculation())
             .Handle(new BackfillAccountBalanceSnapshotsCommand(account.Id), CancellationToken.None);
 
         _added.Select(s => s.SnapshotDate).Should().Equal(Today.AddDays(-2), Today.AddDays(-1), Today);
@@ -56,14 +56,21 @@ public sealed class BackfillWalletBalanceSnapshotsCommandHandlerTests
     }
 
     [Fact]
-    public async Task AccountCommand_WithSnapshots_StartsTheDayAfterTheLatestOne()
+    public async Task AccountCommand_WithSnapshots_ChecksTheWholeRange_AndCorrectsAWrongPastSnapshot()
     {
-        var account = Arrange(Account(WalletId.New(), Eur), Today.AddDays(-1));
+        var account = Arrange(Account(WalletId.New(), Eur, initialBalance: 0m, accountingStartDate: Today.AddDays(-2)));
+        // A snapshot written with a deleted income still counted (П46.12): 1000 instead of 0.
+        var wrong = BalanceSnapshot.Create(account.WalletId, account.Id, Today.AddDays(-1), new Money(1000m, Eur));
+        var right = BalanceSnapshot.Create(account.WalletId, account.Id, Today.AddDays(-2), new Money(0m, Eur));
+        _repository.GetRangeAsync(account.Id, Today.AddDays(-2), Today, Arg.Any<CancellationToken>())
+            .Returns(new List<BalanceSnapshot> { right, wrong });
 
-        await new BackfillAccountBalanceSnapshotsCommandHandler(_repository, _walletGateway, Recalculation())
+        await new BackfillAccountBalanceSnapshotsCommandHandler(_walletGateway, Recalculation())
             .Handle(new BackfillAccountBalanceSnapshotsCommand(account.Id), CancellationToken.None);
 
-        await _repository.Received(1).GetRangeAsync(account.Id, Today, Today, Arg.Any<CancellationToken>());
+        await _repository.Received(1).GetRangeAsync(account.Id, Today.AddDays(-2), Today, Arg.Any<CancellationToken>());
+        wrong.Balance.Amount.Should().Be(0m);
+        right.Balance.Amount.Should().Be(0m);
         _added.Should().ContainSingle(s => s.SnapshotDate == Today);
     }
 
@@ -73,25 +80,25 @@ public sealed class BackfillWalletBalanceSnapshotsCommandHandlerTests
         var accountId = AccountId.New();
         _walletGateway.GetAccountAsync(accountId, Arg.Any<CancellationToken>()).Returns((AccountBalanceInfo?)null);
 
-        await new BackfillAccountBalanceSnapshotsCommandHandler(_repository, _walletGateway, Recalculation())
+        await new BackfillAccountBalanceSnapshotsCommandHandler(_walletGateway, Recalculation())
             .Handle(new BackfillAccountBalanceSnapshotsCommand(accountId), CancellationToken.None);
 
-        await _repository.DidNotReceive().GetLatestSnapshotDateAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().GetRangeAsync(Arg.Any<AccountId>(), Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
         _added.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task WalletCommand_BackfillsEachAccountFromItsOwnPosition()
+    public async Task WalletCommand_BackfillsEachAccountFromItsOwnAccountingStartDate()
     {
         var walletId = WalletId.New();
-        var eur = Arrange(Account(walletId, Eur, accountingStartDate: Today.AddDays(-5)), Today.AddDays(-1));
-        var usd = Arrange(Account(walletId, Usd, accountingStartDate: Today.AddDays(-1)), null);
+        var eur = Arrange(Account(walletId, Eur, accountingStartDate: Today.AddDays(-1)));
+        var usd = Arrange(Account(walletId, Usd, accountingStartDate: Today));
         _walletGateway.GetAccountsAsync(walletId, Arg.Any<CancellationToken>()).Returns(new List<AccountBalanceInfo> { eur, usd });
 
-        await new BackfillWalletBalanceSnapshotsCommandHandler(_repository, _walletGateway, Recalculation())
+        await new BackfillWalletBalanceSnapshotsCommandHandler(_walletGateway, Recalculation())
             .Handle(new BackfillWalletBalanceSnapshotsCommand(walletId), CancellationToken.None);
 
-        _added.Where(s => s.AccountId == eur.Id).Select(s => s.SnapshotDate).Should().Equal(Today);
-        _added.Where(s => s.AccountId == usd.Id).Select(s => s.SnapshotDate).Should().Equal(Today.AddDays(-1), Today);
+        _added.Where(s => s.AccountId == eur.Id).Select(s => s.SnapshotDate).Should().Equal(Today.AddDays(-1), Today);
+        _added.Where(s => s.AccountId == usd.Id).Select(s => s.SnapshotDate).Should().Equal(Today);
     }
 }

@@ -403,7 +403,11 @@ public sealed class BalanceHistoryApiTests(ApiTestFixture fixture) : Integration
         await CreateOperationAsync(wallet.Id, incomeTypeId, 100m, Today.AddDays(-10));
         await Client.SetStatedBalanceAsync(wallet.Id, Today.AddDays(-5), 250m);
         await Client.SetStatedBalanceAsync(wallet.Id, Today.AddDays(-2), 240m);
+        // The first pass fills the days before the first operation (the cascade starts at the operation date); the
+        // second one must change nothing (П46.12: the pass checks the whole range from the accounting start date).
+        await Fixture.BackfillSnapshotsAsync(wallet.Id);
         var before = (await Client.GetSnapshotsAsync(wallet.Id, start, Today)).ToDictionary(s => s.Date, Amount);
+        before.Should().HaveCount(13, "[accountingStartDate..today] without gaps");
         await using var connection = await Fixture.OpenConnectionAsync();
         var auditBefore = await connection.CountAsync("SELECT count(*) FROM audit.audit_entries");
 

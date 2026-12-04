@@ -11,8 +11,7 @@ namespace LupexWallet.BalanceHistory.Infrastructure;
 /// <summary>
 /// Scheduled snapshot pass (ADR-0003, §3/§4; ADR-0013 §8): at startup and daily at 12:00 UTC, for every
 /// account of every wallet (archived ones included), sends BackfillAccountBalanceSnapshotsCommand, which
-/// recalculates from (latest snapshot date of the account + 1), or from its AccountingStartDate if there are
-/// no snapshots yet, up to today. Both triggers run the same pass, so a failed account is healed by the next run.
+/// recalculates the whole range [AccountingStartDate .. today]: missing snapshots are created, wrong ones corrected. Both triggers run the same pass, so a failed account is healed by the next run.
 ///
 /// Each account is processed in its own DI scope: DbContext, change tracker and event buffers
 /// are not shared between accounts, so a failure on one account (its TransactionScope rolls back

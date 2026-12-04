@@ -14,9 +14,8 @@ namespace LupexWallet.BalanceHistory.Application;
 ///    handlers, see OperationEventHandlers) — for every account the transaction has a posting on
 ///    (OperationCreated/Updated/Deleted/Restored.AffectedAccountIds, both sides of a transfer),
 ///    fromDate = the transaction date (the earlier of old/new on edit).
-/// 2. Scheduled daily snapshot creation/update at 12:00 UTC — fromDate = today.
-/// 3. Backfilling missed scheduled runs on application startup — fromDate = the latest
-///    existing snapshot date of the account + 1 (or its AccountingStartDate if there are none yet).
+/// 2./3. Scheduled pass at startup and daily at 12:00 UTC — fromDate = the account's AccountingStartDate
+///    (the whole history is checked: missing snapshots are created, wrong ones corrected; issue #46, П46.12).
 ///
 /// Recalculates the range [max(fromDate, account.AccountingStartDate) .. today] inclusive
 /// (decided, Q4 — recalculating a single date only is not allowed). The balance on date D is

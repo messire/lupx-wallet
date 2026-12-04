@@ -13,6 +13,12 @@ public sealed record WalletDeleted(WalletId WalletId) : DomainEvent;
 
 public sealed record PrimaryWalletChanged(WalletId NewPrimaryWalletId, WalletId? PreviousPrimaryWalletId) : DomainEvent;
 
+/// <summary>
+/// Removed by ADR-0014 §7 with Wallet.ChangeCurrency and PUT /wallets/{id}/currency: an account currency is immutable.
+/// S4 stops raising it and removes its subscribers in BalanceHistory, ExchangeRates and Audit; S1 removes the
+/// Operations subscriber; the type itself is deleted in the S6 cleanup.
+/// </summary>
+[Obsolete("ADR-0014 §7: the wallet/account currency is immutable. Removed in issue #46.")]
 public sealed record WalletCurrencyChanged(WalletId WalletId, CurrencyId OldCurrencyId, CurrencyId NewCurrencyId) : DomainEvent;
 
 /// <summary>Balance changed by applying a delta (ADR-0001); the source operation is not

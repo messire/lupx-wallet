@@ -38,6 +38,8 @@ public readonly record struct OperationTypeId(Guid Value)
     public override string ToString() => Value.ToString();
 }
 
+/// <summary>Removed by ADR-0014 §2: the behavior is <see cref="OperationKind"/>. Deleted by stream S2 together with the table mapping.</summary>
+[Obsolete("ADR-0014 §2: use OperationKind. Removed in issue #46 (stream S2 / S6 cleanup).")]
 public readonly record struct OperationBehaviorKindId(Guid Value)
 {
     public static OperationBehaviorKindId New() => new(Guid.NewGuid());
@@ -56,6 +58,11 @@ public readonly record struct OperationId(Guid Value)
     public override string ToString() => Value.ToString();
 }
 
+/// <summary>
+/// Removed by ADR-0014 §3: a transfer is an <see cref="OperationId"/> transaction of kind
+/// <see cref="OperationKind.Transfer"/>, its id is the former transfer id. Deleted by stream S1.
+/// </summary>
+[Obsolete("ADR-0014 §3: a transfer is an Operation of kind Transfer; use OperationId. Removed in issue #46 (stream S1).")]
 public readonly record struct TransferId(Guid Value)
 {
     public static TransferId New() => new(Guid.NewGuid());

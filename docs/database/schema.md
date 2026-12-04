@@ -199,8 +199,8 @@ CREATE TABLE operations.postings (
 );
 CREATE INDEX ix_postings_account_date ON operations.postings (account_id, operation_date);
 CREATE INDEX ix_postings_wallet_date  ON operations.postings (wallet_id, operation_date);
-CREATE INDEX ix_postings_transaction  ON operations.postings (transaction_id);
--- Защита от двойного учёта: не больше одной проводки на счёт в транзакции.
+-- Защита от двойного учёта: не больше одной проводки на счёт в транзакции. Ведущая колонка transaction_id обслуживает
+-- и внешний ключ на транзакцию — отдельного индекса по transaction_id нет.
 CREATE UNIQUE INDEX ux_postings_transaction_account ON operations.postings (transaction_id, account_id);
 -- Не более одного заявленного баланса на пару (счёт, дата) (ADR-0003 §6, п.8); заменил ux_operations_account_correction_date.
 CREATE UNIQUE INDEX ux_postings_correction_account_date ON operations.postings (account_id, operation_date, transaction_kind)

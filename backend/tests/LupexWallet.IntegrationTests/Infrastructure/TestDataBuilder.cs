@@ -9,7 +9,7 @@ namespace LupexWallet.IntegrationTests.Infrastructure;
 public sealed record ReferenceItemResponse(Guid Id, string Name, bool IsActive);
 public sealed record CurrencyResponse(Guid Id, string Code, string Name);
 public sealed record AvailableCurrencyResponse(string Code, string Name, bool IsActive);
-public sealed record OperationBehaviorKindResponse(Guid Id, string Code, string Name);
+public sealed record OperationBehaviorKindResponse(string Code, string Name);
 public sealed record MoneyResponse(string Amount, Guid CurrencyId);
 public sealed record StatedBalanceCorrectionResponse(
     Guid Id, string Kind, Guid WalletId, Guid AccountId, Guid? OperationTypeId, MoneyResponse Amount, DateOnly OperationDate,
@@ -90,17 +90,16 @@ public static class TestDataBuilder
         return (await response.Content.ReadFromJsonAsync<List<OperationBehaviorKindResponse>>())!;
     }
 
-    public static async Task<Guid> GetBehaviorKindIdAsync(this HttpClient client, string code)
-    {
-        var kinds = await client.ListOperationBehaviorKindsAsync();
-        return kinds.Single(k => k.Code == code).Id;
-    }
-
+    /// <summary>
+    /// Creates a type with the behavior code (ADR-0014 §2: Income | Expense | DeltaAdjustment). The pre-#46 code
+    /// "Adjustment" is still accepted here and sent as DeltaAdjustment, so callers need no change; "Transfer" is
+    /// rejected by the API (a transfer has no operation type).
+    /// </summary>
     public static async Task<ReferenceItemResponse> CreateOperationTypeAsync(this HttpClient client, string behaviorKindCode, string? name = null)
     {
-        var behaviorKindId = await client.GetBehaviorKindIdAsync(behaviorKindCode);
+        var behaviorKind = behaviorKindCode == "Adjustment" ? "DeltaAdjustment" : behaviorKindCode;
         var response = await client.PostAsJsonAsync(
-            "/api/v1/operation-types", new { Name = name ?? $"{behaviorKindCode}-тип", BehaviorKindId = behaviorKindId });
+            "/api/v1/operation-types", new { Name = name ?? $"{behaviorKindCode}-тип", BehaviorKind = behaviorKind });
         await response.EnsureSuccessWithBodyAsync();
         var body = await response.Content.ReadFromJsonAsync<OperationTypeResponse>();
         return new ReferenceItemResponse(body!.Id, body.Name, body.IsActive);
@@ -181,5 +180,5 @@ public static class TestDataBuilder
 
     private sealed record CurrencyPageResponse(List<CurrencyResponse> Data, PageMeta Pagination);
     private sealed record PageMeta(string? NextCursor, bool HasMore);
-    private sealed record OperationTypeResponse(Guid Id, string Name, Guid BehaviorKindId, bool IsActive);
+    private sealed record OperationTypeResponse(Guid Id, string Name, string BehaviorKind, bool IsActive);
 }

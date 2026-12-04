@@ -1,4 +1,3 @@
-using LupexWallet.ReferenceData.Domain;
 using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -9,28 +8,41 @@ public sealed class OperationTypeLookup(ReferenceDataDbContext dbContext) : IOpe
 {
     public async Task<OperationTypeLookupResult?> GetAsync(OperationTypeId id, CancellationToken cancellationToken)
     {
-        var entity = await dbContext.OperationTypes
-            .Join(dbContext.OperationBehaviorKinds, ot => ot.BehaviorKindId, bk => bk.Id, (ot, bk) => new { ot, bk })
-            .FirstOrDefaultAsync(x => x.ot.Id == id, cancellationToken);
+        var entity = await dbContext.OperationTypes.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
 
         return entity is null
             ? null
-            : new OperationTypeLookupResult(entity.ot.Id, entity.ot.Name, entity.ot.BehaviorKindId, entity.bk.Code, entity.ot.IsActive);
+            : new OperationTypeLookupResult(entity.Id, entity.Name, entity.Behavior, entity.IsActive);
     }
 
+    /// <summary>
+    /// Pre-#46 contract member kept until the S6 cleanup (the S0 transition rule). Accepts the old codes
+    /// ("Adjustment" = DeltaAdjustment). For "Transfer" it now finds nothing: migration <c>OperationBehaviorAsCode</c>
+    /// deactivated every Transfer-behavior type, a transfer has no operation type (ADR-0014 §2).
+    /// </summary>
     public async Task<OperationTypeLookupResult?> FindActiveByBehaviorKindCodeAsync(
         string behaviorKindCode, CancellationToken cancellationToken)
     {
-        var entity = await dbContext.OperationTypes
-            .Join(dbContext.OperationBehaviorKinds, ot => ot.BehaviorKindId, bk => bk.Id, (ot, bk) => new { ot, bk })
-            .Where(x => x.bk.Code == behaviorKindCode && x.ot.IsActive)
-            // The seeded system type (OperationType.SystemTransferId) wins over any user-made one.
-            .OrderBy(x => x.ot.Id == OperationType.SystemTransferId ? 0 : 1)
-            .ThenBy(x => x.ot.Name)
+        OperationKind? behavior = behaviorKindCode switch
+        {
+            "Income" => OperationKind.Income,
+            "Expense" => OperationKind.Expense,
+            "Adjustment" or "DeltaAdjustment" => OperationKind.DeltaAdjustment,
+            "Transfer" => OperationKind.Transfer,
+            _ => null,
+        };
+        if (behavior is not { } kind)
+        {
+            return null;
+        }
+
+        var entity = await dbContext.OperationTypes.AsNoTracking()
+            .Where(x => x.Behavior == kind && x.IsActive)
+            .OrderBy(x => x.Name)
             .FirstOrDefaultAsync(cancellationToken);
 
         return entity is null
             ? null
-            : new OperationTypeLookupResult(entity.ot.Id, entity.ot.Name, entity.ot.BehaviorKindId, entity.bk.Code, entity.ot.IsActive);
+            : new OperationTypeLookupResult(entity.Id, entity.Name, entity.Behavior, entity.IsActive);
     }
 }

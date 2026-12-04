@@ -39,6 +39,16 @@ public class ReferenceItemInUseException : ReferenceDataDomainException
 public sealed class CurrencyInUseException(Guid id, string code)
     : ReferenceItemInUseException(id, $"Валюта {code} используется кошельком или операцией (включая удалённые) — убрать её из активных нельзя.");
 
-/// <summary>The system transfer type is used by every transfer and cannot be deactivated or deleted.</summary>
-public sealed class SystemOperationTypeProtectedException(string name)
-    : ReferenceDataDomainException($"Тип операции «{name}» системный: он нужен для переводов, его нельзя деактивировать или удалить.");
+/// <summary>
+/// An operation type may only have the Income, Expense or DeltaAdjustment behavior (ADR-0014 §2): a transfer and a
+/// stated-balance correction have no operation type.
+/// </summary>
+public sealed class OperationTypeBehaviorNotAllowedException(string? behavior)
+    : ReferenceDataDomainException(
+        $"Поведение типа операции «{behavior}» недопустимо: выберите доход, расход или ручную корректировку.")
+{
+    public OperationTypeBehaviorNotAllowedException(LupexWallet.SharedKernel.OperationKind behavior)
+        : this(behavior.ToString())
+    {
+    }
+}

@@ -15,20 +15,24 @@ namespace LupexWallet.IntegrationTests.ReferenceData;
 
 /// <summary>
 /// ReferenceData API (docs/api/openapi.yaml, теги WalletTypes/OperationTypes/Currencies/
-/// OperationBehaviorKinds) — create/deactivate/delete (ADR-0002), системный справочник
-/// OperationBehaviorKind (seed, 4 строки, ddd-model.md §2.3).
+/// OperationBehaviorKinds) — create/deactivate/delete (ADR-0002), вычисляемый список видов поведения
+/// типа операции (ADR-0014 §2).
 /// </summary>
 public sealed class ReferenceDataApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
     [Fact]
-    public async Task OperationBehaviorKinds_AreSeededWithFourFixedRows()
+    public async Task OperationBehaviorKinds_AreComputedListWithoutIds()
     {
         await AuthenticateAsync();
 
         var kinds = await Client.ListOperationBehaviorKindsAsync();
 
-        kinds.Should().HaveCount(4);
-        kinds.Select(k => k.Code).Should().BeEquivalentTo(["Income", "Expense", "Transfer", "Adjustment"]);
+        kinds.Should().Equal(
+            new OperationBehaviorKindResponse("Income", "Доход"),
+            new OperationBehaviorKindResponse("Expense", "Расход"),
+            new OperationBehaviorKindResponse("DeltaAdjustment", "Ручная корректировка"));
+        var raw = await Client.GetStringAsync("/api/v1/operation-behavior-kinds");
+        raw.Should().NotContain("\"id\"");
     }
 
     [Fact]
@@ -296,15 +300,75 @@ public sealed class ReferenceDataApiTests(ApiTestFixture fixture) : IntegrationT
     }
 
     [Fact]
-    public async Task CreateOperationType_WithBehaviorKind_PersistsBehaviorKindId()
+    public async Task CreateOperationType_WithBehaviorKind_ReturnsCodeAndNoSystemFlag()
     {
         await AuthenticateAsync();
-        var behaviorKindId = await Client.GetBehaviorKindIdAsync("Income");
 
-        var response = await Client.PostAsJsonAsync("/api/v1/operation-types", new { Name = "Зарплата", BehaviorKindId = behaviorKindId });
+        var response = await Client.PostAsJsonAsync("/api/v1/operation-types", new { Name = "Зарплата", BehaviorKind = "DeltaAdjustment" });
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadAsStringAsync();
+        body.Should().Contain("\"behaviorKind\":\"DeltaAdjustment\"").And.NotContain("isSystem").And.NotContain("behaviorKindId");
+
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var lookup = scope.ServiceProvider.GetRequiredService<IOperationTypeLookup>();
+        var id = (await response.Content.ReadFromJsonAsync<OperationTypeBody>())!.Id;
+        var result = await lookup.GetAsync(new OperationTypeId(id), CancellationToken.None);
+        result.Should().Be(new OperationTypeLookupResult(new OperationTypeId(id), "Зарплата", OperationKind.DeltaAdjustment, true));
     }
+
+    [Theory]
+    [InlineData("Transfer")]
+    [InlineData("StatedBalanceCorrection")]
+    [InlineData("Adjustment")]
+    [InlineData("expense")]
+    [InlineData("1")]
+    [InlineData(null)]
+    public async Task CreateOperationType_WithBehaviorNotAllowedForType_ReturnsBadRequest(string? behaviorKind)
+    {
+        await AuthenticateAsync();
+
+        var response = await Client.PostAsJsonAsync("/api/v1/operation-types", new { Name = "Перевод", BehaviorKind = behaviorKind });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task ListOperationTypes_FilteredByBehaviorKind_ReturnsOnlyThatBehavior()
+    {
+        await AuthenticateAsync();
+        var income = await Client.CreateOperationTypeAsync("Income", "Зарплата");
+        var expense = await Client.CreateOperationTypeAsync("Expense", "Еда");
+
+        var page = await Client.GetFromJsonAsync<OperationTypePageBody>("/api/v1/operation-types?behaviorKind=Expense");
+
+        page!.Data.Should().ContainSingle().Which.Should().Be(new OperationTypeBody(expense.Id, "Еда", "Expense", true));
+        page.Data.Should().NotContain(x => x.Id == income.Id);
+        (await Client.GetAsync("/api/v1/operation-types?behaviorKind=Transfer")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task OperationTypeNamedTransfer_CanBeDeactivatedAndDeleted()
+    {
+        await AuthenticateAsync();
+        var type = await Client.CreateOperationTypeAsync("Expense", "Перевод");
+
+        (await Client.PostAsync($"/api/v1/operation-types/{type.Id}/deactivate", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Client.DeleteAsync($"/api/v1/operation-types/{type.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task OperationTypes_AfterReset_HaveNoSystemTransferType()
+    {
+        await AuthenticateAsync();
+
+        var page = await Client.GetFromJsonAsync<OperationTypePageBody>("/api/v1/operation-types?includeInactive=true");
+
+        page!.Data.Should().BeEmpty("с issue #46 системного типа «Перевод» нет, фикстура его не пересевает");
+    }
+
+    private sealed record OperationTypeBody(Guid Id, string Name, string BehaviorKind, bool IsActive);
+    private sealed record OperationTypePageBody(List<OperationTypeBody> Data);
 
     [Fact]
     public async Task CreateWalletType_WithBlankName_ReturnsBadRequest()

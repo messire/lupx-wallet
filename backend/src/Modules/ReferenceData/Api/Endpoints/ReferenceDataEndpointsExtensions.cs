@@ -1,5 +1,6 @@
 using LupexWallet.ReferenceData.Application;
 using LupexWallet.ReferenceData.Domain;
+using LupexWallet.SharedKernel;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -86,10 +87,21 @@ public static class ReferenceDataEndpointsExtensions
 
         group.MapGet("/", async (
             ISender sender, CancellationToken ct,
-            [FromQuery] bool includeInactive = false, [FromQuery] Guid? behaviorKindId = null,
+            [FromQuery] bool includeInactive = false, [FromQuery] string? behaviorKind = null,
             [FromQuery] string? cursor = null, [FromQuery] int limit = 20) =>
         {
-            var page = await sender.Send(new ListOperationTypesQuery(includeInactive, behaviorKindId, cursor, limit), ct);
+            OperationKind? behavior = null;
+            if (behaviorKind is not null)
+            {
+                if (!OperationTypeBehaviors.TryParse(behaviorKind, out var parsed))
+                {
+                    return ValidationProblem(new OperationTypeBehaviorNotAllowedException(behaviorKind));
+                }
+
+                behavior = parsed;
+            }
+
+            var page = await sender.Send(new ListOperationTypesQuery(includeInactive, behavior, cursor, limit), ct);
             return Results.Ok(ToResponse(page));
         }).WithName("listOperationTypes");
 
@@ -97,7 +109,12 @@ public static class ReferenceDataEndpointsExtensions
         {
             try
             {
-                var dto = await sender.Send(new CreateOperationTypeCommand(request.Name, request.BehaviorKindId), ct);
+                if (!OperationTypeBehaviors.TryParse(request.BehaviorKind, out var behavior))
+                {
+                    throw new OperationTypeBehaviorNotAllowedException(request.BehaviorKind);
+                }
+
+                var dto = await sender.Send(new CreateOperationTypeCommand(request.Name, behavior), ct);
                 var response = ToResponse(dto);
                 return Results.Created($"/api/v1/operation-types/{response.Id}", response);
             }
@@ -118,10 +135,6 @@ public static class ReferenceDataEndpointsExtensions
             {
                 return Results.NotFound();
             }
-            catch (SystemOperationTypeProtectedException ex)
-            {
-                return ConflictProblem(ex);
-            }
         }).WithName("deactivateOperationType");
 
         group.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
@@ -136,10 +149,6 @@ public static class ReferenceDataEndpointsExtensions
                 return Results.NotFound();
             }
             catch (ReferenceItemInUseException ex)
-            {
-                return ConflictProblem(ex);
-            }
-            catch (SystemOperationTypeProtectedException ex)
             {
                 return ConflictProblem(ex);
             }
@@ -205,7 +214,7 @@ public static class ReferenceDataEndpointsExtensions
         app.MapGet("/operation-behavior-kinds", async (ISender sender, CancellationToken ct) =>
         {
             var kinds = await sender.Send(new ListOperationBehaviorKindsQuery(), ct);
-            return Results.Ok(kinds.Select(k => new OperationBehaviorKindResponse(k.Id, k.Code, k.Name)));
+            return Results.Ok(kinds.Select(k => new OperationBehaviorKindResponse(k.Code.ToString(), k.Name)));
         }).WithTags("OperationBehaviorKinds").WithName("listOperationBehaviorKinds");
     }
 
@@ -226,7 +235,7 @@ public static class ReferenceDataEndpointsExtensions
     private static ReferenceItemPageResponse ToResponse(WalletTypePageDto page) => new(
         page.Data.Select(ToResponse).ToList(), new CursorPageMeta(page.NextCursor, page.HasMore));
 
-    private static OperationTypeResponse ToResponse(OperationTypeDto dto) => new(dto.Id, dto.Name, dto.BehaviorKindId, dto.IsActive, dto.IsSystem);
+    private static OperationTypeResponse ToResponse(OperationTypeDto dto) => new(dto.Id, dto.Name, dto.BehaviorKind.ToString(), dto.IsActive);
 
     private static OperationTypePageResponse ToResponse(OperationTypePageDto page) => new(
         page.Data.Select(ToResponse).ToList(), new CursorPageMeta(page.NextCursor, page.HasMore));

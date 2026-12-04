@@ -1,4 +1,3 @@
-using LupexWallet.ReferenceData.Domain;
 using LupexWallet.SharedKernel;
 
 namespace LupexWallet.ReferenceData.Application;
@@ -59,34 +58,43 @@ public sealed record OperationTypeLookupResult
     public string BehaviorKindCode => LegacyBehaviorCodes.Format(Behavior);
 }
 
-/// <summary>Pre-#46 string codes of <c>operation_behavior_kinds</c> ↔ <see cref="OperationKind"/>. Removed in S6.</summary>
+/// <summary>
+/// Pre-#46 string codes and fixed ids of the former table <c>operation_behavior_kinds</c> ↔ <see cref="OperationKind"/>.
+/// The only place left in code that knows them (the domain class <c>OperationBehaviorKind</c> was removed in S2);
+/// serves just the obsolete members above. Removed in S6.
+/// </summary>
 #pragma warning disable CS0618
 internal static class LegacyBehaviorCodes
 {
+    private const string IncomeCode = "Income";
+    private const string ExpenseCode = "Expense";
+    private const string TransferCode = "Transfer";
+    private const string AdjustmentCode = "Adjustment";
+
     public static OperationKind Parse(string code) => code switch
     {
-        OperationBehaviorKind.Codes.Income => OperationKind.Income,
-        OperationBehaviorKind.Codes.Expense => OperationKind.Expense,
-        OperationBehaviorKind.Codes.Transfer => OperationKind.Transfer,
-        OperationBehaviorKind.Codes.Adjustment => OperationKind.DeltaAdjustment,
+        IncomeCode => OperationKind.Income,
+        ExpenseCode => OperationKind.Expense,
+        TransferCode => OperationKind.Transfer,
+        AdjustmentCode => OperationKind.DeltaAdjustment,
         _ => throw new InvalidOperationException($"Неизвестный код поведения операции: '{code}'."),
     };
 
     public static string Format(OperationKind kind) => kind switch
     {
-        OperationKind.Income => OperationBehaviorKind.Codes.Income,
-        OperationKind.Expense => OperationBehaviorKind.Codes.Expense,
-        OperationKind.Transfer => OperationBehaviorKind.Codes.Transfer,
-        OperationKind.DeltaAdjustment => OperationBehaviorKind.Codes.Adjustment,
+        OperationKind.Income => IncomeCode,
+        OperationKind.Expense => ExpenseCode,
+        OperationKind.Transfer => TransferCode,
+        OperationKind.DeltaAdjustment => AdjustmentCode,
         _ => throw new InvalidOperationException($"Вид '{kind}' не бывает поведением типа операции."),
     };
 
     public static OperationBehaviorKindId WellKnownId(OperationKind kind) => kind switch
     {
-        OperationKind.Income => OperationBehaviorKind.WellKnownIds.Income,
-        OperationKind.Expense => OperationBehaviorKind.WellKnownIds.Expense,
-        OperationKind.Transfer => OperationBehaviorKind.WellKnownIds.Transfer,
-        OperationKind.DeltaAdjustment => OperationBehaviorKind.WellKnownIds.Adjustment,
+        OperationKind.Income => new(new Guid("24064f7c-82b3-4407-a1bb-b3706c0643c1")),
+        OperationKind.Expense => new(new Guid("d042ac13-0644-4ded-8fdd-518e6035b107")),
+        OperationKind.Transfer => new(new Guid("107ca9ff-3b38-4a58-85d7-236703f49a46")),
+        OperationKind.DeltaAdjustment => new(new Guid("322fb879-0c8e-464e-bca1-9e84964ad232")),
         _ => throw new InvalidOperationException($"Вид '{kind}' не бывает поведением типа операции."),
     };
 }

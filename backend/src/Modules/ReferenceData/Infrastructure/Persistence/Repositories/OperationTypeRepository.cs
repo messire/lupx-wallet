@@ -16,7 +16,7 @@ public sealed class OperationTypeRepository(ReferenceDataDbContext dbContext) : 
 
     public async Task<OperationTypePageResult> ListAsync(
         bool includeInactive,
-        OperationBehaviorKindId? behaviorKindId,
+        OperationKind? behavior,
         NameCursor? afterCursor,
         int limit,
         CancellationToken cancellationToken)
@@ -28,9 +28,9 @@ public sealed class OperationTypeRepository(ReferenceDataDbContext dbContext) : 
             query = query.Where(x => x.IsActive);
         }
 
-        if (behaviorKindId is { } kindId)
+        if (behavior is { } kind)
         {
-            query = query.Where(x => x.BehaviorKindId == kindId);
+            query = query.Where(x => x.Behavior == kind);
         }
 
         if (afterCursor is not null)

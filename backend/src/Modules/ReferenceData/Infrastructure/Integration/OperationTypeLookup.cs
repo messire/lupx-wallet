@@ -1,3 +1,4 @@
+using LupexWallet.ReferenceData.Domain;
 using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -23,7 +24,9 @@ public sealed class OperationTypeLookup(ReferenceDataDbContext dbContext) : IOpe
         var entity = await dbContext.OperationTypes
             .Join(dbContext.OperationBehaviorKinds, ot => ot.BehaviorKindId, bk => bk.Id, (ot, bk) => new { ot, bk })
             .Where(x => x.bk.Code == behaviorKindCode && x.ot.IsActive)
-            .OrderBy(x => x.ot.Name)
+            // The seeded system type (OperationType.SystemTransferId) wins over any user-made one.
+            .OrderBy(x => x.ot.Id == OperationType.SystemTransferId ? 0 : 1)
+            .ThenBy(x => x.ot.Name)
             .FirstOrDefaultAsync(cancellationToken);
 
         return entity is null

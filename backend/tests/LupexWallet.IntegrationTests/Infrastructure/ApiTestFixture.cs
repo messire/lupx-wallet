@@ -102,6 +102,16 @@ public sealed class ApiTestFixture : IAsyncLifetime
         await using var truncateCommand = connection.CreateCommand();
         truncateCommand.CommandText = "TRUNCATE TABLE audit.audit_entries;";
         await truncateCommand.ExecuteNonQueryAsync();
+
+        // Migration SeedSystemTransferOperationType seeds the system "Перевод" type once; Respawn
+        // wipes reference_data.operation_types with the user's types, so it is put back the same way.
+        await using var seedCommand = connection.CreateCommand();
+        seedCommand.CommandText = """
+            INSERT INTO reference_data.operation_types (id, name, behavior_kind_id, is_active, created_at, updated_at)
+            VALUES ('5f3b0c1e-8a2d-4c6b-9e71-2d4a6f8b9c10', 'Перевод', '107ca9ff-3b38-4a58-85d7-236703f49a46', true, now(), now())
+            ON CONFLICT (id) DO NOTHING;
+            """;
+        await seedCommand.ExecuteNonQueryAsync();
     }
 
     public async Task DisposeAsync()

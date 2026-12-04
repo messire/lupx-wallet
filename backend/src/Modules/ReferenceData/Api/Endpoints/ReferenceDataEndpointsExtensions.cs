@@ -118,6 +118,10 @@ public static class ReferenceDataEndpointsExtensions
             {
                 return Results.NotFound();
             }
+            catch (SystemOperationTypeProtectedException ex)
+            {
+                return ConflictProblem(ex);
+            }
         }).WithName("deactivateOperationType");
 
         group.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
@@ -132,6 +136,10 @@ public static class ReferenceDataEndpointsExtensions
                 return Results.NotFound();
             }
             catch (ReferenceItemInUseException ex)
+            {
+                return ConflictProblem(ex);
+            }
+            catch (SystemOperationTypeProtectedException ex)
             {
                 return ConflictProblem(ex);
             }
@@ -218,7 +226,7 @@ public static class ReferenceDataEndpointsExtensions
     private static ReferenceItemPageResponse ToResponse(WalletTypePageDto page) => new(
         page.Data.Select(ToResponse).ToList(), new CursorPageMeta(page.NextCursor, page.HasMore));
 
-    private static OperationTypeResponse ToResponse(OperationTypeDto dto) => new(dto.Id, dto.Name, dto.BehaviorKindId, dto.IsActive);
+    private static OperationTypeResponse ToResponse(OperationTypeDto dto) => new(dto.Id, dto.Name, dto.BehaviorKindId, dto.IsActive, dto.IsSystem);
 
     private static OperationTypePageResponse ToResponse(OperationTypePageDto page) => new(
         page.Data.Select(ToResponse).ToList(), new CursorPageMeta(page.NextCursor, page.HasMore));

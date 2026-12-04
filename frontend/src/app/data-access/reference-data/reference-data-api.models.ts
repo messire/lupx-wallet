@@ -16,6 +16,8 @@ export interface OperationType {
   name: string;
   behaviorKindId: string;
   isActive: boolean;
+  /** System "Перевод" type used by every transfer: it cannot be deactivated or deleted. */
+  isSystem?: boolean;
 }
 
 export type OperationTypePage = CursorPage<OperationType>;

@@ -2,7 +2,7 @@ import { HttpClientTestingModule, HttpTestingController } from '@angular/common/
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
-import { OperationBehaviorKind } from '../../../../data-access/reference-data/reference-data-api.models';
+import { OperationBehaviorKind, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataComponent } from './reference-data-page.component';
 
 /**
@@ -60,7 +60,10 @@ describe('ReferenceDataComponent', () => {
     httpMock.verify();
   });
 
-  function createComponent(available = availableCurrencies) {
+  function createComponent(
+    available = availableCurrencies,
+    operationTypes: OperationType[] = [{ id: 'ot-1', name: 'Зарплата', behaviorKindId: 'bk-income', isActive: true }],
+  ) {
     const fixture = TestBed.createComponent(ReferenceDataComponent);
     fixture.detectChanges();
 
@@ -72,7 +75,7 @@ describe('ReferenceDataComponent', () => {
       pagination: { nextCursor: null, hasMore: false },
     });
     httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/operation-types`).flush({
-      data: [{ id: 'ot-1', name: 'Зарплата', behaviorKindId: 'bk-income', isActive: true }],
+      data: operationTypes,
       pagination: { nextCursor: null, hasMore: false },
     });
     httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/currencies`).flush({
@@ -103,6 +106,24 @@ describe('ReferenceDataComponent', () => {
     const codes = component.creatableBehaviorKinds().map((kind) => kind.code);
     expect(codes).toEqual(['Income', 'Expense', 'Adjustment']);
     expect(codes).not.toContain('Transfer');
+  });
+
+  it('shows the system transfer type as "Системный" without deactivate/delete actions', () => {
+    const fixture = createComponent(availableCurrencies, [
+      { id: 'ot-sys', name: 'Перевод', behaviorKindId: 'bk-transfer', isActive: true, isSystem: true },
+      { id: 'ot-1', name: 'Зарплата', behaviorKindId: 'bk-income', isActive: true },
+    ]);
+    const rows = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('tr')).filter((row) =>
+      row.querySelector('.cell-main'),
+    );
+    const systemRow = rows.find((row) => row.querySelector('.cell-main')?.textContent?.trim() === 'Перевод')!;
+    const userRow = rows.find((row) => row.querySelector('.cell-main')?.textContent?.trim() === 'Зарплата')!;
+
+    expect(systemRow.textContent).toContain('Системный');
+    expect(systemRow.textContent).not.toContain('Деактивировать');
+    expect(systemRow.textContent).not.toContain('Удалить');
+    expect(userRow.textContent).toContain('Деактивировать');
+    expect(userRow.textContent).toContain('Удалить');
   });
 
   it('renders active/inactive status for wallet types', () => {

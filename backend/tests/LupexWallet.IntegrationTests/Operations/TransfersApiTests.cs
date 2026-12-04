@@ -36,9 +36,8 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         var walletType = await Client.CreateWalletTypeAsync();
         var source = await Client.CreateWalletAsync(sourceBalance, name: "Источник", walletTypeId: walletType.Id, currencyId: currency.Id);
         var target = await Client.CreateWalletAsync(targetBalance, name: "Назначение", walletTypeId: walletType.Id, currencyId: currency.Id);
-        // CreateTransferCommandHandler ищет активный OperationType с поведением Transfer
-        // (IOperationTypeLookup.FindActiveByBehaviorKindCodeAsync) — без него перевод не создать.
-        await Client.CreateOperationTypeIdAsync("Transfer");
+        // Тип операции для перевода не создаётся: системный «Перевод» сеется миграцией
+        // SeedSystemTransferOperationType (и возвращается фикстурой после Respawn).
         return (source, target);
     }
 
@@ -505,5 +504,40 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         var response = await Client.DeleteAsync($"/api/v1/transfers/{Guid.NewGuid()}");
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private static readonly Guid SystemTransferTypeId = new("5f3b0c1e-8a2d-4c6b-9e71-2d4a6f8b9c10");
+
+    [Fact]
+    public async Task CreateTransfer_WithoutAnyUserOperationTypes_UsesSystemTransferType()
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(sourceBalance: 100m, targetBalance: 0m);
+
+        var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
+        {
+            SourceWalletId = source.Id,
+            TargetWalletId = target.Id,
+            Amount = 40m,
+            TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(40m);
+    }
+
+    [Fact]
+    public async Task SystemTransferType_IsListedAsSystem_AndCannotBeDeactivatedOrDeleted()
+    {
+        await AuthenticateAsync();
+
+        var list = await Client.GetStringAsync("/api/v1/operation-types?includeInactive=true&limit=100");
+        list.Should().Contain(SystemTransferTypeId.ToString()).And.Contain("\"isSystem\":true");
+
+        var deactivate = await Client.PostAsync($"/api/v1/operation-types/{SystemTransferTypeId}/deactivate", null);
+        deactivate.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var delete = await Client.DeleteAsync($"/api/v1/operation-types/{SystemTransferTypeId}");
+        delete.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 }

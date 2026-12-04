@@ -10,15 +10,14 @@ namespace LupexWallet.IntegrationTests.Operations;
 // DTO для десериализации ответов Transfers API (docs/api/openapi.yaml).
 public sealed record TransferMoneyResponse(string Amount, Guid CurrencyId);
 public sealed record TransferResponse(
-    Guid Id, Guid SourceWalletId, Guid TargetWalletId, Guid SourceOperationId, Guid TargetOperationId,
-    TransferMoneyResponse Amount, DateOnly TransferDate, DateTimeOffset CreatedAt,
-    bool IsDeleted, DateTimeOffset? DeletedAt,
-    Guid SourceAccountId = default, Guid TargetAccountId = default, TransferMoneyResponse? TargetAmount = null, string? Rate = null);
+    Guid Id, Guid SourceWalletId, Guid TargetWalletId, Guid SourceAccountId, Guid TargetAccountId,
+    TransferMoneyResponse Amount, TransferMoneyResponse TargetAmount, string Rate, bool IsManualRate, DateOnly TransferDate,
+    DateTimeOffset CreatedAt, bool IsDeleted, DateTimeOffset? DeletedAt);
 
 /// <summary>
-/// Transfers API (docs/api/openapi.yaml, тег Transfers) — UC-16: атомарность пары операций,
-/// защита операций-частей перевода от прямого изменения/удаления через /operations,
-/// удаление перевода реверсирует обе дельты.
+/// Transfers API (docs/api/openapi.yaml, тег Transfers) — UC-16, ADR-0014 §3: перевод — одна транзакция вида Transfer с
+/// двумя проводками; создаётся, удаляется и восстанавливается целиком (в том числе через /operations/{id}), не
+/// редактируется; удаление реверсирует обе проводки.
 /// </summary>
 public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
@@ -36,8 +35,7 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         var walletType = await Client.CreateWalletTypeAsync();
         var source = await Client.CreateWalletAsync(sourceBalance, name: "Источник", walletTypeId: walletType.Id, currencyId: currency.Id);
         var target = await Client.CreateWalletAsync(targetBalance, name: "Назначение", walletTypeId: walletType.Id, currencyId: currency.Id);
-        // Тип операции для перевода не создаётся: системный «Перевод» сеется миграцией
-        // SeedSystemTransferOperationType (и возвращается фикстурой после Respawn).
+        // Тип операции для перевода не нужен (ADR-0014 §3).
         return (source, target);
     }
 
@@ -49,7 +47,7 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
 
         var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id,
+            SourceAccountId = source.Id,
             TargetWalletId = target.Id,
             Amount = 150m,
             TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
@@ -64,7 +62,7 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
     }
 
     [Fact]
-    public async Task CreateTransfer_SameWalletWithOneAccount_IsTheSameAccount_ReturnsConflict()
+    public async Task CreateTransfer_SameAccount_ReturnsConflict()
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(100m);
@@ -73,8 +71,8 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
 
         var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = wallet.Id,
-            TargetWalletId = wallet.Id,
+            SourceAccountId = wallet.Id,
+            TargetAccountId = wallet.Id,
             Amount = 10m,
             TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
         });
@@ -96,8 +94,8 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
 
         var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id,
-            TargetWalletId = target.Id,
+            SourceAccountId = source.Id,
+            TargetAccountId = target.Id,
             Amount = 10m,
             TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
         });
@@ -120,8 +118,8 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
 
         var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id,
-            TargetWalletId = target.Id,
+            SourceAccountId = source.Id,
+            TargetAccountId = target.Id,
             Amount = 10m,
             TargetAmount = 12.5m,
             TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
@@ -131,37 +129,31 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         var body = await response.Content.ReadFromJsonAsync<TransferResponse>();
         body!.SourceAccountId.Should().Be(source.Id, "the account of a migrated wallet has the wallet's id");
         body.TargetAccountId.Should().Be(target.Id);
-        body.TargetAmount!.Amount.Should().Be("12.5");
+        body.TargetAmount.Amount.Should().Be("12.5");
         body.TargetAmount.CurrencyId.Should().Be(currencyB.Id);
         body.Rate.Should().Be("1.25");
+        body.IsManualRate.Should().BeTrue("there is no rate for the pair: the credited amount is the user's");
         (await GetWalletBalanceAsync(source.Id)).Should().Be(90m);
         (await GetWalletBalanceAsync(target.Id)).Should().Be(112.5m);
     }
 
     [Fact]
-    public async Task UpdateOperation_PartOfTransfer_ReturnsConflict()
+    public async Task UpdateOperation_Transfer_ReturnsConflict()
     {
         await AuthenticateAsync();
         var (source, target) = await CreateWalletPairAsync(sourceBalance: 500m, targetBalance: 0m);
         var transferResponse = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id,
+            SourceAccountId = source.Id,
             TargetWalletId = target.Id,
             Amount = 100m,
             TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
         });
         var transfer = (await transferResponse.Content.ReadFromJsonAsync<TransferResponse>())!;
-        // Валидный, существующий и активный тип операции — иначе UpdateOperationCommandHandler
-        // отклонит запрос как OperationTypeReferenceNotFoundException (400) раньше, чем дойдет
-        // до проверки "часть перевода" (EnsureNotPartOfTransfer), и тест перестанет проверять
-        // именно этот сценарий.
         var incomeTypeId = await Client.CreateOperationTypeIdAsync("Income");
 
-        // Прямое редактирование операции — части перевода — через /operations должно быть отклонено
-        // (ddd-model.md §5: "редактируется/удаляется только как часть Transfer целиком"). Как и
-        // DELETE /operations/{id}, возвращает 409 (явный catch
-        // OperationPartOfTransferException в обоих эндпоинтах, docs/api/openapi.yaml).
-        var updateResponse = await Client.PatchAsJsonAsync($"/api/v1/operations/{transfer.SourceOperationId}", new
+        // Перевод не редактируется: удалите его и создайте заново (ADR-0014 §3) — 409 раньше остальных проверок.
+        var updateResponse = await Client.PatchAsJsonAsync($"/api/v1/operations/{transfer.Id}", new
         {
             WalletId = source.Id,
             OperationTypeId = incomeTypeId,
@@ -171,21 +163,20 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         });
 
         updateResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await updateResponse.Content.ReadAsStringAsync()).Should().Contain("Перевод не редактируется");
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(400m);
     }
 
     [Fact]
-    public async Task UpdateOperation_PartOfTransfer_ChangingWallet_ReturnsConflict()
+    public async Task UpdateOperation_Transfer_ChangingWallet_ReturnsConflict()
     {
-        // UC-13, решение пользователя от 2026-09-11 — перенос операции на другой кошелек
-        // подчиняется тому же ограничению, что и обычное редактирование: операция — часть
-        // перевода — не может быть перенесена напрямую через /operations (только через
-        // перевод целиком, ddd-model.md §5).
+        // Перенос перевода на другой кошелёк через /operations — тоже правка: 409 (ADR-0014 §3).
         await AuthenticateAsync();
         var (source, target) = await CreateWalletPairAsync(sourceBalance: 500m, targetBalance: 0m);
         var otherWallet = await Client.CreateWalletAsync(initialBalanceAmount: 0m, currencyId: source.CurrencyId);
         var transferResponse = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id,
+            SourceAccountId = source.Id,
             TargetWalletId = target.Id,
             Amount = 100m,
             TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
@@ -193,7 +184,7 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         var transfer = (await transferResponse.Content.ReadFromJsonAsync<TransferResponse>())!;
         var incomeTypeId = await Client.CreateOperationTypeIdAsync("Income");
 
-        var updateResponse = await Client.PatchAsJsonAsync($"/api/v1/operations/{transfer.SourceOperationId}", new
+        var updateResponse = await Client.PatchAsJsonAsync($"/api/v1/operations/{transfer.Id}", new
         {
             WalletId = otherWallet.Id,
             OperationTypeId = incomeTypeId,
@@ -206,32 +197,28 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
     }
 
     [Fact]
-    public async Task DeleteOperation_PartOfTransfer_ReturnsConflict()
+    public async Task DeleteOperation_Transfer_DeletesItAsAWhole()
     {
         await AuthenticateAsync();
         var (source, target) = await CreateWalletPairAsync(sourceBalance: 500m, targetBalance: 0m);
-        var transferResponse = await Client.PostAsJsonAsync("/api/v1/transfers", new
-        {
-            SourceWalletId = source.Id,
-            TargetWalletId = target.Id,
-            Amount = 100m,
-            TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
-        });
-        var transfer = (await transferResponse.Content.ReadFromJsonAsync<TransferResponse>())!;
+        var transfer = await CreateTransferAsync(source.Id, target.Id, 100m, Today);
 
-        var deleteResponse = await Client.DeleteAsync($"/api/v1/operations/{transfer.SourceOperationId}");
+        var deleteResponse = await Client.DeleteAsync($"/api/v1/operations/{transfer.Id}");
 
-        deleteResponse.StatusCode.Should().Be(HttpStatusCode.Conflict, "ddd-model.md §5: операцию — часть перевода нельзя удалить напрямую через /operations");
+        deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent, "DELETE /operations/{id} of a transfer = DELETE /transfers/{id}");
+        (await GetTransferAsync(transfer.Id)).IsDeleted.Should().BeTrue();
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(500m);
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(0m);
     }
 
     [Fact]
-    public async Task DeleteTransfer_ReversesBothDeltasAndSoftDeletesTransfer()
+    public async Task DeleteTransfer_ReversesBothPostingsAndSoftDeletesTransfer()
     {
         await AuthenticateAsync();
         var (source, target) = await CreateWalletPairAsync(sourceBalance: 500m, targetBalance: 100m);
         var transferResponse = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id,
+            SourceAccountId = source.Id,
             TargetWalletId = target.Id,
             Amount = 150m,
             TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
@@ -244,10 +231,12 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         (await GetWalletBalanceAsync(source.Id)).Should().Be(500m);
         (await GetWalletBalanceAsync(target.Id)).Should().Be(100m);
 
-        var getSourceOperation = await Client.GetAsync($"/api/v1/operations/{transfer.SourceOperationId}");
-        getSourceOperation.StatusCode.Should().Be(HttpStatusCode.OK, "удаление перевода мягкое — обе операции остаются");
-        var sourceLeg = (await getSourceOperation.Content.ReadFromJsonAsync<OperationResponse>())!;
-        sourceLeg.IsDeleted.Should().BeTrue();
+        var getOperation = await Client.GetAsync($"/api/v1/operations/{transfer.Id}");
+        getOperation.StatusCode.Should().Be(HttpStatusCode.OK, "удаление перевода мягкое — транзакция с проводками остаётся");
+        var asOperation = (await getOperation.Content.ReadFromJsonAsync<OperationResponse>())!;
+        asOperation.IsDeleted.Should().BeTrue();
+        asOperation.Kind.Should().Be("Transfer");
+        asOperation.Postings.Select(p => p.Role).Should().Equal("TransferSource", "TransferTarget");
     }
 
     [Fact]
@@ -259,7 +248,7 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         var yesterday = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
         var transferResponse = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id,
+            SourceAccountId = source.Id,
             TargetWalletId = target.Id,
             Amount = 150m,
             TransferDate = yesterday,
@@ -279,11 +268,12 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
+    /// <param name="sourceId">The source wallet: its first account has the wallet's id.</param>
     private async Task<TransferResponse> CreateTransferAsync(Guid sourceId, Guid targetId, decimal amount, DateOnly date)
     {
         var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = sourceId,
+            SourceAccountId = sourceId,
             TargetWalletId = targetId,
             Amount = amount,
             TransferDate = date,
@@ -307,7 +297,7 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
     }
 
     [Fact]
-    public async Task DeleteTransfer_PastDate_MarksTransferAndBothLegsDeletedWithTheSameDeletedAt()
+    public async Task DeleteTransfer_PastDate_MarksTheTransactionDeletedAndRevertsBothBalances()
     {
         await AuthenticateAsync();
         var (source, target) = await CreateWalletPairAsync(sourceBalance: 500m, targetBalance: 100m);
@@ -317,20 +307,17 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         var deletedTransfer = await GetTransferAsync(transfer.Id);
-        var sourceLeg = await GetOperationAsync(transfer.SourceOperationId);
-        var targetLeg = await GetOperationAsync(transfer.TargetOperationId);
+        var asOperation = await GetOperationAsync(transfer.Id);
         deletedTransfer.IsDeleted.Should().BeTrue();
         deletedTransfer.DeletedAt.Should().NotBeNull();
-        sourceLeg.IsDeleted.Should().BeTrue();
-        targetLeg.IsDeleted.Should().BeTrue();
-        sourceLeg.DeletedAt.Should().Be(deletedTransfer.DeletedAt);
-        targetLeg.DeletedAt.Should().Be(deletedTransfer.DeletedAt);
+        asOperation.IsDeleted.Should().BeTrue();
+        asOperation.DeletedAt.Should().Be(deletedTransfer.DeletedAt, "one transaction, one deletion moment");
         (await GetWalletBalanceAsync(source.Id)).Should().Be(500m);
         (await GetWalletBalanceAsync(target.Id)).Should().Be(100m);
     }
 
     [Fact]
-    public async Task RestoreTransfer_Deleted_ReturnsOkRestoresBothLegsAndBothBalances()
+    public async Task RestoreTransfer_Deleted_ReturnsOkAndRestoresBothBalances()
     {
         await AuthenticateAsync();
         var (source, target) = await CreateWalletPairAsync(sourceBalance: 500m, targetBalance: 100m);
@@ -344,8 +331,7 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         restored.Id.Should().Be(transfer.Id);
         restored.IsDeleted.Should().BeFalse();
         restored.DeletedAt.Should().BeNull();
-        (await GetOperationAsync(transfer.SourceOperationId)).IsDeleted.Should().BeFalse();
-        (await GetOperationAsync(transfer.TargetOperationId)).IsDeleted.Should().BeFalse();
+        (await GetOperationAsync(transfer.Id)).IsDeleted.Should().BeFalse();
         (await GetWalletBalanceAsync(source.Id)).Should().Be(350m);
         (await GetWalletBalanceAsync(target.Id)).Should().Be(250m);
     }
@@ -392,39 +378,36 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
     }
 
     [Fact]
-    public async Task DeleteAndRestoreLegViaOperations_AfterTransferDeleted_ReturnConflictAndLegsStayDeleted()
+    public async Task RestoreViaOperations_DeletedTransfer_RestoresItAsAWhole()
     {
         await AuthenticateAsync();
         var (source, target) = await CreateWalletPairAsync(sourceBalance: 500m, targetBalance: 100m);
         var transfer = await CreateTransferAsync(source.Id, target.Id, 150m, Today.AddDays(-2));
         await Client.DeleteAsync($"/api/v1/transfers/{transfer.Id}");
 
-        var restoreSource = await Client.PostAsync($"/api/v1/operations/{transfer.SourceOperationId}/restore", null);
-        var restoreTarget = await Client.PostAsync($"/api/v1/operations/{transfer.TargetOperationId}/restore", null);
-        var deleteSource = await Client.DeleteAsync($"/api/v1/operations/{transfer.SourceOperationId}");
+        var restore = await Client.PostAsync($"/api/v1/operations/{transfer.Id}/restore", null);
 
-        restoreSource.StatusCode.Should().Be(HttpStatusCode.Conflict, "a leg is restored only together with its transfer (ADR-0002, §3)");
-        restoreTarget.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        deleteSource.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await GetOperationAsync(transfer.SourceOperationId)).IsDeleted.Should().BeTrue();
-        (await GetOperationAsync(transfer.TargetOperationId)).IsDeleted.Should().BeTrue();
-        (await GetWalletBalanceAsync(source.Id)).Should().Be(500m);
+        restore.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await restore.Content.ReadFromJsonAsync<OperationResponse>())!.Kind.Should().Be("Transfer");
+        (await GetTransferAsync(transfer.Id)).IsDeleted.Should().BeFalse();
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(350m);
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(250m);
     }
 
     [Fact]
-    public async Task RestoreLegViaOperations_TransferActive_ReturnsConflict()
+    public async Task RestoreViaOperations_ActiveTransfer_ReturnsConflict()
     {
         await AuthenticateAsync();
         var (source, target) = await CreateWalletPairAsync(sourceBalance: 500m, targetBalance: 100m);
         var transfer = await CreateTransferAsync(source.Id, target.Id, 150m, Today);
 
-        var response = await Client.PostAsync($"/api/v1/operations/{transfer.TargetOperationId}/restore", null);
+        var response = await Client.PostAsync($"/api/v1/operations/{transfer.Id}/restore", null);
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
     [Fact]
-    public async Task UpdateLegViaOperations_AfterTransferDeleted_ReturnsConflict()
+    public async Task UpdateViaOperations_DeletedTransfer_ReturnsConflict()
     {
         await AuthenticateAsync();
         var (source, target) = await CreateWalletPairAsync(sourceBalance: 500m, targetBalance: 100m);
@@ -432,7 +415,7 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         await Client.DeleteAsync($"/api/v1/transfers/{transfer.Id}");
         var incomeTypeId = await Client.CreateOperationTypeIdAsync("Income");
 
-        var response = await Client.PatchAsJsonAsync($"/api/v1/operations/{transfer.SourceOperationId}", new
+        var response = await Client.PatchAsJsonAsync($"/api/v1/operations/{transfer.Id}", new
         {
             WalletId = source.Id,
             OperationTypeId = incomeTypeId,
@@ -443,6 +426,22 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await GetWalletBalanceAsync(source.Id)).Should().Be(500m);
+    }
+
+    [Fact]
+    public async Task OperationsOfKindTransfer_AreListedOnBothWallets_AndAreNotFoundAsAnotherKindUnderTransfers()
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(sourceBalance: 500m, targetBalance: 100m);
+        var transfer = await CreateTransferAsync(source.Id, target.Id, 150m, Today);
+        var incomeTypeId = await Client.CreateOperationTypeIdAsync("Income");
+        var incomeId = await Client.CreateOperationReturningIdAsync(source.Id, incomeTypeId, 5m, Today);
+
+        (await Client.ListOperationsAsync(source.Id)).Should().Contain(o => o.Id == transfer.Id && o.Kind == "Transfer");
+        (await Client.ListOperationsAsync(target.Id)).Should().Contain(o => o.Id == transfer.Id);
+        (await Client.ListOperationsAsync(source.Id, extraQuery: "&kind=Transfer")).Select(o => o.Id).Should().Equal(transfer.Id);
+        (await Client.GetAsync($"/api/v1/transfers/{incomeId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await Client.DeleteAsync($"/api/v1/transfers/{incomeId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -506,10 +505,27 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
-    private static readonly Guid SystemTransferTypeId = new("5f3b0c1e-8a2d-4c6b-9e71-2d4a6f8b9c10");
+    [Fact]
+    public async Task CreateTransfer_WithoutAnyOperationTypes_Succeeds()
+    {
+        // A transfer has no operation type (ADR-0014 §3): nothing in the reference data is needed.
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(sourceBalance: 100m, targetBalance: 0m);
+
+        var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
+        {
+            SourceAccountId = source.Id,
+            TargetWalletId = target.Id,
+            Amount = 40m,
+            TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(40m);
+    }
 
     [Fact]
-    public async Task CreateTransfer_WithoutAnyUserOperationTypes_UsesSystemTransferType()
+    public async Task CreateTransfer_WithoutSourceAccount_Returns400AccountRequired()
     {
         await AuthenticateAsync();
         var (source, target) = await CreateWalletPairAsync(sourceBalance: 100m, targetBalance: 0m);
@@ -522,22 +538,7 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
             TransferDate = DateOnly.FromDateTime(DateTime.UtcNow),
         });
 
-        response.StatusCode.Should().Be(HttpStatusCode.Created);
-        (await GetWalletBalanceAsync(target.Id)).Should().Be(40m);
-    }
-
-    [Fact]
-    public async Task SystemTransferType_IsListedAsSystem_AndCannotBeDeactivatedOrDeleted()
-    {
-        await AuthenticateAsync();
-
-        var list = await Client.GetStringAsync("/api/v1/operation-types?includeInactive=true&limit=100");
-        list.Should().Contain(SystemTransferTypeId.ToString()).And.Contain("\"isSystem\":true");
-
-        var deactivate = await Client.PostAsync($"/api/v1/operation-types/{SystemTransferTypeId}/deactivate", null);
-        deactivate.StatusCode.Should().Be(HttpStatusCode.Conflict);
-
-        var delete = await Client.DeleteAsync($"/api/v1/operation-types/{SystemTransferTypeId}");
-        delete.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(100m);
     }
 }

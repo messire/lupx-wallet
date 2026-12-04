@@ -11,8 +11,8 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
     /// <see cref="OperationsUnifiedTransactionsBackfill.Sql"/> with the same ids (an operation and a correction keep their
     /// id as transaction and Main posting; a spill part — as a Spill posting; a transfer — as the transaction, its legs —
     /// as its two postings). The old tables stay untouched and are no longer mapped: dropping them is a separate
-    /// contract migration after the owner's consent (question 1, П46.7). Down drops the new tables only; going back to
-    /// the previous version is correct until the new version writes. Deploy window: backend/scripts/issue46-catchup.sql,
+    /// contract migration after the owner's consent (question 1, П46.7). Down drops the new tables only and fails (data-loss guard)
+    /// when the new version has written a record absent from or newer than the old tables. Deploy window: backend/scripts/issue46-catchup.sql,
     /// then backend/scripts/issue46-verify.sql.
     /// </summary>
     public partial class UnifiedTransactions : Migration
@@ -157,10 +157,35 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
             migrationBuilder.Sql(OperationsUnifiedTransactionsBackfill.Sql);
         }
 
+        private const string DownGuardSql = @"
+DO $$
+DECLARE
+    diverged bigint;
+BEGIN
+    SELECT count(*) INTO diverged
+    FROM operations.transactions t
+    WHERE CASE WHEN t.kind = 'Transfer' THEN
+              NOT EXISTS (SELECT 1 FROM operations.transfers tr
+                          WHERE tr.id = t.id AND tr.deleted_at IS NOT DISTINCT FROM t.deleted_at)
+          ELSE
+              NOT EXISTS (SELECT 1 FROM operations.operations o
+                          WHERE o.id = t.id AND o.transfer_id IS NULL
+                            AND o.updated_at = t.updated_at
+                            AND o.deleted_at IS NOT DISTINCT FROM t.deleted_at)
+          END;
+
+    IF diverged > 0 THEN
+        RAISE EXCEPTION 'Cannot revert UnifiedTransactions: % record(s) of operations.transactions were written by the new version (operations, transfers, stated balances) and are absent from the pre-#46 tables; reverting would lose them.', diverged;
+    END IF;
+END $$;";
+
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            // The pre-#46 tables were not touched by Up; anything written by the new version after Up is lost.
+            // The pre-#46 tables were not touched by Up. Going back is safe only while the new version has written nothing:
+            // a record absent from the old tables or changed after the backfill would be lost, so the guard fails instead.
+            migrationBuilder.Sql(DownGuardSql);
+
             migrationBuilder.DropTable(
                 name: "postings",
                 schema: "operations");

@@ -143,7 +143,7 @@ public sealed class StatedBalanceAtomicityTests(ApiTestFixture fixture) : Integr
         try
         {
             status = (await Client.PutAsJsonAsync(
-                $"/api/v1/wallets/{wallet.Id}/stated-balances/{Today.AddDays(-5):yyyy-MM-dd}", new { Amount = 350m })).StatusCode;
+                $"/api/v1/wallets/{wallet.Id}/accounts/{wallet.Id}/stated-balances/{Today.AddDays(-5):yyyy-MM-dd}", new { Amount = 350m })).StatusCode;
         }
         finally
         {

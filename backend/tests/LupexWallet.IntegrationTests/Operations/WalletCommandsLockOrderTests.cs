@@ -34,10 +34,16 @@ public sealed class WalletCommandsLockOrderTests(ApiTestFixture fixture) : Integ
     }
 
     private Task<HttpResponseMessage> PutStatedBalance(Guid walletId, DateOnly date, decimal amount) =>
-        Client.PutAsJsonAsync($"/api/v1/wallets/{walletId}/stated-balances/{date:yyyy-MM-dd}", new { Amount = amount });
+        Client.PutAsJsonAsync($"/api/v1/wallets/{walletId}/accounts/{walletId}/stated-balances/{date:yyyy-MM-dd}", new { Amount = amount });
 
-    private Task<HttpResponseMessage> PostIncome(Guid walletId, Guid typeId, decimal amount, DateOnly date) =>
-        Client.PostAsJsonAsync("/api/v1/operations", new { WalletId = walletId, OperationTypeId = typeId, Amount = amount, OperationDate = date });
+    private async Task<HttpResponseMessage> PostIncome(Guid walletId, Guid typeId, decimal amount, DateOnly date)
+    {
+        var currencyId = await Client.GetWalletCurrencyIdAsync(walletId);
+        return await Client.PostAsJsonAsync("/api/v1/operations", new
+        {
+            WalletId = walletId, OperationTypeId = typeId, Amount = amount, OperationDate = date, CurrencyId = currencyId,
+        });
+    }
 
     private async Task<bool> WalletExistsAsync(Guid walletId) =>
         (await Client.GetAsync($"/api/v1/wallets/{walletId}")).StatusCode == HttpStatusCode.OK;
@@ -89,8 +95,9 @@ public sealed class WalletCommandsLockOrderTests(ApiTestFixture fixture) : Integ
         responses[1].StatusCode.Should().Be(HttpStatusCode.OK, "a stated balance is not history: the currency changes after it");
         var changed = (await responses[1].Content.ReadFromJsonAsync<WalletResponse>())!;
         changed.CurrencyId.Should().Be(newCurrency.Id);
+        // Issue #46: a correction belongs to its account, the account keeps its currency — nothing is rebased.
         var corrections = (await Client.ListOperationsAsync(wallet.Id)).Where(x => x.IsCorrection).ToList();
-        corrections.Should().OnlyContain(x => x.Amount.CurrencyId == newCurrency.Id, "the corrections follow the wallet currency");
+        corrections.Should().NotBeEmpty().And.OnlyContain(x => x.Amount.CurrencyId == wallet.CurrencyId, "the account keeps its currency");
         await Fixture.AssertWalletInvariantAsync(wallet.Id);
     }
 

@@ -39,12 +39,16 @@ public sealed class OperationRecorderIntegrationTests(ApiTestFixture fixture) : 
 
         var after = await world.GetWalletAsync(wallet.Id);
         var gbp = after.Account(world.Gbp);
-        recorded.AccountId.Should().Be(new AccountId(gbp.Id));
+        recorded.Kind.Should().Be(OperationKind.Expense);
+        recorded.PrimaryPosting.AccountId.Should().Be(new AccountId(gbp.Id));
+        recorded.PrimaryPosting.WalletId.Should().Be(new WalletId(wallet.Id));
+        recorded.PrimaryPosting.Amount.Should().Be(0m);
         recorded.CurrencyId.Should().Be(new CurrencyId(world.Gbp));
-        recorded.WalletId.Should().Be(new WalletId(wallet.Id));
         recorded.Amount.Should().Be(40m);
-        recorded.Parts.Should().ContainSingle("100 EUR (=80 GBP) are enough, the 10 USD are not touched").Which.Should().Match<OperationPartFact>(p =>
-            p.AccountId == new AccountId(wallet.Account(world.Eur).Id) && p.Amount == -50m && p.CoveredAmount == 40m && p.Rate == 1.25m && !p.IsManualRate);
+        recorded.Postings.Where(p => p.Role == PostingRole.Spill).Should()
+            .ContainSingle("100 EUR (=80 GBP) are enough, the 10 USD are not touched").Which.Should().Match<PostingFact>(p =>
+                p.AccountId == new AccountId(wallet.Account(world.Eur).Id) && p.Amount == -50m && p.CoveredAmount == 40m
+                && p.Rate == 1.25m && !p.IsManualRate);
 
         var operation = await Client.GetFromJsonAsync<McOperation>($"/api/v1/operations/{recorded.OperationId.Value}");
         operation!.AccountId.Should().Be(gbp.Id);
@@ -66,30 +70,10 @@ public sealed class OperationRecorderIntegrationTests(ApiTestFixture fixture) : 
             new WalletId(wallet.Id), new OperationTypeId(world.ExpenseTypeId), new CurrencyId(world.Eur), 50m, Today,
             [new OperationPartInput(usd, 66m, 50m)]));
 
-        recorded.Parts.Should().ContainSingle().Which.Should().Match<OperationPartFact>(p =>
+        recorded.Postings.Where(p => p.Role == PostingRole.Spill).Should().ContainSingle().Which.Should().Match<PostingFact>(p =>
             p.AccountId == usd && p.Amount == -66m && p.CoveredAmount == 50m && p.Rate == 1.32m && p.IsManualRate);
         var after = await world.GetWalletAsync(wallet.Id);
         after.Balance(world.Eur).Should().Be(0m);
         after.Balance(world.Usd).Should().Be(34m);
-    }
-
-    [Fact]
-    public async Task Record_WithoutCurrency_UsesTheSingleAccount_AndRefusesAWalletWithSeveral()
-    {
-        await AuthenticateAsync();
-        var world = await MultiCurrencyWorld.CreateAsync(Client, Fixture);
-        var single = await world.CreateWalletAsync("Один счёт", (world.Usd, 100m));
-        var several = await world.CreateWalletAsync("Два счёта", (world.Eur, 100m), (world.Usd, 100m));
-
-        var recorded = await RecordAsync(new OperationRecordRequest(
-            new WalletId(single.Id), new OperationTypeId(world.ExpenseTypeId), CurrencyId: null, 30m, Today, Parts: null));
-        var refused = () => RecordAsync(new OperationRecordRequest(
-            new WalletId(several.Id), new OperationTypeId(world.ExpenseTypeId), CurrencyId: null, 30m, Today, Parts: null));
-
-        recorded.AccountId.Should().Be(new AccountId(single.Id));
-        recorded.CurrencyId.Should().Be(new CurrencyId(world.Usd));
-        recorded.Parts.Should().BeEmpty();
-        await refused.Should().ThrowAsync<CurrencyRequiredException>();
-        (await world.GetWalletAsync(several.Id)).Accounts.Select(a => a.CurrentBalance.Value).Should().Equal(100m, 100m);
     }
 }

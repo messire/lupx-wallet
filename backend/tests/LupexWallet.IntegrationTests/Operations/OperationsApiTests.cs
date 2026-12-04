@@ -9,10 +9,18 @@ namespace LupexWallet.IntegrationTests.Operations;
 
 // DTO для десериализации ответов Operations API (docs/api/openapi.yaml).
 public sealed record OperationMoneyResponse(string Amount, Guid CurrencyId);
+public sealed record OperationPostingResponse(
+    string Role, Guid WalletId, Guid AccountId, OperationMoneyResponse Amount, OperationMoneyResponse? CoveredAmount, string? Rate,
+    bool IsManualRate);
+public sealed record OperationTransferInfo(
+    Guid TargetWalletId, Guid TargetAccountId, OperationMoneyResponse TargetAmount, string Rate, bool IsManualRate);
 public sealed record OperationResponse(
-    Guid Id, Guid WalletId, Guid? OperationTypeId, OperationMoneyResponse Amount, DateOnly OperationDate,
-    string? AdjustmentMode, bool IsCorrection, OperationMoneyResponse? StatedBalance, Guid? TransferId,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, bool IsDeleted, DateTimeOffset? DeletedAt);
+    Guid Id, string Kind, Guid WalletId, Guid AccountId, Guid? OperationTypeId, OperationMoneyResponse Amount,
+    List<OperationPostingResponse> Postings, DateOnly OperationDate, string? AdjustmentMode, OperationMoneyResponse? StatedBalance,
+    OperationTransferInfo? Transfer, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, bool IsDeleted, DateTimeOffset? DeletedAt)
+{
+    public bool IsCorrection => Kind == "StatedBalanceCorrection";
+}
 
 /// <summary>
 /// Operations API (docs/api/openapi.yaml, тег Operations) — UC-11/UC-12/UC-13/UC-14/UC-24.
@@ -35,6 +43,7 @@ public sealed class OperationsApiTests(ApiTestFixture fixture) : IntegrationTest
         var response = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = walletId,
+            CurrencyId = await Client.GetWalletCurrencyIdAsync(walletId),
             OperationTypeId = operationTypeId,
             Amount = amount,
             OperationDate = date,
@@ -137,6 +146,7 @@ public sealed class OperationsApiTests(ApiTestFixture fixture) : IntegrationTest
         var response = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = wallet.Id,
+            CurrencyId = await Client.GetWalletCurrencyIdAsync(wallet.Id),
             OperationTypeId = transferTypeId,
             Amount = 10m,
             OperationDate = DateOnly.FromDateTime(DateTime.UtcNow),
@@ -157,6 +167,7 @@ public sealed class OperationsApiTests(ApiTestFixture fixture) : IntegrationTest
         var response = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = wallet.Id,
+            CurrencyId = await Client.GetWalletCurrencyIdAsync(wallet.Id),
             OperationTypeId = incomeTypeId,
             Amount = 10m,
             OperationDate = accountingStartDate.AddDays(-1),
@@ -176,6 +187,7 @@ public sealed class OperationsApiTests(ApiTestFixture fixture) : IntegrationTest
         var response = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = wallet.Id,
+            CurrencyId = await Client.GetWalletCurrencyIdAsync(wallet.Id),
             OperationTypeId = incomeTypeId,
             Amount = 10m,
             OperationDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1),
@@ -195,6 +207,7 @@ public sealed class OperationsApiTests(ApiTestFixture fixture) : IntegrationTest
         var response = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = wallet.Id,
+            CurrencyId = await Client.GetWalletCurrencyIdAsync(wallet.Id),
             OperationTypeId = incomeTypeId,
             Amount = 0m,
             OperationDate = DateOnly.FromDateTime(DateTime.UtcNow),
@@ -337,6 +350,7 @@ public sealed class OperationsApiTests(ApiTestFixture fixture) : IntegrationTest
         var response = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = wallet.Id,
+            CurrencyId = await Client.GetWalletCurrencyIdAsync(wallet.Id),
             OperationTypeId = adjustmentTypeId,
             Amount = 500m,
             OperationDate = Today,

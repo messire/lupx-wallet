@@ -78,7 +78,7 @@ public sealed class RecordLifecycleAtomicityTests(ApiTestFixture fixture) : Inte
 
         var xmins = new List<string>();
         xmins.AddRange(await connection.ReadXminsAsync(
-            "SELECT xmin::text FROM operations.operations WHERE id = @id", ("id", operationId)));
+            "SELECT xmin::text FROM operations.transactions WHERE id = @id", ("id", operationId)));
         xmins.AddRange(await connection.ReadXminsAsync(
             "SELECT xmin::text FROM wallets.wallets WHERE id = @id", ("id", walletId)));
         var snapshotXmins = await connection.ReadXminsAsync(
@@ -110,7 +110,7 @@ public sealed class RecordLifecycleAtomicityTests(ApiTestFixture fixture) : Inte
 
         var xmins = new List<string>();
         xmins.AddRange(await connection.ReadXminsAsync(
-            "SELECT xmin::text FROM operations.operations WHERE id = @id", ("id", operationId)));
+            "SELECT xmin::text FROM operations.transactions WHERE id = @id", ("id", operationId)));
         xmins.AddRange(await connection.ReadXminsAsync(
             "SELECT xmin::text FROM wallets.wallets WHERE id = @id", ("id", walletId)));
         xmins.AddRange(await connection.ReadXminsAsync(
@@ -122,7 +122,7 @@ public sealed class RecordLifecycleAtomicityTests(ApiTestFixture fixture) : Inte
     }
 
     [Fact]
-    public async Task DeleteTransfer_WritesTransferBothLegsBothWalletsSnapshotsAndAuditInOneTransaction()
+    public async Task DeleteTransfer_WritesTheTransactionBothWalletsSnapshotsAndAuditInOneTransaction()
     {
         await AuthenticateAsync();
         var currency = await Client.CreateCurrencyAsync("AT" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(), "Тестовая валюта");
@@ -132,7 +132,7 @@ public sealed class RecordLifecycleAtomicityTests(ApiTestFixture fixture) : Inte
         await Client.CreateOperationTypeIdAsync("Transfer");
         var transferResponse = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id,
+            SourceAccountId = source.Id,
             TargetWalletId = target.Id,
             Amount = 150m,
             TransferDate = Today.AddDays(-3),
@@ -147,14 +147,14 @@ public sealed class RecordLifecycleAtomicityTests(ApiTestFixture fixture) : Inte
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         var newAudit = await ReadNewAuditEntriesAsync(connection, auditBefore);
-        newAudit.Count(e => e is { EntityType: "Operation", Action: "Deleted" }).Should().Be(2);
-        newAudit.Should().Contain(e => e.EntityType == "Transfer" && e.Action == "Deleted");
+        newAudit.Count(e => e is { EntityType: "Operation", Action: "Deleted" }).Should().Be(0, "a transfer is one transaction (ADR-0014 §3)");
+        newAudit.Should().ContainSingle(e => e.EntityType == "Transfer" && e.Action == "Deleted");
 
         var xmins = new List<string>();
-        xmins.AddRange(await connection.ReadXminsAsync(
-            "SELECT xmin::text FROM operations.transfers WHERE id = @id", ("id", transferId)));
-        xmins.AddRange(await connection.ReadXminsAsync(
-            "SELECT xmin::text FROM operations.operations WHERE transfer_id = @id", ("id", transferId)));
+        var transactionXmins = await connection.ReadXminsAsync(
+            "SELECT xmin::text FROM operations.transactions WHERE id = @id", ("id", transferId));
+        transactionXmins.Should().ContainSingle();
+        xmins.AddRange(transactionXmins);
         xmins.AddRange(await connection.ReadXminsAsync(
             "SELECT xmin::text FROM wallets.wallets WHERE id = @source OR id = @target",
             ("source", source.Id), ("target", target.Id)));
@@ -164,7 +164,7 @@ public sealed class RecordLifecycleAtomicityTests(ApiTestFixture fixture) : Inte
         xmins.AddRange(newAudit.Select(e => e.Xmin));
 
         xmins.Distinct().Should().ContainSingle(
-            "transfer, both legs, both wallets, all snapshots and all audit entries of one transfer DELETE share a transaction");
+            "the transfer, both wallets, all snapshots and all audit entries of one transfer DELETE share a transaction");
     }
 
     [Fact]

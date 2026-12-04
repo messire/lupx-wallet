@@ -117,7 +117,7 @@ public sealed class RecordLifecycleConcurrencyTests(ApiTestFixture fixture) : In
 
         var responses = await RaceAsync(
             c => c.DeleteAsync($"/api/v1/operations/{operationId}"),
-            "SELECT id FROM operations.operations WHERE id = @id FOR UPDATE", operationId);
+            "SELECT id FROM operations.transactions WHERE id = @id FOR UPDATE", operationId);
 
         await AssertOneWinnerAsync(responses, HttpStatusCode.NoContent, "уже удалена");
         (await Client.GetWalletBalanceAsync(wallet.Id)).Should().Be(1000m, "the reversal of 300 is applied once, not twice");
@@ -137,7 +137,7 @@ public sealed class RecordLifecycleConcurrencyTests(ApiTestFixture fixture) : In
 
         var responses = await RaceAsync(
             c => c.PostAsync($"/api/v1/operations/{operationId}/restore", null),
-            "SELECT id FROM operations.operations WHERE id = @id FOR UPDATE", operationId);
+            "SELECT id FROM operations.transactions WHERE id = @id FOR UPDATE", operationId);
 
         await AssertOneWinnerAsync(responses, HttpStatusCode.OK, "не удалена");
         (await Client.GetWalletBalanceAsync(wallet.Id)).Should().Be(1300m, "the delta of 300 is re-applied once, not twice");
@@ -163,7 +163,7 @@ public sealed class RecordLifecycleConcurrencyTests(ApiTestFixture fixture) : In
                 OperationDate = Today.AddDays(-3),
                 AdjustmentMode = (string?)null,
             }),
-            "SELECT id FROM operations.operations WHERE id = @id FOR UPDATE", operationId);
+            "SELECT id FROM operations.transactions WHERE id = @id FOR UPDATE", operationId);
 
         // Serialized by the wallet lock, so exactly one of two outcomes; the delete succeeds in both:
         //  - delete first: 204, the edit then sees a deleted operation: 409;
@@ -191,7 +191,7 @@ public sealed class RecordLifecycleConcurrencyTests(ApiTestFixture fixture) : In
         await Client.CreateOperationTypeIdAsync("Transfer");
         var created = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id,
+            SourceAccountId = source.Id,
             TargetWalletId = target.Id,
             Amount = 150m,
             TransferDate = Today.AddDays(-3),
@@ -203,7 +203,7 @@ public sealed class RecordLifecycleConcurrencyTests(ApiTestFixture fixture) : In
 
         var responses = await RaceAsync(
             c => c.DeleteAsync($"/api/v1/transfers/{transferId}"),
-            "SELECT id FROM operations.transfers WHERE id = @id FOR UPDATE", transferId);
+            "SELECT id FROM operations.transactions WHERE id = @id FOR UPDATE", transferId);
 
         await AssertOneWinnerAsync(responses, HttpStatusCode.NoContent, "уже удалён");
         (await Client.GetWalletBalanceAsync(source.Id)).Should().Be(500m);

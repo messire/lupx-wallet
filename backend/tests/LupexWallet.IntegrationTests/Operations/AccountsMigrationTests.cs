@@ -501,6 +501,7 @@ public sealed class AccountsMigrationTests(ApiTestFixture fixture) : Integration
         var response = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = seed.Wallet, OperationTypeId = expenseType, Amount = "30", OperationDate = Today,
+            CurrencyId = await Client.GetWalletCurrencyIdAsync(seed.Wallet),
         });
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
         (await Client.GetFromJsonAsync<McWallet>($"/api/v1/wallets/{seed.Wallet}"))!.CurrentBalance.Value.Should().Be(1250m);

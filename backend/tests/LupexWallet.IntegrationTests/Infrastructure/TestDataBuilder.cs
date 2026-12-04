@@ -12,8 +12,11 @@ public sealed record AvailableCurrencyResponse(string Code, string Name, bool Is
 public sealed record OperationBehaviorKindResponse(Guid Id, string Code, string Name);
 public sealed record MoneyResponse(string Amount, Guid CurrencyId);
 public sealed record StatedBalanceCorrectionResponse(
-    Guid Id, Guid WalletId, Guid? OperationTypeId, MoneyResponse Amount, DateOnly OperationDate,
-    string? AdjustmentMode, bool IsCorrection, MoneyResponse? StatedBalance, bool IsDeleted);
+    Guid Id, string Kind, Guid WalletId, Guid AccountId, Guid? OperationTypeId, MoneyResponse Amount, DateOnly OperationDate,
+    string? AdjustmentMode, MoneyResponse? StatedBalance, bool IsDeleted)
+{
+    public bool IsCorrection => Kind == "StatedBalanceCorrection";
+}
 public sealed record WalletResponse(
     Guid Id, string Name, Guid WalletTypeId, string? PurposeDescription, Guid CurrencyId,
     MoneyResponse InitialBalance, DateOnly AccountingStartDate, MoneyResponse CurrentBalance,
@@ -138,14 +141,16 @@ public static class TestDataBuilder
     }
 
     /// <summary>
-    /// States the wallet balance at the end of <paramref name="date"/> (PUT /wallets/{id}/stated-balances/{date});
-    /// returns the status (201 first statement, 200 replacement) and the correction row.
+    /// States the account balance at the end of <paramref name="date"/>
+    /// (PUT /wallets/{walletId}/accounts/{accountId}/stated-balances/{date}; the path without an account is removed,
+    /// ADR-0014 §7); returns the status (201 first statement, 200 replacement) and the correction row.
     /// </summary>
+    /// <param name="accountId">null — the wallet's first account (id = wallet id).</param>
     public static async Task<(HttpStatusCode Status, StatedBalanceCorrectionResponse Correction)> SetStatedBalanceAsync(
-        this HttpClient client, Guid walletId, DateOnly date, decimal amount)
+        this HttpClient client, Guid walletId, DateOnly date, decimal amount, Guid? accountId = null)
     {
         var response = await client.PutAsJsonAsync(
-            $"/api/v1/wallets/{walletId}/stated-balances/{date:yyyy-MM-dd}", new { Amount = amount });
+            $"/api/v1/wallets/{walletId}/accounts/{accountId ?? walletId}/stated-balances/{date:yyyy-MM-dd}", new { Amount = amount });
         await response.EnsureSuccessWithBodyAsync();
         return (response.StatusCode, (await response.Content.ReadFromJsonAsync<StatedBalanceCorrectionResponse>())!);
     }

@@ -14,7 +14,7 @@ using Xunit;
 namespace LupexWallet.IntegrationTests.Operations;
 
 /// <summary>
-/// PUT /wallets/{id}/stated-balances/{date} and the corrections it creates (ADR-0003, §6; docs/api/openapi.yaml).
+/// PUT /wallets/{walletId}/accounts/{accountId}/stated-balances/{date} and the corrections it creates (ADR-0003, §6; docs/api/openapi.yaml).
 /// Every step also checks the invariant CurrentBalance = InitialBalance + sum of AppliedDelta straight from the
 /// tables, the balance on dates and the snapshots. All dates are relative to today (a date in the future is rejected).
 /// </summary>
@@ -143,7 +143,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
         var expenseId = await Client.CreateOperationReturningIdAsync(setup.Wallet.Id, setup.ExpenseTypeId, 200m, day);
 
         var response = await Client.PutAsJsonAsync(
-            $"/api/v1/wallets/{setup.Wallet.Id}/stated-balances/{day:yyyy-MM-dd}", new { Amount = 350m });
+            $"/api/v1/wallets/{setup.Wallet.Id}/accounts/{setup.Wallet.Id}/stated-balances/{day:yyyy-MM-dd}", new { Amount = 350m });
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         response.Headers.Location.Should().NotBeNull();
@@ -154,7 +154,8 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
         body.Amount.Amount.Should().Be("50");
         body.OperationTypeId.Should().BeNull();
         body.AdjustmentMode.Should().BeNull();
-        body.TransferId.Should().BeNull();
+        body.Transfer.Should().BeNull();
+        body.Kind.Should().Be("StatedBalanceCorrection");
         body.IsDeleted.Should().BeFalse();
 
         var listed = await Client.ListOperationsAsync(setup.Wallet.Id);
@@ -241,7 +242,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
         var setup = await CreateWalletAsync(startDaysAgo: 10);
 
         var response = await Client.PutAsJsonAsync(
-            $"/api/v1/wallets/{setup.Wallet.Id}/stated-balances/{Today.AddDays(-11):yyyy-MM-dd}", new { Amount = 10m });
+            $"/api/v1/wallets/{setup.Wallet.Id}/accounts/{setup.Wallet.Id}/stated-balances/{Today.AddDays(-11):yyyy-MM-dd}", new { Amount = 10m });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await Fixture.CorrectionRowCountAsync(setup.Wallet.Id)).Should().Be(0);
@@ -253,7 +254,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
         var setup = await CreateWalletAsync();
 
         var response = await Client.PutAsJsonAsync(
-            $"/api/v1/wallets/{setup.Wallet.Id}/stated-balances/{Today.AddDays(1):yyyy-MM-dd}", new { Amount = 10m });
+            $"/api/v1/wallets/{setup.Wallet.Id}/accounts/{setup.Wallet.Id}/stated-balances/{Today.AddDays(1):yyyy-MM-dd}", new { Amount = 10m });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await Fixture.CorrectionRowCountAsync(setup.Wallet.Id)).Should().Be(0);
@@ -280,7 +281,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
         var setup = await CreateWalletAsync();
 
         var response = await Client.PutAsync(
-            $"/api/v1/wallets/{setup.Wallet.Id}/stated-balances/{Today:yyyy-MM-dd}",
+            $"/api/v1/wallets/{setup.Wallet.Id}/accounts/{setup.Wallet.Id}/stated-balances/{Today:yyyy-MM-dd}",
             new StringContent(body, Encoding.UTF8, "application/json"));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -292,7 +293,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
     {
         var setup = await CreateWalletAsync();
 
-        var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{setup.Wallet.Id}/stated-balances/not-a-date", new { Amount = 1m });
+        var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{setup.Wallet.Id}/accounts/{setup.Wallet.Id}/stated-balances/not-a-date", new { Amount = 1m });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
@@ -303,7 +304,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
         await AuthenticateAsync();
 
         var response = await Client.PutAsJsonAsync(
-            $"/api/v1/wallets/{Guid.NewGuid()}/stated-balances/{Today:yyyy-MM-dd}", new { Amount = 1m });
+            $"/api/v1/wallets/{Guid.NewGuid()}/accounts/{Guid.NewGuid()}/stated-balances/{Today:yyyy-MM-dd}", new { Amount = 1m });
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
@@ -312,7 +313,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
     public async Task Put_WithoutToken_Returns401()
     {
         var response = await Client.PutAsJsonAsync(
-            $"/api/v1/wallets/{Guid.NewGuid()}/stated-balances/{Today:yyyy-MM-dd}", new { Amount = 1m });
+            $"/api/v1/wallets/{Guid.NewGuid()}/accounts/{Guid.NewGuid()}/stated-balances/{Today:yyyy-MM-dd}", new { Amount = 1m });
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
@@ -407,6 +408,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
         var create = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = setup.Wallet.Id, OperationTypeId = adjustmentTypeId, Amount = 500m, OperationDate = Today, AdjustmentMode = "Absolute",
+            CurrencyId = setup.Wallet.CurrencyId,
         });
         var update = await Client.PatchAsJsonAsync($"/api/v1/operations/{existing}", new
         {
@@ -469,6 +471,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
         var create = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = setup.Wallet.Id, OperationTypeId = adjustmentTypeId, Amount = 500m, OperationDate = Today, AdjustmentMode = mode,
+            CurrencyId = setup.Wallet.CurrencyId,
         });
         var update = await Client.PatchAsJsonAsync($"/api/v1/operations/{existing}", new
         {
@@ -492,6 +495,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
         var create = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = setup.Wallet.Id, OperationTypeId = adjustmentTypeId, Amount = -50m, OperationDate = Today, AdjustmentMode = mode,
+            CurrencyId = setup.Wallet.CurrencyId,
         });
 
         create.StatusCode.Should().Be(HttpStatusCode.Created);
@@ -505,7 +509,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
 
         foreach (var date in new[] { Today.AddDays(-11), Today.AddDays(1) })
         {
-            var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{setup.Wallet.Id}/stated-balances/{date:yyyy-MM-dd}", new { Amount = 1m });
+            var response = await Client.PutAsJsonAsync($"/api/v1/wallets/{setup.Wallet.Id}/accounts/{setup.Wallet.Id}/stated-balances/{date:yyyy-MM-dd}", new { Amount = 1m });
 
             response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
             var detail = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString()!;
@@ -659,7 +663,7 @@ public sealed class StatedBalanceApiTests(ApiTestFixture fixture) : IntegrationT
 
         var created = await Client.PostAsJsonAsync("/api/v1/transfers", new
         {
-            SourceWalletId = source.Id, TargetWalletId = target.Id, Amount = 150m, TransferDate = Today.AddDays(-10),
+            SourceAccountId = source.Id, TargetWalletId = target.Id, Amount = 150m, TransferDate = Today.AddDays(-10),
         });
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         var transferId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();

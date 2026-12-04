@@ -273,13 +273,16 @@ public sealed class StatedBalanceMigrationTests(ApiTestFixture fixture) : Integr
         }
         finally
         {
-            // The later migrations (AddAccounts, stage 2) are reverted before the guard fails: bring the schema back.
+            // Whatever was reverted before the guard failed is brought back.
             await MigrateAsync();
         }
 
-        thrown.ToString().Should().Contain("stated balances", "the guard names the reason instead of dropping the columns");
+        // Since issue #46 the correction lives in operations.transactions: the first guard on the way down is the one of
+        // UnifiedTransactions — it refuses to drop the records the new version wrote.
+        thrown.ToString().Should().Contain("stated balances", "the guard names the reason instead of dropping the records");
         await using var connection = await Fixture.OpenConnectionAsync();
-        (await connection.CountAsync("SELECT count(*) FROM operations.operations WHERE is_correction")).Should().Be(1, "the correction survived");
+        (await connection.CountAsync("SELECT count(*) FROM operations.transactions WHERE kind = 'StatedBalanceCorrection'"))
+            .Should().Be(1, "the correction survived");
         (await connection.CountAsync(
             "SELECT count(*) FROM operations.__ef_migrations_history WHERE migration_id LIKE '%AddStatedBalanceCorrections'"))
             .Should().Be(1, "the migration stays applied");

@@ -3309,3 +3309,13 @@ Ux-parity-ревью нашло молчаливое расхождение: UC-
 **Правило перехода:** потоки не удаляют члены, помеченные `[Obsolete]`, из файлов S0 (кроме оговорённых выше владельцев) — иначе ломается сборка соседнего потока; переключают своих потребителей на целевые члены. **S6** удаляет все `[Obsolete]` из этих файлов и мост `LegacyFacts`/`LegacyBehaviorCodes`; после этого предупреждений CS0618 в решении быть не должно.
 
 **Отклонения от плана S0:** (1) `OperationBehaviorKindId` из SharedKernel не удалён, а помечен `[Obsolete]` — его используют ReferenceData и тесты (удаляет S2); (2) `OperationRecordRequest.CurrencyId` остаётся `CurrencyId?` до S1 — иначе ломаются тесты Operations; (3) старые члены выводятся из новых (и наоборот через старые конструкторы), чтобы unit-тесты всех модулей проходили до переключения; (4) `/transfers` сохранены как отдельный ресурс (П46.3), в `Transfer` добавлен `isManualRate`.
+
+### П46.9. S6 выполнен (2026-12-04): сборка, тесты, очистка переходного кода
+
+Отчёт — `docs/issue46/S6-tests.md`. Итог:
+- Удалены все `[Obsolete]`-члены S0 и мосты (`LegacyFacts`, `LegacyBehaviorCodes`, `OperationPartFact`, `FindActiveByBehaviorKindCodeAsync`, `OperationBehaviorKindId`, `TransferId`, `CorrectionCurrencyChanged`, `Transfer*`-события, `WalletCurrencyChanged`, `WalletCurrencyChangedAuditHandler`). `dotnet build --no-incremental` — 0 ошибок, 0 предупреждений; `has-pending-model-changes` пусто для всех 10 DbContext.
+- Unit 1010/1010; integration 496/496 (было 47 падений на стыках потоков); frontend `ng build`, `ng test` 1038/1038, `check:boundaries` — зелёные; e2e локально 41/42 (одно падение — `exchange-rates` требует сети до Frankfurter).
+- **Решение по Down миграций после S1:** `Down` миграций `NaturalKeysAndFactsOnly` (Funds), `LoanValuesAndFactsOnly` (Debts), `ExecutionAmountFromFacts` (Planning) берут копии из `operations.transactions` + проводки `Main`, затем из `operations.operations`; без операции — понятная ошибка `… cannot be reverted`. Миграции не выпущены, `Up`/снапшоты не менялись.
+- Новые регрессионные тесты эквивалентности до/после миграции (`UnifiedTransactionsMigrationTests`): дневные балансы каждого счёта и история; правки задним числом, удаление/восстановление перенесённых расходов с частью списания и переводов; фонд, кредит, план и бюджет без двойного учёта.
+- Исправлено: текст ошибки `currency-required` говорил «в кошельке несколько счетов», хотя валюта обязательна всегда (Р3).
+- Для S9: `docs/database/schema.md` ссылается на устаревший `stage2-reconcile-account-balances.sql` (заменить на `issue46-reconcile-account-balances.sql`), `api-design.md` — «`currencyId` обязателен, если счетов больше одного».

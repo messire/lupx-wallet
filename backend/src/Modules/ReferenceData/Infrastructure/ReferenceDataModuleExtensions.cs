@@ -30,7 +30,6 @@ public static class ReferenceDataModuleExtensions
         services.AddScoped<ICurrencyRepository, CurrencyRepository>();
         services.AddScoped<IAvailableCurrencyRepository, AvailableCurrencyRepository>();
         services.AddScoped<CurrencyActivationPolicy>();
-        services.AddScoped<IOperationBehaviorKindRepository, OperationBehaviorKindRepository>();
         services.AddScoped<IReferenceDataUnitOfWork, ReferenceDataUnitOfWork>();
         services.AddScoped<IOperationTypeLookup, OperationTypeLookup>();
         services.AddScoped<ICurrencyLookup, CurrencyLookup>();

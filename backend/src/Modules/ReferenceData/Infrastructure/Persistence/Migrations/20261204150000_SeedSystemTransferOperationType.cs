@@ -7,7 +7,9 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace LupexWallet.ReferenceData.Infrastructure.Migrations
 {
     /// <summary>
-    /// Seeds the system "Перевод" operation type (behavior Transfer, id OperationType.SystemTransferId).
+    /// Seeds the system "Перевод" operation type (behavior Transfer, id 5f3b0c1e-…; issue #45).
+    /// Superseded by ADR-0014 §2: migration OperationBehaviorAsCode deactivates this row (a transfer has no
+    /// operation type any more); the migration is kept for the history of already migrated databases.
     /// A transfer's legs need an active Transfer-behavior type, and the UI deliberately cannot create one,
     /// so before this migration no transfer could be created on a database nobody seeded by hand.
     /// Data only: the model is unchanged, so there is no model snapshot change.

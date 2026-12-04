@@ -73,10 +73,9 @@ public sealed class ApiTestFixture : IAsyncLifetime
             TablesToIgnore =
             [
                 .. Schemas.Select(schema => new Respawn.Graph.Table(schema, "__ef_migrations_history")),
-                // Системный справочник (ddd-model.md §2.3): 4 строки сеются один раз миграцией,
-                // не пользовательские данные — не должен затираться Respawn между тестами
-                // (найдено при подключении покрытия тестами: без исключения GET
-                // /operation-behavior-kinds возвращал бы 0 строк начиная со второго теста).
+                // Бывший системный справочник видов поведения: с issue #46 (ADR-0014 §2) не маппится,
+                // но остаётся в БД до contract-миграции — по нему читают старый FK behavior_kind_id
+                // миграционные тесты и backfill Operations. Respawn его не затирает.
                 new Respawn.Graph.Table("reference_data", "operation_behavior_kinds"),
             ],
         });
@@ -102,16 +101,6 @@ public sealed class ApiTestFixture : IAsyncLifetime
         await using var truncateCommand = connection.CreateCommand();
         truncateCommand.CommandText = "TRUNCATE TABLE audit.audit_entries;";
         await truncateCommand.ExecuteNonQueryAsync();
-
-        // Migration SeedSystemTransferOperationType seeds the system "Перевод" type once; Respawn
-        // wipes reference_data.operation_types with the user's types, so it is put back the same way.
-        await using var seedCommand = connection.CreateCommand();
-        seedCommand.CommandText = """
-            INSERT INTO reference_data.operation_types (id, name, behavior_kind_id, is_active, created_at, updated_at)
-            VALUES ('5f3b0c1e-8a2d-4c6b-9e71-2d4a6f8b9c10', 'Перевод', '107ca9ff-3b38-4a58-85d7-236703f49a46', true, now(), now())
-            ON CONFLICT (id) DO NOTHING;
-            """;
-        await seedCommand.ExecuteNonQueryAsync();
     }
 
     public async Task DisposeAsync()

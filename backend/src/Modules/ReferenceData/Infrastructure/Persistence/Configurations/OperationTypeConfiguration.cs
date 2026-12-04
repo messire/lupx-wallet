@@ -5,12 +5,21 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace LupexWallet.ReferenceData.Infrastructure;
 
-/// <summary>Maps OperationType to reference_data.operation_types (schema.md).</summary>
+/// <summary>
+/// Maps OperationType to reference_data.operation_types (schema.md). The behavior is a stable code in
+/// <c>behavior_kind</c> (ADR-0014 §2, migration <c>OperationBehaviorAsCode</c>); the legacy column
+/// <c>behavior_kind_id</c> and the table <c>operation_behavior_kinds</c> stay in the database (nullable,
+/// unmapped) until the contract migration (issue #46, question 1).
+/// </summary>
 public sealed class OperationTypeConfiguration : IEntityTypeConfiguration<OperationType>
 {
+    /// <summary>Codes allowed by <c>ck_operation_types_behavior_kind</c>: Transfer only for the deactivated legacy rows.</summary>
+    public const string BehaviorKindCheckSql =
+        "behavior_kind IN ('Income', 'Expense', 'DeltaAdjustment', 'Transfer')";
+
     public void Configure(EntityTypeBuilder<OperationType> builder)
     {
-        builder.ToTable("operation_types");
+        builder.ToTable("operation_types", t => t.HasCheckConstraint("ck_operation_types_behavior_kind", BehaviorKindCheckSql));
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id)
@@ -20,15 +29,11 @@ public sealed class OperationTypeConfiguration : IEntityTypeConfiguration<Operat
 
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
 
-        builder.Property(x => x.BehaviorKindId)
-            .HasConversion(id => id.Value, value => new OperationBehaviorKindId(value))
-            .HasColumnName("behavior_kind_id")
+        builder.Property(x => x.Behavior)
+            .HasConversion<string>()
+            .HasColumnName("behavior_kind")
+            .HasColumnType("text")
             .IsRequired();
-
-        builder.HasOne<OperationBehaviorKind>()
-            .WithMany()
-            .HasForeignKey(x => x.BehaviorKindId)
-            .OnDelete(DeleteBehavior.Restrict);
 
         builder.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
@@ -38,7 +43,5 @@ public sealed class OperationTypeConfiguration : IEntityTypeConfiguration<Operat
             .HasDatabaseName("ux_operation_types_active_name")
             .IsUnique()
             .HasFilter("is_active");
-
-        builder.HasIndex(x => x.BehaviorKindId).HasDatabaseName("ix_operation_types_behavior_kind");
     }
 }

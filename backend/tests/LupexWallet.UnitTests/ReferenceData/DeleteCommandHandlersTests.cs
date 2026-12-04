@@ -75,7 +75,7 @@ public sealed class DeleteCommandHandlersTests
     [Fact]
     public async Task DeleteOperationType_Used_ThrowsReferenceItemInUseException()
     {
-        var operationType = OperationType.Create(OperationTypeId.New(), "Зарплата", new OperationBehaviorKindId(Guid.NewGuid()));
+        var operationType = OperationType.Create(OperationTypeId.New(), "Зарплата", OperationKind.Income);
         var repository = Substitute.For<IOperationTypeRepository>();
         repository.GetByIdAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(operationType);
         var handler = new DeleteOperationTypeCommandHandler(
@@ -89,7 +89,7 @@ public sealed class DeleteCommandHandlersTests
     [Fact]
     public async Task DeleteOperationType_NotUsed_RemovesAndSaves()
     {
-        var operationType = OperationType.Create(OperationTypeId.New(), "Зарплата", new OperationBehaviorKindId(Guid.NewGuid()));
+        var operationType = OperationType.Create(OperationTypeId.New(), "Зарплата", OperationKind.Income);
         var repository = Substitute.For<IOperationTypeRepository>();
         repository.GetByIdAsync(Arg.Any<OperationTypeId>(), Arg.Any<CancellationToken>()).Returns(operationType);
         var unitOfWork = Substitute.For<IReferenceDataUnitOfWork>();

@@ -3,10 +3,6 @@
   <header class="screen-header page-heading">
     <div class="screen-header__text">
       <h1 class="screen-header__title">Курсы валют</h1>
-      <p class="screen-header__subtitle">
-        Курсы активных валют к валюте основного кошелька. Они обновляются автоматически на сервере; кнопка запускает
-        обновление вручную. Прогнозов и ручной правки курсов нет.
-      </p>
     </div>
     <div class="screen-header__actions">
       <app-button variant="primary" [loading]="isRefreshing()" loadingText="Обновление…" (click)="refresh()">

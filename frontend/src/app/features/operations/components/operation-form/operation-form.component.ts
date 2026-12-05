@@ -112,6 +112,11 @@ export class OperationFormComponent {
   readonly cancel = output<void>();
   /** A new operation type was created from the "+ добавить новый" row — the caller adds it to `operationTypes`. */
   readonly operationTypeCreated = output<CreatedOperationType>();
+  /**
+   * Корректировка → «Итоговый баланс»: the user wants to enter the resulting balance instead of the difference.
+   * The caller switches to the «Указать баланс» form (ADR-0003 §6) for the chosen wallet and the account in the chosen currency.
+   */
+  readonly statedBalanceRequested = output<{ walletId: string | null; accountId: string | null }>();
 
   /** The "+ добавить новый" dialog of the operation-type dropdown is open (ADR-0009 §7). */
   readonly isCreatingOperationType = signal(false);
@@ -352,6 +357,17 @@ export class OperationFormComponent {
     }
   }
 
+  /** Корректировка → «Итоговый баланс»: hands the chosen wallet and the account of the chosen currency to the caller. */
+  requestStatedBalance(): void {
+    if (this.isSubmitting()) {
+      return;
+    }
+    const walletId = this.selectedWalletId();
+    const currencyId = this.selectedCurrencyId();
+    const account = this.selectedWallet()?.accounts?.find((item) => item.currencyId === currencyId) ?? null;
+    this.statedBalanceRequested.emit({ walletId, accountId: account?.id ?? null });
+  }
+
   /** The new type is selected right away; its behavior kind is taken from the dialog, as the `operationTypes` input updates later. */
   onOperationTypeCreated(created: CreatedOperationType): void {
     this.isCreatingOperationType.set(false);
@@ -400,8 +416,7 @@ export class OperationFormComponent {
    */
   readonly amountHint = computed(() =>
     this.isAdjustment()
-      ? 'Изменение на сумму: плюс увеличивает баланс, минус уменьшает. ' +
-        'Чтобы задать фактический баланс на дату, используйте «Указать баланс»'
+      ? 'Плюс увеличивает баланс, минус уменьшает. Чтобы ввести итоговую сумму, выберите «Итоговый баланс»'
       : null,
   );
 

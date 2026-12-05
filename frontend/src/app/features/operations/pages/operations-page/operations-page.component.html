@@ -93,6 +93,7 @@
         [errorMessage]="submitError()"
         (save)="saveOperation($event)"
         (cancel)="cancelForm()"
+        (statedBalanceRequested)="switchToStatedBalance($event)"
         (operationTypeCreated)="onOperationTypeCreated($event.operationType)"
       />
     }

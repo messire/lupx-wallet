@@ -50,10 +50,9 @@ describe('OperationFormComponent', () => {
     expect(component.isAdjustment()).toBe(true);
     expect(fixture.nativeElement.querySelector('app-radio-group')).toBeNull();
     expect(text).toContain('Изменение на сумму (+/−)');
-    expect(text).toContain('плюс увеличивает баланс, минус уменьшает');
-    // The hint points to the other way of stating a balance and speaks the same words as the label.
-    expect(text).toContain('Изменение на сумму: плюс увеличивает');
-    expect(text).toContain('Чтобы задать фактический баланс на дату, используйте «Указать баланс»');
+    expect(text).toContain('Плюс увеличивает баланс, минус уменьшает');
+    // The hint points to the «Итоговый баланс» switch of the adjustment segment.
+    expect(text).toContain('Чтобы ввести итоговую сумму, выберите «Итоговый баланс»');
     expect(text).not.toContain('Изменение баланса');
     expect(text).not.toContain('Новое значение баланса');
     expect(text).not.toContain('Новый баланс');
@@ -351,6 +350,38 @@ describe('OperationFormComponent', () => {
       expect(component.kind()).toBe('Income');
       expect(component.form.controls.walletId.value).toBe('wallet-2');
       expect(component.form.dirty).toBe(false);
+    });
+
+    it('Корректировка offers «Итоговый баланс», which asks to switch to «Указать баланс» for the wallet and the account of the currency', () => {
+      fixture.componentRef.setInput('wallets', [
+        {
+          id: 'wallet-1',
+          name: 'Binance',
+          currencyCode: 'USDT',
+          accounts: [
+            { id: 'acc-usd', currencyId: 'cur-usd', currencyCode: 'USD', accountingStartDate: '2026-01-01', isArchived: false },
+            { id: 'acc-usdt', currencyId: 'cur-usdt', currencyCode: 'USDT', accountingStartDate: '2026-01-01', isArchived: false },
+          ],
+        },
+      ]);
+      component.selectKind('DeltaAdjustment');
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      const labels = Array.from(host.querySelectorAll('.kind-segments--two .kind-segments__item')).map((b) => b.textContent?.trim());
+      expect(labels).toEqual(['Изменение на сумму', 'Итоговый баланс']);
+
+      component.form.controls.walletId.setValue('wallet-1');
+      component.form.controls.currencyId.setValue('cur-usdt');
+      fixture.detectChanges();
+      const requested: unknown[] = [];
+      component.statedBalanceRequested.subscribe((value) => requested.push(value));
+      (host.querySelectorAll('.kind-segments--two .kind-segments__item')[1] as HTMLButtonElement).click();
+
+      expect(requested).toEqual([{ walletId: 'wallet-1', accountId: 'acc-usdt' }]);
+    });
+
+    it('shows the adjustment mode switch only for Корректировка', () => {
+      expect((fixture.nativeElement as HTMLElement).querySelector('.kind-segments--two')).toBeNull();
     });
 
     it('ignores a preset wallet that is not in the list', () => {

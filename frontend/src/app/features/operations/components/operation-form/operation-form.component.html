@@ -21,6 +21,9 @@
           Итоговый баланс
         </button>
       </div>
+      @if (statedBalanceBlocked(); as blocked) {
+        <p class="form-error" role="alert">{{ blocked }}</p>
+      }
     }
   }
 

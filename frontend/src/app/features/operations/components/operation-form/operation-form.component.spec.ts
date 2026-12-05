@@ -380,6 +380,33 @@ describe('OperationFormComponent', () => {
       expect(requested).toEqual([{ walletId: 'wallet-1', accountId: 'acc-usdt' }]);
     });
 
+    it('does not switch to «Итоговый баланс» for a currency the wallet has no account in: it explains instead', () => {
+      fixture.componentRef.setInput('wallets', [
+        {
+          id: 'wallet-1',
+          name: 'Binance',
+          currencyCode: 'USDT',
+          accounts: [{ id: 'acc-eur', currencyId: 'cur-eur', currencyCode: 'EUR', accountingStartDate: '2026-01-01', isArchived: false }],
+        },
+      ]);
+      fixture.componentRef.setInput('currencies', [
+        { id: 'cur-eur', code: 'EUR', name: 'Euro' },
+        { id: 'cur-usd', code: 'USD', name: 'US Dollar' },
+      ]);
+      component.selectKind('DeltaAdjustment');
+      component.form.controls.walletId.setValue('wallet-1');
+      component.form.controls.currencyId.setValue('cur-usd');
+      fixture.detectChanges();
+      const requested: unknown[] = [];
+      component.statedBalanceRequested.subscribe((value) => requested.push(value));
+
+      component.requestStatedBalance();
+      fixture.detectChanges();
+
+      expect(requested).toEqual([]);
+      expect((fixture.nativeElement as HTMLElement).textContent).toContain('В кошельке нет счёта в USD');
+    });
+
     it('shows the adjustment mode switch only for Корректировка', () => {
       expect((fixture.nativeElement as HTMLElement).querySelector('.kind-segments--two')).toBeNull();
     });

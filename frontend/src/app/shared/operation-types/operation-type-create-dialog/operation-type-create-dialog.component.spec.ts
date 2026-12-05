@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { environment } from '../../../../../environments/environment';
+import { environment } from '../../../../environments/environment';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { chooseSelectValue, selectOptionTexts } from '@shared/testing/form-controls.testing';
 import { CreatedOperationType, OperationTypeCreateDialogComponent } from './operation-type-create-dialog.component';

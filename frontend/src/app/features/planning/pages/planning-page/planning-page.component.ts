@@ -421,6 +421,11 @@ export class PlanningComponent implements OnInit {
     });
   }
 
+  /** A type added from the plan form joins the list (other plans and the calendar labels use it). */
+  onTypeCreated(option: PlanTypeOption): void {
+    this.typeOptions.update((list) => (list.some((item) => item.type.id === option.type.id) ? list : [...list, option]));
+  }
+
   // ---- occurrences ----
 
   previousMonth(): void {

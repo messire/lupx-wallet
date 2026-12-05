@@ -72,7 +72,7 @@ describe('ForecastComponent', () => {
     return fixture;
   }
 
-  it('requests a 3-month forecast by default and shows the first negative date, movements and assumptions', () => {
+  it('requests a 3-month forecast by default and shows the first negative date, movements and the calculation basis hint', () => {
     const fixture = create();
     const req = httpMock.expectOne((r) => r.url === forecastUrl);
     expect(req.request.params.get('months')).toBe('3');
@@ -82,7 +82,8 @@ describe('ForecastComponent', () => {
     const text = ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
     expect(text).toMatch(/Первая дата с минусом\s*01\.12\.2026/);
     expect(text).toContain('Ипотека');
-    expect(text).toContain('будущие изменения курсов не учитываются');
+    expect(text).toContain('Курсы на 14.11.2026, Frankfurter');
+    expect(text).not.toContain('будущие изменения курсов не учитываются');
     expect(fixture.componentInstance.movementDays()).toHaveLength(1);
     httpMock.verify();
   });

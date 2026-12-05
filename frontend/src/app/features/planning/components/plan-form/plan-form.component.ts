@@ -16,7 +16,7 @@ import {
 import {
   CreatedOperationType,
   OperationTypeCreateDialogComponent,
-} from '../../../operations/components/operation-type-create-dialog/operation-type-create-dialog.component';
+} from '@shared/operation-types/operation-type-create-dialog/operation-type-create-dialog.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';

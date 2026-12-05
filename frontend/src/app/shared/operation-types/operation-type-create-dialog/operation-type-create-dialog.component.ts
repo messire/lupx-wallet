@@ -11,13 +11,13 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize } from 'rxjs';
-import { extractErrorMessage } from '../../../../core/http/problem-details';
+import { extractErrorMessage } from '../../../core/http/problem-details';
 import {
   OperationBehaviorKind,
   OperationType,
   OperationTypeBehavior,
-} from '../../../../data-access/reference-data/reference-data-api.models';
-import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
+} from '../../../data-access/reference-data/reference-data-api.models';
+import { ReferenceDataApiService } from '../../../data-access/reference-data/reference-data-api.service';
 import { fieldError } from '@shared/forms/field-error';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';

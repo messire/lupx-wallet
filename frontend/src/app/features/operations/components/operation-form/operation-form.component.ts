@@ -25,7 +25,7 @@ import { FieldControlDirective } from '@shared/ui/field/field-control.directive'
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
-import { CreatedOperationType, OperationTypeCreateDialogComponent } from '../operation-type-create-dialog/operation-type-create-dialog.component';
+import { CreatedOperationType, OperationTypeCreateDialogComponent } from '@shared/operation-types/operation-type-create-dialog/operation-type-create-dialog.component';
 
 export interface WalletOption {
   id: string;

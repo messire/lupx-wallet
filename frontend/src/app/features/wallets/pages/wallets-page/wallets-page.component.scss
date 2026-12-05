@@ -23,12 +23,6 @@
   line-height: 1.2;
 }
 
-.page-subtitle {
-  margin: 0;
-  color: var(--lw-text-secondary);
-  font-size: var(--lw-type-small);
-}
-
 // ---------------------------------------------------------------- summary
 
 .summary {
@@ -562,11 +556,6 @@
 }
 
 /* ---- Transfer by dragging a card onto another ---- */
-.wallets-drag-hint {
-  margin: 0 0 var(--lw-panel-inner-gap);
-  color: var(--lw-text-muted);
-}
-
 .wallet-card--draggable {
   /* Long press on touch starts a drag: no text selection or iOS callout on the way. */
   -webkit-touch-callout: none;

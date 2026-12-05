@@ -40,7 +40,6 @@ describe('DashboardFacade', () => {
     take('/wallets').flush(options.wallets ?? emptyPage);
     take('/currencies').flush(emptyPage);
     take('/operation-types').flush(emptyPage);
-    take('/operation-behavior-kinds').flush([]);
     take('/budgets').flush(emptyPage);
     take('/funds').flush(emptyPage);
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
@@ -116,7 +115,6 @@ describe('DashboardFacade', () => {
     take('/reporting/cash-flow-forecast').flush(forecastFixture());
     take('/currencies').flush(emptyPage);
     take('/operation-types').flush(emptyPage);
-    take('/operation-behavior-kinds').flush([]);
     take('/funds').flush(emptyPage);
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
       take('/operations').flush(emptyPage);
@@ -131,7 +129,7 @@ describe('DashboardFacade', () => {
       ],
       pagination: { nextCursor: null, hasMore: false },
     });
-    take('/wallets').flush({ data: [{ id: 'w-1', currencyId: 'c-usd', isPrimary: true }], pagination: { nextCursor: null, hasMore: false } });
+    take('/wallets').flush({ data: [{ id: 'w-1', displayCurrencyId: 'c-usd', isPrimary: true }], pagination: { nextCursor: null, hasMore: false } });
     take('/budgets/b-usd/execution').flush(executionFixture({ limit: '4000', budgetedActual: '2140', remaining: '1860', actual: '2140' }));
     expect(facade.budget.value().data?.selected.id).toBe('b-usd');
 
@@ -156,7 +154,6 @@ describe('DashboardFacade', () => {
     take('/wallets').flush(emptyPage);
     take('/currencies').flush(emptyPage);
     take('/operation-types').flush(emptyPage);
-    take('/operation-behavior-kinds').flush([]);
     take('/budgets').flush(emptyPage);
     take('/funds').flush(emptyPage);
 
@@ -174,7 +171,7 @@ describe('DashboardFacade', () => {
     const secondPage2 = take('/operations');
     expect(secondPage2.request.params.get('cursor')).toBe('next');
     secondPage2.flush({
-      data: [operationFixture('o4'), operationFixture('o3', { transferId: 't' }), operationFixture('o2'), operationFixture('o1')],
+      data: [operationFixture('o4'), operationFixture('o3', { kind: 'Transfer', operationTypeId: null }), operationFixture('o2'), operationFixture('o1')],
       pagination: { nextCursor: null, hasMore: false },
     });
 

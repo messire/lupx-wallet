@@ -5,25 +5,30 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LupexWallet.Operations.Infrastructure;
 
+/// <summary>Transactions with their postings (ADR-0014 §1); every filter by wallet or account looks at the postings.</summary>
 public sealed class OperationRepository(OperationsDbContext dbContext) : IOperationRepository
 {
     private const string AmountField = "_amount";
-    private const string AppliedDeltaField = "_appliedDeltaAmount";
+    private const OperationKind Correction = OperationKind.StatedBalanceCorrection;
 
     public void Add(Operation operation) => dbContext.Operations.Add(operation);
 
     public Task<Operation?> GetByIdAsync(OperationId id, CancellationToken cancellationToken) =>
         dbContext.Operations.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
 
-    public async Task<WalletId?> FindWalletIdAsync(OperationId id, CancellationToken cancellationToken)
+    public Task<Operation?> FindByTransferPostingIdAsync(Guid postingId, CancellationToken cancellationToken) =>
+        dbContext.Operations.FirstOrDefaultAsync(
+            x => x.Kind == OperationKind.Transfer && x.Postings.Any(p => p.Id == postingId), cancellationToken);
+
+    public async Task<IReadOnlyList<WalletId>?> FindWalletIdsAsync(OperationId id, CancellationToken cancellationToken)
     {
-        var walletIds = await dbContext.Operations
+        var rows = await dbContext.Operations
             .AsNoTracking()
             .Where(x => x.Id == id)
-            .Select(x => x.WalletId)
+            .Select(x => new { Exists = true, Wallets = x.Postings.Select(p => p.WalletId).ToList() })
             .ToListAsync(cancellationToken);
 
-        return walletIds.Count == 0 ? null : walletIds[0];
+        return rows.Count == 0 ? null : rows[0].Wallets.Distinct().ToList();
     }
 
     public async Task<OperationPageResult> ListAsync(
@@ -31,16 +36,21 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
     {
         // A zero correction is not shown (ADR-0003, §6); GetByIdAsync still returns it.
         var query = dbContext.Operations
-            .Where(x => !x.IsCorrection || EF.Property<decimal>(x, AmountField) != 0m);
+            .Where(x => x.Kind != Correction || EF.Property<decimal>(x, AmountField) != 0m);
 
         if (filter.WalletId is { } walletId)
         {
-            query = query.Where(x => x.WalletId == walletId);
+            query = query.Where(x => x.Postings.Any(p => p.WalletId == walletId));
         }
 
         if (filter.AccountId is { } accountId)
         {
-            query = query.Where(x => x.AccountId == accountId || x.SpillParts.Any(p => p.AccountId == accountId));
+            query = query.Where(x => x.Postings.Any(p => p.AccountId == accountId));
+        }
+
+        if (filter.Kind is { } kind)
+        {
+            query = query.Where(x => x.Kind == kind);
         }
 
         if (filter.OperationTypeId is { } operationTypeId)
@@ -67,13 +77,13 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
             query = query.Where(x =>
                 x.OperationDate < cursorDate ||
                 (x.OperationDate == cursorDate && (
-                    (!x.IsCorrection && cursorIsCorrection) ||
-                    (x.IsCorrection == cursorIsCorrection && x.CreatedAt < cursorCreatedAt))));
+                    (x.Kind != Correction && cursorIsCorrection) ||
+                    ((x.Kind == Correction) == cursorIsCorrection && x.CreatedAt < cursorCreatedAt))));
         }
 
         var items = await query
             .OrderByDescending(x => x.OperationDate)
-            .ThenByDescending(x => x.IsCorrection)
+            .ThenByDescending(x => x.Kind == Correction)
             .ThenByDescending(x => x.CreatedAt)
             .Take(limit + 1)
             .ToListAsync(cancellationToken);
@@ -89,26 +99,27 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
 
     public async Task<IReadOnlyList<Operation>> GetCorrectionsAsync(WalletId walletId, CancellationToken cancellationToken) =>
         await dbContext.Operations
-            .Where(x => x.WalletId == walletId && x.IsCorrection)
+            .Where(x => x.Kind == Correction && x.Postings.Any(p => p.WalletId == walletId))
             .OrderBy(x => x.OperationDate)
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<Operation>> GetCorrectionsAsync(AccountId accountId, CancellationToken cancellationToken) =>
         await dbContext.Operations
-            .Where(x => x.AccountId == accountId && x.IsCorrection)
+            .Where(x => x.Kind == Correction && x.Postings.Any(p => p.AccountId == accountId))
             .OrderBy(x => x.OperationDate)
             .ToListAsync(cancellationToken);
 
     public Task<Operation?> GetCorrectionAsync(AccountId accountId, DateOnly operationDate, CancellationToken cancellationToken) =>
         dbContext.Operations.FirstOrDefaultAsync(
-            x => x.AccountId == accountId && x.IsCorrection && x.OperationDate == operationDate, cancellationToken);
+            x => x.Kind == Correction && x.OperationDate == operationDate && x.Postings.Any(p => p.AccountId == accountId),
+            cancellationToken);
 
     public async Task<IReadOnlyList<WalletLedgerEntry>> GetAccountLedgerAsync(
         AccountId accountId, IReadOnlyCollection<OperationId> excludingIds, DateOnly? throughDate, CancellationToken cancellationToken)
     {
         var operations = dbContext.Operations
             .AsNoTracking()
-            .Where(x => !x.IsCorrection && x.DeletedAt == null);
+            .Where(x => x.Kind != Correction && x.DeletedAt == null);
 
         if (throughDate is { } bound)
         {
@@ -123,32 +134,31 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
             operations = operations.Where(x => !excluded.Contains(x.Id));
         }
 
-        var own = await operations
-            .Where(x => x.AccountId == accountId)
-            .Select(x => new { x.OperationDate, Delta = EF.Property<decimal>(x, AppliedDeltaField) })
+        var rows = await operations
+            .SelectMany(x => x.Postings.Where(p => p.AccountId == accountId).Select(p => new { x.OperationDate, p.Amount }))
             .ToListAsync(cancellationToken);
 
-        var parts = await operations
-            .SelectMany(x => x.SpillParts.Where(p => p.AccountId == accountId).Select(p => new { x.OperationDate, Delta = p.Amount }))
-            .ToListAsync(cancellationToken);
-
-        return own.Concat(parts).Select(x => new WalletLedgerEntry(x.OperationDate, x.Delta)).ToList();
+        return rows.Select(x => new WalletLedgerEntry(x.OperationDate, x.Amount)).ToList();
     }
 
     public Task<bool> AnyCorrectionsAsync(AccountId accountId, CancellationToken cancellationToken) =>
-        dbContext.Operations.AnyAsync(x => x.AccountId == accountId && x.IsCorrection, cancellationToken);
+        dbContext.Operations.AnyAsync(
+            x => x.Kind == Correction && x.Postings.Any(p => p.AccountId == accountId), cancellationToken);
 
     public async Task<IReadOnlyList<AccountId>> GetAccountIdsWithCorrectionsAsync(WalletId walletId, CancellationToken cancellationToken) =>
         await dbContext.Operations
-            .Where(x => x.WalletId == walletId && x.IsCorrection)
-            .Select(x => x.AccountId)
+            .Where(x => x.Kind == Correction)
+            .SelectMany(x => x.Postings)
+            .Where(p => p.WalletId == walletId)
+            .Select(p => p.AccountId)
             .Distinct()
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<WalletId>> GetWalletIdsWithCorrectionsAsync(CancellationToken cancellationToken) =>
         await dbContext.Operations
-            .Where(x => x.IsCorrection)
-            .Select(x => x.WalletId)
+            .Where(x => x.Kind == Correction)
+            .SelectMany(x => x.Postings)
+            .Select(p => p.WalletId)
             .Distinct()
             .ToListAsync(cancellationToken);
 
@@ -156,7 +166,7 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
     {
         if (!correction.IsCorrection)
         {
-            throw new InvalidOperationException("Only a balance correction can be removed physically.");
+            throw new InvalidOperationException("Only a stated-balance correction can be removed physically.");
         }
 
         dbContext.Operations.Remove(correction);

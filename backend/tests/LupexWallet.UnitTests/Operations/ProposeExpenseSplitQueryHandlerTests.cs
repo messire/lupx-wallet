@@ -104,9 +104,9 @@ public sealed class ProposeExpenseSplitQueryHandlerTests
         var usd = Account(walletId, Usd, currentBalance: 45m);
         _gateway.ArrangeAccounts(walletId, eur, usd);
         _rates.GetLatestRateWithDateAsync(Eur, Usd, Arg.Any<CancellationToken>()).Returns((1.1m, new DateOnly(2026, 12, 1)));
-        var existing = Operation.Create(
-            OperationId.New(), walletId, eur.Id, OperationTypeId.New(), OperationEffectKind.Expense, new Money(150m, Eur), Today, null,
-            new Money(-100m, Eur), [new SpillPartSpec(usd.Id, Usd, 55m, 50m, 1.1m, false)]);
+        var existing = Operation.CreateExpense(
+            OperationId.New(), walletId, eur.Id, OperationTypeId.New(), new Money(150m, Eur), Today,
+            [new SpillPartSpec(usd.Id, Usd, 55m, 50m, 1.1m, false)]);
         _repository.GetByIdAsync(existing.Id, Arg.Any<CancellationToken>()).Returns(existing);
 
         var proposal = await CreateHandler().Handle(

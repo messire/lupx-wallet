@@ -8,8 +8,8 @@ using Xunit;
 namespace LupexWallet.IntegrationTests.Operations;
 
 /// <summary>
-/// The release check-list query backend/scripts/stage2-reconcile-account-balances.sql (review W3, R2): no row while every
-/// account balance equals its journal (operations, transfer legs, corrections, spill parts); one row per account that
+/// The release check-list query backend/scripts/issue46-reconcile-account-balances.sql (successor of the stage 2 query, review W3, R2): no row while every
+/// account balance equals its journal of postings (main amounts, spill parts, transfer sides, corrections); one row per account that
 /// differs — e.g. a balance changed by an old container during the deploy window.
 /// </summary>
 public sealed class ReconcileAccountBalancesScriptTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
@@ -18,14 +18,14 @@ public sealed class ReconcileAccountBalancesScriptTests(ApiTestFixture fixture) 
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            var path = Path.Combine(dir.FullName, "scripts", "stage2-reconcile-account-balances.sql");
+            var path = Path.Combine(dir.FullName, "scripts", "issue46-reconcile-account-balances.sql");
             if (File.Exists(path))
             {
                 return File.ReadAllText(path);
             }
         }
 
-        throw new FileNotFoundException("backend/scripts/stage2-reconcile-account-balances.sql not found above the test output directory.");
+        throw new FileNotFoundException("backend/scripts/issue46-reconcile-account-balances.sql not found above the test output directory.");
     }
 
     private async Task<List<(Guid AccountId, decimal Difference)>> RunScriptAsync()

@@ -6,16 +6,18 @@ import { OperationsApiService } from './operations-api.service';
 
 const restored: Operation = {
   id: 'op-1',
+  kind: 'Income',
   walletId: 'wallet-1',
   accountId: 'wallet-1',
-  parts: [],
+  postings: [
+    { role: 'Main', walletId: 'wallet-1', accountId: 'wallet-1', amount: { amount: '10.00', currencyId: 'c-usd' }, coveredAmount: null, rate: null, isManualRate: false },
+  ],
   operationTypeId: 'ot-1',
   amount: { amount: '10.00', currencyId: 'c-usd' },
   operationDate: '2026-09-10',
   adjustmentMode: null,
-  isCorrection: false,
   statedBalance: null,
-  transferId: null,
+  transfer: null,
   isDeleted: false,
   deletedAt: null,
   createdAt: '2026-09-10T00:00:00Z',
@@ -60,17 +62,17 @@ describe('OperationsApiService', () => {
   const correction: Operation = {
     ...restored,
     id: 'op-corr',
+    kind: 'StatedBalanceCorrection',
     operationTypeId: null,
     amount: { amount: '50.00', currencyId: 'c-usd' },
-    isCorrection: true,
     statedBalance: { amount: '350.00', currencyId: 'c-usd' },
   };
 
-  it('setStatedBalance sends PUT /wallets/{id}/stated-balances/{date} with the amount and reports 201 as created', () => {
+  it('setStatedBalance sends PUT /wallets/{id}/accounts/{accountId}/stated-balances/{date} with the amount and reports 201 as created', () => {
     let result: { correction: Operation; created: boolean } | undefined;
-    service.setStatedBalance('wallet-1', '2026-09-10', '350.00').subscribe((value) => (result = value));
+    service.setStatedBalance('wallet-1', 'acc-1', '2026-09-10', '350.00').subscribe((value) => (result = value));
 
-    const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`);
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/accounts/acc-1/stated-balances/2026-09-10`);
     expect(req.request.method).toBe('PUT');
     expect(req.request.body).toEqual({ amount: '350.00' });
     req.flush(correction, { status: 201, statusText: 'Created' });
@@ -80,22 +82,22 @@ describe('OperationsApiService', () => {
 
   it('setStatedBalance reports 200 as a replacement of the previous value', () => {
     let result: { correction: Operation; created: boolean } | undefined;
-    service.setStatedBalance('wallet-1', '2026-09-10', '-5').subscribe((value) => (result = value));
+    service.setStatedBalance('wallet-1', 'acc-1', '2026-09-10', '-5').subscribe((value) => (result = value));
 
     httpMock
-      .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`)
+      .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/accounts/acc-1/stated-balances/2026-09-10`)
       .flush(correction, { status: 200, statusText: 'OK' });
 
     expect(result?.created).toBe(false);
-    expect(result?.correction.isCorrection).toBe(true);
+    expect(result?.correction.kind).toBe('StatedBalanceCorrection');
   });
 
   it('setStatedBalance propagates a 400 error to the subscriber', () => {
     let status: number | undefined;
-    service.setStatedBalance('wallet-1', '2030-01-01', '1').subscribe({ error: (error) => (status = error.status) });
+    service.setStatedBalance('wallet-1', 'acc-1', '2030-01-01', '1').subscribe({ error: (error) => (status = error.status) });
 
     httpMock
-      .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2030-01-01`)
+      .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/accounts/acc-1/stated-balances/2030-01-01`)
       .flush({ title: 'Bad Request', status: 400 }, { status: 400, statusText: 'Bad Request' });
 
     expect(status).toBe(400);
@@ -108,10 +110,10 @@ describe('OperationsApiService', () => {
       ['wallet-1', 409, 'Запись изменена параллельно.'],
     ] as const) {
       service
-        .setStatedBalance(walletId, '2026-09-10', '1')
+        .setStatedBalance(walletId, 'acc-1', '2026-09-10', '1')
         .subscribe({ error: (error) => failures.push({ status: error.status, detail: error.error.detail }) });
       httpMock
-        .expectOne(`${environment.apiBaseUrl}/wallets/${walletId}/stated-balances/2026-09-10`)
+        .expectOne(`${environment.apiBaseUrl}/wallets/${walletId}/accounts/acc-1/stated-balances/2026-09-10`)
         .flush({ title: 'Problem', status, detail }, { status, statusText: 'Error' });
     }
 
@@ -123,25 +125,25 @@ describe('OperationsApiService', () => {
 
   it('setStatedBalance does not emit a value on an error response', () => {
     const emitted: unknown[] = [];
-    service.setStatedBalance('wallet-1', '2026-09-10', '1').subscribe({ next: (value) => emitted.push(value), error: () => undefined });
+    service.setStatedBalance('wallet-1', 'acc-1', '2026-09-10', '1').subscribe({ next: (value) => emitted.push(value), error: () => undefined });
 
     httpMock
-      .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`)
+      .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/accounts/acc-1/stated-balances/2026-09-10`)
       .flush({ status: 400 }, { status: 400, statusText: 'Bad Request' });
 
     expect(emitted).toEqual([]);
   });
 
   it('setStatedBalance sends the amount as a string, keeping the precision and the sign', () => {
-    service.setStatedBalance('wallet-1', '2026-09-10', '-0.123456789012345678').subscribe();
+    service.setStatedBalance('wallet-1', 'acc-1', '2026-09-10', '-0.123456789012345678').subscribe();
 
-    const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/stated-balances/2026-09-10`);
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/accounts/acc-1/stated-balances/2026-09-10`);
     expect(req.request.body).toEqual({ amount: '-0.123456789012345678' });
     expect(typeof req.request.body.amount).toBe('string');
     req.flush(correction, { status: 200, statusText: 'OK' });
   });
 
-  it('list passes a correction amount through unchanged (null type, isCorrection, statedBalance)', () => {
+  it('list passes a correction amount through unchanged (null type, kind, statedBalance)', () => {
     let result: Operation | undefined;
     service.list().subscribe((page) => (result = page.data[0]));
 
@@ -151,12 +153,12 @@ describe('OperationsApiService', () => {
 
     expect(result).toEqual(correction);
     expect(result?.operationTypeId).toBeNull();
-    expect(result?.isCorrection).toBe(true);
+    expect(result?.kind).toBe('StatedBalanceCorrection');
   });
 
   it('create sends adjustmentMode Delta for a signed change and PATCH keeps it', () => {
     service
-      .create({ walletId: 'wallet-1', operationTypeId: 'ot-adj', amount: '-25', operationDate: '2026-09-10', adjustmentMode: 'Delta' })
+      .create({ walletId: 'wallet-1', operationTypeId: 'ot-adj', amount: '-25', operationDate: '2026-09-10', currencyId: 'c-usd', adjustmentMode: 'Delta' })
       .subscribe();
     const create = httpMock.expectOne(`${environment.apiBaseUrl}/operations`);
     expect(create.request.method).toBe('POST');
@@ -165,6 +167,7 @@ describe('OperationsApiService', () => {
       operationTypeId: 'ot-adj',
       amount: '-25',
       operationDate: '2026-09-10',
+      currencyId: 'c-usd',
       adjustmentMode: 'Delta',
     });
     create.flush(restored);
@@ -196,8 +199,8 @@ describe('OperationsApiService', () => {
   });
 
   describe('accounts and expense split (ADR-0012 §1, §2)', () => {
-    it('setStatedBalance with an account uses PUT /wallets/{id}/accounts/{accountId}/stated-balances/{date}', () => {
-      service.setStatedBalance('wallet-1', '2026-09-10', '350.00', 'acc-usd').subscribe();
+    it('setStatedBalance uses the account path PUT /wallets/{id}/accounts/{accountId}/stated-balances/{date}', () => {
+      service.setStatedBalance('wallet-1', 'acc-usd', '2026-09-10', '350.00').subscribe();
       const req = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/accounts/acc-usd/stated-balances/2026-09-10`);
       expect(req.request.method).toBe('PUT');
       expect(req.request.body).toEqual({ amount: '350.00' });
@@ -211,6 +214,13 @@ describe('OperationsApiService', () => {
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual(request);
       req.flush({});
+    });
+
+    it('list filters by kind', () => {
+      service.list({ kind: 'Transfer' }).subscribe();
+      const req = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`);
+      expect(req.request.params.get('kind')).toBe('Transfer');
+      req.flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
     });
 
     it('list filters by accountId', () => {

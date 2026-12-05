@@ -8,15 +8,16 @@ import { appendPage } from '@shared/pagination/cursor-page';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Money, formatAmount, formatMoney, isZeroAmount } from '@shared/money/money';
 import { formatRate } from '@shared/money/rate-math';
-import { Currency, OperationBehaviorKind, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
+import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { CreateOperationRequest, Operation, StatedBalanceResult, UpdateOperationRequest } from '../../../../data-access/operations/operations-api.models';
+import { CreateOperationRequest, Operation, OperationKind, StatedBalanceResult, UpdateOperationRequest } from '../../../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
 import { OperationFormComponent, WalletOption } from '../../components/operation-form/operation-form.component';
 import { StatedBalanceFormComponent, StatedBalanceFormValue } from '../../components/stated-balance-form/stated-balance-form.component';
-import { OperationCurrencyOption, OperationKind, OperationTypeOption, parseOperationKind } from '../../operations.models';
+import { OperationCurrencyOption, OperationFormKind, OperationTypeOption, parseOperationKind } from '../../operations.models';
+import { OperationRow, TransferSide, toOperationRows, transferAmountText, transferRouteText } from '@shared/transfers/transfer-rows';
 import { BadgeComponent, BadgeTone } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CardComponent } from '@shared/ui/card/card.component';
@@ -34,21 +35,21 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 /**
  * UC-11 (income), UC-12 (expense), UC-13 (edit), UC-14 (delete), UC-15 (list),
  * UC-24 (adjustment by a signed delta, Q3; "Указать баланс" states the balance at the end
- * of a day). Operations that are part of a transfer (transferId !== null, UC-17) are shown
- * as blocked from direct edit/delete — they are managed from the "Transfers" screen
- * (see features/transfers).
+ * of a day). ADR-0014: the list holds transactions of every kind (`kind`). A transfer (UC-16, UC-17) is one
+ * transaction — shown as one row «A → B» with both amounts (or per side, see `TRANSFER_ROW_MODE` in
+ * shared/transfers/transfer-rows); it is not edited here and is managed from the "Transfers" screen.
  *
- * ADR-0003 §6: a correction amount (`isCorrection`) is a system record reconciling the
+ * ADR-0003 §6: a correction amount (`kind = StatedBalanceCorrection`) is a system record reconciling the
  * operations with a stated balance. It is titled by its sign, marked with the "Система"
  * badge, and offers only the change history — it cannot be edited, deleted or restored.
  *
  * UI v2 (docs/design/v2/03 §3.2): applied filters live in the URL (`walletId`, `operationTypeId`,
  * `dateFrom`, `dateTo`) so a wallet can link to its operations and a reload keeps the list;
  * `?create=operation&kind=…` / `?create=stated-balance` open the forms prefilled with the filtered
- * wallet. There is no unified movements feed yet (R1): transfers stay on their own tab.
+ * wallet. Transfers are created on their own tab («Переводы»).
  *
  * Stage 2 (ADR-0012): amounts are shown in the operation's own currency (`amount.currencyId`), an expense taken from
- * several accounts lists its parts; the forms get the wallets' accounts (operation currency, stated balance per
+ * several accounts lists its postings; the forms get the wallets' accounts (operation currency, stated balance per
  * account; `?create=stated-balance&accountId=` preselects the account).
  *
  * ADR-0002 §3/§5: deletion is soft and allowed for any date. A deleted operation
@@ -95,7 +96,6 @@ export class OperationsComponent implements OnInit {
   readonly wallets = signal<Wallet[]>([]);
   readonly currencies = signal<Currency[]>([]);
   readonly operationTypesRaw = signal<OperationType[]>([]);
-  readonly behaviorKinds = signal<OperationBehaviorKind[]>([]);
 
   readonly operations = signal<Operation[]>([]);
   readonly nextCursor = signal<string | null>(null);
@@ -156,18 +156,21 @@ export class OperationsComponent implements OnInit {
 
   /** Prefill of the create forms: the applied wallet filter, or the wallet the page was opened from. */
   readonly presetWalletId = signal<string | null>(null);
-  readonly presetKind = signal<OperationKind | null>(null);
+  readonly presetKind = signal<OperationFormKind | null>(null);
   /** Account of «Указать баланс» opened from an account row of the wallet detail. */
   readonly presetAccountId = signal<string | null>(null);
 
-  /** Ids of rows that start a new date — the mobile list groups rows by date under a date heading. */
+  /** Rows of the list: a transfer is one row or one row per side (`TRANSFER_ROW_MODE`). */
+  readonly rows = computed<OperationRow[]>(() => toOperationRows(this.operations()));
+
+  /** Keys of rows that start a new date — the mobile list groups rows by date under a date heading. */
   readonly dateGroupStarts = computed(() => {
     const starts = new Set<string>();
     let previousDate: string | null = null;
-    for (const operation of this.operations()) {
-      if (operation.operationDate !== previousDate) {
-        starts.add(operation.id);
-        previousDate = operation.operationDate;
+    for (const row of this.rows()) {
+      if (row.operation.operationDate !== previousDate) {
+        starts.add(row.key);
+        previousDate = row.operation.operationDate;
       }
     }
     return starts;
@@ -179,9 +182,9 @@ export class OperationsComponent implements OnInit {
     return this.wallets().map((wallet) => ({
       id: wallet.id,
       name: wallet.name,
-      currencyCode: currencies.get(wallet.displayCurrencyId ?? wallet.currencyId) ?? '',
+      currencyCode: currencies.get(wallet.displayCurrencyId) ?? '',
       accountingStartDate: wallet.accountingStartDate,
-      displayCurrencyId: wallet.displayCurrencyId ?? wallet.currencyId,
+      displayCurrencyId: wallet.displayCurrencyId,
       accounts: (wallet.accounts ?? []).map((account) => ({
         id: account.id,
         currencyId: account.currencyId,
@@ -197,17 +200,12 @@ export class OperationsComponent implements OnInit {
     this.currencies().map((currency) => ({ id: currency.id, code: currency.code, name: currency.name })),
   );
 
-  /** All active operation types enriched with the behaviorKind code — for the filter. */
-  readonly allOperationTypeOptions = computed<OperationTypeOption[]>(() => {
-    const kinds = new Map(this.behaviorKinds().map((kind) => [kind.id, kind.code]));
-    return this.operationTypesRaw().map((type) => ({
-      id: type.id,
-      name: type.name,
-      behaviorKindCode: kinds.get(type.behaviorKindId) ?? '',
-    }));
-  });
+  /** All active operation types with their behavior — for the filter. */
+  readonly allOperationTypeOptions = computed<OperationTypeOption[]>(() =>
+    this.operationTypesRaw().map((type) => ({ id: type.id, name: type.name, behaviorKindCode: type.behaviorKind })),
+  );
 
-  /** Types allowed for creation via /operations — Transfer is only created via /transfers. */
+  /** Types allowed for creation via /operations: a former «Transfer» type (deactivated, ADR-0014 §2) is never offered. */
   readonly creatableOperationTypeOptions = computed<OperationTypeOption[]>(() =>
     this.allOperationTypeOptions().filter((type) => type.behaviorKindCode !== 'Transfer'),
   );
@@ -256,7 +254,6 @@ export class OperationsComponent implements OnInit {
     this.loadWallets();
     this.loadCurrencies();
     this.loadOperationTypes();
-    this.loadBehaviorKinds();
   }
 
   loadWallets(): void {
@@ -275,10 +272,6 @@ export class OperationsComponent implements OnInit {
   onOperationTypeCreated(operationType: OperationType): void {
     this.operationTypesRaw.update((types) => [...types.filter((type) => type.id !== operationType.id), operationType]);
     this.loadOperationTypes();
-  }
-
-  loadBehaviorKinds(): void {
-    this.referenceDataService.listOperationBehaviorKinds().subscribe((kinds) => this.behaviorKinds.set(kinds));
   }
 
   loadOperations(): void {
@@ -389,7 +382,7 @@ export class OperationsComponent implements OnInit {
       });
   }
 
-  openCreateForm(kind: OperationKind | null = null, walletId: string | null = null): void {
+  openCreateForm(kind: OperationFormKind | null = null, walletId: string | null = null): void {
     this.presetKind.set(kind);
     this.presetWalletId.set(walletId ?? this.filteredWalletId());
     this.editingOperation.set(null);
@@ -433,7 +426,7 @@ export class OperationsComponent implements OnInit {
     this.isStatedBalanceSubmitting.set(true);
     this.statedBalanceError.set(null);
 
-    this.operationsService.setStatedBalance(value.walletId, value.date, value.amount, value.accountId).subscribe({
+    this.operationsService.setStatedBalance(value.walletId, value.accountId, value.date, value.amount).subscribe({
       next: (result) => {
         this.isStatedBalanceSubmitting.set(false);
         this.cancelStatedBalanceForm();
@@ -482,8 +475,8 @@ export class OperationsComponent implements OnInit {
   }
 
   openEditForm(operation: Operation): void {
-    if (operation.transferId || operation.isDeleted || operation.isCorrection) {
-      // Part of a transfer — editable only via the "Transfers" screen (UC-17);
+    if (!isEditableKind(operation.kind) || operation.isDeleted) {
+      // A transfer is not edited (409, ADR-0014 §3) — it is managed from the "Transfers" screen;
       // a deleted operation must be restored first (ADR-0002 §3); a correction amount is
       // calculated by the system and replaced only by stating the balance again (ADR-0003 §6).
       return;
@@ -512,8 +505,8 @@ export class OperationsComponent implements OnInit {
   private nextRowAction: { type: 'edit' | 'delete' | 'restore'; operation: Operation } | null = null;
 
   openRowActions(operation: Operation): void {
-    if (operation.isCorrection) {
-      // A correction amount has no "···" button (only the history link) and nothing to offer in the menu.
+    if (!isEditableKind(operation.kind)) {
+      // A correction amount and a transfer have no "···" button (only the history link) and nothing to offer in the menu.
       return;
     }
     this.pendingRowActionsOperation.set(operation);
@@ -580,7 +573,7 @@ export class OperationsComponent implements OnInit {
   }
 
   requestDeleteConfirm(operation: Operation): void {
-    if (operation.transferId || operation.isDeleted || operation.isCorrection) {
+    if (!isEditableKind(operation.kind) || operation.isDeleted) {
       return;
     }
     this.deleteError.set(null);
@@ -632,7 +625,7 @@ export class OperationsComponent implements OnInit {
 
   /** ADR-0002 §3: restore is reversible, so it runs without a confirmation dialog. */
   restoreOperation(operation: Operation): void {
-    if (operation.transferId || operation.isCorrection || !operation.isDeleted || this.isRestoring()) {
+    if (!isEditableKind(operation.kind) || !operation.isDeleted || this.isRestoring()) {
       return;
     }
     this.isRestoring.set(true);
@@ -668,8 +661,7 @@ export class OperationsComponent implements OnInit {
 
   /** Accessible name of the row-actions button: date, type and amount identify the row for screen readers. */
   rowActionsLabel(operation: Operation): string {
-    const behaviorKindCode = this.operationBehaviorKindCode(operation.operationTypeId);
-    const amount = this.amountSign(behaviorKindCode) + this.money(operation.amount);
+    const amount = this.amountSign(operation.kind) + this.money(operation.amount);
     return `Действия с операцией: ${operation.operationDate}, ${this.operationTypeName(operation.operationTypeId)}, ${amount}`;
   }
 
@@ -696,7 +688,7 @@ export class OperationsComponent implements OnInit {
 
   /** "Корректировка" column: the stated balance of a correction row, the delta mode of an adjustment, otherwise empty. */
   adjustmentText(operation: Operation): string {
-    if (operation.isCorrection && operation.statedBalance) {
+    if (operation.kind === 'StatedBalanceCorrection' && operation.statedBalance) {
       return `Баланс на конец дня: ${this.money(operation.statedBalance)}`;
     }
     return operation.adjustmentMode === 'Delta' ? 'Изменение на сумму' : '';
@@ -717,23 +709,41 @@ export class OperationsComponent implements OnInit {
   }
 
   /**
-   * Parts of an expense taken from several accounts (ADR-0012 §2): "списано 100 EUR + 55.20 USD (курс 1.104, вручную)".
-   * Empty when only the operation's own account was affected.
+   * Postings of an expense taken from several accounts (ADR-0012 §2, ADR-0014 §1): "списано 100 EUR + 55.20 USD
+   * (курс 1.104, вручную)". Empty when only the operation's own account was affected (no `Spill` postings).
    */
   partsText(operation: Operation): string {
-    const parts = operation.parts;
-    if (parts.length < 2) {
+    const postings = operation.postings.filter((posting) => posting.role === 'Main' || posting.role === 'Spill');
+    if (!postings.some((posting) => posting.role === 'Spill')) {
       return '';
     }
-    const items = parts.map((part, index) => {
-      const code = this.currencyCode(part.amount.currencyId) ?? '';
-      const amount = `${formatAmount(part.amount.amount.replace(/^-/, ''), code)} ${code}`.trim();
-      return index === 0 ? amount : `${amount} (курс ${formatRate(part.rate)}${part.isManualRate ? ', вручную' : ''})`;
+    const items = postings.map((posting) => {
+      const code = this.currencyCode(posting.amount.currencyId) ?? '';
+      const amount = `${formatAmount(posting.amount.amount.replace(/^-/, ''), code)} ${code}`.trim();
+      return posting.role === 'Main' || !posting.rate
+        ? amount
+        : `${amount} (курс ${formatRate(posting.rate)}${posting.isManualRate ? ', вручную' : ''})`;
     });
     return `Списано: ${items.join(' + ')}`;
   }
 
-  /** Type name; "—" when there is no type (a correction amount has none). */
+  /** «Кошелёк A (EUR) → Кошелёк B (USD)» of a transfer row. */
+  transferRoute(operation: Operation): string {
+    return transferRouteText(operation, this.transferLookups);
+  }
+
+  /** The amount of a transfer row: both amounts in one row, or the signed amount of one side. */
+  transferAmount(operation: Operation, side: TransferSide | null): string {
+    return transferAmountText(operation, side ?? 'both', this.transferLookups);
+  }
+
+  private readonly transferLookups = {
+    walletName: (walletId: string) => this.walletName(walletId),
+    currencyCode: (currencyId: string) => this.currencyCode(currencyId),
+    money: (value: Money) => this.money(value),
+  };
+
+  /** Type name; "—" when there is no type (a transfer and a correction amount have none). */
   operationTypeName(operationTypeId: string | null): string {
     if (operationTypeId === null) {
       return '—';
@@ -741,28 +751,23 @@ export class OperationsComponent implements OnInit {
     return this.operationTypesRaw().find((type) => type.id === operationTypeId)?.name ?? operationTypeId;
   }
 
-  /** Operation type's behaviorKind code — used to style the row (ui-kit §5 "Table / list row"). */
-  operationBehaviorKindCode(operationTypeId: string | null): string {
-    return this.allOperationTypeOptions().find((type) => type.id === operationTypeId)?.behaviorKindCode ?? '';
-  }
-
-  /** Badge tone for the operation type: color is not the only cue — the operation type's text label also serves as one. */
-  operationTone(behaviorKindCode: string): BadgeTone {
-    if (behaviorKindCode === 'Income') {
+  /** Badge tone by the transaction kind: color is not the only cue — the operation type's text label also serves as one. */
+  operationTone(kind: OperationKind): BadgeTone {
+    if (kind === 'Income') {
       return 'success';
     }
-    if (behaviorKindCode === 'Expense') {
+    if (kind === 'Expense') {
       return 'danger';
     }
     return 'neutral';
   }
 
   /** Amount sign: "+" for income, "−" for expense (ui-kit §5) — not shown for other types (e.g. adjustment). */
-  amountSign(behaviorKindCode: string): '+' | '−' | '' {
-    if (behaviorKindCode === 'Income') {
+  amountSign(kind: OperationKind): '+' | '−' | '' {
+    if (kind === 'Income') {
       return '+';
     }
-    if (behaviorKindCode === 'Expense') {
+    if (kind === 'Expense') {
       return '−';
     }
     return '';
@@ -774,15 +779,20 @@ export class OperationsComponent implements OnInit {
    * operation type name (badge) stays separate — this label just duplicates the
    * direction as a word next to the sign, without replacing the type-specific name.
    */
-  amountCategoryLabel(behaviorKindCode: string): string {
-    if (behaviorKindCode === 'Income') {
+  amountCategoryLabel(kind: OperationKind): string {
+    if (kind === 'Income') {
       return 'доход';
     }
-    if (behaviorKindCode === 'Expense') {
+    if (kind === 'Expense') {
       return 'расход';
     }
     return '';
   }
+}
+
+/** Only an income, expense and delta adjustment are edited, deleted and restored from this list (row «···»). */
+function isEditableKind(kind: OperationKind): boolean {
+  return kind === 'Income' || kind === 'Expense' || kind === 'DeltaAdjustment';
 }
 
 /** screen-spec.md "Операции": обратный диапазон дат показывает ошибку. */

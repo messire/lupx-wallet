@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LupexWallet.Operations.Infrastructure;
 
+/// <summary>Facts of financial transactions for other modules (ADR-0014 §4): the kind and the postings, never a guessed sign.</summary>
 public sealed class OperationFactsLookup(OperationsDbContext dbContext) : IOperationFactsLookup
 {
     public async Task<IReadOnlyList<OperationFact>> GetByIdsAsync(
@@ -25,17 +26,16 @@ public sealed class OperationFactsLookup(OperationsDbContext dbContext) : IOpera
     public async Task<IReadOnlyList<OperationFact>> ListInRangeAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {
         var rows = await dbContext.Operations.AsNoTracking()
-            .Where(x => x.OperationDate >= from && x.OperationDate <= to
-                && x.DeletedAt == null && !x.IsCorrection && x.TransferId == null)
+            .Where(x => x.OperationDate >= from && x.OperationDate <= to && x.DeletedAt == null
+                && (x.Kind == OperationKind.Income || x.Kind == OperationKind.Expense || x.Kind == OperationKind.DeltaAdjustment))
             .ToListAsync(cancellationToken);
         return rows.Select(ToFact).ToList();
     }
 
-    private static OperationFact ToFact(Operation x) => new(
-        x.Id, x.WalletId, x.OperationTypeId, x.CurrencyId, x.Amount.Amount, x.AppliedDelta.Amount, x.OperationDate,
-        IsTransferLeg: x.TransferId is not null, x.IsCorrection, x.IsDeleted,
-        x.AccountId, x.SpillParts.Select(p => ToFact(OperationSpillPartDto.FromDomain(p))).ToList());
+    internal static OperationFact ToFact(Operation x) => new(
+        x.Id, x.Kind, x.OperationTypeId, x.Amount.Amount, x.CurrencyId, x.OperationDate, x.IsDeleted,
+        x.Postings.Select(ToFact).ToList());
 
-    internal static OperationPartFact ToFact(OperationSpillPartDto part) => new(
-        new AccountId(part.AccountId), new CurrencyId(part.CurrencyId), part.Amount, part.CoveredAmount, part.Rate, part.IsManualRate);
+    internal static PostingFact ToFact(Posting p) => new(
+        p.AccountId, p.WalletId, p.CurrencyId, p.Amount, p.Role, p.CoveredAmount, p.Rate, p.IsManualRate);
 }

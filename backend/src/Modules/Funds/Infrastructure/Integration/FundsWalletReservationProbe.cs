@@ -15,5 +15,5 @@ public sealed class FundsWalletReservationProbe(FundsDbContext dbContext) : IWal
         (from allocation in dbContext.FundAllocations
          join fund in dbContext.Funds on allocation.FundId equals fund.Id
          where fund.Status == FundStatus.Active && allocation.WalletId == walletId && allocation.Amount != 0m
-         select allocation.Id).AnyAsync(cancellationToken);
+         select allocation.AccountId).AnyAsync(cancellationToken);
 }

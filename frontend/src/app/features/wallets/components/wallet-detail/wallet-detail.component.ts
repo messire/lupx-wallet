@@ -7,13 +7,14 @@ import { WalletDisplayBalancePoint } from '../../../../data-access/balance-histo
 import { BalanceHistoryApiService } from '../../../../data-access/balance-history/balance-history-api.service';
 import { Operation } from '../../../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
-import { Currency, OperationBehaviorKind, OperationType, ReferenceItem } from '../../../../data-access/reference-data/reference-data-api.models';
+import { Currency, OperationType, ReferenceItem } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { WalletFreeFunds } from '../../../../data-access/reporting/reporting-api.models';
 import { Account, Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { Money, compareAmounts, formatMoney, isPositiveAmount, trimFractionZeros } from '@shared/money/money';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
+import { OperationRow, TransferLabelLookups, toOperationRows, transferAmountText, transferRouteText, transferSideForWallet } from '@shared/transfers/transfer-rows';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
@@ -76,6 +77,8 @@ export class WalletDetailComponent {
   readonly freeFundsStatus = input<'loading' | 'success' | 'no-primary' | 'error'>('loading');
   readonly currencies = input<Currency[]>([]);
   readonly walletTypes = input<ReferenceItem[]>([]);
+  /** The page's wallets — names of the other side of a transfer in the history. */
+  readonly wallets = input<readonly Wallet[]>([]);
   /** The outcome of an account action (archived / deleted), shown here — the page toast is under the drawer (C1). */
   readonly notice = input<string | null>(null);
   readonly noticeDismissed = output<void>();
@@ -104,7 +107,12 @@ export class WalletDetailComponent {
   readonly operations = signal<Block<Operation[]>>(loading());
 
   private readonly operationTypes = signal<OperationType[]>([]);
-  private readonly behaviorKinds = signal<OperationBehaviorKind[]>([]);
+  /**
+   * Wallets of the other side of a transfer missing from `wallets` (the page lists only active or only archived ones):
+   * loaded once with the archived ones, so an archived wallet is named, not «другой кошелёк» (UC-03, UC-16).
+   */
+  private readonly otherWallets = signal<readonly Wallet[]>([]);
+  private otherWalletsRequested = false;
 
   private subscriptions = new Subscription();
 
@@ -139,8 +147,13 @@ export class WalletDetailComponent {
 
   /** Newest first when the window is complete; a partial page keeps the server order (no false "latest"). */
   readonly visibleHistory = computed(() => this.newestFirst(this.history()));
-  /** GET /operations is already newest first, so the first page holds the latest rows even when partial. */
-  readonly visibleOperations = computed(() => (this.operations().data ?? []).slice(0, VISIBLE_ROWS));
+  /**
+   * GET /operations is already newest first, so the first page holds the latest rows even when partial. A transfer is
+   * one row or one row per side of this wallet (`TRANSFER_ROW_MODE`, shared/transfers/transfer-rows).
+   */
+  readonly visibleOperations = computed<OperationRow[]>(() =>
+    toOperationRows(this.operations().data ?? [], { walletId: this.walletId() }).slice(0, VISIBLE_ROWS),
+  );
 
   readonly hasDeficit = computed(() => {
     const funds = this.freeFunds();
@@ -153,10 +166,6 @@ export class WalletDetailComponent {
     this.referenceDataService.listOperationTypes({ limit: 100 }).subscribe({
       next: (page) => this.operationTypes.set(page.data),
       error: () => this.operationTypes.set([]),
-    });
-    this.referenceDataService.listOperationBehaviorKinds().subscribe({
-      next: (kinds) => this.behaviorKinds.set(kinds),
-      error: () => this.behaviorKinds.set([]),
     });
 
     effect(() => {
@@ -199,7 +208,10 @@ export class WalletDetailComponent {
     );
     this.subscriptions.add(
       this.operationsService.list({ walletId, dateFrom: from, dateTo: to, limit: PAGE_LIMIT }).subscribe({
-        next: (page) => this.operations.set({ status: 'success', data: page.data, error: null, partial: page.pagination.hasMore }),
+        next: (page) => {
+          this.operations.set({ status: 'success', data: page.data, error: null, partial: page.pagination.hasMore });
+          this.loadMissingTransferWallets(page.data);
+        },
         error: (error: unknown) =>
           this.operations.set({ status: 'error', data: null, error: extractErrorMessage(error, 'Не удалось загрузить операции.'), partial: false }),
       }),
@@ -208,6 +220,31 @@ export class WalletDetailComponent {
 
   retry(): void {
     this.load(this.walletId());
+  }
+
+  private findWallet(walletId: string): Wallet | undefined {
+    return this.wallets().find((wallet) => wallet.id === walletId) ?? this.otherWallets().find((wallet) => wallet.id === walletId);
+  }
+
+  private loadMissingTransferWallets(operations: readonly Operation[]): void {
+    if (this.otherWalletsRequested) {
+      return;
+    }
+    const missing = operations.some(
+      (operation) =>
+        operation.kind === 'Transfer' &&
+        [operation.walletId, operation.transfer?.targetWalletId].some(
+          (id) => !!id && id !== this.walletId() && !this.findWallet(id),
+        ),
+    );
+    if (!missing) {
+      return;
+    }
+    this.otherWalletsRequested = true;
+    this.walletsService.list({ includeArchived: true, limit: 100 }).subscribe({
+      next: (page) => this.otherWallets.set(page.data),
+      error: () => this.otherWallets.set([]),
+    });
   }
 
   emit(action: WalletMenuAction): void {
@@ -269,41 +306,57 @@ export class WalletDetailComponent {
     return compareAmounts(value.amount, '0') < 0;
   }
 
-  private behaviorCode(operation: Operation): string {
-    const type = this.operationTypes().find((candidate) => candidate.id === operation.operationTypeId);
-    return this.behaviorKinds().find((kind) => kind.id === type?.behaviorKindId)?.code ?? '';
-  }
+  private readonly transferLookups: TransferLabelLookups = {
+    walletName: (walletId) =>
+      walletId === this.walletId()
+        ? (this.wallet().data?.name ?? 'Кошелёк')
+        : (this.findWallet(walletId)?.name ?? 'другой кошелёк'),
+    currencyCode: (currencyId) => this.codeOf(currencyId),
+    money: (value) => this.money(value),
+  };
 
-  protected operationTitle(operation: Operation): string {
-    if (operation.isCorrection) {
+  protected operationTitle(row: OperationRow): string {
+    const operation = row.operation;
+    if (operation.kind === 'StatedBalanceCorrection') {
       return this.isNegative(operation.amount) ? 'Неизвестные траты' : 'Неизвестные доходы';
+    }
+    if (operation.kind === 'Transfer') {
+      return `Перевод: ${transferRouteText(operation, this.transferLookups)}`;
     }
     return this.operationTypes().find((type) => type.id === operation.operationTypeId)?.name ?? 'Операция';
   }
 
-  /** "+" income, "−" expense, the stored sign for an adjustment/correction; a transfer leg stays neutral. */
-  protected operationAmount(operation: Operation): string {
+  /**
+   * "+" income, "−" expense, the stored sign for an adjustment/correction. A transfer: the amount of this wallet's side
+   * («−100 EUR» or «+110 USD»), both amounts when both accounts are in this wallet.
+   */
+  protected operationAmount(row: OperationRow): string {
+    const operation = row.operation;
+    if (operation.kind === 'Transfer') {
+      const side = row.side === 'both' || row.side === null ? transferSideForWallet(operation, this.walletId()) : row.side;
+      return transferAmountText(operation, side, this.transferLookups);
+    }
     const text = this.money(operation.amount);
-    if (operation.isCorrection || this.behaviorCode(operation) === 'Adjustment') {
+    if (operation.kind === 'StatedBalanceCorrection' || operation.kind === 'DeltaAdjustment') {
       return this.isNegative(operation.amount) ? `−${text.slice(1)}` : `+${text}`;
     }
-    const code = operation.transferId ? 'Transfer' : this.behaviorCode(operation);
-    return code === 'Income' ? `+${text}` : code === 'Expense' ? `−${text}` : text;
+    return operation.kind === 'Income' ? `+${text}` : operation.kind === 'Expense' ? `−${text}` : text;
   }
 
-  protected operationTone(operation: Operation): 'positive' | 'negative' | 'neutral' {
-    const amount = this.operationAmount(operation);
+  protected operationTone(row: OperationRow): 'positive' | 'negative' | 'neutral' {
+    const amount = this.operationAmount(row);
     return amount.startsWith('+') ? 'positive' : amount.startsWith('−') ? 'negative' : 'neutral';
   }
 
-  protected operationMeta(operation: Operation): string {
+  protected operationMeta(row: OperationRow): string {
+    const operation = row.operation;
     const parts = [operation.operationDate];
-    if (operation.parts.length > 1) {
-      parts.push(`списано со счетов: ${(operation.parts ?? []).map((part) => this.money({ ...part.amount, amount: part.amount.amount.replace(/^-/, '') })).join(', ')}`);
+    const spills = operation.postings.filter((posting) => posting.role === 'Spill');
+    if (spills.length > 0) {
+      const written = operation.postings.filter((posting) => posting.role === 'Main' || posting.role === 'Spill');
+      parts.push(`списано со счетов: ${written.map((posting) => this.money({ ...posting.amount, amount: posting.amount.amount.replace(/^-/, '') })).join(', ')}`);
     }
-    if (operation.transferId) {
-      parts.push('часть перевода');
-    } else if (operation.isCorrection) {
+    if (operation.kind === 'StatedBalanceCorrection') {
       parts.push('система');
     }
     if (operation.isDeleted) {

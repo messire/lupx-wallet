@@ -11,9 +11,22 @@ describe('StatedBalanceFormComponent', () => {
   let component: StatedBalanceFormComponent;
   let httpMock: HttpTestingController;
 
+  // Every wallet has an account: a stated balance is always stated for an account (ADR-0014 §7).
   const wallets = [
-    { id: 'wallet-1', name: 'Наличные', currencyCode: 'USD', accountingStartDate: '2026-01-01' },
-    { id: 'wallet-2', name: 'Карта', currencyCode: 'EUR', accountingStartDate: '2026-03-01' },
+    {
+      id: 'wallet-1',
+      name: 'Наличные',
+      currencyCode: 'USD',
+      accountingStartDate: '2026-01-01',
+      accounts: [{ id: 'acc-1', currencyId: 'c-usd', currencyCode: 'USD', accountingStartDate: '2026-01-01', isArchived: false }],
+    },
+    {
+      id: 'wallet-2',
+      name: 'Карта',
+      currencyCode: 'EUR',
+      accountingStartDate: '2026-03-01',
+      accounts: [{ id: 'acc-2', currencyId: 'c-eur', currencyCode: 'EUR', accountingStartDate: '2026-03-01', isArchived: false }],
+    },
   ];
 
   beforeEach(async () => {
@@ -65,7 +78,7 @@ describe('StatedBalanceFormComponent', () => {
 
     component.submit();
 
-    expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '-350.00', accountId: null }]);
+    expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '-350.00', accountId: 'acc-1' }]);
   });
 
   it('does not submit an invalid amount or a missing wallet, and marks the fields as touched', () => {
@@ -77,6 +90,26 @@ describe('StatedBalanceFormComponent', () => {
     expect(values).toEqual([]);
     expect(component.walletError()).toBe('Выберите кошелек');
     expect(component.amountError()).toContain('число с точкой');
+  });
+
+  it('says so and does not offer to submit when the chosen wallet has no accounts (review S7, UX R5)', () => {
+    fixture.componentRef.setInput('wallets', [
+      ...wallets,
+      { id: 'wallet-3', name: 'Пустой', currencyCode: 'USD', accountingStartDate: '2026-01-01', accounts: [] },
+    ]);
+    const values = emitted();
+    component.form.patchValue({ walletId: 'wallet-3', date: '2026-09-10', amount: '10' });
+    fixture.detectChanges();
+
+    component.submit();
+    fixture.detectChanges();
+
+    expect(values).toEqual([]);
+    expect(component.noAccounts()).toBe(true);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('В кошельке нет счетов');
+    const submit = (fixture.nativeElement as HTMLElement).querySelector('button[type="submit"]') as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    httpMock.match(() => true);
   });
 
   it('rejects a date before the wallet accounting start and shows the start date', () => {
@@ -202,7 +235,7 @@ describe('StatedBalanceFormComponent', () => {
     fixture.detectChanges();
 
     const error = dateTextInput(root()).closest('app-field')?.querySelector('.app-field__error');
-    expect(error?.textContent).toContain('начала учёта кошелька (2026-03-01)');
+    expect(error?.textContent).toContain('начала учёта счёта (2026-03-01)');
     expect(error?.getAttribute('role')).toBe('alert');
   });
 
@@ -233,7 +266,7 @@ describe('StatedBalanceFormComponent', () => {
 
     component.submit();
 
-    expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '350.00', accountId: null }]);
+    expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '350.00', accountId: 'acc-1' }]);
   });
 
   it('rejects a comma as the decimal separator (like the other money forms) and explains the expected format', () => {
@@ -318,7 +351,7 @@ describe('StatedBalanceFormComponent', () => {
 
     (root().querySelector('button[type="submit"]') as HTMLButtonElement).click();
 
-    expect(values).toEqual([{ walletId: 'wallet-2', date: '2026-04-15', amount: '-120.75', accountId: null }]);
+    expect(values).toEqual([{ walletId: 'wallet-2', date: '2026-04-15', amount: '-120.75', accountId: 'acc-2' }]);
   });
 
   // ---- Blocking while the request is in flight ----
@@ -389,16 +422,16 @@ describe('StatedBalanceFormComponent', () => {
 
   const correction = (date: string, amount: string, stated: string | null): Operation => ({
     id: 'corr-1',
+    kind: 'StatedBalanceCorrection',
     walletId: 'wallet-1',
-    accountId: 'wallet-1',
-    parts: [],
+    accountId: 'acc-1',
+    postings: [{ role: 'Main', walletId: 'wallet-1', accountId: 'acc-1', amount: { amount, currencyId: 'c-usd' }, coveredAmount: null, rate: null, isManualRate: false }],
     operationTypeId: null,
     amount: { amount, currencyId: 'c-usd' },
     operationDate: date,
     adjustmentMode: null,
-    isCorrection: true,
     statedBalance: stated === null ? null : { amount: stated, currencyId: 'c-usd' },
-    transferId: null,
+    transfer: null,
     isDeleted: false,
     deletedAt: null,
     createdAt: '2026-09-10T00:00:00Z',
@@ -408,7 +441,7 @@ describe('StatedBalanceFormComponent', () => {
   const regularOperation = (): Operation => ({
     ...correction('2026-09-10', '10', null),
     id: 'op-1',
-    isCorrection: false,
+    kind: 'Income',
     operationTypeId: 'ot-1',
   });
 
@@ -615,7 +648,7 @@ describe('StatedBalanceFormComponent', () => {
 
     component.form.controls.amount.setValue('350');
     component.submit();
-    expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '350', accountId: null }]);
+    expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '350', accountId: 'acc-1' }]);
   });
 
   it('recovers from a failed lookup when the date changes', () => {

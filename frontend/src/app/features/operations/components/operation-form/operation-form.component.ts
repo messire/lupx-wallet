@@ -13,7 +13,7 @@ import {
   OPERATION_KINDS,
   OperationAccountOption,
   OperationCurrencyOption,
-  OperationKind,
+  OperationFormKind,
   OperationTypeOption,
   defaultOperationCurrencyId,
   operationCurrencyNote,
@@ -50,7 +50,7 @@ interface SplitKey {
 
 /**
  * Operation create/edit form (UC-11 income, UC-12 expense, UC-13 edit, UC-24
- * adjustment). An adjustment (selected operation type has behaviorKind = Adjustment)
+ * adjustment). An adjustment (selected operation type has behaviorKind = DeltaAdjustment)
  * is always a signed change of the balance (ADR-0003 §6): the amount is entered with
  * a sign and `adjustmentMode = Delta` is sent. A new balance value is stated with a
  * separate form (`StatedBalanceFormComponent`).
@@ -96,7 +96,7 @@ export class OperationFormComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly wallets = input.required<WalletOption[]>();
-  /** Only active types allowed for direct creation via /operations (excludes behaviorKind = Transfer). */
+  /** Only active types allowed for direct creation via /operations (behavior Income, Expense or DeltaAdjustment). */
   readonly operationTypes = input.required<OperationTypeOption[]>();
   /** Active currencies — the choice of the operation currency (ADR-0012 §2, К1). */
   readonly currencies = input<OperationCurrencyOption[]>([]);
@@ -106,7 +106,7 @@ export class OperationFormComponent {
   /** Create mode: wallet selected on open (e.g. the wallet the form was opened from); ignored when not in `wallets`. */
   readonly presetWalletId = input<string | null>(null);
   /** Create mode: segment selected on open; `Expense` by default. */
-  readonly presetKind = input<OperationKind | null>(null);
+  readonly presetKind = input<OperationFormKind | null>(null);
 
   readonly save = output<CreateOperationRequest | UpdateOperationRequest>();
   readonly cancel = output<void>();
@@ -120,23 +120,22 @@ export class OperationFormComponent {
 
   protected readonly kindOptions = OPERATION_KINDS;
   /** Selected segment of the create form. */
-  readonly kind = signal<OperationKind>('Expense');
+  readonly kind = signal<OperationFormKind>('Expense');
   /**
    * Types offered in the dropdown: all of them while editing (the type of an existing operation stays
-   * selectable as before); in create mode only the selected segment's types. Until the behavior kinds
-   * are known (every code empty) nothing is filtered, so the dropdown is never empty by mistake.
+   * selectable as before); in create mode only the selected segment's types (the behavior comes with the type).
    */
   readonly visibleOperationTypes = computed<OperationTypeOption[]>(() => {
     const types = this.operationTypes();
-    if (this.isEditMode() || !types.some((type) => type.behaviorKindCode)) {
+    if (this.isEditMode()) {
       return types;
     }
     const kind = this.kind();
     return types.filter((type) => type.behaviorKindCode === kind);
   });
   private presetWalletApplied = false;
-  readonly selectedBehaviorKindCode = signal<string | null>(null);
-  readonly isAdjustment = computed(() => this.selectedBehaviorKindCode() === 'Adjustment');
+  readonly selectedBehaviorKindCode = signal<OperationTypeOption['behaviorKindCode'] | null>(null);
+  readonly isAdjustment = computed(() => this.selectedBehaviorKindCode() === 'DeltaAdjustment');
   readonly isExpense = computed(() => this.selectedBehaviorKindCode() === 'Expense');
 
   readonly selectedWalletId = signal<string | null>(null);
@@ -176,7 +175,7 @@ export class OperationFormComponent {
   readonly form = this.formBuilder.nonNullable.group({
     walletId: ['', Validators.required],
     operationTypeId: ['', Validators.required],
-    currencyId: [''],
+    currencyId: ['', Validators.required],
     amount: ['', [Validators.required, amountValidator]],
     operationDate: [this.today(), Validators.required],
   });
@@ -293,8 +292,8 @@ export class OperationFormComponent {
 
     const editing = this.editingOperation();
     if (editing) {
-      // Omitted currency keeps the operation's currency (openapi OperationUpdateRequest), except on a move to a
-      // one-account wallet, where the server takes that account's currency: send the selected one explicitly then.
+      // Omitted currency keeps the operation's currency (openapi OperationUpdateRequest); on a move to another wallet
+      // the selected one is sent explicitly.
       const walletChanged = value.walletId !== editing.walletId;
       const currency =
         value.currencyId && (walletChanged || value.currencyId !== editing.amount.currencyId)
@@ -318,7 +317,7 @@ export class OperationFormComponent {
       operationTypeId: value.operationTypeId,
       amount: value.amount,
       operationDate: value.operationDate,
-      ...(value.currencyId && { currencyId: value.currencyId }),
+      currencyId: value.currencyId,
       ...partsField,
       ...adjustment,
     };
@@ -341,7 +340,7 @@ export class OperationFormComponent {
   }
 
   /** Switches the create-form segment; a selected type of another kind is cleared (it is no longer offered). */
-  selectKind(kind: OperationKind): void {
+  selectKind(kind: OperationFormKind): void {
     if (this.kind() === kind || this.isSubmitting()) {
       return;
     }
@@ -369,6 +368,10 @@ export class OperationFormComponent {
 
   onCancel(): void {
     this.cancel.emit();
+  }
+
+  currencyError(): string | null {
+    return fieldError(this.form.controls.currencyId, 'Выберите валюту');
   }
 
   walletError(): string | null {

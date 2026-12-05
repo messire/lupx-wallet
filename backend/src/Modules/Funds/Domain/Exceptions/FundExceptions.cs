@@ -41,16 +41,6 @@ public sealed class FundWalletNotFoundException() : FundValidationException("К�
 
 public sealed class FundAccountNotFoundException() : FundValidationException("Счёт не найден.");
 
-public sealed class FundAccountWalletMismatchException()
-    : FundValidationException("Счёт не принадлежит указанному кошельку.");
-
-/// <summary>
-/// Stage 2 (ADR-0013 §10): the deprecated wallet-only form of a reserve/release for a wallet with several
-/// accounts (HTTP 400, type account-required).
-/// </summary>
-public sealed class FundAccountRequiredException()
-    : FundValidationException("У кошелька несколько счетов — укажите счёт (accountId).");
-
 /// <summary>
 /// ADR-0012 М8: a spending in another currency without a known current rate to the fund currency and without a
 /// manual rate (HTTP 400, type rate-required).

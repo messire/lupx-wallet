@@ -2,7 +2,11 @@ using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Planning.Domain;
 
-/// <summary>Current facts of an execution's operation: its amount and whether it is soft-deleted.</summary>
+/// <summary>
+/// Current facts of an execution's operation: its amount (in the plan currency) and whether it counts.
+/// <paramref name="IsDeleted"/> is true when the operation is soft-deleted or no longer fulfils the plan
+/// (another kind or currency, see PlannedOccurrenceReader).
+/// </summary>
 public sealed record ExecutionOperationFact(decimal Amount, bool IsDeleted);
 
 /// <param name="Amount">Amount counted for the occurrence: the operation amount, 0 when it is soft-deleted.</param>
@@ -33,7 +37,10 @@ public sealed record PlannedOccurrence(
 /// </summary>
 public static class OccurrenceProjector
 {
-    /// <param name="operationFacts">Facts by operation id; a missing id falls back to the stored execution amount.</param>
+    /// <param name="operationFacts">
+    /// Facts by operation id. A missing id (the operation does not exist — unreachable, operations are only soft-deleted,
+    /// ADR-0002 §3) counts as a deleted operation: the execution adds nothing (issue #46, Р5 — no stored copy to fall back to).
+    /// </param>
     public static IReadOnlyList<PlannedOccurrence> Project(
         PlannedTransaction plan,
         DateOnly from,
@@ -105,8 +112,8 @@ public static class OccurrenceProjector
             .Select(e =>
             {
                 var fact = operationFacts.GetValueOrDefault(e.OperationId);
-                var isDeleted = fact?.IsDeleted ?? false;
-                var amount = isDeleted ? 0m : fact?.Amount ?? e.Amount;
+                var isDeleted = fact?.IsDeleted ?? true;
+                var amount = isDeleted ? 0m : fact!.Amount;
                 return new PlannedOccurrenceExecution(e.OperationId, amount, isDeleted, e.ExecutedAt);
             })
             .ToList();

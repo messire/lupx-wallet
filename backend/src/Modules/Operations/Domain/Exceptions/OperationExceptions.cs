@@ -22,8 +22,12 @@ public sealed class AdjustmentModeNotAllowedException()
 public sealed class OperationAmountMustBePositiveException()
     : OperationsDomainException("Сумма операции дохода/расхода должна быть положительной — направление определяется поведением типа операции.");
 
+/// <summary>
+/// The operation type has a behavior that is not Income, Expense or DeltaAdjustment (a deactivated legacy "Transfer"
+/// type, ADR-0014 §2): a transfer is created through /transfers and has no type. Answered with 400.
+/// </summary>
 public sealed class DirectOperationCreationNotAllowedForBehaviorException(string behaviorCode)
-    : OperationsDomainException($"Операцию с поведением '{behaviorCode}' нельзя создать напрямую через /operations — используйте соответствующий эндпоинт (например, /transfers для Transfer).");
+    : OperationsDomainException($"Операцию с поведением '{behaviorCode}' нельзя создать через /operations — перевод создаётся через /transfers и не имеет типа операции.");
 
 public sealed class OperationCurrencyImmutableException()
     : OperationsDomainException("Валюта операции неизменяема после создания (совпадает с валютой кошелька на момент создания).");
@@ -46,9 +50,9 @@ public sealed class TransferTargetAmountMismatchException()
 public sealed class AccountRequiredException(string message)
     : OperationsDomainException(message);
 
-/// <summary>type currency-required: the wallet has several accounts, so the operation must name its currency.</summary>
+/// <summary>type currency-required: the operation must name its currency (ADR-0014 §7, issue #46 Р3).</summary>
 public sealed class CurrencyRequiredException()
-    : OperationsDomainException("В кошельке несколько счетов — укажите валюту операции (currencyId).");
+    : OperationsDomainException("Укажите валюту операции.");
 
 /// <summary>type invalid-parts: explicit spill parts break a rule of ADR-0012 §2 (ADR-0013 §5).</summary>
 public sealed class InvalidSpillPartsException(string message)
@@ -79,10 +83,13 @@ public sealed class CurrencyReferenceNotFoundException(Guid currencyId)
 // Soft-delete lifecycle conflicts (ADR-0002, §3) — all map to HTTP 409. The message goes to
 // Problem.detail and is shown to the user as is, so it carries no identifiers.
 
-public sealed class OperationPartOfTransferException(Guid operationId)
-    : OperationsDomainException("Операция входит в перевод: изменяйте, удаляйте и восстанавливайте перевод целиком.")
+/// <summary>
+/// A transfer is not edited (requirements, section 4; ADR-0014 §3): delete it and create a new one. Answered with 409.
+/// </summary>
+public sealed class TransferNotEditableException(Guid transferId)
+    : OperationsDomainException("Перевод не редактируется: удалите его и создайте заново.")
 {
-    public Guid OperationId { get; } = operationId;
+    public Guid TransferId { get; } = transferId;
 }
 
 public sealed class OperationAlreadyDeletedException(Guid operationId)
@@ -125,17 +132,6 @@ public sealed class TransferNotDeletedException(Guid transferId)
 {
     public Guid TransferId { get; } = transferId;
 }
-
-/// <summary>
-/// Internal invariant violation (corrupted data, not a client error): the operations passed to
-/// Transfer.SoftDelete/Restore are not this transfer's legs. Answered with 500; the message is
-/// for logs only.
-/// </summary>
-public sealed class TransferLegMismatchException(Guid transferId)
-    : OperationsDomainException($"Переданные операции не являются «ногами» перевода ({transferId}).");
-
-public sealed class NoActiveOperationTypeForTransferException()
-    : OperationsDomainException("Нет ни одного активного типа операции с поведением Transfer — создайте его в справочнике типов операций перед переводом.");
 
 public sealed class OperationTypeReferenceNotFoundException(Guid operationTypeId)
     : OperationsDomainException("Тип операции не найден.")

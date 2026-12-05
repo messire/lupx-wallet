@@ -70,7 +70,9 @@ public static class StatedBalanceTestHelpers
         await using var connection = await fixture.OpenConnectionAsync();
         await using var command = connection.CreateCommand();
         command.CommandText =
-            "SELECT amount FROM operations.operations WHERE wallet_id = @w AND operation_date = @d AND is_correction";
+            "SELECT p.amount FROM operations.postings p " +
+            "WHERE p.wallet_id = @w AND p.operation_date = @d AND p.transaction_kind = 'StatedBalanceCorrection' AND p.role = 'Main' " +
+            "AND p.account_id = @w";
         command.Parameters.AddWithValue("w", walletId);
         command.Parameters.AddWithValue("d", date);
         return (decimal?)await command.ExecuteScalarAsync();
@@ -80,13 +82,14 @@ public static class StatedBalanceTestHelpers
     {
         await using var connection = await fixture.OpenConnectionAsync();
         return await connection.CountAsync(
-            "SELECT count(*) FROM operations.operations WHERE wallet_id = @w AND is_correction", ("w", walletId));
+            "SELECT count(*) FROM operations.postings WHERE wallet_id = @w AND transaction_kind = 'StatedBalanceCorrection' AND role = 'Main'",
+            ("w", walletId));
     }
 
     /// <summary>
-    /// The invariant of ADR-0003, §6 read from the tables, per account (ADR-0012 §1, ADR-0013 §5): CurrentBalance of
-    /// every account of the wallet must equal its InitialBalance plus the AppliedDelta of every non-deleted operation on
-    /// the account (corrections and transfer legs included) plus the spill parts taken from it by non-deleted operations.
+    /// The invariant of ADR-0003, §6 read from the tables, per account (ADR-0012 §1, ADR-0014 §1): CurrentBalance of
+    /// every account of the wallet must equal its InitialBalance plus the postings on the account of every non-deleted
+    /// transaction (corrections, transfers and the spill of other expenses included).
     /// </summary>
     public static async Task AssertWalletInvariantAsync(this ApiTestFixture fixture, Guid walletId, string because = "")
     {
@@ -95,11 +98,9 @@ public static class StatedBalanceTestHelpers
         command.CommandText =
             "SELECT a.id, a.current_balance_amount, " +
             "       a.initial_balance_amount " +
-            "       + COALESCE((SELECT sum(o.applied_delta_amount) FROM operations.operations o " +
-            "                   WHERE o.account_id = a.id AND o.deleted_at IS NULL), 0) " +
-            "       + COALESCE((SELECT sum(p.amount) FROM operations.operation_spill_parts p " +
-            "                   JOIN operations.operations o ON o.id = p.operation_id " +
-            "                   WHERE p.account_id = a.id AND o.deleted_at IS NULL), 0) " +
+            "       + COALESCE((SELECT sum(p.amount) FROM operations.postings p " +
+            "                   JOIN operations.transactions t ON t.id = p.transaction_id " +
+            "                   WHERE p.account_id = a.id AND t.deleted_at IS NULL), 0) " +
             "FROM wallets.accounts a WHERE a.wallet_id = @w";
         command.Parameters.AddWithValue("w", walletId);
         await using var reader = await command.ExecuteReaderAsync();
@@ -111,7 +112,7 @@ public static class StatedBalanceTestHelpers
             var current = reader.GetDecimal(1);
             var expected = reader.GetDecimal(2);
             current.Should().Be(
-                expected, $"CurrentBalance of account {accountId} = initial + sum of applied deltas and spill parts {because}".Trim());
+                expected, $"CurrentBalance of account {accountId} = initial + sum of postings {because}".Trim());
         }
 
         accounts.Should().BePositive("the wallet exists and has accounts");

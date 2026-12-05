@@ -12,8 +12,8 @@ namespace LupexWallet.UnitTests.Operations;
 /// moment, so a later in-memory edit of the same aggregate is NOT visible to the "database"
 /// (just like an unsaved EF change). The ledger query honours <c>excludingIds</c> for real; a fake
 /// that ignored them would let a reconciler that double-counts an edited operation pass.
-/// Stage 2: the journal is per account (ADR-0013 §5) — the operation's AppliedDelta on its account and its spill
-/// parts on theirs; a migrated wallet has one account with the wallet's id.
+/// The journal is per account (ADR-0013 §5, ADR-0014 §1) — the postings of the transaction on their accounts; a migrated
+/// wallet has one account with the wallet's id.
 /// </summary>
 internal sealed class OperationJournalFake
 {
@@ -92,22 +92,19 @@ internal sealed class OperationJournalFake
     /// <summary>Creates a regular operation that is already saved: the "database" knows its current state.</summary>
     public Operation PersistedOperation(WalletId walletId, DateOnly date, decimal delta)
     {
-        var operation = AccountTestSupport.CreateOperation(
-            walletId, delta >= 0 ? OperationEffectKind.Income : OperationEffectKind.Expense,
-            new Money(Math.Abs(delta), Currency), date, new Money(delta, Currency));
+        var operation = AccountTestSupport.CreateWithDelta(walletId, Currency, date, delta);
         operation.ClearDomainEvents();
         Persist(operation);
         return operation;
     }
 
-    /// <summary>Captures the current state of an operation (its own delta and its spill parts) as its persisted state.</summary>
+    /// <summary>Captures the current state of a transaction (its postings) as its persisted state.</summary>
     public void Persist(Operation operation)
     {
         _rows.RemoveAll(r => r.Id == operation.Id);
-        _rows.Add(new Row(operation.Id, operation.AccountId, operation.OperationDate, operation.AppliedDelta.Amount, operation.IsDeleted));
-        foreach (var part in operation.SpillParts)
+        foreach (var posting in operation.Postings)
         {
-            _rows.Add(new Row(operation.Id, part.AccountId, operation.OperationDate, part.Amount, operation.IsDeleted));
+            _rows.Add(new Row(operation.Id, posting.AccountId, operation.OperationDate, posting.Amount, operation.IsDeleted));
         }
     }
 

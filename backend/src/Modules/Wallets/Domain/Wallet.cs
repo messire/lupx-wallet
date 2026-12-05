@@ -7,7 +7,9 @@ namespace LupexWallet.Wallets.Domain;
 /// currencies (<see cref="Account"/>, a child entity) plus the display currency. The wallet balance is not
 /// stored — it is the sum of the accounts converted into the display currency on read (ADR-0013 §4).
 /// The legacy columns currency_id / initial_balance_amount / current_balance_amount stay in the database
-/// (a snapshot at migration time) but are not mapped.
+/// (a snapshot at migration time) but are not mapped. An account currency is immutable (ADR-0014 §7): the
+/// display currency is changed instead, and an account in another currency is added (explicitly or
+/// automatically, <see cref="EnsureAccount"/>).
 /// </summary>
 public sealed class Wallet : AggregateRoot<WalletId>
 {
@@ -185,13 +187,6 @@ public sealed class Wallet : AggregateRoot<WalletId>
     public Account GetAccount(AccountId accountId) => FindAccount(accountId) ?? throw new AccountNotFoundException();
 
     /// <summary>
-    /// The account in the display currency if there is one, otherwise the first account (the deprecated
-    /// wallet-level fields of the contract, ADR-0013 §10, are filled the same way). For a migrated or newly created
-    /// single-account wallet it is that account.
-    /// </summary>
-    public Account DefaultAccount => FindAccountByCurrency(DisplayCurrencyId) ?? Accounts[0];
-
-    /// <summary>
     /// Adds an account (М1: at most one per currency, an archived account occupies its currency too).
     /// Explicit addition — any initial balance and start date (К4); automatic — see <see cref="EnsureAccount"/>.
     /// </summary>
@@ -288,36 +283,6 @@ public sealed class Wallet : AggregateRoot<WalletId>
         account.ApplyDelta(delta);
         Touch();
         Raise(new WalletBalanceChanged(Id, delta, account.Id));
-    }
-
-    /// <summary>
-    /// Deprecated PUT /wallets/{id}/currency (ADR-0013 §10): only for a wallet with one account and without
-    /// history — changes the currency of that account and the display currency; raises WalletCurrencyChanged
-    /// for the existing subscribers (operations, snapshots and plans follow the wallet currency).
-    /// </summary>
-    public void ChangeCurrency(CurrencyId newCurrencyId, bool hasHistory)
-    {
-        if (_accounts.Count != 1)
-        {
-            throw new WalletHasSeveralAccountsException();
-        }
-
-        if (hasHistory)
-        {
-            throw new WalletCurrencyChangeNotAllowedException();
-        }
-
-        var account = _accounts[0];
-        if (newCurrencyId == account.CurrencyId && newCurrencyId == DisplayCurrencyId)
-        {
-            return;
-        }
-
-        var oldCurrencyId = account.CurrencyId;
-        account.ChangeCurrency(newCurrencyId);
-        DisplayCurrencyId = newCurrencyId;
-        Touch();
-        Raise(new WalletCurrencyChanged(Id, oldCurrencyId, newCurrencyId));
     }
 
     /// <summary>

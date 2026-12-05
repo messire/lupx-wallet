@@ -44,13 +44,6 @@ public sealed class PrimaryWalletChangedAuditHandler(AuditRecorder recorder) : I
             notification.DomainEvent, "Wallet", notification.DomainEvent.NewPrimaryWalletId.Value, "PrimaryChanged", cancellationToken);
 }
 
-public sealed class WalletCurrencyChangedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<WalletCurrencyChanged>>
-{
-    public Task Handle(DomainEventNotification<WalletCurrencyChanged> notification, CancellationToken cancellationToken) =>
-        recorder.RecordFromChangeTrackerAsync(
-            notification.DomainEvent, "Wallet", notification.DomainEvent.WalletId.Value, "CurrencyChanged", cancellationToken);
-}
-
 /// <summary>
 /// Covered by "ALL domain events" of the Wallets module and ddd-model.md §5
 /// ("any mutating action ... must produce an AuditEntry") — the effect on a balance

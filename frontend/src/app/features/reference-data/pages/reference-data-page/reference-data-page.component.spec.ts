@@ -2,7 +2,7 @@ import { HttpClientTestingModule, HttpTestingController } from '@angular/common/
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
-import { OperationBehaviorKind } from '../../../../data-access/reference-data/reference-data-api.models';
+import { OperationBehaviorKind, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataComponent } from './reference-data-page.component';
 
 /**
@@ -33,10 +33,9 @@ afterAll(() => {
 });
 
 const behaviorKinds: OperationBehaviorKind[] = [
-  { id: 'bk-income', code: 'Income', name: 'Доход' },
-  { id: 'bk-expense', code: 'Expense', name: 'Расход' },
-  { id: 'bk-transfer', code: 'Transfer', name: 'Перевод' },
-  { id: 'bk-adjustment', code: 'Adjustment', name: 'Корректировка' },
+  { code: 'Income', name: 'Доход' },
+  { code: 'Expense', name: 'Расход' },
+  { code: 'DeltaAdjustment', name: 'Корректировка' },
 ];
 
 const availableCurrencies = [
@@ -60,7 +59,10 @@ describe('ReferenceDataComponent', () => {
     httpMock.verify();
   });
 
-  function createComponent(available = availableCurrencies) {
+  function createComponent(
+    available = availableCurrencies,
+    operationTypes: OperationType[] = [{ id: 'ot-1', name: 'Зарплата', behaviorKind: 'Income', isActive: true }],
+  ) {
     const fixture = TestBed.createComponent(ReferenceDataComponent);
     fixture.detectChanges();
 
@@ -72,7 +74,7 @@ describe('ReferenceDataComponent', () => {
       pagination: { nextCursor: null, hasMore: false },
     });
     httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/operation-types`).flush({
-      data: [{ id: 'ot-1', name: 'Зарплата', behaviorKindId: 'bk-income', isActive: true }],
+      data: operationTypes,
       pagination: { nextCursor: null, hasMore: false },
     });
     httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/currencies`).flush({
@@ -96,13 +98,31 @@ describe('ReferenceDataComponent', () => {
     expect(component.isLoading()).toBe(false);
   });
 
-  it('excludes the system Transfer behavior kind from creatable options', () => {
+  it('offers the computed behavior list (Income, Expense, DeltaAdjustment) for a new type', () => {
     const fixture = createComponent();
     const component = fixture.componentInstance;
 
-    const codes = component.creatableBehaviorKinds().map((kind) => kind.code);
-    expect(codes).toEqual(['Income', 'Expense', 'Adjustment']);
-    expect(codes).not.toContain('Transfer');
+    expect(component.behaviorKinds().map((kind) => kind.code)).toEqual(['Income', 'Expense', 'DeltaAdjustment']);
+  });
+
+  it('shows a deactivated pre-#46 «Перевод» type with its behavior name, without a «Системный» badge and without «Удалить» (ADR-0014 §2, §8)', () => {
+    const fixture = createComponent(availableCurrencies, [
+      { id: 'ot-old', name: 'Перевод', behaviorKind: 'Transfer', isActive: false },
+      { id: 'ot-1', name: 'Зарплата', behaviorKind: 'Income', isActive: true },
+    ]);
+    const rows = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('tr')).filter((row) =>
+      row.querySelector('.cell-main'),
+    );
+    const oldRow = rows.find((row) => row.querySelector('.cell-main')?.textContent?.trim() === 'Перевод')!;
+    const userRow = rows.find((row) => row.querySelector('.cell-main')?.textContent?.trim() === 'Зарплата')!;
+
+    expect(oldRow.textContent).not.toContain('Системный');
+    expect(oldRow.textContent).toContain('Деактивирован');
+    expect(oldRow.textContent).not.toContain('Деактивировать');
+    expect(oldRow.textContent).not.toContain('Удалить'); // pre-0.9.0 data still refers to it (review S7, UX R6)
+    expect(userRow.textContent).toContain('Доход');
+    expect(userRow.textContent).toContain('Деактивировать');
+    expect(userRow.textContent).toContain('Удалить');
   });
 
   it('renders active/inactive status for wallet types', () => {

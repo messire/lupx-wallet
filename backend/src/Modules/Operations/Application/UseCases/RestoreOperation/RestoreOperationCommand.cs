@@ -1,4 +1,3 @@
-using LupexWallet.Operations.Domain;
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using MediatR;
@@ -6,9 +5,9 @@ using MediatR;
 namespace LupexWallet.Operations.Application;
 
 /// <summary>
-/// UC-14 (docs/api/openapi.yaml: POST /operations/{id}/restore) — revokes soft deletion and
-/// re-applies AppliedDelta. Date, type activity and wallet archival are deliberately not
-/// re-checked: restoration is always possible (ADR-0002, §3).
+/// UC-14, UC-16 (docs/api/openapi.yaml: POST /operations/{id}/restore) — revokes soft deletion of a transaction of any
+/// kind but a correction (a transfer — as a whole) and re-applies its postings. Date, type activity and archival are
+/// deliberately not re-checked: restoration is always possible (ADR-0002, §3).
 /// </summary>
 public sealed record RestoreOperationCommand(Guid Id) : IRequest<OperationDto>, ICommand<OperationDto>;
 
@@ -18,32 +17,8 @@ public sealed class RestoreOperationCommandHandler(
     IWalletBalanceGateway walletBalanceGateway,
     IAccountCorrectionsReconciler correctionsReconciler) : IRequestHandler<RestoreOperationCommand, OperationDto>
 {
-    public async Task<OperationDto> Handle(RestoreOperationCommand request, CancellationToken cancellationToken)
-    {
-        var operationId = new OperationId(request.Id);
-
-        var walletId = await repository.FindWalletIdAsync(operationId, cancellationToken)
-            ?? throw new KeyNotFoundException($"Operation {request.Id} не найдена.");
-        await unitOfWork.AcquireWalletLocksAsync([walletId], cancellationToken);
-
-        var operation = await repository.GetByIdAsync(operationId, cancellationToken)
-            ?? throw new KeyNotFoundException($"Operation {request.Id} не найдена.");
-
-        // Moved to another wallet between the lookup and the lock: the held lock is the wrong one.
-        if (operation.WalletId != walletId)
-        {
-            throw new RecordModifiedConcurrentlyException();
-        }
-
-        operation.Restore();
-
-        // One net delta per account (C and the spill parts, as stored — not recomputed, К10: no unarchiving): the restored
-        // effect plus the change of the account's corrections.
-        await new AccountBalanceChanges().Add(operation, 1)
-            .ApplyAsync(walletBalanceGateway, correctionsReconciler, [operation], cancellationToken);
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return OperationDto.FromDomain(operation);
-    }
+    public async Task<OperationDto> Handle(RestoreOperationCommand request, CancellationToken cancellationToken) =>
+        OperationDto.FromDomain(await OperationLifecycle.RestoreAsync(
+            repository, unitOfWork, walletBalanceGateway, correctionsReconciler, new OperationId(request.Id), requiredKind: null,
+            cancellationToken));
 }

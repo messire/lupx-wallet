@@ -6,24 +6,32 @@ using Xunit;
 namespace LupexWallet.UnitTests.Operations;
 
 /// <summary>
-/// Агрегат Transfer (ddd-model.md, §2.5, §5): атомарная пара операций, защита от смешения
-/// кошельков, равенство сумм списания/зачисления (решено, Q10 — без комиссии).
+/// Перевод — транзакция вида Transfer с проводками TransferSource/TransferTarget (ADR-0014 §1, §3; ADR-0012 §3):
+/// разные счета, равенство сумм в одной валюте (Q10 — без комиссии), курс и признак ручного курса для разных валют,
+/// атомарное удаление/восстановление одной датой удаления, запрет правки.
 /// </summary>
 public sealed class TransferTests
 {
     private static readonly CurrencyId Currency = new(Guid.NewGuid());
+    private static readonly CurrencyId Usd = new(Guid.NewGuid());
     private static Money Money(decimal amount) => new(amount, Currency);
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+
+    private static Operation Create(
+        Money amount, Money targetAmount, bool isManualRate = false, WalletId? sourceWallet = null, AccountId? sourceAccount = null,
+        WalletId? targetWallet = null, AccountId? targetAccount = null) =>
+        Operation.CreateTransfer(
+            OperationId.New(), sourceWallet ?? WalletId.New(), sourceAccount ?? AccountId.New(), targetWallet ?? WalletId.New(),
+            targetAccount ?? AccountId.New(), amount, targetAmount, Today, isManualRate);
 
     [Fact]
     public void Create_SameSourceAndTargetAccount_ThrowsTransferSameAccountException()
     {
         var walletId = WalletId.New();
-
         var accountId = AccountId.New();
 
-        var act = () => Transfer.Create(
-            TransferId.New(), walletId, accountId, walletId, accountId, OperationTypeId.New(), Money(10m), Money(10m),
-            DateOnly.FromDateTime(DateTime.UtcNow));
+        var act = () => Create(Money(10m), Money(10m), sourceWallet: walletId, sourceAccount: accountId, targetWallet: walletId,
+            targetAccount: accountId);
 
         act.Should().Throw<TransferSameAccountException>();
     }
@@ -31,73 +39,77 @@ public sealed class TransferTests
     [Fact]
     public void Create_NonPositiveAmount_ThrowsOperationAmountMustBePositiveException()
     {
-        var act = () => AccountTestSupport.CreateTransfer(WalletId.New(), WalletId.New(), Money(0m), DateOnly.FromDateTime(DateTime.UtcNow));
+        var act = () => AccountTestSupport.CreateTransfer(WalletId.New(), WalletId.New(), Money(0m), Today);
 
         act.Should().Throw<OperationAmountMustBePositiveException>();
     }
 
     [Fact]
-    public void Create_Valid_ProducesTransferAndTwoOppositeOperations()
+    public void Create_Valid_ProducesTwoOppositePostings()
     {
         var sourceWalletId = WalletId.New();
         var targetWalletId = WalletId.New();
         var date = new DateOnly(2026, 5, 1);
 
-        var (transfer, sourceOperation, targetOperation) = AccountTestSupport.CreateTransfer(sourceWalletId, targetWalletId, Money(75m), date);
+        var transfer = AccountTestSupport.CreateTransfer(sourceWalletId, targetWalletId, Money(75m), date);
 
-        transfer.SourceWalletId.Should().Be(sourceWalletId);
-        transfer.TargetWalletId.Should().Be(targetWalletId);
+        transfer.Kind.Should().Be(OperationKind.Transfer);
+        transfer.IsTransfer.Should().BeTrue();
+        transfer.OperationTypeId.Should().BeNull();
+        transfer.AdjustmentMode.Should().BeNull();
         transfer.Amount.Amount.Should().Be(75m);
-        transfer.SourceOperationId.Should().Be(sourceOperation.Id);
-        transfer.TargetOperationId.Should().Be(targetOperation.Id);
+        transfer.WalletId.Should().Be(sourceWalletId);
+        transfer.WalletIds.Should().Equal(sourceWalletId, targetWalletId);
 
-        sourceOperation.WalletId.Should().Be(sourceWalletId);
-        sourceOperation.AppliedDelta.Amount.Should().Be(-75m, "списание уменьшает баланс исходного кошелька");
-        sourceOperation.TransferId.Should().Be(transfer.Id);
-        sourceOperation.AdjustmentMode.Should().BeNull();
+        var source = transfer.PrimaryPosting;
+        source.Role.Should().Be(PostingRole.TransferSource);
+        source.WalletId.Should().Be(sourceWalletId);
+        source.Amount.Should().Be(-75m, "списание уменьшает баланс исходного счёта");
 
-        targetOperation.WalletId.Should().Be(targetWalletId);
-        targetOperation.AppliedDelta.Amount.Should().Be(75m, "зачисление увеличивает баланс целевого кошелька");
-        targetOperation.TransferId.Should().Be(transfer.Id);
-
-        sourceOperation.Amount.Amount.Should().Be(targetOperation.Amount.Amount, "Q10: сумма списания равна сумме зачисления, комиссия не поддерживается");
-        sourceOperation.AccountId.Should().Be(transfer.SourceAccountId);
-        targetOperation.AccountId.Should().Be(transfer.TargetAccountId);
-        transfer.Rate.Should().Be(1m);
+        var target = transfer.TransferTarget!;
+        target.WalletId.Should().Be(targetWalletId);
+        target.Amount.Should().Be(75m, "зачисление увеличивает баланс целевого счёта");
+        target.Rate.Should().Be(1m);
+        target.IsManualRate.Should().BeFalse();
+        target.OperationDate.Should().Be(date);
     }
 
     [Fact]
-    public void Create_BetweenTwoAccountsOfOneWallet_IsAllowed()
+    public void Create_BetweenTwoAccountsOfOneWallet_IsAllowedAndReportsOneWallet()
     {
         var walletId = WalletId.New();
-        var eur = new CurrencyId(Guid.NewGuid());
-        var usd = new CurrencyId(Guid.NewGuid());
-        var source = AccountId.New();
-        var target = AccountId.New();
 
-        var (transfer, sourceOperation, targetOperation) = Transfer.Create(
-            TransferId.New(), walletId, source, walletId, target, OperationTypeId.New(),
-            new Money(100m, eur), new Money(108m, usd), new DateOnly(2026, 5, 1));
+        var transfer = Create(Money(10m), Money(10m), sourceWallet: walletId, targetWallet: walletId);
 
-        transfer.SourceWalletId.Should().Be(transfer.TargetWalletId);
-        transfer.Amount.Should().Be(new Money(100m, eur));
-        transfer.TargetAmount.Should().Be(new Money(108m, usd));
-        transfer.Rate.Should().Be(1.08m);
-        sourceOperation.AppliedDelta.Should().Be(new Money(-100m, eur));
-        sourceOperation.AccountId.Should().Be(source);
-        targetOperation.AppliedDelta.Should().Be(new Money(108m, usd));
-        targetOperation.AccountId.Should().Be(target);
-        var created = transfer.DomainEvents.OfType<TransferCreated>().Single();
-        created.SourceAccountId.Should().Be(source);
-        created.TargetAccountId.Should().Be(target);
+        transfer.WalletIds.Should().Equal(walletId);
+        transfer.AffectedAccountIds.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Create_DifferentCurrencies_StoresTargetCurrencyRateAndManualFlag()
+    {
+        var transfer = Create(Money(100m), new Money(108m, Usd), isManualRate: true);
+
+        var target = transfer.TransferTarget!;
+        target.CurrencyId.Should().Be(Usd);
+        target.Amount.Should().Be(108m);
+        target.Rate.Should().Be(1.08m);
+        target.IsManualRate.Should().BeTrue();
+        transfer.CurrencyId.Should().Be(Currency);
+    }
+
+    [Fact]
+    public void Create_SameCurrencyWithManualFlag_IgnoresTheFlag()
+    {
+        var transfer = Create(Money(10m), Money(10m), isManualRate: true);
+
+        transfer.TransferTarget!.IsManualRate.Should().BeFalse();
     }
 
     [Fact]
     public void Create_SameCurrencyDifferentTargetAmount_ThrowsTransferTargetAmountMismatchException()
     {
-        var act = () => Transfer.Create(
-            TransferId.New(), WalletId.New(), AccountId.New(), WalletId.New(), AccountId.New(), OperationTypeId.New(),
-            Money(10m), Money(11m), new DateOnly(2026, 5, 1));
+        var act = () => Create(Money(10m), Money(11m));
 
         act.Should().Throw<TransferTargetAmountMismatchException>();
     }
@@ -105,176 +117,107 @@ public sealed class TransferTests
     [Fact]
     public void Create_NonPositiveTargetAmount_ThrowsTransferTargetAmountMustBePositiveException()
     {
-        var act = () => Transfer.Create(
-            TransferId.New(), WalletId.New(), AccountId.New(), WalletId.New(), AccountId.New(), OperationTypeId.New(),
-            Money(10m), new Money(0m, new CurrencyId(Guid.NewGuid())), new DateOnly(2026, 5, 1));
+        var act = () => Create(Money(10m), new Money(0m, Usd));
 
         act.Should().Throw<TransferTargetAmountMustBePositiveException>();
     }
 
     [Fact]
-    public void Create_RaisesTransferCreatedEvent()
+    public void Create_RaisesOperationCreatedWithBothAccountsAndWallets()
     {
-        var (transfer, _, _) = AccountTestSupport.CreateTransfer(WalletId.New(), WalletId.New(), Money(10m), DateOnly.FromDateTime(DateTime.UtcNow));
+        var transfer = Create(Money(10m), Money(10m));
 
-        var raised = transfer.DomainEvents.OfType<TransferCreated>().Single();
-        raised.TransferId.Should().Be(transfer.Id);
+        var created = transfer.DomainEvents.OfType<OperationCreated>().Single();
+        created.Kind.Should().Be(OperationKind.Transfer);
+        created.AffectedAccountIds.Should().Equal(transfer.AffectedAccountIds);
+        created.WalletIds.Should().Equal(transfer.WalletIds);
     }
 
     [Fact]
-    public void SoftDelete_MarksTransferAndBothLegsWithSameDeletedAt()
+    public void SoftDelete_DeletesTheWholeTransferAtOnce()
     {
-        var (transfer, source, target) = AccountTestSupport.CreateTransfer(WalletId.New(), WalletId.New(), Money(10m), DateOnly.FromDateTime(DateTime.UtcNow));
+        var transfer = Create(Money(10m), Money(10m));
+        transfer.ClearDomainEvents();
 
-        transfer.SoftDelete(source, target);
+        transfer.SoftDelete();
 
         transfer.IsDeleted.Should().BeTrue();
-        source.DeletedAt.Should().Be(transfer.DeletedAt);
-        target.DeletedAt.Should().Be(transfer.DeletedAt);
-        transfer.DomainEvents.OfType<TransferDeleted>().Should().ContainSingle();
-    }
-
-    [Fact]
-    public void Restore_AfterSoftDelete_ClearsDeletedAtOnAllThree()
-    {
-        var (transfer, source, target) = AccountTestSupport.CreateTransfer(WalletId.New(), WalletId.New(), Money(10m), DateOnly.FromDateTime(DateTime.UtcNow));
-        transfer.SoftDelete(source, target);
-
-        transfer.Restore(source, target);
-
-        transfer.IsDeleted.Should().BeFalse();
-        source.IsDeleted.Should().BeFalse();
-        target.IsDeleted.Should().BeFalse();
-        transfer.DomainEvents.OfType<TransferRestored>().Should().ContainSingle();
-    }
-
-    private static (Transfer Transfer, Operation Source, Operation Target) CreateTransfer(DateOnly? date = null) =>
-        AccountTestSupport.CreateTransfer(WalletId.New(), WalletId.New(), Money(10m), date ?? DateOnly.FromDateTime(DateTime.UtcNow));
-
-    [Fact]
-    public void SoftDelete_RaisesTransferDeletedAndOperationDeletedForEachLegWithItsWalletAndDate()
-    {
-        var date = new DateOnly(2026, 4, 2);
-        var (transfer, source, target) = CreateTransfer(date);
-
-        transfer.SoftDelete(source, target);
-
-        transfer.DomainEvents.OfType<TransferDeleted>().Single().TransferId.Should().Be(transfer.Id);
-        var legEvents = source.DomainEvents.OfType<OperationDeleted>().Concat(target.DomainEvents.OfType<OperationDeleted>()).ToList();
-        legEvents.Should().HaveCount(2, "BalanceHistory recalculates both wallets through the leg events");
-        legEvents.Select(e => e.WalletId).Should().BeEquivalentTo([transfer.SourceWalletId, transfer.TargetWalletId]);
-        legEvents.Should().OnlyContain(e => e.OperationDate == date);
-    }
-
-    [Fact]
-    public void SoftDelete_DoesNotChangeLegAppliedDeltas()
-    {
-        var (transfer, source, target) = CreateTransfer();
-
-        transfer.SoftDelete(source, target);
-
-        source.AppliedDelta.Amount.Should().Be(-10m);
-        target.AppliedDelta.Amount.Should().Be(10m);
+        transfer.Postings.Select(p => p.Amount).Should().Equal(-10m, 10m);
+        var deleted = transfer.DomainEvents.OfType<OperationDeleted>().Single();
+        deleted.Kind.Should().Be(OperationKind.Transfer);
+        deleted.AffectedAccountIds.Should().Equal(transfer.AffectedAccountIds);
+        deleted.WalletIds.Should().Equal(transfer.WalletIds);
     }
 
     [Fact]
     public void SoftDelete_AlreadyDeleted_ThrowsTransferAlreadyDeletedExceptionAndKeepsDeletedAt()
     {
-        var (transfer, source, target) = CreateTransfer();
-        transfer.SoftDelete(source, target);
+        var transfer = Create(Money(10m), Money(10m));
+        transfer.SoftDelete();
         var deletedAt = transfer.DeletedAt;
 
-        var act = () => transfer.SoftDelete(source, target);
+        var act = () => transfer.SoftDelete();
 
         act.Should().Throw<TransferAlreadyDeletedException>();
         transfer.DeletedAt.Should().Be(deletedAt);
-        source.DeletedAt.Should().Be(deletedAt);
-        transfer.DomainEvents.OfType<TransferDeleted>().Should().ContainSingle();
     }
 
     [Fact]
-    public void SoftDelete_ForeignLegs_ThrowsTransferLegMismatchExceptionAndChangesNothing()
+    public void Restore_RaisesOperationRestoredWithBothWallets()
     {
-        var (transfer, source, target) = CreateTransfer();
-        var (_, foreignSource, foreignTarget) = CreateTransfer();
+        var transfer = Create(Money(10m), Money(10m));
+        transfer.SoftDelete();
+        transfer.ClearDomainEvents();
 
-        var act = () => transfer.SoftDelete(foreignSource, foreignTarget);
+        transfer.Restore();
 
-        act.Should().Throw<TransferLegMismatchException>();
         transfer.IsDeleted.Should().BeFalse();
-        foreignSource.IsDeleted.Should().BeFalse();
-        foreignTarget.IsDeleted.Should().BeFalse();
-        source.IsDeleted.Should().BeFalse();
-        target.IsDeleted.Should().BeFalse();
-    }
-
-    [Fact]
-    public void SoftDelete_LegsPassedInSwappedOrder_ThrowsTransferLegMismatchException()
-    {
-        var (transfer, source, target) = CreateTransfer();
-
-        var act = () => transfer.SoftDelete(target, source);
-
-        act.Should().Throw<TransferLegMismatchException>();
-        transfer.IsDeleted.Should().BeFalse();
-    }
-
-    [Fact]
-    public void Restore_RaisesTransferRestoredAndOperationRestoredForEachLeg()
-    {
-        var date = new DateOnly(2026, 4, 2);
-        var (transfer, source, target) = CreateTransfer(date);
-        transfer.SoftDelete(source, target);
-
-        transfer.Restore(source, target);
-
-        transfer.DomainEvents.OfType<TransferRestored>().Single().TransferId.Should().Be(transfer.Id);
-        var legEvents = source.DomainEvents.OfType<OperationRestored>().Concat(target.DomainEvents.OfType<OperationRestored>()).ToList();
-        legEvents.Should().HaveCount(2);
-        legEvents.Select(e => e.WalletId).Should().BeEquivalentTo([transfer.SourceWalletId, transfer.TargetWalletId]);
-        legEvents.Should().OnlyContain(e => e.OperationDate == date);
-        transfer.DeletedAt.Should().BeNull();
+        var restored = transfer.DomainEvents.OfType<OperationRestored>().Single();
+        restored.WalletIds.Should().Equal(transfer.WalletIds);
+        restored.AffectedAccountIds.Should().Equal(transfer.AffectedAccountIds);
     }
 
     [Fact]
     public void Restore_NotDeleted_ThrowsTransferNotDeletedException()
     {
-        var (transfer, source, target) = CreateTransfer();
+        var transfer = Create(Money(10m), Money(10m));
 
-        var act = () => transfer.Restore(source, target);
+        var act = () => transfer.Restore();
 
         act.Should().Throw<TransferNotDeletedException>();
-        transfer.DomainEvents.OfType<TransferRestored>().Should().BeEmpty();
     }
 
     [Fact]
-    public void Restore_ForeignLegs_ThrowsTransferLegMismatchExceptionAndKeepsDeletion()
+    public void SoftDeleteThenRestoreThenSoftDelete_IsAllowed()
     {
-        var (transfer, source, target) = CreateTransfer();
-        transfer.SoftDelete(source, target);
-        var (_, foreignSource, foreignTarget) = CreateTransfer();
+        var transfer = Create(Money(10m), Money(10m));
 
-        var act = () => transfer.Restore(foreignSource, foreignTarget);
+        transfer.SoftDelete();
+        transfer.Restore();
+        transfer.SoftDelete();
 
-        act.Should().Throw<TransferLegMismatchException>();
         transfer.IsDeleted.Should().BeTrue();
-        source.IsDeleted.Should().BeTrue();
-        target.IsDeleted.Should().BeTrue();
     }
 
     [Fact]
-    public void SoftDeleteThenRestoreThenSoftDelete_IsAllowedAndLegsShareDeletedAt()
+    public void EnsureEditable_Transfer_ThrowsTransferNotEditableEvenWhenDeleted()
     {
-        var (transfer, source, target) = CreateTransfer();
+        var transfer = Create(Money(10m), Money(10m));
+        transfer.SoftDelete();
 
-        transfer.SoftDelete(source, target);
-        transfer.Restore(source, target);
-        transfer.DeletedAt.Should().BeNull();
-        var act = () => transfer.SoftDelete(source, target);
+        var act = () => transfer.EnsureEditable();
 
-        act.Should().NotThrow();
-        transfer.IsDeleted.Should().BeTrue();
-        source.DeletedAt.Should().Be(transfer.DeletedAt);
-        target.DeletedAt.Should().Be(transfer.DeletedAt);
+        act.Should().Throw<TransferNotEditableException>();
+    }
+
+    [Fact]
+    public void UpdateRegular_Transfer_ThrowsTransferNotEditable()
+    {
+        var transfer = Create(Money(10m), Money(10m));
+
+        var act = () => transfer.UpdateRegular(
+            OperationKind.Income, transfer.WalletId, transfer.AccountId, OperationTypeId.New(), Money(5m), Today, null);
+
+        act.Should().Throw<TransferNotEditableException>();
     }
 }

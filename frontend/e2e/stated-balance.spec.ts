@@ -26,7 +26,7 @@ interface OperationDto {
   walletId: string;
   operationDate: string;
   amount: { amount: string };
-  isCorrection: boolean;
+  kind: string;
 }
 
 interface BalanceDto {
@@ -40,8 +40,12 @@ async function balanceOn(page: Page, walletId: string, date: string): Promise<nu
 }
 
 async function correctionsOf(page: Page, walletId: string): Promise<OperationDto[]> {
-  const { body } = await apiRequest<{ data: OperationDto[] }>(page, 'GET', `/operations?walletId=${walletId}&limit=100`);
-  return (body?.data ?? []).filter((operation) => operation.isCorrection);
+  const { body } = await apiRequest<{ data: OperationDto[] }>(
+    page,
+    'GET',
+    `/operations?walletId=${walletId}&kind=StatedBalanceCorrection&limit=100`,
+  );
+  return (body?.data ?? []).filter((operation) => operation.kind === 'StatedBalanceCorrection');
 }
 
 /**

@@ -6,12 +6,12 @@ using MediatR;
 namespace LupexWallet.Operations.Application;
 
 /// <summary>
-/// UC-24 (docs/api/openapi.yaml: PUT /wallets/{walletId}/accounts/{accountId}/stated-balances/{date} and the
-/// compatibility path PUT /wallets/{walletId}/stated-balances/{date}) — the user states the balance of an account at
-/// the end of a day; the discrepancy with the operations is recorded as a balance correction on that account
-/// (ADR-0003, §6; ADR-0012 §1). Without <see cref="AccountId"/> the wallet must have exactly one account.
+/// UC-24 (docs/api/openapi.yaml: PUT /wallets/{walletId}/accounts/{accountId}/stated-balances/{date}) — the user
+/// states the balance of an account at the end of a day; the discrepancy with the postings is recorded as a transaction
+/// of kind StatedBalanceCorrection on that account (ADR-0003, §6; ADR-0012 §1; ADR-0014 §1). The path without an
+/// account is removed (ADR-0014 §7).
 /// </summary>
-public sealed record SetStatedBalanceCommand(Guid WalletId, DateOnly Date, decimal Amount, Guid? AccountId = null)
+public sealed record SetStatedBalanceCommand(Guid WalletId, Guid AccountId, DateOnly Date, decimal Amount)
     : IRequest<SetStatedBalanceResult>, ICommand<SetStatedBalanceResult>;
 
 /// <summary>The correction row of the date; <see cref="Created"/> is false when an earlier statement was replaced.</summary>
@@ -38,7 +38,7 @@ public sealed class SetStatedBalanceCommandHandler(
 
         if (correction is null)
         {
-            correction = Operation.CreateCorrection(
+            correction = Operation.CreateStatedBalanceCorrection(
                 OperationId.New(), walletId, account.Id, account.CurrencyId, request.Date, statedBalance.Amount);
             repository.Add(correction);
         }
@@ -60,23 +60,11 @@ public sealed class SetStatedBalanceCommandHandler(
         return new SetStatedBalanceResult(OperationDto.FromDomain(correction), created);
     }
 
-    private async Task<AccountBalanceInfo> ResolveAccountAsync(WalletId walletId, Guid? accountId, CancellationToken cancellationToken)
+    private async Task<AccountBalanceInfo> ResolveAccountAsync(WalletId walletId, Guid accountId, CancellationToken cancellationToken)
     {
-        if (accountId is { } id)
-        {
-            var account = await walletBalanceGateway.GetAccountAsync(new AccountId(id), cancellationToken);
-            return account is not null && account.WalletId == walletId
-                ? account
-                : throw new AccountReferenceNotFoundException(id);
-        }
-
-        var accounts = await walletBalanceGateway.GetAccountsAsync(walletId, cancellationToken);
-        return accounts.Count switch
-        {
-            0 => throw new WalletReferenceNotFoundException(walletId.Value),
-            1 => accounts[0],
-            _ => throw new AccountRequiredException(
-                "В кошельке несколько счетов — укажите баланс счёта: PUT /wallets/{walletId}/accounts/{accountId}/stated-balances/{date}."),
-        };
+        var account = await walletBalanceGateway.GetAccountAsync(new AccountId(accountId), cancellationToken);
+        return account is not null && account.WalletId == walletId
+            ? account
+            : throw new AccountReferenceNotFoundException(accountId);
     }
 }

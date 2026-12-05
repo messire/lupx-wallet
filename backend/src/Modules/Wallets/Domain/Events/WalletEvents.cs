@@ -13,8 +13,6 @@ public sealed record WalletDeleted(WalletId WalletId) : DomainEvent;
 
 public sealed record PrimaryWalletChanged(WalletId NewPrimaryWalletId, WalletId? PreviousPrimaryWalletId) : DomainEvent;
 
-public sealed record WalletCurrencyChanged(WalletId WalletId, CurrencyId OldCurrencyId, CurrencyId NewCurrencyId) : DomainEvent;
-
 /// <summary>Balance changed by applying a delta (ADR-0001); the source operation is not
 /// included — BalanceHistory recalculates from Operation records, not from this event.
 /// Stage 2 (ADR-0013 §1): AccountId — the account whose balance changed; always filled by the Wallet aggregate

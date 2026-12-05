@@ -12,8 +12,9 @@ public sealed record CreditorCreateRequest(string Name);
 public sealed record CreditorUpdateRequest(string Name);
 public sealed record CreditorPageResponse(IReadOnlyList<CreditorResponse> Data, CursorPageMeta Pagination);
 
+/// <summary>Payment of openapi.yaml: keyed by operationId (issue #46 — no id of its own).</summary>
 public sealed record PaymentResponse(
-    Guid Id, Guid OperationId, Guid WalletId, MoneyResponse Amount, DateOnly PaymentDate,
+    Guid OperationId, Guid WalletId, MoneyResponse Amount, DateOnly PaymentDate,
     bool IsCounted, bool IsOperationDeleted, DateTimeOffset CreatedAt);
 
 /// <summary>

@@ -98,7 +98,6 @@ public sealed class ArchivedAccountApiTests(ApiTestFixture fixture) : Integratio
         await AuthenticateAsync();
         var target = await Client.CreateWalletAsync(initialBalanceAmount: 100m, accountingStartDate: Today.AddDays(-10), name: "Получатель");
         var incomeTypeId = await Client.CreateOperationTypeIdAsync("Income", "Доход К10");
-        await Client.CreateOperationTypeIdAsync("Transfer");
         var (archivedId, currencyId) = await AddAccountAsync(target.Id);
         await CreateOperationAsync(target.Id, incomeTypeId, 5m, currencyId);
         await ArchiveAsync(target.Id, archivedId);

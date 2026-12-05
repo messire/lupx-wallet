@@ -291,7 +291,7 @@ export class PlanningComponent implements OnInit {
       .map((wallet) => ({
         id: wallet.id,
         name: wallet.name,
-        currencyId: wallet.currencyId,
+        currencyId: wallet.displayCurrencyId,
         accountingStartDate: wallet.accountingStartDate,
         accounts: wallet.accounts.map((account) => ({
           id: account.id,
@@ -406,19 +406,14 @@ export class PlanningComponent implements OnInit {
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
       types: this.referenceDataService.listOperationTypes({ includeInactive: true, limit: 100 }),
-      kinds: this.referenceDataService.listOperationBehaviorKinds(),
       plans: this.planningService.list({ limit: 100 }),
     }).subscribe({
-      next: ({ currencies, wallets, types, kinds, plans }) => {
-        const directionByKind = new Map(
-          kinds.filter((kind) => kind.code === 'Income' || kind.code === 'Expense').map((kind) => [kind.id, kind.code as 'Income' | 'Expense']),
-        );
+      next: ({ currencies, wallets, types, plans }) => {
         this.currencies.set(currencies.data);
         this.wallets.set(wallets.data);
         this.typeOptions.set(
           types.data
-            .filter((type) => directionByKind.has(type.behaviorKindId))
-            .map((type) => ({ type, direction: directionByKind.get(type.behaviorKindId)! })),
+            .flatMap((type) => (type.behaviorKind === 'Income' || type.behaviorKind === 'Expense' ? [{ type, direction: type.behaviorKind }] : [])),
         );
         this.allPlans.set(plans.data);
       },

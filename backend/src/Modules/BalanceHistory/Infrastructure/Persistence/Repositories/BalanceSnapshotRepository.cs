@@ -31,12 +31,6 @@ public sealed class BalanceSnapshotRepository(BalanceHistoryDbContext dbContext)
 
     public void Remove(BalanceSnapshot snapshot) => dbContext.BalanceSnapshots.Remove(snapshot);
 
-    public async Task<DateOnly?> GetLatestSnapshotDateAsync(AccountId accountId, CancellationToken cancellationToken) =>
-        await dbContext.BalanceSnapshots
-            .Where(x => x.AccountId == accountId)
-            .OrderByDescending(x => x.SnapshotDate)
-            .Select(x => (DateOnly?)x.SnapshotDate)
-            .FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>
     /// Order (snapshot_date, account_id). The tail of the cursor date is read separately and filtered in memory:

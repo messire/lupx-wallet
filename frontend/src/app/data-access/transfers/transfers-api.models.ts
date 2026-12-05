@@ -6,7 +6,8 @@ import { Money } from '../../shared/money/money';
 /**
  * A transfer between two different accounts (ADR-0012 §3), of one wallet or of two: `amount` is taken from the source
  * account in its currency, `targetAmount` is put on the target account in its currency, `rate` = targetAmount / amount
- * (1 for one currency). The wallet ids stay for filters and links.
+ * (1 for one currency). The wallet ids stay for filters and links. It is the same transaction of kind Transfer as in
+ * /operations (the id matches, ADR-0014 §3), without separate operation legs.
  */
 export interface Transfer {
   id: string;
@@ -14,14 +15,14 @@ export interface Transfer {
   targetWalletId: string;
   sourceAccountId: string;
   targetAccountId: string;
-  sourceOperationId: string;
-  targetOperationId: string;
   /** Taken from the source account, in its currency. */
   amount: Money;
   /** Put on the target account, in its currency; equals `amount` for one currency. */
   targetAmount: Money;
   /** targetAmount / amount, decimal string (ADR-0005). */
   rate: string;
+  /** The target amount was set by the user (М2); false for transfers created before issue #46. */
+  isManualRate: boolean;
   transferDate: string;
   createdAt: string;
   /** Soft-delete flag (ADR-0002): a deleted transfer stays in the list and can be restored. */
@@ -36,13 +37,11 @@ export type TransferPage = CursorPage<Transfer>;
  * TransferCreateRequest (openapi.yaml). The source is `sourceAccountId`. The target is `targetAccountId`, or
  * `targetWalletId` + `targetCurrencyId` — an account of that currency is created in the target wallet when it has none
  * (К7). `targetAmount` — the amount put on the target account (М2): `null`/absent means the current rate; for one
- * currency it must equal `amount`. `sourceWalletId` without accounts is the deprecated single-account form.
+ * currency it must equal `amount`.
  */
 export interface CreateTransferRequest {
-  sourceAccountId?: string | null;
+  sourceAccountId: string;
   targetAccountId?: string | null;
-  /** @deprecated Only for a wallet with one account; use `sourceAccountId`. */
-  sourceWalletId?: string | null;
   targetWalletId?: string | null;
   targetCurrencyId?: string | null;
   /** Taken from the source, in its currency, > 0. */

@@ -20,7 +20,6 @@ export function freeFundsFixture(overrides: Partial<FreeFunds> = {}): FreeFunds 
     wallets: [
       {
         walletId: 'w-1',
-        currencyId: 'c-usd',
         displayCurrencyId: 'c-usd',
         includeInTotal: true,
         isPrimary: true,
@@ -112,15 +111,17 @@ export function operationFixture(id: string, overrides: Partial<Operation> = {})
   return {
     id,
     walletId: 'w-1',
+    kind: 'Expense',
     accountId: 'w-1',
-    parts: [],
+    postings: [
+      { role: 'Main', walletId: 'w-1', accountId: 'w-1', amount: usd('-45.00'), coveredAmount: null, rate: null, isManualRate: false },
+    ],
     operationTypeId: 'ot-food',
     amount: usd('45.00'),
     operationDate: '2026-11-29',
     adjustmentMode: null,
-    isCorrection: false,
     statedBalance: null,
-    transferId: null,
+    transfer: null,
     isDeleted: false,
     deletedAt: null,
     createdAt: '2026-11-29T10:00:00Z',

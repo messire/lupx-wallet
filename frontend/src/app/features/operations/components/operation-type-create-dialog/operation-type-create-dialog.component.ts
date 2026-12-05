@@ -2,7 +2,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   untracked,
-  computed,
   effect,
   inject,
   input,
@@ -15,6 +14,7 @@ import { extractErrorMessage } from '../../../../core/http/problem-details';
 import {
   OperationBehaviorKind,
   OperationType,
+  OperationTypeBehavior,
 } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { fieldError } from '@shared/forms/field-error';
@@ -28,13 +28,13 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
 /** A created operation type together with the code of its behavior kind (the form needs it to detect an adjustment). */
 export interface CreatedOperationType {
   operationType: OperationType;
-  behaviorKindCode: string;
+  behaviorKindCode: OperationType['behaviorKind'];
 }
 
 /**
  * "+ добавить новый" for the operation-type dropdown (ADR-0009 §7): the required fields of an operation type — name
- * and behavior kind (POST /operation-types). Transfer is not offered: transfer operations are created by the
- * system (the same rule as the reference-data screen). On success emits the created type, which the caller adds
+ * and behavior kind (POST /operation-types). The list of behaviors is Income, Expense and DeltaAdjustment only
+ * (ADR-0014 §2): a transfer has no operation type. On success emits the created type, which the caller adds
  * to its list and selects.
  */
 @Component({
@@ -65,20 +65,16 @@ export class OperationTypeCreateDialogComponent {
   readonly isSubmitting = signal(false);
   readonly error = signal<string | null>(null);
 
-  readonly creatableBehaviorKinds = computed(() =>
-    this.behaviorKinds().filter((kind) => kind.code !== 'Transfer'),
-  );
-
   readonly form = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.pattern(/\S/)]],
-    behaviorKindId: ['', Validators.required],
+    behaviorKind: ['' as OperationTypeBehavior | '', Validators.required],
   });
 
   constructor() {
     effect(() => {
       if (this.open()) {
         untracked(() => {
-          this.form.reset({ name: '', behaviorKindId: '' });
+          this.form.reset({ name: '', behaviorKind: '' });
           this.error.set(null);
           if (this.behaviorKinds().length === 0) {
             this.loadBehaviorKinds();
@@ -104,7 +100,7 @@ export class OperationTypeCreateDialogComponent {
   behaviorKindError(): string | null {
     return (
       this.kindsLoadError() ??
-      fieldError(this.form.controls.behaviorKindId, 'Выберите вид поведения')
+      fieldError(this.form.controls.behaviorKind, 'Выберите вид поведения')
     );
   }
 
@@ -116,20 +112,18 @@ export class OperationTypeCreateDialogComponent {
       this.form.markAllAsTouched();
       return;
     }
-    const { name, behaviorKindId } = this.form.getRawValue();
+    const { name, behaviorKind } = this.form.getRawValue();
+    if (!behaviorKind) {
+      return;
+    }
     this.isSubmitting.set(true);
     this.error.set(null);
     this.referenceDataService
-      .createOperationType(name.trim(), behaviorKindId)
+      .createOperationType(name.trim(), behaviorKind)
       .pipe(finalize(() => this.isSubmitting.set(false)))
       .subscribe({
         next: (operationType) =>
-          this.created.emit({
-            operationType,
-            behaviorKindCode:
-              this.behaviorKinds().find((kind) => kind.id === operationType.behaviorKindId)?.code ??
-              '',
-          }),
+          this.created.emit({ operationType, behaviorKindCode: operationType.behaviorKind }),
         error: (error: unknown) =>
           this.error.set(extractErrorMessage(error, 'Не удалось добавить тип операции.')),
       });

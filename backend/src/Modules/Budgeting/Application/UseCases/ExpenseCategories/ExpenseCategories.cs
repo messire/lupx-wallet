@@ -19,9 +19,6 @@ public sealed record ExpenseCategoryPageDto(IReadOnlyList<ExpenseCategoryDto> Da
 /// </summary>
 public sealed class ExpenseCategoryMembershipPolicy(IOperationTypeLookup operationTypeLookup, IExpenseCategoryRepository repository)
 {
-    /// <summary>Behavior code from the stable system dictionary (requirements §3).</summary>
-    public const string ExpenseBehaviorCode = "Expense";
-
     public async Task<IReadOnlyList<OperationTypeId>> ValidateAsync(
         ExpenseCategory? category, IReadOnlyCollection<Guid> operationTypeIds, CancellationToken cancellationToken)
     {
@@ -36,7 +33,7 @@ public sealed class ExpenseCategoryMembershipPolicy(IOperationTypeLookup operati
             var type = await operationTypeLookup.GetAsync(id, cancellationToken)
                 ?? throw new OperationTypeNotFoundForCategoryException(id.Value);
 
-            if (type.BehaviorKindCode != ExpenseBehaviorCode)
+            if (type.Behavior != OperationKind.Expense)
             {
                 throw new OperationTypeNotExpenseException(type.Name);
             }
@@ -46,7 +43,7 @@ public sealed class ExpenseCategoryMembershipPolicy(IOperationTypeLookup operati
                 throw new OperationTypeInactiveForCategoryException(type.Name);
             }
 
-            var owner = others.FirstOrDefault(c => c.OperationTypeIds.Contains(id));
+            var owner = others.FirstOrDefault(c => c.Contains(id));
             if (owner is not null)
             {
                 throw new OperationTypeAlreadyInCategoryException(type.Name, owner.Name);

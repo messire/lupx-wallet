@@ -9,8 +9,8 @@ namespace LupexWallet.Operations.Application;
 /// recalculates all its corrections. Domain events are published only after SaveChanges, so the
 /// journal cannot be read back after an intermediate save: the unsaved operations are taken from
 /// memory and their persisted rows are excluded from the database read (otherwise an edited
-/// operation would be counted twice). The journal of an account is the AppliedDelta of the operations on it plus the
-/// spill parts taken from it (ADR-0012 §2).
+/// transaction would be counted twice). The journal of an account is the postings on it of every non-correction
+/// transaction (ADR-0014 §1).
 /// </summary>
 public sealed class AccountCorrectionsReconciler(
     IOperationRepository repository,
@@ -59,20 +59,11 @@ public sealed class AccountCorrectionsReconciler(
         return totalChange;
     }
 
-    /// <summary>The effect of the non-deleted regular operations of the command on the account.</summary>
-    internal static IEnumerable<WalletLedgerEntry> LedgerOf(AccountId accountId, IEnumerable<Operation> operations)
-    {
-        foreach (var operation in operations.Where(x => !x.IsCorrection && !x.IsDeleted))
-        {
-            if (operation.AccountId == accountId)
-            {
-                yield return new WalletLedgerEntry(operation.OperationDate, operation.AppliedDelta.Amount);
-            }
-
-            foreach (var part in operation.SpillParts.Where(p => p.AccountId == accountId))
-            {
-                yield return new WalletLedgerEntry(operation.OperationDate, part.Amount);
-            }
-        }
-    }
+    /// <summary>The postings on the account of the non-deleted, non-correction transactions of the command.</summary>
+    internal static IEnumerable<WalletLedgerEntry> LedgerOf(AccountId accountId, IEnumerable<Operation> operations) =>
+        operations
+            .Where(x => !x.IsCorrection && !x.IsDeleted)
+            .SelectMany(x => x.Postings
+                .Where(p => p.AccountId == accountId)
+                .Select(p => new WalletLedgerEntry(x.OperationDate, p.Amount)));
 }

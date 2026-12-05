@@ -26,8 +26,9 @@ public sealed class FundSpendingTests
 
         fund.RecordSpending(operationId, WalletA, new Money(300m, Usd), Today, countedSpent: 0m);
 
+        // Issue #46 (Р5): the link keeps only the operation id (no copies of the operation); without a manual rate — no rate currency.
         fund.Spendings.Should().ContainSingle(s =>
-            s.OperationId == operationId && s.Amount == 300m && s.WalletId == WalletA && s.SpendingDate == Today && s.FundId == fund.Id);
+            s.OperationId == operationId && s.FundId == fund.Id && s.ManualRate == null && s.ManualRateCurrencyId == null);
         fund.HasSpendings.Should().BeTrue();
         fund.DomainEvents.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new FundSpendingRecorded(fund.Id, WalletA, operationId, new Money(300m, Usd)) { SpendingDate = Today, AccountId = WalletA.Account() },
@@ -85,10 +86,11 @@ public sealed class FundSpendingTests
         var spending = fund.RecordSpending(
             OperationId.New(), WalletA, eurAccount, new Money(100m, eur), 2m, convertedAmount: 200m, Today, countedSpent: 800m);
 
-        spending.CurrencyId.Should().Be(eur);
-        spending.Amount.Should().Be(100m);
+        // The manual rate is kept with the currency it is given for (issue #46, Р5); it applies only to that currency.
         spending.ManualRate.Should().Be(2m);
-        spending.AccountId.Should().Be(eurAccount);
+        spending.ManualRateCurrencyId.Should().Be(eur);
+        spending.ManualRateFor(eur).Should().Be(2m);
+        spending.ManualRateFor(Usd).Should().BeNull();
         fund.DomainEvents.OfType<FundSpendingRecorded>().Single().Should()
             .Match<FundSpendingRecorded>(e => e.ManualRate == 2m && e.AccountId == eurAccount && e.Amount == new Money(100m, eur));
     }

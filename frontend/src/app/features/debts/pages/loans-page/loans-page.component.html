@@ -316,7 +316,7 @@
               </tr>
             </thead>
             <tbody>
-              @for (payment of loan.payments; track payment.id) {
+              @for (payment of loan.payments; track payment.operationId) {
                 <tr [class.is-deleted]="payment.isOperationDeleted">
                   <td class="cell-main date-col">{{ formatDate(payment.paymentDate) }}</td>
                   <td data-label="Кошелёк">{{ walletName(payment.walletId) }}</td>

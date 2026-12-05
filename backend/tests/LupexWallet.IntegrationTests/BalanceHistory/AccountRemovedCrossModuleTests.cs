@@ -40,7 +40,7 @@ public sealed class AccountRemovedCrossModuleTests(ApiTestFixture fixture) : Int
         CountAsync("SELECT count(*) FROM balance_history.balance_snapshots WHERE account_id = @a", accountId);
 
     private Task<long> CorrectionsAsync(Guid accountId) =>
-        CountAsync("SELECT count(*) FROM operations.operations WHERE account_id = @a AND is_correction", accountId);
+        CountAsync("SELECT count(*) FROM operations.postings WHERE account_id = @a AND transaction_kind = 'StatedBalanceCorrection'", accountId);
 
     /// <summary>EUR account (kept) and USD account (to remove), both with snapshots from the start date and a stated balance.</summary>
     private async Task<Arranged> ArrangeAsync()

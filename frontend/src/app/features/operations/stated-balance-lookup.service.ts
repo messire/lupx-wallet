@@ -21,7 +21,7 @@ const LOOKUP_PAGE_SIZE = 100;
  * and the balance already stated for that day.
  *
  * `GET /wallets/{id}/balance?date=` already includes the correction amount of that date, so the correction is found
- * in the operation list of the day (`isCorrection`) and subtracted. A zero correction amount is hidden in the list
+ * in the operation list of the day (`kind = StatedBalanceCorrection`) and subtracted. A zero correction amount is hidden in the list
  * (ADR-0003 §6, p.7): it changes nothing in the balance, but its stated balance is not visible either — such a date
  * is treated as "not stated yet" (no prefill).
  */
@@ -46,13 +46,22 @@ export class StatedBalanceLookupService {
   }
 
   /**
-   * The correction amount of the day: it comes last inside its day, so every page of the day is followed. With an
-   * account, only that account's correction counts (the list of an account also has expenses with a part from it).
+   * The correction amount of the day (`kind = StatedBalanceCorrection`); every page of the day is followed. With an
+   * account, only that account's correction counts.
    */
   private findCorrection(walletId: string, date: string, accountId: string | null): Observable<Operation | null> {
     const page = (cursor?: string) =>
-      this.operations.list({ walletId, accountId: accountId ?? undefined, dateFrom: date, dateTo: date, limit: LOOKUP_PAGE_SIZE, cursor });
-    const isCorrection = (operation: Operation) => operation.isCorrection && (!accountId || !operation.accountId || operation.accountId === accountId);
+      this.operations.list({
+        walletId,
+        accountId: accountId ?? undefined,
+        kind: 'StatedBalanceCorrection',
+        dateFrom: date,
+        dateTo: date,
+        limit: LOOKUP_PAGE_SIZE,
+        cursor,
+      });
+    const isCorrection = (operation: Operation) =>
+      operation.kind === 'StatedBalanceCorrection' && (!accountId || operation.accountId === accountId);
 
     return page().pipe(
       expand((result) => (result.pagination.hasMore && result.pagination.nextCursor ? page(result.pagination.nextCursor) : EMPTY)),

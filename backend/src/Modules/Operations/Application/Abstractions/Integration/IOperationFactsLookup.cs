@@ -3,51 +3,102 @@ using LupexWallet.SharedKernel;
 namespace LupexWallet.Operations.Application;
 
 /// <summary>
-/// Read-only port published by Operations (ADR-0010): facts about real operations that other
-/// modules link to (repayments, plan executions) or aggregate (budget execution).
+/// Read-only port published by Operations (ADR-0010, ADR-0014 §4): facts about financial transactions that other
+/// modules link to (fund spendings, loan payments, plan executions) or aggregate (budget execution).
+/// Consumers decide the meaning of a fact by <see cref="OperationFact.Kind"/> only — an expense is
+/// <c>Kind == Expense</c>, never "a negative delta"; transfers and corrections are not expenses (issue #46, §1).
 /// </summary>
 public interface IOperationFactsLookup
 {
-    /// <summary>Operations by id, including soft-deleted ones; unknown ids are omitted.</summary>
+    /// <summary>
+    /// Transactions by id, including soft-deleted ones; unknown ids are omitted. An id of a former transfer leg
+    /// (a posting id, ADR-0014 §5) is not resolved here — links of other modules point only to incomes and expenses.
+    /// </summary>
     Task<IReadOnlyList<OperationFact>> GetByIdsAsync(
         IReadOnlyCollection<OperationId> operationIds, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Non-deleted user operations (no balance corrections, no transfer legs) with
-    /// <paramref name="from"/> ≤ OperationDate ≤ <paramref name="to"/>.
+    /// Non-deleted transactions of kind Income, Expense or DeltaAdjustment (no transfers, no stated-balance
+    /// corrections) with <paramref name="from"/> ≤ OperationDate ≤ <paramref name="to"/>.
     /// </summary>
     Task<IReadOnlyList<OperationFact>> ListInRangeAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken);
 }
 
-/// <param name="Amount">Unsigned amount as entered, in the operation currency.</param>
-/// <param name="AppliedDelta">
-/// Signed effect on the operation's own account (account C, negative for an expense). With spill parts
-/// (ADR-0012 §2) it is only the share of account C: −AppliedDelta + Σ CoveredAmount = Amount.
-/// </param>
-/// <param name="AccountId">Account C of the operation (ADR-0013 §3). Null only until W1 fills it.</param>
-/// <param name="Parts">Spill parts taken from other accounts; empty or null when there are none.</param>
-public sealed record OperationFact(
-    OperationId OperationId,
-    WalletId WalletId,
-    OperationTypeId? OperationTypeId,
-    CurrencyId CurrencyId,
-    decimal Amount,
-    decimal AppliedDelta,
-    DateOnly OperationDate,
-    bool IsTransferLeg,
-    bool IsCorrection,
-    bool IsDeleted,
-    AccountId AccountId,
-    IReadOnlyList<OperationPartFact>? Parts = null);
+/// <summary>
+/// A financial transaction as seen by other modules (ADR-0014 §4).
+/// <para>
+/// Target shape (issue #46): <see cref="OperationId"/>, <see cref="Kind"/>, <see cref="OperationTypeId"/>,
+/// <see cref="Amount"/>, <see cref="CurrencyId"/>, <see cref="OperationDate"/>, <see cref="IsDeleted"/>,
+/// <see cref="Postings"/>.
+/// </para>
+/// </summary>
+public sealed record OperationFact
+{
+    /// <param name="amount">
+    /// Amount of the user action in <paramref name="currencyId"/>, unsigned for Income/Expense/Transfer (for a transfer —
+    /// the debited amount in the source currency), signed for DeltaAdjustment and StatedBalanceCorrection.
+    /// </param>
+    /// <param name="postings">All postings in their order: the primary one (Main / TransferSource) first.</param>
+    public OperationFact(
+        OperationId operationId,
+        OperationKind kind,
+        OperationTypeId? operationTypeId,
+        decimal amount,
+        CurrencyId currencyId,
+        DateOnly operationDate,
+        bool isDeleted,
+        IReadOnlyList<PostingFact> postings)
+    {
+        OperationId = operationId;
+        Kind = kind;
+        OperationTypeId = operationTypeId;
+        Amount = amount;
+        CurrencyId = currencyId;
+        OperationDate = operationDate;
+        IsDeleted = isDeleted;
+        Postings = postings;
+    }
 
-/// <summary>A spill part of an expense taken from another account (ADR-0012 §2, ADR-0013 §5).</summary>
-/// <param name="Amount">Signed amount taken from the account, in the account currency (negative for an expense).</param>
-/// <param name="CoveredAmount">Unsigned amount covered, in the operation currency.</param>
-/// <param name="Rate">|Amount| / CoveredAmount — account-currency units per one operation-currency unit.</param>
-public sealed record OperationPartFact(
+    public OperationId OperationId { get; init; }
+    public OperationKind Kind { get; init; }
+
+    /// <summary>Null for Transfer and StatedBalanceCorrection.</summary>
+    public OperationTypeId? OperationTypeId { get; init; }
+
+    public decimal Amount { get; init; }
+    public CurrencyId CurrencyId { get; init; }
+    public DateOnly OperationDate { get; init; }
+    public bool IsDeleted { get; init; }
+    public IReadOnlyList<PostingFact> Postings { get; init; }
+
+    /// <summary>The Main posting, or TransferSource for a transfer (the transaction's own account and wallet).</summary>
+    public PostingFact PrimaryPosting => PostingFacts.Primary(Postings);
+}
+
+/// <summary>
+/// A posting of a transaction (ADR-0014 §1): a signed amount on one account in that account's currency.
+/// </summary>
+/// <param name="Amount">Signed, in <paramref name="CurrencyId"/> (the account currency); negative for an expense or a transfer debit.</param>
+/// <param name="CoveredAmount">Spill only: unsigned amount covered, in the transaction currency.</param>
+/// <param name="Rate">
+/// Spill: |Amount| / CoveredAmount (account-currency units per one transaction-currency unit);
+/// TransferTarget: target / source amount. Null for Main and TransferSource.
+/// </param>
+/// <param name="IsManualRate">The rate was entered by the user (ADR-0012 М2, М7) — Spill and TransferTarget only.</param>
+public sealed record PostingFact(
     AccountId AccountId,
+    WalletId WalletId,
     CurrencyId CurrencyId,
     decimal Amount,
-    decimal CoveredAmount,
-    decimal Rate,
-    bool IsManualRate);
+    PostingRole Role,
+    decimal? CoveredAmount = null,
+    decimal? Rate = null,
+    bool IsManualRate = false);
+
+/// <summary>Helpers over a list of <see cref="PostingFact"/>.</summary>
+internal static class PostingFacts
+{
+    /// <summary>The Main posting, or TransferSource for a transfer (ADR-0014 §1).</summary>
+    public static PostingFact Primary(IReadOnlyList<PostingFact> postings) =>
+        postings.FirstOrDefault(p => p.Role.IsPrimary()) ?? postings[0];
+}

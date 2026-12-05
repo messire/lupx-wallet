@@ -27,7 +27,7 @@ export interface ApiResult<T = unknown> {
 
 /**
  * Calls the real API from inside the page with the logged-in user's token — the same way the
- * teardown and `ensureTransferOperationType` do. Requires a logged-in page (token in localStorage).
+ * teardown does. Requires a logged-in page (token in localStorage).
  */
 export async function apiRequest<T = unknown>(
   page: Page,
@@ -397,50 +397,9 @@ export async function ensureOperationType(
   }
 
   await panel.locator('input[formcontrolname="name"]').fill(name);
-  await chooseOption(panel, 'behaviorKindId', behaviorKindLabel);
+  await chooseOption(panel, 'behaviorKind', behaviorKindLabel);
   await panel.getByRole('button', { name: 'Добавить', exact: true }).click();
   await expect(existingRow).toBeVisible();
-}
-
-/**
- * Makes sure an active operation type with behavior "Transfer" exists — creating a transfer
- * is impossible without one, and a fresh database has none (the Reference Data screen
- * deliberately cannot create it: Transfer is a system-only behavior kind). Created through
- * the API instead, like `cleanupCreatedWallets` does for teardown; idempotent, not torn down.
- * Requires a logged-in page (reads the auth token from localStorage).
- */
-export async function ensureTransferOperationType(page: Page): Promise<void> {
-  const token = await page.evaluate(() => localStorage.getItem('lupexwallet.auth.token'));
-  expect(token, 'ensureTransferOperationType needs a logged-in page').toBeTruthy();
-
-  const result = await page.evaluate(
-    async ({ apiBaseUrl, token }) => {
-      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-      const kinds = (await (await fetch(`${apiBaseUrl}/operation-behavior-kinds`, { headers })).json()) as Array<{
-        id: string;
-        code: string;
-      }>;
-      const transferKind = kinds.find((kind) => kind.code === 'Transfer');
-      if (!transferKind) {
-        return 'no-transfer-behavior-kind';
-      }
-      const types = (await (await fetch(`${apiBaseUrl}/operation-types?limit=100`, { headers })).json()) as {
-        data: Array<{ behaviorKindId: string; isActive: boolean }>;
-      };
-      if (types.data.some((type) => type.behaviorKindId === transferKind.id && type.isActive)) {
-        return 'exists';
-      }
-      const created = await fetch(`${apiBaseUrl}/operation-types`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ name: 'E2E перевод', behaviorKindId: transferKind.id }),
-      });
-      return created.ok ? 'created' : `create-failed-${created.status}`;
-    },
-    { apiBaseUrl: API_BASE_URL, token },
-  );
-
-  expect(['exists', 'created']).toContain(result);
 }
 
 /** Opens the Operations screen unless it is already open (a repeated `goto` would drop the list filter). */
@@ -499,7 +458,8 @@ export async function createOperation(
 
 /**
  * States the wallet balance at the end of `date` through the "Указать баланс" dialog (ADR-0003 §6) and waits
- * for the `PUT /wallets/{id}/stated-balances/{date}` response. Returns its status: 201 when the balance was
+ * for the `PUT /wallets/{id}/accounts/{accountId}/stated-balances/{date}` response (the account of a one-account
+ * wallet is selected by the form). Returns its status: 201 when the balance was
  * stated for the first time, 200 when a previous value was replaced. Stays on the Operations screen with the
  * dialog closed.
  */

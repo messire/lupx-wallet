@@ -11,8 +11,8 @@ namespace LupexWallet.IntegrationTests.Operations;
 
 /// <summary>
 /// IOperationRepository account journal against the real database (ADR-0003 §6, ADR-0013 §5): the date bound,
-/// soft-deleted rows, corrections and the excluded ids are all applied in SQL; the spill parts taken from the account
-/// by other operations are part of its journal (ADR-0012 §2), the operation's own delta stays on its account.
+/// soft-deleted rows, corrections and the excluded ids are all applied in SQL; the journal of an account is the postings
+/// on it (ADR-0014 §1): the spill postings other expenses took from it (ADR-0012 §2) and both postings of a transfer.
 /// </summary>
 public sealed class OperationRepositoryLedgerTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
@@ -25,9 +25,8 @@ public sealed class OperationRepositoryLedgerTests(ApiTestFixture fixture) : Int
 
     private static AccountId AccountOf(WalletId walletId) => new(walletId.Value);
 
-    private static Operation Income(WalletId walletId, decimal amount, DateOnly date) => Operation.Create(
-        OperationId.New(), walletId, AccountOf(walletId), OperationTypeId.New(), OperationEffectKind.Income,
-        new Money(amount, Currency), date, adjustmentMode: null, appliedDelta: new Money(amount, Currency));
+    private static Operation Income(WalletId walletId, decimal amount, DateOnly date) => Operation.CreateIncome(
+        OperationId.New(), walletId, AccountOf(walletId), OperationTypeId.New(), new Money(amount, Currency), date);
 
     private OperationsDbContext CreateContext() =>
         new(new DbContextOptionsBuilder<OperationsDbContext>().UseNpgsql(Fixture.ConnectionString).Options);
@@ -40,7 +39,7 @@ public sealed class OperationRepositoryLedgerTests(ApiTestFixture fixture) : Int
         var third = Income(walletId, 400m, Sep20);
         var deleted = Income(walletId, 1_000m, Sep1);
         deleted.SoftDelete();
-        var correction = Operation.CreateCorrection(OperationId.New(), walletId, AccountOf(walletId), Currency, Sep10, 800m);
+        var correction = Operation.CreateStatedBalanceCorrection(OperationId.New(), walletId, AccountOf(walletId), Currency, Sep10, 800m);
         var foreign = Income(WalletId.New(), 7_000m, Sep1);
 
         await using var context = CreateContext();
@@ -57,7 +56,7 @@ public sealed class OperationRepositoryLedgerTests(ApiTestFixture fixture) : Int
 
         var ledger = await new OperationRepository(context).GetAccountLedgerAsync(AccountOf(walletId), [], null, CancellationToken.None);
 
-        ledger.Select(x => x.AppliedDelta).Should().BeEquivalentTo(new[] { 500m, 200m, 400m }, "no deleted, correction or foreign rows");
+        ledger.Select(x => x.Amount).Should().BeEquivalentTo(new[] { 500m, 200m, 400m }, "no deleted, correction or foreign rows");
     }
 
     [Fact]
@@ -69,7 +68,7 @@ public sealed class OperationRepositoryLedgerTests(ApiTestFixture fixture) : Int
         var ledger = await new OperationRepository(context).GetAccountLedgerAsync(AccountOf(walletId), [], Sep10, CancellationToken.None);
 
         ledger.Select(x => x.OperationDate).Should().BeEquivalentTo(new[] { Sep1, Sep10 });
-        ledger.Sum(x => x.AppliedDelta).Should().Be(700m);
+        ledger.Sum(x => x.Amount).Should().Be(700m);
     }
 
     [Fact]
@@ -81,7 +80,7 @@ public sealed class OperationRepositoryLedgerTests(ApiTestFixture fixture) : Int
         var ledger = await new OperationRepository(context).GetAccountLedgerAsync(
             AccountOf(walletId), [first.Id, third.Id], Sep10, CancellationToken.None);
 
-        ledger.Should().ContainSingle().Which.AppliedDelta.Should().Be(200m);
+        ledger.Should().ContainSingle().Which.Amount.Should().Be(200m);
     }
 
     [Fact]
@@ -90,9 +89,9 @@ public sealed class OperationRepositoryLedgerTests(ApiTestFixture fixture) : Int
         var walletId = WalletId.New();
         var accountC = AccountOf(walletId);
         var donor = AccountId.New();
-        Operation Expense(decimal taken, DateOnly date) => Operation.Create(
-            OperationId.New(), walletId, accountC, OperationTypeId.New(), OperationEffectKind.Expense, new Money(100m, Currency), date,
-            null, new Money(-60m, Currency), [new SpillPartSpec(donor, Other, taken, 40m, taken / 40m, false)]);
+        Operation Expense(decimal taken, DateOnly date) => Operation.CreateExpense(
+            OperationId.New(), walletId, accountC, OperationTypeId.New(), new Money(100m, Currency), date,
+            [new SpillPartSpec(donor, Other, taken, 40m, taken / 40m, false)]);
         var active = Expense(44m, Sep1);
         var deleted = Expense(50m, Sep1);
         deleted.SoftDelete();
@@ -110,7 +109,7 @@ public sealed class OperationRepositoryLedgerTests(ApiTestFixture fixture) : Int
         var ownLedger = await repository.GetAccountLedgerAsync(accountC, [], null, CancellationToken.None);
 
         donorLedger.Should().ContainSingle().Which.Should().Be(new WalletLedgerEntry(Sep1, -44m));
-        ownLedger.Select(x => x.AppliedDelta).Should().BeEquivalentTo(new[] { -60m, -60m, -60m }, "the own delta of each non-deleted expense");
+        ownLedger.Select(x => x.Amount).Should().BeEquivalentTo(new[] { -60m, -60m, -60m }, "the own delta of each non-deleted expense");
     }
 
     [Fact]
@@ -119,9 +118,8 @@ public sealed class OperationRepositoryLedgerTests(ApiTestFixture fixture) : Int
         var walletId = WalletId.New();
         var first = AccountId.New();
         var second = AccountId.New();
-        var expense = Operation.Create(
-            OperationId.New(), walletId, AccountOf(walletId), OperationTypeId.New(), OperationEffectKind.Expense, new Money(100m, Currency), Sep1,
-            null, new Money(-10m, Currency),
+        var expense = Operation.CreateExpense(
+            OperationId.New(), walletId, AccountOf(walletId), OperationTypeId.New(), new Money(100m, Currency), Sep1,
             [new SpillPartSpec(first, Other, 80.5m, 70m, 1.15m, false), new SpillPartSpec(second, Other, 40m, 20m, 2m, true)]);
         await using (var arrange = CreateContext())
         {
@@ -132,8 +130,38 @@ public sealed class OperationRepositoryLedgerTests(ApiTestFixture fixture) : Int
         await using var context = CreateContext();
         var loaded = await new OperationRepository(context).GetByIdAsync(expense.Id, CancellationToken.None);
 
-        loaded!.SpillParts.Select(p => (p.AccountId, p.Amount, p.CoveredAmount, p.Rate, p.IsManualRate)).Should().Equal(
+        loaded!.SpillPostings.Select(p => (p.AccountId, p.Amount, p.CoveredAmount, p.Rate, p.IsManualRate)).Should().Equal(
             (first, -80.5m, 70m, 1.15m, false), (second, -40m, 20m, 2m, true));
         loaded.AccountId.Should().Be(AccountOf(walletId));
+        loaded.PrimaryPosting.Amount.Should().Be(-10m);
+        loaded.PrimaryPosting.Id.Should().Be(expense.Id.Value);
+    }
+
+    [Fact]
+    public async Task Transfer_IsSavedAsOneTransaction_AndEachPostingIsInTheJournalOfItsAccount()
+    {
+        var source = WalletId.New();
+        var target = WalletId.New();
+        var transfer = Operation.CreateTransfer(
+            OperationId.New(), source, AccountOf(source), target, AccountOf(target), new Money(100m, Currency), new Money(108m, Other),
+            Sep10, isManualRate: true);
+        await using (var arrange = CreateContext())
+        {
+            arrange.Operations.Add(transfer);
+            await arrange.SaveChangesAsync();
+        }
+
+        await using var context = CreateContext();
+        var repository = new OperationRepository(context);
+        var loaded = await repository.GetByIdAsync(transfer.Id, CancellationToken.None);
+
+        loaded!.Kind.Should().Be(OperationKind.Transfer);
+        loaded.TransferTarget!.Rate.Should().Be(1.08m);
+        loaded.TransferTarget.IsManualRate.Should().BeTrue();
+        (await repository.FindWalletIdsAsync(transfer.Id, CancellationToken.None)).Should().BeEquivalentTo(new[] { source, target });
+        (await repository.GetAccountLedgerAsync(AccountOf(source), [], null, CancellationToken.None))
+            .Should().Equal(new WalletLedgerEntry(Sep10, -100m));
+        (await repository.GetAccountLedgerAsync(AccountOf(target), [], null, CancellationToken.None))
+            .Should().Equal(new WalletLedgerEntry(Sep10, 108m));
     }
 }

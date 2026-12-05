@@ -28,7 +28,7 @@ public sealed class ExpensePaymentRecorder(
             throw new PaymentOperationTypeInactiveException();
         }
 
-        if (operationType.BehaviorKindCode != "Expense")
+        if (operationType.Behavior != OperationKind.Expense)
         {
             throw new PaymentOperationTypeNotExpenseException();
         }

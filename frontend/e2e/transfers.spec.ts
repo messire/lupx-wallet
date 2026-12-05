@@ -1,5 +1,5 @@
 import { Page } from '@playwright/test';
-import { test, expect, login, createWallet, ensureTransferOperationType, isoDateDaysAgo, chooseOption, dateField } from './fixtures';
+import { test, expect, login, createWallet, isoDateDaysAgo, chooseOption, dateField } from './fixtures';
 
 /**
  * Creates two wallets that end up sharing the same currency — `createWallet`
@@ -16,8 +16,6 @@ async function createTwoSameCurrencyWallets(
   const target = `${prefix} получатель ${Date.now()}`;
   await createWallet(page, { name: source, initialBalance: '500', accountingStartDate });
   await createWallet(page, { name: target, initialBalance: '0', accountingStartDate });
-  // Creating a transfer needs an active operation type with behavior "Transfer" (absent in a fresh database).
-  await ensureTransferOperationType(page);
   return { source, target };
 }
 
@@ -119,4 +117,25 @@ test('soft-deletes a past-dated transfer: the row stays, struck through with a "
   await expect(row).toHaveCount(1);
   await expect(row).not.toHaveClass(/is-deleted/);
   await expect(row.locator('app-badge', { hasText: 'Удалён' })).toHaveCount(0);
+});
+
+test('shows a transfer in «Операции» as one row «A → B» with the amount (issue #46, ADR-0014 §3)', async ({ page }) => {
+  const { source, target } = await createTwoSameCurrencyWallets(page, 'E2E перевод одной строкой');
+
+  await page.goto('/transfers');
+  await page.locator('.page-heading').getByRole('button', { name: 'Добавить перевод' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Новый перевод' });
+  await chooseOption(dialog, 'sourceWalletId', source);
+  await chooseOption(dialog, 'targetWalletId', target);
+  await dialog.locator('input[formcontrolname="amount"]').fill('25.00');
+  await dialog.getByRole('button', { name: 'Создать', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.goto('/operations');
+  const rows = page.locator('tbody tr.transfer-row', { hasText: source }).filter({ hasText: target });
+  await expect(rows).toHaveCount(1);
+  await expect(rows.locator('td.wallet-col')).toContainText(`${source} (EUR) → ${target} (EUR)`);
+  await expect(rows.locator('td.type-col')).toContainText('Перевод');
+  await expect(rows.locator('td.amount-col')).toContainText('25');
+  await expect(rows.getByRole('link', { name: 'Открыть перевод' })).toBeVisible();
 });

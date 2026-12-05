@@ -36,11 +36,13 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         return (await response.Content.ReadFromJsonAsync<Fund>())!;
     }
 
+    // The account is required (issue #46, Р3: the deprecated walletId form is removed). The first account of a wallet
+    // created through the API has the wallet's id (ADR-0013 §2), so these single-account scenarios pass it as the account.
     private Task<HttpResponseMessage> ReserveAsync(Guid fundId, Guid walletId, string amount) =>
-        Client.PostAsJsonAsync($"/api/v1/funds/{fundId}/reserve", new { WalletId = walletId, Amount = amount });
+        Client.PostAsJsonAsync($"/api/v1/funds/{fundId}/reserve", new { AccountId = walletId, Amount = amount });
 
     private Task<HttpResponseMessage> ReleaseAsync(Guid fundId, Guid walletId, string amount) =>
-        Client.PostAsJsonAsync($"/api/v1/funds/{fundId}/release", new { WalletId = walletId, Amount = amount });
+        Client.PostAsJsonAsync($"/api/v1/funds/{fundId}/release", new { AccountId = walletId, Amount = amount });
 
     private async Task<Fund> ReserveOkAsync(Guid fundId, Guid walletId, string amount)
     {
@@ -64,6 +66,7 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         var response = await Client.PostAsJsonAsync("/api/v1/operations", new
         {
             WalletId = walletId,
+            CurrencyId = await Client.GetWalletCurrencyIdAsync(walletId),
             OperationTypeId = expenseTypeId,
             Amount = amount,
             OperationDate = DateOnly.FromDateTime(DateTime.UtcNow),
@@ -179,9 +182,13 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         var fund = await CreateFundAsync(currency.Id);
 
         (await ReserveAsync(Guid.NewGuid(), wallet.Id, "1")).StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await Client.PostAsJsonAsync($"/api/v1/funds/{fund.Id}/reserve", new { WalletId = wallet.Id }))
+        (await Client.PostAsJsonAsync($"/api/v1/funds/{fund.Id}/reserve", new { AccountId = wallet.Id }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "no amount");
+        (await ReserveAsync(fund.Id, Guid.NewGuid(), "1")).StatusCode.Should().Be(HttpStatusCode.BadRequest, "unknown account");
+        (await Client.PostAsJsonAsync($"/api/v1/funds/{fund.Id}/reserve", new { WalletId = wallet.Id, Amount = "1" }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "the account is required: the deprecated walletId form is removed (issue #46)");
+        (await Client.PostAsJsonAsync($"/api/v1/funds/{fund.Id}/release", new { WalletId = wallet.Id, Amount = "1" }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ReserveAsync(fund.Id, Guid.NewGuid(), "1")).StatusCode.Should().Be(HttpStatusCode.BadRequest, "unknown wallet");
     }
 
     [Fact]
@@ -242,11 +249,10 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     }
 
     [Fact]
-    public async Task WalletWithReserve_CannotBeArchivedDeletedOrChangeCurrency_UntilReleased()
+    public async Task WalletWithReserve_CannotBeArchivedOrDeleted_UntilReleased()
     {
         await AuthenticateAsync();
         var currency = await Client.CreateCurrencyAsync("USD");
-        var otherCurrency = await Client.CreateCurrencyAsync("EUR");
         await Client.CreateWalletAsync(0m, currencyId: currency.Id, name: "Основной");
         var wallet = await Client.CreateWalletAsync(1000m, currencyId: currency.Id);
         var fund = await CreateFundAsync(currency.Id);
@@ -259,9 +265,6 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         var delete = await Client.DeleteAsync($"/api/v1/wallets/{wallet.Id}");
         delete.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await ProblemOf(delete)).Type.Should().Be("https://lupexwallet/errors/wallet-has-reservations");
-
-        var changeCurrency = await Client.PutAsJsonAsync($"/api/v1/wallets/{wallet.Id}/currency", new { CurrencyId = otherCurrency.Id });
-        changeCurrency.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         (await ReleaseAsync(fund.Id, wallet.Id, "100")).StatusCode.Should().Be(HttpStatusCode.OK);
 

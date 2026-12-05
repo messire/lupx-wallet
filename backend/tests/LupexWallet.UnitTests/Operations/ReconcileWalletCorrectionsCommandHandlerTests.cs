@@ -144,7 +144,7 @@ public sealed class ReconcileWalletCorrectionsCommandHandlerTests
         _journal.Repository.GetAccountIdsWithCorrectionsAsync(_walletId, Arg.Any<CancellationToken>())
             .Returns([AccountOf(_walletId), second.Id]);
         _journal.Repository.AnyCorrectionsAsync(second.Id, Arg.Any<CancellationToken>()).Returns(true);
-        var secondOnItsAccount = Operation.CreateCorrection(OperationId.New(), _walletId, second.Id, OperationJournalFake.Currency, Sep10, 40m);
+        var secondOnItsAccount = Operation.CreateStatedBalanceCorrection(OperationId.New(), _walletId, second.Id, OperationJournalFake.Currency, Sep10, 40m);
         _journal.Repository.GetCorrectionsAsync(second.Id, Arg.Any<CancellationToken>()).Returns([secondOnItsAccount]);
 
         await CreateHandler().Handle(new ReconcileWalletCorrectionsCommand(_walletId.Value), CancellationToken.None);

@@ -38,12 +38,6 @@ public readonly record struct OperationTypeId(Guid Value)
     public override string ToString() => Value.ToString();
 }
 
-public readonly record struct OperationBehaviorKindId(Guid Value)
-{
-    public static OperationBehaviorKindId New() => new(Guid.NewGuid());
-    public override string ToString() => Value.ToString();
-}
-
 public readonly record struct CurrencyId(Guid Value)
 {
     public static CurrencyId New() => new(Guid.NewGuid());
@@ -53,12 +47,6 @@ public readonly record struct CurrencyId(Guid Value)
 public readonly record struct OperationId(Guid Value)
 {
     public static OperationId New() => new(Guid.NewGuid());
-    public override string ToString() => Value.ToString();
-}
-
-public readonly record struct TransferId(Guid Value)
-{
-    public static TransferId New() => new(Guid.NewGuid());
     public override string ToString() => Value.ToString();
 }
 

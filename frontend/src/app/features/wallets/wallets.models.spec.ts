@@ -18,8 +18,6 @@ const wallet = (accounts: Account[], isArchived = false): Wallet => ({
   name: 'Поездка',
   walletTypeId: 'wt-1',
   purposeDescription: null,
-  currencyId: 'c-eur',
-  initialBalance: { amount: '0', currencyId: 'c-eur' },
   displayCurrencyId: 'c-eur',
   balanceRatesAsOfDate: null,
   excludedAccountIds: [],

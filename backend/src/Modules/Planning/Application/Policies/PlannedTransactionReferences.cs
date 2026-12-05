@@ -26,7 +26,7 @@ public sealed class PlannedTransactionReferences(
             throw new PlannedOperationTypeInactiveException();
         }
 
-        return ParseDirection(operationType.BehaviorKindCode);
+        return ToDirection(operationType.Behavior);
     }
 
     public async Task EnsureCurrencyAsync(CurrencyId currencyId, CurrencyId? currentCurrencyId, CancellationToken cancellationToken)
@@ -48,10 +48,11 @@ public sealed class PlannedTransactionReferences(
         return accounts.Count == 0 ? throw new PlannedWalletNotFoundException() : accounts;
     }
 
-    public static PlannedDirection ParseDirection(string behaviorKindCode) => behaviorKindCode switch
+    /// <summary>A plan is an income or an expense (ADR-0010 §6); a DeltaAdjustment type is not supported.</summary>
+    public static PlannedDirection ToDirection(OperationKind behavior) => behavior switch
     {
-        "Income" => PlannedDirection.Income,
-        "Expense" => PlannedDirection.Expense,
+        OperationKind.Income => PlannedDirection.Income,
+        OperationKind.Expense => PlannedDirection.Expense,
         _ => throw new PlannedOperationTypeBehaviorNotSupportedException(),
     };
 }

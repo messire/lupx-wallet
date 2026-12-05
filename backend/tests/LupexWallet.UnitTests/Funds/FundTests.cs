@@ -126,17 +126,18 @@ public sealed class FundTests
     }
 
     [Fact]
-    public void Reserve_ReleasedAllocation_FollowsTheNewAccountCurrency()
+    public void Reserve_AgainOnAReleasedAllocation_ReusesIt_OnePerFundAndAccount()
     {
+        // Issue #46 (Р7): an allocation is identified by the fund and the account; its currency is the account's and
+        // never changes (ADR-0014 §7: FollowAccountCurrency is removed with the change of the wallet currency).
         var fund = CreateFund();
-        var eur = new CurrencyId(Guid.NewGuid());
         fund.Reserve(WalletA, Usd, 5m);
         fund.Release(WalletA, 5m);
 
-        // The deprecated PUT /wallets/{id}/currency changed the currency of the (reserve-free) account meanwhile.
-        fund.Reserve(WalletA, eur, 3m);
+        fund.Reserve(WalletA, Usd, 3m);
 
-        fund.Allocations.Single().CurrencyId.Should().Be(eur);
+        fund.Allocations.Should().ContainSingle().Which.Should().Match<FundAllocation>(a =>
+            a.FundId == fund.Id && a.AccountId == WalletA.Account() && a.CurrencyId == Usd && a.Amount == 3m);
     }
 
     [Theory]

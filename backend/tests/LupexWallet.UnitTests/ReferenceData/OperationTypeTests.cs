@@ -1,36 +1,51 @@
 using FluentAssertions;
+using LupexWallet.ReferenceData.Application;
 using LupexWallet.ReferenceData.Domain;
 using LupexWallet.SharedKernel;
 using Xunit;
 
 namespace LupexWallet.UnitTests.ReferenceData;
 
-/// <summary>OperationType (ddd-model.md, §2.2, §5): BehaviorKindId неизменяем после создания (проверяется отсутствием сеттера/метода Update).</summary>
+/// <summary>
+/// OperationType (ddd-model.md, §2.2, §5; ADR-0014 §2): поведение — OperationKind (Income/Expense/DeltaAdjustment),
+/// неизменяемо после создания (нет сеттера/метода Update). Системного типа «Перевод» больше нет (issue #46).
+/// </summary>
 public sealed class OperationTypeTests
 {
     [Fact]
     public void Create_WithBlankName_ThrowsReferenceItemNameRequiredException()
     {
-        var act = () => OperationType.Create(OperationTypeId.New(), " ", new OperationBehaviorKindId(Guid.NewGuid()));
+        var act = () => OperationType.Create(OperationTypeId.New(), " ", OperationKind.Income);
 
         act.Should().Throw<ReferenceItemNameRequiredException>();
     }
 
-    [Fact]
-    public void Create_SetsBehaviorKindIdAndIsActive()
+    [Theory]
+    [InlineData(OperationKind.Income)]
+    [InlineData(OperationKind.Expense)]
+    [InlineData(OperationKind.DeltaAdjustment)]
+    public void Create_WithOperationTypeBehavior_SetsBehaviorAndIsActive(OperationKind behavior)
     {
-        var behaviorKindId = new OperationBehaviorKindId(Guid.NewGuid());
+        var operationType = OperationType.Create(OperationTypeId.New(), "Зарплата", behavior);
 
-        var operationType = OperationType.Create(OperationTypeId.New(), "Зарплата", behaviorKindId);
-
-        operationType.BehaviorKindId.Should().Be(behaviorKindId);
+        operationType.Behavior.Should().Be(behavior);
         operationType.IsActive.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(OperationKind.Transfer)]
+    [InlineData(OperationKind.StatedBalanceCorrection)]
+    public void Create_WithKindThatHasNoOperationType_Throws(OperationKind behavior)
+    {
+        var act = () => OperationType.Create(OperationTypeId.New(), "Перевод", behavior);
+
+        act.Should().Throw<OperationTypeBehaviorNotAllowedException>();
     }
 
     [Fact]
     public void Deactivate_SetsIsActiveFalse()
     {
-        var operationType = OperationType.Create(OperationTypeId.New(), "Зарплата", new OperationBehaviorKindId(Guid.NewGuid()));
+        var operationType = OperationType.Create(OperationTypeId.New(), "Зарплата", OperationKind.Income);
 
         operationType.Deactivate();
 
@@ -38,12 +53,59 @@ public sealed class OperationTypeTests
     }
 
     [Fact]
+    public void Deactivate_TypeNamedTransfer_IsNotProtected()
+    {
+        var operationType = OperationType.Create(OperationTypeId.New(), "Перевод", OperationKind.Expense);
+
+        operationType.Deactivate();
+        var act = () => operationType.EnsureCanBeDeleted(isUsed: false);
+
+        operationType.IsActive.Should().BeFalse();
+        act.Should().NotThrow();
+    }
+
+    [Fact]
     public void EnsureCanBeDeleted_WhenUsed_ThrowsReferenceItemInUseException()
     {
-        var operationType = OperationType.Create(OperationTypeId.New(), "Зарплата", new OperationBehaviorKindId(Guid.NewGuid()));
+        var operationType = OperationType.Create(OperationTypeId.New(), "Зарплата", OperationKind.Income);
 
         var act = () => operationType.EnsureCanBeDeleted(isUsed: true);
 
         act.Should().Throw<ReferenceItemInUseException>();
+    }
+
+    [Fact]
+    public void Behaviors_AreComputedFromOperationKind_InContractOrder()
+    {
+        OperationTypeBehaviors.All.Should().Equal(
+            (OperationKind.Income, "Доход"),
+            (OperationKind.Expense, "Расход"),
+            (OperationKind.DeltaAdjustment, "Ручная корректировка"));
+    }
+
+    [Theory]
+    [InlineData("Income", true)]
+    [InlineData("Expense", true)]
+    [InlineData("DeltaAdjustment", true)]
+    [InlineData("Transfer", false)]
+    [InlineData("StatedBalanceCorrection", false)]
+    [InlineData("Adjustment", false)]
+    [InlineData("income", false)]
+    [InlineData("1", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void TryParse_AcceptsOnlyOperationTypeBehaviorCodes(string? code, bool expected)
+    {
+        OperationTypeBehaviors.TryParse(code, out _).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task ListOperationBehaviorKinds_ReturnsComputedList()
+    {
+        var handler = new ListOperationBehaviorKindsQueryHandler();
+
+        var kinds = await handler.Handle(new ListOperationBehaviorKindsQuery(), CancellationToken.None);
+
+        kinds.Select(k => k.Code).Should().Equal(OperationKind.Income, OperationKind.Expense, OperationKind.DeltaAdjustment);
     }
 }

@@ -9,36 +9,33 @@ using Xunit;
 namespace LupexWallet.UnitTests.Operations;
 
 /// <summary>
-/// RestoreTransferCommandHandler (ADR-0002, §3, §6) — restores the transfer and both legs as
-/// a whole and re-applies each leg's AppliedDelta on its own wallet (source: debit, target: credit).
+/// RestoreTransferCommandHandler (ADR-0002, §3; ADR-0014 §3) — восстанавливает перевод целиком (одна транзакция) и
+/// повторно применяет обе сохранённые проводки на своих счетах (источник — списание, получатель — зачисление).
 /// </summary>
 public sealed class RestoreTransferCommandHandlerTests
 {
     private static readonly CurrencyId Currency = new(Guid.NewGuid());
     private static Money Money(decimal amount) => new(amount, Currency);
 
-    private readonly ITransferRepository _transferRepository = Substitute.For<ITransferRepository>();
-    private readonly IOperationRepository _operationRepository = Substitute.For<IOperationRepository>();
+    private readonly IOperationRepository _repository = Substitute.For<IOperationRepository>();
     private readonly IOperationsUnitOfWork _unitOfWork = Substitute.For<IOperationsUnitOfWork>();
     private readonly IWalletBalanceGateway _walletBalanceGateway = Substitute.For<IWalletBalanceGateway>();
     private readonly IAccountCorrectionsReconciler _correctionsReconciler = Substitute.For<IAccountCorrectionsReconciler>();
 
     private RestoreTransferCommandHandler CreateHandler() =>
-        new(_transferRepository, _operationRepository, _unitOfWork, _walletBalanceGateway, _correctionsReconciler);
+        new(_repository, _unitOfWork, _walletBalanceGateway, _correctionsReconciler);
 
-    private (Transfer Transfer, Operation Source, Operation Target) ArrangeTransfer(bool deleted)
+    private Operation ArrangeTransfer(bool deleted, WalletId? sourceWallet = null, WalletId? targetWallet = null)
     {
-        var (transfer, source, target) = AccountTestSupport.CreateTransfer(WalletId.New(), WalletId.New(), Money(50m),
+        var transfer = AccountTestSupport.CreateTransfer(sourceWallet ?? WalletId.New(), targetWallet ?? WalletId.New(), Money(50m),
             DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-3));
         if (deleted)
         {
-            transfer.SoftDelete(source, target);
+            transfer.SoftDelete();
         }
 
-        _transferRepository.Found(transfer);
-        _operationRepository.GetByIdAsync(transfer.SourceOperationId, Arg.Any<CancellationToken>()).Returns(source);
-        _operationRepository.GetByIdAsync(transfer.TargetOperationId, Arg.Any<CancellationToken>()).Returns(target);
-        return (transfer, source, target);
+        _repository.Found(transfer);
+        return transfer;
     }
 
     [Fact]
@@ -50,7 +47,7 @@ public sealed class RestoreTransferCommandHandlerTests
     [Fact]
     public async Task Handle_UnknownTransfer_ThrowsKeyNotFoundException()
     {
-        _transferRepository.GetByIdAsync(Arg.Any<TransferId>(), Arg.Any<CancellationToken>()).Returns((Transfer?)null);
+        _repository.FindWalletIdsAsync(Arg.Any<OperationId>(), Arg.Any<CancellationToken>()).Returns((IReadOnlyList<WalletId>?)null);
 
         var act = () => CreateHandler().Handle(new RestoreTransferCommand(Guid.NewGuid()), CancellationToken.None);
 
@@ -58,22 +55,25 @@ public sealed class RestoreTransferCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_DeletedTransfer_ReappliesBothDeltasOnTheirOwnWalletsAndSavesOnce()
+    public async Task Handle_DeletedTransfer_ReappliesBothPostingsOnTheirOwnAccountsAndSavesOnce()
     {
-        var (transfer, source, target) = ArrangeTransfer(deleted: true);
+        var sourceWallet = WalletId.New();
+        var targetWallet = WalletId.New();
+        var transfer = ArrangeTransfer(deleted: true, sourceWallet, targetWallet);
 
         var result = await CreateHandler().Handle(new RestoreTransferCommand(transfer.Id.Value), CancellationToken.None);
 
-        // Source leg AppliedDelta = -50 (debit), target leg = +50 (credit): same signs as at creation.
-        await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(transfer.SourceAccountId, Arg.Is<Money>(m => m.Amount == -50m), Arg.Any<CancellationToken>());
-        await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(transfer.TargetAccountId, Arg.Is<Money>(m => m.Amount == 50m), Arg.Any<CancellationToken>());
+        await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(
+            AccountTestSupport.AccountOf(sourceWallet), Arg.Is<Money>(m => m.Amount == -50m), Arg.Any<CancellationToken>());
+        await _walletBalanceGateway.Received(1).ApplyAccountDeltaAsync(
+            AccountTestSupport.AccountOf(targetWallet), Arg.Is<Money>(m => m.Amount == 50m), Arg.Any<CancellationToken>());
         await _walletBalanceGateway.Received(2).ApplyAccountDeltaAsync(Arg.Any<AccountId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
 
         transfer.IsDeleted.Should().BeFalse();
-        source.IsDeleted.Should().BeFalse();
-        target.IsDeleted.Should().BeFalse();
         result.Id.Should().Be(transfer.Id.Value);
+        result.SourceAccountId.Should().Be(sourceWallet.Value);
+        result.TargetAccountId.Should().Be(targetWallet.Value);
         result.IsDeleted.Should().BeFalse();
         result.DeletedAt.Should().BeNull();
     }
@@ -81,7 +81,7 @@ public sealed class RestoreTransferCommandHandlerTests
     [Fact]
     public async Task Handle_NotDeletedTransfer_ThrowsTransferNotDeletedExceptionAndDoesNotTouchAnyWallet()
     {
-        var (transfer, _, _) = ArrangeTransfer(deleted: false);
+        var transfer = ArrangeTransfer(deleted: false);
 
         var act = () => CreateHandler().Handle(new RestoreTransferCommand(transfer.Id.Value), CancellationToken.None);
 
@@ -91,14 +91,14 @@ public sealed class RestoreTransferCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_MissingLeg_ThrowsKeyNotFoundExceptionAndDoesNotTouchAnyWallet()
+    public async Task Handle_PostingMovedToAnUnlockedWallet_ThrowsRecordModifiedConcurrently()
     {
-        var (transfer, _, _) = ArrangeTransfer(deleted: true);
-        _operationRepository.GetByIdAsync(transfer.TargetOperationId, Arg.Any<CancellationToken>()).Returns((Operation?)null);
+        var transfer = ArrangeTransfer(deleted: true);
+        _repository.FindWalletIdsAsync(transfer.Id, Arg.Any<CancellationToken>()).Returns([transfer.WalletId]);
 
         var act = () => CreateHandler().Handle(new RestoreTransferCommand(transfer.Id.Value), CancellationToken.None);
 
-        await act.Should().ThrowAsync<KeyNotFoundException>();
+        await act.Should().ThrowAsync<RecordModifiedConcurrentlyException>();
         await _walletBalanceGateway.DidNotReceive().ApplyAccountDeltaAsync(Arg.Any<AccountId>(), Arg.Any<Money>(), Arg.Any<CancellationToken>());
     }
 }

@@ -1,6 +1,5 @@
 using LupexWallet.ExchangeRates.Application;
 using LupexWallet.Operations.Domain;
-using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using MediatR;
@@ -8,69 +7,61 @@ using MediatR;
 namespace LupexWallet.Operations.Application;
 
 /// <summary>
-/// UC-16 (docs/api/openapi.yaml: POST /transfers; ADR-0012 §3, ADR-0013 §7). Source: an account, or (deprecated) a
-/// wallet with one account. Target: an account, or a wallet + currency (default — the source currency; the account is
-/// created when missing, К7), or (compatibility) a wallet with one account of another currency.
+/// UC-16 (docs/api/openapi.yaml: POST /transfers; ADR-0012 §3, ADR-0013 §7, ADR-0014 §3): one transaction of kind
+/// Transfer with two postings. Source: an account (required; the deprecated source wallet is removed, ADR-0014 §7).
+/// Target: an account, or a wallet + currency (default — the source currency; the account is created when missing, К7).
+/// A transfer has no operation type and no spill.
 /// </summary>
 /// <param name="TargetAmount">Credited amount in the target currency; null — at the current rate (М2).</param>
 public sealed record CreateTransferCommand(
-    Guid? SourceWalletId,
+    Guid SourceAccountId,
     Guid? TargetWalletId,
     decimal Amount,
     DateOnly TransferDate,
-    Guid? SourceAccountId = null,
     Guid? TargetAccountId = null,
     Guid? TargetCurrencyId = null,
     decimal? TargetAmount = null) : IRequest<TransferDto>, ICommand<TransferDto>;
 
 public sealed class CreateTransferCommandHandler(
-    IOperationRepository operationRepository,
-    ITransferRepository transferRepository,
+    IOperationRepository repository,
     IOperationsUnitOfWork unitOfWork,
-    IOperationTypeLookup operationTypeLookup,
     IWalletBalanceGateway walletBalanceGateway,
     IAccountCorrectionsReconciler correctionsReconciler,
     OperationAccountResolver accountResolver,
     IExchangeRateLookup exchangeRateLookup) : IRequestHandler<CreateTransferCommand, TransferDto>
 {
+    /// <summary>Relative tolerance under which a client target amount equals the one at the current rate.</summary>
+    private const decimal SameRateTolerance = 0.000000001m;
+
     public async Task<TransferDto> Handle(CreateTransferCommand request, CancellationToken cancellationToken)
     {
         // The wallets are found first (an account never changes its wallet), so that both locks are taken before
         // anything else is used.
-        var sourceAccountRef = request.SourceAccountId is { } sourceAccountGuid
-            ? await FindAccountAsync(sourceAccountGuid, request.SourceWalletId, cancellationToken)
-            : null;
-        var sourceWalletId = sourceAccountRef?.WalletId
-            ?? (request.SourceWalletId is { } sw ? new WalletId(sw) : throw new AccountRequiredException("Укажите счёт списания (sourceAccountId)."));
+        var sourceAccountRef = await FindAccountAsync(request.SourceAccountId, walletId: null, cancellationToken);
 
         var targetAccountRef = request.TargetAccountId is { } targetAccountGuid
             ? await FindAccountAsync(targetAccountGuid, request.TargetWalletId, cancellationToken)
             : null;
         var targetWalletId = targetAccountRef?.WalletId
-            ?? (request.TargetWalletId is { } tw ? new WalletId(tw) : throw new AccountRequiredException("Укажите счёт или кошелёк зачисления (targetAccountId или targetWalletId)."));
+            ?? (request.TargetWalletId is { } tw ? new WalletId(tw) : throw new AccountRequiredException("Укажите счёт или кошелёк зачисления."));
 
-        await unitOfWork.AcquireWalletLocksAsync([sourceWalletId, targetWalletId], cancellationToken);
+        await unitOfWork.AcquireWalletLocksAsync([sourceAccountRef.WalletId, targetWalletId], cancellationToken);
 
         // Re-read under the locks (review W3 C1): what was read above only gave the lock keys; the balance and the archive
         // flag may have been changed by a command that held the lock meanwhile.
-        if (sourceAccountRef is not null)
-        {
-            sourceAccountRef = await FindAccountAsync(sourceAccountRef.Id.Value, request.SourceWalletId, cancellationToken);
-        }
-
+        var source = await FindAccountAsync(request.SourceAccountId, walletId: null, cancellationToken);
         if (targetAccountRef is not null)
         {
             targetAccountRef = await FindAccountAsync(targetAccountRef.Id.Value, request.TargetWalletId, cancellationToken);
         }
 
-        var source = await ResolveSourceAsync(sourceAccountRef, sourceWalletId, cancellationToken);
         var target = await ResolveTargetAsync(request, targetAccountRef, targetWalletId, source, cancellationToken);
         if (source.Id == target.Id)
         {
             throw new TransferSameAccountException();
         }
 
-        // К10 «Б»: a leg written to an archived account returns it from the archive.
+        // К10 «Б»: a posting written to an archived account returns it from the archive.
         source = await ArchivedAccountRules.PrepareForNewEntryAsync(walletBalanceGateway, source, cancellationToken);
         target = await ArchivedAccountRules.PrepareForNewEntryAsync(walletBalanceGateway, target, cancellationToken);
 
@@ -80,24 +71,18 @@ public sealed class CreateTransferCommandHandler(
             : target.AccountingStartDate;
         OperationDateValidator.EnsureInRange(request.TransferDate, effectiveAccountingStartDate);
 
-        var operationType = await operationTypeLookup.FindActiveByBehaviorKindCodeAsync("Transfer", cancellationToken)
-            ?? throw new NoActiveOperationTypeForTransferException();
+        var (targetAmount, isManualRate) = await TargetAmountAsync(request, source, target, cancellationToken);
 
-        var amount = new Money(request.Amount, source.CurrencyId);
-        var targetAmount = new Money(await TargetAmountAsync(request, source, target, cancellationToken), target.CurrencyId);
+        var transfer = Operation.CreateTransfer(
+            OperationId.New(), source.WalletId, source.Id, target.WalletId, target.Id,
+            new Money(request.Amount, source.CurrencyId), new Money(targetAmount, target.CurrencyId), request.TransferDate,
+            isManualRate);
 
-        var (transfer, sourceOperation, targetOperation) = Transfer.Create(
-            TransferId.New(), source.WalletId, source.Id, target.WalletId, target.Id, operationType.Id,
-            amount, targetAmount, request.TransferDate);
+        // One net delta per account: the posting itself plus the change of that account's balance corrections.
+        await new AccountBalanceChanges().Add(transfer, 1)
+            .ApplyAsync(walletBalanceGateway, correctionsReconciler, [transfer], cancellationToken);
 
-        // One net delta per account: the leg itself plus the change of that account's balance corrections.
-        Operation[] legs = [sourceOperation, targetOperation];
-        await new AccountBalanceChanges().Add(sourceOperation, 1).Add(targetOperation, 1)
-            .ApplyAsync(walletBalanceGateway, correctionsReconciler, legs, cancellationToken);
-
-        operationRepository.Add(sourceOperation);
-        operationRepository.Add(targetOperation);
-        transferRepository.Add(transfer);
+        repository.Add(transfer);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return TransferDto.FromDomain(transfer);
@@ -117,21 +102,6 @@ public sealed class CreateTransferCommandHandler(
         return account;
     }
 
-    private async Task<AccountBalanceInfo> ResolveSourceAsync(
-        AccountBalanceInfo? sourceAccount, WalletId sourceWalletId, CancellationToken cancellationToken)
-    {
-        if (sourceAccount is not null)
-        {
-            return sourceAccount;
-        }
-
-        // Deprecated form: the source wallet must have exactly one account.
-        var accounts = await accountResolver.GetWalletAccountsAsync(sourceWalletId, cancellationToken);
-        return accounts.Count == 1
-            ? accounts[0]
-            : throw new AccountRequiredException("В кошельке-источнике несколько счетов — укажите счёт списания (sourceAccountId).");
-    }
-
     private async Task<AccountBalanceInfo> ResolveTargetAsync(
         CreateTransferCommand request, AccountBalanceInfo? targetAccount, WalletId targetWalletId, AccountBalanceInfo source,
         CancellationToken cancellationToken)
@@ -142,25 +112,7 @@ public sealed class CreateTransferCommandHandler(
         }
 
         var accounts = await accountResolver.GetWalletAccountsAsync(targetWalletId, cancellationToken);
-        CurrencyId currencyId;
-        if (request.TargetCurrencyId is { } requested)
-        {
-            currencyId = new CurrencyId(requested);
-        }
-        else if (accounts.Any(a => a.CurrencyId == source.CurrencyId))
-        {
-            currencyId = source.CurrencyId;
-        }
-        else if (request.SourceAccountId is null && accounts.Count == 1)
-        {
-            // The deprecated form without accounts (openapi createTransfer; ADR-0013 §10): the two single accounts, a
-            // target of another currency receives on its account at the rate.
-            return accounts[0];
-        }
-        else
-        {
-            currencyId = source.CurrencyId;
-        }
+        var currencyId = request.TargetCurrencyId is { } requested ? new CurrencyId(requested) : source.CurrencyId;
 
         var existing = accounts.FirstOrDefault(a => a.CurrencyId == currencyId);
         if (existing is not null)
@@ -173,22 +125,28 @@ public sealed class CreateTransferCommandHandler(
         return created;
     }
 
-    /// <summary>One currency — the debited amount (Q10); otherwise the client's amount (М2) or the current rate.</summary>
-    private async Task<decimal> TargetAmountAsync(
+    /// <summary>
+    /// One currency — the debited amount (Q10), never a manual rate; otherwise the client's amount (М2, manual when it
+    /// differs from the amount at the current rate or there is no rate) or the amount at the current rate.
+    /// </summary>
+    private async Task<(decimal Amount, bool IsManualRate)> TargetAmountAsync(
         CreateTransferCommand request, AccountBalanceInfo source, AccountBalanceInfo target, CancellationToken cancellationToken)
     {
-        if (request.TargetAmount is { } targetAmount)
-        {
-            return targetAmount;
-        }
-
         if (source.CurrencyId == target.CurrencyId)
         {
-            return request.Amount;
+            return (request.TargetAmount ?? request.Amount, false);
         }
 
-        var rate = await exchangeRateLookup.GetRateAsync(source.CurrencyId, target.CurrencyId, cancellationToken)
-            ?? throw new RateRequiredException("Для пары валют перевода нет курса — укажите сумму зачисления (targetAmount).");
-        return request.Amount * rate;
+        var rate = await exchangeRateLookup.GetRateAsync(source.CurrencyId, target.CurrencyId, cancellationToken);
+        if (request.TargetAmount is { } targetAmount)
+        {
+            var isManual = rate is not { } currentRate
+                || Math.Abs(targetAmount - request.Amount * currentRate) > request.Amount * currentRate * SameRateTolerance;
+            return (targetAmount, isManual);
+        }
+
+        return rate is { } current
+            ? (request.Amount * current, false)
+            : throw new RateRequiredException("Для пары валют перевода нет курса — укажите сумму зачисления (targetAmount).");
     }
 }

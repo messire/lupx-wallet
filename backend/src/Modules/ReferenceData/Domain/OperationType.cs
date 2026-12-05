@@ -3,17 +3,22 @@ using LupexWallet.SharedKernel;
 namespace LupexWallet.ReferenceData.Domain;
 
 /// <summary>
-/// User-extensible operation type reference (ddd-model.md, §2.2; requirements §3). The
-/// reference to OperationBehaviorKind determines the base behavior (income/expense/
-/// transfer/adjustment).
+/// User-extensible operation type reference (ddd-model.md, §2.2; requirements §3). Its
+/// <see cref="Behavior"/> is the <see cref="OperationKind"/> of the transactions it creates (ADR-0014 §2):
+/// Income, Expense or DeltaAdjustment. A transfer and a stated-balance correction have no operation type.
 /// </summary>
 public sealed class OperationType : AggregateRoot<OperationTypeId>
 {
     public string Name { get; private set; } = null!;
 
-    /// <summary>Immutable after creation (ddd-model.md, §5) — changing it retroactively
-    /// would change the meaning of all existing operations of this type.</summary>
-    public OperationBehaviorKindId BehaviorKindId { get; private set; }
+    /// <summary>
+    /// Immutable after creation (ddd-model.md, §5) — changing it retroactively would change the meaning of
+    /// all existing operations of this type. Stored as a stable code (<c>operation_types.behavior_kind</c>).
+    /// <see cref="OperationKind.Transfer"/> occurs only on legacy rows (the pre-#46 system "Перевод" type and
+    /// types created with the Transfer behavior); migration <c>OperationBehaviorAsCode</c> deactivated them
+    /// and <see cref="Create"/> does not allow it.
+    /// </summary>
+    public OperationKind Behavior { get; private set; }
 
     public bool IsActive { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -24,11 +29,16 @@ public sealed class OperationType : AggregateRoot<OperationTypeId>
         // Только для EF Core.
     }
 
-    public static OperationType Create(OperationTypeId id, string name, OperationBehaviorKindId behaviorKindId)
+    public static OperationType Create(OperationTypeId id, string name, OperationKind behavior)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
             throw new ReferenceItemNameRequiredException();
+        }
+
+        if (!behavior.IsOperationTypeBehavior())
+        {
+            throw new OperationTypeBehaviorNotAllowedException(behavior);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -36,7 +46,7 @@ public sealed class OperationType : AggregateRoot<OperationTypeId>
         {
             Id = id,
             Name = name.Trim(),
-            BehaviorKindId = behaviorKindId,
+            Behavior = behavior,
             IsActive = true,
             CreatedAt = now,
             UpdatedAt = now,

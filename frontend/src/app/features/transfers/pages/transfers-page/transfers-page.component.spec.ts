@@ -14,9 +14,7 @@ const walletUsd1: Wallet = {
   name: 'Наличные USD',
   walletTypeId: 'wt-1',
   purposeDescription: null,
-  currencyId: 'c-usd',
   displayCurrencyId: 'c-usd',
-  initialBalance: { amount: '0', currencyId: 'c-usd' },
   accountingStartDate: '2026-01-01',
   currentBalance: { amount: '500', currencyId: 'c-usd' },
   balanceRatesAsOfDate: null,
@@ -61,11 +59,10 @@ const transfer1: Transfer = {
   targetWalletId: 'wallet-2',
   sourceAccountId: 'wallet-1',
   targetAccountId: 'wallet-2',
-  sourceOperationId: 'op-1',
-  targetOperationId: 'op-2',
   amount: { amount: '100.00', currencyId: 'c-usd' },
   targetAmount: { amount: '100.00', currencyId: 'c-usd' },
   rate: '1',
+  isManualRate: false,
   transferDate: '2026-09-10',
   createdAt: '2026-09-10T00:00:00Z',
   isDeleted: false,
@@ -181,7 +178,7 @@ describe('TransfersComponent', () => {
     const formInstance = transferFormInstance(fixture);
     expect(formInstance.form.disabled).toBe(false);
 
-    component.saveTransfer({ sourceWalletId: 'wallet-1', targetWalletId: 'wallet-2', amount: '10.00', transferDate: '2026-09-10' });
+    component.saveTransfer({ sourceAccountId: 'wallet-1', targetWalletId: 'wallet-2', amount: '10.00', transferDate: '2026-09-10' });
     fixture.detectChanges();
     fixture.detectChanges();
 
@@ -199,7 +196,7 @@ describe('TransfersComponent', () => {
     component.openCreateForm();
     fixture.detectChanges();
 
-    const request = { sourceWalletId: 'wallet-1', targetWalletId: 'wallet-2', amount: '10.00', transferDate: '2026-09-10' };
+    const request = { sourceAccountId: 'wallet-1', targetWalletId: 'wallet-2', amount: '10.00', transferDate: '2026-09-10' };
     component.saveTransfer(request);
     component.saveTransfer(request); // guarded by isSubmitting()
 
@@ -223,7 +220,7 @@ describe('TransfersComponent', () => {
     formInstance.form.controls.amount.setValue('250.00');
     formInstance.form.controls.transferDate.setValue('2026-09-10');
 
-    component.saveTransfer({ sourceWalletId: 'wallet-1', targetWalletId: 'wallet-2', amount: '250.00', transferDate: '2026-09-10' });
+    component.saveTransfer({ sourceAccountId: 'wallet-1', targetWalletId: 'wallet-2', amount: '250.00', transferDate: '2026-09-10' });
 
     httpMock
       .expectOne(`${environment.apiBaseUrl}/transfers`)

@@ -5,9 +5,8 @@ namespace LupexWallet.Wallets.Application;
 /// <summary>
 /// Wallet read model (docs/api/openapi.yaml, schema Wallet; ADR-0013 §4, §10). CurrentBalanceAmount is the
 /// sum of all accounts (archived included, К8) in the display currency at the latest known rates; accounts
-/// without a rate are left out and listed in ExcludedAccountIds. CurrencyId and InitialBalanceAmount are the
-/// deprecated pre-stage-2 fields: CurrencyId = DisplayCurrencyId, InitialBalanceAmount = the initial balance of
-/// the account in the display currency, 0 when there is none.
+/// without a rate are left out and listed in ExcludedAccountIds. The wallet has no currency or initial balance of
+/// its own: they belong to the accounts (the deprecated single-account fields are removed, ADR-0014 §7).
 /// </summary>
 public sealed record WalletDto(
     Guid Id,
@@ -15,7 +14,6 @@ public sealed record WalletDto(
     Guid WalletTypeId,
     string? PurposeDescription,
     Guid DisplayCurrencyId,
-    decimal InitialBalanceAmount,
     DateOnly AccountingStartDate,
     decimal CurrentBalanceAmount,
     DateOnly? BalanceRatesAsOfDate,
@@ -28,11 +26,7 @@ public sealed record WalletDto(
     string? Color,
     string? Icon,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt)
-{
-    /// <summary>Deprecated (stage 2): equals <see cref="DisplayCurrencyId"/>.</summary>
-    public Guid CurrencyId => DisplayCurrencyId;
-}
+    DateTimeOffset UpdatedAt);
 
 /// <summary>Account read model (docs/api/openapi.yaml, schema Account).</summary>
 public sealed record AccountDto(

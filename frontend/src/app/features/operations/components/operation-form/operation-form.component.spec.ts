@@ -14,7 +14,7 @@ describe('OperationFormComponent', () => {
 
   const operationTypes: OperationTypeOption[] = [
     { id: 'type-income', name: 'Зарплата', behaviorKindCode: 'Income' },
-    { id: 'type-adjustment', name: 'Корректировка', behaviorKindCode: 'Adjustment' },
+    { id: 'type-adjustment', name: 'Корректировка', behaviorKindCode: 'DeltaAdjustment' },
   ];
 
   beforeEach(async () => {
@@ -68,6 +68,7 @@ describe('OperationFormComponent', () => {
       operationTypeId: 'type-income',
       amount: '150.00',
       operationDate: '2026-09-01',
+      currencyId: 'c-usd',
     });
 
     component.submit();
@@ -78,11 +79,12 @@ describe('OperationFormComponent', () => {
         operationTypeId: 'type-income',
         amount: '150.00',
         operationDate: '2026-09-01',
+        currencyId: 'c-usd',
       },
     ]);
   });
 
-  it('emits adjustmentMode Delta (and a negative amount as is) when the selected type behaviorKind is Adjustment', () => {
+  it('emits adjustmentMode Delta (and a negative amount as is) when the selected type behaviorKind is DeltaAdjustment', () => {
     const emitted: unknown[] = [];
     component.save.subscribe((value) => emitted.push(value));
 
@@ -91,6 +93,7 @@ describe('OperationFormComponent', () => {
       operationTypeId: 'type-adjustment',
       amount: '-1000.00',
       operationDate: '2026-09-01',
+      currencyId: 'c-usd',
     });
 
     component.submit();
@@ -101,6 +104,7 @@ describe('OperationFormComponent', () => {
         operationTypeId: 'type-adjustment',
         amount: '-1000.00',
         operationDate: '2026-09-01',
+        currencyId: 'c-usd',
         adjustmentMode: 'Delta',
       },
     ]);
@@ -119,16 +123,16 @@ describe('OperationFormComponent', () => {
   it('keeps the wallet field enabled and includes walletId when editing an existing operation', () => {
     const operation: Operation = {
       id: 'op-1',
+      kind: 'Income',
       walletId: 'wallet-1',
       accountId: 'wallet-1',
-      parts: [],
+      postings: [],
       operationTypeId: 'type-income',
       amount: { amount: '150.00', currencyId: 'currency-1' },
       operationDate: '2026-09-01',
       adjustmentMode: null,
-      isCorrection: false,
       statedBalance: null,
-      transferId: null,
+      transfer: null,
       isDeleted: false,
       deletedAt: null,
       createdAt: '2026-09-01T00:00:00Z',
@@ -158,16 +162,16 @@ describe('OperationFormComponent', () => {
   it('emits the new walletId when the wallet is changed while editing (UC-13, перенос операции)', () => {
     const operation: Operation = {
       id: 'op-1',
+      kind: 'Income',
       walletId: 'wallet-1',
       accountId: 'wallet-1',
-      parts: [],
+      postings: [],
       operationTypeId: 'type-income',
       amount: { amount: '150.00', currencyId: 'currency-1' },
       operationDate: '2026-09-01',
       adjustmentMode: null,
-      isCorrection: false,
       statedBalance: null,
-      transferId: null,
+      transfer: null,
       isDeleted: false,
       deletedAt: null,
       createdAt: '2026-09-01T00:00:00Z',
@@ -197,16 +201,16 @@ describe('OperationFormComponent', () => {
   it('keeps adjustmentMode Delta and the signed amount when an existing adjustment is edited', () => {
     const adjustment: Operation = {
       id: 'op-adj',
+      kind: 'Income',
       walletId: 'wallet-1',
       accountId: 'wallet-1',
-      parts: [],
+      postings: [],
       operationTypeId: 'type-adjustment',
       amount: { amount: '-40.00', currencyId: 'currency-1' },
       operationDate: '2026-09-01',
       adjustmentMode: 'Delta',
-      isCorrection: false,
       statedBalance: null,
-      transferId: null,
+      transfer: null,
       isDeleted: false,
       deletedAt: null,
       createdAt: '2026-09-01T00:00:00Z',
@@ -247,11 +251,11 @@ describe('OperationFormComponent', () => {
 
     const emitted: unknown[] = [];
     component.save.subscribe((value) => emitted.push(value));
-    component.form.patchValue({ walletId: 'wallet-1', amount: '10', operationDate: '2026-09-01' });
+    component.form.patchValue({ walletId: 'wallet-1', amount: '10', operationDate: '2026-09-01', currencyId: 'c-usd' });
     component.submit();
 
     expect(emitted).toEqual([
-      { walletId: 'wallet-1', operationTypeId: 'type-income', amount: '10', operationDate: '2026-09-01' },
+      { walletId: 'wallet-1', operationTypeId: 'type-income', amount: '10', operationDate: '2026-09-01', currencyId: 'c-usd' },
     ]);
   });
 
@@ -281,7 +285,7 @@ describe('OperationFormComponent', () => {
     const typesOfEveryKind: OperationTypeOption[] = [
       { id: 'type-food', name: 'Продукты', behaviorKindCode: 'Expense' },
       { id: 'type-income', name: 'Зарплата', behaviorKindCode: 'Income' },
-      { id: 'type-adjustment', name: 'Корректировка', behaviorKindCode: 'Adjustment' },
+      { id: 'type-adjustment', name: 'Корректировка', behaviorKindCode: 'DeltaAdjustment' },
     ];
 
     beforeEach(() => {
@@ -305,7 +309,7 @@ describe('OperationFormComponent', () => {
     it('filters the types by the real behavior kind of the selected segment', () => {
       component.selectKind('Income');
       expect(component.visibleOperationTypes().map((type) => type.id)).toEqual(['type-income']);
-      component.selectKind('Adjustment');
+      component.selectKind('DeltaAdjustment');
       expect(component.visibleOperationTypes().map((type) => type.id)).toEqual(['type-adjustment']);
     });
 
@@ -315,25 +319,19 @@ describe('OperationFormComponent', () => {
       expect(component.form.controls.operationTypeId.value).toBe('');
     });
 
-    it('does not filter while the behavior kinds are unknown (every code empty)', () => {
-      fixture.componentRef.setInput('operationTypes', typesOfEveryKind.map((type) => ({ ...type, behaviorKindCode: '' })));
-      fixture.detectChanges();
-      expect(component.visibleOperationTypes().length).toBe(3);
-    });
-
     it('has no segments in edit mode, where every type stays selectable', () => {
       fixture.componentRef.setInput('editingOperation', {
         id: 'op-1',
+        kind: 'Income',
         walletId: 'wallet-1',
         accountId: 'wallet-1',
-        parts: [],
+        postings: [],
         operationTypeId: 'type-income',
         amount: { amount: '10', currencyId: 'c' },
         operationDate: '2026-09-01',
         adjustmentMode: null,
-        isCorrection: false,
         statedBalance: null,
-        transferId: null,
+        transfer: null,
         isDeleted: false,
         deletedAt: null,
         createdAt: '',

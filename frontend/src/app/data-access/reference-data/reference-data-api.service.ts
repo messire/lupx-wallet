@@ -3,7 +3,17 @@ import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { toCursorParams } from '../../shared/pagination/cursor-page';
-import { AvailableCurrency, Currency, CurrencyPage, OperationBehaviorKind, OperationType, OperationTypePage, ReferenceItem, ReferenceItemPage } from './reference-data-api.models';
+import {
+  AvailableCurrency,
+  Currency,
+  CurrencyPage,
+  OperationBehaviorKind,
+  OperationType,
+  OperationTypeBehavior,
+  OperationTypePage,
+  ReferenceItem,
+  ReferenceItemPage,
+} from './reference-data-api.models';
 
 /**
  * Single HTTP access point for reference data (docs/api/openapi.yaml: /wallet-types,
@@ -31,16 +41,16 @@ export class ReferenceDataApiService {
     return this.http.delete<void>(`${environment.apiBaseUrl}/wallet-types/${id}`);
   }
 
-  listOperationTypes(options: { includeInactive?: boolean; behaviorKindId?: string; limit?: number } = {}): Observable<OperationTypePage> {
+  listOperationTypes(options: { includeInactive?: boolean; behaviorKind?: OperationTypeBehavior; limit?: number } = {}): Observable<OperationTypePage> {
     let params = this.toParams(options);
-    if (options.behaviorKindId) {
-      params = params.set('behaviorKindId', options.behaviorKindId);
+    if (options.behaviorKind) {
+      params = params.set('behaviorKind', options.behaviorKind);
     }
     return this.http.get<OperationTypePage>(`${environment.apiBaseUrl}/operation-types`, { params });
   }
 
-  createOperationType(name: string, behaviorKindId: string): Observable<OperationType> {
-    return this.http.post<OperationType>(`${environment.apiBaseUrl}/operation-types`, { name, behaviorKindId });
+  createOperationType(name: string, behaviorKind: OperationTypeBehavior): Observable<OperationType> {
+    return this.http.post<OperationType>(`${environment.apiBaseUrl}/operation-types`, { name, behaviorKind });
   }
 
   deactivateOperationType(id: string): Observable<OperationType> {
@@ -71,6 +81,7 @@ export class ReferenceDataApiService {
     return this.http.delete<void>(`${environment.apiBaseUrl}/currencies/${id}`);
   }
 
+  /** The computed list of operation type behaviors: Income, Expense, DeltaAdjustment with Russian names (ADR-0014 §2). */
   listOperationBehaviorKinds(): Observable<OperationBehaviorKind[]> {
     return this.http.get<OperationBehaviorKind[]>(`${environment.apiBaseUrl}/operation-behavior-kinds`);
   }

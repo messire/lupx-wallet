@@ -1,54 +1,78 @@
 using LupexWallet.Operations.Domain;
+using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Operations.Application;
 
-/// <param name="AccountId">Account C of the operation (ADR-0012 §2).</param>
-/// <param name="AppliedDelta">Signed effect on account C, in the operation currency.</param>
-/// <param name="SpillParts">Parts taken from other accounts, in spilling order; empty when there are none.</param>
+/// <summary>A financial transaction of any kind (ADR-0014 §1).</summary>
+/// <param name="WalletId">Wallet of the primary posting (Main / TransferSource).</param>
+/// <param name="AccountId">Account of the primary posting: account C, or the source account of a transfer.</param>
+/// <param name="Amount">The amount of the user action, in <paramref name="CurrencyId"/> (see <see cref="Operation.Amount"/>).</param>
+/// <param name="Postings">All postings in their order, the primary one first.</param>
 public sealed record OperationDto(
     Guid Id,
+    OperationKind Kind,
     Guid WalletId,
+    Guid AccountId,
     Guid? OperationTypeId,
     decimal Amount,
     Guid CurrencyId,
     DateOnly OperationDate,
     string? AdjustmentMode,
-    Guid? TransferId,
+    decimal? StatedBalanceAmount,
+    IReadOnlyList<PostingDto> Postings,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     bool IsDeleted,
-    DateTimeOffset? DeletedAt,
-    bool IsCorrection,
-    decimal? StatedBalanceAmount,
-    Guid AccountId,
-    decimal AppliedDelta,
-    IReadOnlyList<OperationSpillPartDto> SpillParts)
+    DateTimeOffset? DeletedAt)
 {
+    public bool IsCorrection => Kind == OperationKind.StatedBalanceCorrection;
+
+    /// <summary>The credit of a transfer; null for any other kind.</summary>
+    public PostingDto? TransferTarget => Postings.FirstOrDefault(p => p.Role == PostingRole.TransferTarget);
+
     public static OperationDto FromDomain(Operation operation) => new(
         operation.Id.Value,
+        operation.Kind,
         operation.WalletId.Value,
+        operation.AccountId.Value,
         operation.OperationTypeId?.Value,
         operation.Amount.Amount,
         operation.CurrencyId.Value,
         operation.OperationDate,
         operation.AdjustmentMode?.ToString(),
-        operation.TransferId?.Value,
+        operation.StatedBalance?.Amount,
+        operation.Postings.Select(PostingDto.FromDomain).ToList(),
         operation.CreatedAt,
         operation.UpdatedAt,
         operation.IsDeleted,
-        operation.DeletedAt,
-        operation.IsCorrection,
-        operation.StatedBalance?.Amount,
-        operation.AccountId.Value,
-        operation.AppliedDelta.Amount,
-        operation.SpillParts.Select(OperationSpillPartDto.FromDomain).ToList());
+        operation.DeletedAt);
 }
 
-/// <param name="Amount">Signed, in the account currency (negative for an expense).</param>
-/// <param name="CoveredAmount">Unsigned, in the operation currency.</param>
-public sealed record OperationSpillPartDto(
-    Guid AccountId, Guid CurrencyId, decimal Amount, decimal CoveredAmount, decimal Rate, bool IsManualRate)
+/// <param name="Amount">Signed, in the account currency <paramref name="CurrencyId"/>.</param>
+/// <param name="CoveredAmount">Spill only: unsigned, in the transaction currency.</param>
+/// <param name="Rate">Spill and TransferTarget only.</param>
+public sealed record PostingDto(
+    Guid Id,
+    PostingRole Role,
+    Guid WalletId,
+    Guid AccountId,
+    Guid CurrencyId,
+    decimal Amount,
+    decimal? CoveredAmount,
+    decimal? Rate,
+    bool IsManualRate)
 {
-    public static OperationSpillPartDto FromDomain(OperationSpillPart part) => new(
-        part.AccountId.Value, part.CurrencyId.Value, part.Amount, part.CoveredAmount, part.Rate, part.IsManualRate);
+    public static PostingDto FromDomain(Posting posting) => new(
+        posting.Id,
+        posting.Role,
+        posting.WalletId.Value,
+        posting.AccountId.Value,
+        posting.CurrencyId.Value,
+        posting.Amount,
+        posting.CoveredAmount,
+        posting.Rate,
+        posting.IsManualRate);
+
+    public PostingFact ToFact() => new(
+        new AccountId(AccountId), new WalletId(WalletId), new CurrencyId(CurrencyId), Amount, Role, CoveredAmount, Rate, IsManualRate);
 }

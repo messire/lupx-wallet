@@ -59,8 +59,11 @@ public sealed record FundCreateRequest(
 public sealed record FundUpdateRequest(
     string? Name, decimal? TargetAmount, Guid CurrencyId, string? CreditorName, DateOnly? StartDate, Guid? LinkedLoanId);
 
-/// <summary>AccountId, or the deprecated WalletId of a wallet with one account (ADR-0013 §10). Amount in the account currency.</summary>
-public sealed record FundAllocationRequest(Guid? AccountId, Guid? WalletId, decimal? Amount);
+/// <summary>
+/// The account (required; issue #46, Р3 — the deprecated walletId form of ADR-0013 §10 is removed) and the amount in the
+/// account currency. Nullable fields so a missing value is answered with 400.
+/// </summary>
+public sealed record FundAllocationRequest(Guid? AccountId, decimal? Amount);
 
 /// <summary>
 /// POST /funds/{id}/spendings — the body of the former debt repayment; fields are nullable to answer a missing one with

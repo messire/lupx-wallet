@@ -2,6 +2,9 @@
 // AvailableCurrency, OperationBehaviorKind schemas and their *Page variants).
 
 import { CursorPage } from '../../shared/pagination/cursor-page';
+import { OperationTypeBehavior } from '../operations/operations-api.models';
+
+export type { OperationTypeBehavior };
 
 export interface ReferenceItem {
   id: string;
@@ -14,7 +17,11 @@ export type ReferenceItemPage = CursorPage<ReferenceItem>;
 export interface OperationType {
   id: string;
   name: string;
-  behaviorKindId: string;
+  /**
+   * The kind of transaction the type creates (ADR-0014 §2). `Transfer` only on deactivated types created before
+   * issue #46 (the former system type «Перевод»): a transfer no longer uses an operation type.
+   */
+  behaviorKind: OperationTypeBehavior | 'Transfer';
   isActive: boolean;
 }
 
@@ -38,8 +45,8 @@ export interface AvailableCurrency {
   isActive: boolean;
 }
 
+/** An entry of the computed list of operation type behaviors (GET /operation-behavior-kinds); no id. */
 export interface OperationBehaviorKind {
-  id: string;
-  code: string;
+  code: OperationTypeBehavior;
   name: string;
 }

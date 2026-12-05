@@ -4,27 +4,21 @@ using MediatR;
 
 namespace LupexWallet.ReferenceData.Application;
 
-public sealed record OperationBehaviorKindDto(Guid Id, string Code, string Name)
-{
-    public static OperationBehaviorKindDto FromDomain(OperationBehaviorKind entity) =>
-        new(entity.Id.Value, entity.Code, entity.Name);
-}
+/// <summary>An element of the computed list of operation type behaviors (ADR-0014 §2): code and display name.</summary>
+public sealed record OperationBehaviorKindDto(OperationKind Code, string Name);
 
-/// <summary>Read-only — the set is fixed at deployment (ddd-model.md, §2.3).</summary>
-public interface IOperationBehaviorKindRepository
-{
-    Task<IReadOnlyList<OperationBehaviorKind>> ListAllAsync(CancellationToken cancellationToken);
-}
-
+/// <summary>Read-only computed list: Income, Expense, DeltaAdjustment — no table and no ids (ADR-0014 §2).</summary>
 public sealed record ListOperationBehaviorKindsQuery : IRequest<IReadOnlyList<OperationBehaviorKindDto>>, IQuery<IReadOnlyList<OperationBehaviorKindDto>>;
 
-public sealed class ListOperationBehaviorKindsQueryHandler(IOperationBehaviorKindRepository repository)
+public sealed class ListOperationBehaviorKindsQueryHandler
     : IRequestHandler<ListOperationBehaviorKindsQuery, IReadOnlyList<OperationBehaviorKindDto>>
 {
-    public async Task<IReadOnlyList<OperationBehaviorKindDto>> Handle(
+    public Task<IReadOnlyList<OperationBehaviorKindDto>> Handle(
         ListOperationBehaviorKindsQuery request, CancellationToken cancellationToken)
     {
-        var kinds = await repository.ListAllAsync(cancellationToken);
-        return kinds.Select(OperationBehaviorKindDto.FromDomain).ToList();
+        IReadOnlyList<OperationBehaviorKindDto> kinds = OperationTypeBehaviors.All
+            .Select(x => new OperationBehaviorKindDto(x.Code, x.Name))
+            .ToList();
+        return Task.FromResult(kinds);
     }
 }

@@ -126,7 +126,7 @@ public static class ReportingEndpointsExtensions
         Excluded(dto.ExcludedWallets),
         Excluded(dto.ExcludedAccounts),
         dto.Wallets.Select(w => new WalletFreeFundsResponse(
-            w.WalletId, w.CurrencyId, w.DisplayCurrencyId, w.IncludeInTotal, w.IsPrimary,
+            w.WalletId, w.DisplayCurrencyId, w.IncludeInTotal, w.IsPrimary,
             Money(w.Balance, w.DisplayCurrencyId), Money(w.Reserved, w.DisplayCurrencyId),
             Money(w.Free, w.DisplayCurrencyId), Money(w.Deficit, w.DisplayCurrencyId),
             w.Accounts.Select(a => new AccountFreeFundsResponse(

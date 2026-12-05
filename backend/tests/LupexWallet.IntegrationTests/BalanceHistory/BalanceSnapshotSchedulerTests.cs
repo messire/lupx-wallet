@@ -80,6 +80,34 @@ public sealed class BalanceSnapshotSchedulerTests(ApiTestFixture fixture) : Inte
             "слепки второго кошелька и их AuditEntry — одна транзакция, без примеси слепков упавшего кошелька");
     }
 
+    [Fact]
+    public async Task RunPass_CorrectsAWrongSnapshotInThePast_AndAuditsOnlyTheCorrection()
+    {
+        // П46.12: a snapshot written by another backend kept a deleted income (1000 instead of 0). The pass used to start
+        // from the latest snapshot + 1 and never healed it; now it checks the whole range from the accounting start date.
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 0m, accountingStartDate: Today.AddDays(-3));
+        await CreateScheduler().RunPassAsync(CancellationToken.None);
+
+        await using var connection = await OpenConnectionAsync();
+        await ExecuteAsync(connection,
+            $"UPDATE balance_history.balance_snapshots SET balance_amount = 1000 WHERE wallet_id = '{wallet.Id}' " +
+            $"AND snapshot_date = '{Today.AddDays(-2):yyyy-MM-dd}'");
+        var auditBefore = (await ReadAuditTransactionsAsync(connection, wallet.Id)).Count;
+
+        await CreateScheduler().RunPassAsync(CancellationToken.None);
+
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT count(*) FROM balance_history.balance_snapshots WHERE wallet_id = @walletId AND balance_amount <> 0";
+            command.Parameters.AddWithValue("walletId", wallet.Id);
+            ((long)(await command.ExecuteScalarAsync())!).Should().Be(0, "the wrong past snapshot is corrected");
+        }
+
+        (await ReadAuditTransactionsAsync(connection, wallet.Id)).Count.Should().Be(
+            auditBefore + 1, "only the corrected snapshot is written and audited; unchanged ones are not touched");
+    }
+
     private BalanceSnapshotSchedulerHostedService CreateScheduler() => new(
         Fixture.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
         NullLogger<BalanceSnapshotSchedulerHostedService>.Instance);

@@ -4,10 +4,10 @@ using MediatR;
 
 namespace LupexWallet.ReferenceData.Application;
 
-public sealed record OperationTypeDto(Guid Id, string Name, Guid BehaviorKindId, bool IsActive)
+public sealed record OperationTypeDto(Guid Id, string Name, OperationKind BehaviorKind, bool IsActive)
 {
     public static OperationTypeDto FromDomain(OperationType entity) =>
-        new(entity.Id.Value, entity.Name, entity.BehaviorKindId.Value, entity.IsActive);
+        new(entity.Id.Value, entity.Name, entity.Behavior, entity.IsActive);
 }
 
 public sealed record OperationTypePageDto(IReadOnlyList<OperationTypeDto> Data, string? NextCursor, bool HasMore);
@@ -22,14 +22,14 @@ public interface IOperationTypeRepository
 
     Task<OperationTypePageResult> ListAsync(
         bool includeInactive,
-        OperationBehaviorKindId? behaviorKindId,
+        OperationKind? behavior,
         NameCursor? afterCursor,
         int limit,
         CancellationToken cancellationToken);
 }
 
 // ---- UC-15: добавить тип операции ----
-public sealed record CreateOperationTypeCommand(string Name, Guid BehaviorKindId)
+public sealed record CreateOperationTypeCommand(string Name, OperationKind BehaviorKind)
     : IRequest<OperationTypeDto>, ICommand<OperationTypeDto>;
 
 public sealed class CreateOperationTypeCommandHandler(IOperationTypeRepository repository, IReferenceDataUnitOfWork unitOfWork)
@@ -40,7 +40,7 @@ public sealed class CreateOperationTypeCommandHandler(IOperationTypeRepository r
         var operationType = OperationType.Create(
             OperationTypeId.New(),
             request.Name,
-            new OperationBehaviorKindId(request.BehaviorKindId));
+            request.BehaviorKind);
 
         repository.Add(operationType);
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -87,7 +87,7 @@ public sealed class DeleteOperationTypeCommandHandler(
 }
 
 // ---- UC-27: список типов операций ----
-public sealed record ListOperationTypesQuery(bool IncludeInactive, Guid? BehaviorKindId, string? Cursor, int Limit)
+public sealed record ListOperationTypesQuery(bool IncludeInactive, OperationKind? BehaviorKind, string? Cursor, int Limit)
     : IRequest<OperationTypePageDto>, IQuery<OperationTypePageDto>;
 
 public sealed class ListOperationTypesQueryHandler(IOperationTypeRepository repository)
@@ -97,9 +97,7 @@ public sealed class ListOperationTypesQueryHandler(IOperationTypeRepository repo
     {
         var cursor = NameCursor.TryDecode(request.Cursor);
         var limit = Math.Clamp(request.Limit <= 0 ? 20 : request.Limit, 1, 100);
-        var behaviorKindId = request.BehaviorKindId is { } id ? new OperationBehaviorKindId(id) : (OperationBehaviorKindId?)null;
-
-        var page = await repository.ListAsync(request.IncludeInactive, behaviorKindId, cursor, limit, cancellationToken);
+        var page = await repository.ListAsync(request.IncludeInactive, request.BehaviorKind, cursor, limit, cancellationToken);
 
         var items = page.Items.Select(OperationTypeDto.FromDomain).ToList();
         var nextCursor = page.Items.Count > 0

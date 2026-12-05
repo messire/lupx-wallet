@@ -4,7 +4,7 @@ import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Valida
 import { amountValidator, positiveAmountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { PlannedTransaction, PlannedTransactionWriteRequest, RecurrenceFrequency } from '../../../../data-access/planning/planning-api.models';
-import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
+import { Currency, OperationType, OperationTypeBehavior } from '../../../../data-access/reference-data/reference-data-api.models';
 import { splitIsoDate, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import {
   DAY_OF_MONTH_OPTIONS,
@@ -13,6 +13,10 @@ import {
   isLastDayOfMonth,
   nextDateOnDayOfMonth,
 } from '../../planning.models';
+import {
+  CreatedOperationType,
+  OperationTypeCreateDialogComponent,
+} from '../../../operations/components/operation-type-create-dialog/operation-type-create-dialog.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
@@ -51,6 +55,7 @@ type EndMode = 'never' | 'until' | 'count';
     DateInputComponent,
     FieldComponent,
     FieldControlDirective,
+    OperationTypeCreateDialogComponent,
     RadioGroupComponent,
     RadioOptionComponent,
     SelectComponent,
@@ -77,6 +82,14 @@ export class PlanFormComponent implements OnInit {
 
   readonly save = output<PlannedTransactionWriteRequest>();
   readonly cancel = output<void>();
+  /** A type added with «+ добавить новый» (ADR-0009 §7): the page adds it to its list. */
+  readonly typeCreated = output<PlanTypeOption>();
+
+  /** A plan is income or expense only, so the new-type dialog offers just these two behaviors. */
+  protected readonly planBehaviorKinds: readonly OperationTypeBehavior[] = ['Income', 'Expense'];
+  readonly isCreatingType = signal(false);
+  /** A created type until the `types` input brings it, so the selected value has its label right away. */
+  private readonly createdTypes = signal<PlanTypeOption[]>([]);
 
   private readonly currencyId = signal('');
   private readonly endMode = signal<EndMode>('never');
@@ -95,7 +108,9 @@ export class PlanFormComponent implements OnInit {
 
   readonly typeOptions = computed(() => {
     const currentTypeId = this.plan()?.operationTypeId;
-    return this.types().filter((option) => option.type.isActive || option.type.id === currentTypeId);
+    const types = this.types();
+    const pending = this.createdTypes().filter((created) => !types.some((option) => option.type.id === created.type.id));
+    return [...types, ...pending].filter((option) => option.type.isActive || option.type.id === currentTypeId);
   });
 
   /** Any wallet (ADR-0012): the plan's operation is created in the plan currency on the wallet's account of it. */
@@ -201,6 +216,20 @@ export class PlanFormComponent implements OnInit {
       until: recurrence?.until ?? '',
       count: recurrence?.count ?? 12,
     });
+  }
+
+  /** The new type is selected right away; a type of another behavior than Income/Expense is not offered by the dialog. */
+  onTypeCreated(created: CreatedOperationType): void {
+    this.isCreatingType.set(false);
+    const direction = created.behaviorKindCode;
+    if (direction !== 'Income' && direction !== 'Expense') {
+      return;
+    }
+    const option: PlanTypeOption = { type: created.operationType, direction };
+    this.createdTypes.update((list) => [...list, option]);
+    this.typeCreated.emit(option);
+    this.form.controls.operationTypeId.setValue(created.operationType.id);
+    this.form.controls.operationTypeId.markAsTouched();
   }
 
   directionLabel(option: PlanTypeOption): string {

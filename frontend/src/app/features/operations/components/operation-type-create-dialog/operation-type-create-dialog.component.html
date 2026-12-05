@@ -7,7 +7,7 @@
 
       <app-field label="Вид поведения" [required]="true" [error]="behaviorKindError()">
         <app-select formControlName="behaviorKind" placeholder="— вид поведения —">
-          @for (kind of behaviorKinds(); track kind.code) {
+          @for (kind of visibleBehaviorKinds(); track kind.code) {
             <app-select-option [value]="kind.code" [label]="kind.name" />
           }
         </app-select>

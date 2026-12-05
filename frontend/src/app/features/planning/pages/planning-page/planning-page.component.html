@@ -626,6 +626,7 @@
         [errorMessage]="submitError()"
         (save)="savePlan($event)"
         (cancel)="closePlanForm()"
+        (typeCreated)="onTypeCreated($event)"
       />
     }
   </app-dialog>

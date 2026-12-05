@@ -1,4 +1,9 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { environment } from '../../../../../environments/environment';
+import { stubNativeDialog } from '@shared/testing/dialog.testing';
+import { chooseSelectValue, selectOptionTexts } from '@shared/testing/form-controls.testing';
 import { PlannedTransactionWriteRequest } from '../../../../data-access/planning/planning-api.models';
 import { PlanFormComponent, PlanTypeOption } from './plan-form.component';
 
@@ -11,8 +16,14 @@ describe('PlanFormComponent', () => {
     { type: { id: 'ot-rent', name: 'Аренда', behaviorKind: 'Expense', isActive: true }, direction: 'Expense' },
   ];
 
+  let restoreDialog: () => void;
+
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [PlanFormComponent] }).compileComponents();
+    restoreDialog = stubNativeDialog();
+    await TestBed.configureTestingModule({
+      imports: [PlanFormComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
     fixture = TestBed.createComponent(PlanFormComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('types', types);
@@ -24,6 +35,50 @@ describe('PlanFormComponent', () => {
     emitted = undefined;
     component.save.subscribe((value) => (emitted = value));
     fixture.detectChanges();
+  });
+
+  afterEach(() => {
+    fixture.destroy(); // closes the dialog while the stubbed close() is still in place
+    restoreDialog();
+  });
+
+  it('«+ добавить новый» creates an income or expense type and selects it (ADR-0009 §7)', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const httpMock = TestBed.inject(HttpTestingController);
+    const created: PlanTypeOption[] = [];
+    component.typeCreated.subscribe((option) => created.push(option));
+
+    expect(selectOptionTexts(root, 'operationTypeId', () => fixture.detectChanges())).toEqual(['Аренда (расход)', '+ добавить новый']);
+    (root.querySelector('app-select[formcontrolname="operationTypeId"] button[role="combobox"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (root.querySelector('.app-listbox__option--create') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(component.isCreatingType()).toBe(true);
+    httpMock.expectOne(`${environment.apiBaseUrl}/operation-behavior-kinds`).flush([
+      { code: 'Income', name: 'Доход' },
+      { code: 'Expense', name: 'Расход' },
+      { code: 'DeltaAdjustment', name: 'Корректировка' },
+    ]);
+    fixture.detectChanges();
+    expect(selectOptionTexts(root, 'behaviorKind', () => fixture.detectChanges())).toEqual(['Доход', 'Расход']);
+
+    const name = root.querySelector('input[formcontrolname="name"]') as HTMLInputElement;
+    name.value = 'Отпуск';
+    name.dispatchEvent(new Event('input'));
+    chooseSelectValue(root, 'behaviorKind', 'Expense', () => fixture.detectChanges());
+    (root.querySelector('app-operation-type-create-dialog button[type="submit"]') as HTMLButtonElement).click();
+    httpMock
+      .expectOne(`${environment.apiBaseUrl}/operation-types`)
+      .flush({ id: 'ot-new', name: 'Отпуск', behaviorKind: 'Expense', isActive: true });
+    fixture.detectChanges();
+
+    expect(component.isCreatingType()).toBe(false);
+    expect(component.form.controls.operationTypeId.value).toBe('ot-new');
+    expect(component.typeOptions().map((option) => option.type.id)).toEqual(['ot-rent', 'ot-new']);
+    expect(created).toEqual([
+      { type: { id: 'ot-new', name: 'Отпуск', behaviorKind: 'Expense', isActive: true }, direction: 'Expense' },
+    ]);
+    httpMock.verify();
   });
 
   it('preselects the only currency and offers wallets of any currency (ADR-0012)', () => {

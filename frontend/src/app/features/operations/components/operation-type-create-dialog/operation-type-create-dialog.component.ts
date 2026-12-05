@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   untracked,
   effect,
   inject,
@@ -56,11 +57,17 @@ export class OperationTypeCreateDialogComponent {
   private readonly referenceDataService = inject(ReferenceDataApiService);
 
   readonly open = input(false);
+  /** Behaviors the caller accepts (the plan form takes only Income/Expense); null offers every one. */
+  readonly allowedKinds = input<readonly OperationTypeBehavior[] | null>(null);
   readonly created = output<CreatedOperationType>();
   /** Closed without creating (Отмена, Escape, backdrop). */
   readonly dismissed = output<void>();
 
   readonly behaviorKinds = signal<OperationBehaviorKind[]>([]);
+  readonly visibleBehaviorKinds = computed(() => {
+    const allowed = this.allowedKinds();
+    return allowed ? this.behaviorKinds().filter((kind) => allowed.includes(kind.code)) : this.behaviorKinds();
+  });
   readonly kindsLoadError = signal<string | null>(null);
   readonly isSubmitting = signal(false);
   readonly error = signal<string | null>(null);

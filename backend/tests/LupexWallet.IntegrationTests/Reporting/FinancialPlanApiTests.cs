@@ -145,7 +145,8 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
     private static void BridgeHolds(JsonElement totals)
     {
         var expected = M(totals, "balances.cashStart") + M(totals, "actual.incomeHistorical") - M(totals, "actual.expenseHistorical")
-                       + M(totals, "balances.otherCashChanges") + M(totals, "forecast.income") - M(totals, "forecast.expense");
+                       + M(totals, "balances.otherCashChanges") + M(totals, "forecast.income") - M(totals, "forecast.expense")
+                       - M(totals, "forecast.budgetExpense");
         M(totals, "balances.cashEnd").Should().Be(expected);
     }
 
@@ -157,18 +158,24 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
             var rows = month.GetProperty("rows").EnumerateArray().ToList();
             foreach (var (direction, suffix) in new[] { ("Income", "Income"), ("Expense", "Expense") })
             {
-                var mine = rows.Where(r => r.GetProperty("direction").GetString() == direction).ToList();
+                var mine = rows.Where(r => r.GetProperty("direction").GetString() == direction
+                                           && r.GetProperty("groupKind").GetString() != "Budget").ToList();
                 mine.Sum(r => M(r, "assigned")).Should().Be(M(month, $"totals.schedule.assigned{suffix}"));
                 mine.Sum(r => M(r, "remaining")).Should().Be(M(month, $"totals.schedule.remaining{suffix}"));
                 mine.Sum(r => M(r, "actual")).Should().Be(M(month, $"totals.actual.{suffix.ToLowerInvariant()}"));
                 mine.Sum(r => M(r, "forecast")).Should().Be(M(month, $"totals.forecast.{suffix.ToLowerInvariant()}"));
             }
+
+            // Строки «по бюджетам» складываются в оценку по бюджетам месяца (ADR-0017 §13).
+            rows.Where(r => r.GetProperty("groupKind").GetString() == "Budget").Sum(r => M(r, "forecast"))
+                .Should().Be(M(month, "totals.forecast.budgetExpense"));
         }
 
         var months = plan.GetProperty("months").EnumerateArray().ToList();
         months.Sum(m => M(m, "totals.schedule.activeExpense")).Should().Be(M(plan, "totals.schedule.activeExpense"));
         months.Sum(m => M(m, "totals.forecast.expense")).Should().Be(M(plan, "totals.forecast.expense"));
         months.Sum(m => M(m, "totals.actual.expense")).Should().Be(M(plan, "totals.actual.expense"));
+        months.Sum(m => M(m, "totals.forecast.budgetExpense")).Should().Be(M(plan, "totals.forecast.budgetExpense"));
         var days = plan.GetProperty("scheduled").GetProperty("days").EnumerateArray().ToList();
         days.Sum(d => M(d, "totals.assignedExpense")).Should().Be(M(plan, "totals.schedule.assignedExpense"));
         days.Sum(d => M(d, "totals.assignedIncome")).Should().Be(M(plan, "totals.schedule.assignedIncome"));
@@ -176,6 +183,8 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
             .Where(m => m.GetProperty("scopeMembership").GetString() == "InScope").ToList();
         trajectory.Where(m => m.GetProperty("direction").GetString() == "Expense")
             .Sum(m => M(m, "amount.convertedAmount")).Should().Be(M(plan, "totals.forecast.expense"));
+        plan.GetProperty("forecast").GetProperty("days").EnumerateArray().Sum(d => M(d, "budgetOutflow"))
+            .Should().Be(M(plan, "totals.forecast.budgetExpense"));
     }
 
     // ---- Декабрь: 4000 / 1815 / +2185 ----
@@ -191,7 +200,7 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
             .Should().Be(("2026-12-06", "2026-12-01", "2026-12-31"), "период по умолчанию — текущий месяц asOf");
         plan.GetProperty("timeframe").GetString().Should().Be("Current");
         plan.GetProperty("currencyId").GetGuid().Should().Be(s.Usd);
-        plan.GetProperty("mode").GetString().Should().Be("Confirmed");
+        plan.TryGetProperty("mode", out _).Should().BeFalse("режима расчёта нет — прогноз один (ADR-0017)");
         var totals = plan.GetProperty("totals");
         M(totals, "schedule.activeIncome").Should().Be(4000m);
         M(totals, "schedule.activeExpense").Should().Be(1815m, "715 (650 EUR × 1.10) + 800 USDT × 1 + 300 кредит");
@@ -448,6 +457,115 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         BreakdownsAddUp(plan);
     }
 
+    // ---- Бюджеты в прогнозе (ADR-0017 §13, оракулы §12 п. 20–21) ----
+
+    private sealed record BudgetScenario(Guid Usd, Guid Wallet, Guid Food, Guid CategoryId, Guid BudgetId);
+
+    /// <summary>Основной кошелёк USD 1000, категория «Еда», бюджет декабря 2026 USD с лимитом 500, факт 100 (03.12).</summary>
+    private async Task<BudgetScenario> BudgetScenarioAsync()
+    {
+        Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
+        await AuthenticateAsync();
+        var usd = (await Client.CreateCurrencyAsync("USD")).Id;
+        var wallet = await Client.CreateWalletAsync(1000m, AccountingStart, "Основной", currencyId: usd);
+        var food = await Client.CreateOperationTypeIdAsync("Expense", "Продукты");
+        var category = await Client.PostAsJsonAsync("/api/v1/expense-categories", new { Name = "Еда", OperationTypeIds = new[] { food } });
+        category.StatusCode.Should().Be(HttpStatusCode.Created, await category.Content.ReadAsStringAsync());
+        var categoryId = (await category.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var budget = await Client.PostAsJsonAsync("/api/v1/budgets", new { Month = "2026-12", CurrencyId = usd });
+        budget.StatusCode.Should().Be(HttpStatusCode.Created, await budget.Content.ReadAsStringAsync());
+        var budgetId = (await budget.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        (await Client.PutAsJsonAsync($"/api/v1/budgets/{budgetId}/limits/{categoryId}", new { Limit = "500" })).EnsureSuccessStatusCode();
+        await Client.CreateOperationReturningIdAsync(wallet.Id, food, 100m, D(12, 3));
+        return new BudgetScenario(usd, wallet.Id, food, categoryId, budgetId);
+    }
+
+    [Fact]
+    public async Task Budget500Spent100_NoPlans_Expects400MoreSpreadOverTheRemainingDays()
+    {
+        var s = await BudgetScenarioAsync();
+
+        var plan = await GetPlanAsync();
+
+        var totals = plan.GetProperty("totals");
+        M(totals, "actual.expense").Should().Be(100m);
+        M(totals, "forecast.budgetExpense").Should().Be(400m);
+        M(totals, "forecast.expense").Should().Be(0m);
+        M(totals, "forecast.expectedExpense").Should().Be(500m, "факт 100 + ещё ожидается 400");
+        M(totals, "schedule.activeExpense").Should().Be(0m, "оценка по бюджету — не позиция расписания");
+        M(plan, "position.cash").Should().Be(900m);
+        M(totals, "balances.cashEnd").Should().Be(500m);
+        M(totals, "balances.freeEnd").Should().Be(500m, "несотраченное не резервируется — free = cash");
+        Coverage(totals, "Budgets").Should().Be("Complete");
+        BridgeHolds(totals);
+        BreakdownsAddUp(plan);
+
+        var days = plan.GetProperty("forecast").GetProperty("days").EnumerateArray()
+            .Where(d => M(d, "budgetOutflow") > 0m).ToList();
+        days.Select(d => d.GetProperty("date").GetString()).Should().Equal(
+            Enumerable.Range(0, 26).Select(i => Iso(AsOf.AddDays(i))), "26 дней 06.12–31.12 включительно");
+        M(days[0], "budgetOutflow").Should().Be(15.38461538m);
+        M(days[0], "cashClose").Should().Be(900m - 15.38461538m);
+
+        var month = plan.GetProperty("budgets").GetProperty("months").EnumerateArray().Single();
+        month.GetProperty("month").GetString().Should().Be("2026-12");
+        var budget = month.GetProperty("budgets").EnumerateArray().Single();
+        budget.GetProperty("budgetId").GetGuid().Should().Be(s.BudgetId);
+        budget.GetProperty("currencyId").GetGuid().Should().Be(s.Usd);
+        var category = budget.GetProperty("categories").EnumerateArray().Single();
+        category.GetProperty("expenseCategoryId").GetGuid().Should().Be(s.CategoryId);
+        category.GetProperty("name").GetString().Should().Be("Еда");
+        (M(category, "limit"), M(category, "actual"), M(category, "remaining"), M(category, "remainingPlannedExpense"), M(category, "estimate"))
+            .Should().Be((500m, 100m, 400m, 0m, 400m));
+        (category.GetProperty("estimateFrom").GetString(), category.GetProperty("estimateTo").GetString(),
+            category.GetProperty("estimateInForecast").GetBoolean(), category.GetProperty("isPlanAboveRemaining").GetBoolean())
+            .Should().Be(("2026-12-06", "2026-12-31", true, false));
+
+        var row = plan.GetProperty("months")[0].GetProperty("rows").EnumerateArray()
+            .Single(r => r.GetProperty("groupKind").GetString() == "Budget");
+        row.GetProperty("expenseCategoryId").GetGuid().Should().Be(s.CategoryId);
+        (M(row, "forecast"), M(row, "assigned"), M(row, "actual")).Should().Be((400m, 0m, 0m));
+    }
+
+    [Fact]
+    public async Task BudgetWithPlannedExpense300_AddsOnly100_FactOf600_LeavesNothing()
+    {
+        var s = await BudgetScenarioAsync();
+        await CreatePlanAsync(s.Food, s.Usd, D(12, 20), 300m, s.Wallet);
+
+        var plan = await GetPlanAsync();
+
+        var totals = plan.GetProperty("totals");
+        M(totals, "forecast.expense").Should().Be(300m);
+        M(totals, "forecast.budgetExpense").Should().Be(100m, "300 уже в плане — без задвоения");
+        M(totals, "forecast.expectedExpense").Should().Be(500m);
+        M(totals, "balances.cashEnd").Should().Be(500m);
+        BridgeHolds(totals);
+        BreakdownsAddUp(plan);
+
+        await Client.CreateOperationReturningIdAsync(s.Wallet, s.Food, 500m, D(12, 5));
+        var overspent = await GetPlanAsync();
+
+        M(overspent, "totals.forecast.budgetExpense").Should().Be(0m, "факт 600 → оценка 0, ничего не обнуляется");
+        var category = At(overspent, "budgets.months.0.budgets.0.categories.0");
+        (M(category, "estimate"), category.GetProperty("isOverspent").GetBoolean()).Should().Be((0m, true));
+        M(overspent, "totals.forecast.expectedExpense").Should().Be(900m, "факт 600 + план 300");
+    }
+
+    [Fact]
+    public async Task BudgetWithWalletsScope_IsShownButNotInTheTrajectory()
+    {
+        var s = await BudgetScenarioAsync();
+
+        var plan = await GetPlanAsync($"?scope=Wallets&walletIds={s.Wallet}");
+
+        M(plan, "totals.forecast.budgetExpense").Should().Be(0m);
+        M(plan, "totals.balances.cashEnd").Should().Be(900m);
+        At(plan, "budgets.months.0.budgets.0.categories.0.estimateInForecast").GetBoolean().Should().BeFalse();
+        M(At(plan, "budgets.months.0.budgets.0.categories.0"), "estimate").Should().Be(400m);
+        plan.GetProperty("assumptions").EnumerateArray().Should().Contain(a => a.GetString()!.Contains("бюджет"));
+    }
+
     // ---- Параметры ----
 
     [Fact]
@@ -473,7 +591,6 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
             "?from=01.12.2026&to=2026-12-31",
             $"?currencyId={Guid.NewGuid()}",
             "?currencyId=abc",
-            "?mode=Extended",
             "?scope=Foo",
             "?scope=1",
             "?scope=Wallets",
@@ -492,7 +609,7 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         (await Client.GetAsync($"{Url}?from=2026-01-01&to=2026-12-31")).StatusCode.Should().Be(HttpStatusCode.OK, "ровно 365 дней");
         (await Client.GetAsync($"{Url}?from={Iso(AsOf.AddDays(700))}&to={Iso(AsOf.AddDays(731))}"))
             .StatusCode.Should().Be(HttpStatusCode.OK, "граница горизонта включительно");
-        (await Client.GetAsync($"{Url}?currencyId={s.Eur}&mode=Confirmed&scope=IncludedInTotal")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Client.GetAsync($"{Url}?currencyId={s.Eur}&scope=IncludedInTotal")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

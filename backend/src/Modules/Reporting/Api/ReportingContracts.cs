@@ -157,10 +157,13 @@ public sealed record FinancialPlanActualTotalsResponse(
 public sealed record FinancialPlanForecastTotalsResponse(
     MoneyResponse Income,
     MoneyResponse Expense,
+    MoneyResponse BudgetExpense,
     MoneyResponse ExpectedIncome,
     MoneyResponse ExpectedExpense,
     MoneyResponse CarriedOverdueIncome,
-    MoneyResponse CarriedOverdueExpense);
+    MoneyResponse CarriedOverdueExpense,
+    MoneyResponse PlannedReserve,
+    MoneyResponse PlannedReserveShortfall);
 
 public sealed record FinancialPlanBalancesResponse(
     string StartBasis,
@@ -189,6 +192,7 @@ public sealed record FinancialPlanMonthRowResponse(
     string Direction,
     Guid? OperationTypeId,
     Guid? LoanId,
+    Guid? ExpenseCategoryId,
     MoneyResponse Assigned,
     MoneyResponse Executed,
     MoneyResponse Remaining,
@@ -293,6 +297,8 @@ public sealed record FinancialPlanForecastDayResponse(
     DateOnly Date,
     MoneyResponse Inflow,
     MoneyResponse Outflow,
+    MoneyResponse BudgetOutflow,
+    MoneyResponse PlannedReserve,
     MoneyResponse CashClose,
     MoneyResponse ReservedClose,
     MoneyResponse FreeClose,
@@ -305,12 +311,64 @@ public sealed record FinancialPlanForecastResponse(
     IReadOnlyList<FinancialPlanForecastMovementResponse> Movements,
     IReadOnlyList<FinancialPlanForecastDayResponse> Days);
 
-/// <summary>Блок резервов: в P1 только признаки; фонды и неопределённые освобождения — P2.1.</summary>
-public sealed record FinancialPlanReservesResponse(
-    bool Available, IReadOnlyList<object> Funds, IReadOnlyList<object> UncertainReleases, bool ReserveNotReleasedAssumption);
+public sealed record FinancialPlanReserveFundResponse(
+    Guid FundId,
+    string Name,
+    Guid? LinkedLoanId,
+    FinancialPlanAmountResponse Target,
+    FinancialPlanAmountResponse RemainingToTarget,
+    FinancialPlanAmountResponse Reserved,
+    MoneyResponse? ReservedInScope);
 
-/// <summary>Бюджеты — P2.3; до этого пустой список месяцев (метрика Budgets — Unavailable).</summary>
-public sealed record FinancialPlanBudgetsResponse(IReadOnlyList<object> Months);
+public sealed record FinancialPlanUncertainReleaseResponse(
+    Guid LoanId, int Position, DateOnly ProjectionDate, IReadOnlyList<Guid> FundIds, MoneyResponse PotentialRelease);
+
+/// <summary>FinancialPlanPlannedReserve — планы резервирования (ADR-0017 §14, P2.5).</summary>
+public sealed record FinancialPlanPlannedReserveResponse(
+    Guid ReservePlanId,
+    Guid FundId,
+    string FundName,
+    Guid AccountId,
+    Guid? WalletId,
+    DateOnly Date,
+    FinancialPlanAmountResponse Amount,
+    MoneyResponse? Reserved,
+    MoneyResponse? Shortfall,
+    string Status);
+
+/// <summary>Блок резервов (ADR-0017 §7); plannedReserves заполняются в P2.5 (планы резервирования, §14).</summary>
+public sealed record FinancialPlanReservesResponse(
+    bool Available,
+    IReadOnlyList<FinancialPlanReserveFundResponse> Funds,
+    IReadOnlyList<FinancialPlanPlannedReserveResponse> PlannedReserves,
+    IReadOnlyList<FinancialPlanUncertainReleaseResponse> UncertainReleases,
+    bool ReserveNotReleasedAssumption);
+
+/// <summary>FinancialPlanBudgetCategory — суммы в валюте бюджета (ADR-0017 §13).</summary>
+public sealed record FinancialPlanBudgetCategoryResponse(
+    Guid ExpenseCategoryId,
+    string Name,
+    MoneyResponse Limit,
+    MoneyResponse Actual,
+    MoneyResponse Remaining,
+    MoneyResponse? RemainingPlannedExpense,
+    bool IsOverspent,
+    bool IsPlanAboveRemaining,
+    MoneyResponse? Estimate,
+    DateOnly? EstimateFrom,
+    DateOnly? EstimateTo,
+    bool EstimateInForecast);
+
+public sealed record FinancialPlanBudgetResponse(
+    Guid BudgetId,
+    Guid CurrencyId,
+    IReadOnlyList<FinancialPlanBudgetCategoryResponse> Categories,
+    MoneyResponse UnbudgetedActual,
+    int ExcludedOperationCount);
+
+public sealed record FinancialPlanBudgetMonthResponse(string Month, IReadOnlyList<FinancialPlanBudgetResponse> Budgets);
+
+public sealed record FinancialPlanBudgetsResponse(IReadOnlyList<FinancialPlanBudgetMonthResponse> Months);
 
 public sealed record FinancialPlanReconciliationLineResponse(string Kind, MoneyResponse Amount, IReadOnlyList<Guid> OperationIds, IReadOnlyList<Guid> AccountIds);
 
@@ -325,6 +383,9 @@ public sealed record FinancialPlanReconciliationResponse(
 
 public sealed record FinancialPlanExclusionResponse(
     string SourceType,
+    Guid? BudgetId,
+    Guid? ExpenseCategoryId,
+    Guid? ReservePlanId,
     Guid? WalletId,
     Guid? AccountId,
     Guid? PlannedTransactionId,
@@ -347,7 +408,6 @@ public sealed record FinancialPlanResponse(
     DateOnly To,
     string Timeframe,
     Guid CurrencyId,
-    string Mode,
     FinancialPlanScopeResponse Scope,
     FinancialPlanPositionResponse Position,
     FinancialPlanTotalsResponse Totals,

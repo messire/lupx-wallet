@@ -1,4 +1,5 @@
 using LupexWallet.BalanceHistory.Application;
+using LupexWallet.Budgeting.Application;
 using LupexWallet.Debts.Application;
 using LupexWallet.ExchangeRates.Application;
 using LupexWallet.Funds.Application;
@@ -60,6 +61,7 @@ public sealed class GetFinancialPlanQueryHandler(
     IOperationLedgerLookup operationLedgerLookup,
     IFundReservesSource fundReservesSource,
     IAccountClosingBalancesLookup closingBalancesLookup,
+    IBudgetAnalyticsSource budgetAnalyticsSource,
     IExchangeRateLookup exchangeRateLookup,
     ICurrencyLookup currencyLookup) : IRequestHandler<GetFinancialPlanQuery, FinancialPlanQueryResult>
 {
@@ -156,6 +158,18 @@ public sealed class GetFinancialPlanQueryHandler(
             : [];
         var funds = await fundReservesSource.ListActiveFundReservesAsync(cancellationToken);
 
+        // Budgets (ADR-0017 §13): the months from min(from, asOf) — a future period starts from the trajectory of the
+        // months between asOf and From — to the month of To. The still expected planned expenses of a category are those
+        // of the whole month, so the occurrences after To up to the end of its month are read as well.
+        var budgetExecutions = await budgetAnalyticsSource.ListMonthExecutionsAsync(from < asOf ? from : asOf, to, cancellationToken);
+        var memberships = budgetExecutions.Count == 0
+            ? []
+            : await budgetAnalyticsSource.ListCategoryMembershipAsync(cancellationToken);
+        var toMonthEnd = new DateOnly(to.Year, to.Month, 1).AddMonths(1).AddDays(-1);
+        var budgetTail = budgetExecutions.Count > 0 && to < toMonthEnd && toMonthEnd >= asOf
+            ? await planScheduleSource.ListScheduleAsync(to.AddDays(1), toMonthEnd, asOf, cancellationToken)
+            : [];
+
         var accounts = wallets
             .SelectMany(w => w.Accounts.Select(a => new PlanAccountInput(
                 a.AccountId, w.WalletId, a.CurrencyId, a.CurrentBalance, a.InitialBalance, a.AccountingStartDate)))
@@ -190,13 +204,17 @@ public sealed class GetFinancialPlanQueryHandler(
             loans.Select(ToLoan).ToList(),
             ledgerById.Values.Select(o => ToLedger(o, planLinks, loanLinks)).ToList(),
             funds.SelectMany(f => f.Allocations.Select(a => new PlanFundAllocationInput(
-                f.FundId, a.AccountId, a.Amount, f.LinkedLoanId is { } loanId ? new LoanId(loanId) : null))).ToList());
+                f.FundId, a.AccountId, a.Amount, f.LinkedLoanId is { } loanId ? new LoanId(loanId) : null))).ToList(),
+            budgetExecutions.Select(b => ToBudget(b, memberships)).ToList(),
+            budgetTail.Select(o => ToOccurrence(o, ledgerById)).ToList());
 
         // ---- Rates: one Latest read per currency, one batched history read per currency ----
         var latestCurrencies = scopeAccounts.Select(a => a.CurrencyId)
             .Concat(occurrences.Select(o => o.CurrencyId))
             .Concat(input.Loans.Select(l => l.CurrencyId))
             .Concat(input.Ledger.Select(o => o.CurrencyId))
+            .Concat(input.BudgetList.Select(b => b.CurrencyId))
+            .Concat(input.BudgetTailOccurrenceList.Select(o => o.CurrencyId))
             .Distinct()
             .ToList();
         var historicalDates = new List<(CurrencyId, DateOnly)>();
@@ -246,6 +264,19 @@ public sealed class GetFinancialPlanQueryHandler(
                 e.OperationId, ledger.TryGetValue(e.OperationId, out var fact) ? fact.OperationDate : null, e.Amount, e.IsCounted)).ToList(),
             o.IsMoved,
             o.IsAmountChanged);
+
+    private static PlanBudgetInput ToBudget(BudgetMonthExecution budget, IReadOnlyList<ExpenseCategoryMembership> memberships)
+    {
+        var types = memberships.ToDictionary(m => m.ExpenseCategoryId.Value, m => m.OperationTypeIds);
+        return new PlanBudgetInput(
+            budget.BudgetId,
+            budget.Month,
+            budget.CurrencyId,
+            budget.Execution.Categories.Select(c => new PlanBudgetCategoryInput(
+                new ExpenseCategoryId(c.ExpenseCategoryId), c.Name, c.Limit, c.Actual, types.GetValueOrDefault(c.ExpenseCategoryId, []))).ToList(),
+            budget.Execution.UnbudgetedActual,
+            budget.Execution.ExcludedOperations.Count);
+    }
 
     private static LoanScheduleInput ToLoan(LoanScheduleView loan) =>
         new(

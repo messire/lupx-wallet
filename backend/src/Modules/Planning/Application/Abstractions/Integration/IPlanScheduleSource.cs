@@ -22,7 +22,7 @@ public interface IPlanScheduleSource
 
     /// <summary>
     /// Occurrences of active plans still expected (ExpectedAmount &gt; 0) with EffectiveDate &lt; <paramref name="before"/>,
-    /// without a lower bound (read from the plans' start dates) — for <c>forecast.overdueBeyondWindow</c> (ADR-0017 §2).
+    /// without a lower bound (read from the plans' start dates) — the overdue before the period, carried to asOf once (ADR-0017 §2).
     /// </summary>
     Task<IReadOnlyList<PlanScheduleItem>> ListOutstandingBeforeAsync(
         DateOnly before, DateOnly asOf, CancellationToken cancellationToken);

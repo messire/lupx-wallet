@@ -41,6 +41,8 @@ public enum PlanExclusionSource
     Operation,
     FundAllocation,
     BudgetPlannedExpense,
+    BudgetEstimate,
+    FundReservePlan,
 }
 
 /// <summary>A rate of one currency to the calculation currency and the date it belongs to.</summary>
@@ -66,7 +68,9 @@ public sealed record PlanItemRef(
     LoanId? LoanId = null,
     int? Position = null,
     OperationId? OperationId = null,
-    FundId? FundId = null)
+    FundId? FundId = null,
+    BudgetId? BudgetId = null,
+    ExpenseCategoryId? ExpenseCategoryId = null)
 {
     public static PlanItemRef Occurrence(PlannedTransactionId planId, DateOnly occurrenceDate, WalletId? walletId) =>
         new(PlanExclusionSource.PlannedOccurrence, WalletId: walletId, PlannedTransactionId: planId, OccurrenceDate: occurrenceDate);
@@ -81,6 +85,14 @@ public sealed record PlanItemRef(
 
     public static PlanItemRef Operation(OperationId operationId, WalletId? walletId) =>
         new(PlanExclusionSource.Operation, WalletId: walletId, OperationId: operationId);
+
+    public static PlanItemRef BudgetPlannedExpense(
+        BudgetId budgetId, ExpenseCategoryId categoryId, PlannedTransactionId planId, DateOnly occurrenceDate, WalletId? walletId) =>
+        new(PlanExclusionSource.BudgetPlannedExpense, WalletId: walletId, PlannedTransactionId: planId, OccurrenceDate: occurrenceDate,
+            BudgetId: budgetId, ExpenseCategoryId: categoryId);
+
+    public static PlanItemRef BudgetEstimate(BudgetId budgetId, ExpenseCategoryId categoryId) =>
+        new(PlanExclusionSource.BudgetEstimate, BudgetId: budgetId, ExpenseCategoryId: categoryId);
 
     public static PlanItemRef FundAllocation(FundId fundId, WalletId walletId, AccountId accountId) =>
         new(PlanExclusionSource.FundAllocation, WalletId: walletId, AccountId: accountId, FundId: fundId);

@@ -94,9 +94,12 @@ public sealed record PlanScheduleTotals(
 public sealed record PlanActualTotals(decimal Income, decimal Expense, decimal IncomeHistorical, decimal ExpenseHistorical);
 
 /// <summary>Still expected movements of the trajectory (FinancialPlanForecastTotals).</summary>
+/// <param name="BudgetExpense">Σ daily shares of the budget estimates in the segment from asOf (ADR-0017 §13); 0 at scope=Wallets.</param>
+/// <param name="ExpectedExpense">Actual expense + <paramref name="Expense"/> + <paramref name="BudgetExpense"/>.</param>
 public sealed record PlanForecastTotals(
     decimal Income,
     decimal Expense,
+    decimal BudgetExpense,
     decimal ExpectedIncome,
     decimal ExpectedExpense,
     decimal CarriedOverdueIncome,
@@ -136,6 +139,7 @@ public enum PlanRowGroupKind
 {
     OperationType,
     Loan,
+    Budget,
 }
 
 /// <summary>
@@ -153,7 +157,8 @@ public sealed record PlanMonthRow(
     decimal Executed,
     decimal Remaining,
     decimal Actual,
-    decimal Forecast);
+    decimal Forecast,
+    ExpenseCategoryId? ExpenseCategoryId = null);
 
 /// <summary>A calendar month of the period, clipped by From/To (FinancialPlanMonth).</summary>
 public sealed record PlanMonth(string Month, DateOnly From, DateOnly To, PlanTimeframe Timeframe, PlanTotals Totals, IReadOnlyList<PlanMonthRow> Rows);
@@ -273,10 +278,12 @@ public sealed record PlanForecastMovement(
 }
 
 /// <summary>A day of the trajectory with the balances at the end of the day (FinancialPlanForecastDay).</summary>
+/// <param name="BudgetOutflow">Daily share of the budget estimates (ADR-0017 §13): lowers cash and free.</param>
 public sealed record PlanForecastDay(
     DateOnly Date,
     decimal Inflow,
     decimal Outflow,
+    decimal BudgetOutflow,
     decimal CashClose,
     decimal ReservedClose,
     decimal FreeClose,
@@ -308,6 +315,64 @@ public sealed record PlanReconciliation(
     decimal Expense,
     IReadOnlyList<PlanReconciliationLine> Lines);
 
+/// <summary>
+/// A limit of a budget (FinancialPlanBudgetCategory), amounts in the budget currency. Estimate =
+/// max(0, Limit − Actual − RemainingPlannedExpense) for a current or future month, null for a past month or without the
+/// rates of the planned amounts (ADR-0017 §13).
+/// </summary>
+public sealed record PlanBudgetCategoryResult(
+    ExpenseCategoryId ExpenseCategoryId,
+    string Name,
+    decimal Limit,
+    decimal Actual,
+    decimal Remaining,
+    decimal? RemainingPlannedExpense,
+    bool IsOverspent,
+    bool IsPlanAboveRemaining,
+    decimal? Estimate,
+    DateOnly? EstimateFrom,
+    DateOnly? EstimateTo,
+    bool EstimateInForecast);
+
+/// <summary>A budget of a month of the period (FinancialPlanBudgets.months[].budgets[]).</summary>
+public sealed record PlanBudgetResult(
+    BudgetId BudgetId,
+    CurrencyId CurrencyId,
+    IReadOnlyList<PlanBudgetCategoryResult> Categories,
+    decimal UnbudgetedActual,
+    int ExcludedOperationCount);
+
+/// <summary>Budgets of a calendar month of the period, "yyyy-MM".</summary>
+public sealed record PlanBudgetMonth(string Month, IReadOnlyList<PlanBudgetResult> Budgets);
+
+/// <summary>A fund of the reserves block (FinancialPlanReserves.funds[]).</summary>
+/// <param name="Reserved">All allocations of the fund (any wallet), in the fund currency (an allocation on an account of another
+/// currency — by the Latest rates; without a rate the converted amount is null and the allocation is in the exclusions).</param>
+/// <param name="ReservedInScope">Allocations on the accounts of the scope, in the calculation currency; null without a rate.</param>
+public sealed record PlanReserveFund(
+    FundId FundId,
+    string Name,
+    CurrencyId CurrencyId,
+    LoanId? LinkedLoanId,
+    PlanAmount Target,
+    PlanAmount RemainingToTarget,
+    PlanAmount Reserved,
+    decimal? ReservedInScope);
+
+/// <summary>
+/// A forecast payment linked to a fund whose debited account is unknown (FinancialPlanReserves.uncertainReleases[]):
+/// the reserve is not reduced; <paramref name="PotentialRelease"/> is the upper bound of a release (ADR-0017 §7).
+/// </summary>
+public sealed record PlanUncertainRelease(
+    LoanId LoanId, int Position, DateOnly ProjectionDate, IReadOnlyList<FundId> FundIds, decimal PotentialRelease);
+
+/// <summary>Reserves block (FinancialPlanReserves) without the planned reserves (P2.5).</summary>
+public sealed record PlanReserves(
+    bool Available,
+    IReadOnlyList<PlanReserveFund> Funds,
+    IReadOnlyList<PlanUncertainRelease> UncertainReleases,
+    bool ReserveNotReleasedAssumption);
+
 /// <summary>Output of <see cref="FinancialPlanCalculator"/> — the model of FinancialPlan in docs/api/openapi.yaml.</summary>
 public sealed record FinancialPlanResult(
     DateOnly AsOf,
@@ -324,6 +389,8 @@ public sealed record FinancialPlanResult(
     PlanForecast Forecast,
     PlanReconciliation? Reconciliation,
     bool ReserveNotReleasedAssumption,
+    IReadOnlyList<PlanBudgetMonth> Budgets,
+    PlanReserves Reserves,
     IReadOnlyList<PlanExclusion> Exclusions,
     DateOnly LatestRatesAsOfDate,
     string RateSource,

@@ -10,6 +10,8 @@
     <ProjectReference Include="..\..\Debts\Application\LupexWallet.Debts.Application.csproj" />
     <ProjectReference Include="..\..\Planning\Application\LupexWallet.Planning.Application.csproj" />
     <ProjectReference Include="..\..\Operations\Application\LupexWallet.Operations.Application.csproj" />
+    <!-- ADR-0017 §8, §13: исполнение бюджетов и членство категорий (IBudgetAnalyticsSource). -->
+    <ProjectReference Include="..\..\Budgeting\Application\LupexWallet.Budgeting.Application.csproj" />
   </ItemGroup>
 
   <ItemGroup>

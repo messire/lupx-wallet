@@ -90,7 +90,6 @@ public static class ReportingEndpointsExtensions
                 [FromQuery] string? from = null,
                 [FromQuery] string? to = null,
                 [FromQuery] string? currencyId = null,
-                [FromQuery] string? mode = null,
                 [FromQuery] string? scope = null,
                 [FromQuery] string[]? walletIds = null) =>
             {
@@ -108,11 +107,6 @@ public static class ReportingEndpointsExtensions
                     }
 
                     currency = parsed;
-                }
-
-                if (mode is not null && mode != FinancialPlanResponseMapper.Mode)
-                {
-                    return Validation("Параметр mode — только Confirmed (базовый режим «Подтверждённые планы»).");
                 }
 
                 var scopeKind = PlanScopeKind.IncludedInTotal;

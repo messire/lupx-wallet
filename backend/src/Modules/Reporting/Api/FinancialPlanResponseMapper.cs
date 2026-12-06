@@ -9,8 +9,6 @@ namespace LupexWallet.Reporting.Api;
 /// </summary>
 internal static class FinancialPlanResponseMapper
 {
-    public const string Mode = "Confirmed";
-
     public static FinancialPlanResponse ToResponse(FinancialPlanView view)
     {
         var plan = view.Plan;
@@ -37,8 +35,10 @@ internal static class FinancialPlanResponseMapper
             new FinancialPlanActualTotalsResponse(
                 M(t.Actual.Income), M(t.Actual.Expense), M(t.Actual.IncomeHistorical), M(t.Actual.ExpenseHistorical)),
             new FinancialPlanForecastTotalsResponse(
-                M(t.Forecast.Income), M(t.Forecast.Expense), M(t.Forecast.ExpectedIncome), M(t.Forecast.ExpectedExpense),
-                M(t.Forecast.CarriedOverdueIncome), M(t.Forecast.CarriedOverdueExpense)),
+                M(t.Forecast.Income), M(t.Forecast.Expense), M(t.Forecast.BudgetExpense), M(t.Forecast.ExpectedIncome),
+                M(t.Forecast.ExpectedExpense), M(t.Forecast.CarriedOverdueIncome), M(t.Forecast.CarriedOverdueExpense),
+                // Планы резервирования — P2.5 (ADR-0017 §14).
+                M(0m), M(0m)),
             new FinancialPlanBalancesResponse(
                 t.Balances.StartBasis.ToString(), t.Balances.EndBasis.ToString(),
                 N(t.Balances.CashStart), N(t.Balances.CashEnd), N(t.Balances.ReservedStart), N(t.Balances.ReservedEnd),
@@ -67,7 +67,6 @@ internal static class FinancialPlanResponseMapper
             plan.To,
             plan.Timeframe.ToString(),
             target,
-            Mode,
             new FinancialPlanScopeResponse(
                 view.Scope.Kind.ToString(),
                 view.Scope.WalletIds.Select(w => w.Value).ToList(),
@@ -78,7 +77,7 @@ internal static class FinancialPlanResponseMapper
             plan.Months.Select(m => new FinancialPlanMonthResponse(
                 m.Month, m.From, m.To, m.Timeframe.ToString(), Totals(m.Totals),
                 m.Rows.Select(r => new FinancialPlanMonthRowResponse(
-                    r.GroupKind.ToString(), r.Direction.ToString(), r.OperationTypeId?.Value, r.LoanId?.Value,
+                    r.GroupKind.ToString(), r.Direction.ToString(), r.OperationTypeId?.Value, r.LoanId?.Value, r.ExpenseCategoryId?.Value,
                     M(r.Assigned), M(r.Executed), M(r.Remaining), M(r.Actual), M(r.Forecast))).ToList()))
                 .ToList(),
             new FinancialPlanScheduledResponse(
@@ -106,10 +105,34 @@ internal static class FinancialPlanResponseMapper
                     m.IsOverdue, A(m.Amount, m.CurrencyId.Value),
                     new FinancialPlanReserveReleaseResponse(m.ReserveRelease.ToString(), []))).ToList(),
                 plan.Forecast.Days.Select(d => new FinancialPlanForecastDayResponse(
-                    d.Date, M(d.Inflow), M(d.Outflow), M(d.CashClose), M(d.ReservedClose), M(d.FreeClose),
+                    d.Date, M(d.Inflow), M(d.Outflow), M(d.BudgetOutflow), M(0m), M(d.CashClose), M(d.ReservedClose), M(d.FreeClose),
                     d.IsCashNegative, d.IsFreeNegative)).ToList()),
-            new FinancialPlanReservesResponse(plan.Timeframe != PlanTimeframe.Past, [], [], plan.ReserveNotReleasedAssumption),
-            new FinancialPlanBudgetsResponse([]),
+            new FinancialPlanReservesResponse(
+                plan.Reserves.Available,
+                plan.Reserves.Funds.Select(f => new FinancialPlanReserveFundResponse(
+                    f.FundId.Value, f.Name, f.LinkedLoanId?.Value,
+                    A(f.Target, f.CurrencyId.Value), A(f.RemainingToTarget, f.CurrencyId.Value), A(f.Reserved, f.CurrencyId.Value),
+                    N(f.ReservedInScope))).ToList(),
+                [],
+                plan.Reserves.UncertainReleases.Select(u => new FinancialPlanUncertainReleaseResponse(
+                    u.LoanId.Value, u.Position, u.ProjectionDate, u.FundIds.Select(f => f.Value).ToList(), M(u.PotentialRelease))).ToList(),
+                plan.Reserves.ReserveNotReleasedAssumption),
+            new FinancialPlanBudgetsResponse(plan.Budgets.Select(month => new FinancialPlanBudgetMonthResponse(
+                month.Month,
+                month.Budgets.Select(b =>
+                {
+                    var currency = b.CurrencyId.Value;
+                    MoneyResponse B(decimal amount) => new(amount.ToString(CultureInfo.InvariantCulture), currency);
+                    MoneyResponse? BN(decimal? amount) => amount is { } a ? B(a) : null;
+                    return new FinancialPlanBudgetResponse(
+                        b.BudgetId.Value,
+                        currency,
+                        b.Categories.Select(c => new FinancialPlanBudgetCategoryResponse(
+                            c.ExpenseCategoryId.Value, c.Name, B(c.Limit), B(c.Actual), B(c.Remaining), BN(c.RemainingPlannedExpense),
+                            c.IsOverspent, c.IsPlanAboveRemaining, BN(c.Estimate), c.EstimateFrom, c.EstimateTo, c.EstimateInForecast)).ToList(),
+                        B(b.UnbudgetedActual),
+                        b.ExcludedOperationCount);
+                }).ToList())).ToList()),
             plan.Reconciliation is { } r
                 ? new FinancialPlanReconciliationResponse(
                     r.From, r.To, M(r.Opening), M(r.Closing), M(r.Income), M(r.Expense),
@@ -117,7 +140,7 @@ internal static class FinancialPlanResponseMapper
                         l.Kind.ToString(), M(l.Amount), l.OperationIds.Select(o => o.Value).ToList(), l.AccountIds.Select(a => a.Value).ToList())).ToList())
                 : null,
             plan.Exclusions.Select(e => new FinancialPlanExclusionResponse(
-                e.Item.SourceType.ToString(), e.Item.WalletId?.Value, e.Item.AccountId?.Value, e.Item.PlannedTransactionId?.Value,
+                e.Item.SourceType.ToString(), e.Item.BudgetId?.Value, e.Item.ExpenseCategoryId?.Value, null, e.Item.WalletId?.Value, e.Item.AccountId?.Value, e.Item.PlannedTransactionId?.Value,
                 e.Item.OccurrenceDate, e.Item.LoanId?.Value, e.Item.Position, e.Item.OperationId?.Value, e.Item.FundId?.Value,
                 new MoneyResponse(e.Amount.ToString(CultureInfo.InvariantCulture), e.CurrencyId.Value), e.ValuationDate, e.Reason,
                 e.Metrics.Select(x => x.ToString()).ToList())).ToList(),

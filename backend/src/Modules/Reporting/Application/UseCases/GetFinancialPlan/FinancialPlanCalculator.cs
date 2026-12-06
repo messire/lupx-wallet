@@ -93,6 +93,8 @@ public static class FinancialPlanCalculator
         private readonly List<PlanForecastMovement> _unassignedMovements = [];
         private readonly List<PlanActualItem> _actual = [];
         private readonly List<string> _globalForecastReasons = [];
+        private readonly List<PlanBudgetOutflow> _budgetOutflows = [];
+        private readonly List<BudgetEstimateState> _budgetEstimates = [];
         private decimal _cashNow;
         private decimal _reservedNow;
         private bool _positionPartial;
@@ -105,6 +107,7 @@ public static class FinancialPlanCalculator
             BuildLoans();
             BuildActual();
             BuildMovements();
+            BuildBudgetEstimates();
             CollectGlobalForecastReasons();
 
             var timeframe = TimeframeOf(input.From, input.To, _asOf);
@@ -112,7 +115,9 @@ public static class FinancialPlanCalculator
             var months = Segments(input.From, input.To)
                 .Select(s => new PlanMonth(
                     $"{s.From:yyyy-MM}", s.From, s.To, TimeframeOf(s.From, s.To, _asOf), Totals(s.From, s.To),
-                    FinancialPlanBreakdown.MonthRows(_items, _actual, _movements, s.From, s.To, _asOf)))
+                    FinancialPlanBreakdown.MonthRows(_items, _actual, _movements, s.From, s.To, _asOf)
+                        .Concat(BudgetRows(s.From, s.To))
+                        .ToList()))
                 .ToList();
             var reconciliation = timeframe == PlanTimeframe.Future ? null : Reconcile(input.From, Min(input.To, _asOf)).Result;
 
@@ -140,6 +145,8 @@ public static class FinancialPlanCalculator
                 BuildForecast(),
                 reconciliation,
                 _reserveNotReleased,
+                BudgetMonths(),
+                new PlanReserves(timeframe != PlanTimeframe.Past, [], [], _reserveNotReleased),
                 valuation.Exclusions,
                 valuation.LatestRatesAsOfDate,
                 PlanRateTable.Source,
@@ -487,7 +494,8 @@ public static class FinancialPlanCalculator
 
         /// <summary>Projected cash at the end of <paramref name="date"/> (date ≥ asOf − 1): cashNow plus movements up to the date.</summary>
         private decimal ProjectedClose(DateOnly date) =>
-            _cashNow + _movements.Where(m => m.ProjectionDate <= date).Sum(m => m.SignedConverted);
+            _cashNow + _movements.Where(m => m.ProjectionDate <= date).Sum(m => m.SignedConverted)
+                     - _budgetOutflows.Where(b => b.Date <= date).Sum(b => b.Converted);
 
         private PlanForecast BuildForecast()
         {
@@ -496,7 +504,12 @@ public static class FinancialPlanCalculator
                 return new PlanForecast(null, [], []);
             }
 
-            var dates = _movements.Select(m => m.ProjectionDate).Append(_asOf).Distinct().Order();
+            var dates = _movements.Select(m => m.ProjectionDate)
+                .Concat(_budgetOutflows.Select(b => b.Date))
+                .Append(_asOf)
+                .Where(d => d <= input.To)
+                .Distinct()
+                .Order();
             var days = new List<PlanForecastDay>();
             var cash = _cashNow;
             foreach (var date in dates)
@@ -504,13 +517,241 @@ public static class FinancialPlanCalculator
                 var day = _movements.Where(m => m.ProjectionDate == date).ToList();
                 var inflow = day.Where(m => m.Direction == PlanDirection.Income).Sum(m => m.Amount.ConvertedAmount!.Value);
                 var outflow = day.Where(m => m.Direction == PlanDirection.Expense).Sum(m => m.Amount.ConvertedAmount!.Value);
-                cash += inflow - outflow;
+                var budgetOutflow = _budgetOutflows.Where(b => b.Date == date).Sum(b => b.Converted);
+                cash += inflow - outflow - budgetOutflow;
                 var free = cash - _reservedNow;
-                days.Add(new PlanForecastDay(date, inflow, outflow, cash, _reservedNow, free, cash < 0m, free < 0m));
+                days.Add(new PlanForecastDay(date, inflow, outflow, budgetOutflow, cash, _reservedNow, free, cash < 0m, free < 0m));
             }
 
             var movements = _movements.Concat(_unassignedMovements).OrderBy(m => m.ProjectionDate).ThenBy(m => m.ScopeMembership).ToList();
             return new PlanForecast(_asOf, movements, days);
+        }
+
+        // ---- Budgets in the forecast (ADR-0017 §13, rule of the owner) ----
+
+        /// <summary>A daily share of a budget estimate, valued in the calculation currency (Latest).</summary>
+        private sealed record PlanBudgetOutflow(DateOnly Date, BudgetId BudgetId, ExpenseCategoryId ExpenseCategoryId, decimal Converted);
+
+        /// <summary>The estimate of one limit (budget, category) with the flags of its completeness.</summary>
+        private sealed record BudgetEstimateState(
+            PlanBudgetInput Budget,
+            PlanBudgetCategoryInput Category,
+            DateOnly MonthStart,
+            DateOnly MonthEnd,
+            decimal? Planned,
+            decimal? Estimate,
+            DateOnly? EstimateFrom,
+            DateOnly? EstimateTo,
+            bool InForecast,
+            bool PlannedRateMissing,
+            bool EstimateRateMissing)
+        {
+            public bool Overlaps(DateOnly from, DateOnly to) => MonthStart <= to && MonthEnd >= from;
+        }
+
+        /// <summary>Digits of a daily share: rounded down, the remainder goes to the last day of the month (ADR-0017 §13).</summary>
+        private const int ShareDecimals = 8;
+
+        /// <summary>
+        /// For every limit of a current or future month (the last day not before asOf):
+        /// <c>estimate = max(0, limit − actual_m − plannedRemaining_m)</c> in the budget currency, where plannedRemaining_m is
+        /// the remaining of the still expected planned expenses of the category's operation types with the projection date
+        /// (overdue — asOf) in the month, of all wallets, by Latest rates. The estimate is spread evenly over the days from
+        /// asOf (current month) or the first day (future month) to the end of the month; a share is converted by the Latest
+        /// rate of the budget currency. A past month has only its actual; nothing is carried to another month. At
+        /// scope=Wallets the estimate is not in the trajectory (a budget is not bound to a wallet).
+        /// </summary>
+        private void BuildBudgetEstimates()
+        {
+            var expected = input.Occurrences.Concat(input.BudgetTailOccurrenceList)
+                .DistinctBy(o => (o.PlannedTransactionId, o.OccurrenceDate))
+                .Where(o => o.Direction == PlanDirection.Expense && o.Remaining > 0m && !o.PlanFinished)
+                .Select(o => (Occurrence: o, Projection: Max(o.EffectiveDate, _asOf)))
+                .ToList();
+
+            foreach (var budget in input.BudgetList.OrderBy(b => b.Month))
+            {
+                var monthStart = new DateOnly(budget.Month.Year, budget.Month.Month, 1);
+                var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+                foreach (var category in budget.Categories)
+                {
+                    if (monthEnd < _asOf)
+                    {
+                        _budgetEstimates.Add(new BudgetEstimateState(
+                            budget, category, monthStart, monthEnd, 0m, null, null, null, false, false, false));
+                        continue;
+                    }
+
+                    var types = category.OperationTypeIds.ToHashSet();
+                    var planned = 0m;
+                    var plannedMissing = false;
+                    foreach (var (o, _) in expected.Where(x => x.Projection >= monthStart && x.Projection <= monthEnd
+                                                               && types.Contains(x.Occurrence.OperationTypeId)))
+                    {
+                        if (ToBudgetCurrency(o.Remaining, o.CurrencyId, budget.CurrencyId) is { } converted)
+                        {
+                            planned += converted;
+                            continue;
+                        }
+
+                        plannedMissing = true;
+                        valuation.Exclude(
+                            PlanItemRef.BudgetPlannedExpense(budget.BudgetId, category.ExpenseCategoryId, o.PlannedTransactionId, o.OccurrenceDate, o.WalletId),
+                            o.Remaining, o.CurrencyId, PlanRateBasis.Latest, null, PlanMetric.Budgets, PlanMetric.Forecast);
+                    }
+
+                    var estimateFrom = monthStart > _asOf ? monthStart : _asOf;
+                    if (plannedMissing)
+                    {
+                        _budgetEstimates.Add(new BudgetEstimateState(
+                            budget, category, monthStart, monthEnd, null, null, estimateFrom, monthEnd, false, true, false));
+                        continue;
+                    }
+
+                    var estimate = Math.Max(0m, category.Limit - category.Actual - planned);
+                    var inForecast = _scope.UnassignedInScope;
+                    var estimateRateMissing = false;
+                    if (inForecast && estimate > 0m)
+                    {
+                        if (valuation.TryRate(budget.CurrencyId, PlanRateBasis.Latest, null, out var rate, out _))
+                        {
+                            var days = monthEnd.DayNumber - estimateFrom.DayNumber + 1;
+                            var share = Math.Round(estimate / days, ShareDecimals, MidpointRounding.ToZero);
+                            for (var i = 0; i < days; i++)
+                            {
+                                var amount = i == days - 1 ? estimate - share * (days - 1) : share;
+                                _budgetOutflows.Add(new PlanBudgetOutflow(estimateFrom.AddDays(i), budget.BudgetId, category.ExpenseCategoryId, amount * rate));
+                            }
+                        }
+                        else
+                        {
+                            valuation.Exclude(
+                                PlanItemRef.BudgetEstimate(budget.BudgetId, category.ExpenseCategoryId), estimate, budget.CurrencyId,
+                                PlanRateBasis.Latest, null, PlanMetric.Budgets, PlanMetric.Forecast);
+                            inForecast = false;
+                            estimateRateMissing = true;
+                        }
+                    }
+
+                    _budgetEstimates.Add(new BudgetEstimateState(
+                        budget, category, monthStart, monthEnd, planned, estimate, estimateFrom, monthEnd, inForecast, false, estimateRateMissing));
+                }
+            }
+
+            _budgetOutflows.Sort((x, y) => x.Date.CompareTo(y.Date));
+        }
+
+        /// <summary>An amount in another currency in the budget currency through the Latest rates; null without a rate (never 1:1).</summary>
+        private decimal? ToBudgetCurrency(decimal amount, CurrencyId from, CurrencyId budgetCurrency)
+        {
+            if (from == budgetCurrency)
+            {
+                return amount;
+            }
+
+            return valuation.TryRate(from, PlanRateBasis.Latest, null, out var fromRate, out _)
+                   && valuation.TryRate(budgetCurrency, PlanRateBasis.Latest, null, out var budgetRate, out _)
+                   && budgetRate != 0m
+                ? amount * fromRate / budgetRate
+                : null;
+        }
+
+        /// <summary>The budgets block: every calendar month of the period with its budgets (FinancialPlanBudgets).</summary>
+        private List<PlanBudgetMonth> BudgetMonths() =>
+            Segments(input.From, input.To)
+                .Select(segment =>
+                {
+                    var monthStart = new DateOnly(segment.From.Year, segment.From.Month, 1);
+                    var budgets = _budgetEstimates
+                        .Where(e => e.MonthStart == monthStart)
+                        .GroupBy(e => e.Budget.BudgetId)
+                        .Select(g =>
+                        {
+                            var budget = g.First().Budget;
+                            return new PlanBudgetResult(
+                                budget.BudgetId,
+                                budget.CurrencyId,
+                                g.Select(e =>
+                                {
+                                    var remaining = e.Category.Limit - e.Category.Actual;
+                                    return new PlanBudgetCategoryResult(
+                                        e.Category.ExpenseCategoryId,
+                                        e.Category.Name,
+                                        e.Category.Limit,
+                                        e.Category.Actual,
+                                        remaining,
+                                        e.Planned,
+                                        remaining < 0m,
+                                        e.Planned is { } p && p > remaining,
+                                        e.Estimate,
+                                        e.EstimateFrom,
+                                        e.EstimateTo,
+                                        e.InForecast);
+                                }).ToList(),
+                                budget.UnbudgetedActual,
+                                budget.ExcludedOperationCount);
+                        })
+                        .ToList();
+                    return new PlanBudgetMonth($"{monthStart:yyyy-MM}", budgets);
+                })
+                .ToList();
+
+        /// <summary>
+        /// Matrix rows «по бюджетам» of a month segment (groupKind Budget): per category the shares of the days
+        /// [max(from, asOf), to]; schedule and actual are 0 — the category's actual is already in the operation type rows.
+        /// </summary>
+        private IEnumerable<PlanMonthRow> BudgetRows(DateOnly from, DateOnly to)
+        {
+            var monthStart = new DateOnly(from.Year, from.Month, 1);
+            var start = Max(from, _asOf);
+            return _budgetEstimates
+                .Where(e => e.MonthStart == monthStart && e.InForecast && e.Estimate is not null)
+                .GroupBy(e => e.Category.ExpenseCategoryId)
+                .OrderBy(g => g.First().Category.Name, StringComparer.CurrentCulture)
+                .ThenBy(g => g.Key.Value)
+                .Select(g => new PlanMonthRow(
+                    PlanRowGroupKind.Budget,
+                    PlanDirection.Expense,
+                    null,
+                    null,
+                    0m,
+                    0m,
+                    0m,
+                    0m,
+                    _budgetOutflows.Where(b => b.ExpenseCategoryId == g.Key && b.Date >= start && b.Date <= to).Sum(b => b.Converted),
+                    g.Key));
+        }
+
+        private List<string> BudgetReasons(DateOnly from, DateOnly to)
+        {
+            var reasons = new List<string>();
+            var states = _budgetEstimates.Where(e => e.Overlaps(from, to)).ToList();
+            var excludedOperations = states.Select(e => e.Budget).DistinctBy(b => b.BudgetId).Sum(b => b.ExcludedOperationCount);
+            if (excludedOperations > 0)
+            {
+                reasons.Add($"Операции без курса к валюте бюджета ({excludedOperations}) не вошли в факт бюджетов.");
+            }
+
+            if (states.Any(e => e.PlannedRateMissing))
+            {
+                reasons.Add("Плановые расходы категории без курса к валюте бюджета — оценка по бюджету не рассчитана.");
+            }
+
+            if (states.Any(e => e.EstimateRateMissing))
+            {
+                reasons.Add("Оценка по бюджету без курса к валюте расчёта не вошла в прогноз.");
+            }
+
+            return reasons;
+        }
+
+        private IEnumerable<string> BudgetForecastReasons(DateOnly from, DateOnly to)
+        {
+            var start = Max(from, _asOf);
+            if (_budgetEstimates.Any(e => (e.PlannedRateMissing || e.EstimateRateMissing) && e.Overlaps(start, to)))
+            {
+                yield return "Оценка расходов по бюджетам неполная: нет курса (см. exclusions).";
+            }
         }
 
         // ---- Totals of a segment (the period or a month) ----
@@ -540,6 +781,7 @@ public static class FinancialPlanCalculator
                 }
 
                 forecastReasons.AddRange(_globalForecastReasons);
+                forecastReasons.AddRange(BudgetForecastReasons(from, to));
             }
 
             coverage.Add(Coverage(PlanMetric.Forecast, forecastReasons));
@@ -595,7 +837,7 @@ public static class FinancialPlanCalculator
             coverage.Add(timeframe == PlanTimeframe.Future
                 ? new PlanMetricCoverage(PlanMetric.Reconciliation, PlanCoverageStatus.Unavailable, ["Будущий период — сверка фактических остатков не выполняется."])
                 : Coverage(PlanMetric.Reconciliation, reconciliationExcluded ? ["Суммы без курса на дату не вошли в сверку."] : []));
-            coverage.Add(new PlanMetricCoverage(PlanMetric.Budgets, PlanCoverageStatus.Unavailable, ["Бюджеты в сводке плана пока не рассчитываются."]));
+            coverage.Add(Coverage(PlanMetric.Budgets, BudgetReasons(from, to)));
 
             return new PlanTotals(schedule, actual, forecast, balances, coverage);
         }
@@ -640,12 +882,14 @@ public static class FinancialPlanCalculator
 
             var income = Sum(PlanDirection.Income, false);
             var expense = Sum(PlanDirection.Expense, false);
+            var budgetExpense = _budgetOutflows.Where(b => b.Date >= start && b.Date <= to).Sum(b => b.Converted);
             return (
                 new PlanForecastTotals(
                     income,
                     expense,
+                    budgetExpense,
                     actual.Income + income,
-                    actual.Expense + expense,
+                    actual.Expense + expense + budgetExpense,
                     Sum(PlanDirection.Income, true),
                     Sum(PlanDirection.Expense, true)),
                 excluded);
@@ -700,7 +944,12 @@ public static class FinancialPlanCalculator
         /// </summary>
         private (PlanDatedAmount MinCash, PlanDatedAmount MinFree, DateOnly? FirstNegativeCash, DateOnly? FirstNegativeFree) Minimum(DateOnly from, DateOnly to)
         {
-            var points = _movements.Select(m => m.ProjectionDate).Where(d => d > from && d <= to).Prepend(from).Distinct().Order();
+            var points = _movements.Select(m => m.ProjectionDate)
+                .Concat(_budgetOutflows.Select(b => b.Date))
+                .Where(d => d > from && d <= to)
+                .Prepend(from)
+                .Distinct()
+                .Order();
             decimal? min = null;
             DateOnly? minDate = null;
             DateOnly? firstNegativeCash = null;
@@ -991,6 +1240,11 @@ public static class FinancialPlanCalculator
             if (_reserveNotReleased)
             {
                 result.Add(ReserveNotReleasedText);
+            }
+
+            if (!_scope.UnassignedInScope && _budgetEstimates.Any(e => e.Estimate is > 0m))
+            {
+                result.Add("Оценка расходов по бюджетам не входит в прогноз выбранных кошельков: бюджет не привязан к кошельку (ADR-0017 §13).");
             }
 
             if (UsesCurrentInclusionFlags(input))

@@ -166,8 +166,40 @@ public sealed record PlanAccountInput(
     decimal InitialBalance,
     DateOnly AccountingStartDate);
 
+/// <summary>An active fund (port IFundReservesSource): target and what is left to it in the fund currency, oldest first.</summary>
+/// <param name="RemainingIsPartial">Spendings without a rate are left out of <paramref name="RemainingToTarget"/> (ADR-0004 §9).</param>
+public sealed record PlanFundInput(
+    FundId FundId,
+    string Name,
+    CurrencyId CurrencyId,
+    decimal TargetAmount,
+    decimal RemainingToTarget,
+    LoanId? LinkedLoanId,
+    DateTimeOffset CreatedAt,
+    bool RemainingIsPartial = false);
+
 /// <summary>An allocation of an active fund on an account, in the account currency (port IFundReservesSource).</summary>
 public sealed record PlanFundAllocationInput(FundId FundId, AccountId AccountId, decimal Amount, LoanId? LinkedLoanId);
+
+/// <summary>A limit of a budget category with its actual of the whole month (port IBudgetAnalyticsSource, ADR-0017 §13).</summary>
+/// <param name="Actual">Actual of the category in the budget currency, as GET /budgets/{id}/execution (all wallets, historical rate).</param>
+/// <param name="OperationTypeIds">Operation types of the category — its still expected planned expenses are subtracted.</param>
+public sealed record PlanBudgetCategoryInput(
+    ExpenseCategoryId ExpenseCategoryId,
+    string Name,
+    decimal Limit,
+    decimal Actual,
+    IReadOnlyList<OperationTypeId> OperationTypeIds);
+
+/// <summary>A monthly budget in its own currency (port IBudgetAnalyticsSource): limits, actual, unbudgeted actual, excluded operations.</summary>
+/// <param name="Month">First day of the budget month.</param>
+public sealed record PlanBudgetInput(
+    BudgetId BudgetId,
+    DateOnly Month,
+    CurrencyId CurrencyId,
+    IReadOnlyList<PlanBudgetCategoryInput> Categories,
+    decimal UnbudgetedActual,
+    int ExcludedOperationCount);
 
 /// <summary>Key of a day-end balance of an account (port IAccountClosingBalancesLookup).</summary>
 public readonly record struct PlanAccountDate(AccountId AccountId, DateOnly Date);
@@ -192,4 +224,20 @@ public sealed record FinancialPlanInput(
     IReadOnlyList<PlanOccurrenceInput> Occurrences,
     IReadOnlyList<LoanScheduleInput> Loans,
     IReadOnlyList<PlanLedgerOperationInput> Ledger,
-    IReadOnlyList<PlanFundAllocationInput> FundAllocations);
+    IReadOnlyList<PlanFundAllocationInput> FundAllocations,
+    IReadOnlyList<PlanBudgetInput>? Budgets = null,
+    IReadOnlyList<PlanOccurrenceInput>? BudgetTailOccurrences = null,
+    IReadOnlyList<PlanFundInput>? Funds = null)
+{
+    /// <summary>Budgets of the months from the month of min(From, asOf) to the month of To (ADR-0017 §13).</summary>
+    public IReadOnlyList<PlanBudgetInput> BudgetList => Budgets ?? [];
+
+    /// <summary>
+    /// Occurrences after To up to the end of its month — only for the still expected planned expenses of a budget
+    /// category (plannedRemaining of the month of To, ADR-0017 §13); they are not part of the schedule or trajectory.
+    /// </summary>
+    public IReadOnlyList<PlanOccurrenceInput> BudgetTailOccurrenceList => BudgetTailOccurrences ?? [];
+
+    /// <summary>Active funds for reserves.funds[] (ADR-0017 §7); the allocations themselves are <see cref="FundAllocations"/>.</summary>
+    public IReadOnlyList<PlanFundInput> FundList => Funds ?? [];
+}

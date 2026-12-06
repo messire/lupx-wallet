@@ -1,0 +1,46 @@
+@if (available()) {
+  <section class="prod-copy" aria-labelledby="prod-copy-heading">
+    <div class="section-heading">
+      <h2 id="prod-copy-heading">Данные стенда</h2>
+      <span class="metadata">Только на staging</span>
+    </div>
+    <p class="prod-copy__note">
+      Все данные этого стенда заменяются копией текущих данных прода, затем к ним применяются миграции этой версии. Прод не
+      меняется.
+    </p>
+    <app-button variant="danger" (click)="askConfirmation()">Скопировать с прода</app-button>
+
+    @if (result(); as done) {
+      <div class="prod-copy__result" role="status">
+        <p>
+          Данные заменены: {{ totalRows() }} строк в {{ copiedTables().length }} таблицах.
+          @if (done.appliedMigrations.length > 0) {
+            Применено миграций этой версии: {{ done.appliedMigrations.length }}.
+          } @else {
+            Новых миграций не было: стенд и прод на одной версии.
+          }
+        </p>
+        <app-button variant="primary" (click)="reload()">Обновить страницу</app-button>
+      </div>
+    }
+  </section>
+
+  <app-dialog
+    [open]="confirmOpen()"
+    titleText="Скопировать данные с прода?"
+    size="sm"
+    (dismissRequested)="onDismissRequested($event)"
+    (closed)="cancel()"
+  >
+    <p class="prod-copy__note">Все данные этого стенда будут удалены и заменены копией прода. Отменить это нельзя.</p>
+    @if (error(); as message) {
+      <p class="prod-copy__error" role="alert">{{ message }}</p>
+    }
+    <div class="form-actions">
+      <app-button variant="danger" [loading]="copying()" loadingText="Копирование…" (click)="copy()">
+        Заменить данные
+      </app-button>
+      <app-button variant="secondary" [disabled]="copying()" (click)="cancel()">Отмена</app-button>
+    </div>
+  </app-dialog>
+}

@@ -20,7 +20,7 @@
       "description": "HUD-терминал: стойка хранилищ, поток событий, неон",
       "colorScheme": "dark",
       "statusBarColor": "#06070b",
-      "released": false
+      "released": true
     },
     {
       "id": "rpg",
@@ -28,7 +28,7 @@
       "description": "Журнал странника при свечах: инвентарь кошельков, летопись, доска квестов",
       "colorScheme": "dark",
       "statusBarColor": "#0b0c18",
-      "released": false
+      "released": true
     },
     {
       "id": "cyber-strategy",
@@ -36,7 +36,7 @@
       "description": "Экономический штаб: сеть кошельков, проекты-фонды, карта времени",
       "colorScheme": "dark",
       "statusBarColor": "#061014",
-      "released": false
+      "released": true
     },
     {
       "id": "ronin",
@@ -44,7 +44,7 @@
       "description": "Тушь на бумаге, киноварь, энсо и танзаку",
       "colorScheme": "light",
       "statusBarColor": "#f3eee3",
-      "released": false
+      "released": true
     },
     {
       "id": "corsair",
@@ -52,7 +52,7 @@
       "description": "Пиратская казна: пергамент, сундуки-кошельки, карты кладов и капитанский журнал",
       "colorScheme": "dark",
       "statusBarColor": "#0f2a30",
-      "released": false
+      "released": true
     },
     {
       "id": "solarpunk",
@@ -60,7 +60,7 @@
       "description": "Светлая оранжерея: грядки-кошельки, фонды-ростки, солнце и листья",
       "colorScheme": "light",
       "statusBarColor": "#f3f1e4",
-      "released": false
+      "released": true
     },
     {
       "id": "noir",
@@ -68,7 +68,7 @@
       "description": "Ночное бюро детектива: досье, журнал дела, красный штемпель",
       "colorScheme": "dark",
       "statusBarColor": "#141312",
-      "released": false
+      "released": true
     }
   ]
 }

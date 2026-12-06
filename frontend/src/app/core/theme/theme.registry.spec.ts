@@ -31,10 +31,12 @@ describe('theme registry', () => {
     }
   });
 
-  it('ships Indigo Glass as the released default and keeps the storage key', () => {
+  it('ships the eight UI v3 themes released, Indigo Glass by default, and keeps the storage key', () => {
     expect(DEFAULT_THEME).toBe('indigo-glass');
     expect(THEME_STORAGE_KEY).toBe('lw.theme.v2');
-    expect(THEME_DEFINITIONS.filter((theme) => theme.released).map((theme) => theme.id)).toEqual(['indigo-glass']);
+    expect(THEME_DEFINITIONS.filter((theme) => theme.released).map((theme) => theme.id)).toEqual([
+      'indigo-glass', 'cyberpunk', 'rpg', 'cyber-strategy', 'ronin', 'corsair', 'solarpunk', 'noir',
+    ]);
     expect(isThemeId('indigo-glass')).toBe(true);
     expect(isThemeId('premium-fintech')).toBe(false);
     expect(APP_THEME_REGISTRY.migrations).toEqual({ 'premium-fintech': 'indigo-glass' });

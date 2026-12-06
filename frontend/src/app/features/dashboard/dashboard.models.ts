@@ -216,13 +216,20 @@ function missingCodes(rates: MissingRate[], currencyCode: (id: string) => string
 // D05: the financial plan of the current month (ADR-0017 §10) — server values only, no arithmetic on money
 // ---------------------------------------------------------------------------------------------------------------
 
-const FORECAST_METRICS: readonly FinancialPlanMetric[] = ['Forecast', 'CashBalance', 'FreeBalance'];
+/** Metrics whose server coverage decides the completeness of the forecast on the dashboard. */
+const FORECAST_COVERAGE_METRICS: readonly FinancialPlanMetric[] = ['Forecast', 'CashBalance'];
+/** Metrics whose exclusions (amounts without a rate) make the dashboard forecast incomplete. */
+const FORECAST_EXCLUSION_METRICS: readonly FinancialPlanMetric[] = ['Forecast', 'CashBalance', 'FreeBalance'];
 
-/** The forecast, cash or free balance is not complete by the server coverage, or items are excluded from them. */
+/**
+ * The forecast is incomplete: the server coverage of the forecast or of the cash balance is not complete, or amounts
+ * are excluded from the forecast, cash or free balance. The coverage of FreeBalance is not used: for the current month
+ * it is always Partial because the historical reserve at the period start is unavailable — no amount is missing.
+ */
 export function isForecastIncomplete(plan: FinancialPlan): boolean {
   return (
-    plan.totals.coverage.some((entry) => FORECAST_METRICS.includes(entry.metric) && entry.status !== 'Complete') ||
-    plan.exclusions.some((exclusion) => exclusion.metrics.some((metric) => FORECAST_METRICS.includes(metric)))
+    plan.totals.coverage.some((entry) => FORECAST_COVERAGE_METRICS.includes(entry.metric) && entry.status !== 'Complete') ||
+    plan.exclusions.some((exclusion) => exclusion.metrics.some((metric) => FORECAST_EXCLUSION_METRICS.includes(metric)))
   );
 }
 

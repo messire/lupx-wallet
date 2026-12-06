@@ -4118,7 +4118,7 @@ components:
         items: { type: array, items: { $ref: "#/components/schemas/FinancialPlanActualItem" } }
     FinancialPlanForecastMovement:
       type: object
-      required: [sourceType, direction, plannedTransactionId, occurrenceDate, loanId, position, walletId, scopeMembership, originalDate, effectiveDate, projectionDate, isOverdue, amount, reserveRelease]
+      required: [sourceType, direction, plannedTransactionId, occurrenceDate, loanId, position, operationTypeId, walletId, scopeMembership, originalDate, effectiveDate, projectionDate, isOverdue, amount, reserveRelease]
       properties:
         sourceType: { type: string, enum: [PlannedOccurrence, LoanScheduleItem] }
         direction: { type: string, enum: [Income, Expense] }
@@ -4126,6 +4126,13 @@ components:
         occurrenceDate: { type: [string, "null"], format: date }
         loanId: { type: [string, "null"], format: uuid }
         position: { type: [integer, "null"] }
+        operationTypeId:
+          type: [string, "null"]
+          format: uuid
+          description: >
+            Тип операции планового наступления (как у FinancialPlanScheduleItem); null — пункт графика кредита.
+            Нужен, чтобы отнести к типу и просроченное наступление, перенесённое на asOf из-за пределов периода
+            (его нет в scheduled.items).
         walletId: { type: [string, "null"], format: uuid }
         scopeMembership: { type: string, enum: [InScope, Unassigned] }
         originalDate: { type: string, format: date }

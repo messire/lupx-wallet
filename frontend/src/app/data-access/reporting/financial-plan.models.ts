@@ -275,6 +275,8 @@ export interface FinancialPlanForecastMovement {
   occurrenceDate: string | null;
   loanId: string | null;
   position: number | null;
+  /** Plan occurrence type (null for a loan schedule item); present for overdue occurrences outside the period too. */
+  operationTypeId: string | null;
   walletId: string | null;
   scopeMembership: 'InScope' | 'Unassigned';
   originalDate: string;

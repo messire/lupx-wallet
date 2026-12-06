@@ -284,6 +284,7 @@ public sealed record FinancialPlanForecastMovementResponse(
     DateOnly? OccurrenceDate,
     Guid? LoanId,
     int? Position,
+    Guid? OperationTypeId,
     Guid? WalletId,
     string ScopeMembership,
     DateOnly OriginalDate,

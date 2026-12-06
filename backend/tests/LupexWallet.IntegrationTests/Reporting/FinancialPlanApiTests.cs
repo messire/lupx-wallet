@@ -483,6 +483,11 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
             .Should().ContainSingle().Subject;
         (movement.GetProperty("projectionDate").GetString(), movement.GetProperty("effectiveDate").GetString(), movement.GetProperty("isOverdue").GetBoolean())
             .Should().Be(("2026-12-06", "2025-10-01", true));
+        // Ревью PR #63: тип операции есть у самого движения — наступления нет в scheduled.items периода.
+        movement.GetProperty("operationTypeId").GetGuid().Should().Be(s.ExpenseType);
+        plan.GetProperty("scheduled").GetProperty("items").EnumerateArray()
+            .Should().NotContain(i => i.GetProperty("plannedTransactionId").ValueKind == JsonValueKind.String
+                                      && i.GetProperty("plannedTransactionId").GetGuid() == old);
         var asOfDay = plan.GetProperty("forecast").GetProperty("days").EnumerateArray().Single(d => d.GetProperty("date").GetString() == "2026-12-06");
         Money(asOfDay.GetProperty("outflow")).Should().Be(850m);
         BreakdownsAddUp(plan);

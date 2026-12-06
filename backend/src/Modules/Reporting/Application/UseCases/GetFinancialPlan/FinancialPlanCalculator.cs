@@ -1099,7 +1099,10 @@ public static class FinancialPlanCalculator
                     cashCoverageReasons.Add("Счета без курса не учтены");
                 }
 
-                if (forecastReasons.Count > 0)
+                // Остатки сегмента переносятся по всей траектории от asOf до его конца: исключение (нет курса) или
+                // оценка бюджета без курса между asOf и началом будущего сегмента сдвигает его начальный и конечный
+                // остаток, хотя в прогноз самого сегмента не входит (ревью PR #63).
+                if (forecastReasons.Count > 0 || TrajectoryIncomplete(to))
                 {
                     cashCoverageReasons.Add("Прогноз остатка неполный");
                 }
@@ -1158,6 +1161,15 @@ public static class FinancialPlanCalculator
 
             return new PlanTotals(schedule, actual, forecast, balances, coverage);
         }
+
+        /// <summary>
+        /// The projected trajectory of balances [asOf, to] misses amounts: a movement without a rate, a budget estimate
+        /// without a rate or a global forecast gap (an unscheduled loan part, plans outside the forecast).
+        /// </summary>
+        private bool TrajectoryIncomplete(DateOnly to) =>
+            _globalForecastReasons.Count > 0
+            || _items.Any(i => !i.IsValued && i.ProjectionDate is { } p && p >= _asOf && p <= to)
+            || BudgetForecastReasons(_asOf, to).Any();
 
         private static PlanMetricCoverage Coverage(PlanMetric metric, IReadOnlyList<string> reasons) =>
             new(metric, reasons.Count > 0 ? PlanCoverageStatus.Partial : PlanCoverageStatus.Complete, reasons);

@@ -103,6 +103,22 @@ describe('dashboard models', () => {
       expect(risks[0].link).toBe('/planning');
     });
 
+    it('the current month free balance limited only by the unavailable historical reserve is not an incomplete forecast', () => {
+      // Для текущего месяца сервер всегда отдаёт FreeBalance = Partial («Резерв на начало периода недоступен») — это не
+      // пропущенные суммы прогноза (ревью PR #63).
+      const plan = financialPlanFixture({ firstNegativeCashDate: null });
+      plan.totals.coverage = plan.totals.coverage.map((entry) =>
+        entry.metric === 'FreeBalance' || entry.metric === 'ReservedBalance'
+          ? { ...entry, status: 'Partial' as const, reasons: ['Резерв на начало периода недоступен'] }
+          : entry,
+      );
+      expect(isForecastIncomplete(plan)).toBe(false);
+      expect(buildRisks({ freeFunds: null, upcoming: null, debts: null, forecast: plan }, format)).toEqual([]);
+
+      plan.totals.coverage = plan.totals.coverage.map((entry) => (entry.metric === 'Forecast' ? { ...entry, status: 'Partial' as const } : entry));
+      expect(isForecastIncomplete(plan)).toBe(true);
+    });
+
     it('is empty when nothing is at risk', () => {
       expect(buildRisks({ freeFunds: freeFundsFixture(), upcoming: upcomingFixture(), debts: null, forecast: financialPlanFixture({ firstNegativeCashDate: null }) }, format)).toEqual([]);
     });

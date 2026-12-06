@@ -800,4 +800,50 @@ public sealed class FinancialPlanCalculatorTests
         texts.Should().OnlyContain(t => !t.Contains("ADR") && !t.Contains('§') && !t.Contains("exclusions"));
         texts.Should().OnlyContain(t => t.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 8, "подпись — не больше 8 слов");
     }
+    // ---- Ревью PR #63 (Codex): coverage остатков учитывает траекторию от asOf до конца сегмента ----
+
+    [Fact]
+    public void Movement_without_rate_before_a_future_segment_makes_its_carried_balances_partial()
+    {
+        // Расход без курса 20.12 (между asOf и началом января) не входит в прогноз января,
+        // но сдвигает перенесённые остатки января — coverage остатков января не может быть Complete.
+        var result = Calculate(Input(
+            from: D(1, 1, 2027),
+            to: D(1, 31, 2027),
+            occurrences: [Occ(D(12, 20), 100m, currency: NoRate), Occ(D(1, 10, 2027), 50m)],
+            accounts: [Account(1000m)]));
+
+        var january = result.Months.Single().Totals;
+        january.Coverage.Single(c => c.Metric == PlanMetric.Forecast).Status.Should().Be(PlanCoverageStatus.Complete);
+        january.Coverage.Single(c => c.Metric == PlanMetric.CashBalance).Status.Should().Be(PlanCoverageStatus.Partial);
+        january.Coverage.Single(c => c.Metric == PlanMetric.FreeBalance).Status.Should().Be(PlanCoverageStatus.Partial);
+        result.Totals.Coverage.Single(c => c.Metric == PlanMetric.CashBalance).Status.Should().Be(PlanCoverageStatus.Partial);
+    }
+
+    [Fact]
+    public void Overdue_occurrence_before_the_period_carries_its_operation_type_on_the_forecast_movement()
+    {
+        var overdue = Occ(D(10, 1), 50m);
+
+        var result = Calculate(Input(occurrences: [overdue]));
+
+        result.Scheduled.Items.Should().BeEmpty("наступление октября вне периода декабря");
+        var movement = result.Forecast.Movements.Should().ContainSingle().Subject;
+        (movement.ProjectionDate, movement.IsOverdue).Should().Be((AsOf, true));
+        movement.OperationTypeId.Should().Be(overdue.OperationTypeId);
+    }
+
+    [Fact]
+    public void Future_segment_without_excluded_movements_on_its_trajectory_keeps_complete_balances()
+    {
+        var result = Calculate(Input(
+            from: D(1, 1, 2027),
+            to: D(1, 31, 2027),
+            occurrences: [Occ(D(12, 20), 100m), Occ(D(2, 10, 2027), 100m, currency: NoRate)],
+            accounts: [Account(1000m)]));
+
+        var january = result.Months.Single().Totals;
+        january.Coverage.Single(c => c.Metric == PlanMetric.CashBalance).Status.Should().Be(PlanCoverageStatus.Complete);
+        january.Coverage.Single(c => c.Metric == PlanMetric.FreeBalance).Status.Should().Be(PlanCoverageStatus.Complete);
+    }
 }

@@ -461,15 +461,12 @@ function detailEntries(plan: FinancialPlan, mode: PlanningMatrixMode, names: Nam
   }
 
   if (mode === 'forecast') {
-    const typeOfOccurrence = new Map<string, string | null>();
-    for (const item of plan.scheduled.items) {
-      if (item.plannedTransactionId) typeOfOccurrence.set(`${item.plannedTransactionId}|${item.occurrenceDate}`, item.operationTypeId);
-    }
+    // Тип берётся из самого движения: просроченное наступление до начала периода перенесено на asOf, но в
+    // отфильтрованном по периоду scheduled.items его нет (ревью PR #63).
     for (const movement of plan.forecast.movements) {
       const month = monthOf(plan.months, movement.projectionDate);
       if (month === null || movement.sourceType !== 'PlannedOccurrence' || !movement.plannedTransactionId) continue;
-      const typeId = typeOfOccurrence.get(`${movement.plannedTransactionId}|${movement.occurrenceDate}`) ?? null;
-      add(typeKey(movement.direction, typeId), planEntry(movement.plannedTransactionId, month, movement.amount));
+      add(typeKey(movement.direction, movement.operationTypeId), planEntry(movement.plannedTransactionId, month, movement.amount));
     }
     return result;
   }

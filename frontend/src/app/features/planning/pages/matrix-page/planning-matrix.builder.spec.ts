@@ -142,6 +142,24 @@ describe('buildPlanningMatrixViewModel', () => {
     expect(texts(listed)).toEqual(['715 · 715']);
   });
 
+  it('an overdue occurrence from before the period is detailed under its own type by the movement type', () => {
+    // Просроченное наступление до начала периода перенесено на asOf: в forecast.movements оно есть, в отфильтрованном
+    // по периоду scheduled.items — нет (ревью PR #63).
+    const plan = decemberFinancialPlan();
+    const usdt = plan.forecast.movements.find((m) => m.plannedTransactionId === FIXTURE_PLAN_USDT)!;
+    usdt.occurrenceDate = '2026-11-20';
+    usdt.originalDate = '2026-11-20';
+    usdt.effectiveDate = '2026-11-20';
+    plan.scheduled.items = plan.scheduled.items.filter((i) => i.plannedTransactionId !== FIXTURE_PLAN_USDT);
+    const key = `type:Expense:${FIXTURE_TYPE_RENT}`;
+    const rows = build(plan, { expanded: [key] }).sections.find((s) => s.key === 'expense')!.rows;
+    expect(rows.filter((r) => r.kind === 'detail').map((r) => [r.label, texts(r)])).toEqual([
+      ['Аренда EUR', ['715']],
+      ['Расход USDT', ['800']],
+    ]);
+    expect(rows.some((r) => r.key === 'type:Expense:null' || r.label === 'Без типа')).toBe(false);
+  });
+
   it('forecast details follow the projection date; budget rows appear only in the forecast', () => {
     const plan = decemberFinancialPlan();
     plan.months[0].rows.push({

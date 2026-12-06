@@ -314,6 +314,7 @@ export function decemberFinancialPlan(): FinancialPlan {
         occurrenceDate: scheduleItem.occurrenceDate,
         loanId: scheduleItem.loanId,
         position: scheduleItem.position,
+        operationTypeId: scheduleItem.operationTypeId,
         walletId: scheduleItem.walletId,
         scopeMembership: scheduleItem.walletId ? ('InScope' as const) : ('Unassigned' as const),
         originalDate: scheduleItem.originalDate!,

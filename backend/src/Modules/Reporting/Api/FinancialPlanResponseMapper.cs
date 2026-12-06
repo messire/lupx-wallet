@@ -100,7 +100,7 @@ internal static class FinancialPlanResponseMapper
                 plan.Forecast.StartDate,
                 plan.Forecast.Movements.Select(m => new FinancialPlanForecastMovementResponse(
                     m.SourceType.ToString(), m.Direction.ToString(), m.PlannedTransactionId?.Value, m.OccurrenceDate, m.LoanId?.Value,
-                    m.Position, m.WalletId?.Value, m.ScopeMembership.ToString(), m.OriginalDate, m.EffectiveDate, m.ProjectionDate,
+                    m.Position, m.OperationTypeId?.Value, m.WalletId?.Value, m.ScopeMembership.ToString(), m.OriginalDate, m.EffectiveDate, m.ProjectionDate,
                     m.IsOverdue, A(m.Amount, m.CurrencyId.Value),
                     new FinancialPlanReserveReleaseResponse(m.ReserveRelease.ToString(), []))).ToList(),
                 plan.Forecast.Days.Select(d => new FinancialPlanForecastDayResponse(

@@ -3,7 +3,16 @@ import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { CursorPageOptions, toCursorParams } from '../../shared/pagination/cursor-page';
-import { Fund, FundAllocationRequest, FundPage, FundSpendingRequest, FundWriteRequest, WalletReservation } from './funds-api.models';
+import {
+  Fund,
+  FundAllocationRequest,
+  FundPage,
+  FundReservePlan,
+  FundReservePlanRequest,
+  FundSpendingRequest,
+  FundWriteRequest,
+  WalletReservation,
+} from './funds-api.models';
 
 /** HTTP client of the Funds module (docs/api/openapi.yaml, tag Funds; ADR-0010 §4). */
 @Injectable({ providedIn: 'root' })
@@ -69,5 +78,35 @@ export class FundsApiService {
   /** Every wallet, archived ones included; no pagination. */
   listWalletReservations(): Observable<WalletReservation[]> {
     return this.http.get<WalletReservation[]>(`${this.baseUrl}/wallet-reservations`);
+  }
+
+  // ---- reserve plans (ADR-0017 §14) ----
+
+  /** Every plan of the fund in creation order; no pagination. */
+  listReservePlans(fundId: string): Observable<FundReservePlan[]> {
+    return this.http.get<FundReservePlan[]>(this.reservePlansUrl(fundId));
+  }
+
+  getReservePlan(fundId: string, reservePlanId: string): Observable<FundReservePlan> {
+    return this.http.get<FundReservePlan>(`${this.reservePlansUrl(fundId)}/${reservePlanId}`);
+  }
+
+  /** 400 `fund-validation-error` (amount ≤ 0, endDate with Once or before startDate…); 409 a closed fund or an archived account. */
+  createReservePlan(fundId: string, request: FundReservePlanRequest): Observable<FundReservePlan> {
+    return this.http.post<FundReservePlan>(this.reservePlansUrl(fundId), request);
+  }
+
+  /** All fields are sent as a whole. */
+  updateReservePlan(fundId: string, reservePlanId: string, request: FundReservePlanRequest): Observable<FundReservePlan> {
+    return this.http.patch<FundReservePlan>(`${this.reservePlansUrl(fundId)}/${reservePlanId}`, request);
+  }
+
+  /** Physical delete; the fund's reserves do not change. A plan of a closed fund can be deleted. */
+  deleteReservePlan(fundId: string, reservePlanId: string): Observable<void> {
+    return this.http.delete<void>(`${this.reservePlansUrl(fundId)}/${reservePlanId}`);
+  }
+
+  private reservePlansUrl(fundId: string): string {
+    return `${this.baseUrl}/${encodeURIComponent(fundId)}/reserve-plans`;
   }
 }

@@ -2,6 +2,8 @@ import { HttpClientTestingModule, HttpTestingController } from '@angular/common/
 import { TestBed } from '@angular/core/testing';
 import { environment } from '../../../environments/environment';
 import { ReportingApiService } from './reporting-api.service';
+import { decemberFinancialPlan } from './financial-plan.testing';
+import { FinancialPlan } from './financial-plan.models';
 
 const base = `${environment.apiBaseUrl}/reporting`;
 
@@ -55,6 +57,41 @@ describe('ReportingApiService', () => {
     const req = httpMock.expectOne((r) => r.url === `${base}/cash-flow-forecast`);
     expect(req.request.params.get('months')).toBe('12');
     req.flush({});
+  });
+
+  it('getFinancialPlan without params sends no query (server defaults)', () => {
+    let plan: FinancialPlan | undefined;
+    service.getFinancialPlan().subscribe((value) => (plan = value));
+    const req = httpMock.expectOne((r) => r.url === `${base}/financial-plan`);
+    expect(req.request.method).toBe('GET');
+    expect(req.request.params.keys()).toEqual([]);
+    req.flush(decemberFinancialPlan());
+    // Amounts stay strings exactly as the contract sends them (ADR-0005, ADR-0011 п. 9).
+    expect(plan?.totals.schedule.activeIncome).toEqual({ amount: '4000', currencyId: plan?.currencyId });
+    expect(plan?.totals.schedule.activeExpense.amount).toBe('1815');
+    expect(plan?.totals.schedule.netPlannedFlow.amount).toBe('2185');
+  });
+
+  it('getFinancialPlan passes the period, currency and repeated walletIds for scope=Wallets', () => {
+    service
+      .getFinancialPlan({ from: '2026-12-01', to: '2027-02-28', currencyId: 'c-1', scope: 'Wallets', walletIds: ['w-1', 'w-2'] })
+      .subscribe();
+    const req = httpMock.expectOne((r) => r.url === `${base}/financial-plan`);
+    expect(req.request.params.get('from')).toBe('2026-12-01');
+    expect(req.request.params.get('to')).toBe('2027-02-28');
+    expect(req.request.params.get('currencyId')).toBe('c-1');
+    expect(req.request.params.get('scope')).toBe('Wallets');
+    expect(req.request.params.getAll('walletIds')).toEqual(['w-1', 'w-2']);
+    req.flush(decemberFinancialPlan());
+  });
+
+  it('getFinancialPlan drops walletIds for another scope and a half-open period', () => {
+    service.getFinancialPlan({ from: '2026-12-01', scope: 'AllWallets', walletIds: ['w-1'] }).subscribe();
+    const req = httpMock.expectOne((r) => r.url === `${base}/financial-plan`);
+    expect(req.request.params.has('walletIds')).toBe(false);
+    expect(req.request.params.has('from')).toBe(false);
+    expect(req.request.params.get('scope')).toBe('AllWallets');
+    req.flush(decemberFinancialPlan());
   });
 
   it('propagates 404 when there is no primary wallet', () => {

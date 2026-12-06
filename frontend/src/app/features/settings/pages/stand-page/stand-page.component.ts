@@ -7,37 +7,28 @@ import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 
 /**
- * Settings → «Данные стенда» (ADR-0016): replaces all data of the staging stand with a copy of production. Rendered
- * only when the backend offers /maintenance/prod-copy — on production the route does not exist and nothing is shown.
+ * Settings → «Стенд» (ADR-0016): replaces all data of the staging stand with a copy of production. The tab and the
+ * route exist only when the backend offers /maintenance/prod-copy (staging); on production there is neither.
  * After a copy the page reloads on request, so every screen reads the new data.
  */
 @Component({
-  selector: 'app-prod-copy-panel',
+  selector: 'app-stand-page',
   standalone: true,
   imports: [ButtonComponent, DialogComponent],
-  templateUrl: './prod-copy-panel.component.html',
-  styleUrl: './prod-copy-panel.component.scss',
+  templateUrl: './stand-page.component.html',
+  styleUrl: './stand-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class ProdCopyPanelComponent {
+export class StandPageComponent {
   private readonly api = inject(ProdCopyApiService);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly available = signal(false);
   readonly confirmOpen = signal(false);
   readonly copying = signal(false);
   readonly error = signal<string | null>(null);
   readonly result = signal<ProdCopyResult | null>(null);
 
   readonly totalRows = computed(() => (this.result()?.tables ?? []).reduce((sum, t) => sum + t.rows, 0));
-  readonly copiedTables = computed(() => (this.result()?.tables ?? []).filter((t) => t.rows > 0));
-
-  constructor() {
-    this.api
-      .isAvailable()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((available) => this.available.set(available));
-  }
 
   askConfirmation(): void {
     this.error.set(null);

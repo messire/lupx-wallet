@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { FormControl } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
@@ -22,16 +22,21 @@ import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { Money, formatMoney, isZeroAmount } from '@shared/money/money';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
-import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
-import { FieldComponent } from '@shared/ui/field/field.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
-import { SelectComponent } from '@shared/ui/select/select.component';
-import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { LiquidityPaymentsComponent } from '../../components/liquidity-payments/liquidity-payments.component';
+import { LiquidityWalletsComponent } from '../../components/liquidity-wallets/liquidity-wallets.component';
 import { UPCOMING_DAY_OPTIONS, UPCOMING_KIND_LABELS, isNegativeAmount, partiallyExcludedAccounts, rateLabel } from '../../reporting.models';
+import {
+  LiquidityPaymentsIntent,
+  LiquidityPaymentsStatus,
+  LiquidityPaymentsViewModel,
+} from '../../view-models/liquidity-payments.view-model';
+import { LiquidityAmountsViewModel, LiquidityWalletsViewModel } from '../../view-models/liquidity-wallets.view-model';
 
 /**
  * Free funds (#12, ADR-0010 §7, В9): actual / reserved / free / deficit in the primary wallet currency, per-wallet
@@ -42,19 +47,7 @@ import { UPCOMING_DAY_OPTIONS, UPCOMING_KIND_LABELS, isNegativeAmount, partially
 @Component({
   selector: 'app-free-funds',
   standalone: true,
-  imports: [
-    ReactiveFormsModule,
-    RouterLink,
-    BadgeComponent,
-    IconComponent,
-    EmptyStateComponent,
-    ErrorStateComponent,
-    FieldComponent,
-    LoadingStateComponent,
-    SelectComponent,
-    SelectOptionDirective,
-    SkeletonComponent,
-  ],
+  imports: [RouterLink, IconComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent, ThemeSlotComponent],
   templateUrl: './free-funds-page.component.html',
   styleUrl: './free-funds-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -99,6 +92,87 @@ export class FreeFundsComponent implements OnInit {
   });
 
   readonly overdueCount = computed(() => this.upcoming()?.items.filter((item) => item.isOverdue).length ?? 0);
+
+  /** Slots `liquidity.wallets` and `liquidity.payments`: default renderers and their view models. */
+  readonly walletsRenderer = LiquidityWalletsComponent;
+  readonly paymentsRenderer = LiquidityPaymentsComponent;
+  private readonly selectedDays = toSignal(this.daysControl.valueChanges, { initialValue: this.daysControl.value });
+
+  readonly walletsVm = computed<LiquidityWalletsViewModel | null>(() => {
+    const funds = this.freeFunds();
+    if (!funds) {
+      return null;
+    }
+    return {
+      wallets: funds.wallets.map((wallet) => ({
+        walletId: wallet.walletId,
+        name: this.walletName(wallet.walletId),
+        link: { path: '/wallets', query: { wallet: wallet.walletId } },
+        primary: wallet.isPrimary,
+        includeInTotal: wallet.includeInTotal,
+        ...this.amounts(wallet),
+        accounts: this.walletAccounts(wallet).map((account) => ({
+          accountId: account.accountId,
+          label: `Счёт ${this.currencyCode(account.currencyId)}`,
+          archived: account.isArchived,
+          excluded: this.isAccountExcluded(wallet, account),
+          ...this.amounts(account),
+        })),
+      })),
+      ratesAsOfText: this.formatDate(funds.ratesAsOfDate),
+      rateSource: funds.rateSource,
+      rates: funds.rates.map((rate) => ({ fromCurrencyId: rate.fromCurrencyId, text: this.rate(rate) })),
+    };
+  });
+
+  readonly paymentsVm = computed<LiquidityPaymentsViewModel>(() => {
+    const payments = this.upcoming();
+    let status: LiquidityPaymentsStatus = 'unavailable';
+    if (this.upcomingLoading() && !payments) {
+      status = 'loading';
+    } else if (this.upcomingError()) {
+      status = 'error';
+    } else if (payments) {
+      status = 'ready';
+    }
+    const overdueCount = this.overdueCount();
+    return {
+      days: { options: this.dayOptions.map((days) => ({ value: days, label: days + ' дней' })), selected: this.selectedDays() },
+      status,
+      error: this.upcomingError(),
+      stale: status === 'ready' && this.upcomingLoading(),
+      data:
+        status === 'ready' && payments
+          ? {
+              toText: this.formatDate(payments.to),
+              totalText: this.money(payments.totalAmount),
+              overdue: overdueCount > 0 ? { count: overdueCount, text: this.money(payments.overdueAmount) } : null,
+              items: payments.items.map((item) => {
+                const link = this.paymentLink(item);
+                const movedFrom = this.movedFrom(item);
+                const converted = item.convertedAmount;
+                return {
+                  key: item.kind + (item.plannedTransactionId ?? item.loanId) + item.date + (item.occurrenceDate ?? ''),
+                  dateText: this.formatDate(item.date),
+                  title: this.paymentTitle(item),
+                  link,
+                  kindLabel: this.kindLabels[item.kind],
+                  movedFromText: movedFrom ? this.formatDate(movedFrom) : null,
+                  walletName: item.walletId ? this.walletName(item.walletId) : null,
+                  overdue: item.isOverdue,
+                  amountText: this.money(item.amount),
+                  convertedText: converted && converted.currencyId !== item.amount.currencyId ? this.money(converted) : null,
+                  noRate: !converted,
+                };
+              }),
+              missingRates: payments.missingRates.map((missing) => ({
+                currencyId: missing.currencyId,
+                text: `${missing.reason} Позиций: ${missing.itemCount}.`,
+              })),
+            }
+          : null,
+    };
+  });
 
   ngOnInit(): void {
     this.loadLookups();
@@ -197,6 +271,23 @@ export class FreeFundsComponent implements OnInit {
 
   movedFrom(item: UpcomingPayment): string | null {
     return item.kind === 'PlannedExpense' && item.occurrenceDate && item.occurrenceDate !== item.date ? item.occurrenceDate : null;
+  }
+
+  onPaymentsAction(intent: LiquidityPaymentsIntent): void {
+    if (intent.type === 'days') {
+      this.daysControl.setValue(intent.days);
+    } else {
+      this.loadUpcoming();
+    }
+  }
+
+  private amounts(value: WalletFreeFunds | AccountFreeFunds): LiquidityAmountsViewModel {
+    return {
+      balance: { text: this.money(value.balance), negative: this.isNegative(value.balance.amount) },
+      reservedText: this.money(value.reserved),
+      free: { text: this.money(value.free), negative: this.isNegative(value.free.amount) },
+      deficit: { text: this.money(value.deficit), warning: !this.isZero(value.deficit.amount) },
+    };
   }
 
   private loadLookups(): void {

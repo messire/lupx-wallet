@@ -1,0 +1,305 @@
+// Tactical journal table of the theme (mockup .tbl): used by operations.journal and transfers.list.
+@mixin journal {
+  .log {
+    position: relative;
+    border: 1px solid var(--cs-line);
+    border-radius: 2px;
+    background: var(--cs-panel-fill);
+  }
+
+  .log::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    pointer-events: none;
+    background: var(--cs-brackets);
+  }
+
+  .log__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 9px 14px;
+    border-bottom: 1px dashed var(--cs-line);
+
+    h2 {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+      font: 700 13px/1.25 var(--cs-disp);
+      letter-spacing: .07em;
+      text-transform: uppercase;
+
+      small {
+        margin-left: 6px;
+        font: 400 12.5px var(--lw-font);
+        letter-spacing: 0;
+        text-transform: none;
+        color: var(--lw-text-secondary);
+      }
+    }
+  }
+
+  .tag {
+    padding: 3px 5px;
+    border: 1px solid rgba(246, 169, 53, .45);
+    font: 500 10px/1 var(--cs-num);
+    letter-spacing: .08em;
+    color: var(--cs-amber-2);
+  }
+
+  .log__count {
+    font-size: 12px;
+  }
+
+  .table-scroll {
+    overflow-x: auto;
+    padding: 0 14px 6px;
+  }
+
+  .table-scroll:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+
+    th {
+      padding: 8px 10px 6px;
+      border-bottom: 1px solid var(--cs-line-2);
+      text-align: left;
+      font: 500 10.5px var(--cs-num);
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      color: var(--lw-text-secondary);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 8px 10px;
+      border-bottom: 1px solid rgba(30, 60, 69, .7);
+      vertical-align: middle;
+    }
+
+    tbody tr {
+      --c: transparent;
+      box-shadow: inset 3px 0 0 var(--c);
+      transition: background var(--lw-motion-fast) ease-out;
+    }
+
+    tbody tr:hover {
+      background: rgba(53, 224, 200, .04);
+    }
+
+    .amount-col {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .date-col {
+      width: 72px;
+      color: var(--lw-text-secondary);
+      white-space: nowrap;
+    }
+
+    .actions {
+      width: 1%;
+      text-align: right;
+      white-space: nowrap;
+    }
+  }
+
+  .k-income {
+    --c: var(--cs-income);
+  }
+
+  .k-expense {
+    --c: var(--cs-expense);
+  }
+
+  .k-transfer {
+    --c: var(--cs-teal);
+  }
+
+  .k-adjustment {
+    --c: var(--cs-info);
+  }
+
+  tr.is-deleted td:not(.actions):not(.status-col) {
+    color: var(--lw-text-muted);
+    text-decoration: line-through;
+    text-decoration-color: rgba(134, 165, 162, .6);
+  }
+
+  tr.is-deleted {
+    --c: var(--cs-slate) !important;
+  }
+
+  tr.is-hot {
+    background: rgba(53, 224, 200, .08);
+  }
+
+  .ibtn {
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--lw-text-secondary);
+    cursor: pointer;
+    vertical-align: middle;
+
+    &:hover {
+      border-color: var(--cs-line-2);
+      color: var(--lw-text);
+    }
+  }
+
+  .history-link {
+    margin-right: 8px;
+    color: var(--cs-teal);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .load-more {
+    display: flex;
+    justify-content: center;
+    padding-top: 12px;
+  }
+
+  .skel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .skel__row {
+    height: 44px;
+    background: linear-gradient(90deg, var(--cs-panel-3), #1d3d47 50%, var(--cs-panel-3));
+    box-shadow: inset 3px 0 0 var(--cs-line-2);
+  }
+
+  .mute {
+    color: var(--lw-text-secondary);
+  }
+
+  .num {
+    font-family: var(--cs-num);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  :host-context([data-motion='full']) tr.is-hot {
+    animation: cs-row-flash 420ms ease-out both;
+  }
+
+  @keyframes cs-row-flash {
+    from {
+      background: rgba(255, 199, 102, .22);
+    }
+
+    to {
+      background: rgba(53, 224, 200, .08);
+    }
+  }
+
+  // Below 900 px: rows become blocks grouped by date (the date of a group start becomes a heading).
+  @media (max-width: 899.98px) {
+    .table-scroll {
+      padding: 0 10px 6px;
+    }
+
+    .tbl thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+    }
+
+    .tbl,
+    .tbl tbody {
+      display: block;
+    }
+
+    .tbl tbody tr {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 2px 10px;
+      padding: 9px 4px 9px 12px;
+      border-bottom: 1px solid rgba(30, 60, 69, .7);
+    }
+
+    .tbl tbody tr.is-group-start {
+      margin-top: 26px;
+    }
+
+    .tbl tbody tr.is-group-start:first-child {
+      margin-top: 24px;
+    }
+
+    .tbl tbody tr.is-group-start::before {
+      content: attr(data-group);
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: -24px;
+      padding: 4px 0 2px;
+      border-bottom: 1px solid var(--cs-line);
+      font: 500 11px var(--cs-num);
+      letter-spacing: .1em;
+      color: var(--cs-amber-2);
+    }
+
+    .tbl td {
+      display: block;
+      padding: 0;
+      border: 0;
+    }
+
+    .tbl .date-col {
+      display: none;
+    }
+
+    .tbl .amount-col {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      align-self: center;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+    }
+
+    .tbl .status-col:empty {
+      display: none;
+    }
+
+    .tbl .actions {
+      grid-column: 1 / -1;
+      width: auto;
+      text-align: left;
+    }
+
+    .tbl .actions:empty {
+      display: none;
+    }
+
+    .ibtn {
+      width: 44px;
+      height: 44px;
+    }
+  }
+}

@@ -1,0 +1,32 @@
+@use '../../../../shared/styles/touch';
+
+:host {
+  display: contents;
+}
+
+.stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2);
+  margin: 0;
+  color: var(--lw-warning);
+  font-size: var(--lw-type-small);
+}
+
+.stale__retry {
+  min-height: 32px;
+  @include touch.touch-target;
+  padding: 0 var(--lw-space-3);
+  border: 1px solid var(--lw-control-border);
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.stale__retry:focus-visible {
+  outline: 2px solid var(--lw-focus);
+  outline-offset: 2px;
+}

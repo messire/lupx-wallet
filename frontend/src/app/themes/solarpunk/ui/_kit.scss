@@ -1,0 +1,542 @@
+// Shared visual kit of the Solarpunk renderers (`.sp-*`), emitted once into theme-solarpunk.css under the theme
+// selector. Renderer components keep only their own composition in their styles.
+
+$sp: ':root[data-theme="solarpunk"]';
+
+#{$sp} {
+  .sp-card {
+    position: relative;
+    min-width: 0;
+    padding: 16px 18px;
+    background: var(--lw-surface);
+    border: 1px solid var(--sp-line);
+    border-radius: var(--sp-r-card);
+    box-shadow: var(--lw-shadow);
+    color: var(--lw-text);
+  }
+
+  .sp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-bottom: 10px;
+  }
+
+  .sp-h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font: 800 16px/1.25 var(--sp-font-display);
+    letter-spacing: -.01em;
+  }
+
+  .sp-deco {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: var(--sp-r-chip);
+    background: var(--sp-leaf-100);
+    color: var(--sp-leaf-600);
+    font: 700 11px/1.5 var(--lw-font);
+    letter-spacing: .02em;
+    white-space: nowrap;
+  }
+
+  .sp-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 32px;
+    color: var(--sp-leaf-600);
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+  }
+
+  .sp-num {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    white-space: nowrap;
+
+    &.is-in { color: var(--sp-leaf-600); }
+    &.is-out,
+    &.is-neg { color: var(--sp-clay); }
+    &.is-xfer { color: var(--sp-sky-ink); }
+    &.is-adj { color: var(--lw-text-secondary); }
+  }
+
+  .sp-muted { color: var(--lw-text-muted); }
+
+  .sp-small {
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+
+  .sp-label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    color: var(--lw-text-muted);
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+
+  /* wallet colour: user HEX untouched, always a contrasting double ring, never text colour (ADR-0015 §6) */
+  .sp-sw {
+    display: inline-block;
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--c, #dfe6d3);
+    box-shadow: var(--sp-swatch-ring);
+
+    &.is-none {
+      background: repeating-linear-gradient(-45deg, #eef1e4 0 3px, #dfe6d3 3px 6px);
+    }
+
+    &.is-seed {
+      width: 30px;
+      height: 30px;
+      border-radius: 50% 6px 50% 50%;
+      box-shadow: inset 0 0 0 1px rgba(29, 52, 39, .25), 0 0 0 2px var(--lw-surface), 0 0 0 3.5px rgba(29, 52, 39, .72);
+    }
+  }
+
+  .sp-dot {
+    display: inline-block;
+    flex: none;
+    width: 9px;
+    height: 9px;
+    margin-right: 6px;
+    border-radius: 50% 50% 50% 2px;
+
+    &.is-free {
+      background: var(--sp-leaf-300);
+      box-shadow: inset 0 0 0 1.5px var(--sp-leaf-600);
+    }
+
+    &.is-res {
+      background: var(--sp-honey);
+      box-shadow: inset 0 0 0 1.5px #9a6a00;
+    }
+
+    &.is-paid { background: var(--sp-sky); }
+  }
+
+  /* progress: a growing stem with a leaf tip */
+  .sp-bar {
+    position: relative;
+    display: flex;
+    height: 8px;
+    border-radius: 99px;
+    background: #e6ebdb;
+    box-shadow: inset 0 1px 2px rgba(29, 52, 39, .12);
+  }
+
+  .sp-bar__fill {
+    position: relative;
+    height: 100%;
+    max-width: 100%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, #6fbf73, #2e7a4b);
+    overflow: visible;
+
+    &.has-tip::after {
+      content: '';
+      position: absolute;
+      right: -4px;
+      top: -5px;
+      width: 10px;
+      height: 9px;
+      background: #4fa560;
+      border-radius: 0 100% 0 100%;
+      transform: rotate(-18deg);
+      box-shadow: 0 0 0 1.5px var(--lw-surface);
+    }
+  }
+
+  .sp-bar.is-sun .sp-bar__fill {
+    background: linear-gradient(90deg, #f6cf6b, #d9961a);
+
+    &::after { background: #d9961a; }
+  }
+
+  .sp-bar.is-clay .sp-bar__fill {
+    background: repeating-linear-gradient(-45deg, #c4573c 0 6px, #ad3f27 6px 12px);
+
+    &::after { display: none; }
+  }
+
+  .sp-bar.is-bloom .sp-bar__fill {
+    background: linear-gradient(90deg, #6fbf73, #2e7a4b 70%, #c4527a);
+
+    &.has-tip::after {
+      background: #f6b3c8;
+      border-radius: 50%;
+      width: 12px;
+      height: 12px;
+      top: -2px;
+      right: -5px;
+      transform: none;
+      box-shadow: 0 0 0 2px #c4527a, 0 0 0 3.5px var(--lw-surface);
+    }
+  }
+
+
+  /* soil: free = green soil with pollen, reserve = honey with sprouts */
+  .sp-soil__free {
+    position: relative;
+    display: block;
+    height: 100%;
+    border-radius: 99px 0 0 99px;
+    background: radial-gradient(rgba(255, 255, 255, .35) 1px, transparent 1.6px) 0 0 / 7px 7px, linear-gradient(180deg, #7fc77f, #3d8f57);
+  }
+
+  .sp-soil__res {
+    position: relative;
+    display: block;
+    height: 100%;
+    border-radius: 0 99px 99px 0;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='18'%3E%3Cpath d='M7 18v-7' stroke='%23845a00' stroke-width='1.4'/%3E%3Cpath d='M7 12c0-3 2-4.6 4.6-4.6 0 2.8-2 4.6-4.6 4.6z' fill='%23845a00' fill-opacity='.55'/%3E%3C/svg%3E") 0 0 / 14px 18px, linear-gradient(180deg, #f3cf73, #dca12a);
+  }
+
+  .sp-soil__free:only-child,
+  .sp-soil__free:has(+ .sp-soil__res[style*='width: 0%']) {
+    border-radius: 99px;
+  }
+
+  .sp-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: var(--sp-r-chip);
+    background: #ecefe2;
+    color: var(--lw-text-secondary);
+    font-size: 11.5px;
+    font-weight: 700;
+    font-style: normal;
+    line-height: 1.5;
+    white-space: nowrap;
+    vertical-align: middle;
+
+    &.is-leaf { background: var(--sp-leaf-100); color: var(--sp-leaf-600); }
+    &.is-bloom { background: var(--sp-bloom-100); color: var(--sp-bloom-ink); }
+    &.is-sky { background: var(--sp-sky-100); color: var(--sp-sky-ink); }
+    &.is-sun { background: var(--sp-sun-100); color: var(--sp-sun-ink); }
+    &.is-clay { background: var(--sp-clay-100); color: var(--sp-clay); }
+  }
+
+  .sp-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 6px 12px;
+    border: 1.5px solid var(--sp-line-2);
+    border-radius: var(--sp-r-ctl);
+    background: var(--lw-surface);
+    color: var(--lw-text);
+    font: inherit;
+    font-weight: 700;
+    font-size: 13px;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+
+    &:hover:not(:disabled) { border-color: var(--sp-leaf); }
+
+    &:disabled {
+      cursor: not-allowed;
+      color: var(--lw-disabled-text);
+      background: var(--lw-disabled-bg);
+    }
+
+    &.is-primary {
+      background: linear-gradient(100deg, #2e7a4b, #3a8a59);
+      border-color: #23633b;
+      color: #fff;
+      box-shadow: 0 6px 14px -8px rgba(35, 99, 59, .9), inset 0 1px 0 rgba(255, 255, 255, .25);
+
+      &:hover:not(:disabled) { background: linear-gradient(100deg, #23633b, #2e7a4b); }
+    }
+
+    &.is-text {
+      border-color: transparent;
+      background: none;
+      color: var(--sp-leaf-600);
+    }
+  }
+
+  .sp-ibtn {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1.5px solid transparent;
+    border-radius: 12px;
+    background: none;
+    color: var(--lw-text-secondary);
+    cursor: pointer;
+
+    &:hover { background: var(--sp-surface-3); }
+  }
+
+  .sp-kind {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 50% 6px 50% 50%;
+    background: #ecefe2;
+    color: var(--lw-text-secondary);
+
+    &.is-income { background: var(--sp-leaf-100); color: var(--sp-leaf-600); }
+    &.is-expense { background: var(--sp-clay-100); color: var(--sp-clay); }
+    &.is-transfer,
+    &.is-loan { background: var(--sp-sky-100); color: var(--sp-sky-ink); }
+    &.is-fund { background: var(--sp-sun-100); color: var(--sp-sun-ink); }
+  }
+
+  .sp-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid #efd48a;
+    border-radius: 14px 4px 14px 14px;
+    background: var(--sp-sun-100);
+    color: var(--sp-sun-ink);
+    font-size: 12.5px;
+    font-weight: 600;
+
+    > span { flex: 1; min-width: 0; }
+
+    &.is-clay { background: var(--sp-clay-100); color: #8a2f1b; border-color: #efc3b3; }
+    &.is-sky { background: var(--sp-sky-100); color: var(--sp-sky-ink); border-color: #bcdde3; }
+    &.is-quiet { background: #ecefe2; color: var(--lw-text-secondary); border-color: var(--sp-line); }
+
+    ul { margin: 2px 0 0; padding-left: 18px; }
+    button { margin-left: auto; }
+  }
+
+  .sp-skel {
+    display: grid;
+    gap: 10px;
+    padding: 4px 0;
+
+    i {
+      display: block;
+      height: 12px;
+      border-radius: 6px;
+      background: linear-gradient(90deg, #e9eedd, #f4f6ec, #e9eedd);
+    }
+
+    i.is-big { height: 32px; width: 45%; }
+    i.is-70 { width: 70%; }
+    i.is-50 { width: 50%; }
+  }
+
+  .sp-skel__title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    color: var(--lw-text-secondary);
+    font-weight: 700;
+  }
+
+  .sp-empty {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    padding: 12px 8px;
+    text-align: center;
+
+    h3, p { margin: 0; }
+    h3 { font: 800 15px var(--sp-font-display); }
+    p { color: var(--lw-text-muted); font-size: 12.5px; }
+  }
+
+  .sp-error {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 12px 8px;
+    border: 1px solid #efc3b3;
+    border-radius: 14px 4px 14px 14px;
+    background: var(--sp-clay-100);
+    text-align: center;
+
+    p { margin: 0; color: #8a2f1b; font-weight: 600; font-size: 13px; }
+  }
+
+  .sp-stale {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin: 0 0 8px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--sp-sun-100);
+    color: var(--sp-sun-ink);
+    font-size: 12px;
+    font-weight: 700;
+
+    button {
+      min-height: 30px;
+      padding: 2px 10px;
+      border: 1.5px solid currentColor;
+      border-radius: 8px 3px 8px 8px;
+      background: var(--lw-surface);
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+  }
+
+  .sp-rows {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sp-wname {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+
+    > span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}
+
+/* ------------------------------------------------------------ data animation */
+
+@keyframes sp-glint {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(260%); }
+}
+
+@keyframes sp-hl {
+  0% { background-color: rgba(242, 180, 49, .38); }
+  100% { background-color: transparent; }
+}
+
+@keyframes sp-petal {
+  0% { transform: scale(0) rotate(-30deg); opacity: 0; }
+  70% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes sp-halo {
+  0% { transform: scale(.3); opacity: 0; }
+  40% { opacity: 1; }
+  100% { transform: scale(1.2); opacity: 0; }
+}
+
+@keyframes sp-flash {
+  0% { box-shadow: 0 0 0 0 rgba(242, 180, 49, .6); }
+  100% { box-shadow: 0 0 0 10px rgba(242, 180, 49, 0); }
+}
+
+:root[data-theme='solarpunk'][data-motion='min'] .sp-pulse--min,
+:root[data-theme='solarpunk'][data-motion='full'] .sp-pulse--full {
+  animation: sp-hl 600ms ease-out;
+  border-radius: 10px;
+}
+
+:root[data-theme='solarpunk'][data-motion='full'] .sp-pulse--full {
+  animation-duration: 1100ms;
+
+  .sp-bar__fill,
+  &.sp-bar__fill,
+  .sp-soil__free,
+  .sp-split__free {
+    overflow: hidden;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      width: 40%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, transparent, rgba(255, 250, 210, .95), transparent);
+      animation: sp-glint 1s ease-out 1;
+    }
+  }
+}
+
+:root[data-theme='solarpunk'][data-motion='full'] .sp-bloom-play {
+  .sp-petal {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: sp-petal 420ms cubic-bezier(.3, 1.4, .5, 1) both;
+    animation-delay: calc(var(--i) * 70ms + 120ms);
+  }
+
+  .sp-bloom--side .sp-petal {
+    animation-delay: calc(var(--i) * 70ms + 520ms);
+  }
+
+  .sp-halo {
+    animation: sp-halo 1.6s ease-out both;
+  }
+}
+
+:root[data-theme='solarpunk'][data-motion='min'] .sp-bloom-flash {
+  animation: sp-flash 700ms ease-out;
+}
+
+/* Decorative SVG parts move a few cycles and stop (review RECOMMENDED-9): continuous motion next to amounts belongs
+   only to motion.ambient (paused in a hidden tab). */
+:root[data-theme='solarpunk'][data-motion='full'] .sp-sway {
+  animation: sp-sway 6s ease-in-out 3;
+  transform-box: fill-box;
+  transform-origin: 0% 50%;
+}
+
+@keyframes sp-sway {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(4deg); }
+}
+
+@keyframes sp-spin {
+  to { transform: rotate(360deg); }
+}
+
+:root[data-theme='solarpunk'][data-motion='full'] .sp-rays {
+  animation: sp-spin 90s linear 1;
+}
+
+:root[data-theme='solarpunk'][data-motion='full'] .sp-turbine {
+  animation: sp-spin 9s linear 2;
+  transform-origin: 0 8px;
+}

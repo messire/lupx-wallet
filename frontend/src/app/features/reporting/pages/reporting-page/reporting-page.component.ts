@@ -1,9 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { FormBuilder } from '@angular/forms';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { formatMoney } from '@shared/money/money';
-import { RouterLink } from '@angular/router';
+import { Money, formatMoney } from '@shared/money/money';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
@@ -11,16 +11,16 @@ import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.s
 import { isNegativeAmount, partiallyExcludedAccounts } from '../../reporting.models';
 import { ExcludedAccount, TotalAmount } from '../../../../data-access/reporting/reporting-api.models';
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
-import { IconComponent } from '@shared/ui/icon/icon.component';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
-import { FieldComponent } from '@shared/ui/field/field.component';
-import { ButtonComponent } from '@shared/ui/button/button.component';
-import { BadgeComponent } from '@shared/ui/badge/badge.component';
-import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
-import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
-import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
-import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
-import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { TotalViewComponent } from '../../components/total-view/total-view.component';
+import {
+  AnalyticsTotalIntent,
+  AnalyticsTotalViewModel,
+  TotalCurrentStatus,
+  TotalExcludedViewModel,
+  TotalHistoricalStatus,
+} from '../../view-models/analytics-total.view-model';
 
 /**
  * UC-19 (current total) and UC-21 (historical total for a date). Wallet names and
@@ -31,19 +31,7 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 @Component({
   selector: 'app-reporting',
   standalone: true,
-  imports: [
-    RouterLink,
-    DateInputComponent,
-    ReactiveFormsModule,
-    IconComponent,
-    FieldComponent,
-    ButtonComponent,
-    BadgeComponent,
-    EmptyStateComponent,
-    LoadingStateComponent,
-    SkeletonComponent,
-    ErrorStateComponent,
-  ],
+  imports: [ThemeSlotComponent],
   templateUrl: './reporting-page.component.html',
   styleUrl: './reporting-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -54,7 +42,6 @@ export class ReportingComponent implements OnInit {
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
 
-  protected readonly formatMoney = formatMoney;
   protected readonly formatDate = formatDateText;
 
   private readonly wallets = signal<Wallet[]>([]);
@@ -73,6 +60,64 @@ export class ReportingComponent implements OnInit {
   readonly historicalLoading = signal(false);
   readonly historicalError = signal<string | null>(null);
   readonly historicalNoPrimaryWallet = signal(false);
+  private readonly historicalDate = toSignal(this.dateForm.controls.date.valueChanges, { initialValue: this.dateForm.controls.date.value });
+
+  /** Slot `analytics.total`: default renderer and its view model. */
+  readonly totalRenderer = TotalViewComponent;
+  readonly totalVm = computed<AnalyticsTotalViewModel>(() => {
+    const current = this.currentTotal();
+    let currentStatus: TotalCurrentStatus = 'idle';
+    if (this.currentLoading()) {
+      currentStatus = 'loading';
+    } else if (this.currentNoPrimaryWallet()) {
+      currentStatus = 'no-primary';
+    } else if (this.currentError()) {
+      currentStatus = 'error';
+    } else if (current) {
+      currentStatus = 'ready';
+    }
+    const historical = this.historicalTotal();
+    let historicalStatus: TotalHistoricalStatus = 'empty';
+    if (this.historicalNoPrimaryWallet()) {
+      historicalStatus = 'no-primary';
+    } else if (this.historicalError()) {
+      historicalStatus = 'error';
+    } else if (historical) {
+      historicalStatus = 'ready';
+    }
+    return {
+      current: {
+        status: currentStatus,
+        error: this.currentError(),
+        data:
+          currentStatus === 'ready' && current
+            ? {
+                amount: this.amount(current.amount),
+                actualText: this.money(current.actualAmount),
+                reservedText: current.reservedAmount ? this.money(current.reservedAmount) : null,
+                ratesAsOfText: this.ratesNoteText(current),
+                excluded: this.excluded(current),
+              }
+            : null,
+      },
+      historical: {
+        date: this.historicalDate(),
+        loading: this.historicalLoading(),
+        status: historicalStatus,
+        error: this.historicalError(),
+        data:
+          historicalStatus === 'ready' && historical
+            ? {
+                dateText: this.formatDate(historical.date),
+                amount: this.amount(historical.amount),
+                ratesAsOfText: this.formatDate(historical.ratesAsOfDate),
+                excluded: this.excluded(historical),
+              }
+            : null,
+      },
+      links: { wallets: '/wallets', liquidity: '/dashboard/liquidity', forecast: '/analytics/forecast' },
+    };
+  });
 
   ngOnInit(): void {
     this.loadLookups();
@@ -156,6 +201,43 @@ export class ReportingComponent implements OnInit {
   ratesNote(total: TotalAmount): string | null {
     const requestedDate = total.date ?? this.today();
     return total.ratesAsOfDate !== requestedDate ? total.ratesAsOfDate : null;
+  }
+
+  onTotalAction(intent: AnalyticsTotalIntent): void {
+    switch (intent.type) {
+      case 'retry-current':
+        this.loadCurrent();
+        break;
+      case 'date':
+        this.dateForm.controls.date.setValue(intent.date);
+        break;
+      case 'show-historical':
+        this.showHistorical();
+        break;
+    }
+  }
+
+  private money(value: Money): string {
+    return formatMoney(value, this.currencyCode(value.currencyId));
+  }
+
+  private amount(value: Money): { text: string; negative: boolean } {
+    return { text: this.money(value), negative: this.isNegative(value.amount) };
+  }
+
+  private ratesNoteText(total: TotalAmount): string | null {
+    const note = this.ratesNote(total);
+    return note ? this.formatDate(note) : null;
+  }
+
+  private excluded(total: TotalAmount): TotalExcludedViewModel {
+    return {
+      wallets: total.excludedWallets.map((excluded) => ({ walletId: excluded.walletId, text: `${this.walletName(excluded.walletId)} — ${excluded.reason}` })),
+      accounts: this.excludedAccounts(total).map((excluded) => ({
+        accountId: excluded.accountId,
+        text: `${this.walletName(excluded.walletId)} · счёт ${this.currencyCode(excluded.currencyId)} — ${excluded.reason}`,
+      })),
+    };
   }
 
   private loadLookups(): void {

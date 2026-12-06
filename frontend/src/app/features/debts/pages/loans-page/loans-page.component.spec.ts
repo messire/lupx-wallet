@@ -78,4 +78,29 @@ describe('LoansComponent cross-links', () => {
     httpMock.expectOne(`${api}/loans/gone`).flush({ detail: 'Кредит не найден.' }, { status: 404, statusText: 'Not Found' });
     expect(fixture.componentInstance.actionError()).toBeTruthy();
   });
+
+  it('renders the loans through slot loans.list: next payment, «Платёж» opens the payment form, the name the detail', () => {
+    const fixture = setup({});
+    // setup() answered the first list request with an empty page; reload with one loan.
+    fixture.componentInstance.onLoansListAction({ type: 'retry' });
+    httpMock.expectOne((req) => req.url === `${api}/loans`).flush(page([loan('Active')]));
+    fixture.detectChanges();
+    const element: HTMLElement = fixture.nativeElement;
+    const list = element.querySelector('app-loans-list') as HTMLElement;
+    expect(list.textContent).toContain('Автокредит');
+    expect(list.textContent).toContain('оплачено 25%');
+
+    (list.querySelector('button[aria-label="Внести платёж: Автокредит"]') as HTMLButtonElement).click();
+    expect(fixture.componentInstance.paymentLoan()?.id).toBe('l-1');
+    fixture.componentInstance.paymentLoan.set(null);
+
+    (list.querySelector('.title-button') as HTMLButtonElement).click();
+    expect(fixture.componentInstance.detailsLoan()?.id).toBe('l-1');
+  });
+
+  it('tells an empty list from an empty filter result', () => {
+    expect(setup({}).componentInstance.loansListVm().status).toBe('empty');
+    TestBed.resetTestingModule();
+    expect(setup({ creditorId: 'cr-9' }).componentInstance.loansListVm().status).toBe('empty-filtered');
+  });
 });

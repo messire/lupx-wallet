@@ -1,0 +1,46 @@
+@use '../../dashboard-block';
+
+:host {
+  display: grid;
+  min-width: 0;
+}
+
+// Not a large card: a compact strip with a toned border; the tone and the icon, not colour alone, mark it.
+
+.alerts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-1);
+  padding: var(--lw-space-2) var(--lw-panel-padding);
+  border: 1px solid color-mix(in srgb, var(--lw-warning) 45%, transparent);
+  border-radius: var(--lw-radius-panel);
+  background: var(--lw-glass);
+  backdrop-filter: blur(var(--lw-blur));
+}
+
+.alerts--danger {
+  border-color: color-mix(in srgb, var(--lw-negative) 50%, transparent);
+}
+
+.alerts__title {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  margin: 0;
+  color: var(--lw-warning);
+  font-size: var(--lw-type-small);
+  font-weight: 600;
+}
+
+.alerts--danger .alerts__title {
+  color: var(--lw-negative);
+}
+
+.alerts__count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  font-size: var(--lw-type-badge);
+  text-align: center;
+}

@@ -1,0 +1,108 @@
+@use '../../ui/corsair';
+
+:host {
+  display: grid;
+  min-width: 0;
+}
+
+@include corsair.sheet;
+
+.treasury {
+  display: flex;
+  flex-direction: column;
+}
+
+.rates {
+  padding-top: 3px;
+  color: var(--cs-ink-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.t-total {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 10px;
+}
+
+.t-label {
+  color: var(--cs-ink-2);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.big {
+  font: 800 38px/1.05 var(--cs-display);
+  letter-spacing: -.01em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.purse {
+  margin-bottom: 8px;
+}
+
+.ledger {
+  display: grid;
+  margin: 0;
+
+  > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 10px;
+    padding: 7px 0;
+    border-bottom: 1px dashed var(--cs-rule);
+  }
+
+  dt {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--cs-ink-2);
+    font-size: 14.5px;
+  }
+
+  dd {
+    margin: 0;
+    font-weight: 700;
+    font-size: 16px;
+  }
+}
+
+.onboarding {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  color: var(--cs-brass-ink);
+
+  > div {
+    display: grid;
+    gap: 6px;
+    color: var(--cs-ink);
+  }
+}
+
+.onboarding__title {
+  margin: 0;
+  font: 800 20px var(--cs-display);
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+@media (max-width: 767px) {
+  .big {
+    font-size: 32px;
+  }
+}

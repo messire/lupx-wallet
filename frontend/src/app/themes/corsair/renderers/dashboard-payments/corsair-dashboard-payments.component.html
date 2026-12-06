@@ -1,0 +1,74 @@
+@let view = vm();
+<section class="cs-paper" aria-labelledby="dash-payments-title">
+  <header class="cs-head">
+    <div>
+      <p class="cs-eyebrow">Лоция на 30 дней</p>
+      <h2 id="dash-payments-title">Ближайшие платежи</h2>
+    </div>
+    <a class="cs-link" [routerLink]="view.links.calendar">Календарь<crs-icon name="chevron" [size]="16" /></a>
+  </header>
+
+  @if (view.stale) {
+    <p class="stale" role="status">
+      @if (view.status === 'error') {
+        Данные устарели: обновить не удалось.
+        <button type="button" (click)="retry()">Повторить</button>
+      } @else {
+        Обновляется…
+      }
+    </p>
+  }
+
+  @switch (view.status) {
+    @case ('loading') {
+      <app-loading-state label="Загрузка платежей…">
+        <app-skeleton width="45%" height="24px" />
+        <app-skeleton height="44px" />
+        <app-skeleton height="44px" />
+      </app-loading-state>
+    }
+    @case ('empty') {
+      <app-empty-state [compact]="true" title="Нет ожидаемых платежей на 30 дней">
+        <a class="cs-link" [routerLink]="view.links.calendar">Открыть календарь</a>
+      </app-empty-state>
+    }
+    @case ('error') {
+      @if (!view.hasData) {
+        <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+      }
+    }
+  }
+
+  @if (view.summary; as summary) {
+    <p class="total">
+      <strong class="num">{{ summary.totalText }}</strong>
+      <span class="cs-muted cs-small">
+        {{ summary.countText }}
+        @if (summary.overdueText) {
+          · <span class="neg">просрочено {{ summary.overdueText }}</span>
+        }
+      </span>
+    </p>
+    @if (summary.incomplete) {
+      <p class="warnbox" role="note"><crs-icon name="warn" [size]="16" /><span>Сумма неполная: для части платежей нет курса.</span></p>
+    }
+    <ul class="tide-list">
+      @for (row of view.rows; track row.key) {
+        <li [class.is-overdue]="row.isOverdue">
+          <span class="tl-date" aria-hidden="true"><b>{{ dayOf(row.date) }}</b><small>{{ monthOf(row.date) }}</small></span>
+          <span class="tl-main">
+            <b>{{ row.title }}</b>
+            <small>
+              @if (row.isOverdue) {
+                <span class="cs-badge cs-badge--danger">Просрочен</span>
+              }
+              <crs-icon [name]="row.kind === 'loan' ? 'anchor' : 'tide'" [size]="14" />
+              {{ row.kind === 'loan' ? 'Платёж по кредиту' : 'План' }} · {{ row.dateText }}
+            </small>
+          </span>
+          <span class="num tl-amount">{{ row.amountText }}</span>
+        </li>
+      }
+    </ul>
+  }
+</section>

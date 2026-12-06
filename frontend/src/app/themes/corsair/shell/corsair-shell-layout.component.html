@@ -1,0 +1,188 @@
+@let view = vm();
+<div class="crs-ship" [class.is-collapsed]="view.collapsed">
+  <!-- Mast (≥768 px): leather sidebar; a rail at 768–1099 px or when collapsed. -->
+  <aside class="crs-mast" aria-label="Навигация">
+    <a class="crs-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <span class="crs-rose"><crs-icon name="compass" [size]="30" /></span>
+      <span class="crs-brand__text">
+        <b>Lupex<i>Wallet</i></b>
+        <small>Казна корсара · личные финансы</small>
+      </span>
+    </a>
+
+    <nav class="crs-nav" aria-label="Разделы приложения">
+      @for (item of view.mainNav; track item.path) {
+        <a class="crs-ni" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="item.label">
+          <crs-icon [name]="icon(item.path)" [size]="22" />
+          <span class="crs-ni__l">
+            <b>{{ item.label }}</b>
+            <span class="crs-ni__s" aria-hidden="true">{{ item.shortLabel ?? item.label }}</span>
+            @if (deco(item.path); as d) {
+              <small aria-hidden="true">{{ d }}</small>
+            }
+          </span>
+        </a>
+      }
+    </nav>
+
+    <div class="crs-mast__foot">
+      <a class="crs-ni" [routerLink]="view.settingsNav.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="view.settingsNav.label">
+        <crs-icon [name]="icon(view.settingsNav.path)" [size]="22" />
+        <span class="crs-ni__l">
+          <b>{{ view.settingsNav.label }}</b>
+          <span class="crs-ni__s" aria-hidden="true">{{ view.settingsNav.shortLabel ?? view.settingsNav.label }}</span>
+          <small aria-hidden="true">{{ deco(view.settingsNav.path) }}</small>
+        </span>
+      </a>
+      <button
+        type="button"
+        class="crs-ni crs-collapse"
+        [attr.aria-pressed]="view.collapsed"
+        [attr.aria-label]="view.collapsed ? 'Развернуть меню' : 'Свернуть меню'"
+        [attr.title]="view.collapsed ? 'Развернуть меню' : 'Свернуть меню'"
+        (click)="emit({ type: 'toggle-collapsed' })"
+      >
+        <crs-icon [name]="view.collapsed ? 'rail-out' : 'rail-in'" [size]="20" />
+        <span class="crs-ni__l"><b>Свернуть</b></span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="crs-deck" [style.--lw-shell-actions-measured]="actionsWidth() + 'px'">
+    <header class="crs-top">
+      <a class="crs-top__brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+        <crs-icon name="compass" [size]="26" />
+      </a>
+      <span class="crs-top__name" aria-hidden="true">Lupex<i>Wallet</i></span>
+
+      <div class="crs-actions">
+        <div class="crs-menu-root" data-menu-root>
+          <button
+            type="button"
+            class="crs-tb"
+            data-menu-trigger="theme"
+            aria-haspopup="true"
+            [attr.aria-expanded]="view.openMenu === 'theme'"
+            aria-controls="theme-menu"
+            (click)="emit({ type: 'toggle-menu', menu: 'theme' })"
+          >
+            <crs-icon name="palette" [size]="18" />
+            <span class="crs-tb__label">{{ view.currentThemeLabel }}</span>
+            <span class="visually-hidden">— сменить тему</span>
+          </button>
+          @if (view.openMenu === 'theme') {
+            <div id="theme-menu" class="crs-menu" role="group" aria-label="Тема оформления">
+              <p class="crs-menu__eyebrow" aria-hidden="true">Флаг на мачте</p>
+              @for (option of view.themes; track option.id) {
+                <button
+                  type="button"
+                  class="crs-mi"
+                  [attr.aria-pressed]="view.currentThemeId === option.id"
+                  (click)="emit({ type: 'select-theme', themeId: option.id })"
+                >
+                  <span class="crs-mi__check" aria-hidden="true">
+                    @if (view.currentThemeId === option.id) {
+                      <crs-icon name="check" [size]="16" />
+                    }
+                  </span>
+                  <span class="crs-mi__swatch" aria-hidden="true" [style.--p-bg]="option.preview.background" [style.--p-accent]="option.preview.accent"></span>
+                  <span class="crs-mi__text">
+                    <span>{{ option.label }}</span>
+                    <small>{{ option.description }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="crs-menu-root" data-menu-root>
+          <button
+            type="button"
+            class="crs-seal"
+            data-menu-trigger="add"
+            aria-haspopup="true"
+            [attr.aria-expanded]="view.openMenu === 'add'"
+            aria-controls="add-menu"
+            (click)="emit({ type: 'toggle-menu', menu: 'add' })"
+          >
+            <crs-icon name="plus" [size]="18" />
+            <span class="crs-seal__label">Добавить</span>
+          </button>
+          @if (view.openMenu === 'add') {
+            <div id="add-menu" class="crs-menu crs-menu--sheet" role="group" aria-label="Что добавить">
+              <p class="crs-menu__eyebrow" aria-hidden="true">Запись в журнал</p>
+              @for (item of view.addActions; track item.create) {
+                <button type="button" class="crs-mi" (click)="emit({ type: 'add', action: item })">
+                  <span class="crs-mi__icon"><app-icon [name]="item.icon" [size]="18" /></span>
+                  <span class="crs-mi__text">
+                    <span>{{ item.label }}</span>
+                    <small>{{ item.hint }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </header>
+
+    <!-- The page area (ShellComponent's <main>) is projected here and moved, not recreated, on a theme switch. -->
+    <div class="crs-hold">
+      <ng-content />
+    </div>
+  </div>
+
+  <!-- Mobile leather bar (<768 px): four sections + «Ещё». -->
+  <nav class="crs-bottom" aria-label="Разделы приложения">
+    @for (item of view.bottomNav; track item.path) {
+      <a class="crs-bn" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+        <crs-icon [name]="icon(item.path)" [size]="22" />
+        <span>{{ item.shortLabel ?? item.label }}</span>
+      </a>
+    }
+    <div class="crs-menu-root crs-bottom__more" data-menu-root>
+      <button
+        type="button"
+        class="crs-bn"
+        data-menu-trigger="more"
+        [class.is-active]="view.moreActive || view.openMenu === 'more'"
+        aria-haspopup="true"
+        [attr.aria-expanded]="view.openMenu === 'more'"
+        aria-controls="more-menu"
+        (click)="emit({ type: 'toggle-menu', menu: 'more' })"
+      >
+        <crs-icon name="more" [size]="22" />
+        <span>Ещё</span>
+      </button>
+      @if (view.openMenu === 'more') {
+        <div id="more-menu" class="crs-menu crs-menu--sheet crs-more" role="group" aria-labelledby="crs-more-title">
+          <span class="crs-grab" aria-hidden="true"></span>
+          <header class="crs-more__head">
+            <p class="crs-menu__eyebrow" aria-hidden="true">Остальные отсеки</p>
+            <h2 id="crs-more-title">Ещё</h2>
+          </header>
+          <ul class="crs-more__grid">
+            @for (item of view.moreNav; track item.path) {
+              <li>
+                <a [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+                  <crs-icon [name]="icon(item.path)" [size]="26" />
+                  <b>{{ item.label }}</b>
+                  <small aria-hidden="true">{{ deco(item.path) }}</small>
+                </a>
+              </li>
+            }
+          </ul>
+          <button type="button" class="crs-more__exit" (click)="emit({ type: 'logout' })">
+            <crs-icon name="exit" [size]="20" />
+            <span>Выйти</span>
+          </button>
+        </div>
+      }
+    </div>
+  </nav>
+
+  @if (view.openMenu === 'more' || view.openMenu === 'add') {
+    <div class="crs-scrim sheet-backdrop" aria-hidden="true"></div>
+  }
+</div>

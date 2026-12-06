@@ -1,0 +1,80 @@
+@let view = vm();
+<section class="cs-paper chart-panel" aria-labelledby="dash-forecast-title">
+  <header class="cs-head">
+    <div>
+      <p class="cs-eyebrow">Морская карта · курс на 1 месяц</p>
+      <h2 id="dash-forecast-title">Прогноз баланса</h2>
+    </div>
+    <a class="cs-link" [routerLink]="view.links.forecast">Аналитика<crs-icon name="chevron" [size]="16" /></a>
+  </header>
+
+  @if (view.stale) {
+    <p class="stale" role="status">
+      @if (view.status === 'error') {
+        Данные устарели: обновить не удалось.
+        <button type="button" (click)="retry()">Повторить</button>
+      } @else {
+        Обновляется…
+      }
+    </p>
+  }
+
+  @switch (view.status) {
+    @case ('loading') {
+      <app-loading-state label="Загрузка прогноза…">
+        <app-skeleton width="35%" height="24px" />
+        <app-skeleton height="220px" />
+      </app-loading-state>
+    }
+    @case ('empty') {
+      <app-empty-state
+        [compact]="true"
+        title="Прогноз пока не построен"
+        description="Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток."
+      >
+        <a class="cs-link" [routerLink]="view.links.planning">Открыть планирование</a>
+      </app-empty-state>
+    }
+    @case ('error') {
+      @if (!view.hasData) {
+        <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+      }
+    }
+  }
+
+  @if (view.forecast; as data) {
+    @if (labels(); as l) {
+      <crs-sea-chart
+        [days]="data.chart.days"
+        [from]="data.chart.from"
+        [to]="data.chart.to"
+        [negativePeriods]="data.chart.negativePeriods"
+        [start]="l.start"
+        [min]="l.min"
+        [minDate]="data.chart.minBalanceDate"
+        [end]="l.end"
+        [ariaLabel]="l.aria"
+      />
+    }
+    <dl class="figures">
+      <div>
+        <dt>Ожидается на {{ data.toText }}</dt>
+        <dd class="num" [class.neg]="data.endNegative">{{ data.endText }}</dd>
+      </div>
+      <div class="is-warn">
+        <dt><crs-icon name="warn" [size]="15" />Минимум · {{ data.minDateText }}</dt>
+        <dd class="num" [class.neg]="data.minNegative">{{ data.minText }}</dd>
+      </div>
+      @if (data.firstNegativeDateText) {
+        <div class="is-neg">
+          <dt>Ниже нуля с</dt>
+          <dd>{{ data.firstNegativeDateText }}</dd>
+        </div>
+      }
+    </dl>
+    @if (data.incomplete) {
+      <p class="warnbox" role="note"><crs-icon name="warn" [size]="16" /><span>Сумма неполная: часть счетов или плановых сумм без курса не учтена.</span></p>
+    }
+    <p class="chart-note"><crs-icon name="flag" [size]="15" />Курс прокладывается по запланированным операциям. Пунктир — прогноз, не факт.</p>
+  }
+</section>

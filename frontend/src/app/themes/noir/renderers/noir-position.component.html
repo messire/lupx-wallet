@@ -1,0 +1,142 @@
+@let view = vm();
+@let data = view.amounts;
+<section class="nr-sheet nr-sheet--edge nr-feed" aria-labelledby="dash-hero-title">
+  <div class="nr-head">
+    <div>
+      <span class="nr-kicker">Форма 1 · <em>Обзор</em></span>
+      <h2 class="nr-title" id="dash-hero-title">Финансовое положение</h2>
+    </div>
+    @if (data) {
+      <div class="nr-meta">
+        @if (data.excluded.length > 0) {
+          <span class="nr-tag nr-tag--red">Сумма неполная</span>
+        } @else {
+          <span class="nr-tag">Данные полные</span>
+        }
+      </div>
+    }
+  </div>
+
+  @if (view.stale) {
+    <p class="nr-stale" role="status">
+      @if (view.status === 'error') {
+        Данные устарели: обновить не удалось.
+        <button type="button" class="nr-link" (click)="retry()">Повторить</button>
+      } @else {
+        <span class="nr-typing">Обновляется</span>
+      }
+    </p>
+  }
+
+  @switch (view.status) {
+    @case ('loading') {
+      @if (!data) {
+        <div class="nr-skel" role="status" aria-label="Загрузка сводки…">
+          <p class="nr-note nr-typing">Печатается сводка</p>
+          <i style="width: 46%; height: 30px"></i><i style="width: 80%"></i><i></i><i style="width: 64%"></i>
+        </div>
+      }
+    }
+    @case ('no-primary') {
+      <div class="nr-empty">
+        <svg width="92" height="64" viewBox="0 0 92 64" aria-hidden="true">
+          <path d="M4 14h28l6 6h50v40H4z" fill="#d8cfba" stroke="#1a1816" stroke-width="1.5" />
+          <path d="M4 24h84" stroke="#1a1816" stroke-width="1.2" /><path d="M30 42h32" stroke="#5f5a50" stroke-dasharray="3 3" />
+        </svg>
+        <p class="nr-title">{{ view.noWallets ? 'Создайте первый кошелёк' : 'Назначьте основной кошелёк' }}</p>
+        <p class="nr-small nr-muted">
+          Сводка, ближайшие платежи, кредиты и прогноз считаются в валюте основного кошелька и появятся здесь после его
+          назначения.
+        </p>
+        <a class="nr-btn nr-btn--ink nr-btn--sm" [routerLink]="view.links.wallets">
+          {{ view.noWallets ? 'Создать кошелёк' : 'Перейти к кошелькам' }}
+        </a>
+      </div>
+    }
+    @case ('error') {
+      @if (!data) {
+        <div class="nr-err" role="alert">
+          <span class="nr-stamp nr-stamp--sm">Ошибка</span>
+          <p>{{ view.error || 'Не удалось загрузить сводку.' }}</p>
+          <button type="button" class="nr-btn nr-btn--sm" (click)="retry()">Повторить</button>
+        </div>
+      }
+    }
+  }
+
+  @if (data) {
+    <div class="report">
+      <div class="report__total">
+        <span class="nr-label">Фактический баланс · всего на счетах</span>
+        <p class="nr-big" [class.nr-neg]="data.actualText.startsWith('-') || data.actualText.startsWith('−')">
+          <nr-amount [text]="data.actualText" />
+        </p>
+
+        @switch (data.composition.kind) {
+          @case ('bar') {
+            <div
+              class="nr-bar report__bar"
+              role="img"
+              [attr.aria-label]="'Состав фактического баланса: свободно ' + data.freeText + ', в резервах ' + data.reservedText"
+            >
+              <i class="nr-f-ink" [style.width.%]="data.composition.freeShare"></i>
+              <i class="nr-f-hatch" [style.width.%]="data.composition.reservedShare"></i>
+            </div>
+            <div class="nr-keyline" aria-hidden="true">
+              <span><i style="background: #1a1816"></i>свободно</span>
+              <span><i style="background: var(--nr-hatch)"></i>в фондах</span>
+            </div>
+          }
+          @case ('deficit') {
+            <div class="nr-callout nr-callout--red">
+              <b aria-hidden="true">!</b>
+              <p>Резервы не обеспечены фактическим балансом. Дефицит обеспечения: {{ data.deficitText }}.</p>
+            </div>
+          }
+          @case ('zero') {
+            <p class="nr-note">Фактический баланс равен нулю.</p>
+          }
+          @case ('negative') {
+            <div class="nr-callout nr-callout--red">
+              <b aria-hidden="true">!</b>
+              <p>Фактический баланс отрицательный.</p>
+            </div>
+          }
+        }
+      </div>
+      <div class="report__side">
+        <span class="nr-label">Расшифровка</span>
+        <ul class="nr-ledger report__ledger">
+          <li class="is-key">
+            <span>Свободные средства</span><span class="nr-lead"></span>
+            <span class="nr-amt" [class.nr-neg]="data.freeNegative">{{ data.freeText }}</span>
+          </li>
+          <li>
+            <span>Зарезервировано в фондах</span><span class="nr-lead"></span>
+            <span class="nr-amt">{{ data.reservedText }}</span>
+          </li>
+        </ul>
+        <p class="nr-small nr-muted report__hint">Свободные средства = фактический баланс минус резервы.</p>
+      </div>
+    </div>
+
+    @if (data.excluded.length > 0) {
+      <div class="nr-callout nr-callout--red">
+        <b aria-hidden="true">!</b>
+        <div>
+          <p><b>Сумма неполная</b></p>
+          <ul class="report__excluded">
+            @for (wallet of data.excluded; track wallet.id) {
+              <li>{{ wallet.name }} — {{ wallet.reason }}</li>
+            }
+          </ul>
+        </div>
+      </div>
+    }
+
+    <div class="report__foot">
+      <span class="nr-small nr-muted">Курсы на {{ data.ratesAsOf }} · {{ data.rateSource }}</span>
+      <a class="nr-link" [routerLink]="view.links.details">Детализация</a>
+    </div>
+  }
+</section>

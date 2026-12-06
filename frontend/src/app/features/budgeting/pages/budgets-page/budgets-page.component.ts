@@ -10,6 +10,9 @@ import { ReferenceDataApiService } from '../../../../data-access/reference-data/
 import { formatAmount } from '@shared/money/money';
 import { formatRate } from '@shared/money/rate-math';
 import { formatMonthLabel, shiftMonth, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { BudgetsListComponent } from '../../components/budgets-list/budgets-list.component';
+import { BudgetCategoryRowViewModel, BudgetExecutionViewModel, BudgetsListIntent, BudgetsListViewModel } from '../../view-models/budgets-list.view-model';
 import { CategoryFormComponent, CategoryFormValue } from '../../components/category-form/category-form.component';
 import { LimitFormComponent, LimitFormValue } from '../../components/limit-form/limit-form.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
@@ -18,10 +21,8 @@ import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
-import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
-import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
@@ -49,11 +50,10 @@ type BudgetsTab = 'budget' | 'categories';
     ErrorStateComponent,
     FieldComponent,
     IconComponent,
-    LoadingStateComponent,
     SelectComponent,
     SelectOptionDirective,
-    SkeletonComponent,
     TabsComponent,
+    ThemeSlotComponent,
     ToastComponent,
   ],
   templateUrl: './budgets-page.component.html',
@@ -65,11 +65,11 @@ export class BudgetsComponent implements OnInit {
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
 
+  /** Default renderer of slot `budgets.list` (ADR-0015 §4). */
+  readonly budgetsListRenderer = BudgetsListComponent;
+
   protected readonly formatAmount = formatAmount;
-  protected readonly formatRate = formatRate;
   protected readonly formatMonthLabel = formatMonthLabel;
-  protected readonly percentOf = percentOf;
-  protected readonly meterWidth = meterWidth;
 
   readonly tabs: TabDefinition[] = [
     { id: 'budget', label: 'Бюджет месяца' },
@@ -135,6 +135,30 @@ export class BudgetsComponent implements OnInit {
   readonly uncategorizedTypes = computed(() => {
     const assigned = new Set(this.categories().flatMap((category) => category.operationTypeIds));
     return this.expenseTypes().filter((type) => type.isActive && !assigned.has(type.id));
+  });
+
+  readonly budgetsListVm = computed<BudgetsListViewModel>(() => {
+    const execution = this.execution();
+    const status = this.isLoading()
+      ? 'loading'
+      : this.loadError()
+        ? 'error'
+        : !this.selectedBudget()
+          ? 'no-budget'
+          : this.executionError()
+            ? 'execution-error'
+            : execution
+              ? 'ready'
+              : 'execution-loading';
+    return {
+      status,
+      errorMessage: status === 'error' ? this.loadError() : status === 'execution-error' ? this.executionError() : null,
+      noBudgetTitle: 'На ' + formatMonthLabel(this.month()).toLowerCase() + ' бюджета нет',
+      currencyCode: this.budgetCurrencyCode(),
+      canAddLimit: this.categoriesWithoutLimit().length > 0,
+      noCategoriesHint: this.categoriesWithoutLimit().length === 0 && this.categories().length === 0,
+      execution: status === 'ready' && execution ? this.executionVm(execution) : null,
+    };
   });
 
   constructor() {
@@ -408,6 +432,88 @@ export class BudgetsComponent implements OnInit {
   requestDeleteCategory(category: ExpenseCategory): void {
     this.submitError.set(null);
     this.confirmState.set({ action: 'delete-category', category });
+  }
+
+  // ---- slot `budgets.list` (ADR-0015 §4) ----
+
+  onBudgetsListAction(intent: BudgetsListIntent): void {
+    switch (intent.type) {
+      case 'retry':
+        this.loadBudgets();
+        break;
+      case 'retry-execution':
+        this.loadExecution();
+        break;
+      case 'add-limit':
+        this.openAddLimit();
+        break;
+      case 'delete-budget':
+        this.requestDeleteBudget();
+        break;
+      case 'edit-limit':
+      case 'remove-limit': {
+        const row = this.execution()?.categories.find((item) => item.expenseCategoryId === intent.categoryId);
+        if (row) {
+          if (intent.type === 'edit-limit') {
+            this.openEditLimit(row);
+          } else {
+            this.requestRemoveLimit(row);
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  private executionVm(exec: BudgetExecution): BudgetExecutionViewModel {
+    const overspent = exec.totals.remaining.startsWith('-');
+    const excluded = exec.excludedOperations.length;
+    const budgetedPercent = percentOf(exec.totals.budgetedActual, exec.totals.limit);
+    const budgetCode = this.budgetCurrencyCode();
+    return {
+      incompleteNotice:
+        excluded > 0
+          ? `Факт неполный: ${excluded} ${excluded === 1 ? 'расход не вошёл' : 'расходов не вошли'} в суммы — нет курса. Список — под таблицей.`
+          : null,
+      limitText: this.amount(exec.totals.limit),
+      categoriesWithLimitCount: exec.categories.length,
+      budgetedActualText: this.amount(exec.totals.budgetedActual),
+      budgetedMeter: budgetedPercent ? { percentText: budgetedPercent, meterWidth: meterWidth(budgetedPercent) } : null,
+      overspent,
+      remainingTitle: overspent ? 'Перерасход' : 'Осталось',
+      remainingText: `${overspent ? '−' : ''}${this.amount(overspent ? exec.totals.remaining.slice(1) : exec.totals.remaining)}`,
+      remainingHint: overspent ? 'Лимиты превышены' : 'В пределах лимитов',
+      remainingCellText: this.remainingLabel(exec.totals.remaining),
+      actualText: this.amount(exec.totals.actual),
+      unbudgetedActualText: this.amount(exec.unbudgeted.actual),
+      categories: exec.categories.map((row) => this.categoryRowVm(row)),
+      rateSource: exec.rateSource,
+      appliedRates: exec.appliedRates.map((rate) => ({
+        key: rate.fromCurrencyId + rate.operationDate,
+        text: `${this.currencyCode(rate.fromCurrencyId)} → ${budgetCode} на ${rate.operationDate}: ${formatRate(rate.rate)}`,
+        fallbackNote: rate.isFallback ? `(курс от ${rate.rateDate} — ближайший более ранний)` : null,
+      })),
+      excludedOperations: exec.excludedOperations.map((operation) => ({
+        id: operation.operationId,
+        text: `${operation.operationDate} · ${this.amount(operation.amount, operation.currencyId)} — ${operation.reason}`,
+      })),
+    };
+  }
+
+  private categoryRowVm(row: BudgetCategoryExecution): BudgetCategoryRowViewModel {
+    const percent = percentOf(row.actual, row.limit);
+    return {
+      categoryId: row.expenseCategoryId,
+      name: row.name,
+      active: row.isActive,
+      overspent: row.isOverspent,
+      limitText: this.amount(row.limit),
+      actualText: this.amount(row.actual),
+      meter: percent ? { percentText: percent, meterWidth: meterWidth(percent) } : null,
+      remainingText: this.remainingLabel(row.remaining),
+      editLabel: 'Изменить лимит: ' + row.name,
+      removeLabel: 'Убрать лимит: ' + row.name,
+    };
   }
 
   // ---- display helpers ----

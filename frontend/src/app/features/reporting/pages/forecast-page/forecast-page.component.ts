@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { PlannedTransaction } from '../../../../data-access/planning/planning-api.models';
@@ -13,13 +13,16 @@ import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { Money, formatMoney } from '@shared/money/money';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
-import { IconComponent } from '@shared/ui/icon/icon.component';
-import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
-import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
-import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
-import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
-import { ForecastChartComponent } from '../../components/forecast-chart/forecast-chart.component';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { ForecastViewComponent } from '../../components/forecast-view/forecast-view.component';
 import { FORECAST_HORIZONS, MOVEMENT_KIND_LABELS, isNegativeAmount, parseHorizon } from '../../reporting.models';
+import {
+  ForecastDataViewModel,
+  ForecastDayViewModel,
+  ForecastIntent,
+  ForecastStatus,
+  ForecastViewModel,
+} from '../../view-models/analytics-forecast.view-model';
 
 /** Drill-down target of a forecast movement: the loan detail or the plan detail (03 §3.6 «Прогноз»). */
 export interface MovementLink {
@@ -35,7 +38,7 @@ export interface MovementLink {
 @Component({
   selector: 'app-forecast',
   standalone: true,
-  imports: [RouterLink, IconComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent, ForecastChartComponent],
+  imports: [ThemeSlotComponent],
   templateUrl: './forecast-page.component.html',
   styleUrl: './forecast-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -71,6 +74,31 @@ export class ForecastComponent implements OnInit {
 
   /** Days with movements (the first entry is today, which may have none). */
   readonly movementDays = computed(() => this.forecast()?.days.filter((day) => day.movements.length > 0) ?? []);
+
+  /** Slot `analytics.forecast`: default renderer and its view model. */
+  readonly forecastRenderer = ForecastViewComponent;
+  readonly forecastVm = computed<ForecastViewModel>(() => {
+    const forecast = this.forecast();
+    const isLoading = this.isLoading();
+    let status: ForecastStatus = 'loading';
+    if (isLoading && !forecast) {
+      status = 'loading';
+    } else if (this.noPrimaryWallet()) {
+      status = 'no-primary';
+    } else if (this.loadError()) {
+      status = 'error';
+    } else if (forecast) {
+      status = 'ready';
+    }
+    return {
+      horizons: this.horizons.map((option) => ({ ...option, selected: option.value === this.horizon() })),
+      status,
+      error: this.loadError(),
+      stale: status === 'ready' && isLoading,
+      data: status === 'ready' && forecast ? this.forecastData(forecast) : null,
+      links: { wallets: '/wallets', planning: '/planning' },
+    };
+  });
 
   ngOnInit(): void {
     this.loadLookups();
@@ -154,6 +182,68 @@ export class ForecastComponent implements OnInit {
   /** Converted amount differs from the item one only for a foreign currency. */
   isConverted(movement: ForecastMovement): boolean {
     return movement.amount.currencyId !== movement.convertedAmount.currencyId;
+  }
+
+  onForecastAction(intent: ForecastIntent): void {
+    if (intent.type === 'horizon') {
+      this.selectHorizon(intent.horizon);
+    } else {
+      this.load();
+    }
+  }
+
+  private forecastData(data: CashFlowForecast): ForecastDataViewModel {
+    const amount = (value: Money) => ({ text: this.money(value), negative: this.isNegative(value.amount) });
+    return {
+      fromText: this.formatDate(data.from),
+      toText: this.formatDate(data.to),
+      horizonMonths: data.horizonMonths,
+      start: amount(data.startBalance),
+      end: amount(data.endBalance),
+      min: amount(data.minBalance),
+      minDateText: this.formatDate(data.minBalanceDate),
+      firstNegativeDateText: data.firstNegativeDate ? this.formatDate(data.firstNegativeDate) : null,
+      negativePeriods: data.negativePeriods.map((period) =>
+        period.from === period.to ? this.formatDate(period.from) : this.formatDate(period.from) + ' — ' + this.formatDate(period.to),
+      ),
+      excludedWallets: data.excludedWallets.map((excluded) => ({
+        walletId: excluded.walletId,
+        text: `${this.walletName(excluded.walletId)} — ${excluded.reason}`,
+      })),
+      missingRates: data.missingRates.map((missing) => ({
+        currencyId: missing.currencyId,
+        text: `${missing.reason} Позиций: ${missing.itemCount}.`,
+      })),
+      currencyCode: this.calculationCurrency(),
+      ratesAsOfText: this.formatDate(data.ratesAsOfDate),
+      rateSource: data.rateSource,
+      chart: {
+        days: data.days,
+        from: data.from,
+        to: data.to,
+        negativePeriods: data.negativePeriods,
+        minBalanceDate: data.minBalanceDate,
+        firstNegativeDate: data.firstNegativeDate,
+      },
+      days: this.movementDays().map(
+        (day): ForecastDayViewModel => ({
+          date: day.date,
+          dateText: this.formatDate(day.date),
+          negative: day.isNegative,
+          netChange: amount(day.netChange),
+          balanceText: this.money(day.expectedBalance),
+          movements: day.movements.map((movement) => ({
+            title: this.movementTitle(movement),
+            link: this.movementLink(movement),
+            kindLabel: this.kindLabels[movement.kind],
+            overdueSinceText: movement.isOverdue ? this.formatDate(movement.originalDate) : null,
+            walletName: movement.walletId ? this.walletName(movement.walletId) : null,
+            amount: amount(movement.convertedAmount),
+            originalAmountText: this.isConverted(movement) ? this.money(movement.amount) : null,
+          })),
+        }),
+      ),
+    };
   }
 
   private loadLookups(): void {

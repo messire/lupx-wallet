@@ -2,7 +2,8 @@
 // docs/conventions/frontend.md):
 //   - a feature must not import another feature directly;
 //   - core/shared/data-access must not depend on any feature;
-//   - the graph must stay free of import cycles.
+//   - the graph must stay free of import cycles;
+//   - themes are presentation-only and reached only through core/theme (ADR-0015 §4, lib/theme-rules.mjs).
 //
 // Uses the TypeScript compiler API (ts.resolveModuleName) to resolve every
 // import the same way tsc itself would — including the `@shared/*` path
@@ -19,6 +20,7 @@ import ts from 'typescript';
 import { readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { classifyZone, checkEdge, findCycles, zoneLabel } from './lib/dependency-rules.mjs';
+import { checkThemeEdge, findThemeReach } from './lib/theme-rules.mjs';
 
 const frontendRoot = resolve(import.meta.dirname, '..');
 const appRoot = resolve(frontendRoot, 'src', 'app');
@@ -85,10 +87,13 @@ const violations = [];
 for (const { from, to } of edges) {
   const sourceZone = classifyZone(from);
   const targetZone = classifyZone(to);
-  const reason = checkEdge(sourceZone, targetZone);
+  const reason = checkEdge(sourceZone, targetZone) ?? checkThemeEdge(from, to);
   if (reason) {
     violations.push(`${from} -> ${to}\n    ${reason}`);
   }
+}
+for (const { chain } of findThemeReach(edges)) {
+  violations.push(`${chain.join(' -> ')}\n    a theme must not reach a data-access service or a facade, even through shared code (ADR-0015 §4)`);
 }
 
 const cycles = findCycles(edges);
@@ -113,9 +118,9 @@ if (unresolved.length > 0) {
 
 if (violations.length > 0) {
   hasErrors = true;
-  console.error('Feature boundary violations (ADR-0007 §3):\n');
+  console.error('Feature/theme boundary violations (ADR-0007 §3, ADR-0015 §4):\n');
   for (const v of violations) console.error(`  - ${v}`);
-  console.error(`\n${violations.length} violation(s). Use data-access/<domain>, core, or shared instead.\n`);
+  console.error(`\n${violations.length} violation(s). Use data-access/<domain>, core, or shared instead; themes get data only through view models.\n`);
 }
 
 if (distinctCycles.length > 0) {

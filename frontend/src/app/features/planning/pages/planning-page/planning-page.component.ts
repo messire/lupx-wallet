@@ -2,7 +2,6 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { EMPTY, Observable, Subscription, expand, forkJoin, reduce, take } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
@@ -41,6 +40,16 @@ import {
   occurrenceDisplayStatus,
   recurrenceLabel,
 } from '../../planning.models';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { PlanningCalendarComponent } from '../../components/planning-calendar/planning-calendar.component';
+import { PlansListComponent } from '../../components/plans-list/plans-list.component';
+import {
+  PlanningCalendarChipViewModel,
+  PlanningCalendarEventViewModel,
+  PlanningCalendarIntent,
+  PlanningCalendarViewModel,
+} from '../../view-models/planning-calendar.view-model';
+import { PlanRowViewModel, PlanningListIntent, PlanningListViewModel } from '../../view-models/planning-list.view-model';
 import { OccurrenceExecuteFormComponent } from '../../components/occurrence-execute-form/occurrence-execute-form.component';
 import { PlanFormComponent, PlanTypeOption } from '../../components/plan-form/plan-form.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
@@ -48,7 +57,6 @@ import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
-import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
@@ -90,7 +98,6 @@ interface PeriodTotal {
   selector: 'app-planning',
   standalone: true,
   imports: [
-    NgTemplateOutlet,
     ReactiveFormsModule,
     RouterLink,
     OccurrenceExecuteFormComponent,
@@ -100,7 +107,6 @@ interface PeriodTotal {
     CheckboxComponent,
     DateInputComponent,
     DialogComponent,
-    EmptyStateComponent,
     ErrorStateComponent,
     FieldComponent,
     FieldControlDirective,
@@ -111,6 +117,7 @@ interface PeriodTotal {
     SelectOptionDirective,
     SkeletonComponent,
     TabsComponent,
+    ThemeSlotComponent,
     ToastComponent,
   ],
   templateUrl: './planning-page.component.html',
@@ -131,8 +138,9 @@ export class PlanningComponent implements OnInit {
   /** The open plan detail came from `?planId=`: closing it drops the parameter (reload must not reopen it). */
   private planIdInUrl = false;
 
-  protected readonly weekdays = WEEKDAYS;
-  protected readonly dayEventLimit = DAY_EVENT_LIMIT;
+  /** Default renderers of slots `planning.calendar` and `planning.list` (ADR-0015 §4). */
+  readonly calendarRenderer = PlanningCalendarComponent;
+  readonly plansListRenderer = PlansListComponent;
   protected readonly loanStatusLabels = LOAN_ITEM_STATUS_LABELS;
   protected readonly loanStatusTones = LOAN_ITEM_STATUS_TONES;
   protected readonly describeDate = describeDate;
@@ -198,6 +206,8 @@ export class PlanningComponent implements OnInit {
   readonly plansLoading = signal(false);
   readonly plansError = signal<string | null>(null);
   readonly planFilter = this.formBuilder.nonNullable.group({ status: ['Active' as PlanStatus | ''] });
+  /** The status filter of the plans tab as a signal (for the `planning.list` view model). */
+  private readonly planStatusFilter = signal<PlanStatus | ''>('Active');
   readonly rowActionsPlan = signal<PlannedTransaction | null>(null);
   private nextPlanAction: { action: PlanAction; plan: PlannedTransaction } | null = null;
   readonly planFormState = signal<{ plan: PlannedTransaction | null } | null>(null);
@@ -307,7 +317,10 @@ export class PlanningComponent implements OnInit {
       this.planFilterId.set(planId);
       this.loadOccurrences();
     });
-    this.planFilter.controls.status.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.loadPlans());
+    this.planFilter.controls.status.valueChanges.pipe(takeUntilDestroyed()).subscribe((status) => {
+      this.planStatusFilter.set(status);
+      this.loadPlans();
+    });
   }
 
   ngOnInit(): void {
@@ -1045,6 +1058,241 @@ export class PlanningComponent implements OnInit {
       this.loadOccurrences();
       this.reloadPlansLookup();
     });
+  }
+
+  // ---- slots `planning.calendar` and `planning.list` (ADR-0015 §4): view models and intents ----
+
+  readonly calendarVm = computed<PlanningCalendarViewModel>(() => {
+    const loading = this.occurrencesLoading();
+    const error = this.occurrencesError();
+    const status = loading && this.occurrences().length === 0 ? 'loading' : error ? 'error' : 'ready';
+    const drag = this.drag();
+    const selectedDate = this.selectedDate();
+    const tabStop = this.tabStopDate();
+    const today = this.today();
+    const dayGroups = this.dayGroups();
+    const overdueCount = this.overdueCount();
+    return {
+      view: this.view(),
+      status,
+      errorMessage: error,
+      refreshing: loading && status !== 'loading',
+      monthLabel: formatMonthLabel(this.month()),
+      totals: this.periodTotals().map((total) => ({
+        currencyId: total.currencyId,
+        currencyCode: this.currencyCode(total.currencyId),
+        incomeText: `+${this.money({ amount: total.income, currencyId: total.currencyId })}`,
+        expenseText: `−${this.money({ amount: total.expense, currencyId: total.currencyId })}`,
+      })),
+      overdueCount,
+      overdueHint: overdueCount > 0 ? 'Исполните или пропустите эти наступления' : 'Просроченных наступлений нет',
+      loanPayments: this.planFilterId() ? null : { count: this.loanEventCount(), openCount: this.openLoanEventCount() },
+      loansError: this.loansError(),
+      overdueElsewhere: this.overdueElsewhere().map((entry) => ({ ...entry, label: formatMonthLabel(entry.month) })),
+      weekdays: WEEKDAYS,
+      weeks: this.weeks().map((week) =>
+        week.map((day) => ({
+          date: day.date,
+          day: day.day,
+          inMonth: day.inMonth,
+          isToday: day.isToday,
+          selected: selectedDate === day.date,
+          tabStop: day.date === tabStop,
+          dropTarget: drag?.targetDate === day.date,
+          ariaLabel: this.dayLabel(day.date, day.events.length),
+          chips: day.events.slice(0, DAY_EVENT_LIMIT).map((event) => this.calendarChip(event, drag)),
+          moreCount: Math.max(0, day.events.length - DAY_EVENT_LIMIT),
+        })),
+      ),
+      selectedDay: selectedDate
+        ? { date: selectedDate, title: describeDate(selectedDate), events: this.selectedDayEvents().map((event) => this.calendarEvent(event)) }
+        : null,
+      drag: drag
+        ? {
+            title: drag.title,
+            x: drag.x,
+            y: drag.y,
+            targetText: drag.targetDate && drag.targetDate !== drag.occurrence.effectiveDate ? formatDateText(drag.targetDate) : null,
+          }
+        : null,
+      dayGroups: dayGroups.map((group) => ({
+        date: group.date,
+        title: describeDate(group.date),
+        isToday: group.date === today,
+        events: group.events.map((event) => this.calendarEvent(event)),
+      })),
+      empty:
+        dayGroups.length > 0
+          ? null
+          : this.planFilterId()
+            ? { title: 'У этого плана нет наступлений в этом месяце', description: 'Выберите другой месяц или «Все планы и кредиты»' }
+            : { title: 'В этом месяце ничего не запланировано', description: 'Добавьте плановый доход или расход — его наступления появятся здесь' },
+    };
+  });
+
+  readonly plansListVm = computed<PlanningListViewModel>(() => {
+    const plans = this.plans();
+    const error = this.plansError();
+    const status = this.plansLoading() && plans.length === 0 ? 'loading' : error ? 'error' : plans.length === 0 ? 'empty' : 'ready';
+    return {
+      status,
+      errorMessage: error,
+      empty:
+        plans.length > 0
+          ? null
+          : this.planStatusFilter()
+            ? { title: 'По этим условиям ничего не найдено', description: 'Выберите другой статус' }
+            : { title: 'Плановых операций пока нет', description: 'Добавьте регулярный доход или расход — например, зарплату или аренду' },
+      plans: plans.map((plan) => this.planRow(plan)),
+      hasMore: this.plansHasMore(),
+      loadingMore: this.plansLoading(),
+    };
+  });
+
+  onCalendarAction(intent: PlanningCalendarIntent): void {
+    switch (intent.type) {
+      case 'select-day':
+        this.onDayClick(intent.date);
+        break;
+      case 'grid-keydown':
+        this.onGridKeydown(intent.event);
+        this.onDragKeydown(intent.event);
+        break;
+      case 'chip-pointer':
+        if (intent.phase === 'down') {
+          const event = this.calendarEventByKey(intent.eventKey);
+          if (event) {
+            this.onChipPointerDown(intent.event, event);
+          }
+        } else if (intent.phase === 'move') {
+          this.onChipPointerMove(intent.event);
+        } else if (intent.phase === 'up') {
+          this.onChipPointerUp(intent.event);
+        } else {
+          this.onChipPointerCancel();
+        }
+        break;
+      case 'chip-touch-move':
+        this.onChipTouchMove(intent.event);
+        break;
+      case 'chip-context-menu': {
+        const event = this.calendarEventByKey(intent.eventKey);
+        if (event) {
+          this.onChipContextMenu(intent.event, event);
+        }
+        break;
+      }
+      case 'occurrence-actions': {
+        const event = this.calendarEventByKey(intent.eventKey);
+        if (event?.kind === 'plan') {
+          this.openOccurrenceActions(event.occurrence);
+        }
+        break;
+      }
+      case 'go-to-month':
+        this.goToMonth(intent.month);
+        break;
+      case 'retry':
+        this.loadOccurrences();
+        break;
+      case 'retry-loans':
+        this.loadLoans();
+        break;
+    }
+  }
+
+  onPlansListAction(intent: PlanningListIntent): void {
+    if (intent.type === 'retry') {
+      this.loadPlans();
+      return;
+    }
+    if (intent.type === 'load-more') {
+      this.loadMorePlans();
+      return;
+    }
+    const plan = this.plans().find((candidate) => candidate.id === intent.planId);
+    if (!plan) {
+      return;
+    }
+    if (intent.type === 'details') {
+      this.openPlanDetail(plan);
+    } else {
+      this.openPlanActions(plan);
+    }
+  }
+
+  private calendarEventByKey(key: string): CalendarEvent | undefined {
+    return this.events().find((event) => event.key === key);
+  }
+
+  private calendarChip(event: CalendarEvent, drag: OccurrenceDrag | null): PlanningCalendarChipViewModel {
+    return {
+      key: event.key,
+      title: this.eventTitle(event),
+      kind: event.kind === 'loan' ? 'loan' : event.occurrence.direction === 'Income' ? 'income' : 'expense',
+      attention: this.eventIsAttention(event),
+      done: event.kind === 'plan' ? event.occurrence.status === 'Executed' || event.occurrence.status === 'Skipped' : event.item.status === 'Paid',
+      draggable: this.isDraggable(event),
+      dragging: event.kind === 'plan' && drag?.occurrence === event.occurrence,
+    };
+  }
+
+  private calendarEvent(event: CalendarEvent): PlanningCalendarEventViewModel {
+    const notes: string[] = [];
+    let subtitle = this.eventKindLabel(event);
+    if (event.kind === 'plan') {
+      const occurrence = event.occurrence;
+      subtitle += ` · ${occurrence.walletId ? this.walletName(occurrence.walletId) : 'кошелёк не выбран'}`;
+      if (occurrence.isMoved) {
+        notes.push(`Перенесено с ${formatDateText(occurrence.occurrenceDate)}`);
+      }
+      if (occurrence.isAmountChanged) {
+        notes.push('Сумма изменена для этого наступления');
+      }
+      if (occurrence.status === 'PartiallyExecuted') {
+        notes.push(`Исполнено ${this.money(occurrence.executedAmount)}, ожидается ещё ${this.money(occurrence.expectedAmount)}`);
+      }
+    } else if (event.item.status === 'Partial') {
+      notes.push(`Оплачено ${this.money(event.item.paidAmount)}, осталось ${this.money(event.item.outstandingAmount)}`);
+    }
+    const loanQuery = this.loanEventQuery(event);
+    return {
+      key: event.key,
+      kind: event.kind,
+      title: this.eventTitle(event),
+      subtitle,
+      notes,
+      amountText: this.eventAmount(event),
+      positive: event.kind === 'plan' && event.occurrence.direction === 'Income',
+      statusLabel: this.eventStatusLabel(event),
+      statusTone: this.eventStatusTone(event),
+      actionsLabel:
+        event.kind === 'plan'
+          ? `Действия с наступлением: ${this.planTitle(event.occurrence)}, ${formatDateText(event.occurrence.effectiveDate)}`
+          : null,
+      loanLink:
+        event.kind === 'loan'
+          ? { label: loanQuery['action'] === 'pay' ? 'Внести платёж' : 'Открыть кредит', path: '/obligations/loans', query: loanQuery }
+          : null,
+    };
+  }
+
+  private planRow(plan: PlannedTransaction): PlanRowViewModel {
+    const income = plan.direction === 'Income';
+    const title = this.planTitle(plan);
+    return {
+      id: plan.id,
+      title,
+      subtitle: `${income ? 'Доход' : 'Расход'} · ${this.typeName(plan.operationTypeId)}`,
+      amountText: `${income ? '+' : '−'}${this.money(plan.amount)}`,
+      positive: income,
+      recurrenceText: recurrenceLabel(plan.recurrence, plan.startDate),
+      startText: formatDateText(plan.startDate),
+      walletText: plan.walletId ? this.walletName(plan.walletId) : 'Не выбран',
+      statusLabel: plan.status === 'Active' ? 'Активен' : 'Завершён',
+      statusTone: plan.status === 'Active' ? 'accent' : 'neutral',
+      actionsLabel: `Действия с планом: ${title}`,
+    };
   }
 
   // ---- display helpers ----

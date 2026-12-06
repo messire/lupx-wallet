@@ -1,0 +1,82 @@
+// Row lists of the dashboard block renderers (D04, D06–D09) and the host rules of a block renderer that fills its
+// grid cell of the page (`.dash-cell` → renderer host → app-card surface).
+
+:host {
+  display: grid;
+  min-width: 0;
+}
+
+:host > app-card {
+  display: grid;
+}
+
+.row__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--lw-radius-compact);
+  background: var(--lw-accent-soft);
+  color: var(--lw-accent);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-3);
+  min-height: var(--lw-row-height);
+  padding: var(--lw-space-1) 0;
+  border-bottom: 1px solid var(--lw-divider);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.rows--compact .row {
+  min-height: 32px;
+  justify-content: space-between;
+}
+
+.row__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.row__title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-1) var(--lw-space-2);
+  font-size: var(--lw-type-small);
+  font-weight: 500;
+}
+
+.row__meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-1);
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-badge);
+}
+
+.row__amount {
+  flex: none;
+  max-width: 55%;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

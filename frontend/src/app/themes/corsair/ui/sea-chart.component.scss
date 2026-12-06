@@ -1,0 +1,63 @@
+// Corsair sea chart — inks of the parchment palette (docs/design/v3/themes/corsair.md «Палитра»).
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.seachart {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px #cdb486;
+}
+
+.sea { fill: #e6dcbc; }
+.rhumb line { stroke: #7a5410; stroke-opacity: .1; stroke-width: .8; }
+.rose circle { fill: none; stroke: #7a5410; stroke-opacity: .55; }
+.rose-n { fill: #9a2a1c; fill-opacity: .7; stroke: #2b1d10; stroke-width: .6; }
+.rose-e { fill: #2b1d10; fill-opacity: .35; }
+.rose text { font: 700 11px var(--cs-display); fill: #7a5410; }
+.coast .c1 { fill: #d5bd85; stroke: #6b5330; stroke-width: 1.1; }
+.coast .c2 { fill: none; stroke: #6b5330; stroke-opacity: .28; stroke-width: 7; }
+.coast .c3 { fill: none; stroke: #6b5330; stroke-opacity: .12; stroke-width: 15; }
+.wave { fill: none; stroke: #2f6f74; stroke-opacity: .45; stroke-width: 1.2; }
+.negative { opacity: .7; }
+.zero-line { stroke: #2b1d10; stroke-opacity: .5; stroke-width: 1; }
+.shoal-line { stroke: #9a2a1c; stroke-width: 1; stroke-dasharray: 3 3; }
+.course { fill: none; stroke: #1e4a78; stroke-width: 2.4; stroke-dasharray: 7 4; stroke-linejoin: round; }
+.waypoint { fill: #f3e6c8; stroke: #1e4a78; stroke-width: 1.5; }
+.ship path { fill: #2b1d10; stroke: #2b1d10; stroke-width: 1.4; stroke-linejoin: round; }
+.ship path + path { fill: #f3e6c8; }
+.reef-ring { fill: none; stroke: #9a2a1c; stroke-width: 1.8; }
+.reef path { stroke: #9a2a1c; stroke-width: 2; }
+.endflag path { fill: #9a2a1c; stroke: #2b1d10; stroke-width: 1.3; }
+.cl-t { font: italic 400 12.5px var(--cs-display); fill: #5a4329; }
+.cl-v { font: 700 14px var(--lw-font); fill: #2b1d10; font-variant-numeric: lining-nums tabular-nums; }
+.cl-t,
+.cl-v { paint-order: stroke; stroke: #e6dcbc; stroke-width: 4px; stroke-linejoin: round; }
+.is-min .cl-t,
+.is-min .cl-v { fill: #9a2a1c; }
+.axis { font: 500 11.5px var(--lw-font); fill: #5a4329; paint-order: stroke; stroke: #e6dcbc; stroke-width: 3px; }
+.clouds { display: none; }
+
+/* Motion level full only: clouds drift over the chart, waves and the ship bob (static otherwise). */
+:host-context([data-motion='full']) {
+  .clouds { display: block; }
+  .cloud { fill: #fffaf0; opacity: .55; animation: cs-drift 26s ease-in-out 2 alternate; }
+  .cloud.k1 { animation-duration: 34s; animation-direction: alternate-reverse; }
+  .wave,
+  .bob { animation: cs-bob 3.4s ease-in-out 3; }
+  .wave.w1 { animation-delay: -1.2s; }
+  .wave.w2 { animation-delay: -2.4s; }
+}
+
+@keyframes cs-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+
+@keyframes cs-drift {
+  from { transform: translateX(-40px); }
+  to { transform: translateX(60px); }
+}

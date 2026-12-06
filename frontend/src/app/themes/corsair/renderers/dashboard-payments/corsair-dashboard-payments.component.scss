@@ -1,0 +1,91 @@
+@use '../../ui/corsair';
+
+:host {
+  display: grid;
+  min-width: 0;
+}
+
+@include corsair.sheet;
+
+.total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0 0 6px;
+
+  strong {
+    font: 800 22px var(--cs-display);
+  }
+}
+
+.tide-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px dashed var(--cs-rule);
+
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
+}
+
+.tl-date {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  border: 1.5px solid var(--cs-ink-3);
+  border-radius: 50%;
+  background: rgba(255, 250, 235, .5);
+  line-height: 1;
+
+  b {
+    font: 800 17px var(--cs-display);
+  }
+
+  small {
+    color: var(--cs-ink-2);
+    font-size: 11px;
+  }
+}
+
+.is-overdue .tl-date {
+  border-color: var(--cs-neg);
+  background: var(--cs-danger-bg);
+  color: var(--cs-neg);
+}
+
+.tl-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  b {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+
+  small {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    color: var(--cs-ink-2);
+    font-size: 13px;
+  }
+}
+
+.tl-amount {
+  font-weight: 700;
+  font-size: 15px;
+}

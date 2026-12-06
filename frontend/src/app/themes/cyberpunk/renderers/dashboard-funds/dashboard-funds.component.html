@@ -1,0 +1,69 @@
+@let view = vm();
+<section class="cp-pn" aria-labelledby="dash-funds-title">
+  <header class="cp-pn-h">
+    <h2 class="cp-pn-t" id="dash-funds-title"><span class="cp-tag" aria-hidden="true">Ячейки</span><span>Фонды</span></h2>
+    <a class="cp-lnk cells__all" [routerLink]="view.links.funds">Все фонды <app-icon name="chevron" [size]="14" /></a>
+  </header>
+  <div class="cp-pn-b">
+    @if (view.stale) {
+      <lw-cp-stale-note [failed]="view.status === 'error'" (retry)="retry()" />
+    }
+    @switch (view.status) {
+      @case ('loading') {
+        @if (view.rows.length === 0) {
+          <app-loading-state label="Загрузка фондов…">
+            <div class="cp-skel"><span class="cp-skel--tall"></span><span class="cp-skel--tall"></span></div>
+          </app-loading-state>
+        }
+      }
+      @case ('empty') {
+        <app-empty-state [compact]="true" title="Активных фондов нет">
+          <a class="cp-lnk" [routerLink]="view.links.funds">Создать фонд</a>
+        </app-empty-state>
+      }
+      @case ('error') {
+        @if (!view.hasData) {
+          <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+        }
+      }
+    }
+    @if (view.rows.length > 0) {
+      <ul class="cells">
+        @for (fund of view.rows; track fund.id) {
+          <li
+            class="cell"
+            [class.is-reached]="fund.isReached"
+            [class.is-pulse]="pulse.has(fund.id)"
+            [class.is-milestone]="pulse.milestone(fund.id)"
+          >
+            <div class="cell__h">
+              <span class="cell__name">{{ fund.name }}</span>
+              @if (fund.isReached) {
+                <span class="cp-kind cp-kind--acc">✓ Достигнут</span>
+              }
+              <span class="cp-m cell__pct">покрыто {{ fund.percent }}%</span>
+            </div>
+            <div
+              class="cp-cells cp-cells--thin"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              [attr.aria-valuenow]="fund.width"
+              [attr.aria-valuetext]="'покрыто ' + fund.percent + '% цели: ' + fund.text"
+              [attr.aria-label]="'Прогресс фонда ' + fund.name"
+            >
+              <span class="cp-cells__f" [class.cp-cells__f--res]="!fund.isReached" [class.cp-cells__f--acc]="fund.isReached" [style.width.%]="fund.width"></span>
+            </div>
+            <p class="cell__text">{{ fund.text }}</p>
+            @if (fund.deficitText) {
+              <p class="cell__deficit">Дефицит обеспечения: <span class="cp-m is-neg">{{ fund.deficitText }}</span></p>
+            }
+          </li>
+        }
+      </ul>
+      @if (view.hasMore) {
+        <a class="cp-lnk" [routerLink]="view.links.funds">Все фонды <app-icon name="chevron" [size]="14" /></a>
+      }
+    }
+  </div>
+</section>

@@ -1,0 +1,113 @@
+@switch (vm().state) {
+  @case ('loading') {
+    <div class="sp-card"><div class="sp-skel" role="status" aria-live="polite"><p class="sp-skel__title"><sp-icon name="sprout" [size]="18" />Загрузка…</p><i></i><i class="is-70"></i><i></i><i class="is-50"></i></div></div>
+  }
+  @case ('error') {
+    <div class="sp-error">
+      <p role="alert">{{ vm().errorMessage }}</p>
+      <button type="button" class="sp-btn" (click)="emit('retry')"><sp-icon name="refresh" [size]="16" />Повторить</button>
+    </div>
+  }
+  @case ('empty-filtered') {
+    <!-- Без кнопок: «Сбросить» и «Добавить операцию» уже есть на странице. -->
+    <div class="sp-card sp-empty">
+      <sp-plant [stage]="0" [size]="54" />
+      <h3>По этим условиям ничего не найдено</h3>
+      <p>Попробуйте изменить условия или нажмите «Сбросить» в фильтрах</p>
+    </div>
+  }
+  @case ('empty') {
+    <div class="sp-card sp-empty">
+      <sp-plant [stage]="0" [size]="54" />
+      <h3>Операций пока нет</h3>
+      <p>Добавьте первую операцию, чтобы начать учёт</p>
+    </div>
+  }
+  @default {
+    <div class="sp-card journal">
+      <div class="journal__scroll" role="region" aria-label="Список операций" tabindex="0">
+        <table class="jt">
+          <thead>
+            <tr>
+              <th>Дата</th>
+              <th><span class="visually-hidden">Вид</span></th>
+              <th>Операция</th>
+              <th>Кошелёк</th>
+              <th class="ta-r">Сумма</th>
+              <th>Статус</th>
+              <th><span class="visually-hidden">Действия</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of vm().rows; track row.key) {
+              @let k = kind(row);
+              <tr
+                [class.transfer-row]="row.kind === 'transfer'"
+                [class.is-deleted]="!!row.deleted"
+                [class.is-system]="row.kind === 'correction'"
+                [class.is-group-start]="row.groupStart"
+                [spPulse]="{ entityId: row.operationId }"
+              >
+                <td class="date-col">
+                  <span class="jt__day">{{ day(row.date) }}</span>
+                  <small class="jt__wd" aria-hidden="true">{{ weekday(row.date) }}</small>
+                </td>
+                <td class="kind-col"><span [class]="'sp-kind ' + k.cls" [attr.title]="k.label"><sp-icon [name]="k.icon" [size]="15" /></span></td>
+                <td class="type-col">
+                  <b class="jt__type">{{ row.typeLabel }}</b>
+                  @if (row.note; as note) {
+                    <span class="row-note">{{ note }}</span>
+                  }
+                </td>
+                <td class="wallet-col">{{ row.walletText }}</td>
+                <td class="amount-col">
+                  <span
+                    class="sp-num jt__amount"
+                    [class.is-in]="row.amountDirection === 'income'"
+                    [class.is-out]="row.amountDirection === 'expense'"
+                    [class.is-xfer]="row.kind === 'transfer'"
+                  >{{ row.amountText }}</span>
+                  @if (row.amountCategory; as categoryLabel) {
+                    <span class="jt__cat">{{ categoryLabel }}</span>
+                  }
+                  @if (row.partsText; as parts) {
+                    <span class="row-note">{{ parts }}</span>
+                  }
+                </td>
+                <td class="status-col">
+                  @if (row.system; as system) {
+                    <span class="sp-tag is-sky" [attr.title]="system.title">Система</span>
+                  }
+                  @if (row.deleted; as deleted) {
+                    <span class="sp-tag is-sun" [attr.title]="deleted.title">Удалена</span>
+                  }
+                </td>
+                <td class="actions">
+                  @if (row.transferLink; as link) {
+                    <a class="sp-link" [routerLink]="[link.path]" [queryParams]="link.query">Открыть перевод</a>
+                  }
+                  @if (row.historyLink; as history) {
+                    <a class="sp-link" [routerLink]="[history.path]" [queryParams]="history.query" [attr.aria-label]="history.ariaLabel">История изменений</a>
+                  }
+                  @if (row.actionsLabel; as label) {
+                    <button type="button" class="sp-ibtn" [attr.aria-label]="label" (click)="emitRow('actions', row.operationId)">
+                      <sp-icon name="more" [size]="20" />
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    @if (vm().hasMore) {
+      <div class="load-more">
+        <button type="button" class="sp-btn" (click)="emit('load-more')" [disabled]="vm().loadingMore" [attr.aria-busy]="vm().loadingMore ? 'true' : null">
+          <sp-icon name="sprout" [size]="16" />{{ vm().loadingMore ? 'Загрузка…' : 'Загрузить ещё' }}
+        </button>
+      </div>
+    }
+  }
+}

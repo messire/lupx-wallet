@@ -1,0 +1,129 @@
+@let view = vm();
+@let data = view.amounts;
+<section class="cp-pn cp-pn--acc reg" aria-labelledby="dash-hero-title">
+  <header class="cp-pn-h">
+    <h2 class="cp-pn-t" id="dash-hero-title"><span class="cp-tag" aria-hidden="true">Регистр</span><span>Финансовое положение</span></h2>
+    @if (data) {
+      <span class="cp-pn-meta">курсы на {{ data.ratesAsOf }}</span>
+    }
+  </header>
+  <div class="cp-pn-b reg__body">
+    @if (view.stale) {
+      <p class="cp-note" [class.cp-note--neg]="view.status === 'error'" role="status">
+        @if (view.status === 'error') {
+          <span>Данные устарели: обновить не удалось.</span>
+          <button type="button" class="cp-note__retry" (click)="retry()">Повторить</button>
+        } @else {
+          <span>Обновляется…</span>
+        }
+      </p>
+    }
+    @switch (view.status) {
+      @case ('loading') {
+        @if (!data) {
+          <app-loading-state label="Загрузка сводки…">
+            <div class="cp-skel"><span class="cp-skel--tall cp-skel--half"></span><span></span><span></span></div>
+          </app-loading-state>
+        }
+      }
+      @case ('no-primary') {
+        <div class="onboarding">
+          <p class="cp-code">SETUP // 00</p>
+          <p class="onboarding__title">{{ view.noWallets ? 'Создайте первый кошелёк' : 'Назначьте основной кошелёк' }}</p>
+          <p class="onboarding__text">
+            Сводка, ближайшие платежи, кредиты и прогноз считаются в валюте основного кошелька и появятся здесь после
+            его назначения.
+          </p>
+          <a class="cp-btn cp-btn--primary" [routerLink]="view.links.wallets">
+            {{ view.noWallets ? 'Создать кошелёк' : 'Перейти к кошелькам' }}
+            <app-icon name="chevron" [size]="16" />
+          </a>
+        </div>
+      }
+      @case ('error') {
+        @if (!data) {
+          <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+        }
+      }
+    }
+
+    @if (data) {
+      <div class="reg__grid">
+        <div class="reg__main">
+          <p class="cp-lbl">Свободные средства</p>
+          <p class="reg__total">
+            <span class="cp-m cp-m--xl" [class.is-neg]="data.freeNegative">{{ data.free.integer }}{{ data.free.fraction }}</span>
+            @if (data.free.code) {
+              <span class="reg__code">{{ data.free.code }}</span>
+            }
+          </p>
+          @switch (data.composition.kind) {
+            @case ('bar') {
+              <div
+                class="cp-cells cp-cells--big"
+                role="img"
+                [attr.aria-label]="'Состав фактического баланса: свободно ' + data.freeText + ', в резервах ' + data.reservedText"
+              >
+                <span class="cp-cells__f cp-cells__f--free" [style.width.%]="data.composition.freeShare"></span>
+                <span class="cp-cells__f cp-cells__f--res" [style.width.%]="data.composition.reservedShare"></span>
+              </div>
+            }
+            @case ('deficit') {
+              <p class="cp-note cp-note--neg">
+                <app-icon name="alert" [size]="16" />
+                <span>Резервы не обеспечены фактическим балансом. Дефицит обеспечения: <b class="cp-m">{{ data.deficitText }}</b>.</span>
+              </p>
+            }
+            @case ('zero') {
+              <p class="cp-note">Фактический баланс равен нулю.</p>
+            }
+            @case ('negative') {
+              <p class="cp-note cp-note--neg">Фактический баланс отрицательный.</p>
+            }
+          }
+          <dl class="reg__legend">
+            <div>
+              <dt><span class="cp-key cp-key--free" aria-hidden="true"></span>Свободно</dt>
+              <dd class="cp-m" [class.is-neg]="data.freeNegative">{{ data.freeText }}</dd>
+            </div>
+            <div>
+              <dt><span class="cp-key cp-key--res" aria-hidden="true"></span>Зарезервировано в фондах</dt>
+              <dd class="cp-m">{{ data.reservedText }}</dd>
+            </div>
+          </dl>
+        </div>
+        <dl class="cp-readouts reg__side">
+          <div>
+            <dt>Фактический баланс</dt>
+            <dd class="cp-m">{{ data.actualText }}</dd>
+            <dd class="reg__sub">всего на счетах</dd>
+          </div>
+          <div>
+            <dt>Зарезервировано</dt>
+            <dd class="cp-m">{{ data.reservedText }}</dd>
+            <dd class="reg__sub">цели и долги</dd>
+          </div>
+        </dl>
+      </div>
+
+      @if (data.excluded.length > 0) {
+        <div class="cp-note cp-note--warn">
+          <app-icon name="alert" [size]="16" />
+          <div>
+            <b>Сумма неполная</b>
+            <ul>
+              @for (wallet of data.excluded; track wallet.id) {
+                <li>{{ wallet.name }} — {{ wallet.reason }}</li>
+              }
+            </ul>
+          </div>
+        </div>
+      }
+
+      <footer class="reg__foot">
+        <span class="cp-code">Курсы на {{ data.ratesAsOf }} · {{ data.rateSource }}</span>
+        <a class="cp-lnk" [routerLink]="view.links.details">Детализация <app-icon name="chevron" [size]="14" /></a>
+      </footer>
+    }
+  </div>
+</section>

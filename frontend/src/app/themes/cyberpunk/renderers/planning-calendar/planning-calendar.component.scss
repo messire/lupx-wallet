@@ -1,0 +1,402 @@
+:host {
+  display: block;
+}
+
+.pc-readouts {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  margin-bottom: var(--lw-section-gap);
+
+  .pc-io {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 12px;
+    row-gap: 2px;
+  }
+
+  .cp-m {
+    font-size: 16px;
+  }
+
+  > div.is-neg {
+    box-shadow: inset 2px 0 0 var(--lw-danger);
+  }
+}
+
+.pc-hint {
+  margin-top: 3px !important;
+  color: var(--lw-text-muted);
+  font-size: 11.5px;
+}
+
+.pc-note {
+  margin-bottom: var(--lw-section-gap);
+}
+
+.pc-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  gap: var(--lw-panel-gap);
+  align-items: start;
+}
+
+.is-refreshing {
+  opacity: .7;
+}
+
+.month__weekdays,
+.month__week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.month__weekdays {
+  margin-bottom: 6px;
+
+  span {
+    padding-left: 8px;
+    color: var(--lw-text-muted);
+    font: 500 10.5px var(--cp-font-mono);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+
+  .is-weekend {
+    color: var(--cp-cyan);
+  }
+}
+
+.month__grid {
+  display: grid;
+  gap: 4px;
+}
+
+.month__cell {
+  min-width: 0;
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  min-height: 88px;
+  padding: 6px;
+  border: 1px solid var(--cp-ln);
+  background: rgba(13, 16, 23, .9);
+  color: var(--lw-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--cp-ln3);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: -2px;
+  }
+
+  &.is-today {
+    border: 2px solid var(--lw-accent);
+  }
+
+  &.is-selected {
+    box-shadow: inset 0 0 0 1px var(--cp-cyan);
+    background: rgba(45, 226, 240, .06);
+  }
+
+  &.is-drop-target {
+    border-style: dashed;
+    border-color: var(--lw-accent);
+    background: var(--lw-accent-soft);
+  }
+}
+
+.month__cell.is-weekend .day {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, .018) 0 6px, transparent 6px 12px),
+    rgba(13, 16, 23, .9);
+}
+
+.month__cell.is-outside .day {
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .025) 0 6px, transparent 6px 12px), var(--cp-bg2);
+  color: var(--lw-text-muted);
+}
+
+.day__number {
+  font: 700 13px var(--cp-font-display);
+
+  small {
+    color: var(--lw-accent);
+    font: 500 10px var(--cp-font-mono);
+  }
+}
+
+.day.is-today .day__number {
+  color: var(--lw-accent);
+}
+
+.day__events {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.chip {
+  display: block;
+  min-width: 0;
+  padding: 2px 5px;
+  border-left: 2px solid var(--lw-danger);
+  background: var(--lw-surface-raised);
+  color: var(--lw-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.chip--income {
+  border-left-color: var(--lw-success);
+}
+
+.chip--loan {
+  border-left-color: var(--cp-loan);
+}
+
+.chip--attention {
+  background: repeating-linear-gradient(135deg, rgba(255, 84, 104, .25) 0 3px, transparent 3px 6px), var(--lw-surface-raised);
+  outline: 1px solid var(--lw-danger);
+}
+
+.chip--done .chip__text {
+  color: var(--lw-text-muted);
+  text-decoration: line-through;
+}
+
+.chip--draggable {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.chip--dragging {
+  opacity: .4;
+}
+
+.chip__text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.day__more {
+  color: var(--lw-text-muted);
+  font: 500 10.5px var(--cp-font-mono);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 12px 0 0;
+  color: var(--lw-text-secondary);
+  font-size: 12px;
+
+  > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: 9;
+  padding: 3px 8px;
+  border: 1px solid var(--lw-accent);
+  background: var(--lw-surface-raised);
+  font: 500 11px var(--cp-font-mono);
+  pointer-events: none;
+}
+
+.queue__hint {
+  margin: 0;
+  font-size: 13px;
+}
+
+.events {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pl {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  grid-template-areas:
+    'd t a'
+    'd x x';
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--cp-ln);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.pl__d {
+  grid-area: d;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  align-self: start;
+  height: 38px;
+  border: 1px solid var(--cp-ln3);
+  background: var(--cp-bg2);
+  box-shadow: inset 0 -2px 0 var(--lw-danger);
+
+  b {
+    font: 700 14px/1 var(--cp-font-display);
+  }
+
+  small {
+    color: var(--lw-text-muted);
+    font: 500 9.5px/1.3 var(--cp-font-mono);
+  }
+}
+
+.pl--pos .pl__d {
+  box-shadow: inset 0 -2px 0 var(--lw-success);
+}
+
+.pl--loan .pl__d {
+  box-shadow: inset 0 -2px 0 var(--cp-loan);
+}
+
+.pl__t {
+  grid-area: t;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+
+  b {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  small {
+    color: var(--lw-text-muted);
+    font-size: 12px;
+  }
+}
+
+.pl__a {
+  grid-area: a;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+
+  .cp-m {
+    font-size: 13px;
+  }
+}
+
+.pl__x {
+  grid-area: x;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pl__x:empty {
+  display: none;
+}
+
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr));
+  gap: var(--lw-panel-gap);
+  align-items: start;
+}
+
+@media (max-width: 1199px) {
+  .pc-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phones: markers instead of titles in the cells, details in the queue below. */
+@media (max-width: 767px) {
+  .matrix .cp-pn-b {
+    padding: 8px;
+  }
+
+  .month__weekdays,
+  .month__week,
+  .month__grid {
+    gap: 2px;
+  }
+
+  .month__weekdays span {
+    padding-left: 2px;
+    font-size: 9.5px;
+  }
+
+  .day {
+    min-height: 48px;
+    padding: 3px;
+  }
+
+  .day__number small {
+    display: none;
+  }
+
+  .day__events {
+    flex-flow: row wrap;
+    gap: 2px;
+  }
+
+  .chip {
+    width: 8px;
+    height: 8px;
+    padding: 0;
+    border: 0;
+    background: var(--lw-danger);
+  }
+
+  .chip--income {
+    background: var(--lw-success);
+  }
+
+  .chip--loan {
+    background: var(--cp-loan);
+  }
+
+  .chip__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .day__more {
+    font-size: 9px;
+  }
+
+  .legend .cp-muted {
+    display: none;
+  }
+}

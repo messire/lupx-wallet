@@ -1,0 +1,85 @@
+@let view = vm();
+<app-card>
+  <section class="block" aria-labelledby="dash-budget-title">
+    <div class="block__head">
+      <h2 class="block__title" id="dash-budget-title">Бюджет месяца</h2>
+      <a class="link" [routerLink]="view.links.budgets">Бюджеты <app-icon name="chevron" [size]="16" /></a>
+    </div>
+    @if (view.stale) {
+      <app-dashboard-stale-note [failed]="view.status === 'error'" (retry)="retry()" />
+    }
+    @switch (view.status) {
+      @case ('loading') {
+        <app-loading-state label="Загрузка бюджета…">
+          <app-skeleton width="50%" height="28px" />
+          <app-skeleton height="8px" />
+          <app-skeleton height="16px" />
+        </app-loading-state>
+      }
+      @case ('empty') {
+        <app-empty-state [compact]="true" title="Бюджет на этот месяц не создан">
+          <a class="link" [routerLink]="view.links.budgets">Создать бюджет</a>
+        </app-empty-state>
+      }
+      @case ('error') {
+        @if (!view.hasData) {
+          <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+        }
+      }
+    }
+    @if (view.budget; as budget) {
+      @if (budget.currencies.length > 1) {
+        <div class="segmented" role="group" aria-label="Валюта бюджета">
+          @for (currency of budget.currencies; track currency.id) {
+            <button type="button" class="segmented__item" [attr.aria-pressed]="currency.selected" (click)="selectBudget(currency.id)">
+              {{ currency.code }}
+            </button>
+          }
+        </div>
+      }
+      <p class="budget__total">
+        <span class="metric-value">{{ budget.budgetedActualText }}</span>
+        <span class="muted small">из {{ budget.limitText }}</span>
+      </p>
+      @if (budget.percent !== null) {
+        <app-dashboard-progress
+          [width]="budget.width"
+          [over]="budget.isOverspent"
+          [valueText]="budget.percent + '% лимита: ' + budget.budgetedActualText + ' из ' + budget.limitText"
+          label="Исполнение бюджета"
+        />
+        <p class="small" [class.amount--negative]="budget.isOverspent">
+          {{ budget.percent }}% лимита ·
+          @if (budget.isOverspent) {
+            перерасход {{ budget.remainingText }}
+          } @else {
+            осталось {{ budget.remainingText }}
+          }
+        </p>
+      } @else {
+        <p class="muted small">Лимиты не заданы — процент исполнения не считается.</p>
+      }
+      <ul class="rows rows--compact">
+        @for (category of budget.categories; track category.id) {
+          <li class="row">
+            <span class="row__title">{{ category.name }}</span>
+            <span class="row__amount" [class.amount--negative]="category.isOverspent">{{ category.text }}</span>
+          </li>
+        }
+        <li class="row">
+          <span class="row__title">Вне бюджета</span>
+          <span class="row__amount">{{ budget.unbudgetedText }}</span>
+        </li>
+      </ul>
+      @if (budget.moreCategoriesText) {
+        <p class="muted small">Ещё {{ budget.moreCategoriesText }} — в бюджете</p>
+      }
+      @if (budget.excludedOperationsText) {
+        <p class="notice notice--warning">
+          <app-icon name="alert" [size]="16" />
+          <span>Сумма неполная: {{ budget.excludedOperationsText }} без курса не учтено.</span>
+        </p>
+      }
+    }
+  </section>
+</app-card>

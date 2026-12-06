@@ -1,0 +1,78 @@
+@switch (vm().state) {
+  @case ('loading') {
+    <app-loading-state label="Загрузка…">
+      <app-skeleton height="56px" />
+      <app-skeleton height="56px" />
+      <app-skeleton height="56px" />
+    </app-loading-state>
+  }
+  @case ('error') {
+    <app-error-state [message]="vm().errorMessage ?? ''" (retry)="emit('retry')" />
+  }
+  @case ('empty-filtered') {
+    <!-- Без кнопок: «Сбросить» и «Добавить перевод» уже есть на странице (не дублировать действия). -->
+    <app-empty-state title="По этим условиям ничего не найдено" description="Попробуйте изменить условия или нажмите «Сбросить» в фильтрах" />
+  }
+  @case ('empty') {
+    <app-empty-state title="Переводов пока нет" description="Добавьте первый перевод, чтобы учесть перемещение между кошельками" />
+  }
+  @default {
+    <div class="table-card">
+      <div class="table-scroll" role="region" aria-label="Список переводов" tabindex="0">
+        <table class="app-table transfers-table">
+          <thead>
+            <tr>
+              <th>Дата</th>
+              <th>Откуда</th>
+              <th>Куда</th>
+              <th class="amount-col">Сумма</th>
+              <th>Статус</th>
+              <th><span class="visually-hidden">Действия</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (transfer of vm().rows; track transfer.id) {
+              <tr [lwMotionChange]="transfer.id" [class.is-deleted]="transfer.deleted" [class.is-group-start]="transfer.groupStart">
+                <td class="date-col">{{ transfer.date }}</td>
+                <td class="wallet-col wallet-col--source">{{ transfer.sourceWalletName }}</td>
+                <td class="wallet-col wallet-col--target">
+                  <span class="route-arrow" aria-hidden="true">→ </span>{{ transfer.targetWalletName }}
+                </td>
+                <td class="amount-col">
+                  <span class="money">{{ transfer.amountText }}</span>
+                  @if (transfer.rateText; as rate) {
+                    <span class="metadata transfer-rate">{{ rate }}</span>
+                  }
+                </td>
+                <td class="status-col">
+                  @if (transfer.deleted) {
+                    <app-badge tone="warning">Удалён</app-badge>
+                  }
+                </td>
+                <td class="actions">
+                  <app-button variant="ghost" [iconOnly]="true" [ariaLabel]="transfer.actionsLabel" (click)="emitRow('actions', transfer.id)">
+                    ···
+                  </app-button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    @if (vm().hasMore) {
+      <div class="load-more">
+        <app-button
+          variant="secondary"
+          (click)="emit('load-more')"
+          [disabled]="vm().loadingMore"
+          [loading]="vm().loadingMore"
+          loadingText="Загрузка…"
+        >
+          Загрузить ещё
+        </app-button>
+      </div>
+    }
+  }
+}

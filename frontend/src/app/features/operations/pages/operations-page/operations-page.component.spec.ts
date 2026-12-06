@@ -5,6 +5,7 @@ import { environment } from '../../../../../environments/environment';
 import { Operation } from '../../../../data-access/operations/operations-api.models';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { chooseSelectValue, dateTextInput, selectTrigger, typeDate } from '@shared/testing/form-controls.testing';
+import { MotionEvent, MotionEventsService } from '../../../../core/motion/motion-events.service';
 import { OperationsComponent } from './operations-page.component';
 
 const wallet: Wallet = {
@@ -702,6 +703,29 @@ describe('OperationsComponent', () => {
     expect(component.successMessage()).toBe('Баланс на 2026-09-10 заменён: прежнее значение обновлено');
   });
 
+  it('publishes an «adjustment» data change after a stated balance is saved, and nothing when it fails (ADR-0015 §5)', () => {
+    const fixture = createComponent([operation1]);
+    const component = fixture.componentInstance;
+    const events: MotionEvent[] = [];
+    TestBed.inject(MotionEventsService).events$.subscribe((event) => events.push(event));
+
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: 'acc-1', date: '2025-01-01', amount: '1' });
+    httpMock
+      .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/accounts/acc-1/stated-balances/2025-01-01`)
+      .flush({ title: 'Bad Request', status: 400 }, { status: 400, statusText: 'Bad Request' });
+    expect(events).toEqual([]);
+
+    component.saveStatedBalance({ walletId: 'wallet-1', accountId: 'acc-1', date: '2026-09-10', amount: '350.00' });
+    httpMock
+      .expectOne(`${environment.apiBaseUrl}/wallets/wallet-1/accounts/acc-1/stated-balances/2026-09-10`)
+      .flush(positiveCorrection, { status: 201, statusText: 'Created' });
+    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`).flush({ data: [], ...emptyPage });
+
+    expect(events).toEqual([
+      { type: 'data-change', kind: 'adjustment', entityId: 'op-corr-pos', amount: positiveCorrection.amount, walletIds: ['wallet-1'] },
+    ]);
+  });
+
   it('keeps the form open and shows the server detail of a 400 (date out of range) as an alert', () => {
     const fixture = createComponent([operation1]);
     const component = fixture.componentInstance;
@@ -1252,6 +1276,42 @@ describe('OperationsComponent', () => {
       expect(component.money(split.amount)).toContain('EUR');
       expect(component.partsText(split)).toBe('Списано: 100.00 EUR + 55.20 USD (курс 1.104, вручную)');
       expect(component.partsText(operation1)).toBe('');
+    });
+  });
+  describe('motion events (ADR-0015 §5)', () => {
+    const request = { walletId: 'wallet-1', accountId: 'acc-1', operationTypeId: 'ot-exp', amount: '12.50', operationDate: '2026-09-10' } as never;
+
+    it('publishes no event while the journal loads', () => {
+      const events: MotionEvent[] = [];
+      TestBed.inject(MotionEventsService).events$.subscribe((event) => events.push(event));
+      createComponent([operation1, deletedOperation]);
+      expect(events).toEqual([]);
+    });
+
+    it('publishes the data change of the saved operation after a successful create', () => {
+      const fixture = createComponent([]);
+      const events: MotionEvent[] = [];
+      TestBed.inject(MotionEventsService).events$.subscribe((event) => events.push(event));
+
+      fixture.componentInstance.saveOperation(request);
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'POST').flush(operation1);
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'GET').flush({ data: [operation1], ...emptyPage });
+
+      expect(events).toEqual([{ type: 'data-change', kind: 'expense', entityId: 'op-1', amount: operation1.amount, walletIds: ['wallet-1'] }]);
+    });
+
+    it('publishes nothing when the create fails', () => {
+      const fixture = createComponent([]);
+      const events: MotionEvent[] = [];
+      TestBed.inject(MotionEventsService).events$.subscribe((event) => events.push(event));
+
+      fixture.componentInstance.saveOperation(request);
+      httpMock
+        .expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'POST')
+        .flush({ title: 'Validation failed', status: 422 }, { status: 422, statusText: 'Unprocessable Entity' });
+
+      expect(events).toEqual([]);
+      expect(fixture.componentInstance.submitError()).not.toBeNull();
     });
   });
 });

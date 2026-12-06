@@ -1,0 +1,46 @@
+@let view = vm();
+<app-card>
+  <section class="block" aria-labelledby="dash-recent-title">
+    <div class="block__head">
+      <h2 class="block__title" id="dash-recent-title">Последние операции</h2>
+      <a class="link" [routerLink]="view.links.operations">Журнал <app-icon name="chevron" [size]="16" /></a>
+    </div>
+    @if (view.stale) {
+      <app-dashboard-stale-note [failed]="view.status === 'error'" (retry)="retry()" />
+    }
+    @switch (view.status) {
+      @case ('loading') {
+        <app-loading-state label="Загрузка операций…">
+          <app-skeleton height="44px" />
+          <app-skeleton height="44px" />
+          <app-skeleton height="44px" />
+        </app-loading-state>
+      }
+      @case ('empty') {
+        <app-empty-state [compact]="true" title="Операций пока нет" [description]="'За последние ' + view.windowDays + ' дн. активных операций нет.'">
+          <a class="link" [routerLink]="view.links.operations">Открыть журнал</a>
+        </app-empty-state>
+      }
+      @case ('error') {
+        @if (!view.hasData) {
+          <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+        }
+      }
+    }
+    @if (view.rows.length > 0) {
+      <ul class="rows">
+        @for (row of view.rows; track row.id) {
+          <li class="row">
+            <span class="row__icon"><app-icon [name]="row.tone === 'positive' ? 'down' : row.tone === 'negative' ? 'up' : 'history'" [size]="20" /></span>
+            <span class="row__text">
+              <span class="row__title">{{ row.title }}</span>
+              <span class="row__meta">{{ row.meta }}</span>
+            </span>
+            <span class="row__amount" [class.amount--positive]="row.tone === 'positive'" [class.amount--negative]="row.tone === 'negative'">{{ row.amountText }}</span>
+          </li>
+        }
+      </ul>
+      <p class="muted small">Переводы между кошельками — <a class="link link--inline" [routerLink]="view.links.transfers">в журнале переводов</a></p>
+    }
+  </section>
+</app-card>

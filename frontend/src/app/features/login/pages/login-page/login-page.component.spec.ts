@@ -69,7 +69,7 @@ describe('LoginComponent', () => {
   });
 
   it('ignores a second submit while the first is pending, navigates on success and leaves the theme setting alone', () => {
-    localStorage.setItem(THEME_STORAGE_KEY, 'premium-fintech');
+    localStorage.setItem(THEME_STORAGE_KEY, 'test-dusk');
     const fixture = create();
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     fixture.componentInstance.form.setValue({ password: 'secret' });
@@ -78,6 +78,6 @@ describe('LoginComponent', () => {
     httpMock.expectOne(loginUrl).flush({ token: 't', expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
 
     expect(navigate).toHaveBeenCalledWith('/');
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('premium-fintech');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('test-dusk');
   });
 });

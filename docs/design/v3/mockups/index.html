@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LupexWallet · макеты тем v3</title>
+<style>
+  body { margin: 0; font: 14px/1.4 Inter, system-ui, sans-serif; background: #15171c; color: #e8e9ee; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 16px; background: #1d2027; border-bottom: 1px solid #2c303a; }
+  h1 { font-size: 16px; margin: 0 12px 0 0; }
+  label { display: inline-flex; gap: 6px; align-items: center; }
+  select { font: inherit; padding: 6px 8px; background: #262a33; color: inherit; border: 1px solid #3a3f4b; border-radius: 6px; }
+  main { display: grid; gap: 16px; padding: 16px; grid-template-columns: repeat(auto-fill, minmax(var(--w), 1fr)); }
+  figure { margin: 0; background: #1d2027; border: 1px solid #2c303a; border-radius: 8px; overflow: hidden; }
+  figcaption { display: flex; justify-content: space-between; padding: 8px 12px; }
+  a { color: #a9b4ff; }
+  .frame { width: 100%; aspect-ratio: var(--ar); overflow: hidden; position: relative; }
+  iframe { border: 0; width: var(--vw); height: var(--vh); transform: scale(var(--s)); transform-origin: 0 0; position: absolute; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Макеты тем UI v3 (issue #53)</h1>
+  <label>Экран <select id="screen"></select></label>
+  <label>Размер <select id="vp"><option value="desktop">Desktop 1440</option><option value="mobile">Mobile 390</option></select></label>
+  <label>Движение <select id="motion"><option value="off">выключено</option><option value="min">минимальное</option><option value="full">полное</option></select></label>
+</header>
+<main id="grid"></main>
+<script>
+  const THEMES = [['indigo-glass', 'Indigo Glass'], ['cyberpunk', 'Cyberpunk'], ['rpg', 'RPG'], ['cyber-strategy', 'Cyberpunk × Strategy'], ['ronin', 'Ronin'], ['corsair', 'Corsair'], ['solarpunk', 'Solarpunk'], ['noir', 'Noir']];
+  const SCREENS = [['dashboard', 'Обзор'], ['wallets', 'Кошельки'], ['wallet-detail', 'Деталь кошелька'], ['operations', 'Операции'], ['transfers', 'Переводы'], ['operation-form', 'Форма операции'], ['funds', 'Фонды'], ['planning', 'Планирование'], ['analytics', 'Аналитика'], ['nav', 'Навигация'], ['states', 'Состояния']];
+  const VP = { desktop: [1440, 900, 640], mobile: [390, 844, 300] };
+  const $ = (id) => document.getElementById(id);
+  $('screen').innerHTML = SCREENS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  function render() {
+    const [w, h, cell] = VP[$('vp').value];
+    const grid = $('grid');
+    grid.style.setProperty('--w', cell + 'px');
+    grid.innerHTML = THEMES.map(([id, name]) => {
+      const url = `${id}/index.html?screen=${$('screen').value}&motion=${$('motion').value}`;
+      return `<figure><div class="frame" style="--ar:${w}/${h};--vw:${w}px;--vh:${h}px"><iframe loading="lazy" src="${url}" title="${name}"></iframe></div><figcaption><b>${name}</b><a href="${url}" target="_blank" rel="noopener">открыть</a></figcaption></figure>`;
+    }).join('');
+    for (const fr of grid.querySelectorAll('.frame')) fr.style.setProperty('--s', fr.clientWidth / w);
+  }
+  for (const id of ['screen', 'vp', 'motion']) $(id).addEventListener('change', render);
+  addEventListener('resize', render);
+  render();
+</script>
+</body>
+</html>

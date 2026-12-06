@@ -1,0 +1,213 @@
+<ng-template #navIcon let-item>
+  @if (icon(item); as name) {
+    <rpg-icon [name]="name" [size]="20" />
+  } @else {
+    <app-icon [name]="item.icon" [size]="20" />
+  }
+</ng-template>
+
+<div class="rpg-shell" [class.is-collapsed]="vm().collapsed">
+  <!-- Journal bookmarks (≥1100 px), a rail when collapsed or 768–1099 px; hidden on phones. -->
+  <aside class="rpg-side" aria-label="Навигация">
+    <a class="rpg-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <span class="rpg-brand__sigil" aria-hidden="true">
+        <svg width="40" height="40" viewBox="0 0 40 40">
+          <path d="M20 2 36 11v18L20 38 4 29V11z" fill="#12132a" stroke="#e0b660" stroke-width="1.6" />
+          <path d="M20 7 31.5 13.5v13L20 33 8.5 26.5v-13z" fill="none" stroke="#8c7140" stroke-width="1" />
+          <path d="M16 13v13h8" fill="none" stroke="#f4d58e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M20 13v9" fill="none" stroke="#f4d58e" stroke-width="2" stroke-linecap="round" />
+        </svg>
+      </span>
+      <span class="rpg-brand__name">
+        <b>Lupex<span>Wallet</span></b>
+        <small>Журнал странника</small>
+      </span>
+    </a>
+
+    <nav class="rpg-nav" aria-label="Разделы приложения">
+      @for (item of vm().mainNav; track item.path) {
+        <a class="rpg-nav__item" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="item.label">
+          <span class="rpg-nav__ico"><ng-container [ngTemplateOutlet]="navIcon" [ngTemplateOutletContext]="{ $implicit: item }" /></span>
+          <span class="rpg-nav__txt">
+            <b>{{ item.label }}</b>
+            @if (lore(item); as name) {
+              <small aria-hidden="true">{{ name }}</small>
+            }
+          </span>
+        </a>
+      }
+    </nav>
+
+    <div class="rpg-side__foot">
+      <a class="rpg-nav__item" [routerLink]="vm().settingsNav.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="vm().settingsNav.label">
+        <span class="rpg-nav__ico"><ng-container [ngTemplateOutlet]="navIcon" [ngTemplateOutletContext]="{ $implicit: vm().settingsNav }" /></span>
+        <span class="rpg-nav__txt">
+          <b>{{ vm().settingsNav.label }}</b>
+          @if (lore(vm().settingsNav); as name) {
+            <small aria-hidden="true">{{ name }}</small>
+          }
+        </span>
+      </a>
+      <div class="rpg-side__tools">
+        <button
+          type="button"
+          class="rpg-tool"
+          [attr.aria-pressed]="vm().collapsed"
+          [attr.aria-label]="vm().collapsed ? 'Развернуть меню' : 'Свернуть меню'"
+          [attr.title]="vm().collapsed ? 'Развернуть меню' : 'Свернуть меню'"
+          (click)="emit({ type: 'toggle-collapsed' })"
+        >
+          <app-icon [name]="vm().collapsed ? 'sidebar-expand' : 'sidebar-collapse'" [size]="18" />
+          <span class="rpg-tool__label">Свернуть</span>
+        </button>
+        <button type="button" class="rpg-tool" title="Выйти" (click)="emit({ type: 'logout' })">
+          <rpg-icon name="door" [size]="18" />
+          <span class="rpg-tool__label">Выйти</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="rpg-workspace" [style.--lw-shell-actions-measured]="actionsWidth() + 'px'">
+    <header class="rpg-top">
+      <a class="rpg-top__brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+        <span class="rpg-brand__sigil rpg-brand__sigil--sm" aria-hidden="true">
+          <svg width="32" height="32" viewBox="0 0 40 40">
+            <path d="M20 2 36 11v18L20 38 4 29V11z" fill="#12132a" stroke="#e0b660" stroke-width="1.8" />
+            <path d="M16 13v13h8M20 13v9" fill="none" stroke="#f4d58e" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <b>Lupex<span>Wallet</span></b>
+      </a>
+
+      <div class="rpg-actions">
+        <div class="menu-root" data-menu-root>
+          <button
+            type="button"
+            class="rpg-btn rpg-btn--stone theme-trigger"
+            data-menu-trigger="theme"
+            aria-haspopup="true"
+            [attr.aria-expanded]="vm().openMenu === 'theme'"
+            aria-controls="theme-menu"
+            (click)="emit({ type: 'toggle-menu', menu: 'theme' })"
+          >
+            <rpg-icon name="palette" [size]="18" />
+            <span class="theme-trigger__label">{{ vm().currentThemeLabel }}</span>
+            <span class="visually-hidden">— сменить тему</span>
+          </button>
+          @if (vm().openMenu === 'theme') {
+            <div id="theme-menu" class="rpg-menu" role="group" aria-label="Тема оформления">
+              <p class="rpg-menu__lore" aria-hidden="true">Облики журнала</p>
+              @for (option of vm().themes; track option.id) {
+                <button
+                  type="button"
+                  class="rpg-menu__item"
+                  [attr.aria-pressed]="vm().currentThemeId === option.id"
+                  (click)="emit({ type: 'select-theme', themeId: option.id })"
+                >
+                  <span class="rpg-menu__check" aria-hidden="true">
+                    @if (vm().currentThemeId === option.id) {
+                      <rpg-icon name="check" [size]="16" />
+                    }
+                  </span>
+                  <span class="rpg-menu__swatch" aria-hidden="true" [style.--p-bg]="option.preview.background" [style.--p-accent]="option.preview.accent"></span>
+                  <span class="rpg-menu__text">
+                    <span>{{ option.label }}</span>
+                    <small>{{ option.description }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="menu-root rpg-add" data-menu-root>
+          <button
+            type="button"
+            class="rpg-btn rpg-btn--gold add-trigger"
+            data-menu-trigger="add"
+            aria-haspopup="true"
+            [attr.aria-expanded]="vm().openMenu === 'add'"
+            aria-controls="add-menu"
+            (click)="emit({ type: 'toggle-menu', menu: 'add' })"
+          >
+            <rpg-icon name="plus" [size]="18" />
+            <span class="add-trigger__label">Добавить</span>
+          </button>
+          @if (vm().openMenu === 'add') {
+            <div id="add-menu" class="rpg-menu rpg-menu--sheet" role="group" aria-label="Что добавить">
+              <p class="rpg-menu__lore" aria-hidden="true">Новая запись в журнале</p>
+              @for (entry of vm().addActions; track entry.create) {
+                <button type="button" class="rpg-menu__item" (click)="emit({ type: 'add', action: entry })">
+                  <span class="rpg-menu__icon"><app-icon [name]="entry.icon" [size]="18" /></span>
+                  <span class="rpg-menu__text">
+                    <span>{{ entry.label }}</span>
+                    <small>{{ entry.hint }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </header>
+
+    <!-- The page area (ShellComponent's <main>) is projected here and moved, not recreated, on a theme switch. -->
+    <div class="rpg-content">
+      <ng-content />
+    </div>
+  </div>
+
+  <!-- Phones: bottom bar of four cells + «Ещё». -->
+  <nav class="rpg-bottom" aria-label="Разделы приложения">
+    @for (item of vm().bottomNav; track item.path) {
+      <a class="rpg-bottom__item" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+        <span class="rpg-bottom__ico"><ng-container [ngTemplateOutlet]="navIcon" [ngTemplateOutletContext]="{ $implicit: item }" /></span>
+        <span>{{ item.shortLabel ?? item.label }}</span>
+      </a>
+    }
+    <div class="menu-root rpg-bottom__more" data-menu-root>
+      <button
+        type="button"
+        class="rpg-bottom__item"
+        data-menu-trigger="more"
+        [class.is-active]="vm().moreActive"
+        aria-haspopup="true"
+        [attr.aria-expanded]="vm().openMenu === 'more'"
+        aria-controls="more-menu"
+        (click)="emit({ type: 'toggle-menu', menu: 'more' })"
+      >
+        <span class="rpg-bottom__ico"><rpg-icon name="satchel" [size]="20" /></span>
+        <span>Ещё</span>
+      </button>
+      @if (vm().openMenu === 'more') {
+        <div id="more-menu" class="rpg-menu rpg-menu--sheet rpg-menu--more" role="group" aria-label="Другие разделы">
+          <div class="rpg-menu__head">
+            <span class="rpg-menu__lore" aria-hidden="true">Походная сумка</span>
+            <b>Ещё</b>
+          </div>
+          @for (item of vm().moreNav; track item.path) {
+            <a class="rpg-menu__item rpg-menu__item--nav" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+              <span class="rpg-nav__ico"><ng-container [ngTemplateOutlet]="navIcon" [ngTemplateOutletContext]="{ $implicit: item }" /></span>
+              <span class="rpg-menu__text">
+                <span>{{ item.label }}</span>
+                @if (lore(item); as name) {
+                  <small aria-hidden="true">{{ name }}</small>
+                }
+              </span>
+              <rpg-icon class="rpg-menu__chev" name="chevron" [size]="16" />
+            </a>
+          }
+          <button type="button" class="rpg-menu__item rpg-menu__logout" (click)="emit({ type: 'logout' })">
+            <span class="rpg-menu__icon"><rpg-icon name="door" [size]="18" /></span>
+            <span class="rpg-menu__text"><span>Выйти</span></span>
+          </button>
+        </div>
+      }
+    </div>
+  </nav>
+
+  @if (vm().openMenu === 'more' || vm().openMenu === 'add') {
+    <div class="rpg-backdrop" aria-hidden="true"></div>
+  }
+</div>

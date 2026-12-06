@@ -1,0 +1,55 @@
+@if (vm().status === 'loading') {
+  <app-loading-state label="Загрузка…">
+    <app-skeleton height="56px" />
+    <app-skeleton height="56px" />
+  </app-loading-state>
+} @else if (vm().status === 'error') {
+  <app-error-state [message]="vm().errorMessage ?? ''" (retry)="action.emit({ type: 'retry' })" />
+} @else if (vm().status === 'empty') {
+  <app-empty-state [title]="vm().empty?.title ?? ''" [description]="vm().empty?.description ?? ''" />
+} @else {
+  <div class="panel panel--flush">
+    <div class="table-scroll" role="region" aria-label="Список плановых операций" tabindex="0">
+      <table class="app-table data-table">
+        <thead>
+          <tr>
+            <th>План</th>
+            <th class="amount-col">Сумма</th>
+            <th>Повторение</th>
+            <th>Начало</th>
+            <th>Кошелёк</th>
+            <th>Статус</th>
+            <th><span class="visually-hidden">Действия</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (plan of vm().plans; track plan.id) {
+            <tr>
+              <td class="cell-main">
+                <button type="button" class="title-button" (click)="action.emit({ type: 'details', planId: plan.id })">{{ plan.title }}</button>
+                <span class="cell-note">{{ plan.subtitle }}</span>
+              </td>
+              <td class="amount-col money" data-label="Сумма" [class.tone-positive]="plan.positive">
+                {{ plan.amountText }}
+              </td>
+              <td data-label="Повторение">{{ plan.recurrenceText }}</td>
+              <td class="date-col" data-label="Начало">{{ plan.startText }}</td>
+              <td data-label="Кошелёк">{{ plan.walletText }}</td>
+              <td data-label="Статус">
+                <app-badge [tone]="plan.statusTone">{{ plan.statusLabel }}</app-badge>
+              </td>
+              <td class="actions">
+                <app-button variant="ghost" [iconOnly]="true" [ariaLabel]="plan.actionsLabel" (click)="action.emit({ type: 'actions', planId: plan.id })">···</app-button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+  @if (vm().hasMore) {
+    <div class="load-more">
+      <app-button variant="secondary" [loading]="vm().loadingMore" loadingText="Загрузка…" (click)="action.emit({ type: 'load-more' })">Загрузить ещё</app-button>
+    </div>
+  }
+}

@@ -18,19 +18,24 @@ import { OperationFormComponent, WalletOption } from '../../components/operation
 import { StatedBalanceFormComponent, StatedBalanceFormValue } from '../../components/stated-balance-form/stated-balance-form.component';
 import { OperationCurrencyOption, OperationFormKind, OperationTypeOption, parseOperationKind } from '../../operations.models';
 import { OperationRow, TransferSide, toOperationRows, transferAmountText, transferRouteText } from '@shared/transfers/transfer-rows';
-import { BadgeComponent, BadgeTone } from '@shared/ui/badge/badge.component';
+import { BadgeTone } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CardComponent } from '@shared/ui/card/card.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
-import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
-import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
-import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
-import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
+import { MotionEventsService, operationChangeKind } from '../../../../core/motion/motion-events.service';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { OperationsJournalComponent } from '../../components/operations-journal/operations-journal.component';
+import {
+  OperationJournalRowViewModel,
+  OperationsJournalIntent,
+  OperationsJournalState,
+  OperationsJournalViewModel,
+} from '../../view-models/operations-journal.view-model';
 
 /**
  * UC-11 (income), UC-12 (expense), UC-13 (edit), UC-14 (delete), UC-15 (list),
@@ -67,16 +72,12 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
     RouterLink,
     OperationFormComponent,
     StatedBalanceFormComponent,
-    BadgeComponent,
     ButtonComponent,
     CardComponent,
     DialogComponent,
-    EmptyStateComponent,
-    ErrorStateComponent,
     FieldComponent,
-    LoadingStateComponent,
-    SkeletonComponent,
     ToastComponent,
+    ThemeSlotComponent,
   ],
   templateUrl: './operations-page.component.html',
   styleUrl: './operations-page.component.scss',
@@ -84,6 +85,7 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 })
 export class OperationsComponent implements OnInit {
   private readonly operationsService = inject(OperationsApiService);
+  private readonly motionEvents = inject(MotionEventsService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
@@ -174,6 +176,22 @@ export class OperationsComponent implements OnInit {
       }
     }
     return starts;
+  });
+
+  /** Default renderer of slot `operations.journal` (ADR-0015 §4). */
+  readonly journalRenderer = OperationsJournalComponent;
+
+  /** View model of slot `operations.journal`: the list state and ready-to-display rows. */
+  readonly journalVm = computed<OperationsJournalViewModel>(() => {
+    const rows = this.rows();
+    const starts = this.dateGroupStarts();
+    return {
+      state: this.journalState(),
+      errorMessage: this.loadError(),
+      rows: rows.map((row) => this.journalRow(row, starts.has(row.key))),
+      hasMore: this.hasMore(),
+      loadingMore: this.isLoading(),
+    };
   });
 
   /** Wallets for the form/filter dropdowns, with their accounts (ADR-0012 §1). */
@@ -428,6 +446,14 @@ export class OperationsComponent implements OnInit {
 
     this.operationsService.setStatedBalance(value.walletId, value.accountId, value.date, value.amount).subscribe({
       next: (result) => {
+        if (result?.correction) {
+          this.motionEvents.publishDataChange({
+            kind: 'adjustment',
+            entityId: result.correction.id,
+            amount: result.correction.amount,
+            walletIds: [result.correction.walletId],
+          });
+        }
         this.isStatedBalanceSubmitting.set(false);
         this.cancelStatedBalanceForm();
         this.loadOperations();
@@ -569,7 +595,11 @@ export class OperationsComponent implements OnInit {
       : this.operationsService.create(request as CreateOperationRequest);
 
     request$.subscribe({
-      next: () => {
+      next: (saved) => {
+        // ADR-0015 §5: a confirmed write of the user — the only source of a data animation.
+        if (saved) {
+          this.motionEvents.publishDataChange({ kind: operationChangeKind(saved.kind), entityId: saved.id, amount: saved.amount, walletIds: [saved.walletId] });
+        }
         this.isSubmitting.set(false);
         this.cancelForm();
         this.loadOperations();
@@ -664,6 +694,127 @@ export class OperationsComponent implements OnInit {
     if (error instanceof HttpErrorResponse && error.status === 409) {
       this.loadOperations();
     }
+  }
+
+  onJournalAction(intent: OperationsJournalIntent): void {
+    if (!('operationId' in intent)) {
+      if (intent.type === 'retry') {
+        this.loadOperations();
+      } else {
+        this.loadMore();
+      }
+      return;
+    }
+    const operation = this.operations().find((item) => item.id === intent.operationId);
+    if (!operation) {
+      return;
+    }
+    switch (intent.type) {
+      case 'actions':
+        this.openRowActions(operation);
+        break;
+      case 'edit':
+        this.openEditForm(operation);
+        break;
+      case 'delete':
+        this.requestDeleteConfirm(operation);
+        break;
+      case 'restore':
+        this.restoreOperation(operation);
+        break;
+    }
+  }
+
+  /** Same precedence as before the slot: first-page loading, error, filtered empty, empty, list. */
+  private journalState(): OperationsJournalState {
+    const empty = this.operations().length === 0;
+    if (this.isLoading() && empty) {
+      return 'loading';
+    }
+    if (this.loadError()) {
+      return 'error';
+    }
+    if (empty) {
+      return this.hasActiveFilters() ? 'empty-filtered' : 'empty';
+    }
+    return 'list';
+  }
+
+  private journalRow(row: OperationRow, groupStart: boolean): OperationJournalRowViewModel {
+    const operation = row.operation;
+    const deleted = operation.isDeleted ? { title: this.deletedBadgeTitle(operation) } : null;
+    const base = {
+      key: row.key,
+      operationId: operation.id,
+      date: operation.operationDate,
+      groupStart,
+      note: this.adjustmentText(operation) || null,
+      deleted,
+    };
+    if (operation.kind === 'StatedBalanceCorrection') {
+      const negative = this.isNegativeAmount(operation);
+      return {
+        ...base,
+        kind: 'correction',
+        typeLabel: this.correctionTitle(operation),
+        typeTone: negative ? 'danger' : 'success',
+        walletText: this.walletName(operation.walletId),
+        amountText: this.correctionAmountText(operation),
+        amountDirection: negative ? 'expense' : 'income',
+        amountCategory: null,
+        partsText: null,
+        system: { title: 'Рассчитано системой по указанному балансу' },
+        actionsLabel: null,
+        canEdit: false,
+        canDelete: false,
+        canRestore: false,
+        transferLink: null,
+        historyLink: {
+          path: '/settings/audit',
+          query: { entityType: 'Operation', entityId: operation.id },
+          ariaLabel: this.correctionHistoryLabel(operation),
+        },
+      };
+    }
+    if (operation.kind === 'Transfer') {
+      return {
+        ...base,
+        kind: 'transfer',
+        typeLabel: 'Перевод',
+        typeTone: 'neutral',
+        walletText: this.transferRoute(operation),
+        amountText: this.transferAmount(operation, row.side),
+        amountDirection: row.side === 'target' ? 'income' : row.side === 'source' ? 'expense' : 'neutral',
+        amountCategory: null,
+        partsText: null,
+        system: null,
+        actionsLabel: null,
+        canEdit: false,
+        canDelete: false,
+        canRestore: false,
+        transferLink: { path: '/operations/transfers', query: { walletId: operation.walletId } },
+        historyLink: { path: '/settings/audit', query: { entityType: 'Transfer', entityId: operation.id }, ariaLabel: null },
+      };
+    }
+    const editable = isEditableKind(operation.kind);
+    return {
+      ...base,
+      kind: 'operation',
+      typeLabel: this.operationTypeName(operation.operationTypeId),
+      typeTone: this.operationTone(operation.kind),
+      walletText: this.walletName(operation.walletId),
+      amountText: this.amountSign(operation.kind) + this.money(operation.amount),
+      amountDirection: operation.kind === 'Income' ? 'income' : operation.kind === 'Expense' ? 'expense' : 'neutral',
+      amountCategory: this.amountCategoryLabel(operation.kind) || null,
+      partsText: this.partsText(operation) || null,
+      system: null,
+      actionsLabel: this.rowActionsLabel(operation),
+      canEdit: editable && !operation.isDeleted,
+      canDelete: editable && !operation.isDeleted,
+      canRestore: editable && operation.isDeleted,
+      transferLink: null,
+      historyLink: null,
+    };
   }
 
   /** Tooltip for the "Удалена" badge: the local deletion date. */

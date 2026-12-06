@@ -1,0 +1,118 @@
+@switch (vm().state) {
+  @case ('loading') {
+    <app-loading-state label="Загрузка…">
+      <div class="cp-skel"><span class="cp-skel--tall"></span><span class="cp-skel--tall"></span><span class="cp-skel--tall"></span></div>
+    </app-loading-state>
+  }
+  @case ('error') {
+    <app-error-state [message]="vm().errorMessage ?? ''" (retry)="emit('retry')" />
+  }
+  @case ('empty-filtered') {
+    <!-- Без кнопок: «Сбросить» и «Добавить операцию» уже есть на странице. -->
+    <app-empty-state title="По этим условиям ничего не найдено" description="Попробуйте изменить условия или нажмите «Сбросить» в фильтрах" />
+  }
+  @case ('empty') {
+    <app-empty-state title="Операций пока нет" description="Добавьте первую операцию, чтобы начать учёт" />
+  }
+  @default {
+    <section class="cp-pn stream" aria-labelledby="cp-ops-title">
+      <header class="cp-pn-h">
+        <h2 class="cp-pn-t" id="cp-ops-title"><span class="cp-tag" aria-hidden="true">Поток событий</span><span>Операции</span></h2>
+        <span class="cp-pn-meta">{{ vm().rows.length }} записей на экране</span>
+      </header>
+      <div class="table-scroll stream__scroll" role="region" aria-label="Список операций" tabindex="0">
+        <table class="stream__table">
+          <thead>
+            <tr>
+              <th class="node-col"><span class="visually-hidden">Вид записи</span></th>
+              <th>Дата</th>
+              <th>Вид</th>
+              <th>Тип · примечание</th>
+              <th>Кошелёк</th>
+              <th class="amount-col">Сумма</th>
+              <th><span class="visually-hidden">Статус</span></th>
+              <th><span class="visually-hidden">Действия</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of vm().rows; track row.key) {
+              @let t = tone(row);
+              <tr
+                [class]="'ev ev--' + t"
+                [class.transfer-row]="row.kind === 'transfer'"
+                [class.is-deleted]="!!row.deleted"
+                [class.is-system]="row.kind === 'correction'"
+                [class.is-group-start]="row.groupStart"
+                [class.is-pulse]="pulse.has(row.operationId)"
+              >
+                <td class="node-col" aria-hidden="true"><span class="ev__node"></span></td>
+                <td class="date-col">
+                  <b class="ev__day">{{ day(row.date) }}</b>
+                  <small class="ev__year">{{ year(row.date) }}</small>
+                </td>
+                <td class="kind-col"><span class="cp-kind" [class]="'cp-kind cp-kind--' + t">{{ kindLabel(row) }}</span></td>
+                <td class="type-col">
+                  <span class="ev__type">{{ row.typeLabel }}</span>
+                  @if (row.note; as note) {
+                    <span class="row-note">{{ note }}</span>
+                  }
+                </td>
+                <td class="wallet-col">{{ row.walletText }}</td>
+                <td class="amount-col">
+                  <span class="cp-m amount" [class.is-pos]="row.amountDirection === 'income'" [class.is-neg]="row.amountDirection === 'expense'">{{ row.amountText }}</span>
+                  @if (row.partsText; as parts) {
+                    <span class="row-note">{{ parts }}</span>
+                  }
+                </td>
+                <td class="status-col">
+                  @if (row.system; as system) {
+                    <span class="cp-kind cp-kind--mute" [title]="system.title">Система</span>
+                  }
+                  @if (row.deleted; as deleted) {
+                    <span class="cp-kind cp-kind--neg" [title]="deleted.title">Удалена</span>
+                  }
+                </td>
+                <td class="actions">
+                  @if (row.transferLink; as link) {
+                    <a class="cp-lnk history-link" [routerLink]="[link.path]" [queryParams]="link.query">Открыть перевод</a>
+                  }
+                  @if (row.historyLink; as history) {
+                    <a class="cp-lnk history-link" [routerLink]="[history.path]" [queryParams]="history.query" [attr.aria-label]="history.ariaLabel">История изменений</a>
+                  }
+                  @if (row.canEdit) {
+                    <button type="button" class="cp-ibtn" [attr.aria-label]="label(row, 'Изменить операцию')" [attr.title]="'Изменить'" (click)="emitRow('edit', row.operationId)">
+                      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" /></svg>
+                    </button>
+                  }
+                  @if (row.canDelete) {
+                    <button type="button" class="cp-ibtn" [attr.aria-label]="label(row, 'Удалить операцию')" [attr.title]="'Удалить'" (click)="emitRow('delete', row.operationId)">
+                      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 7h14M10 4h4M7 7l1 13h8l1-13M10 11v6M14 11v6" /></svg>
+                    </button>
+                  }
+                  @if (row.canRestore) {
+                    <button type="button" class="cp-ibtn" [attr.aria-label]="label(row, 'Восстановить операцию')" [attr.title]="'Восстановить'" (click)="emitRow('restore', row.operationId)">
+                      <app-icon name="refresh" [size]="16" />
+                    </button>
+                  }
+                  @if (row.actionsLabel; as actionsLabel) {
+                    <button type="button" class="cp-ibtn" [attr.aria-label]="actionsLabel" (click)="emitRow('actions', row.operationId)">
+                      <span aria-hidden="true">···</span>
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    @if (vm().hasMore) {
+      <div class="load-more">
+        <button type="button" class="cp-btn" [disabled]="vm().loadingMore" [attr.aria-busy]="vm().loadingMore ? 'true' : null" (click)="emit('load-more')">
+          {{ vm().loadingMore ? 'Загрузка…' : 'Загрузить ещё' }}
+        </button>
+      </div>
+    }
+  }
+}

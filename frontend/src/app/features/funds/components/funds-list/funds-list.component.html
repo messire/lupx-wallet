@@ -1,0 +1,67 @@
+<ul class="fund-grid" aria-label="Список фондов">
+  @for (fund of vm().funds; track fund.id) {
+    <li class="fund-card" [class.is-closed]="!fund.active" [lwMotionChange]="fund.id" [lwMotionChangeKinds]="fundKinds" [lwMotionGoal]="fund.id">
+      <div class="fund-card__head">
+        <h2 class="fund-card__title">
+          <button type="button" class="title-button" (click)="emit('details', fund.id)">{{ fund.name }}</button>
+        </h2>
+        <span class="fund-card__badges">
+          @if (fund.reached) {
+            <app-badge tone="success">Достигнут</app-badge>
+          }
+          <app-badge [tone]="fund.active ? 'accent' : 'neutral'">{{ fund.active ? 'Активен' : 'Закрыт' }}</app-badge>
+        </span>
+      </div>
+      @if (fund.creditorName) {
+        <p class="fund-card__creditor metadata">Кредитор: {{ fund.creditorName }}</p>
+      }
+      @if (fund.link; as link) {
+        <a class="text-link fund-card__link" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }}</a>
+      }
+      <p class="fund-card__amount money">
+        <span class="metadata">Отложено </span>
+        <strong>{{ fund.reservedText }}</strong>
+        <span class="metadata"> · ещё отложить {{ fund.toReserveText }}</span>
+      </p>
+      <div class="fund-card__progress">
+        <span class="meter" [class.meter--done]="fund.reached" aria-hidden="true">
+          <span class="meter__fill" [style.width.%]="fund.progress"></span>
+        </span>
+        <span class="money">покрыто {{ fund.percentText }}%</span>
+      </div>
+      <dl class="detail-list detail-list--compact">
+        <dt>Цель</dt>
+        <dd class="money">{{ fund.targetText }}</dd>
+        @if (fund.spending; as spending) {
+          <dt>Потрачено</dt>
+          <dd class="money">{{ spending.spentText }}</dd>
+          <dt>Осталось до цели</dt>
+          <dd class="money">{{ spending.remainingText }}</dd>
+        }
+        <dt>Дефицит обеспечения</dt>
+        <dd class="money">
+          @if (fund.deficitText) {
+            <span class="tone-negative">{{ fund.deficitText }}</span>
+          } @else {
+            <span class="metadata">нет</span>
+          }
+        </dd>
+      </dl>
+      @if (fund.ratesNote; as note) {
+        <p class="metadata fund-card__rates" [class.tone-negative]="note.missing">{{ note.text }}</p>
+      }
+      <div class="fund-card__actions">
+        @if (fund.canSpend) {
+          <app-button variant="secondary" [ariaLabel]="'Расход в счёт фонда: ' + fund.name" (click)="emit('spend', fund.id)">Расход</app-button>
+        }
+        @if (fund.loanPayment; as pay) {
+          <a class="text-link fund-card__link" [routerLink]="pay.path" [queryParams]="pay.query">Внести платёж по кредиту</a>
+        }
+        @if (fund.canReserve) {
+          <app-button variant="secondary" [ariaLabel]="'Зарезервировать в фонде: ' + fund.name" (click)="emit('reserve', fund.id)">Зарезервировать</app-button>
+        }
+        <app-button variant="ghost" [iconOnly]="true" [ariaLabel]="'Действия с фондом: ' + fund.name" (click)="emit('more', fund.id)">···</app-button>
+      </div>
+    </li>
+  }
+</ul>

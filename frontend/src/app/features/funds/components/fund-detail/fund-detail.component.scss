@@ -1,0 +1,39 @@
+@use '../../../../shared/styles/v2-screen' as v2;
+
+// Default renderer of slot `funds.detail` (Indigo Glass): the fund detail dialog body (03 §3.5). Only --lw-* tokens.
+
+@include v2.notices;
+@include v2.meter;
+@include v2.data-table;
+
+:host {
+  display: block;
+}
+
+.fund-card__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--lw-space-1);
+}
+
+.fund-card__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  font-size: var(--lw-type-small);
+
+  .meter {
+    flex: 1 1 auto;
+  }
+
+  .money {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+
+// Status tones (v2.metrics, where they live for metric cards, is not included).
+.tone-negative {
+  color: var(--lw-negative);
+}

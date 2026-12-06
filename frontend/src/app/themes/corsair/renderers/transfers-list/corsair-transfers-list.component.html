@@ -1,0 +1,78 @@
+@switch (vm().state) {
+  @case ('loading') {
+    <div class="cs-paper">
+      <app-loading-state label="Загрузка переводов…">
+        <app-skeleton height="56px" />
+        <app-skeleton height="56px" />
+        <app-skeleton height="56px" />
+      </app-loading-state>
+    </div>
+  }
+  @case ('error') {
+    <div class="cs-paper">
+      <app-error-state [message]="vm().errorMessage ?? ''" (retry)="emit('retry')" />
+    </div>
+  }
+  @case ('empty-filtered') {
+    <div class="cs-paper">
+      <app-empty-state title="По этим условиям ничего не найдено" description="Попробуйте изменить условия или нажмите «Сбросить» в фильтрах" />
+    </div>
+  }
+  @case ('empty') {
+    <div class="cs-paper">
+      <app-empty-state title="Переводов пока нет" description="Добавьте первый перевод, чтобы учесть перемещение между кошельками" />
+    </div>
+  }
+  @default {
+    <section class="cs-paper" aria-labelledby="cs-transfers-title">
+      <header class="cs-head">
+        <div>
+          <p class="cs-eyebrow">Перевозка монет между сундуками</p>
+          <h2 id="cs-transfers-title">Переводы между кошельками</h2>
+        </div>
+        <span class="cs-muted cs-small note">Перевод не меняет общий итог: не доход и не расход</span>
+      </header>
+      <ol class="routes" aria-label="Список переводов">
+        @for (transfer of vm().rows; track transfer.id) {
+          <li class="route-row" [class.is-deleted]="transfer.deleted" [class.is-latest]="latest()?.entityId === transfer.id">
+            <time class="rt-date" [attr.datetime]="transfer.date">{{ day(transfer.date) }}</time>
+            <span class="rt-end from">
+              <crs-chest [size]="38" />
+              <span><small>Откуда</small><b>{{ transfer.sourceWalletName }}</b></span>
+            </span>
+            <span class="rt-path">
+              <span class="rt-amount num">{{ transfer.amountText }}</span>
+              <svg viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                <path class="rt-dots" d="M4 22 Q150 0 286 18" />
+                <path class="rt-head" d="M278 11 L292 18 L279 24" />
+              </svg>
+              @if (transfer.rateText; as rate) {
+                <span class="fx">обмен · {{ rate }}</span>
+              }
+              <span class="coins" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            </span>
+            <span class="rt-end to">
+              <crs-chest [size]="38" />
+              <span><small>Куда</small><b>{{ transfer.targetWalletName }}</b></span>
+            </span>
+            <span class="rt-status">
+              @if (transfer.deleted) {
+                <span class="cs-badge cs-badge--warn">Удалён</span>
+              }
+            </span>
+            <button type="button" class="icon-btn" [attr.aria-label]="transfer.actionsLabel" (click)="emitRow('actions', transfer.id)">
+              <crs-icon name="more" [size]="18" />
+            </button>
+          </li>
+        }
+      </ol>
+      @if (vm().hasMore) {
+        <div class="log-foot">
+          <button type="button" class="btn" [disabled]="vm().loadingMore" [attr.aria-busy]="vm().loadingMore" (click)="emit('load-more')">
+            {{ vm().loadingMore ? 'Загрузка…' : 'Загрузить ещё' }}
+          </button>
+        </div>
+      }
+    </section>
+  }
+}

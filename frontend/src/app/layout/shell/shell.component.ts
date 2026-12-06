@@ -1,36 +1,15 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  DestroyRef,
-  ElementRef,
-  HostListener,
-  afterNextRender,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
-import { THEMES, ThemeId, ThemeService } from '../../core/theme/theme.service';
-import { IconComponent, IconName } from '@shared/ui/icon/icon.component';
+import { AmbientComponent } from '../../core/theme/ambient.component';
+import { ThemeSlotComponent } from '../../core/theme/theme-slot.component';
+import { ThemeService } from '../../core/theme/theme.service';
+import { ShellLayoutComponent } from './shell-layout/shell-layout.component';
+import { AddAction, NavItem, ShellLayoutIntent, ShellLayoutViewModel, ShellMenu } from './view-models/shell-layout.view-model';
 
-export interface NavItem {
-  path: string;
-  label: string;
-  /** Shorter label for the mobile bottom navigation, if different. */
-  shortLabel?: string;
-  icon: IconName;
-}
-
-export interface AddAction {
-  label: string;
-  hint: string;
-  path: string;
-  create: string;
-  icon: IconName;
-}
+export type { AddAction, NavItem } from './view-models/shell-layout.view-model';
 
 const SIDEBAR_STORAGE_KEY = 'lw.sidebar.collapsed';
 
@@ -60,22 +39,17 @@ export const ADD_ACTIONS: readonly AddAction[] = [
   { label: 'Указать баланс', hint: 'Корректировка до фактической суммы', path: '/operations', create: 'stated-balance', icon: 'cash' },
 ];
 
-type OpenMenu = 'add' | 'theme' | 'more' | null;
-
 /**
- * Shell of the authenticated app (UI v2, docs/design/v2/01 + 05):
- * ≥1100px — sidebar (216px since UI v2.1) collapsible to a 72px rail; 768–1099px — rail; <768px — top bar and
- * a fixed bottom navigation with «Ещё». The header carries the theme switch and the global
- * «Добавить» menu. Feature pages mount into the nested <router-outlet>.
- *
- * UI v2.1 (issue #21): from 768px the header has no row of its own — its actions sit in the top right corner of the
- * workspace, on the page heading row. The shell measures them and exposes the width as
- * `--lw-shell-actions-measured`, so heading rows (styles.scss) reserve that space instead of a magic number.
+ * Shell of the authenticated app. Owns the state and behaviour — open menu, collapsed sidebar, theme choice, the
+ * «Добавить» flow, logout, Escape/outside-click handling — and the page area (`<main>` + router outlet). The
+ * presentation is the `shell.layout` slot (ADR-0015 §4): the active theme's layout or the default
+ * {@link ShellLayoutComponent} (UI v2 / Indigo Glass). A theme switch swaps only the layout; the routed page is
+ * projected into it and survives.
  */
 @Component({
   selector: 'app-shell',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive, RouterOutlet, IconComponent],
+  imports: [RouterOutlet, ThemeSlotComponent, AmbientComponent],
   templateUrl: './shell.component.html',
   styleUrl: './shell.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -86,18 +60,17 @@ export class ShellComponent {
   private readonly themeService = inject(ThemeService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
+  readonly defaultLayout = ShellLayoutComponent;
   readonly mainNav = MAIN_NAV;
   readonly settingsNav = SETTINGS_NAV;
   readonly bottomNav = MAIN_NAV.filter((item) => BOTTOM_NAV_PATHS.includes(item.path));
   readonly moreNav = [...MAIN_NAV.filter((item) => !BOTTOM_NAV_PATHS.includes(item.path)), SETTINGS_NAV];
   readonly addActions = ADD_ACTIONS;
-  readonly themes = THEMES;
+  readonly themes = this.themeService.themes.map(({ id, label, description, preview }) => ({ id, label, description, preview }));
   readonly theme = this.themeService.theme;
-  readonly themeLabel = computed(() => THEMES.find((t) => t.id === this.theme())?.label ?? '');
+  readonly themeLabel = computed(() => this.themeService.definition().label);
 
-  readonly openMenu = signal<OpenMenu>(null);
-  /** Width of the header actions (theme + «Добавить»), px; 0 until measured. */
-  readonly actionsWidth = signal(0);
+  readonly openMenu = signal<ShellMenu | null>(null);
   readonly collapsed = signal(this.readCollapsed());
 
   private readonly url = toSignal(
@@ -108,23 +81,51 @@ export class ShellComponent {
     { initialValue: this.router.url },
   );
 
-  constructor() {
-    const destroyRef = inject(DestroyRef);
-    afterNextRender(() => {
-      const actions = this.host.nativeElement.querySelector<HTMLElement>('.topbar-actions');
-      if (!actions || typeof ResizeObserver === 'undefined') {
-        return;
-      }
-      const observer = new ResizeObserver(() => this.actionsWidth.set(Math.ceil(actions.getBoundingClientRect().width)));
-      observer.observe(actions);
-      destroyRef.onDestroy(() => observer.disconnect());
-    });
-  }
-
   /** «Ещё» is the active bottom tab while the user is in one of its sections. */
   readonly moreActive = computed(() => this.moreNav.some((item) => this.url().startsWith(item.path)));
 
-  toggleMenu(menu: Exclude<OpenMenu, null>): void {
+  /** The section of the current URL (longest matching nav path), for layouts that name it as text. */
+  readonly activePath = computed(() => {
+    const path = this.url().split(/[?#]/)[0];
+    const matches = [...this.mainNav, this.settingsNav]
+      .map((item) => item.path)
+      .filter((candidate) => path === candidate || path.startsWith(`${candidate}/`));
+    return matches.sort((a, b) => b.length - a.length)[0] ?? null;
+  });
+
+  readonly layoutVm = computed<ShellLayoutViewModel>(() => ({
+    mainNav: this.mainNav,
+    settingsNav: this.settingsNav,
+    bottomNav: this.bottomNav,
+    moreNav: this.moreNav,
+    moreActive: this.moreActive(),
+    activePath: this.activePath(),
+    addActions: this.addActions,
+    themes: this.themes,
+    currentThemeId: this.theme(),
+    currentThemeLabel: this.themeLabel(),
+    openMenu: this.openMenu(),
+    collapsed: this.collapsed(),
+  }));
+
+  onLayoutAction(intent: ShellLayoutIntent): void {
+    switch (intent.type) {
+      case 'toggle-menu':
+        return this.toggleMenu(intent.menu);
+      case 'close-menus':
+        return this.closeMenus();
+      case 'toggle-collapsed':
+        return this.toggleCollapsed();
+      case 'select-theme':
+        return this.selectTheme(intent.themeId);
+      case 'add':
+        return this.add(intent.action);
+      case 'logout':
+        return this.logout();
+    }
+  }
+
+  toggleMenu(menu: ShellMenu): void {
     this.openMenu.update((current) => (current === menu ? null : menu));
   }
 
@@ -142,8 +143,10 @@ export class ShellComponent {
     }
   }
 
-  selectTheme(theme: ThemeId): void {
-    this.themeService.setTheme(theme);
+  selectTheme(themeId: string): void {
+    if (this.themeService.isSelectable(themeId)) {
+      this.themeService.setTheme(themeId);
+    }
     this.closeMenus();
   }
 

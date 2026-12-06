@@ -1,0 +1,73 @@
+@if (geometry(); as chart) {
+  <figure class="pj">
+    <div class="pj__plot" [style.height.px]="chart.height">
+      <svg class="pj__svg" [attr.viewBox]="'0 0 ' + width + ' ' + chart.height" preserveAspectRatio="none" role="img" [attr.aria-label]="summary()">
+        @for (row of [0.25, 0.5, 0.75]; track row) {
+          <line class="pj__grid" x1="0" [attr.x2]="width" [attr.y1]="row * chart.height" [attr.y2]="row * chart.height" />
+        }
+        @for (area of chart.negatives; track area.x) {
+          <rect class="pj__neg" [attr.x]="area.x" y="0" [attr.width]="area.width" [attr.height]="chart.height" />
+        }
+        <path class="pj__area" [attr.d]="chart.area" />
+        @if (chart.showZero) {
+          <line class="pj__zero" x1="0" [attr.x2]="width" [attr.y1]="chart.zeroY" [attr.y2]="chart.zeroY" />
+        }
+        @for (mark of chart.marks; track mark.tone) {
+          <line class="pj__vline" [class.pj__vline--min]="mark.tone === 'min'" [attr.x1]="mark.left * width / 100" [attr.x2]="mark.left * width / 100" y1="0" [attr.y2]="chart.height" />
+        }
+        <path class="pj__line" [attr.d]="chart.line" />
+      </svg>
+      @for (mark of chart.marks; track mark.tone) {
+        <span class="pj__dot" [class]="'pj__dot pj__dot--' + mark.tone" [style.left.%]="mark.left" [style.top.%]="mark.top" aria-hidden="true"></span>
+        @if (mark.label) {
+          <span
+            class="pj__mark"
+            [class]="'pj__mark pj__mark--' + mark.tone"
+            [class.pj__mark--right]="mark.left > 62"
+            [class.pj__mark--below]="mark.top < 30"
+            [style.left.%]="mark.left"
+            [style.top.%]="mark.top"
+            aria-hidden="true"
+          >
+            <b class="cp-m">{{ mark.text }}</b>
+            <small>{{ mark.caption }}</small>
+          </span>
+        }
+      }
+    </div>
+    <figcaption class="pj__axis">
+      <span>{{ formatDate(from()) }}</span>
+      <span class="pj__plan">проекция · не факт</span>
+      <span>{{ formatDate(to()) }}</span>
+    </figcaption>
+    @if (table()) {
+      <details class="pj__table">
+        <summary>Таблица прогноза</summary>
+        <table>
+          <caption class="visually-hidden">Ожидаемый остаток по дням с движениями</caption>
+          <thead>
+            <tr>
+              <th scope="col">Дата</th>
+              <th scope="col">Изменение</th>
+              <th scope="col">Остаток</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (day of days(); track day.date) {
+              <tr [class.is-neg]="day.isNegative">
+                <th scope="row">{{ formatDate(day.date) }}</th>
+                <td>{{ formatAmount(day.netChange.amount, currencyCode()) }} {{ currencyCode() }}</td>
+                <td>
+                  {{ formatAmount(day.expectedBalance.amount, currencyCode()) }} {{ currencyCode() }}
+                  @if (day.isNegative) {
+                    <span class="pj__flag">ниже нуля</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </details>
+    }
+  </figure>
+}

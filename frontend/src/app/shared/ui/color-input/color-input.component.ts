@@ -13,7 +13,6 @@ import {
   viewChild,
 } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
-import { THEME_PALETTES } from '../../../core/theme/theme-palettes';
 import { ThemeService } from '../../../core/theme/theme.service';
 import { AnchoredPanelDirective } from '../popover/anchored-panel.directive';
 import { FieldComponent } from '../field/field.component';
@@ -36,7 +35,7 @@ const HUE_STEP_LARGE = 20;
  * Colour field (`#RRGGBB` text) with two ways to pick a colour (03 §3.1 «палитра доступных swatches + HEX»;
  * owner's request 2026-12-02):
  *
- * - a click (or ArrowDown) in the text box opens the ten colours of the current theme (`THEME_PALETTES`);
+ * - a click (or ArrowDown) in the text box opens the ten colours of the current theme (`ThemeDefinition.palette` of the theme registry);
  *   choosing one writes its HEX and closes the panel;
  * - a click on the round swatch next to the text box opens a colour picker: a saturation/brightness square and
  *   a hue bar, drawn by the app in the theme style (ADR-0009 §6 — no browser-drawn pickers). The colour is written
@@ -82,7 +81,7 @@ export class ColorInputComponent implements ControlValueAccessor {
   readonly hsv = signal<Hsv>({ h: 0, s: 0, v: 1 });
 
   /** Colours offered in the palette — those of the theme in use right now. */
-  readonly palette = computed(() => THEME_PALETTES[this.theme.theme()]);
+  readonly palette = computed(() => this.theme.definition().palette);
   /** The valid colour shown in the swatch, or `null` (empty ring). */
   readonly previewColor = computed(() => parseHexColor(this.value()));
   readonly pickerHex = computed(() => hsvToHex(this.hsv()));

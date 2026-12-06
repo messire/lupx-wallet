@@ -1,6 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { WalletDisplayBalancePoint } from '../../../../data-access/balance-history/balance-history-api.models';
@@ -15,14 +14,17 @@ import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.s
 import { Money, compareAmounts, formatMoney, isPositiveAmount, trimFractionZeros } from '@shared/money/money';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { OperationRow, TransferLabelLookups, toOperationRows, transferAmountText, transferRouteText, transferSideForWallet } from '@shared/transfers/transfer-rows';
-import { ToastComponent } from '@shared/ui/toast/toast.component';
-import { BadgeComponent } from '@shared/ui/badge/badge.component';
-import { ButtonComponent } from '@shared/ui/button/button.component';
-import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
-import { IconComponent } from '@shared/ui/icon/icon.component';
-import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
-import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
 import { WalletAccountActionEvent, WalletMenuAction, accountActionFor, isoDate, walletAccentColor, walletIcon } from '../../wallets.models';
+import {
+  WalletDetailAccountViewModel,
+  WalletDetailIntent,
+  WalletDetailLink,
+  WalletDetailOperationViewModel,
+  WalletDetailViewModel,
+  WalletDetailWalletViewModel,
+} from '../../view-models/wallets-detail.view-model';
+import { WalletDetailViewComponent } from '../wallet-detail-view/wallet-detail-view.component';
 
 type LoadStatus = 'loading' | 'success' | 'error';
 
@@ -53,11 +55,14 @@ const PAGE_LIMIT = 100;
  * the last 30 days. Reserve and free funds of the wallet come from the page's `GET /reporting/free-funds`
  * (`WalletFreeFunds`) — nothing is computed here; every amount is labelled with its own currency.
  * Lifecycle commands of the wallet and of its accounts are emitted to the page, which owns the dialogs.
+ *
+ * Owner of slot `wallets.detail` (ADR-0015 §4): keeps the request state and builds the view model; the markup is the
+ * default renderer WalletDetailViewComponent (or the active theme's renderer).
  */
 @Component({
   selector: 'app-wallet-detail',
   standalone: true,
-  imports: [RouterLink, BadgeComponent, ButtonComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent, ToastComponent],
+  imports: [ThemeSlotComponent],
   templateUrl: './wallet-detail.component.html',
   styleUrl: './wallet-detail.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -96,11 +101,8 @@ export class WalletDetailComponent {
   /** The wallet no longer exists (404): the page closes the panel and refreshes the list. */
   readonly missing = output<void>();
 
-  protected readonly formatMoney = formatMoney;
-  protected readonly walletIcon = walletIcon;
-  protected readonly accentColor = walletAccentColor;
-  protected readonly windowDays = WALLET_DETAIL_WINDOW_DAYS;
-  protected readonly accountActionFor = accountActionFor;
+  /** Default renderer of slot `wallets.detail` (ADR-0015 §4). */
+  readonly renderer = WalletDetailViewComponent;
 
   readonly wallet = signal<Block<Wallet>>(loading());
   readonly history = signal<Block<WalletDisplayBalancePoint[]>>(loading());
@@ -158,6 +160,45 @@ export class WalletDetailComponent {
   readonly hasDeficit = computed(() => {
     const funds = this.freeFunds();
     return !!funds && isPositiveAmount(funds.deficit.amount);
+  });
+
+  /** View model of slot `wallets.detail`: the blocks above as display data (amounts formatted, flags from the server). */
+  readonly vm = computed<WalletDetailViewModel>(() => {
+    const state = this.wallet();
+    const operations = this.operations();
+    const history = this.history();
+    return {
+      status: state.data ? 'success' : state.status,
+      error: state.error,
+      refreshing: !!state.data && state.status === 'loading',
+      windowDays: WALLET_DETAIL_WINDOW_DAYS,
+      wallet: state.data ? this.walletView(state.data) : null,
+      operations: {
+        status: operations.status,
+        error: operations.error,
+        rows: operations.status === 'success' ? this.visibleOperations().map((row) => this.operationView(row)) : [],
+        partial: operations.partial,
+      },
+      history: {
+        status: history.status,
+        error: history.error,
+        points:
+          history.status === 'success'
+            ? this.visibleHistory().map((point) => ({
+                date: point.date,
+                amount: point.balance.amount,
+                balanceText: this.money(point.balance),
+                negative: this.isNegative(point.balance),
+                excludedText: point.excludedAccountIds.length > 0 ? this.excludedCodes(point) : null,
+              }))
+            : [],
+        partial: history.partial,
+        newestFirst: !history.partial,
+      },
+      accountNotice: this.notice(),
+      walletNotice: this.walletNotice(),
+      walletError: this.walletError(),
+    };
   });
 
   constructor() {
@@ -261,6 +302,94 @@ export class WalletDetailComponent {
     }
   }
 
+  /** Intents of the slot renderer. */
+  onAction(intent: WalletDetailIntent): void {
+    switch (intent.type) {
+      case 'retry':
+        this.retry();
+        break;
+      case 'command':
+        this.emit(intent.command);
+        break;
+      case 'account': {
+        const account = this.wallet().data?.accounts.find((candidate) => candidate.id === intent.accountId);
+        if (account) {
+          this.emitAccount(intent.action, account);
+        }
+        break;
+      }
+      case 'dismiss-notice':
+        if (intent.notice === 'account') {
+          this.noticeDismissed.emit();
+        } else {
+          this.walletNoticeDismissed.emit();
+        }
+        break;
+    }
+  }
+
+  private walletView(wallet: Wallet): WalletDetailWalletViewModel {
+    const funds = this.freeFunds();
+    const link = (path: string, query: Record<string, string> | null = null): WalletDetailLink => ({ path, query });
+    return {
+      id: wallet.id,
+      name: wallet.name,
+      icon: walletIcon(wallet.icon),
+      color: walletAccentColor(wallet.color),
+      typeName: this.walletTypeName(),
+      currencyCode: this.currencyCode() ?? '',
+      isPrimary: wallet.isPrimary,
+      isArchived: wallet.isArchived,
+      includeInTotal: wallet.includeInTotal,
+      description: wallet.purposeDescription || null,
+      balanceText: this.money(wallet.currentBalance),
+      balanceNegative: this.isNegative(wallet.currentBalance),
+      ratesAsOfText: wallet.balanceRatesAsOfDate ? this.formatDate(wallet.balanceRatesAsOfDate) : null,
+      excludedAccountCodes: this.excludedAccountCodes(),
+      funds: {
+        status: this.freeFundsStatus(),
+        values: funds ? { reservedText: this.money(funds.reserved), freeText: this.money(funds.free), freeNegative: this.isNegative(funds.free) } : null,
+        deficitText: funds && this.hasDeficit() ? this.money(funds.deficit) : null,
+      },
+      accounts: this.accounts().map((account) => this.accountView(wallet, account)),
+      links: {
+        addOperation: link('/operations', { create: 'operation', kind: 'Expense', walletId: wallet.id }),
+        transfer: link('/operations/transfers', { create: 'transfer', sourceWalletId: wallet.id }),
+        statedBalance: link('/operations', { create: 'stated-balance', walletId: wallet.id }),
+        allOperations: link('/operations', { walletId: wallet.id }),
+        transfers: link('/operations/transfers', { walletId: wallet.id }),
+        balanceHistory: link('/analytics/balance'),
+        funds: link('/funds'),
+        audit: link('/settings/audit', { entityType: 'Wallet', entityId: wallet.id }),
+      },
+    };
+  }
+
+  private accountView(wallet: Wallet, account: Account): WalletDetailAccountViewModel {
+    return {
+      id: account.id,
+      currencyCode: this.accountCode(account),
+      archived: account.isArchived,
+      excluded: this.isExcluded(account),
+      accountingStartText: this.formatDate(account.accountingStartDate),
+      balanceText: this.money(account.currentBalance),
+      negative: this.isNegative(account.currentBalance),
+      action: accountActionFor(wallet, account),
+      statedBalance: { path: '/operations', query: { create: 'stated-balance', walletId: wallet.id, accountId: account.id } },
+    };
+  }
+
+  private operationView(row: OperationRow): WalletDetailOperationViewModel {
+    return {
+      key: row.key,
+      title: this.operationTitle(row),
+      meta: this.operationMeta(row),
+      amountText: this.operationAmount(row),
+      tone: this.operationTone(row),
+      deleted: row.operation.isDeleted,
+    };
+  }
+
   private newestFirst<T>(block: Block<T[]>): T[] {
     const rows = block.data ?? [];
     return (block.partial ? rows : [...rows].reverse()).slice(0, VISIBLE_ROWS);
@@ -273,25 +402,25 @@ export class WalletDetailComponent {
   }
 
   /** Every amount carries its own currency: the wallet in the display currency, an account or an operation in theirs. */
-  protected money(value: Money): string {
+  private money(value: Money): string {
     // Padding zeros of a converted sum ("0.00000") are dropped; formatMoney rounds it to the currency for display (М19).
     return formatMoney({ ...value, amount: trimFractionZeros(value.amount) }, value.currencyCode ?? this.codeOf(value.currencyId));
   }
 
-  protected formatDate(isoDate: string | null | undefined): string {
+  private formatDate(isoDate: string | null | undefined): string {
     return formatDateText(isoDate);
   }
 
-  protected accountCode(account: Account): string {
+  private accountCode(account: Account): string {
     return this.codeOf(account.currencyId) ?? '';
   }
 
-  protected isExcluded(account: Account): boolean {
+  private isExcluded(account: Account): boolean {
     return this.wallet().data?.excludedAccountIds.includes(account.id) ?? false;
   }
 
   /** Currency codes of the accounts a point of the history leaves out for a missing rate. */
-  protected excludedCodes(point: WalletDisplayBalancePoint): string {
+  private excludedCodes(point: WalletDisplayBalancePoint): string {
     const accounts = this.wallet().data?.accounts ?? [];
     return point.excludedAccountIds
       .map((id) => {
@@ -302,7 +431,7 @@ export class WalletDetailComponent {
       .join(', ');
   }
 
-  protected isNegative(value: Money): boolean {
+  private isNegative(value: Money): boolean {
     return compareAmounts(value.amount, '0') < 0;
   }
 
@@ -315,7 +444,7 @@ export class WalletDetailComponent {
     money: (value) => this.money(value),
   };
 
-  protected operationTitle(row: OperationRow): string {
+  private operationTitle(row: OperationRow): string {
     const operation = row.operation;
     if (operation.kind === 'StatedBalanceCorrection') {
       return this.isNegative(operation.amount) ? 'Неизвестные траты' : 'Неизвестные доходы';
@@ -330,7 +459,7 @@ export class WalletDetailComponent {
    * "+" income, "−" expense, the stored sign for an adjustment/correction. A transfer: the amount of this wallet's side
    * («−100 EUR» or «+110 USD»), both amounts when both accounts are in this wallet.
    */
-  protected operationAmount(row: OperationRow): string {
+  private operationAmount(row: OperationRow): string {
     const operation = row.operation;
     if (operation.kind === 'Transfer') {
       const side = row.side === 'both' || row.side === null ? transferSideForWallet(operation, this.walletId()) : row.side;
@@ -343,12 +472,12 @@ export class WalletDetailComponent {
     return operation.kind === 'Income' ? `+${text}` : operation.kind === 'Expense' ? `−${text}` : text;
   }
 
-  protected operationTone(row: OperationRow): 'positive' | 'negative' | 'neutral' {
+  private operationTone(row: OperationRow): 'positive' | 'negative' | 'neutral' {
     const amount = this.operationAmount(row);
     return amount.startsWith('+') ? 'positive' : amount.startsWith('−') ? 'negative' : 'neutral';
   }
 
-  protected operationMeta(row: OperationRow): string {
+  private operationMeta(row: OperationRow): string {
     const operation = row.operation;
     const parts = [operation.operationDate];
     const spills = operation.postings.filter((posting) => posting.role === 'Spill');

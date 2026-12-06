@@ -1,0 +1,160 @@
+<div class="rn-shell">
+  <!-- The ink band: noren navigation on ≥768px; on phones the seal, the current section, theme and «Добавить». -->
+  <header class="band">
+    <a class="brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <rn-seal class="brand__seal" kind="brand" />
+      <span class="brand__text"><b>LupexWallet</b><small>личные финансы</small></span>
+    </a>
+
+    <!-- Mobile: the current section next to the seal (the active link of the router, no extra state). -->
+    <p class="band__title">
+      <span class="band__fallback">LupexWallet</span>
+      @for (item of allNav(); track item.path) {
+        <a class="band__section" [routerLink]="item.path" routerLinkActive="is-active" tabindex="-1" aria-hidden="true">{{ item.label }}</a>
+      }
+    </p>
+
+    <nav class="noren" aria-label="Разделы приложения">
+      @for (item of vm().mainNav; track item.path) {
+        <a class="noren__item" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="item.label">
+          <app-icon [name]="item.icon" [size]="18" />
+          <span class="noren__label">{{ item.label }}</span>
+          <span class="noren__short" aria-hidden="true">{{ item.shortLabel ?? item.label }}</span>
+        </a>
+      }
+    </nav>
+
+    <div class="band__tools">
+      <div class="menu-root" data-menu-root>
+        <button
+          type="button"
+          class="tool tool--theme"
+          data-menu-trigger="theme"
+          aria-haspopup="true"
+          [attr.aria-expanded]="vm().openMenu === 'theme'"
+          aria-controls="theme-menu"
+          (click)="emit({ type: 'toggle-menu', menu: 'theme' })"
+        >
+          <svg class="tool__brush" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M19.5 4.5 11 13" />
+            <path d="M10.8 13.2c-2.6-.6-4.6 1-4.6 3.3 0 1.4-.8 2.3-2.2 2.7 3.4 1.2 7.4.2 7.8-3.3z" />
+          </svg>
+          <span class="tool__label">{{ vm().currentThemeLabel }}</span>
+          <span class="visually-hidden">— сменить тему</span>
+        </button>
+        @if (vm().openMenu === 'theme') {
+          <div id="theme-menu" class="menu-panel" role="group" aria-label="Тема оформления">
+            @for (option of vm().themes; track option.id) {
+              <button
+                type="button"
+                class="menu-item"
+                [attr.aria-pressed]="vm().currentThemeId === option.id"
+                (click)="emit({ type: 'select-theme', themeId: option.id })"
+              >
+                <span class="menu-item__check" aria-hidden="true">{{ vm().currentThemeId === option.id ? '✓' : '' }}</span>
+                <span class="menu-item__swatch" aria-hidden="true" [style.--p-bg]="option.preview.background" [style.--p-accent]="option.preview.accent"></span>
+                <span class="menu-item__text">
+                  <span>{{ option.label }}</span>
+                  <small>{{ option.description }}</small>
+                </span>
+              </button>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="menu-root" data-menu-root>
+        <button
+          type="button"
+          class="tool tool--seal"
+          data-menu-trigger="add"
+          aria-haspopup="true"
+          [attr.aria-expanded]="vm().openMenu === 'add'"
+          aria-controls="add-menu"
+          (click)="emit({ type: 'toggle-menu', menu: 'add' })"
+        >
+          <app-icon name="plus" [size]="17" />
+          <span class="tool__label tool__label--add">Добавить</span>
+        </button>
+        @if (vm().openMenu === 'add') {
+          <div id="add-menu" class="menu-panel menu-panel--sheet" role="group" aria-label="Что добавить">
+            @for (action of vm().addActions; track action.create) {
+              <button type="button" class="menu-item" (click)="emit({ type: 'add', action })">
+                <span class="menu-item__icon"><app-icon [name]="action.icon" [size]="18" /></span>
+                <span class="menu-item__text">
+                  <span>{{ action.label }}</span>
+                  <small>{{ action.hint }}</small>
+                </span>
+              </button>
+            }
+          </div>
+        }
+      </div>
+
+      <a
+        class="tool tool--icon tool--settings"
+        [routerLink]="vm().settingsNav.path"
+        routerLinkActive="is-active"
+        ariaCurrentWhenActive="page"
+        [attr.aria-label]="vm().settingsNav.label"
+        [attr.title]="vm().settingsNav.label"
+      >
+        <app-icon [name]="vm().settingsNav.icon" [size]="17" />
+      </a>
+      <button type="button" class="tool tool--icon tool--logout" aria-label="Выйти" title="Выйти" (click)="emit({ type: 'logout' })">
+        <app-icon name="logout" [size]="17" />
+      </button>
+    </div>
+  </header>
+
+  <div class="rn-workspace">
+    <!-- The page area (ShellComponent's <main> with the router outlet) is projected here and moved, not recreated. -->
+    <ng-content />
+  </div>
+
+  <!-- Mobile bottom navigation: 4 sections + «Ещё». -->
+  <nav class="m-nav" aria-label="Разделы приложения">
+    @for (item of vm().bottomNav; track item.path) {
+      <a class="m-nav__item" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+        <app-icon [name]="item.icon" [size]="22" />
+        <span>{{ item.shortLabel ?? item.label }}</span>
+      </a>
+    }
+    <div class="menu-root m-nav__more" data-menu-root>
+      <button
+        type="button"
+        class="m-nav__item"
+        data-menu-trigger="more"
+        [class.is-active]="vm().moreActive"
+        aria-haspopup="true"
+        [attr.aria-expanded]="vm().openMenu === 'more'"
+        aria-controls="more-menu"
+        (click)="emit({ type: 'toggle-menu', menu: 'more' })"
+      >
+        <app-icon name="menu" [size]="22" />
+        <span>Ещё</span>
+      </button>
+      @if (vm().openMenu === 'more') {
+        <div id="more-menu" class="menu-panel menu-panel--sheet more-sheet" role="group" aria-label="Другие разделы">
+          <span class="more-sheet__grip" aria-hidden="true"></span>
+          <p class="more-sheet__title">Ещё разделы</p>
+          @for (item of vm().moreNav; track item.path) {
+            <a class="menu-item more-item" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+              <span class="more-item__icon"><app-icon [name]="item.icon" [size]="20" /></span>
+              <span class="menu-item__text"><span>{{ item.label }}</span></span>
+              <app-icon class="more-item__chevron" name="chevron" [size]="16" />
+            </a>
+          }
+          <button type="button" class="menu-item more-logout" (click)="emit({ type: 'logout' })">
+            <app-icon name="logout" [size]="18" />
+            <span>Выйти</span>
+          </button>
+        </div>
+      }
+    </div>
+  </nav>
+
+  @if (vm().openMenu === 'more' || vm().openMenu === 'add') {
+    <div class="sheet-backdrop" aria-hidden="true"></div>
+  }
+</div>

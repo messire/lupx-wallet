@@ -1,0 +1,1539 @@
+// Ronin — lazy theme bundle `theme-ronin.css` (ADR-0015, docs/design/v3/themes/ronin.md, mockup
+// docs/design/v3/mockups/ronin/). Sumi ink on washi paper, vermilion (shu) as the only colour accent.
+// Contract: docs/design/v3/03-theme-system.md «Состояние реализации» (template: ../_template/theme.scss).
+//
+// Every selector is scoped to `[data-theme='ronin']`. Global overrides use `:root[data-theme='ronin'] …` (0,3,0+),
+// which beats the emulated component styles of shared/ui (`.x[_ngcontent]`, 0,2,0) whatever the order of the
+// stylesheets. Theme movement only under `[data-motion='full']` (≤ 420 ms; `min` keeps short functional fades).
+
+// ---------------------------------------------------------------- fonts (SIL OFL 1.1, public/themes/ronin/fonts)
+$cyrillic: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+$latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
+  U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+
+@each $weight in (400, 600) {
+  @font-face {
+    font-family: 'Ronin Spectral';
+    font-style: normal;
+    font-weight: $weight;
+    font-display: swap;
+    src: url('/themes/ronin/fonts/spectral-cyrillic-#{$weight}-normal.woff2') format('woff2');
+    unicode-range: $cyrillic;
+  }
+  @font-face {
+    font-family: 'Ronin Spectral';
+    font-style: normal;
+    font-weight: $weight;
+    font-display: swap;
+    src: url('/themes/ronin/fonts/spectral-latin-#{$weight}-normal.woff2') format('woff2');
+    unicode-range: $latin;
+  }
+}
+
+@each $weight in (400, 500, 600) {
+  @font-face {
+    font-family: 'Ronin Plex';
+    font-style: normal;
+    font-weight: $weight;
+    font-display: swap;
+    src: url('/themes/ronin/fonts/ibm-plex-sans-cyrillic-#{$weight}-normal.woff2') format('woff2');
+    unicode-range: $cyrillic;
+  }
+  @font-face {
+    font-family: 'Ronin Plex';
+    font-style: normal;
+    font-weight: $weight;
+    font-display: swap;
+    src: url('/themes/ronin/fonts/ibm-plex-sans-latin-#{$weight}-normal.woff2') format('woff2');
+    unicode-range: $latin;
+  }
+}
+
+// ---------------------------------------------------------------- tokens
+:root[data-theme='ronin'] {
+  color-scheme: light; // = themes.json colorScheme
+
+  /* --- Ronin palette (ronin.md «Палитра»): paper, ink, shu (vermilion), pine (income), ochre (warning) --- */
+  --rn-paper: #f3eee3;
+  --rn-sheet: #faf7f0;
+  --rn-paper-2: #e9e2d2;
+  --rn-ink: #1c1a17;
+  --rn-ink-2: #47433c;
+  --rn-ink-3: #625c52;
+  --rn-line: #d8cfbd;
+  --rn-line-ui: #8a8172;
+  --rn-usu: #8f8676;
+  --rn-wash: rgba(28, 26, 23, .055);
+  --rn-wash-2: rgba(28, 26, 23, .1);
+  --rn-shu: #a82c1c;
+  --rn-shu-soft: #f1ddd6;
+  --rn-shu-on-ink: #e0604c;
+  --rn-pine: #2b5a3a;
+  --rn-pine-soft: #dfe7dc;
+  --rn-ochre: #7a5c14;
+  --rn-ochre-soft: #f3e8c9;
+  --rn-on-ink: #f3eee3;
+  --rn-on-ink-2: #b8b0a1;
+  --rn-font-display: 'Ronin Spectral', 'Liberation Serif', 'DejaVu Serif', Georgia, serif;
+  --rn-focus-ring: 0 0 0 2px var(--rn-sheet), 0 0 0 4px var(--rn-shu);
+  --rn-paper-tex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .36 0 0 0 0 .3 0 0 0 0 .2 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
+  --rn-fiber-tex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012 .09' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .38 0 0 0 0 .26 0 0 0 .09 -.02'/%3E%3C/filter%3E%3Crect width='420' height='420' filter='url(%23f)'/%3E%3C/svg%3E");
+  /* Vermilion brush underline of page titles and drawer headings (own SVG). */
+  --rn-brush-underline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 220 9' preserveAspectRatio='none'%3E%3Cpath d='M2 5.2C30 2.6 80 3 121 3.4S190 4 218 2.6c-6 3.4-20 4.6-48 4.8S60 7 18 7.4 2 7 2 5.2z' fill='%23a82c1c'/%3E%3C/svg%3E");
+  /* Ink brush progress stroke (fill of progress bars). */
+  --rn-brush-stroke: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 12' preserveAspectRatio='none'%3E%3Cpath d='M2 3.8L16 2.9L30 3.4L44 2.7L58 3.2L72 2.6L86 3.3L100 2.8L114 3.1L128 2.6L142 3.3L156 2.7L170 3.2L184 2.8L196 3.4Q201 6 196 9.2L182 9.6L168 9.1L154 9.7L140 9.2L126 9.8L112 9.3L98 9.7L84 9.1L70 9.6L56 9.2L42 9.7L28 9.1L14 9.6L2 8.8Q0 6 2 3.8Z' fill='%231c1a17'/%3E%3C/svg%3E");
+
+  /* --- Required tokens (54) --- */
+  --lw-bg: #f3eee3;
+  --lw-surface: #faf7f0;
+  --lw-surface-raised: #fdfbf6;
+  --lw-glass: #faf7f0;
+  --lw-glass-strong: #faf7f0;
+  --lw-field: #ffffff;
+  --lw-text: #1c1a17;
+  --lw-text-secondary: #47433c;
+  /* Стрелка select: data URI не читает CSS-переменные, поэтому цвет = --lw-text-secondary темы. */
+  --lw-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%2347433c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --lw-text-muted: #625c52;
+  --lw-accent: #a82c1c;
+  --lw-accent-hover: #8e2416;
+  --lw-accent-pressed: #771d11;
+  --lw-on-accent: #faf7f0;
+  --lw-accent-secondary: #1c1a17;
+  --lw-success: #2b5a3a;
+  --lw-warning: #7a5c14;
+  --lw-danger: #a82c1c;
+  --lw-positive: var(--lw-success);
+  --lw-negative: var(--lw-danger);
+  --lw-focus: #a82c1c;
+  --lw-border: #cfc5b1;
+  --lw-border-light: rgba(255, 255, 255, .55);
+  --lw-surface-border: #d8cfbd;
+  --lw-divider: #d8cfbd;
+  --lw-control-border: #8a8172;
+  --lw-accent-soft: rgba(28, 26, 23, .065);
+  --lw-disabled-bg: #e6dfd0;
+  --lw-disabled-text: #6a6357;
+  --lw-overlay: rgba(28, 26, 23, .42);
+  --lw-primary-fill: #1c1a17;
+  --lw-primary-hover: #3a362f;
+  --lw-panel-reflection: none;
+  --lw-workspace-background: var(--rn-paper-tex), var(--rn-fiber-tex), #f3eee3;
+  --lw-sidebar-background: #1c1a17;
+  --lw-bottom-nav-background: #1c1a17;
+  --lw-shadow: 0 1px 0 #d8cfbd, 0 10px 24px -20px rgba(28, 26, 23, .45);
+  --lw-popover-shadow: 0 18px 40px -16px rgba(28, 26, 23, .5), 0 0 0 1px #d8cfbd;
+  --lw-blur: 0px;
+  --lw-glow: none;
+
+  --lw-control-fill: #faf7f0;
+  --lw-control-fill-hover: #efe8da;
+  --lw-danger-fill: #f1ddd6;
+  --lw-badge-fill: transparent;
+  --lw-accent-border: #a82c1c;
+  --lw-skeleton: rgba(28, 26, 23, .1);
+  --lw-field-shadow: none;
+
+  /* Сумми — свободно, усудзуми — резерв; график — тушь; минимум/отрицательное — киноварь. */
+  --lw-free: #1c1a17;
+  --lw-reserve: #8f8676;
+  --lw-chart: #1c1a17;
+  --lw-chart-fill: rgba(28, 26, 23, .1);
+  --lw-chart-grid: #d8cfbd;
+  --lw-chart-negative: rgba(168, 44, 28, .12);
+  --lw-hero-amount: #1c1a17;
+
+  /* --- Typography and geometry (optional tokens) --- */
+  --lw-font: 'Ronin Plex', 'IBM Plex Sans', 'Inter', 'Liberation Sans', system-ui, sans-serif;
+  --lw-type-display: 44px;
+  --lw-type-page: 34px;
+  --lw-type-section: 13px;
+  --lw-type-body: 14px;
+  --lw-type-small: 12.5px;
+  --lw-type-badge: 11.5px;
+  --lw-radius-sm: 2px;
+  --lw-radius-compact: 2px;
+  --lw-radius-lg: 2px;
+  --lw-radius-panel: 0px;
+  --lw-radius-control: 2px;
+  --lw-page-inset: 32px;
+  --lw-panel-padding: 18px;
+  --lw-panel-gap: 20px;
+  --lw-section-gap: 20px;
+  --lw-heading-height: 44px;
+  --lw-control-height: 38px;
+  --lw-field-height: 38px;
+  --lw-row-height: 44px;
+  --lw-topbar-height: 56px;
+  --lw-bottom-nav-height: 62px;
+}
+
+@media (max-width: 1099px) {
+  :root[data-theme='ronin'] {
+    --lw-page-inset: 20px;
+  }
+}
+
+@media (max-width: 767px) {
+  :root[data-theme='ronin'] {
+    --lw-page-inset: 14px;
+    --lw-panel-padding: 14px;
+    --lw-panel-gap: 14px;
+    --lw-section-gap: 14px;
+    --lw-type-page: 26px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  :root[data-theme='ronin'] {
+    --lw-control-height: 44px;
+    --lw-field-height: 44px;
+  }
+}
+
+// ---------------------------------------------------------------- base
+:root[data-theme='ronin'] body {
+  background-color: var(--rn-paper);
+  background-image: var(--rn-paper-tex), var(--rn-fiber-tex);
+  color: var(--rn-ink);
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: 1.45;
+}
+
+:root[data-theme='ronin'] ::selection {
+  background: var(--rn-shu-soft);
+  color: var(--rn-ink);
+}
+
+// ---------------------------------------------------------------- page headings: Spectral + vermilion brush stroke
+:root[data-theme='ronin'] .page > h1,
+:root[data-theme='ronin'] .page-heading h1 {
+  position: relative;
+  padding-bottom: 12px;
+  font-family: var(--rn-font-display);
+  font-size: var(--lw-type-page);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -.005em;
+  background: var(--rn-brush-underline) left bottom / min(220px, 100%) 9px no-repeat;
+}
+
+:root[data-theme='ronin'] .page > h1,
+:root[data-theme='ronin'] .page-heading h1 {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+}
+
+:root[data-theme='ronin'] .page-heading {
+  align-items: flex-end;
+}
+
+:root[data-theme='ronin'] .section-heading > h2,
+:root[data-theme='ronin'] .dialog-section-title {
+  font-family: var(--lw-font);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+:root[data-theme='ronin'] .section-heading > h2::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  vertical-align: 1px;
+  background: var(--rn-shu);
+  transform: rotate(45deg);
+}
+
+// ---------------------------------------------------------------- panels: sheets pinned by an ink rule
+:root[data-theme='ronin'] .app-card,
+:root[data-theme='ronin'] .summary-tile {
+  border: 0;
+  border-top: 2px solid var(--rn-ink);
+  border-radius: 0;
+  background: var(--rn-sheet);
+  backdrop-filter: none;
+  box-shadow: var(--lw-shadow);
+}
+
+:root[data-theme='ronin'] .summary-value {
+  font-family: var(--rn-font-display);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+:root[data-theme='ronin'] .metric-label,
+:root[data-theme='ronin'] .summary-tile > :first-child {
+  letter-spacing: .02em;
+}
+
+// ---------------------------------------------------------------- buttons
+:root[data-theme='ronin'] .app-button {
+  border: 1px solid var(--rn-ink);
+  border-radius: 2px;
+  background: var(--rn-sheet);
+  color: var(--rn-ink);
+  font-weight: 500;
+
+  &:hover:not(:disabled) {
+    background: var(--rn-paper-2);
+  }
+
+  &:focus-visible {
+    /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    box-shadow: var(--rn-focus-ring);
+  }
+
+  &:disabled {
+    border-color: var(--rn-line-ui);
+    background: var(--lw-disabled-bg);
+    color: var(--lw-disabled-text);
+  }
+}
+
+:root[data-theme='ronin'] .app-button--primary {
+  border-color: var(--rn-ink);
+  background: var(--rn-ink);
+  color: var(--rn-on-ink);
+
+  &:hover:not(:disabled) {
+    background: #3a362f;
+  }
+
+  &:active:not(:disabled) {
+    background: #000;
+  }
+}
+
+:root[data-theme='ronin'] .app-button--ghost {
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+  text-decoration-color: var(--rn-line-ui);
+  text-underline-offset: 3px;
+
+  &:hover:not(:disabled) {
+    background: var(--rn-wash);
+  }
+}
+
+:root[data-theme='ronin'] .app-button--danger {
+  border-color: var(--rn-shu);
+  background: var(--rn-shu-soft);
+  color: var(--rn-shu);
+}
+
+:root[data-theme='ronin'] .app-button--icon {
+  border-color: transparent;
+  background: transparent;
+  color: var(--rn-ink-2);
+
+  &:hover:not(:disabled) {
+    background: var(--rn-wash);
+  }
+}
+
+// ---------------------------------------------------------------- badges: hanko-like chips
+:root[data-theme='ronin'] .app-badge {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--rn-ink-2);
+  font-weight: 600;
+  letter-spacing: .03em;
+}
+
+:root[data-theme='ronin'] .app-badge--accent {
+  border-color: var(--rn-ink);
+  background: var(--rn-ink);
+  color: var(--rn-on-ink);
+}
+
+:root[data-theme='ronin'] .app-badge--success {
+  background: var(--rn-pine-soft);
+  color: var(--rn-pine);
+}
+
+:root[data-theme='ronin'] .app-badge--danger {
+  background: var(--rn-shu-soft);
+  color: var(--rn-shu);
+}
+
+:root[data-theme='ronin'] .app-badge--warning {
+  background: var(--rn-ochre-soft);
+  color: var(--rn-ochre);
+}
+
+// ---------------------------------------------------------------- fields, selects, date inputs
+:root[data-theme='ronin'] .app-field__label {
+  color: var(--rn-ink-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+:root[data-theme='ronin'] .app-field__input,
+:root[data-theme='ronin'] .app-select__trigger,
+:root[data-theme='ronin'] .app-date-input__control,
+:root[data-theme='ronin'] .app-month-picker__trigger {
+  border: 1px solid var(--rn-line-ui);
+  border-bottom: 2px solid var(--rn-ink);
+  border-radius: 2px 2px 0 0;
+  background-color: #fff;
+  box-shadow: none;
+  color: var(--rn-ink);
+
+  &:focus-visible {
+    /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    box-shadow: var(--rn-focus-ring);
+  }
+}
+
+:root[data-theme='ronin'] .app-field__input[aria-invalid='true'] {
+  border-color: var(--rn-shu);
+  border-bottom-color: var(--rn-shu);
+}
+
+:root[data-theme='ronin'] .app-field__error,
+:root[data-theme='ronin'] .form-error {
+  color: var(--rn-shu);
+  font-weight: 500;
+}
+
+:root[data-theme='ronin'] .app-field__hint {
+  color: var(--rn-ink-3);
+}
+
+:root[data-theme='ronin'] .filters .app-field__input,
+:root[data-theme='ronin'] .filters .app-select__trigger,
+:root[data-theme='ronin'] .toolbar .app-select__trigger,
+:root[data-theme='ronin'] .toolbar .app-field__input {
+  border-color: transparent;
+  border-bottom: 1.5px solid var(--rn-ink);
+  background-color: var(--rn-sheet);
+}
+
+:root[data-theme='ronin'] .app-anchored-panel {
+  border: 0;
+  border-top: 2px solid var(--rn-ink);
+  border-radius: 0;
+  background: var(--rn-sheet);
+}
+
+:root[data-theme='ronin'] .app-listbox__option.is-highlighted {
+  background: var(--rn-wash-2);
+  color: var(--rn-ink);
+}
+
+:root[data-theme='ronin'] .app-listbox__option[aria-selected='true']::after {
+  color: var(--rn-shu);
+}
+
+// ---------------------------------------------------------------- tabs: ink brush under the active tab
+:root[data-theme='ronin'] .app-tabs {
+  gap: 26px;
+  border-bottom-color: var(--rn-line);
+}
+
+:root[data-theme='ronin'] .app-tabs__tab {
+  position: relative;
+  border-bottom: 0;
+  color: var(--rn-ink-3);
+  font-weight: 500;
+
+  &[aria-selected='true'] {
+    color: var(--rn-ink);
+    font-weight: 600;
+  }
+
+  &[aria-selected='true']::after {
+    content: '';
+    position: absolute;
+    left: -2px;
+    right: -2px;
+    bottom: -2px;
+    height: 4px;
+    border-radius: 2px 6px 1px 4px;
+    background: var(--rn-ink);
+    transform: skewX(-12deg);
+  }
+
+  &:focus-visible {
+    /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    box-shadow: var(--rn-focus-ring);
+  }
+}
+
+// Segmented switches (budgets, horizon): an ink frame with the pressed item filled with ink.
+:root[data-theme='ronin'] .segmented {
+  border: 1.5px solid var(--rn-ink);
+  border-radius: 2px;
+  background: transparent;
+  padding: 0;
+  gap: 0;
+}
+
+:root[data-theme='ronin'] .segmented__item {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--rn-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+
+  & + .segmented__item {
+    border-left: 1px solid var(--rn-ink);
+  }
+
+  &[aria-pressed='true'] {
+    background: var(--rn-ink);
+    color: var(--rn-on-ink);
+    box-shadow: none;
+    font-weight: 600;
+  }
+}
+
+// ---------------------------------------------------------------- dialogs & drawers: paper sheets
+:root[data-theme='ronin'] .app-dialog {
+  border: 0;
+  border-top: 3px solid var(--rn-ink);
+  border-radius: 0;
+  background: var(--rn-sheet) var(--rn-paper-tex);
+  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .55);
+}
+
+:root[data-theme='ronin'] .app-dialog::backdrop {
+  background: rgba(28, 26, 23, .42);
+  backdrop-filter: grayscale(.6);
+}
+
+:root[data-theme='ronin'] .app-dialog__title {
+  padding-bottom: 10px;
+  font-family: var(--rn-font-display);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.1;
+  background: var(--rn-brush-underline) left bottom / 160px 8px no-repeat;
+}
+
+:root[data-theme='ronin'] .app-dialog--drawer {
+  border-top: 0;
+  border-left: 2px solid var(--rn-ink);
+  border-radius: 0;
+  box-shadow: -18px 0 40px -20px rgba(0, 0, 0, .6);
+}
+
+:root[data-theme='ronin'] .app-dialog__actions {
+  padding-top: 12px;
+  border-top: 1px solid var(--rn-line);
+}
+
+:root[data-theme='ronin'] .app-dialog__close:focus-visible {
+  /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: var(--rn-focus-ring);
+}
+
+@media (max-width: 767px) {
+  :root[data-theme='ronin'] .app-dialog--drawer {
+    border-left: 0;
+    border-top: 3px solid var(--rn-ink);
+  }
+}
+
+// ---------------------------------------------------------------- tables: ink-ruled ledgers
+:root[data-theme='ronin'] .app-table {
+  background: var(--rn-sheet);
+  border-radius: 0;
+
+  th {
+    color: var(--rn-ink-3);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+
+  thead th {
+    border-bottom: 1.5px solid var(--rn-ink);
+  }
+
+  td {
+    border-bottom-color: var(--rn-line);
+  }
+
+  tr.is-deleted td:not(.actions) {
+    text-decoration-color: var(--rn-shu);
+  }
+}
+
+:root[data-theme='ronin'] .table-scroll {
+  border-radius: 0;
+}
+
+// ---------------------------------------------------------------- states
+:root[data-theme='ronin'] .app-empty-state {
+  border: 1.5px dashed var(--rn-line-ui);
+  border-radius: 0;
+  background: transparent;
+}
+
+:root[data-theme='ronin'] .app-empty-state__title {
+  font-family: var(--rn-font-display);
+  font-size: 19px;
+  font-weight: 600;
+}
+
+:root[data-theme='ronin'] .app-empty-state:not(.app-empty-state--compact)::before {
+  // An empty ensō above the empty-state title.
+  content: '';
+  display: block;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 8px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M47 12C38 5 22 6 13 17 4 29 8 47 21 54s32 3 38-10c4-9 2-19-4-26' fill='none' stroke='%231c1a17' stroke-width='4.5' stroke-linecap='round' opacity='.85'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+:root[data-theme='ronin'] .app-error-state {
+  border: 0;
+  border-left: 3px solid var(--rn-shu);
+  border-radius: 0;
+  background: var(--rn-shu-soft);
+}
+
+:root[data-theme='ronin'] .app-error-state__message {
+  color: var(--rn-ink);
+}
+
+:root[data-theme='ronin'] .app-error-state__retry {
+  border: 1px solid var(--rn-ink);
+  border-radius: 2px;
+  background: var(--rn-ink);
+  color: var(--rn-on-ink);
+}
+
+:root[data-theme='ronin'] .app-skeleton {
+  border-radius: 6px 3px 5px 2px;
+  background: linear-gradient(90deg, var(--rn-wash-2), rgba(28, 26, 23, .04));
+}
+
+:root[data-theme='ronin'] .app-toast {
+  border: 0;
+  border-left: 3px solid var(--rn-ink);
+  border-radius: 0;
+  background: var(--rn-sheet);
+  color: var(--rn-ink);
+  box-shadow: var(--lw-popover-shadow);
+}
+
+:root[data-theme='ronin'] .app-toast--error {
+  border-left-color: var(--rn-shu);
+  background: var(--rn-shu-soft);
+}
+
+:root[data-theme='ronin'] .notice,
+:root[data-theme='ronin'] .stale {
+  border-radius: 0;
+}
+
+:root[data-theme='ronin'] .notice--warning {
+  border: 0;
+  border-left: 3px solid var(--rn-ochre);
+  background: var(--rn-ochre-soft);
+  color: var(--rn-ink);
+}
+
+:root[data-theme='ronin'] .notice--danger {
+  border: 0;
+  border-left: 3px solid var(--rn-shu);
+  background: var(--rn-shu-soft);
+  color: var(--rn-ink);
+}
+
+// ---------------------------------------------------------------- progress: an ink brush stroke
+:root[data-theme='ronin'] .progress-bar,
+:root[data-theme='ronin'] .progress {
+  height: 8px;
+  border-radius: 1px 4px 2px 3px;
+  background: var(--rn-wash-2);
+}
+
+:root[data-theme='ronin'] .progress-bar__fill,
+:root[data-theme='ronin'] .progress__fill {
+  border-radius: 2px 5px 3px 4px;
+  background: var(--rn-ink);
+}
+
+:root[data-theme='ronin'] .progress--over .progress__fill,
+:root[data-theme='ronin'] .is-over .progress-bar__fill {
+  background: var(--rn-shu);
+}
+
+// ---------------------------------------------------------------- links and money
+:root[data-theme='ronin'] .link,
+:root[data-theme='ronin'] .row-actions-list__link {
+  color: var(--rn-ink-2);
+}
+
+:root[data-theme='ronin'] a.link {
+  text-decoration: underline;
+  text-decoration-color: var(--rn-line-ui);
+  text-underline-offset: 3px;
+}
+
+:root[data-theme='ronin'] .amount--positive,
+:root[data-theme='ronin'] .amount-positive {
+  color: var(--rn-pine);
+}
+
+:root[data-theme='ronin'] .amount--negative,
+:root[data-theme='ronin'] .amount-negative {
+  color: var(--rn-shu);
+}
+
+// ---------------------------------------------------------------- focus: double ring (paper + shu)
+:root[data-theme='ronin'] :focus-visible {
+  outline-color: var(--rn-shu);
+}
+
+// ---------------------------------------------------------------- dashboard grid (ronin.md: 7/5 → 4/5/3)
+@media (min-width: 1100px) {
+  :root[data-theme='ronin'] .dash-grid {
+    gap: 20px;
+  }
+}
+
+// ---------------------------------------------------------------- motion: brush reveal only at `full`
+@keyframes rn-brush-in {
+  0% {
+    clip-path: inset(0 100% 0 0);
+    opacity: .2;
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+
+@keyframes rn-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rn-drawer {
+  from {
+    transform: translateX(40px);
+    clip-path: inset(0 0 0 100%);
+  }
+  to {
+    transform: none;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+:root[data-theme='ronin'][data-motion='full'] .app-dialog--drawer[open] {
+  animation: rn-drawer 400ms cubic-bezier(.2, .7, .2, 1) both;
+}
+
+:root[data-theme='ronin'][data-motion='full'] .rn-reveal {
+  animation: rn-brush-in 420ms cubic-bezier(.2, .7, .2, 1) both;
+}
+
+:root[data-theme='ronin'][data-motion='min'] .rn-reveal {
+  animation: rn-fade 180ms ease-out both;
+}
+
+// ---------------------------------------------------------------- shared Ronin pieces of the theme renderers
+// Renderers in themes/ronin/renderers use these global classes (one definition instead of a copy per component).
+:root[data-theme='ronin'] {
+  .rn-sheet {
+    position: relative;
+    min-width: 0;
+    padding: 16px 18px 18px;
+    border-top: 2px solid var(--rn-ink);
+    background: var(--rn-sheet);
+    box-shadow: 0 1px 0 var(--rn-line), 0 10px 24px -20px rgba(28, 26, 23, .45);
+  }
+
+  .rn-sheet--fill {
+    height: 100%;
+  }
+
+  .rn-sheet__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    margin-bottom: 12px;
+  }
+
+  .rn-sheet__title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0;
+    font: 600 13px/1.2 var(--lw-font);
+    letter-spacing: .12em;
+    text-transform: uppercase;
+
+    &::before {
+      content: '';
+      flex: none;
+      width: 8px;
+      height: 8px;
+      border-radius: 1px;
+      background: var(--rn-shu);
+      transform: rotate(45deg);
+    }
+  }
+
+  .rn-sheet__alias {
+    color: var(--rn-ink-3);
+    font: italic 400 14px/1 var(--rn-font-display);
+  }
+
+  .rn-sheet__link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    margin-left: auto;
+    color: var(--rn-ink-2);
+    font-size: 13px;
+    text-decoration: underline;
+    text-decoration-color: var(--rn-line-ui);
+    text-underline-offset: 3px;
+    white-space: nowrap;
+  }
+
+  .rn-eyebrow {
+    margin: 0;
+    color: var(--rn-ink-3);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+
+  .rn-muted {
+    color: var(--rn-ink-3);
+  }
+
+  .rn-small {
+    font-size: 12px;
+  }
+
+  .rn-amt {
+    font-weight: 600;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .rn-serif {
+    font-family: var(--rn-font-display);
+  }
+
+  .rn-pos {
+    color: var(--rn-pine);
+  }
+
+  .rn-neg {
+    color: var(--rn-shu);
+  }
+
+  /* User wallet colour: a swatch with a paper ring and an ink ring (visible on any colour), never text colour. */
+  .rn-sw {
+    display: inline-block;
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--rn-paper-2);
+    box-shadow: 0 0 0 1.5px var(--rn-sheet), 0 0 0 2.5px var(--rn-ink);
+    vertical-align: -1px;
+  }
+
+  .rn-key {
+    display: inline-block;
+    flex: none;
+    width: 14px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--rn-ink);
+  }
+
+  .rn-key--usu {
+    background: var(--rn-usu);
+  }
+
+  .rn-key--shu {
+    background: var(--rn-shu);
+  }
+
+  .rn-key--pine {
+    background: var(--rn-pine);
+  }
+
+  .rn-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin: 8px 0 0;
+    color: var(--rn-ink-2);
+    font-size: 12px;
+
+    > span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+  }
+
+  .rn-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid currentColor;
+    border-radius: 2px;
+    color: var(--rn-ink-2);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: .03em;
+    white-space: nowrap;
+  }
+
+  .rn-chip--shu {
+    background: var(--rn-shu-soft);
+    color: var(--rn-shu);
+  }
+
+  .rn-chip--pine {
+    background: var(--rn-pine-soft);
+    color: var(--rn-pine);
+  }
+
+  .rn-chip--ochre {
+    background: var(--rn-ochre-soft);
+    color: var(--rn-ochre);
+  }
+
+  .rn-chip--solid {
+    border-color: var(--rn-ink);
+    background: var(--rn-ink);
+    color: var(--rn-on-ink);
+  }
+
+  .rn-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0;
+    padding: 10px 12px;
+    border-left: 3px solid var(--rn-ochre);
+    background: var(--rn-ochre-soft);
+    color: var(--rn-ink);
+    font-size: 13px;
+
+    app-icon {
+      flex: none;
+      margin-top: 1px;
+      color: var(--rn-ochre);
+    }
+  }
+
+  .rn-notice--shu {
+    border-color: var(--rn-shu);
+    background: var(--rn-shu-soft);
+
+    app-icon {
+      color: var(--rn-shu);
+    }
+  }
+
+  .rn-notice--ink {
+    border-color: var(--rn-ink);
+    background: var(--rn-wash);
+
+    app-icon {
+      color: var(--rn-ink);
+    }
+  }
+
+  .rn-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--rn-ink);
+    border-radius: 2px;
+    background: var(--rn-sheet);
+    color: var(--rn-ink);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: var(--rn-paper-2);
+    }
+
+    &:focus-visible {
+      /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+      outline: 2px solid transparent;
+      outline-offset: 2px;
+      box-shadow: var(--rn-focus-ring);
+    }
+
+    &:disabled {
+      border-color: var(--rn-line-ui);
+      color: var(--lw-disabled-text);
+      cursor: not-allowed;
+    }
+  }
+
+  .rn-btn--ink {
+    background: var(--rn-ink);
+    color: var(--rn-on-ink);
+
+    &:hover:not(:disabled) {
+      background: #3a362f;
+    }
+  }
+
+  .rn-btn--ghost {
+    border-color: transparent;
+    background: transparent;
+    text-decoration: underline;
+    text-decoration-color: var(--rn-line-ui);
+    text-underline-offset: 3px;
+  }
+
+  .rn-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 2px;
+    background: transparent;
+    color: var(--rn-ink-2);
+    font: inherit;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--rn-wash);
+      color: var(--rn-ink);
+    }
+
+    &:focus-visible {
+      /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+      outline: 2px solid transparent;
+      outline-offset: 2px;
+      box-shadow: var(--rn-focus-ring);
+    }
+  }
+
+  .rn-stale {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    margin: 0 0 10px;
+    padding: 6px 10px;
+    border-left: 3px solid var(--rn-ochre);
+    background: var(--rn-ochre-soft);
+    font-size: 12.5px;
+  }
+
+  .rn-day-seal {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border: 1.5px solid var(--rn-ink);
+    border-radius: 3px;
+    line-height: 1;
+
+    b {
+      font: 600 17px/1 var(--rn-font-display);
+    }
+
+    small {
+      margin-top: 2px;
+      color: var(--rn-ink-3);
+      font-size: 9.5px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .rn-sheet {
+      padding: 13px 14px 14px;
+    }
+
+    .rn-btn {
+      min-height: 44px;
+    }
+
+    .rn-icon-btn {
+      width: 44px;
+      height: 44px;
+    }
+  }
+}
+
+// Data animation (only after a confirmed change; renderers set `.is-inking` / `.is-stamping`).
+@keyframes rn-ink-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes rn-ink-flash {
+  0% {
+    opacity: .45;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes rn-stamp {
+  0% {
+    transform: rotate(-8deg) scale(1.9);
+    opacity: 0;
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(-8deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes rn-row-ink {
+  from {
+    background-color: rgba(28, 26, 23, .14);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+:root[data-theme='ronin'][data-motion='full'] rn-brush-bar svg.is-inking .bar__fill {
+  animation: rn-ink-grow 420ms cubic-bezier(.3, .6, .2, 1) both;
+}
+
+:root[data-theme='ronin'][data-motion='min'] rn-brush-bar svg.is-inking .bar__fill {
+  animation: rn-ink-flash 400ms ease-out both;
+}
+
+:root[data-theme='ronin'][data-motion='full'] .rn-seal-slot.is-stamping {
+  animation: rn-stamp 420ms cubic-bezier(.3, 1.6, .5, 1) both;
+}
+
+:root[data-theme='ronin'][data-motion='full'] .is-inked,
+:root[data-theme='ronin'][data-motion='min'] .is-inked {
+  animation: rn-row-ink 420ms ease-out both;
+}
+
+// ---------------------------------------------------------------- screen blocks of default renderers and pages
+// (shared/styles/_v2-screen.scss, features/dashboard/_dashboard-block.scss): restyled, not replaced.
+:root[data-theme='ronin'] {
+  .screen-header__title,
+  .dashboard__title {
+    width: fit-content;
+    padding-bottom: 12px;
+    font-family: var(--rn-font-display);
+    font-size: var(--lw-type-page);
+    font-weight: 600;
+    line-height: 1.05;
+    background: var(--rn-brush-underline) left bottom / min(200px, 100%) 9px no-repeat;
+  }
+
+  .dashboard__header {
+    align-items: flex-end;
+    gap: 6px 24px;
+  }
+
+  .dashboard__date,
+  .dashboard__status {
+    padding-bottom: 12px;
+    color: var(--rn-ink-3);
+    font-size: 13px;
+  }
+
+  .status-dot {
+    background: var(--rn-pine);
+  }
+
+  .block__title,
+  .panel__title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-family: var(--lw-font);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+
+    &::before {
+      content: '';
+      flex: none;
+      width: 8px;
+      height: 8px;
+      border-radius: 1px;
+      background: var(--rn-shu);
+      transform: rotate(45deg);
+    }
+  }
+
+  .metric-label,
+  .metric__label {
+    color: var(--rn-ink-3);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+
+  .metric-value,
+  .metric__value {
+    font-family: var(--rn-font-display);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .metric__icon,
+  .row__icon {
+    border: 1.5px solid var(--rn-ink);
+    border-radius: 2px;
+    background: transparent;
+    color: var(--rn-ink);
+  }
+
+  .metrics {
+    gap: 0;
+    border-top: 1px solid var(--rn-line);
+    border-bottom: 1px solid var(--rn-line);
+  }
+
+  .metrics > .metric {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .metrics > .metric + .metric {
+    border-left: 1px solid var(--rn-line);
+  }
+
+  .panel {
+    border: 0;
+    border-top: 2px solid var(--rn-ink);
+    border-radius: 0;
+    background: var(--rn-sheet);
+    backdrop-filter: none;
+    box-shadow: var(--lw-shadow);
+  }
+
+  .notice {
+    border: 0;
+    border-left: 3px solid var(--rn-ink);
+    border-radius: 0;
+    background: var(--rn-wash);
+  }
+
+  .stale {
+    border-left: 3px solid var(--rn-ochre);
+    background: var(--rn-ochre-soft);
+    color: var(--rn-ink);
+  }
+
+  .text-link,
+  .link,
+  .history-link {
+    color: var(--rn-ink-2);
+    text-decoration: underline;
+    text-decoration-color: var(--rn-line-ui);
+    text-underline-offset: 3px;
+  }
+
+  .tone-negative {
+    color: var(--rn-shu);
+  }
+
+  .tone-positive {
+    color: var(--rn-pine);
+  }
+
+  .tone-warning {
+    color: var(--rn-ochre);
+  }
+
+  .meter {
+    height: 8px;
+    border-radius: 1px 4px 2px 3px;
+    background: var(--rn-wash-2);
+  }
+
+  .meter__fill {
+    border-radius: 2px 5px 3px 4px;
+    background: var(--rn-ink);
+  }
+
+  .meter--over .meter__fill {
+    background: var(--rn-shu);
+  }
+
+  .meter--done .meter__fill {
+    background: var(--rn-pine);
+  }
+
+  .segmented {
+    border: 1.5px solid var(--rn-ink);
+    border-radius: 2px;
+    background: transparent;
+    padding: 0;
+    gap: 0;
+  }
+
+  .segmented__item {
+    border-radius: 0;
+    color: var(--rn-ink);
+
+    & + .segmented__item {
+      border-left: 1px solid var(--rn-ink);
+    }
+
+    &[aria-pressed='true'] {
+      background: var(--rn-ink);
+      color: var(--rn-on-ink);
+      box-shadow: none;
+      font-weight: 600;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- «Обзор» composition (ronin.md: 7/5 → 4/5/3 → 6/3/3)
+@container dashboard (min-width: 1040px) {
+  :root[data-theme='ronin'] .dash-grid {
+    gap: 20px;
+    grid-template-areas:
+      'hero hero hero hero hero hero hero bud bud bud bud bud'
+      'wal wal wal wal chart chart chart chart chart pay pay pay'
+      'rec rec rec rec rec rec fund fund fund loans loans loans'
+      'rec rec rec rec rec rec fund fund fund min min min';
+    grid-template-rows: auto auto auto 1fr;
+  }
+
+  :root[data-theme='ronin'] .dash-grid--risks {
+    grid-template-areas:
+      'hero hero hero hero hero hero hero bud bud bud bud bud'
+      'risk risk risk risk risk risk risk risk risk risk risk risk'
+      'wal wal wal wal chart chart chart chart chart pay pay pay'
+      'rec rec rec rec rec rec fund fund fund loans loans loans'
+      'rec rec rec rec rec rec fund fund fund min min min';
+    grid-template-rows: auto auto auto auto 1fr;
+  }
+
+  :root[data-theme='ronin'] .dash-grid--no-primary {
+    grid-template-areas: none;
+    grid-template-rows: none;
+  }
+
+  :root[data-theme='ronin'] .dash-cell--loans,
+  :root[data-theme='ronin'] .dash-cell--minimum {
+    align-self: start;
+  }
+}
+
+// ---------------------------------------------------------------- «Предупреждения»: a fuda strip, not a pink frame
+:root[data-theme='ronin'] .alerts {
+  border: 0;
+  border-left: 3px solid var(--rn-ochre);
+  border-radius: 0;
+  background: var(--rn-sheet);
+  backdrop-filter: none;
+  box-shadow: 0 1px 0 var(--rn-line);
+}
+
+:root[data-theme='ronin'] .alerts--danger {
+  border-left-color: var(--rn-shu);
+}
+
+:root[data-theme='ronin'] .alerts__title {
+  color: var(--rn-ochre);
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+:root[data-theme='ronin'] .alerts--danger .alerts__title {
+  color: var(--rn-shu);
+}
+
+:root[data-theme='ronin'] .alerts__count {
+  border-radius: 1px;
+  background: var(--rn-shu);
+  color: var(--rn-on-ink);
+  letter-spacing: 0;
+}
+
+:root[data-theme='ronin'] .risk + .risk {
+  border-top: 1px dashed var(--rn-line);
+}
+
+// ---------------------------------------------------------------- page summaries («Кошельки»): ruled ledger tiles
+:root[data-theme='ronin'] .summary__tile {
+  border: 0;
+  border-top: 2px solid var(--rn-ink);
+  border-radius: 0;
+  background: var(--rn-sheet);
+  box-shadow: 0 1px 0 var(--rn-line);
+}
+
+:root[data-theme='ronin'] .summary__tile--accent {
+  border-top-color: var(--rn-shu);
+}
+
+:root[data-theme='ronin'] .summary__label {
+  color: var(--rn-ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+:root[data-theme='ronin'] .summary__value {
+  font-family: var(--rn-font-display);
+  font-size: clamp(19px, 5vw, 26px);
+  font-weight: 600;
+}
+
+:root[data-theme='ronin'] .summary__value.amount--negative {
+  color: var(--rn-shu);
+}
+
+// ---------------------------------------------------------------- list tabs («Активные / Архивные»): ink underline
+:root[data-theme='ronin'] .list-tabs {
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--rn-line);
+  border-radius: 0;
+  background: none;
+}
+
+:root[data-theme='ronin'] .list-tabs__tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--rn-ink-3);
+  font-size: 14px;
+}
+
+:root[data-theme='ronin'] .list-tabs__tab:hover {
+  color: var(--rn-ink);
+}
+
+:root[data-theme='ronin'] .list-tabs__tab.is-active {
+  border-bottom-color: var(--rn-ink);
+  background: none;
+  box-shadow: none;
+  color: var(--rn-ink);
+  font-weight: 600;
+}
+
+// ---------------------------------------------------------------- login: a single paper sheet with an ink top edge
+:root[data-theme='ronin'] .login-card {
+  border: 0;
+  border-top: 3px solid var(--rn-ink);
+  border-radius: 0;
+  background: var(--rn-sheet);
+  box-shadow: 0 1px 0 var(--rn-line), 0 18px 40px -24px rgb(28 26 23 / 35%);
+}
+
+:root[data-theme='ronin'] .login-brand__name {
+  font-family: var(--rn-font-display);
+  font-weight: 600;
+  color: var(--rn-ink);
+}
+
+:root[data-theme='ronin'] .login-brand__name span {
+  color: var(--rn-shu);
+}
+
+:root[data-theme='ronin'] .login-title {
+  width: fit-content;
+  padding-bottom: 10px;
+  font-family: var(--rn-font-display);
+  font-weight: 600;
+  background: var(--rn-brush-underline) left bottom / 100% 8px no-repeat;
+}
+
+// Touch targets ≥ 44×44 on touch screens and narrow viewports (issue #53 §5, review CRITICAL-4).
+// Desktop with a fine pointer keeps the compact sizes above.
+@media (pointer: coarse), (max-width: 767px) {
+  :root[data-theme='ronin'] {
+    :is(.segmented__item, .title-button, .rn-sheet__link) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    rn-shell-layout .brand {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    rn-ink-chart summary {
+      min-height: 44px;
+      line-height: 44px;
+    }
+  }
+}

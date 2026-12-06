@@ -1,0 +1,93 @@
+@use '../ui/table' as table;
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+@include table.journal;
+
+.trl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (min-width: 1200px) {
+  .trl.has-map {
+    grid-template-columns: minmax(380px, 520px) minmax(0, 1fr);
+  }
+}
+
+.flows {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 0 8px;
+}
+
+.col-h {
+  font: 500 10.5px var(--cs-num);
+  letter-spacing: .16em;
+  fill: var(--cs-amber-2);
+}
+
+.flow {
+  fill: none;
+  stroke: var(--cs-teal);
+  stroke-width: 1.7;
+  opacity: .85;
+  transition: stroke-width .3s, opacity .3s;
+}
+
+.flow.is-hot {
+  stroke-width: 3.2;
+  opacity: 1;
+}
+
+.node {
+  fill: #0b1a1f;
+  stroke: var(--cs-teal);
+  stroke-width: 1.4;
+}
+
+.node__l {
+  font: 600 12.5px var(--lw-font);
+  fill: var(--lw-text);
+}
+
+.map__note {
+  margin: 0;
+  padding: 8px 14px 12px;
+  font-size: 12px;
+  color: var(--lw-text-secondary);
+}
+
+.route {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-weight: 600;
+}
+
+.route__arrow {
+  color: var(--cs-teal);
+}
+
+.rate {
+  display: block;
+  font-size: 11.5px;
+  color: var(--lw-text-secondary);
+}
+
+:host-context([data-motion='off']) .flow {
+  transition: none;
+}
+
+@media (max-width: 767.98px) {
+  .map {
+    display: none;
+  }
+}

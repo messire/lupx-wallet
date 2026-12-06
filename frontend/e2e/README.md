@@ -47,8 +47,9 @@ of about a minute between them.
 - `exchange-rates.spec.ts` additionally checks that without a primary wallet "Обновить сейчас" still loads
   the list of available currencies.
 - `ui-v2-shell.spec.ts` — UI v2 shell (docs/design/v2/07, A01–A03): a form login opens the Dashboard, the root path
-  and a v0.4 audit link with query params redirect to the new paths (the «Аудит» tab is current), the Premium Fintech
-  theme chosen in the header menu sets `data-theme` on `<html>` and survives a reload and a logout. One form login of
+  and a v0.4 audit link with query params redirect to the new paths (the «Аудит» tab is current), a stored
+  `premium-fintech` migrates to `indigo-glass` (storage rewritten, `link#lw-theme-css` → `theme-indigo-glass.css`), the
+  header menu lists only the released themes of the registry, and the theme survives a reload and a logout. One form login of
   its own plus `login()`.
 - `funds.spec.ts` — stage 1 of the debt/fund merge (ADR-0010 В13–В16): creates a fund with a free-text creditor
   (EUR wallet, an expense operation type), reserves 200 of 500, records «Расход в счёт фонда» of 150 and checks that
@@ -64,6 +65,13 @@ of about a minute between them.
   (К10 «Б», М18); an account without operations is deleted (М16). The assertions do not depend on the rate value; the
   scenarios wait for the needed pair (`ensureRate`: a new account currency triggers a rates refresh — network required).
   One `login()`.
+- `themes.spec.ts` — UI v3 themes (ADR-0015): one test per theme of `src/app/themes/themes.json` (unreleased ones through
+  `lw.theme.preview = '1'`). Every main route (Обзор, Свободные средства, Кошельки, Операции, Переводы, Календарь и планы,
+  Бюджеты, Кредиты, Кредиторы, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,
+  the page `<h1>` (a theme renderer may add a suffix), no horizontal overflow; shell navigation (desktop links, the mobile
+  bottom bar and «Ещё»); a theme switch from the menu keeps the URL with its query; a theme switch with the «Новая
+  операция» form open keeps it modal with its draft and the query; no console errors. Read-only, one `login()` per worker;
+  about 10 s per theme.
 - `responsive-visual.spec.ts` — not a pass/fail suite; captures the Wallets
   screen at 360/768/1440px and at 200% zoom with a long Russian wallet name
   and a large amount, for manual visual review (screenshots saved under

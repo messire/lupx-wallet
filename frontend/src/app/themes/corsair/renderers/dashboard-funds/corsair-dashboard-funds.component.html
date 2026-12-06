@@ -1,0 +1,65 @@
+@let view = vm();
+<section class="cs-paper" aria-labelledby="dash-funds-title">
+  <header class="cs-head">
+    <div>
+      <p class="cs-eyebrow">Карта кладов</p>
+      <h2 id="dash-funds-title">Фонды</h2>
+    </div>
+    <a class="cs-link" [routerLink]="view.links.funds">Все фонды<crs-icon name="chevron" [size]="16" /></a>
+  </header>
+
+  @if (view.stale) {
+    <p class="stale" role="status">
+      @if (view.status === 'error') {
+        Данные устарели: обновить не удалось.
+        <button type="button" (click)="retry()">Повторить</button>
+      } @else {
+        Обновляется…
+      }
+    </p>
+  }
+
+  @switch (view.status) {
+    @case ('loading') {
+      <app-loading-state label="Загрузка фондов…">
+        <app-skeleton height="48px" />
+        <app-skeleton height="48px" />
+      </app-loading-state>
+    }
+    @case ('empty') {
+      <app-empty-state [compact]="true" title="Активных фондов нет">
+        <a class="cs-link" [routerLink]="view.links.funds">Создать фонд</a>
+      </app-empty-state>
+    }
+    @case ('error') {
+      @if (!view.hasData) {
+        <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+      }
+    }
+  }
+
+  @if (view.rows.length > 0) {
+    <ul class="funds">
+      @for (fund of view.rows; track fund.id) {
+        <li class="fund">
+          <div class="fund__head">
+            <crs-icon name="xmap" [size]="20" />
+            <span class="fund__name">{{ fund.name }}</span>
+            @if (fund.isReached) {
+              <span class="cs-badge cs-badge--ok">Цель достигнута</span>
+            }
+            <span class="fund__pct num">покрыто {{ fund.percent }}%</span>
+          </div>
+          <crs-voyage [progress]="fund.width" [reached]="fund.isReached" [milestone]="milestones().has(fund.id)" />
+          <p class="fund__text cs-small cs-muted">{{ fund.text }}</p>
+          @if (fund.deficitText) {
+            <p class="fund__text cs-small neg">Дефицит обеспечения: {{ fund.deficitText }}</p>
+          }
+        </li>
+      }
+    </ul>
+    @if (view.hasMore) {
+      <a class="cs-link" [routerLink]="view.links.funds">Все фонды<crs-icon name="chevron" [size]="16" /></a>
+    }
+  }
+</section>

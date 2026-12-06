@@ -36,7 +36,7 @@ jobs:
       - run: npm ci
       - name: Feature-boundary architecture check
         run: npm run check:boundaries
-      - name: Architecture check's own unit tests
+      - name: Architecture check and theme boot sync tests (scripts/lib/*.test.mjs)
         run: npm run check:boundaries:test
       - name: Production build
         run: npm run build
@@ -59,7 +59,7 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - name: Module-boundary architecture check
         run: node scripts/check-architecture.mjs
-      - name: Architecture check's own unit tests
+      - name: Architecture check and theme boot sync tests (scripts/lib/*.test.mjs)
         run: node --test scripts/lib/module-rules.test.mjs
       - name: Restore
         run: dotnet restore LupexWallet.sln

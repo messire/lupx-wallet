@@ -1,0 +1,75 @@
+:host {
+  display: block;
+}
+
+.voyage {
+  position: relative;
+  height: var(--voyage-height, 64px);
+  overflow: hidden;
+  border: 1px solid var(--cs-rule);
+  border-radius: 3px;
+  background: var(--cs-sea-chart);
+}
+
+svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.v-sea { fill: none; stroke: #2f6f74; stroke-opacity: .28; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.v-route { fill: none; stroke: #5a4329; stroke-width: 1.6; stroke-dasharray: 2 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.v-done { fill: none; stroke: #2b1d10; stroke-width: 3; stroke-linecap: round; }
+.v-res { fill: none; stroke: #b8862e; stroke-width: 7; stroke-opacity: .75; stroke-linecap: round; }
+.port circle { fill: #f3e6c8; stroke: #2b1d10; stroke-width: 1.6; }
+.xmark path { stroke: #9a2a1c; stroke-width: 3; stroke-linecap: round; }
+.xmark .ring { fill: none; stroke: #9a2a1c; stroke-width: 2.2; stroke-dasharray: 100; stroke-dashoffset: 0; }
+.vship path { fill: #2b1d10; stroke: #2b1d10; stroke-width: 1.2; stroke-linejoin: round; }
+.vship path + path { fill: #f3e6c8; }
+
+.is-closed {
+  .v-done,
+  .v-res { stroke: #6e5a3e; }
+  .xmark path { stroke: #6e5a3e; }
+}
+
+.stamp {
+  position: absolute;
+  right: 22%;
+  top: 10px;
+  padding: 2px 8px;
+  border: 2.5px double #9a2a1c;
+  border-radius: 4px;
+  background: rgba(243, 230, 200, .8);
+  color: #9a2a1c;
+  font: 800 14px var(--cs-display);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  transform: rotate(-8deg);
+}
+
+/* Motion level full: the ship bobs a few times (not a loop — RECOMMENDED-9); a confirmed «цель достигнута» draws the ring, then stamps the seal (once). */
+:host-context([data-motion='full']) {
+  .bob { animation: cs-bob 3s ease-in-out 3; }
+
+  .has-milestone .ring { animation: cs-ring 900ms ease-out both; }
+  .has-milestone .stamp { animation: cs-stamp 420ms ease-out 900ms both; }
+}
+
+/* Motion level min: the milestone is a static mark — no celebration. */
+
+@keyframes cs-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+@keyframes cs-ring {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes cs-stamp {
+  0% { opacity: 0; transform: rotate(-8deg) scale(1.6); }
+  60% { opacity: 1; transform: rotate(-8deg) scale(.95); }
+  100% { opacity: 1; transform: rotate(-8deg) scale(1); }
+}

@@ -1,14 +1,16 @@
 {
   "name": "lupex-wallet-web",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
+    "prebuild": "node scripts/generate-theme-boot.mjs",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "check:boundaries": "node scripts/check-feature-boundaries.mjs",
     "check:boundaries:test": "node --test scripts/lib/*.test.mjs",
+    "theme:boot": "node scripts/generate-theme-boot.mjs",
     "build:deploy": "node scripts/write-env.mjs && ng build",
     "e2e": "playwright test"
   },

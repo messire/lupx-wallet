@@ -1,4 +1,4 @@
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { EMPTY, Observable, Subject, catchError, map, of, switchMap } from 'rxjs';
@@ -16,7 +16,9 @@ import { ReportingApiService } from '../../../../data-access/reporting/reporting
 import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { addDays, formatDateText, todayIsoDate } from '@shared/ui/date-input/calendar-date';
-import { BalanceChartComponent } from '../../components/balance-chart/balance-chart.component';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { BalanceHistoryPanelComponent } from '../../components/balance-history-panel/balance-history-panel.component';
+import { AnalyticsBalanceHistoryIntent, AnalyticsBalanceHistoryViewModel } from '../../view-models/analytics-balance-history.view-model';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
@@ -81,7 +83,7 @@ const WHOLE_WALLET = '';
   standalone: true,
   imports: [
     RouterLink,
-    BalanceChartComponent,
+    ThemeSlotComponent,
     SelectComponent,
     SelectOptionDirective,
     DateInputComponent,
@@ -216,6 +218,52 @@ export class BalanceHistoryComponent implements OnInit {
       return '—';
     }
     return `Показано: ${this.history().length}`;
+  });
+
+  /** Slot `analytics.balance-history`: default renderer and its view model (null without a selected wallet). */
+  readonly historyRenderer = BalanceHistoryPanelComponent;
+  private readonly rangeValue = toSignal(this.rangeForm.valueChanges.pipe(map(() => this.rangeForm.getRawValue())), {
+    initialValue: this.rangeForm.getRawValue(),
+  });
+  readonly historyVm = computed<AnalyticsBalanceHistoryViewModel | null>(() => {
+    const wallet = this.selectedWallet();
+    if (!wallet) {
+      return null;
+    }
+    const account = this.selectedAccount();
+    const from = this.appliedRangeFrom();
+    const to = this.appliedRangeTo();
+    const activePreset = this.activePreset();
+    const history = this.history();
+    return {
+      countLabel: this.historyCountLabel(),
+      presets: this.presets.map((days) => ({ days, label: `${days} дней`, active: activePreset === days })),
+      range: this.rangeValue(),
+      loading: this.historyLoading(),
+      validationError: this.rangeValidationError(),
+      period: from && to ? { fromText: this.formatDate(from), toText: this.formatDate(to), presetDays: activePreset } : null,
+      loadError: this.historyLoadError(),
+      chart:
+        from && to
+          ? {
+              snapshots: history,
+              from,
+              to,
+              currencyCode: this.currencyCode(this.viewCurrencyId()),
+              accountingStartDate: this.accountingStartDate() ?? wallet.accountingStartDate,
+            }
+          : null,
+      rows: history.map((snapshot) => ({
+        date: snapshot.date,
+        dateText: this.formatDate(snapshot.date),
+        balanceText: this.formatMoney(snapshot.balance, this.currencyCode(snapshot.balance.currencyId)),
+        negative: this.isNegative(snapshot.balance.amount),
+        beforeStart: this.isBeforeAccountingStart(snapshot.date),
+        noRateText: snapshot.excludedAccountIds?.length ? this.accountCodes(snapshot.excludedAccountIds).join(', ') : null,
+      })),
+      hasMore: this.hasMore(),
+      tableLabel: 'История баланса кошелька «' + wallet.name + '»' + (account ? ', счёт ' + this.currencyCode(account.currencyId) : ''),
+    };
   });
 
   ngOnInit(): void {
@@ -400,6 +448,26 @@ export class BalanceHistoryComponent implements OnInit {
     this.historyLoadError.set(null);
     this.historyLoading.set(true);
     this.historyTrigger$.next(request);
+  }
+
+  onHistoryAction(intent: AnalyticsBalanceHistoryIntent): void {
+    switch (intent.type) {
+      case 'preset':
+        this.applyPreset(intent.days);
+        break;
+      case 'range':
+        this.rangeForm.setValue({ from: intent.from, to: intent.to });
+        break;
+      case 'show':
+        this.showHistory();
+        break;
+      case 'retry':
+        this.retryHistory();
+        break;
+      case 'load-more':
+        this.loadMoreHistory();
+        break;
+    }
   }
 
   private runBalanceDateRequest(request: { walletId: string; accountId: string | null; date?: string }) {

@@ -1,0 +1,92 @@
+@use '../../ui/corsair';
+
+:host {
+  display: grid;
+  min-width: 0;
+}
+
+@include corsair.sheet;
+
+/* A logbook sheet: the red margin rule left of the entries. */
+.logbook {
+  background:
+    linear-gradient(90deg, transparent 52px, rgba(154, 42, 28, .45) 52px, rgba(154, 42, 28, .45) 53.5px, transparent 53.5px),
+    radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(150, 100, 40, .2) 100%),
+    var(--cs-grain),
+    var(--cs-paper);
+}
+
+.log-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ll {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 46px;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(169, 132, 76, .45);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.ll-kind {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 10px;
+  color: var(--cs-brass-ink);
+  background: var(--cs-warn-bg);
+}
+
+.k-positive .ll-kind { color: var(--cs-pos); background: var(--cs-ok-bg); }
+.k-negative .ll-kind { color: var(--cs-neg); background: var(--cs-danger-bg); }
+
+.ll-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  b {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+
+  small {
+    color: var(--cs-ink-2);
+    font-size: 13px;
+  }
+}
+
+.ll-amount {
+  font-weight: 700;
+  font-size: 15.5px;
+  text-align: right;
+}
+
+.foot {
+  margin: 10px 0 0;
+  padding-left: 62px;
+}
+
+@media (max-width: 767px) {
+  .foot {
+    padding-left: 44px;
+  }
+
+  .logbook {
+    background:
+      linear-gradient(90deg, transparent 46px, rgba(154, 42, 28, .45) 46px, rgba(154, 42, 28, .45) 47.5px, transparent 47.5px),
+      var(--cs-grain),
+      var(--cs-paper);
+  }
+}

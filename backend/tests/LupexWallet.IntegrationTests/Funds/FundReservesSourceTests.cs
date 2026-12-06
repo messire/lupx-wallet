@@ -1,0 +1,61 @@
+using FluentAssertions;
+using LupexWallet.Funds.Application;
+using LupexWallet.IntegrationTests.Debts;
+using LupexWallet.IntegrationTests.Infrastructure;
+using LupexWallet.SharedKernel;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace LupexWallet.IntegrationTests.Funds;
+
+/// <summary>
+/// Порт IFundReservesSource на реальной БД (ADR-0017 §7, §8): только активные фонды, oldest-first; цель, остаток до цели
+/// (= <c>remaining</c> GET /funds/{id}), связь с кредитом и текущие ненулевые аллокации по счетам — те же, что в фонде.
+/// </summary>
+public sealed class FundReservesSourceTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
+{
+    [Fact]
+    public async Task ListsActiveFundsOldestFirst_WithRemainingAndAllocationsAsTheFundShowsThem_ClosedFundIsAbsent()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 1000m);
+        var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Погашение");
+        var creditor = await Client.CreateCreditorAsync();
+        var loanId = (await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m)).Id;
+
+        var first = await Client.CreateFundAsync(wallet.CurrencyId, 500m, name: "Первый", linkedLoanId: null);
+        await Client.ReserveFundAsync(first.Id, wallet.Id, 300m);
+        (await Client.SpendAsync(first.Id, wallet.Id, expenseTypeId, 200m)).EnsureSuccessStatusCode();
+
+        var closed = await Client.CreateFundAsync(wallet.CurrencyId, 100m, name: "Закрытый");
+        await Client.ReserveFundAsync(closed.Id, wallet.Id, 50m);
+        (await Client.PostAsync($"/api/v1/funds/{closed.Id}/close", null)).EnsureSuccessStatusCode();
+
+        var second = await Client.CreateFundAsync(wallet.CurrencyId, 400m, name: "Второй", linkedLoanId: loanId);
+        await Client.ReserveFundAsync(second.Id, wallet.Id, 150m);
+
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var views = await scope.ServiceProvider.GetRequiredService<IFundReservesSource>()
+            .ListActiveFundReservesAsync(CancellationToken.None);
+
+        views.Select(v => v.Name).Should().Equal("Первый", "Второй");
+        var accountId = new AccountId(await Client.SingleAccountIdAsync(wallet.Id));
+
+        var firstFund = await Client.GetFundAsync(first.Id);
+        var firstView = views[0];
+        firstView.FundId.Should().Be(new FundId(first.Id));
+        firstView.TargetAmount.Should().Be(500m);
+        firstView.RemainingToTarget.Should().Be(300m).And.Be(firstFund.Remaining.Value());
+        firstView.LinkedLoanId.Should().BeNull();
+        firstView.Allocations.Should().Equal(
+            new FundReserveAllocation(new WalletId(wallet.Id), accountId, new CurrencyId(wallet.CurrencyId), 100m));
+        firstFund.Allocations.Single().Amount.Value().Should().Be(100m, "трата 200 высвободила резерв на счёте (B9)");
+
+        var secondView = views[1];
+        secondView.LinkedLoanId.Should().Be(loanId);
+        secondView.RemainingToTarget.Should().Be(400m);
+        secondView.CurrencyId.Should().Be(new CurrencyId(wallet.CurrencyId));
+        secondView.Allocations.Should().ContainSingle().Which.Amount.Should().Be(150m);
+        secondView.CreatedAt.Should().BeAfter(firstView.CreatedAt);
+    }
+}

@@ -40,6 +40,13 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
             .OrderBy(f => f.CreatedAt)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Fund>> ListActiveAsync(CancellationToken cancellationToken) =>
+        await WithChildren()
+            .AsNoTracking()
+            .Where(f => f.Status == FundStatus.Active)
+            .OrderBy(f => f.CreatedAt)
+            .ToListAsync(cancellationToken);
+
     public async Task<FundPageResult> ListAsync(
         bool includeClosed, FundCursor? afterCursor, int limit, CancellationToken cancellationToken)
     {

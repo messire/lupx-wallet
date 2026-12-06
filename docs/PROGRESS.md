@@ -3362,3 +3362,13 @@ Railway fork `i46-rehearsal` окружения staging (copy-on-write копи�
 - Созданный тип сразу выбран в форме и добавляется в список типов страницы «Планирование» (`typeCreated`).
 - Тесты: `plan-form.component.spec.ts` — «+ добавить новый» создаёт тип, диалог предлагает только «Доход»/«Расход», тип выбран и передан странице. Весь фронтенд: 1041 тест, `ng build` — зелёные.
 
+
+## Issue #53: UI/UX v3 — восемь визуальных сред, этап A (2026-12-06)
+
+Этап A issue #53: материалы на визуальное ревью владельца до любых изменений кода приложения (issue, п. 4.A: «не считать успешный CI доказательством визуального качества»).
+- **Инвентаризация** — [design/v3/01-inventory.md](design/v3/01-inventory.md): маршруты, 12 legacy redirects, deep links (`?create=`, `?wallet=`, `?fundId=`, `?planId=`, `?loanId[&action=pay]`, `?creditorId`, `?months`, `?entityType&entityId` и др.), 17 страниц с блоками, действиями, диалогами и состояниями, итоговая таблица «маршрут × действия × состояния».
+- **Текущее устройство тем** — [design/v3/02-current-theming.md](design/v3/02-current-theming.md). Неочевидное: на `/login` тема берётся только из pre-paint скрипта; миграции сохранённой темы нет; allowlist продублирован в `index.html` без проверки; `color-scheme` только `dark`; manifest жёстко `#1c2147`. 14 файлов кода/тестов/скриптов с `premium-fintech` для этапа B.
+- **Решение** — [ADR-0015](architecture/adr/0015-ui-v3-theme-system.md), статус «Предложено»: реестр тем, pre-paint из реестра с тестом синхронности, миграция `premium-fintech` → `indigo-glass`, слоты с presentation-only renderers, `MotionService` (off/min/full, по умолчанию min, reduced-motion приоритетнее), события анимаций только после подтверждённого write, milestone только по переходу `Fund.isReached` false → true. Детали и план B–D — [design/v3/03-theme-system.md](design/v3/03-theme-system.md).
+- **Арт-дирекции 8 тем** — [design/v3/themes/](design/v3/themes/) и **HTML-макеты** — [design/v3/mockups/](design/v3/mockups/) (11 экранов × desktop 1440 / mobile 390, общие данные `shared/data.js`, шрифты OFL локально, без внешних запросов; `shared/capture.mjs` проверяет ошибки JS, внешние запросы и горизонтальный overflow — для всех тем чисто).
+- **Исправлено при сборке макетов.** Первая версия данных показывала «цель достигнута» для фонда, у которого резерв равен цели, а прогресс считался как резерв/цель. Это расходилось с API (`isReached` = `remaining = 0`, т. е. потрачено ≥ цели; `progress` = (spent + reserved) / target). Данные и все 8 макетов приведены к серверной семантике: «Долг Анне» — покрыт резервом на 100 %, но не достигнут, без отметки.
+- **Дальше.** Ждём визуального решения владельца по макетам. Код (этап B) — после утверждения.

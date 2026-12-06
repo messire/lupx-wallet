@@ -527,34 +527,34 @@ public sealed class FinancialPlanCalculatorTests
         result.Totals.Balances.CashEnd.Should().Be(4185m);
     }
 
-    // ---- Oracle 19: old overdue ----
+    // ---- Oracle 19: old overdue (no overdue window, decision of 2026-12-06) ----
 
     [Fact]
-    public void Oracle19_planned_overdue_beyond_window_is_separate_while_old_loan_item_is_carried()
+    public void Oracle19_old_planned_overdue_and_old_loan_item_are_both_carried_to_asOf_once()
     {
         var result = Calculate(Input(
             occurrences: [Occ(AsOf.AddDays(-400), 50m)],
             loans: [Loan([LoanItem(1, AsOf.AddDays(-500), 70m, 70m, 0m, 70m)])],
             accounts: [Account(1000m)]));
 
-        result.Forecast.OverdueBeyondWindow.Amount.Should().Be(50m);
-        result.Forecast.OverdueBeyondWindow.ItemCount.Should().Be(1);
-        result.Forecast.OverdueBeyondWindow.Items.Single().IsBeyondOverdueWindow.Should().BeTrue();
-        result.Totals.Forecast.Expense.Should().Be(70m);
-        result.Totals.Forecast.ExpectedExpense.Should().Be(70m);
-        result.Totals.Forecast.CarriedOverdueExpense.Should().Be(70m);
-        result.Totals.Balances.CashEnd.Should().Be(930m);
-        result.Forecast.Movements.Should().ContainSingle().Which.ProjectionDate.Should().Be(AsOf);
-        result.Totals.StatusOf(PlanMetric.Forecast).Should().Be(PlanCoverageStatus.Partial);
-        result.Totals.StatusOf(PlanMetric.CashBalance).Should().Be(PlanCoverageStatus.Partial);
+        result.Totals.Forecast.Expense.Should().Be(120m);
+        result.Totals.Forecast.ExpectedExpense.Should().Be(120m);
+        result.Totals.Forecast.CarriedOverdueExpense.Should().Be(120m);
+        result.Totals.Balances.CashEnd.Should().Be(880m);
+        result.Forecast.Movements.Should().HaveCount(2).And.OnlyContain(m => m.ProjectionDate == AsOf && m.IsOverdue);
+        result.Forecast.Days.Should().ContainSingle().Which.Outflow.Should().Be(120m, "carried exactly once, on asOf");
+        result.Totals.StatusOf(PlanMetric.Forecast).Should().Be(PlanCoverageStatus.Complete);
+        // The old occurrence is not in the schedule of December (its month is not in the period).
+        result.Totals.Schedule.AssignedExpense.Should().Be(0m);
     }
 
     [Fact]
-    public void Old_overdue_outside_the_scope_is_not_in_overdue_beyond_window()
+    public void Old_overdue_outside_the_scope_is_not_in_the_forecast()
     {
         var result = Calculate(Input(occurrences: [Occ(AsOf.AddDays(-400), 50m, wallet: Other)], accounts: [Account(1000m)]));
 
-        result.Forecast.OverdueBeyondWindow.ItemCount.Should().Be(0);
+        result.Forecast.Movements.Should().BeEmpty();
+        result.Totals.Forecast.Expense.Should().Be(0m);
         result.Totals.StatusOf(PlanMetric.Forecast).Should().Be(PlanCoverageStatus.Complete);
     }
 

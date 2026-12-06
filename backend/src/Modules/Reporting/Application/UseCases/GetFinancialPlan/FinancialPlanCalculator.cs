@@ -11,14 +11,12 @@ namespace LupexWallet.Reporting.Application;
 /// Schedule, loan and execution rules are the owners' (Planning, Debts): the calculator takes assigned /
 /// executed / remaining / cancelled / overpaid / overLimit as given, checks their identities, values them and
 /// adds them up. The cash trajectory reuses the rules of <see cref="CashFlowForecastCalculator"/>: asOf is
-/// always a point, minimum over day-end balances, an overdue item is moved to asOf exactly once.
+/// always a point, minimum over day-end balances, an overdue item is moved to asOf exactly once — overdue of any age,
+/// without an overdue window (decision of 2026-12-06: the whole unexecuted overdue is carried to asOf once).
 /// </para>
 /// </summary>
 public static class FinancialPlanCalculator
 {
-    /// <summary>Overdue window of planned occurrences in the trajectory (compatible policy, ADR-0017 §2; B4b pending).</summary>
-    public const int DefaultOverdueWindowDays = 366;
-
     /// <summary>
     /// Days whose account closings the calculator reads (besides asOf): the day before every month start not
     /// after asOf, and the last day of every month part not after asOf.
@@ -69,6 +67,10 @@ public static class FinancialPlanCalculator
         }
     }
 
+    /// <summary>The scope of past dates is built from the current "included in total" flags (FinancialPlanScope.usesCurrentInclusionFlags).</summary>
+    public static bool UsesCurrentInclusionFlags(FinancialPlanInput input) =>
+        input.Scope.Kind == PlanScopeKind.IncludedInTotal && input.From < input.AsOf;
+
     private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
 
     private static DateOnly Min(DateOnly a, DateOnly b) => a < b ? a : b;
@@ -88,7 +90,7 @@ public static class FinancialPlanCalculator
         private readonly List<PlanScheduleItemResult> _items = [];
         private readonly List<PlanUndatedLoanObligation> _undated = [];
         private readonly List<PlanForecastMovement> _movements = [];
-        private readonly List<PlanScheduleItemResult> _beyondWindow = [];
+        private readonly List<PlanForecastMovement> _unassignedMovements = [];
         private readonly List<PlanActualItem> _actual = [];
         private readonly List<string> _globalForecastReasons = [];
         private decimal _cashNow;
@@ -108,12 +110,17 @@ public static class FinancialPlanCalculator
             var timeframe = TimeframeOf(input.From, input.To, _asOf);
             var totals = Totals(input.From, input.To);
             var months = Segments(input.From, input.To)
-                .Select(s => new PlanMonth($"{s.From:yyyy-MM}", s.From, s.To, TimeframeOf(s.From, s.To, _asOf), Totals(s.From, s.To)))
+                .Select(s => new PlanMonth(
+                    $"{s.From:yyyy-MM}", s.From, s.To, TimeframeOf(s.From, s.To, _asOf), Totals(s.From, s.To),
+                    FinancialPlanBreakdown.MonthRows(_items, _actual, _movements, s.From, s.To, _asOf)))
                 .ToList();
             var reconciliation = timeframe == PlanTimeframe.Future ? null : Reconcile(input.From, Min(input.To, _asOf)).Result;
 
+            var scheduledItems = _items.Where(i => InPeriod(i.EffectiveDate) || i.SourceType == PlanScheduleSourceType.LoanUnscheduled).ToList();
             var scheduled = new PlanScheduled(
-                _items.Where(i => InPeriod(i.EffectiveDate) || i.SourceType == PlanScheduleSourceType.LoanUnscheduled).ToList(),
+                scheduledItems,
+                FinancialPlanBreakdown.Days(scheduledItems),
+                FinancialPlanBreakdown.ByPlan(scheduledItems),
                 ScheduleTotals(input.From, input.To, PlanScopeMembership.OutsideScope).Totals,
                 ScheduleTotals(input.From, input.To, PlanScopeMembership.Unassigned).Totals,
                 _undated);
@@ -189,14 +196,12 @@ public static class FinancialPlanCalculator
 
                 var membership = MembershipOf(o.WalletId);
                 var isOverdue = o.Remaining > 0m && o.EffectiveDate < _asOf;
-                // Old overdue of the scope only: plans outside the scope are not part of the forecast at all.
-                var beyond = isOverdue && membership == PlanScopeMembership.InScope
-                             && o.EffectiveDate < _asOf.AddDays(-input.OverdueWindowDays);
-                DateOnly? projection = o.Remaining > 0m && membership == PlanScopeMembership.InScope && !beyond
+                // Overdue of any age is carried to asOf once (no overdue window, decision of 2026-12-06).
+                DateOnly? projection = o.Remaining > 0m && membership == PlanScopeMembership.InScope
                     ? Max(o.EffectiveDate, _asOf)
                     : null;
                 var item = PlanItemRef.Occurrence(o.PlannedTransactionId, o.OccurrenceDate, o.WalletId);
-                ExcludeIfNoRate(item, o.PlannedAmount, o.CurrencyId, o.EffectiveDate, projection, beyond);
+                ExcludeIfNoRate(item, o.PlannedAmount, o.CurrencyId, o.EffectiveDate, projection);
 
                 var result = new PlanScheduleItemResult(
                     PlanScheduleSourceType.PlannedOccurrence,
@@ -216,7 +221,6 @@ public static class FinancialPlanCalculator
                     o.Status,
                     null,
                     isOverdue,
-                    beyond,
                     o.PlanFinished,
                     o.IsMoved,
                     o.IsAmountChanged,
@@ -229,10 +233,6 @@ public static class FinancialPlanCalculator
                     Latest(0m, o.CurrencyId),
                     o.Executions.Select(e => new PlanExecutionResult(e.OperationId, e.OperationDate, Latest(e.Amount, o.CurrencyId), e.IsCounted)).ToList());
                 _items.Add(result);
-                if (beyond)
-                {
-                    _beyondWindow.Add(result);
-                }
             }
         }
 
@@ -252,9 +252,8 @@ public static class FinancialPlanCalculator
                     }
 
                     var isOverdue = i.Remaining > 0m && i.DueDate < _asOf;
-                    // Loan items have no overdue window (as in cash-flow-forecast, ADR-0017 §2).
                     DateOnly? projection = i.Remaining > 0m && membership == PlanScopeMembership.InScope ? Max(i.DueDate, _asOf) : null;
-                    ExcludeIfNoRate(PlanItemRef.LoanItem(loan.LoanId, i.Position), i.OriginalAmount, loan.CurrencyId, i.DueDate, projection, false);
+                    ExcludeIfNoRate(PlanItemRef.LoanItem(loan.LoanId, i.Position), i.OriginalAmount, loan.CurrencyId, i.DueDate, projection);
 
                     _items.Add(new PlanScheduleItemResult(
                         PlanScheduleSourceType.LoanScheduleItem,
@@ -274,7 +273,6 @@ public static class FinancialPlanCalculator
                         i.Status,
                         i.OriginalStatus,
                         isOverdue,
-                        false,
                         false,
                         false,
                         false,
@@ -325,7 +323,6 @@ public static class FinancialPlanCalculator
                     false,
                     false,
                     false,
-                    false,
                     Latest(loan.Unscheduled, loan.CurrencyId),
                     Latest(loan.Unscheduled, loan.CurrencyId),
                     Latest(loan.UnscheduledPaid, loan.CurrencyId),
@@ -337,6 +334,7 @@ public static class FinancialPlanCalculator
                 _undated.Add(new PlanUndatedLoanObligation(
                     loan.LoanId,
                     loan.Name,
+                    loan.CurrencyId,
                     Latest(loan.Unscheduled, loan.CurrencyId),
                     Latest(loan.UnscheduledPaid, loan.CurrencyId),
                     Latest(loan.UnscheduledRemaining, loan.CurrencyId),
@@ -346,7 +344,7 @@ public static class FinancialPlanCalculator
 
         private PlanAmount Latest(decimal amount, CurrencyId currencyId) => valuation.Value(amount, currencyId, PlanRateBasis.Latest, null);
 
-        private void ExcludeIfNoRate(PlanItemRef item, decimal amount, CurrencyId currencyId, DateOnly date, DateOnly? projection, bool beyond)
+        private void ExcludeIfNoRate(PlanItemRef item, decimal amount, CurrencyId currencyId, DateOnly date, DateOnly? projection)
         {
             if (valuation.HasRate(currencyId, PlanRateBasis.Latest, null))
             {
@@ -359,7 +357,7 @@ public static class FinancialPlanCalculator
                 metrics.Add(PlanMetric.Schedule);
             }
 
-            if (beyond || (projection is { } p && p <= input.To))
+            if (projection is { } p && p <= input.To)
             {
                 metrics.Add(PlanMetric.Forecast);
             }
@@ -405,6 +403,7 @@ public static class FinancialPlanCalculator
                     op.OperationTypeId,
                     op.OperationDate,
                     walletId,
+                    op.CurrencyId,
                     latest,
                     historical,
                     op.PlannedTransactionId,
@@ -432,33 +431,48 @@ public static class FinancialPlanCalculator
                     _reserveNotReleased = true;
                 }
 
-                _movements.Add(new PlanForecastMovement(
-                    item.SourceType,
-                    item.Direction,
-                    item.PlannedTransactionId,
-                    item.OccurrenceDate,
-                    item.LoanId,
-                    item.Position,
-                    item.WalletId,
-                    item.OriginalDate!.Value,
-                    item.EffectiveDate!.Value,
-                    item.ProjectionDate!.Value,
-                    item.IsOverdue,
-                    item.Remaining,
-                    release));
+                _movements.Add(Movement(item, item.ProjectionDate!.Value, PlanScopeMembership.InScope, release));
+            }
+
+            // scope=Wallets: walletless plans and loan payments are still expected, but they are not attributed to the
+            // chosen wallets (ADR-0017 §3) — listed as Unassigned movements, outside the trajectory and forecast totals.
+            foreach (var item in _items.Where(i => i.ScopeMembership == PlanScopeMembership.Unassigned
+                                                   && i.SourceType != PlanScheduleSourceType.LoanUnscheduled
+                                                   && i.Remaining.Amount > 0m && i.IsValued))
+            {
+                var date = Max(item.EffectiveDate!.Value, _asOf);
+                if (date <= input.To)
+                {
+                    _unassignedMovements.Add(Movement(item, date, PlanScopeMembership.Unassigned, PlanReserveReleaseStatus.NotLinked));
+                }
             }
 
             _movements.Sort((x, y) => x.ProjectionDate.CompareTo(y.ProjectionDate));
+            _unassignedMovements.Sort((x, y) => x.ProjectionDate.CompareTo(y.ProjectionDate));
         }
+
+        private static PlanForecastMovement Movement(
+            PlanScheduleItemResult item, DateOnly projectionDate, PlanScopeMembership membership, PlanReserveReleaseStatus release) =>
+            new(
+                item.SourceType,
+                item.Direction,
+                item.CurrencyId,
+                item.PlannedTransactionId,
+                item.OccurrenceDate,
+                item.LoanId,
+                item.Position,
+                item.OperationTypeId,
+                item.WalletId,
+                membership,
+                item.OriginalDate!.Value,
+                item.EffectiveDate!.Value,
+                projectionDate,
+                item.IsOverdue,
+                item.Remaining,
+                release);
 
         private void CollectGlobalForecastReasons()
         {
-            if (_beyondWindow.Count > 0)
-            {
-                _globalForecastReasons.Add(
-                    $"Просроченные плановые операции старше {input.OverdueWindowDays} дней ({_beyondWindow.Count}) не входят в прогноз — показаны отдельной суммой.");
-            }
-
             if (_items.Any(i => i.SourceType == PlanScheduleSourceType.LoanUnscheduled && i.Remaining.Amount > 0m))
             {
                 _globalForecastReasons.Add("Часть суммы кредита не покрыта графиком — обязательство без даты не входит в прогноз.");
@@ -477,13 +491,9 @@ public static class FinancialPlanCalculator
 
         private PlanForecast BuildForecast()
         {
-            var overdue = new PlanOverdueBeyondWindow(
-                _beyondWindow.Where(i => i.IsValued).Sum(i => i.Remaining.ConvertedAmount!.Value),
-                _beyondWindow.Count,
-                _beyondWindow);
             if (input.To < _asOf)
             {
-                return new PlanForecast(null, input.OverdueWindowDays, [], [], overdue);
+                return new PlanForecast(null, [], []);
             }
 
             var dates = _movements.Select(m => m.ProjectionDate).Append(_asOf).Distinct().Order();
@@ -499,7 +509,8 @@ public static class FinancialPlanCalculator
                 days.Add(new PlanForecastDay(date, inflow, outflow, cash, _reservedNow, free, cash < 0m, free < 0m));
             }
 
-            return new PlanForecast(_asOf, input.OverdueWindowDays, _movements, days, overdue);
+            var movements = _movements.Concat(_unassignedMovements).OrderBy(m => m.ProjectionDate).ThenBy(m => m.ScopeMembership).ToList();
+            return new PlanForecast(_asOf, movements, days);
         }
 
         // ---- Totals of a segment (the period or a month) ----
@@ -598,29 +609,7 @@ public static class FinancialPlanCalculator
                 .Where(i => i.SourceType != PlanScheduleSourceType.LoanUnscheduled)
                 .Where(i => i.ScopeMembership == membership && i.EffectiveDate >= from && i.EffectiveDate <= to)
                 .ToList();
-            var valued = items.Where(i => i.IsValued).ToList();
-
-            decimal Sum(PlanDirection direction, Func<PlanScheduleItemResult, PlanAmount> amount) =>
-                valued.Where(i => i.Direction == direction).Sum(i => amount(i).ConvertedAmount!.Value);
-
-            decimal Overdue(PlanDirection direction) =>
-                valued.Where(i => i.Direction == direction && i.IsOverdue).Sum(i => i.Remaining.ConvertedAmount!.Value);
-
-            var totals = new PlanScheduleTotals(
-                Sum(PlanDirection.Income, i => i.Assigned),
-                Sum(PlanDirection.Expense, i => i.Assigned),
-                Sum(PlanDirection.Income, i => i.Cancelled),
-                Sum(PlanDirection.Expense, i => i.Cancelled),
-                valued.Sum(i => i.OverLimit.ConvertedAmount!.Value),
-                Sum(PlanDirection.Income, i => i.Executed),
-                Sum(PlanDirection.Expense, i => i.Executed),
-                Sum(PlanDirection.Income, i => i.Overpaid),
-                Sum(PlanDirection.Expense, i => i.Overpaid),
-                Sum(PlanDirection.Income, i => i.Remaining),
-                Sum(PlanDirection.Expense, i => i.Remaining),
-                Overdue(PlanDirection.Income),
-                Overdue(PlanDirection.Expense));
-            return (totals, items.Count - valued.Count);
+            return (PlanScheduleTotals.Of(items), items.Count(i => !i.IsValued));
         }
 
         private (PlanActualTotals Totals, int LatestExcluded, int HistoricalExcluded) ActualTotals(DateOnly from, DateOnly to)
@@ -1004,7 +993,7 @@ public static class FinancialPlanCalculator
                 result.Add(ReserveNotReleasedText);
             }
 
-            if (input.From < _asOf)
+            if (UsesCurrentInclusionFlags(input))
             {
                 result.Add("Область прошедших дат построена по текущим признакам «в общей сумме».");
             }

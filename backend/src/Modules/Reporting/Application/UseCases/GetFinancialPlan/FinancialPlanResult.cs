@@ -55,6 +55,36 @@ public sealed record PlanScheduleTotals(
 {
     public static readonly PlanScheduleTotals Zero = new(0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m);
 
+    /// <summary>
+    /// Totals of schedule items in the calculation currency: the sum of the valued items only (an item without a rate
+    /// is in the exclusions). LoanUnscheduled items must not be passed (they are not part of the calendar totals).
+    /// </summary>
+    public static PlanScheduleTotals Of(IEnumerable<PlanScheduleItemResult> items)
+    {
+        var valued = items.Where(i => i.IsValued).ToList();
+
+        decimal Sum(PlanDirection direction, Func<PlanScheduleItemResult, PlanAmount> amount) =>
+            valued.Where(i => i.Direction == direction).Sum(i => amount(i).ConvertedAmount!.Value);
+
+        decimal Overdue(PlanDirection direction) =>
+            valued.Where(i => i.Direction == direction && i.IsOverdue).Sum(i => i.Remaining.ConvertedAmount!.Value);
+
+        return new PlanScheduleTotals(
+            Sum(PlanDirection.Income, i => i.Assigned),
+            Sum(PlanDirection.Expense, i => i.Assigned),
+            Sum(PlanDirection.Income, i => i.Cancelled),
+            Sum(PlanDirection.Expense, i => i.Cancelled),
+            valued.Sum(i => i.OverLimit.ConvertedAmount!.Value),
+            Sum(PlanDirection.Income, i => i.Executed),
+            Sum(PlanDirection.Expense, i => i.Executed),
+            Sum(PlanDirection.Income, i => i.Overpaid),
+            Sum(PlanDirection.Expense, i => i.Overpaid),
+            Sum(PlanDirection.Income, i => i.Remaining),
+            Sum(PlanDirection.Expense, i => i.Remaining),
+            Overdue(PlanDirection.Income),
+            Overdue(PlanDirection.Expense));
+    }
+
     public decimal ActiveIncome => AssignedIncome - CancelledIncome;
     public decimal ActiveExpense => AssignedExpense - CancelledExpense;
     public decimal NetPlannedFlow => ActiveIncome - ActiveExpense;
@@ -101,8 +131,32 @@ public sealed record PlanTotals(
     public PlanCoverageStatus StatusOf(PlanMetric metric) => Coverage.Single(c => c.Metric == metric).Status;
 }
 
+/// <summary>Group of a matrix row (FinancialPlanMonthRow.groupKind).</summary>
+public enum PlanRowGroupKind
+{
+    OperationType,
+    Loan,
+}
+
+/// <summary>
+/// A matrix row (FinancialPlanMonthRow): the items of a month of one operation type or one loan, in the calculation
+/// currency. Assigned/Executed/Remaining — schedule items of the scope by effective date; Actual — income/expense
+/// transactions of the month (Latest basis; a loan payment goes to the loan row); Forecast — still expected movements
+/// of the trajectory with projection date in [max(from, asOf), to]. The rows of a month add up to its totals.
+/// </summary>
+public sealed record PlanMonthRow(
+    PlanRowGroupKind GroupKind,
+    PlanDirection Direction,
+    OperationTypeId? OperationTypeId,
+    LoanId? LoanId,
+    decimal Assigned,
+    decimal Executed,
+    decimal Remaining,
+    decimal Actual,
+    decimal Forecast);
+
 /// <summary>A calendar month of the period, clipped by From/To (FinancialPlanMonth).</summary>
-public sealed record PlanMonth(string Month, DateOnly From, DateOnly To, PlanTimeframe Timeframe, PlanTotals Totals);
+public sealed record PlanMonth(string Month, DateOnly From, DateOnly To, PlanTimeframe Timeframe, PlanTotals Totals, IReadOnlyList<PlanMonthRow> Rows);
 
 /// <summary>Position on asOf (FinancialPlanPosition): current balances of the scope by Latest rates.</summary>
 public sealed record PlanPosition(DateOnly Date, decimal Cash, decimal Reserved, decimal Free);
@@ -128,7 +182,6 @@ public sealed record PlanScheduleItemResult(
     PlanItemStatus Status,
     PlanItemStatus? OriginalStatus,
     bool IsOverdue,
-    bool IsBeyondOverdueWindow,
     bool PlanFinished,
     bool IsMoved,
     bool IsAmountChanged,
@@ -149,14 +202,23 @@ public sealed record PlanScheduleItemResult(
 public sealed record PlanUndatedLoanObligation(
     LoanId LoanId,
     string LoanName,
+    CurrencyId CurrencyId,
     PlanAmount Unscheduled,
     PlanAmount UnscheduledPaid,
     PlanAmount UnscheduledRemaining,
     PlanAmount Overpaid);
 
-/// <summary>Schedule detail (FinancialPlanScheduled, without the calendar aggregates of P1.10).</summary>
+/// <summary>A day of the calendar (FinancialPlanScheduleDay): schedule items of the scope with this effective date.</summary>
+public sealed record PlanScheduleDay(DateOnly Date, PlanScheduleTotals Totals, int ItemCount, int ExcludedItemCount);
+
+/// <summary>Period totals of one planned transaction of the scope (FinancialPlanSchedulePlanTotals).</summary>
+public sealed record PlanSchedulePlanTotals(PlannedTransactionId PlannedTransactionId, PlanScheduleTotals Totals, int ExcludedItemCount);
+
+/// <summary>Schedule detail (FinancialPlanScheduled).</summary>
 public sealed record PlanScheduled(
     IReadOnlyList<PlanScheduleItemResult> Items,
+    IReadOnlyList<PlanScheduleDay> Days,
+    IReadOnlyList<PlanSchedulePlanTotals> ByPlan,
     PlanScheduleTotals OutsideScope,
     PlanScheduleTotals Unassigned,
     IReadOnlyList<PlanUndatedLoanObligation> UndatedLoanObligations);
@@ -168,6 +230,7 @@ public sealed record PlanActualItem(
     OperationTypeId? OperationTypeId,
     DateOnly OperationDate,
     WalletId WalletId,
+    CurrencyId CurrencyId,
     PlanAmount Amount,
     PlanAmount AmountHistorical,
     PlannedTransactionId? PlannedTransactionId,
@@ -183,15 +246,21 @@ public enum PlanReserveReleaseStatus
     UnknownSource,
 }
 
-/// <summary>A still expected movement of the cash trajectory (FinancialPlanForecastMovement).</summary>
+/// <summary>
+/// A still expected movement (FinancialPlanForecastMovement). InScope movements form the cash trajectory;
+/// Unassigned ones (scope=Wallets: walletless plans and loan payments) are listed but are not part of it.
+/// </summary>
 public sealed record PlanForecastMovement(
     PlanScheduleSourceType SourceType,
     PlanDirection Direction,
+    CurrencyId CurrencyId,
     PlannedTransactionId? PlannedTransactionId,
     DateOnly? OccurrenceDate,
     LoanId? LoanId,
     int? Position,
+    OperationTypeId? OperationTypeId,
     WalletId? WalletId,
+    PlanScopeMembership ScopeMembership,
     DateOnly OriginalDate,
     DateOnly EffectiveDate,
     DateOnly ProjectionDate,
@@ -214,15 +283,14 @@ public sealed record PlanForecastDay(
     bool IsCashNegative,
     bool IsFreeNegative);
 
-public sealed record PlanOverdueBeyondWindow(decimal Amount, int ItemCount, IReadOnlyList<PlanScheduleItemResult> Items);
-
-/// <summary>The cash trajectory from asOf to To (FinancialPlanForecast); empty for a past period.</summary>
+/// <summary>
+/// The cash trajectory from asOf to To (FinancialPlanForecast); empty for a past period. There is no overdue window:
+/// every unexecuted overdue item of the scope is carried to asOf once (decision of 2026-12-06).
+/// </summary>
 public sealed record PlanForecast(
     DateOnly? StartDate,
-    int OverdueWindowDays,
     IReadOnlyList<PlanForecastMovement> Movements,
-    IReadOnlyList<PlanForecastDay> Days,
-    PlanOverdueBeyondWindow OverdueBeyondWindow);
+    IReadOnlyList<PlanForecastDay> Days);
 
 public sealed record PlanReconciliationLine(
     PlanReconciliationKind Kind, decimal Amount, IReadOnlyList<OperationId> OperationIds, IReadOnlyList<AccountId> AccountIds);

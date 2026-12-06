@@ -181,4 +181,20 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
         scope.ServiceProvider.GetServices<IAccountClosingBalancesLookup>().Should().ContainSingle(
             "ADR-0017 §8: остатки на конец дня — модуль BalanceHistory");
     }
+
+    /// <summary>
+    /// P1.9: обработчик GET /reporting/financial-plan собирается из DI со всеми портами и часами (TimeProvider), а
+    /// снимочный запрос проходит через <see cref="SnapshotQueryBehavior{TRequest,TResponse}"/> (ADR-0017 §9).
+    /// </summary>
+    [Fact]
+    public void FinancialPlanQuery_HandlerAndSnapshotBehaviorResolve()
+    {
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var query = typeof(LupexWallet.Reporting.Application.GetFinancialPlanQuery);
+        var response = typeof(LupexWallet.Reporting.Application.FinancialPlanQueryResult);
+
+        scope.ServiceProvider.GetServices(typeof(IRequestHandler<,>).MakeGenericType(query, response)).Should().ContainSingle();
+        scope.ServiceProvider.GetServices(typeof(IPipelineBehavior<,>).MakeGenericType(query, response))
+            .Should().Contain(b => b!.GetType().IsGenericType && b.GetType().GetGenericTypeDefinition() == typeof(SnapshotQueryBehavior<,>));
+    }
 }

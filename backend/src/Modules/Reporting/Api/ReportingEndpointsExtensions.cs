@@ -81,7 +81,87 @@ public static class ReportingEndpointsExtensions
             })
             .WithName("getCashFlowForecast");
 
+        // ADR-0017: параметры принимаются строками и разбираются здесь, чтобы любая ошибка формата
+        // отвечала тем же 400 problem details, что и правила периода/области (их проверяет обработчик —
+        // ему нужен asOf из TimeProvider и данные кошельков).
+        group.MapGet("/financial-plan", async (
+                ISender sender,
+                CancellationToken cancellationToken,
+                [FromQuery] string? from = null,
+                [FromQuery] string? to = null,
+                [FromQuery] string? currencyId = null,
+                [FromQuery] string? mode = null,
+                [FromQuery] string? scope = null,
+                [FromQuery] string[]? walletIds = null) =>
+            {
+                if (!TryParseDate(from, out var fromDate) || !TryParseDate(to, out var toDate))
+                {
+                    return Validation("Параметры from и to — даты в формате yyyy-MM-dd.");
+                }
+
+                Guid? currency = null;
+                if (currencyId is not null)
+                {
+                    if (!Guid.TryParse(currencyId, out var parsed))
+                    {
+                        return Validation("Параметр currencyId — идентификатор валюты (uuid).");
+                    }
+
+                    currency = parsed;
+                }
+
+                if (mode is not null && mode != FinancialPlanResponseMapper.Mode)
+                {
+                    return Validation("Параметр mode — только Confirmed (базовый режим «Подтверждённые планы»).");
+                }
+
+                var scopeKind = PlanScopeKind.IncludedInTotal;
+                if (scope is not null && !(Enum.TryParse(scope, ignoreCase: false, out scopeKind) && Enum.IsDefined(scopeKind)
+                                           && !int.TryParse(scope, out _)))
+                {
+                    return Validation("Параметр scope — IncludedInTotal, AllWallets или Wallets.");
+                }
+
+                var wallets = new List<Guid>();
+                foreach (var value in walletIds ?? [])
+                {
+                    if (!Guid.TryParse(value, out var walletId))
+                    {
+                        return Validation("Параметр walletIds — идентификаторы кошельков (uuid).");
+                    }
+
+                    wallets.Add(walletId);
+                }
+
+                var result = await sender.Send(
+                    new GetFinancialPlanQuery(fromDate, toDate, currency, scopeKind, wallets), cancellationToken);
+                if (result.ValidationError is { } detail)
+                {
+                    return Validation(detail);
+                }
+
+                return result.View is { } view ? Results.Ok(FinancialPlanResponseMapper.ToResponse(view)) : Results.NotFound();
+            })
+            .WithName("getFinancialPlan");
+
         return app;
+    }
+
+    private static bool TryParseDate(string? value, out DateOnly? date)
+    {
+        date = null;
+        if (value is null)
+        {
+            return true;
+        }
+
+        if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            date = parsed;
+            return true;
+        }
+
+        return false;
     }
 
     private static IResult Validation(string detail) => Results.Problem(

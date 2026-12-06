@@ -176,8 +176,8 @@ public readonly record struct PlanAccountDate(AccountId AccountId, DateOnly Date
 /// Everything the pure <see cref="FinancialPlanCalculator"/> needs, already read by the handler in one snapshot.
 /// <para>
 /// <see cref="Occurrences"/> must hold every occurrence with EffectiveDate in [From, To] and every occurrence
-/// with Remaining &gt; 0 and EffectiveDate before To (overdue of any age, and the months between asOf and From
-/// of a future period). <see cref="ClosingBalances"/> must hold the closings of
+/// with Remaining &gt; 0 and EffectiveDate before To (overdue of any age — it is carried to asOf once, without an
+/// overdue window — and the months between asOf and From of a future period). <see cref="ClosingBalances"/> must hold the closings of
 /// <see cref="FinancialPlanCalculator.RequiredClosingDates"/> for every account; for a date on or after asOf
 /// the current balance is used when a closing is absent.
 /// </para>
@@ -192,5 +192,4 @@ public sealed record FinancialPlanInput(
     IReadOnlyList<PlanOccurrenceInput> Occurrences,
     IReadOnlyList<LoanScheduleInput> Loans,
     IReadOnlyList<PlanLedgerOperationInput> Ledger,
-    IReadOnlyList<PlanFundAllocationInput> FundAllocations,
-    int OverdueWindowDays = FinancialPlanCalculator.DefaultOverdueWindowDays);
+    IReadOnlyList<PlanFundAllocationInput> FundAllocations);

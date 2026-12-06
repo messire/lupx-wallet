@@ -1,0 +1,109 @@
+@let m = vm();
+@switch (m.status) {
+  @case ('loading') {
+    <app-loading-state label="Загрузка финансового плана" />
+  }
+  @case ('error') {
+    <app-error-state [message]="m.errorMessage ?? 'Не удалось загрузить финансовый план.'" (retry)="retry()" />
+  }
+  @case ('empty') {
+    <app-empty-state title="Нет данных за период" [compact]="true" />
+  }
+  @default {
+    <div class="matrix-bar">
+      <div class="segmented" role="group" aria-label="Показатель">
+        @for (mode of m.modes; track mode.id) {
+          <button type="button" class="segmented__item" [attr.aria-pressed]="m.mode === mode.id" (click)="setMode(mode.id)">{{ mode.label }}</button>
+        }
+      </div>
+      <span class="matrix-bar__caption">{{ m.currencyCaption }}</span>
+      @if (m.refreshing) {
+        <span class="matrix-bar__caption" role="status">Обновление…</span>
+      }
+    </div>
+
+    @if (m.staleError; as message) {
+      <p class="notice notice--danger" role="alert">
+        <app-icon class="notice__icon" name="alert" [size]="16" />
+        <span class="notice__text">{{ message }}</span>
+        <button type="button" class="text-link" (click)="retry()">Повторить</button>
+      </p>
+    }
+    @if (m.incompleteNote; as note) {
+      <p class="notice notice--warning">
+        <app-icon class="notice__icon" name="alert" [size]="16" />
+        <span class="notice__text">{{ note }}</span>
+      </p>
+    }
+
+    <div class="matrix-scroll" tabindex="0" role="region" aria-label="Финансовый план по месяцам">
+      <table class="matrix">
+        <thead>
+          <tr>
+            <th scope="col" class="matrix__corner">Статья</th>
+            @for (column of m.columns; track column.month) {
+              <th scope="col" class="matrix__month" [class.matrix__month--current]="column.isCurrent">
+                <a class="matrix__month-link" [routerLink]="column.calendarLink.path" [queryParams]="column.calendarLink.query">{{ column.label }}</a>
+                <span class="matrix__month-kind">{{ column.timeframeLabel }}@if (column.incomplete) { <span title="Неполные данные"> ≈</span>}</span>
+              </th>
+            }
+          </tr>
+        </thead>
+        @for (section of m.sections; track section.key) {
+          <tbody [attr.data-section]="section.key">
+            <tr class="matrix__section">
+              <th scope="rowgroup" class="matrix__title">{{ section.title }}</th>
+              <td [attr.colspan]="m.columns.length"></td>
+            </tr>
+            @for (row of section.rows; track row.key) {
+              <tr [class]="'matrix__row matrix__row--' + row.kind">
+                <th scope="row" class="matrix__title">
+                  <span class="matrix__label">
+                    @if (row.expandable) {
+                      <button type="button" class="matrix__toggle" [attr.aria-expanded]="row.expanded" [attr.aria-label]="(row.expanded ? 'Свернуть: ' : 'Раскрыть: ') + row.label" (click)="toggle(row.key)">
+                        <app-icon name="chevron" [size]="14" />
+                      </button>
+                    }
+                    @if (row.link; as link) {
+                      <a class="matrix__link" [routerLink]="link.path" [queryParams]="link.query">{{ row.label }}</a>
+                    } @else {
+                      <span>{{ row.label }}</span>
+                    }
+                  </span>
+                </th>
+                @for (cell of row.cells; track $index) {
+                  <td [class]="'matrix__cell matrix__cell--' + cell.tone">
+                    {{ cell.text }}
+                    @if (cell.note) {
+                      <span class="matrix__note">{{ cell.note }}</span>
+                    }
+                  </td>
+                }
+              </tr>
+            }
+            @if (section.key === 'expense' && m.noMovements) {
+              <tr class="matrix__row matrix__row--empty">
+                <th scope="row" class="matrix__title">Нет движений</th>
+                <td [attr.colspan]="m.columns.length"></td>
+              </tr>
+            }
+          </tbody>
+        }
+      </table>
+    </div>
+
+    @if (m.undated.length > 0) {
+      <section class="undated" aria-labelledby="undated-title">
+        <h2 id="undated-title" class="undated__title">Кредиты без даты платежа</h2>
+        <ul class="undated__list">
+          @for (item of m.undated; track item.key) {
+            <li class="undated__item">
+              <a class="matrix__link" [routerLink]="item.link.path" [queryParams]="item.link.query">{{ item.label }}</a>
+              <span class="undated__amount">{{ item.amountText }}</span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+}

@@ -100,3 +100,16 @@ public sealed class FundNothingToSpendException() : FundConflictException("Це�
 
 public sealed class FundModifiedConcurrentlyException(Exception innerException)
     : FundConflictException("Фонд изменен параллельно — повторите запрос.", innerException);
+
+// ---- Reserve plans (ADR-0017 §14) ----
+
+public sealed class FundReservePlanNotFoundException() : FundDomainException("План резервирования не найден.");
+
+public sealed class FundReservePlanFrequencyInvalidException()
+    : FundValidationException("Недопустимая периодичность плана резервирования: ожидается Once или Monthly.");
+
+public sealed class FundReservePlanEndDateNotAllowedException()
+    : FundValidationException("Дата окончания задаётся только для ежемесячного плана резервирования.");
+
+public sealed class FundReservePlanEndDateBeforeStartException()
+    : FundValidationException("Дата окончания плана резервирования не может быть раньше даты начала.");

@@ -651,6 +651,24 @@ CREATE TABLE funds.fund_linked_releases (
     CONSTRAINT ck_fund_linked_releases_amount_non_negative CHECK (amount >= 0)
 );
 CREATE INDEX ix_fund_linked_releases_operation ON funds.fund_linked_releases (operation_id);
+
+-- ADR-0017 §14 (миграция 20261206192340_AddFundReservePlans): планы резервирования — плановые пополнения фонда.
+CREATE TABLE funds.fund_reserve_plans (
+    id            uuid        PRIMARY KEY,
+    fund_id       uuid        NOT NULL REFERENCES funds.funds (id) ON DELETE CASCADE,
+    account_id    uuid        NOT NULL,              -- счёт любой валюты (без FK между схемами)
+    currency_id   uuid        NOT NULL,              -- валюта счёта (= валюта amount), хранится с планом
+    amount        numeric     NOT NULL,              -- в валюте счёта
+    frequency     varchar(16) NOT NULL,              -- 'Once' | 'Monthly'
+    start_date    date        NOT NULL,
+    end_date      date        NULL,                  -- только для Monthly; NULL — бессрочно
+    created_at    timestamptz NOT NULL,
+    updated_at    timestamptz NOT NULL,
+    CONSTRAINT ck_fund_reserve_plans_amount_positive CHECK (amount > 0),
+    CONSTRAINT ck_fund_reserve_plans_frequency CHECK (frequency IN ('Once', 'Monthly')),
+    CONSTRAINT ck_fund_reserve_plans_end_date CHECK (end_date IS NULL OR (frequency = 'Monthly' AND end_date >= start_date))
+);
+CREATE INDEX ix_fund_reserve_plans_fund ON funds.fund_reserve_plans (fund_id);
 ```
 
 - **Одна аллокация на пару (фонд, счёт)** (до этапа 2 — на пару (фонд, кошелек)). Повторный резерв увеличивает `amount`, снятие — уменьшает. Снятая до нуля аллокация не удаляется: это история резервов, из-за которой фонд нельзя удалить физически (только закрыть, ADR-0010 §8). Закрытие фонда обнуляет все его аллокации.
@@ -658,6 +676,7 @@ CREATE INDEX ix_fund_linked_releases_operation ON funds.fund_linked_releases (op
 - **Зарезервировано по счёту** = сумма `amount` аллокаций счёта по фондам со `status = 'Active'`. Свободные средства и дефицит обеспечения резерва вычисляются при чтении (текущий баланс берется из `wallets.accounts`), не хранятся.
 - **Расходы фонда (В13), `fund_spendings`.** Строка — только связь фонда с транзакцией и ручной курс. Учтён ли расход, решается при чтении по фактам транзакции (`IOperationFactsLookup`, удалённые включены): транзакция не удалена и имеет вид `Expense` (с issue #46 — по виду, а не по знаку суммы; с этапа 2 — в любой валюте). Сумма, кошелёк, счёт и дата берутся из транзакции в текущем виде — копий нет (issue #46). В валюту фонда — по `manual_rate`, пока валюта операции равна `manual_rate_currency_id`; иначе по текущему курсу (М8). Связь без транзакции (недостижимо при целостных данных, проверка V7 `issue46-verify.sql`) не показывается и не учитывается. `spent`, `remaining`, `toReserve`, `isReached` не хранятся. Фонд с расходами (включая расходы удалённых операций) не удаляется и не меняет валюту.
 - **Снятие резерва платежом (В9), `fund_linked_releases`.** Расход фонда (`POST /funds/{id}/spendings`, в той же команде) снимает резерв самого фонда, платёж по кредиту (событие `LoanPaymentRecorded`) — активных фондов, связанных с этим кредитом; с этапа 2 — на каждом счёте, затронутом операцией (счёт C и счета частей списания), на сумму части в валюте счёта — не больше аллокации, старые фонды первыми; снятое записывается строкой на (фонд, операция, счёт). Мягкое удаление операции (`OperationDeleted`) возвращает снятое в активные фонды (старые первыми) в пределах свободных средств счёта после удаления; `amount` уменьшается на возвращённое, невозвращённое остаётся снятым. Восстановление операции (`OperationRestored`) снимает резерв заново, как новый платёж на текущую сумму транзакции (с issue #46 — и для платежа по кредиту: сумма из факта в валюте кредита, а не сохранённая копия), но не больше остатка до цели/остатка кредита, и увеличивает `amount` той же строки. Закрытые фонды не участвуют. Таблица — дочерняя сущность агрегата `Fund` (тот же токен `updated_at`). Изменение суммы операции-платежа (`OperationUpdated`) снятый резерв не пересчитывает.
+- **Планы резервирования (ADR-0017 §14), `fund_reserve_plans`.** Дочерняя сущность агрегата `Fund` (тот же токен `updated_at` фонда). План резерв не создаёт и аллокации не меняет — он учитывается только в прогнозе `GET /reporting/financial-plan`. Наступления не хранятся: `Once` — в `start_date`, `Monthly` — каждый месяц в число `start_date` (в коротком месяце — последний день) до `end_date` включительно. `currency_id` — валюта счёта на момент сохранения (валюта счёта неизменна, ADR-0014 §7): сумма плана остаётся показуемой и после удаления счёта (тогда `walletId` в API — `null`). Закрытие фонда планы не удаляет, удаление фонда удаляет их каскадом. Миграция только добавляет таблицу (backward-compatible).
 - **Конкурентный доступ.** Создание и увеличение резерва выполняются под тем же advisory lock кошелька, что и команды Operations/Wallets (`pg_advisory_xact_lock(hashtextextended(wallet_id, 0))`), поэтому два резерва на один кошелек не могут оба пройти проверку свободных средств. Параллельное изменение одного фонда отсекается проверкой `updated_at` (EF Core concurrency token) → `409`.
 
 ## Схема `debts`
@@ -799,7 +818,7 @@ CREATE INDEX ix_loan_payments_loan ON debts.loan_payments (loan_id);
 | `audit` | Audit | `audit_entries` |
 | `planning` | Planning | `planned_transactions`, `occurrence_overrides`, `occurrence_executions` |
 | `budgeting` | Budgeting | `expense_categories`, `expense_category_operation_types`, `budgets`, `budget_category_limits` |
-| `funds` | Funds | `funds`, `fund_allocations`, `fund_spendings`, `fund_linked_releases` |
+| `funds` | Funds | `funds`, `fund_allocations`, `fund_spendings`, `fund_linked_releases`, `fund_reserve_plans` |
 | `debts` | Debts | `creditors`, `loans`, `loan_schedule_items`, `loan_payments`; устаревшие без маппинга — `debts`, `debt_repayments` (В13) |
 
 `Reporting` не владеет таблицами — читает через узкие read-контракты остальных модулей или (как будущая оптимизация) через SQL-представления, объединяющие несколько схем на чтение.

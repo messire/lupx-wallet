@@ -10,6 +10,7 @@ public sealed class FundsDbContext(DbContextOptions<FundsDbContext> options) : D
     public DbSet<FundAllocation> FundAllocations => Set<FundAllocation>();
     public DbSet<FundLinkedRelease> FundLinkedReleases => Set<FundLinkedRelease>();
     public DbSet<FundSpending> FundSpendings => Set<FundSpending>();
+    public DbSet<FundReservePlan> FundReservePlans => Set<FundReservePlan>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -18,5 +19,6 @@ public sealed class FundsDbContext(DbContextOptions<FundsDbContext> options) : D
         modelBuilder.ApplyConfiguration(new FundAllocationConfiguration());
         modelBuilder.ApplyConfiguration(new FundLinkedReleaseConfiguration());
         modelBuilder.ApplyConfiguration(new FundSpendingConfiguration());
+        modelBuilder.ApplyConfiguration(new FundReservePlanConfiguration());
     }
 }

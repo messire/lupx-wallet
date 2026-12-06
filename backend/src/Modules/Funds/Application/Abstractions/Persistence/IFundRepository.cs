@@ -3,7 +3,7 @@ using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Funds.Application;
 
-/// <summary>Repository port of the Fund aggregate; loads funds with their allocations, linked releases and spendings.</summary>
+/// <summary>Repository port of the Fund aggregate; loads funds with their allocations, linked releases, spendings and reserve plans.</summary>
 public interface IFundRepository
 {
     void Add(Fund fund);

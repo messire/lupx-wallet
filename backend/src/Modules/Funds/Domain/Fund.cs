@@ -22,6 +22,7 @@ public sealed class Fund : AggregateRoot<FundId>
     private readonly List<FundAllocation> _allocations = [];
     private readonly List<FundLinkedRelease> _linkedReleases = [];
     private readonly List<FundSpending> _spendings = [];
+    private readonly List<FundReservePlan> _reservePlans = [];
 
     public string Name { get; private set; } = null!;
     public decimal TargetAmount { get; private set; }
@@ -48,6 +49,9 @@ public sealed class Fund : AggregateRoot<FundId>
 
     /// <summary>Expenses made towards the target, including those of deleted operations (they stop counting).</summary>
     public IReadOnlyList<FundSpending> Spendings => _spendings.AsReadOnly();
+
+    /// <summary>Reserve plans — planned future reserves, used only by the forecast (ADR-0017 §14), oldest first.</summary>
+    public IReadOnlyList<FundReservePlan> ReservePlans => _reservePlans.OrderBy(p => p.CreatedAt).ToList().AsReadOnly();
 
     public Money Target => new(TargetAmount, CurrencyId);
 
@@ -326,6 +330,52 @@ public sealed class Fund : AggregateRoot<FundId>
         ClosedAt = now;
         UpdatedAt = now;
         Raise(new FundClosed(Id));
+    }
+
+    /// <summary>The reserve plan of this fund, or null.</summary>
+    public FundReservePlan? FindReservePlan(FundReservePlanId id) => _reservePlans.FirstOrDefault(p => p.Id == id);
+
+    /// <summary>
+    /// Adds a reserve plan (ADR-0017 §14): only to an active fund; the account (existing, not archived, its wallet not
+    /// archived) has already been checked by the command. Does not reserve anything.
+    /// </summary>
+    public FundReservePlan AddReservePlan(FundReservePlanId id, FundReservePlanValues values)
+    {
+        EnsureActive();
+
+        var now = DateTimeOffset.UtcNow;
+        var plan = FundReservePlan.Create(id, Id, values, now);
+        _reservePlans.Add(plan);
+        UpdatedAt = now;
+
+        Raise(new FundReservePlanCreated(Id, id, plan.Values));
+        return plan;
+    }
+
+    /// <summary>Replaces all fields of the reserve plan (ADR-0017 §14, PATCH in full); only in an active fund.</summary>
+    public FundReservePlan UpdateReservePlan(FundReservePlanId id, FundReservePlanValues values)
+    {
+        var plan = FindReservePlan(id) ?? throw new FundReservePlanNotFoundException();
+        EnsureActive();
+
+        var old = plan.Values;
+        var now = DateTimeOffset.UtcNow;
+        plan.Apply(values, now);
+        UpdatedAt = now;
+
+        Raise(new FundReservePlanUpdated(Id, id, old, plan.Values));
+        return plan;
+    }
+
+    /// <summary>Deletes the reserve plan physically (ADR-0017 §14); allowed in a closed fund too.</summary>
+    public void RemoveReservePlan(FundReservePlanId id)
+    {
+        var plan = FindReservePlan(id) ?? throw new FundReservePlanNotFoundException();
+
+        _reservePlans.Remove(plan);
+        UpdatedAt = DateTimeOffset.UtcNow;
+
+        Raise(new FundReservePlanDeleted(Id, id, plan.Values));
     }
 
     /// <summary>A fund with allocation history or spendings is closed, not deleted (ADR-0010 §8).</summary>

@@ -167,7 +167,7 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
 
     /// <summary>
     /// ADR-0017 §8: read-only порты модулей-владельцев для проекции финансового плана — ровно по одной реализации:
-    /// Funds (<see cref="IFundReservesSource"/>), Operations (<see cref="IOperationLedgerLookup"/>), Wallets
+    /// Funds (<see cref="IFundReservesSource"/>, <see cref="IFundReservePlansSource"/>), Operations (<see cref="IOperationLedgerLookup"/>), Wallets
     /// (<see cref="IWalletScopeSource"/>), BalanceHistory (<see cref="IAccountClosingBalancesLookup"/>).
     /// </summary>
     [Fact]
@@ -176,6 +176,9 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
         using var scope = Fixture.Factory.Services.CreateScope();
 
         scope.ServiceProvider.GetServices<IFundReservesSource>().Should().ContainSingle("ADR-0017 §8: резервы фондов — модуль Funds");
+        scope.ServiceProvider.GetServices<IFundReservePlansSource>().Should().ContainSingle(
+            "ADR-0017 §8, §14: наступления планов резервирования — модуль Funds")
+            .Which.Should().BeOfType<LupexWallet.Funds.Infrastructure.FundReservePlansSource>();
         scope.ServiceProvider.GetServices<IOperationLedgerLookup>().Should().ContainSingle("ADR-0017 §8: журнал транзакций — модуль Operations");
         scope.ServiceProvider.GetServices<IWalletScopeSource>().Should().ContainSingle("ADR-0017 §8: кошельки и счета — модуль Wallets");
         scope.ServiceProvider.GetServices<IAccountClosingBalancesLookup>().Should().ContainSingle(

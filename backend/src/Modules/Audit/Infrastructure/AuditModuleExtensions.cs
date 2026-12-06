@@ -118,5 +118,9 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<FundReserved>>, FundReservedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundReleased>>, FundReleasedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundSpendingRecorded>>, FundSpendingRecordedAuditHandler>();
+        // ADR-0017 §14: reserve plans of a fund.
+        services.AddScoped<INotificationHandler<DomainEventNotification<FundReservePlanCreated>>, FundReservePlanCreatedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<FundReservePlanUpdated>>, FundReservePlanUpdatedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<FundReservePlanDeleted>>, FundReservePlanDeletedAuditHandler>();
     }
 }

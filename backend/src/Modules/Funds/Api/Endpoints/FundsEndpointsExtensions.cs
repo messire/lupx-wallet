@@ -146,8 +146,92 @@ public static class FundsEndpointsExtensions
                 }))
             .WithName("recordFundSpending");
 
+        MapReservePlans(group);
         return app;
     }
+
+    /// <summary>Reserve plans of a fund (ADR-0017 §14; openapi.yaml, /funds/{fundId}/reserve-plans).</summary>
+    private static void MapReservePlans(RouteGroupBuilder group)
+    {
+        group.MapGet("/{fundId:guid}/reserve-plans", async (Guid fundId, ISender sender, CancellationToken ct) =>
+            {
+                var plans = await sender.Send(new ListFundReservePlansQuery(fundId), ct);
+                return plans is null ? Results.NotFound() : Results.Ok(plans.Select(ToResponse).ToList());
+            })
+            .WithName("listFundReservePlans");
+
+        group.MapPost("/{fundId:guid}/reserve-plans", (Guid fundId, [FromBody] FundReservePlanRequest request, ISender sender, CancellationToken ct) =>
+                ExecuteAsync(async () =>
+                {
+                    if (ToInput(request) is not { } input)
+                    {
+                        return ReservePlanFieldsInvalid(request);
+                    }
+
+                    var response = ToResponse(await sender.Send(new CreateFundReservePlanCommand(fundId, input), ct));
+                    return Results.Created($"/api/v1/funds/{fundId}/reserve-plans/{response.Id}", response);
+                }))
+            .WithName("createFundReservePlan");
+
+        group.MapGet("/{fundId:guid}/reserve-plans/{reservePlanId:guid}", async (Guid fundId, Guid reservePlanId, ISender sender, CancellationToken ct) =>
+            {
+                var dto = await sender.Send(new GetFundReservePlanQuery(fundId, reservePlanId), ct);
+                return dto is null ? Results.NotFound() : Results.Ok(ToResponse(dto));
+            })
+            .WithName("getFundReservePlan");
+
+        group.MapPatch(
+                "/{fundId:guid}/reserve-plans/{reservePlanId:guid}",
+                (Guid fundId, Guid reservePlanId, [FromBody] FundReservePlanRequest request, ISender sender, CancellationToken ct) =>
+                ExecuteAsync(async () =>
+                {
+                    if (ToInput(request) is not { } input)
+                    {
+                        return ReservePlanFieldsInvalid(request);
+                    }
+
+                    return Results.Ok(ToResponse(await sender.Send(new UpdateFundReservePlanCommand(fundId, reservePlanId, input), ct)));
+                }))
+            .WithName("updateFundReservePlan");
+
+        group.MapDelete("/{fundId:guid}/reserve-plans/{reservePlanId:guid}", (Guid fundId, Guid reservePlanId, ISender sender, CancellationToken ct) =>
+                ExecuteAsync(async () =>
+                {
+                    await sender.Send(new DeleteFundReservePlanCommand(fundId, reservePlanId), ct);
+                    return Results.NoContent();
+                }))
+            .WithName("deleteFundReservePlan");
+    }
+
+    private static FundReservePlanInput? ToInput(FundReservePlanRequest request) =>
+        request is { AccountId: { } accountId, Amount: { } amount, StartDate: { } startDate }
+            && TryParseFrequency(request.Frequency) is { } frequency
+            ? new FundReservePlanInput(accountId, amount, frequency, startDate, request.EndDate)
+            : null;
+
+    private static IResult ReservePlanFieldsInvalid(FundReservePlanRequest request) =>
+        request is { AccountId: not null, Amount: not null, StartDate: not null } && !string.IsNullOrWhiteSpace(request.Frequency)
+            ? Validation($"Недопустимое значение frequency: '{request.Frequency}' (ожидается Once или Monthly).")
+            : Validation("Обязательные поля: accountId, amount, frequency, startDate.");
+
+    /// <summary>Only member names, case-insensitive (as Planning parses its frequency): numbers such as "1" are rejected.</summary>
+    private static FundReservePlanFrequency? TryParseFrequency(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && char.IsLetter(value.Trim()[0])
+            && Enum.TryParse<FundReservePlanFrequency>(value.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
+            ? parsed
+            : null;
+
+    private static FundReservePlanResponse ToResponse(FundReservePlanDto dto) => new(
+        dto.Id,
+        dto.FundId,
+        dto.AccountId,
+        dto.WalletId,
+        Money(dto.Amount, dto.CurrencyId),
+        dto.Frequency.ToString(),
+        dto.StartDate,
+        dto.EndDate,
+        dto.CreatedAt,
+        dto.UpdatedAt);
 
     /// <summary>Single mapping of Funds domain errors to ProblemDetails.</summary>
     private static async Task<IResult> ExecuteAsync(Func<Task<IResult>> action)
@@ -156,7 +240,7 @@ public static class FundsEndpointsExtensions
         {
             return await action();
         }
-        catch (FundNotFoundException)
+        catch (Exception ex) when (ex is FundNotFoundException or FundReservePlanNotFoundException)
         {
             return Results.NotFound();
         }

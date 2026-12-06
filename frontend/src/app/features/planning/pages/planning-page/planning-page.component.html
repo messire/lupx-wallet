@@ -1,14 +1,14 @@
 <div class="page">
   <header class="screen-header">
     <div class="screen-header__text">
-      <h1 class="screen-header__title">Календарь и планы</h1>
+      <h1 class="screen-header__title">{{ routedView() ? (activeTab() === 'plans' ? 'Планы' : 'Календарь') : 'Календарь и планы' }}</h1>
     </div>
     <div class="screen-header__actions">
       <app-button variant="primary" (click)="openCreatePlan()"><app-icon name="plus" [size]="18" /> Добавить план</app-button>
     </div>
   </header>
 
-  <app-tabs #tabsRef [tabs]="tabs" [selectedId]="activeTab()" ariaLabel="Разделы планов" (selectedIdChange)="selectTab($event)" />
+  <div [hidden]="routedView()"><app-tabs #tabsRef [tabs]="tabs" [selectedId]="activeTab()" ariaLabel="Разделы планов" (selectedIdChange)="selectTab($event)" /></div>
 
   @if (successMessage(); as message) {
     <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />

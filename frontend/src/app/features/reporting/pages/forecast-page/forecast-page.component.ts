@@ -174,7 +174,7 @@ export class ForecastComponent implements OnInit {
       return { path: '/obligations/loans', query: { loanId: movement.loanId } };
     }
     if (movement.plannedTransactionId) {
-      return { path: '/planning', query: { planId: movement.plannedTransactionId } };
+      return { path: '/planning/plans', query: { planId: movement.plannedTransactionId } };
     }
     return null;
   }

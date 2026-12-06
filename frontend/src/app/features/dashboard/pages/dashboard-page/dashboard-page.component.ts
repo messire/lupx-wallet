@@ -143,7 +143,7 @@ export class DashboardComponent implements OnInit {
             }
           : null,
       rows: this.paymentRows(),
-      links: { calendar: '/planning' },
+      links: { calendar: '/planning/calendar' },
     };
   });
 
@@ -175,7 +175,7 @@ export class DashboardComponent implements OnInit {
               },
             }
           : null,
-      links: { forecast: '/analytics/forecast', planning: '/planning' },
+      links: { forecast: '/planning', planning: '/planning' },
     };
   });
 

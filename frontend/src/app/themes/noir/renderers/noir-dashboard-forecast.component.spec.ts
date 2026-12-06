@@ -13,7 +13,7 @@ describe('NoirDashboardForecastComponent (dashboard.forecast)', () => {
       error: null,
       stale: false,
       hasData: true,
-      links: { forecast: '/analytics/forecast', planning: '/planning' },
+      links: { forecast: '/planning', planning: '/planning' },
       forecast: {
         endText: '1 200.00 USD',
         endNegative: false,

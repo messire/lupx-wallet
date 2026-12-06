@@ -266,7 +266,9 @@ export class FreeFundsComponent implements OnInit {
     if (item.kind === 'LoanPayment') {
       return { path: '/obligations/loans', query: item.loanId ? { loanId: item.loanId } : {} };
     }
-    return { path: '/planning', query: item.plannedTransactionId ? { planId: item.plannedTransactionId } : {} };
+    return item.plannedTransactionId
+      ? { path: '/planning/plans', query: { planId: item.plannedTransactionId } }
+      : { path: '/planning/calendar', query: {} };
   }
 
   movedFrom(item: UpcomingPayment): string | null {

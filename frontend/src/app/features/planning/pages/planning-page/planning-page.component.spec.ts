@@ -399,3 +399,37 @@ describe('PlanningComponent ?planId= drill-down', () => {
     expect(fixture.componentInstance.detailLoading()).toBe(false);
   });
 });
+
+/** Routed as `/planning/calendar` and `/planning/plans` (ADR-0017 §11): the section tabs switch the view. */
+describe('PlanningComponent routed views', () => {
+  let restoreDialog: () => void;
+
+  beforeEach(async () => {
+    restoreDialog = stubNativeDialog();
+    await TestBed.configureTestingModule({
+      imports: [HttpClientTestingModule],
+      providers: [provideRouter([{ path: 'planning/:view', component: PlanningComponent }])],
+    }).compileComponents();
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    restoreDialog();
+  });
+
+  it('shows the view of the URL, hides the inner tabs and switches the view through the URL keeping shared params', async () => {
+    const { RouterTestingHarness } = await import('@angular/router/testing');
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/planning/plans?month=2026-12&planId=p-9', PlanningComponent);
+    harness.detectChanges();
+    expect(component.routedView()).toBe(true);
+    expect(component.activeTab()).toBe('plans');
+    expect(harness.routeNativeElement!.querySelector('h1')!.textContent!.trim()).toBe('Планы');
+    expect(harness.routeNativeElement!.querySelector<HTMLElement>('app-tabs')!.parentElement!.hidden).toBe(true);
+
+    component.selectTab('occurrences');
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/planning/calendar?month=2026-12');
+    expect(component.activeTab()).toBe('occurrences');
+  });
+});

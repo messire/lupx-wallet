@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, RedirectFunction, Router, Routes } from '@angular/router';
+import { CanActivateFn, CanMatchFn, RedirectCommand, RedirectFunction, ResolveFn, Router, Routes, UrlMatcher } from '@angular/router';
 import { map } from 'rxjs';
 import { ProdCopyApiService } from './data-access/maintenance/prod-copy-api.service';
 import { authGuard } from './core/auth/auth.guard';
@@ -23,10 +23,52 @@ const OPERATIONS_TABS: SectionTab[] = [
   { path: 'transfers', label: 'Переводы' },
 ];
 
+/** «Планирование» as one workspace (ADR-0017 §11): Обзор is the entry tab. */
 const PLANNING_TABS: SectionTab[] = [
-  { path: '', label: 'Календарь и планы' },
+  { path: '', label: 'Обзор' },
+  { path: 'plan', label: 'Финансовый план' },
+  { path: 'calendar', label: 'Календарь' },
+  { path: 'plans', label: 'Планы' },
   { path: 'budgets', label: 'Бюджеты' },
 ];
+
+/** Query params shared by every «Планирование» tab (ADR-0017 §11): tab links carry them over. */
+const PLANNING_SHARED_QUERY_PARAMS = ['month', 'horizon', 'currencyId', 'scope', 'walletIds'];
+
+/** Matrix horizons in months (ADR-0017 §11; the same set as the old forecast's `months`). */
+const PLANNING_HORIZONS = ['1', '3', '6', '12'];
+
+/**
+ * `/planning?planId=X` (old links: forecast, free funds, calendar, audit) opens the plan on «Планы» with every query
+ * param; without `planId` `/planning` is the Обзор. A string `redirectTo` cannot be conditional (redirects run before
+ * guards), so the Обзор route redirects from its guard, replacing the old URL in the history.
+ */
+const redirectPlanIdToPlans: CanMatchFn = (_route, _segments, { queryParams }) =>
+  'planId' in queryParams
+    ? new RedirectCommand(inject(Router).createUrlTree(['/planning/plans'], { queryParams }), { replaceUrl: true })
+    : true;
+
+/**
+ * The old «Аналитика → Прогноз» (`/analytics/forecast?months=N`, also `/forecast` through it) is the Обзор of
+ * «Планирование» now: `months` becomes `horizon` (an unknown value is dropped — the default applies), the rest is kept.
+ */
+const redirectForecastToPlanning: RedirectFunction = ({ queryParams }) => {
+  const { months, ...rest } = queryParams;
+  const horizon = typeof months === 'string' && PLANNING_HORIZONS.includes(months) ? { horizon: months } : {};
+  return inject(Router).createUrlTree(['/planning'], { queryParams: { ...rest, ...horizon } });
+};
+
+/**
+ * «Календарь» and «Планы» are one page (planning-page) that keeps its loaded data and filters when switching between
+ * them, so both paths match one route config (the router reuses the component) with the view as a positional param.
+ */
+const planningViewMatcher: UrlMatcher = (segments) =>
+  segments.length === 1 && (segments[0].path === 'calendar' || segments[0].path === 'plans')
+    ? { consumed: segments, posParams: { view: segments[0] } }
+    : null;
+
+const planningViewTitle: ResolveFn<string> = (route) =>
+  route.paramMap.get('view') === 'plans' ? 'Планы · LupexWallet' : 'Календарь · LupexWallet';
 
 const OBLIGATIONS_TABS: SectionTab[] = [
   { path: 'loans', label: 'Кредиты' },
@@ -51,8 +93,8 @@ const prodCopyAvailableGuard: CanActivateFn = () => {
     .pipe(map((available) => available || router.parseUrl('/settings/appearance')));
 };
 
+/** Historical reports only: the forecast moved to «Планирование» (ADR-0017 §11). */
 const ANALYTICS_TABS: SectionTab[] = [
-  { path: 'forecast', label: 'Прогноз' },
   { path: 'balance', label: 'История баланса' },
   { path: 'total', label: 'Сумма на дату' },
 ];
@@ -126,15 +168,31 @@ export const routes: Routes = [
         ],
       },
 
-      // --- Планирование: planned transactions (#9, #13, ADR-0010 §6) and budgets (#11, ADR-0010 §5) ---
+      // --- Планирование (ADR-0017 §11): Обзор, Финансовый план, Календарь и Планы (#9, #13), Бюджеты (#11) ---
       {
         path: 'planning',
         title: 'Планирование · LupexWallet',
         loadComponent: loadSection,
-        data: { title: 'Планирование', tabs: PLANNING_TABS },
+        data: { title: 'Планирование', tabs: PLANNING_TABS, sharedQueryParams: PLANNING_SHARED_QUERY_PARAMS },
         children: [
           {
             path: '',
+            pathMatch: 'full',
+            canMatch: [redirectPlanIdToPlans],
+            loadComponent: () =>
+              import('./features/planning/pages/overview-page/overview-page.component').then(
+                (m) => m.PlanningOverviewComponent,
+              ),
+          },
+          {
+            path: 'plan',
+            title: 'Финансовый план · LupexWallet',
+            loadComponent: () =>
+              import('./features/planning/pages/matrix-page/matrix-page.component').then((m) => m.PlanningMatrixComponent),
+          },
+          {
+            matcher: planningViewMatcher,
+            title: planningViewTitle,
             loadComponent: () =>
               import('./features/planning/pages/planning-page/planning-page.component').then((m) => m.PlanningComponent),
           },
@@ -177,20 +235,15 @@ export const routes: Routes = [
         loadComponent: () => import('./features/funds/pages/funds-page/funds-page.component').then((m) => m.FundsComponent),
       },
 
-      // --- Аналитика: forecast (#10), balance history (UC-18, UC-20, UC-23), total on a date (UC-19, UC-21) ---
+      // --- Аналитика: balance history (UC-18, UC-20, UC-23), total on a date (UC-19, UC-21); прогноз — в «Планировании» ---
       {
         path: 'analytics',
         title: 'Аналитика · LupexWallet',
         loadComponent: loadSection,
         data: { title: 'Аналитика', tabs: ANALYTICS_TABS },
         children: [
-          { path: '', pathMatch: 'full', redirectTo: 'forecast' },
-          {
-            path: 'forecast',
-            title: 'Прогноз · LupexWallet',
-            loadComponent: () =>
-              import('./features/reporting/pages/forecast-page/forecast-page.component').then((m) => m.ForecastComponent),
-          },
+          { path: '', pathMatch: 'full', redirectTo: 'balance' },
+          { path: 'forecast', redirectTo: redirectForecastToPlanning },
           {
             path: 'balance',
             title: 'История баланса · LupexWallet',
@@ -262,6 +315,7 @@ export const routes: Routes = [
       { path: 'debts', redirectTo: redirectDebtsToFunds },
       { path: 'loans', redirectTo: 'obligations/loans' },
       { path: 'free-funds', redirectTo: 'dashboard/liquidity' },
+      // v0.4 `/forecast` → `analytics/forecast` → «Планирование» (`months` → `horizon`), ADR-0017 §11.
       { path: 'forecast', redirectTo: 'analytics/forecast' },
       { path: 'balance-history', redirectTo: 'analytics/balance' },
       { path: 'reporting', redirectTo: 'analytics/total' },

@@ -170,7 +170,7 @@ export function buildRisks(sources: RiskSources, format: RiskFormatters): RiskIt
       id: 'overdue',
       tone: 'danger',
       text: `Просроченные платежи: ${format.money(upcoming.overdueAmount)}`,
-      link: '/planning',
+      link: '/planning/calendar',
       linkLabel: 'Календарь',
     });
   }
@@ -179,14 +179,14 @@ export function buildRisks(sources: RiskSources, format: RiskFormatters): RiskIt
       id: 'negative-forecast',
       tone: 'danger',
       text: `По прогнозу остаток станет отрицательным ${formatDayMonth(forecast.firstNegativeDate)}`,
-      link: '/analytics/forecast',
+      link: '/planning',
       linkLabel: 'Прогноз',
     });
   }
   const missing = [
-    { id: 'missing-upcoming', rates: upcoming?.missingRates ?? [], scope: 'ближайшие платежи', link: '/planning' },
+    { id: 'missing-upcoming', rates: upcoming?.missingRates ?? [], scope: 'ближайшие платежи', link: '/planning/calendar' },
     { id: 'missing-debts', rates: debts?.missingRates ?? [], scope: 'кредиты', link: '/obligations/loans' },
-    { id: 'missing-forecast', rates: forecast?.missingRates ?? [], scope: 'прогноз', link: '/analytics/forecast' },
+    { id: 'missing-forecast', rates: forecast?.missingRates ?? [], scope: 'прогноз', link: '/planning' },
   ];
   for (const entry of missing) {
     if (entry.rates.length > 0) {

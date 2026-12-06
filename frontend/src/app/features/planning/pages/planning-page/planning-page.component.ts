@@ -157,6 +157,11 @@ export class PlanningComponent implements OnInit {
     { id: 'plans', label: 'Планы' },
   ];
   readonly activeTab = signal<PlanningTab>('occurrences');
+  /**
+   * The page is routed as `/planning/calendar` or `/planning/plans` (ADR-0017 §11): the section tabs switch the view
+   * and the inner tabs are hidden. Without the route param (tests, embedding) the inner tabs work as before.
+   */
+  readonly routedView = signal(false);
 
   readonly currencies = signal<Currency[]>([]);
   readonly wallets = signal<Wallet[]>([]);
@@ -313,6 +318,13 @@ export class PlanningComponent implements OnInit {
   );
 
   constructor() {
+    this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      const view = params.get('view');
+      if (view === 'calendar' || view === 'plans') {
+        this.routedView.set(true);
+        this.activeTab.set(view === 'plans' ? 'plans' : 'occurrences');
+      }
+    });
     this.occurrenceFilter.controls.planId.valueChanges.pipe(takeUntilDestroyed()).subscribe((planId) => {
       this.planFilterId.set(planId);
       this.loadOccurrences();
@@ -410,7 +422,19 @@ export class PlanningComponent implements OnInit {
   }
 
   selectTab(id: string): void {
-    this.activeTab.set(id as PlanningTab);
+    this.showTab(id as PlanningTab);
+  }
+
+  /** Switches the view; when routed — through the URL (`calendar` / `plans`), keeping the shared query params. */
+  private showTab(tab: PlanningTab): void {
+    this.activeTab.set(tab);
+    if (this.routedView()) {
+      this.router.navigate(['..', tab === 'plans' ? 'plans' : 'calendar'], {
+        relativeTo: this.route,
+        queryParams: { planId: null },
+        queryParamsHandling: 'merge',
+      });
+    }
   }
 
   loadLookups(): void {
@@ -930,7 +954,7 @@ export class PlanningComponent implements OnInit {
         break;
       case 'occurrences':
         this.detailPlan.set(null);
-        this.activeTab.set('occurrences');
+        this.showTab('occurrences');
         this.occurrenceFilter.setValue({ planId: next.plan.id });
         break;
       case 'edit':

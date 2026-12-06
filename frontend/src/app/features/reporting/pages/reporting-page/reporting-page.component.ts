@@ -115,7 +115,7 @@ export class ReportingComponent implements OnInit {
               }
             : null,
       },
-      links: { wallets: '/wallets', liquidity: '/dashboard/liquidity', forecast: '/analytics/forecast' },
+      links: { wallets: '/wallets', liquidity: '/dashboard/liquidity', forecast: '/planning' },
     };
   });
 

@@ -133,7 +133,7 @@ const dashboardForecast: DashboardForecastViewModel = {
     // The server minimum is the later of two equal lows: themes must mark exactly this date.
     chart: { days: forecastDays, from: '2026-12-01', to: '2026-12-31', negativePeriods: [{ from: '2026-12-05', to: '2026-12-19' }], currencyCode: 'USD', minBalanceDate: '2026-12-09', firstNegativeDate: '2026-12-05' },
   },
-  links: { forecast: '/analytics/forecast', planning: '/planning' },
+  links: { forecast: '/planning', planning: '/planning' },
 };
 
 const dashboardPayments: DashboardPaymentsViewModel = {
@@ -143,7 +143,7 @@ const dashboardPayments: DashboardPaymentsViewModel = {
     { key: 'l-1', kind: 'loan', title: 'Ипотека', date: '2026-12-03', dateText: '3 дек.', isOverdue: true, amountText: '320.00 USD' },
     { key: 'p-1', kind: 'planned', title: 'Аренда', date: '2026-12-10', dateText: '10 дек.', isOverdue: false, amountText: '1 500.00 USD' },
   ],
-  links: { calendar: '/planning' },
+  links: { calendar: '/planning/calendar' },
 };
 
 const dashboardRecent: DashboardRecentViewModel = {
@@ -330,7 +330,7 @@ const forecastData: ForecastDataViewModel = {
       netChange: { text: '−1 500.00 USD', negative: true },
       balanceText: '−300.00 USD',
       movements: [
-        { title: 'Аренда', link: { path: '/planning', query: { plan: 'p-1' } }, kindLabel: 'План', overdueSinceText: null, walletName: 'Карта', amount: { text: '−1 500.00 USD', negative: true }, originalAmountText: null },
+        { title: 'Аренда', link: { path: '/planning/plans', query: { planId: 'p-1' } }, kindLabel: 'План', overdueSinceText: null, walletName: 'Карта', amount: { text: '−1 500.00 USD', negative: true }, originalAmountText: null },
       ],
     },
   ],

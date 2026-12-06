@@ -146,7 +146,7 @@ describe('ForecastComponent', () => {
     const element = fixture.nativeElement as HTMLElement;
     const hrefs = Array.from(element.querySelectorAll('a.movement-link')).map((a) => a.getAttribute('href'));
     expect(hrefs).toContain('/obligations/loans?loanId=loan-1');
-    expect(hrefs).toContain('/planning?planId=plan-1');
+    expect(hrefs).toContain('/planning/plans?planId=plan-1');
     const text = (element.textContent ?? '').replace(/\s+/g, ' ');
     expect(text).toContain('просрочено с 01.11.2026, в расчёте на сегодня');
     expect(element.querySelector('.notice--danger')?.textContent).toContain('Отрицательный остаток');

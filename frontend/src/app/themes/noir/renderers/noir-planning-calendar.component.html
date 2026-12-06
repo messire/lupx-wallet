@@ -2,10 +2,23 @@
 <section class="nr-sheet totals" aria-label="Итоги месяца">
   @for (total of view.totals; track total.currencyId) {
     <div class="totals__cell">
-      <span class="nr-label">Ожидается по планам, {{ total.currencyCode }}</span>
+      <span class="nr-label">Ожидается, {{ total.currencyCode }}</span>
+      @if (total.subsetLabel) {
+        <span class="nr-tag nr-tag--dashed totals__subset">{{ total.subsetLabel }}</span>
+      }
       <span class="totals__fig totals__fig--pair"><b>{{ total.incomeText }}</b><span>{{ total.expenseText }}</span></span>
-      <span class="nr-small nr-muted">Остаток к исполнению: доходы и расходы</span>
+      @if (total.incomplete) {
+        <span class="nr-small nr-neg">Неполно: нет курса</span>
+      }
     </div>
+  } @empty {
+    @if (view.totalsError; as message) {
+      <div class="totals__cell">
+        <span class="nr-label">Ожидается</span>
+        <span class="nr-small nr-neg">{{ message }}</span>
+        <button type="button" class="nr-btn nr-btn--sm totals__retry" (click)="action.emit({ type: 'retry-totals' })">Повторить</button>
+      </div>
+    }
   }
   <div class="totals__cell">
     <span class="nr-label">Просрочено в этом месяце</span>
@@ -83,6 +96,16 @@
                   <span class="day__n">{{ day.day }}</span>
                   @if (day.isToday) {
                     <span class="nr-tag nr-tag--red day__today" aria-hidden="true">Сегодня</span>
+                  }
+                  @if (day.amounts; as amounts) {
+                    <span class="day__sums" aria-hidden="true" [class.is-incomplete]="amounts.incomplete">
+                      @if (amounts.incomeText) {
+                        <b>{{ amounts.incomeText }}</b>
+                      }
+                      @if (amounts.expenseText) {
+                        <span>{{ amounts.expenseText }}</span>
+                      }
+                    </span>
                   }
                   @if (day.chips.length > 0) {
                     <span class="day__slips" aria-hidden="true">

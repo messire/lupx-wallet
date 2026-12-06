@@ -1,11 +1,26 @@
 <section class="tallies" aria-label="Итоги месяца">
   @for (total of vm().totals; track total.currencyId) {
     <div class="tally cs-paper">
-      <p class="tally__label">Ожидается по планам, {{ total.currencyCode }}</p>
+      <p class="tally__label">
+        Ожидается, {{ total.currencyCode }}
+        @if (total.subsetLabel) {
+          <span class="cs-badge cs-badge--brass">{{ total.subsetLabel }}</span>
+        }
+      </p>
       <p class="tally__value num pos">{{ total.incomeText }}</p>
       <p class="tally__value num">{{ total.expenseText }}</p>
-      <p class="tally__hint">Остаток к исполнению: доходы и расходы</p>
+      @if (total.incomplete) {
+        <p class="tally__hint tally__hint--warn">Неполно: нет курса</p>
+      }
     </div>
+  } @empty {
+    @if (vm().totalsError; as message) {
+      <div class="tally cs-paper is-alert">
+        <p class="tally__label">Ожидается</p>
+        <p class="tally__hint">{{ message }}</p>
+        <button type="button" class="btn tally__retry" (click)="action.emit({ type: 'retry-totals' })">Повторить</button>
+      </div>
+    }
   }
   <div class="tally cs-paper" [class.is-alert]="vm().overdueCount > 0">
     <p class="tally__label">Просрочено в этом месяце</p>
@@ -83,6 +98,16 @@
                   (click)="action.emit({ type: 'select-day', date: day.date })"
                 >
                   <span class="cd-n">{{ day.day }}</span>
+                  @if (day.amounts; as amounts) {
+                    <span class="cd-sums num" aria-hidden="true" [class.is-incomplete]="amounts.incomplete">
+                      @if (amounts.incomeText) {
+                        <span class="pos">{{ amounts.incomeText }}</span>
+                      }
+                      @if (amounts.expenseText) {
+                        <span>{{ amounts.expenseText }}</span>
+                      }
+                    </span>
+                  }
                   @if (day.chips.length > 0) {
                     <span class="cd-pins" aria-hidden="true">
                       @for (chip of day.chips; track chip.key) {

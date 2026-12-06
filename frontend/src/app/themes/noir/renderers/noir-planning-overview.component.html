@@ -1,0 +1,265 @@
+@let view = vm();
+<header class="screen-header">
+  <h1 class="screen-header__title">Обзор <small class="screen-header__alias">· сводка по делу</small></h1>
+</header>
+
+<section class="nr-sheet request" aria-label="Параметры обзора">
+  <div class="request__row">
+    <div class="request__month" role="group" aria-label="Месяц">
+      <button type="button" class="nr-btn nr-btn--icon" aria-label="Предыдущий месяц" (click)="emit({ type: 'shift-month', delta: -1 })">‹</button>
+      <app-month-picker [month]="view.panel.month" (monthChange)="emit({ type: 'month', month: $event })" />
+      <button type="button" class="nr-btn nr-btn--icon" aria-label="Следующий месяц" (click)="emit({ type: 'shift-month', delta: 1 })">›</button>
+      <button type="button" class="nr-btn nr-btn--sm" [disabled]="view.panel.isCurrentMonth" (click)="emit({ type: 'current-month' })">Сегодня</button>
+    </div>
+    <div class="segmented" role="group" aria-label="Период">
+      @for (option of view.panel.periods; track option.value) {
+        <button type="button" class="segmented__item" [attr.aria-pressed]="option.selected" (click)="selectPeriod(option.value)">{{ option.label }}</button>
+      }
+    </div>
+  </div>
+  <div class="request__row">
+    <label class="request__field">
+      <span class="nr-label">Валюта</span>
+      <select class="request__select" (change)="selectCurrency($any($event.target).value)">
+        @if (view.panel.currencies.length === 0) {
+          <option value="" selected>{{ view.panel.currencyCode || 'По умолчанию' }}</option>
+        }
+        @for (currency of view.panel.currencies; track currency.value) {
+          <option [value]="currency.value" [selected]="currency.selected">{{ currency.label }}</option>
+        }
+      </select>
+    </label>
+    <div class="segmented" role="group" aria-label="Область кошельков">
+      @for (scope of view.panel.scopes; track scope.value) {
+        <button
+          type="button"
+          class="segmented__item"
+          [attr.aria-pressed]="scope.value === 'Wallets' ? scope.selected || picking() !== null : scope.selected && picking() === null"
+          (click)="selectScope(scope.value)"
+        >
+          {{ scope.label }}
+        </button>
+      }
+    </div>
+  </div>
+  <p class="request__meta nr-small nr-muted">
+    <span>{{ view.panel.scopeText }}</span>
+    @if (view.panel.periodText) {
+      <span>{{ view.panel.periodText }}</span>
+    }
+    @if (view.panel.ratesText) {
+      <span>{{ view.panel.ratesText }}</span>
+    }
+  </p>
+  @if (picking(); as picked) {
+    <fieldset class="picker">
+      <legend class="nr-label">Кошельки</legend>
+      <div class="picker__list">
+        @for (wallet of view.panel.wallets; track wallet.value) {
+          <label class="picker__item">
+            <input type="checkbox" [checked]="picked.includes(wallet.value)" (change)="toggleWallet(wallet.value, $any($event.target).checked)" />
+            <span>{{ wallet.label }}</span>
+          </label>
+        }
+      </div>
+      <div class="picker__actions">
+        <button type="button" class="nr-btn nr-btn--ink nr-btn--sm" [disabled]="picked.length === 0" (click)="applyWallets()">Применить</button>
+        <button type="button" class="nr-btn nr-btn--ghost nr-btn--sm" (click)="cancelWallets()">Отмена</button>
+      </div>
+    </fieldset>
+  }
+</section>
+
+@if (view.status === 'loading') {
+  <div class="nr-sheet nr-skel" role="status" aria-label="Загрузка…">
+    <p class="nr-note nr-typing">Сводка печатается</p>
+    <i style="width: 40%; height: 24px"></i><i style="height: 160px"></i>
+  </div>
+} @else if (view.status === 'error') {
+  <div class="nr-sheet">
+    <div class="nr-err" role="alert">
+      <span class="nr-stamp nr-stamp--sm">Ошибка</span>
+      <p>{{ view.error }}</p>
+      <button type="button" class="nr-btn nr-btn--sm" (click)="emit({ type: 'retry' })">Повторить</button>
+      <a class="nr-link" [routerLink]="view.links.wallets.path">Кошельки</a>
+    </div>
+  </div>
+} @else {
+  <div class="case" [class.is-stale]="view.stale" [attr.aria-busy]="view.stale">
+    @if (view.stale) {
+      <p class="nr-vh" role="status">Обновляем…</p>
+    }
+
+    @if (view.empty) {
+      <div class="nr-callout" role="note">
+        <b aria-hidden="true">—</b>
+        <p>Нет планов, операций и прогноза за период · <a class="nr-link" routerLink="/planning/plans" [queryParams]="view.links.matrix.query">Планы</a></p>
+      </div>
+    }
+
+    @if (hasWarnings()) {
+      <div class="nr-callout nr-callout--red" role="note">
+        <b aria-hidden="true">!</b>
+        <div>
+          <p class="warn__title">Неполные данные</p>
+          <ul class="warn__list">
+            @for (entry of view.warnings.coverage; track entry.metric) {
+              <li>
+                {{ entry.text }}
+                @for (reason of entry.reasons; track $index) {
+                  <span class="warn__reason">{{ reason }}</span>
+                }
+              </li>
+            }
+          </ul>
+          @if (view.warnings.exclusions.length > 0) {
+            <details class="warn__more">
+              <summary>Не учтено: {{ view.warnings.exclusions.length }}</summary>
+              <ul class="warn__list">
+                @for (item of view.warnings.exclusions; track item.key) {
+                  <li>
+                    @if (item.link; as link) {
+                      <a class="nr-link" [routerLink]="link.path" [queryParams]="link.query">{{ item.label }}</a>
+                    } @else {
+                      {{ item.label }}
+                    }
+                    <span class="warn__reason">{{ item.text }}</span>
+                  </li>
+                }
+              </ul>
+            </details>
+          }
+          @if (view.warnings.undatedLoans.length > 0) {
+            <ul class="warn__list">
+              @for (item of view.warnings.undatedLoans; track item.key) {
+                <li>
+                  <a class="nr-link" [routerLink]="item.link?.path" [queryParams]="item.link?.query">{{ item.label }}</a>
+                  <span class="warn__reason">{{ item.text }}</span>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      </div>
+    }
+
+    <section class="findings" aria-label="Итоги периода">
+      @for (card of view.cards; track card.id; let i = $index) {
+        <article class="nr-sheet finding" [attr.data-card]="card.id" [attr.aria-labelledby]="'nr-overview-' + card.id">
+          <div class="finding__head">
+            <span class="nr-kicker" aria-hidden="true">Лист {{ i + 1 }}</span>
+            <h2 class="nr-title finding__title" [id]="'nr-overview-' + card.id">{{ card.title }}</h2>
+            @if (card.coverageText) {
+              <span class="nr-tag" [class.nr-tag--red]="card.coverage === 'Unavailable'" [class.nr-tag--dashed]="card.coverage === 'Partial'">{{ card.coverageText }}</span>
+            }
+          </div>
+          <ul class="nr-ledger">
+            @for (value of card.values; track value.key) {
+              <li class="is-key" [attr.data-line]="value.key">
+                <span class="finding__label">{{ value.label }}</span>
+                <span class="nr-lead" aria-hidden="true"></span>
+                <span class="nr-amt" [class.nr-neg]="value.negative">
+                  @if (value.link; as link) {
+                    <a class="nr-link finding__link" [routerLink]="link.path" [queryParams]="link.query"><nr-amount [text]="value.text" /></a>
+                  } @else {
+                    <nr-amount [text]="value.text" />
+                  }
+                </span>
+              </li>
+            }
+          </ul>
+          @if (card.details.length > 0) {
+            <ul class="nr-ledger finding__details">
+              @for (detail of card.details; track detail.key) {
+                <li [attr.data-line]="detail.key">
+                  <span class="finding__label">
+                    @if (detail.link; as link) {
+                      <a class="nr-link finding__link" [routerLink]="link.path" [queryParams]="link.query">{{ detail.label }}</a>
+                    } @else {
+                      {{ detail.label }}
+                    }
+                  </span>
+                  <span class="nr-lead" aria-hidden="true"></span>
+                  <span class="nr-amt" [class.nr-neg]="detail.negative">{{ detail.text }}</span>
+                </li>
+              }
+            </ul>
+          }
+          @if (card.link; as link) {
+            <a class="nr-link finding__more" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }} →</a>
+          }
+        </article>
+      }
+    </section>
+
+    <section class="nr-sheet nr-sheet--edge trail" aria-labelledby="nr-overview-chart">
+      <div class="nr-head">
+        <div>
+          <span class="nr-kicker">Экспертиза · <em>деньги на конец дня</em></span>
+          <h2 class="nr-title" id="nr-overview-chart">Деньги по дням</h2>
+        </div>
+        <div class="nr-meta">
+          <a class="nr-link" [routerLink]="view.links.calendar.path" [queryParams]="view.links.calendar.query">Календарь</a>
+          <a class="nr-link" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Финансовый план</a>
+        </div>
+      </div>
+      @if (view.chart; as chart) {
+        <nr-step-chart
+          class="trail__chart"
+          [days]="chartDays()"
+          [from]="chart.from"
+          [to]="chart.to"
+          [negativePeriods]="chart.negativePeriods"
+          [currencyCode]="chart.currencyCode"
+          [minDate]="chart.minDate"
+          [height]="220"
+          [label]="chart.summary"
+        />
+        <details class="daylog">
+          <summary>Таблица по дням</summary>
+          <div class="daylog__scroll" role="region" aria-label="Таблица по дням" tabindex="0">
+            <table class="daylog__table">
+              <thead>
+                <tr>
+                  <th scope="col">Дата</th>
+                  <th scope="col" class="r">Приход</th>
+                  <th scope="col" class="r">Расход</th>
+                  <th scope="col" class="r">По бюджетам</th>
+                  <th scope="col" class="r">В резерв</th>
+                  <th scope="col" class="r">Деньги</th>
+                  <th scope="col" class="r">Свободно</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (day of view.days; track day.date) {
+                  <tr [class.is-negative]="day.negative">
+                    <th scope="row">{{ day.dateText }}</th>
+                    <td class="r" data-label="Приход">{{ day.inflowText }}</td>
+                    <td class="r" data-label="Расход">{{ day.outflowText }}</td>
+                    <td class="r" data-label="По бюджетам">{{ day.budgetText }}</td>
+                    <td class="r" data-label="В резерв">{{ day.reserveText }}</td>
+                    <td class="r" data-label="Деньги" [class.nr-neg]="day.negative">{{ day.cashText }}</td>
+                    <td class="r" data-label="Свободно">{{ day.freeText }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </details>
+      } @else {
+        <p class="nr-note">Прогноз по дням — только для текущего и будущих периодов</p>
+      }
+    </section>
+
+    @if (view.warnings.assumptions.length > 0) {
+      <details class="nr-sheet assume">
+        <summary class="nr-label">Допущения: {{ view.warnings.assumptions.length }}</summary>
+        <ol>
+          @for (assumption of view.warnings.assumptions; track $index) {
+            <li>{{ assumption }}</li>
+          }
+        </ol>
+      </details>
+    }
+  </div>
+}

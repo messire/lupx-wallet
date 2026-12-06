@@ -8,6 +8,8 @@ import { DashboardWalletsViewModel } from '../features/dashboard/view-models/das
 import { FundCardViewModel, FundsListViewModel } from '../features/funds/view-models/funds-list.view-model';
 import { OperationJournalRowViewModel, OperationsJournalViewModel } from '../features/operations/view-models/operations-journal.view-model';
 import { PlanningCalendarDayViewModel, PlanningCalendarViewModel } from '../features/planning/view-models/planning-calendar.view-model';
+import { PlanningMatrixCellViewModel, PlanningMatrixViewModel } from '../features/planning/view-models/planning-matrix.view-model';
+import { PlanningOverviewLine, PlanningOverviewViewModel } from '../features/planning/view-models/planning-overview.view-model';
 import { ForecastDataViewModel, ForecastViewModel } from '../features/reporting/view-models/analytics-forecast.view-model';
 import { TransfersListViewModel } from '../features/transfers/view-models/transfers-list.view-model';
 import { WalletCardViewModel, WalletsListViewModel } from '../features/wallets/view-models/wallets-list.view-model';
@@ -352,6 +354,203 @@ const forecast: ForecastViewModel = {
   links: { wallets: '/wallets', planning: '/planning' },
 };
 
+/** The calendar from the financial plan read model: sums of days, a subset (plan filter), incomplete sums (P3.6). */
+export const calendarReadModel: PlanningCalendarViewModel = {
+  ...calendar,
+  totals: [{ currencyId: 'c-usd', currencyCode: 'USD', incomeText: '+0.00 USD', expenseText: '−225.00 USD', subsetLabel: 'План «Аренда»', incomplete: true }],
+  totalsError: null,
+  weeks: [
+    [
+      day('2026-11-02', { tabStop: true, amounts: { incomeText: null, expenseText: '−200.00 USD', incomplete: false }, chips: [{ key: 'e-1', title: 'Закупка продуктов', kind: 'expense', attention: true, done: false, draggable: true, dragging: false }] }),
+      day('2026-11-03', { amounts: { incomeText: '+1 250.00 USD', expenseText: '−25.00 USD', incomplete: true }, chips: [{ key: 'l-1', title: 'Ипотека', kind: 'loan', attention: false, done: false, draggable: false, dragging: false }] }),
+      day('2026-11-04', { amounts: null }),
+      day('2026-11-05'),
+      day('2026-11-06'),
+      day('2026-11-07'),
+      day('2026-11-08', { inMonth: false }),
+    ],
+  ],
+};
+
+const calendarList: PlanningCalendarViewModel = {
+  ...calendarReadModel,
+  view: 'list',
+  dayGroups: [
+    {
+      date: '2026-11-02',
+      title: '2 ноября, понедельник',
+      isToday: true,
+      events: [
+        { key: 'e-1', kind: 'plan', title: 'Закупка продуктов', subtitle: 'Расход · Продукты · Карта', notes: ['Перенесено с 1 ноября'], amountText: '−200.00 USD', positive: false, statusLabel: 'Просрочено', statusTone: 'danger', actionsLabel: 'Действия: Закупка продуктов', loanLink: null },
+        { key: 'l-1', kind: 'loan', title: 'Ипотека', subtitle: 'Платёж по кредиту', notes: [], amountText: '−25.00 USD', positive: false, statusLabel: 'К оплате', statusTone: 'warning', actionsLabel: null, loanLink: { label: 'К кредиту', path: '/obligations/loans', query: { loanId: 'loan-1' } } },
+      ],
+    },
+  ],
+};
+
+const overviewLine = (key: string, label: string, text: string, negative = false, link: PlanningOverviewLine['link'] = null): PlanningOverviewLine => ({ key, label, text, negative, link });
+const sharedQuery = { month: '2026-12' };
+
+export const overviewFixture: PlanningOverviewViewModel = {
+  panel: {
+    month: '2026-12',
+    isCurrentMonth: false,
+    periods: [
+      { value: 'month', label: 'Месяц', selected: true },
+      { value: 3, label: '3 мес.', selected: false },
+      { value: 6, label: '6 мес.', selected: false },
+      { value: 12, label: '12 мес.', selected: false },
+    ],
+    periodText: '01.12.2026 — 31.12.2026',
+    currencyId: null,
+    currencies: [
+      { value: 'c-usd', label: 'USD', selected: true },
+      { value: 'c-eur', label: 'EUR', selected: false },
+    ],
+    currencyCode: 'USD',
+    scopes: [
+      { value: 'IncludedInTotal', label: 'В общей сумме', selected: true },
+      { value: 'AllWallets', label: 'Все кошельки', selected: false },
+      { value: 'Wallets', label: 'Выбранные', selected: false },
+    ],
+    scopeText: 'Кошельки «в общей сумме»',
+    wallets: [
+      { value: 'w-1', label: 'Карта', selected: false },
+      { value: 'w-2', label: 'Наличные', selected: false },
+    ],
+    ratesText: 'Курсы на 06.12.2026',
+  },
+  status: 'ready',
+  error: null,
+  stale: false,
+  empty: false,
+  cards: [
+    {
+      id: 'planned',
+      title: 'Запланировано',
+      coverage: 'Partial',
+      coverageText: 'неполные',
+      values: [overviewLine('active-income', 'Доходы', '2 500.00 USD'), overviewLine('active-expense', 'Расходы', '1 815.00 USD')],
+      details: [overviewLine('cancelled-expense', 'Отменено расходов', '100.00 USD')],
+      link: { label: 'Финансовый план', target: { path: '/planning/plan', query: sharedQuery } },
+    },
+    {
+      id: 'end',
+      title: 'На конец периода · 31.12.2026',
+      coverage: 'Unavailable',
+      coverageText: 'недоступно',
+      values: [overviewLine('cash-end', 'Деньги', 'недоступно'), overviewLine('free-end', 'Свободно', '−300.00 USD', true)],
+      details: [overviewLine('release-l-1-1', 'Возможно высвобождение · 20.12.2026', 'до 150.00 USD', false, { path: '/obligations/loans', query: { loanId: 'l-1' } })],
+      link: null,
+    },
+    {
+      id: 'gap',
+      title: 'Минимум и кассовый разрыв',
+      coverage: 'Complete',
+      coverageText: null,
+      values: [overviewLine('min-cash', 'Минимум денег · 09.12.2026', '−300.00 USD', true), overviewLine('first-negative-cash', 'Кассовый разрыв', 'с 05.12.2026', true, { path: '/planning/calendar', query: sharedQuery })],
+      details: [],
+      link: null,
+    },
+  ],
+  chart: {
+    from: '2026-12-01',
+    to: '2026-12-31',
+    startDate: '2026-12-06',
+    days: [
+      { date: '2026-12-06', cash: '1200.00', free: '900.00', cashNegative: false },
+      { date: '2026-12-09', cash: '-300.00', free: '-600.00', cashNegative: true },
+      { date: '2026-12-20', cash: '1700.00', free: '1400.00', cashNegative: false },
+    ],
+    negativePeriods: [{ from: '2026-12-09', to: '2026-12-19' }],
+    minDate: '2026-12-09',
+    firstNegativeDate: '2026-12-09',
+    currencyCode: 'USD',
+    minText: '−300.00 USD',
+    startText: '1 200.00 USD',
+    endText: '1 700.00 USD',
+    summary: 'Деньги на конец дня с 06.12.2026 по 31.12.2026: сейчас 1 200.00 USD, минимум −300.00 USD, на конец 1 700.00 USD. Кассовый разрыв с 09.12.2026.',
+  },
+  days: [
+    { date: '2026-12-09', dateText: '09.12.2026', inflowText: '0.00 USD', outflowText: '1 500.00 USD', budgetText: '0.00 USD', reserveText: '0.00 USD', cashText: '−300.00 USD', freeText: '−600.00 USD', negative: true },
+    { date: '2026-12-20', dateText: '20.12.2026', inflowText: '2 000.00 USD', outflowText: '0.00 USD', budgetText: '0.00 USD', reserveText: '0.00 USD', cashText: '1 700.00 USD', freeText: '1 400.00 USD', negative: false },
+  ],
+  warnings: {
+    coverage: [{ metric: 'Schedule', text: 'Расписание: неполные', reasons: ['Нет курса BTC'] }],
+    exclusions: [overviewLine('exclusion-0', 'Плановая операция · 12.12.2026', '0.01 BTC — нет курса', false, { path: '/planning/plans', query: { planId: 'p-9' } })],
+    assumptions: ['Резерв не высвобождается до погашения кредита'],
+    undatedLoans: [overviewLine('undated-l-2', 'Долг другу · без даты', 'осталось 500.00 USD', false, { path: '/obligations/loans', query: { loanId: 'l-2' } })],
+  },
+  links: {
+    matrix: { path: '/planning/plan', query: sharedQuery },
+    calendar: { path: '/planning/calendar', query: sharedQuery },
+    wallets: { path: '/wallets', query: {} },
+  },
+};
+
+const noWarnings = { coverage: [], exclusions: [], assumptions: [], undatedLoans: [] };
+
+const cell = (text: string, tone: PlanningMatrixCellViewModel['tone'] = 'default', note: string | null = null): PlanningMatrixCellViewModel => ({ text, tone, note });
+
+export const matrixFixture: PlanningMatrixViewModel = {
+  status: 'ready',
+  errorMessage: null,
+  refreshing: false,
+  staleError: null,
+  currencyCaption: 'Суммы в USD',
+  mode: 'forecast',
+  modes: [
+    { id: 'actual', label: 'Факт' },
+    { id: 'assigned', label: 'План' },
+    { id: 'remaining', label: 'Осталось' },
+    { id: 'forecast', label: 'Прогноз' },
+  ],
+  columns: [
+    { month: '2026-12', label: 'Дек 2026', timeframeLabel: 'Сейчас', isCurrent: true, incomplete: true, calendarLink: { path: '/planning/calendar', query: { month: '2026-12' } } },
+    { month: '2027-01', label: 'Янв 2027', timeframeLabel: 'Прогноз', isCurrent: false, incomplete: false, calendarLink: { path: '/planning/calendar', query: { month: '2027-01' } } },
+  ],
+  sections: [
+    {
+      key: 'income',
+      title: 'Доходы',
+      rows: [
+        { key: 'income:salary', kind: 'group', label: 'Зарплата', expandable: true, expanded: true, link: null, cells: [cell('2 500.00', 'positive'), cell('2 500.00', 'positive')] },
+        { key: 'income:salary:p-1', kind: 'detail', label: 'Оклад', expandable: false, expanded: false, link: { path: '/planning/plans', query: { planId: 'p-1' } }, cells: [cell('1 250.00 · 1 250.00'), cell('—', 'muted')] },
+        { key: 'income:total', kind: 'total', label: 'Итого доходов', expandable: false, expanded: false, link: null, cells: [cell('2 500.00', 'positive'), cell('2 500.00', 'positive')] },
+      ],
+    },
+    {
+      key: 'expense',
+      title: 'Расходы',
+      rows: [
+        { key: 'expense:loan:l-1', kind: 'group', label: 'Ипотека', expandable: false, expanded: false, link: { path: '/obligations/loans', query: { loanId: 'l-1' } }, cells: [cell('−1 500.00', 'negative'), cell('−1 500.00', 'negative')] },
+        { key: 'expense:overdue', kind: 'subtotal', label: 'в т. ч. просрочено', expandable: false, expanded: false, link: null, cells: [cell('−200.00', 'negative'), cell('—', 'muted')] },
+      ],
+    },
+    {
+      key: 'cash',
+      title: 'Деньги',
+      rows: [{ key: 'cash:min', kind: 'balance', label: 'Минимум', expandable: false, expanded: false, link: null, cells: [cell('−300.00', 'negative', '9 дек'), cell('1 200.00')] }],
+    },
+  ],
+  noMovements: false,
+  undated: [{ key: 'undated-l-2', label: 'Долг другу', amountText: '500.00 USD', link: { path: '/obligations/loans', query: { loanId: 'l-2' } } }],
+  incompleteNote: 'Нет курса BTC: суммы неполные',
+};
+
+/**
+ * Slots of «Планирование» that come as a set (ADR-0017 §11, P3.8): a theme that restyles one of them restyles all of
+ * them, so the section does not switch between a themed and the default look from tab to tab.
+ */
+export const PLANNING_SLOTS = ['planning.overview', 'planning.matrix', 'planning.calendar'] as const;
+
+/**
+ * Themes whose planning renderers are being brought to the read model in a parallel branch of P3.8: exempt from the
+ * set rule and from the `retry-totals` intent of the calendar until it lands. The list must only shrink — a theme that
+ * already has the whole set fails the spec until it is removed from here.
+ */
+export const PLANNING_PENDING: readonly string[] = ['cyberpunk', 'cyber-strategy', 'rpg', 'ronin'];
+
 /** Fixtures by slot id: success with edge cases (negative, deficit, excluded, stale), loading, error, empty. */
 export const SLOT_FIXTURES: Readonly<Record<string, readonly SlotFixture[]>> = {
   'shell.layout': [
@@ -426,6 +625,24 @@ export const SLOT_FIXTURES: Readonly<Record<string, readonly SlotFixture[]>> = {
     { state: 'month', vm: calendar, intents: ['select-day'] },
     { state: 'loading', vm: { ...calendar, status: 'loading', weeks: [] }, intents: [] },
     { state: 'error', vm: { ...calendar, status: 'error', errorMessage: 'Нет связи с сервером', weeks: [] }, intents: ['retry'] },
+    { state: 'read-model', vm: calendarReadModel, intents: ['select-day'] },
+    { state: 'totals-error', vm: { ...calendarReadModel, totals: [], totalsError: 'Не удалось загрузить итоги' }, intents: ['select-day', 'retry-totals'] },
+    { state: 'list', vm: calendarList, intents: ['occurrence-actions'] },
+  ],
+  'planning.overview': [
+    { state: 'ready', vm: overviewFixture, intents: ['shift-month', 'period', 'scope'] },
+    { state: 'stale', vm: { ...overviewFixture, stale: true }, intents: ['shift-month', 'period'] },
+    { state: 'empty', vm: { ...overviewFixture, empty: true, cards: [], chart: null, days: [], warnings: noWarnings }, intents: ['shift-month'] },
+    { state: 'loading', vm: { ...overviewFixture, status: 'loading', cards: [], chart: null, days: [], warnings: noWarnings }, intents: ['shift-month'] },
+    { state: 'error', vm: { ...overviewFixture, status: 'error', error: 'Нет связи с сервером', cards: [], chart: null, days: [], warnings: noWarnings }, intents: ['retry'] },
+  ],
+  'planning.matrix': [
+    { state: 'ready', vm: matrixFixture, intents: ['set-mode', 'toggle-row'] },
+    { state: 'stale-error', vm: { ...matrixFixture, refreshing: true, staleError: 'Не удалось обновить' }, intents: ['set-mode', 'retry'] },
+    { state: 'no-movements', vm: { ...matrixFixture, noMovements: true, undated: [], incompleteNote: null, sections: matrixFixture.sections.filter((section) => section.key === 'cash') }, intents: ['set-mode'] },
+    { state: 'loading', vm: { ...matrixFixture, status: 'loading', columns: [], sections: [] }, intents: [] },
+    { state: 'empty', vm: { ...matrixFixture, status: 'empty', columns: [], sections: [] }, intents: [] },
+    { state: 'error', vm: { ...matrixFixture, status: 'error', errorMessage: 'Нет связи с сервером', columns: [], sections: [] }, intents: ['retry'] },
   ],
   'analytics.forecast': [
     { state: 'ready', vm: forecast, intents: ['horizon'] },

@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { formatAmount } from '@shared/money/money';
-import { domainFittedAbove, stepChartGeometry } from '@shared/ui/chart/step-chart-geometry';
-import { DashboardForecastChartViewModel } from '../../../features/dashboard/view-models/dashboard-forecast.view-model';
+import { StepChartDay, StepChartPeriod, domainFittedAbove, stepChartGeometry } from '@shared/ui/chart/step-chart-geometry';
 
-type ChartDay = DashboardForecastChartViewModel['days'][number];
-type ChartPeriod = DashboardForecastChartViewModel['negativePeriods'][number];
+/** A server point (forecast day, a day of the financial plan trajectory): only the date and the expected balance. */
+type ChartDay = StepChartDay;
+type ChartPeriod = StepChartPeriod;
 
 const W = 600;
 

@@ -1,0 +1,358 @@
+// Solarpunk «Сезон сада» (slot planning.overview). The page never scrolls sideways — only the day table does. Kit
+// classes `sp-*` live in ui/_kit.scss.
+
+:host {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  container-type: inline-size;
+  container-name: spov;
+}
+
+.ov-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+
+  h1 {
+    margin: 0;
+  }
+}
+
+.ov-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--sp-leaf-600);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.chev-left {
+  transform: rotate(90deg);
+}
+
+.chev-right {
+  transform: rotate(-90deg);
+}
+
+.season-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.season-panel__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  min-width: 0;
+}
+
+.season-panel__month {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.segmented__item {
+  min-height: 36px;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.season-panel__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.season-panel__select {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1.5px solid var(--sp-line-2);
+  border-radius: var(--sp-r-ctl);
+  background: var(--lw-surface);
+  color: var(--lw-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.season-panel__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+
+  span {
+    overflow-wrap: anywhere;
+  }
+}
+
+.picker {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--sp-line-2);
+  border-radius: 14px 4px 14px 14px;
+}
+
+.picker__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.picker__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+
+  input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--sp-leaf-600);
+  }
+}
+
+.picker__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.garden {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+
+  &.is-stale {
+    opacity: .7;
+  }
+}
+
+.sp-banner {
+  flex-wrap: wrap;
+}
+
+.warn {
+  flex: 1;
+  min-width: 0;
+
+  p {
+    margin: 0;
+  }
+}
+
+.warn__title {
+  font-weight: 800;
+}
+
+.warn__reason {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.warn__link {
+  min-height: 0;
+  white-space: normal;
+}
+
+.warn__more summary {
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.beds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 14px;
+}
+
+.bed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: var(--sp-r-card) 6px var(--sp-r-card) var(--sp-r-card);
+}
+
+.bed__head {
+  align-items: baseline;
+  margin-bottom: 0;
+
+  .sp-h2 {
+    overflow-wrap: anywhere;
+  }
+}
+
+.bed__values,
+.bed__details {
+  display: grid;
+  margin: 0;
+
+  > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 10px;
+    padding: 4px 0;
+    border-bottom: 1px dashed var(--sp-line);
+  }
+
+  dt {
+    min-width: 0;
+    color: var(--lw-text-secondary);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  dd {
+    margin: 0 0 0 auto;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.bed__values dd {
+  font: 800 17px var(--sp-font-display);
+}
+
+.bed__details {
+  dt,
+  dd {
+    font-size: 12.5px;
+  }
+}
+
+.bed__link {
+  color: var(--sp-leaf-600);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.bed__more {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+.meadow-panel__links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+}
+
+.daytable {
+  margin-top: 10px;
+
+  summary {
+    min-height: 32px;
+    color: var(--sp-leaf-600);
+    font-weight: 700;
+    cursor: pointer;
+  }
+}
+
+.daytable__scroll {
+  overflow-x: auto;
+}
+
+.daytable__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+
+  th,
+  td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--sp-line);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  thead th {
+    color: var(--lw-text-muted);
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+
+  .r {
+    text-align: right;
+  }
+
+  tr.is-negative {
+    background: var(--sp-clay-100);
+  }
+}
+
+.assume summary {
+  min-height: 32px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.assume ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--lw-text-secondary);
+  font-size: 13px;
+}
+
+@container spov (max-width: 620px) {
+  .season-panel__field {
+    flex: 1 1 100%;
+  }
+
+  .daytable__table {
+    thead {
+      display: none;
+    }
+
+    tr {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--sp-line);
+    }
+
+    th,
+    td {
+      padding: 2px 0;
+      border: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    th {
+      grid-column: 1 / -1;
+    }
+
+    .r {
+      text-align: left;
+    }
+
+    td[data-label]::before {
+      content: attr(data-label) ': ';
+      color: var(--lw-text-muted);
+      font-weight: 500;
+    }
+  }
+}

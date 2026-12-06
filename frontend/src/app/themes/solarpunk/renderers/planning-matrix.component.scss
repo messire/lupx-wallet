@@ -1,0 +1,262 @@
+// Solarpunk «Грядки по месяцам» (slot planning.matrix). Only `.rows__scroll` scrolls sideways (never the page); the
+// month row and the article column are sticky. Kit classes `sp-*` live in ui/_kit.scss.
+
+:host {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  container-type: inline-size;
+  container-name: spmx;
+}
+
+.rows.is-refreshing {
+  opacity: .8;
+}
+
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.segmented__item {
+  min-height: 36px;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.sp-banner {
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.rows__scroll {
+  max-width: 100%;
+  max-height: 75vh;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--sp-line);
+  border-radius: 14px 4px 14px 14px;
+  background: var(--lw-surface);
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+}
+
+.gm {
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+
+  th,
+  td {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--sp-line);
+    white-space: nowrap;
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--lw-surface-raised, var(--lw-surface));
+    text-align: right;
+    vertical-align: bottom;
+  }
+
+  thead .gm__corner {
+    left: 0;
+    z-index: 3;
+    color: var(--lw-text-muted);
+    font-size: 11.5px;
+    font-weight: 700;
+    text-align: left;
+  }
+}
+
+.gm__title {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 12rem;
+  max-width: 16rem;
+  border-right: 1px solid var(--sp-line);
+  background: var(--lw-surface);
+  font-weight: 500;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.gm__month {
+  min-width: 7.5rem;
+}
+
+.gm__month-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--lw-text);
+  font: 800 13.5px var(--sp-font-display);
+  text-decoration: underline;
+  text-decoration-color: var(--sp-line-2);
+  text-underline-offset: 3px;
+
+  &:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+.gm__month.is-current .gm__month-link {
+  color: var(--sp-leaf-600);
+}
+
+.gm__kind {
+  display: block;
+  color: var(--lw-text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.gm__bed th,
+.gm__bed td {
+  padding-top: 10px;
+  background: var(--sp-leaf-100);
+  color: var(--sp-leaf-600);
+  font: 800 12px var(--sp-font-display);
+  letter-spacing: .04em;
+}
+
+.gm__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gm__toggle {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1.5px solid transparent;
+  border-radius: 10px 3px 10px 10px;
+  background: none;
+  color: var(--sp-leaf-600);
+  cursor: pointer;
+
+  sp-icon {
+    transform: rotate(-90deg);
+  }
+
+  &[aria-expanded='true'] sp-icon {
+    transform: none;
+  }
+
+  &:hover {
+    background: var(--sp-surface-3);
+  }
+}
+
+.gm__link {
+  color: var(--sp-leaf-600);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.gm__cell {
+  text-align: right;
+}
+
+.gm__cell.is-default,
+.gm__cell.is-muted {
+  font-weight: 500;
+}
+
+.gm__cell.is-positive { color: var(--sp-leaf-600); }
+.gm__cell.is-negative { color: var(--sp-clay); }
+.gm__cell.is-muted { color: var(--lw-text-muted); }
+
+.gm__note {
+  display: block;
+  color: var(--lw-text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.gm__row--detail .gm__title {
+  padding-left: 46px;
+  color: var(--lw-text-secondary);
+}
+
+.gm__row--detail .gm__cell {
+  color: var(--lw-text-secondary);
+}
+
+.gm__row--total th,
+.gm__row--total td {
+  border-top: 1.5px solid var(--sp-line-2);
+  font-weight: 800;
+}
+
+.gm__row--subtotal th,
+.gm__row--subtotal td {
+  color: var(--lw-text-secondary);
+  font-size: 12px;
+}
+
+.gm__row--empty th {
+  color: var(--lw-text-muted);
+}
+
+.undated__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.undated__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--sp-line);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.undated__amount {
+  margin-left: auto;
+}
+
+// Phones 390/320: a compact matrix — narrower titles and cells.
+@container spmx (max-width: 600px) {
+  .gm th,
+  .gm td {
+    padding: 4px 6px;
+  }
+
+  .gm__title {
+    min-width: 7.5rem;
+    max-width: 9rem;
+  }
+
+  .gm__month {
+    min-width: 5.5rem;
+  }
+
+  .gm__row--detail .gm__title {
+    padding-left: 16px;
+  }
+}

@@ -2,10 +2,23 @@
 <section class="season" aria-label="Итоги месяца">
   @for (total of view.totals; track total.currencyId) {
     <div class="season__i">
-      <p class="sp-label"><span class="sp-deco" aria-hidden="true">Сезон</span>Ожидается по планам, {{ total.currencyCode }}</p>
+      <p class="sp-label"><span class="sp-deco" aria-hidden="true">Сезон</span>Ожидается, {{ total.currencyCode }}</p>
+      @if (total.subsetLabel) {
+        <span class="sp-tag is-sky season__subset">{{ total.subsetLabel }}</span>
+      }
       <p class="season__v"><span class="sp-num is-in">{{ total.incomeText }}</span> <span class="sp-num is-out">{{ total.expenseText }}</span></p>
-      <p class="season__h">Остаток к исполнению: доходы и расходы</p>
+      @if (total.incomplete) {
+        <p class="season__h season__h--warn"><sp-icon name="alert" [size]="12" />Неполно: нет курса</p>
+      }
     </div>
+  } @empty {
+    @if (view.totalsError; as message) {
+      <div class="season__i is-alert">
+        <p class="sp-label"><span class="sp-deco" aria-hidden="true">Сезон</span>Ожидается</p>
+        <p class="season__h">{{ message }}</p>
+        <button type="button" class="sp-btn season__retry" (click)="action.emit({ type: 'retry-totals' })"><sp-icon name="refresh" [size]="14" />Повторить</button>
+      </div>
+    }
   }
   <div class="season__i" [class.is-alert]="view.overdueCount > 0">
     <p class="sp-label"><sp-icon name="alert" [size]="13" />Просрочено в этом месяце</p>
@@ -82,6 +95,16 @@
                   (click)="action.emit({ type: 'select-day', date: day.date })"
                 >
                   <span class="day__n">{{ day.day }}@if (day.isToday) {<em aria-hidden="true">сегодня</em>}</span>
+                  @if (day.amounts; as amounts) {
+                    <span class="day__sums" aria-hidden="true" [class.is-incomplete]="amounts.incomplete">
+                      @if (amounts.incomeText) {
+                        <span class="sp-num is-in">{{ amounts.incomeText }}</span>
+                      }
+                      @if (amounts.expenseText) {
+                        <span class="sp-num">{{ amounts.expenseText }}</span>
+                      }
+                    </span>
+                  }
                   @if (day.chips.length > 0) {
                     <span class="day__events" aria-hidden="true">
                       @for (chip of day.chips; track chip.key) {

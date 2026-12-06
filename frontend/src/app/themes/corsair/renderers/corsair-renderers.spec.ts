@@ -61,6 +61,8 @@ describe('Corsair theme definition', () => {
       'funds.list',
       'operations.journal',
       'transfers.list',
+      'planning.overview',
+      'planning.matrix',
       'planning.calendar',
       'analytics.forecast',
     ].forEach((slot) => expect(Object.keys(CORSAIR.renderers)).toContain(slot));

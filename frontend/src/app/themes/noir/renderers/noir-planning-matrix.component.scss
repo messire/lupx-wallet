@@ -1,0 +1,274 @@
+// Noir «Форма 2» (slot planning.matrix). Only `.form__scroll` scrolls sideways (never the page); the month row and the
+// article column are sticky. Kit classes `nr-*` live in theme.scss.
+
+:host {
+  display: block;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+p {
+  margin: 0;
+}
+
+.form.is-refreshing {
+  opacity: 0.8;
+}
+
+.form__modes {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.segmented__item {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--nr-red);
+    outline-offset: -2px;
+  }
+}
+
+.nr-callout {
+  margin: 0 0 10px;
+}
+
+.form__scroll {
+  max-width: 100%;
+  max-height: 75vh;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  border: 1.5px solid var(--nr-ink);
+  background: var(--nr-paper);
+
+  &:focus-visible {
+    outline: 2px solid var(--nr-red);
+    outline-offset: 2px;
+  }
+}
+
+.fm {
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+
+  th,
+  td {
+    padding: 6px 10px;
+    border-bottom: 1px dashed var(--nr-line);
+    white-space: nowrap;
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    border-bottom: 3px double var(--nr-ink);
+    background: var(--nr-paper-2);
+    text-align: right;
+    vertical-align: bottom;
+  }
+
+  thead .fm__corner {
+    left: 0;
+    z-index: 3;
+    font: 500 11px var(--nr-font-label);
+    letter-spacing: 0.14em;
+    text-align: left;
+    text-transform: uppercase;
+    color: var(--nr-ink-3);
+  }
+}
+
+.fm__title {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 12rem;
+  max-width: 16rem;
+  border-right: 1.5px solid var(--nr-ink);
+  background: var(--nr-paper);
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.fm__month {
+  min-width: 7.5rem;
+}
+
+.fm__month-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--nr-ink);
+  font: 500 13.5px var(--nr-font-label);
+  letter-spacing: 0.06em;
+  text-decoration: underline;
+  text-decoration-color: var(--nr-line);
+  text-underline-offset: 3px;
+
+  &:hover {
+    text-decoration-color: var(--nr-red);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--nr-red);
+    outline-offset: 2px;
+  }
+}
+
+.fm__month.is-current .fm__month-link {
+  text-decoration-color: var(--nr-red);
+  text-decoration-thickness: 2px;
+}
+
+.fm__kind {
+  display: block;
+  font: 400 11px var(--nr-font-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nr-ink-3);
+}
+
+.fm__chapter th,
+.fm__chapter td {
+  padding-top: 12px;
+  background: var(--nr-paper-2);
+  font: 500 11.5px var(--nr-font-label);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--nr-ink);
+}
+
+.fm__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fm__toggle {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1.5px solid var(--nr-line);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--nr-ink);
+  font: 500 16px/1 var(--nr-font-label);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--nr-ink);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--nr-red);
+    outline-offset: 1px;
+  }
+}
+
+.fm__link {
+  color: var(--nr-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--nr-red);
+  text-underline-offset: 3px;
+
+  &:focus-visible {
+    outline: 2px solid var(--nr-red);
+    outline-offset: 2px;
+  }
+}
+
+.fm__cell {
+  text-align: right;
+}
+
+.fm__cell.is-positive {
+  font-weight: 700;
+}
+
+.fm__cell.is-negative {
+  color: var(--nr-red);
+}
+
+.fm__cell.is-muted {
+  color: var(--nr-ink-3);
+}
+
+.fm__note {
+  display: block;
+  font-size: 11px;
+  color: var(--nr-ink-3);
+}
+
+.fm__row--detail .fm__title {
+  padding-left: 46px;
+  font-style: italic;
+  color: var(--nr-ink-2);
+}
+
+.fm__row--detail .fm__cell {
+  color: var(--nr-ink-2);
+}
+
+.fm__row--total th,
+.fm__row--total td {
+  border-top: 1.5px solid var(--nr-ink);
+  font-weight: 700;
+}
+
+.fm__row--subtotal th,
+.fm__row--subtotal td {
+  font-size: 12px;
+  color: var(--nr-ink-2);
+}
+
+.fm__row--empty th {
+  color: var(--nr-ink-3);
+}
+
+.undated {
+  margin-top: var(--lw-panel-gap);
+}
+
+.nr-ledger li {
+  flex-wrap: wrap;
+}
+
+.undated__link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+// Phones 390/320: a compact form — narrower titles and cells.
+@container (max-width: 600px) {
+  .fm th,
+  .fm td {
+    padding: 4px 6px;
+  }
+
+  .fm__title {
+    min-width: 7.5rem;
+    max-width: 9rem;
+  }
+
+  .fm__month {
+    min-width: 5.5rem;
+  }
+
+  .fm__row--detail .fm__title {
+    padding-left: 16px;
+  }
+}

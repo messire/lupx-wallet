@@ -1,0 +1,359 @@
+// Noir «Сводка по делу» (slot planning.overview): a request slip, numbered report sheets, the ink step chart and the
+// day ledger. The page never scrolls sideways — only the day ledger does. Kit classes `nr-*` live in theme.scss.
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+p {
+  margin: 0;
+}
+
+.screen-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: var(--lw-section-gap);
+}
+
+.screen-header__title {
+  margin: 0;
+  font: 700 var(--lw-type-page) / 1.1 var(--nr-font-head);
+  color: var(--nr-on-desk);
+}
+
+.screen-header__alias {
+  font: italic 400 16px var(--nr-font-head);
+  color: var(--nr-on-desk-2);
+}
+
+.request {
+  display: grid;
+  gap: 10px;
+  margin-bottom: var(--lw-section-gap);
+}
+
+.request__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  min-width: 0;
+}
+
+.request__month {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+
+  .nr-btn--icon {
+    font: 500 20px/1 var(--nr-font-label);
+  }
+}
+
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.segmented__item {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--nr-red);
+    outline-offset: -2px;
+  }
+}
+
+.request__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.request__select {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1.5px solid var(--nr-ink);
+  border-radius: 3px;
+  background: var(--nr-paper);
+  color: var(--nr-ink);
+  font: 500 13px var(--nr-font-label);
+
+  &:focus-visible {
+    outline: 2px solid var(--nr-red);
+    outline-offset: 2px;
+  }
+}
+
+.request__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+
+  span {
+    overflow-wrap: anywhere;
+  }
+}
+
+.picker {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1.5px dashed var(--nr-line);
+}
+
+.picker__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.picker__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+
+  input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--nr-ink);
+  }
+}
+
+.picker__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.case {
+  display: grid;
+  gap: var(--lw-panel-gap);
+  min-width: 0;
+}
+
+.case.is-stale {
+  opacity: 0.7;
+}
+
+.nr-callout {
+  margin: 0;
+}
+
+.warn__title {
+  font-weight: 700;
+}
+
+.warn__list {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}
+
+.warn__reason {
+  display: block;
+  color: var(--nr-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.warn__more summary {
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.findings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: var(--lw-panel-gap);
+}
+
+.finding {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.finding__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding-bottom: 6px;
+  border-bottom: 3px double var(--nr-ink);
+
+  .nr-kicker {
+    flex-basis: 100%;
+  }
+}
+
+.finding__title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nr-ledger li {
+  flex-wrap: wrap;
+}
+
+.finding__label {
+  min-width: 0;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.finding__details {
+  .finding__label,
+  .nr-amt {
+    font-size: 12.5px;
+    color: var(--nr-ink-2);
+  }
+
+  .nr-amt.nr-neg {
+    color: var(--nr-red);
+  }
+}
+
+.nr-amt {
+  margin-left: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.finding__link {
+  font-size: inherit;
+  white-space: normal;
+}
+
+.finding__more {
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 6px 0;
+}
+
+.trail__chart {
+  display: block;
+  --nr-chart-h: 220px;
+}
+
+.daylog {
+  margin-top: 10px;
+
+  summary {
+    min-height: 32px;
+    font: 500 12px var(--nr-font-label);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+}
+
+.daylog__scroll {
+  overflow-x: auto;
+
+  &:focus-visible {
+    outline: 2px solid var(--nr-red);
+    outline-offset: 2px;
+  }
+}
+
+.daylog__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+
+  th,
+  td {
+    padding: 5px 8px;
+    border-bottom: 1px dashed var(--nr-line);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  thead th {
+    border-bottom: 2px solid var(--nr-ink);
+    font: 500 11px var(--nr-font-label);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--nr-ink-3);
+  }
+
+  tbody th {
+    font-family: var(--nr-font-label);
+    font-weight: 500;
+  }
+
+  .r {
+    text-align: right;
+  }
+
+  tr.is-negative {
+    background: var(--nr-red-wash);
+  }
+}
+
+.assume summary {
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.assume ol {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+@media (max-width: 767px) {
+  .trail__chart {
+    --nr-chart-h: 180px;
+  }
+
+  .request__field {
+    flex: 1 1 100%;
+  }
+
+  .daylog__table {
+    thead {
+      display: none;
+    }
+
+    tr {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0 10px;
+      padding: 6px 0;
+      border-bottom: 1px dashed var(--nr-line);
+    }
+
+    th,
+    td {
+      padding: 2px 0;
+      border: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    th {
+      grid-column: 1 / -1;
+    }
+
+    .r {
+      text-align: left;
+    }
+
+    td[data-label]::before {
+      content: attr(data-label) ': ';
+      color: var(--nr-ink-3);
+    }
+  }
+}

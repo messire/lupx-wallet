@@ -1,0 +1,110 @@
+<ul class="wallets-grid" aria-label="Кошельки" [class.is-dragging]="vm().dragging">
+  @for (wallet of vm().wallets; track wallet.id) {
+    <li
+      class="wallet-card"
+      [attr.data-wallet-id]="wallet.id"
+      [class.wallet-card--archived]="wallet.isArchived"
+      [class.wallet-card--selected]="wallet.selected"
+      [class.wallet-card--draggable]="wallet.drag.draggable"
+      [class.wallet-card--drag-source]="wallet.drag.source"
+      [class.wallet-card--drop-target]="wallet.drag.dropTarget"
+      [class.wallet-card--drop-blocked]="wallet.drag.dropBlocked"
+      [style.--wallet-accent]="wallet.color"
+      (pointerdown)="pointer('down', wallet.id, $event)"
+      (pointermove)="pointer('move', wallet.id, $event)"
+      (pointerup)="pointer('up', wallet.id, $event)"
+      (pointercancel)="pointer('cancel', wallet.id, $event)"
+      (touchmove)="action.emit({ type: 'touch-move', event: $event })"
+      (contextmenu)="action.emit({ type: 'context-menu', walletId: wallet.id, event: $event })"
+      (dragstart)="$event.preventDefault()"
+    >
+      <div class="wallet-card__header">
+        <span class="wallet-card__icon" [class.wallet-card__icon--custom]="wallet.color">
+          <app-icon [name]="wallet.icon" [size]="20" />
+        </span>
+        <div class="wallet-card__header-text">
+          <h3 class="wallet-card__name">
+            <!-- The whole card is clickable through this link's ::after; the menu button sits above it (no button nested in a link). -->
+            <a class="wallet-card__link" [routerLink]="[]" [queryParams]="wallet.detailQueryParams" queryParamsHandling="merge">{{ wallet.name }}</a>
+          </h3>
+          <p class="wallet-card__type">
+            {{ wallet.typeName }}@if (wallet.typeName) {<span aria-hidden="true"> · </span>}<span title="Валюта отображения"><span class="visually-hidden">валюта отображения </span><span aria-hidden="true">в </span><span class="wallet-card__currency">{{ wallet.displayCurrencyCode }}</span></span>
+          </p>
+          @if (wallet.editing) {
+            <span class="wallet-card__selected-flag">Открыто для редактирования</span>
+          }
+        </div>
+
+        <div class="wallet-card__menu">
+          <button
+            type="button"
+            class="wallet-card__menu-trigger"
+            [attr.data-wallet-menu-trigger]="wallet.id"
+            [attr.aria-expanded]="wallet.menuOpen"
+            aria-haspopup="true"
+            [attr.aria-label]="'Действия: ' + wallet.name"
+            (click)="action.emit({ type: 'menu', walletId: wallet.id })"
+          >
+            <span aria-hidden="true">⋯</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="wallet-card__meta">
+        @if (wallet.isPrimary) {
+          <app-badge tone="accent">Основной</app-badge>
+        }
+        @if (wallet.isArchived) {
+          <app-badge tone="neutral">Архивный</app-badge>
+        }
+        @if (!wallet.includeInTotal) {
+          <app-badge tone="neutral">Не входит в итог</app-badge>
+        }
+      </div>
+
+      <p class="wallet-card__balance" [class.amount--negative]="wallet.balanceNegative">
+        <span class="visually-hidden">Фактический баланс: </span>{{ wallet.balanceText }}
+      </p>
+
+      <!-- Accounts (ADR-0012 §1): shown when the wallet holds more than one currency, archived ones too (their balance
+           is part of the card's sum, UC-31/UC-33); each in its own currency. -->
+      @if (wallet.accounts.length > 1) {
+        <ul class="wallet-card__accounts" aria-label="Счета кошелька">
+          @for (account of wallet.accounts; track account.id) {
+            <li class="wallet-card__account" [class.wallet-card__account--archived]="account.archived">
+              <span class="wallet-card__account-code">
+                {{ account.currencyCode }}@if (account.archived) {<span class="wallet-card__account-flag"> · в архиве</span>}
+              </span>
+              <span class="wallet-card__account-amount" [class.amount--negative]="account.negative">{{ account.balanceText }}</span>
+            </li>
+          }
+        </ul>
+      }
+      @if (wallet.excludedAccountCodes.length > 0) {
+        <p class="wallet-card__warning">
+          <app-icon name="alert" [size]="16" />
+          Без курса не учтены: {{ wallet.excludedAccountCodes.join(', ') }}
+        </p>
+      }
+
+      @if (wallet.funds; as walletFree) {
+        <dl class="wallet-card__funds">
+          <div>
+            <dt>Свободно</dt>
+            <dd [class.amount--negative]="walletFree.freeNegative">{{ walletFree.freeText }}</dd>
+          </div>
+          <div>
+            <dt>Резерв</dt>
+            <dd>{{ walletFree.reservedText }}</dd>
+          </div>
+        </dl>
+        @if (walletFree.deficitText) {
+          <p class="wallet-card__warning">
+            <app-icon name="alert" [size]="16" />
+            Дефицит обеспечения: {{ walletFree.deficitText }}
+          </p>
+        }
+      }
+    </li>
+  }
+</ul>

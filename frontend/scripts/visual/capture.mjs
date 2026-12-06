@@ -10,6 +10,7 @@
 import { chromium } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { THEME_PREVIEW_STORAGE_KEY, THEME_STORAGE_KEY, captureThemes, needsPreview } from './themes.mjs';
 import { STATES, TODAY, fixtureFor } from './dashboard-fixtures.mjs';
 
 const args = Object.fromEntries(
@@ -17,7 +18,7 @@ const args = Object.fromEntries(
 );
 const base = args.base ?? 'http://localhost:4200';
 const out = path.resolve(args.out ?? 'visual-capture');
-const themes = (args.themes ?? 'indigo-glass,premium-fintech').split(',');
+const themes = captureThemes(args.themes);
 const states = (args.states ?? Object.keys(STATES).join(',')).split(',');
 const viewports = [
   { id: 'desktop-1440', width: 1440, height: 1000, mobile: false },
@@ -108,12 +109,13 @@ for (const theme of themes) {
         reducedMotion: 'reduce',
       });
       await context.addInitScript(
-        ([themeId]) => {
+        ([themeKey, themeId, preview, previewKey]) => {
           localStorage.setItem('lupexwallet.auth.token', 'visual-capture');
           localStorage.setItem('lupexwallet.auth.expiresAt', '2099-01-01T00:00:00Z');
-          localStorage.setItem('lw.theme.v2', themeId);
+          localStorage.setItem(themeKey, themeId);
+          if (preview) localStorage.setItem(previewKey, '1');
         },
-        [theme],
+        [THEME_STORAGE_KEY, theme, needsPreview(theme), THEME_PREVIEW_STORAGE_KEY],
       );
       const page = await context.newPage();
       await page.clock.setFixedTime(new Date(`${TODAY}T09:00:00Z`));

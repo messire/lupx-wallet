@@ -5,7 +5,7 @@
 // Options (all optional):
 //   --base       app origin (default http://localhost:4200; a production build served with SPA fallback works too)
 //   --out        output folder (default visual-screens)
-//   --themes     comma list (default indigo-glass,premium-fintech)
+//   --themes     comma list of registry ids, or `all` (default: the released themes of src/app/themes/themes.json)
 //   --states     comma list of fixture states (default full,empty; see screens-fixtures.mjs)
 //   --screens    comma list of screen ids to capture (default: all, see SCREENS / FORMS below)
 //   --viewports  comma list of viewport ids (default desktop-1440,mobile-390)
@@ -20,6 +20,7 @@
 import { chromium } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { THEME_PREVIEW_STORAGE_KEY, THEME_STORAGE_KEY, captureThemes, needsPreview } from './themes.mjs';
 import { STATES, TODAY, fixtureFor } from './screens-fixtures.mjs';
 
 const args = Object.fromEntries(
@@ -27,7 +28,7 @@ const args = Object.fromEntries(
 );
 const base = (args.base ?? 'http://localhost:4200').replace(/\/$/, '');
 const out = path.resolve(args.out ?? 'visual-screens');
-const themes = (args.themes ?? 'indigo-glass,premium-fintech').split(',');
+const themes = captureThemes(args.themes);
 const states = (args.states ?? Object.keys(STATES).join(',')).split(',');
 const screenFilter = args.screens ? new Set(args.screens.split(',')) : null;
 
@@ -251,14 +252,15 @@ for (const theme of themes) {
           reducedMotion: 'reduce',
         });
         await context.addInitScript(
-          ([themeId, withToken]) => {
+          ([themeKey, themeId, preview, previewKey, withToken]) => {
             if (withToken) {
               localStorage.setItem('lupexwallet.auth.token', 'visual-capture');
               localStorage.setItem('lupexwallet.auth.expiresAt', '2099-01-01T00:00:00Z');
             }
-            localStorage.setItem('lw.theme.v2', themeId);
+            localStorage.setItem(themeKey, themeId);
+            if (preview) localStorage.setItem(previewKey, '1');
           },
-          [theme, auth],
+          [THEME_STORAGE_KEY, theme, needsPreview(theme), THEME_PREVIEW_STORAGE_KEY, auth],
         );
         const page = await context.newPage();
         const unknown = new Set();

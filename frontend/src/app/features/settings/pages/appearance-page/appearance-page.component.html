@@ -16,6 +16,13 @@
           role="radio"
           class="theme-tile"
           [attr.data-preview]="theme.id"
+          [style.--p-bg]="theme.preview.background"
+          [style.--p-side]="theme.preview.navigation"
+          [style.--p-panel]="theme.preview.panel"
+          [style.--p-accent]="theme.preview.accent"
+          [style.--p-free]="theme.preview.free"
+          [style.--p-reserve]="theme.preview.reserve"
+          [style.--p-line]="theme.preview.line"
           [attr.aria-checked]="current() === theme.id"
           [class.is-selected]="current() === theme.id"
           (click)="select(theme.id)"
@@ -37,6 +44,21 @@
         </button>
       }
     </div>
+  </section>
+
+  <section class="motion" aria-labelledby="motion-heading">
+    <div class="section-heading">
+      <h2 id="motion-heading">Движение</h2>
+      <span class="metadata">Сохраняется на этом устройстве</span>
+    </div>
+    <app-radio-group [formControl]="motionControl" ariaLabelledBy="motion-heading">
+      @for (option of motionOptions; track option.value) {
+        <app-radio-option [value]="option.value" [label]="option.label" />
+      }
+    </app-radio-group>
+    @if (motion.systemReduced()) {
+      <p class="motion__note" role="note">В системе включено «Уменьшить движение» — анимации выключены, пока оно включено.</p>
+    }
   </section>
 
   <section class="account" aria-labelledby="account-heading">

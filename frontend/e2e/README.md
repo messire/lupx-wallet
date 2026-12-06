@@ -47,8 +47,9 @@ of about a minute between them.
 - `exchange-rates.spec.ts` additionally checks that without a primary wallet "Обновить сейчас" still loads
   the list of available currencies.
 - `ui-v2-shell.spec.ts` — UI v2 shell (docs/design/v2/07, A01–A03): a form login opens the Dashboard, the root path
-  and a v0.4 audit link with query params redirect to the new paths (the «Аудит» tab is current), the Premium Fintech
-  theme chosen in the header menu sets `data-theme` on `<html>` and survives a reload and a logout. One form login of
+  and a v0.4 audit link with query params redirect to the new paths (the «Аудит» tab is current), a stored
+  `premium-fintech` migrates to `indigo-glass` (storage rewritten, `link#lw-theme-css` → `theme-indigo-glass.css`), the
+  header menu lists only the released themes of the registry, and the theme survives a reload and a logout. One form login of
   its own plus `login()`.
 - `funds.spec.ts` — stage 1 of the debt/fund merge (ADR-0010 В13–В16): creates a fund with a free-text creditor
   (EUR wallet, an expense operation type), reserves 200 of 500, records «Расход в счёт фонда» of 150 and checks that

@@ -41,6 +41,10 @@ import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.co
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { MotionEventsService, isGoalReachedTransition } from '../../../../core/motion/motion-events.service';
+import { FundsListComponent } from '../../components/funds-list/funds-list.component';
+import { FundCardViewModel, FundsListIntent, FundsListViewModel } from '../../view-models/funds-list.view-model';
 
 type FundsTab = 'funds' | 'wallets';
 type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' | 'delete';
@@ -77,6 +81,7 @@ type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' 
     SkeletonComponent,
     TabsComponent,
     ToastComponent,
+    ThemeSlotComponent,
   ],
   templateUrl: './funds-page.component.html',
   styleUrl: './funds-page.component.scss',
@@ -88,6 +93,10 @@ export class FundsComponent implements OnInit {
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
+  private readonly motionEvents = inject(MotionEventsService);
+
+  /** Default renderer of slot `funds.list` (ADR-0015 §4). */
+  readonly fundsListRenderer = FundsListComponent;
 
   readonly tabs: TabDefinition[] = [
     { id: 'funds', label: 'Фонды' },
@@ -104,6 +113,9 @@ export class FundsComponent implements OnInit {
   readonly lookupsError = signal<string | null>(null);
 
   readonly funds = signal<Fund[]>([]);
+
+  /** View model of slot `funds.list`: the loaded funds as display data (amounts formatted, flags from the server). */
+  readonly fundsListVm = computed<FundsListViewModel>(() => ({ funds: this.funds().map((fund) => this.fundCard(fund)) }));
   readonly nextCursor = signal<string | null>(null);
   readonly hasMore = signal(false);
   readonly isLoading = signal(false);
@@ -359,9 +371,11 @@ export class FundsComponent implements OnInit {
     this.submit(
       request$,
       'Не удалось сохранить фонд.',
-      () => {
+      (saved) => {
         this.formState.set(null);
         this.successMessage.set(state.fund ? 'Фонд сохранён' : 'Фонд создан');
+        // A lowered target can make the goal reached by the expenses already made (ADR-0015 §5 milestone).
+        this.publishGoalReached(state.fund, saved as Fund | null);
       },
       (error) => {
         const mapped = fundSaveErrorMessage(error, request);
@@ -430,6 +444,7 @@ export class FundsComponent implements OnInit {
     }
     const request$ = state.mode === 'reserve' ? this.fundsService.reserve(state.fund.id, request) : this.fundsService.release(state.fund.id, request);
     this.submit(request$, state.mode === 'reserve' ? 'Не удалось зарезервировать.' : 'Не удалось снять резерв.', () => {
+      this.motionEvents.publishDataChange({ kind: state.mode, entityId: state.fund.id });
       this.allocationState.set(null);
       this.successMessage.set(state.mode === 'reserve' ? 'Деньги зарезервированы' : 'Резерв снят');
     });
@@ -448,6 +463,9 @@ export class FundsComponent implements OnInit {
       return;
     }
     this.submit(this.fundsService.recordSpending(fund.id, request), 'Не удалось учесть расход.', (updated) => {
+      this.motionEvents.publishDataChange({ kind: 'fund-spending', entityId: fund.id });
+      // `fund` is the state on screen before this write; `updated` is the server's answer to it.
+      this.publishGoalReached(fund, updated as Fund | null);
       this.spendingFund.set(null);
       this.successMessage.set((updated as Fund | null)?.isReached ? 'Расход учтён, цель достигнута' : 'Расход учтён');
       // The expense changed a wallet balance — free funds and the reserve hints depend on it.
@@ -472,6 +490,58 @@ export class FundsComponent implements OnInit {
       this.confirmState.set(null);
       this.successMessage.set(state.action === 'close' ? 'Фонд закрыт, резервы сняты' : 'Фонд удалён');
     });
+  }
+
+  onFundsListAction(intent: FundsListIntent): void {
+    const fund = this.funds().find((item) => item.id === intent.fundId);
+    if (!fund) {
+      return;
+    }
+    switch (intent.type) {
+      case 'details':
+        this.detailsFund.set(fund);
+        break;
+      case 'spend':
+      case 'reserve':
+        this.chooseDetailAction(intent.type, fund);
+        break;
+      case 'more':
+        this.openRowActions(fund);
+        break;
+    }
+  }
+
+  /** Milestone only for a transition seen in this session: on screen not reached → the server says reached. */
+  private publishGoalReached(before: Fund | null, after: Fund | null): void {
+    if (before && after && isGoalReachedTransition(before, after)) {
+      this.motionEvents.publishMilestone({ kind: 'fund-goal-reached', fundId: after.id });
+    }
+  }
+
+  private fundCard(fund: Fund): FundCardViewModel {
+    const linkLabel = this.linkLabel(fund);
+    const linkTarget = this.linkTarget(fund);
+    const missingRates = this.missingRatesNote(fund);
+    const rates = missingRates ?? this.ratesNote(fund);
+    return {
+      id: fund.id,
+      name: fund.name,
+      active: fund.status === 'Active',
+      reached: this.isGoalReached(fund),
+      creditorName: fund.creditorName || null,
+      link: linkLabel && linkTarget ? { label: linkLabel, target: linkTarget } : null,
+      reservedText: this.money(fund.reserved),
+      toReserveText: this.money(fund.toReserve),
+      percentText: this.percent(fund),
+      progress: this.progressValue(fund),
+      targetText: this.money(fund.targetAmount),
+      spending: this.hasSpent(fund) ? { spentText: this.money(fund.spent), remainingText: this.money(fund.remaining) } : null,
+      deficitText: this.hasDeficit(fund.deficit) ? this.money(fund.deficit) : null,
+      ratesNote: rates ? { text: rates, missing: missingRates !== null } : null,
+      canSpend: this.canSpend(fund),
+      canReserve: this.canReserve(fund),
+      loanPayment: this.loanPaymentTarget(fund),
+    };
   }
 
   // ---- display helpers ----

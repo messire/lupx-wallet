@@ -34,8 +34,9 @@ const TYPES = [
   { id: 'ot-internet', name: 'Интернет и связь', behaviorKindId: 'k-exp', isActive: true },
 ];
 
+/** Wallet in the multi-account shape of the API (ADR-0012/0013): one account whose id is the wallet's. */
 function wallet(id, name, cur, balance, extra = {}) {
-  return {
+  return withAccount({
     id,
     name,
     walletTypeId: 'wt-card',
@@ -53,6 +54,29 @@ function wallet(id, name, cur, balance, extra = {}) {
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-11-29T00:00:00Z',
     ...extra,
+  });
+}
+
+/** Adds the multi-account fields (display currency, the single account) derived from the legacy single-currency fields. */
+export function withAccount(w) {
+  return {
+    ...w,
+    displayCurrencyId: w.currencyId,
+    balanceRatesAsOfDate: null,
+    excludedAccountIds: [],
+    accounts: [
+      {
+        id: w.id,
+        walletId: w.id,
+        currencyId: w.currencyId,
+        initialBalance: w.initialBalance,
+        currentBalance: w.currentBalance,
+        accountingStartDate: w.accountingStartDate,
+        hasHistory: true,
+        isArchived: w.isArchived,
+        createdAt: w.createdAt,
+      },
+    ],
   };
 }
 

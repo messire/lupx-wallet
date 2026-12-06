@@ -1,6 +1,5 @@
-/* Theme preview tiles: each tile paints its own miniature with the colours of that theme
-   (scoped [data-preview] values below), independent of the active theme. These are the
-   only literal colours outside styles.scss: they depict the themes, not style the page. */
+/* Theme preview tiles: each tile paints its own miniature with the colours of that theme — `--p-*` set inline
+   from ThemeDefinition.preview (registry), independent of the active theme. No literal colours here. */
 .themes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -37,26 +36,6 @@
     border-color: var(--lw-accent);
     box-shadow: inset 0 0 0 1px var(--lw-accent);
   }
-}
-
-.theme-tile[data-preview='indigo-glass'] {
-  --p-bg: linear-gradient(135deg, #2c3570, #191d40 80%);
-  --p-side: #1b2147;
-  --p-panel: #2f3560;
-  --p-accent: #d3c6ff;
-  --p-free: #8fddc3;
-  --p-reserve: #9a8ad5;
-  --p-line: #4a4f7d;
-}
-
-.theme-tile[data-preview='premium-fintech'] {
-  --p-bg: #101822;
-  --p-side: #121d28;
-  --p-panel: #182431;
-  --p-accent: #9ce1cd;
-  --p-free: #8edbc8;
-  --p-reserve: #8499b9;
-  --p-line: #2d3d4c;
 }
 
 .theme-tile__preview {
@@ -131,6 +110,14 @@
   font-weight: 600;
 }
 
+.motion,
 .account {
   margin-top: var(--lw-section-gap);
+}
+
+.motion__note {
+  max-width: var(--lw-text-measure);
+  margin: var(--lw-space-2) 0 0;
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-small);
 }

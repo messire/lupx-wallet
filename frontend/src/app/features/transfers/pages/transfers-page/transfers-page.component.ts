@@ -25,6 +25,7 @@ import { FieldComponent } from '@shared/ui/field/field.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
+import { MotionEventsService } from '../../../../core/motion/motion-events.service';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
@@ -64,6 +65,7 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
 })
 export class TransfersComponent implements OnInit {
   private readonly transfersService = inject(TransfersApiService);
+  private readonly motionEvents = inject(MotionEventsService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
@@ -311,7 +313,15 @@ export class TransfersComponent implements OnInit {
     this.submitError.set(null);
 
     this.transfersService.create(request).subscribe({
-      next: () => {
+      next: (transfer) => {
+        if (transfer) {
+          this.motionEvents.publishDataChange({
+            kind: 'transfer',
+            entityId: transfer.id,
+            amount: transfer.amount,
+            walletIds: [transfer.sourceWalletId, transfer.targetWalletId],
+          });
+        }
         this.isSubmitting.set(false);
         this.cancelForm();
         this.loadTransfers();

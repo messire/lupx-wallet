@@ -28,6 +28,7 @@ import { FieldComponent } from '@shared/ui/field/field.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
+import { MotionEventsService, operationChangeKind } from '../../../../core/motion/motion-events.service';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
@@ -84,6 +85,7 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 })
 export class OperationsComponent implements OnInit {
   private readonly operationsService = inject(OperationsApiService);
+  private readonly motionEvents = inject(MotionEventsService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
@@ -428,6 +430,14 @@ export class OperationsComponent implements OnInit {
 
     this.operationsService.setStatedBalance(value.walletId, value.accountId, value.date, value.amount).subscribe({
       next: (result) => {
+        if (result?.correction) {
+          this.motionEvents.publishDataChange({
+            kind: 'adjustment',
+            entityId: result.correction.id,
+            amount: result.correction.amount,
+            walletIds: [result.correction.walletId],
+          });
+        }
         this.isStatedBalanceSubmitting.set(false);
         this.cancelStatedBalanceForm();
         this.loadOperations();
@@ -569,7 +579,11 @@ export class OperationsComponent implements OnInit {
       : this.operationsService.create(request as CreateOperationRequest);
 
     request$.subscribe({
-      next: () => {
+      next: (saved) => {
+        // ADR-0015 §5: a confirmed write of the user — the only source of a data animation.
+        if (saved) {
+          this.motionEvents.publishDataChange({ kind: operationChangeKind(saved.kind), entityId: saved.id, amount: saved.amount, walletIds: [saved.walletId] });
+        }
         this.isSubmitting.set(false);
         this.cancelForm();
         this.loadOperations();

@@ -1,72 +1,79 @@
-import { partiallyExcludedAccounts } from '../../dashboard.models';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { Money, formatAmount } from '@shared/money/money';
-import { BadgeComponent } from '@shared/ui/badge/badge.component';
-import { CardComponent } from '@shared/ui/card/card.component';
-import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
-import { IconComponent } from '@shared/ui/icon/icon.component';
-import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
-import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { formatAmount } from '@shared/money/money';
 import { DashboardFacade } from '../../dashboard.facade';
-import { buildComposition, formatDayMonth, isNegative } from '../../dashboard.models';
+import { buildComposition, formatDayMonth, isNegative, partiallyExcludedAccounts } from '../../dashboard.models';
+import { DashboardPositionIntent, DashboardPositionViewModel } from '../../view-models/dashboard-position.view-model';
+import { FinancialPositionComponent } from '../financial-position/financial-position.component';
 
 /**
- * D01 "Финансовое положение" (02-dashboard.md): free funds as the main figure, actual balance and reserved next to
- * it — all from `FreeFunds` as the server returned them. The composition bar is drawn only when it is meaningful
- * ({@link buildComposition}); a deficit becomes text. No primary wallet (404) is an onboarding state, missing FX
- * lists the excluded wallets. Reads the page's {@link DashboardFacade}.
+ * D01 "Финансовое положение" (02-dashboard.md) — owner of slot `dashboard.position` (ADR-0015 §4): reads the page's
+ * {@link DashboardFacade} and turns `FreeFunds` (as the server returned them) into a display view model; the
+ * presentation is the active theme's renderer or {@link FinancialPositionComponent}. The composition bar is drawn
+ * only when it is meaningful ({@link buildComposition}); a deficit becomes text. No primary wallet (404) is an
+ * onboarding state, missing FX lists the excluded wallets.
  */
 @Component({
   selector: 'app-financial-summary',
   standalone: true,
-  imports: [RouterLink, BadgeComponent, CardComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent],
-  templateUrl: './financial-summary.component.html',
-  styleUrl: './financial-summary.component.scss',
+  imports: [ThemeSlotComponent],
+  template: `<lw-theme-slot name="dashboard.position" [fallback]="defaultRenderer" [vm]="vm()" (action)="onAction($event)" />`,
+  styles: `
+    :host {
+      display: grid;
+      min-width: 0;
+    }
+  `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class FinancialSummaryComponent {
-  protected readonly facade = inject(DashboardFacade);
-  protected readonly formatDayMonth = formatDayMonth;
-  protected readonly isNegative = isNegative;
+  private readonly facade = inject(DashboardFacade);
 
-  readonly composition = computed(() => {
-    const funds = this.facade.freeFunds.value().data;
-    return funds ? buildComposition(funds) : null;
-  });
+  readonly defaultRenderer = FinancialPositionComponent;
 
-  /** Hero amount split so the fraction can be typeset smaller: "3 250" + ".00". */
-  readonly heroAmount = computed(() => {
-    const funds = this.facade.freeFunds.value().data;
-    if (!funds) {
-      return null;
+  readonly vm = computed<DashboardPositionViewModel>(() => {
+    const state = this.facade.freeFunds.value();
+    const funds = state.data;
+    let amounts: DashboardPositionViewModel['amounts'] = null;
+    if (funds) {
+      const money = (value: { amount: string; currencyId: string; currencyCode?: string }) => this.facade.formatMoneyText(value);
+      const code = funds.freeAmount.currencyCode ?? this.facade.currencyCode(funds.freeAmount.currencyId);
+      const [integer, fraction] = formatAmount(funds.freeAmount.amount, code).split('.');
+      amounts = {
+        currencyCode: code,
+        free: { integer, fraction: fraction !== undefined ? `.${fraction}` : '', code },
+        freeText: money(funds.freeAmount),
+        freeNegative: isNegative(funds.freeAmount.amount),
+        actualText: money(funds.actualAmount),
+        reservedText: money(funds.reservedAmount),
+        deficitText: money(funds.deficitAmount),
+        composition: buildComposition(funds),
+        // Wholly excluded wallets, then accounts without a rate of the wallets that still count (ADR-0012).
+        excluded: [
+          ...funds.excludedWallets.map((wallet) => ({ id: wallet.walletId, name: this.facade.walletName(wallet.walletId), reason: wallet.reason })),
+          ...partiallyExcludedAccounts(funds).map((account) => ({
+            id: account.accountId,
+            name: `${this.facade.walletName(account.walletId)} · счёт ${this.facade.currencyCode(account.currencyId)}`.trim(),
+            reason: account.reason,
+          })),
+        ],
+        ratesAsOf: formatDayMonth(funds.ratesAsOfDate),
+        rateSource: funds.rateSource,
+      };
     }
-    const code = this.code(funds.freeAmount);
-    const [integer, fraction] = formatAmount(funds.freeAmount.amount, code).split('.');
-    return { integer, fraction: fraction !== undefined ? `.${fraction}` : '', code };
+    return {
+      status: state.status,
+      error: state.error,
+      stale: state.stale,
+      noWallets: this.facade.walletsLoaded() && this.facade.wallets().length === 0,
+      amounts,
+      links: { wallets: '/wallets', details: '/dashboard/liquidity' },
+    };
   });
 
-  /** Wholly excluded wallets, then accounts without a rate of the wallets that still count (ADR-0012). */
-  readonly excludedWalletRows = computed(() => {
-    const funds = this.facade.freeFunds.value().data;
-    if (!funds) {
-      return [];
+  onAction(intent: DashboardPositionIntent): void {
+    if (intent.type === 'retry') {
+      this.facade.freeFunds.load();
     }
-    return [
-      ...funds.excludedWallets.map((wallet) => ({ id: wallet.walletId, name: this.facade.walletName(wallet.walletId), reason: wallet.reason })),
-      ...partiallyExcludedAccounts(funds).map((account) => ({
-        id: account.accountId,
-        name: `${this.facade.walletName(account.walletId)} · счёт ${this.facade.currencyCode(account.currencyId)}`.trim(),
-        reason: account.reason,
-      })),
-    ];
-  });
-
-  money(value: Money): string {
-    return this.facade.formatMoneyText(value);
-  }
-
-  code(value: Money): string {
-    return value.currencyCode ?? this.facade.currencyCode(value.currencyId);
   }
 }

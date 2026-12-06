@@ -1,0 +1,18 @@
+{
+  "$comment": "Theme registry metadata (ADR-0015 §2). Read by src/app/themes/index.ts (TypeScript) and scripts/generate-theme-boot.mjs (Node: pre-paint script in src/index.html, theme CSS bundles in angular.json). Order = order in the picker. After editing run `npm run theme:boot`.",
+  "storageKey": "lw.theme.v2",
+  "defaultTheme": "indigo-glass",
+  "migrations": {
+    "premium-fintech": "indigo-glass"
+  },
+  "themes": [
+    {
+      "id": "indigo-glass",
+      "label": "Indigo Glass 2.0",
+      "description": "Индиго, лавандовый свет, лёгкое стекло",
+      "colorScheme": "dark",
+      "statusBarColor": "#1c2147",
+      "released": true
+    }
+  ]
+}

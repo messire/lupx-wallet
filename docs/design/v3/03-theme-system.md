@@ -1,6 +1,6 @@
 # Система тем v3 — устройство, motion, покрытие и план работ
 
-Решение — [ADR-0015](../../architecture/adr/0015-ui-v3-theme-system.md) (статус «Предложено» до утверждения макетов). Здесь — детали для реализации этапов B–D issue #53. Исходное состояние — [02-current-theming.md](02-current-theming.md), экраны и действия — [01-inventory.md](01-inventory.md), арт-дирекции — [themes/](themes/), макеты — [mockups/](mockups/).
+Решение — [ADR-0015](../../architecture/adr/0015-ui-v3-theme-system.md) (принято 2026-12-06). Здесь — детали для реализации этапов B–D issue #53; что уже сделано и точный контракт для новой темы — раздел [«Состояние реализации»](#состояние-реализации). Исходное состояние — [02-current-theming.md](02-current-theming.md), экраны и действия — [01-inventory.md](01-inventory.md), арт-дирекции — [themes/](themes/), макеты — [mockups/](mockups/).
 
 ## Каталог тем
 
@@ -15,25 +15,11 @@
 | `solarpunk` | Solarpunk | светлая | лоза-навигация, панорама, растения-фонды, каналы переводов | [solarpunk.md](themes/solarpunk.md) |
 | `noir` | Noir | тёмный стол + бумага | картотека-навигация, отчёт «Форма 1», досье, журнал дел, штампы | [noir.md](themes/noir.md) |
 
-## Структура кода (этап B)
+## Структура кода
 
-```
-frontend/src/app/
-  core/theme/
-    theme.registry.ts        // ThemeDefinition, THEME_REGISTRY (из themes/index.ts), isThemeId, migrateStoredTheme
-    theme.service.ts         // signal темы, применение, ленивый CSS, fallback
-    theme-slot.directive.ts  // <lw-theme-slot name vm (action)>
-    motion/motion.service.ts // уровень off|min|full, reduced-motion, visibility
-    motion/motion-events.ts  // DataChange / Milestone — публикуют только фасады после успеха write
-  themes/
-    index.ts                 // список определений; единственное место, где перечислены темы
-    indigo-glass/            // базовые токены + renderers по умолчанию
-    <id>/ theme.definition.ts, tokens.scss, fonts/, assets/, renderers/, shell/, motion/
-scripts/
-  generate-theme-boot.mjs    // pre-paint скрипт index.html из реестра (+ unit-тест синхронности)
-```
+Фактическая структура после этапа B — в разделе [«Состояние реализации»](#состояние-реализации). Ниже — целевой список слотов.
 
-Слоты (первичный список, уточняется на вертикальном срезе): `shell.layout`, `dashboard.position`, `dashboard.wallets`, `dashboard.funds`, `dashboard.forecast`, `wallets.list`, `wallets.detail`, `operations.journal`, `transfers.list`, `funds.list`, `funds.card`, `planning.calendar`, `budgets.list`, `analytics.forecast`, `analytics.balance-history`, `ambient`. Формы, диалоги, фильтры, справочники, аудит, курсы — общие компоненты `shared/ui` в токенах темы (в макетах они стилизованы, но не заменены).
+Слоты (первичный список, уточняется на вертикальном срезе; реализованы `shell.layout`, `dashboard.position`, `wallets.list`, `funds.list`): `shell.layout`, `dashboard.position`, `dashboard.wallets`, `dashboard.funds`, `dashboard.forecast`, `wallets.list`, `wallets.detail`, `operations.journal`, `transfers.list`, `funds.list`, `funds.card`, `planning.calendar`, `budgets.list`, `analytics.forecast`, `analytics.balance-history`. Ambient — не слот, а `motion.ambient` темы (хост `<lw-ambient>`). Формы, диалоги, фильтры, справочники, аудит, курсы — общие компоненты `shared/ui` в токенах темы (в макетах они стилизованы, но не заменены).
 
 ## Motion
 
@@ -46,7 +32,7 @@ scripts/
 
 `prefers-reduced-motion: reduce` = столбец «Выключены» при любом выборе. Профили тем (что именно движется) — таблицы motion в [themes/](themes/).
 
-Источник событий: фасад после успешного ответа на write-запрос пользователя сравнивает прежнее и новое состояние **той же сущности** и публикует `DataChange { kind, entityId, amount }` и, если применимо, `Milestone { fundId, kind: 'goal-reached' }`. Загрузка, рефетч, смена темы, ошибка и откат ничего не публикуют. Эффект перевода ≠ расход; резерв ≠ списание; план/прогноз ≠ факт.
+Источник событий: код, который выполнил write-запрос пользователя (страница-владелец), после успешного ответа сравнивает прежнее и новое состояние **той же сущности** и публикует `DataChange { kind, entityId, amount? }` и, если применимо, `Milestone { fundId, kind: 'fund-goal-reached' }`. Загрузка, рефетч, смена темы, ошибка и откат ничего не публикуют. Эффект перевода ≠ расход; резерв ≠ списание; план/прогноз ≠ факт.
 
 ## Проверка
 
@@ -57,10 +43,7 @@ scripts/
 
 ## Как добавить тему
 
-1. Папка `themes/<id>/` с `theme.definition.ts` (`released: false`), `tokens.scss` (все обязательные токены — список в `themes/indigo-glass/tokens.scss`), шрифты OFL.
-2. Строка в `themes/index.ts`; `npm run build` перегенерирует pre-paint скрипт.
-3. При необходимости — renderers для слотов (presentation-only, только `input()`/`output()`, без `data-access`) и профиль motion.
-4. Прогнать параметризованные e2e и визуальную матрицу, приложить снимки, перевести `released: true`.
+Пошагово — [«Состояние реализации» → «Новая тема»](#новая-тема-пошагово).
 
 ## План этапов
 
@@ -70,3 +53,69 @@ scripts/
 | B | реестр, pre-paint из реестра, миграция Premium Fintech, `MotionService` и события, слоты, shell layouts, Indigo Glass как базовый renderer; вертикальный срез одной радикальной темы (кандидат — `cyber-strategy`: другая навигация и ресурсная сеть) с проверкой отсутствия дублирования логики | PR в `staging` |
 | C | остальные шесть тем на всех экранах, диалогах и состояниях; Indigo Glass адаптирована | PR(ы) в `staging`, каждая тема `released` только целиком |
 | D | матрицы, a11y, производительность ambient, документация, ADR-0015 → «Принято», снимки и отчёт | PR в `staging` |
+
+## Состояние реализации
+
+Этап B (фундамент) сделан 2026-12-06. Выпущена одна тема — Indigo Glass; Premium Fintech удалена (миграция ниже). Все пути — от `frontend/`.
+
+### Файлы
+
+| Что | Где |
+|---|---|
+| Метаданные тем (единственный список id) | `src/app/themes/themes.json`: `storageKey` (`lw.theme.v2`), `defaultTheme`, `migrations` (`premium-fintech` → `indigo-glass`), `themes[]` = `ThemeMeta` (`id`, `label`, `description`, `colorScheme`, `statusBarColor`, `released`) |
+| Определения тем | `src/app/themes/<id>/theme.definition.ts` (`ThemeDefinition` = `ThemeMeta` из `themes.json` через `themeMeta('<id>')` + `palette` (10 цветов), `preview`, `shellLayout?`, `renderers`, `motion`); список — `src/app/themes/index.ts` (`THEME_DEFINITIONS`) |
+| Типы контракта | `src/app/core/theme/theme-definition.ts` (`ThemeDefinition`, `ThemeRenderer<TVm, TIntent>`, `RendererLoader`, `ThemeMotionProfile`, `AmbientViewModel`), `src/app/core/theme/theme-slots.ts` (id слотов) |
+| Реестр | `src/app/core/theme/theme.registry.ts`: `ThemeId` выводится из `THEME_DEFINITIONS`, `THEME_REGISTRY` (InjectionToken, в тестах подменяется), `isThemeId`, `resolveStoredTheme` (миграция, released, превью) |
+| Применение | `src/app/core/theme/theme.service.ts` (`theme` — выбор, `appliedTheme` — тема, чей CSS уже загружен; слоты и ambient следуют `appliedTheme`), `theme-stylesheet.loader.ts` (один `<link id="lw-theme-css">`) |
+| CSS темы | `src/app/themes/<id>/theme.scss` → ленивый бандл без хеша `theme-<id>.css` (`angular.json`, `inject: false`). Шаблон со всеми обязательными токенами — `src/app/themes/_template/theme.scss` (54 токена цвета/эффектов, правила селекторов, шрифты) |
+| Pre-paint | блок `<!-- theme-boot:start … theme-boot:end -->` в `src/index.html`, генерирует `scripts/generate-theme-boot.mjs` (`npm run theme:boot`, автоматически `prebuild`); он же синхронизирует `styles` в `angular.json`. Тест синхронности и поведения скрипта — `scripts/lib/theme-boot.test.mjs` (CI: `npm run check:boundaries:test`) |
+| Слоты | `src/app/core/theme/theme-slot.component.ts` (`<lw-theme-slot>`) |
+| Ambient | `src/app/core/theme/ambient.component.ts` (`<lw-ambient>`, один в оболочке) |
+| Motion | `src/app/core/motion/motion.service.ts`, `src/app/core/motion/motion-events.service.ts`; настройка — «Оформление» (`features/settings/pages/appearance-page`) |
+| Границы | `scripts/lib/theme-rules.mjs` (+ `theme-rules.test.mjs`), вызывается из `scripts/check-feature-boundaries.mjs` |
+| Тестовый реестр | `src/app/core/theme/theme.testing.ts` (`provideTestThemes`, вторая выпущенная тема `test-dusk` и черновик `test-draft`) |
+| Визуальные снимки | `scripts/visual/capture-screens.mjs`, `capture.mjs`: темы из `themes.json` (`--themes` не задан — выпущенные; `--themes all` — все, невыпущенные в режиме превью) |
+
+### Выбор, хранение, сбои
+
+- Pre-paint скрипт до первого paint: читает `lw.theme.v2`, применяет миграцию с перезаписью, проверяет id по реестру (невыпущенная тема допускается только при `localStorage['lw.theme.preview'] = '1'`), ставит `data-theme`, `style.colorScheme`, `meta[name=theme-color]`, `data-motion` и добавляет `<link id="lw-theme-css" href="theme-<id>.css" blocking="render">` с `data-state` `loaded`/`error`.
+- `ThemeService` повторяет те же правила (неизвестный/невыпущенный id → `indigo-glass`, недоступный storage → выбор живёт до конца сессии). Смена темы: новый `<link>` грузится рядом со старым, после `load` старый удаляется, затем меняются `data-theme` и `appliedTheme` (без вспышки нестилизованного вида). Побеждает последний запрос. Ошибка загрузки или таймаут 10 с → `console.error`, на сессию Indigo Glass; в storage остаётся выбор пользователя.
+- Режим превью (`lw.theme.preview = '1'`) показывает в выборе и невыпущенные темы — для разработки и визуальных снимков; в интерфейсе переключателя нет.
+- Indigo Glass — `:root`-токены в `src/styles.scss` (основной бандл): fallback для всех тем. `theme-indigo-glass.css` содержит только `color-scheme`. Другие темы переопределяют токены под `:root[data-theme='<id>']`.
+
+### Слоты: контракт
+
+Владелец (страница/оболочка) хранит состояние, делает запросы и обрабатывает намерения; renderer только показывает `vm` и сообщает намерения. В разметке владельца: `<lw-theme-slot name="…" [fallback]="DefaultRenderer" [vm]="vm()" (action)="onAction($event)" />`. Слот сначала рисует renderer по умолчанию, затем (если у темы есть свой) лениво импортирует и подменяет его; ошибка импорта → `console.error` и renderer по умолчанию. Renderer: `vm = input.required<TVm>()`, `action = output<TIntent>()` (`ThemeRenderer<TVm, TIntent>`), без `data-access`, сервисов API и фасадов.
+
+| Слот | Владелец | Renderer по умолчанию | VM / Intent (`*.view-model.ts`) | Обязательный DOM-контракт |
+|---|---|---|---|---|
+| `shell.layout` | `layout/shell/ShellComponent` | `layout/shell/shell-layout/ShellLayoutComponent` | `layout/shell/view-models/shell-layout.view-model.ts`: `ShellLayoutViewModel` / `ShellLayoutIntent` (`toggle-menu`, `close-menus`, `toggle-collapsed`, `select-theme`, `add`, `logout`) | ровно один `<ng-content />` — область страницы (`<main id="main-content">` с router-outlet) переносится, а не пересоздаётся; контейнер меню — `data-menu-root`, кнопка меню — `data-menu-trigger="add\|theme\|more"`; id `theme-menu`, `add-menu`, `more-menu`; ссылки — `routerLink` |
+| `dashboard.position` | `features/dashboard/components/financial-summary` (контейнер) | `features/dashboard/components/financial-position/FinancialPositionComponent` | `features/dashboard/view-models/dashboard-position.view-model.ts`: `DashboardPositionViewModel` (состояния `loading`/`success`/`empty`/`no-primary`/`error`, `stale`) / `DashboardPositionIntent` (`retry`) | показать все состояния; суммы — готовый текст |
+| `wallets.list` | `features/wallets/pages/wallets-page` | `features/wallets/components/wallets-list/WalletsListComponent` | `features/wallets/view-models/wallets-list.view-model.ts`: `WalletsListViewModel` / `WalletsListIntent` (`menu`, `pointer`, `touch-move`, `context-menu`) | карточка — `data-wallet-id`; кнопка «···» — `data-wallet-menu-trigger="<id>"` внутри `.wallet-card__menu`; перетаскивание для перевода — по желанию (пересылать `pointer`-события) |
+| `funds.list` | `features/funds/pages/funds-page` | `features/funds/components/funds-list/FundsListComponent` | `features/funds/view-models/funds-list.view-model.ts`: `FundsListViewModel` / `FundsListIntent` (`details`, `spend`, `reserve`, `more` + `fundId`) | `reached` = «цель достигнута расходами» (`isReached`), не «резерв покрыт» |
+
+Новый слот: id в `CONTENT_SLOT_IDS` (`theme-slots.ts`), типы в `<владелец>/view-models/<slot>.view-model.ts` (только типы; импорт — только других view-models, `shared`, `core/theme`, `core/motion`, `data-access/**/*.models.ts`), текущая разметка → renderer по умолчанию рядом с владельцем, `<lw-theme-slot>` во владельце. E2E-селекторы сохраняются, если renderer по умолчанию сохраняет разметку.
+
+Границы (`npm run check:boundaries`): `themes/**` импортируют только `core/theme` и `themes/**`; тема — свою папку, корень `themes/`, `core/theme`, `core/motion`, `shared`, `features/*/view-models/**`, `layout/*/view-models/**`; транзитивно тема не достигает `data-access/**/*.service.ts` и `*.facade.ts`.
+
+### Motion: контракт
+
+- `MotionService`: `level` (выбор, `lw.motion.v1`, по умолчанию `min`), `systemReduced` (`prefers-reduced-motion`, следит за изменением), `effective` (`off` при reduced-motion), `hidden` (`document.hidden`). `data-motion="<effective>"` на `<html>` ставит pre-paint скрипт и сервис. При `off` токены `--lw-motion-*` = 0 мс и глобально гасятся анимации и переходы (`styles.scss`). На «Оформлении» — радиогруппа «Анимации» и пояснение, если система просит уменьшить движение.
+- Тема: собственные анимации — только под `:root[data-theme='<id>'][data-motion='full']`, не дольше `motion.fullTransitionMs` (≤ 450 мс). Ambient — `motion.ambient` (`ThemeAmbient`: `vm: AmbientViewModel { paused }`), создаётся `<lw-ambient>` только при `effective = full` и видимой вкладке, `paused = true` в скрытой вкладке, уничтожается при выходе из `full` и смене темы; слой — `position: fixed`, `pointer-events: none`, декоративный.
+- `MotionEventsService` (`events$`, `dataChanges$`, `milestones$`): события публикует только владелец write-запроса **после успешного ответа**. Сейчас: операции (`income`/`expense`/`adjustment` при создании и изменении, «Указать баланс» → `adjustment`), переводы (страница «Переводы» и перетаскивание на «Кошельках» → `transfer`), фонды (`reserve`, `release`, `fund-spending`) и `Milestone 'fund-goal-reached'` по переходу `isReached` false → true между фондом на экране и ответом сервера (расход и изменение фонда). Загрузка, рефетч, ошибка и смена темы событий не дают — покрыто unit-тестами страниц.
+
+### Новая тема пошагово
+
+1. Запись в `src/app/themes/themes.json` (`released: false`).
+2. `src/app/themes/<id>/theme.definition.ts`: `{ ...themeMeta('<id>'), palette, preview, renderers: {}, motion: { fullTransitionMs } }`; добавить в `THEME_DEFINITIONS` (`themes/index.ts`).
+3. `src/app/themes/<id>/theme.scss` — копия `_template/theme.scss` с заменой `<id>` и всех 54 токенов; шрифты и картинки — `public/themes/<id>/`.
+4. `npm run theme:boot` (или `npm run build`) — обновит pre-paint блок и `angular.json`; `npm run check:boundaries:test` проверит синхронность.
+5. По необходимости: `shellLayout` и `renderers` (`() => import('./renderers/x.component').then((m) => m.X)`), реализующие `ThemeRenderer` с VM/Intent из таблицы и DOM-контрактом; `motion.ambient`.
+6. Проверка в режиме превью (`localStorage['lw.theme.preview'] = '1'`), снимки `node scripts/visual/capture-screens.mjs --themes <id>`; затем `released: true`.
+
+### Не сделано на этапе B
+
+- Вертикальный срез радикальной темы (`cyber-strategy`) — отдельный шаг; пока у Indigo Glass нет собственных renderers и ambient, все слоты рисуют renderers по умолчанию.
+- Остальные слоты из списка выше (`dashboard.wallets`, `operations.journal`, …).
+- Параметризация e2e по реестру: при одной выпущенной теме `ui-v2-shell.spec.ts` проверяет миграцию `premium-fintech`, состав меню, перезагрузку и выход.
+- События не публикуют платёж по кредиту и исполнение плана (ADR-0015 §5 их не перечисляет).

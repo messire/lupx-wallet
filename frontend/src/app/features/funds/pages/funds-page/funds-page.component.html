@@ -44,77 +44,7 @@
         description="Создайте фонд, чтобы откладывать деньги под цель — например, отпуск — или на возврат долга и видеть, сколько осталось"
       />
     } @else {
-      <ul class="fund-grid" aria-label="Список фондов">
-        @for (fund of funds(); track fund.id) {
-          <li class="fund-card" [class.is-closed]="fund.status !== 'Active'">
-            <div class="fund-card__head">
-              <h2 class="fund-card__title">
-                <button type="button" class="title-button" (click)="detailsFund.set(fund)">{{ fund.name }}</button>
-              </h2>
-              <span class="fund-card__badges">
-                @if (isGoalReached(fund)) {
-                  <app-badge tone="success">Достигнут</app-badge>
-                }
-                <app-badge [tone]="fund.status === 'Active' ? 'accent' : 'neutral'">{{ fund.status === 'Active' ? 'Активен' : 'Закрыт' }}</app-badge>
-              </span>
-            </div>
-            @if (fund.creditorName) {
-              <p class="fund-card__creditor metadata">Кредитор: {{ fund.creditorName }}</p>
-            }
-            @if (linkLabel(fund); as link) {
-              @if (linkTarget(fund); as target) {
-                <a class="text-link fund-card__link" [routerLink]="target.path" [queryParams]="target.query">{{ link }}</a>
-              }
-            }
-            <p class="fund-card__amount money">
-              <span class="metadata">Отложено </span>
-              <strong>{{ money(fund.reserved) }}</strong>
-              <span class="metadata"> · ещё отложить {{ money(fund.toReserve) }}</span>
-            </p>
-            <div class="fund-card__progress">
-              <span class="meter" [class.meter--done]="isGoalReached(fund)" aria-hidden="true">
-                <span class="meter__fill" [style.width.%]="progressValue(fund)"></span>
-              </span>
-              <span class="money">покрыто {{ percent(fund) }}%</span>
-            </div>
-            <dl class="detail-list detail-list--compact">
-              <dt>Цель</dt>
-              <dd class="money">{{ money(fund.targetAmount) }}</dd>
-              @if (hasSpent(fund)) {
-                <dt>Потрачено</dt>
-                <dd class="money">{{ money(fund.spent) }}</dd>
-                <dt>Осталось до цели</dt>
-                <dd class="money">{{ money(fund.remaining) }}</dd>
-              }
-              <dt>Дефицит обеспечения</dt>
-              <dd class="money">
-                @if (hasDeficit(fund.deficit)) {
-                  <span class="tone-negative">{{ money(fund.deficit) }}</span>
-                } @else {
-                  <span class="metadata">нет</span>
-                }
-              </dd>
-            </dl>
-            @if (missingRatesNote(fund); as note) {
-              <p class="metadata tone-negative fund-card__rates">{{ note }}</p>
-            } @else if (ratesNote(fund); as note) {
-              <p class="metadata fund-card__rates">{{ note }}</p>
-            }
-            <div class="fund-card__actions">
-              @if (canSpend(fund)) {
-                <app-button variant="secondary" [ariaLabel]="'Расход в счёт фонда: ' + fund.name" (click)="chooseDetailAction('spend', fund)">Расход</app-button>
-              }
-              @if (loanPaymentTarget(fund); as pay) {
-                <a class="text-link fund-card__link" [routerLink]="pay.path" [queryParams]="pay.query">Внести платёж по кредиту</a>
-              }
-              @if (canReserve(fund)) {
-                <app-button variant="secondary" [ariaLabel]="'Зарезервировать в фонде: ' + fund.name" (click)="chooseDetailAction('reserve', fund)">Зарезервировать</app-button>
-              }
-              <app-button variant="ghost" [iconOnly]="true" [ariaLabel]="'Действия с фондом: ' + fund.name" (click)="openRowActions(fund)">···</app-button>
-            </div>
-          </li>
-        }
-      </ul>
+      <lw-theme-slot name="funds.list" [fallback]="fundsListRenderer" [vm]="fundsListVm()" (action)="onFundsListAction($event)" />
       @if (hasMore()) {
         <div class="load-more">
           <app-button variant="secondary" [loading]="isLoading()" loadingText="Загрузка…" (click)="loadMore()">Загрузить ещё</app-button>

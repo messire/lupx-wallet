@@ -10,7 +10,7 @@
 //
 // The Dashboard reporting blocks (free funds) and ids (w-main, w-eur, …) are taken from dashboard-fixtures.mjs.
 
-import { STATES as DASHBOARD, TODAY } from './dashboard-fixtures.mjs';
+import { STATES as DASHBOARD, TODAY, withAccount } from './dashboard-fixtures.mjs';
 
 export { TODAY };
 
@@ -108,7 +108,7 @@ const WALLET_META = {
   'w-old': { walletTypeId: 'wt-broker', purposeDescription: 'Долгосрочные инвестиции, не входит в общую сумму', color: '#8a5cf6', icon: null },
 };
 const ACTIVE_WALLETS = DASHBOARD.full['/wallets'].data.map((w) => ({ ...w, ...(WALLET_META[w.id] ?? {}) }));
-const ARCHIVED_WALLET = {
+const ARCHIVED_WALLET = withAccount({
   ...ACTIVE_WALLETS[2],
   id: 'w-arch',
   name: 'Старая карта Raiffeisen',
@@ -123,7 +123,7 @@ const ARCHIVED_WALLET = {
   color: null,
   icon: null,
   updatedAt: '2026-06-30T00:00:00Z',
-};
+});
 const ALL_WALLETS = [...ACTIVE_WALLETS, ARCHIVED_WALLET];
 const walletById = (id) => ALL_WALLETS.find((w) => w.id === id);
 

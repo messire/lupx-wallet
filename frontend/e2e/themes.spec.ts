@@ -65,11 +65,24 @@ async function expectPage(page: Page, themeId: string, heading: string): Promise
 }
 
 async function expectNoHorizontalOverflow(page: Page, where: string): Promise<void> {
-  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-  }));
-  expect(scrollWidth, `horizontal overflow on ${where}`).toBeLessThanOrEqual(clientWidth);
+  const { scrollWidth, clientWidth, culprits } = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const found: string[] = [];
+    if (document.documentElement.scrollWidth > width) {
+      // The innermost elements past the right edge, to name the cause in the failure message.
+      for (const element of Array.from(document.querySelectorAll<HTMLElement>('body *'))) {
+        const box = element.getBoundingClientRect();
+        if (box.width === 0 || box.right <= width + 1) continue;
+        if (Array.from(element.children).some((child) => child.getBoundingClientRect().right > width + 1)) continue;
+        const classes = typeof element.className === 'string' ? element.className.trim().replace(/\s+/g, '.') : '';
+        const text = (element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 60);
+        found.push(`${element.tagName.toLowerCase()}${classes ? `.${classes}` : ''} right=${Math.round(box.right)} «${text}»`);
+        if (found.length >= 6) break;
+      }
+    }
+    return { scrollWidth: document.documentElement.scrollWidth, clientWidth: width, culprits: found };
+  });
+  expect(scrollWidth, `horizontal overflow on ${where}: ${culprits.join('; ')}`).toBeLessThanOrEqual(clientWidth);
 }
 
 /** Clicks the first visible link to `href` of the shell layout (not one of the page area). */

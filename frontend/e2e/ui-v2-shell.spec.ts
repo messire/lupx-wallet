@@ -1,4 +1,11 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test, expect, login, DEV_PASSWORD } from './fixtures';
+
+/** Themes offered in the menu: the released entries of the registry (`themes.json`). */
+const RELEASED_THEMES = (
+  JSON.parse(readFileSync(path.join(__dirname, '../src/app/themes/themes.json'), 'utf8')) as { themes: { id: string; released: boolean }[] }
+).themes.filter((theme) => theme.released);
 
 /**
  * UI v2 shell (docs/design/v2/07, acceptance A01–A03): the Dashboard is the home page after login, old v0.4 paths
@@ -49,7 +56,7 @@ test('a stored Premium Fintech migrates to Indigo Glass; the theme menu lists th
 
   await page.getByRole('button', { name: /сменить тему/ }).click();
   const menu = page.getByRole('group', { name: 'Тема оформления' });
-  await expect(menu.getByRole('button')).toHaveCount(1);
+  await expect(menu.getByRole('button')).toHaveCount(RELEASED_THEMES.length);
   await expect(menu.getByRole('button', { name: /Indigo Glass 2\.0/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(menu.getByRole('button', { name: /Premium Fintech/ })).toHaveCount(0);
   await menu.getByRole('button', { name: /Indigo Glass 2\.0/ }).click();

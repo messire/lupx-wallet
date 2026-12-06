@@ -1,0 +1,168 @@
+@let view = vm();
+<div class="cs-shell">
+  <header class="cs-cmd">
+    <a class="cs-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <svg class="cs-emblem" width="34" height="34" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
+        <polygon points="20,1.5 36.02,10.75 36.02,29.25 20,38.5 3.98,29.25 3.98,10.75" fill="#0d1d23" stroke="#f6a935" stroke-width="1.6" />
+        <polygon points="20,8 30.39,14 30.39,26 20,32 9.61,26 9.61,14" fill="none" stroke="#35e0c8" stroke-width="1" stroke-dasharray="2 2.4" />
+        <path d="M20 20L20 9.5M20 20l9 5.2M20 20l-9 5.2" stroke="#35e0c8" stroke-width="1.4" />
+        <circle cx="20" cy="9.5" r="2.4" fill="#f6a935" />
+        <circle cx="29" cy="25.2" r="2.4" fill="#f6a935" />
+        <circle cx="11" cy="25.2" r="2.4" fill="#f6a935" />
+        <circle cx="20" cy="20" r="3.4" fill="#e4f2ef" />
+      </svg>
+      <span class="cs-brand__text">
+        <b>LUPEX<span>//</span>WALLET</b>
+        <small>Экономический штаб</small>
+      </span>
+    </a>
+
+    <!-- Readout of the active sector (vm.activePath): decorative code + the plain section name, text only. -->
+    <div class="cs-readout">
+      @if (activeSector(); as sector) {
+        <p class="cs-readout__item">
+          <small><b>Сектор {{ sector.number }}</b> · {{ sector.code }}</small>
+          <span>{{ sector.item.label }}</span>
+        </p>
+      }
+    </div>
+
+    <div class="cs-cmd__actions">
+      <div class="cs-menu-root" data-menu-root>
+        <button
+          type="button"
+          class="cs-cmd-btn cs-theme-trigger"
+          data-menu-trigger="theme"
+          aria-haspopup="true"
+          [attr.aria-expanded]="view.openMenu === 'theme'"
+          aria-controls="theme-menu"
+          (click)="emit({ type: 'toggle-menu', menu: 'theme' })"
+        >
+          <cs-icon name="palette" [size]="18" />
+          <span class="cs-theme-trigger__label">{{ view.currentThemeLabel }}</span>
+          <span class="visually-hidden">— сменить тему</span>
+        </button>
+        @if (view.openMenu === 'theme') {
+          <div id="theme-menu" class="cs-menu cs-menu--theme" role="group" aria-label="Тема оформления">
+            <p class="cs-menu__code" aria-hidden="true">Конфигурация · тема</p>
+            @for (option of view.themes; track option.id) {
+              <button
+                type="button"
+                class="cs-menu__item"
+                [attr.aria-pressed]="view.currentThemeId === option.id"
+                (click)="emit({ type: 'select-theme', themeId: option.id })"
+              >
+                <span class="cs-menu__check" aria-hidden="true">
+                  @if (view.currentThemeId === option.id) {
+                    <cs-icon name="check" [size]="16" />
+                  }
+                </span>
+                <span class="cs-menu__swatch" aria-hidden="true" [style.--p-bg]="option.preview.background" [style.--p-accent]="option.preview.accent"></span>
+                <span class="cs-menu__text">
+                  <span>{{ option.label }}</span>
+                  <small>{{ option.description }}</small>
+                </span>
+              </button>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="cs-menu-root" data-menu-root>
+        <button
+          type="button"
+          class="cs-cmd-btn cs-add-trigger"
+          data-menu-trigger="add"
+          aria-haspopup="true"
+          [attr.aria-expanded]="view.openMenu === 'add'"
+          aria-controls="add-menu"
+          (click)="emit({ type: 'toggle-menu', menu: 'add' })"
+        >
+          <cs-icon name="plus" [size]="18" />
+          <span class="cs-add-trigger__label">Добавить</span>
+        </button>
+        @if (view.openMenu === 'add') {
+          <div id="add-menu" class="cs-menu cs-menu--sheet" role="group" aria-label="Что добавить">
+            <p class="cs-menu__code" aria-hidden="true">Новая запись</p>
+            @for (add of view.addActions; track add.create) {
+              <button type="button" class="cs-menu__item" (click)="emit({ type: 'add', action: add })">
+                <span class="cs-menu__hex" aria-hidden="true"><cs-icon [name]="add.create === 'transfer' ? 'flow' : add.create === 'stated-balance' ? 'adj' : 'out'" [size]="16" /></span>
+                <span class="cs-menu__text">
+                  <span>{{ add.label }}</span>
+                  <small>{{ add.hint }}</small>
+                </span>
+              </button>
+            }
+          </div>
+        }
+      </div>
+
+      <button type="button" class="cs-cmd-btn cs-cmd-btn--icon cs-logout" aria-label="Выйти" title="Выйти" (click)="emit({ type: 'logout' })">
+        <cs-icon name="logout" [size]="18" />
+      </button>
+    </div>
+  </header>
+
+  <!-- Sector strip (≥768px). -->
+  <nav class="cs-sectors" aria-label="Разделы приложения">
+    @for (sector of sectors(); track sector.item.path) {
+      <a class="cs-sector" [routerLink]="sector.item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="sector.item.label">
+        <span class="cs-sector__code" aria-hidden="true">{{ sector.number }} · {{ sector.code }}</span>
+        <span class="cs-sector__label"><cs-icon [name]="sector.icon" [size]="16" />{{ sector.item.label }}</span>
+      </a>
+    }
+  </nav>
+
+  <!-- The page area (ShellComponent's <main> with the router outlet) is projected here and moved, not recreated. -->
+  <div class="cs-content">
+    <ng-content />
+  </div>
+
+  <!-- Mobile bottom bar (<768px): 4 sectors + «Ещё». -->
+  <nav class="cs-bottom" aria-label="Разделы приложения">
+    @for (entry of bottom(); track entry.item.path) {
+      <a class="cs-bottom__item" [routerLink]="entry.item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+        <cs-icon [name]="entry.icon" [size]="22" />
+        <span>{{ entry.item.shortLabel ?? entry.item.label }}</span>
+      </a>
+    }
+    <div class="cs-menu-root cs-bottom__more" data-menu-root>
+      <button
+        type="button"
+        class="cs-bottom__item"
+        data-menu-trigger="more"
+        [class.is-active]="view.moreActive"
+        aria-haspopup="true"
+        [attr.aria-expanded]="view.openMenu === 'more'"
+        aria-controls="more-menu"
+        (click)="emit({ type: 'toggle-menu', menu: 'more' })"
+      >
+        <cs-icon name="grid" [size]="22" />
+        <span>Ещё</span>
+      </button>
+      @if (view.openMenu === 'more') {
+        <div id="more-menu" class="cs-menu cs-menu--sheet" role="group" aria-label="Другие разделы">
+          <p class="cs-menu__code" aria-hidden="true"><b>Ещё</b> · остальные сектора</p>
+          @for (entry of more(); track entry.item.path) {
+            <a class="cs-menu__item" [routerLink]="entry.item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+              <span class="cs-menu__hex" aria-hidden="true"><cs-icon [name]="entry.icon" [size]="16" /></span>
+              <span class="cs-menu__text">
+                <span>{{ entry.item.label }}</span>
+                <small aria-hidden="true">Сектор {{ entry.number }} · {{ entry.code }}</small>
+              </span>
+              <cs-icon class="cs-menu__chev" name="chevron" [size]="16" />
+            </a>
+          }
+          <button type="button" class="cs-menu__item" (click)="emit({ type: 'logout' })">
+            <span class="cs-menu__hex" aria-hidden="true"><cs-icon name="logout" [size]="16" /></span>
+            <span class="cs-menu__text"><span>Выйти</span></span>
+          </button>
+        </div>
+      }
+    </div>
+  </nav>
+
+  @if (view.openMenu === 'more' || view.openMenu === 'add') {
+    <div class="cs-backdrop" aria-hidden="true"></div>
+  }
+</div>

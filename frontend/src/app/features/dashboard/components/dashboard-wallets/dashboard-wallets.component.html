@@ -1,0 +1,76 @@
+@let view = vm();
+<app-card>
+  <section class="block" aria-labelledby="dash-wallets-title">
+    <div class="block__head">
+      <h2 class="block__title" id="dash-wallets-title">Кошельки</h2>
+      <a class="link" [routerLink]="view.links.wallets">Все <app-icon name="chevron" [size]="16" /></a>
+    </div>
+    @switch (view.status) {
+      @case ('loading') {
+        <app-loading-state label="Загрузка кошельков…">
+          <app-skeleton height="44px" />
+          <app-skeleton height="44px" />
+        </app-loading-state>
+      }
+      @case ('no-primary') {
+        <ul class="rows">
+          @for (wallet of view.lookupRows; track wallet.id) {
+            <li class="row">
+              <span class="row__icon"><app-icon name="wallet" [size]="18" /></span>
+              <span class="row__text">
+                <span class="row__title">{{ wallet.name }}</span>
+                <span class="row__meta">{{ wallet.currencyCode }}</span>
+              </span>
+              <span class="row__amount" [class.amount--negative]="wallet.negative">{{ wallet.balanceText }}</span>
+            </li>
+          }
+        </ul>
+      }
+      @case ('error') {
+        @if (!view.hasData) {
+          <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+        }
+      }
+    }
+    @if (view.hasData) {
+      @if (view.rows.length === 0) {
+        <app-empty-state [compact]="true" title="Нет активных кошельков">
+          <a class="link" [routerLink]="view.links.wallets">Создать кошелёк</a>
+        </app-empty-state>
+      } @else {
+        <ul class="rows">
+          @for (wallet of view.rows; track wallet.id) {
+            <li class="row" [lwMotionChange]="wallet.id">
+              <span class="row__icon"><app-icon name="wallet" [size]="18" /></span>
+              <span class="row__text">
+                <span class="row__title">{{ wallet.name }}</span>
+                <span class="row__meta">
+                  @if (wallet.isPrimary) {
+                    <app-badge tone="accent">Основной</app-badge>
+                  }
+                  @if (wallet.freeText) {
+                    свободно {{ wallet.freeText }}
+                  } @else {
+                    {{ wallet.currencyCode }}
+                  }
+                  @if (!wallet.includeInTotal) {
+                    · не в общей сумме
+                  }
+                  @if (wallet.excludedReason) {
+                    · нет курса
+                  } @else if (wallet.hasExcludedAccounts) {
+                    · счёт без курса не учтён
+                  }
+                </span>
+              </span>
+              <span class="row__amount" [class.amount--negative]="wallet.negative">{{ wallet.balanceText }}</span>
+            </li>
+          }
+        </ul>
+        @if (view.moreCount > 0) {
+          <a class="link" [routerLink]="view.links.wallets">Ещё {{ view.moreCount }} <app-icon name="chevron" [size]="16" /></a>
+        }
+      }
+    }
+  </section>
+</app-card>

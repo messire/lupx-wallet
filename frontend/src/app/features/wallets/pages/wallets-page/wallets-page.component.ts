@@ -34,7 +34,6 @@ import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
-import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
@@ -50,6 +49,10 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { CreateTransferRequest } from '../../../../data-access/transfers/transfers-api.models';
 import { TransfersApiService } from '../../../../data-access/transfers/transfers-api.service';
 import { TransferFormComponent } from '@shared/transfers/transfer-form/transfer-form.component';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { MotionEventsService } from '../../../../core/motion/motion-events.service';
+import { WalletsListComponent } from '../../components/wallets-list/wallets-list.component';
+import { WalletCardViewModel, WalletsListIntent, WalletsListViewModel } from '../../view-models/wallets-list.view-model';
 
 /** An action awaiting user confirmation before an irreversible API call. */
 interface PendingWalletAction {
@@ -102,7 +105,6 @@ interface FreeFundsState {
     FieldComponent,
     FieldControlDirective,
     CheckboxComponent,
-    BadgeComponent,
     DialogComponent,
     EmptyStateComponent,
     LoadingStateComponent,
@@ -114,6 +116,7 @@ interface FreeFundsState {
     IconComponent,
     WalletDetailComponent,
     TransferFormComponent,
+    ThemeSlotComponent,
   ],
   templateUrl: './wallets-page.component.html',
   styleUrl: './wallets-page.component.scss',
@@ -129,6 +132,9 @@ export class WalletsComponent implements OnInit {
   private readonly transfersService = inject(TransfersApiService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
+  private readonly motionEvents = inject(MotionEventsService);
+  /** Default renderer of slot `wallets.list` (ADR-0015 §4). */
+  protected readonly walletsListRenderer = WalletsListComponent;
   protected readonly walletIcon = walletIcon;
   protected readonly accentColor = walletAccentColor;
   protected readonly iconOptions = WALLET_ICON_OPTIONS;
@@ -155,6 +161,12 @@ export class WalletsComponent implements OnInit {
       ? this.wallets().filter((wallet) => wallet.isArchived)
       : orderWallets(this.wallets().filter((wallet) => !wallet.isArchived)),
   );
+
+  /** View model of slot `wallets.list`: the visible wallets as display data, with selection, menu and drag state. */
+  readonly walletsListVm = computed<WalletsListViewModel>(() => ({
+    wallets: this.visibleWallets().map((wallet) => this.walletCard(wallet)),
+    dragging: this.cardDrag() !== null,
+  }));
 
   /** Summary and per-wallet reserve/free funds — independent of the wallet list's own state. */
   readonly freeFunds = signal<FreeFundsState>({ status: 'loading', data: null, error: null });
@@ -1327,7 +1339,15 @@ export class WalletsComponent implements OnInit {
     // The wallets of the drop name the toast (the request itself may carry accounts instead of wallets).
     const ends = this.transferTarget();
     this.transfersService.create(request).subscribe({
-      next: () => {
+      next: (transfer) => {
+        if (transfer) {
+          this.motionEvents.publishDataChange({
+            kind: 'transfer',
+            entityId: transfer.id,
+            amount: transfer.amount,
+            walletIds: [transfer.sourceWalletId, transfer.targetWalletId],
+          });
+        }
         this.isTransferSubmitting.set(false);
         const source = (ends && this.walletById(ends.sourceId)?.name) ?? '';
         const target = (ends && this.walletById(ends.targetId)?.name) ?? '';
@@ -1344,6 +1364,77 @@ export class WalletsComponent implements OnInit {
 
   private today(): string {
     return new Date().toISOString().slice(0, 10);
+  }
+
+  onWalletsListAction(intent: WalletsListIntent): void {
+    if (intent.type === 'touch-move') {
+      this.onCardTouchMove(intent.event);
+      return;
+    }
+    if (intent.type === 'pointer' && intent.phase !== 'down') {
+      if (intent.phase === 'move') this.onCardPointerMove(intent.event);
+      else if (intent.phase === 'up') this.onCardPointerUp(intent.event);
+      else this.onCardPointerCancel();
+      return;
+    }
+    const wallet = this.walletById(intent.walletId);
+    if (!wallet) {
+      return;
+    }
+    if (intent.type === 'menu') {
+      this.toggleWalletMenu(wallet.id);
+    } else if (intent.type === 'pointer') {
+      this.onCardPointerDown(intent.event, wallet);
+    } else {
+      this.onCardContextMenu(intent.event, wallet);
+    }
+  }
+
+  private walletCard(wallet: Wallet): WalletCardViewModel {
+    const funds = this.walletFunds(wallet.id);
+    const drag = this.cardDrag();
+    return {
+      id: wallet.id,
+      name: wallet.name,
+      typeName: this.walletTypeName(wallet.walletTypeId),
+      displayCurrencyCode: this.currencyCode(wallet.displayCurrencyId) ?? '',
+      icon: walletIcon(wallet.icon),
+      color: walletAccentColor(wallet.color),
+      isPrimary: wallet.isPrimary,
+      isArchived: wallet.isArchived,
+      includeInTotal: wallet.includeInTotal,
+      editing: this.isWalletSelected(wallet.id),
+      selected: this.isWalletSelected(wallet.id) || this.detailWalletId() === wallet.id,
+      detailQueryParams: { wallet: wallet.id },
+      balanceText: this.money(wallet.currentBalance),
+      balanceNegative: this.isNegative(wallet.currentBalance),
+      accounts:
+        wallet.accounts.length > 1
+          ? this.cardAccounts(wallet).map((account) => ({
+              id: account.id,
+              currencyCode: this.currencyCode(account.currencyId) ?? '',
+              archived: account.isArchived,
+              balanceText: this.money(account.currentBalance),
+              negative: this.isNegative(account.currentBalance),
+            }))
+          : [],
+      excludedAccountCodes: wallet.excludedAccountIds.length > 0 ? this.excludedAccountCodes(wallet) : [],
+      funds: funds
+        ? {
+            freeText: this.money(funds.free),
+            freeNegative: this.isNegative(funds.free),
+            reservedText: this.money(funds.reserved),
+            deficitText: this.hasDeficit(funds) ? this.money(funds.deficit) : null,
+          }
+        : null,
+      menuOpen: this.openMenuWalletId() === wallet.id,
+      drag: {
+        draggable: this.isCardDraggable(wallet),
+        source: drag?.sourceId === wallet.id,
+        dropTarget: this.isDropTarget(wallet.id),
+        dropBlocked: this.isDropBlocked(wallet.id),
+      },
+    };
   }
 
   // ---- Display (template): pure view helpers, no business rules or HTTP ----

@@ -1,0 +1,107 @@
+<ul class="vaults" aria-label="Кошельки" [class.is-dragging]="vm().dragging">
+  @for (wallet of vm().wallets; track wallet.id; let i = $index) {
+    <li
+      class="cp-pn vault wallet-card"
+      [attr.data-wallet-id]="wallet.id"
+      [class.cp-pn--acc]="wallet.isPrimary || wallet.selected"
+      [class.vault--archived]="wallet.isArchived"
+      [class.vault--selected]="wallet.selected"
+      [class.vault--draggable]="wallet.drag.draggable"
+      [class.vault--drag-source]="wallet.drag.source"
+      [class.vault--drop-target]="wallet.drag.dropTarget"
+      [class.vault--drop-blocked]="wallet.drag.dropBlocked"
+      [class.is-pulse]="pulse.has(wallet.id)"
+      (pointerdown)="pointer('down', wallet.id, $event)"
+      (pointermove)="pointer('move', wallet.id, $event)"
+      (pointerup)="pointer('up', wallet.id, $event)"
+      (pointercancel)="pointer('cancel', wallet.id, $event)"
+      (touchmove)="action.emit({ type: 'touch-move', event: $event })"
+      (contextmenu)="action.emit({ type: 'context-menu', walletId: wallet.id, event: $event })"
+      (dragstart)="$event.preventDefault()"
+    >
+      <div class="vault__h">
+        <span class="cp-sw cp-sw--lg" [class.cp-sw--none]="!wallet.color" [style.--c]="wallet.color" aria-hidden="true"></span>
+        <span class="cp-code">{{ code(i) }}</span>
+        <span class="vault__tags">
+          @if (wallet.isPrimary) {
+            <span class="cp-kind cp-kind--acc">Основной</span>
+          }
+          @if (!wallet.includeInTotal) {
+            <span class="cp-kind cp-kind--mute">Не входит в итог</span>
+          }
+          @if (wallet.isArchived) {
+            <span class="cp-kind cp-kind--mute">Архивный</span>
+          }
+        </span>
+        <div class="wallet-card__menu">
+          <button
+            type="button"
+            class="cp-ibtn wallet-card__menu-trigger"
+            [attr.data-wallet-menu-trigger]="wallet.id"
+            [attr.aria-expanded]="wallet.menuOpen"
+            aria-haspopup="true"
+            [attr.aria-label]="'Действия: ' + wallet.name"
+            (click)="action.emit({ type: 'menu', walletId: wallet.id })"
+          >
+            <span aria-hidden="true">···</span>
+          </button>
+        </div>
+      </div>
+
+      <h3 class="vault__name">
+        <!-- The whole module is clickable through this link's ::after; the menu sits above it. -->
+        <a class="wallet-card__link" [routerLink]="[]" [queryParams]="wallet.detailQueryParams" queryParamsHandling="merge">{{ wallet.name }}</a>
+      </h3>
+      <p class="vault__type">
+        {{ wallet.typeName }}@if (wallet.typeName) {<span aria-hidden="true"> · </span>}<span title="Валюта отображения"><span class="visually-hidden">валюта отображения </span><span aria-hidden="true">счёт </span>{{ wallet.displayCurrencyCode }}</span>
+        @if (wallet.editing) {
+          <span class="vault__editing"> · открыто для редактирования</span>
+        }
+      </p>
+
+      <div class="vault__bal">
+        <p class="cp-lbl">Фактический баланс</p>
+        <p class="cp-m vault__amount" [class.is-neg]="wallet.balanceNegative">
+          <span class="visually-hidden">Фактический баланс: </span>{{ wallet.balanceText }}
+        </p>
+      </div>
+
+      @if (wallet.accounts.length > 1) {
+        <ul class="vault__accounts" aria-label="Счета кошелька">
+          @for (account of wallet.accounts; track account.id) {
+            <li [class.is-archived]="account.archived">
+              <span class="cp-code">{{ account.currencyCode }}@if (account.archived) {<span> · в архиве</span>}</span>
+              <span class="cp-m" [class.is-neg]="account.negative">{{ account.balanceText }}</span>
+            </li>
+          }
+        </ul>
+      }
+
+      @if (wallet.excludedAccountCodes.length > 0) {
+        <p class="cp-note cp-note--warn vault__warn">
+          <app-icon name="alert" [size]="16" />
+          <span>Без курса не учтены: {{ wallet.excludedAccountCodes.join(', ') }}</span>
+        </p>
+      }
+
+      @if (wallet.funds; as split) {
+        <dl class="vault__split">
+          <div>
+            <dt><span class="cp-key cp-key--free" aria-hidden="true"></span>Свободно</dt>
+            <dd class="cp-m" [class.is-neg]="split.freeNegative">{{ split.freeText }}</dd>
+          </div>
+          <div>
+            <dt><span class="cp-key cp-key--res" aria-hidden="true"></span>Резерв</dt>
+            <dd class="cp-m">{{ split.reservedText }}</dd>
+          </div>
+        </dl>
+        @if (split.deficitText) {
+          <p class="cp-note cp-note--neg vault__warn">
+            <app-icon name="alert" [size]="16" />
+            <span>Дефицит обеспечения: {{ split.deficitText }}</span>
+          </p>
+        }
+      }
+    </li>
+  }
+</ul>

@@ -1,0 +1,206 @@
+@use '../../ui/corsair';
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+@include corsair.sheet;
+@include corsair.buttons;
+
+.note {
+  max-width: 320px;
+  text-align: right;
+}
+
+.routes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) minmax(150px, 1.3fr) minmax(0, 1fr) auto 36px;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(169, 132, 76, .45);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.rt-date {
+  color: var(--cs-ink-2);
+  font: 700 14px var(--cs-display);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.rt-end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+
+  > span {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  small {
+    color: var(--cs-ink-2);
+    font-size: 11.5px;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+  }
+
+  b {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+}
+
+.rt-path {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+
+  svg {
+    width: 100%;
+    height: 26px;
+    overflow: visible;
+  }
+}
+
+.rt-amount {
+  color: var(--cs-transfer);
+  font: 800 16px var(--cs-display);
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.rt-dots {
+  fill: none;
+  stroke: var(--cs-transfer);
+  stroke-width: 2;
+  stroke-dasharray: 2 5;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.rt-head {
+  fill: none;
+  stroke: var(--cs-transfer);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.fx {
+  padding: 0 4px;
+  background: var(--cs-paper);
+  color: var(--cs-ink-2);
+  font: italic 400 12.5px var(--cs-display);
+  text-align: center;
+}
+
+.coins {
+  display: none;
+}
+
+.rt-status {
+  min-width: 0;
+}
+
+.is-deleted {
+  .rt-end b,
+  .rt-amount {
+    color: var(--cs-ink-2);
+    text-decoration: line-through;
+    text-decoration-color: var(--cs-neg);
+    text-decoration-thickness: 1.5px;
+  }
+
+  .rt-dots,
+  .rt-head {
+    stroke: var(--cs-ink-3);
+  }
+}
+
+.log-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+}
+
+/* Confirmed transfer: a highlight (min); coins travel the route once (full). */
+:host-context([data-motion='min']) .is-latest,
+:host-context([data-motion='full']) .is-latest {
+  animation: cs-glow 1.4s ease-out both;
+}
+
+:host-context([data-motion='full']) .is-latest .coins {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+
+  i {
+    position: absolute;
+    top: 22px;
+    width: 11px;
+    height: 11px;
+    border: 1px solid #5a3c0c;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #f6d27a, #b8862e);
+    animation: cs-coin 1.3s ease-in-out both;
+  }
+
+  i:nth-child(2) { animation-delay: .18s; }
+  i:nth-child(3) { animation-delay: .36s; }
+  i:nth-child(4) { animation-delay: .54s; }
+}
+
+@keyframes cs-glow {
+  from { background-color: rgba(30, 74, 120, .18); }
+  to { background-color: transparent; }
+}
+
+@keyframes cs-coin {
+  0% { left: 0; opacity: 0; transform: translateY(0); }
+  10% { opacity: 1; }
+  50% { transform: translateY(-14px); }
+  90% { opacity: 1; }
+  100% { left: 92%; opacity: 0; transform: translateY(0); }
+}
+
+@media (max-width: 899px) {
+  .cs-head {
+    flex-wrap: wrap;
+  }
+
+  .note {
+    text-align: left;
+  }
+
+  .route-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas:
+      'date status menu'
+      'from to to'
+      'path path path';
+    gap: 6px 10px;
+  }
+
+  .rt-date { grid-area: date; }
+  .rt-status { grid-area: status; justify-self: end; }
+  .icon-btn { grid-area: menu; }
+  .from { grid-area: from; }
+  .to { grid-area: to; }
+  .rt-path { grid-area: path; }
+}

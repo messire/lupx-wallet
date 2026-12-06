@@ -1,0 +1,51 @@
+@let model = vm();
+@switch (model.status) {
+  @case ('loading') {
+    <app-loading-state label="Загрузка…">
+      <app-skeleton height="56px" />
+      <app-skeleton height="56px" />
+    </app-loading-state>
+  }
+  @case ('error') {
+    <app-error-state [message]="model.error!" (retry)="retry()" />
+  }
+  @case ('empty') {
+    <app-empty-state title="Кредиторов пока нет" description="Добавьте кредитора — его можно выбрать в кредите" />
+  }
+  @default {
+    <div class="panel panel--flush">
+      <div class="table-scroll" role="region" aria-label="Список кредиторов" tabindex="0">
+        <table class="app-table data-table">
+          <thead>
+            <tr>
+              <th>Название</th>
+              <th>Статус</th>
+              <th>Кредиты</th>
+              <th><span class="visually-hidden">Действия</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (creditor of model.creditors; track creditor.id) {
+              <tr>
+                <td class="cell-main">{{ creditor.name }}</td>
+                <td data-label="Статус">
+                  <app-badge [tone]="creditor.active ? 'success' : 'neutral'">{{ creditor.active ? 'Активен' : 'Деактивирован' }}</app-badge>
+                </td>
+                <td data-label="Кредиты">
+                  <a class="text-link" [routerLink]="creditor.loans.path" [queryParams]="creditor.loans.query" [attr.aria-label]="'Кредиты кредитора: ' + creditor.name">Кредиты</a>
+                </td>
+                <td class="actions">
+                  <app-button variant="ghost" [ariaLabel]="'Переименовать кредитора: ' + creditor.name" (click)="emit('rename', creditor.id)">Переименовать</app-button>
+                  @if (creditor.active) {
+                    <app-button variant="ghost" [ariaLabel]="'Деактивировать кредитора: ' + creditor.name" (click)="emit('deactivate', creditor.id)">Деактивировать</app-button>
+                  }
+                  <app-button variant="danger" [ariaLabel]="'Удалить кредитора: ' + creditor.name" (click)="emit('delete', creditor.id)">Удалить</app-button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+}

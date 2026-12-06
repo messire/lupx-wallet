@@ -1,0 +1,116 @@
+<ul class="folders" aria-label="Кошельки" [class.is-dragging]="vm().dragging">
+  @for (wallet of vm().wallets; track wallet.id) {
+    <li
+      class="folder wallet-card"
+      [attr.data-wallet-id]="wallet.id"
+      [class.is-archived]="wallet.isArchived"
+      [class.is-selected]="wallet.selected"
+      [class.is-draggable]="wallet.drag.draggable"
+      [class.is-drag-source]="wallet.drag.source"
+      [class.is-drop-target]="wallet.drag.dropTarget"
+      [class.is-drop-blocked]="wallet.drag.dropBlocked"
+      [class.is-entered]="marked().has(wallet.id)"
+      (pointerdown)="pointer('down', wallet.id, $event)"
+      (pointermove)="pointer('move', wallet.id, $event)"
+      (pointerup)="pointer('up', wallet.id, $event)"
+      (pointercancel)="pointer('cancel', wallet.id, $event)"
+      (touchmove)="action.emit({ type: 'touch-move', event: $event })"
+      (contextmenu)="action.emit({ type: 'context-menu', walletId: wallet.id, event: $event })"
+      (dragstart)="$event.preventDefault()"
+    >
+      <div class="folder__tab">
+        <span class="nr-sw" [class.nr-sw--none]="!wallet.color" [style.--c]="wallet.color" aria-hidden="true"></span>
+        <h3 class="folder__name">
+          <a class="folder__link" [routerLink]="[]" [queryParams]="wallet.detailQueryParams" queryParamsHandling="merge">{{ wallet.name }}</a>
+        </h3>
+      </div>
+      <div class="folder__body">
+        <div class="folder__sheet">
+          <p class="folder__meta">
+            <span class="nr-label">Досье · кошелёк</span>
+            @if (wallet.typeName) {
+              <span>{{ wallet.typeName }}</span><span aria-hidden="true">·</span>
+            }
+            <span title="Валюта отображения"><span class="nr-vh">валюта отображения </span>{{ wallet.displayCurrencyCode }}</span>
+          </p>
+          @if (wallet.isPrimary) {
+            <span class="nr-stamp nr-stamp--sm folder__stamp">Основной</span>
+          } @else if (wallet.isArchived) {
+            <span class="nr-stamp nr-stamp--sm nr-stamp--grey folder__stamp">В архиве</span>
+          }
+
+          <div>
+            <span class="nr-label folder__label">Фактический баланс</span>
+            <p class="nr-mid folder__balance" [class.nr-neg]="wallet.balanceNegative">
+              <span class="nr-vh">Фактический баланс: </span><nr-amount [text]="wallet.balanceText" />
+              <span class="nr-pencil-host">
+                <svg class="nr-pencil" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><path d="M2 4C30 1 62 6 98 2" /></svg>
+              </span>
+            </p>
+          </div>
+
+          @if (wallet.accounts.length > 1) {
+            <ul class="nr-ledger folder__accounts" aria-label="Счета кошелька">
+              @for (account of wallet.accounts; track account.id) {
+                <li [class.is-archived]="account.archived">
+                  <span>{{ account.currencyCode }}@if (account.archived) {<span class="nr-muted"> · в архиве</span>}</span>
+                  <span class="nr-lead"></span>
+                  <span class="nr-amt" [class.nr-neg]="account.negative">{{ account.balanceText }}</span>
+                </li>
+              }
+            </ul>
+          }
+
+          @if (wallet.funds; as funds) {
+            <ul class="nr-ledger">
+              <li>
+                <span>Свободно</span><span class="nr-lead"></span>
+                <span class="nr-amt" [class.nr-neg]="funds.freeNegative">{{ funds.freeText }}</span>
+              </li>
+              <li>
+                <span>Резерв</span><span class="nr-lead"></span>
+                <span class="nr-amt">{{ funds.reservedText }}</span>
+              </li>
+            </ul>
+            @if (funds.deficitText) {
+              <p class="nr-callout nr-callout--red"><b aria-hidden="true">!</b><span>Дефицит обеспечения: {{ funds.deficitText }}</span></p>
+            }
+          }
+          @if (wallet.excludedAccountCodes.length > 0) {
+            <p class="nr-callout"><b aria-hidden="true">!</b><span>Без курса не учтены: {{ wallet.excludedAccountCodes.join(', ') }}</span></p>
+          }
+
+          <p class="folder__tags">
+            @if (wallet.includeInTotal) {
+              <span class="nr-tag nr-tag--grey">В общем итоге</span>
+            } @else {
+              <span class="nr-tag nr-tag--dashed">Не входит в итог</span>
+            }
+            @if (wallet.editing) {
+              <span class="nr-tag nr-tag--red">Открыто для редактирования</span>
+            }
+          </p>
+        </div>
+
+        <div class="folder__acts">
+          <a class="nr-btn nr-btn--ink nr-btn--sm" [routerLink]="[]" [queryParams]="wallet.detailQueryParams" queryParamsHandling="merge" tabindex="-1" aria-hidden="true">
+            Открыть досье
+          </a>
+          <div class="wallet-card__menu">
+            <button
+              type="button"
+              class="nr-btn nr-btn--sm nr-btn--ghost"
+              [attr.data-wallet-menu-trigger]="wallet.id"
+              [attr.aria-expanded]="wallet.menuOpen"
+              aria-haspopup="true"
+              [attr.aria-label]="'Действия: ' + wallet.name"
+              (click)="action.emit({ type: 'menu', walletId: wallet.id })"
+            >
+              <span aria-hidden="true">···</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </li>
+  }
+</ul>

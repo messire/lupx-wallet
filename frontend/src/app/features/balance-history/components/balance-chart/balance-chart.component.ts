@@ -41,7 +41,7 @@ function plotValue(amount: string): number {
  * joined. This is not free funds — the reserve history is not stored.
  */
 export function buildBalanceGeometry(
-  snapshots: BalanceSnapshot[],
+  snapshots: readonly BalanceSnapshot[],
   from: string,
   to: string,
   accountingStartDate: string | null = null,
@@ -120,7 +120,7 @@ export function buildBalanceGeometry(
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BalanceChartComponent {
-  readonly snapshots = input.required<BalanceSnapshot[]>();
+  readonly snapshots = input.required<readonly BalanceSnapshot[]>();
   readonly from = input.required<string>();
   readonly to = input.required<string>();
   readonly currencyCode = input('');

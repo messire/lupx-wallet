@@ -4,7 +4,6 @@
 @include v2.host;
 @include v2.header;
 @include v2.metrics;
-@include v2.panels;
 @include v2.notices;
 @include v2.meter;
 @include v2.data-table;
@@ -64,38 +63,4 @@
   background: none;
   font: inherit;
   cursor: pointer;
-}
-
-.title-button {
-  min-height: 32px;
-  @include touch.touch-target;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--lw-text);
-  font: inherit;
-  font-weight: 600;
-  text-align: left;
-  text-decoration: underline;
-  text-decoration-color: var(--lw-border);
-  text-underline-offset: 3px;
-  cursor: pointer;
-
-  &:hover {
-    color: var(--lw-accent-hover);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--lw-focus);
-    outline-offset: 2px;
-    border-radius: 4px;
-  }
-}
-
-.next-payment {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--lw-space-1) var(--lw-space-2);
 }

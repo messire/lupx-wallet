@@ -1,0 +1,74 @@
+{
+  "$comment": "Theme registry metadata (ADR-0015 §2). Read by src/app/themes/index.ts (TypeScript) and scripts/generate-theme-boot.mjs (Node: pre-paint script in src/index.html, theme CSS bundles in angular.json). Order = order in the picker. After editing run `npm run theme:boot`.",
+  "storageKey": "lw.theme.v2",
+  "defaultTheme": "indigo-glass",
+  "migrations": {
+    "premium-fintech": "indigo-glass"
+  },
+  "themes": [
+    {
+      "id": "indigo-glass",
+      "label": "Indigo Glass 2.0",
+      "description": "Индиго, лавандовый свет, лёгкое стекло",
+      "colorScheme": "dark",
+      "statusBarColor": "#1c2147",
+      "released": true
+    },
+    {
+      "id": "cyberpunk",
+      "label": "Cyberpunk",
+      "description": "HUD-терминал: стойка хранилищ, поток событий, неон",
+      "colorScheme": "dark",
+      "statusBarColor": "#06070b",
+      "released": true
+    },
+    {
+      "id": "rpg",
+      "label": "RPG",
+      "description": "Журнал странника при свечах: инвентарь кошельков, летопись, доска квестов",
+      "colorScheme": "dark",
+      "statusBarColor": "#0b0c18",
+      "released": true
+    },
+    {
+      "id": "cyber-strategy",
+      "label": "Cyberpunk × Strategy",
+      "description": "Экономический штаб: сеть кошельков, проекты-фонды, карта времени",
+      "colorScheme": "dark",
+      "statusBarColor": "#061014",
+      "released": true
+    },
+    {
+      "id": "ronin",
+      "label": "Ronin",
+      "description": "Тушь на бумаге, киноварь, энсо и танзаку",
+      "colorScheme": "light",
+      "statusBarColor": "#f3eee3",
+      "released": true
+    },
+    {
+      "id": "corsair",
+      "label": "Corsair",
+      "description": "Пиратская казна: пергамент, сундуки-кошельки, карты кладов и капитанский журнал",
+      "colorScheme": "dark",
+      "statusBarColor": "#0f2a30",
+      "released": true
+    },
+    {
+      "id": "solarpunk",
+      "label": "Solarpunk",
+      "description": "Светлая оранжерея: грядки-кошельки, фонды-ростки, солнце и листья",
+      "colorScheme": "light",
+      "statusBarColor": "#f3f1e4",
+      "released": true
+    },
+    {
+      "id": "noir",
+      "label": "Noir",
+      "description": "Ночное бюро детектива: досье, журнал дела, красный штемпель",
+      "colorScheme": "dark",
+      "statusBarColor": "#141312",
+      "released": true
+    }
+  ]
+}

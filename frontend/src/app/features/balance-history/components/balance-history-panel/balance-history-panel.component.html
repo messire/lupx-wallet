@@ -1,0 +1,113 @@
+<section class="panel" aria-labelledby="history-heading">
+  <div class="panel__head">
+    <h2 id="history-heading" class="panel__title">История за период</h2>
+    @if (vm().countLabel; as countLabel) {
+      <span class="metadata">{{ countLabel }}</span>
+    }
+  </div>
+
+  <div class="segmented presets" role="group" aria-label="Быстрый период">
+    @for (option of vm().presets; track option.days) {
+      <button
+        type="button"
+        class="segmented__item"
+        [attr.aria-pressed]="option.active"
+        [disabled]="vm().loading"
+        (click)="preset(option.days)"
+      >
+        {{ option.label }}
+      </button>
+    }
+  </div>
+
+  <form class="inline-form" [formGroup]="rangeForm" (ngSubmit)="emit('show')">
+    <app-field label="С даты">
+      <app-date-input formControlName="from" />
+    </app-field>
+    <app-field label="По дату">
+      <app-date-input formControlName="to" />
+    </app-field>
+    <app-button type="submit" variant="secondary" class="app-field-align" [loading]="vm().loading" loadingText="Загрузка…">
+      Показать историю
+    </app-button>
+  </form>
+
+  @if (vm().validationError; as error) {
+    <p class="form-error" role="alert">{{ error }}</p>
+  } @else if (vm().period; as period) {
+    <p class="metadata history-period">
+      Период результата: {{ period.fromText }} — {{ period.toText }}{{ period.presetDays ? ' (последние ' + period.presetDays + ' дней)' : '' }}
+    </p>
+  }
+
+  @if (vm().loadError; as error) {
+    <app-error-state [message]="error" (retry)="emit('retry')" />
+  }
+
+  @if (vm().loading && vm().rows.length === 0) {
+    <app-loading-state label="Загрузка…">
+      <app-skeleton height="160px" />
+      <app-skeleton height="40px" />
+      <app-skeleton height="40px" />
+    </app-loading-state>
+  } @else if (vm().rows.length > 0) {
+    <div class="history-chart">
+      @if (vm().chart; as chart) {
+        <app-balance-chart
+          [snapshots]="chart.snapshots"
+          [from]="chart.from"
+          [to]="chart.to"
+          [currencyCode]="chart.currencyCode"
+          [accountingStartDate]="chart.accountingStartDate"
+        />
+      }
+      @if (vm().hasMore) {
+        <p class="metadata history-partial">
+          На графике и в таблице — загруженная часть периода ({{ vm().rows.length }} дн.). Загрузите остальное, чтобы увидеть весь период.
+        </p>
+      }
+    </div>
+
+    <div class="table-scroll" role="region" tabindex="0" [attr.aria-label]="vm().tableLabel">
+      <table class="app-table data-table history-table">
+        <thead>
+          <tr>
+            <th scope="col" class="date-col">Дата</th>
+            <th scope="col" class="amount-col">Фактический баланс</th>
+            <th scope="col">Примечание</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of vm().rows; track row.date) {
+            <tr>
+              <td class="cell-main date-col">{{ row.dateText }}</td>
+              <td class="amount-col money" data-label="Баланс" [class.tone-negative]="row.negative">{{ row.balanceText }}</td>
+              <td data-label="Примечание">
+                @if (row.beforeStart) {<app-badge tone="neutral">до начала учёта</app-badge>}
+                @if (row.noRateText) {<span class="tone-warning">без курса: {{ row.noRateText }}</span>}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (vm().hasMore) {
+      <app-button
+        class="load-more"
+        variant="secondary"
+        [loading]="vm().loading"
+        loadingText="Загрузка…"
+        (click)="emit('load-more')"
+      >
+        Загрузить ещё
+      </app-button>
+    }
+  } @else if (!vm().loading && !vm().validationError && !vm().loadError) {
+    @if (vm().period) {
+      <app-empty-state title="За выбранный период данных нет" description="Выберите другой диапазон дат." />
+    } @else {
+      <app-empty-state title="Истории пока нет" description="Выберите быстрый период или укажите даты и нажмите «Показать историю»." />
+    }
+  }
+</section>

@@ -1,0 +1,36 @@
+@use '../../dashboard-block';
+@use '../../dashboard-rows';
+@use '../../../../shared/styles/touch';
+
+.budget__total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lw-space-2);
+  margin: 0;
+}
+
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-1);
+}
+
+.segmented__item {
+  min-height: 32px;
+  @include touch.touch-target;
+  padding: 0 var(--lw-space-3);
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text-secondary);
+  font: inherit;
+  font-size: var(--lw-type-small);
+  cursor: pointer;
+}
+
+.segmented__item[aria-pressed='true'] {
+  border-color: var(--lw-accent);
+  background: var(--lw-accent-soft);
+  color: var(--lw-text);
+}

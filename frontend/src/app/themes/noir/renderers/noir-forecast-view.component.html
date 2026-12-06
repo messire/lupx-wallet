@@ -1,0 +1,189 @@
+@let view = vm();
+<header class="screen-header">
+  <div class="screen-header__text">
+    <h1 class="screen-header__title">Прогноз <small class="screen-header__alias">· экспертиза</small></h1>
+  </div>
+  <div class="screen-header__actions">
+    <div class="segmented" role="group" aria-label="Горизонт прогноза">
+      @for (option of view.horizons; track option.value) {
+        <button type="button" class="segmented__item" [attr.aria-pressed]="option.selected" (click)="selectHorizon(option.value)">
+          {{ option.label }}
+        </button>
+      }
+    </div>
+  </div>
+</header>
+
+@if (view.status === 'loading') {
+  <div class="nr-sheet nr-skel" role="status" aria-label="Загрузка…">
+    <p class="nr-note nr-typing">Экспертиза готовится</p>
+    <i style="width: 40%; height: 24px"></i><i style="height: 200px"></i>
+  </div>
+} @else if (view.status === 'no-primary') {
+  <div class="nr-sheet nr-empty">
+    <p class="nr-title">Прогноз не может быть построен</p>
+    <p class="nr-small nr-muted">В системе не назначен основной кошелёк — его валюта нужна для расчёта.</p>
+    <a class="nr-btn nr-btn--ink nr-btn--sm" [routerLink]="view.links.wallets">Перейти к кошелькам</a>
+  </div>
+} @else if (view.status === 'error') {
+  <div class="nr-sheet">
+    <div class="nr-err" role="alert">
+      <span class="nr-stamp nr-stamp--sm">Ошибка</span>
+      <p>{{ view.error || 'Не удалось построить прогноз.' }}</p>
+      <button type="button" class="nr-btn nr-btn--sm" (click)="retry()">Повторить</button>
+    </div>
+  </div>
+} @else if (view.data; as data) {
+  <div class="fv" [class.is-stale]="view.stale" [attr.aria-busy]="view.stale">
+    @if (view.stale) {
+      <p class="nr-vh" role="status">Обновляем прогноз…</p>
+    }
+    <section class="nr-sheet nr-sheet--edge fv__chart nr-feed" aria-labelledby="forecast-chart-heading">
+      <div class="nr-head">
+        <div>
+          <span class="nr-kicker">Экспертиза · <em>прогноз общего баланса</em></span>
+          <h2 class="nr-title" id="forecast-chart-heading">Ожидаемый остаток <small>· {{ data.fromText }} — {{ data.toText }}</small></h2>
+        </div>
+        <div class="nr-meta"><span>Горизонт: {{ data.horizonMonths }} мес. · {{ data.currencyCode }}</span></div>
+      </div>
+      <nr-forecast-chart
+        data-slot-part="forecast-chart"
+        [chart]="data.chart"
+        [currencyCode]="data.currencyCode"
+        [label]="'Ожидаемый остаток с ' + data.fromText + ' по ' + data.toText + ': сейчас ' + data.start.text + ', минимум ' + data.min.text + ' — ' + data.minDateText + ', в конце ' + data.end.text"
+      />
+      <p class="nr-keyline fv__key">
+        <span><i style="background: var(--nr-hatch)"></i>прогноз (не факт)</span>
+        <span class="nr-neg">○ минимум по прогнозу</span>
+      </p>
+      <div class="fv__notes">
+        <span class="nr-label">Допущения прогноза</span>
+        <ol>
+          <li>В {{ data.currencyCode }} — валюте основного кошелька. Курсы на {{ data.ratesAsOfText }}, {{ data.rateSource }}.</li>
+          <li>Фактические балансы кошельков «в общей сумме», без вычета резервов.</li>
+          @for (excluded of data.excludedWallets; track excluded.walletId) {
+            <li class="nr-neg">Не учтено: {{ excluded.text }}</li>
+          }
+          @for (missing of data.missingRates; track missing.currencyId) {
+            <li class="nr-neg">Не учтено: {{ missing.text }}</li>
+          }
+        </ol>
+      </div>
+    </section>
+
+    <section class="nr-sheet fv__summary" aria-label="Итоги прогноза">
+      <div class="nr-head">
+        <div>
+          <span class="nr-kicker">Заключение</span>
+          <h2 class="nr-title">Ключевые суммы</h2>
+        </div>
+      </div>
+      <div class="kv">
+        <div>
+          <span class="nr-label">Сейчас · {{ data.fromText }}</span>
+          <p class="nr-mid" [class.nr-neg]="data.start.negative"><nr-amount [text]="data.start.text" /></p>
+        </div>
+        <div>
+          <span class="nr-label nr-neg">Минимальный остаток · {{ data.minDateText }}</span>
+          <p class="nr-mid nr-neg"><nr-amount [text]="data.min.text" /></p>
+        </div>
+        <div>
+          <span class="nr-label">Ожидается на {{ data.toText }}</span>
+          <p class="nr-mid" [class.nr-neg]="data.end.negative"><nr-amount [text]="data.end.text" /></p>
+        </div>
+        <div>
+          <span class="nr-label">Первая дата с минусом</span>
+          @if (data.firstNegativeDateText) {
+            <p class="nr-mid nr-neg">{{ data.firstNegativeDateText }}</p>
+          } @else {
+            <p class="nr-note">Не ожидается — остаток не уходит ниже нуля</p>
+          }
+        </div>
+      </div>
+      @if (data.negativePeriods.length > 0) {
+        <div class="nr-callout nr-callout--red" role="note">
+          <b aria-hidden="true">!</b>
+          <p>
+            Отрицательный остаток:
+            @for (period of data.negativePeriods; track $index; let last = $last) {
+              {{ period }}{{ last ? '' : ', ' }}
+            }
+          </p>
+        </div>
+      }
+      @if (data.excludedWallets.length > 0 || data.missingRates.length > 0) {
+        <div class="nr-callout" role="note">
+          <b aria-hidden="true">!</b>
+          <p>Прогноз неполный: часть сумм без курса не учтена.</p>
+        </div>
+      }
+    </section>
+
+    <section class="nr-sheet fv__days" aria-labelledby="forecast-days-heading">
+      <div class="nr-head">
+        <div>
+          <span class="nr-kicker">Учтено в прогнозе</span>
+          <h2 class="nr-title" id="forecast-days-heading">Движения по дням</h2>
+        </div>
+        <div class="nr-meta"><span>Дней с движениями: {{ data.days.length }}</span></div>
+      </div>
+      @if (data.days.length === 0) {
+        <div class="nr-empty">
+          <p class="nr-title">Движений не ожидается</p>
+          <p class="nr-small nr-muted">Добавьте плановые операции или график кредита — прогноз учитывает только их и текущие балансы.</p>
+          <a class="nr-link" [routerLink]="view.links.planning">Плановые операции</a>
+        </div>
+      } @else {
+        <ul class="days">
+          @for (day of data.days; track day.date) {
+            <li class="dayrow" [class.is-negative]="day.negative">
+              <span class="dayrow__d" aria-hidden="true">{{ dayNumber(day.date) }}</span>
+              <div class="dayrow__main">
+                <span class="dayrow__date">{{ day.dateText }}</span>
+                <ul class="moves">
+                  @for (movement of day.movements; track $index) {
+                    <li>
+                      <span class="moves__title">
+                        @if (movement.link; as link) {
+                          <a class="movement-link" [routerLink]="link.path" [queryParams]="link.query">{{ movement.title }}</a>
+                        } @else {
+                          {{ movement.title }}
+                        }
+                        <small>
+                          {{ movement.kindLabel }}
+                          @if (movement.overdueSinceText) {
+                            · <span class="nr-neg">просрочено с {{ movement.overdueSinceText }}, в расчёте на сегодня</span>
+                          }
+                          @if (movement.walletName) {
+                            · {{ movement.walletName }}
+                          }
+                        </small>
+                      </span>
+                      <span class="nr-amt" [class.nr-in]="!movement.amount.negative">
+                        {{ movement.amount.text }}
+                        @if (movement.originalAmountText) {
+                          <small class="nr-muted">({{ movement.originalAmountText }})</small>
+                        }
+                      </span>
+                    </li>
+                  }
+                </ul>
+              </div>
+              <dl class="dayrow__sum">
+                <dt>Изменение</dt>
+                <dd>{{ day.netChange.text }}</dd>
+                <dt>Остаток на конец дня</dt>
+                <dd [class.nr-neg]="day.negative">
+                  {{ day.balanceText }}
+                  @if (day.negative) {
+                    <span class="nr-tag nr-tag--red">ниже нуля</span>
+                  }
+                </dd>
+              </dl>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+  </div>
+}

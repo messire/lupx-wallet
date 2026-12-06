@@ -1,0 +1,249 @@
+:host {
+  display: block;
+}
+
+.beds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  transition: border-color var(--lw-motion-fast) ease-out;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 54px;
+    background: linear-gradient(180deg, transparent, rgba(221, 240, 216, .55));
+    pointer-events: none;
+  }
+
+  > * {
+    position: relative;
+  }
+
+  // The card (`.sp-card`, position: relative) is the containing block of the stretched link: its head must not be
+  // positioned, otherwise `::after` would cover only the head (review MINOR-11).
+  > .bed__head {
+    position: static;
+  }
+
+  &:hover {
+    border-color: #a9d39b;
+  }
+
+  &:has(.bed__link:focus-visible) {
+    outline: 3px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+
+  &.is-primary {
+    border-color: #a9d39b;
+    box-shadow: var(--lw-shadow), inset 0 3px 0 #6fbf73;
+  }
+
+  &.is-selected {
+    border-color: var(--sp-leaf);
+    box-shadow: var(--lw-shadow), 0 0 0 2px var(--sp-leaf);
+  }
+
+  &.is-archive {
+    background: repeating-linear-gradient(-45deg, #fbfaf2 0 10px, #f5f4ea 10px 20px);
+    border-style: dashed;
+    box-shadow: none;
+
+    &::before {
+      display: none;
+    }
+
+    .bed__soil {
+      opacity: .45;
+      filter: grayscale(1);
+    }
+  }
+
+  &.is-draggable {
+    -webkit-touch-callout: none;
+  }
+
+  &.is-drag-source {
+    opacity: .5;
+  }
+
+  &.is-drop-target {
+    border-color: var(--sp-leaf);
+    background: var(--sp-leaf-100);
+    box-shadow: inset 0 0 0 2px var(--sp-leaf), var(--lw-shadow);
+  }
+
+  &.is-drop-blocked {
+    border-style: dashed;
+    opacity: .7;
+  }
+}
+
+.beds.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+
+  .bed__link {
+    cursor: grabbing;
+  }
+}
+
+.bed__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.bed__t {
+  flex: 1;
+  min-width: 0;
+}
+
+.bed__name {
+  margin: 0;
+  font: 700 16px/1.25 var(--sp-font-display);
+}
+
+.bed__link {
+  display: block;
+  overflow: hidden;
+  color: var(--lw-text);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+
+  &:focus-visible {
+    /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+    outline: 2px solid transparent !important;
+    outline-offset: 2px;
+    box-shadow: none !important;
+  }
+}
+
+.bed__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 3px 0 0;
+  color: var(--lw-text-muted);
+  font-size: 12.5px;
+}
+
+.bed__flag {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--sp-leaf-600);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.wallet-card__menu {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  margin: -6px -8px 0 0;
+}
+
+.bed__bal {
+  margin: 0;
+
+  .sp-num {
+    font: 700 26px/1.1 var(--lw-font);
+    letter-spacing: -.02em;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  &.is-neg .sp-num {
+    color: var(--sp-clay);
+  }
+}
+
+/* A decorative bed of soil with sprouts — not a data bar (amounts are in the list below). */
+.bed__soil {
+  display: block;
+  height: 14px;
+  border-radius: 10px 3px 10px 10px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='14'%3E%3Cpath d='M11 14V8' stroke='%233d8f57' stroke-width='1.4'/%3E%3Cpath d='M11 9c0-2.6 1.8-4 4-4 0 2.4-1.8 4-4 4zM11 10c0-2-1.4-3.2-3.2-3.2 0 1.9 1.4 3.2 3.2 3.2z' fill='%234fa560'/%3E%3C/svg%3E") 4px 0 / 22px 14px repeat-x,
+    linear-gradient(180deg, transparent 55%, #b98f62 55%, #a07650);
+}
+
+.bed__accounts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 10px;
+  list-style: none;
+  border-radius: 12px 4px 12px 12px;
+  background: var(--lw-surface-raised);
+
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  li.is-archived {
+    color: var(--lw-text-muted);
+  }
+}
+
+.bed__dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px dashed var(--sp-line);
+
+  dt {
+    display: flex;
+    align-items: center;
+    color: var(--lw-text-muted);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  dd {
+    margin: 2px 0 0;
+    font-size: 15px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 767px) {
+  .beds {
+    gap: 12px;
+  }
+
+  .bed__menu {
+    width: 44px;
+    height: 44px;
+  }
+}

@@ -1,0 +1,59 @@
+@let view = vm();
+<section class="cs-paper logbook" aria-labelledby="dash-recent-title">
+  <header class="cs-head">
+    <div>
+      <p class="cs-eyebrow">Капитанский журнал</p>
+      <h2 id="dash-recent-title">Последние операции</h2>
+    </div>
+    <a class="cs-link" [routerLink]="view.links.operations">Открыть журнал<crs-icon name="chevron" [size]="16" /></a>
+  </header>
+
+  @if (view.stale) {
+    <p class="stale" role="status">
+      @if (view.status === 'error') {
+        Данные устарели: обновить не удалось.
+        <button type="button" (click)="retry()">Повторить</button>
+      } @else {
+        Обновляется…
+      }
+    </p>
+  }
+
+  @switch (view.status) {
+    @case ('loading') {
+      <app-loading-state label="Загрузка операций…">
+        <app-skeleton height="40px" />
+        <app-skeleton height="40px" />
+        <app-skeleton height="40px" />
+      </app-loading-state>
+    }
+    @case ('empty') {
+      <app-empty-state [compact]="true" title="Операций пока нет" [description]="'За последние ' + view.windowDays + ' дн. активных операций нет.'">
+        <a class="cs-link" [routerLink]="view.links.operations">Открыть журнал</a>
+      </app-empty-state>
+    }
+    @case ('error') {
+      @if (!view.hasData) {
+        <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+      }
+    }
+  }
+
+  @if (view.rows.length > 0) {
+    <ol class="log-lines">
+      @for (row of view.rows; track row.id) {
+        <li class="ll" [class]="'ll k-' + row.tone">
+          <span class="ll-kind" aria-hidden="true">{{ row.tone === 'positive' ? '▲' : row.tone === 'negative' ? '▼' : '◆' }}</span>
+          <span class="ll-main">
+            <b>{{ row.title }}</b>
+            <small>{{ row.meta }}</small>
+          </span>
+          <span class="num ll-amount" [class.pos]="row.tone === 'positive'" [class.neg]="row.tone === 'negative'">{{ row.amountText }}</span>
+        </li>
+      }
+    </ol>
+    <p class="cs-small cs-muted foot">
+      Переводы между кошельками — <a class="cs-link" [routerLink]="view.links.transfers">в журнале переводов</a>
+    </p>
+  }
+</section>

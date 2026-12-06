@@ -1,0 +1,630 @@
+/* Ronin shell (ronin.md «Навигация и композиция», mockup docs/design/v3/mockups/ronin/theme.css «shell»):
+   ≥1240px  band 60px: seal + name, noren with icons and labels, tools (theme, «Добавить», settings, logout);
+   1100–1239 noren without icons;
+   768–1099 noren as compact icon + short label columns, brand text and theme label hidden;
+   <768px   band 56px: seal + current section + theme + «Добавить»; bottom ink bar 4 + «Ещё» (paper sheet). */
+
+:host {
+  display: block;
+}
+
+.rn-shell {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  /* Pages reserve no room for header actions: they live in the band. */
+  --lw-shell-actions-space: 0px;
+  --lw-shell-actions-reserve: 0px;
+}
+
+/* The paper is the body background (theme.scss), so the ambient layer (z-index 0, after the shell in the DOM)
+   shows between the sheets while the shell (z-index 1) stays above it. */
+.rn-shell {
+  z-index: 1;
+}
+
+/* ---------- band ---------- */
+.band {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: stretch;
+  gap: 20px;
+  height: 60px;
+  padding: 0 28px;
+  background: var(--rn-ink);
+  color: var(--rn-on-ink);
+  box-shadow: 0 1px 0 #000;
+}
+
+/* Brush-torn lower edge of the band (own SVG). */
+.band::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  height: 6px;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 6' preserveAspectRatio='none'%3E%3Cpath d='M0 0h600v2c-20 1-38 3-60 1s-45 2-70 1-32-2-58 0-50 3-75 1-40-1-66 1-48 1-70-1-40 2-62 1S10 4 0 2z' fill='%231c1a17'/%3E%3C/svg%3E") 0 0 / 600px 6px repeat-x;
+}
+
+.band :focus-visible {
+  /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--rn-ink), 0 0 0 4px var(--rn-shu-on-ink);
+}
+
+.brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  color: var(--rn-on-ink);
+  text-decoration: none;
+}
+
+.brand__seal {
+  width: 34px;
+  height: 34px;
+}
+
+.brand__text b {
+  display: block;
+  font: 600 18px/1 var(--rn-font-display);
+  letter-spacing: 0.02em;
+}
+
+.brand__text small {
+  display: block;
+  margin-top: 3px;
+  color: var(--rn-on-ink-2);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.band__title {
+  display: none;
+}
+
+/* ---------- noren ---------- */
+.noren {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  margin: 0 auto 0 8px;
+}
+
+.noren__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border-left: 1px solid rgba(243, 238, 227, 0.08);
+  color: var(--rn-on-ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:first-child {
+    border-left: 0;
+  }
+
+  app-icon {
+    opacity: 0.85;
+  }
+
+  &:hover {
+    background: rgba(243, 238, 227, 0.05);
+    color: var(--rn-on-ink);
+  }
+
+  /* The active section: a vermilion noren curtain hanging below the band, with a split hem. */
+  &.is-active {
+    margin-bottom: -10px;
+    padding-bottom: 10px;
+    background: var(--rn-shu);
+    color: #fff;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 54% 100%, 50% calc(100% - 7px), 46% 100%, 0 100%);
+
+    app-icon {
+      opacity: 1;
+    }
+  }
+
+  &.is-active:focus-visible {
+    clip-path: none;
+  }
+}
+
+.noren__short {
+  display: none;
+}
+
+/* ---------- tools ---------- */
+.band__tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.menu-root {
+  position: relative;
+}
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(243, 238, 227, 0.28);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--rn-on-ink);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(243, 238, 227, 0.08);
+  }
+
+  &.is-active {
+    border-color: var(--rn-shu-on-ink);
+  }
+}
+
+.tool__brush {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tool--seal {
+  border-color: var(--rn-shu);
+  background: var(--rn-shu);
+  color: #fff;
+  font-weight: 600;
+
+  &:hover {
+    background: #8e2416;
+  }
+}
+
+.tool--icon {
+  width: 36px;
+  padding: 0;
+}
+
+/* ---------- menus: paper sheets pinned by an ink rule ---------- */
+.menu-panel {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 40;
+  display: grid;
+  gap: 0;
+  min-width: 300px;
+  padding: 6px;
+  border-top: 3px solid var(--rn-ink);
+  background: var(--rn-sheet) var(--rn-paper-tex);
+  color: var(--rn-ink);
+  box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--rn-line);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--rn-ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+
+  & + .menu-item {
+    border-top: 1px solid var(--rn-line);
+  }
+
+  &:hover,
+  &.is-active,
+  &[aria-pressed='true'] {
+    background: var(--rn-wash);
+  }
+
+  &:focus-visible {
+    /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 2px var(--rn-shu);
+  }
+}
+
+.menu-item__check {
+  width: 14px;
+  color: var(--rn-shu);
+  font-weight: 700;
+}
+
+/* Theme miniature (registry preview colours), set inline. */
+.menu-item__swatch {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--rn-ink);
+  border-radius: 2px;
+  background: radial-gradient(circle at 70% 30%, var(--p-accent) 0 3px, transparent 4px), var(--p-bg);
+}
+
+.menu-item__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1.5px solid var(--rn-ink);
+  border-radius: 2px;
+  color: var(--rn-ink);
+}
+
+.menu-item__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  > span {
+    font-weight: 500;
+  }
+
+  small {
+    color: var(--rn-ink-3);
+    font-size: 12px;
+  }
+}
+
+/* ---------- workspace ---------- */
+.rn-workspace {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+  padding-top: 10px;
+}
+
+.m-nav,
+.sheet-backdrop {
+  display: none;
+}
+
+/* ---------- wide tablet ---------- */
+@media (max-width: 1439px) {
+  .noren__item {
+    padding: 0 11px;
+  }
+}
+
+@media (max-width: 1239px) {
+  .band {
+    gap: 14px;
+    padding: 0 20px;
+  }
+
+  .noren__item {
+    padding: 0 10px;
+
+    app-icon {
+      display: none;
+    }
+  }
+
+  .brand__text small {
+    display: none;
+  }
+
+  .tool--theme .tool__label {
+    display: none;
+  }
+
+  .tool--theme {
+    width: 36px;
+    padding: 0;
+  }
+}
+
+/* ---------- tablet: compact noren columns ---------- */
+@media (max-width: 1099px) {
+  .band {
+    gap: 10px;
+    padding: 0 14px;
+  }
+
+  .brand__text {
+    display: none;
+  }
+
+  .noren {
+    margin-left: 0;
+  }
+
+  .noren__item {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 0 8px;
+    font-size: 10.5px;
+
+    app-icon {
+      display: inline-flex;
+    }
+  }
+
+  .noren__label {
+    display: none;
+  }
+
+  .noren__short {
+    display: block;
+    max-width: 84px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tool__label--add {
+    display: none;
+  }
+
+  .tool--seal {
+    width: 36px;
+    padding: 0;
+  }
+}
+
+/* ---------- phones ---------- */
+@media (max-width: 767px) {
+  .band {
+    align-items: center;
+    gap: 10px;
+    height: calc(56px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) max(12px, env(safe-area-inset-right, 0px)) 0 max(14px, env(safe-area-inset-left, 0px));
+  }
+
+  .brand__seal {
+    width: 30px;
+    height: 30px;
+  }
+
+  .noren,
+  .tool--settings,
+  .tool--logout {
+    display: none;
+  }
+
+  .band__title {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font: 600 20px/1.2 var(--rn-font-display);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .band__section {
+    display: none;
+    color: inherit;
+    text-decoration: none;
+    pointer-events: none;
+
+    &.is-active {
+      display: inline;
+    }
+
+    &.is-active ~ .is-active {
+      display: none;
+    }
+  }
+
+  .band__title:has(.is-active) .band__fallback {
+    display: none;
+  }
+
+  .band__tools {
+    gap: 8px;
+  }
+
+  .tool {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+
+  .rn-workspace {
+    padding-top: 6px;
+    padding-bottom: calc(var(--lw-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 16px);
+  }
+
+  .m-nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    padding: 4px max(4px, env(safe-area-inset-right, 0px)) calc(4px + env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px));
+    background: var(--rn-ink);
+    box-shadow: 0 -1px 0 #000;
+  }
+
+  .m-nav__item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 100%;
+    min-height: 54px;
+    border: 0;
+    background: none;
+    color: var(--rn-on-ink-2);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+
+    &.is-active,
+    &[aria-expanded='true'] {
+      color: var(--rn-on-ink);
+    }
+
+    /* A vermilion brush mark above the active item. */
+    &.is-active::before,
+    &[aria-expanded='true']::before {
+      content: '';
+      position: absolute;
+      top: -4px;
+      left: 28%;
+      right: 28%;
+      height: 4px;
+      background: var(--rn-shu);
+      clip-path: polygon(0 0, 100% 0, 92% 100%, 6% 70%);
+    }
+
+    &:focus-visible {
+      /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+      outline: 2px solid transparent;
+      outline-offset: -2px;
+      box-shadow: inset 0 0 0 2px var(--rn-shu-on-ink);
+    }
+  }
+
+  .m-nav__more {
+    position: static;
+  }
+
+  /* Menus become paper sheets from below. */
+  .menu-panel--sheet {
+    position: fixed;
+    inset: auto 0 0;
+    top: auto;
+    z-index: 25;
+    min-width: 0;
+    max-height: 82vh;
+    overflow: auto;
+    padding: 10px max(14px, env(safe-area-inset-right, 0px)) calc(var(--lw-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 14px)
+      max(14px, env(safe-area-inset-left, 0px));
+    box-shadow: 0 -20px 40px -16px rgba(0, 0, 0, 0.5);
+  }
+
+  #add-menu.menu-panel--sheet {
+    z-index: 35;
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  }
+
+  #theme-menu {
+    position: fixed;
+    top: calc(60px + env(safe-area-inset-top, 0px));
+    left: 10px;
+    right: 10px;
+    min-width: 0;
+    max-height: calc(100dvh - 160px);
+    overflow: auto;
+  }
+
+  .sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 24;
+    background: rgba(28, 26, 23, 0.42);
+  }
+}
+
+.more-sheet__grip,
+.more-sheet__title {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .more-sheet__grip {
+    display: block;
+    width: 44px;
+    height: 4px;
+    margin: 0 auto 10px;
+    border-radius: 2px;
+    background: var(--rn-line-ui);
+  }
+
+  .more-sheet__title {
+    display: block;
+    margin: 0 0 6px;
+    font: 600 22px/1.2 var(--rn-font-display);
+  }
+
+  .more-item {
+    min-height: 60px;
+    padding: 8px 0;
+    border-top: 1px solid var(--rn-line);
+  }
+
+  .more-item__icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border: 1.5px solid var(--rn-ink);
+    border-radius: 2px;
+  }
+
+  .more-item .menu-item__text > span {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .more-item__chevron {
+    margin-left: auto;
+    color: var(--rn-ink-3);
+  }
+
+  .more-logout {
+    justify-content: center;
+    margin-top: 12px;
+    border: 1px solid var(--rn-ink) !important;
+    background: var(--rn-sheet);
+  }
+}
+
+@media (max-width: 359px) {
+  .band__title {
+    font-size: 17px;
+  }
+}

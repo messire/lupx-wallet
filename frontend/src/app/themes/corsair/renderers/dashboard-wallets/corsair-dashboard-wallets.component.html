@@ -1,0 +1,84 @@
+@let view = vm();
+<section class="cs-paper" aria-labelledby="dash-wallets-title">
+  <header class="cs-head">
+    <div>
+      <p class="cs-eyebrow">Сундуки казны</p>
+      <h2 id="dash-wallets-title">Кошельки</h2>
+    </div>
+    <a class="cs-link" [routerLink]="view.links.wallets">Все кошельки<crs-icon name="chevron" [size]="16" /></a>
+  </header>
+
+  @if (view.stale) {
+    <p class="stale" role="status">
+      @if (view.status === 'error') {
+        Данные устарели: обновить не удалось.
+        <button type="button" (click)="retry()">Повторить</button>
+      } @else {
+        Обновляется…
+      }
+    </p>
+  }
+
+  @switch (view.status) {
+    @case ('loading') {
+      <app-loading-state label="Загрузка кошельков…">
+        <app-skeleton height="96px" />
+      </app-loading-state>
+    }
+    @case ('no-primary') {
+      <ul class="chest-strip">
+        @for (wallet of view.lookupRows; track wallet.id) {
+          <li class="cs">
+            <crs-chest [size]="52" />
+            <span class="cs-name">{{ wallet.name }}</span>
+            <span class="cs-type">{{ wallet.currencyCode }}</span>
+            <strong class="num" [class.neg]="wallet.negative">{{ wallet.balanceText }}</strong>
+          </li>
+        }
+      </ul>
+    }
+    @case ('error') {
+      @if (!view.hasData) {
+        <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+      }
+    }
+  }
+
+  @if (view.hasData) {
+    @if (view.rows.length === 0) {
+      <app-empty-state [compact]="true" title="Нет активных кошельков">
+        <a class="cs-link" [routerLink]="view.links.wallets">Создать кошелёк</a>
+      </app-empty-state>
+    } @else {
+      <ul class="chest-strip">
+        @for (wallet of view.rows; track wallet.id) {
+          <li class="cs" [class.is-out]="!wallet.includeInTotal">
+            <crs-chest [size]="52" />
+            <span class="cs-name">{{ wallet.name }}</span>
+            <span class="cs-type">
+              @if (wallet.isPrimary) {
+                <span class="cs-badge cs-badge--brass">Основной</span>
+              }
+              {{ wallet.currencyCode }}
+            </span>
+            <strong class="num" [class.neg]="wallet.negative">{{ wallet.balanceText }}</strong>
+            @if (wallet.freeText) {
+              <span class="cs-free">своб. <span class="num">{{ wallet.freeText }}</span></span>
+            }
+            @if (!wallet.includeInTotal) {
+              <span class="cs-flag">не в общей сумме</span>
+            }
+            @if (wallet.excludedReason) {
+              <span class="cs-flag cs-flag--warn">нет курса</span>
+            } @else if (wallet.hasExcludedAccounts) {
+              <span class="cs-flag cs-flag--warn">счёт без курса не учтён</span>
+            }
+          </li>
+        }
+      </ul>
+      @if (view.moreCount > 0) {
+        <a class="cs-link more" [routerLink]="view.links.wallets">Ещё {{ view.moreCount }}<crs-icon name="chevron" [size]="16" /></a>
+      }
+    }
+  }
+</section>

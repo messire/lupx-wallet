@@ -1,0 +1,83 @@
+@let model = vm();
+@switch (model.status) {
+  @case ('loading') {
+    <app-loading-state label="Загрузка…">
+      <app-skeleton height="56px" />
+      <app-skeleton height="56px" />
+      <app-skeleton height="56px" />
+    </app-loading-state>
+  }
+  @case ('error') {
+    <app-error-state [message]="model.error!" (retry)="emit('retry')" />
+  }
+  @case ('empty-filtered') {
+    <app-empty-state title="По этим условиям ничего не найдено" description="Попробуйте другого кредитора или нажмите «Сбросить»" />
+  }
+  @case ('empty') {
+    <app-empty-state title="Кредитов пока нет" description="Добавьте кредит и его график платежей, чтобы видеть ближайший платёж и остаток" />
+  }
+  @default {
+    <div class="panel panel--flush">
+      <div class="table-scroll" role="region" aria-label="Список кредитов" tabindex="0">
+        <table class="app-table data-table">
+          <thead>
+            <tr>
+              <th>Кредит</th>
+              <th class="amount-col">К погашению</th>
+              <th class="amount-col">Остаток</th>
+              <th>Ближайший платёж</th>
+              <th>Статус</th>
+              <th><span class="visually-hidden">Действия</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (loan of model.loans; track loan.id) {
+              <tr>
+                <td class="cell-main">
+                  <button type="button" class="title-button" (click)="emitFor('details', loan.id)">{{ loan.name }}</button>
+                  <span class="cell-note">{{ loan.creditorName }}</span>
+                  @if (loan.paid; as paid) {
+                    <span class="progress-line">
+                      <span class="meter" [class.meter--done]="loan.status.value === 'Repaid'" aria-hidden="true">
+                        <span class="meter__fill" [style.width.%]="paid.progress"></span>
+                      </span>
+                      <span class="cell-note money">оплачено {{ paid.percentText }}%</span>
+                    </span>
+                  }
+                </td>
+                <td class="amount-col money" data-label="К погашению">{{ loan.amountToRepayText }}</td>
+                <td class="amount-col money" data-label="Остаток"><strong>{{ loan.remainingText }}</strong></td>
+                <td data-label="Ближайший платёж">
+                  @if (loan.nextPayment; as next) {
+                    <span class="next-payment">
+                      <span class="money">{{ next.dueDateText }} · {{ next.outstandingText }}</span>
+                      @if (next.highlight) {
+                        <app-badge [tone]="next.status.tone">{{ next.status.label }}</app-badge>
+                      }
+                    </span>
+                  } @else if (loan.noSchedule) {
+                    <span class="metadata">График не задан</span>
+                  } @else {
+                    <span class="metadata">—</span>
+                  }
+                </td>
+                <td data-label="Статус"><app-badge [tone]="loan.status.tone">{{ loan.status.label }}</app-badge></td>
+                <td class="actions">
+                  @if (loan.canPay) {
+                    <app-button variant="secondary" [ariaLabel]="'Внести платёж: ' + loan.name" (click)="emitFor('pay', loan.id)">Платёж</app-button>
+                  }
+                  <app-button variant="ghost" [iconOnly]="true" [ariaLabel]="'Действия с кредитом: ' + loan.name" (click)="emitFor('more', loan.id)">···</app-button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+    @if (model.hasMore) {
+      <div class="load-more">
+        <app-button variant="secondary" [loading]="model.loading" loadingText="Загрузка…" (click)="emit('load-more')">Загрузить ещё</app-button>
+      </div>
+    }
+  }
+}

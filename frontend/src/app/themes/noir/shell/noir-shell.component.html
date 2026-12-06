@@ -1,0 +1,212 @@
+@let view = vm();
+<div class="nr-shell" [class.is-collapsed]="view.collapsed">
+  <!-- Card index (≥768px): numbered drawers; the active one is pulled out as a paper tab. -->
+  <aside class="rail" aria-label="Навигация">
+    <div class="rail__in">
+      <a class="brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+        <svg class="brand__hat" viewBox="0 0 40 32" aria-hidden="true">
+          <path d="M3 22.5c6 3.2 28 3.2 34 0-3.6-.4-6.3-1.2-7.2-2.6L27.4 8.6c-.5-2.4-3.5-3-5.2-1.3L20 9.2l-2.2-1.9c-1.7-1.7-4.7-1.1-5.2 1.3L10.2 19.9c-.9 1.4-3.6 2.2-7.2 2.6z" fill="#e8e2d4" />
+          <path d="M10.6 18.2c5.8 1.7 13 1.7 18.8 0l.5 2.1c-6.1 1.8-13.7 1.8-19.8 0z" fill="#e85a4f" />
+          <path d="M6 29h28" stroke="#a8a194" stroke-width="1.3" stroke-dasharray="2 2" />
+        </svg>
+        <span class="brand__text">
+          <b>Lupex<span>Wallet</span></b>
+          <small>Личные финансы</small>
+        </span>
+      </a>
+
+      <p class="rail__cap" aria-hidden="true">Картотека</p>
+      <nav class="drawers" aria-label="Разделы приложения">
+        @for (item of view.mainNav; track item.path; let i = $index) {
+          <a class="drawer" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="item.label">
+            <span class="drawer__num" aria-hidden="true">{{ number(i) }}</span>
+            <nr-icon [name]="icon(item.icon)" />
+            <span class="drawer__text">
+              <span class="drawer__label">{{ item.label }}</span>
+              <span class="drawer__alias" aria-hidden="true">{{ alias(item.path) }}</span>
+            </span>
+          </a>
+        }
+      </nav>
+
+      <div class="rail__foot">
+        <a
+          class="drawer"
+          [routerLink]="view.settingsNav.path"
+          routerLinkActive="is-active"
+          ariaCurrentWhenActive="page"
+          [attr.title]="view.settingsNav.label"
+        >
+          <span class="drawer__num" aria-hidden="true">{{ number(view.mainNav.length) }}</span>
+          <nr-icon [name]="icon(view.settingsNav.icon)" />
+          <span class="drawer__text">
+            <span class="drawer__label">{{ view.settingsNav.label }}</span>
+            <span class="drawer__alias" aria-hidden="true">{{ alias(view.settingsNav.path) }}</span>
+          </span>
+        </a>
+        <button
+          type="button"
+          class="rail__collapse"
+          [attr.aria-pressed]="view.collapsed"
+          [attr.aria-label]="view.collapsed ? 'Развернуть меню' : 'Свернуть меню'"
+          [attr.title]="view.collapsed ? 'Развернуть меню' : 'Свернуть меню'"
+          (click)="emit({ type: 'toggle-collapsed' })"
+        >
+          <span aria-hidden="true">{{ view.collapsed ? '»' : '«' }}</span>
+          <span class="rail__collapse-text">Свернуть картотеку</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="work">
+    <!-- Case bar: the file number and the current section; tools on the right. -->
+    <header class="casebar">
+      <a class="casebar__mbrand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+        <svg viewBox="0 0 40 32" aria-hidden="true">
+          <path d="M3 22.5c6 3.2 28 3.2 34 0-3.6-.4-6.3-1.2-7.2-2.6L27.4 8.6c-.5-2.4-3.5-3-5.2-1.3L20 9.2l-2.2-1.9c-1.7-1.7-4.7-1.1-5.2 1.3L10.2 19.9c-.9 1.4-3.6 2.2-7.2 2.6z" fill="#e8e2d4" />
+          <path d="M10.6 18.2c5.8 1.7 13 1.7 18.8 0l.5 2.1c-6.1 1.8-13.7 1.8-19.8 0z" fill="#e85a4f" />
+        </svg>
+      </a>
+      <p class="casebar__file" aria-hidden="true">
+        <span class="casebar__no">Дело № LW-2611 ·</span>
+        @for (item of allNav(); track item.path) {
+          <a class="casebar__section" [routerLink]="item.path" routerLinkActive="is-active" tabindex="-1" aria-hidden="true">
+            <em>{{ item.label }}</em> <span class="casebar__alias">· {{ alias(item.path) }}</span>
+          </a>
+        }
+      </p>
+
+      <div class="casebar__tools">
+        <span class="datestamp" aria-hidden="true"><small>Сегодня</small>{{ stamp() }}</span>
+
+        <div class="menu-root" data-menu-root>
+          <button
+            type="button"
+            class="cb-btn cb-btn--theme"
+            data-menu-trigger="theme"
+            aria-haspopup="true"
+            [attr.aria-expanded]="view.openMenu === 'theme'"
+            aria-controls="theme-menu"
+            (click)="emit({ type: 'toggle-menu', menu: 'theme' })"
+          >
+            <span class="cb-dot" aria-hidden="true"></span>
+            <span class="cb-btn__label">Тема: {{ view.currentThemeLabel }}</span>
+            <span class="visually-hidden">— сменить тему</span>
+          </button>
+          @if (view.openMenu === 'theme') {
+            <div id="theme-menu" class="menu-panel" role="group" aria-label="Тема оформления">
+              <p class="menu-panel__cap" aria-hidden="true">Тема оформления</p>
+              @for (option of view.themes; track option.id) {
+                <button
+                  type="button"
+                  class="menu-item"
+                  [attr.aria-pressed]="view.currentThemeId === option.id"
+                  (click)="emit({ type: 'select-theme', themeId: option.id })"
+                >
+                  <span class="menu-item__check" aria-hidden="true">{{ view.currentThemeId === option.id ? '✓' : '' }}</span>
+                  <span
+                    class="menu-item__swatch"
+                    aria-hidden="true"
+                    [style.--p-bg]="option.preview.background"
+                    [style.--p-accent]="option.preview.accent"
+                  ></span>
+                  <span class="menu-item__text">
+                    <span>{{ option.label }}</span>
+                    <small>{{ option.description }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+
+        @if (transferAction(); as transfer) {
+          <button type="button" class="cb-btn cb-btn--transfer" (click)="emit({ type: 'add', action: transfer })">
+            <nr-icon name="transfer" [size]="16" />
+            <span>{{ transfer.label }}</span>
+          </button>
+        }
+
+        <div class="menu-root" data-menu-root>
+          <button
+            type="button"
+            class="cb-btn cb-btn--ink add-trigger"
+            data-menu-trigger="add"
+            aria-haspopup="true"
+            [attr.aria-expanded]="view.openMenu === 'add'"
+            aria-controls="add-menu"
+            (click)="emit({ type: 'toggle-menu', menu: 'add' })"
+          >
+            <nr-icon name="plus" [size]="16" />
+            <span class="add-trigger__label">Добавить</span>
+          </button>
+          @if (view.openMenu === 'add') {
+            <div id="add-menu" class="menu-panel menu-panel--sheet" role="group" aria-label="Что добавить">
+              <p class="menu-panel__cap" aria-hidden="true">Бланки · новая запись</p>
+              @for (action of view.addActions; track action.create; let i = $index) {
+                <button type="button" class="menu-item" (click)="emit({ type: 'add', action })">
+                  <span class="menu-item__form" aria-hidden="true">Ф-{{ i + 2 }}</span>
+                  <span class="menu-item__text">
+                    <span>{{ action.label }}</span>
+                    <small>{{ action.hint }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </header>
+
+    <!-- The page area (ShellComponent's <main>) is projected here and moved, not recreated, on a layout change. -->
+    <div class="work__page">
+      <ng-content />
+    </div>
+  </div>
+
+  <!-- Phones: bottom bar of 4 sections + «Ещё». -->
+  <nav class="tabbar" aria-label="Разделы приложения">
+    @for (item of view.bottomNav; track item.path) {
+      <a class="tabbar__item" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+        <nr-icon [name]="icon(item.icon)" [size]="21" />
+        <span>{{ item.shortLabel ?? item.label }}</span>
+      </a>
+    }
+    <div class="menu-root tabbar__more" data-menu-root>
+      <button
+        type="button"
+        class="tabbar__item"
+        data-menu-trigger="more"
+        [class.is-active]="view.moreActive"
+        aria-haspopup="true"
+        [attr.aria-expanded]="view.openMenu === 'more'"
+        aria-controls="more-menu"
+        (click)="emit({ type: 'toggle-menu', menu: 'more' })"
+      >
+        <nr-icon name="more" [size]="21" />
+        <span>Ещё</span>
+      </button>
+      @if (view.openMenu === 'more') {
+        <div id="more-menu" class="menu-panel menu-panel--sheet morelist" role="group" aria-label="Другие разделы">
+          <p class="morelist__title"><nr-icon name="list" [size]="18" /> Ещё разделы <small aria-hidden="true">Картотека</small></p>
+          <div class="morelist__grid">
+            @for (item of view.moreNav; track item.path) {
+              <a class="mitem" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+                <span class="mitem__top"><nr-icon [name]="icon(item.icon)" [size]="18" />{{ item.label }}</span>
+                <small aria-hidden="true">{{ alias(item.path) }}</small>
+              </a>
+            }
+          </div>
+          <button type="button" class="mitem mitem--logout" (click)="emit({ type: 'logout' })">
+            <span class="mitem__top"><nr-icon name="logout" [size]="18" />Выйти</span>
+          </button>
+        </div>
+      }
+    </div>
+  </nav>
+
+  @if (view.openMenu === 'more' || view.openMenu === 'add') {
+    <div class="sheet-backdrop" aria-hidden="true"></div>
+  }
+</div>

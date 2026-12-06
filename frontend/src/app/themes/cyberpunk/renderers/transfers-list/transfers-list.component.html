@@ -1,0 +1,102 @@
+@switch (vm().state) {
+  @case ('loading') {
+    <app-loading-state label="Загрузка…">
+      <div class="cp-skel"><span class="cp-skel--tall"></span><span class="cp-skel--tall"></span><span class="cp-skel--tall"></span></div>
+    </app-loading-state>
+  }
+  @case ('error') {
+    <app-error-state [message]="vm().errorMessage ?? ''" (retry)="emit('retry')" />
+  }
+  @case ('empty-filtered') {
+    <app-empty-state title="По этим условиям ничего не найдено" description="Попробуйте изменить условия или нажмите «Сбросить» в фильтрах" />
+  }
+  @case ('empty') {
+    <app-empty-state title="Переводов пока нет" description="Добавьте первый перевод, чтобы учесть перемещение между кошельками" />
+  }
+  @default {
+    <section class="cp-pn" aria-labelledby="cp-links-title">
+      <header class="cp-pn-h">
+        <h2 class="cp-pn-t" id="cp-links-title"><span class="cp-tag" aria-hidden="true">Каналы</span><span>Переводы</span></h2>
+        <span class="cp-pn-meta">между своими кошельками · общий итог не меняют</span>
+      </header>
+      <div class="cp-pn-b">
+        <table class="links">
+          <caption class="visually-hidden">Список переводов</caption>
+          <thead class="visually-hidden">
+            <tr>
+              <th scope="col">Дата</th>
+              <th scope="col">Откуда</th>
+              <th scope="col">Сумма</th>
+              <th scope="col">Куда</th>
+              <th scope="col">Статус</th>
+              <th scope="col">Действия</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (transfer of vm().rows; track transfer.id) {
+              @let sums = amounts(transfer);
+              <tr class="lk" [class.is-deleted]="transfer.deleted" [class.is-group-start]="transfer.groupStart" [class.is-pulse]="pulse.has(transfer.id)">
+                <td class="lk__d">
+                  <b>{{ day(transfer.date) }}</b>
+                  <small>{{ transfer.date.slice(0, 4) }}</small>
+                </td>
+                <td class="lk__cell lk__cell--src">
+                  <span class="lk__node">
+                    <small>откуда</small>
+                    <b>{{ transfer.sourceWalletName }}</b>
+                  </span>
+                </td>
+                <td class="lk__cell lk__cell--wire">
+                  <span class="lk__wire">
+                    <span class="lk__pulse" aria-hidden="true"></span>
+                    <span class="lk__amt cp-m">{{ sums.sent }}</span>
+                    @if (sums.received) {
+                      <span class="visually-hidden"> → </span>
+                      <span class="lk__amt lk__amt--recv cp-m">получено {{ sums.received }}</span>
+                    }
+                    @if (transfer.rateText; as rate) {
+                      <span class="lk__fx">{{ rate }}</span>
+                    }
+                  </span>
+                </td>
+                <td class="lk__cell lk__cell--dst">
+                  <span class="lk__node">
+                    <small>куда</small>
+                    <b>{{ transfer.targetWalletName }}</b>
+                  </span>
+                </td>
+                <td class="lk__status">
+                  @if (transfer.deleted) {
+                    <span class="cp-kind cp-kind--neg">Удалён</span>
+                  }
+                </td>
+                <td class="actions">
+                  @if (transfer.deleted) {
+                    <button type="button" class="cp-ibtn" [attr.aria-label]="label(transfer, 'Восстановить перевод')" title="Восстановить" (click)="emitRow('restore', transfer.id)">
+                      <app-icon name="refresh" [size]="16" />
+                    </button>
+                  } @else {
+                    <button type="button" class="cp-ibtn" [attr.aria-label]="label(transfer, 'Удалить перевод')" title="Удалить" (click)="emitRow('delete', transfer.id)">
+                      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 7h14M10 4h4M7 7l1 13h8l1-13M10 11v6M14 11v6" /></svg>
+                    </button>
+                  }
+                  <button type="button" class="cp-ibtn" [attr.aria-label]="transfer.actionsLabel" (click)="emitRow('actions', transfer.id)">
+                    <span aria-hidden="true">···</span>
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    @if (vm().hasMore) {
+      <div class="load-more">
+        <button type="button" class="cp-btn" [disabled]="vm().loadingMore" [attr.aria-busy]="vm().loadingMore ? 'true' : null" (click)="emit('load-more')">
+          {{ vm().loadingMore ? 'Загрузка…' : 'Загрузить ещё' }}
+        </button>
+      </div>
+    }
+  }
+}

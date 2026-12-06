@@ -1,0 +1,84 @@
+@let view = vm();
+<section class="cp-pn rack-pn" aria-labelledby="dash-wallets-title">
+  <header class="cp-pn-h">
+    <h2 class="cp-pn-t" id="dash-wallets-title"><span class="cp-tag" aria-hidden="true">Хранилища</span><span>Кошельки</span></h2>
+    @if (view.hasData && view.rows.length > 0) {
+      <span class="cp-pn-meta">{{ view.rows.length + view.moreCount }} в сводке</span>
+    }
+    <a class="cp-lnk" [class.rack__all]="!(view.hasData && view.rows.length > 0)" [routerLink]="view.links.wallets">Все кошельки <app-icon name="chevron" [size]="14" /></a>
+  </header>
+  <div class="cp-pn-b">
+    @if (view.stale) {
+      <lw-cp-stale-note [failed]="view.status === 'error'" (retry)="retry()" />
+    }
+    @switch (view.status) {
+      @case ('loading') {
+        @if (!view.hasData) {
+          <app-loading-state label="Загрузка кошельков…">
+            <div class="cp-skel"><span class="cp-skel--tall"></span><span class="cp-skel--tall"></span></div>
+          </app-loading-state>
+        }
+      }
+      @case ('no-primary') {
+        <ul class="rack" aria-label="Активные кошельки">
+          @for (wallet of view.lookupRows; track wallet.id; let i = $index) {
+            <li class="vr vr--slim" [class.is-pulse]="pulse.has(wallet.id)">
+              <span class="cp-code">{{ code(i) }}</span>
+              <span class="vr__id"><b>{{ wallet.name }}</b><small>{{ wallet.currencyCode }}</small></span>
+              <span class="vr__bal cp-m" [class.is-neg]="wallet.negative">{{ wallet.balanceText }}</span>
+            </li>
+          }
+        </ul>
+      }
+      @case ('error') {
+        @if (!view.hasData) {
+          <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+        }
+      }
+    }
+    @if (view.hasData) {
+      @if (view.rows.length === 0) {
+        <app-empty-state [compact]="true" title="Нет активных кошельков">
+          <a class="cp-lnk" [routerLink]="view.links.wallets">Создать кошелёк</a>
+        </app-empty-state>
+      } @else {
+        <ul class="rack" aria-label="Кошельки в сводке">
+          @for (wallet of view.rows; track wallet.id; let i = $index) {
+            <li class="vr" [class.is-primary]="wallet.isPrimary" [class.is-out]="!wallet.includeInTotal" [class.is-pulse]="pulse.has(wallet.id)">
+              <span class="cp-code">{{ code(i) }}</span>
+              <span class="vr__id">
+                <b>{{ wallet.name }}</b>
+                <small>
+                  {{ wallet.currencyCode }}
+                  @if (wallet.isPrimary) {
+                    · <span class="vr__flag">Основной</span>
+                  }
+                  @if (!wallet.includeInTotal) {
+                    · не в общей сумме
+                  }
+                  @if (wallet.excludedReason) {
+                    · <span class="vr__warn">нет курса</span>
+                  } @else if (wallet.hasExcludedAccounts) {
+                    · <span class="vr__warn">счёт без курса не учтён</span>
+                  }
+                </small>
+              </span>
+              <span class="vr__bal cp-m" [class.is-neg]="wallet.negative"><span class="visually-hidden">Баланс: </span>{{ wallet.balanceText }}</span>
+              <span class="vr__free">
+                @if (wallet.freeText) {
+                  <span class="cp-lbl"><span class="cp-key cp-key--free" aria-hidden="true"></span>своб.</span>
+                  <span class="cp-m">{{ wallet.freeText }}</span>
+                } @else {
+                  <span class="cp-lbl">без резерва</span>
+                }
+              </span>
+            </li>
+          }
+        </ul>
+        @if (view.moreCount > 0) {
+          <a class="cp-lnk rack__more" [routerLink]="view.links.wallets">Ещё {{ view.moreCount }} <app-icon name="chevron" [size]="14" /></a>
+        }
+      }
+    }
+  </div>
+</section>

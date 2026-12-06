@@ -8,31 +8,12 @@
 @include v2.meter;
 @include v2.data-table;
 
-// Budget of the month and expense categories (03 §3.3 «Бюджеты»). Only --lw-* tokens.
+// Budget of the month and expense categories (03 §3.3 «Бюджеты»). Only --lw-* tokens. The budget execution itself is
+// the default renderer of slot `budgets.list` (components/budgets-list).
 
 .currency-note {
   margin: 0;
   align-self: center;
-}
-
-.progress-col {
-  min-width: 140px;
-}
-
-.progress-cell {
-  display: flex;
-  align-items: center;
-  gap: var(--lw-space-2);
-  min-width: 120px;
-
-  .meter {
-    flex: 1 1 auto;
-  }
-}
-
-.unbudgeted-row td {
-  color: var(--lw-text-secondary);
-  font-style: italic;
 }
 
 .types-col {
@@ -44,33 +25,7 @@
   margin: 0 0 var(--lw-space-3);
 }
 
-.rates-note {
-  margin-top: var(--lw-space-3);
-
-  .metadata {
-    margin: 0 0 var(--lw-space-2);
-  }
-}
-
-.rates-summary {
-  cursor: pointer;
-}
-
-.rates-list {
-  margin: 0 0 var(--lw-space-3);
-  padding-left: var(--lw-space-6);
-}
-
 @container screen (max-width: 720px) {
-  .progress-col:empty {
-    display: none;
-  }
-
-  .progress-cell {
-    flex: 1 1 160px;
-    justify-content: flex-end;
-  }
-
   .types-col {
     min-width: 0;
   }

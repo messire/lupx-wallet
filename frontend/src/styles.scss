@@ -10,14 +10,13 @@
   box-sizing: border-box;
 }
 
-/* Дизайн-токены приложения — единственный production-источник CSS custom properties
-   (docs/design/v2/04-design-system.md). Имена --lw-* сохранены с UI kit v0.3 (ADR-0009),
-   чтобы все существующие экраны получили обе темы без правки feature-стилей; значения
-   берутся из docs/design/v2/prototype/tokens.css. Тема выбирается атрибутом
-   `data-theme` на <html> (ThemeService, core/theme): `indigo-glass` (по умолчанию)
-   и `premium-fintech`. Обе темы тёмные. Первый блок задаёт цвета Indigo Glass 2.0, блок
-   [data-theme='premium-fintech'] переопределяет только цвета и эффекты; геометрия общая —
-   в отдельном блоке :root ниже (UI v2.1, issue #21). */
+/* Дизайн-токены приложения (docs/design/v2/04-design-system.md, UI v3 — ADR-0015). Имена --lw-* сохранены с
+   UI kit v0.3 (ADR-0009). Тема выбирается атрибутом `data-theme` на <html> (ThemeService, core/theme; реестр —
+   src/app/themes/). Здесь — токены Indigo Glass 2.0 (тема по умолчанию) как запасной `:root`: каждая тема
+   наследует их и переопределяет в своём ленивом бандле `theme-<id>.css` (src/app/themes/<id>/theme.scss,
+   селектор `:root[data-theme='<id>']`). Обязательный список токенов темы — src/app/themes/_template/theme.scss.
+   Если CSS темы не загрузился, приложение остаётся в Indigo Glass. Геометрия — отдельный блок :root ниже
+   (UI v2.1, issue #21); для тем v3 она — значения по умолчанию, тема может их переопределить. */
 :root,
 :root[data-theme='indigo-glass'] {
   color-scheme: dark;
@@ -66,7 +65,7 @@
   --lw-glow: none;
 
   /* --- Заливки общих компонентов (кнопка, бейдж, скелетон, поле) — раньше были литералами v0.3 в
-         компонентах и в Premium Fintech оставались фиолетовыми (issue #21). --- */
+         компонентах и в другой теме v2 оставались фиолетовыми (issue #21). --- */
   --lw-control-fill: rgba(112, 104, 174, .16);
   --lw-control-fill-hover: rgba(156, 142, 210, .27);
   --lw-danger-fill: rgba(84, 39, 87, .25);
@@ -85,8 +84,8 @@
   --lw-hero-amount: var(--lw-free);
 }
 
-/* Геометрия, типографика и движение — общие для обеих тем (одна геометрия для Indigo Glass 2.0 и
-   Premium Fintech, issue #21 / docs/design/v2/visual-refinement-v2.1.md). Отдельный блок `:root` без
+/* Геометрия, типографика и движение Indigo Glass 2.0 (issue #21 / docs/design/v2/visual-refinement-v2.1.md) —
+   значения по умолчанию для всех тем (ADR-0015 §1: тема v3 может задать свою геометрию). Отдельный блок `:root` без
    [data-theme]: брейкпоинты ниже переопределяют семантические токены той же специфичностью. */
 :root {
   /* --- Типографика --- */
@@ -161,58 +160,21 @@
   }
 }
 
-/* Premium Fintech: глубокий сине-графитовый фон, матовые панели без blur, мятный акцент. */
-:root[data-theme='premium-fintech'] {
-  --lw-bg: #101822;
-  --lw-surface: #182431;
-  --lw-surface-raised: #243341;
-  --lw-glass: #182431;
-  --lw-glass-strong: #182431;
-  --lw-field: #121c27;
-  --lw-text: #f2f5f8;
-  --lw-text-secondary: #d3dde6;
-  --lw-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23d3dde6' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --lw-text-muted: #aebdcb;
-  --lw-accent: #9ce1cd;
-  --lw-accent-hover: #b6eadb;
-  --lw-accent-pressed: #84d2bc;
-  --lw-on-accent: #102920;
-  --lw-accent-secondary: #8edbc8;
-  --lw-success: #9ce1cd;
-  --lw-warning: #f4d09a;
-  --lw-danger: #ffb3bb;
-  --lw-focus: #a4e9d7;
-  --lw-border: rgba(147, 169, 189, .22);
-  --lw-border-light: rgba(147, 169, 189, .08);
-  --lw-surface-border: rgba(147, 169, 189, .14);
-  --lw-divider: rgba(147, 169, 189, .14);
-  --lw-control-border: #718496;
-  --lw-accent-soft: rgba(156, 225, 205, .1);
-  --lw-disabled-bg: #223040;
-  --lw-disabled-text: #8fa0b0;
-  --lw-overlay: rgba(10, 16, 26, .82);
-  --lw-primary-fill: #9ce1cd;
-  --lw-primary-hover: #b6eadb;
-  --lw-panel-reflection: none;
-  --lw-workspace-background: #101822;
-  --lw-sidebar-background: #121d28;
-  --lw-bottom-nav-background: #121d28;
-  --lw-shadow: 0 8px 24px rgba(0, 0, 0, .09);
-  --lw-popover-shadow: 0 16px 40px rgba(0, 0, 0, .45);
-  --lw-blur: 0px;
-  --lw-control-fill: rgba(147, 169, 189, .08);
-  --lw-control-fill-hover: rgba(147, 169, 189, .16);
-  --lw-danger-fill: rgba(255, 179, 187, .08);
-  --lw-badge-fill: rgba(147, 169, 189, .12);
-  --lw-accent-border: rgba(156, 225, 205, .4);
-  --lw-skeleton: rgba(147, 169, 189, .18);
-  --lw-field-shadow: none;
-  --lw-free: #8edbc8;
-  --lw-reserve: #8499b9;
-  --lw-chart: #8edbc8;
-  --lw-chart-fill: rgba(142, 219, 200, .12);
-  --lw-chart-grid: rgba(147, 169, 189, .14);
-  --lw-chart-negative: rgba(255, 179, 187, .16);
+/* Уровень движения (MotionService, ADR-0015 §5): `data-motion` на <html> = действующий уровень (off при
+   prefers-reduced-motion). `off` — мгновенно для всех компонентов; `min` (по умолчанию) — короткие функциональные
+   переходы на --lw-motion-*; тематическое движение тем — только под [data-motion='full']. */
+:root[data-motion='off'] {
+  --lw-motion-fast: 0ms;
+  --lw-motion-overlay: 0ms;
+}
+
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -220,6 +182,90 @@
   :root[data-theme] {
     --lw-motion-fast: 0ms;
     --lw-motion-overlay: 0ms;
+  }
+}
+
+/* Data animation и milestones renderers по умолчанию (Indigo Glass и все слоты, которые тема не подменяет;
+   ADR-0015 §5, indigo-glass.md «Motion»). Классы ставят директивы core/motion/motion-mark.directive.ts ТОЛЬКО по
+   событиям MotionEventsService (подтверждённая запись), не при загрузке и смене темы. `min` — короткая рамка
+   изменённой строки/карточки; `full` — плюс световой блик по ней; milestone — два мягких световых импульса вокруг
+   карточки фонда, только `full` (на `min` — статичный бейдж «Достигнут»). При `off` классы не ставятся. */
+.lw-motion-mark:not(tr) {
+  position: relative;
+}
+
+:root:is([data-motion='min'], [data-motion='full']) .lw-confirmed:not(tr) {
+  animation: lw-confirm-frame 1.2s ease-out;
+}
+
+:root:is([data-motion='min'], [data-motion='full']) tr.lw-confirmed > td {
+  animation: lw-confirm-cell 1.2s ease-out;
+}
+
+:root[data-motion='full'] .lw-confirmed--full:not(tr)::after,
+:root[data-motion='full'] tr.lw-confirmed--full > td {
+  background-image: linear-gradient(100deg, transparent 35%, color-mix(in srgb, var(--lw-accent) 30%, transparent) 50%, transparent 65%);
+  background-repeat: no-repeat;
+  background-size: 300% 100%;
+}
+
+:root[data-motion='full'] .lw-confirmed--full:not(tr)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: lw-light-sweep 1.1s ease-out both;
+}
+
+:root[data-motion='full'] tr.lw-confirmed--full > td {
+  animation:
+    lw-confirm-cell 1.2s ease-out,
+    lw-light-sweep 1.1s ease-out both;
+}
+
+:root[data-motion='full'] .lw-goal-pulse {
+  animation: lw-goal-pulse 1.8s ease-out;
+}
+
+@keyframes lw-confirm-frame {
+  from {
+    box-shadow: inset 0 0 0 2px var(--lw-accent);
+  }
+  to {
+    box-shadow: inset 0 0 0 2px transparent;
+  }
+}
+
+@keyframes lw-confirm-cell {
+  from {
+    background-color: color-mix(in srgb, var(--lw-accent) 16%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+@keyframes lw-light-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+@keyframes lw-goal-pulse {
+  0%,
+  50% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--lw-success) 55%, transparent);
+  }
+  45%,
+  95% {
+    box-shadow: 0 0 0 12px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
   }
 }
 

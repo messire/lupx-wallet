@@ -1,10 +1,11 @@
 @use '../../dashboard-block';
-@use '../../../../shared/styles/touch';
 
 // Dashboard grid (docs/design/v2/05-responsive-and-interactions.md "Dashboard grid"): container queries on the
 // page width, not the viewport, so the layout follows the space the shell leaves.
 // Wide: 12 columns; medium: 2 columns with a wide chart; narrow: one column in the 02-dashboard.md priority order
 // (the DOM order). Only --lw-* tokens; no colour literals.
+// Block cells (`.dash-cell--*` except hero/loans/minimum) wrap a theme slot: the renderer host fills the cell, the
+// block's own styles live with its default renderer in components/.
 
 :host {
   display: block;
@@ -159,47 +160,6 @@
   }
 }
 
-// ---------------------------------------------------------------- D02 warnings
-// Not a large card: a compact strip with a toned border; the tone and the icon, not colour alone, mark it.
-
-.alerts {
-  display: flex;
-  flex-direction: column;
-  gap: var(--lw-space-1);
-  padding: var(--lw-space-2) var(--lw-panel-padding);
-  border: 1px solid color-mix(in srgb, var(--lw-warning) 45%, transparent);
-  border-radius: var(--lw-radius-panel);
-  background: var(--lw-glass);
-  backdrop-filter: blur(var(--lw-blur));
-}
-
-.alerts--danger {
-  border-color: color-mix(in srgb, var(--lw-negative) 50%, transparent);
-}
-
-.alerts__title {
-  display: flex;
-  align-items: center;
-  gap: var(--lw-space-2);
-  margin: 0;
-  color: var(--lw-warning);
-  font-size: var(--lw-type-small);
-  font-weight: 600;
-}
-
-.alerts--danger .alerts__title {
-  color: var(--lw-negative);
-}
-
-.alerts__count {
-  min-width: 20px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, currentColor 18%, transparent);
-  font-size: var(--lw-type-badge);
-  text-align: center;
-}
-
 // ---------------------------------------------------------------- D03 metric cards
 
 .metric {
@@ -209,8 +169,7 @@
   min-width: 0;
 }
 
-.metric__icon,
-.row__icon {
+.metric__icon {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -243,137 +202,6 @@
 }
 
 .metric__link:hover {
-  background: var(--lw-accent-soft);
-  color: var(--lw-text);
-}
-
-// ---------------------------------------------------------------- lists
-
-.rows {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: var(--lw-space-3);
-  min-height: var(--lw-row-height);
-  padding: var(--lw-space-1) 0;
-  border-bottom: 1px solid var(--lw-divider);
-}
-
-.row:last-child {
-  border-bottom: 0;
-}
-
-.rows--compact .row {
-  min-height: 32px;
-  justify-content: space-between;
-}
-
-.row__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.row__title {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--lw-space-1) var(--lw-space-2);
-  font-size: var(--lw-type-small);
-  font-weight: 500;
-}
-
-.row__meta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--lw-space-1);
-  color: var(--lw-text-muted);
-  font-size: var(--lw-type-badge);
-}
-
-.row__amount {
-  flex: none;
-  max-width: 55%;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-// ---------------------------------------------------------------- D05
-
-.forecast__end {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--lw-space-2);
-  margin: 0;
-}
-
-.forecast__min {
-  margin: 0;
-  color: var(--lw-text-secondary);
-  font-size: var(--lw-type-small);
-  font-variant-numeric: tabular-nums;
-}
-
-// ---------------------------------------------------------------- D07 / D08 progress
-
-.budget__total {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--lw-space-2);
-  margin: 0;
-}
-
-.fund {
-  display: flex;
-  flex-direction: column;
-  gap: var(--lw-space-1);
-  padding: var(--lw-space-2) 0;
-  border-bottom: 1px solid var(--lw-divider);
-}
-
-.fund:last-child {
-  border-bottom: 0;
-}
-
-.fund__head {
-  display: flex;
-  align-items: center;
-  gap: var(--lw-space-3);
-}
-
-.segmented {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--lw-space-1);
-}
-
-.segmented__item {
-  min-height: 32px;
-  @include touch.touch-target;
-  padding: 0 var(--lw-space-3);
-  border: 1px solid var(--lw-border);
-  border-radius: var(--lw-radius-sm);
-  background: transparent;
-  color: var(--lw-text-secondary);
-  font: inherit;
-  font-size: var(--lw-type-small);
-  cursor: pointer;
-}
-
-.segmented__item[aria-pressed='true'] {
-  border-color: var(--lw-accent);
   background: var(--lw-accent-soft);
   color: var(--lw-text);
 }

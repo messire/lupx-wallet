@@ -1,0 +1,168 @@
+@use '../../ui/corsair';
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+@include corsair.sheet;
+@include corsair.buttons;
+
+.fund-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: var(--lw-panel-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Parchment comes from theme.scss (`.fund-card`). */
+.fund {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 16px 18px;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 5px;
+    border: 1px solid rgba(122, 84, 16, .3);
+    border-radius: 2px;
+    pointer-events: none;
+  }
+}
+
+.fund.is-reached {
+  box-shadow: var(--lw-shadow), inset 0 0 0 2px var(--cs-pos);
+}
+
+.fund.is-closed {
+  background: repeating-linear-gradient(-45deg, rgba(110, 90, 62, .06) 0 8px, transparent 8px 16px), var(--cs-grain), #e4d8bd;
+}
+
+.fund-h {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--cs-brass-ink);
+}
+
+.fund-h__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.fund-h__title {
+  margin: 0;
+  font: 800 20px/1.15 var(--cs-display);
+}
+
+.title-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cs-ink);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--lw-focus);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+}
+
+.fund-h__badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.voyage-cap {
+  margin: 0;
+  color: var(--cs-ink-2);
+  font-size: 13px;
+
+  .num {
+    color: var(--cs-ink);
+    font-weight: 800;
+  }
+}
+
+.fund-dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 2px 0;
+  border: 1px solid var(--cs-rule);
+  border-radius: 4px;
+  background: rgba(255, 250, 235, .4);
+
+  div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 6px 8px;
+    border-left: 1px dashed var(--cs-rule);
+  }
+
+  div:nth-child(odd) {
+    border-left: 0;
+  }
+
+  div:nth-child(n + 3) {
+    border-top: 1px dashed var(--cs-rule);
+  }
+
+  dt {
+    color: var(--cs-ink-2);
+    font-size: 12.5px;
+    line-height: 1.2;
+  }
+
+  dd {
+    margin: 0;
+    font-weight: 700;
+    font-size: 15px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.fund-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--cs-ink-2);
+  font-size: 13px;
+}
+
+.fund-meta.is-warn {
+  color: var(--cs-warn-ink);
+  font-weight: 700;
+}
+
+.cc-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.more {
+  margin-left: auto;
+}

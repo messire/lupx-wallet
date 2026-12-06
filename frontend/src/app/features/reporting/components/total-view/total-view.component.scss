@@ -1,0 +1,85 @@
+@use '../../../../shared/styles/v2-screen' as v2;
+
+// Default renderer of slot `analytics.total` (Indigo Glass): «Сумма на дату» panels (UC-19, UC-21). Only --lw-* tokens.
+
+@include v2.metrics;
+@include v2.panels;
+@include v2.notices;
+
+:host {
+  display: block;
+}
+
+.total-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--lw-panel-gap);
+  align-items: start;
+}
+
+.total-panel {
+  margin-bottom: 0;
+}
+
+.total-label {
+  margin: 0;
+}
+
+.total-amount {
+  margin: var(--lw-space-1) 0 var(--lw-space-2);
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+
+  &.total-amount--secondary {
+    font-size: 28px;
+  }
+}
+
+.total-breakdown {
+  max-width: 420px;
+  margin: 0 0 var(--lw-space-3);
+}
+
+.total-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--lw-space-4);
+  margin: var(--lw-space-1) 0 0;
+}
+
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--lw-space-3);
+  margin-bottom: var(--lw-space-3);
+}
+
+.excluded-wallets {
+  margin-top: var(--lw-space-3);
+
+  &__note {
+    margin-left: var(--lw-space-2);
+  }
+
+  ul {
+    margin: var(--lw-space-2) 0 0;
+    padding-left: var(--lw-space-5);
+  }
+}
+
+@container screen (max-width: 760px) {
+  .total-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .total-amount {
+    font-size: 28px;
+
+    &.total-amount--secondary {
+      font-size: 24px;
+    }
+  }
+}

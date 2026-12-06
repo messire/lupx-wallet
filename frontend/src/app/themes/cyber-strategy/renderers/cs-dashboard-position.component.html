@@ -1,0 +1,149 @@
+@let view = vm();
+@let data = view.amounts;
+<section class="cs-panel pos" aria-labelledby="dash-hero-title">
+  <header class="cs-ph">
+    <span class="cs-tag" aria-hidden="true">R-00</span>
+    <h2 id="dash-hero-title">Финансовое положение <small>Ресурсы штаба</small></h2>
+    @if (data) {
+      <span class="cs-chip cs-chip--amber">{{ data.currencyCode || 'Валюта основного кошелька' }}</span>
+    }
+  </header>
+
+  @if (view.stale) {
+    <p class="stale" role="status">
+      @if (view.status === 'error') {
+        Данные устарели: обновить не удалось.
+        <button type="button" class="stale__retry" (click)="retry()">Повторить</button>
+      } @else {
+        Обновляется…
+      }
+    </p>
+  }
+
+  @switch (view.status) {
+    @case ('loading') {
+      @if (!data) {
+        <app-loading-state label="Загрузка сводки…">
+          <div class="cs-skel pos__skel">
+            <div class="cs-skel__nodes"><i></i><i></i><i></i></div>
+            <span class="cs-skel__line" style="width: 70%"></span>
+            <span class="cs-skel__line" style="width: 40%"></span>
+          </div>
+        </app-loading-state>
+      }
+    }
+    @case ('no-primary') {
+      <div class="onboard">
+        <span class="onboard__hex" aria-hidden="true"><cs-icon name="nodes" [size]="20" /></span>
+        <div class="onboard__body">
+          <p class="onboard__title">{{ view.noWallets ? 'Создайте первый кошелёк' : 'Назначьте основной кошелёк' }}</p>
+          <p class="onboard__text">
+            Сводка, ближайшие платежи, кредиты и прогноз считаются в валюте основного кошелька и появятся здесь после его
+            назначения.
+          </p>
+        </div>
+        <a class="onboard__cta" [routerLink]="view.links.wallets">
+          {{ view.noWallets ? 'Создать кошелёк' : 'Перейти к кошелькам' }}
+          <cs-icon name="chevron" [size]="16" />
+        </a>
+      </div>
+    }
+    @case ('error') {
+      @if (!data) {
+        <div class="cs-pb"><app-error-state [message]="view.error ?? ''" (retry)="retry()" /></div>
+      }
+    }
+    @case ('empty') {
+      @if (!data) {
+        <p class="cs-pb mute">Сводка пока пуста: нет кошельков в общей сумме.</p>
+      }
+    }
+  }
+
+  @if (data) {
+    <div class="res">
+      <div class="rc rc--free">
+        <span class="rc__glyph" aria-hidden="true"></span>
+        <div class="rc__body">
+          <p class="rc__code" aria-hidden="true">Свободный ресурс</p>
+          <p class="rc__k">Свободные средства</p>
+          <p class="rc__v rc__v--hero num" [class.neg]="data.freeNegative">
+            {{ data.free.integer }}<span class="rc__frac">{{ data.free.fraction }}</span>
+            @if (data.free.code) {
+              <i>{{ data.free.code }}</i>
+            }
+          </p>
+          <p class="rc__hint">Фактический баланс минус резервы</p>
+        </div>
+      </div>
+      <div class="rc rc--total">
+        <span class="rc__glyph" aria-hidden="true"></span>
+        <div class="rc__body">
+          <p class="rc__code" aria-hidden="true">Капитал</p>
+          <p class="rc__k">Фактический баланс</p>
+          <p class="rc__v num">{{ data.actualText }}</p>
+        </div>
+      </div>
+      <div class="rc rc--reserved">
+        <span class="rc__glyph" aria-hidden="true"></span>
+        <div class="rc__body">
+          <p class="rc__code" aria-hidden="true">Резерв проектов</p>
+          <p class="rc__k">Зарезервировано в фондах</p>
+          <p class="rc__v num">{{ data.reservedText }}</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="pos__foot">
+      @switch (data.composition.kind) {
+        @case ('bar') {
+          <div class="comp">
+            <div
+              class="comp__bar"
+              role="img"
+              [attr.aria-label]="'Состав фактического баланса: свободно ' + data.freeText + ', в резервах ' + data.reservedText"
+            >
+              <i class="comp__free" [style.width.%]="data.composition.freeShare"></i>
+              <i class="comp__res" [style.width.%]="data.composition.reservedShare"></i>
+            </div>
+            <p class="comp__legend" aria-hidden="true">
+              <span><b class="dot dot--free"></b>Свободно {{ data.freeText }}</span>
+              <span><b class="dot dot--res"></b>В резервах {{ data.reservedText }}</span>
+            </p>
+          </div>
+        }
+        @case ('deficit') {
+          <p class="msg msg--danger">
+            <cs-icon name="alert" [size]="16" />
+            <span>Резервы не обеспечены фактическим балансом. Дефицит обеспечения: {{ data.deficitText }}.</span>
+          </p>
+        }
+        @case ('zero') {
+          <p class="msg">Фактический баланс равен нулю.</p>
+        }
+        @case ('negative') {
+          <p class="msg msg--danger"><cs-icon name="alert" [size]="16" /><span>Фактический баланс отрицательный.</span></p>
+        }
+      }
+
+      @if (data.excluded.length > 0) {
+        <div class="msg msg--warn">
+          <cs-icon name="alert" [size]="16" />
+          <div>
+            <p><b>Сумма неполная</b></p>
+            <ul>
+              @for (wallet of data.excluded; track wallet.id) {
+                <li>{{ wallet.name }} — {{ wallet.reason }}</li>
+              }
+            </ul>
+          </div>
+        </div>
+      }
+
+      <p class="basis">
+        <span class="mute">Курсы на {{ data.ratesAsOf }} · {{ data.rateSource }}</span>
+        <a class="cs-link" [routerLink]="view.links.details">Детализация <cs-icon name="chevron" [size]="14" /></a>
+      </p>
+    </div>
+  }
+</section>

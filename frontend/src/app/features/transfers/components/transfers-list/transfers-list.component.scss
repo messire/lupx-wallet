@@ -1,0 +1,66 @@
+@use '../../../../shared/styles/journal' as journal;
+
+/* Default renderer of slot `transfers.list` (Indigo Glass): the transfer table on desktop, rows grouped by date
+   below 900 px (docs/design/v2/03 §3.2, 05 «Списки»). The table surface comes from the shared journal chrome
+   (shared/styles/_journal.scss); its page-header/filter rules match nothing here. Only --lw-* tokens. */
+@include journal.page-chrome;
+
+:host {
+  display: block;
+}
+
+.transfers-table {
+  min-width: 720px;
+
+  .money {
+    font-weight: 600;
+  }
+
+  /* The rate of a conversion under its amounts (ADR-0012 §3). */
+  .transfer-rate {
+    display: block;
+    font-weight: 400;
+  }
+
+  /* The arrow joins «Откуда → Куда» in the mobile row; the desktop table has two columns. */
+  .route-arrow {
+    display: none;
+  }
+}
+
+@include journal.mobile-list('.transfers-table') {
+  /* «Откуда» / «→ Куда» stacked on the left, the single transfer amount on the right. */
+  grid-template-areas:
+    'date date'
+    'source amount'
+    'target actions'
+    'status actions';
+
+  td.wallet-col--source {
+    grid-area: source;
+    color: var(--lw-text);
+    font-size: var(--lw-type-small);
+    font-weight: 500;
+  }
+
+  td.wallet-col--target {
+    grid-area: target;
+  }
+
+  .route-arrow {
+    display: inline;
+    color: var(--lw-text-muted);
+  }
+
+  td.amount-col {
+    grid-area: amount;
+  }
+
+  td.status-col {
+    grid-area: status;
+  }
+
+  td.actions {
+    grid-area: actions;
+  }
+}

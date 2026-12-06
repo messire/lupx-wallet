@@ -149,7 +149,7 @@
   }
 }
 
-// ---------------------------------------------------------------- cards
+// ---------------------------------------------------------------- cards (loading skeleton; the cards are the `wallets.list` renderer)
 
 .wallets-grid {
   display: grid;
@@ -158,254 +158,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.wallet-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--lw-panel-inner-gap);
-  min-width: 0;
-  padding: var(--lw-panel-padding);
-  border: 1px solid var(--lw-surface-border);
-  border-radius: var(--lw-radius-panel);
-  background: var(--lw-glass-strong);
-  box-shadow: var(--lw-shadow);
-  transition:
-    border-color var(--lw-motion-fast) ease-out,
-    transform var(--lw-motion-fast) ease-out;
-  /* .wallet-card__balance reacts to the card's own width, not the viewport. */
-  container-type: inline-size;
-  container-name: wallet-card;
-
-  &:hover {
-    border-color: var(--lw-accent);
-  }
-
-  /* One focus ring for the whole clickable card (the link's ::after covers it). */
-  &:has(.wallet-card__link:focus-visible) {
-    outline: 2px solid var(--lw-focus);
-    outline-offset: 2px;
-  }
-}
-
-/* Thin accent line at the top: the wallet's own colour when configured. */
-.wallet-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 var(--lw-panel-padding) auto;
-  height: 3px;
-  border-radius: 0 0 3px 3px;
-  background: var(--wallet-accent, transparent);
-}
-
-.wallet-card--selected {
-  border-color: var(--lw-accent);
-  box-shadow: 0 0 0 1px var(--lw-accent), var(--lw-shadow);
-}
-
-.wallet-card--archived {
-  background: var(--lw-glass);
-
-  .wallet-card__name,
-  .wallet-card__balance {
-    color: var(--lw-text-secondary);
-  }
-}
-
-.wallet-card__header {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--lw-space-3);
-}
-
-.wallet-card__icon {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--lw-radius-control);
-  background: var(--lw-accent-soft);
-  color: var(--lw-accent);
-}
-
-.wallet-card__icon--custom {
-  box-shadow: inset 0 0 0 2px var(--wallet-accent);
-}
-
-.wallet-card__header-text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.wallet-card__name {
-  margin: 0;
-  font-size: var(--lw-type-body);
-  font-weight: 600;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-.wallet-card__link {
-  color: var(--lw-text);
-  text-decoration: none;
-
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-  }
-
-  &:focus-visible {
-    outline: none;
-  }
-}
-
-.wallet-card__type {
-  margin: 0;
-  color: var(--lw-text-secondary);
-  font-size: var(--lw-type-small);
-  overflow-wrap: anywhere;
-}
-
-.wallet-card__currency {
-  font-weight: 600;
-}
-
-.wallet-card__selected-flag {
-  font-size: var(--lw-type-badge);
-  font-weight: 500;
-  color: var(--lw-accent);
-}
-
-/* Above the stretched link: the menu stays its own control. */
-.wallet-card__menu {
-  position: relative;
-  z-index: 1;
-  flex: none;
-  margin: calc(-1 * var(--lw-space-2)) calc(-1 * var(--lw-space-2)) 0 0;
-}
-
-.wallet-card__menu-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--lw-control-height);
-  height: var(--lw-control-height);
-  padding: 0;
-  border: none;
-  border-radius: var(--lw-radius-sm);
-  background: transparent;
-  color: var(--lw-text-secondary);
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-  transition: background var(--lw-motion-fast) ease-out;
-
-  &:focus-visible {
-    outline: 2px solid var(--lw-focus);
-    outline-offset: 2px;
-  }
-}
-
-.wallet-card__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--lw-space-1);
-}
-
-.wallet-card__meta:empty {
-  display: none;
-}
-
-.wallet-card__balance {
-  margin: 0;
-  color: var(--lw-text);
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-/* Long amounts in a narrow card shrink instead of overflowing, without cutting digits (04). */
-@container wallet-card (max-width: 300px) {
-  .wallet-card__balance {
-    font-size: clamp(20px, 9cqw, 26px);
-  }
-}
-
-/* Accounts of a multi-currency wallet (ADR-0012 §1): one compact line per currency, in its own currency. */
-.wallet-card__accounts {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.wallet-card__account {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--lw-space-3);
-  font-size: var(--lw-type-small);
-}
-
-.wallet-card__account-code {
-  color: var(--lw-text-muted);
-  font-weight: 600;
-}
-
-.wallet-card__account-amount {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.wallet-card__account--archived .wallet-card__account-amount {
-  color: var(--lw-text-muted);
-}
-
-.wallet-card__account-flag {
-  font-weight: 400;
-}
-
-.wallet-card__funds {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--lw-space-2) var(--lw-space-3);
-  margin: 0;
-  padding-top: var(--lw-panel-inner-gap);
-  border-top: 1px solid var(--lw-divider);
-
-  dt {
-    color: var(--lw-text-muted);
-    font-size: var(--lw-type-badge);
-  }
-
-  dd {
-    margin: 2px 0 0;
-    font-size: var(--lw-type-small);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-  }
-}
-
-.wallet-card__warning {
-  display: flex;
-  align-items: center;
-  gap: var(--lw-space-2);
-  margin: 0;
-  color: var(--lw-negative);
-  font-size: var(--lw-type-small);
 }
 
 .wallet-card-skeleton {
@@ -465,8 +217,6 @@
   background: var(--lw-divider);
 }
 
-.wallet-card__menu-trigger:hover,
-.wallet-card__menu-trigger[aria-expanded='true'],
 .wallet-card__menu-item:hover {
   background: var(--lw-accent-soft);
 }
@@ -549,42 +299,6 @@
   .wallets-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .wallet-card__balance {
-    font-size: 22px;
-  }
-}
-
-/* ---- Transfer by dragging a card onto another ---- */
-.wallet-card--draggable {
-  /* Long press on touch starts a drag: no text selection or iOS callout on the way. */
-  -webkit-touch-callout: none;
-}
-
-.wallets-grid.is-dragging {
-  cursor: grabbing;
-  user-select: none;
-
-  .wallet-card__link {
-    cursor: grabbing;
-  }
-}
-
-.wallet-card--drag-source {
-  opacity: 0.5;
-}
-
-.wallet-card--drop-target {
-  border-color: var(--lw-accent);
-  box-shadow:
-    inset 0 0 0 2px var(--lw-accent),
-    var(--lw-shadow);
-  background: var(--lw-accent-soft);
-}
-
-.wallet-card--drop-blocked {
-  border-style: dashed;
-  opacity: 0.7;
 }
 
 .wallet-drag-ghost {
@@ -602,10 +316,4 @@
 
 .wallet-drag-ghost__blocked {
   color: var(--lw-danger, var(--lw-text-muted));
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .wallet-card {
-    transition: none;
-  }
 }

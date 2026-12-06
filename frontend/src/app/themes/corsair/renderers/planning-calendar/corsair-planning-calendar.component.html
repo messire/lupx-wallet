@@ -1,0 +1,202 @@
+<section class="tallies" aria-label="Итоги месяца">
+  @for (total of vm().totals; track total.currencyId) {
+    <div class="tally cs-paper">
+      <p class="tally__label">Ожидается по планам, {{ total.currencyCode }}</p>
+      <p class="tally__value num pos">{{ total.incomeText }}</p>
+      <p class="tally__value num">{{ total.expenseText }}</p>
+      <p class="tally__hint">Остаток к исполнению: доходы и расходы</p>
+    </div>
+  }
+  <div class="tally cs-paper" [class.is-alert]="vm().overdueCount > 0">
+    <p class="tally__label">Просрочено в этом месяце</p>
+    <p class="tally__value" [class.neg]="vm().overdueCount > 0">{{ vm().overdueCount }}</p>
+    <p class="tally__hint">{{ vm().overdueHint }}</p>
+  </div>
+  @if (vm().loanPayments; as loans) {
+    <div class="tally cs-paper">
+      <p class="tally__label">Платежи по кредитам в месяце</p>
+      <p class="tally__value">{{ loans.count }}</p>
+      <p class="tally__hint">Из графиков кредитов, к оплате: {{ loans.openCount }}. В суммы планов не входят.</p>
+    </div>
+  }
+</section>
+
+@if (vm().loansError; as message) {
+  <div class="banner banner--warn" role="note">
+    <crs-icon name="warn" [size]="18" />
+    <span>{{ message }} Наступления планов показаны полностью.</span>
+    <button type="button" class="banner__btn" (click)="action.emit({ type: 'retry-loans' })">Повторить</button>
+  </div>
+}
+@if (vm().overdueElsewhere.length > 0) {
+  <div class="banner banner--danger" role="note">
+    <crs-icon name="warn" [size]="18" />
+    <span>Просроченные платежи в других месяцах:</span>
+    @for (entry of vm().overdueElsewhere; track entry.month) {
+      <button type="button" class="banner__btn" (click)="action.emit({ type: 'go-to-month', month: entry.month })">{{ entry.label }} — {{ entry.count }}</button>
+    }
+  </div>
+}
+
+@if (vm().status === 'loading') {
+  <div class="cs-paper">
+    <app-loading-state label="Загрузка лоции…">
+      <app-skeleton height="56px" />
+      <app-skeleton height="56px" />
+      <app-skeleton height="56px" />
+    </app-loading-state>
+  </div>
+} @else if (vm().status === 'error') {
+  <div class="cs-paper">
+    <app-error-state [message]="vm().errorMessage ?? ''" (retry)="action.emit({ type: 'retry' })" />
+  </div>
+} @else if (vm().view === 'month') {
+  <div class="plan">
+    <section class="cs-paper month" aria-label="Календарь месяца" [class.is-refreshing]="vm().refreshing">
+      <header class="cs-head">
+        <div>
+          <p class="cs-eyebrow">Лоция · календарь плановых операций</p>
+          <h2>{{ vm().monthLabel }}</h2>
+        </div>
+      </header>
+      <div class="cal-weekdays" aria-hidden="true">
+        @for (weekday of vm().weekdays; track weekday) {
+          <span>{{ weekday }}</span>
+        }
+      </div>
+      <div class="month__grid" role="grid" [attr.aria-label]="vm().monthLabel" (keydown)="action.emit({ type: 'grid-keydown', event: $event })">
+        @for (week of vm().weeks; track week[0].date; let w = $index) {
+          <div class="cal-week" role="row">
+            @for (day of week; track day.date; let d = $index) {
+              <div role="gridcell" class="cal-cell" [class.is-outside]="!day.inMonth" [class.is-weekend]="d >= 5">
+                <button
+                  type="button"
+                  class="cd"
+                  [attr.data-date]="day.date"
+                  [attr.tabindex]="day.tabStop ? 0 : -1"
+                  [class.is-today]="day.isToday"
+                  [class.is-selected]="day.selected"
+                  [class.is-drop-target]="day.dropTarget"
+                  [class.has]="day.chips.length > 0"
+                  [attr.aria-pressed]="day.selected"
+                  [attr.aria-label]="day.ariaLabel"
+                  (click)="action.emit({ type: 'select-day', date: day.date })"
+                >
+                  <span class="cd-n">{{ day.day }}</span>
+                  @if (day.chips.length > 0) {
+                    <span class="cd-pins" aria-hidden="true">
+                      @for (chip of day.chips; track chip.key) {
+                        <span
+                          class="pin"
+                          [class]="'pin k-' + chip.kind"
+                          [class.is-attention]="chip.attention"
+                          [class.is-done]="chip.done"
+                          [class.is-draggable]="chip.draggable"
+                          [style.opacity]="chip.dragging ? 0.4 : null"
+                          (pointerdown)="pointer('down', chip.key, $event)"
+                          (pointermove)="pointer('move', chip.key, $event)"
+                          (pointerup)="pointer('up', chip.key, $event)"
+                          (pointercancel)="pointer('cancel', chip.key, $event)"
+                          (touchmove)="action.emit({ type: 'chip-touch-move', event: $event })"
+                          (contextmenu)="action.emit({ type: 'chip-context-menu', eventKey: chip.key, event: $event })"
+                          (lostpointercapture)="pointer('cancel', chip.key, $event)"
+                          ><crs-icon [name]="chipIcon(chip)" [size]="12" /><span class="pin-t">{{ chip.title }}</span></span
+                        >
+                      }
+                      @if (day.moreCount > 0) {
+                        <span class="cd-more">+{{ day.moreCount }}</span>
+                      }
+                    </span>
+                  }
+                </button>
+              </div>
+            }
+          </div>
+        }
+      </div>
+      <p class="cal-legend">
+        <span class="pin k-expense"><crs-icon name="tide" [size]="12" />Расход</span>
+        <span class="pin k-income"><crs-icon name="coin" [size]="12" />Доход</span>
+        <span class="pin k-loan"><crs-icon name="anchor" [size]="12" />Платёж по кредиту</span>
+        <span class="pin k-expense is-attention"><crs-icon name="warn" [size]="12" />Просрочено</span>
+        <span class="cs-muted cs-small">Плановый платёж можно перетащить на другой день, чтобы перенести только его</span>
+      </p>
+      @if (vm().drag; as dragged) {
+        <div class="drag-ghost" aria-hidden="true" [style.left.px]="dragged.x + 12" [style.top.px]="dragged.y + 12">
+          {{ dragged.title }}
+          @if (dragged.targetText) {
+            → {{ dragged.targetText }}
+          }
+        </div>
+      }
+    </section>
+
+    <section class="cs-paper day-panel" aria-live="polite" [attr.aria-label]="vm().selectedDay ? 'События дня' : 'Выбор дня'">
+      <header class="cs-head">
+        <div>
+          <p class="cs-eyebrow">Вахтенный план</p>
+          <h2>{{ vm().selectedDay?.title ?? 'День не выбран' }}</h2>
+        </div>
+      </header>
+      @if (vm().selectedDay; as selected) {
+        @if (selected.events.length === 0) {
+          <p class="cs-muted">В этот день ничего не запланировано.</p>
+        } @else {
+          <ul class="event-list">
+            @for (event of selected.events; track event.key) {
+              <ng-container *ngTemplateOutlet="eventRow; context: { $implicit: event }" />
+            }
+          </ul>
+        }
+      } @else {
+        <p class="cs-muted">Выберите день, чтобы увидеть все его события и действия.</p>
+      }
+    </section>
+  </div>
+} @else if (vm().empty; as empty) {
+  <div class="cs-paper">
+    <app-empty-state [title]="empty.title" [description]="empty.description" />
+  </div>
+} @else {
+  <div class="day-groups">
+    @for (group of vm().dayGroups; track group.date) {
+      <section class="cs-paper day-group" [class.is-today]="group.isToday" [attr.aria-label]="group.title">
+        <h2 class="day-group__title">
+          {{ group.title }}
+          @if (group.isToday) {
+            <span class="cs-badge cs-badge--brass">сегодня</span>
+          }
+        </h2>
+        <ul class="event-list">
+          @for (event of group.events; track event.key) {
+            <ng-container *ngTemplateOutlet="eventRow; context: { $implicit: event }" />
+          }
+        </ul>
+      </section>
+    }
+  </div>
+}
+
+<ng-template #eventRow let-event>
+  <li class="event" [class.is-loan]="event.kind === 'loan'">
+    <span class="event__mark" aria-hidden="true"><crs-icon [name]="event.kind === 'loan' ? 'anchor' : event.positive ? 'coin' : 'tide'" [size]="16" /></span>
+    <div class="event__main">
+      <b>{{ event.title }}</b>
+      <small>{{ event.subtitle }}</small>
+      @for (note of event.notes; track $index) {
+        <small>{{ note }}</small>
+      }
+    </div>
+    <div class="event__side">
+      <span class="num event__amount" [class.pos]="event.positive">{{ event.amountText }}</span>
+      <span class="cs-badge" [class]="'cs-badge cs-badge--' + event.statusTone">{{ event.statusLabel }}</span>
+    </div>
+    <div class="event__actions">
+      @if (event.actionsLabel) {
+        <button type="button" class="btn" [attr.aria-label]="event.actionsLabel" (click)="action.emit({ type: 'occurrence-actions', eventKey: event.key })">Действия</button>
+      } @else if (event.loanLink; as link) {
+        <a class="cs-link" [routerLink]="link.path" [queryParams]="link.query">{{ link.label }}</a>
+      }
+    </div>
+  </li>
+</ng-template>

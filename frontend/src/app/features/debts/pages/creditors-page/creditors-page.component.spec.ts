@@ -52,4 +52,35 @@ describe('CreditorsComponent', () => {
     expect(component.creditors().map((creditor) => creditor.name)).toEqual(['Анна', 'Яков']);
     expect(component.successMessage()).toBe('Кредитор добавлен');
   });
+
+  it('renders the list through slot creditors.list and handles its intents (rename, deactivate, delete)', () => {
+    const fixture = setup();
+    httpMock.expectOne((req) => req.url === `${api}/creditors`).flush(page([{ id: 'cr-1', name: 'Банк', isActive: true }]));
+    fixture.detectChanges();
+    const element: HTMLElement = fixture.nativeElement;
+    const button = (label: string) => element.querySelector(`app-creditors-list button[aria-label="${label}"]`) as HTMLButtonElement;
+
+    button('Переименовать кредитора: Банк').click();
+    expect(fixture.componentInstance.renameCreditor()?.id).toBe('cr-1');
+    fixture.componentInstance.closeRename();
+
+    button('Удалить кредитора: Банк').click();
+    expect(fixture.componentInstance.deleteCreditorTarget()?.id).toBe('cr-1');
+    fixture.componentInstance.closeDeleteCreditor();
+
+    button('Деактивировать кредитора: Банк').click();
+    httpMock.expectOne(`${api}/creditors/cr-1/deactivate`).flush({ id: 'cr-1', name: 'Банк', isActive: false });
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Деактивирован');
+  });
+
+  it('shows the load error of the list with a retry that reloads it', () => {
+    const fixture = setup();
+    httpMock.expectOne((req) => req.url === `${api}/creditors`).flush({ detail: 'Сбой' }, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.creditorsListVm().status).toBe('error');
+    fixture.componentInstance.onCreditorsListAction({ type: 'retry' });
+    httpMock.expectOne((req) => req.url === `${api}/creditors`).flush(page([]));
+    expect(fixture.componentInstance.creditorsListVm().status).toBe('empty');
+  });
 });

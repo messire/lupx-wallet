@@ -4,6 +4,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { environment } from '../../../../../environments/environment';
 import { Fund } from '../../../../data-access/funds/funds-api.models';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
+import { MotionEvent, MotionEventsService } from '../../../../core/motion/motion-events.service';
 import { FundsComponent } from './funds-page.component';
 
 const api = environment.apiBaseUrl;
@@ -339,5 +340,63 @@ describe('FundsComponent', () => {
     httpMock.expectOne((req) => req.url === `${api}/funds`);
     httpMock.expectOne((req) => req.url.endsWith('/wallet-reservations'));
     httpMock.expectOne((req) => req.url === `${api}/wallets`);
+  });
+  describe('motion events (ADR-0015 §5)', () => {
+    function collect(): MotionEvent[] {
+      const events: MotionEvent[] = [];
+      TestBed.inject(MotionEventsService).events$.subscribe((event) => events.push(event));
+      return events;
+    }
+
+    it('publishes no event and no milestone on the initial load, even for an already reached goal', () => {
+      const fixture = setup();
+      const events = collect();
+      httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([fund({ isReached: true, progress: '1', remaining: money('0') })]));
+      fixture.detectChanges();
+      expect(events).toEqual([]);
+    });
+
+    it('publishes the data change and the «goal reached» milestone when this expense reaches the goal', () => {
+      const fixture = setup();
+      const events = collect();
+      httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([fund({})]));
+      const component = fixture.componentInstance;
+      component.chooseDetailAction('spend', component.funds()[0]);
+      component.saveSpending({ walletId: 'w-1', operationTypeId: 'ot-1', amount: '1000.00', spendingDate: '2026-12-01' });
+      httpMock.expectOne(`${api}/funds/f-1/spendings`).flush(fund({ spent: money('1000.00'), remaining: money('0'), progress: '1', isReached: true }));
+
+      expect(events).toEqual([
+        { type: 'data-change', kind: 'fund-spending', entityId: 'f-1' },
+        { type: 'milestone', kind: 'fund-goal-reached', fundId: 'f-1' },
+      ]);
+      expect(component.successMessage()).toBe('Расход учтён, цель достигнута');
+    });
+
+    it('publishes a data change but no milestone when the goal is not reached by the write', () => {
+      const fixture = setup();
+      const events = collect();
+      httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([fund({})]));
+      const component = fixture.componentInstance;
+      component.chooseDetailAction('spend', component.funds()[0]);
+      component.saveSpending({ walletId: 'w-1', operationTypeId: 'ot-1', amount: '100.00', spendingDate: '2026-12-01' });
+      httpMock.expectOne(`${api}/funds/f-1/spendings`).flush(fund({ spent: money('100.00'), remaining: money('900.00') }));
+
+      expect(events.map((event) => event.type)).toEqual(['data-change']);
+    });
+
+    it('publishes nothing when the write fails', () => {
+      const fixture = setup();
+      const events = collect();
+      httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([fund({})]));
+      const component = fixture.componentInstance;
+      component.chooseDetailAction('spend', component.funds()[0]);
+      component.saveSpending({ walletId: 'w-1', operationTypeId: 'ot-1', amount: '1000.00', spendingDate: '2026-12-01' });
+      httpMock
+        .expectOne(`${api}/funds/f-1/spendings`)
+        .flush({ title: 'Validation failed', status: 422 }, { status: 422, statusText: 'Unprocessable Entity' });
+
+      expect(events).toEqual([]);
+      expect(component.spendingFund()?.id).toBe('f-1');
+    });
   });
 });

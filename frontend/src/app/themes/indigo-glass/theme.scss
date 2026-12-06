@@ -1,0 +1,8 @@
+// Indigo Glass — lazy theme bundle `theme-indigo-glass.css` (angular.json, inject: false).
+//
+// Its tokens are NOT here: they are the `:root` fallback in src/styles.scss, bundled with the app, so every
+// theme inherits them and a theme whose CSS fails to load still renders (ThemeService falls back to Indigo
+// Glass). This bundle only exists so that every theme is loaded the same way (`<link id="lw-theme-css">`).
+:root[data-theme='indigo-glass'] {
+  color-scheme: dark;
+}

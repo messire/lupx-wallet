@@ -1,0 +1,74 @@
+@use '../../../../shared/styles/v2-screen' as v2;
+
+// Default renderer of slot `liquidity.wallets` (Indigo Glass): «По кошелькам» of «Свободные средства» (#12).
+// The host adds no box — the section is the grid item of the page's `.free-funds-layout`. Only --lw-* tokens.
+
+@include v2.panels;
+@include v2.data-table;
+
+:host {
+  display: contents;
+}
+
+.free-funds-wallets {
+  margin-bottom: 0;
+}
+
+.wallet-link {
+  color: var(--lw-text);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+
+  &:hover {
+    color: var(--lw-accent);
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+}
+
+/* Accounts of a multi-currency wallet under its row (ADR-0012 §1). */
+.account-row .account-row__name {
+  padding-left: var(--lw-space-5);
+  color: var(--lw-text-secondary);
+}
+
+.wallet-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-1);
+  margin-left: var(--lw-space-2);
+  vertical-align: middle;
+}
+
+.report-note {
+  p {
+    margin: 0;
+  }
+
+  details {
+    margin-top: var(--lw-space-2);
+  }
+
+  summary {
+    color: var(--lw-accent);
+    cursor: pointer;
+  }
+
+  ul {
+    margin: var(--lw-space-2) 0 0;
+    padding-left: var(--lw-space-5);
+  }
+}
+
+@container screen (max-width: 520px) {
+  .wallet-badges {
+    display: flex;
+    margin: var(--lw-space-1) 0 0;
+  }
+}

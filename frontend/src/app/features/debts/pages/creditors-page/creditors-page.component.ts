@@ -1,20 +1,17 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Creditor } from '../../../../data-access/debts/debts-api.models';
 import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
 import { fieldError } from '@shared/forms/field-error';
-import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
-import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
-import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
-import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
-import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { CreditorsListComponent } from '../../components/creditors-list/creditors-list.component';
+import { CreditorsListIntent, CreditorsListViewModel } from '../../view-models/creditors-list.view-model';
 
 /**
  * Creditors — the dictionary of loan creditors (#6, ADR-0010 §3), a tab of the «Кредиты» section: add, rename,
@@ -26,17 +23,12 @@ import { ToastComponent } from '@shared/ui/toast/toast.component';
   standalone: true,
   imports: [
     ReactiveFormsModule,
-    RouterLink,
-    BadgeComponent,
     ButtonComponent,
     DialogComponent,
-    EmptyStateComponent,
-    ErrorStateComponent,
     FieldComponent,
     FieldControlDirective,
-    LoadingStateComponent,
-    SkeletonComponent,
     ToastComponent,
+    ThemeSlotComponent,
   ],
   templateUrl: './creditors-page.component.html',
   styleUrl: './creditors-page.component.scss',
@@ -49,6 +41,24 @@ export class CreditorsComponent implements OnInit {
   readonly creditors = signal<Creditor[]>([]);
   readonly isLoading = signal(false);
   readonly loadError = signal<string | null>(null);
+
+  /** Default renderer of slot `creditors.list` (ADR-0015 §4). */
+  readonly creditorsListRenderer = CreditorsListComponent;
+  /** View model of slot `creditors.list`: the list state and the creditors as display data. */
+  readonly creditorsListVm = computed<CreditorsListViewModel>(() => {
+    const creditors = this.creditors();
+    const status = this.isLoading() && creditors.length === 0 ? 'loading' : this.loadError() ? 'error' : creditors.length === 0 ? 'empty' : 'success';
+    return {
+      status,
+      error: this.loadError(),
+      creditors: creditors.map((creditor) => ({
+        id: creditor.id,
+        name: creditor.name,
+        active: creditor.isActive,
+        loans: { path: '/obligations/loans', query: { creditorId: creditor.id } },
+      })),
+    };
+  });
 
   readonly successMessage = signal<string | null>(null);
   readonly actionError = signal<string | null>(null);
@@ -86,6 +96,29 @@ export class CreditorsComponent implements OnInit {
         this.isLoading.set(false);
       },
     });
+  }
+
+  /** Intents of slot `creditors.list`. */
+  onCreditorsListAction(intent: CreditorsListIntent): void {
+    if (intent.type === 'retry') {
+      this.loadCreditors();
+      return;
+    }
+    const creditor = this.creditors().find((item) => item.id === intent.creditorId);
+    if (!creditor) {
+      return;
+    }
+    switch (intent.type) {
+      case 'rename':
+        this.openRename(creditor);
+        break;
+      case 'deactivate':
+        this.deactivateCreditor(creditor);
+        break;
+      case 'delete':
+        this.requestDeleteCreditor(creditor);
+        break;
+    }
   }
 
   creditorNameError(): string | null {

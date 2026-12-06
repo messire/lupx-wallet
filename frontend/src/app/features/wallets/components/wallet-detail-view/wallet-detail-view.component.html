@@ -1,0 +1,270 @@
+@let model = vm();
+@if (model.status === 'error' && !model.wallet) {
+  <app-error-state [message]="model.error!" retryLabel="Повторить" (retry)="retry()" />
+} @else if (!model.wallet) {
+  <app-loading-state label="Загрузка кошелька…">
+    <div class="detail__skeleton">
+      <app-skeleton width="55%" height="22px" />
+      <app-skeleton width="40%" height="36px" />
+      <app-skeleton width="100%" height="64px" />
+    </div>
+  </app-loading-state>
+} @else {
+  @let w = model.wallet;
+  <div class="detail" [style.--wallet-accent]="w.color">
+    <header class="detail__head">
+      <span class="detail__icon" [class.detail__icon--custom]="w.color"><app-icon [name]="w.icon" [size]="24" /></span>
+      <div class="detail__title-block">
+        <p class="detail__meta">
+          {{ w.typeName }}@if (w.typeName && w.currencyCode) {<span aria-hidden="true"> · </span>}@if (w.currencyCode) {<span title="Валюта отображения"><span class="visually-hidden">валюта отображения </span><span aria-hidden="true">в </span>{{ w.currencyCode }}</span>}
+        </p>
+        <div class="detail__badges">
+          @if (w.isPrimary) {
+            <app-badge tone="accent">Основной</app-badge>
+          }
+          @if (w.isArchived) {
+            <app-badge tone="neutral">Архивный</app-badge>
+          }
+          @if (!w.includeInTotal) {
+            <app-badge tone="neutral">Не входит в общую сумму</app-badge>
+          }
+        </div>
+        @if (w.description) {
+          <p class="detail__description">{{ w.description }}</p>
+        }
+      </div>
+    </header>
+
+    <section class="detail__metrics" aria-label="Баланс кошелька">
+      <div class="metric metric--main">
+        <p class="metric__label">Фактический баланс</p>
+        <p class="metric__value" [class.amount--negative]="w.balanceNegative">{{ w.balanceText }}</p>
+        @if (w.ratesAsOfText) {
+          <p class="metric__hint">В {{ w.currencyCode }} по курсам на {{ w.ratesAsOfText }}</p>
+        }
+      </div>
+      @let funds = w.funds.values;
+      <div class="metric">
+        <p class="metric__label">Резерв</p>
+        @if (funds) {
+          <p class="metric__value metric__value--small">{{ funds.reservedText }}</p>
+        } @else {
+          <p class="metric__value metric__value--small metric__value--muted">{{ w.funds.status === 'loading' ? 'Загрузка…' : 'нет данных' }}</p>
+        }
+      </div>
+      <div class="metric">
+        <p class="metric__label">Свободно</p>
+        @if (funds) {
+          <p class="metric__value metric__value--small" [class.amount--negative]="funds.freeNegative">{{ funds.freeText }}</p>
+        } @else {
+          <p class="metric__value metric__value--small metric__value--muted">{{ w.funds.status === 'loading' ? 'Загрузка…' : 'нет данных' }}</p>
+        }
+      </div>
+    </section>
+
+    @if (w.excludedAccountCodes.length > 0) {
+      <p class="notice notice--warning" role="status">
+        <app-icon name="alert" [size]="16" />
+        <span>Баланс неполный: нет курса к {{ w.currencyCode }} — не учтены счета {{ w.excludedAccountCodes.join(', ') }}.</span>
+      </p>
+    }
+
+    @if (w.funds.deficitText) {
+      <p class="notice notice--danger" role="status">
+        <app-icon name="alert" [size]="16" />
+        <span>Дефицит обеспечения резервов: {{ w.funds.deficitText }}. Расходы не блокируются, но резервы фондов покрыты не полностью.</span>
+      </p>
+    }
+    @if (!funds && (w.funds.status === 'no-primary' || w.funds.status === 'error')) {
+      <p class="notice">
+        {{ w.funds.status === 'no-primary' ? 'Резерв и свободные средства появятся после назначения основного кошелька.' : 'Не удалось загрузить резервы и свободные средства.' }}
+      </p>
+    }
+
+    @if (!w.isArchived) {
+      <nav class="detail__cta" aria-label="Действия с кошельком">
+        <a class="cta cta--primary" [routerLink]="w.links.addOperation.path" [queryParams]="w.links.addOperation.query">
+          <app-icon name="plus" [size]="20" /> Добавить операцию
+        </a>
+        <a class="cta" [routerLink]="w.links.transfer.path" [queryParams]="w.links.transfer.query">
+          <app-icon name="arrows" [size]="20" /> Перевод
+        </a>
+        <a class="cta" [routerLink]="w.links.statedBalance.path" [queryParams]="w.links.statedBalance.query">
+          Указать баланс
+        </a>
+      </nav>
+    } @else {
+      <p class="notice">Кошелёк в архиве: история доступна для просмотра, новые операции из этой панели не предлагаются.</p>
+    }
+
+    <section class="detail__section" aria-labelledby="wallet-detail-accounts">
+      <div class="detail__section-head">
+        <h3 class="detail__section-title" id="wallet-detail-accounts">Счета</h3>
+        @if (!w.isArchived) {
+          <button type="button" class="link link--button" (click)="command('add-account')">
+            <app-icon name="plus" [size]="16" /> Добавить счёт
+          </button>
+        }
+      </div>
+      @if (model.accountNotice; as message) {
+        <app-toast class="detail__notice" [message]="message" tone="success" (dismissed)="dismiss('account')" />
+      }
+      <p class="muted small">Счёт — часть кошелька в одной валюте. Расход, которому не хватает денег своего счёта, добирается с других счетов по курсу.</p>
+      <ul class="account-list">
+        @for (account of w.accounts; track account.id) {
+          <li class="account" [class.account--archived]="account.archived" [attr.data-account-id]="account.id">
+            <div class="account__text">
+              <span class="account__title">
+                <span class="account__code">{{ account.currencyCode }}</span>
+                @if (account.archived) {
+                  <app-badge tone="neutral">Архивный</app-badge>
+                }
+                @if (account.excluded) {
+                  <app-badge tone="warning">нет курса</app-badge>
+                }
+              </span>
+              <span class="account__meta">Учёт с {{ account.accountingStartText }}</span>
+            </div>
+            <span class="account__amount" [class.amount--negative]="account.negative">{{ account.balanceText }}</span>
+            <div class="account__actions">
+              <a
+                class="link link--inline"
+                [routerLink]="account.statedBalance.path"
+                [queryParams]="account.statedBalance.query"
+                [attr.aria-label]="'Указать баланс счёта ' + account.currencyCode"
+              >
+                Указать баланс
+              </a>
+              @if (account.action === 'archive') {
+                <button type="button" class="account__action" (click)="accountAction('archive', account.id)" [attr.aria-label]="'Архивировать счёт ' + account.currencyCode">
+                  Архивировать
+                </button>
+              } @else if (account.action === 'delete') {
+                <button type="button" class="account__action account__action--danger" (click)="accountAction('delete', account.id)" [attr.aria-label]="'Удалить счёт ' + account.currencyCode">
+                  Удалить
+                </button>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    </section>
+
+    <section class="detail__section" aria-labelledby="wallet-detail-ops">
+      <div class="detail__section-head">
+        <h3 class="detail__section-title" id="wallet-detail-ops">Операции за {{ model.windowDays }} дней</h3>
+        <a class="link" [routerLink]="w.links.allOperations.path" [queryParams]="w.links.allOperations.query">Все операции <app-icon name="chevron" [size]="16" /></a>
+      </div>
+      @let ops = model.operations;
+      @switch (ops.status) {
+        @case ('loading') {
+          <app-loading-state label="Загрузка операций…"><app-skeleton height="44px" /><app-skeleton height="44px" /></app-loading-state>
+        }
+        @case ('error') {
+          <app-error-state [message]="ops.error!" retryLabel="Повторить" (retry)="retry()" />
+        }
+        @default {
+          @if (ops.rows.length === 0) {
+            <p class="muted">Операций за этот период нет.</p>
+          } @else {
+            <ul class="tx-list">
+              @for (row of ops.rows; track row.key) {
+                <li class="tx" [class.tx--deleted]="row.deleted">
+                  <div class="tx__text">
+                    <span class="tx__title">{{ row.title }}</span>
+                    <span class="tx__meta">{{ row.meta }}</span>
+                  </div>
+                  <span class="tx__amount" [class.amount--positive]="row.tone === 'positive'" [class.amount--negative]="row.tone === 'negative'">
+                    {{ row.amountText }}
+                  </span>
+                </li>
+              }
+            </ul>
+            @if (ops.partial) {
+              <p class="muted small">Показана часть операций периода — полный список на экране «Операции».</p>
+            }
+          }
+        }
+      }
+      <a class="link" [routerLink]="w.links.transfers.path" [queryParams]="w.links.transfers.query">Переводы кошелька <app-icon name="chevron" [size]="16" /></a>
+    </section>
+
+    <section class="detail__section" aria-labelledby="wallet-detail-history">
+      <div class="detail__section-head">
+        <h3 class="detail__section-title" id="wallet-detail-history">История фактического баланса, {{ w.currencyCode }}</h3>
+        <a class="link" [routerLink]="w.links.balanceHistory.path" [queryParams]="w.links.balanceHistory.query">Подробнее <app-icon name="chevron" [size]="16" /></a>
+      </div>
+      @let hist = model.history;
+      @switch (hist.status) {
+        @case ('loading') {
+          <app-loading-state label="Загрузка истории…"><app-skeleton height="44px" /></app-loading-state>
+        }
+        @case ('error') {
+          <app-error-state [message]="hist.error!" retryLabel="Повторить" (retry)="retry()" />
+        }
+        @default {
+          @if (hist.points.length === 0) {
+            <p class="muted">За последние {{ model.windowDays }} дней баланс не менялся.</p>
+          } @else {
+            @if (w.accounts.length > 1) {
+              <p class="muted small">Баланс каждого счёта пересчитан в {{ w.currencyCode }} по курсу своей даты.</p>
+            }
+            <table class="history-table">
+              <caption class="visually-hidden">Баланс на конец дня за последние {{ model.windowDays }} дней</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Дата</th>
+                  <th scope="col" class="history-table__amount">Баланс</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (point of hist.points; track point.date) {
+                  <tr>
+                    <td>{{ point.date }}</td>
+                    <td class="history-table__amount" [class.amount--negative]="point.negative">
+                      {{ point.balanceText }}
+                      @if (point.excludedText !== null) {
+                        <span class="history-table__note">без {{ point.excludedText }}</span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        }
+      }
+    </section>
+
+    <section class="detail__section" aria-labelledby="wallet-detail-reserve">
+      <h3 class="detail__section-title" id="wallet-detail-reserve">Резервы</h3>
+      <p class="muted small">
+        Резерв кошелька — сумма, отложенная в фонды; фактический баланс он не меняет.
+        <a class="link link--inline" [routerLink]="w.links.funds.path" [queryParams]="w.links.funds.query">Фонды</a>
+      </p>
+    </section>
+
+    <section class="detail__section detail__section--settings" aria-labelledby="wallet-detail-settings">
+      <h3 class="detail__section-title" id="wallet-detail-settings">Настройки</h3>
+      @if (model.walletNotice; as message) {
+        <app-toast class="detail__notice" [message]="message" tone="success" (dismissed)="dismiss('wallet')" />
+      }
+      @if (model.walletError; as error) {
+        <p class="form-error" role="alert">{{ error }}</p>
+      }
+      <div class="detail__settings">
+        <app-button variant="secondary" type="button" (click)="command('edit')">Изменить</app-button>
+        @if (!w.isPrimary) {
+          <app-button variant="secondary" type="button" (click)="command('primary')">Сделать основным</app-button>
+        }
+        @if (!w.isArchived) {
+          <app-button variant="secondary" type="button" (click)="command('archive')">Архивировать</app-button>
+        }
+        <app-button variant="danger" type="button" (click)="command('delete')">Удалить</app-button>
+      </div>
+      <a class="link" [routerLink]="w.links.audit.path" [queryParams]="w.links.audit.query">
+        <app-icon name="history" [size]="16" /> История изменений
+      </a>
+    </section>
+  </div>
+}

@@ -20,51 +20,7 @@
   </form>
   <p class="metadata currency-note">Кредитор фонда (цели или долга) — свободный текст в самом фонде, этот справочник его не содержит.</p>
 
-  @if (isLoading() && creditors().length === 0) {
-    <app-loading-state label="Загрузка…">
-      <app-skeleton height="56px" />
-      <app-skeleton height="56px" />
-    </app-loading-state>
-  } @else if (loadError()) {
-    <app-error-state [message]="loadError()!" (retry)="loadCreditors()" />
-  } @else if (creditors().length === 0) {
-    <app-empty-state title="Кредиторов пока нет" description="Добавьте кредитора — его можно выбрать в кредите" />
-  } @else {
-    <div class="panel panel--flush">
-      <div class="table-scroll" role="region" aria-label="Список кредиторов" tabindex="0">
-        <table class="app-table data-table">
-          <thead>
-            <tr>
-              <th>Название</th>
-              <th>Статус</th>
-              <th>Кредиты</th>
-              <th><span class="visually-hidden">Действия</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (creditor of creditors(); track creditor.id) {
-              <tr>
-                <td class="cell-main">{{ creditor.name }}</td>
-                <td data-label="Статус">
-                  <app-badge [tone]="creditor.isActive ? 'success' : 'neutral'">{{ creditor.isActive ? 'Активен' : 'Деактивирован' }}</app-badge>
-                </td>
-                <td data-label="Кредиты">
-                  <a class="text-link" routerLink="/obligations/loans" [queryParams]="{ creditorId: creditor.id }" [attr.aria-label]="'Кредиты кредитора: ' + creditor.name">Кредиты</a>
-                </td>
-                <td class="actions">
-                  <app-button variant="ghost" [ariaLabel]="'Переименовать кредитора: ' + creditor.name" (click)="openRename(creditor)">Переименовать</app-button>
-                  @if (creditor.isActive) {
-                    <app-button variant="ghost" [ariaLabel]="'Деактивировать кредитора: ' + creditor.name" (click)="deactivateCreditor(creditor)">Деактивировать</app-button>
-                  }
-                  <app-button variant="danger" [ariaLabel]="'Удалить кредитора: ' + creditor.name" (click)="requestDeleteCreditor(creditor)">Удалить</app-button>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-    </div>
-  }
+  <lw-theme-slot name="creditors.list" [fallback]="creditorsListRenderer" [vm]="creditorsListVm()" (action)="onCreditorsListAction($event)" />
 
   <!-- Переименование кредитора -->
   <app-dialog [open]="renameCreditor() !== null" titleText="Переименовать кредитора" size="sm" (dismissRequested)="onRenameDismissRequested($event)" (closed)="closeRename()">

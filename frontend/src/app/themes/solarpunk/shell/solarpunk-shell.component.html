@@ -1,0 +1,207 @@
+@let view = vm();
+<div class="sp-shell" [class.is-collapsed]="view.collapsed">
+  <!-- Desktop vine (≥1100px) / rail (768–1099px or collapsed). -->
+  <aside class="sp-side" aria-label="Навигация">
+    <a class="sp-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <span class="sp-brand__mark" aria-hidden="true">
+        <svg viewBox="0 0 40 40" width="40" height="40">
+          <circle cx="20" cy="20" r="19" fill="#fdf0c8" />
+          <circle cx="27" cy="12" r="5" fill="#f2b431" />
+          <path d="M20 33v-12" stroke="#2e7a4b" stroke-width="2.4" stroke-linecap="round" />
+          <path d="M20 22c0-5 3.4-8 8.6-8 0 5-3.5 8-8.6 8zM20 25c0-4-2.8-6.6-7.3-6.6 0 3.9 2.9 6.6 7.3 6.6z" fill="#4fa560" />
+          <path d="M12 33h16" stroke="#c96f4c" stroke-width="3" stroke-linecap="round" />
+        </svg>
+      </span>
+      <span class="sp-brand__text">
+        <b>Lupex<span>Wallet</span></b>
+        <small>Личные финансы</small>
+      </span>
+    </a>
+
+    <nav class="sp-stem" aria-label="Разделы приложения">
+      <ul>
+        @for (item of view.mainNav; track item.path) {
+          <li>
+            <a class="sp-node" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="item.label">
+              <span class="sp-node__bud"><sp-icon [name]="icon(item.path)" [size]="20" /></span>
+              <span class="sp-node__txt">
+                <span class="sp-node__label">{{ item.label }}</span>
+                <span class="sp-node__deco" aria-hidden="true">{{ deco(item.path) }}</span>
+              </span>
+            </a>
+          </li>
+        }
+      </ul>
+    </nav>
+
+    <div class="sp-side__foot">
+      <a class="sp-node" [routerLink]="view.settingsNav.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="view.settingsNav.label">
+        <span class="sp-node__bud"><sp-icon [name]="icon(view.settingsNav.path)" [size]="20" /></span>
+        <span class="sp-node__txt">
+          <span class="sp-node__label">{{ view.settingsNav.label }}</span>
+          <span class="sp-node__deco" aria-hidden="true">{{ deco(view.settingsNav.path) }}</span>
+        </span>
+      </a>
+      <button type="button" class="sp-side__btn" (click)="emit({ type: 'logout' })" title="Выйти">
+        <sp-icon name="logout" [size]="18" />
+        <span class="sp-side__btn-label">Выйти</span>
+      </button>
+      <button
+        type="button"
+        class="sp-side__btn sp-collapse"
+        [attr.aria-pressed]="view.collapsed"
+        [attr.aria-label]="view.collapsed ? 'Развернуть меню' : 'Свернуть меню'"
+        [attr.title]="view.collapsed ? 'Развернуть меню' : 'Свернуть меню'"
+        (click)="emit({ type: 'toggle-collapsed' })"
+      >
+        <sp-icon [name]="view.collapsed ? 'expand' : 'collapse'" [size]="18" />
+        <span class="sp-side__btn-label">Свернуть меню</span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="sp-work" [style.--lw-shell-actions-measured]="actionsWidth() + 'px'">
+    <header class="sp-top">
+      <a class="sp-top__brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+        <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
+          <circle cx="20" cy="20" r="19" fill="#fdf0c8" />
+          <circle cx="27" cy="12" r="5" fill="#f2b431" />
+          <path d="M20 33v-12" stroke="#2e7a4b" stroke-width="2.4" stroke-linecap="round" />
+          <path d="M20 22c0-5 3.4-8 8.6-8 0 5-3.5 8-8.6 8zM20 25c0-4-2.8-6.6-7.3-6.6 0 3.9 2.9 6.6 7.3 6.6z" fill="#4fa560" />
+          <path d="M12 33h16" stroke="#c96f4c" stroke-width="3" stroke-linecap="round" />
+        </svg>
+        <b>Lupex<span>Wallet</span></b>
+      </a>
+
+      <div class="sp-actions">
+        <div class="sp-menu-root" data-menu-root>
+          <button
+            type="button"
+            class="sp-btn sp-theme-trigger"
+            data-menu-trigger="theme"
+            aria-haspopup="true"
+            [attr.aria-expanded]="view.openMenu === 'theme'"
+            aria-controls="theme-menu"
+            (click)="emit({ type: 'toggle-menu', menu: 'theme' })"
+          >
+            <sp-icon name="palette" [size]="18" />
+            <span class="sp-theme-trigger__label">{{ view.currentThemeLabel }}</span>
+            <span class="visually-hidden">— сменить тему</span>
+            <sp-icon class="sp-theme-trigger__chev" name="chev" [size]="16" />
+          </button>
+          @if (view.openMenu === 'theme') {
+            <div id="theme-menu" class="sp-pop" role="group" aria-label="Тема оформления">
+              <p class="sp-pop__h" aria-hidden="true">Тема оформления</p>
+              @for (option of view.themes; track option.id) {
+                <button
+                  type="button"
+                  class="sp-pop__i"
+                  [attr.aria-pressed]="view.currentThemeId === option.id"
+                  (click)="emit({ type: 'select-theme', themeId: option.id })"
+                >
+                  <span class="sp-pop__chk" aria-hidden="true">
+                    @if (view.currentThemeId === option.id) {
+                      <sp-icon name="check" [size]="16" />
+                    }
+                  </span>
+                  <span class="sp-pop__sw" aria-hidden="true" [style.--p-bg]="option.preview.background" [style.--p-accent]="option.preview.accent"></span>
+                  <span class="sp-pop__t">
+                    <span>{{ option.label }}</span>
+                    <small>{{ option.description }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="sp-menu-root" data-menu-root>
+          <button
+            type="button"
+            class="sp-btn sp-btn--primary sp-add-trigger"
+            data-menu-trigger="add"
+            aria-haspopup="true"
+            [attr.aria-expanded]="view.openMenu === 'add'"
+            aria-controls="add-menu"
+            (click)="emit({ type: 'toggle-menu', menu: 'add' })"
+          >
+            <sp-icon name="plus" [size]="18" />
+            <span class="sp-add-trigger__label">Добавить</span>
+          </button>
+          @if (view.openMenu === 'add') {
+            <div id="add-menu" class="sp-pop sp-pop--sheet" role="group" aria-label="Что добавить">
+              <span class="sp-grip" aria-hidden="true"></span>
+              <p class="sp-pop__h" aria-hidden="true">Посадить</p>
+              @for (addAction of view.addActions; track addAction.create) {
+                <button type="button" class="sp-pop__i sp-pop__i--rich" (click)="emit({ type: 'add', action: addAction })">
+                  <span class="sp-pop__bud"><sp-icon [name]="addIcon(addAction.create)" [size]="18" /></span>
+                  <span class="sp-pop__t">
+                    <span>{{ addAction.label }}</span>
+                    <small>{{ addAction.hint }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </header>
+
+    <div class="sp-content">
+      <ng-content />
+    </div>
+  </div>
+
+  <!-- Mobile: a floating leaf pod (<768px). -->
+  <nav class="sp-pod" aria-label="Разделы приложения">
+    @for (item of view.bottomNav; track item.path) {
+      <a class="sp-pod__i" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+        <sp-icon [name]="icon(item.path)" [size]="22" />
+        <span>{{ item.shortLabel ?? item.label }}</span>
+      </a>
+    }
+    <div class="sp-menu-root sp-pod__more" data-menu-root>
+      <button
+        type="button"
+        class="sp-pod__i"
+        data-menu-trigger="more"
+        [class.is-active]="view.moreActive"
+        aria-haspopup="true"
+        [attr.aria-expanded]="view.openMenu === 'more'"
+        aria-controls="more-menu"
+        (click)="emit({ type: 'toggle-menu', menu: 'more' })"
+      >
+        <sp-icon name="more" [size]="22" />
+        <span>Ещё</span>
+      </button>
+      @if (view.openMenu === 'more') {
+        <div id="more-menu" class="sp-sheet" role="group" aria-label="Другие разделы">
+          <span class="sp-grip" aria-hidden="true"></span>
+          <p class="sp-sheet__h" aria-hidden="true">Ещё разделы</p>
+          <ul class="sp-more">
+            @for (item of view.moreNav; track item.path) {
+              <li>
+                <a class="sp-more__a" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+                  <span class="sp-more__bud"><sp-icon [name]="icon(item.path)" [size]="22" /></span>
+                  <span class="sp-more__t">
+                    <b>{{ item.label }}</b>
+                    <small aria-hidden="true">{{ deco(item.path) }}</small>
+                  </span>
+                  <sp-icon name="chevR" [size]="18" />
+                </a>
+              </li>
+            }
+          </ul>
+          <button type="button" class="sp-more__logout" (click)="emit({ type: 'logout' })">
+            <sp-icon name="logout" [size]="18" />
+            <span>Выйти</span>
+          </button>
+        </div>
+      }
+    </div>
+  </nav>
+
+  @if (view.openMenu === 'more' || view.openMenu === 'add') {
+    <div class="sp-scrim" aria-hidden="true"></div>
+  }
+</div>

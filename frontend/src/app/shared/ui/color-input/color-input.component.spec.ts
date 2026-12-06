@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { THEME_PALETTES } from '../../../core/theme/theme-palettes';
+import { TEST_DUSK, TEST_DUSK_ID, TEST_THEME_REGISTRY, provideTestThemes } from '../../../core/theme/theme.testing';
 import { ThemeService } from '../../../core/theme/theme.service';
 import { FieldComponent } from '../field/field.component';
 import { ColorInputComponent } from './color-input.component';
@@ -20,6 +20,8 @@ class HostComponent {
   readonly control = new FormControl<string>('', { nonNullable: true });
 }
 
+const INDIGO_GLASS_PALETTE = TEST_THEME_REGISTRY.themes[0].palette;
+
 describe('ColorInputComponent', () => {
   let fixture: ComponentFixture<HostComponent>;
   let host: HostComponent;
@@ -27,7 +29,7 @@ describe('ColorInputComponent', () => {
 
   beforeEach(async () => {
     localStorage.clear();
-    await TestBed.configureTestingModule({ imports: [HostComponent] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [HostComponent], providers: [provideTestThemes()] }).compileComponents();
     theme = TestBed.inject(ThemeService);
     theme.setTheme('indigo-glass');
     fixture = TestBed.createComponent(HostComponent);
@@ -75,19 +77,19 @@ describe('ColorInputComponent', () => {
     openPalette();
     expect(panel()).not.toBeNull();
     expect(text().getAttribute('aria-expanded')).toBe('true');
-    expect(hexes()).toEqual(THEME_PALETTES['indigo-glass'].map((color) => color.hex));
+    expect(hexes()).toEqual(INDIGO_GLASS_PALETTE.map((color) => color.hex));
     expect(options().length).toBe(10);
   });
 
   it('offers the other theme palette after a theme switch', () => {
-    theme.setTheme('premium-fintech');
+    theme.setTheme(TEST_DUSK_ID);
     openPalette();
-    expect(hexes()).toEqual(THEME_PALETTES['premium-fintech'].map((color) => color.hex));
+    expect(hexes()).toEqual(TEST_DUSK.palette.map((color) => color.hex));
   });
 
   it('writes the chosen palette colour and closes the panel', () => {
     openPalette();
-    const second = THEME_PALETTES['indigo-glass'][1];
+    const second = INDIGO_GLASS_PALETTE[1];
     options()[1].click();
     fixture.detectChanges();
     expect(host.control.value).toBe(second.hex);
@@ -96,7 +98,7 @@ describe('ColorInputComponent', () => {
   });
 
   it('marks the current colour in the panel regardless of letter case', () => {
-    const first = THEME_PALETTES['indigo-glass'][0];
+    const first = INDIGO_GLASS_PALETTE[0];
     host.control.setValue(first.hex.toLowerCase());
     fixture.detectChanges();
     openPalette();
@@ -151,7 +153,7 @@ describe('ColorInputComponent', () => {
 
     it('starts at the current colour, else at the first theme colour, without changing the value', () => {
       openPicker();
-      expect(root().querySelector('.app-color-input__hex')?.textContent?.trim()).toBe(THEME_PALETTES['indigo-glass'][0].hex);
+      expect(root().querySelector('.app-color-input__hex')?.textContent?.trim()).toBe(INDIGO_GLASS_PALETTE[0].hex);
       expect(host.control.value).toBe('');
       swatch().click();
       fixture.detectChanges();
@@ -242,7 +244,7 @@ describe('hsvToHex / hexToHsv', () => {
   });
 
   it('round-trips every theme colour', () => {
-    for (const palette of Object.values(THEME_PALETTES)) {
+    for (const palette of TEST_THEME_REGISTRY.themes.map((definition) => definition.palette)) {
       for (const color of palette) {
         expect(hsvToHex(hexToHsv(color.hex))).toBe(color.hex);
       }

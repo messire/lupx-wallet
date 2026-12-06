@@ -1,0 +1,68 @@
+// Event rows of the planning feature: the calendar day panel and list view (default renderer of slot
+// `planning.calendar`) and the plan detail dialog of the page share them. Only --lw-* tokens.
+
+@mixin event-list {
+  .event-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .event {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'main side'
+      'actions actions';
+    gap: var(--lw-space-1) var(--lw-space-3);
+    min-height: var(--lw-row-height);
+    padding: var(--lw-space-1) 0;
+    border-bottom: 1px solid var(--lw-divider);
+
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
+
+  .event__main {
+    grid-area: main;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .event__title {
+    font-weight: 600;
+  }
+
+  .event__side {
+    grid-area: side;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--lw-space-1);
+  }
+
+  .event__amount {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .event__actions {
+    grid-area: actions;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .event--loan .event__title::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: var(--lw-space-2);
+    border-radius: 2px;
+    background: var(--lw-reserve);
+    vertical-align: middle;
+  }
+}

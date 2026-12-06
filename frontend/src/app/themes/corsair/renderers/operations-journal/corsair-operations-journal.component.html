@@ -1,0 +1,113 @@
+@switch (vm().state) {
+  @case ('loading') {
+    <div class="cs-paper">
+      <app-loading-state label="Загрузка журнала…">
+        <app-skeleton height="44px" />
+        <app-skeleton height="44px" />
+        <app-skeleton height="44px" />
+      </app-loading-state>
+    </div>
+  }
+  @case ('error') {
+    <div class="cs-paper">
+      <app-error-state [message]="vm().errorMessage ?? ''" (retry)="emit('retry')" />
+    </div>
+  }
+  @case ('empty-filtered') {
+    <div class="cs-paper">
+      <app-empty-state title="По этим условиям ничего не найдено" description="Попробуйте изменить условия или нажмите «Сбросить» в фильтрах" />
+    </div>
+  }
+  @case ('empty') {
+    <div class="cs-paper">
+      <app-empty-state title="Операций пока нет" description="Добавьте первую операцию, чтобы начать учёт" />
+    </div>
+  }
+  @default {
+    <section class="cs-paper journal" aria-labelledby="cs-journal-title">
+      <header class="cs-head">
+        <div>
+          <p class="cs-eyebrow">Судовой журнал</p>
+          <h2 id="cs-journal-title">Журнал операций</h2>
+        </div>
+      </header>
+      <div class="table-scroll" role="region" aria-label="Список операций" tabindex="0">
+        <table class="ledger">
+          <thead>
+            <tr>
+              <th scope="col" class="date-col">Дата</th>
+              <th scope="col" class="kind-col">Вид</th>
+              <th scope="col">Операция</th>
+              <th scope="col">Кошелёк</th>
+              <th scope="col" class="amount-col">Сумма</th>
+              <th scope="col"><span class="visually-hidden">Статус</span></th>
+              <th scope="col"><span class="visually-hidden">Действия</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of vm().rows; track row.key) {
+              @let m = mark(row);
+              <tr
+                [class]="'k-' + m.tone"
+                [class.transfer-row]="row.kind === 'transfer'"
+                [class.is-deleted]="!!row.deleted"
+                [class.is-system]="row.kind === 'correction'"
+                [class.is-group-start]="row.groupStart"
+                [class.is-latest]="latest()?.entityId === row.operationId"
+              >
+                <td class="date-col"><time [attr.datetime]="row.date"><b>{{ day(row.date) }}</b><small>.{{ year(row.date) }}</small></time></td>
+                <td class="kind-col">
+                  <span class="ll-kind" aria-hidden="true">{{ m.symbol }}</span><span class="visually-hidden">{{ m.label }}</span>
+                </td>
+                <td class="type-col">
+                  <b class="type-name">{{ row.typeLabel }}</b>
+                  @if (row.note; as note) {
+                    <span class="row-note">{{ note }}</span>
+                  }
+                </td>
+                <td class="wallet-col">{{ row.walletText }}</td>
+                <td class="amount-col">
+                  <span class="amount num" [class.pos]="row.amountDirection === 'income'" [class.neg]="row.amountDirection === 'expense'">{{ row.amountText }}</span>
+                  @if (row.amountCategory; as category) {
+                    <span class="amount-category">{{ category }}</span>
+                  }
+                  @if (row.partsText; as parts) {
+                    <span class="row-note">{{ parts }}</span>
+                  }
+                </td>
+                <td class="status-col">
+                  @if (row.system; as system) {
+                    <span class="cs-badge" [title]="system.title">Система</span>
+                  }
+                  @if (row.deleted; as deleted) {
+                    <span class="cs-badge cs-badge--warn" [title]="deleted.title">Удалена</span>
+                  }
+                </td>
+                <td class="actions">
+                  @if (row.transferLink; as link) {
+                    <a class="cs-link history-link" [routerLink]="[link.path]" [queryParams]="link.query">Открыть перевод</a>
+                  }
+                  @if (row.historyLink; as history) {
+                    <a class="cs-link history-link" [routerLink]="[history.path]" [queryParams]="history.query" [attr.aria-label]="history.ariaLabel">История изменений</a>
+                  }
+                  @if (row.actionsLabel; as label) {
+                    <button type="button" class="icon-btn" [attr.aria-label]="label" (click)="emitRow('actions', row.operationId)">
+                      <crs-icon name="more" [size]="18" />
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (vm().hasMore) {
+        <div class="log-foot">
+          <button type="button" class="btn" [disabled]="vm().loadingMore" [attr.aria-busy]="vm().loadingMore" (click)="emit('load-more')">
+            {{ vm().loadingMore ? 'Загрузка…' : 'Загрузить ещё' }}
+          </button>
+        </div>
+      }
+    </section>
+  }
+}

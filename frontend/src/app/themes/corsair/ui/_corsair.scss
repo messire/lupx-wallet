@@ -1,0 +1,287 @@
+// Shared pieces of the Corsair renderers (mockup docs/design/v3/mockups/corsair/theme.css). A renderer wraps its block
+// in `.cs-paper` (theme.scss: parchment background + paper tokens) and includes the mixins it needs.
+
+@mixin sheet {
+  .cs-paper {
+    position: relative;
+    display: block;
+    min-width: 0;
+    padding: 16px 18px;
+  }
+
+  .cs-paper::before {
+    content: '';
+    position: absolute;
+    inset: 5px;
+    border: 1px solid rgba(122, 84, 16, .3);
+    border-radius: 2px;
+    pointer-events: none;
+  }
+
+  .cs-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .cs-head h2,
+  .cs-head h3 {
+    margin: 0;
+    font-family: var(--cs-display);
+    font-size: 21px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+
+  .cs-eyebrow {
+    margin: 0;
+    font: italic 400 14px/1.2 var(--cs-display);
+    color: var(--cs-brass-ink);
+  }
+
+  .cs-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 32px;
+    color: var(--cs-transfer);
+    font-weight: 700;
+    font-size: 14px;
+    text-decoration: none;
+    white-space: nowrap;
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: 3px solid var(--lw-focus);
+      outline-offset: 2px;
+      border-radius: 3px;
+    }
+  }
+
+  .cs-muted {
+    color: var(--cs-ink-2);
+  }
+
+  .cs-small {
+    font-size: 13px;
+  }
+
+  .num {
+    font-variant-numeric: lining-nums tabular-nums;
+    white-space: nowrap;
+  }
+
+  .pos { color: var(--cs-pos); }
+  .neg { color: var(--cs-neg); }
+  .transfer { color: var(--cs-transfer); }
+
+  .cs-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 7px 3px;
+    border: 1px solid var(--cs-ink-3);
+    border-radius: 3px;
+    background: rgba(255, 255, 255, .25);
+    color: var(--cs-ink-2);
+    font: normal 700 11.5px/1 var(--lw-font);
+    letter-spacing: .03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .cs-badge--brass,
+  .cs-badge--accent { color: var(--cs-brass-ink); border-color: var(--cs-brass-ink); background: rgba(216, 166, 70, .16); }
+  .cs-badge--danger { color: var(--cs-neg); border-color: var(--cs-neg); background: var(--cs-danger-bg); }
+  .cs-badge--ok,
+  .cs-badge--success { color: var(--cs-pos); border-color: var(--cs-pos); background: var(--cs-ok-bg); }
+  .cs-badge--warn,
+  .cs-badge--warning { color: var(--cs-warn-ink); border-color: var(--cs-warn-ink); background: var(--cs-warn-bg); }
+
+  /* A user's wallet colour: a swatch with an ink ring and a light inner ring (ADR-0015 §6), never a text colour. */
+  .swatch {
+    display: inline-block;
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--c, transparent);
+    box-shadow: 0 0 0 1.5px var(--cs-ink), inset 0 0 0 1.5px rgba(255, 255, 255, .75);
+  }
+
+  .dot {
+    display: inline-block;
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border: 1px solid var(--cs-ink);
+    border-radius: 2px;
+  }
+
+  .dot--free { background: linear-gradient(180deg, #e8bf55, #b8862e); }
+  .dot--res { background: repeating-linear-gradient(45deg, #7a5410 0 2px, #e1cc9e 2px 4px); }
+
+  /* Purse bar: gold coins (free) beside the hatched reserve. */
+  .purse {
+    display: flex;
+    height: 14px;
+    overflow: hidden;
+    border: 1.5px solid var(--cs-ink);
+    border-radius: 7px;
+    background: repeating-linear-gradient(45deg, #7a5410 0 3px, #e1cc9e 3px 6px);
+    box-shadow: inset 0 2px 3px rgba(0, 0, 0, .25);
+  }
+
+  .purse--sm {
+    height: 10px;
+  }
+
+  .purse--empty {
+    background: var(--cs-paper-3);
+  }
+
+  .purse__free {
+    background: repeating-linear-gradient(90deg, #d9a441 0 9px, #b8862e 9px 10px), #d9a441;
+    border-right: 1.5px solid var(--cs-ink);
+  }
+
+  .purse__free--full {
+    border-right: 0;
+  }
+
+  .stale {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 10px;
+    padding: 6px 10px;
+    border: 1.5px solid var(--cs-warn-ink);
+    border-radius: 4px;
+    background: var(--cs-warn-bg);
+    color: var(--cs-warn-ink);
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+
+  .stale button {
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .warnbox {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin: 10px 0 0;
+    padding: 8px 10px;
+    border: 1.5px solid var(--cs-warn-ink);
+    border-radius: 4px;
+    background: var(--cs-warn-bg);
+    color: var(--cs-warn-ink);
+    font-weight: 700;
+    font-size: 13.5px;
+  }
+
+  .warnbox--danger {
+    border-color: var(--cs-neg);
+    background: var(--cs-danger-bg);
+    color: var(--cs-neg);
+  }
+
+  .warnbox ul {
+    margin: 2px 0 0;
+    padding-left: 18px;
+    font-weight: 500;
+  }
+}
+
+/* Paper buttons: «ghost» sheet button and the red seal. */
+@mixin buttons {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 0 14px;
+    border: 1px solid var(--cs-edge);
+    border-radius: 6px;
+    background: rgba(255, 250, 235, .45);
+    color: var(--cs-ink);
+    font: 700 14px var(--lw-font);
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: rgba(255, 250, 235, .85);
+    }
+
+    &:focus-visible {
+      outline: 3px solid var(--lw-focus);
+      outline-offset: 2px;
+    }
+
+    &:disabled {
+      opacity: .6;
+      cursor: not-allowed;
+    }
+  }
+
+  .btn--seal {
+    border-color: #4f150d;
+    background: radial-gradient(120% 140% at 30% 20%, #b33a26, #7a2418 70%);
+    color: #fbefdc;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 2px 0 #4f150d;
+
+    &:hover:not(:disabled) {
+      background: radial-gradient(120% 140% at 30% 20%, #c0412c, #86291c 70%);
+    }
+  }
+
+  .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: none;
+    color: var(--cs-ink-2);
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--cs-rule);
+      background: rgba(122, 84, 16, .1);
+    }
+
+    &:focus-visible {
+      outline: 3px solid var(--lw-focus);
+      outline-offset: 1px;
+    }
+  }
+
+  @media (pointer: coarse), (max-width: 767px) {
+    .btn {
+      min-height: 44px;
+    }
+
+    .icon-btn {
+      width: 44px;
+      height: 44px;
+    }
+  }
+}

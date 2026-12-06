@@ -1,0 +1,139 @@
+@switch (vm().state) {
+  @case ('loading') {
+    <div class="nr-sheet journal nr-skel" role="status" aria-label="Загрузка…">
+      <p class="nr-note nr-typing">Журнал печатается</p>
+      <i></i><i style="width: 84%"></i><i style="width: 92%"></i><i style="width: 70%"></i>
+    </div>
+  }
+  @case ('error') {
+    <div class="nr-sheet journal">
+      <div class="nr-err" role="alert">
+        <span class="nr-stamp nr-stamp--sm">Ошибка</span>
+        <p>{{ vm().errorMessage || 'Не удалось загрузить журнал.' }}</p>
+        <button type="button" class="nr-btn nr-btn--sm" (click)="emit('retry')">Повторить</button>
+      </div>
+    </div>
+  }
+  @case ('empty-filtered') {
+    <div class="nr-sheet journal nr-empty">
+      <p class="nr-title">По этим условиям ничего не найдено</p>
+      <p class="nr-small nr-muted">Попробуйте изменить условия или нажмите «Сбросить» в фильтрах</p>
+    </div>
+  }
+  @case ('empty') {
+    <div class="nr-sheet journal nr-empty">
+      <svg width="92" height="64" viewBox="0 0 92 64" aria-hidden="true">
+        <path d="M4 14h28l6 6h50v40H4z" fill="#d8cfba" stroke="#1a1816" stroke-width="1.5" />
+        <path d="M4 24h84" stroke="#1a1816" stroke-width="1.2" /><path d="M30 42h32" stroke="#5f5a50" stroke-dasharray="3 3" />
+      </svg>
+      <p class="nr-title">Операций пока нет</p>
+      <p class="nr-small nr-muted">Журнал пуст — дело ещё не заведено. Добавьте первую операцию, чтобы начать учёт.</p>
+    </div>
+  }
+  @default {
+    <div class="nr-sheet nr-sheet--edge journal nr-feed">
+      <div class="journal__scroll" role="region" aria-label="Список операций" tabindex="0">
+        <table class="log ruled">
+          <thead>
+            <tr>
+              <th class="num" scope="col"><span aria-hidden="true">№</span><span class="nr-vh">Строка</span></th>
+              <th scope="col">Дата</th>
+              <th scope="col">Вид</th>
+              <th scope="col">Операция</th>
+              <th scope="col">Кошелёк</th>
+              <th scope="col" class="amt">Сумма</th>
+              <th scope="col"><span class="nr-vh">Статус и действия</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of vm().rows; track row.key; let i = $index) {
+              @let tag = kind(row);
+              <tr
+                [class.transfer-row]="row.kind === 'transfer'"
+                [class.is-deleted]="!!row.deleted"
+                [class.is-system]="row.kind === 'correction'"
+                [class.is-group-start]="row.groupStart"
+                [class.is-entered]="marked().has(row.operationId)"
+              >
+                <td class="num" aria-hidden="true">{{ lineNo(i) }}</td>
+                <td class="date-col">{{ row.date }}</td>
+                <td class="kind-col"><span class="nr-tag" [class]="tag.cls">{{ tag.text }}</span></td>
+                <td class="type-col">
+                  <span class="type-col__label">{{ row.typeLabel }}</span>
+                  @if (row.note; as note) {
+                    <span class="row-note">{{ note }}</span>
+                  }
+                </td>
+                <td class="wallet-col">{{ row.walletText }}</td>
+                <td class="amt amount-col">
+                  <span class="amount-wrap">
+                    <span
+                      class="amount"
+                      [class.nr-in]="row.amountDirection === 'income'"
+                      [class.amount--income]="row.amountDirection === 'income'"
+                      [class.amount--expense]="row.amountDirection === 'expense'"
+                      >{{ row.amountText }}</span
+                    >
+                    <svg class="nr-pencil" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><path d="M2 4C30 1 62 6 98 2" /></svg>
+                  </span>
+                  @if (row.amountCategory; as category) {
+                    <span class="nr-vh">{{ category }}</span>
+                  }
+                  @if (row.partsText; as parts) {
+                    <span class="row-note">{{ parts }}</span>
+                  }
+                </td>
+                <td class="actions">
+                  @if (row.system; as system) {
+                    <span class="nr-tag nr-tag--grey" [attr.title]="system.title">Система</span>
+                  }
+                  @if (row.deleted; as deleted) {
+                    <span class="nr-tag nr-tag--red" [attr.title]="deleted.title">Удалена</span>
+                  }
+                  @if (row.transferLink; as link) {
+                    <a class="nr-link" [routerLink]="[link.path]" [queryParams]="link.query">Открыть перевод</a>
+                  }
+                  @if (row.historyLink; as history) {
+                    <a class="nr-link history-link" [routerLink]="[history.path]" [queryParams]="history.query" [attr.aria-label]="history.ariaLabel">
+                      История изменений
+                    </a>
+                  }
+                  @if (row.canRestore) {
+                    <button type="button" class="nr-btn nr-btn--sm nr-btn--ghost" (click)="emitRow('restore', row.operationId)">Восстановить</button>
+                  } @else if (row.canEdit) {
+                    <button
+                      type="button"
+                      class="nr-btn nr-btn--icon"
+                      [attr.aria-label]="'Изменить: ' + row.typeLabel + ', ' + row.amountText + ', ' + row.date"
+                      [attr.title]="'Изменить'"
+                      (click)="emitRow('edit', row.operationId)"
+                    >
+                      <nr-icon name="edit" [size]="16" />
+                    </button>
+                  }
+                  @if (row.actionsLabel; as label) {
+                    <button type="button" class="nr-btn nr-btn--icon" [attr.aria-label]="label" (click)="emitRow('actions', row.operationId)">
+                      <span aria-hidden="true">···</span>
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="journal__foot">
+        <span>Записей на листе: {{ vm().rows.length }}</span>
+        <span>переводы — в протоколе перемещений, не доход и не расход</span>
+      </p>
+    </div>
+
+    @if (vm().hasMore) {
+      <div class="load-more">
+        <button type="button" class="nr-btn" [disabled]="vm().loadingMore" (click)="emit('load-more')">
+          {{ vm().loadingMore ? 'Загрузка…' : 'Загрузить ещё' }}
+        </button>
+      </div>
+    }
+  }
+}

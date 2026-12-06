@@ -1,0 +1,108 @@
+@switch (vm().state) {
+  @case ('loading') {
+    <app-loading-state label="Загрузка…">
+      <div class="skel">
+        @for (i of [1, 2, 3, 4]; track i) {
+          <span class="skel__row"></span>
+        }
+      </div>
+    </app-loading-state>
+  }
+  @case ('error') {
+    <app-error-state [message]="vm().errorMessage ?? ''" (retry)="emit('retry')" />
+  }
+  @case ('empty-filtered') {
+    <!-- Без кнопок: «Сбросить» и «Добавить операцию» уже есть на странице. -->
+    <app-empty-state title="По этим условиям ничего не найдено" description="Попробуйте изменить условия или нажмите «Сбросить» в фильтрах" />
+  }
+  @case ('empty') {
+    <app-empty-state title="Операций пока нет" description="Добавьте первую операцию, чтобы начать учёт" />
+  }
+  @default {
+    <section class="log" aria-labelledby="cs-log-title">
+      <header class="log__head">
+        <span class="tag" aria-hidden="true">J-LOG</span>
+        <h2 id="cs-log-title">Журнал событий <small>Операции по кошелькам</small></h2>
+        <span class="log__count"><span class="mute">Записей</span> <b class="num">{{ vm().rows.length }}{{ vm().hasMore ? '+' : '' }}</b></span>
+      </header>
+      <div class="table-scroll" role="region" aria-label="Список операций" tabindex="0">
+        <table class="tbl operations-table">
+          <thead>
+            <tr>
+              <th class="date-col">Дата</th>
+              <th>Вид · тип операции</th>
+              <th>Кошелёк</th>
+              <th class="amount-col">Сумма</th>
+              <th>Статус</th>
+              <th><span class="visually-hidden">Действия</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of vm().rows; track row.key) {
+              <tr
+                [class]="tone(row)"
+                [class.transfer-row]="row.kind === 'transfer'"
+                [class.is-deleted]="!!row.deleted"
+                [class.is-system]="row.kind === 'correction'"
+                [class.is-group-start]="row.groupStart"
+                [class.is-hot]="hot().has(row.operationId)"
+                [attr.data-group]="row.groupStart ? long(row.date) : null"
+              >
+                <td class="date-col"><span class="num" [attr.title]="row.date">{{ short(row.date) }}</span></td>
+                <td class="type-col">
+                  <span class="kind"><cs-icon [name]="icon(row)" [size]="15" /><app-badge [tone]="row.typeTone">{{ row.typeLabel }}</app-badge></span>
+                  @if (row.note; as note) {
+                    <span class="row-note">{{ note }}</span>
+                  }
+                </td>
+                <td class="wallet-col">{{ row.walletText }}</td>
+                <td class="amount-col">
+                  <span
+                    class="amount num"
+                    [class.amount--income]="row.amountDirection === 'income'"
+                    [class.amount--expense]="row.amountDirection === 'expense'"
+                  >{{ row.amountText }}</span>
+                  @if (row.amountCategory; as categoryLabel) {
+                    <span class="amount-category">{{ categoryLabel }}</span>
+                  }
+                  @if (row.partsText; as parts) {
+                    <span class="row-note">{{ parts }}</span>
+                  }
+                </td>
+                <td class="status-col">
+                  @if (row.system; as system) {
+                    <app-badge tone="neutral" [title]="system.title">Система</app-badge>
+                  }
+                  @if (row.deleted; as deleted) {
+                    <app-badge tone="warning" [title]="deleted.title">Удалена</app-badge>
+                  }
+                </td>
+                <td class="actions">
+                  @if (row.transferLink; as link) {
+                    <a class="history-link" [routerLink]="[link.path]" [queryParams]="link.query">Открыть перевод</a>
+                  }
+                  @if (row.historyLink; as history) {
+                    <a class="history-link" [routerLink]="[history.path]" [queryParams]="history.query" [attr.aria-label]="history.ariaLabel">История изменений</a>
+                  }
+                  @if (row.actionsLabel; as label) {
+                    <button type="button" class="ibtn" [attr.aria-label]="label" (click)="emitRow('actions', row.operationId)">
+                      <cs-icon name="more" [size]="18" />
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    @if (vm().hasMore) {
+      <div class="load-more">
+        <app-button variant="secondary" (click)="emit('load-more')" [disabled]="vm().loadingMore" [loading]="vm().loadingMore" loadingText="Загрузка…">
+          Загрузить ещё
+        </app-button>
+      </div>
+    }
+  }
+}

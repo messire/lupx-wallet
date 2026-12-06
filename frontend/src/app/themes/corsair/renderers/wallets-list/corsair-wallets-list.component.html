@@ -1,0 +1,101 @@
+<ul class="chests" aria-label="Кошельки" [class.is-dragging]="vm().dragging">
+  @for (wallet of vm().wallets; track wallet.id) {
+    <li
+      class="wallet-card chest-card"
+      [attr.data-wallet-id]="wallet.id"
+      [class.is-archived]="wallet.isArchived"
+      [class.is-selected]="wallet.selected"
+      [class.is-draggable]="wallet.drag.draggable"
+      [class.is-drag-source]="wallet.drag.source"
+      [class.is-drop-target]="wallet.drag.dropTarget"
+      [class.is-drop-blocked]="wallet.drag.dropBlocked"
+      [class.is-touched]="touched().has(wallet.id)"
+      (pointerdown)="pointer('down', wallet.id, $event)"
+      (pointermove)="pointer('move', wallet.id, $event)"
+      (pointerup)="pointer('up', wallet.id, $event)"
+      (pointercancel)="pointer('cancel', wallet.id, $event)"
+      (touchmove)="action.emit({ type: 'touch-move', event: $event })"
+      (contextmenu)="action.emit({ type: 'context-menu', walletId: wallet.id, event: $event })"
+      (dragstart)="$event.preventDefault()"
+    >
+      <div class="cc-top">
+        <crs-chest [color]="wallet.color" [archived]="wallet.isArchived" [size]="72" />
+        <div class="cc-id">
+          <h3 class="wallet-card__name">
+            <a class="cc-link" [routerLink]="[]" [queryParams]="wallet.detailQueryParams" queryParamsHandling="merge">{{ wallet.name }}</a>
+          </h3>
+          <p class="cc-type">
+            {{ wallet.typeName }}@if (wallet.typeName) {<span aria-hidden="true"> · </span>}<span class="visually-hidden">валюта отображения </span><span class="wallet-card__currency">{{ wallet.displayCurrencyCode }}</span>
+          </p>
+          <p class="cc-badges">
+            @if (wallet.isPrimary) {
+              <span class="cs-badge cs-badge--brass">Основной</span>
+            }
+            @if (wallet.isArchived) {
+              <span class="cs-badge">В архиве</span>
+            }
+            @if (!wallet.includeInTotal) {
+              <span class="cs-badge">Не входит в итог</span>
+            }
+            @if (wallet.color; as hex) {
+              <span class="hexcode" [title]="'Цвет кошелька ' + hex"><span class="swatch" [style.--c]="hex" aria-hidden="true"></span>{{ hex }}</span>
+            }
+          </p>
+          @if (wallet.editing) {
+            <span class="cc-flag">Открыто для редактирования</span>
+          }
+        </div>
+        <div class="wallet-card__menu">
+          <button
+            type="button"
+            class="icon-btn"
+            [attr.data-wallet-menu-trigger]="wallet.id"
+            [attr.aria-expanded]="wallet.menuOpen"
+            aria-haspopup="true"
+            [attr.aria-label]="'Действия: ' + wallet.name"
+            (click)="action.emit({ type: 'menu', walletId: wallet.id })"
+          >
+            <crs-icon name="more" [size]="18" />
+          </button>
+        </div>
+      </div>
+
+      <div class="cc-bal">
+        <span>Фактический баланс</span>
+        <strong class="num wallet-card__balance" [class.neg]="wallet.balanceNegative"><span class="visually-hidden">Фактический баланс: </span>{{ wallet.balanceText }}</strong>
+      </div>
+
+      @if (wallet.accounts.length > 1) {
+        <ul class="accounts" aria-label="Счета кошелька">
+          @for (account of wallet.accounts; track account.id) {
+            <li class="wallet-card__account" [class.is-archived]="account.archived">
+              <span>{{ account.currencyCode }}@if (account.archived) {<span class="cs-muted"> · в архиве</span>}</span>
+              <span class="num" [class.neg]="account.negative">{{ account.balanceText }}</span>
+            </li>
+          }
+        </ul>
+      }
+
+      @if (wallet.funds; as split) {
+        <dl class="cc-split">
+          <div>
+            <dt><i class="dot dot--free" aria-hidden="true"></i>Свободно</dt>
+            <dd class="num" [class.neg]="split.freeNegative">{{ split.freeText }}</dd>
+          </div>
+          <div>
+            <dt><i class="dot dot--res" aria-hidden="true"></i>Зарезервировано</dt>
+            <dd class="num">{{ split.reservedText }}</dd>
+          </div>
+        </dl>
+        @if (split.deficitText) {
+          <p class="warnbox warnbox--danger"><crs-icon name="warn" [size]="16" /><span>Дефицит обеспечения: {{ split.deficitText }}</span></p>
+        }
+      }
+
+      @if (wallet.excludedAccountCodes.length > 0) {
+        <p class="warnbox"><crs-icon name="warn" [size]="16" /><span>Без курса не учтены: {{ wallet.excludedAccountCodes.join(', ') }}</span></p>
+      }
+
+    </li>
+  }
+</ul>

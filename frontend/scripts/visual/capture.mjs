@@ -10,6 +10,7 @@
 import { chromium } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { THEME_PREVIEW_STORAGE_KEY, THEME_STORAGE_KEY, captureThemes, needsPreview } from './themes.mjs';
 import { STATES, TODAY, fixtureFor } from './dashboard-fixtures.mjs';
 
 const args = Object.fromEntries(
@@ -17,7 +18,7 @@ const args = Object.fromEntries(
 );
 const base = args.base ?? 'http://localhost:4200';
 const out = path.resolve(args.out ?? 'visual-capture');
-const themes = (args.themes ?? 'indigo-glass,premium-fintech').split(',');
+const themes = captureThemes(args.themes);
 const states = (args.states ?? Object.keys(STATES).join(',')).split(',');
 const viewports = [
   { id: 'desktop-1440', width: 1440, height: 1000, mobile: false },
@@ -83,8 +84,10 @@ function measure() {
   };
 }
 
-async function settle(page) {
+async function settle(page, theme) {
   await page.waitForLoadState('networkidle');
+  // Core marks <html data-theme-ready="<theme>"> once the theme CSS and the lazy shell/renderers in view are in place.
+  await page.waitForFunction((id) => document.documentElement.getAttribute('data-theme-ready') === id, theme, { timeout: 15000 });
   await page.waitForFunction(() => document.querySelectorAll('app-loading-state').length === 0, null, { timeout: 15000 });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(250);
@@ -106,14 +109,16 @@ for (const theme of themes) {
         locale: 'ru-RU',
         timezoneId: 'Europe/Belgrade',
         reducedMotion: 'reduce',
+        serviceWorkers: 'block', // the production build's service worker would bypass page.route fixtures
       });
       await context.addInitScript(
-        ([themeId]) => {
+        ([themeKey, themeId, preview, previewKey]) => {
           localStorage.setItem('lupexwallet.auth.token', 'visual-capture');
           localStorage.setItem('lupexwallet.auth.expiresAt', '2099-01-01T00:00:00Z');
-          localStorage.setItem('lw.theme.v2', themeId);
+          localStorage.setItem(themeKey, themeId);
+          if (preview) localStorage.setItem(previewKey, '1');
         },
-        [theme],
+        [THEME_STORAGE_KEY, theme, needsPreview(theme), THEME_PREVIEW_STORAGE_KEY],
       );
       const page = await context.newPage();
       await page.clock.setFixedTime(new Date(`${TODAY}T09:00:00Z`));
@@ -131,7 +136,7 @@ for (const theme of themes) {
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
       });
       await page.goto(`${base}/dashboard`);
-      await settle(page);
+      await settle(page, theme);
       const name = `${theme}_${viewport.id}_${state}`;
       await page.screenshot({ path: path.join(out, `${name}_viewport.png`) });
       await page.screenshot({ path: path.join(out, `${name}_full.png`), fullPage: true });

@@ -1,0 +1,62 @@
+@use '../../ui/corsair';
+
+:host {
+  display: grid;
+  min-width: 0;
+}
+
+@include corsair.sheet;
+
+.chart-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+crs-sea-chart {
+  margin: 0 -6px;
+}
+
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin: 10px 0 0;
+
+  > div {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  dt {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--cs-ink-2);
+    font-size: 13.5px;
+  }
+
+  dd {
+    margin: 0;
+    font: 800 18px var(--cs-display);
+  }
+
+  .is-warn dt,
+  .is-warn dd:not(.neg) {
+    color: var(--cs-warn-ink);
+  }
+
+  .is-neg dt,
+  .is-neg dd {
+    color: var(--cs-neg);
+  }
+}
+
+.chart-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  color: var(--cs-ink-2);
+  font-size: 13px;
+}

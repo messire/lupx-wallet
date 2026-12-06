@@ -1,0 +1,100 @@
+<ul class="sprouts" aria-label="Список фондов">
+  @for (fund of vm().funds; track fund.id) {
+    <li class="sp-card sprout" [class.is-reached]="fund.reached" [class.is-closed]="!fund.active" [spBloom]="fund.id">
+      <div class="sprout__top">
+        <div class="sprout__pot">
+          @if (fund.reached) {
+            <span class="sp-halo" aria-hidden="true"></span>
+          }
+          <sp-plant [stage]="stage(fund)" [size]="64" />
+          <span class="sprout__stage" aria-hidden="true">{{ stageLabel(fund) }}</span>
+        </div>
+        <div class="sprout__h">
+          <p class="sprout__k">
+            <span class="sprout__tags">
+              @if (fund.reached) {
+                <span class="sp-tag is-bloom"><sp-icon name="flower" [size]="13" />Цель достигнута</span>
+              }
+              <span class="sp-tag" [class.is-leaf]="fund.active">{{ fund.active ? 'Активен' : 'Закрыт' }}</span>
+            </span>
+          </p>
+          <h2 class="sprout__title">
+            <button type="button" class="title-button" (click)="emit('details', fund.id)">{{ fund.name }}</button>
+          </h2>
+          @if (fund.creditorName) {
+            <p class="sprout__meta">Кредитор: {{ fund.creditorName }}</p>
+          }
+          @if (fund.link; as link) {
+            <a class="sp-link" [routerLink]="link.target.path" [queryParams]="link.target.query"><sp-icon name="link" [size]="14" />{{ link.label }}</a>
+          }
+        </div>
+        <p class="sprout__pct" [class.is-bloom]="fund.reached">
+          <span class="sp-num">{{ fund.percentText }}%</span>
+          <small>покрыто</small>
+        </p>
+      </div>
+
+      <span class="sp-bar" [class.is-bloom]="fund.reached" [spPulse]="{ entityId: fund.id }" aria-hidden="true">
+        <span class="sp-bar__fill" [class.has-tip]="fund.progress > 0" [style.width.%]="fund.progress"></span>
+      </span>
+
+      <dl class="fnum">
+        <div>
+          <dt><span class="sp-dot is-res" aria-hidden="true"></span>Отложено</dt>
+          <dd class="sp-num">{{ fund.reservedText }}</dd>
+        </div>
+        <div>
+          <dt>Цель</dt>
+          <dd class="sp-num">{{ fund.targetText }}</dd>
+        </div>
+        <div>
+          <dt>Ещё отложить</dt>
+          <dd class="sp-num">{{ fund.toReserveText }}</dd>
+        </div>
+        <div>
+          <dt>Дефицит обеспечения</dt>
+          <dd>
+            @if (fund.deficitText) {
+              <span class="sp-num is-neg">{{ fund.deficitText }}</span>
+            } @else {
+              <span class="sp-muted">нет</span>
+            }
+          </dd>
+        </div>
+        @if (fund.spending; as spending) {
+          <div>
+            <dt>Потрачено</dt>
+            <dd class="sp-num">{{ spending.spentText }}</dd>
+          </div>
+          <div>
+            <dt>Осталось до цели</dt>
+            <dd class="sp-num">{{ spending.remainingText }}</dd>
+          </div>
+        }
+      </dl>
+
+      @if (fund.ratesNote; as note) {
+        <p class="sp-banner" [class.is-quiet]="!note.missing"><sp-icon [name]="note.missing ? 'alert' : 'info'" [size]="15" /><span>{{ note.text }}</span></p>
+      }
+
+      <div class="sprout__act">
+        @if (fund.canReserve) {
+          <button type="button" class="sp-btn is-primary" [attr.aria-label]="'Зарезервировать в фонде: ' + fund.name" (click)="emit('reserve', fund.id)">
+            <sp-icon name="plus" [size]="16" />Зарезервировать
+          </button>
+        }
+        @if (fund.canSpend) {
+          <button type="button" class="sp-btn" [attr.aria-label]="'Расход в счёт фонда: ' + fund.name" (click)="emit('spend', fund.id)">
+            <sp-icon name="down" [size]="16" />Расход
+          </button>
+        }
+        @if (fund.loanPayment; as pay) {
+          <a class="sp-btn" [routerLink]="pay.path" [queryParams]="pay.query"><sp-icon name="bank" [size]="16" />Внести платёж по кредиту</a>
+        }
+        <button type="button" class="sp-ibtn sprout__more" [attr.aria-label]="'Действия с фондом: ' + fund.name" (click)="emit('more', fund.id)">
+          <sp-icon name="more" [size]="20" />
+        </button>
+      </div>
+    </li>
+  }
+</ul>

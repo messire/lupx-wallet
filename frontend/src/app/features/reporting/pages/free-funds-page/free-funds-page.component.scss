@@ -3,12 +3,10 @@
 @include v2.host;
 @include v2.header;
 @include v2.metrics;
-@include v2.panels;
 @include v2.notices;
-@include v2.data-table;
 
-// Обзор → Свободные средства (#12): wallets table and upcoming payments side by side on a wide container,
-// one under the other on a narrow one. Only --lw-* tokens.
+// Обзор → Свободные средства (#12): wallets table (slot `liquidity.wallets`) and upcoming payments (slot
+// `liquidity.payments`) side by side on a wide container, one under the other on a narrow one. Only --lw-* tokens.
 
 .back-link {
   margin-bottom: var(--lw-space-1);
@@ -31,155 +29,8 @@
   align-items: start;
 }
 
-.free-funds-wallets,
-.upcoming {
-  margin-bottom: 0;
-}
-
-.wallet-link {
-  color: var(--lw-text);
-  font-weight: 600;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-
-  &:hover {
-    color: var(--lw-accent);
-    text-decoration: underline;
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--lw-focus);
-    outline-offset: 2px;
-    border-radius: 2px;
-  }
-}
-
-/* Accounts of a multi-currency wallet under its row (ADR-0012 §1). */
-.account-row .account-row__name {
-  padding-left: var(--lw-space-5);
-  color: var(--lw-text-secondary);
-}
-
-.wallet-badges {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--lw-space-1);
-  margin-left: var(--lw-space-2);
-  vertical-align: middle;
-}
-
-.report-note {
-  p {
-    margin: 0;
-  }
-
-  details {
-    margin-top: var(--lw-space-2);
-  }
-
-  summary {
-    color: var(--lw-accent);
-    cursor: pointer;
-  }
-
-  ul {
-    margin: var(--lw-space-2) 0 0;
-    padding-left: var(--lw-space-5);
-  }
-}
-
-.upcoming__head {
-  align-items: flex-start;
-}
-
-.upcoming__days {
-  flex: 0 1 160px;
-}
-
-.upcoming__note {
-  margin: 0 0 var(--lw-space-3);
-}
-
-.upcoming__totals {
-  margin-bottom: var(--lw-space-3);
-}
-
-.upcoming__missing {
-  margin: var(--lw-space-3) 0 0;
-}
-
-.upcoming-list {
-  display: grid;
-  gap: var(--lw-space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.upcoming-item {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--lw-space-3);
-  padding: var(--lw-space-3);
-  border: 1px solid var(--lw-surface-border);
-  border-left: 3px solid transparent;
-  border-radius: var(--lw-radius-sm);
-  background: var(--lw-glass);
-
-  /* Просрочка — цвет полосы дополняет бейдж «Просрочен». */
-  &--overdue {
-    border-left-color: var(--lw-negative);
-  }
-}
-
-.upcoming-item__main,
-.upcoming-item__amount {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.upcoming-item__amount {
-  align-items: flex-end;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.upcoming-item__date {
-  color: var(--lw-text-secondary);
-  font-size: var(--lw-type-small);
-  font-variant-numeric: tabular-nums;
-}
-
-.upcoming-item__title {
-  color: var(--lw-text);
-  font-weight: 500;
-  overflow-wrap: anywhere;
-
-  &:hover {
-    color: var(--lw-accent);
-  }
-}
-
 @container screen (max-width: 1000px) {
   .free-funds-layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@container screen (max-width: 520px) {
-  .upcoming-item {
-    flex-direction: column;
-  }
-
-  .upcoming-item__amount {
-    align-items: flex-start;
-    text-align: left;
-  }
-
-  .wallet-badges {
-    display: flex;
-    margin: var(--lw-space-1) 0 0;
   }
 }

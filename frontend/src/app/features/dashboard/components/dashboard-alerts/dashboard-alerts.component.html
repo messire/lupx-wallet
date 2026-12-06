@@ -1,0 +1,23 @@
+@let view = vm();
+<section class="alerts" [class.alerts--danger]="view.hasDanger" aria-labelledby="dash-risk-title">
+  <h2 class="alerts__title" id="dash-risk-title">
+    <app-icon name="alert" [size]="16" />
+    Предупреждения
+    @if (view.items.length > 0) {
+      <span class="alerts__count">{{ view.items.length }}</span>
+    }
+  </h2>
+  @if (view.items.length > 0) {
+    <ul class="risk-list">
+      @for (risk of view.items; track risk.id) {
+        <li class="risk" [class.risk--danger]="risk.tone === 'danger'">
+          <span class="risk__text">{{ risk.text }}</span>
+          <a class="link" [routerLink]="risk.link">{{ risk.linkLabel }} <app-icon name="chevron" [size]="16" /></a>
+        </li>
+      }
+    </ul>
+  }
+  @if (view.incomplete) {
+    <p class="muted small">Часть данных не загружена — список предупреждений может быть неполным.</p>
+  }
+</section>

@@ -94,6 +94,35 @@
 | `wallets.list` | `features/wallets/pages/wallets-page` | `features/wallets/components/wallets-list/WalletsListComponent` | `features/wallets/view-models/wallets-list.view-model.ts`: `WalletsListViewModel` / `WalletsListIntent` (`menu`, `pointer`, `touch-move`, `context-menu`) | карточка — `data-wallet-id`; кнопка «···» — `data-wallet-menu-trigger="<id>"` внутри `.wallet-card__menu`; перетаскивание для перевода — по желанию (пересылать `pointer`-события) |
 | `funds.list` | `features/funds/pages/funds-page` | `features/funds/components/funds-list/FundsListComponent` | `features/funds/view-models/funds-list.view-model.ts`: `FundsListViewModel` / `FundsListIntent` (`details`, `spend`, `reserve`, `more` + `fundId`) | `reached` = «цель достигнута расходами» (`isReached`), не «резерв покрыт» |
 
+
+Слоты, вынесенные во второй волне этапа B (2026-12-06). Владелец — страница; renderer по умолчанию — `components/<имя>/` рядом с владельцем; типы — `view-models/<файл>.view-model.ts` той же фичи. Пути — от `src/app/features/`.
+
+| Слот | Renderer по умолчанию | VM / Intent | Намерения | DOM-контракт |
+|---|---|---|---|---|
+| `dashboard.alerts` | `dashboard/components/dashboard-alerts` | `DashboardAlertsViewModel` | нет (ссылки в VM) | — |
+| `dashboard.payments` | `dashboard/components/dashboard-payments` | `DashboardPaymentsViewModel` / `…Intent` | `retry` | обёртки `.dash-grid > .dash-cell--*` остаются в странице |
+| `dashboard.forecast` | `dashboard/components/dashboard-forecast` | `DashboardForecastViewModel` / `…Intent` | `retry` | id заголовков `dash-*-title` |
+| `dashboard.wallets` | `dashboard/components/dashboard-wallets` | `DashboardWalletsViewModel` / `…Intent` | `retry` | — |
+| `dashboard.funds` | `dashboard/components/dashboard-funds` | `DashboardFundsViewModel` / `…Intent` | `retry` | — |
+| `dashboard.budget` | `dashboard/components/dashboard-budget` | `DashboardBudgetViewModel` / `…Intent` | `retry`, `select-budget` | `.segmented__item[aria-pressed]`, `[role=progressbar]` |
+| `dashboard.recent` | `dashboard/components/dashboard-recent` | `DashboardRecentViewModel` / `…Intent` | `retry` | — |
+| `operations.journal` | `operations/components/operations-journal` | `OperationsJournalViewModel` / `…Intent` | `actions`, `edit`, `delete`, `restore`, `retry`, `load-more` | классы строк `is-deleted`, `is-system`, `transfer-row`; имя «···» начинается с «Действия с операцией»; ссылка «Открыть перевод» |
+| `transfers.list` | `transfers/components/transfers-list` | `TransfersListViewModel` / `…Intent` | `actions`, `delete`, `restore`, `retry`, `load-more` | `is-deleted`; «Действия с переводом» |
+| `planning.calendar` | `planning/components/planning-calendar` | `PlanningCalendarViewModel` / `…Intent` | `select-day`, `grid-keydown`, `chip-pointer`, `chip-touch-move`, `chip-context-menu`, `occurrence-actions`, `go-to-month`, `retry`, `retry-loans` | сетка `role=grid` `.month__grid` пересылает `keydown`; день — `[data-date]`, `tabindex` 0 только у `tabStop` |
+| `planning.list` | `planning/components/plans-list` | `PlanningListViewModel` / `…Intent` | `details`, `actions`, `retry`, `load-more` | — |
+| `budgets.list` | `budgeting/components/budgets-list` | `BudgetsListViewModel` / `…Intent` | `retry`, `retry-execution`, `add-limit`, `edit-limit`, `remove-limit`, `delete-budget` | — |
+| `analytics.forecast` | `reporting/components/forecast-view` | `ForecastViewModel` / `ForecastIntent` | `horizon`, `retry` | `.segmented__item[aria-pressed]`, `a.movement-link`, `app-forecast-chart` |
+| `analytics.total` | `reporting/components/total-view` | `AnalyticsTotalViewModel` / `…Intent` | `retry-current`, `date`, `show-historical` | `app-date-input[formcontrolname=date]`, `.excluded-wallets` |
+| `analytics.balance-history` | `balance-history/components/balance-history-panel` | `AnalyticsBalanceHistoryViewModel` / `…Intent` | `preset`, `range`, `show`, `retry`, `load-more` | `formcontrolname=from\|to`, `.history-table`, кнопка «Показать историю» |
+| `liquidity.wallets` | `reporting/components/liquidity-wallets` | `LiquidityWalletsViewModel` | нет | `.wallet-link`, `.account-row` |
+| `liquidity.payments` | `reporting/components/liquidity-payments` | `LiquidityPaymentsViewModel` / `…Intent` | `days`, `retry` | `.upcoming-item`, select «Горизонт ближайших платежей» |
+| `wallets.detail` | `wallets/components/wallet-detail-view` | `WalletDetailViewModel` / `WalletDetailIntent` | `retry`, `command`, `account`, `dismiss-notice` | `.account-list .account[data-account-id]`, `.detail__cta`, `.history-table tbody` |
+| `funds.detail` | `funds/components/fund-detail` | `FundDetailViewModel` / `FundDetailIntent` | `edit`, `release`, `spend`, `reserve`, `more`, `dismiss` | кнопки подвала диалога — в странице (из `vm.actions`); renderer заменяет тело |
+| `loans.list` | `debts/components/loans-list` | `LoansListViewModel` / `…Intent` | `details`, `pay`, `more`, `retry`, `load-more` | `.title-button`, «Внести платёж: <name>» |
+| `creditors.list` | `debts/components/creditors-list` | `CreditorsListViewModel` / `…Intent` | `rename`, `deactivate`, `delete`, `retry` | ссылка `/obligations/loans?creditorId=` |
+
+Не вынесено: карточки «Остаток кредитов» и «Минимум по прогнозу» на Обзоре (разметка страницы, тема меняет их токенами и глобальными правилами темы); `dashboard.layout` (`<lw-theme-slot>` проецирует один блок содержимого; композиция сетки Обзора меняется CSS-правилами темы по классам `.dash-grid`/`.dash-cell--*`). Формы, фильтры, диалоги и экраны настроек — общие компоненты в токенах темы.
+
 Новый слот: id в `CONTENT_SLOT_IDS` (`theme-slots.ts`), типы в `<владелец>/view-models/<slot>.view-model.ts` (только типы; импорт — только других view-models, `shared`, `core/theme`, `core/motion`, `data-access/**/*.models.ts`), текущая разметка → renderer по умолчанию рядом с владельцем, `<lw-theme-slot>` во владельце. E2E-селекторы сохраняются, если renderer по умолчанию сохраняет разметку.
 
 Границы (`npm run check:boundaries`): `themes/**` импортируют только `core/theme` и `themes/**`; тема — свою папку, корень `themes/`, `core/theme`, `core/motion`, `shared`, `features/*/view-models/**`, `layout/*/view-models/**`; транзитивно тема не достигает `data-access/**/*.service.ts` и `*.facade.ts`.

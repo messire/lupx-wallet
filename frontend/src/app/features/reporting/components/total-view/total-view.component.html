@@ -1,0 +1,125 @@
+<div class="total-grid">
+  <section class="panel total-panel" aria-labelledby="total-current-heading">
+    <div class="panel__head">
+      <h2 id="total-current-heading" class="panel__title">Сейчас</h2>
+      <app-badge tone="accent">Текущий режим</app-badge>
+    </div>
+
+    @if (vm().current.status === 'loading') {
+      <app-loading-state label="Загрузка…">
+        <app-skeleton width="240px" height="48px" />
+        <app-skeleton height="64px" />
+      </app-loading-state>
+    } @else if (vm().current.status === 'no-primary') {
+      <app-empty-state title="Сумма не может быть посчитана" description="В системе не назначен основной кошелек.">
+        <a class="text-link" [routerLink]="vm().links.wallets">Перейти к кошелькам</a>
+      </app-empty-state>
+    } @else if (vm().current.status === 'error') {
+      <app-error-state [message]="vm().current.error ?? ''" (retry)="emit('retry-current')" />
+    } @else if (vm().current.data; as total) {
+      <!-- ADR-0010 В9: the current total is free funds — reserves of active funds reduce it. Actual and reserved
+           amounts are shown next to it so the reduced number is not mistaken for the wallet balances. -->
+      <p class="metadata total-label">Свободно</p>
+      <p class="total-amount money" [class.tone-negative]="total.amount.negative">
+        {{ total.amount.text }}
+      </p>
+      <dl class="detail-list detail-list--compact total-breakdown">
+        <dt>Фактический баланс</dt>
+        <dd class="money">{{ total.actualText }}</dd>
+        @if (total.reservedText; as reserved) {
+          <dt>Зарезервировано в фондах</dt>
+          <dd class="money">{{ reserved }}</dd>
+        }
+      </dl>
+      @if (total.ratesAsOfText; as note) {
+        <p class="metadata">Курс по состоянию на {{ note }}.</p>
+      }
+      @if (total.excluded.wallets.length > 0 || total.excluded.accounts.length > 0) {
+        <div class="notice notice--warning excluded-wallets" role="note">
+          <app-icon class="notice__icon" name="alert" [size]="18" />
+          <div class="notice__text">
+            @if (total.excluded.wallets.length > 0) {
+              <app-badge tone="warning">Не учтено кошельков: {{ total.excluded.wallets.length }}</app-badge>
+            }
+            @if (total.excluded.accounts.length > 0) {
+              <app-badge tone="warning">Не учтено счетов: {{ total.excluded.accounts.length }}</app-badge>
+            }
+            <ul>
+              @for (excluded of total.excluded.wallets; track excluded.walletId) {
+                <li>{{ excluded.text }}</li>
+              }
+              @for (excluded of total.excluded.accounts; track excluded.accountId) {
+                <li>{{ excluded.text }}</li>
+              }
+            </ul>
+          </div>
+        </div>
+      }
+      <p class="total-links">
+        <a class="text-link" [routerLink]="vm().links.liquidity">Свободные средства по кошелькам</a>
+        <a class="text-link" [routerLink]="vm().links.forecast">Прогноз</a>
+      </p>
+    }
+  </section>
+
+  <section class="panel total-panel" aria-labelledby="total-historical-heading">
+    <div class="panel__head">
+      <h2 id="total-historical-heading" class="panel__title">На прошлую дату</h2>
+      <app-badge tone="neutral">Исторический режим</app-badge>
+    </div>
+
+    <form class="inline-form" [formGroup]="dateForm" (ngSubmit)="emit('show-historical')">
+      <app-field label="Дата">
+        <app-date-input formControlName="date" />
+      </app-field>
+      <app-button
+        type="submit"
+        variant="secondary"
+        class="app-field-align"
+        [disabled]="!vm().historical.date"
+        [loading]="vm().historical.loading"
+        loadingText="Загрузка…"
+      >
+        Показать
+      </app-button>
+    </form>
+
+    @if (vm().historical.status === 'no-primary') {
+      <app-empty-state title="Сумма не может быть посчитана" description="В системе не назначен основной кошелек." />
+    } @else if (vm().historical.status === 'error') {
+      <app-error-state [message]="vm().historical.error ?? ''" (retry)="emit('show-historical')" />
+    } @else if (vm().historical.data; as total) {
+      <p class="metadata total-label">Фактическая сумма балансов на {{ total.dateText }}</p>
+      <p class="total-amount total-amount--secondary money" [class.tone-negative]="total.amount.negative">
+        {{ total.amount.text }}
+      </p>
+      <p class="metadata">История резервов фондов не хранится, поэтому на прошлую дату резервы не вычитаются.</p>
+      <!-- UC-21: the applied rate date is always shown for a historical total, even when it equals the requested date. -->
+      <p class="metadata">Курс по состоянию на {{ total.ratesAsOfText }}.</p>
+      @if (total.excluded.wallets.length > 0 || total.excluded.accounts.length > 0) {
+        <div class="notice notice--warning excluded-wallets" role="note">
+          <app-icon class="notice__icon" name="alert" [size]="18" />
+          <div class="notice__text">
+            @if (total.excluded.wallets.length > 0) {
+              <app-badge tone="warning">Не учтено кошельков: {{ total.excluded.wallets.length }}</app-badge>
+            }
+            @if (total.excluded.accounts.length > 0) {
+              <app-badge tone="warning">Не учтено счетов: {{ total.excluded.accounts.length }}</app-badge>
+            }
+            <span class="excluded-wallets__note">Сумма неполная: история курсов ещё загружается, повторите позже</span>
+            <ul>
+              @for (excluded of total.excluded.wallets; track excluded.walletId) {
+                <li>{{ excluded.text }}</li>
+              }
+              @for (excluded of total.excluded.accounts; track excluded.accountId) {
+                <li>{{ excluded.text }}</li>
+              }
+            </ul>
+          </div>
+        </div>
+      }
+    } @else {
+      <app-empty-state title="Выберите дату" description="Чтобы увидеть сумму на этот момент времени, выберите дату выше." />
+    }
+  </section>
+</div>

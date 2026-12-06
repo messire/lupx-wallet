@@ -2,8 +2,6 @@
 
 @include v2.host;
 @include v2.header;
-@include v2.panels;
-@include v2.data-table;
 @include v2.mobile-dialogs;
 
 // Creditors of loans (03 §3.4, formerly the second tab of «Долги»). Only --lw-* tokens.

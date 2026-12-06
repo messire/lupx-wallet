@@ -1,0 +1,25 @@
+@use '../../dashboard-block';
+
+:host {
+  display: grid;
+  min-width: 0;
+}
+
+:host > app-card {
+  display: grid;
+}
+
+.forecast__end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lw-space-2);
+  margin: 0;
+}
+
+.forecast__min {
+  margin: 0;
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+  font-variant-numeric: tabular-nums;
+}

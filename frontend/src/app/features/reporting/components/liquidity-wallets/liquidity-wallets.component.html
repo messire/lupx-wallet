@@ -1,0 +1,76 @@
+<section class="panel panel--flush free-funds-wallets" aria-labelledby="wallets-heading">
+  <div class="panel__head">
+    <h2 id="wallets-heading" class="panel__title">По кошелькам</h2>
+    <span class="metadata">Суммы в валюте отображения кошелька, по счетам — в валюте счёта</span>
+  </div>
+  <table class="app-table data-table" aria-labelledby="wallets-heading">
+    <thead>
+      <tr>
+        <th scope="col">Кошелёк</th>
+        <th scope="col" class="amount-col">Баланс</th>
+        <th scope="col" class="amount-col">Резерв</th>
+        <th scope="col" class="amount-col">Свободно</th>
+        <th scope="col" class="amount-col">Дефицит</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (wallet of vm().wallets; track wallet.walletId) {
+        <tr>
+          <td class="cell-main">
+            <a class="wallet-link" [routerLink]="wallet.link.path" [queryParams]="wallet.link.query">{{ wallet.name }}</a>
+            <span class="wallet-badges">
+              @if (wallet.primary) {
+                <app-badge tone="accent">Основной</app-badge>
+              }
+              @if (!wallet.includeInTotal) {
+                <app-badge tone="neutral">Не в общей сумме</app-badge>
+              }
+            </span>
+          </td>
+          <td class="amount-col money" data-label="Баланс" [class.tone-negative]="wallet.balance.negative">{{ wallet.balance.text }}</td>
+          <td class="amount-col money" data-label="Резерв">{{ wallet.reservedText }}</td>
+          <td class="amount-col money" data-label="Свободно" [class.tone-negative]="wallet.free.negative">{{ wallet.free.text }}</td>
+          <td class="amount-col money" data-label="Дефицит" [class.tone-warning]="wallet.deficit.warning">{{ wallet.deficit.text }}</td>
+        </tr>
+        @for (account of wallet.accounts; track account.accountId) {
+          <tr class="account-row">
+            <td class="cell-main account-row__name">
+              {{ account.label }}
+              <span class="wallet-badges">
+                @if (account.archived) {
+                  <app-badge tone="neutral">В архиве</app-badge>
+                }
+                @if (account.excluded) {
+                  <app-badge tone="warning">Нет курса — не в сумме кошелька</app-badge>
+                }
+              </span>
+            </td>
+            <td class="amount-col money" data-label="Баланс" [class.tone-negative]="account.balance.negative">{{ account.balance.text }}</td>
+            <td class="amount-col money" data-label="Резерв">{{ account.reservedText }}</td>
+            <td class="amount-col money" data-label="Свободно" [class.tone-negative]="account.free.negative">{{ account.free.text }}</td>
+            <td class="amount-col money" data-label="Дефицит" [class.tone-warning]="account.deficit.warning">{{ account.deficit.text }}</td>
+          </tr>
+        }
+      } @empty {
+        <tr>
+          <td colspan="5" class="metadata">Кошельков пока нет</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+  <div class="panel__foot report-note" role="note">
+    <p>
+      Курсы на {{ vm().ratesAsOfText }}, источник: {{ vm().rateSource }}. Резерв фондов не меняет баланс кошелька.
+    </p>
+    @if (vm().rates.length > 0) {
+      <details>
+        <summary>Применённые курсы ({{ vm().rates.length }})</summary>
+        <ul>
+          @for (item of vm().rates; track item.fromCurrencyId) {
+            <li>{{ item.text }}</li>
+          }
+        </ul>
+      </details>
+    }
+  </div>
+</section>

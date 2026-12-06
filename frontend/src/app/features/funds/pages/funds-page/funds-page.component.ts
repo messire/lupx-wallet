@@ -31,7 +31,6 @@ import { AllocationAccountOption, AllocationFormComponent } from '../../componen
 import { FundFormComponent, FundLinkOption } from '../../components/fund-form/fund-form.component';
 import { SpendingFormComponent } from '../../components/spending-form/spending-form.component';
 import { SPENDING_NOT_COUNTED_HINT, SpendingWalletOption, fundSaveErrorMessage, spendingStateLabel } from '../../funds.models';
-import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
@@ -45,6 +44,8 @@ import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component'
 import { MotionEventsService, isGoalReachedTransition } from '../../../../core/motion/motion-events.service';
 import { FundsListComponent } from '../../components/funds-list/funds-list.component';
 import { FundCardViewModel, FundsListIntent, FundsListViewModel } from '../../view-models/funds-list.view-model';
+import { FundDetailComponent } from '../../components/fund-detail/fund-detail.component';
+import { FundDetailIntent, FundDetailViewModel } from '../../view-models/funds-detail.view-model';
 
 type FundsTab = 'funds' | 'wallets';
 type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' | 'delete';
@@ -70,7 +71,6 @@ type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' 
     AllocationFormComponent,
     FundFormComponent,
     SpendingFormComponent,
-    BadgeComponent,
     ButtonComponent,
     CheckboxComponent,
     DialogComponent,
@@ -97,6 +97,8 @@ export class FundsComponent implements OnInit {
 
   /** Default renderer of slot `funds.list` (ADR-0015 §4). */
   readonly fundsListRenderer = FundsListComponent;
+  /** Default renderer of slot `funds.detail` (ADR-0015 §4). */
+  readonly fundDetailRenderer = FundDetailComponent;
 
   readonly tabs: TabDefinition[] = [
     { id: 'funds', label: 'Фонды' },
@@ -128,6 +130,11 @@ export class FundsComponent implements OnInit {
   readonly allocationState = signal<{ mode: 'reserve' | 'release'; fund: Fund } | null>(null);
   readonly spendingFund = signal<Fund | null>(null);
   readonly detailsFund = signal<Fund | null>(null);
+  /** View model of slot `funds.detail` (the open fund detail), null when it is closed. */
+  readonly fundDetailVm = computed<FundDetailViewModel | null>(() => {
+    const fund = this.detailsFund();
+    return fund ? this.fundDetail(fund) : null;
+  });
   readonly confirmState = signal<{ action: 'close' | 'delete'; fund: Fund } | null>(null);
   readonly isSubmitting = signal(false);
   readonly submitError = signal<string | null>(null);
@@ -511,6 +518,20 @@ export class FundsComponent implements OnInit {
     }
   }
 
+  /** Intents of slot `funds.detail` and of the detail dialog footer. */
+  onFundDetailAction(intent: FundDetailIntent): void {
+    const fund = this.detailsFund();
+    if (intent.type === 'dismiss' || !fund) {
+      this.closeDetails();
+      return;
+    }
+    if (intent.type === 'more') {
+      this.openMoreFromDetail(fund);
+      return;
+    }
+    this.chooseDetailAction(intent.type, fund);
+  }
+
   /** Milestone only for a transition seen in this session: on screen not reached → the server says reached. */
   private publishGoalReached(before: Fund | null, after: Fund | null): void {
     if (before && after && isGoalReachedTransition(before, after)) {
@@ -541,6 +562,59 @@ export class FundsComponent implements OnInit {
       canSpend: this.canSpend(fund),
       canReserve: this.canReserve(fund),
       loanPayment: this.loanPaymentTarget(fund),
+    };
+  }
+
+  private fundDetail(fund: Fund): FundDetailViewModel {
+    const linkLabel = this.linkLabel(fund);
+    const linkTarget = this.linkTarget(fund);
+    const missingRates = this.missingRatesNote(fund);
+    const rates = missingRates ?? this.ratesNote(fund);
+    const active = fund.status === 'Active';
+    return {
+      id: fund.id,
+      name: fund.name,
+      active,
+      reached: this.isGoalReached(fund),
+      percentText: this.percent(fund),
+      progress: this.progressValue(fund),
+      creditorName: fund.creditorName || null,
+      startDateText: fund.startDate ? this.formatDate(fund.startDate) : null,
+      targetText: this.money(fund.targetAmount),
+      spentText: this.money(fund.spent),
+      remainingText: this.money(fund.remaining),
+      reservedText: this.money(fund.reserved),
+      toReserveText: this.money(fund.toReserve),
+      deficitText: this.hasDeficit(fund.deficit) ? this.money(fund.deficit) : null,
+      link: linkLabel && linkTarget ? { label: linkLabel, target: linkTarget } : null,
+      ratesNote: rates ? { text: rates, missing: missingRates !== null } : null,
+      showConverted: this.hasOtherCurrencies(fund),
+      allocations: fund.allocations.map((allocation) => ({
+        accountId: allocation.accountId,
+        label: this.accountLabel(allocation.walletId, allocation.amount.currencyId),
+        amountText: this.money(allocation.amount),
+        convertedText: this.allocationConverted(fund, allocation),
+        deficitText: this.hasDeficit(allocation.deficit) ? this.money(allocation.deficit) : null,
+      })),
+      spendings: fund.spendings.map((spending) => ({
+        operationId: spending.operationId,
+        dateText: this.formatDate(spending.spendingDate),
+        walletName: this.walletName(spending.walletId),
+        amountText: this.money(spending.amount),
+        convertedText: this.spendingConverted(fund, spending),
+        counted: spending.isCounted,
+        stateText: this.spendingStateLabel(spending),
+        hint: spending.isCounted ? null : this.spendingNotCountedHint,
+      })),
+      fullyCovered: active && !this.canReserve(fund),
+      actions: {
+        canEdit: active,
+        canRelease: active && fund.allocations.length > 0,
+        canSpend: this.canSpend(fund),
+        canReserve: this.canReserve(fund),
+        loanPayment: this.loanPaymentTarget(fund),
+        audit: { path: '/settings/audit', query: { entityType: 'Fund', entityId: fund.id } },
+      },
     };
   }
 

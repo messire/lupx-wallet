@@ -1,27 +1,43 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject } from '@angular/core';
-import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
 import { Operation } from '../../../../data-access/operations/operations-api.models';
 import { UpcomingPayment, WalletFreeFunds } from '../../../../data-access/reporting/reporting-api.models';
 import { Money, formatAmount, isZeroAmount, ratioToPercent } from '@shared/money/money';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { CardComponent } from '@shared/ui/card/card.component';
-import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
-import { DashboardProgressComponent } from '../../components/progress-bar/progress-bar.component';
+import { DashboardAlertsComponent } from '../../components/dashboard-alerts/dashboard-alerts.component';
+import { DashboardBudgetComponent } from '../../components/dashboard-budget/dashboard-budget.component';
+import { DashboardForecastComponent } from '../../components/dashboard-forecast/dashboard-forecast.component';
+import { DashboardFundsComponent } from '../../components/dashboard-funds/dashboard-funds.component';
+import { DashboardPaymentsComponent } from '../../components/dashboard-payments/dashboard-payments.component';
+import { DashboardRecentComponent } from '../../components/dashboard-recent/dashboard-recent.component';
+import { DashboardWalletsComponent } from '../../components/dashboard-wallets/dashboard-wallets.component';
 import { FinancialSummaryComponent } from '../../components/financial-summary/financial-summary.component';
-import { ForecastStepChartComponent } from '../../components/forecast-step-chart/forecast-step-chart.component';
+import { DashboardStaleNoteComponent } from '../../components/stale-note/stale-note.component';
 import { DashboardFacade } from '../../dashboard.facade';
+import { BlockState, formatDayMonth, formatLongDate, isNegative, isPositive, plural } from '../../dashboard.models';
+import { DashboardAlertsViewModel } from '../../view-models/dashboard-alerts.view-model';
+import { DashboardBlockViewModel } from '../../view-models/dashboard-block.view-model';
+import { DashboardBudgetIntent, DashboardBudgetViewModel } from '../../view-models/dashboard-budget.view-model';
+import { DashboardForecastIntent, DashboardForecastViewModel } from '../../view-models/dashboard-forecast.view-model';
+import { DashboardFundRowViewModel, DashboardFundsIntent, DashboardFundsViewModel } from '../../view-models/dashboard-funds.view-model';
 import {
-  formatDayMonth,
-  formatLongDate,
-  isNegative,
-  isPositive,
-  plural,
-} from '../../dashboard.models';
+  DashboardPaymentRowViewModel,
+  DashboardPaymentsIntent,
+  DashboardPaymentsViewModel,
+} from '../../view-models/dashboard-payments.view-model';
+import { DashboardRecentIntent, DashboardRecentRowViewModel, DashboardRecentViewModel } from '../../view-models/dashboard-recent.view-model';
+import {
+  DashboardWalletLookupRowViewModel,
+  DashboardWalletRowViewModel,
+  DashboardWalletsIntent,
+  DashboardWalletsViewModel,
+} from '../../view-models/dashboard-wallets.view-model';
 import { meterWidth, percentOf } from '@shared/money/percent';
 
 /** Wallets shown in D06 before the "Все" link. */
@@ -31,58 +47,30 @@ const PAYMENT_ROWS = 3;
 /** Budget categories listed in D07. */
 const BUDGET_CATEGORY_ROWS = 3;
 
-interface WalletRow {
-  id: string;
-  name: string;
-  currencyCode: string;
-  balance: string;
-  negative: boolean;
-  free: string | null;
-  isPrimary: boolean;
-  includeInTotal: boolean;
-  excludedReason: string | null;
-  /** Some accounts of the wallet have no rate to its display currency and are not in its amounts (ADR-0012). */
-  hasExcludedAccounts: boolean;
-}
-
-interface PaymentRow {
-  key: string;
-  title: string;
-  date: string;
-  isOverdue: boolean;
-  amount: string;
-  isLoan: boolean;
-}
-
-interface RecentRow {
-  id: string;
-  title: string;
-  meta: string;
-  amount: string;
-  tone: 'positive' | 'negative' | 'neutral';
-}
-
 /**
  * Dashboard "Обзор" (docs/design/v2/02-dashboard.md, blocks D01–D09). A read-only page: every block has its own
  * loading / empty / error / no-primary state and retry via {@link DashboardFacade}; all amounts are exact server
  * strings, the page computes no financial values.
+ *
+ * The page owns the theme slots of its blocks (ADR-0015 §4; D01 `dashboard.position` is owned by
+ * FinancialSummaryComponent): it keeps the state, builds the display view models, handles their intents and places
+ * each block in its grid cell (`.dash-cell--*`); the block presentation is the active theme's renderer or the default
+ * one next to it in `components/`. The loans and forecast-minimum metrics (D03) are page markup, not slots.
  */
 @Component({
   selector: 'app-dashboard-page',
   standalone: true,
   imports: [
-    NgTemplateOutlet,
     RouterLink,
+    ThemeSlotComponent,
     BadgeComponent,
     CardComponent,
-    EmptyStateComponent,
     ErrorStateComponent,
     IconComponent,
     LoadingStateComponent,
     SkeletonComponent,
-    ForecastStepChartComponent,
-    DashboardProgressComponent,
     FinancialSummaryComponent,
+    DashboardStaleNoteComponent,
   ],
   providers: [DashboardFacade],
   templateUrl: './dashboard-page.component.html',
@@ -95,15 +83,15 @@ export class DashboardComponent implements OnInit {
   protected readonly todayLabel = formatLongDate(this.facade.today);
   protected readonly formatDayMonth = formatDayMonth;
   protected readonly isNegative = isNegative;
-  protected readonly isPositive = isPositive;
 
-  // Retry callbacks for the shared stale-data note template.
-  protected readonly retryDebts = () => this.facade.debts.load();
-  protected readonly retryForecast = () => this.facade.forecast.load();
-  protected readonly retryUpcoming = () => this.facade.upcoming.load();
-  protected readonly retryBudget = () => this.facade.budget.load();
-  protected readonly retryFunds = () => this.facade.funds.load();
-  protected readonly retryRecent = () => this.facade.recent.load();
+  // Default renderers of the block slots (the Indigo Glass markup).
+  protected readonly alertsRenderer = DashboardAlertsComponent;
+  protected readonly paymentsRenderer = DashboardPaymentsComponent;
+  protected readonly forecastRenderer = DashboardForecastComponent;
+  protected readonly walletsRenderer = DashboardWalletsComponent;
+  protected readonly budgetRenderer = DashboardBudgetComponent;
+  protected readonly fundsRenderer = DashboardFundsComponent;
+  protected readonly recentRenderer = DashboardRecentComponent;
 
   // --- Page states (UI v2.1, docs/design/v2/visual-refinement-v2.1.md «Dashboard») ---
 
@@ -116,25 +104,75 @@ export class DashboardComponent implements OnInit {
   /** D02 is a block only when it has warnings or the check is incomplete; «no warnings» is a status in the header. */
   readonly showRisks = computed(() => !this.noPrimary() && (this.facade.risks().length > 0 || this.facade.risksStatus() === 'partial'));
 
-  readonly hasDangerRisk = computed(() => this.facade.risks().some((risk) => risk.tone === 'danger'));
+  // --- D02 (slot dashboard.alerts) ---
+  readonly alertsVm = computed<DashboardAlertsViewModel>(() => {
+    const items = this.facade.risks();
+    return {
+      items,
+      incomplete: this.facade.risksStatus() === 'partial',
+      hasDanger: items.some((risk) => risk.tone === 'danger'),
+    };
+  });
 
-  // --- D04 ---
-  readonly paymentRows = computed<PaymentRow[]>(() => {
+  // --- D04 (slot dashboard.payments) ---
+  readonly paymentRows = computed<DashboardPaymentRowViewModel[]>(() => {
     const upcoming = this.facade.upcoming.value().data;
     return (upcoming?.items ?? []).slice(0, PAYMENT_ROWS).map((item, index) => ({
       key: `${item.kind}-${item.plannedTransactionId ?? item.loanId ?? ''}-${item.date}-${index}`,
+      kind: item.kind === 'LoanPayment' ? 'loan' : 'planned',
       title: this.paymentTitle(item),
       date: item.date,
+      dateText: formatDayMonth(item.date),
       isOverdue: item.isOverdue,
-      amount: this.money(item.amount),
-      isLoan: item.kind === 'LoanPayment',
+      amountText: this.money(item.amount),
     }));
   });
 
-  readonly paymentsCount = computed(() => this.facade.upcoming.value().data?.items.length ?? 0);
+  readonly paymentsVm = computed<DashboardPaymentsViewModel>(() => {
+    const state = this.facade.upcoming.value();
+    const data = state.data;
+    return {
+      ...this.blockState(state),
+      summary:
+        data && data.items.length > 0
+          ? {
+              totalText: this.money(data.totalAmount),
+              countText: this.count(data.items.length, ['ожидаемый платёж', 'ожидаемых платежа', 'ожидаемых платежей']),
+              overdueText: isPositive(data.overdueAmount.amount) ? this.money(data.overdueAmount) : null,
+              incomplete: data.missingRates.length > 0,
+            }
+          : null,
+      rows: this.paymentRows(),
+      links: { calendar: '/planning' },
+    };
+  });
 
-  // --- D06 ---
-  readonly walletRows = computed<WalletRow[]>(() => {
+  // --- D05 (slot dashboard.forecast) ---
+  readonly forecastVm = computed<DashboardForecastViewModel>(() => {
+    const state = this.facade.forecast.value();
+    const data = state.data;
+    return {
+      ...this.blockState(state),
+      forecast:
+        data && data.days.length > 0
+          ? {
+              endText: this.money(data.endBalance),
+              endNegative: isNegative(data.endBalance.amount),
+              toText: formatDayMonth(data.to),
+              minText: this.money(data.minBalance),
+              minNegative: isNegative(data.minBalance.amount),
+              minDateText: formatDayMonth(data.minBalanceDate),
+              firstNegativeDateText: data.firstNegativeDate ? formatDayMonth(data.firstNegativeDate) : null,
+              incomplete: data.excludedWallets.length > 0 || data.missingRates.length > 0,
+              chart: { days: data.days, from: data.from, to: data.to, negativePeriods: data.negativePeriods, currencyCode: this.code(data.endBalance) },
+            }
+          : null,
+      links: { forecast: '/analytics/forecast', planning: '/planning' },
+    };
+  });
+
+  // --- D06 (slot dashboard.wallets) ---
+  readonly walletRows = computed<DashboardWalletRowViewModel[]>(() => {
     const funds = this.facade.freeFunds.value().data;
     if (!funds) {
       return [];
@@ -146,10 +184,8 @@ export class DashboardComponent implements OnInit {
       .map((wallet) => this.walletRow(wallet, excluded.get(wallet.walletId) ?? null));
   });
 
-  readonly visibleWalletRows = computed(() => this.walletRows().slice(0, WALLET_ROWS));
-
   /** Without a primary wallet: active wallets with their own balances from the wallets list. */
-  readonly lookupWalletRows = computed(() =>
+  readonly lookupWalletRows = computed<DashboardWalletLookupRowViewModel[]>(() =>
     this.facade
       .wallets()
       .slice(0, WALLET_ROWS)
@@ -157,7 +193,7 @@ export class DashboardComponent implements OnInit {
         id: wallet.id,
         name: wallet.name,
         currencyCode: this.facade.currencyCode(wallet.displayCurrencyId),
-        balance: this.money(wallet.currentBalance),
+        balanceText: this.money(wallet.currentBalance),
         negative: isNegative(wallet.currentBalance.amount),
       })),
   );
@@ -165,43 +201,58 @@ export class DashboardComponent implements OnInit {
   /** D06 takes its content height instead of the row height when it lists one or two wallets. */
   readonly walletsFit = computed(() => (this.noPrimary() ? this.lookupWalletRows().length : this.walletRows().length) <= 2);
 
-  // --- D07 ---
-  readonly budgetView = computed(() => {
-    const overview = this.facade.budget.value().data;
-    if (!overview) {
-      return null;
-    }
-    const { execution } = overview;
-    const code = this.facade.currencyCode(execution.currencyId);
-    const withCode = (amount: string) => (code ? `${formatAmount(amount, code)} ${code}` : formatAmount(amount));
-    const percent = percentOf(execution.totals.budgetedActual, execution.totals.limit);
+  readonly walletsVm = computed<DashboardWalletsViewModel>(() => {
+    const rows = this.walletRows();
+    const visible = rows.slice(0, WALLET_ROWS);
     return {
-      code,
-      budgetedActual: withCode(execution.totals.budgetedActual),
-      limit: withCode(execution.totals.limit),
-      remaining: withCode(execution.totals.remaining),
-      isOverspent: isNegative(execution.totals.remaining),
-      unbudgeted: withCode(execution.unbudgeted.actual),
-      percent,
-      width: meterWidth(percent),
-      categories: execution.categories.slice(0, BUDGET_CATEGORY_ROWS).map((category) => ({
-        id: category.expenseCategoryId,
-        name: category.name,
-        text: `${formatAmount(category.actual, code)} / ${formatAmount(category.limit, code)}`,
-        isOverspent: category.isOverspent,
-      })),
-      moreCategories: Math.max(0, execution.categories.length - BUDGET_CATEGORY_ROWS),
-      excludedCount: execution.excludedOperations.length,
-      currencies: overview.budgets.map((budget) => ({
-        id: budget.id,
-        code: this.facade.currencyCode(budget.currencyId) || 'Валюта',
-        selected: budget.id === overview.selected.id,
-      })),
+      ...this.blockState(this.facade.freeFunds.value()),
+      rows: visible,
+      moreCount: rows.length - visible.length,
+      lookupRows: this.lookupWalletRows(),
+      links: { wallets: '/wallets' },
     };
   });
 
-  // --- D08 ---
-  readonly fundRows = computed(() =>
+  // --- D07 (slot dashboard.budget) ---
+  readonly budgetVm = computed<DashboardBudgetViewModel>(() => {
+    const state = this.facade.budget.value();
+    const overview = state.data;
+    let budget: DashboardBudgetViewModel['budget'] = null;
+    if (overview) {
+      const { execution } = overview;
+      const code = this.facade.currencyCode(execution.currencyId);
+      const withCode = (amount: string) => (code ? `${formatAmount(amount, code)} ${code}` : formatAmount(amount));
+      const percent = percentOf(execution.totals.budgetedActual, execution.totals.limit);
+      const moreCategories = Math.max(0, execution.categories.length - BUDGET_CATEGORY_ROWS);
+      const excludedCount = execution.excludedOperations.length;
+      budget = {
+        budgetedActualText: withCode(execution.totals.budgetedActual),
+        limitText: withCode(execution.totals.limit),
+        remainingText: withCode(execution.totals.remaining),
+        isOverspent: isNegative(execution.totals.remaining),
+        unbudgetedText: withCode(execution.unbudgeted.actual),
+        percent,
+        width: meterWidth(percent),
+        categories: execution.categories.slice(0, BUDGET_CATEGORY_ROWS).map((category) => ({
+          id: category.expenseCategoryId,
+          name: category.name,
+          text: `${formatAmount(category.actual, code)} / ${formatAmount(category.limit, code)}`,
+          isOverspent: category.isOverspent,
+        })),
+        moreCategoriesText: moreCategories > 0 ? this.count(moreCategories, ['категория', 'категории', 'категорий']) : null,
+        excludedOperationsText: excludedCount > 0 ? this.count(excludedCount, ['операция', 'операции', 'операций']) : null,
+        currencies: overview.budgets.map((item) => ({
+          id: item.id,
+          code: this.facade.currencyCode(item.currencyId) || 'Валюта',
+          selected: item.id === overview.selected.id,
+        })),
+      };
+    }
+    return { ...this.blockState(state), budget, links: { budgets: '/planning/budgets' } };
+  });
+
+  // --- D08 (slot dashboard.funds) ---
+  readonly fundRows = computed<DashboardFundRowViewModel[]>(() =>
     (this.facade.funds.value().data?.data ?? []).map((fund) => {
       const percent = ratioToPercent(fund.progress);
       return {
@@ -216,18 +267,75 @@ export class DashboardComponent implements OnInit {
         isReached: fund.isReached,
         percent,
         width: meterWidth(percent),
-        deficit: isPositive(fund.deficit.amount) ? this.money(fund.deficit) : null,
+        deficitText: isPositive(fund.deficit.amount) ? this.money(fund.deficit) : null,
       };
     }),
   );
 
-  readonly hasMoreFunds = computed(() => this.facade.funds.value().data?.pagination.hasMore ?? false);
+  readonly fundsVm = computed<DashboardFundsViewModel>(() => {
+    const state = this.facade.funds.value();
+    return {
+      ...this.blockState(state),
+      rows: this.fundRows(),
+      hasMore: state.data?.pagination.hasMore ?? false,
+      links: { funds: '/funds' },
+    };
+  });
 
-  // --- D09 ---
-  readonly recentRows = computed<RecentRow[]>(() => (this.facade.recent.value().data?.operations ?? []).map((operation) => this.recentRow(operation)));
+  // --- D09 (slot dashboard.recent) ---
+  readonly recentVm = computed<DashboardRecentViewModel>(() => {
+    const state = this.facade.recent.value();
+    return {
+      ...this.blockState(state),
+      rows: (state.data?.operations ?? []).map((operation) => this.recentRow(operation)),
+      windowDays: state.data?.windowDays ?? 0,
+      links: { operations: '/operations', transfers: '/operations/transfers' },
+    };
+  });
 
   ngOnInit(): void {
     this.facade.loadAll();
+  }
+
+  onPaymentsAction(intent: DashboardPaymentsIntent): void {
+    if (intent.type === 'retry') {
+      this.facade.upcoming.load();
+    }
+  }
+
+  onForecastAction(intent: DashboardForecastIntent): void {
+    if (intent.type === 'retry') {
+      this.facade.forecast.load();
+    }
+  }
+
+  onWalletsAction(intent: DashboardWalletsIntent): void {
+    if (intent.type === 'retry') {
+      this.facade.freeFunds.load();
+    }
+  }
+
+  onBudgetAction(intent: DashboardBudgetIntent): void {
+    switch (intent.type) {
+      case 'retry':
+        this.facade.budget.load();
+        break;
+      case 'select-budget':
+        this.facade.selectBudget(intent.budgetId);
+        break;
+    }
+  }
+
+  onFundsAction(intent: DashboardFundsIntent): void {
+    if (intent.type === 'retry') {
+      this.facade.funds.load();
+    }
+  }
+
+  onRecentAction(intent: DashboardRecentIntent): void {
+    if (intent.type === 'retry') {
+      this.facade.recent.load();
+    }
   }
 
   money(value: Money | null | undefined): string {
@@ -242,6 +350,10 @@ export class DashboardComponent implements OnInit {
     return `${value} ${plural(value, forms)}`;
   }
 
+  private blockState(state: BlockState<unknown>): DashboardBlockViewModel {
+    return { status: state.status, error: state.error, stale: state.stale, hasData: state.data !== null };
+  }
+
   private paymentTitle(item: UpcomingPayment): string {
     if (item.kind === 'LoanPayment') {
       return [item.loanName, item.creditorName].filter(Boolean).join(' · ') || 'Платёж по кредиту';
@@ -249,14 +361,14 @@ export class DashboardComponent implements OnInit {
     return this.facade.operationTypeName(item.operationTypeId) ?? 'Плановый расход';
   }
 
-  private walletRow(wallet: WalletFreeFunds, excludedReason: string | null): WalletRow {
+  private walletRow(wallet: WalletFreeFunds, excludedReason: string | null): DashboardWalletRowViewModel {
     return {
       id: wallet.walletId,
       name: this.facade.walletName(wallet.walletId),
       currencyCode: this.code(wallet.balance),
-      balance: this.money(wallet.balance),
+      balanceText: this.money(wallet.balance),
       negative: isNegative(wallet.balance.amount),
-      free: isZeroAmount(wallet.reserved.amount) ? null : this.money(wallet.free),
+      freeText: isZeroAmount(wallet.reserved.amount) ? null : this.money(wallet.free),
       isPrimary: wallet.isPrimary,
       includeInTotal: wallet.includeInTotal,
       excludedReason,
@@ -264,7 +376,7 @@ export class DashboardComponent implements OnInit {
     };
   }
 
-  private recentRow(operation: Operation): RecentRow {
+  private recentRow(operation: Operation): DashboardRecentRowViewModel {
     const code = this.facade.currencyCode(operation.amount.currencyId);
     const amount = code ? `${formatAmount(operation.amount.amount, code)} ${code}` : formatAmount(operation.amount.amount);
     const kind = operation.kind;
@@ -275,17 +387,17 @@ export class DashboardComponent implements OnInit {
         id: operation.id,
         title: negativeAmount ? 'Неизвестные траты' : 'Неизвестные доходы',
         meta,
-        amount: negativeAmount ? `−${amount.slice(1)}` : `+${amount}`,
+        amountText: negativeAmount ? `−${amount.slice(1)}` : `+${amount}`,
         tone: negativeAmount ? 'negative' : 'positive',
       };
     }
     const title = this.facade.operationTypeName(operation.operationTypeId) ?? 'Операция';
     if (kind === 'Income') {
-      return { id: operation.id, title, meta, amount: `+${amount}`, tone: 'positive' };
+      return { id: operation.id, title, meta, amountText: `+${amount}`, tone: 'positive' };
     }
     if (kind === 'Expense') {
-      return { id: operation.id, title, meta, amount: `−${amount}`, tone: 'negative' };
+      return { id: operation.id, title, meta, amountText: `−${amount}`, tone: 'negative' };
     }
-    return { id: operation.id, title, meta, amount, tone: negativeAmount ? 'negative' : 'neutral' };
+    return { id: operation.id, title, meta, amountText: amount, tone: negativeAmount ? 'negative' : 'neutral' };
   }
 }

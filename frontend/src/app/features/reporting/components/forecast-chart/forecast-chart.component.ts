@@ -44,10 +44,10 @@ export function daysBetween(from: string, to: string): number {
  * are only plot coordinates.
  */
 export function buildForecastGeometry(
-  days: ForecastDay[],
+  days: readonly ForecastDay[],
   from: string,
   to: string,
-  negativePeriods: NegativePeriod[],
+  negativePeriods: readonly NegativePeriod[],
   markers: { minBalanceDate?: string | null; firstNegativeDate?: string | null } = {},
   currencyCode: string | null = null,
 ): ForecastChartGeometry | null {
@@ -118,10 +118,10 @@ export function middleDate(from: string, to: string): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ForecastChartComponent {
-  readonly days = input.required<ForecastDay[]>();
+  readonly days = input.required<readonly ForecastDay[]>();
   readonly from = input.required<string>();
   readonly to = input.required<string>();
-  readonly negativePeriods = input<NegativePeriod[]>([]);
+  readonly negativePeriods = input<readonly NegativePeriod[]>([]);
   readonly currencyCode = input('');
   /** Server minimum date (CashFlowForecast.minBalanceDate) — marked on the line. */
   readonly minBalanceDate = input<string | null>(null);

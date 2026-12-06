@@ -1,0 +1,60 @@
+@let view = vm();
+<app-card>
+  <section class="block" aria-labelledby="dash-funds-title">
+    <div class="block__head">
+      <h2 class="block__title" id="dash-funds-title">Фонды</h2>
+      <a class="link" [routerLink]="view.links.funds">Все <app-icon name="chevron" [size]="16" /></a>
+    </div>
+    @if (view.stale) {
+      <app-dashboard-stale-note [failed]="view.status === 'error'" (retry)="retry()" />
+    }
+    @switch (view.status) {
+      @case ('loading') {
+        <app-loading-state label="Загрузка фондов…">
+          <app-skeleton height="44px" />
+          <app-skeleton height="44px" />
+        </app-loading-state>
+      }
+      @case ('empty') {
+        <app-empty-state [compact]="true" title="Активных фондов нет">
+          <a class="link" [routerLink]="view.links.funds">Создать фонд</a>
+        </app-empty-state>
+      }
+      @case ('error') {
+        @if (!view.hasData) {
+          <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+        }
+      }
+    }
+    @if (view.rows.length > 0) {
+      <ul class="rows">
+        @for (fund of view.rows; track fund.id) {
+          <li class="fund">
+            <div class="fund__head">
+              <span class="row__icon"><app-icon name="fund" [size]="18" /></span>
+              <span class="row__text">
+                <span class="row__title">{{ fund.name }}</span>
+                <span class="row__meta">{{ fund.text }}</span>
+              </span>
+              <span class="row__amount">покрыто {{ fund.percent }}%</span>
+            </div>
+            <app-dashboard-progress
+              [width]="fund.width"
+              [valueText]="'покрыто ' + fund.percent + '% цели: ' + fund.text"
+              [label]="'Прогресс фонда ' + fund.name"
+            />
+            @if (fund.isReached) {
+              <app-badge tone="success">Достигнут</app-badge>
+            }
+            @if (fund.deficitText) {
+              <p class="small amount--negative">Дефицит обеспечения: {{ fund.deficitText }}</p>
+            }
+          </li>
+        }
+      </ul>
+      @if (view.hasMore) {
+        <a class="link" [routerLink]="view.links.funds">Все фонды <app-icon name="chevron" [size]="16" /></a>
+      }
+    }
+  </section>
+</app-card>

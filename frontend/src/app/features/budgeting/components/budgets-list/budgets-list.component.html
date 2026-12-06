@@ -1,0 +1,169 @@
+@if (vm().status === 'loading') {
+  <app-loading-state label="Загрузка…">
+    <app-skeleton height="96px" />
+    <app-skeleton height="56px" />
+    <app-skeleton height="56px" />
+  </app-loading-state>
+} @else if (vm().status === 'error') {
+  <app-error-state [message]="vm().errorMessage ?? ''" (retry)="action.emit({ type: 'retry' })" />
+} @else if (vm().status === 'no-budget') {
+  <app-empty-state [title]="vm().noBudgetTitle" description="Создайте бюджет месяца в нужной валюте и задайте лимиты по категориям расходов" />
+} @else if (vm().status === 'execution-error') {
+  <app-error-state [message]="vm().errorMessage ?? ''" (retry)="action.emit({ type: 'retry-execution' })" />
+} @else if (vm().execution; as exec) {
+  @if (exec.incompleteNotice) {
+    <div class="notice notice--warning" role="note">
+      <app-icon class="notice__icon" name="alert" [size]="18" />
+      <p class="notice__text">{{ exec.incompleteNotice }}</p>
+    </div>
+  }
+  <section class="metrics" aria-label="Итоги бюджета">
+    <div class="metric">
+      <p class="metric__label">Лимит по категориям</p>
+      <p class="metric__value money">{{ exec.limitText }}</p>
+      <p class="metric__hint">Категорий с лимитом: {{ exec.categoriesWithLimitCount }}</p>
+    </div>
+    <div class="metric">
+      <p class="metric__label">Потрачено по категориям</p>
+      <p class="metric__value money">{{ exec.budgetedActualText }}</p>
+      @if (exec.budgetedMeter; as meter) {
+        <span class="meter" [class.meter--over]="exec.overspent" aria-hidden="true">
+          <span class="meter__fill" [style.width.%]="meter.meterWidth"></span>
+        </span>
+        <p class="metric__hint">{{ meter.percentText }}% лимита</p>
+      }
+    </div>
+    <div class="metric">
+      <p class="metric__label">{{ exec.remainingTitle }}</p>
+      <p class="metric__value money" [class.tone-negative]="exec.overspent">
+        {{ exec.remainingText }}
+      </p>
+      <p class="metric__hint">{{ exec.remainingHint }}</p>
+    </div>
+    <div class="metric">
+      <p class="metric__label">Все расходы месяца</p>
+      <p class="metric__value money">{{ exec.actualText }}</p>
+      <p class="metric__hint">В том числе без бюджета: {{ exec.unbudgetedActualText }}</p>
+    </div>
+  </section>
+
+  <section class="panel panel--flush" aria-labelledby="budget-execution-title">
+    <div class="panel__head">
+      <h2 class="panel__title" id="budget-execution-title">Исполнение · {{ vm().currencyCode }}</h2>
+      <div class="panel__actions">
+        <app-button variant="secondary" [disabled]="!vm().canAddLimit" (click)="action.emit({ type: 'add-limit' })">Добавить лимит</app-button>
+        <app-button variant="ghost" (click)="action.emit({ type: 'delete-budget' })">Удалить бюджет</app-button>
+      </div>
+    </div>
+    @if (vm().noCategoriesHint) {
+      <p class="panel__foot">Чтобы задать лимиты, сначала добавьте категории расходов на вкладке «Категории расходов».</p>
+    }
+
+    <div class="table-scroll" role="region" aria-label="Исполнение бюджета" tabindex="0">
+      <table class="app-table data-table">
+        <thead>
+          <tr>
+            <th>Категория</th>
+            <th class="amount-col">Лимит</th>
+            <th class="amount-col">Факт</th>
+            <th class="progress-col">Исполнение</th>
+            <th class="amount-col">Остаток</th>
+            <th><span class="visually-hidden">Действия</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of exec.categories; track row.categoryId) {
+            <tr [class.is-overspent]="row.overspent">
+              <td class="cell-main">
+                {{ row.name }}
+                @if (!row.active) {
+                  <app-badge tone="neutral">Деактивирована</app-badge>
+                }
+                @if (row.overspent) {
+                  <app-badge tone="danger">Перерасход</app-badge>
+                }
+              </td>
+              <td class="amount-col money" data-label="Лимит">{{ row.limitText }}</td>
+              <td class="amount-col money" data-label="Факт">{{ row.actualText }}</td>
+              <td class="progress-col" data-label="Исполнение">
+                @if (row.meter; as meter) {
+                  <span class="progress-cell">
+                    <span class="meter" [class.meter--over]="row.overspent" aria-hidden="true">
+                      <span class="meter__fill" [style.width.%]="meter.meterWidth"></span>
+                    </span>
+                    <span class="money">{{ meter.percentText }}%</span>
+                  </span>
+                } @else {
+                  <span class="metadata">лимит 0</span>
+                }
+              </td>
+              <td class="amount-col money" data-label="Остаток" [class.tone-negative]="row.overspent">{{ row.remainingText }}</td>
+              <td class="actions">
+                <app-button variant="ghost" [ariaLabel]="row.editLabel" (click)="action.emit({ type: 'edit-limit', categoryId: row.categoryId })">Изменить</app-button>
+                <app-button variant="ghost" [ariaLabel]="row.removeLabel" (click)="action.emit({ type: 'remove-limit', categoryId: row.categoryId })">Убрать</app-button>
+              </td>
+            </tr>
+          }
+          <tr class="unbudgeted-row">
+            <td class="cell-main">Без бюджета <span class="cell-note">Расходы типов вне категорий с лимитом</span></td>
+            <td class="amount-col metadata" data-label="Лимит">нет</td>
+            <td class="amount-col money" data-label="Факт">{{ exec.unbudgetedActualText }}</td>
+            <td class="progress-col"></td>
+            <td class="amount-col metadata" data-label="Остаток">—</td>
+            <td class="actions"></td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" class="cell-main">Итого по категориям</th>
+            <td class="amount-col money" data-label="Лимит">{{ exec.limitText }}</td>
+            <td class="amount-col money" data-label="Факт">{{ exec.budgetedActualText }}</td>
+            <td class="progress-col"></td>
+            <td class="amount-col money" data-label="Остаток" [class.tone-negative]="exec.overspent">{{ exec.remainingCellText }}</td>
+            <td class="actions"></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    @if (exec.categories.length === 0) {
+      <p class="panel__foot">Лимиты пока не заданы — все расходы месяца попадают в «Без бюджета».</p>
+    }
+  </section>
+
+  <section class="rates-note" aria-label="Пересчёт валют">
+    <p class="metadata">
+      Расходы в других валютах пересчитаны в {{ vm().currencyCode }} по курсу на дату операции (источник: {{ exec.rateSource }}). Учитываются
+      неудалённые расходы по всем кошелькам; переводы и корректировки не входят.
+    </p>
+    @if (exec.appliedRates.length > 0) {
+      <details>
+        <summary class="metadata rates-summary">Применённые курсы ({{ exec.appliedRates.length }})</summary>
+        <ul class="rates-list metadata">
+          @for (rate of exec.appliedRates; track rate.key) {
+            <li>
+              {{ rate.text }}
+              @if (rate.fallbackNote) {
+                {{ rate.fallbackNote }}
+              }
+            </li>
+          }
+        </ul>
+      </details>
+    }
+    @if (exec.excludedOperations.length > 0) {
+      <div class="excluded" role="note">
+        <p class="metadata"><strong>Не вошли в суммы ({{ exec.excludedOperations.length }}) — нет курса:</strong></p>
+        <ul class="rates-list metadata">
+          @for (operation of exec.excludedOperations; track operation.id) {
+            <li>{{ operation.text }}</li>
+          }
+        </ul>
+      </div>
+    }
+  </section>
+} @else {
+  <app-loading-state label="Загрузка…">
+    <app-skeleton height="96px" />
+    <app-skeleton height="180px" />
+  </app-loading-state>
+}

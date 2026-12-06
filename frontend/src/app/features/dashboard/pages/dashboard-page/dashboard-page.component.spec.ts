@@ -204,4 +204,44 @@ describe('DashboardComponent', () => {
     expect(text).toContain('Лимиты не заданы');
     expect(text).toMatch(/Вне бюджета\s*50 USD/);
   });
+
+  it('handles the block slot intents: the budget currency switch and a retry after an error', () => {
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    take('/reporting/free-funds').flush(freeFundsFixture());
+    take('/reporting/upcoming-payments').flush(upcomingFixture());
+    take('/reporting/debts-summary').flush(debtsFixture());
+    take('/reporting/cash-flow-forecast').flush(forecastFixture());
+    take('/wallets').flush({ data: [{ id: 'w-1', name: 'Основной', displayCurrencyId: 'c-usd', isPrimary: true, currentBalance: { amount: '1234.56', currencyId: 'c-usd' } }], pagination: { nextCursor: null, hasMore: false } });
+    take('/currencies').flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }, { id: 'c-eur', code: 'EUR', name: 'Euro' }], pagination: { nextCursor: null, hasMore: false } });
+    take('/operation-types').flush(emptyPage);
+    const budgets = {
+      data: [
+        { id: 'b-usd', month: '2026-11', currencyId: 'c-usd', limits: [], createdAt: '', updatedAt: '' },
+        { id: 'b-eur', month: '2026-11', currencyId: 'c-eur', limits: [], createdAt: '', updatedAt: '' },
+      ],
+      pagination: { nextCursor: null, hasMore: false },
+    };
+    take('/budgets').flush(budgets);
+    take('/budgets/b-usd/execution').flush(executionFixture({ limit: '4000', budgetedActual: '1000', remaining: '3000', actual: '1000' }));
+    take('/funds').flush(null, { status: 500, statusText: 'Server Error' });
+    for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
+      take('/operations').flush(emptyPage);
+    }
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    const eur = [...element.querySelectorAll<HTMLButtonElement>('.dash-cell--budget .segmented__item')].find((button) => button.textContent?.trim() === 'EUR');
+    expect(eur).toBeDefined();
+    eur!.click();
+    take('/budgets').flush(budgets);
+    take('/budgets/b-eur/execution').flush(executionFixture({ limit: '100', budgetedActual: '10', remaining: '90', actual: '10' }));
+
+    const retry = element.querySelector<HTMLButtonElement>('.dash-cell--funds app-error-state button');
+    expect(retry).not.toBeNull();
+    retry!.click();
+    take('/funds').flush(emptyPage);
+    fixture.detectChanges();
+    expect(element.querySelector('.dash-cell--funds')?.textContent).toContain('Активных фондов нет');
+  });
 });

@@ -1,0 +1,153 @@
+import { BadgeTone } from '@shared/ui/badge/badge.component';
+
+/**
+ * Slot `planning.calendar` — the «Календарь» tab of «Календарь и планы» below its toolbar: month totals, notices,
+ * the month grid with the day panel, or the list of days (docs/design/v2/03 §3.3, ADR-0010 §6, ADR-0015 §4).
+ * Owner: pages/planning-page/PlanningComponent (month, view switch, plan filter, requests, the occurrence dialogs,
+ * keyboard navigation of the grid and the drag-and-drop move). Default renderer:
+ * components/planning-calendar/PlanningCalendarComponent.
+ *
+ * Amounts are server values formatted for display (ADR-0005). A plan occurrence is a plan, not a fact: it changes no
+ * balance until executed; loan payments come from loan schedules and are not part of the plan totals.
+ *
+ * DOM contract the owner relies on (keep it in a theme renderer, or the feature degrades):
+ * - the month grid element (`role="grid"`, class `month__grid`) forwards its `keydown` as `grid-keydown`; inside it
+ *   every day is a focusable element with `data-date="<yyyy-MM-dd>"` and `tabindex` 0 only for `day.tabStop`, -1
+ *   otherwise (the owner moves the roving Tab stop and focuses `[data-date]` inside the grid; Escape cancels a drag);
+ * - drag-and-drop move is optional: forward the chip's pointer/touch/contextmenu events as `chip-*` intents to support
+ *   it (the drop target is found with `elementFromPoint` → closest `.month__grid [data-date]`); without them an
+ *   occurrence is moved through «Действия» → «Перенести…».
+ */
+
+export type PlanningCalendarView = 'month' | 'list';
+
+/** Expected (not yet executed) sums of the month in one currency, signed for display. */
+export interface PlanningPeriodTotalViewModel {
+  readonly currencyId: string;
+  readonly currencyCode: string;
+  /** `+…` — planned income. */
+  readonly incomeText: string;
+  /** `−…` — planned expense. */
+  readonly expenseText: string;
+}
+
+/** An event inside a month-grid day. */
+export interface PlanningCalendarChipViewModel {
+  readonly key: string;
+  readonly title: string;
+  readonly kind: 'income' | 'expense' | 'loan';
+  /** Overdue occurrence / overdue loan payment. */
+  readonly attention: boolean;
+  /** Executed or skipped occurrence, paid loan payment. */
+  readonly done: boolean;
+  /** Can be moved by drag-and-drop (active plan, not skipped, not executed). */
+  readonly draggable: boolean;
+  /** Being dragged right now. */
+  readonly dragging: boolean;
+}
+
+export interface PlanningCalendarDayViewModel {
+  /** `yyyy-MM-dd`. */
+  readonly date: string;
+  /** Day of month. */
+  readonly day: number;
+  /** False for days of the adjacent months shown to complete the weeks. */
+  readonly inMonth: boolean;
+  readonly isToday: boolean;
+  readonly selected: boolean;
+  /** Holds the single Tab stop of the grid (roving tabindex). */
+  readonly tabStop: boolean;
+  /** The day under a dragged occurrence. */
+  readonly dropTarget: boolean;
+  /** Accessible name: the date and the number of events. */
+  readonly ariaLabel: string;
+  /** The first events of the day (the grid shows a few). */
+  readonly chips: readonly PlanningCalendarChipViewModel[];
+  /** Events of the day not in `chips` («+N»), 0 when none. */
+  readonly moreCount: number;
+}
+
+/** One event (plan occurrence or loan payment) in the day panel and in the list view. */
+export interface PlanningCalendarEventViewModel {
+  readonly key: string;
+  readonly kind: 'plan' | 'loan';
+  readonly title: string;
+  /** Kind and type, and for a plan the wallet: «Расход · Аренда · Карта». */
+  readonly subtitle: string;
+  /** Extra lines: moved from…, amount changed, partially executed / paid. */
+  readonly notes: readonly string[];
+  /** Signed amount (`+` income, `−` expense or loan payment). */
+  readonly amountText: string;
+  /** Income (positive tone). */
+  readonly positive: boolean;
+  readonly statusLabel: string;
+  readonly statusTone: BadgeTone;
+  /** Plan occurrence: accessible name of «Действия» (intent `occurrence-actions`); null for a loan payment. */
+  readonly actionsLabel: string | null;
+  /** Loan payment: link to the loan (its payment form when payable); null for a plan occurrence. */
+  readonly loanLink: { readonly label: string; readonly path: string; readonly query: Readonly<Record<string, string>> } | null;
+}
+
+export interface PlanningCalendarDayGroupViewModel {
+  readonly date: string;
+  /** «5 декабря, суббота». */
+  readonly title: string;
+  readonly isToday: boolean;
+  readonly events: readonly PlanningCalendarEventViewModel[];
+}
+
+export interface PlanningCalendarViewModel {
+  readonly view: PlanningCalendarView;
+  /**
+   * `loading` — first load of the month (nothing to show yet); `error` — the month failed to load (`errorMessage`,
+   * intent `retry`); `ready` — `weeks`/`dayGroups` are filled.
+   */
+  readonly status: 'loading' | 'error' | 'ready';
+  readonly errorMessage: string | null;
+  /** The month is being reloaded while the previous data is still shown. */
+  readonly refreshing: boolean;
+  /** «Декабрь 2026» — accessible name of the grid. */
+  readonly monthLabel: string;
+
+  readonly totals: readonly PlanningPeriodTotalViewModel[];
+  readonly overdueCount: number;
+  readonly overdueHint: string;
+  /** Loan payments of the month; null when the calendar is filtered by a plan (loans are hidden then). */
+  readonly loanPayments: { readonly count: number; readonly openCount: number } | null;
+  /** Loan schedules failed to load: plan occurrences are complete, loan payments are missing (intent `retry-loans`). */
+  readonly loansError: string | null;
+  /** Overdue payments of other months (intent `go-to-month`). */
+  readonly overdueElsewhere: readonly { readonly month: string; readonly label: string; readonly count: number }[];
+
+  /** Weekday headers, Monday first. */
+  readonly weekdays: readonly string[];
+  readonly weeks: readonly (readonly PlanningCalendarDayViewModel[])[];
+  /** The selected day with all its events, or null when no day is selected. */
+  readonly selectedDay: { readonly date: string; readonly title: string; readonly events: readonly PlanningCalendarEventViewModel[] } | null;
+  /** Dragged occurrence: the ghost near the pointer and the target date text (null over the original date or outside). */
+  readonly drag: { readonly title: string; readonly x: number; readonly y: number; readonly targetText: string | null } | null;
+
+  /** List view: days with events. */
+  readonly dayGroups: readonly PlanningCalendarDayGroupViewModel[];
+  /** List view without events: the empty state text (differs with a plan filter). */
+  readonly empty: { readonly title: string; readonly description: string } | null;
+}
+
+export type PlanningChipPointerPhase = 'down' | 'move' | 'up' | 'cancel';
+
+/**
+ * `select-day` — a click on a day; `grid-keydown` — a key in the month grid (arrows/Home/End move the Tab stop,
+ * Escape cancels a drag; raw event, the owner decides); `chip-pointer`/`chip-touch-move`/`chip-context-menu` — the
+ * gestures of drag-and-drop move (raw DOM events); `occurrence-actions` — «Действия» of a plan occurrence;
+ * `go-to-month` — open a month with overdue payments; `retry` — reload the month; `retry-loans` — reload loan schedules.
+ */
+export type PlanningCalendarIntent =
+  | { readonly type: 'select-day'; readonly date: string }
+  | { readonly type: 'grid-keydown'; readonly event: KeyboardEvent }
+  | { readonly type: 'chip-pointer'; readonly phase: PlanningChipPointerPhase; readonly eventKey: string; readonly event: PointerEvent }
+  | { readonly type: 'chip-touch-move'; readonly event: TouchEvent }
+  | { readonly type: 'chip-context-menu'; readonly eventKey: string; readonly event: MouseEvent }
+  | { readonly type: 'occurrence-actions'; readonly eventKey: string }
+  | { readonly type: 'go-to-month'; readonly month: string }
+  | { readonly type: 'retry' }
+  | { readonly type: 'retry-loans' };

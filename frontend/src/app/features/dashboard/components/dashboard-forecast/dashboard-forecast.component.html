@@ -1,0 +1,60 @@
+@let view = vm();
+<app-card>
+  <section class="block" aria-labelledby="dash-forecast-title">
+    <div class="block__head">
+      <div>
+        <h2 class="block__title" id="dash-forecast-title">Прогноз баланса</h2>
+        <p class="muted small">Ожидаемый остаток · 1 месяц</p>
+      </div>
+      <a class="link" [routerLink]="view.links.forecast">1/3/6/12 мес. <app-icon name="chevron" [size]="16" /></a>
+    </div>
+    @if (view.stale) {
+      <app-dashboard-stale-note [failed]="view.status === 'error'" (retry)="retry()" />
+    }
+    @switch (view.status) {
+      @case ('loading') {
+        <app-loading-state label="Загрузка прогноза…">
+          <app-skeleton width="35%" height="28px" />
+          <app-skeleton height="180px" />
+        </app-loading-state>
+      }
+      @case ('empty') {
+        <app-empty-state
+          [compact]="true"
+          title="Прогноз пока не построен"
+          description="Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток."
+        >
+          <a class="link" [routerLink]="view.links.planning">Открыть планирование</a>
+        </app-empty-state>
+      }
+      @case ('error') {
+        @if (!view.hasData) {
+          <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+        }
+      }
+    }
+    @if (view.forecast; as data) {
+      <p class="forecast__end">
+        <span class="metric-value" [class.amount--negative]="data.endNegative">{{ data.endText }}</span>
+        <span class="muted small">на {{ data.toText }}</span>
+      </p>
+      <app-forecast-step-chart
+        [days]="data.chart.days"
+        [from]="data.chart.from"
+        [to]="data.chart.to"
+        [negativePeriods]="data.chart.negativePeriods"
+        [currencyCode]="data.chart.currencyCode"
+      />
+      <p class="forecast__min">
+        Минимум <strong [class.amount--negative]="data.minNegative">{{ data.minText }}</strong>
+        — {{ data.minDateText }}
+      </p>
+      @if (data.incomplete) {
+        <p class="notice notice--warning"><app-icon name="alert" [size]="16" /><span>Сумма неполная: часть счетов или плановых сумм без курса не учтена.</span></p>
+      }
+      <div class="block__foot block__foot--end">
+        <a class="link" [routerLink]="view.links.forecast">Подробнее <app-icon name="chevron" [size]="16" /></a>
+      </div>
+    }
+  </section>
+</app-card>

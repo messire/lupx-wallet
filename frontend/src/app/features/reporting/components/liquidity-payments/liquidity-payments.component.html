@@ -1,0 +1,80 @@
+<section class="panel upcoming" aria-labelledby="upcoming-heading">
+  <div class="panel__head upcoming__head">
+    <h2 id="upcoming-heading" class="panel__title">Ближайшие платежи</h2>
+    <app-field label="Горизонт" class="upcoming__days">
+      <app-select [formControl]="daysControl" ariaLabel="Горизонт ближайших платежей">
+        @for (option of vm().days.options; track option.value) {
+          <app-select-option [value]="option.value" [label]="option.label" />
+        }
+      </app-select>
+    </app-field>
+  </div>
+  <p class="metadata upcoming__note">Показаны отдельно и не вычитаются из свободных средств.</p>
+
+  @if (vm().status === 'loading') {
+    <app-loading-state label="Загрузка…">
+      <app-skeleton height="48px" />
+      <app-skeleton height="48px" />
+    </app-loading-state>
+  } @else if (vm().status === 'error') {
+    <app-error-state [message]="vm().error ?? ''" (retry)="retry()" />
+  } @else if (vm().data; as payments) {
+    <dl class="detail-list detail-list--compact upcoming__totals">
+      <dt>Всего до {{ payments.toText }}</dt>
+      <dd class="money">{{ payments.totalText }}</dd>
+      @if (payments.overdue; as overdue) {
+        <dt class="tone-negative">Просрочено ({{ overdue.count }})</dt>
+        <dd class="money tone-negative">{{ overdue.text }}</dd>
+      }
+    </dl>
+
+    @if (payments.items.length === 0) {
+      <app-empty-state title="Платежей нет" description="В выбранном горизонте нет плановых расходов и платежей по кредитам." />
+    } @else {
+      <ul class="upcoming-list">
+        @for (item of payments.items; track item.key) {
+          <li class="upcoming-item" [class.upcoming-item--overdue]="item.overdue">
+            <div class="upcoming-item__main">
+              <span class="upcoming-item__date">{{ item.dateText }}</span>
+              <a class="upcoming-item__title" [routerLink]="item.link.path" [queryParams]="item.link.query">{{ item.title }}</a>
+              <span class="metadata">
+                {{ item.kindLabel }}
+                @if (item.movedFromText; as original) {
+                  · перенесено с {{ original }}
+                }
+                @if (item.walletName) {
+                  · {{ item.walletName }}
+                }
+              </span>
+            </div>
+            <div class="upcoming-item__amount">
+              @if (item.overdue) {
+                <app-badge tone="danger">Просрочен</app-badge>
+              }
+              <span class="money">{{ item.amountText }}</span>
+              @if (item.convertedText) {
+                <span class="metadata money">≈ {{ item.convertedText }}</span>
+              } @else if (item.noRate) {
+                <span class="metadata">нет курса — не в итоге</span>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    }
+
+    @if (payments.missingRates.length > 0) {
+      <div class="notice notice--warning upcoming__missing" role="note">
+        <app-icon class="notice__icon" name="alert" [size]="18" />
+        <div class="notice__text">
+          <p>Не вошли в итог — нет курса:</p>
+          <ul class="excluded-list">
+            @for (missing of payments.missingRates; track missing.currencyId) {
+              <li>{{ missing.text }}</li>
+            }
+          </ul>
+        </div>
+      </div>
+    }
+  }
+</section>

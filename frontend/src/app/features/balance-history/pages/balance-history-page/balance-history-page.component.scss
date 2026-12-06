@@ -4,9 +4,7 @@
 @include v2.header;
 @include v2.metrics;
 @include v2.panels;
-@include v2.segmented;
 @include v2.notices;
-@include v2.data-table;
 
 // Analytics → История баланса (03 §3.6 «Баланс»). Only --lw-* tokens.
 
@@ -57,27 +55,6 @@
     line-height: 1.2;
     overflow-wrap: anywhere;
   }
-}
-
-.presets {
-  flex-wrap: wrap;
-  margin-bottom: var(--lw-space-3);
-}
-
-.history-period {
-  margin: 0 0 var(--lw-space-3);
-}
-
-.history-chart {
-  margin-bottom: var(--lw-panel-gap);
-}
-
-.history-partial {
-  margin: var(--lw-space-2) 0 0;
-}
-
-.history-table .date-col {
-  text-align: left;
 }
 
 @container screen (max-width: 720px) {

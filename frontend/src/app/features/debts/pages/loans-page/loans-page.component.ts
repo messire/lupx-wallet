@@ -39,14 +39,14 @@ import { PaymentFormComponent } from '../../components/payment-form/payment-form
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
-import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
-import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
-import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { LoansListComponent } from '../../components/loans-list/loans-list.component';
+import { LoanRowViewModel, LoansListIntent, LoansListViewModel } from '../../view-models/loans-list.view-model';
 
 type RowAction = 'pay' | 'details' | 'edit' | 'schedule' | 'cancel' | 'delete';
 
@@ -68,15 +68,13 @@ type RowAction = 'pay' | 'details' | 'edit' | 'schedule' | 'cancel' | 'delete';
     BadgeComponent,
     ButtonComponent,
     DialogComponent,
-    EmptyStateComponent,
     ErrorStateComponent,
     FieldComponent,
     IconComponent,
-    LoadingStateComponent,
     SelectComponent,
     SelectOptionDirective,
-    SkeletonComponent,
     ToastComponent,
+    ThemeSlotComponent,
   ],
   templateUrl: './loans-page.component.html',
   styleUrl: './loans-page.component.scss',
@@ -114,12 +112,36 @@ export class LoansComponent implements OnInit {
   readonly lookupsError = signal<string | null>(null);
 
   readonly loans = signal<Loan[]>([]);
+  /** Default renderer of slot `loans.list` (ADR-0015 §4). */
+  readonly loansListRenderer = LoansListComponent;
   readonly nextCursor = signal<string | null>(null);
   readonly hasMore = signal(false);
   readonly isLoading = signal(false);
   readonly loadError = signal<string | null>(null);
   readonly hasActiveFilter = signal(false);
   readonly filterForm = this.formBuilder.nonNullable.group({ creditorId: [''] });
+
+  /** View model of slot `loans.list`: the list state and the loaded loans as display data. */
+  readonly loansListVm = computed<LoansListViewModel>(() => {
+    const loans = this.loans();
+    const status =
+      this.isLoading() && loans.length === 0
+        ? 'loading'
+        : this.loadError()
+          ? 'error'
+          : loans.length === 0
+            ? this.hasActiveFilter()
+              ? 'empty-filtered'
+              : 'empty'
+            : 'success';
+    return {
+      status,
+      error: this.loadError(),
+      loans: loans.map((loan) => this.loanRow(loan)),
+      hasMore: this.hasMore(),
+      loading: this.isLoading(),
+    };
+  });
 
   readonly successMessage = signal<string | null>(null);
 
@@ -404,6 +426,64 @@ export class LoansComponent implements OnInit {
         this.confirmState.set({ action: next.action, loan: next.loan });
         break;
     }
+  }
+
+  /** Intents of slot `loans.list`. */
+  onLoansListAction(intent: LoansListIntent): void {
+    if (intent.type === 'retry') {
+      this.loadLoans();
+      return;
+    }
+    if (intent.type === 'load-more') {
+      this.loadMore();
+      return;
+    }
+    const loan = this.loans().find((item) => item.id === intent.loanId);
+    if (!loan) {
+      return;
+    }
+    switch (intent.type) {
+      case 'details':
+        this.detailsLoan.set(loan);
+        break;
+      case 'pay':
+        this.chooseDetailAction('pay', loan);
+        break;
+      case 'more':
+        this.openRowActions(loan);
+        break;
+    }
+  }
+
+  private loanRow(loan: Loan): LoanRowViewModel {
+    const percent = percentOf(loan.paidAmount.amount, loan.amountToRepay.amount);
+    const next = loan.nextPayment;
+    return {
+      id: loan.id,
+      name: loan.name,
+      creditorName: this.creditorName(loan.creditorId),
+      paid: percent ? { percentText: percent, progress: meterWidth(percent) } : null,
+      amountToRepayText: this.money(loan.amountToRepay),
+      remainingText: this.money(loan.remainingAmount),
+      nextPayment: next
+        ? {
+            dueDateText: this.formatDate(next.dueDate),
+            outstandingText: this.money(next.outstandingAmount),
+            status: { value: next.status, label: this.scheduleLabels[next.status], tone: this.scheduleTones[next.status] },
+            highlight: next.status === 'Overdue' || next.status === 'Partial',
+          }
+        : null,
+      noSchedule: loan.status === 'Active' && loan.schedule.length === 0,
+      schedule: loan.schedule.map((item) => ({
+        dueDateText: this.formatDate(item.dueDate),
+        amountText: this.money(item.amount),
+        paidText: this.money(item.paidAmount),
+        outstandingText: this.money(item.outstandingAmount),
+        status: { value: item.status, label: this.scheduleLabels[item.status], tone: this.scheduleTones[item.status] },
+      })),
+      status: { value: loan.status, label: this.statusLabels[loan.status], tone: this.statusTones[loan.status] },
+      canPay: loan.status === 'Active',
+    };
   }
 
   canDelete(loan: Loan): boolean {

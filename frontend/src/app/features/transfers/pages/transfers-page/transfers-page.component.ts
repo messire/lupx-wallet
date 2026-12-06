@@ -15,19 +15,17 @@ import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.s
 import { CreateTransferRequest, Transfer } from '../../../../data-access/transfers/transfers-api.models';
 import { TransfersApiService } from '../../../../data-access/transfers/transfers-api.service';
 import { TransferFormComponent, TransferWalletOption } from '@shared/transfers/transfer-form/transfer-form.component';
-import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CardComponent } from '@shared/ui/card/card.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
-import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
-import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
-import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
-import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { MotionEventsService } from '../../../../core/motion/motion-events.service';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
+import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { TransfersListComponent } from '../../components/transfers-list/transfers-list.component';
+import { TransferListRowViewModel, TransfersListIntent, TransfersListState, TransfersListViewModel } from '../../view-models/transfers-list.view-model';
 
 /**
  * UC-16, ADR-0012 §3: a transfer between accounts of the user's wallets, of one wallet or of two, in one currency or
@@ -48,16 +46,12 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
     ReactiveFormsModule,
     RouterLink,
     TransferFormComponent,
-    BadgeComponent,
     ButtonComponent,
     CardComponent,
     DialogComponent,
-    EmptyStateComponent,
-    ErrorStateComponent,
     FieldComponent,
-    LoadingStateComponent,
-    SkeletonComponent,
     ToastComponent,
+    ThemeSlotComponent,
   ],
   templateUrl: './transfers-page.component.html',
   styleUrl: './transfers-page.component.scss',
@@ -131,6 +125,21 @@ export class TransfersComponent implements OnInit {
       }
     }
     return starts;
+  });
+
+  /** Default renderer of slot `transfers.list` (ADR-0015 §4). */
+  readonly listRenderer = TransfersListComponent;
+
+  /** View model of slot `transfers.list`: the list state and ready-to-display rows. */
+  readonly listVm = computed<TransfersListViewModel>(() => {
+    const starts = this.dateGroupStarts();
+    return {
+      state: this.listState(),
+      errorMessage: this.loadError(),
+      rows: this.transfers().map((transfer) => this.listRow(transfer, starts.has(transfer.id))),
+      hasMore: this.hasMore(),
+      loadingMore: this.isLoading(),
+    };
   });
 
   /** Wallets with their accounts for the form (archived wallets are not offered; archived accounts are hidden by the form). */
@@ -447,6 +456,68 @@ export class TransfersComponent implements OnInit {
     if (error instanceof HttpErrorResponse && error.status === 409) {
       this.loadTransfers();
     }
+  }
+
+  onListAction(intent: TransfersListIntent): void {
+    if (!('transferId' in intent)) {
+      if (intent.type === 'retry') {
+        this.loadTransfers();
+      } else {
+        this.loadMore();
+      }
+      return;
+    }
+    const transfer = this.transfers().find((item) => item.id === intent.transferId);
+    if (!transfer) {
+      return;
+    }
+    switch (intent.type) {
+      case 'actions':
+        this.openRowActions(transfer);
+        break;
+      case 'delete':
+        if (!transfer.isDeleted) {
+          this.requestDeleteConfirm(transfer);
+        }
+        break;
+      case 'restore':
+        if (transfer.isDeleted) {
+          this.restoreFromRowActions(transfer);
+        }
+        break;
+    }
+  }
+
+  /** Same precedence as before the slot: first-page loading, error, filtered empty, empty, list. */
+  private listState(): TransfersListState {
+    const empty = this.transfers().length === 0;
+    if (this.isLoading() && empty) {
+      return 'loading';
+    }
+    if (this.loadError()) {
+      return 'error';
+    }
+    if (empty) {
+      return this.hasActiveFilters() ? 'empty-filtered' : 'empty';
+    }
+    return 'list';
+  }
+
+  private listRow(transfer: Transfer, groupStart: boolean): TransferListRowViewModel {
+    const source = this.walletName(transfer.sourceWalletId);
+    const target = this.walletName(transfer.targetWalletId);
+    const amount = this.amountText(transfer);
+    return {
+      id: transfer.id,
+      date: transfer.transferDate,
+      groupStart,
+      sourceWalletName: source,
+      targetWalletName: target,
+      amountText: amount,
+      rateText: this.isConversion(transfer) ? this.rateText(transfer) : null,
+      deleted: transfer.isDeleted,
+      actionsLabel: `Действия с переводом: ${source} → ${target}, ${amount}, ${transfer.transferDate}`,
+    };
   }
 
   walletName(walletId: string): string {

@@ -1,0 +1,61 @@
+@let view = vm();
+<app-card>
+  <section class="block" aria-labelledby="dash-payments-title">
+    <div class="block__head">
+      <h2 class="block__title" id="dash-payments-title">Ближайшие платежи</h2>
+      <span class="muted small">30 дней</span>
+    </div>
+    @if (view.stale) {
+      <app-dashboard-stale-note [failed]="view.status === 'error'" (retry)="retry()" />
+    }
+    @switch (view.status) {
+      @case ('loading') {
+        <app-loading-state label="Загрузка платежей…">
+          <app-skeleton width="45%" height="28px" />
+          <app-skeleton height="44px" />
+          <app-skeleton height="44px" />
+        </app-loading-state>
+      }
+      @case ('empty') {
+        <app-empty-state [compact]="true" title="Нет ожидаемых платежей на 30 дней">
+          <a class="link" [routerLink]="view.links.calendar">Открыть календарь</a>
+        </app-empty-state>
+      }
+      @case ('error') {
+        @if (!view.hasData) {
+          <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+        }
+      }
+    }
+    @if (view.summary; as summary) {
+      <p class="metric-value">{{ summary.totalText }}</p>
+      <p class="muted small">
+        {{ summary.countText }}
+        @if (summary.overdueText) {
+          · просрочено {{ summary.overdueText }}
+        }
+      </p>
+      @if (summary.incomplete) {
+        <p class="notice notice--warning"><app-icon name="alert" [size]="16" /><span>Сумма неполная: для части платежей нет курса.</span></p>
+      }
+      <ul class="rows">
+        @for (row of view.rows; track row.key) {
+          <li class="row">
+            <span class="row__icon"><app-icon [name]="row.kind === 'loan' ? 'card' : 'calendar'" [size]="18" /></span>
+            <span class="row__text">
+              <span class="row__title">{{ row.title }}</span>
+              <span class="row__meta">
+                {{ row.dateText }}
+                @if (row.isOverdue) {
+                  <app-badge tone="danger">Просрочен</app-badge>
+                }
+              </span>
+            </span>
+            <span class="row__amount">{{ row.amountText }}</span>
+          </li>
+        }
+      </ul>
+      <a class="link" [routerLink]="view.links.calendar">Открыть календарь <app-icon name="chevron" [size]="16" /></a>
+    }
+  </section>
+</app-card>

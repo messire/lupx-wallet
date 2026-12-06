@@ -5,40 +5,16 @@
 @include v2.header;
 @include v2.panels;
 @include v2.notices;
-@include v2.meter;
 @include v2.data-table;
 @include v2.mobile-dialogs;
 
 // Funds as progress cards and the per-wallet reservation overview (03 §3.5). Only --lw-* tokens.
-
-.fund-card__badges {
-  display: inline-flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--lw-space-1);
-}
 
 /* Accounts of a multi-currency wallet under its row in «Резервы по кошелькам» (ADR-0012 §1). */
 .account-row .account-row__name {
   padding-left: var(--lw-space-4);
   color: var(--lw-text-secondary);
   font-weight: 400;
-}
-
-.fund-card__progress {
-  display: flex;
-  align-items: center;
-  gap: var(--lw-space-2);
-  font-size: var(--lw-type-small);
-
-  .meter {
-    flex: 1 1 auto;
-  }
-
-  .money {
-    flex: none;
-    white-space: nowrap;
-  }
 }
 
 // Status tones (the page does not include v2.metrics, where they live for metric cards).

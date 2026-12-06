@@ -33,10 +33,10 @@ export function daysBetween(from: string, to: string): number {
  * inside the scale. Numbers are plot coordinates only.
  */
 export function buildStepChartGeometry(
-  days: ForecastDay[],
+  days: readonly ForecastDay[],
   from: string,
   to: string,
-  negativePeriods: NegativePeriod[],
+  negativePeriods: readonly NegativePeriod[],
   currencyCode: string | null = null,
 ): StepChartGeometry | null {
   if (days.length === 0) {
@@ -102,10 +102,10 @@ function clamp(value: number, low: number, high: number): number {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ForecastStepChartComponent {
-  readonly days = input.required<ForecastDay[]>();
+  readonly days = input.required<readonly ForecastDay[]>();
   readonly from = input.required<string>();
   readonly to = input.required<string>();
-  readonly negativePeriods = input<NegativePeriod[]>([]);
+  readonly negativePeriods = input<readonly NegativePeriod[]>([]);
   readonly currencyCode = input('');
 
   protected readonly width = CHART_WIDTH;

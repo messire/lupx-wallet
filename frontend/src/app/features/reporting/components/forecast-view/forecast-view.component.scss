@@ -1,0 +1,182 @@
+@use '../../../../shared/styles/v2-screen' as v2;
+
+// Default renderer of slot `analytics.forecast` (Indigo Glass): forecast (03 §3.6 «Прогноз»). Only --lw-* tokens.
+
+@include v2.header;
+@include v2.metrics;
+@include v2.panels;
+@include v2.segmented;
+@include v2.notices;
+@include v2.data-table;
+
+:host {
+  display: block;
+}
+
+.forecast-body {
+  transition: opacity var(--lw-motion-fast) ease-out;
+
+  &.is-stale {
+    opacity: 0.6;
+  }
+}
+
+.forecast-table {
+  .date-col {
+    width: 1%;
+    font-weight: 500;
+    text-align: left;
+  }
+
+  tbody th {
+    vertical-align: top;
+  }
+
+  td {
+    vertical-align: top;
+  }
+}
+
+.forecast-row--negative > :first-child {
+  box-shadow: inset 2px 0 0 var(--lw-negative);
+}
+
+.movement-list {
+  display: grid;
+  gap: var(--lw-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--lw-space-3);
+  }
+}
+
+.movement-list__title {
+  overflow-wrap: anywhere;
+}
+
+.movement-list__meta {
+  grid-column: 1;
+}
+
+.movement-list__amount {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  text-align: right;
+  white-space: nowrap;
+
+  .metadata {
+    display: block;
+  }
+}
+
+.movement-link {
+  color: var(--lw-accent);
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+}
+
+.negative-mark {
+  display: block;
+  font-size: var(--lw-type-badge);
+}
+
+.incomplete-list {
+  margin: var(--lw-space-1) 0 0;
+  padding-left: var(--lw-space-5);
+}
+
+.chart-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+}
+
+.basis-hint {
+  position: relative;
+}
+
+.basis-hint__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--lw-text-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+
+.basis-hint__toggle::-webkit-details-marker {
+  display: none;
+}
+
+.basis-hint__toggle:hover,
+.basis-hint[open] .basis-hint__toggle {
+  color: var(--lw-accent);
+}
+
+.basis-hint__popover {
+  position: absolute;
+  top: calc(100% + var(--lw-space-1));
+  right: 0;
+  z-index: 10;
+  width: max-content;
+  max-width: min(320px, 80vw);
+  margin: 0;
+  padding: var(--lw-space-2) var(--lw-space-3);
+  border: 1px solid var(--lw-surface-border);
+  border-radius: 8px;
+  background: var(--lw-surface-raised);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+  line-height: 1.4;
+}
+
+@container screen (max-width: 720px) {
+  .negative-mark {
+    display: inline;
+    margin-left: var(--lw-space-1);
+  }
+
+  .forecast-table .movements-cell {
+    display: block;
+    padding: var(--lw-space-1) 0 var(--lw-space-2);
+    text-align: left;
+  }
+
+  .forecast-row--negative > :first-child {
+    box-shadow: none;
+  }
+
+  .forecast-row--negative {
+    box-shadow: inset 3px 0 0 var(--lw-negative);
+  }
+}
+
+@media (max-width: 599px) {
+  .screen-header__actions,
+  .segmented {
+    width: 100%;
+  }
+
+  .segmented__item {
+    flex: 1 1 0;
+    padding: 0 var(--lw-space-2);
+  }
+}

@@ -1,0 +1,110 @@
+@switch (vm().state) {
+  @case ('loading') {
+    <app-loading-state label="Загрузка…">
+      <app-skeleton height="56px" />
+      <app-skeleton height="56px" />
+      <app-skeleton height="56px" />
+    </app-loading-state>
+  }
+  @case ('error') {
+    <app-error-state [message]="vm().errorMessage ?? ''" (retry)="emit('retry')" />
+  }
+  @case ('empty-filtered') {
+    <!-- Без кнопок: «Сбросить» и «Добавить операцию» уже есть на странице (не дублировать действия). -->
+    <app-empty-state title="По этим условиям ничего не найдено" description="Попробуйте изменить условия или нажмите «Сбросить» в фильтрах" />
+  }
+  @case ('empty') {
+    <app-empty-state title="Операций пока нет" description="Добавьте первую операцию, чтобы начать учёт" />
+  }
+  @default {
+    <div class="table-card">
+      <div class="table-scroll" role="region" aria-label="Список операций" tabindex="0">
+        <table class="app-table operations-table">
+          <thead>
+            <tr>
+              <th>Дата</th>
+              <th>Операция</th>
+              <th>Кошелек</th>
+              <th class="amount-col">Сумма</th>
+              <th>Статус</th>
+              <th><span class="visually-hidden">Действия</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of vm().rows; track row.key) {
+              <tr
+                [class.transfer-row]="row.kind === 'transfer'"
+                [class.is-deleted]="!!row.deleted"
+                [class.is-system]="row.kind === 'correction'"
+                [class.is-group-start]="row.groupStart"
+              >
+                <td class="date-col">{{ row.date }}</td>
+                <td class="type-col">
+                  <app-badge [tone]="row.typeTone">
+                    {{ row.typeLabel }}
+                  </app-badge>
+                  @if (row.note; as note) {
+                    <span class="row-note">{{ note }}</span>
+                  }
+                </td>
+                <td class="wallet-col">{{ row.walletText }}</td>
+                <td class="amount-col">
+                  <span
+                    class="amount"
+                    [class.amount--income]="row.amountDirection === 'income'"
+                    [class.amount--expense]="row.amountDirection === 'expense'"
+                  >
+                    {{ row.amountText }}
+                  </span>
+                  @if (row.amountCategory; as categoryLabel) {
+                    <span class="amount-category">{{ categoryLabel }}</span>
+                  }
+                  @if (row.partsText; as parts) {
+                    <span class="row-note">{{ parts }}</span>
+                  }
+                </td>
+                <td class="status-col">
+                  @if (row.system; as system) {
+                    <app-badge tone="neutral" [title]="system.title">Система</app-badge>
+                  }
+                  @if (row.deleted; as deleted) {
+                    <app-badge tone="warning" [title]="deleted.title">Удалена</app-badge>
+                  }
+                </td>
+                <td class="actions">
+                  @if (row.transferLink; as link) {
+                    <a class="history-link" [routerLink]="[link.path]" [queryParams]="link.query">Открыть перевод</a>
+                  }
+                  @if (row.historyLink; as history) {
+                    <a class="history-link" [routerLink]="[history.path]" [queryParams]="history.query" [attr.aria-label]="history.ariaLabel">
+                      История изменений
+                    </a>
+                  }
+                  @if (row.actionsLabel; as label) {
+                    <app-button variant="ghost" [iconOnly]="true" [ariaLabel]="label" (click)="emitRow('actions', row.operationId)">
+                      ···
+                    </app-button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    @if (vm().hasMore) {
+      <div class="load-more">
+        <app-button
+          variant="secondary"
+          (click)="emit('load-more')"
+          [disabled]="vm().loadingMore"
+          [loading]="vm().loadingMore"
+          loadingText="Загрузка…"
+        >
+          Загрузить ещё
+        </app-button>
+      </div>
+    }
+  }
+}

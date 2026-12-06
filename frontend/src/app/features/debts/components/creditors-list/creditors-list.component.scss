@@ -1,0 +1,10 @@
+@use '../../../../shared/styles/v2-screen' as v2;
+
+// Default renderer of slot `creditors.list` (Indigo Glass): the creditors table (03 §3.4). Only --lw-* tokens.
+
+@include v2.panels;
+@include v2.data-table;
+
+:host {
+  display: block;
+}

@@ -1,0 +1,130 @@
+@let fund = vm();
+<div class="fund-card__progress">
+  <span class="meter" [class.meter--done]="fund.reached" aria-hidden="true">
+    <span class="meter__fill" [style.width.%]="fund.progress"></span>
+  </span>
+  <span class="money">покрыто {{ fund.percentText }}%</span>
+</div>
+<dl class="detail-list">
+  <dt>Статус</dt>
+  <dd>
+    <span class="fund-card__badges">
+      @if (fund.reached) {
+        <app-badge tone="success">Достигнут</app-badge>
+      }
+      <app-badge [tone]="fund.active ? 'accent' : 'neutral'">{{ fund.active ? 'Активен' : 'Закрыт' }}</app-badge>
+    </span>
+  </dd>
+  @if (fund.creditorName) {
+    <dt>Кредитор</dt>
+    <dd>{{ fund.creditorName }}</dd>
+  }
+  @if (fund.startDateText) {
+    <dt>Дата начала</dt>
+    <dd>{{ fund.startDateText }}</dd>
+  }
+  <dt>Цель</dt>
+  <dd class="money">{{ fund.targetText }}</dd>
+  <dt>Потрачено</dt>
+  <dd class="money">{{ fund.spentText }}</dd>
+  <dt>Осталось до цели</dt>
+  <dd class="money">{{ fund.remainingText }}</dd>
+  <dt>Отложено (резерв)</dt>
+  <dd class="money">{{ fund.reservedText }}</dd>
+  <dt>Ещё отложить</dt>
+  <dd class="money">{{ fund.toReserveText }}</dd>
+  <dt>Дефицит обеспечения</dt>
+  <dd class="money" [class.tone-negative]="fund.deficitText !== null">{{ fund.deficitText ?? 'нет' }}</dd>
+  <dt>Кредит</dt>
+  <dd>
+    @if (fund.link; as link) {
+      <a class="text-link" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }}</a>
+    } @else {
+      <span class="metadata">нет</span>
+    }
+  </dd>
+</dl>
+@if (fund.ratesNote; as note) {
+  <p class="metadata" [class.tone-negative]="note.missing">{{ note.text }}</p>
+}
+<h3 class="dialog-section-title">Резервы по счетам</h3>
+@if (fund.allocations.length === 0) {
+  <p class="metadata">В фонде пока нет резервов.</p>
+} @else {
+  <div class="table-scroll" role="region" aria-label="Резервы фонда по кошелькам" tabindex="0">
+    <table class="app-table data-table">
+      <thead>
+        <tr>
+          <th>Счёт</th>
+          <th class="amount-col">Резерв</th>
+          @if (fund.showConverted) {
+            <th class="amount-col">В валюте фонда</th>
+          }
+          <th class="amount-col">Дефицит</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (allocation of fund.allocations; track allocation.accountId) {
+          <tr>
+            <td class="cell-main">{{ allocation.label }}</td>
+            <td class="amount-col money" data-label="Резерв">{{ allocation.amountText }}</td>
+            @if (fund.showConverted) {
+              <td class="amount-col money" data-label="В валюте фонда">{{ allocation.convertedText }}</td>
+            }
+            <td class="amount-col money" data-label="Дефицит">
+              @if (allocation.deficitText !== null) {
+                <span class="tone-negative">{{ allocation.deficitText }}</span>
+              } @else {
+                <span class="metadata">нет</span>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+<h3 class="dialog-section-title">Расходы в счёт фонда</h3>
+@if (fund.spendings.length === 0) {
+  <p class="metadata">Расходов в счёт фонда пока не было.</p>
+} @else {
+  <div class="table-scroll" role="region" aria-label="История расходов в счёт фонда" tabindex="0">
+    <table class="app-table data-table">
+      <thead>
+        <tr>
+          <th>Дата</th>
+          <th>Кошелёк</th>
+          <th class="amount-col">Сумма</th>
+          @if (fund.showConverted) {
+            <th class="amount-col">В валюте фонда</th>
+          }
+          <th>Учёт</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (spending of fund.spendings; track spending.operationId) {
+          <tr [class.is-deleted]="!spending.counted">
+            <td class="cell-main date-col">{{ spending.dateText }}</td>
+            <td data-label="Кошелёк">{{ spending.walletName }}</td>
+            <td class="amount-col money" data-label="Сумма">{{ spending.amountText }}</td>
+            @if (fund.showConverted) {
+              <td class="amount-col money" data-label="В валюте фонда">{{ spending.convertedText }}</td>
+            }
+            <td class="actions" [attr.title]="spending.hint">
+              <app-badge [tone]="spending.counted ? 'success' : 'neutral'">{{ spending.stateText }}</app-badge>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <p class="metadata">
+    Расход в счёт фонда — обычная операция расхода. Изменить его можно только через «Операции»: удаление операции снимает расход с учёта и
+    возвращает резерв, восстановление учитывает его снова. «Не учитывается» — операция удалена или больше не расход. Расход в другой валюте
+    считается в валюте фонда по курсу, указанному при записи, иначе по текущему.
+  </p>
+}
+@if (fund.fullyCovered) {
+  <p class="metadata">Цель покрыта расходами и резервом — откладывать больше не нужно.</p>
+}
+<p class="metadata">Связь с кредитом не резервирует деньги сама — резерв создаётся только командой «Зарезервировать».</p>

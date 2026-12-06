@@ -1,12 +1,23 @@
 @let view = vm();
 <section class="stats" aria-label="Итоги месяца">
   @for (total of view.totals; track total.currencyId) {
-    <div class="stat">
+    <div class="stat" [class.stat--warn]="total.incomplete">
       <p class="stat__code" aria-hidden="true">Маршрут · {{ total.currencyCode }}</p>
       <p class="stat__k">Ожидается по планам, {{ total.currencyCode }}</p>
+      @if (total.subsetLabel) {
+        <p><span class="subset">{{ total.subsetLabel }}</span></p>
+      }
       <p class="stat__v"><span class="num pos">{{ total.incomeText }}</span> <span class="num">{{ total.expenseText }}</span></p>
-      <p class="stat__h">Остаток к исполнению: доходы и расходы</p>
+      <p class="stat__h">{{ total.incomplete ? 'Неполно: нет курса' : 'Остаток к исполнению' }}</p>
     </div>
+  } @empty {
+    @if (view.totalsError; as message) {
+      <div class="stat stat--warn">
+        <p class="stat__k">Ожидается по планам</p>
+        <p class="stat__h">{{ message }}</p>
+        <p><button type="button" class="btn" (click)="action.emit({ type: 'retry-totals' })">Повторить</button></p>
+      </div>
+    }
   }
   <div class="stat" [class.stat--danger]="view.overdueCount > 0">
     <p class="stat__code" aria-hidden="true">Сорванные манёвры</p>
@@ -92,6 +103,16 @@
                       <span class="day__n">{{ day.day }}</span>
                       <span class="day__coord">{{ coord(c, w) }}</span>
                     </span>
+                    @if (day.amounts; as amounts) {
+                      <span class="day__sums" aria-hidden="true" [class.is-incomplete]="amounts.incomplete">
+                        @if (amounts.incomeText) {
+                          <span class="num pos">{{ amounts.incomeText }}</span>
+                        }
+                        @if (amounts.expenseText) {
+                          <span class="num">{{ amounts.expenseText }}</span>
+                        }
+                      </span>
+                    }
                     @if (day.chips.length > 0) {
                       <span class="day__events" aria-hidden="true">
                         @for (chip of day.chips; track chip.key) {

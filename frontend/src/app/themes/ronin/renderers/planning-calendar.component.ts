@@ -34,10 +34,21 @@ function sealOf(iso: string): { day: string; month: string } {
       @for (total of vm().totals; track total.currencyId) {
         <div class="fig">
           <p class="rn-eyebrow">Ожидается по планам, {{ total.currencyCode }}</p>
+          @if (total.subsetLabel) {
+            <p><span class="rn-chip rn-chip--solid">{{ total.subsetLabel }}</span></p>
+          }
           <p class="fig__value"><span class="rn-pos">{{ total.incomeText }}</span></p>
           <p class="fig__value">{{ total.expenseText }}</p>
-          <p class="fig__hint">Остаток к исполнению: доходы и расходы</p>
+          <p class="fig__hint" [class.rn-neg]="total.incomplete">{{ total.incomplete ? 'Неполно: нет курса' : 'Остаток к исполнению' }}</p>
         </div>
+      } @empty {
+        @if (vm().totalsError; as message) {
+          <div class="fig">
+            <p class="rn-eyebrow">Ожидается по планам</p>
+            <p class="fig__hint">{{ message }}</p>
+            <button type="button" class="rn-btn rn-btn--ghost" (click)="action.emit({ type: 'retry-totals' })">Повторить</button>
+          </div>
+        }
       }
       <div class="fig">
         <p class="rn-eyebrow">Просрочено в этом месяце</p>
@@ -115,6 +126,16 @@ function sealOf(iso: string): { day: string; month: string } {
                       (click)="action.emit({ type: 'select-day', date: day.date })"
                     >
                       <span class="day__number">{{ day.day }}@if (day.isToday) {<small> сегодня</small>}</span>
+                      @if (day.amounts; as amounts) {
+                        <span class="day__sums rn-amt" aria-hidden="true" [class.is-incomplete]="amounts.incomplete">
+                          @if (amounts.incomeText) {
+                            <span class="rn-pos">{{ amounts.incomeText }}</span>
+                          }
+                          @if (amounts.expenseText) {
+                            <span>{{ amounts.expenseText }}</span>
+                          }
+                        </span>
+                      }
                       @if (day.chips.length > 0) {
                         <span class="day__events" aria-hidden="true">
                           @for (chip of day.chips; track chip.key) {
@@ -363,6 +384,21 @@ function sealOf(iso: string): { day: string; month: string } {
     .day.is-drop-target {
       background: var(--rn-shu-soft);
     }
+    .day__sums {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      font-size: 11.5px;
+      line-height: 1.2;
+    }
+    .day__sums > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .day__sums.is-incomplete > span::after {
+      content: '*';
+      color: var(--rn-ink-3);
+    }
     .day__events {
       display: grid;
       gap: 3px;
@@ -507,6 +543,9 @@ function sealOf(iso: string): { day: string; month: string } {
         align-items: center;
         min-height: 48px;
         padding: 6px 2px;
+      }
+      .day__sums {
+        display: none;
       }
       .day__number small {
         display: none;

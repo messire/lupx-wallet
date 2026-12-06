@@ -42,7 +42,7 @@ describe('planning renderers of the themes', () => {
         expect(text).toContain('−200.00 USD');
         expect(text).toContain('+1 250.00 USD');
         expect(text).toContain('План «Аренда»');
-        expect(text).toContain('Неполно');
+        expect(text.toLowerCase()).toContain('неполно');
         expect(text).not.toContain('не входят');
       });
 

@@ -549,7 +549,7 @@ export const PLANNING_SLOTS = ['planning.overview', 'planning.matrix', 'planning
  * set rule and from the `retry-totals` intent of the calendar until it lands. The list must only shrink — a theme that
  * already has the whole set fails the spec until it is removed from here.
  */
-export const PLANNING_PENDING: readonly string[] = ['cyberpunk', 'cyber-strategy', 'rpg', 'ronin'];
+export const PLANNING_PENDING: readonly string[] = [];
 
 /** Fixtures by slot id: success with edge cases (negative, deficit, excluded, stale), loading, error, empty. */
 export const SLOT_FIXTURES: Readonly<Record<string, readonly SlotFixture[]>> = {

@@ -22,11 +22,22 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
   template: `
     <section class="totals" aria-label="Итоги месяца">
       @for (total of vm().totals; track total.currencyId) {
-        <div class="tile">
+        <div class="tile" [class.tile--warn]="total.incomplete">
           <p class="tile__l">Ожидается по планам, {{ total.currencyCode }}</p>
+          @if (total.subsetLabel) {
+            <p><span class="rpg-tag rpg-tag--gold">{{ total.subsetLabel }}</span></p>
+          }
           <p class="tile__v rpg-num"><span class="rpg-pos">{{ total.incomeText }}</span> <span class="rpg-neg">{{ total.expenseText }}</span></p>
-          <p class="tile__h">Остаток к исполнению: доходы и расходы</p>
+          <p class="tile__h">{{ total.incomplete ? 'Неполно: нет курса' : 'Остаток к исполнению' }}</p>
         </div>
+      } @empty {
+        @if (vm().totalsError; as message) {
+          <div class="tile tile--warn">
+            <p class="tile__l">Ожидается по планам</p>
+            <p class="tile__h">{{ message }}</p>
+            <button type="button" class="rpg-btn rpg-btn--sm" (click)="action.emit({ type: 'retry-totals' })"><rpg-icon name="retry" [size]="16" />Повторить</button>
+          </div>
+        }
       }
       <div class="tile" [class.tile--warn]="vm().overdueCount > 0">
         <p class="tile__l">Просрочено в этом месяце</p>
@@ -112,6 +123,16 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
                       (click)="action.emit({ type: 'select-day', date: day.date })"
                     >
                       <span class="day__n">{{ day.day }}@if (day.isToday) {<em> сегодня</em>}</span>
+                      @if (day.amounts; as amounts) {
+                        <span class="day__sums rpg-num" aria-hidden="true" [class.is-incomplete]="amounts.incomplete">
+                          @if (amounts.incomeText) {
+                            <span class="rpg-pos">{{ amounts.incomeText }}</span>
+                          }
+                          @if (amounts.expenseText) {
+                            <span>{{ amounts.expenseText }}</span>
+                          }
+                        </span>
+                      }
                       @if (day.chips.length > 0) {
                         <span class="day__events" aria-hidden="true">
                           @for (chip of day.chips; track chip.key) {
@@ -390,6 +411,22 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
       font-style: normal;
       letter-spacing: 0.04em;
     }
+    .day__sums {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      font-size: 11.5px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .day__sums > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .day__sums.is-incomplete > span::after {
+      content: '*';
+      color: var(--lw-text-muted);
+    }
     .day__events {
       display: grid;
       gap: 3px;
@@ -542,7 +579,8 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
         padding: 4px;
         align-items: center;
       }
-      .day__n em {
+      .day__n em,
+      .day__sums {
         display: none;
       }
       .day__events {

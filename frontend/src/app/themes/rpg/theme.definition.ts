@@ -41,6 +41,8 @@ export const RPG: ThemeDefinition<'rpg'> = {
     'funds.list': () => import('./renderers/rpg-funds-list.component').then((m) => m.RpgFundsListComponent),
     'operations.journal': () => import('./renderers/rpg-operations-journal.component').then((m) => m.RpgOperationsJournalComponent),
     'transfers.list': () => import('./renderers/rpg-transfers-list.component').then((m) => m.RpgTransfersListComponent),
+    'planning.overview': () => import('./renderers/rpg-planning-overview.component').then((m) => m.RpgPlanningOverviewComponent),
+    'planning.matrix': () => import('./renderers/rpg-planning-matrix.component').then((m) => m.RpgPlanningMatrixComponent),
     'planning.calendar': () => import('./renderers/rpg-planning-calendar.component').then((m) => m.RpgPlanningCalendarComponent),
     'analytics.forecast': () => import('./renderers/rpg-oracle.component').then((m) => m.RpgOracleComponent),
   },

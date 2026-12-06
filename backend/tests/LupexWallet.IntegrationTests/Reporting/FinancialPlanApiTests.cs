@@ -639,6 +639,120 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         At(plan, "reserves.funds.0.linkedLoanId").GetGuid().Should().Be(loan.Id);
     }
 
+    // ---- Планы резервирования в прогнозе (ADR-0017 §14, оракулы §12 п. 23–24) ----
+
+    private async Task<Guid> CreateReservePlanAsync(Guid fundId, Guid accountId, decimal amount, DateOnly start, bool monthly = false)
+    {
+        var response = await Client.PostAsJsonAsync($"/api/v1/funds/{fundId}/reserve-plans", new
+        {
+            AccountId = accountId,
+            Amount = amount.ToString(CultureInfo.InvariantCulture),
+            Frequency = monthly ? "Monthly" : "Once",
+            StartDate = start,
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
+    private static JsonElement ForecastDay(JsonElement plan, DateOnly date) =>
+        At(plan, "forecast.days").EnumerateArray().Single(d => d.GetProperty("date").GetString() == Iso(date));
+
+    [Fact]
+    public async Task PlannedReserve100_OnReserve400_Gives_Cash1000_Reserved500_Free500()
+    {
+        var (usd, wallet) = await ReservesScenarioAsync();
+        var fund = await Client.CreateFundAsync(usd, 1000m, name: "Отпуск");
+        await Client.ReserveFundAsync(fund.Id, wallet, 400m);
+        var planId = await CreateReservePlanAsync(fund.Id, wallet, 100m, D(12, 10));
+
+        var plan = await GetPlanAsync();
+
+        (M(plan, "position.cash"), M(plan, "position.reserved"), M(plan, "position.free")).Should().Be((1000m, 400m, 600m));
+        var totals = plan.GetProperty("totals");
+        (M(totals, "balances.cashEnd"), M(totals, "balances.reservedEnd"), M(totals, "balances.freeEnd")).Should().Be((1000m, 500m, 500m));
+        (M(totals, "forecast.plannedReserve"), M(totals, "forecast.plannedReserveShortfall")).Should().Be((100m, 0m));
+        M(plan, "months.0.totals.forecast.plannedReserve").Should().Be(100m);
+        var day = ForecastDay(plan, D(12, 10));
+        (M(day, "plannedReserve"), M(day, "cashClose"), M(day, "reservedClose"), M(day, "freeClose")).Should().Be((100m, 1000m, 500m, 500m));
+
+        var planned = At(plan, "reserves.plannedReserves").EnumerateArray().Single();
+        planned.GetProperty("reservePlanId").GetGuid().Should().Be(planId);
+        planned.GetProperty("fundId").GetGuid().Should().Be(fund.Id);
+        planned.GetProperty("fundName").GetString().Should().Be("Отпуск");
+        planned.GetProperty("accountId").GetGuid().Should().Be(wallet);
+        planned.GetProperty("walletId").GetGuid().Should().Be(wallet);
+        planned.GetProperty("date").GetString().Should().Be("2026-12-10");
+        (M(planned, "amount.amount"), M(planned, "amount.convertedAmount"), M(planned, "reserved"), M(planned, "shortfall"))
+            .Should().Be((100m, 100m, 100m, 0m));
+        planned.GetProperty("status").GetString().Should().Be("Covered");
+    }
+
+    [Fact]
+    public async Task Oracle23_MonthlyPlan300_IsCoveredOnDecember10_AndAFuturePeriodStartsFromIt()
+    {
+        var (usd, wallet) = await ReservesScenarioAsync();
+        var fund = await Client.CreateFundAsync(usd, 5000m, name: "Подушка");
+        await CreateReservePlanAsync(fund.Id, wallet, 300m, D(12, 10), monthly: true);
+
+        var december = await GetPlanAsync();
+        var day = ForecastDay(december, D(12, 10));
+        (M(day, "cashClose"), M(day, "reservedClose"), M(day, "freeClose")).Should().Be((1000m, 300m, 700m));
+        (M(december, "totals.forecast.plannedReserve"), M(december, "totals.forecast.plannedReserveShortfall")).Should().Be((300m, 0m));
+
+        var january = await GetPlanAsync(D(1, 1, 2027), D(1, 31, 2027));
+        var balances = At(january, "totals.balances");
+        (M(balances, "reservedStart"), M(balances, "reservedEnd"), M(balances, "freeEnd")).Should().Be((300m, 600m, 400m));
+        M(january, "totals.forecast.plannedReserve").Should().Be(300m);
+        At(january, "reserves.plannedReserves").EnumerateArray().Select(p => p.GetProperty("date").GetString())
+            .Should().Equal("2026-12-10", "2027-01-10");
+    }
+
+    [Fact]
+    public async Task Oracle24_FreeOnTheAccount50_Covers50_Shortfall250()
+    {
+        Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
+        await AuthenticateAsync();
+        var usd = (await Client.CreateCurrencyAsync("USD")).Id;
+        var wallet = (await Client.CreateWalletAsync(200m, AccountingStart, "Основной", currencyId: usd)).Id;
+        var other = await Client.CreateFundAsync(usd, 1000m, name: "Другой");
+        await Client.ReserveFundAsync(other.Id, wallet, 100m);
+        var expenseType = await Client.CreateOperationTypeIdAsync("Expense", "Расходы");
+        await CreatePlanAsync(expenseType, usd, D(12, 8), 50m, wallet);
+        var fund = await Client.CreateFundAsync(usd, 1000m, name: "Отпуск");
+        await CreateReservePlanAsync(fund.Id, wallet, 300m, D(12, 10));
+
+        var plan = await GetPlanAsync();
+
+        var planned = At(plan, "reserves.plannedReserves").EnumerateArray().Single();
+        (M(planned, "reserved"), M(planned, "shortfall")).Should().Be((50m, 250m));
+        planned.GetProperty("status").GetString().Should().Be("PartiallyCovered");
+        (M(plan, "totals.forecast.plannedReserve"), M(plan, "totals.forecast.plannedReserveShortfall")).Should().Be((50m, 250m));
+        var day = ForecastDay(plan, D(12, 10));
+        (M(day, "cashClose"), M(day, "reservedClose"), M(day, "freeClose")).Should().Be((150m, 150m, 0m), "reserved растёт на 50, не на 300");
+    }
+
+    [Fact]
+    public async Task PlannedReserve_OnArchivedWallet_IsAccountUnavailable_OutsideTheScope_IsAbsent()
+    {
+        var (usd, wallet) = await ReservesScenarioAsync();
+        var second = (await Client.CreateWalletAsync(1000m, AccountingStart, "Второй", currencyId: usd)).Id;
+        var fund = await Client.CreateFundAsync(usd, 5000m, name: "Отпуск");
+        await CreateReservePlanAsync(fund.Id, second, 300m, D(12, 10));
+        await CreateReservePlanAsync(fund.Id, wallet, 100m, D(12, 12));
+
+        var onlyMain = await GetPlanAsync($"?scope=Wallets&walletIds={wallet}");
+        At(onlyMain, "reserves.plannedReserves").EnumerateArray().Select(p => p.GetProperty("accountId").GetGuid())
+            .Should().Equal([wallet], "счёт вне области в прогноз не входит");
+
+        (await Client.PostAsync($"/api/v1/wallets/{second}/archive", null)).EnsureSuccessStatusCode();
+        var all = await GetPlanAsync("?scope=AllWallets");
+        var unavailable = At(all, "reserves.plannedReserves").EnumerateArray().Single(p => p.GetProperty("accountId").GetGuid() == second);
+        unavailable.GetProperty("status").GetString().Should().Be("AccountUnavailable");
+        (M(unavailable, "reserved"), M(unavailable, "shortfall")).Should().Be((0m, 300m));
+        (M(all, "totals.forecast.plannedReserve"), M(all, "totals.forecast.plannedReserveShortfall")).Should().Be((100m, 300m));
+        M(all, "totals.balances.reservedEnd").Should().Be(100m);
+    }
+
     // ---- Параметры ----
 
     [Fact]

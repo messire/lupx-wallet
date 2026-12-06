@@ -323,7 +323,7 @@ public sealed record FinancialPlanReserveFundResponse(
 public sealed record FinancialPlanUncertainReleaseResponse(
     Guid LoanId, int Position, DateOnly ProjectionDate, IReadOnlyList<Guid> FundIds, MoneyResponse PotentialRelease);
 
-/// <summary>FinancialPlanPlannedReserve — планы резервирования (ADR-0017 §14, P2.5).</summary>
+/// <summary>FinancialPlanPlannedReserve — наступление плана резервирования в прогнозе (ADR-0017 §14).</summary>
 public sealed record FinancialPlanPlannedReserveResponse(
     Guid ReservePlanId,
     Guid FundId,
@@ -336,7 +336,7 @@ public sealed record FinancialPlanPlannedReserveResponse(
     MoneyResponse? Shortfall,
     string Status);
 
-/// <summary>Блок резервов (ADR-0017 §7); plannedReserves заполняются в P2.5 (планы резервирования, §14).</summary>
+/// <summary>Блок резервов (ADR-0017 §7) с наступлениями планов резервирования (§14).</summary>
 public sealed record FinancialPlanReservesResponse(
     bool Available,
     IReadOnlyList<FinancialPlanReserveFundResponse> Funds,

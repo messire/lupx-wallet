@@ -96,6 +96,8 @@ public sealed record PlanActualTotals(decimal Income, decimal Expense, decimal I
 /// <summary>Still expected movements of the trajectory (FinancialPlanForecastTotals).</summary>
 /// <param name="BudgetExpense">Σ daily shares of the budget estimates in the segment from asOf (ADR-0017 §13); 0 at scope=Wallets.</param>
 /// <param name="ExpectedExpense">Actual expense + <paramref name="Expense"/> + <paramref name="BudgetExpense"/>.</param>
+/// <param name="PlannedReserve">Σ covered parts of the reserve plan occurrences in the segment from asOf (ADR-0017 §14): reserved ↑, free ↓.</param>
+/// <param name="PlannedReserveShortfall">Σ shortfalls of these occurrences — not a reserve.</param>
 public sealed record PlanForecastTotals(
     decimal Income,
     decimal Expense,
@@ -103,7 +105,9 @@ public sealed record PlanForecastTotals(
     decimal ExpectedIncome,
     decimal ExpectedExpense,
     decimal CarriedOverdueIncome,
-    decimal CarriedOverdueExpense);
+    decimal CarriedOverdueExpense,
+    decimal PlannedReserve,
+    decimal PlannedReserveShortfall);
 
 /// <summary>
 /// Balances of a period (FinancialPlanBalances). Reserved/free of a historical point are null (no reserve history);
@@ -279,11 +283,13 @@ public sealed record PlanForecastMovement(
 
 /// <summary>A day of the trajectory with the balances at the end of the day (FinancialPlanForecastDay).</summary>
 /// <param name="BudgetOutflow">Daily share of the budget estimates (ADR-0017 §13): lowers cash and free.</param>
+/// <param name="PlannedReserve">Covered reserve plans of the day (ADR-0017 §14): reserved ↑, free ↓, cash unchanged.</param>
 public sealed record PlanForecastDay(
     DateOnly Date,
     decimal Inflow,
     decimal Outflow,
     decimal BudgetOutflow,
+    decimal PlannedReserve,
     decimal CashClose,
     decimal ReservedClose,
     decimal FreeClose,
@@ -366,11 +372,40 @@ public sealed record PlanReserveFund(
 public sealed record PlanUncertainRelease(
     LoanId LoanId, int Position, DateOnly ProjectionDate, IReadOnlyList<FundId> FundIds, decimal PotentialRelease);
 
-/// <summary>Reserves block (FinancialPlanReserves) without the planned reserves (P2.5).</summary>
+/// <summary>Coverage of a reserve plan occurrence (FinancialPlanPlannedReserve.status, ADR-0017 §14).</summary>
+public enum PlanPlannedReserveStatus
+{
+    Covered,
+    PartiallyCovered,
+    NotCovered,
+    TargetReached,
+    AccountUnavailable,
+}
+
+/// <summary>
+/// An occurrence of a reserve plan in the forecast (FinancialPlanPlannedReserve). <paramref name="Amount"/> is in the
+/// account currency; <paramref name="Reserved"/> (covered part) and <paramref name="Shortfall"/> are in the calculation
+/// currency, null without a rate (then the occurrence is in the exclusions and outside the trajectory).
+/// </summary>
+public sealed record PlanPlannedReserve(
+    Guid ReservePlanId,
+    FundId FundId,
+    string FundName,
+    AccountId AccountId,
+    WalletId? WalletId,
+    CurrencyId CurrencyId,
+    DateOnly Date,
+    PlanAmount Amount,
+    decimal? Reserved,
+    decimal? Shortfall,
+    PlanPlannedReserveStatus Status);
+
+/// <summary>Reserves block (FinancialPlanReserves).</summary>
 public sealed record PlanReserves(
     bool Available,
     IReadOnlyList<PlanReserveFund> Funds,
     IReadOnlyList<PlanUncertainRelease> UncertainReleases,
+    IReadOnlyList<PlanPlannedReserve> PlannedReserves,
     bool ReserveNotReleasedAssumption);
 
 /// <summary>Output of <see cref="FinancialPlanCalculator"/> — the model of FinancialPlan in docs/api/openapi.yaml.</summary>

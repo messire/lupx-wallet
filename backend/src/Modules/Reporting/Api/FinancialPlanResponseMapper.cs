@@ -37,8 +37,7 @@ internal static class FinancialPlanResponseMapper
             new FinancialPlanForecastTotalsResponse(
                 M(t.Forecast.Income), M(t.Forecast.Expense), M(t.Forecast.BudgetExpense), M(t.Forecast.ExpectedIncome),
                 M(t.Forecast.ExpectedExpense), M(t.Forecast.CarriedOverdueIncome), M(t.Forecast.CarriedOverdueExpense),
-                // Планы резервирования — P2.5 (ADR-0017 §14).
-                M(0m), M(0m)),
+                M(t.Forecast.PlannedReserve), M(t.Forecast.PlannedReserveShortfall)),
             new FinancialPlanBalancesResponse(
                 t.Balances.StartBasis.ToString(), t.Balances.EndBasis.ToString(),
                 N(t.Balances.CashStart), N(t.Balances.CashEnd), N(t.Balances.ReservedStart), N(t.Balances.ReservedEnd),
@@ -105,7 +104,7 @@ internal static class FinancialPlanResponseMapper
                     m.IsOverdue, A(m.Amount, m.CurrencyId.Value),
                     new FinancialPlanReserveReleaseResponse(m.ReserveRelease.ToString(), []))).ToList(),
                 plan.Forecast.Days.Select(d => new FinancialPlanForecastDayResponse(
-                    d.Date, M(d.Inflow), M(d.Outflow), M(d.BudgetOutflow), M(0m), M(d.CashClose), M(d.ReservedClose), M(d.FreeClose),
+                    d.Date, M(d.Inflow), M(d.Outflow), M(d.BudgetOutflow), M(d.PlannedReserve), M(d.CashClose), M(d.ReservedClose), M(d.FreeClose),
                     d.IsCashNegative, d.IsFreeNegative)).ToList()),
             new FinancialPlanReservesResponse(
                 plan.Reserves.Available,
@@ -113,7 +112,9 @@ internal static class FinancialPlanResponseMapper
                     f.FundId.Value, f.Name, f.LinkedLoanId?.Value,
                     A(f.Target, f.CurrencyId.Value), A(f.RemainingToTarget, f.CurrencyId.Value), A(f.Reserved, f.CurrencyId.Value),
                     N(f.ReservedInScope))).ToList(),
-                [],
+                plan.Reserves.PlannedReserves.Select(p => new FinancialPlanPlannedReserveResponse(
+                    p.ReservePlanId, p.FundId.Value, p.FundName, p.AccountId.Value, p.WalletId?.Value, p.Date,
+                    A(p.Amount, p.CurrencyId.Value), N(p.Reserved), N(p.Shortfall), p.Status.ToString())).ToList(),
                 plan.Reserves.UncertainReleases.Select(u => new FinancialPlanUncertainReleaseResponse(
                     u.LoanId.Value, u.Position, u.ProjectionDate, u.FundIds.Select(f => f.Value).ToList(), M(u.PotentialRelease))).ToList(),
                 plan.Reserves.ReserveNotReleasedAssumption),
@@ -140,7 +141,7 @@ internal static class FinancialPlanResponseMapper
                         l.Kind.ToString(), M(l.Amount), l.OperationIds.Select(o => o.Value).ToList(), l.AccountIds.Select(a => a.Value).ToList())).ToList())
                 : null,
             plan.Exclusions.Select(e => new FinancialPlanExclusionResponse(
-                e.Item.SourceType.ToString(), e.Item.BudgetId?.Value, e.Item.ExpenseCategoryId?.Value, null, e.Item.WalletId?.Value, e.Item.AccountId?.Value, e.Item.PlannedTransactionId?.Value,
+                e.Item.SourceType.ToString(), e.Item.BudgetId?.Value, e.Item.ExpenseCategoryId?.Value, e.Item.ReservePlanId, e.Item.WalletId?.Value, e.Item.AccountId?.Value, e.Item.PlannedTransactionId?.Value,
                 e.Item.OccurrenceDate, e.Item.LoanId?.Value, e.Item.Position, e.Item.OperationId?.Value, e.Item.FundId?.Value,
                 new MoneyResponse(e.Amount.ToString(CultureInfo.InvariantCulture), e.CurrencyId.Value), e.ValuationDate, e.Reason,
                 e.Metrics.Select(x => x.ToString()).ToList())).ToList(),

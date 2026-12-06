@@ -95,6 +95,7 @@ public static class FinancialPlanCalculator
         private readonly List<string> _globalForecastReasons = [];
         private readonly List<PlanBudgetOutflow> _budgetOutflows = [];
         private readonly List<BudgetEstimateState> _budgetEstimates = [];
+        private readonly List<PlanPlannedReserve> _plannedReserves = [];
         private decimal _cashNow;
         private decimal _reservedNow;
         private bool _positionPartial;
@@ -108,6 +109,7 @@ public static class FinancialPlanCalculator
             BuildActual();
             BuildMovements();
             BuildBudgetEstimates();
+            BuildPlannedReserves();
             CollectGlobalForecastReasons();
 
             var timeframe = TimeframeOf(input.From, input.To, _asOf);
@@ -506,21 +508,25 @@ public static class FinancialPlanCalculator
 
             var dates = _movements.Select(m => m.ProjectionDate)
                 .Concat(_budgetOutflows.Select(b => b.Date))
+                .Concat(ValuedPlannedReserves().Select(p => p.Date))
                 .Append(_asOf)
                 .Where(d => d <= input.To)
                 .Distinct()
                 .Order();
             var days = new List<PlanForecastDay>();
             var cash = _cashNow;
+            var reserved = _reservedNow;
             foreach (var date in dates)
             {
                 var day = _movements.Where(m => m.ProjectionDate == date).ToList();
                 var inflow = day.Where(m => m.Direction == PlanDirection.Income).Sum(m => m.Amount.ConvertedAmount!.Value);
                 var outflow = day.Where(m => m.Direction == PlanDirection.Expense).Sum(m => m.Amount.ConvertedAmount!.Value);
                 var budgetOutflow = _budgetOutflows.Where(b => b.Date == date).Sum(b => b.Converted);
+                var plannedReserve = ValuedPlannedReserves().Where(p => p.Date == date).Sum(p => p.Reserved!.Value);
                 cash += inflow - outflow - budgetOutflow;
-                var free = cash - _reservedNow;
-                days.Add(new PlanForecastDay(date, inflow, outflow, budgetOutflow, cash, _reservedNow, free, cash < 0m, free < 0m));
+                reserved += plannedReserve;
+                var free = cash - reserved;
+                days.Add(new PlanForecastDay(date, inflow, outflow, budgetOutflow, plannedReserve, cash, reserved, free, cash < 0m, free < 0m));
             }
 
             var movements = _movements.Concat(_unassignedMovements).OrderBy(m => m.ProjectionDate).ThenBy(m => m.ScopeMembership).ToList();
@@ -542,7 +548,7 @@ public static class FinancialPlanCalculator
         {
             if (timeframe == PlanTimeframe.Past)
             {
-                return new PlanReserves(false, [], [], false);
+                return new PlanReserves(false, [], [], [], false);
             }
 
             var scopeAccounts = _scopeAccounts.ToDictionary(a => a.AccountId);
@@ -550,7 +556,7 @@ public static class FinancialPlanCalculator
             var scopeReserve = new Dictionary<FundId, decimal>();
             foreach (var fund in input.FundList.OrderBy(f => f.CreatedAt))
             {
-                var reserved = 0m;
+                var reserved = FundReservedInFundCurrency(fund);
                 var inScope = 0m;
                 var inScopeMissing = false;
                 foreach (var allocation in input.FundAllocations.Where(a => a.FundId == fund.FundId))
@@ -560,11 +566,7 @@ public static class FinancialPlanCalculator
                         continue;
                     }
 
-                    if (ToBudgetCurrency(allocation.Amount, account.CurrencyId, fund.CurrencyId) is { } inFundCurrency)
-                    {
-                        reserved += inFundCurrency;
-                    }
-                    else
+                    if (ToBudgetCurrency(allocation.Amount, account.CurrencyId, fund.CurrencyId) is null)
                     {
                         valuation.Exclude(
                             PlanItemRef.FundAllocation(fund.FundId, account.WalletId, account.AccountId), allocation.Amount, account.CurrencyId,
@@ -625,7 +627,147 @@ public static class FinancialPlanCalculator
                     u.Movement.ProjectionDate,
                     u.FundIds,
                     potential.GetValueOrDefault(i.ToString(System.Globalization.CultureInfo.InvariantCulture)))).ToList(),
+                _plannedReserves,
                 _reserveNotReleased);
+        }
+
+        /// <summary>All allocations of the fund (any wallet) in the fund currency by the Latest rates; an allocation without a rate is left out.</summary>
+        private decimal FundReservedInFundCurrency(PlanFundInput fund) =>
+            input.FundAllocations
+                .Where(a => a.FundId == fund.FundId && _accounts.ContainsKey(a.AccountId))
+                .Sum(a => ToBudgetCurrency(a.Amount, _accounts[a.AccountId].CurrencyId, fund.CurrencyId) ?? 0m);
+
+        // ---- Reserve plans in the forecast (ADR-0017 §14) ----
+
+        /// <summary>Planned reserves valued in the calculation currency — the ones of the trajectory.</summary>
+        private IEnumerable<PlanPlannedReserve> ValuedPlannedReserves() => _plannedReserves.Where(p => p.Reserved is not null);
+
+        /// <summary>Projected reserved at the end of <paramref name="date"/> (date ≥ asOf − 1): reservedNow plus the covered planned reserves up to the date.</summary>
+        private decimal ProjectedReserved(DateOnly date) =>
+            _reservedNow + ValuedPlannedReserves().Where(p => p.Date <= date).Sum(p => p.Reserved!.Value);
+
+        /// <summary>
+        /// Occurrences of the reserve plans dated within [asOf, To] on the accounts of the scope, in the order of the port
+        /// (date, then the plan's creation). Covered = min(amount, max(0, free on the account at the end of the day)), never
+        /// more than what is left to set aside for the fund (target − spent − reserved − already covered planned reserves, in
+        /// the fund currency by Latest); the uncovered part is a shortfall, not a reserve; the part above what is left to set
+        /// aside is neither (TargetReached). Free on the account (account currency) = its balance on asOf − the allocations of
+        /// the active funds on it + the still expected movements of the account up to the day (an occurrence of a plan with a
+        /// wallet goes to the account of the plan currency in that wallet; loan payments, walletless plans and budget estimates
+        /// belong to no account) − the planned reserves of the account covered earlier. An archived or deleted account gives a
+        /// shortfall of the whole amount (AccountUnavailable); a deleted account belongs to no wallet and is shown only outside
+        /// the Wallets scope. Without a rate the occurrence is in the exclusions and outside the trajectory.
+        /// </summary>
+        private void BuildPlannedReserves()
+        {
+            if (input.To < _asOf || input.ReserveOccurrenceList.Count == 0)
+            {
+                return;
+            }
+
+            var funds = input.FundList.ToDictionary(f => f.FundId);
+            var leftToSetAside = new Dictionary<FundId, decimal>();
+            var coveredOnAccount = new Dictionary<AccountId, decimal>();
+            var accountOf = _accounts.Values
+                .GroupBy(a => (a.WalletId, a.CurrencyId))
+                .ToDictionary(g => g.Key, g => g.First().AccountId);
+            var accountMovements = _items
+                .Where(i => i.SourceType == PlanScheduleSourceType.PlannedOccurrence && i.WalletId is not null && i.ProjectionDate is not null)
+                .Where(i => accountOf.ContainsKey((i.WalletId!.Value, i.CurrencyId)))
+                .Select(i => (
+                    AccountId: accountOf[(i.WalletId!.Value, i.CurrencyId)],
+                    Date: i.ProjectionDate!.Value,
+                    Signed: i.Direction == PlanDirection.Income ? i.Remaining.Amount : -i.Remaining.Amount))
+                .ToList();
+
+            foreach (var o in input.ReserveOccurrenceList
+                         .Where(o => o.Date >= _asOf && o.Date <= input.To)
+                         .OrderBy(o => o.Date)
+                         .ThenBy(o => o.PlanCreatedAt)
+                         .ThenBy(o => o.ReservePlanId))
+            {
+                var known = _accounts.TryGetValue(o.AccountId, out var account);
+                if (known ? !_scope.WalletIds.Contains(account!.WalletId) : !_scope.UnassignedInScope)
+                {
+                    continue;
+                }
+
+                funds.TryGetValue(o.FundId, out var fund);
+                var covered = 0m;
+                var shortfall = o.Amount;
+                var status = PlanPlannedReserveStatus.AccountUnavailable;
+                var setAsideKnown = true;
+                if (known && !account!.IsArchived)
+                {
+                    decimal? cap = null;
+                    var left = 0m;
+                    if (fund is not null)
+                    {
+                        if (!leftToSetAside.TryGetValue(fund.FundId, out left))
+                        {
+                            left = Math.Max(0m, fund.RemainingToTarget - FundReservedInFundCurrency(fund));
+                            leftToSetAside[fund.FundId] = left;
+                        }
+
+                        cap = ToBudgetCurrency(left, fund.CurrencyId, account.CurrencyId);
+                        setAsideKnown = cap is not null;
+                    }
+
+                    var effective = cap is { } c ? Math.Min(o.Amount, c) : o.Amount;
+                    if (effective <= 0m)
+                    {
+                        shortfall = 0m;
+                        status = PlanPlannedReserveStatus.TargetReached;
+                    }
+                    else
+                    {
+                        var free = account.CurrentBalance
+                                   - input.FundAllocations.Where(a => a.AccountId == account.AccountId).Sum(a => a.Amount)
+                                   + accountMovements.Where(m => m.AccountId == account.AccountId && m.Date <= o.Date).Sum(m => m.Signed)
+                                   - coveredOnAccount.GetValueOrDefault(account.AccountId);
+                        covered = Math.Min(effective, Math.Max(0m, free));
+                        shortfall = effective - covered;
+                        status = shortfall == 0m
+                            ? effective < o.Amount ? PlanPlannedReserveStatus.TargetReached : PlanPlannedReserveStatus.Covered
+                            : covered == 0m ? PlanPlannedReserveStatus.NotCovered : PlanPlannedReserveStatus.PartiallyCovered;
+                        coveredOnAccount[account.AccountId] = coveredOnAccount.GetValueOrDefault(account.AccountId) + covered;
+                        if (fund is not null && cap is { } capInAccount && covered > 0m)
+                        {
+                            // Covered up to the cap — nothing is left (no rounding residue of the conversion back).
+                            leftToSetAside[fund.FundId] = covered == capInAccount
+                                ? 0m
+                                : Math.Max(0m, left - (ToBudgetCurrency(covered, account.CurrencyId, fund.CurrencyId) ?? 0m));
+                        }
+                    }
+                }
+
+                decimal? reserved = null;
+                decimal? shortfallConverted = null;
+                if (setAsideKnown && valuation.TryRate(o.CurrencyId, PlanRateBasis.Latest, null, out var rate, out _))
+                {
+                    reserved = covered * rate;
+                    shortfallConverted = shortfall * rate;
+                }
+                else
+                {
+                    valuation.Exclude(
+                        PlanItemRef.FundReservePlan(o.ReservePlanId, o.FundId, known ? account!.WalletId : o.WalletId, o.AccountId, o.Date),
+                        o.Amount, o.CurrencyId, PlanRateBasis.Latest, null, PlanMetric.ReservedBalance, PlanMetric.FreeBalance);
+                }
+
+                _plannedReserves.Add(new PlanPlannedReserve(
+                    o.ReservePlanId,
+                    o.FundId,
+                    fund?.Name ?? string.Empty,
+                    o.AccountId,
+                    known ? account!.WalletId : o.WalletId,
+                    o.CurrencyId,
+                    o.Date,
+                    Latest(o.Amount, o.CurrencyId),
+                    reserved,
+                    shortfallConverted,
+                    status));
+            }
         }
 
         // ---- Budgets in the forecast (ADR-0017 §13, rule of the owner) ----
@@ -922,6 +1064,12 @@ public static class FinancialPlanCalculator
                         reservedReasons.Add("Резервы на счетах без курса к валюте расчёта не учтены.");
                     }
 
+                    var unvalued = _plannedReserves.Count(p => p.Reserved is null && p.Date <= to);
+                    if (unvalued > 0)
+                    {
+                        reservedReasons.Add($"Плановые резервы без курса к валюте расчёта ({unvalued}) не вошли в резерв.");
+                    }
+
                     var freeReasons = new List<string>(reservedReasons);
                     freeReasons.AddRange(cashCoverageReasons);
                     if (_reserveNotReleased && _movements.Any(m => m.ReserveRelease == PlanReserveReleaseStatus.UnknownSource
@@ -984,6 +1132,7 @@ public static class FinancialPlanCalculator
             var income = Sum(PlanDirection.Income, false);
             var expense = Sum(PlanDirection.Expense, false);
             var budgetExpense = _budgetOutflows.Where(b => b.Date >= start && b.Date <= to).Sum(b => b.Converted);
+            var plannedReserves = ValuedPlannedReserves().Where(p => p.Date >= start && p.Date <= to).ToList();
             return (
                 new PlanForecastTotals(
                     income,
@@ -992,7 +1141,9 @@ public static class FinancialPlanCalculator
                     actual.Income + income,
                     actual.Expense + expense + budgetExpense,
                     Sum(PlanDirection.Income, true),
-                    Sum(PlanDirection.Expense, true)),
+                    Sum(PlanDirection.Expense, true),
+                    plannedReserves.Sum(p => p.Reserved!.Value),
+                    plannedReserves.Sum(p => p.Shortfall!.Value)),
                 excluded);
         }
 
@@ -1019,10 +1170,11 @@ public static class FinancialPlanCalculator
                     var start = HistoricalClose(from.AddDays(-1), reasons);
                     var end = ProjectedClose(to);
                     var other = Reconcile(from, _asOf).Result.Lines.Sum(l => l.Amount);
+                    var reservedEnd = ProjectedReserved(to);
                     var (minCash, minFree, firstCash, firstFree) = Minimum(_asOf, to);
                     return (new PlanBalances(
                         PlanBalanceBasis.HistoricalClose, PlanBalanceBasis.ProjectedClose,
-                        start, end, null, _reservedNow, null, end - _reservedNow, other,
+                        start, end, null, reservedEnd, null, end - reservedEnd, other,
                         minCash, minFree, firstCash, firstFree), reasons);
                 }
 
@@ -1030,10 +1182,12 @@ public static class FinancialPlanCalculator
                 {
                     var start = ProjectedClose(from.AddDays(-1));
                     var end = ProjectedClose(to);
+                    var reservedStart = ProjectedReserved(from.AddDays(-1));
+                    var reservedEnd = ProjectedReserved(to);
                     var (minCash, minFree, firstCash, firstFree) = Minimum(from, to);
                     return (new PlanBalances(
                         PlanBalanceBasis.ProjectedClose, PlanBalanceBasis.ProjectedClose,
-                        start, end, _reservedNow, _reservedNow, start - _reservedNow, end - _reservedNow, 0m,
+                        start, end, reservedStart, reservedEnd, start - reservedStart, end - reservedEnd, 0m,
                         minCash, minFree, firstCash, firstFree), reasons);
                 }
             }
@@ -1041,27 +1195,38 @@ public static class FinancialPlanCalculator
 
         /// <summary>
         /// Minimum over the day-end balances of [from, to] (from ≥ asOf): the first day of the range (the carried
-        /// balance) and every date with movements. Reserved is constant in the base mode (no modelled release).
+        /// balance) and every date with movements, budget shares or covered planned reserves. Reserved grows only by the
+        /// covered planned reserves (no modelled release, ADR-0017 §7), so the minimum of free has its own date.
         /// </summary>
         private (PlanDatedAmount MinCash, PlanDatedAmount MinFree, DateOnly? FirstNegativeCash, DateOnly? FirstNegativeFree) Minimum(DateOnly from, DateOnly to)
         {
             var points = _movements.Select(m => m.ProjectionDate)
                 .Concat(_budgetOutflows.Select(b => b.Date))
+                .Concat(ValuedPlannedReserves().Select(p => p.Date))
                 .Where(d => d > from && d <= to)
                 .Prepend(from)
                 .Distinct()
                 .Order();
-            decimal? min = null;
-            DateOnly? minDate = null;
+            decimal? minCash = null;
+            DateOnly? minCashDate = null;
+            decimal? minFree = null;
+            DateOnly? minFreeDate = null;
             DateOnly? firstNegativeCash = null;
             DateOnly? firstNegativeFree = null;
             foreach (var date in points)
             {
                 var cash = ProjectedClose(date);
-                if (min is null || cash < min)
+                var free = cash - ProjectedReserved(date);
+                if (minCash is null || cash < minCash)
                 {
-                    min = cash;
-                    minDate = date;
+                    minCash = cash;
+                    minCashDate = date;
+                }
+
+                if (minFree is null || free < minFree)
+                {
+                    minFree = free;
+                    minFreeDate = date;
                 }
 
                 if (cash < 0m)
@@ -1069,13 +1234,13 @@ public static class FinancialPlanCalculator
                     firstNegativeCash ??= date;
                 }
 
-                if (cash - _reservedNow < 0m)
+                if (free < 0m)
                 {
                     firstNegativeFree ??= date;
                 }
             }
 
-            return (new PlanDatedAmount(min, minDate), new PlanDatedAmount(min - _reservedNow, minDate), firstNegativeCash, firstNegativeFree);
+            return (new PlanDatedAmount(minCash, minCashDate), new PlanDatedAmount(minFree, minFreeDate), firstNegativeCash, firstNegativeFree);
         }
 
         private decimal Closing(PlanAccountInput account, DateOnly date)

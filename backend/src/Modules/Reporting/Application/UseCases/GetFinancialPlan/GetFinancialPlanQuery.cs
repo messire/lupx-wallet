@@ -60,6 +60,7 @@ public sealed class GetFinancialPlanQueryHandler(
     ILoanScheduleSource loanScheduleSource,
     IOperationLedgerLookup operationLedgerLookup,
     IFundReservesSource fundReservesSource,
+    IFundReservePlansSource fundReservePlansSource,
     IAccountClosingBalancesLookup closingBalancesLookup,
     IBudgetAnalyticsSource budgetAnalyticsSource,
     IExchangeRateLookup exchangeRateLookup,
@@ -157,6 +158,11 @@ public sealed class GetFinancialPlanQueryHandler(
             ? await operationLedgerLookup.ListLedgerAsync(from, actualTo, cancellationToken)
             : [];
         var funds = await fundReservesSource.ListActiveFundReservesAsync(cancellationToken);
+        // Reserve plans (ADR-0017 §14): occurrences from asOf — a future period starts from the reserve of the trajectory
+        // that includes the occurrences between asOf and From; earlier ones are already in the current allocations.
+        var reserveOccurrences = to >= asOf
+            ? await fundReservePlansSource.ListReserveOccurrencesAsync(asOf, to, cancellationToken)
+            : [];
 
         // Budgets (ADR-0017 §13): the months from min(from, asOf) — a future period starts from the trajectory of the
         // months between asOf and From — to the month of To. The still expected planned expenses of a category are those
@@ -172,7 +178,8 @@ public sealed class GetFinancialPlanQueryHandler(
 
         var accounts = wallets
             .SelectMany(w => w.Accounts.Select(a => new PlanAccountInput(
-                a.AccountId, w.WalletId, a.CurrencyId, a.CurrentBalance, a.InitialBalance, a.AccountingStartDate)))
+                a.AccountId, w.WalletId, a.CurrencyId, a.CurrentBalance, a.InitialBalance, a.AccountingStartDate,
+                a.IsArchived || w.IsArchived)))
             .ToList();
         var scopeAccounts = accounts.Where(a => inScope.Contains(a.WalletId)).ToList();
         var closingDates = FinancialPlanCalculator.RequiredClosingDates(from, to, asOf);
@@ -209,7 +216,9 @@ public sealed class GetFinancialPlanQueryHandler(
             budgetTail.Select(o => ToOccurrence(o, ledgerById)).ToList(),
             funds.Select(f => new PlanFundInput(
                 f.FundId, f.Name, f.CurrencyId, f.TargetAmount, f.RemainingToTarget,
-                f.LinkedLoanId is { } linked ? new LoanId(linked) : null, f.CreatedAt)).ToList());
+                f.LinkedLoanId is { } linked ? new LoanId(linked) : null, f.CreatedAt)).ToList(),
+            reserveOccurrences.Select(o => new PlanReserveOccurrenceInput(
+                o.ReservePlanId, o.FundId, o.AccountId, o.WalletId, o.AccountCurrencyId, o.Date, o.Amount, o.PlanCreatedAt)).ToList());
 
         // ---- Rates: one Latest read per currency, one batched history read per currency ----
         var latestCurrencies = scopeAccounts.Select(a => a.CurrencyId)
@@ -219,6 +228,7 @@ public sealed class GetFinancialPlanQueryHandler(
             .Concat(input.BudgetList.Select(b => b.CurrencyId))
             .Concat(input.BudgetTailOccurrenceList.Select(o => o.CurrencyId))
             .Concat(input.FundList.Select(f => f.CurrencyId))
+            .Concat(input.ReserveOccurrenceList.Select(o => o.CurrencyId))
             .Concat(accounts.Where(a => input.FundAllocations.Any(f => f.AccountId == a.AccountId)).Select(a => a.CurrencyId))
             .Distinct()
             .ToList();

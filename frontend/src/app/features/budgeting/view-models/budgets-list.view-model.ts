@@ -30,10 +30,12 @@ export interface BudgetCategoryRowViewModel {
   /** Remaining amount, or «Перерасход …». */
   readonly remainingText: string;
   /**
-   * «ещё 400 USD» — still expected expenses of the category this month from the server estimate (ADR-0017 §13:
-   * limit − fact − planned); null for a past month or without it. The amount per day is not shown: the API has none.
+   * «осталось 400 USD · в день 15.38 USD» — the owner's rule (ADR-0017 §13): what is left of the limit by the fact,
+   * max(0, limit − fact), spread over the remaining days of the month; both amounts come from the server
+   * (`remainingToSpend`, `remainingPerDay` of GET /reporting/financial-plan), only formatted. Null for a past month,
+   * without them or when nothing is left.
    */
-  readonly expectedText: string | null;
+  readonly remainingPerDayText: string | null;
   /** Accessible names of «Изменить» / «Убрать» (intents `edit-limit` / `remove-limit`). */
   readonly editLabel: string;
   readonly removeLabel: string;

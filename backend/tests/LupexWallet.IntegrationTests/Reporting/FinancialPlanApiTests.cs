@@ -551,6 +551,10 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         (category.GetProperty("estimateFrom").GetString(), category.GetProperty("estimateTo").GetString(),
             category.GetProperty("estimateInForecast").GetBoolean(), category.GetProperty("isPlanAboveRemaining").GetBoolean())
             .Should().Be(("2026-12-06", "2026-12-31", true, false));
+        M(category, "remainingToSpend").Should().Be(400m, "правило владельца: лимит 500 − факт 100");
+        category.GetProperty("remainingDays").GetInt32().Should().Be(26);
+        category.GetProperty("remainingPerDay").GetProperty("amount").GetString().Should().Be(
+            (400m / 26m).ToString(System.Globalization.CultureInfo.InvariantCulture), "без округления на сервере, decimal строкой");
 
         var row = plan.GetProperty("months")[0].GetProperty("rows").EnumerateArray()
             .Single(r => r.GetProperty("groupKind").GetString() == "Budget");
@@ -580,6 +584,7 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         M(overspent, "totals.forecast.budgetExpense").Should().Be(0m, "факт 600 → оценка 0, ничего не обнуляется");
         var category = At(overspent, "budgets.months.0.budgets.0.categories.0");
         (M(category, "estimate"), category.GetProperty("isOverspent").GetBoolean()).Should().Be((0m, true));
+        (M(category, "remainingToSpend"), M(category, "remainingPerDay")).Should().Be((0m, 0m), "перерасход — осталось 0");
         M(overspent, "totals.forecast.expectedExpense").Should().Be(900m, "факт 600 + план 300");
     }
 

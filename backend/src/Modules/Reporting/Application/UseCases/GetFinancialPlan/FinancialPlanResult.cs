@@ -325,6 +325,10 @@ public sealed record PlanReconciliation(
 /// A limit of a budget (FinancialPlanBudgetCategory), amounts in the budget currency. Estimate =
 /// max(0, Limit − Actual − RemainingPlannedExpense) for a current or future month, null for a past month or without the
 /// rates of the planned amounts (ADR-0017 §13).
+/// <para>The owner's rule for the «Бюджеты» tab: <see cref="RemainingToSpend"/> = max(0, Limit − Actual) — what is left of
+/// the limit by the actual only (unlike the estimate, the planned expenses are not subtracted); it is spread over
+/// <see cref="RemainingDays"/> — the days of the month from max(asOf, first day) to its last day inclusive —
+/// <see cref="RemainingPerDay"/> = RemainingToSpend / RemainingDays without rounding. Both are null for a past month.</para>
 /// </summary>
 public sealed record PlanBudgetCategoryResult(
     ExpenseCategoryId ExpenseCategoryId,
@@ -338,7 +342,10 @@ public sealed record PlanBudgetCategoryResult(
     decimal? Estimate,
     DateOnly? EstimateFrom,
     DateOnly? EstimateTo,
-    bool EstimateInForecast);
+    bool EstimateInForecast,
+    decimal RemainingToSpend,
+    decimal? RemainingPerDay,
+    int? RemainingDays);
 
 /// <summary>A budget of a month of the period (FinancialPlanBudgets.months[].budgets[]).</summary>
 public sealed record PlanBudgetResult(

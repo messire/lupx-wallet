@@ -130,7 +130,8 @@ internal static class FinancialPlanResponseMapper
                         currency,
                         b.Categories.Select(c => new FinancialPlanBudgetCategoryResponse(
                             c.ExpenseCategoryId.Value, c.Name, B(c.Limit), B(c.Actual), B(c.Remaining), BN(c.RemainingPlannedExpense),
-                            c.IsOverspent, c.IsPlanAboveRemaining, BN(c.Estimate), c.EstimateFrom, c.EstimateTo, c.EstimateInForecast)).ToList(),
+                            c.IsOverspent, c.IsPlanAboveRemaining, BN(c.Estimate), c.EstimateFrom, c.EstimateTo, c.EstimateInForecast,
+                            B(c.RemainingToSpend), BN(c.RemainingPerDay), c.RemainingDays)).ToList(),
                         B(b.UnbudgetedActual),
                         b.ExcludedOperationCount);
                 }).ToList())).ToList()),

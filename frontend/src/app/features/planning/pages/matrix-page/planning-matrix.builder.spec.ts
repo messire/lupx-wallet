@@ -176,6 +176,9 @@ describe('buildPlanningMatrixViewModel', () => {
           estimateFrom: '2026-12-06',
           estimateTo: '2026-12-31',
           estimateInForecast: true,
+          remainingToSpend: { amount: '400', currencyId: FIXTURE_USD },
+          remainingPerDay: { amount: '15.384615384615384615384615385', currencyId: FIXTURE_USD },
+          remainingDays: 26,
         },
       ],
     });

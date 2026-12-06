@@ -79,7 +79,7 @@ describe('BudgetsComponent', () => {
     expect(component.limitState()).toEqual({ categoryId: 'cat-food', limit: '100' });
   });
 
-  it('shows «ещё N» of a category from the server estimate of GET /reporting/financial-plan (ADR-0017 §13), never computed', () => {
+  it('shows «осталось N · в день M» of a category from the server amounts of GET /reporting/financial-plan (ADR-0017 §13), only formatted', () => {
     const fixture = TestBed.createComponent(BudgetsComponent);
     fixture.detectChanges();
     httpMock
@@ -118,6 +118,9 @@ describe('BudgetsComponent', () => {
                   estimateFrom: `${month}-06`,
                   estimateTo: `${month}-28`,
                   estimateInForecast: true,
+                  remainingToSpend: money('400'),
+                  remainingPerDay: money('15.384615384615384615384615385'),
+                  remainingDays: 26,
                 },
               ],
             },
@@ -139,7 +142,7 @@ describe('BudgetsComponent', () => {
     });
     fixture.detectChanges();
 
-    const expected = (fixture.nativeElement as HTMLElement).querySelector('app-budgets-list [data-expected]');
-    expect(expected?.textContent?.replace(/\s+/g, ' ').trim()).toBe('ещё 400 RUB');
+    const pace = (fixture.nativeElement as HTMLElement).querySelector('app-budgets-list [data-remaining-per-day]');
+    expect(pace?.textContent?.replace(/\s+/g, ' ').trim()).toBe('осталось 400 RUB · в день 15.38 RUB');
   });
 });

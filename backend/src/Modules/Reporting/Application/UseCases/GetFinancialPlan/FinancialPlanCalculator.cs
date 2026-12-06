@@ -972,6 +972,10 @@ public static class FinancialPlanCalculator
                                 g.Select(e =>
                                 {
                                     var remaining = e.Category.Limit - e.Category.Actual;
+                                    var remainingToSpend = Math.Max(0m, remaining);
+                                    int? remainingDays = e.MonthEnd < _asOf
+                                        ? null
+                                        : e.MonthEnd.DayNumber - Max(e.MonthStart, _asOf).DayNumber + 1;
                                     return new PlanBudgetCategoryResult(
                                         e.Category.ExpenseCategoryId,
                                         e.Category.Name,
@@ -984,7 +988,10 @@ public static class FinancialPlanCalculator
                                         e.Estimate,
                                         e.EstimateFrom,
                                         e.EstimateTo,
-                                        e.InForecast);
+                                        e.InForecast,
+                                        remainingToSpend,
+                                        remainingDays is { } d ? remainingToSpend / d : null,
+                                        remainingDays);
                                 }).ToList(),
                                 budget.UnbudgetedActual,
                                 budget.ExcludedOperationCount);

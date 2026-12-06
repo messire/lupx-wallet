@@ -357,7 +357,10 @@ public sealed record FinancialPlanBudgetCategoryResponse(
     MoneyResponse? Estimate,
     DateOnly? EstimateFrom,
     DateOnly? EstimateTo,
-    bool EstimateInForecast);
+    bool EstimateInForecast,
+    MoneyResponse RemainingToSpend,
+    MoneyResponse? RemainingPerDay,
+    int? RemainingDays);
 
 public sealed record FinancialPlanBudgetResponse(
     Guid BudgetId,

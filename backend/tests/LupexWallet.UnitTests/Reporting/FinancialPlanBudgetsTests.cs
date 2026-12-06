@@ -106,6 +106,51 @@ public sealed class FinancialPlanBudgetsTests
             .Should().Be((PlanDirection.Expense, FoodCategory, 400m, 0m, 0m));
     }
 
+    // ---- Правило владельца для вкладки «Бюджеты»: осталось max(0, лимит − факт), поровну по оставшимся дням ----
+
+    [Fact]
+    public void Remaining_to_spend_is_limit_minus_actual_spread_over_the_remaining_days_without_rounding()
+    {
+        var result = Calculate([Budget(500m, 100m)], ledger: [Expense(D(12, 3), 100m)]);
+
+        var category = Category(result, "2026-12");
+        (category.RemainingToSpend, category.RemainingDays).Should().Be((400m, (int?)26), "06.12–31.12 включительно");
+        category.RemainingPerDay.Should().Be(400m / 26m, "без округления на сервере");
+    }
+
+    [Fact]
+    public void Remaining_to_spend_does_not_subtract_planned_expenses_unlike_the_estimate()
+    {
+        var result = Calculate([Budget(500m, 100m)], occurrences: [Plan(D(12, 20), 300m)]);
+
+        var category = Category(result, "2026-12");
+        category.Estimate.Should().Be(100m, "оценка для прогноза вычитает план");
+        category.RemainingToSpend.Should().Be(400m, "«осталось» — только лимит минус факт");
+        category.RemainingPerDay.Should().Be(400m / 26m);
+    }
+
+    [Fact]
+    public void Remaining_to_spend_is_zero_when_overspent()
+    {
+        var category = Category(Calculate([Budget(500m, 600m)]), "2026-12");
+
+        (category.Remaining, category.RemainingToSpend, category.RemainingPerDay, category.RemainingDays)
+            .Should().Be((-100m, 0m, (decimal?)0m, (int?)26));
+    }
+
+    [Fact]
+    public void Remaining_days_cover_the_whole_future_month_and_are_null_for_a_past_month()
+    {
+        var result = Calculate(
+            [Budget(310m, 0m, D(1, 1, 2027)), Budget(500m, 120m, D(11, 1))],
+            from: D(11, 1), to: D(1, 31, 2027));
+
+        var january = Category(result, "2027-01");
+        (january.RemainingToSpend, january.RemainingPerDay, january.RemainingDays).Should().Be((310m, (decimal?)10m, (int?)31));
+        var november = Category(result, "2026-11");
+        (november.RemainingToSpend, november.RemainingPerDay, november.RemainingDays).Should().Be((380m, (decimal?)null, (int?)null));
+    }
+
     // ---- Оракул 21: с планом 300 → 100; факт 600 → 0 ----
 
     [Fact]

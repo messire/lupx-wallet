@@ -361,6 +361,12 @@ export interface FinancialPlanBudgetCategory {
   estimateFrom: string | null;
   estimateTo: string | null;
   estimateInForecast: boolean;
+  /** Owner's rule for the «Бюджеты» tab: max(0, limit − actual); planned expenses are not subtracted (unlike estimate). */
+  remainingToSpend: Money;
+  /** remainingToSpend / remainingDays, unrounded decimal; null for a past month. */
+  remainingPerDay: Money | null;
+  /** Days left in the month from asOf inclusive (a future month — all its days); null for a past month. */
+  remainingDays: number | null;
 }
 
 export interface FinancialPlanBudget {

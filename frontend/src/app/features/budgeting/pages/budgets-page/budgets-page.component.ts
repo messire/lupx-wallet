@@ -37,6 +37,12 @@ type BudgetsTab = 'budget' | 'categories';
  * or overspent, the «Без бюджета» row, totals, and a note on applied historical rates and expenses excluded for a
  * missing rate (В8). The categories tab edits the dictionary that groups expense operation types (В1).
  */
+/** «Осталось · в день» of a category from the server (decimal strings in the budget currency). */
+interface RemainingPace {
+  readonly toSpend: string;
+  readonly perDay: string | null;
+}
+
 @Component({
   selector: 'app-budgets',
   standalone: true,
@@ -92,12 +98,13 @@ export class BudgetsComponent implements OnInit {
   readonly budgetSwitch = new FormControl('', { nonNullable: true });
   readonly execution = signal<BudgetExecution | null>(null);
   /**
-   * «ещё N» of the month's categories: the server estimate of still expected expenses (`budgets` of
-   * GET /reporting/financial-plan, ADR-0017 §13 — limit − fact − planned), keyed `budgetId:categoryId`, in the budget
-   * currency. Only for the current and future months (a past month has no estimate); never computed here.
+   * «осталось N · в день M» of the month's categories by the owner's rule (`budgets` of GET /reporting/financial-plan,
+   * ADR-0017 §13): `remainingToSpend` = max(0, limit − fact) and `remainingPerDay` over the remaining days of the month,
+   * both computed by the server, keyed `budgetId:categoryId`, in the budget currency. Only for the current and future
+   * months (a past month has no days left); never computed here — only formatted.
    */
-  readonly estimates = signal<ReadonlyMap<string, string>>(new Map());
-  private readonly estimatesLoad$ = new Subject<string>();
+  readonly remainingPace = signal<ReadonlyMap<string, RemainingPace>>(new Map());
+  private readonly remainingPaceLoad$ = new Subject<string>();
   readonly isLoading = signal(false);
   readonly loadError = signal<string | null>(null);
   readonly executionError = signal<string | null>(null);
@@ -171,7 +178,7 @@ export class BudgetsComponent implements OnInit {
   });
 
   constructor() {
-    this.subscribeEstimates();
+    this.subscribeRemainingPace();
     this.budgetSwitch.valueChanges.pipe(takeUntilDestroyed()).subscribe((id) => {
       if (id && id !== this.selectedBudgetId()) {
         this.selectBudget(id);
@@ -269,7 +276,7 @@ export class BudgetsComponent implements OnInit {
     if (!budgetId) {
       return;
     }
-    this.loadEstimates();
+    this.loadRemainingPace();
     this.executionError.set(null);
     this.budgetingService.getExecution(budgetId).subscribe({
       next: (execution) => {
@@ -281,37 +288,38 @@ export class BudgetsComponent implements OnInit {
     });
   }
 
-  /** Reloads the estimates of the selected month; a newer load cancels the one in flight. */
-  loadEstimates(): void {
-    this.estimates.set(new Map());
-    this.estimatesLoad$.next(this.month());
+  /** Reloads «осталось · в день» of the selected month; a newer load cancels the one in flight. */
+  loadRemainingPace(): void {
+    this.remainingPace.set(new Map());
+    this.remainingPaceLoad$.next(this.month());
   }
 
-  private subscribeEstimates(): void {
-    this.estimatesLoad$
+  private subscribeRemainingPace(): void {
+    this.remainingPaceLoad$
       .pipe(
         switchMap((month) =>
           month < todayIsoDate().slice(0, 7)
-            ? of(new Map<string, string>())
+            ? of(new Map<string, RemainingPace>())
             : this.reportingService.getFinancialPlan(monthRange(month)).pipe(
                 map((plan) => {
-                  const estimates = new Map<string, string>();
+                  const pace = new Map<string, RemainingPace>();
                   for (const budget of plan.budgets.months.find((entry) => entry.month === month)?.budgets ?? []) {
                     for (const category of budget.categories) {
-                      if (category.estimate) {
-                        estimates.set(`${budget.budgetId}:${category.expenseCategoryId}`, category.estimate.amount);
-                      }
+                      pace.set(`${budget.budgetId}:${category.expenseCategoryId}`, {
+                        toSpend: category.remainingToSpend.amount,
+                        perDay: category.remainingPerDay?.amount ?? null,
+                      });
                     }
                   }
-                  return estimates;
+                  return pace;
                 }),
-                // The estimate is an addition to the execution: without it the table stays as it is.
-                catchError(() => of(new Map<string, string>())),
+                // «Осталось · в день» is an addition to the execution: without it the table stays as it is.
+                catchError(() => of(new Map<string, RemainingPace>())),
               ),
         ),
         takeUntilDestroyed(),
       )
-      .subscribe((estimates) => this.estimates.set(estimates));
+      .subscribe((pace) => this.remainingPace.set(pace));
   }
 
   // ---- budget create / delete ----
@@ -555,7 +563,7 @@ export class BudgetsComponent implements OnInit {
       actualText: this.amount(row.actual),
       meter: percent ? { percentText: percent, meterWidth: meterWidth(percent) } : null,
       remainingText: this.remainingLabel(row.remaining),
-      expectedText: this.expectedLabel(row.expenseCategoryId),
+      remainingPerDayText: this.remainingPaceLabel(row.expenseCategoryId),
       editLabel: 'Изменить лимит: ' + row.name,
       removeLabel: 'Убрать лимит: ' + row.name,
     };
@@ -563,10 +571,17 @@ export class BudgetsComponent implements OnInit {
 
   // ---- display helpers ----
 
-  /** «ещё 400 USD» — the server estimate of the category; null without it (past month, no rate, nothing loaded). */
-  private expectedLabel(categoryId: string): string | null {
-    const estimate = this.estimates().get(`${this.selectedBudgetId()}:${categoryId}`);
-    return estimate === undefined || isZeroAmount(estimate) ? null : `ещё ${this.amount(estimate)}`;
+  /**
+   * «осталось 400 USD · в день 15.38 USD» — the server amounts of the category, only formatted; null without them (past
+   * month, nothing loaded) or when nothing is left (the row already says «Перерасход» or 0).
+   */
+  private remainingPaceLabel(categoryId: string): string | null {
+    const pace = this.remainingPace().get(`${this.selectedBudgetId()}:${categoryId}`);
+    if (pace === undefined || isZeroAmount(pace.toSpend)) {
+      return null;
+    }
+    const left = `осталось ${this.amount(pace.toSpend)}`;
+    return pace.perDay === null ? left : `${left} · в день ${this.amount(pace.perDay)}`;
   }
 
   currencyCode(id: string): string {

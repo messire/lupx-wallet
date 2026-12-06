@@ -99,8 +99,8 @@
               </td>
               <td class="amount-col money" data-label="Остаток" [class.tone-negative]="row.overspent">
                 {{ row.remainingText }}
-                @if (row.expectedText) {
-                  <span class="cell-note" data-expected>{{ row.expectedText }}</span>
+                @if (row.remainingPerDayText) {
+                  <span class="cell-note" data-remaining-per-day>{{ row.remainingPerDayText }}</span>
                 }
               </td>
               <td class="actions">

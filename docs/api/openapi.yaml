@@ -4237,7 +4237,7 @@ components:
             AccountUnavailable — счёт удалён или архивный, вся сумма — дефицит.
     FinancialPlanBudgetCategory:
       type: object
-      required: [expenseCategoryId, name, limit, actual, remaining, remainingPlannedExpense, isOverspent, isPlanAboveRemaining, estimate, estimateFrom, estimateTo, estimateInForecast]
+      required: [expenseCategoryId, name, limit, actual, remaining, remainingPlannedExpense, isOverspent, isPlanAboveRemaining, estimate, estimateFrom, estimateTo, estimateInForecast, remainingToSpend, remainingPerDay, remainingDays]
       properties:
         expenseCategoryId: { type: string, format: uuid }
         name: { type: string }
@@ -4251,6 +4251,9 @@ components:
         estimateFrom: { type: [string, "null"], format: date, description: "Первый день распределения: asOf для текущего месяца, первый день месяца для будущего." }
         estimateTo: { type: [string, "null"], format: date, description: "Последний день месяца." }
         estimateInForecast: { type: boolean, description: "Оценка входит в траекторию (false при scope=Wallets и для прошедшего месяца)." }
+        remainingToSpend: { $ref: "#/components/schemas/Money", description: "Правило владельца для вкладки «Бюджеты»: сколько осталось потратить, max(0, limit − actual). В отличие от estimate плановые расходы не вычитаются (estimate — только для прогноза, чтобы не задвоить план)." }
+        remainingPerDay: { $ref: "#/components/schemas/NullableMoney", description: "remainingToSpend / remainingDays, без округления на сервере (decimal строкой; округляет только отображение). null для прошедшего месяца." }
+        remainingDays: { type: [integer, "null"], minimum: 1, description: "Число оставшихся дней месяца: текущий месяц — от asOf включительно до последнего дня, будущий — все дни месяца; null для прошедшего месяца." }
     FinancialPlanBudgets:
       type: object
       description: >

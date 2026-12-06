@@ -1,13 +1,16 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, IsActiveMatchOptions, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { map } from 'rxjs';
+import { combineLatest, map, of, switchMap } from 'rxjs';
+import { ProdCopyApiService } from '../../data-access/maintenance/prod-copy-api.service';
 
 /** One tab of a navigation section (route `data.tabs`). */
 export interface SectionTab {
   /** Path relative to the section route, '' for the section's default view. */
   path: string;
   label: string;
+  /** Shown only when the feature is available: `prodCopy` — only on the staging stand (ADR-0016). */
+  requires?: 'prodCopy';
 }
 
 /**
@@ -44,6 +47,7 @@ export interface SectionTab {
 })
 export class SectionLayoutComponent {
   private readonly route = inject(ActivatedRoute);
+  private readonly prodCopy = inject(ProdCopyApiService);
 
   /**
    * Query params, matrix params and fragment never decide the active tab: pages keep their
@@ -64,9 +68,19 @@ export class SectionLayoutComponent {
     fragment: 'ignored',
   };
 
-  readonly tabs = toSignal(this.route.data.pipe(map((data) => (data['tabs'] as SectionTab[] | undefined) ?? [])), {
-    initialValue: [] as SectionTab[],
-  });
+  readonly tabs = toSignal(
+    this.route.data.pipe(
+      map((data) => (data['tabs'] as SectionTab[] | undefined) ?? []),
+      switchMap((tabs) =>
+        tabs.some((tab) => tab.requires === 'prodCopy')
+          ? combineLatest([of(tabs), this.prodCopy.isAvailable()]).pipe(
+              map(([all, available]) => all.filter((tab) => tab.requires !== 'prodCopy' || available)),
+            )
+          : of(tabs),
+      ),
+    ),
+    { initialValue: [] as SectionTab[] },
+  );
 
   readonly label = toSignal(this.route.data.pipe(map((data) => `Вкладки раздела «${data['title'] ?? ''}»`)), {
     initialValue: '',

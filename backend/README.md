@@ -83,6 +83,7 @@ node scripts/check-architecture.mjs
 | Переменная | Назначение |
 |---|---|
 | `ConnectionStrings__LupexWallet` | строка подключения к Postgres (Railway подставляет автоматически при линковке Postgres-плагина через `${{Postgres.DATABASE_URL}}`-подобные ссылки — сверить формат под Npgsql: `Host=...;Port=...;Database=...;Username=...;Password=...`) |
+| `ProdCopy__Enabled`, `ProdCopy__SourceConnectionString` | **только staging**: включают «Скопировать с прода» (ADR-0016); источник — пользователь прод-БД только с `SELECT` (`lupx_staging_reader`). В production не задавать |
 | `Auth__PasswordHash` | хеш пароля для входа (генерируется `LupexWallet.Api.Auth.PasswordHasher.Hash(...)`, не тот же, что в dev) |
 | `Auth__JwtSigningKey` | ключ подписи JWT, случайная строка ≥32 байт |
 | `Cors__AllowedOrigins__0` (и `__1`, `__2`, ...) | origin'ы фронтенда, которым разрешены кросс-origin запросы (например `https://lupex-wallet.vercel.app`) |

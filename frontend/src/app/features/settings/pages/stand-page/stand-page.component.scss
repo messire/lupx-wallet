@@ -1,0 +1,19 @@
+.stand__result {
+  margin-top: var(--lw-space-3);
+
+  p {
+    margin: 0 0 var(--lw-space-2);
+  }
+}
+
+.stand__error {
+  margin: 0 0 var(--lw-space-2);
+  color: var(--lw-danger);
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-2);
+  margin-top: var(--lw-space-1);
+}

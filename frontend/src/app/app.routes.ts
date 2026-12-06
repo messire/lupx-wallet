@@ -1,4 +1,7 @@
-import { RedirectFunction, Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { CanActivateFn, RedirectFunction, Router, Routes } from '@angular/router';
+import { map } from 'rxjs';
+import { ProdCopyApiService } from './data-access/maintenance/prod-copy-api.service';
 import { authGuard } from './core/auth/auth.guard';
 import { SectionTab } from './layout/section-layout/section-layout.component';
 
@@ -40,6 +43,14 @@ const redirectDebtsToFunds: RedirectFunction = ({ queryParams }) => {
   return debtId ? `/funds?fundId=${encodeURIComponent(String(debtId))}&from=debt` : '/funds';
 };
 
+/** «Стенд» exists only where the backend offers /maintenance/prod-copy (staging, ADR-0016); elsewhere → «Оформление». */
+const prodCopyAvailableGuard: CanActivateFn = () => {
+  const router = inject(Router);
+  return inject(ProdCopyApiService)
+    .isAvailable()
+    .pipe(map((available) => available || router.parseUrl('/settings/appearance')));
+};
+
 const ANALYTICS_TABS: SectionTab[] = [
   { path: 'forecast', label: 'Прогноз' },
   { path: 'balance', label: 'История баланса' },
@@ -51,6 +62,7 @@ const SETTINGS_TABS: SectionTab[] = [
   { path: 'reference-data', label: 'Справочники' },
   { path: 'exchange-rates', label: 'Курсы валют' },
   { path: 'audit', label: 'Аудит' },
+  { path: 'stand', label: 'Стенд', requires: 'prodCopy' },
 ];
 
 export const routes: Routes = [
@@ -233,6 +245,13 @@ export const routes: Routes = [
             title: 'Аудит · LupexWallet',
             loadComponent: () =>
               import('./features/audit/pages/audit-page/audit-page.component').then((m) => m.AuditComponent),
+          },
+          {
+            path: 'stand',
+            title: 'Стенд · LupexWallet',
+            canActivate: [prodCopyAvailableGuard],
+            loadComponent: () =>
+              import('./features/settings/pages/stand-page/stand-page.component').then((m) => m.StandPageComponent),
           },
         ],
       },

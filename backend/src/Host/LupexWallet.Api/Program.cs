@@ -1,6 +1,7 @@
 using System.Text;
 using LupexWallet.Api;
 using LupexWallet.Api.Auth;
+using LupexWallet.Api.Maintenance;
 using LupexWallet.Audit.Api;
 using LupexWallet.Audit.Infrastructure;
 using LupexWallet.BalanceHistory.Api;
@@ -108,6 +109,9 @@ builder.Services.AddFundsModule(builder.Configuration);
 builder.Services.AddDebtsModule(builder.Configuration);
 builder.Services.AddPlanningModule(builder.Configuration);
 
+// ---- Копирование прод-БД на staging (ADR-0016): только при ProdCopy:Enabled на стенде ----
+builder.Services.AddProdCopy(builder.Configuration);
+
 // ---- CORS: разрешённые origin'ы фронтенда — из конфига: точные (Cors:AllowedOrigins) и шаблоны
 // (Cors:AllowedOriginPatterns, `*` = одна DNS-метка — для Vercel Preview, у которых адрес на каждую
 // ветку свой), + localhost:4200 в Development. Списки пусты, пока не заданы деплойментом
@@ -167,19 +171,7 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 // на первом же запросе с "relation ... does not exist".
 using (var migrationScope = app.Services.CreateScope())
 {
-    var services = migrationScope.ServiceProvider;
-    await services.GetRequiredService<LupexWallet.Wallets.Infrastructure.WalletsDbContext>().Database.MigrateAsync();
-    await services.GetRequiredService<LupexWallet.ReferenceData.Infrastructure.ReferenceDataDbContext>().Database.MigrateAsync();
-    await services.GetRequiredService<LupexWallet.Operations.Infrastructure.OperationsDbContext>().Database.MigrateAsync();
-    await services.GetRequiredService<LupexWallet.BalanceHistory.Infrastructure.BalanceHistoryDbContext>().Database.MigrateAsync();
-    await services.GetRequiredService<LupexWallet.ExchangeRates.Infrastructure.ExchangeRatesDbContext>().Database.MigrateAsync();
-    await services.GetRequiredService<LupexWallet.Audit.Infrastructure.AuditDbContext>().Database.MigrateAsync();
-    await services.GetRequiredService<LupexWallet.Budgeting.Infrastructure.BudgetingDbContext>().Database.MigrateAsync();
-
-    // ---- ADR-0010 modules ----
-    await services.GetRequiredService<LupexWallet.Funds.Infrastructure.FundsDbContext>().Database.MigrateAsync();
-    await services.GetRequiredService<LupexWallet.Debts.Infrastructure.DebtsDbContext>().Database.MigrateAsync();
-    await services.GetRequiredService<LupexWallet.Planning.Infrastructure.PlanningDbContext>().Database.MigrateAsync();
+    await ModuleDatabases.MigrateAllAsync(migrationScope.ServiceProvider);
 }
 
 if (app.Environment.IsDevelopment())
@@ -224,6 +216,9 @@ api.MapBudgetingEndpoints();
 api.MapFundsEndpoints();
 api.MapDebtsEndpoints();
 api.MapPlanningEndpoints();
+
+// ---- ADR-0016: только на staging-стенде, в проде маршрутов нет ----
+api.MapProdCopyEndpoints(app.Configuration);
 
 app.Run();
 

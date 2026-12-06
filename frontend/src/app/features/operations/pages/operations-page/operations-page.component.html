@@ -2,7 +2,6 @@
   <div class="page-heading">
     <div class="page-heading__text">
       <h1>Операции</h1>
-      <p class="page-subtitle">Доходы, расходы, корректировки и переводы по кошелькам. Переводы создаются на вкладке «Переводы».</p>
     </div>
     <div class="page-heading__actions">
       <app-button variant="secondary" (click)="openStatedBalanceForm()">Указать баланс</app-button>
@@ -94,6 +93,7 @@
         [errorMessage]="submitError()"
         (save)="saveOperation($event)"
         (cancel)="cancelForm()"
+        (statedBalanceRequested)="switchToStatedBalance($event)"
         (operationTypeCreated)="onOperationTypeCreated($event.operationType)"
       />
     }

@@ -39,6 +39,10 @@
   border-top: 1px solid var(--lw-divider);
 }
 
+.block__foot--end {
+  justify-content: flex-end;
+}
+
 .muted {
   margin: 0;
   color: var(--lw-text-muted);

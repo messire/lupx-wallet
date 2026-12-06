@@ -2,10 +2,6 @@
   <header class="screen-header">
     <div class="screen-header__text">
       <h1 class="screen-header__title">Сумма на дату</h1>
-      <p class="screen-header__subtitle">
-        Общая сумма кошельков «в общей сумме» в валюте основного кошелька. Сейчас — свободные средства (факт за вычетом
-        резервов фондов); на прошлую дату — фактическая сумма балансов.
-      </p>
     </div>
   </header>
 
@@ -30,7 +26,7 @@
       } @else if (currentTotal(); as total) {
         <!-- ADR-0010 В9: the current total is free funds — reserves of active funds reduce it. Actual and reserved
              amounts are shown next to it so the reduced number is not mistaken for the wallet balances. -->
-        <p class="metadata total-label">Свободно — фактический баланс за вычетом резервов фондов</p>
+        <p class="metadata total-label">Свободно</p>
         <p class="total-amount money" [class.tone-negative]="isNegative(total.amount.amount)">
           {{ formatMoney(total.amount, currencyCode(total.amount.currencyId)) }}
         </p>

@@ -130,10 +130,6 @@
   color: var(--lw-positive);
 }
 
-.fund-note {
-  margin: 0 0 var(--lw-panel-gap);
-}
-
 .title-button {
   min-height: 32px;
   @include touch.touch-target;

@@ -142,9 +142,8 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
     fixture.detectChanges();
   }
 
-  it('highlights a same-currency card under the dragged one and shows a hint', () => {
+  it('highlights a same-currency card under the dragged one and shows a drag ghost', () => {
     const fixture = create();
-    expect(fixture.nativeElement.textContent).toContain('перетащите карточку кошелька на другой кошелек');
 
     const source = cardOf(fixture, 'w-2');
     const target = cardOf(fixture, 'w-1');

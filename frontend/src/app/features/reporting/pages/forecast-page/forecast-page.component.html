@@ -2,10 +2,6 @@
   <header class="screen-header">
     <div class="screen-header__text">
       <h1 class="screen-header__title">Прогноз</h1>
-      <p class="screen-header__subtitle">
-        Ожидаемый остаток в валюте основного кошелька: фактические балансы кошельков «в общей сумме» плюс ожидаемые плановые операции и платежи по кредитам.
-        Прогноз считает сервер; он не меняет факт.
-      </p>
     </div>
     <div class="screen-header__actions">
       <div class="segmented" role="group" aria-label="Горизонт прогноза">
@@ -81,14 +77,34 @@
       @if (data.excludedWallets.length > 0 || data.missingRates.length > 0) {
         <div class="notice notice--warning" role="note">
           <app-icon class="notice__icon" name="alert" [size]="18" />
-          <p class="notice__text">Прогноз неполный: часть кошельков или позиций не учтена — подробности в блоке «Как посчитан прогноз».</p>
+          <div class="notice__text">
+            <p>Прогноз неполный, не учтено:</p>
+            <ul class="incomplete-list">
+              @for (excluded of data.excludedWallets; track excluded.walletId) {
+                <li>{{ walletName(excluded.walletId) }} — {{ excluded.reason }}</li>
+              }
+              @for (missing of data.missingRates; track missing.currencyId) {
+                <li>{{ missing.reason }} Позиций: {{ missing.itemCount }}.</li>
+              }
+            </ul>
+          </div>
         </div>
       }
 
       <section class="panel" aria-labelledby="forecast-chart-heading">
         <div class="panel__head">
           <h2 id="forecast-chart-heading" class="panel__title">Ожидаемый остаток</h2>
-          <span class="metadata">{{ calculationCurrency() }} · {{ formatDate(data.from) }} — {{ formatDate(data.to) }}</span>
+          <div class="chart-meta">
+            <span class="metadata">{{ calculationCurrency() }} · {{ formatDate(data.from) }} — {{ formatDate(data.to) }}</span>
+            <details class="basis-hint">
+              <summary class="basis-hint__toggle" aria-label="Как посчитан прогноз" title="Как посчитан прогноз">
+                <app-icon name="info" [size]="16" />
+              </summary>
+              <p class="basis-hint__popover" role="note">
+                В {{ calculationCurrency() }} — валюте основного кошелька. Курсы на {{ formatDate(data.ratesAsOfDate) }}, {{ data.rateSource }}.
+              </p>
+            </details>
+          </div>
         </div>
         <app-forecast-chart
           [days]="data.days"
@@ -170,52 +186,6 @@
               }
             </tbody>
           </table>
-        }
-      </section>
-
-      <section class="panel report-note" aria-labelledby="forecast-basis-heading">
-        <div class="panel__head">
-          <h2 id="forecast-basis-heading" class="panel__title">Как посчитан прогноз</h2>
-        </div>
-        <dl class="detail-list basis-list">
-          <dt>Валюта расчёта</dt>
-          <dd>{{ calculationCurrency() }} — валюта основного кошелька</dd>
-          <dt>Курсы</dt>
-          <dd>на {{ formatDate(data.ratesAsOfDate) }}, источник: {{ data.rateSource }}</dd>
-        </dl>
-        @if (data.rates.length > 0) {
-          <details class="basis-details">
-            <summary>Применённые курсы ({{ data.rates.length }})</summary>
-            <ul>
-              @for (item of data.rates; track item.fromCurrencyId) {
-                <li>{{ rate(item) }}</li>
-              }
-            </ul>
-          </details>
-        }
-        @if (data.assumptions.length > 0) {
-          <h3 class="basis-title">Предположения расчёта</h3>
-          <ul class="basis-list-items">
-            @for (assumption of data.assumptions; track $index) {
-              <li>{{ assumption }}</li>
-            }
-          </ul>
-        }
-        @if (data.excludedWallets.length > 0) {
-          <h3 class="basis-title"><app-badge tone="warning">Не учтено кошельков: {{ data.excludedWallets.length }}</app-badge></h3>
-          <ul class="basis-list-items">
-            @for (excluded of data.excludedWallets; track excluded.walletId) {
-              <li>{{ walletName(excluded.walletId) }} — {{ excluded.reason }}</li>
-            }
-          </ul>
-        }
-        @if (data.missingRates.length > 0) {
-          <h3 class="basis-title"><app-badge tone="warning">Не вошли в прогноз — нет курса</app-badge></h3>
-          <ul class="basis-list-items">
-            @for (missing of data.missingRates; track missing.currencyId) {
-              <li>{{ missing.reason }} Позиций: {{ missing.itemCount }}.</li>
-            }
-          </ul>
         }
       </section>
     </div>

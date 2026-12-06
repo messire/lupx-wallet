@@ -185,6 +185,66 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LupexWallet.Funds.Domain.FundReservePlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CurrencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("currency_id");
+
+                    b.Property<DateOnly?>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<string>("Frequency")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("frequency");
+
+                    b.Property<Guid>("FundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fund_id");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_fund_reserve_plans");
+
+                    b.HasIndex("FundId")
+                        .HasDatabaseName("ix_fund_reserve_plans_fund");
+
+                    b.ToTable("fund_reserve_plans", "funds", t =>
+                        {
+                            t.HasCheckConstraint("ck_fund_reserve_plans_amount_positive", "amount > 0");
+
+                            t.HasCheckConstraint("ck_fund_reserve_plans_end_date", "end_date IS NULL OR (frequency = 'Monthly' AND end_date >= start_date)");
+
+                            t.HasCheckConstraint("ck_fund_reserve_plans_frequency", "frequency IN ('Once', 'Monthly')");
+                        });
+                });
+
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundSpending", b =>
                 {
                     b.Property<Guid>("OperationId")
@@ -239,6 +299,16 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasConstraintName("fk_fund_linked_releases_funds_fund_id");
                 });
 
+            modelBuilder.Entity("LupexWallet.Funds.Domain.FundReservePlan", b =>
+                {
+                    b.HasOne("LupexWallet.Funds.Domain.Fund", null)
+                        .WithMany("ReservePlans")
+                        .HasForeignKey("FundId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_fund_reserve_plans_funds_fund_id");
+                });
+
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundSpending", b =>
                 {
                     b.HasOne("LupexWallet.Funds.Domain.Fund", null)
@@ -254,6 +324,8 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.Navigation("Allocations");
 
                     b.Navigation("LinkedReleases");
+
+                    b.Navigation("ReservePlans");
 
                     b.Navigation("Spendings");
                 });

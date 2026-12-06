@@ -39,10 +39,7 @@
     } @else if (loadError()) {
       <app-error-state [message]="loadError()!" (retry)="loadFunds()" />
     } @else if (funds().length === 0) {
-      <app-empty-state
-        title="Фондов пока нет"
-        description="Создайте фонд, чтобы откладывать деньги под цель — например, отпуск — или на возврат долга и видеть, сколько осталось"
-      />
+      <app-empty-state title="Фондов пока нет" />
     } @else {
       <lw-theme-slot name="funds.list" [fallback]="fundsListRenderer" [vm]="fundsListVm()" (action)="onFundsListAction($event)" />
       @if (hasMore()) {
@@ -63,7 +60,7 @@
     @if (reservationsError(); as message) {
       <app-error-state [message]="message" (retry)="loadReservations()" />
     } @else if (visibleReservations().length === 0) {
-      <app-empty-state title="Кошельков пока нет" description="Резервы появятся, когда в фонд будут отложены деньги кошелька" />
+      <app-empty-state title="Резервов пока нет" />
     } @else {
       <div class="panel panel--flush">
         <div class="table-scroll" role="region" aria-label="Резервы по кошелькам и счетам" tabindex="0">
@@ -246,6 +243,45 @@
         <app-button class="detail-more" variant="ghost" [iconOnly]="true" [ariaLabel]="'Действия с фондом: ' + detailVm.name" (click)="onFundDetailAction({ type: 'more' })">···</app-button>
       }
       <app-button variant="ghost" (click)="onFundDetailAction({ type: 'dismiss' })">Закрыть</app-button>
+    </div>
+  </app-dialog>
+
+  <!-- План пополнения (поверх детали фонда) -->
+  <app-dialog
+    [open]="reservePlanForm() !== null"
+    [titleText]="reservePlanForm()?.plan ? 'Изменить план пополнения' : 'Новый план пополнения'"
+    size="md"
+    (dismissRequested)="onDismissRequested($event)"
+    (closed)="closeReservePlanForm()"
+  >
+    @if (reservePlanForm(); as state) {
+      <app-reserve-plan-form
+        [accounts]="reservePlanAccounts()"
+        [plan]="state.plan"
+        [isSubmitting]="isSubmitting()"
+        [errorMessage]="submitError()"
+        (save)="saveReservePlan($event)"
+        (cancel)="closeReservePlanForm()"
+      />
+    }
+  </app-dialog>
+
+  <app-dialog
+    [open]="reservePlanToDelete() !== null"
+    titleText="Удалить план пополнения?"
+    size="sm"
+    (dismissRequested)="onDismissRequested($event)"
+    (closed)="closeReservePlanDelete()"
+  >
+    @if (reservePlanToDelete(); as state) {
+      <p>План на {{ money(state.plan.amount) }} будет удалён. Резервы фонда не изменятся.</p>
+    }
+    @if (submitError()) {
+      <p class="form-error" role="alert">{{ submitError() }}</p>
+    }
+    <div dialogActions>
+      <app-button variant="secondary" [disabled]="isSubmitting()" (click)="closeReservePlanDelete()">Не сейчас</app-button>
+      <app-button variant="danger" [loading]="isSubmitting()" loadingText="Удаление…" (click)="deleteReservePlan()">Удалить</app-button>
     </div>
   </app-dialog>
 

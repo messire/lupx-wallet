@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { ForecastDay, NegativePeriod } from '../../../../data-access/reporting/reporting-api.models';
+import { NegativePeriod } from '../../../../data-access/reporting/reporting-api.models';
+import { DashboardForecastChartDay } from '../../view-models/dashboard-forecast.view-model';
 import { formatAmount } from '@shared/money/money';
 import { formatDayMonth } from '../../dashboard.models';
 import { stepChartGeometry } from '@shared/ui/chart/step-chart-geometry';
@@ -29,7 +30,7 @@ export { daysBetween } from '@shared/ui/chart/step-chart-geometry';
  * next one. The zero line is always inside the scale. Numbers are plot coordinates only.
  */
 export function buildStepChartGeometry(
-  days: readonly ForecastDay[],
+  days: readonly DashboardForecastChartDay[],
   from: string,
   to: string,
   negativePeriods: readonly NegativePeriod[],
@@ -63,7 +64,7 @@ export function buildStepChartGeometry(
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ForecastStepChartComponent {
-  readonly days = input.required<readonly ForecastDay[]>();
+  readonly days = input.required<readonly DashboardForecastChartDay[]>();
   readonly from = input.required<string>();
   readonly to = input.required<string>();
   readonly negativePeriods = input<readonly NegativePeriod[]>([]);

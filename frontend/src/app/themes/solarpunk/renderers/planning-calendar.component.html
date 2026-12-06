@@ -2,13 +2,27 @@
 <section class="season" aria-label="Итоги месяца">
   @for (total of view.totals; track total.currencyId) {
     <div class="season__i">
-      <p class="sp-label"><span class="sp-deco" aria-hidden="true">Сезон</span>Ожидается по планам, {{ total.currencyCode }}</p>
+      <p class="sp-label"><span class="sp-deco" aria-hidden="true">Сезон</span>{{ total.label }}, {{ total.currencyCode }}</p>
+      @if (total.subsetLabel) {
+        <span class="sp-tag is-sky season__subset">{{ total.subsetLabel }}</span>
+      }
       <p class="season__v"><span class="sp-num is-in">{{ total.incomeText }}</span> <span class="sp-num is-out">{{ total.expenseText }}</span></p>
-      <p class="season__h">Остаток к исполнению: доходы и расходы</p>
+      @if (total.incomplete) {
+        <p class="season__h season__h--warn"><sp-icon name="alert" [size]="12" />Неполно: нет курса</p>
+      }
+      <p class="season__h">{{ total.scopeText }}</p>
     </div>
+  } @empty {
+    @if (view.totalsError; as message) {
+      <div class="season__i is-alert">
+        <p class="sp-label"><span class="sp-deco" aria-hidden="true">Сезон</span>Осталось</p>
+        <p class="season__h">{{ message }}</p>
+        <button type="button" class="sp-btn season__retry" (click)="action.emit({ type: 'retry-totals' })"><sp-icon name="refresh" [size]="14" />Повторить</button>
+      </div>
+    }
   }
   <div class="season__i" [class.is-alert]="view.overdueCount > 0">
-    <p class="sp-label"><sp-icon name="alert" [size]="13" />Просрочено в этом месяце</p>
+    <p class="sp-label"><sp-icon name="alert" [size]="13" />Просрочено</p>
     <p class="season__v"><span class="sp-num" [class.is-neg]="view.overdueCount > 0">{{ view.overdueCount }}</span></p>
     <p class="season__h">{{ view.overdueHint }}</p>
   </div>
@@ -16,7 +30,7 @@
     <div class="season__i">
       <p class="sp-label"><span class="sp-deco" aria-hidden="true">Опоры</span>Платежи по кредитам в месяце</p>
       <p class="season__v"><span class="sp-num">{{ loans.count }}</span></p>
-      <p class="season__h">Из графиков кредитов, к оплате: {{ loans.openCount }}. В суммы планов не входят.</p>
+      <p class="season__h">Из графиков кредитов, к оплате: {{ loans.openCount }}.</p>
     </div>
   }
 </section>
@@ -24,7 +38,7 @@
 @if (view.loansError; as message) {
   <div class="sp-banner" role="note">
     <sp-icon name="alert" [size]="16" />
-    <span>{{ message }} Наступления планов показаны полностью.</span>
+    <span>{{ message }}</span>
     <button type="button" class="sp-btn" (click)="action.emit({ type: 'retry-loans' })">Повторить</button>
   </div>
 }
@@ -82,6 +96,16 @@
                   (click)="action.emit({ type: 'select-day', date: day.date })"
                 >
                   <span class="day__n">{{ day.day }}@if (day.isToday) {<em aria-hidden="true">сегодня</em>}</span>
+                  @if (day.amounts; as amounts) {
+                    <span class="day__sums" aria-hidden="true" [class.is-incomplete]="amounts.incomplete">
+                      @if (amounts.incomeText) {
+                        <span class="sp-num is-in">{{ amounts.incomeText }}</span>
+                      }
+                      @if (amounts.expenseText) {
+                        <span class="sp-num">{{ amounts.expenseText }}</span>
+                      }
+                    </span>
+                  }
                   @if (day.chips.length > 0) {
                     <span class="day__events" aria-hidden="true">
                       @for (chip of day.chips; track chip.key) {
@@ -120,7 +144,6 @@
           </div>
         }
       </div>
-      <p class="cal__foot sp-muted sp-small"><sp-icon name="info" [size]="14" />Плановый платёж можно перетащить на другой день, чтобы перенести только его</p>
       @if (view.drag; as dragged) {
         <div class="drag-ghost" aria-hidden="true" [style.left.px]="dragged.x + 12" [style.top.px]="dragged.y + 12">
           {{ dragged.title }}
@@ -146,7 +169,7 @@
           </ul>
         }
       } @else {
-        <div class="sp-empty"><sp-plant [stage]="1" [size]="40" /><p>Выберите день, чтобы увидеть все его события и действия.</p></div>
+        <div class="sp-empty"><sp-plant [stage]="1" [size]="40" /><p>День не выбран</p></div>
       }
     </section>
   </div>
@@ -154,7 +177,9 @@
   <div class="sp-card sp-empty">
     <sp-plant [stage]="0" [size]="54" />
     <h3>{{ empty.title }}</h3>
-    <p>{{ empty.description }}</p>
+    @if (empty.description) {
+      <p>{{ empty.description }}</p>
+    }
   </div>
 } @else {
   <div class="groups">

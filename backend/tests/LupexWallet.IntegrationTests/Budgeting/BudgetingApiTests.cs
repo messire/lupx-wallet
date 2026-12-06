@@ -3,7 +3,10 @@ using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
 using LupexWallet.IntegrationTests.Audit;
+using LupexWallet.Budgeting.Application;
 using LupexWallet.IntegrationTests.Infrastructure;
+using LupexWallet.SharedKernel;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LupexWallet.IntegrationTests.Budgeting;
@@ -74,6 +77,30 @@ public sealed class BudgetingApiTests(ApiTestFixture fixture) : IntegrationTestB
 
     private async Task<string> ProblemDetailAsync(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("detail").GetString()!;
+
+    /// <summary>
+    /// ADR-0017 §8, P2.2: порт IBudgetAnalyticsSource отдаёт то же исполнение, что GET /budgets/{id}/execution
+    /// (общая политика исполнения), — проверяется по ответу эндпоинта.
+    /// </summary>
+    private async Task AssertPortMatchesEndpointAsync(Guid budgetId)
+    {
+        var endpoint = await GetExecutionAsync(budgetId);
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var month = DateOnly.ParseExact(endpoint.Month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var executions = await scope.ServiceProvider.GetRequiredService<IBudgetAnalyticsSource>()
+            .ListMonthExecutionsAsync(month, month.AddDays(20), CancellationToken.None);
+        var port = executions.Should().ContainSingle(e => e.BudgetId == new BudgetId(budgetId)).Subject;
+
+        port.Month.Should().Be(month);
+        port.CurrencyId.Should().Be(new CurrencyId(endpoint.CurrencyId));
+        port.Execution.Categories.Select(c => (c.ExpenseCategoryId, c.Limit, c.Actual, c.Remaining, c.IsOverspent))
+            .Should().Equal(endpoint.Categories.Select(c => (c.ExpenseCategoryId, Dec(c.Limit), Dec(c.Actual), Dec(c.Remaining), c.IsOverspent)));
+        port.Execution.UnbudgetedActual.Should().Be(Dec(endpoint.Unbudgeted.Actual));
+        port.Execution.AppliedRates.Select(r => (r.FromCurrencyId, r.OperationDate, r.RateDate, r.Rate, r.IsFallback))
+            .Should().Equal(endpoint.AppliedRates.Select(r => (r.FromCurrencyId, r.OperationDate, r.RateDate, Dec(r.Rate), r.IsFallback)));
+        port.Execution.ExcludedOperations.Select(e => (e.OperationId, e.CurrencyId, e.OperationDate, e.Amount, e.Reason))
+            .Should().Equal(endpoint.ExcludedOperations.Select(e => (e.OperationId, e.CurrencyId, e.OperationDate, Dec(e.Amount), e.Reason)));
+    }
 
     // ---- Expense categories ----
 
@@ -309,6 +336,7 @@ public sealed class BudgetingApiTests(ApiTestFixture fixture) : IntegrationTestB
         execution.AppliedRates.Should().BeEmpty();
         execution.ExcludedOperations.Should().BeEmpty();
         execution.RateSource.Should().Be("Frankfurter");
+        await AssertPortMatchesEndpointAsync(budget.Id);
     }
 
     [Fact]
@@ -366,6 +394,8 @@ public sealed class BudgetingApiTests(ApiTestFixture fixture) : IntegrationTestB
         inverse.FromCurrencyId.Should().Be(eur.Id);
         inverse.IsFallback.Should().BeFalse();
         Dec(usdExecution.Categories.Single().Actual).Should().BeApproximately(110m + 7m / RateOn(weekday), 0.0000000001m);
+        await AssertPortMatchesEndpointAsync(eurBudget.Id);
+        await AssertPortMatchesEndpointAsync(usdBudget.Id);
     }
 
     [Fact]
@@ -393,5 +423,35 @@ public sealed class BudgetingApiTests(ApiTestFixture fixture) : IntegrationTestB
             .Should().Be((operationId, usd.Id, operationDate, 40m));
         excluded.Reason.Should().Be($"Курс валюты USD к EUR на дату {operationDate:yyyy-MM-dd} недоступен.");
         execution.AppliedRates.Should().BeEmpty();
+        await AssertPortMatchesEndpointAsync(budget.Id);
+    }
+
+    [Fact]
+    public async Task AnalyticsPort_ListsBudgetsOfTheMonthRange_AndCategoryMembership()
+    {
+        await AuthenticateAsync();
+        var eur = await Client.CreateCurrencyAsync("EUR");
+        await Client.CreateWalletAsync(0m, MonthStart.AddDays(-40), "Основной EUR", currencyId: eur.Id);
+        var food = await Client.CreateOperationTypeIdAsync("Expense", "Еда");
+        var cafe = await Client.CreateOperationTypeIdAsync("Expense", "Кафе");
+        var category = await CreateCategoryAsync("Питание", food, cafe);
+        var previous = await CreateBudgetAsync(eur.Id, MonthStart.AddMonths(-1).ToString("yyyy-MM", CultureInfo.InvariantCulture));
+        var current = await CreateBudgetAsync(eur.Id);
+        await CreateBudgetAsync(eur.Id, MonthStart.AddMonths(2).ToString("yyyy-MM", CultureInfo.InvariantCulture));
+        await SetLimitAsync(current.Id, category.Id, "500");
+
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var port = scope.ServiceProvider.GetRequiredService<IBudgetAnalyticsSource>();
+        var executions = await port.ListMonthExecutionsAsync(MonthStart.AddMonths(-1).AddDays(14), MonthStart.AddDays(3), CancellationToken.None);
+
+        executions.Select(e => (e.BudgetId.Value, e.Month)).Should().Equal(
+            (previous.Id, MonthStart.AddMonths(-1)), (current.Id, MonthStart));
+        executions[1].Execution.Categories.Should().ContainSingle().Which.Limit.Should().Be(500m);
+        (await port.ListMonthExecutionsAsync(MonthStart, MonthStart.AddMonths(-1), CancellationToken.None)).Should().BeEmpty();
+
+        var membership = await port.ListCategoryMembershipAsync(CancellationToken.None);
+        var row = membership.Should().ContainSingle().Subject;
+        (row.ExpenseCategoryId.Value, row.Name, row.IsActive).Should().Be((category.Id, "Питание", true));
+        row.OperationTypeIds.Select(t => t.Value).Should().BeEquivalentTo([food, cafe]);
     }
 }

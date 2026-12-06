@@ -61,3 +61,13 @@ public sealed record FundReleased(
     /// <summary>The spending/payment operation that released the reserve (reason LinkedPayment); otherwise null.</summary>
     public OperationId? OperationId { get; init; }
 }
+
+/// <summary>A reserve plan was added to the fund (ADR-0017 §14); <see cref="Values"/> — its fields, for the audit.</summary>
+public sealed record FundReservePlanCreated(FundId FundId, FundReservePlanId ReservePlanId, FundReservePlanValues Values) : DomainEvent;
+
+/// <summary>A reserve plan was replaced in full (ADR-0017 §14): old and new fields, for the audit of the changed ones.</summary>
+public sealed record FundReservePlanUpdated(
+    FundId FundId, FundReservePlanId ReservePlanId, FundReservePlanValues OldValues, FundReservePlanValues NewValues) : DomainEvent;
+
+/// <summary>A reserve plan was deleted physically (ADR-0017 §14); <see cref="OldValues"/> — its last fields, for the audit.</summary>
+public sealed record FundReservePlanDeleted(FundId FundId, FundReservePlanId ReservePlanId, FundReservePlanValues OldValues) : DomainEvent;

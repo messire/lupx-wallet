@@ -1,0 +1,207 @@
+@use '../../../../shared/styles/v2-screen' as v2;
+
+// Default renderer of slot `planning.overview` (Indigo Glass). Only --lw-* tokens; no horizontal page overflow at 320 px.
+
+@include v2.header;
+@include v2.metrics;
+@include v2.panels;
+@include v2.segmented;
+@include v2.notices;
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.overview-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2) var(--lw-space-3);
+  margin-bottom: var(--lw-section-gap);
+}
+
+.segmented {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.overview-panel__field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+}
+
+.overview-panel__label {
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+}
+
+.overview-panel__select {
+  min-height: var(--lw-control-height);
+  max-width: 100%;
+  padding: 0 var(--lw-space-2);
+  border: 1px solid var(--lw-control-border);
+  border-radius: var(--lw-radius-sm);
+  background: var(--lw-glass);
+  color: var(--lw-text);
+  font: inherit;
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+}
+
+.overview-panel__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-1) var(--lw-space-3);
+  flex: 1 1 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.wallet-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-2) var(--lw-space-4);
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 0;
+  padding: var(--lw-space-3);
+  border: 1px solid var(--lw-surface-border);
+  border-radius: var(--lw-radius-md);
+}
+
+.wallet-picker__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  min-height: var(--lw-control-height);
+  overflow-wrap: anywhere;
+}
+
+.wallet-picker__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-2);
+  flex: 1 1 100%;
+}
+
+.overview-body {
+  transition: opacity var(--lw-motion-fast) ease-out;
+
+  &.is-stale {
+    opacity: 0.6;
+  }
+}
+
+.overview-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: var(--lw-panel-gap);
+  margin: 0 0 var(--lw-section-gap);
+}
+
+.overview-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lw-space-1) var(--lw-space-2);
+}
+
+.overview-card__title {
+  margin: 0;
+  font-size: var(--lw-type-small);
+  font-weight: 500;
+}
+
+.overview-card__badge {
+  padding: 0 var(--lw-space-2);
+  border: 1px solid var(--lw-warning);
+  border-radius: var(--lw-radius-sm);
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-badge);
+}
+
+.overview-card__badge--off {
+  border-color: var(--lw-text-muted);
+}
+
+.overview-card__values {
+  display: grid;
+  gap: var(--lw-space-1);
+  margin: var(--lw-space-1) 0 0;
+}
+
+.overview-card__value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--lw-space-2);
+
+  dt {
+    color: var(--lw-text-secondary);
+    font-size: var(--lw-type-small);
+  }
+
+  dd {
+    margin: 0;
+    font-size: var(--lw-type-section);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+}
+
+.overview-card__details dd {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.overview-card__link {
+  align-self: flex-start;
+}
+
+.inline-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--lw-text-muted);
+  text-underline-offset: 2px;
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+}
+
+.warnings__title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.warnings__list {
+  margin: var(--lw-space-1) 0 0;
+  padding-left: var(--lw-space-5);
+  overflow-wrap: anywhere;
+}
+
+.warnings__details summary,
+.overview-days summary {
+  min-height: var(--lw-control-height);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.overview-days {
+  margin-top: var(--lw-space-3);
+}
+
+.overview-days__table th[scope='row'] {
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}

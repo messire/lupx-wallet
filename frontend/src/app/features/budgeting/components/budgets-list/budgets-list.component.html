@@ -97,7 +97,12 @@
                   <span class="metadata">лимит 0</span>
                 }
               </td>
-              <td class="amount-col money" data-label="Остаток" [class.tone-negative]="row.overspent">{{ row.remainingText }}</td>
+              <td class="amount-col money" data-label="Остаток" [class.tone-negative]="row.overspent">
+                {{ row.remainingText }}
+                @if (row.remainingPerDayText) {
+                  <span class="cell-note" data-remaining-per-day>{{ row.remainingPerDayText }}</span>
+                }
+              </td>
               <td class="actions">
                 <app-button variant="ghost" [ariaLabel]="row.editLabel" (click)="action.emit({ type: 'edit-limit', categoryId: row.categoryId })">Изменить</app-button>
                 <app-button variant="ghost" [ariaLabel]="row.removeLabel" (click)="action.emit({ type: 'remove-limit', categoryId: row.categoryId })">Убрать</app-button>
@@ -105,7 +110,7 @@
             </tr>
           }
           <tr class="unbudgeted-row">
-            <td class="cell-main">Без бюджета <span class="cell-note">Расходы типов вне категорий с лимитом</span></td>
+            <td class="cell-main">Без бюджета</td>
             <td class="amount-col metadata" data-label="Лимит">нет</td>
             <td class="amount-col money" data-label="Факт">{{ exec.unbudgetedActualText }}</td>
             <td class="progress-col"></td>
@@ -126,7 +131,7 @@
       </table>
     </div>
     @if (exec.categories.length === 0) {
-      <p class="panel__foot">Лимиты пока не заданы — все расходы месяца попадают в «Без бюджета».</p>
+      <p class="panel__foot">Лимитов нет</p>
     }
   </section>
 

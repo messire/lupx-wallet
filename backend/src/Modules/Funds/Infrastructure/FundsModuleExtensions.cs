@@ -44,6 +44,15 @@ public static class FundsModuleExtensions
         services.TryAddScoped<PaymentFactsReader>();
         services.AddScoped<IFundReservationsLookup, FundReservationsLookup>();
 
+        // ADR-0017 §8: active funds with targets, remaining amounts and allocations for the financial plan (Reporting).
+        services.AddScoped<FundReserveViewBuilder>();
+        services.AddScoped<IFundReservesSource, FundReservesSource>();
+
+        // ADR-0017 §8, §14: reserve plans of a fund (CRUD) and their occurrences for the financial plan (Reporting).
+        services.AddScoped<FundReservePlanInputResolver>();
+        services.AddScoped<FundReservePlanViewBuilder>();
+        services.AddScoped<IFundReservePlansSource, FundReservePlansSource>();
+
         // ADR-0010 §4, B9: a linked loan payment releases the reserve (a spending of the fund releases it in its command);
         // deleting/restoring the expense of either undoes/redoes it.
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanPaymentRecorded>>, FundsLoanPaymentRecordedHandler>();

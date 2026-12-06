@@ -51,8 +51,22 @@ public sealed class LupexWalletApiFactory : WebApplicationFactory<Program>
         // NextRunDelay, ExchangeRateRefreshTimer) и синхронными путями (каскадный пересчет
         // BalanceHistory при CRUD операций) — эти интеграционные тесты не нуждаются в реально
         // работающих фоновых сервисах.
-        builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
+        builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IHostedService>();
+
+            // ADR-0017 §2: часы приложения подменяются тестовыми (по умолчанию — системное время).
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(Clock);
+        });
     }
+
+    /// <summary>
+    /// Часы приложения (зарегистрированный в DI <see cref="TimeProvider"/>): тест фиксирует
+    /// «сейчас» через <see cref="TestTimeProvider.SetUtcNow"/>; сбрасываются в
+    /// <see cref="ApiTestFixture.ResetAsync"/>.
+    /// </summary>
+    public TestTimeProvider Clock { get; } = new();
 
     /// <summary>
     /// Применяет EF Core-миграции всех модулей (каждый — своя схема, ADR-0001).

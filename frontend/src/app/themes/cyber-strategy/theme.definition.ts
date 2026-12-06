@@ -41,6 +41,8 @@ export const CYBER_STRATEGY: ThemeDefinition<'cyber-strategy'> = {
     'funds.list': () => import('./renderers/cs-funds-list.component').then((m) => m.CsFundsListComponent),
     'operations.journal': () => import('./renderers/cs-operations-journal.component').then((m) => m.CsOperationsJournalComponent),
     'transfers.list': () => import('./renderers/cs-transfers-list.component').then((m) => m.CsTransfersListComponent),
+    'planning.overview': () => import('./renderers/cs-planning-overview.component').then((m) => m.CsPlanningOverviewComponent),
+    'planning.matrix': () => import('./renderers/cs-planning-matrix.component').then((m) => m.CsPlanningMatrixComponent),
     'planning.calendar': () => import('./renderers/cs-planning-calendar.component').then((m) => m.CsPlanningCalendarComponent),
     'analytics.forecast': () => import('./renderers/cs-analytics-forecast.component').then((m) => m.CsAnalyticsForecastComponent),
   },

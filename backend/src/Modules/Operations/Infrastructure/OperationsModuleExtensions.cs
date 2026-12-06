@@ -34,6 +34,9 @@ public static class OperationsModuleExtensions
         services.AddScoped<IWalletOperationsLookup, WalletOperationsLookup>();
         services.AddScoped<IOperationRecorder, OperationRecorder>();
         services.AddScoped<IOperationFactsLookup, OperationFactsLookup>();
+
+        // ADR-0017 §8: the full ledger of a date range (every kind, with postings) for the financial plan (Reporting).
+        services.AddScoped<IOperationLedgerLookup, OperationLedgerLookup>();
         services.AddScoped<IAccountCorrectionsReconciler, AccountCorrectionsReconciler>();
 
         // Stage 2 (ADR-0012 §2, ADR-0013 §5): the account of an operation and the spill of an expense.

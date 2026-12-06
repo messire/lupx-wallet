@@ -1,0 +1,129 @@
+@let m = vm();
+@switch (m.status) {
+  @case ('loading') {
+    <div class="nr-sheet nr-skel" role="status" aria-label="Загрузка финансового плана">
+      <p class="nr-note nr-typing">Форма печатается</p>
+      <i></i><i style="width: 80%"></i><i style="width: 60%"></i>
+    </div>
+  }
+  @case ('error') {
+    <div class="nr-sheet">
+      <div class="nr-err" role="alert">
+        <span class="nr-stamp nr-stamp--sm">Ошибка</span>
+        <p>{{ m.errorMessage ?? 'Не удалось загрузить финансовый план.' }}</p>
+        <button type="button" class="nr-btn nr-btn--sm" (click)="retry()">Повторить</button>
+      </div>
+    </div>
+  }
+  @case ('empty') {
+    <div class="nr-sheet nr-empty">
+      <p class="nr-title">Нет данных за период</p>
+    </div>
+  }
+  @default {
+    <section class="nr-sheet nr-sheet--edge form" [class.is-refreshing]="m.refreshing" aria-labelledby="nr-matrix-title">
+      <div class="nr-head">
+        <div>
+          <span class="nr-kicker">Форма 2 · <em>финансовый план</em></span>
+          <h2 class="nr-title" id="nr-matrix-title">{{ m.currencyCaption }}</h2>
+        </div>
+        <div class="segmented form__modes" role="group" aria-label="Показатель">
+          @for (mode of m.modes; track mode.id) {
+            <button type="button" class="segmented__item" [attr.aria-pressed]="m.mode === mode.id" (click)="setMode(mode.id)">{{ mode.label }}</button>
+          }
+        </div>
+      </div>
+      @if (m.refreshing) {
+        <p class="nr-vh" role="status">Обновление…</p>
+      }
+      @if (m.staleError; as message) {
+        <div class="nr-callout nr-callout--red" role="alert">
+          <b aria-hidden="true">!</b>
+          <p>{{ message }} <button type="button" class="nr-link" (click)="retry()">Повторить</button></p>
+        </div>
+      }
+      @if (m.incompleteNote; as note) {
+        <div class="nr-callout">
+          <b aria-hidden="true">≈</b>
+          <p>{{ note }}</p>
+        </div>
+      }
+
+      <div class="form__scroll" tabindex="0" role="region" aria-label="Финансовый план по месяцам">
+        <table class="fm">
+          <thead>
+            <tr>
+              <th scope="col" class="fm__corner">Статья</th>
+              @for (column of m.columns; track column.month) {
+                <th scope="col" class="fm__month" [class.is-current]="column.isCurrent">
+                  <a class="fm__month-link" [routerLink]="column.calendarLink.path" [queryParams]="column.calendarLink.query">{{ column.label }}</a>
+                  <span class="fm__kind">{{ column.timeframeLabel }}@if (column.incomplete) { <span title="Неполные данные"> ≈</span>}</span>
+                </th>
+              }
+            </tr>
+          </thead>
+          @for (section of m.sections; track section.key) {
+            <tbody [attr.data-section]="section.key">
+              <tr class="fm__chapter">
+                <th scope="rowgroup" class="fm__title">{{ section.title }}</th>
+                <td [attr.colspan]="m.columns.length"></td>
+              </tr>
+              @for (row of section.rows; track row.key) {
+                <tr [class]="'fm__row fm__row--' + row.kind">
+                  <th scope="row" class="fm__title">
+                    <span class="fm__label">
+                      @if (row.expandable) {
+                        <button type="button" class="fm__toggle" [attr.aria-expanded]="row.expanded" [attr.aria-label]="(row.expanded ? 'Свернуть: ' : 'Раскрыть: ') + row.label" (click)="toggle(row.key)">
+                          {{ row.expanded ? '−' : '+' }}
+                        </button>
+                      }
+                      @if (row.link; as link) {
+                        <a class="fm__link" [routerLink]="link.path" [queryParams]="link.query">{{ row.label }}</a>
+                      } @else {
+                        <span>{{ row.label }}</span>
+                      }
+                    </span>
+                  </th>
+                  @for (cell of row.cells; track $index) {
+                    <td [class]="'fm__cell is-' + cell.tone">
+                      {{ cell.text }}
+                      @if (cell.note) {
+                        <span class="fm__note">{{ cell.note }}</span>
+                      }
+                    </td>
+                  }
+                </tr>
+              }
+              @if (section.key === 'expense' && m.noMovements) {
+                <tr class="fm__row fm__row--empty">
+                  <th scope="row" class="fm__title">Нет движений</th>
+                  <td [attr.colspan]="m.columns.length"></td>
+                </tr>
+              }
+            </tbody>
+          }
+        </table>
+      </div>
+    </section>
+
+    @if (m.undated.length > 0) {
+      <section class="nr-sheet undated" aria-labelledby="nr-undated-title">
+        <div class="nr-head">
+          <div>
+            <span class="nr-kicker">Приложение</span>
+            <h2 class="nr-title" id="nr-undated-title">Кредиты без даты платежа</h2>
+          </div>
+        </div>
+        <ul class="nr-ledger">
+          @for (item of m.undated; track item.key) {
+            <li>
+              <a class="nr-link undated__link" [routerLink]="item.link.path" [queryParams]="item.link.query">{{ item.label }}</a>
+              <span class="nr-lead" aria-hidden="true"></span>
+              <span class="nr-amt">{{ item.amountText }}</span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+}

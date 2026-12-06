@@ -74,6 +74,15 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
             .HasField("_spendings")
             .UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        // ADR-0017 §14: reserve plans are deleted with the fund.
+        builder.HasMany(f => f.ReservePlans)
+            .WithOne()
+            .HasForeignKey(p => p.FundId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(f => f.ReservePlans)
+            .HasField("_reservePlans")
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
+
         builder.HasIndex(f => f.CreatedAt).HasDatabaseName("ix_funds_created_at");
         builder.HasIndex(f => f.LinkedLoanId).HasDatabaseName("ix_funds_linked_loan").HasFilter("linked_loan_id IS NOT NULL");
         builder.HasIndex(f => f.CurrencyId).HasDatabaseName("ix_funds_currency");

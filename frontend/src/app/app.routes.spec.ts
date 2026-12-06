@@ -31,7 +31,6 @@ describe('app routes — v0.4 compatibility', () => {
     ['/obligations', '/obligations/loans'],
     ['/obligations/creditors', '/obligations/creditors'],
     ['/free-funds', '/dashboard/liquidity'],
-    ['/forecast', '/analytics/forecast'],
     ['/balance-history', '/analytics/balance'],
     ['/reporting', '/analytics/total'],
     ['/exchange-rates', '/settings/exchange-rates'],
@@ -40,7 +39,6 @@ describe('app routes — v0.4 compatibility', () => {
     ['/audit?entityType=Wallet&entityId=42', '/settings/audit?entityType=Wallet&entityId=42'],
     ['/wallets', '/wallets'],
     ['/operations?create=none', '/operations?create=none'],
-    ['/planning', '/planning'],
     ['/funds', '/funds'],
   ];
 
@@ -57,6 +55,67 @@ describe('app routes — v0.4 compatibility', () => {
     const harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/dashboard');
     expect(TestBed.inject(Router).url).toBe('/login');
+  });
+});
+
+/**
+ * «Планирование» as one workspace — every row of the route table of ADR-0017 §11. Redirects keep (or convert) the
+ * query params and replace the old URL in the history (the router never commits the old path).
+ */
+describe('app routes — «Планирование» (ADR-0017 §11)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('lupexwallet.auth.token', 'test-token');
+    localStorage.setItem('lupexwallet.auth.expiresAt', new Date(Date.now() + 3_600_000).toISOString());
+    TestBed.configureTestingModule({
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
+    });
+  });
+
+  const cases: [string, string, string][] = [
+    // Row 1: /planning is the Обзор now; the calendar moved to /planning/calendar; shared params stay.
+    ['Обзор — вход в «Планирование»', '/planning', '/planning'],
+    ['Обзор с общими параметрами', '/planning?month=2026-12&currencyId=c-1&scope=Wallets&walletIds=w-1&walletIds=w-2', '/planning?month=2026-12&currencyId=c-1&scope=Wallets&walletIds=w-1&walletIds=w-2'],
+    ['Календарь', '/planning/calendar?month=2026-12&scope=AllWallets', '/planning/calendar?month=2026-12&scope=AllWallets'],
+    ['Финансовый план', '/planning/plan?month=2026-12&horizon=6', '/planning/plan?month=2026-12&horizon=6'],
+    ['Планы', '/planning/plans', '/planning/plans'],
+    // Row 2: /planning?planId=X → /planning/plans?planId=X, other params too.
+    ['план по ссылке', '/planning?planId=p-1', '/planning/plans?planId=p-1'],
+    ['план по ссылке с общими параметрами', '/planning?planId=p-1&month=2026-12', '/planning/plans?planId=p-1&month=2026-12'],
+    // Rows 3–4: budgets.
+    ['Бюджеты', '/planning/budgets?month=2026-12', '/planning/budgets?month=2026-12'],
+    ['старые Бюджеты', '/budgets?month=2026-12', '/planning/budgets?month=2026-12'],
+    // Rows 5–6: the forecast left «Аналитика»: months → the Обзор `period` (3, 6, 12; 1 — the month), the rest kept.
+    ['прогноз на 6 месяцев', '/analytics/forecast?months=6', '/planning?period=6'],
+    ['прогноз: прочие параметры сохраняются', '/analytics/forecast?months=12&currencyId=c-1', '/planning?currencyId=c-1&period=12'],
+    ['прогноз: недопустимый горизонт отбрасывается', '/analytics/forecast?months=5&currencyId=c-1', '/planning?currencyId=c-1'],
+    ['прогноз на 1 месяц — Обзор месяца', '/analytics/forecast?months=1', '/planning'],
+    ['прогноз без параметров', '/analytics/forecast', '/planning'],
+    // Row 7: v0.4 /forecast through the same chain.
+    ['v0.4 прогноз', '/forecast', '/planning'],
+    ['v0.4 прогноз с горизонтом', '/forecast?months=3', '/planning?period=3'],
+    // Row 8: /analytics leads to «История баланса».
+    ['Аналитика', '/analytics', '/analytics/balance'],
+    // Rows 9–10: unchanged.
+    ['кредит по ссылке', '/obligations/loans?loanId=l-1&action=pay', '/obligations/loans?loanId=l-1&action=pay'],
+    ['главная', '/dashboard', '/dashboard'],
+    ['свободные средства', '/dashboard/liquidity', '/dashboard/liquidity'],
+  ];
+
+  for (const [name, from, to] of cases) {
+    it(`${name}: ${from} → ${to}`, async () => {
+      const harness = await RouterTestingHarness.create();
+      await harness.navigateByUrl(from);
+      expect(TestBed.inject(Router).url).toBe(to);
+    });
+  }
+
+  it('«Календарь» and «Планы» share one page instance (filters and loaded data survive the switch)', async () => {
+    const harness = await RouterTestingHarness.create();
+    const calendar = await harness.navigateByUrl('/planning/calendar');
+    const plans = await harness.navigateByUrl('/planning/plans');
+    expect(calendar).toBeTruthy();
+    expect(plans).toBe(calendar);
   });
 });
 

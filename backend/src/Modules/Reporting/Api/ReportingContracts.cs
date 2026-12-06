@@ -123,3 +123,307 @@ public sealed record CashFlowForecastResponse(
     IReadOnlyList<string> Assumptions,
     IReadOnlyList<ExcludedWalletResponse> ExcludedWallets,
     IReadOnlyList<MissingRateResponse> MissingRates);
+
+// ---- GET /reporting/financial-plan (issue #58, ADR-0017; схемы FinancialPlan* в openapi.yaml) ----
+// Перечисления — строки (имена членов), деньги — Money со строковой суммой (ADR-0005).
+
+public sealed record FinancialPlanAmountResponse(MoneyResponse Amount, MoneyResponse? ConvertedAmount, DateOnly? ValuationDate, string RateBasis);
+
+public sealed record FinancialPlanDatedAmountResponse(MoneyResponse? Amount, DateOnly? Date);
+
+public sealed record FinancialPlanMetricCoverageResponse(string Metric, string Status, IReadOnlyList<string> Reasons);
+
+public sealed record FinancialPlanScheduleTotalsResponse(
+    MoneyResponse AssignedIncome,
+    MoneyResponse AssignedExpense,
+    MoneyResponse CancelledIncome,
+    MoneyResponse CancelledExpense,
+    MoneyResponse LoanOverLimit,
+    MoneyResponse ActiveIncome,
+    MoneyResponse ActiveExpense,
+    MoneyResponse NetPlannedFlow,
+    MoneyResponse ExecutedIncome,
+    MoneyResponse ExecutedExpense,
+    MoneyResponse OverpaidIncome,
+    MoneyResponse OverpaidExpense,
+    MoneyResponse RemainingIncome,
+    MoneyResponse RemainingExpense,
+    MoneyResponse OverdueIncome,
+    MoneyResponse OverdueExpense);
+
+public sealed record FinancialPlanActualTotalsResponse(
+    MoneyResponse Income, MoneyResponse Expense, MoneyResponse IncomeHistorical, MoneyResponse ExpenseHistorical);
+
+public sealed record FinancialPlanForecastTotalsResponse(
+    MoneyResponse Income,
+    MoneyResponse Expense,
+    MoneyResponse BudgetExpense,
+    MoneyResponse ExpectedIncome,
+    MoneyResponse ExpectedExpense,
+    MoneyResponse CarriedOverdueIncome,
+    MoneyResponse CarriedOverdueExpense,
+    MoneyResponse PlannedReserve,
+    MoneyResponse PlannedReserveShortfall);
+
+public sealed record FinancialPlanBalancesResponse(
+    string StartBasis,
+    string EndBasis,
+    MoneyResponse? CashStart,
+    MoneyResponse? CashEnd,
+    MoneyResponse? ReservedStart,
+    MoneyResponse? ReservedEnd,
+    MoneyResponse? FreeStart,
+    MoneyResponse? FreeEnd,
+    MoneyResponse? OtherCashChanges,
+    FinancialPlanDatedAmountResponse MinCash,
+    FinancialPlanDatedAmountResponse MinFree,
+    DateOnly? FirstNegativeCashDate,
+    DateOnly? FirstNegativeFreeDate);
+
+public sealed record FinancialPlanTotalsResponse(
+    FinancialPlanScheduleTotalsResponse Schedule,
+    FinancialPlanActualTotalsResponse Actual,
+    FinancialPlanForecastTotalsResponse Forecast,
+    FinancialPlanBalancesResponse Balances,
+    IReadOnlyList<FinancialPlanMetricCoverageResponse> Coverage);
+
+public sealed record FinancialPlanMonthRowResponse(
+    string GroupKind,
+    string Direction,
+    Guid? OperationTypeId,
+    Guid? LoanId,
+    Guid? ExpenseCategoryId,
+    MoneyResponse Assigned,
+    MoneyResponse Executed,
+    MoneyResponse Remaining,
+    MoneyResponse Actual,
+    MoneyResponse Forecast);
+
+public sealed record FinancialPlanMonthResponse(
+    string Month, DateOnly From, DateOnly To, string Timeframe, FinancialPlanTotalsResponse Totals, IReadOnlyList<FinancialPlanMonthRowResponse> Rows);
+
+public sealed record FinancialPlanScopeResponse(
+    string Kind, IReadOnlyList<Guid> WalletIds, IReadOnlyList<Guid> OutsideWalletIds, bool UsesCurrentInclusionFlags);
+
+public sealed record FinancialPlanPositionResponse(DateOnly Date, MoneyResponse Cash, MoneyResponse Reserved, MoneyResponse Free);
+
+public sealed record FinancialPlanExecutionResponse(Guid OperationId, DateOnly? OperationDate, FinancialPlanAmountResponse Amount, bool IsCounted);
+
+public sealed record FinancialPlanScheduleItemResponse(
+    string SourceType,
+    string Direction,
+    Guid? PlannedTransactionId,
+    DateOnly? OccurrenceDate,
+    Guid? LoanId,
+    string? LoanName,
+    int? Position,
+    Guid? OperationTypeId,
+    Guid? WalletId,
+    string ScopeMembership,
+    DateOnly? OriginalDate,
+    DateOnly? EffectiveDate,
+    DateOnly? ProjectionDate,
+    string Status,
+    string? OriginalStatus,
+    bool IsOverdue,
+    bool PlanFinished,
+    bool IsMoved,
+    bool IsAmountChanged,
+    FinancialPlanAmountResponse OriginalAmount,
+    FinancialPlanAmountResponse Assigned,
+    FinancialPlanAmountResponse Executed,
+    FinancialPlanAmountResponse Remaining,
+    FinancialPlanAmountResponse Cancelled,
+    FinancialPlanAmountResponse Overpaid,
+    FinancialPlanAmountResponse OverLimit,
+    IReadOnlyList<FinancialPlanExecutionResponse> Executions);
+
+public sealed record FinancialPlanScheduleDayResponse(DateOnly Date, FinancialPlanScheduleTotalsResponse Totals, int ItemCount, int ExcludedItemCount);
+
+public sealed record FinancialPlanSchedulePlanTotalsResponse(Guid PlannedTransactionId, FinancialPlanScheduleTotalsResponse Totals, int ExcludedItemCount);
+
+public sealed record FinancialPlanUndatedLoanObligationResponse(
+    Guid LoanId,
+    string LoanName,
+    FinancialPlanAmountResponse Unscheduled,
+    FinancialPlanAmountResponse UnscheduledPaid,
+    FinancialPlanAmountResponse UnscheduledRemaining,
+    FinancialPlanAmountResponse Overpaid);
+
+public sealed record FinancialPlanScheduledResponse(
+    IReadOnlyList<FinancialPlanScheduleItemResponse> Items,
+    IReadOnlyList<FinancialPlanScheduleDayResponse> Days,
+    IReadOnlyList<FinancialPlanSchedulePlanTotalsResponse> ByPlan,
+    FinancialPlanScheduleTotalsResponse OutsideScope,
+    FinancialPlanScheduleTotalsResponse Unassigned,
+    IReadOnlyList<FinancialPlanUndatedLoanObligationResponse> UndatedLoanObligations);
+
+public sealed record FinancialPlanActualItemResponse(
+    Guid OperationId,
+    string Kind,
+    Guid? OperationTypeId,
+    DateOnly OperationDate,
+    Guid WalletId,
+    FinancialPlanAmountResponse Amount,
+    FinancialPlanAmountResponse AmountHistorical,
+    Guid? PlannedTransactionId,
+    DateOnly? OccurrenceDate,
+    Guid? LoanId,
+    Guid? FundId);
+
+public sealed record FinancialPlanActualResponse(IReadOnlyList<FinancialPlanActualItemResponse> Items);
+
+public sealed record FinancialPlanReserveReleaseItemResponse(Guid FundId, Guid AccountId, FinancialPlanAmountResponse Amount);
+
+public sealed record FinancialPlanReserveReleaseResponse(string Status, IReadOnlyList<FinancialPlanReserveReleaseItemResponse> Releases);
+
+public sealed record FinancialPlanForecastMovementResponse(
+    string SourceType,
+    string Direction,
+    Guid? PlannedTransactionId,
+    DateOnly? OccurrenceDate,
+    Guid? LoanId,
+    int? Position,
+    Guid? OperationTypeId,
+    Guid? WalletId,
+    string ScopeMembership,
+    DateOnly OriginalDate,
+    DateOnly EffectiveDate,
+    DateOnly ProjectionDate,
+    bool IsOverdue,
+    FinancialPlanAmountResponse Amount,
+    FinancialPlanReserveReleaseResponse ReserveRelease);
+
+public sealed record FinancialPlanForecastDayResponse(
+    DateOnly Date,
+    MoneyResponse Inflow,
+    MoneyResponse Outflow,
+    MoneyResponse BudgetOutflow,
+    MoneyResponse PlannedReserve,
+    MoneyResponse CashClose,
+    MoneyResponse ReservedClose,
+    MoneyResponse FreeClose,
+    bool IsCashNegative,
+    bool IsFreeNegative);
+
+/// <summary>Без окна просрочки (решение 2026-12-06): вся неисполненная просрочка области — на asOf один раз.</summary>
+public sealed record FinancialPlanForecastResponse(
+    DateOnly? StartDate,
+    IReadOnlyList<FinancialPlanForecastMovementResponse> Movements,
+    IReadOnlyList<FinancialPlanForecastDayResponse> Days);
+
+public sealed record FinancialPlanReserveFundResponse(
+    Guid FundId,
+    string Name,
+    Guid? LinkedLoanId,
+    FinancialPlanAmountResponse Target,
+    FinancialPlanAmountResponse RemainingToTarget,
+    FinancialPlanAmountResponse Reserved,
+    MoneyResponse? ReservedInScope);
+
+public sealed record FinancialPlanUncertainReleaseResponse(
+    Guid LoanId, int Position, DateOnly ProjectionDate, IReadOnlyList<Guid> FundIds, MoneyResponse PotentialRelease);
+
+/// <summary>FinancialPlanPlannedReserve — наступление плана резервирования в прогнозе (ADR-0017 §14).</summary>
+public sealed record FinancialPlanPlannedReserveResponse(
+    Guid ReservePlanId,
+    Guid FundId,
+    string FundName,
+    Guid AccountId,
+    Guid? WalletId,
+    DateOnly Date,
+    FinancialPlanAmountResponse Amount,
+    MoneyResponse? Reserved,
+    MoneyResponse? Shortfall,
+    string Status);
+
+/// <summary>Блок резервов (ADR-0017 §7) с наступлениями планов резервирования (§14).</summary>
+public sealed record FinancialPlanReservesResponse(
+    bool Available,
+    IReadOnlyList<FinancialPlanReserveFundResponse> Funds,
+    IReadOnlyList<FinancialPlanPlannedReserveResponse> PlannedReserves,
+    IReadOnlyList<FinancialPlanUncertainReleaseResponse> UncertainReleases,
+    bool ReserveNotReleasedAssumption);
+
+/// <summary>FinancialPlanBudgetCategory — суммы в валюте бюджета (ADR-0017 §13).</summary>
+public sealed record FinancialPlanBudgetCategoryResponse(
+    Guid ExpenseCategoryId,
+    string Name,
+    MoneyResponse Limit,
+    MoneyResponse Actual,
+    MoneyResponse Remaining,
+    MoneyResponse? RemainingPlannedExpense,
+    bool IsOverspent,
+    bool IsPlanAboveRemaining,
+    MoneyResponse? Estimate,
+    DateOnly? EstimateFrom,
+    DateOnly? EstimateTo,
+    bool EstimateInForecast,
+    MoneyResponse RemainingToSpend,
+    MoneyResponse? RemainingPerDay,
+    int? RemainingDays);
+
+public sealed record FinancialPlanBudgetResponse(
+    Guid BudgetId,
+    Guid CurrencyId,
+    IReadOnlyList<FinancialPlanBudgetCategoryResponse> Categories,
+    MoneyResponse UnbudgetedActual,
+    int ExcludedOperationCount);
+
+public sealed record FinancialPlanBudgetMonthResponse(string Month, IReadOnlyList<FinancialPlanBudgetResponse> Budgets);
+
+public sealed record FinancialPlanBudgetsResponse(IReadOnlyList<FinancialPlanBudgetMonthResponse> Months);
+
+public sealed record FinancialPlanReconciliationLineResponse(string Kind, MoneyResponse Amount, IReadOnlyList<Guid> OperationIds, IReadOnlyList<Guid> AccountIds);
+
+public sealed record FinancialPlanReconciliationResponse(
+    DateOnly From,
+    DateOnly To,
+    MoneyResponse Opening,
+    MoneyResponse Closing,
+    MoneyResponse Income,
+    MoneyResponse Expense,
+    IReadOnlyList<FinancialPlanReconciliationLineResponse> Lines);
+
+public sealed record FinancialPlanExclusionResponse(
+    string SourceType,
+    Guid? BudgetId,
+    Guid? ExpenseCategoryId,
+    Guid? ReservePlanId,
+    Guid? WalletId,
+    Guid? AccountId,
+    Guid? PlannedTransactionId,
+    DateOnly? OccurrenceDate,
+    Guid? LoanId,
+    int? Position,
+    Guid? OperationId,
+    Guid? FundId,
+    MoneyResponse Amount,
+    DateOnly? ValuationDate,
+    string Reason,
+    IReadOnlyList<string> Metrics);
+
+public sealed record FinancialPlanAppliedRateResponse(
+    Guid FromCurrencyId, Guid ToCurrencyId, string Rate, DateOnly RateDate, string Basis, string Source);
+
+public sealed record FinancialPlanResponse(
+    DateOnly AsOf,
+    DateOnly From,
+    DateOnly To,
+    string Timeframe,
+    Guid CurrencyId,
+    FinancialPlanScopeResponse Scope,
+    FinancialPlanPositionResponse Position,
+    FinancialPlanTotalsResponse Totals,
+    IReadOnlyList<FinancialPlanMonthResponse> Months,
+    FinancialPlanScheduledResponse Scheduled,
+    FinancialPlanActualResponse Actual,
+    FinancialPlanForecastResponse Forecast,
+    FinancialPlanReservesResponse Reserves,
+    FinancialPlanBudgetsResponse Budgets,
+    FinancialPlanReconciliationResponse? Reconciliation,
+    IReadOnlyList<FinancialPlanExclusionResponse> Exclusions,
+    DateOnly LatestRatesAsOfDate,
+    string RateSource,
+    IReadOnlyList<FinancialPlanAppliedRateResponse> Rates,
+    IReadOnlyList<string> Assumptions);

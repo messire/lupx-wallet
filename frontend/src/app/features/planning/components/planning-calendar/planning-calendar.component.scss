@@ -182,6 +182,26 @@
   pointer-events: none;
 }
 
+.day__sums {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--lw-type-badge);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.day__sum {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.day__sums.is-incomplete .day__sum::after {
+  content: '*';
+  color: var(--lw-text-muted);
+}
+
 .day__more {
   color: var(--lw-text-muted);
   font-size: var(--lw-type-badge);
@@ -214,7 +234,8 @@
     justify-content: center;
   }
 
-  .chip__text {
+  .chip__text,
+  .day__sums {
     display: none;
   }
 

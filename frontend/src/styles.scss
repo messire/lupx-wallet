@@ -904,3 +904,20 @@ input[type='number'].app-field__input {
     margin-top: 0;
   }
 }
+
+// «Планирование → Обзор»: currency and wallet scope folded into one line (issue #58 UX-05), every theme.
+.lw-params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  flex-basis: 100%;
+  min-width: 0;
+
+  > .lw-params__summary {
+    flex-basis: 100%;
+    cursor: pointer;
+    font-size: 0.875rem;
+    opacity: 0.85;
+  }
+}

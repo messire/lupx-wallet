@@ -84,6 +84,55 @@
     </table>
   </div>
 }
+<section class="reserve-plans" aria-labelledby="fund-reserve-plans-title">
+  <div class="reserve-plans__head">
+    <h3 class="dialog-section-title" id="fund-reserve-plans-title">Планы пополнения</h3>
+    @if (fund.reservePlans.canCreate && fund.reservePlans.status === 'ready') {
+      <app-button variant="secondary" (click)="action.emit({ type: 'plan-create' })">Добавить план</app-button>
+    }
+  </div>
+  @switch (fund.reservePlans.status) {
+    @case ('loading') {
+      <p class="metadata">Загрузка…</p>
+    }
+    @case ('error') {
+      <p class="metadata tone-negative" role="alert">{{ fund.reservePlans.errorText }}</p>
+      <app-button variant="ghost" (click)="action.emit({ type: 'plan-retry' })">Повторить</app-button>
+    }
+    @default {
+      @if (fund.reservePlans.items.length === 0) {
+        <p class="metadata">Планов пополнения нет.</p>
+      } @else {
+        <ul class="reserve-plans__list" aria-label="Планы пополнения фонда">
+          @for (plan of fund.reservePlans.items; track plan.id) {
+            <li class="reserve-plans__item">
+              <div class="reserve-plans__main">
+                <span class="money">{{ plan.amountText }}</span>
+                <span class="metadata">{{ plan.accountLabel }}</span>
+                <span class="metadata">
+                  с {{ plan.startDateText }} · {{ plan.frequencyText }}
+                  @if (plan.endText) {
+                    · {{ plan.endText }}
+                  }
+                </span>
+              </div>
+              <div class="reserve-plans__actions">
+                @if (plan.canEdit) {
+                  <app-button variant="ghost" [ariaLabel]="'Изменить план ' + plan.amountText" (click)="action.emit({ type: 'plan-edit', planId: plan.id })">
+                    Изменить
+                  </app-button>
+                }
+                <app-button variant="ghost" [ariaLabel]="'Удалить план ' + plan.amountText" (click)="action.emit({ type: 'plan-delete', planId: plan.id })">
+                  Удалить
+                </app-button>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    }
+  }
+</section>
 <h3 class="dialog-section-title">Расходы в счёт фонда</h3>
 @if (fund.spendings.length === 0) {
   <p class="metadata">Расходов в счёт фонда пока не было.</p>
@@ -118,13 +167,8 @@
       </tbody>
     </table>
   </div>
-  <p class="metadata">
-    Расход в счёт фонда — обычная операция расхода. Изменить его можно только через «Операции»: удаление операции снимает расход с учёта и
-    возвращает резерв, восстановление учитывает его снова. «Не учитывается» — операция удалена или больше не расход. Расход в другой валюте
-    считается в валюте фонда по курсу, указанному при записи, иначе по текущему.
-  </p>
+  <p class="metadata"><a class="text-link" routerLink="/operations">Операции</a></p>
 }
 @if (fund.fullyCovered) {
-  <p class="metadata">Цель покрыта расходами и резервом — откладывать больше не нужно.</p>
+  <p><app-badge tone="success">Цель покрыта</app-badge></p>
 }
-<p class="metadata">Связь с кредитом не резервирует деньги сама — резерв создаётся только командой «Зарезервировать».</p>

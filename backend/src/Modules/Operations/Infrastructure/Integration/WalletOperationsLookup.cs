@@ -25,4 +25,30 @@ public sealed class WalletOperationsLookup(OperationsDbContext dbContext) : IWal
             .OrderBy(x => x.OperationDate)
             .ToList();
     }
+
+    public async Task<IReadOnlyDictionary<AccountId, IReadOnlyList<DailyOperationsDelta>>> GetDailyDeltasOfAccountsUpToAsync(
+        IReadOnlyCollection<AccountId> accountIds, DateOnly throughDate, CancellationToken cancellationToken)
+    {
+        if (accountIds.Count == 0)
+        {
+            return new Dictionary<AccountId, IReadOnlyList<DailyOperationsDelta>>();
+        }
+
+        var ids = accountIds.Distinct().ToList();
+        var rows = await dbContext.Operations
+            .AsNoTracking()
+            .Where(x => x.OperationDate <= throughDate && x.DeletedAt == null)
+            .SelectMany(x => x.Postings.Where(p => ids.Contains(p.AccountId)).Select(p => new { p.AccountId, x.OperationDate, p.Amount }))
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(x => x.AccountId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<DailyOperationsDelta>)g
+                    .GroupBy(x => x.OperationDate)
+                    .Select(d => new DailyOperationsDelta(d.Key, d.Sum(x => x.Amount)))
+                    .OrderBy(x => x.OperationDate)
+                    .ToList());
+    }
 }

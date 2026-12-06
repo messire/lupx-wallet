@@ -55,7 +55,7 @@ const ENTITY_LINKS: Record<string, (id: string) => { path: string; query: Record
   Debt: (id) => ({ path: '/funds', query: { fundId: id, from: 'debt' } }),
   Loan: (id) => ({ path: '/obligations/loans', query: { loanId: id } }),
   Fund: (id) => ({ path: '/funds', query: { fundId: id } }),
-  PlannedTransaction: (id) => ({ path: '/planning', query: { planId: id } }),
+  PlannedTransaction: (id) => ({ path: '/planning/plans', query: { planId: id } }),
 };
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';

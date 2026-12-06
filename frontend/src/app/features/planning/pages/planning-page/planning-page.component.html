@@ -1,14 +1,14 @@
 <div class="page">
   <header class="screen-header">
     <div class="screen-header__text">
-      <h1 class="screen-header__title">Календарь и планы</h1>
+      <h1 class="screen-header__title">{{ routedView() ? (activeTab() === 'plans' ? 'Планы' : 'Календарь') : 'Календарь и планы' }}</h1>
     </div>
     <div class="screen-header__actions">
       <app-button variant="primary" (click)="openCreatePlan()"><app-icon name="plus" [size]="18" /> Добавить план</app-button>
     </div>
   </header>
 
-  <app-tabs #tabsRef [tabs]="tabs" [selectedId]="activeTab()" ariaLabel="Разделы планов" (selectedIdChange)="selectTab($event)" />
+  <div [hidden]="routedView()"><app-tabs #tabsRef [tabs]="tabs" [selectedId]="activeTab()" ariaLabel="Разделы планов" (selectedIdChange)="selectTab($event)" /></div>
 
   @if (successMessage(); as message) {
     <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
@@ -70,6 +70,13 @@
           <app-select-option value="" label="Все" />
         </app-select>
       </app-field>
+      <app-field label="Вид" class="toolbar__field">
+        <app-select formControlName="kind">
+          <app-select-option value="" label="Разовые и повторяющиеся" />
+          <app-select-option value="once" label="Разовые" />
+          <app-select-option value="recurring" label="Повторяющиеся" />
+        </app-select>
+      </app-field>
     </form>
 
     <lw-theme-slot name="planning.list" [fallback]="plansListRenderer" [vm]="plansListVm()" (action)="onPlansListAction($event)" />
@@ -103,7 +110,7 @@
           }
         </div>
       } @else {
-        <p class="metadata">План завершён — его наступления изменить нельзя.</p>
+        <p class="metadata">План завершён</p>
       }
       @if (occurrence.executions.length > 0) {
         <h3 class="dialog-section-title">Исполнения</h3>
@@ -122,7 +129,7 @@
   </app-dialog>
 
   <!-- Исполнение -->
-  <app-dialog [open]="executeOccurrence() !== null" titleText="Исполнить наступление" size="md" (dismissRequested)="onDismissRequested($event)" (closed)="closeExecute()">
+  <app-dialog [open]="executeOccurrence() !== null" titleText="Новая операция по плану" size="md" (dismissRequested)="onDismissRequested($event)" (closed)="closeExecute()">
     @if (executeOccurrence(); as occurrence) {
       <app-occurrence-execute-form
         [occurrence]="occurrence"
@@ -171,13 +178,6 @@
         </app-field>
         @if (hasFollowingOccurrences(occurrence.plannedTransactionId)) {
           <app-checkbox label="Изменить для всех следующих платежей" formControlName="applyToFollowing" />
-        }
-        @if (amountForm.controls.applyToFollowing.value) {
-          <p class="metadata entity-form__intro">
-            Сумма изменится у этого и всех следующих платежей, прошлые останутся как были. Суммы, изменённые отдельно у следующих платежей, тоже заменятся.
-          </p>
-        } @else {
-          <p class="metadata entity-form__intro">Меняется только этот платёж; остальные — по сумме плана.</p>
         }
         @if (submitError()) {
           <p class="form-error" role="alert">{{ submitError() }}</p>
@@ -295,7 +295,7 @@
             }
           </ul>
         }
-        <p class="metadata">Показан период ±1 год от сегодняшнего дня.</p>
+        <p class="metadata">Период: ±1 год</p>
       }
     }
     <div dialogActions>
@@ -368,11 +368,11 @@
   >
     @if (confirmState(); as state) {
       @if (state.action === 'finish') {
-        <p>План «{{ planTitle(state.plan) }}» больше ничего не будет ожидать. Исполненные наступления сохранятся; изменить завершённый план нельзя.</p>
+        <p>«{{ planTitle(state.plan) }}» · исполнения сохранятся</p>
       } @else if (state.plan.hasExecutions) {
-        <p>У плана «{{ planTitle(state.plan) }}» есть исполнения, поэтому он не удалится, а будет завершён. Операции исполнения сохранятся.</p>
+        <p>«{{ planTitle(state.plan) }}» · есть исполнения — план будет завершён</p>
       } @else {
-        <p>План «{{ planTitle(state.plan) }}» будет удалён вместе с его отклонениями без возможности восстановления.</p>
+        <p>«{{ planTitle(state.plan) }}» · без восстановления</p>
       }
     }
     @if (submitError()) {

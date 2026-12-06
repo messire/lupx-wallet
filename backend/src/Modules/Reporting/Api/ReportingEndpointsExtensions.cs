@@ -31,14 +31,14 @@ public static class ReportingEndpointsExtensions
 
                 // Null — в системе еще нет ни одного кошелька, значит нет и основного
                 // кошелька, задающего валюту отображения (см. GetTotalAmountQuery).
-                return dto is null ? Results.NotFound() : Results.Ok(ToResponse(dto));
+                return dto is null ? NoPrimaryWallet() : Results.Ok(ToResponse(dto));
             })
             .WithName("getTotalAmount");
 
         group.MapGet("/free-funds", async (ISender sender, CancellationToken cancellationToken) =>
             {
                 var dto = await sender.Send(new GetFreeFundsQuery(), cancellationToken);
-                return dto is null ? Results.NotFound() : Results.Ok(ToResponse(dto));
+                return dto is null ? NoPrimaryWallet() : Results.Ok(ToResponse(dto));
             })
             .WithName("getFreeFunds");
 
@@ -54,14 +54,14 @@ public static class ReportingEndpointsExtensions
                 }
 
                 var dto = await sender.Send(new GetUpcomingPaymentsQuery(value), cancellationToken);
-                return dto is null ? Results.NotFound() : Results.Ok(ToResponse(dto));
+                return dto is null ? NoPrimaryWallet() : Results.Ok(ToResponse(dto));
             })
             .WithName("getUpcomingPayments");
 
         group.MapGet("/debts-summary", async (ISender sender, CancellationToken cancellationToken) =>
             {
                 var dto = await sender.Send(new GetDebtsSummaryQuery(), cancellationToken);
-                return dto is null ? Results.NotFound() : Results.Ok(ToResponse(dto));
+                return dto is null ? NoPrimaryWallet() : Results.Ok(ToResponse(dto));
             })
             .WithName("getReportingDebtsSummary");
 
@@ -77,12 +77,91 @@ public static class ReportingEndpointsExtensions
                 }
 
                 var dto = await sender.Send(new GetCashFlowForecastQuery(value), cancellationToken);
-                return dto is null ? Results.NotFound() : Results.Ok(ToResponse(dto));
+                return dto is null ? NoPrimaryWallet() : Results.Ok(ToResponse(dto));
             })
             .WithName("getCashFlowForecast");
 
+        // ADR-0017: параметры принимаются строками и разбираются здесь, чтобы любая ошибка формата
+        // отвечала тем же 400 problem details, что и правила периода/области (их проверяет обработчик —
+        // ему нужен asOf из TimeProvider и данные кошельков).
+        group.MapGet("/financial-plan", async (
+                ISender sender,
+                CancellationToken cancellationToken,
+                [FromQuery] string? from = null,
+                [FromQuery] string? to = null,
+                [FromQuery] string? currencyId = null,
+                [FromQuery] string? scope = null,
+                [FromQuery] string[]? walletIds = null) =>
+            {
+                if (!TryParseDate(from, out var fromDate) || !TryParseDate(to, out var toDate))
+                {
+                    return Validation("Параметры from и to — даты в формате yyyy-MM-dd.");
+                }
+
+                Guid? currency = null;
+                if (currencyId is not null)
+                {
+                    if (!Guid.TryParse(currencyId, out var parsed))
+                    {
+                        return Validation("Параметр currencyId — идентификатор валюты (uuid).");
+                    }
+
+                    currency = parsed;
+                }
+
+                var scopeKind = PlanScopeKind.IncludedInTotal;
+                if (scope is not null && !(Enum.TryParse(scope, ignoreCase: false, out scopeKind) && Enum.IsDefined(scopeKind)
+                                           && !int.TryParse(scope, out _)))
+                {
+                    return Validation("Параметр scope — IncludedInTotal, AllWallets или Wallets.");
+                }
+
+                var wallets = new List<Guid>();
+                foreach (var value in walletIds ?? [])
+                {
+                    if (!Guid.TryParse(value, out var walletId))
+                    {
+                        return Validation("Параметр walletIds — идентификаторы кошельков (uuid).");
+                    }
+
+                    wallets.Add(walletId);
+                }
+
+                var result = await sender.Send(
+                    new GetFinancialPlanQuery(fromDate, toDate, currency, scopeKind, wallets), cancellationToken);
+                if (result.ValidationError is { } detail)
+                {
+                    return Validation(detail);
+                }
+
+                return result.View is { } view ? Results.Ok(FinancialPlanResponseMapper.ToResponse(view)) : NoPrimaryWallet();
+            })
+            .WithName("getFinancialPlan");
+
         return app;
     }
+
+    private static bool TryParseDate(string? value, out DateOnly? date)
+    {
+        date = null;
+        if (value is null)
+        {
+            return true;
+        }
+
+        if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            date = parsed;
+            return true;
+        }
+
+        return false;
+    }
+
+    // 404 «нет основного кошелька» — с телом application/problem+json, как объявлено в openapi (ответ NotFound),
+    // а не пустым ответом (ревью #58, N1).
+    private static IResult NoPrimaryWallet() => Results.Problem(
+        statusCode: StatusCodes.Status404NotFound, title: "Primary wallet not found", detail: "Основной кошелёк не найден.");
 
     private static IResult Validation(string detail) => Results.Problem(
         statusCode: StatusCodes.Status400BadRequest, title: "Reporting validation failed", detail: detail, type: ValidationType);

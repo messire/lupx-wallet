@@ -103,3 +103,19 @@ public sealed record WalletReservationResponse(
     IReadOnlyList<AccountReservationResponse> Accounts,
     DateOnly? RatesAsOfDate,
     IReadOnlyList<Guid> ExcludedAccountIds);
+
+/// <summary>Schema FundReservePlan (ADR-0017 §14): Amount — in the account currency; WalletId — null if the account was deleted.</summary>
+public sealed record FundReservePlanResponse(
+    Guid Id,
+    Guid FundId,
+    Guid AccountId,
+    Guid? WalletId,
+    MoneyResponse Amount,
+    string Frequency,
+    DateOnly StartDate,
+    DateOnly? EndDate,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+/// <summary>Schema FundReservePlanRequest (POST and PATCH, in full); nullable so a missing field is answered with 400.</summary>
+public sealed record FundReservePlanRequest(Guid? AccountId, decimal? Amount, string? Frequency, DateOnly? StartDate, DateOnly? EndDate);

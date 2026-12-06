@@ -16,6 +16,13 @@ public interface IBalanceSnapshotRepository
     /// <summary>All existing account snapshots in the [from, to] range — one query instead of N (cascading recalculation, ADR-0003; the display-currency chart).</summary>
     Task<IReadOnlyList<BalanceSnapshot>> GetRangeAsync(AccountId accountId, DateOnly from, DateOnly to, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Read-only snapshots of the given accounts on exactly the given dates — one query for the batch closing balances
+    /// (ADR-0017 §8, IAccountClosingBalancesLookup).
+    /// </summary>
+    Task<IReadOnlyList<BalanceSnapshot>> GetForAccountsOnDatesAsync(
+        IReadOnlyCollection<AccountId> accountIds, IReadOnlyCollection<DateOnly> dates, CancellationToken cancellationToken);
+
     /// <summary>All snapshots of every account of the wallet — for removal on wallet deletion or currency change (ADR-0002, §2).</summary>
     Task<IReadOnlyList<BalanceSnapshot>> GetAllForWalletAsync(WalletId walletId, CancellationToken cancellationToken);
 

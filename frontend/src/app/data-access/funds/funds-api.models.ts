@@ -117,6 +117,41 @@ export interface FundSpendingRequest {
   parts?: OperationPartRequest[] | null;
 }
 
+export type FundReservePlanFrequency = 'Once' | 'Monthly';
+
+/**
+ * A reserve plan — a planned top-up of the fund from an account (ADR-0017 §14). It creates no reserve: in the
+ * financial plan forecast an occurrence raises reserved and lowers free on its date, cash stays the same.
+ */
+export interface FundReservePlan {
+  id: string;
+  fundId: string;
+  accountId: string;
+  /** The account's wallet; null when the account was deleted. */
+  walletId: string | null;
+  /** In the account currency. */
+  amount: Money;
+  frequency: FundReservePlanFrequency;
+  /** Date of the (first) occurrence. */
+  startDate: string;
+  /** Monthly only: the last possible occurrence, inclusive; null — open-ended. */
+  endDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Create and full-replace update share the shape. */
+export interface FundReservePlanRequest {
+  /** An account of any currency (ADR-0012 М3). */
+  accountId: string;
+  /** > 0, in the account currency. */
+  amount: string;
+  frequency: FundReservePlanFrequency;
+  startDate: string;
+  /** Monthly only, not before startDate. */
+  endDate?: string | null;
+}
+
 /** Reserves on one account, in the account currency: free = balance − reserved — the limit of a new reserve (К2). */
 export interface AccountReservation {
   accountId: string;

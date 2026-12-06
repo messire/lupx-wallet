@@ -340,6 +340,39 @@ p {
   color: var(--cs-amber-2);
 }
 
+.day__sums {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 10.5px;
+
+  .num {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &.is-incomplete .num::after {
+    content: '*';
+    color: var(--lw-text-muted);
+  }
+}
+
+.stat--warn {
+  border-top-color: var(--cs-warn);
+}
+
+.subset {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  color: var(--cs-amber-2);
+  background: rgba(246, 169, 53, .1);
+  font: 600 11px/1 var(--lw-font);
+}
+
 .day__coord {
   font: 500 9.5px var(--cs-num);
   letter-spacing: .08em;
@@ -535,7 +568,8 @@ p {
     padding: 3px;
   }
 
-  .day__coord {
+  .day__coord,
+  .day__sums {
     display: none;
   }
 

@@ -32,7 +32,14 @@
               <td class="amount-col money" data-label="Сумма" [class.tone-positive]="plan.positive">
                 {{ plan.amountText }}
               </td>
-              <td data-label="Повторение">{{ plan.recurrenceText }}</td>
+              <td data-label="Повторение">
+                @if (plan.kindLabel) {
+                  <app-badge [tone]="plan.once ? 'neutral' : 'accent'">{{ plan.kindLabel }}</app-badge>
+                }
+                @if (!plan.once) {
+                  <span class="cell-note">{{ plan.recurrenceText }}</span>
+                }
+              </td>
               <td class="date-col" data-label="Начало">{{ plan.startText }}</td>
               <td data-label="Кошелёк">{{ plan.walletText }}</td>
               <td data-label="Статус">

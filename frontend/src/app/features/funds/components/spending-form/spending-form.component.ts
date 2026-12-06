@@ -299,9 +299,7 @@ export class SpendingFormComponent implements OnInit {
   }
 
   walletHint(): string | null {
-    return this.wallets().length === 0
-      ? 'Нет кошельков — создайте кошелёк'
-      : 'Резерв фонда на счетах кошелька, с которых будет списан расход, уменьшится на сумму расхода. Без резерва расход просто уменьшит остаток до цели';
+    return this.wallets().length === 0 ? 'Нет кошельков' : null;
   }
 
   currencyHint(): string | null {
@@ -313,9 +311,7 @@ export class SpendingFormComponent implements OnInit {
   }
 
   typeHint(): string | null {
-    return this.operationTypes().length === 0
-      ? 'Нет активных типов расхода — добавьте тип в «Справочниках»'
-      : 'Расход будет учтён как обычная операция этого типа';
+    return this.operationTypes().length === 0 ? 'Нет активных типов расхода' : null;
   }
 
   amountError(): string | null {

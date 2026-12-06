@@ -1,0 +1,52 @@
+using LupexWallet.SharedKernel;
+
+namespace LupexWallet.Funds.Application;
+
+/// <summary>
+/// Read-only port published by Funds for Reporting (ADR-0017 §7, §8; ADR-0001 §2, way c: port owned by the data owner):
+/// the active funds with their target, what is left to it, the loan link and the current allocations per account —
+/// for the reserves block of the financial plan and the upper bound of the uncertain releases. Not for a modelled
+/// release: the allocations are as stored now, never changed here.
+/// </summary>
+public interface IFundReservesSource
+{
+    /// <summary>
+    /// Active funds, ordered by <see cref="FundReserveView.CreatedAt"/> (oldest first, the order of a linked release —
+    /// ADR-0017 §7). Only non-zero allocations, in the account currency, ordered by their creation.
+    /// </summary>
+    Task<IReadOnlyList<FundReserveView>> ListActiveFundReservesAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Which of <paramref name="operationIds"/> are spendings of a fund (any status — the link of a fact does not depend
+    /// on the fund being closed), for FinancialPlanActualItem.fundId (ADR-0017 §5: a link explains a fact, never adds a
+    /// second one). Exactly one query, whatever the input.
+    /// </summary>
+    Task<IReadOnlyList<FundSpendingLink>> ListSpendingLinksAsync(IReadOnlyCollection<OperationId> operationIds, CancellationToken cancellationToken);
+}
+
+/// <summary>An operation linked to a fund as its spending (one operation is a spending of at most one fund).</summary>
+public sealed record FundSpendingLink(OperationId OperationId, FundId FundId);
+
+/// <param name="TargetAmount">Target in the fund currency.</param>
+/// <param name="RemainingToTarget">
+/// Target minus the counted spendings (fund currency, never below zero) — the same value as <c>remaining</c> of
+/// GET /funds/{id}: spendings in other currencies at the current rate (or the manual one), a spending of a deleted
+/// operation does not count.
+/// </param>
+/// <param name="MissingRateCurrencyIds">
+/// Currencies of the counted spendings left out of <paramref name="RemainingToTarget"/> for want of a rate (ADR-0004
+/// §9: never 1:1) — the consumer marks the value as partial.
+/// </param>
+public sealed record FundReserveView(
+    FundId FundId,
+    string Name,
+    CurrencyId CurrencyId,
+    decimal TargetAmount,
+    decimal RemainingToTarget,
+    Guid? LinkedLoanId,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<FundReserveAllocation> Allocations,
+    IReadOnlyList<CurrencyId> MissingRateCurrencyIds);
+
+/// <summary>A current allocation of the fund on one account (ADR-0012 М3): the amount is in the account currency.</summary>
+public sealed record FundReserveAllocation(WalletId WalletId, AccountId AccountId, CurrencyId CurrencyId, decimal Amount);

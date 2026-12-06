@@ -38,6 +38,31 @@ export interface FundDetailSpendingViewModel {
   readonly hint: string | null;
 }
 
+/** A planned top-up of the fund (ADR-0017 §14): it reserves nothing itself, only the forecast counts it. */
+export interface FundDetailReservePlanViewModel {
+  readonly id: string;
+  /** In the account currency. */
+  readonly amountText: string;
+  /** «Наличные · USD», «Счёт удалён»; « · в архиве» for an archived wallet or account. */
+  readonly accountLabel: string;
+  readonly startDateText: string;
+  /** «один раз» | «ежемесячно». */
+  readonly frequencyText: string;
+  /** Monthly: «до 31.12.2027» or «бессрочно»; once — null. */
+  readonly endText: string | null;
+  /** The fund is active (a plan of a closed fund can only be deleted). */
+  readonly canEdit: boolean;
+}
+
+/** Block «Планы пополнения» (`status` — loading of `GET /funds/{id}/reserve-plans`). */
+export interface FundDetailReservePlansViewModel {
+  readonly status: 'loading' | 'error' | 'ready';
+  readonly errorText: string | null;
+  readonly items: readonly FundDetailReservePlanViewModel[];
+  /** «Добавить план» — an active fund only. */
+  readonly canCreate: boolean;
+}
+
 export interface FundDetailActionsViewModel {
   readonly canEdit: boolean;
   /** «Снять резерв»: the fund has reserves. */
@@ -81,11 +106,15 @@ export interface FundDetailViewModel {
   readonly spendings: readonly FundDetailSpendingViewModel[];
   /** Active and the goal is covered by expenses and reserve — nothing more to set aside. */
   readonly fullyCovered: boolean;
+  readonly reservePlans: FundDetailReservePlansViewModel;
   readonly actions: FundDetailActionsViewModel;
 }
 
 /**
  * `edit`/`release`/`spend`/`reserve` — the detail closes and the chosen flow opens; `more` — the fund's full action
- * list (close, delete…); `dismiss` — close the detail.
+ * list (close, delete…); `dismiss` — close the detail. Reserve plans (the detail stays open): `plan-create`,
+ * `plan-edit`/`plan-delete` of `planId`, `plan-retry` — reload the plans after an error.
  */
-export type FundDetailIntent = { readonly type: 'edit' | 'release' | 'spend' | 'reserve' | 'more' | 'dismiss' };
+export type FundDetailIntent =
+  | { readonly type: 'edit' | 'release' | 'spend' | 'reserve' | 'more' | 'dismiss' | 'plan-create' | 'plan-retry' }
+  | { readonly type: 'plan-edit' | 'plan-delete'; readonly planId: string };

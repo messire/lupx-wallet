@@ -34,12 +34,14 @@ const ROUTES: readonly { path: string; heading: string }[] = [
   { path: '/wallets', heading: 'Кошельки' },
   { path: '/operations', heading: 'Операции' },
   { path: '/operations/transfers', heading: 'Переводы' },
-  { path: '/planning', heading: 'Календарь и планы' },
+  { path: '/planning', heading: 'Планирование' },
+  { path: '/planning/plan', heading: 'Финансовый план' },
+  { path: '/planning/calendar', heading: 'Календарь' },
+  { path: '/planning/plans', heading: 'Планы' },
   { path: '/planning/budgets', heading: 'Бюджеты' },
   { path: '/obligations/loans', heading: 'Кредиты' },
   { path: '/obligations/creditors', heading: 'Кредиторы' },
   { path: '/funds', heading: 'Фонды' },
-  { path: '/analytics/forecast', heading: 'Прогноз' },
   { path: '/analytics/balance', heading: 'История баланса' },
   { path: '/analytics/total', heading: 'Сумма на дату' },
   { path: '/settings/appearance', heading: 'Оформление' },
@@ -129,7 +131,7 @@ for (const [index, theme] of THEMES.entries()) {
         await page.goto(route.path);
         await expectPage(page, theme.id, route.heading);
         await expectNoHorizontalOverflow(page, `${route.path} at ${viewport.width}px`);
-        if (route.path === '/analytics/forecast' && (await page.locator('#forecast-chart-heading').count()) > 0) {
+        if (route.path === '/planning' && (await page.locator('#forecast-chart-heading').count()) > 0) {
           // DOM contract of `analytics.forecast`: the chart (any theme drawing) carries the stable test hook.
           await expect(page.locator('#main-content [data-slot-part="forecast-chart"]')).toHaveCount(1);
         }

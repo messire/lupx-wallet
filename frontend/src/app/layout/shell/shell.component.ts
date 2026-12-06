@@ -18,7 +18,7 @@ export const MAIN_NAV: readonly NavItem[] = [
   { path: '/dashboard', label: 'Обзор', icon: 'dashboard' },
   { path: '/wallets', label: 'Кошельки', icon: 'wallet' },
   { path: '/operations', label: 'Операции', icon: 'arrows' },
-  { path: '/planning', label: 'Планирование', shortLabel: 'Планы', icon: 'calendar' },
+  { path: '/planning', label: 'Планирование', shortLabel: 'Планир.', icon: 'calendar' },
   { path: '/obligations', label: 'Кредиты', icon: 'card' },
   { path: '/funds', label: 'Фонды', icon: 'fund' },
   { path: '/analytics', label: 'Аналитика', icon: 'chart' },

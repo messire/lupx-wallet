@@ -32,6 +32,9 @@ public static class BudgetingModuleExtensions
         services.AddScoped<IBudgetingUnitOfWork, BudgetingUnitOfWork>();
         services.AddScoped<ExpenseCategoryMembershipPolicy>();
 
+        // ADR-0017 §8: исполнение бюджетов и членство категорий для финансового плана (Reporting).
+        services.AddScoped<IBudgetAnalyticsSource, BudgetAnalyticsSource>();
+
         // ADR-0002 §4: an operation type in a category and a currency of a budget count as used.
         services.AddScoped<IReferenceItemUsageProbe, BudgetingReferenceItemUsageProbe>();
 

@@ -89,6 +89,8 @@ public sealed class ApiTestFixture : IAsyncLifetime
 
     public async Task ResetAsync()
     {
+        Factory.Clock.Reset();
+
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         await _respawner.ResetAsync(connection);

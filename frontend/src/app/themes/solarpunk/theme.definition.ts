@@ -42,6 +42,8 @@ export const SOLARPUNK: ThemeDefinition<'solarpunk'> = {
     'funds.list': () => import('./renderers/funds-list.component').then((m) => m.SpFundsListComponent),
     'operations.journal': () => import('./renderers/operations-journal.component').then((m) => m.SpOperationsJournalComponent),
     'transfers.list': () => import('./renderers/transfers-list.component').then((m) => m.SpTransfersListComponent),
+    'planning.overview': () => import('./renderers/planning-overview.component').then((m) => m.SpPlanningOverviewComponent),
+    'planning.matrix': () => import('./renderers/planning-matrix.component').then((m) => m.SpPlanningMatrixComponent),
     'planning.calendar': () => import('./renderers/planning-calendar.component').then((m) => m.SpPlanningCalendarComponent),
     'analytics.forecast': () => import('./renderers/analytics-forecast.component').then((m) => m.SpAnalyticsForecastComponent),
   },

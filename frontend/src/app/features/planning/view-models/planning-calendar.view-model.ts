@@ -7,8 +7,9 @@ import { BadgeTone } from '@shared/ui/badge/badge.component';
  * keyboard navigation of the grid and the drag-and-drop move). Default renderer:
  * components/planning-calendar/PlanningCalendarComponent.
  *
- * Amounts are server values formatted for display (ADR-0005). A plan occurrence is a plan, not a fact: it changes no
- * balance until executed; loan payments come from loan schedules and are not part of the plan totals.
+ * Amounts are server values formatted for display (ADR-0005): sums of days and of the month come from the financial plan
+ * read model (ADR-0017 §11) — the client adds nothing up. A plan occurrence is a plan, not a fact: it changes no balance
+ * until executed; loan payments are events of the loan schedules with a link to the loan.
  *
  * DOM contract the owner relies on (keep it in a theme renderer, or the feature degrades):
  * - the month grid element (`role="grid"`, class `month__grid`) forwards its `keydown` as `grid-keydown`; inside it
@@ -21,14 +22,34 @@ import { BadgeTone } from '@shared/ui/badge/badge.component';
 
 export type PlanningCalendarView = 'month' | 'list';
 
-/** Expected (not yet executed) sums of the month in one currency, signed for display. */
+/**
+ * Not yet executed sums of the month («Осталось») in the calculation currency of the financial plan, signed for display
+ * (`totals.schedule.remaining*`, or the `scheduled.byPlan[]` row with the plan filter — ADR-0017 §11). The same value
+ * and the same label as «Осталось доходов / расходов» of the Обзор and the mode «Осталось» of the matrix.
+ */
 export interface PlanningPeriodTotalViewModel {
   readonly currencyId: string;
   readonly currencyCode: string;
-  /** `+…` — planned income. */
+  /** «Осталось» (glossary PLANNING_TERMS.remaining). */
+  readonly label: string;
+  /** Wallet scope of the shared state: «Кошельки «в общей сумме»» / «Все кошельки» / «Кошельки: A, B». */
+  readonly scopeText: string;
+  /** `+…` — expected income. */
   readonly incomeText: string;
-  /** `−…` — planned expense. */
+  /** `−…` — expected expense. */
   readonly expenseText: string;
+  /** The totals cover only the plan of the filter: label them as a subset («План «Аренда»»); null — the whole schedule. */
+  readonly subsetLabel?: string | null;
+  /** Some items have no rate to the calculation currency: the sums are incomplete. */
+  readonly incomplete?: boolean;
+}
+
+/** Expected sums of a day from `scheduled.days[]` (or the filtered plan's item), signed for display. */
+export interface PlanningCalendarDayAmountsViewModel {
+  readonly incomeText: string | null;
+  readonly expenseText: string | null;
+  /** Some items of the day have no rate: the sums are incomplete. */
+  readonly incomplete: boolean;
 }
 
 /** An event inside a month-grid day. */
@@ -65,6 +86,8 @@ export interface PlanningCalendarDayViewModel {
   readonly chips: readonly PlanningCalendarChipViewModel[];
   /** Events of the day not in `chips` («+N»), 0 when none. */
   readonly moreCount: number;
+  /** Expected sums of the day from the read model; null — nothing expected (or the read model is not loaded). */
+  readonly amounts?: PlanningCalendarDayAmountsViewModel | null;
 }
 
 /** One event (plan occurrence or loan payment) in the day panel and in the list view. */
@@ -109,8 +132,11 @@ export interface PlanningCalendarViewModel {
   /** «Декабрь 2026» — accessible name of the grid. */
   readonly monthLabel: string;
 
+  /** Empty while the financial plan has not loaded (`totalsError` — it failed, intent `retry-totals`). */
   readonly totals: readonly PlanningPeriodTotalViewModel[];
+  readonly totalsError?: string | null;
   readonly overdueCount: number;
+  /** Overdue sums of the month from the read model (`schedule.overdue*`): «−800 USD»; '' — none or a plan filter. */
   readonly overdueHint: string;
   /** Loan payments of the month; null when the calendar is filtered by a plan (loans are hidden then). */
   readonly loanPayments: { readonly count: number; readonly openCount: number } | null;
@@ -139,7 +165,8 @@ export type PlanningChipPointerPhase = 'down' | 'move' | 'up' | 'cancel';
  * `select-day` — a click on a day; `grid-keydown` — a key in the month grid (arrows/Home/End move the Tab stop,
  * Escape cancels a drag; raw event, the owner decides); `chip-pointer`/`chip-touch-move`/`chip-context-menu` — the
  * gestures of drag-and-drop move (raw DOM events); `occurrence-actions` — «Действия» of a plan occurrence;
- * `go-to-month` — open a month with overdue payments; `retry` — reload the month; `retry-loans` — reload loan schedules.
+ * `go-to-month` — open a month with overdue payments; `retry` — reload the month; `retry-loans` — reload loan schedules;
+ * `retry-totals` — reload the financial plan (sums of the days and the month).
  */
 export type PlanningCalendarIntent =
   | { readonly type: 'select-day'; readonly date: string }
@@ -150,4 +177,5 @@ export type PlanningCalendarIntent =
   | { readonly type: 'occurrence-actions'; readonly eventKey: string }
   | { readonly type: 'go-to-month'; readonly month: string }
   | { readonly type: 'retry' }
-  | { readonly type: 'retry-loans' };
+  | { readonly type: 'retry-loans' }
+  | { readonly type: 'retry-totals' };

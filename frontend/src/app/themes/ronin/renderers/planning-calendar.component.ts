@@ -33,14 +33,25 @@ function sealOf(iso: string): { day: string; month: string } {
     <section class="figs" aria-label="Итоги месяца">
       @for (total of vm().totals; track total.currencyId) {
         <div class="fig">
-          <p class="rn-eyebrow">Ожидается по планам, {{ total.currencyCode }}</p>
+          <p class="rn-eyebrow">{{ total.label }}, {{ total.currencyCode }}</p>
+          @if (total.subsetLabel) {
+            <p><span class="rn-chip rn-chip--solid">{{ total.subsetLabel }}</span></p>
+          }
           <p class="fig__value"><span class="rn-pos">{{ total.incomeText }}</span></p>
           <p class="fig__value">{{ total.expenseText }}</p>
-          <p class="fig__hint">Остаток к исполнению: доходы и расходы</p>
+          <p class="fig__hint" [class.rn-neg]="total.incomplete">{{ total.scopeText }}{{ total.incomplete ? ' · неполно: нет курса' : '' }}</p>
         </div>
+      } @empty {
+        @if (vm().totalsError; as message) {
+          <div class="fig">
+            <p class="rn-eyebrow">Осталось</p>
+            <p class="fig__hint">{{ message }}</p>
+            <button type="button" class="rn-btn rn-btn--ghost" (click)="action.emit({ type: 'retry-totals' })">Повторить</button>
+          </div>
+        }
       }
       <div class="fig">
-        <p class="rn-eyebrow">Просрочено в этом месяце</p>
+        <p class="rn-eyebrow">Просрочено</p>
         <p class="fig__value" [class.rn-neg]="vm().overdueCount > 0">{{ vm().overdueCount }}</p>
         <p class="fig__hint">{{ vm().overdueHint }}</p>
       </div>
@@ -48,7 +59,7 @@ function sealOf(iso: string): { day: string; month: string } {
         <div class="fig">
           <p class="rn-eyebrow">Платежи по кредитам в месяце</p>
           <p class="fig__value">{{ loans.count }}</p>
-          <p class="fig__hint">Из графиков кредитов, к оплате: {{ loans.openCount }}. В суммы планов не входят.</p>
+          <p class="fig__hint">Из графиков кредитов, к оплате: {{ loans.openCount }}.</p>
         </div>
       }
     </section>
@@ -56,7 +67,7 @@ function sealOf(iso: string): { day: string; month: string } {
     @if (vm().loansError; as message) {
       <div class="rn-notice" role="note">
         <app-icon name="alert" [size]="18" />
-        <p class="notice__text">{{ message }} Наступления планов показаны полностью.</p>
+        <p class="notice__text">{{ message }}</p>
         <button type="button" class="rn-btn rn-btn--ghost" (click)="action.emit({ type: 'retry-loans' })">Повторить</button>
       </div>
     }
@@ -115,6 +126,16 @@ function sealOf(iso: string): { day: string; month: string } {
                       (click)="action.emit({ type: 'select-day', date: day.date })"
                     >
                       <span class="day__number">{{ day.day }}@if (day.isToday) {<small> сегодня</small>}</span>
+                      @if (day.amounts; as amounts) {
+                        <span class="day__sums rn-amt" aria-hidden="true" [class.is-incomplete]="amounts.incomplete">
+                          @if (amounts.incomeText) {
+                            <span class="rn-pos">{{ amounts.incomeText }}</span>
+                          }
+                          @if (amounts.expenseText) {
+                            <span>{{ amounts.expenseText }}</span>
+                          }
+                        </span>
+                      }
                       @if (day.chips.length > 0) {
                         <span class="day__events" aria-hidden="true">
                           @for (chip of day.chips; track chip.key) {
@@ -147,7 +168,6 @@ function sealOf(iso: string): { day: string; month: string } {
               </div>
             }
           </div>
-          <p class="month__foot rn-muted rn-small">Плановый платёж можно перетащить на другой день, чтобы перенести только его. План — не факт: баланс меняется после исполнения.</p>
           @if (vm().drag; as dragged) {
             <div class="drag-ghost" aria-hidden="true" [style.left.px]="dragged.x + 12" [style.top.px]="dragged.y + 12">
               {{ dragged.title }}
@@ -174,7 +194,7 @@ function sealOf(iso: string): { day: string; month: string } {
             }
           } @else {
             <div class="rn-sheet__head"><h2 class="rn-sheet__title">День</h2></div>
-            <p class="rn-muted">Выберите день, чтобы увидеть все его события и действия.</p>
+            <p class="rn-muted">День не выбран</p>
           }
         </section>
       </div>
@@ -363,6 +383,21 @@ function sealOf(iso: string): { day: string; month: string } {
     .day.is-drop-target {
       background: var(--rn-shu-soft);
     }
+    .day__sums {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      font-size: 11.5px;
+      line-height: 1.2;
+    }
+    .day__sums > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .day__sums.is-incomplete > span::after {
+      content: '*';
+      color: var(--rn-ink-3);
+    }
     .day__events {
       display: grid;
       gap: 3px;
@@ -507,6 +542,9 @@ function sealOf(iso: string): { day: string; month: string } {
         align-items: center;
         min-height: 48px;
         padding: 6px 2px;
+      }
+      .day__sums {
+        display: none;
       }
       .day__number small {
         display: none;

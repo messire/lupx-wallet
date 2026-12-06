@@ -9,7 +9,7 @@ import {
   debtsFixture,
   emptyPage,
   executionFixture,
-  forecastFixture,
+  financialPlanFixture,
   freeFundsFixture,
   upcomingFixture,
   usd,
@@ -38,7 +38,7 @@ describe('DashboardComponent', () => {
   interface Answers {
     freeFunds?: FreeFunds | 'not-found';
     budget?: ReturnType<typeof executionFixture> | null;
-    forecast?: ReturnType<typeof forecastFixture>;
+    forecast?: ReturnType<typeof financialPlanFixture>;
     funds?: unknown[];
   }
 
@@ -50,12 +50,12 @@ describe('DashboardComponent', () => {
       free.flush(null, { status: 404, statusText: 'Not Found' });
       take('/reporting/upcoming-payments').flush(null, { status: 404, statusText: 'Not Found' });
       take('/reporting/debts-summary').flush(null, { status: 404, statusText: 'Not Found' });
-      take('/reporting/cash-flow-forecast').flush(null, { status: 404, statusText: 'Not Found' });
+      take('/reporting/financial-plan').flush(null, { status: 404, statusText: 'Not Found' });
     } else {
       free.flush(answers.freeFunds ?? freeFundsFixture());
       take('/reporting/upcoming-payments').flush(upcomingFixture());
       take('/reporting/debts-summary').flush(debtsFixture());
-      take('/reporting/cash-flow-forecast').flush(answers.forecast ?? forecastFixture());
+      take('/reporting/financial-plan').flush(answers.forecast ?? financialPlanFixture());
     }
     take('/wallets').flush({ data: [{ id: 'w-1', name: 'Основной', displayCurrencyId: 'c-usd', isPrimary: true, currentBalance: { amount: '1234.56', currencyId: 'c-usd' } }], pagination: { nextCursor: null, hasMore: false } });
     take('/currencies').flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }], pagination: { nextCursor: null, hasMore: false } });
@@ -94,6 +94,24 @@ describe('DashboardComponent', () => {
     expect(element.querySelector('a[href="/dashboard/liquidity"]')).not.toBeNull();
     expect(element.querySelector('a[href="/obligations/loans"]')).not.toBeNull();
     expect(element.querySelector('app-forecast-step-chart svg')).not.toBeNull();
+  });
+
+  it('shows the forecast to the end of the current month from the financial plan: money, free balance, minimum and the gap', () => {
+    const { element, text } = render({ forecast: financialPlanFixture({ freeEnd: usd('2900') }) });
+    const forecast = element.querySelector('app-dashboard-forecast') as HTMLElement;
+    expect(forecast.textContent).toMatch(/3\s385/);
+    expect(forecast.textContent).toMatch(/Свободно\s*2\s900/);
+    expect(forecast.textContent).toContain('-615');
+    expect(forecast.textContent).toContain('кассовый разрыв с 27 декабря');
+    expect(forecast.querySelector('a[href="/planning"]')).not.toBeNull();
+    expect(text).toContain('Минимум по прогнозу');
+  });
+
+  it('shows a short incomplete mark when the forecast coverage is partial', () => {
+    const plan = financialPlanFixture();
+    plan.totals.coverage = plan.totals.coverage.map((entry) => (entry.metric === 'Forecast' ? { ...entry, status: 'Partial' as const } : entry));
+    const { element } = render({ forecast: plan });
+    expect(element.querySelector('app-dashboard-forecast')?.textContent).toContain('Неполно');
   });
 
   it('shows a fund as «отложено · ещё отложить» next to the coverage percent; spent and what is left only once spent', () => {
@@ -170,16 +188,8 @@ describe('DashboardComponent', () => {
   });
 
   it('shows «no warnings» as a quiet header status instead of an empty card (UI v2.1)', () => {
-    const usd = (amount: string) => ({ amount, currencyId: 'c-usd', currencyCode: 'USD' });
     const { element, text } = render({
-      forecast: forecastFixture({
-        endBalance: usd('1000.00'),
-        minBalance: usd('1000.00'),
-        minBalanceDate: '2026-11-30',
-        firstNegativeDate: null,
-        negativePeriods: [],
-        days: [{ date: '2026-11-30', netChange: usd('0'), expectedBalance: usd('1000.00'), isNegative: false, movements: [] }],
-      }),
+      forecast: financialPlanFixture({ firstNegativeCashDate: null }),
     });
     expect(element.querySelector('.dash-cell--risk')).toBeNull();
     expect(element.querySelector('.dashboard__status')?.textContent).toContain('Предупреждений нет');
@@ -211,7 +221,7 @@ describe('DashboardComponent', () => {
     take('/reporting/free-funds').flush(freeFundsFixture());
     take('/reporting/upcoming-payments').flush(upcomingFixture());
     take('/reporting/debts-summary').flush(debtsFixture());
-    take('/reporting/cash-flow-forecast').flush(forecastFixture());
+    take('/reporting/financial-plan').flush(financialPlanFixture());
     take('/wallets').flush({ data: [{ id: 'w-1', name: 'Основной', displayCurrencyId: 'c-usd', isPrimary: true, currentBalance: { amount: '1234.56', currencyId: 'c-usd' } }], pagination: { nextCursor: null, hasMore: false } });
     take('/currencies').flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }, { id: 'c-eur', code: 'EUR', name: 'Euro' }], pagination: { nextCursor: null, hasMore: false } });
     take('/operation-types').flush(emptyPage);

@@ -88,7 +88,11 @@ builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssemblies(ModuleAssemblies.Application.ToArray());
 
     cfg.AddOpenBehavior(typeof(TransactionBehavior<,>));
+    // ADR-0017 §9: запросы-маркеры ISnapshotQuery читают все модули из одного снимка RepeatableRead.
+    cfg.AddOpenBehavior(typeof(SnapshotQueryBehavior<,>));
 });
+// ADR-0017 §2: единые часы приложения; в интеграционных тестах подменяются (LupexWalletApiFactory).
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
 // ADR-0006: кто выполняет текущую цепочку обработки (User/System) — читают обработчики
 // Audit.Infrastructure и фоновые сервисы BalanceHistory/ExchangeRates.

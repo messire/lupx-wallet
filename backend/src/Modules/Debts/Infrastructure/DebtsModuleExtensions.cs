@@ -33,6 +33,9 @@ public static class DebtsModuleExtensions
         // ADR-0010 §4, §7: Debts-owned read port for Funds and Reporting.
         services.AddScoped<IDebtObligationsLookup, DebtObligationsLookup>();
 
+        // ADR-0017 §6, §8: full loan schedules for the financial plan of Reporting.
+        services.AddScoped<ILoanScheduleSource, LoanScheduleSource>();
+
         // ADR-0002 §4: currencies referenced by loans are in use.
         services.AddScoped<IReferenceItemUsageProbe, DebtsReferenceItemUsageProbe>();
 

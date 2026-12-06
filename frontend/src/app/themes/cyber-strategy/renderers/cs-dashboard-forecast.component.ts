@@ -12,7 +12,7 @@ import { plural } from '../ui/cs-hex';
 const TONE_LABEL = { income: 'плановый доход', expense: 'плановый расход', loan: 'платёж по кредиту', mixed: 'несколько движений' } as const;
 
 /**
- * `dashboard.forecast` — «Карта времени» across the dashboard: the 1-month forecast as a step route with numbered
+ * `dashboard.forecast` — «Карта времени» across the dashboard: the forecast to the end of the current month as a step route with numbered
  * points on the days with planned movements, the minimum level and the end point, and the point legend. A plan,
  * not a fact; figures are the server texts.
  */
@@ -25,8 +25,8 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
     <section class="cs-panel" aria-labelledby="dash-forecast-title">
       <header class="cs-ph">
         <span class="cs-tag" aria-hidden="true">T-03</span>
-        <h2 id="dash-forecast-title">Прогноз баланса <small>Карта времени · 1 месяц · план, не факт</small></h2>
-        <a class="cs-link" [routerLink]="view.links.forecast">1/3/6/12 мес. <cs-icon name="chevron" [size]="14" /></a>
+        <h2 id="dash-forecast-title">Прогноз баланса <small>Карта времени · до конца месяца</small></h2>
+        <a class="cs-link" [routerLink]="view.links.forecast">Планирование <cs-icon name="chevron" [size]="14" /></a>
       </header>
       <div class="cs-pb">
         @if (view.stale) {
@@ -43,10 +43,9 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
           @case ('empty') {
             <app-empty-state
               [compact]="true"
-              title="Прогноз пока не построен"
-              description="Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток."
+              title="Нет плановых движений"
             >
-              <a class="cs-link" [routerLink]="view.links.planning">Открыть планирование</a>
+              <a class="cs-link" [routerLink]="view.links.planning">Планы</a>
             </app-empty-state>
           }
           @case ('error') {
@@ -59,17 +58,22 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
           <div class="stats">
             <div class="stat">
               <span class="stat__code" aria-hidden="true">Финиш · {{ data.toText }}</span>
-              <span class="stat__k">Ожидаемый остаток на {{ data.toText }}</span>
+              <span class="stat__k">Деньги на {{ data.toText }}</span>
               <span class="num stat__v" [class.neg]="data.endNegative">{{ data.endText }}</span>
+            </div>
+            <div class="stat">
+              <span class="stat__code" aria-hidden="true">Свободно</span>
+              <span class="stat__k">Свободный остаток на {{ data.toText }}</span>
+              <span class="num stat__v" [class.neg]="data.freeEndNegative">{{ data.freeEndText }}</span>
             </div>
             <div class="stat stat--warn">
               <span class="stat__code" aria-hidden="true">Низшая точка</span>
-              <span class="stat__k">Минимум по прогнозу · {{ data.minDateText }}</span>
+              <span class="stat__k">Минимум денег @if (data.minDateText) { · {{ data.minDateText }} }</span>
               <span class="num stat__v" [class.neg]="data.minNegative">{{ data.minText }}</span>
             </div>
             <div class="stat" [class.stat--danger]="data.firstNegativeDateText">
               <span class="stat__code" aria-hidden="true">Нулевая отметка</span>
-              <span class="stat__k">Первая дата с минусом</span>
+              <span class="stat__k">Кассовый разрыв</span>
               <span class="stat__v" [class.neg]="data.firstNegativeDateText">{{ data.firstNegativeDateText ?? 'Не ожидается' }}</span>
             </div>
           </div>
@@ -79,11 +83,11 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
             [to]="data.chart.to"
             [negativePeriods]="data.chart.negativePeriods"
             [currencyCode]="data.chart.currencyCode"
-            [minText]="'Минимум ' + data.minText + ' · ' + data.minDateText"
+            [minText]="'Минимум денег ' + data.minText + ' · ' + data.minDateText"
             [minDate]="data.chart.minBalanceDate"
             [endText]="data.toText + ' · ' + data.endText"
             [height]="230"
-            [ariaLabel]="'Прогноз баланса до ' + data.toText + ': в конце ' + data.endText + ', минимум ' + data.minText + ' ' + data.minDateText + '. Номера — дни с плановыми движениями'"
+            [ariaLabel]="'Прогноз баланса до ' + data.toText + ': в конце ' + data.endText + ', свободно ' + data.freeEndText + ', минимум ' + data.minText + ' ' + data.minDateText"
           />
           @if (markers().length > 0) {
             <ol class="wps" aria-label="Дни с плановыми движениями">
@@ -99,12 +103,8 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
             </ol>
           }
           @if (data.incomplete) {
-            <p class="msg"><cs-icon name="alert" [size]="16" /><span>Сумма неполная: часть счетов или плановых сумм без курса не учтена.</span></p>
+            <p class="msg"><cs-icon name="alert" [size]="16" /><span>Неполно</span></p>
           }
-          <p class="foot">
-            <span class="mute">Ступени — ожидаемый остаток на конец дня по данным сервера</span>
-            <a class="cs-link" [routerLink]="view.links.forecast">Подробнее <cs-icon name="chevron" [size]="14" /></a>
-          </p>
         }
       </div>
     </section>
@@ -113,7 +113,7 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
     @use '../ui/cs' as cs;
     :host { display: block; height: 100%; min-width: 0; }
     @include cs.all;
-    .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 10px; }
     .stat { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 8px 12px; border: 1px solid var(--cs-line); border-top: 2px solid var(--cs-teal); background: rgba(6, 16, 20, .5); }
     .stat--warn { border-top-color: var(--cs-warn); }
     .stat--danger { border-top-color: var(--cs-danger); }
@@ -134,7 +134,6 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
     .foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin: 8px 0 0; font-size: 12px; }
     @media (max-width: 767px) {
       .stats { grid-template-columns: 1fr 1fr; }
-      .stat:first-child { grid-column: 1 / -1; }
       .stat__v { font-size: 15px; }
     }
   `,

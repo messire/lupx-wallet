@@ -20,7 +20,17 @@ import { DashboardWalletsComponent } from '../../components/dashboard-wallets/da
 import { FinancialSummaryComponent } from '../../components/financial-summary/financial-summary.component';
 import { DashboardStaleNoteComponent } from '../../components/stale-note/stale-note.component';
 import { DashboardFacade } from '../../dashboard.facade';
-import { BlockState, formatDayMonth, formatLongDate, isNegative, isPositive, plural } from '../../dashboard.models';
+import {
+  BlockState,
+  forecastChartDays,
+  formatDayMonth,
+  formatLongDate,
+  isForecastIncomplete,
+  isNegative,
+  isPositive,
+  negativeCashPeriods,
+  plural,
+} from '../../dashboard.models';
 import { DashboardAlertsViewModel } from '../../view-models/dashboard-alerts.view-model';
 import { DashboardBlockViewModel } from '../../view-models/dashboard-block.view-model';
 import { DashboardBudgetIntent, DashboardBudgetViewModel } from '../../view-models/dashboard-budget.view-model';
@@ -143,39 +153,42 @@ export class DashboardComponent implements OnInit {
             }
           : null,
       rows: this.paymentRows(),
-      links: { calendar: '/planning' },
+      links: { calendar: '/planning/calendar' },
     };
   });
 
-  // --- D05 (slot dashboard.forecast) ---
+  // --- D05 (slot dashboard.forecast): the financial plan of the current month (ADR-0017 §10) ---
   readonly forecastVm = computed<DashboardForecastViewModel>(() => {
     const state = this.facade.forecast.value();
     const data = state.data;
+    const balances = data?.totals.balances;
     return {
       ...this.blockState(state),
       forecast:
-        data && data.days.length > 0
+        data && balances && data.forecast.days.length > 0
           ? {
-              endText: this.money(data.endBalance),
-              endNegative: isNegative(data.endBalance.amount),
+              endText: this.money(balances.cashEnd),
+              endNegative: isNegative(balances.cashEnd?.amount ?? ''),
+              freeEndText: this.money(balances.freeEnd),
+              freeEndNegative: isNegative(balances.freeEnd?.amount ?? ''),
               toText: formatDayMonth(data.to),
-              minText: this.money(data.minBalance),
-              minNegative: isNegative(data.minBalance.amount),
-              minDateText: formatDayMonth(data.minBalanceDate),
-              firstNegativeDateText: data.firstNegativeDate ? formatDayMonth(data.firstNegativeDate) : null,
-              incomplete: data.excludedWallets.length > 0 || data.missingRates.length > 0,
+              minText: this.money(balances.minCash.amount),
+              minNegative: isNegative(balances.minCash.amount?.amount ?? ''),
+              minDateText: balances.minCash.date ? formatDayMonth(balances.minCash.date) : '',
+              firstNegativeDateText: balances.firstNegativeCashDate ? formatDayMonth(balances.firstNegativeCashDate) : null,
+              incomplete: isForecastIncomplete(data),
               chart: {
-                days: data.days,
-                from: data.from,
+                days: forecastChartDays(data),
+                from: data.forecast.startDate ?? data.forecast.days[0].date,
                 to: data.to,
-                negativePeriods: data.negativePeriods,
-                currencyCode: this.code(data.endBalance),
-                minBalanceDate: data.minBalanceDate,
-                firstNegativeDate: data.firstNegativeDate ?? null,
+                negativePeriods: negativeCashPeriods(data.forecast.days, data.to),
+                currencyCode: this.code(data.position.cash),
+                minBalanceDate: balances.minCash.date,
+                firstNegativeDate: balances.firstNegativeCashDate,
               },
             }
           : null,
-      links: { forecast: '/analytics/forecast', planning: '/planning' },
+      links: { forecast: '/planning', planning: '/planning/plans' },
     };
   });
 

@@ -1,0 +1,262 @@
+@let view = vm();
+<header class="screen-header">
+  <div class="screen-header__text">
+    <h1 class="screen-header__title">Планирование <small class="hq-tag" aria-hidden="true">Штаб планирования</small></h1>
+  </div>
+</header>
+
+<section class="panel cmd" aria-label="Параметры обзора">
+  <header class="ph">
+    <span class="tag" aria-hidden="true">CMD</span>
+    <div class="cmd__month" role="group" aria-label="Месяц">
+      <button type="button" class="btn btn--icon" aria-label="Предыдущий месяц" (click)="emit({ type: 'shift-month', delta: -1 })"><cs-icon name="chevron-left" [size]="16" /></button>
+      <app-month-picker [month]="view.panel.month" (monthChange)="emit({ type: 'month', month: $event })" />
+      <button type="button" class="btn btn--icon" aria-label="Следующий месяц" (click)="emit({ type: 'shift-month', delta: 1 })"><cs-icon name="chevron" [size]="16" /></button>
+      <button type="button" class="btn" [disabled]="view.panel.isCurrentMonth" (click)="emit({ type: 'current-month' })">Сегодня</button>
+    </div>
+  </header>
+  <div class="pb cmd__b">
+    <div class="segmented" role="group" aria-label="Период">
+      @for (option of view.panel.periods; track option.value) {
+        <button type="button" class="segmented__item" [attr.aria-pressed]="option.selected" (click)="selectPeriod(option.value)">{{ option.label }}</button>
+      }
+    </div>
+    <details class="lw-params" [open]="picking() !== null">
+      <summary class="lw-params__summary">Валюта и кошельки</summary>
+    <label class="cmd__field">
+      <span class="cmd__k">Валюта</span>
+      <select class="cmd__select" (change)="selectCurrency($any($event.target).value)">
+        @if (view.panel.currencies.length === 0) {
+          <option value="" selected>{{ view.panel.currencyCode || 'По умолчанию' }}</option>
+        }
+        @for (currency of view.panel.currencies; track currency.value) {
+          <option [value]="currency.value" [selected]="currency.selected">{{ currency.label }}</option>
+        }
+      </select>
+    </label>
+    <div class="segmented" role="group" aria-label="Область кошельков">
+      @for (scope of view.panel.scopes; track scope.value) {
+        <button
+          type="button"
+          class="segmented__item"
+          [attr.aria-pressed]="scope.value === 'Wallets' ? scope.selected || picking() !== null : scope.selected && picking() === null"
+          (click)="selectScope(scope.value)"
+        >
+          {{ scope.label }}
+        </button>
+      }
+    </div>
+    </details>
+    <p class="cmd__meta">
+      <span>{{ view.panel.scopeText }}</span>
+      @if (view.panel.periodText) {
+        <span class="num">{{ view.panel.periodText }}</span>
+      }
+      @if (view.panel.ratesText) {
+        <span>{{ view.panel.ratesText }}</span>
+      }
+    </p>
+    @if (picking(); as picked) {
+      <fieldset class="picker">
+        <legend class="cmd__k">Кошельки</legend>
+        @for (wallet of view.panel.wallets; track wallet.value) {
+          <label class="picker__item">
+            <input type="checkbox" [checked]="picked.includes(wallet.value)" (change)="toggleWallet(wallet.value, $any($event.target).checked)" />
+            <span>{{ wallet.label }}</span>
+          </label>
+        }
+        <span class="picker__actions">
+          <button type="button" class="btn btn--primary" [disabled]="picked.length === 0" (click)="applyWallets()">Применить</button>
+          <button type="button" class="btn" (click)="picking.set(null)">Отмена</button>
+        </span>
+      </fieldset>
+    }
+  </div>
+</section>
+
+@if (view.status === 'loading') {
+  <app-loading-state label="Загрузка…">
+    <div class="skel"><i></i><i></i><i></i></div>
+  </app-loading-state>
+} @else if (view.status === 'error') {
+  <app-error-state [message]="view.error ?? ''" (retry)="emit({ type: 'retry' })" />
+  <p><a class="link" [routerLink]="view.links.wallets.path">Кошельки</a></p>
+} @else {
+  <div class="body" [class.is-stale]="view.stale" [attr.aria-busy]="view.stale">
+    @if (view.stale) {
+      <p class="visually-hidden" role="status">Обновляем…</p>
+    }
+    @if (view.empty) {
+      <div class="msg" role="note">
+        <cs-icon name="signal" [size]="16" />
+        <p>Нет планов, операций и прогноза за период</p>
+        <a class="link" routerLink="/planning/plans" [queryParams]="view.links.matrix.query">Планы</a>
+      </div>
+    }
+    @if (hasWarnings()) {
+      <div class="msg" role="note">
+        <cs-icon name="alert" [size]="16" />
+        <div class="msg__b">
+          <b>Неполно</b>
+          <ul>
+            @for (entry of view.warnings.coverage; track entry.metric) {
+              <li>
+                {{ entry.text }}
+              </li>
+            }
+          </ul>
+          @if (view.warnings.exclusions.length > 0) {
+            <details>
+              <summary>Не учтено: {{ view.warnings.exclusions.length }}</summary>
+              <ul>
+                @for (item of view.warnings.exclusions; track item.key) {
+                  <li>
+                    @if (item.link; as link) {
+                      <a class="link" [routerLink]="link.path" [queryParams]="link.query">{{ item.label }}</a>
+                    } @else {
+                      {{ item.label }}
+                    }
+                    <span class="num"> {{ item.text }}</span>
+                  </li>
+                }
+              </ul>
+            </details>
+          }
+          @if (view.warnings.undatedLoans.length > 0) {
+            <ul>
+              @for (item of view.warnings.undatedLoans; track item.key) {
+                <li>
+                  <a class="link" [routerLink]="item.link?.path" [queryParams]="item.link?.query">{{ item.label }}</a>
+                  <span class="num"> {{ item.text }}</span>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      </div>
+    }
+
+    <section class="ops" aria-label="Итоги периода">
+      @for (card of view.cards; track card.id; let i = $index) {
+        <article class="op" [class.op--off]="card.coverage === 'Unavailable'" [attr.data-card]="card.id" [attr.aria-labelledby]="'cs-ov-' + card.id">
+          <p class="op__code" aria-hidden="true">{{ code(i) }}</p>
+          <h2 class="op__t" [id]="'cs-ov-' + card.id">
+            {{ card.title }}
+            @if (card.coverageText) {
+              <span class="chip" [class.chip--warn]="card.coverage === 'Partial'">{{ card.coverageText }}</span>
+            }
+          </h2>
+          <dl class="op__vals">
+            @for (value of card.values; track value.key) {
+              <div [attr.data-line]="value.key">
+                <dt>{{ value.label }}</dt>
+                <dd class="num" [class.neg]="value.negative">
+                  @if (value.link; as link) {
+                    <a class="link" [routerLink]="link.path" [queryParams]="link.query">{{ value.text }}</a>
+                  } @else {
+                    {{ value.text }}
+                  }
+                </dd>
+              </div>
+            }
+          </dl>
+          @if (card.details.length > 0) {
+            <dl class="op__det">
+              @for (detail of card.details; track detail.key) {
+                <div [attr.data-line]="detail.key">
+                  <dt>
+                    @if (detail.link; as link) {
+                      <a class="link" [routerLink]="link.path" [queryParams]="link.query">{{ detail.label }}</a>
+                    } @else {
+                      {{ detail.label }}
+                    }
+                  </dt>
+                  <dd class="num" [class.neg]="detail.negative">{{ detail.text }}</dd>
+                </div>
+              }
+            </dl>
+          }
+          @if (card.link; as link) {
+            <a class="link op__go" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }} <cs-icon name="chevron" [size]="14" /></a>
+          }
+        </article>
+      }
+    </section>
+
+    <section class="panel tmap" aria-labelledby="cs-ov-map">
+      <header class="ph">
+        <span class="tag" aria-hidden="true">T-MAP</span>
+        <h2 id="cs-ov-map">Деньги по дням</h2>
+        <a class="link" [routerLink]="view.links.calendar.path" [queryParams]="view.links.calendar.query">Календарь</a>
+        <a class="link" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Финансовый план</a>
+      </header>
+      <div class="pb">
+        @if (view.chart; as chart) {
+          @if (geometry(); as g) {
+            <svg class="tmap__svg" [attr.viewBox]="'0 0 ' + width + ' ' + height" role="img" [attr.aria-label]="chart.summary">
+              @if (g.startX > 0) {
+                <rect class="tmap__past" x="0" y="0" [attr.width]="g.startX" [attr.height]="height" />
+              }
+              @for (band of g.negatives; track band.x) {
+                <rect class="tmap__neg" [attr.x]="band.x" y="0" [attr.width]="band.width" [attr.height]="height" />
+              }
+              @if (g.zeroY !== null) {
+                <line class="tmap__zero" x1="0" [attr.x2]="width" [attr.y1]="g.zeroY" [attr.y2]="g.zeroY" />
+              }
+              <path class="tmap__free" [attr.d]="g.free" />
+              <path class="tmap__cash" [attr.d]="g.cash" />
+              @if (g.minHex; as hex) {
+                <polygon class="tmap__min" [attr.points]="hex" />
+              }
+            </svg>
+          }
+          <div class="tmap__x num" aria-hidden="true"><span>{{ date(chart.from) }}</span><span>{{ date(chart.to) }}</span></div>
+          <p class="legend">
+            <span><i class="lg lg--cash"></i>Деньги <span class="num">{{ chart.startText }} → {{ chart.endText ?? '—' }}</span></span>
+            <span><i class="lg lg--free"></i>Свободно</span>
+            @if (chart.minText) {
+              <span><i class="lg lg--min"></i>Минимум <span class="num">{{ chart.minText }}</span></span>
+            }
+            @if (chart.negativePeriods.length > 0) {
+              <span><i class="lg lg--neg"></i>Ниже нуля</span>
+            }
+          </p>
+          <details class="days">
+            <summary>Таблица по дням</summary>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="Деньги по дням">
+              <table class="app-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Дата</th>
+                    <th scope="col">Приход</th>
+                    <th scope="col">Расход</th>
+                    <th scope="col">По бюджетам</th>
+                    <th scope="col">В резерв</th>
+                    <th scope="col">Деньги</th>
+                    <th scope="col">Свободно</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (day of view.days; track day.date) {
+                    <tr>
+                      <th scope="row" class="num">{{ day.dateText }}</th>
+                      <td class="num">{{ day.inflowText }}</td>
+                      <td class="num">{{ day.outflowText }}</td>
+                      <td class="num">{{ day.budgetText }}</td>
+                      <td class="num">{{ day.reserveText }}</td>
+                      <td class="num" [class.neg]="day.negative">{{ day.cashText }}</td>
+                      <td class="num">{{ day.freeText }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </details>
+        } @else {
+          <p class="mute">Нет прогноза для прошедшего периода</p>
+        }
+      </div>
+    </section>
+
+  </div>
+}

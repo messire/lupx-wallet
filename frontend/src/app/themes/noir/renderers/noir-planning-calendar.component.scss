@@ -162,6 +162,39 @@ p {
   align-self: flex-start;
 }
 
+.day__sums {
+  display: grid;
+  min-width: 0;
+  font: 500 11.5px/1.2 var(--nr-font-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--nr-ink-2);
+
+  > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  b {
+    color: var(--nr-ink);
+  }
+
+  &.is-incomplete > *::after {
+    content: ' ≈';
+  }
+}
+
+.totals__subset {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.totals__retry {
+  justify-self: start;
+}
+
 .day__slips {
   display: grid;
   gap: 3px;
@@ -349,6 +382,7 @@ p {
   }
 
   .day__slips,
+  .day__sums,
   .day__today,
   .day__more {
     display: none;

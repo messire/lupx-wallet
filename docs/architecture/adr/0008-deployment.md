@@ -24,6 +24,8 @@
 | Vercel (проект `lupx-wallet`) | Production из `master`, `API_BASE_URL` → production backend | Preview на каждую ветку, `API_BASE_URL` → staging backend; постоянный адрес стенда — Preview ветки `staging`: `https://lupx-wallet-git-staging-khagens-projects-5a6f1c92.vercel.app` |
 | CORS | `Cors__AllowedOrigins__0` = адрес Production на Vercel | `Cors__AllowedOriginPatterns__0` = `https://lupx-wallet-*-khagens-projects-5a6f1c92.vercel.app` (адрес Preview свой у каждой ветки и каждого деплоя) |
 
+Данные прода копируются на стенд кнопкой «Скопировать с прода» (только на стенде) — [ADR-0016](./0016-prod-copy-to-staging.md).
+
 - **Процесс выпуска (решение владельца 2026-11-30).** Изменения идут pull request'ом из рабочей ветки в `staging`; push в `staging` деплоит backend staging, Vercel обновляет Preview ветки `staging`. Владелец проверяет стенд; после его явного одобрения `staging` выпускается в `master` (pull request `staging` → `master`), и `master` уходит в production. Без одобрения владельца в `master` не сливать.
 - **Staging один.** Backend staging всегда собран из ветки `staging`. Preview рабочих веток тоже ходят в этот backend, поэтому изменения backend из рабочей ветки видны на стенде только после слияния в `staging`. Ручной деплой — `workflow_dispatch` (деплоит выбранную ветку и перезаписывает staging до следующего push в `staging`).
 - **Миграции staging идут вперёд.** Миграции применяются при старте; если после ветки с новыми миграциями задеплоить ветку без них, схема staging останется новее кода. Лечится очисткой базы `PostgresStaging` (данные staging не ценны).

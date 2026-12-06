@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ComponentRef, ViewContainerRef, effect, inject, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ComponentRef, DestroyRef, ViewContainerRef, effect, inject, untracked } from '@angular/core';
 import { MotionService } from '../motion/motion.service';
 import { AmbientViewModel, RendererLoader } from './theme-definition';
 import { ThemeService } from './theme.service';
@@ -22,8 +22,14 @@ export class AmbientComponent {
   private readonly container = inject(ViewContainerRef);
 
   private current: { loader: RendererLoader; ref: ComponentRef<unknown> | null } | null = null;
+  private destroyed = false;
 
   constructor() {
+    // A lazy import may resolve after the host is gone (route change, test teardown): drop it then.
+    inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      this.current = null;
+    });
     effect(() => {
       const loader = this.themeService.appliedDefinition().motion.ambient;
       const running = this.motion.effective() === 'full';
@@ -46,7 +52,7 @@ export class AmbientComponent {
       this.current = current;
       loader().then(
         (type) => {
-          if (this.current !== current) {
+          if (this.destroyed || this.current !== current) {
             return;
           }
           current.ref = this.container.createComponent(type);

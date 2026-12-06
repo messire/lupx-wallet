@@ -73,6 +73,15 @@ describe('AmbientComponent', () => {
     expect(root.querySelector('.ambient')).toBeNull();
   });
 
+  it('drops a lazy load that resolves after the host is destroyed', async () => {
+    TestBed.inject(MotionService).setLevel('full');
+    const fixture = TestBed.createComponent(HostComponent);
+    fixture.detectChanges();
+    expect(loads).toBe(1);
+    fixture.destroy(); // the import is still pending
+    await expect(flush()).resolves.toBeUndefined();
+  });
+
   it('is not loaded while the tab is hidden, and starts when it becomes visible', async () => {
     const motion = TestBed.inject(MotionService);
     motion.setLevel('full');

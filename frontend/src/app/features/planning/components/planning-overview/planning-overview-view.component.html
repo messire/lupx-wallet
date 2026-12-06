@@ -1,0 +1,244 @@
+<header class="screen-header">
+  <div class="screen-header__text">
+    <h1 class="screen-header__title">Обзор</h1>
+  </div>
+</header>
+
+<section class="overview-panel" aria-label="Параметры обзора">
+  <div class="period-switcher" role="group" aria-label="Месяц">
+    <app-button variant="ghost" [iconOnly]="true" ariaLabel="Предыдущий месяц" (click)="emit({ type: 'shift-month', delta: -1 })"><app-icon name="chevron-left" /></app-button>
+    <app-month-picker [month]="vm().panel.month" (monthChange)="emit({ type: 'month', month: $event })" />
+    <app-button variant="ghost" [iconOnly]="true" ariaLabel="Следующий месяц" (click)="emit({ type: 'shift-month', delta: 1 })"><app-icon name="chevron" /></app-button>
+    <app-button variant="secondary" [disabled]="vm().panel.isCurrentMonth" (click)="emit({ type: 'current-month' })">Сегодня</app-button>
+  </div>
+
+  <div class="segmented" role="group" aria-label="Период">
+    @for (option of vm().panel.periods; track option.value) {
+      <button type="button" class="segmented__item" [attr.aria-pressed]="option.selected" (click)="selectPeriod(option.value)">{{ option.label }}</button>
+    }
+  </div>
+
+  <label class="overview-panel__field">
+    <span class="overview-panel__label">Валюта</span>
+    <select class="overview-panel__select" (change)="selectCurrency($any($event.target).value)">
+      @if (vm().panel.currencies.length === 0) {
+        <option value="" selected>{{ vm().panel.currencyCode || 'По умолчанию' }}</option>
+      }
+      @for (currency of vm().panel.currencies; track currency.value) {
+        <option [value]="currency.value" [selected]="currency.selected">{{ currency.label }}</option>
+      }
+    </select>
+  </label>
+
+  <div class="segmented" role="group" aria-label="Область кошельков">
+    @for (scope of vm().panel.scopes; track scope.value) {
+      <button
+        type="button"
+        class="segmented__item"
+        [attr.aria-pressed]="scope.value === 'Wallets' ? scope.selected || picking() !== null : scope.selected && picking() === null"
+        (click)="selectScope(scope.value)"
+      >
+        {{ scope.label }}
+      </button>
+    }
+  </div>
+
+  <p class="overview-panel__meta metadata">
+    <span>{{ vm().panel.scopeText }}</span>
+    @if (vm().panel.periodText) {
+      <span>{{ vm().panel.periodText }}</span>
+    }
+    @if (vm().panel.ratesText) {
+      <span>{{ vm().panel.ratesText }}</span>
+    }
+  </p>
+
+  @if (picking(); as picked) {
+    <fieldset class="wallet-picker">
+      <legend class="overview-panel__label">Кошельки</legend>
+      @for (wallet of vm().panel.wallets; track wallet.value) {
+        <label class="wallet-picker__item">
+          <input type="checkbox" [checked]="picked.includes(wallet.value)" (change)="toggleWallet(wallet.value, $any($event.target).checked)" />
+          <span>{{ wallet.label }}</span>
+        </label>
+      }
+      <div class="wallet-picker__actions">
+        <app-button variant="primary" [disabled]="picked.length === 0" (click)="applyWallets()">Применить</app-button>
+        <app-button variant="ghost" (click)="cancelWallets()">Отмена</app-button>
+      </div>
+    </fieldset>
+  }
+</section>
+
+@if (vm().status === 'loading') {
+  <app-loading-state label="Загрузка…">
+    <app-skeleton height="120px" />
+    <app-skeleton height="240px" />
+  </app-loading-state>
+} @else if (vm().status === 'error') {
+  <app-error-state [message]="vm().error ?? ''" (retry)="emit({ type: 'retry' })" />
+  <p class="metadata"><a class="text-link" [routerLink]="vm().links.wallets.path">Кошельки</a></p>
+} @else {
+  <div class="overview-body" [class.is-stale]="vm().stale" [attr.aria-busy]="vm().stale">
+    @if (vm().stale) {
+      <p class="visually-hidden" role="status">Обновляем…</p>
+    }
+
+    @if (vm().empty) {
+      <p class="notice" role="note">
+        <app-icon class="notice__icon" name="info" [size]="18" />
+        <span class="notice__text">Нет планов, операций и прогноза за период</span>
+        <a class="text-link" routerLink="/planning/plans" [queryParams]="vm().links.matrix.query">Планы</a>
+      </p>
+    }
+
+    @if (hasWarnings()) {
+      <div class="notice notice--warning" role="note">
+        <app-icon class="notice__icon" name="alert" [size]="18" />
+        <div class="notice__text">
+          <p class="warnings__title">Неполные данные</p>
+          <ul class="warnings__list">
+            @for (entry of vm().warnings.coverage; track entry.metric) {
+              <li>
+                {{ entry.text }}
+                @for (reason of entry.reasons; track $index) {
+                  <span class="cell-note">{{ reason }}</span>
+                }
+              </li>
+            }
+          </ul>
+          @if (vm().warnings.exclusions.length > 0) {
+            <details class="warnings__details">
+              <summary>Не учтено: {{ vm().warnings.exclusions.length }}</summary>
+              <ul class="warnings__list">
+                @for (item of vm().warnings.exclusions; track item.key) {
+                  <li>
+                    @if (item.link; as link) {
+                      <a class="inline-link" [routerLink]="link.path" [queryParams]="link.query">{{ item.label }}</a>
+                    } @else {
+                      {{ item.label }}
+                    }
+                    <span class="cell-note money">{{ item.text }}</span>
+                  </li>
+                }
+              </ul>
+            </details>
+          }
+          @if (vm().warnings.undatedLoans.length > 0) {
+            <ul class="warnings__list">
+              @for (item of vm().warnings.undatedLoans; track item.key) {
+                <li>
+                  <a class="inline-link" [routerLink]="item.link?.path" [queryParams]="item.link?.query">{{ item.label }}</a>
+                  <span class="cell-note money">{{ item.text }}</span>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      </div>
+    }
+
+    <section class="overview-cards" aria-label="Итоги периода">
+      @for (card of vm().cards; track card.id) {
+        <article class="metric overview-card" [attr.data-card]="card.id" [attr.aria-labelledby]="'overview-card-' + card.id">
+          <header class="overview-card__head">
+            <h2 class="metric__label overview-card__title" [id]="'overview-card-' + card.id">{{ card.title }}</h2>
+            @if (card.coverageText) {
+              <span class="overview-card__badge" [class.overview-card__badge--off]="card.coverage === 'Unavailable'">{{ card.coverageText }}</span>
+            }
+          </header>
+          <dl class="overview-card__values">
+            @for (value of card.values; track value.key) {
+              <div class="overview-card__value" [attr.data-line]="value.key">
+                <dt>{{ value.label }}</dt>
+                <dd class="money" [class.tone-negative]="value.negative">
+                  @if (value.link; as link) {
+                    <a class="inline-link" [routerLink]="link.path" [queryParams]="link.query">{{ value.text }}</a>
+                  } @else {
+                    {{ value.text }}
+                  }
+                </dd>
+              </div>
+            }
+          </dl>
+          @if (card.details.length > 0) {
+            <dl class="detail-list detail-list--compact overview-card__details">
+              @for (detail of card.details; track detail.key) {
+                <dt [attr.data-line]="detail.key">
+                  @if (detail.link; as link) {
+                    <a class="inline-link" [routerLink]="link.path" [queryParams]="link.query">{{ detail.label }}</a>
+                  } @else {
+                    {{ detail.label }}
+                  }
+                </dt>
+                <dd class="money" [class.tone-negative]="detail.negative">{{ detail.text }}</dd>
+              }
+            </dl>
+          }
+          @if (card.link; as link) {
+            <a class="text-link overview-card__link" [routerLink]="link.target.path" [queryParams]="link.target.query">
+              {{ link.label }} <app-icon name="chevron" [size]="14" />
+            </a>
+          }
+        </article>
+      }
+    </section>
+
+    <section class="panel" aria-labelledby="overview-chart-title">
+      <div class="panel__head">
+        <h2 class="panel__title" id="overview-chart-title">Деньги по дням</h2>
+        <div class="panel__actions">
+          <a class="text-link" [routerLink]="vm().links.calendar.path" [queryParams]="vm().links.calendar.query">Календарь</a>
+          <a class="text-link" [routerLink]="vm().links.matrix.path" [queryParams]="vm().links.matrix.query">Финансовый план</a>
+        </div>
+      </div>
+      @if (vm().chart; as chart) {
+        <app-plan-trajectory-chart [chart]="chart" />
+        <details class="overview-days">
+          <summary>Таблица по дням</summary>
+          <div class="table-scroll">
+            <table class="app-table overview-days__table">
+              <thead>
+                <tr>
+                  <th scope="col">Дата</th>
+                  <th scope="col" class="amount-col">Приход</th>
+                  <th scope="col" class="amount-col">Расход</th>
+                  <th scope="col" class="amount-col">По бюджетам</th>
+                  <th scope="col" class="amount-col">В резерв</th>
+                  <th scope="col" class="amount-col">Деньги</th>
+                  <th scope="col" class="amount-col">Свободно</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (day of vm().days; track day.date) {
+                  <tr [class.is-negative]="day.negative">
+                    <th scope="row">{{ day.dateText }}</th>
+                    <td class="amount-col money">{{ day.inflowText }}</td>
+                    <td class="amount-col money">{{ day.outflowText }}</td>
+                    <td class="amount-col money">{{ day.budgetText }}</td>
+                    <td class="amount-col money">{{ day.reserveText }}</td>
+                    <td class="amount-col money" [class.tone-negative]="day.negative">{{ day.cashText }}</td>
+                    <td class="amount-col money">{{ day.freeText }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </details>
+      } @else {
+        <p class="metadata">Прогноз по дням — только для текущего и будущих периодов</p>
+      }
+    </section>
+
+    @if (vm().warnings.assumptions.length > 0) {
+      <details class="report-note metadata">
+        <summary>Допущения: {{ vm().warnings.assumptions.length }}</summary>
+        <ul>
+          @for (assumption of vm().warnings.assumptions; track $index) {
+            <li>{{ assumption }}</li>
+          }
+        </ul>
+      </details>
+    }
+  </div>
+}

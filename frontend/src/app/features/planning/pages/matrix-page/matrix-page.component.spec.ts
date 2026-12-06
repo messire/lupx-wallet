@@ -49,6 +49,7 @@ describe('PlanningMatrixComponent (Финансовый план)', () => {
   it('asks for horizon months and renders the read model numbers', async () => {
     const fixture = await render();
     const requests = planRequests();
+    expect(requests).toHaveLength(1); // the first request already asks for the horizon (UX-03, N5)
     const last = requests[requests.length - 1];
     expect(last.request.params.get('from')).toBe('2026-12-01');
     expect(last.request.params.get('to')).toBe('2026-12-31');
@@ -63,7 +64,8 @@ describe('PlanningMatrixComponent (Финансовый план)', () => {
     const rows = [...element.querySelectorAll('tbody tr')].map((tr) => tr.textContent?.replace(/\s+/g, ' ').trim());
     expect(rows).toContain('Зарплата 4 000');
     expect(rows).toContain('Итого расходы 1 815');
-    expect(rows).toContain('Конечный остаток 3 385');
+    expect(rows).toContain('Деньги на конец 3 385');
+    expect(element.textContent).toContain('Кошельки «в общей сумме»');
     expect(element.querySelector('a.matrix__link[href*="loanId"]')).not.toBeNull();
   });
 

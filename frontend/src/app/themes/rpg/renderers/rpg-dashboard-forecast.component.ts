@@ -43,9 +43,8 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
         }
         @case ('empty') {
           <div class="rpg-empty">
-            <b>Прогноз пока не построен</b>
-            <p>Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток.</p>
-            <a class="rpg-link" [routerLink]="view.links.planning">Открыть планирование</a>
+            <b>Нет плановых движений</b>
+            <a class="rpg-link" [routerLink]="view.links.planning">Планы</a>
           </div>
         }
         @case ('error') {
@@ -61,7 +60,7 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
       @if (view.forecast; as data) {
         <dl class="k">
           <div>
-            <dt>Ожидается на {{ data.toText }}</dt>
+            <dt>Деньги на {{ data.toText }}</dt>
             <dd class="rpg-num" [class.rpg-neg]="data.endNegative">{{ data.endText }}</dd>
           </div>
           <div>
@@ -69,7 +68,7 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
             <dd class="rpg-num" [class.rpg-neg]="data.freeEndNegative">{{ data.freeEndText }}</dd>
           </div>
           <div>
-            <dt>Минимум @if (data.minDateText) { · {{ data.minDateText }} }</dt>
+            <dt>Минимум денег @if (data.minDateText) { · {{ data.minDateText }} }</dt>
             <dd class="rpg-num" [class.rpg-warn]="!data.minNegative" [class.rpg-neg]="data.minNegative">{{ data.minText }}</dd>
           </div>
           <div>
@@ -87,9 +86,8 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
           [height]="150"
         />
         @if (data.incomplete) {
-          <p class="warn"><rpg-icon name="alert" [size]="16" /><span class="rpg-tag rpg-tag--warn">Сумма неполная</span></p>
+          <p class="warn"><rpg-icon name="alert" [size]="16" /><span class="rpg-tag rpg-tag--warn">Неполно</span></p>
         }
-        <p class="assume"><rpg-icon name="quill" [size]="14" />Прогноз — ожидание по планам, а не фактические движения</p>
       }
     </section>
   `,

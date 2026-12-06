@@ -69,7 +69,7 @@ describe('ShellComponent', () => {
   it('has a five-item bottom navigation with «Ещё»', () => {
     const { el } = render();
     const items = [...el.querySelectorAll('.bottom-nav > a, .bottom-nav__more > button')].map((n) => n.textContent?.trim());
-    expect(items).toEqual(['Обзор', 'Кошельки', 'Операции', 'Планы', 'Ещё']);
+    expect(items).toEqual(['Обзор', 'Кошельки', 'Операции', 'Планир.', 'Ещё']);
   });
 
   it('keeps «Добавить» as the accessible name of the add button (the label is only visually hidden below 360 px)', () => {

@@ -127,7 +127,8 @@ describe('PlanningComponent calendar', () => {
     const component = fixture.componentInstance;
     expect(component.events()).toHaveLength(1);
     expect(component.loansError()).toBeTruthy();
-    expect(fixture.nativeElement.textContent).toContain('Наступления планов показаны полностью');
+    expect(fixture.nativeElement.textContent).toContain(component.loansError()!);
+    expect(fixture.nativeElement.textContent).not.toContain('Наступления планов показаны полностью');
   });
 
   it('opens a month chosen in the month picker through the shared URL month and loads its occurrences', async () => {
@@ -268,7 +269,7 @@ describe('PlanningComponent calendar', () => {
     component.amountOccurrence.set(occurrence as PlannedOccurrence);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Изменить для всех следующих платежей');
-    expect(fixture.nativeElement.textContent).toContain('тоже заменятся');
+    expect(fixture.nativeElement.textContent).not.toContain('тоже заменятся');
 
     component.saveAmount();
     const put = httpMock.expectOne(`${api}/planned-transactions/p-1/occurrences/${day('05')}/amount`);
@@ -523,7 +524,7 @@ describe('PlanningComponent calendar from the financial plan read model', () => 
     expect(dayVm(fixture, '2026-12-05').amounts).toBeNull();
     expect(dayVm(fixture, '2026-12-17').ariaLabel).toContain('ожидается −300 USD');
     expect(vm.totals).toEqual([
-      { currencyId: FIXTURE_USD, currencyCode: 'USD', incomeText: '+4 000 USD', expenseText: '−1 815 USD', subsetLabel: null, incomplete: false },
+      { currencyId: FIXTURE_USD, currencyCode: 'USD', label: 'Осталось', scopeText: 'Кошельки «в общей сумме»', incomeText: '+4 000 USD', expenseText: '−1 815 USD', subsetLabel: null, incomplete: false },
     ]);
     const cell = (fixture.nativeElement as HTMLElement).querySelector('button.day[data-date="2026-12-27"] .day__sums');
     expect(cell?.textContent).toContain('−715 USD');

@@ -56,7 +56,10 @@ describe('PlanningOverviewComponent (slot planning.overview)', () => {
     const root: HTMLElement = fixture.nativeElement;
     expect(text(card(root, 'planned'))).toContain('4 000 USD');
     expect(text(card(root, 'planned'))).toContain('1 815 USD');
-    expect(text(card(root, 'net'))).toContain('+2 185 USD');
+    expect(text(card(root, 'planned'))).toContain('+2 185 USD');
+    expect(root.querySelector('h1')?.textContent).toContain('Планирование');
+    // UX-05: the end of the period follows «Запланировано».
+    expect([...root.querySelectorAll('[data-card]')].map((element) => element.getAttribute('data-card')).slice(0, 2)).toEqual(['planned', 'end']);
     expect(text(card(root, 'gap'))).toContain('с 27.12.2026');
     expect(text(root)).toContain('Кошельки «в общей сумме»');
     expect(root.querySelector('app-plan-trajectory-chart svg[role="img"]')?.getAttribute('aria-label')).toContain('Кассовый разрыв с 27.12.2026');
@@ -96,22 +99,55 @@ describe('PlanningOverviewComponent (slot planning.overview)', () => {
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
     const notice = root.querySelector('.notice--warning')!;
-    expect(text(notice as HTMLElement)).toContain('Прогноз: неполные');
-    expect(text(notice as HTMLElement)).toContain('800 XXX — Нет курса');
-    expect(text(card(root, 'expected'))).toContain('неполные');
+    expect(text(notice as HTMLElement)).toContain('Прогноз: неполно');
+    expect(text(notice as HTMLElement)).toContain('800 XXX · нет курса');
+    expect(text(card(root, 'expected'))).toContain('неполно');
   });
 
-  it('the period switch asks for the horizon; an explicit horizon in the URL opens it', async () => {
-    const fixture = await open('/planning?month=2026-12&horizon=6');
-    const req = planRequests().at(-1)!;
-    expect(req.request.params.get('to')).toBe('2027-05-31');
-    req.flush(decemberFinancialPlan());
+  it('the period is the Обзор own `period` param: one request on entry, the matrix horizon does not change it', async () => {
+    const fixture = await open('/planning?month=2026-12&horizon=6&period=3');
+    const entry = planRequests();
+    expect(entry).toHaveLength(1);
+    expect(entry[0].request.params.get('to')).toBe('2027-02-28');
+    entry[0].flush(decemberFinancialPlan());
     fixture.detectChanges();
     const month = Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('[aria-label="Период"] button')).find((button) => button.textContent?.includes('Месяц'))!;
     month.click();
+    await TestBed.inject(Router).navigated;
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(TestBed.inject(Router).url).not.toContain('period=');
+    expect(TestBed.inject(Router).url).toContain('horizon=6');
     const [monthReq] = planRequests();
     expect(monthReq.request.params.get('to')).toBe('2026-12-31');
     monthReq.flush(decemberFinancialPlan());
+  });
+
+  it('a matrix horizon in the URL without `period` opens the month', async () => {
+    await open('/planning?month=2026-12&horizon=6');
+    const requests = planRequests();
+    expect(requests).toHaveLength(1);
+    expect(requests[0].request.params.get('to')).toBe('2026-12-31');
+    requests[0].flush(decemberFinancialPlan());
+  });
+
+  it('a chosen period survives leaving the Обзор and coming back (Обзор 3 мес → Календарь → Обзор)', async () => {
+    const fixture = await open('/planning?month=2026-12');
+    planRequests()[0].flush(decemberFinancialPlan());
+    fixture.detectChanges();
+    const three = Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('[aria-label="Период"] button')).find((button) => button.textContent?.includes('3'))!;
+    three.click();
+    await TestBed.inject(Router).navigated;
+    await new Promise((resolve) => setTimeout(resolve));
+    const url = TestBed.inject(Router).url;
+    expect(url).toContain('period=3');
+    httpMock.match(() => true).forEach((req) => req.flush(decemberFinancialPlan()));
+    fixture.destroy();
+
+    const again = await open(url);
+    const [req] = planRequests();
+    expect(req.request.params.get('to')).toBe('2027-02-28');
+    req.flush(decemberFinancialPlan());
+    again.detectChanges();
   });
 
   it('a theme without its own renderer gets the default one', async () => {

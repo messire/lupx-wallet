@@ -43,7 +43,9 @@ describe('planning overview view model (ADR-0017 §5, §11)', () => {
     const planned = card(vm.cards, 'planned');
     expect(value(planned, 'active-income')?.text).toBe('4 000 USD');
     expect(value(planned, 'active-expense')?.text).toBe('1 815 USD');
-    expect(value(card(vm.cards, 'net'), 'net-flow')?.text).toBe('+2 185 USD');
+    expect(value(planned, 'net-flow')).toMatchObject({ label: 'Чистый плановый поток', text: '+2 185 USD' });
+    // UX-05: the forecast end balance right after «Запланировано» (first screen on a phone).
+    expect(vm.cards.map((entry) => entry.id)).toEqual(['planned', 'end', 'execution', 'now', 'expected', 'actual', 'reserves', 'gap']);
     expect(value(card(vm.cards, 'execution'), 'remaining-expense')?.text).toBe('1 815 USD');
     expect(value(card(vm.cards, 'execution'), 'overdue-expense')?.text).toBe('800 USD');
   });
@@ -68,7 +70,7 @@ describe('planning overview view model (ADR-0017 §5, §11)', () => {
     expect(value(expected, 'expected-expense-forecast')?.text).toBe('1 815 USD');
   });
 
-  it('a null balance is «недоступно», never 0; Partial coverage marks the cards and is listed with its reasons', () => {
+  it('a null balance is «недоступно», never 0; Partial coverage is a short mark: no server reasons, no assumptions (UX-02)', () => {
     const plan = decemberFinancialPlan();
     plan.totals.balances.freeEnd = null;
     plan.totals.coverage = plan.totals.coverage.map((entry) =>
@@ -87,12 +89,13 @@ describe('planning overview view model (ADR-0017 §5, §11)', () => {
     ];
     const vm = buildPlanningOverviewViewModel(source({ plan }));
     expect(value(card(vm.cards, 'end'), 'free-end')?.text).toBe('недоступно');
-    expect(card(vm.cards, 'planned')).toMatchObject({ coverage: 'Partial', coverageText: 'неполные' });
+    expect(card(vm.cards, 'planned')).toMatchObject({ coverage: 'Partial', coverageText: 'неполно' });
     expect(card(vm.cards, 'actual').coverageText).toBeNull();
-    expect(vm.warnings.coverage).toEqual([{ metric: 'Schedule', text: 'Расписание: неполные', reasons: ['Нет курса XXX'] }]);
+    expect(vm.warnings.coverage).toEqual([{ metric: 'Schedule', text: 'Расписание: неполно' }]);
+    expect('assumptions' in vm.warnings).toBe(false);
     expect(vm.warnings.exclusions[0]).toMatchObject({
       label: 'Плановая операция · 02.12.2026',
-      text: '800 XXX — Нет курса',
+      text: '800 XXX · нет курса',
       link: { path: '/planning/plans', query: { planId: 'p-x' } },
     });
   });

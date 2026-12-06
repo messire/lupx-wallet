@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Observable, forkJoin } from 'rxjs';
+import { Observable, Subject, catchError, forkJoin, map, of, switchMap } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Loan } from '../../../../data-access/debts/debts-api.models';
 import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
@@ -263,6 +263,7 @@ export class FundsComponent implements OnInit {
 
   constructor() {
     this.filterForm.controls.includeClosed.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.loadFunds());
+    this.subscribeReservePlanLoads();
   }
 
   private readonly route = inject(ActivatedRoute);
@@ -298,24 +299,42 @@ export class FundsComponent implements OnInit {
     this.loadReservePlans(fund.id);
   }
 
+  /**
+   * Loads of the reserve plans of the open fund: a newer load cancels the one in flight (switchMap), so a late answer
+   * for an earlier fund or an earlier state (A → B → A, a reload after a save) never overwrites the newer one (R5).
+   */
+  private readonly reservePlansLoad$ = new Subject<string>();
+
   loadReservePlans(fundId: string): void {
     this.reservePlans.set([]);
     this.reservePlansStatus.set('loading');
     this.reservePlansError.set(null);
-    this.fundsService.listReservePlans(fundId).subscribe({
-      next: (plans) => {
-        if (this.detailsFund()?.id === fundId) {
+    this.reservePlansLoad$.next(fundId);
+  }
+
+  private subscribeReservePlanLoads(): void {
+    this.reservePlansLoad$
+      .pipe(
+        switchMap((fundId) =>
+          this.fundsService.listReservePlans(fundId).pipe(
+            map((plans) => ({ fundId, plans, error: null as unknown })),
+            catchError((error: unknown) => of({ fundId, plans: null, error })),
+          ),
+        ),
+        takeUntilDestroyed(),
+      )
+      .subscribe(({ fundId, plans, error }) => {
+        if (this.detailsFund()?.id !== fundId) {
+          return;
+        }
+        if (plans) {
           this.reservePlans.set(plans);
           this.reservePlansStatus.set('ready');
-        }
-      },
-      error: (error: unknown) => {
-        if (this.detailsFund()?.id === fundId) {
+        } else {
           this.reservePlansError.set(extractErrorMessage(error, 'Не удалось загрузить планы пополнения.'));
           this.reservePlansStatus.set('error');
         }
-      },
-    });
+      });
   }
 
   closeReservePlanForm(): void {

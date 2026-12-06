@@ -23,24 +23,24 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
     <section class="totals" aria-label="Итоги месяца">
       @for (total of vm().totals; track total.currencyId) {
         <div class="tile" [class.tile--warn]="total.incomplete">
-          <p class="tile__l">Ожидается по планам, {{ total.currencyCode }}</p>
+          <p class="tile__l">{{ total.label }}, {{ total.currencyCode }}</p>
           @if (total.subsetLabel) {
             <p><span class="rpg-tag rpg-tag--gold">{{ total.subsetLabel }}</span></p>
           }
           <p class="tile__v rpg-num"><span class="rpg-pos">{{ total.incomeText }}</span> <span class="rpg-neg">{{ total.expenseText }}</span></p>
-          <p class="tile__h">{{ total.incomplete ? 'Неполно: нет курса' : 'Остаток к исполнению' }}</p>
+          <p class="tile__h">{{ total.scopeText }}{{ total.incomplete ? ' · неполно: нет курса' : '' }}</p>
         </div>
       } @empty {
         @if (vm().totalsError; as message) {
           <div class="tile tile--warn">
-            <p class="tile__l">Ожидается по планам</p>
+            <p class="tile__l">Осталось</p>
             <p class="tile__h">{{ message }}</p>
             <button type="button" class="rpg-btn rpg-btn--sm" (click)="action.emit({ type: 'retry-totals' })"><rpg-icon name="retry" [size]="16" />Повторить</button>
           </div>
         }
       }
       <div class="tile" [class.tile--warn]="vm().overdueCount > 0">
-        <p class="tile__l">Просрочено в этом месяце</p>
+        <p class="tile__l">Просрочено</p>
         <p class="tile__v" [class.rpg-warn]="vm().overdueCount > 0">{{ vm().overdueCount }}</p>
         <p class="tile__h">{{ vm().overdueHint }}</p>
       </div>
@@ -56,7 +56,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
     @if (vm().loansError; as message) {
       <div class="banner banner--warn" role="note">
         <rpg-icon name="alert" [size]="18" />
-        <p>{{ message }} Наступления планов показаны полностью.</p>
+        <p>{{ message }}</p>
         <button type="button" class="rpg-btn rpg-btn--sm" (click)="action.emit({ type: 'retry-loans' })">Повторить</button>
       </div>
     }
@@ -165,7 +165,6 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
               </div>
             }
           </div>
-          <p class="hint">Плановый платёж можно перетащить на другой день, чтобы перенести только его</p>
           @if (vm().drag; as dragged) {
             <div class="drag-ghost" aria-hidden="true" [style.left.px]="dragged.x + 12" [style.top.px]="dragged.y + 12">
               {{ dragged.title }}
@@ -194,7 +193,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
               </ul>
             }
           } @else {
-            <p class="rpg-muted">Выберите день на карте, чтобы увидеть все его события и действия.</p>
+            <p class="rpg-muted">День не выбран</p>
           }
         </section>
       </div>
@@ -202,7 +201,9 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
       <div class="rpg-panel">
         <div class="rpg-empty">
           <b>{{ empty.title }}</b>
-          <p>{{ empty.description }}</p>
+          @if (empty.description) {
+            <p>{{ empty.description }}</p>
+          }
         </div>
       </div>
     } @else {

@@ -2,6 +2,7 @@ import { HttpClientTestingModule, HttpTestingController } from '@angular/common/
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
+import { decemberFinancialPlan } from '../../../../data-access/reporting/financial-plan.testing';
 import { BudgetsComponent } from './budgets-page.component';
 
 const api = environment.apiBaseUrl;
@@ -76,5 +77,69 @@ describe('BudgetsComponent', () => {
 
     (el.querySelector('button[aria-label="Изменить лимит: Еда"]') as HTMLButtonElement).click();
     expect(component.limitState()).toEqual({ categoryId: 'cat-food', limit: '100' });
+  });
+
+  it('shows «ещё N» of a category from the server estimate of GET /reporting/financial-plan (ADR-0017 §13), never computed', () => {
+    const fixture = TestBed.createComponent(BudgetsComponent);
+    fixture.detectChanges();
+    httpMock
+      .match((req) => !req.url.startsWith(`${api}/budgets`) && !req.url.endsWith('/reporting/financial-plan'))
+      .forEach((req) =>
+        req.flush(req.request.url.endsWith('/currencies') ? page([{ id: 'c-rub', code: 'RUB', name: 'Рубль' }]) : emptyPage),
+      );
+    const component = fixture.componentInstance;
+    const month = component.month();
+    httpMock.expectOne((req) => req.url === `${api}/budgets`).flush(page([budget('b-1', month)]));
+    const planRequest = httpMock.expectOne((req) => req.url === `${api}/reporting/financial-plan`);
+    expect(planRequest.request.params.get('from')).toBe(`${month}-01`);
+    const plan = decemberFinancialPlan();
+    const money = (amount: string) => ({ amount, currencyId: 'c-rub' });
+    plan.budgets = {
+      months: [
+        {
+          month,
+          budgets: [
+            {
+              budgetId: 'b-1',
+              currencyId: 'c-rub',
+              unbudgetedActual: money('0'),
+              excludedOperationCount: 0,
+              categories: [
+                {
+                  expenseCategoryId: 'cat-food',
+                  name: 'Еда',
+                  limit: money('500'),
+                  actual: money('100'),
+                  remaining: money('400'),
+                  remainingPlannedExpense: money('0'),
+                  isOverspent: false,
+                  isPlanAboveRemaining: false,
+                  estimate: money('400'),
+                  estimateFrom: `${month}-06`,
+                  estimateTo: `${month}-28`,
+                  estimateInForecast: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    planRequest.flush(plan);
+    httpMock.expectOne(`${api}/budgets/b-1/execution`).flush({
+      budgetId: 'b-1',
+      month,
+      currencyId: 'c-rub',
+      categories: [{ expenseCategoryId: 'cat-food', name: 'Еда', isActive: true, limit: '500', actual: '100', remaining: '400', isOverspent: false }],
+      unbudgeted: { actual: '0' },
+      totals: { limit: '500', budgetedActual: '100', remaining: '400', actual: '100' },
+      rateSource: 'ЦБ',
+      appliedRates: [],
+      excludedOperations: [],
+    });
+    fixture.detectChanges();
+
+    const expected = (fixture.nativeElement as HTMLElement).querySelector('app-budgets-list [data-expected]');
+    expect(expected?.textContent?.replace(/\s+/g, ' ').trim()).toBe('ещё 400 RUB');
   });
 });

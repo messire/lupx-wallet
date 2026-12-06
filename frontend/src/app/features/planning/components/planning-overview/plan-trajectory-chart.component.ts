@@ -77,8 +77,14 @@ export function planTrajectoryGeometry(chart: PlanningOverviewChart): PlanTrajec
         <figcaption class="trajectory__legend metadata">
           <span class="legend-item"><i class="legend-swatch legend-swatch--cash" aria-hidden="true"></i>Деньги</span>
           <span class="legend-item"><i class="legend-swatch legend-swatch--free" aria-hidden="true"></i>Свободно</span>
+          @if (g.zeroY !== null) {
+            <span class="legend-item"><i class="legend-swatch legend-swatch--zero" aria-hidden="true"></i>0</span>
+          }
           @if (chart().minText) {
-            <span class="legend-item"><i class="legend-swatch legend-swatch--min" aria-hidden="true"></i>Минимум {{ chart().minText }}</span>
+            <span class="legend-item"><i class="legend-swatch legend-swatch--min" aria-hidden="true"></i>Минимум денег {{ chart().minText }}</span>
+          }
+          @if (chart().endText) {
+            <span class="legend-item">Деньги на конец {{ chart().endText }}</span>
           }
           @if (g.startX > 0) {
             <span class="legend-item"><i class="legend-swatch legend-swatch--past" aria-hidden="true"></i>До {{ formatDate(chart().startDate) }} — без дневных данных</span>
@@ -96,7 +102,7 @@ export function planTrajectoryGeometry(chart: PlanningOverviewChart): PlanTrajec
     }
     .trajectory__past { fill: var(--lw-divider); opacity: 0.4; }
     .trajectory__negative { fill: var(--lw-chart-negative); }
-    .trajectory__zero { stroke: var(--lw-text-muted); stroke-dasharray: 4 4; stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .trajectory__zero { stroke: var(--lw-text-muted); stroke-width: 1; opacity: 0.6; vector-effect: non-scaling-stroke; }
     .trajectory__cash { fill: none; stroke: var(--lw-chart); stroke-width: 2; vector-effect: non-scaling-stroke; }
     .trajectory__free { fill: none; stroke: var(--lw-free, var(--lw-text-secondary)); stroke-width: 1.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
     .trajectory__min { fill: none; stroke: var(--lw-warning); stroke-width: 12; stroke-linecap: round; vector-effect: non-scaling-stroke; }
@@ -106,6 +112,7 @@ export function planTrajectoryGeometry(chart: PlanningOverviewChart): PlanTrajec
     .legend-swatch { display: inline-block; flex: none; width: 14px; height: 3px; }
     .legend-swatch--cash { background: var(--lw-chart); }
     .legend-swatch--free { border-top: 2px dashed var(--lw-free, var(--lw-text-secondary)); height: 0; }
+    .legend-swatch--zero { height: 1px; background: var(--lw-text-muted); opacity: 0.6; }
     .legend-swatch--min { width: 10px; height: 10px; border-radius: 50%; background: var(--lw-warning); }
     .legend-swatch--past { height: 10px; background: var(--lw-divider); }
     @media (max-width: 599px) {

@@ -2,7 +2,7 @@
   @for (total of vm().totals; track total.currencyId) {
     <div class="metric">
       <p class="metric__label">
-        Ожидается, {{ total.currencyCode }}
+        {{ total.label }}, {{ total.currencyCode }}
         @if (total.subsetLabel) {
           <app-badge tone="accent">{{ total.subsetLabel }}</app-badge>
         }
@@ -12,18 +12,19 @@
       @if (total.incomplete) {
         <p class="metric__hint">Неполно: нет курса</p>
       }
+      <p class="metric__hint">{{ total.scopeText }}</p>
     </div>
   } @empty {
     @if (vm().totalsError; as message) {
       <div class="metric">
-        <p class="metric__label">Ожидается</p>
+        <p class="metric__label">Осталось</p>
         <p class="metric__hint">{{ message }}</p>
         <app-button variant="ghost" (click)="action.emit({ type: 'retry-totals' })">Повторить</app-button>
       </div>
     }
   }
   <div class="metric">
-    <p class="metric__label">Просрочено в этом месяце</p>
+    <p class="metric__label">Просрочено</p>
     <p class="metric__value" [class.tone-negative]="vm().overdueCount > 0">{{ vm().overdueCount }}</p>
     <p class="metric__hint">{{ vm().overdueHint }}</p>
   </div>
@@ -39,7 +40,7 @@
 @if (vm().loansError; as message) {
   <div class="notice notice--warning" role="note">
     <app-icon class="notice__icon" name="alert" [size]="18" />
-    <p class="notice__text">{{ message }} Наступления планов показаны полностью.</p>
+    <p class="notice__text">{{ message }}</p>
     <app-button variant="ghost" (click)="action.emit({ type: 'retry-loans' })">Повторить</app-button>
   </div>
 }
@@ -134,7 +135,6 @@
         <span><span class="chip__dot"></span> расход</span>
         <span><span class="chip__dot chip__dot--loan"></span> платёж по кредиту</span>
         <span><span class="chip__dot chip__dot--attention"></span> просрочено</span>
-        <span class="metadata">Плановый платёж можно перетащить на другой день, чтобы перенести только его</span>
       </p>
       @if (vm().drag; as dragged) {
         <div class="drag-ghost" aria-hidden="true" [style.left.px]="dragged.x + 12" [style.top.px]="dragged.y + 12">
@@ -161,7 +161,7 @@
           </ul>
         }
       } @else {
-        <p class="metadata">Выберите день, чтобы увидеть все его события и действия.</p>
+        <p class="metadata">День не выбран</p>
       }
     </section>
   </div>

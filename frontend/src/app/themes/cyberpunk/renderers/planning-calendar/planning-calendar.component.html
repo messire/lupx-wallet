@@ -2,24 +2,24 @@
 <dl class="cp-readouts pc-readouts" aria-label="Итоги месяца">
   @for (total of view.totals; track total.currencyId) {
     <div [class.is-warn]="total.incomplete">
-      <dt>Ожидается по планам, {{ total.currencyCode }}</dt>
+      <dt>{{ total.label }}, {{ total.currencyCode }}</dt>
       @if (total.subsetLabel) {
         <dd><span class="cp-kind cp-kind--acc">{{ total.subsetLabel }}</span></dd>
       }
       <dd class="pc-io"><span class="cp-m is-pos">{{ total.incomeText }}</span><span class="cp-m">{{ total.expenseText }}</span></dd>
-      <dd class="pc-hint">{{ total.incomplete ? 'неполно: нет курса' : 'остаток к исполнению' }}</dd>
+      <dd class="pc-hint">{{ total.scopeText }}{{ total.incomplete ? ' · неполно: нет курса' : '' }}</dd>
     </div>
   } @empty {
     @if (view.totalsError; as message) {
       <div class="is-warn">
-        <dt>Ожидается по планам</dt>
+        <dt>Осталось</dt>
         <dd class="pc-hint">{{ message }}</dd>
         <dd><button type="button" class="cp-note__retry" (click)="action.emit({ type: 'retry-totals' })">Повторить</button></dd>
       </div>
     }
   }
   <div [class.is-neg]="view.overdueCount > 0">
-    <dt>Просрочено в этом месяце</dt>
+    <dt>Просрочено</dt>
     <dd class="cp-m" [class.is-neg]="view.overdueCount > 0">{{ view.overdueCount }}</dd>
     <dd class="pc-hint">{{ view.overdueHint }}</dd>
   </div>
@@ -35,7 +35,7 @@
 @if (view.loansError; as message) {
   <div class="cp-note cp-note--warn pc-note" role="note">
     <app-icon name="alert" [size]="16" />
-    <span>{{ message }} Наступления планов показаны полностью.</span>
+    <span>{{ message }}</span>
     <button type="button" class="cp-note__retry" (click)="action.emit({ type: 'retry-loans' })">Повторить</button>
   </div>
 }
@@ -135,7 +135,6 @@
           <span><span class="cp-key cp-key--pos"></span> доход</span>
           <span><span class="cp-key cp-key--loan"></span> платёж по кредиту</span>
           <span><span class="cp-key cp-key--over"></span> просрочено</span>
-          <span class="cp-muted">Плановый платёж можно перетащить на другой день, чтобы перенести только его</span>
         </p>
       </div>
       @if (view.drag; as dragged) {
@@ -164,7 +163,7 @@
             </ul>
           }
         } @else {
-          <p class="cp-muted queue__hint">Выберите день, чтобы увидеть все его события и действия.</p>
+          <p class="cp-muted queue__hint">День не выбран</p>
         }
       </div>
     </section>

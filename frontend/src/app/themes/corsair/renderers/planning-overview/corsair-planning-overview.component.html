@@ -1,5 +1,5 @@
 <header class="screen-header">
-  <h1 class="screen-header__title">Обзор</h1>
+  <h1 class="screen-header__title">Планирование</h1>
 </header>
 
 <section class="cs-paper helm" aria-label="Параметры обзора">
@@ -17,6 +17,8 @@
     </div>
   </div>
   <div class="helm__row">
+    <details class="lw-params" [open]="picking() !== null">
+      <summary class="lw-params__summary">Валюта и кошельки</summary>
     <label class="helm__field">
       <span class="cs-eyebrow">Валюта</span>
       <select class="helm__select" (change)="selectCurrency($any($event.target).value)">
@@ -40,6 +42,7 @@
         </button>
       }
     </div>
+    </details>
   </div>
   <p class="helm__meta cs-small">
     <span>{{ vm().panel.scopeText }}</span>
@@ -99,14 +102,11 @@
       <div class="warnbox" role="note">
         <crs-icon name="warn" [size]="16" />
         <div class="warn__body">
-          <p class="warn__title">Неполные данные</p>
+          <p class="warn__title">Неполно</p>
           <ul>
             @for (entry of vm().warnings.coverage; track entry.metric) {
               <li>
                 {{ entry.text }}
-                @for (reason of entry.reasons; track $index) {
-                  <small class="warn__reason">{{ reason }}</small>
-                }
               </li>
             }
           </ul>
@@ -244,19 +244,9 @@
           </div>
         </details>
       } @else {
-        <p class="cs-muted">Прогноз по дням — только для текущего и будущих периодов</p>
+        <p class="cs-muted">Нет прогноза для прошедшего периода</p>
       }
     </section>
 
-    @if (vm().warnings.assumptions.length > 0) {
-      <details class="cs-paper assume">
-        <summary>Допущения: {{ vm().warnings.assumptions.length }}</summary>
-        <ul>
-          @for (assumption of vm().warnings.assumptions; track $index) {
-            <li>{{ assumption }}</li>
-          }
-        </ul>
-      </details>
-    }
   </div>
 }

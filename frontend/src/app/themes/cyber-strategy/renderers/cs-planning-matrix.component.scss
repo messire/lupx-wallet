@@ -189,3 +189,20 @@
     height: 44px;
   }
 }
+
+// Segmented mode switch (UX-16): the structure of the theme's segmented control; colours come from theme.scss.
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.segmented__item {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}

@@ -51,7 +51,7 @@ export class CorsairPlanningOverviewComponent {
       chart,
       days,
       start: { title: `Сейчас, ${formatDateText(chart.startDate)}`, value: chart.startText },
-      min: chart.minText && chart.minDate ? { title: `Минимум · ${formatDateText(chart.minDate)}`, value: chart.minText } : null,
+      min: chart.minText && chart.minDate ? { title: `Минимум денег · ${formatDateText(chart.minDate)}`, value: chart.minText } : null,
       end: chart.endText ? { title: formatDateText(chart.to), value: chart.endText } : null,
       fromText: formatDateText(chart.from),
       toText: formatDateText(chart.to),

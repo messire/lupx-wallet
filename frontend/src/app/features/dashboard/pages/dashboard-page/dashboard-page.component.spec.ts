@@ -111,7 +111,7 @@ describe('DashboardComponent', () => {
     const plan = financialPlanFixture();
     plan.totals.coverage = plan.totals.coverage.map((entry) => (entry.metric === 'Forecast' ? { ...entry, status: 'Partial' as const } : entry));
     const { element } = render({ forecast: plan });
-    expect(element.querySelector('app-dashboard-forecast')?.textContent).toContain('Сумма неполная');
+    expect(element.querySelector('app-dashboard-forecast')?.textContent).toContain('Неполно');
   });
 
   it('shows a fund as «отложено · ещё отложить» next to the coverage percent; spent and what is left only once spent', () => {

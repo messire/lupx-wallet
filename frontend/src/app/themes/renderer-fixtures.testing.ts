@@ -286,9 +286,9 @@ const calendar: PlanningCalendarViewModel = {
   errorMessage: null,
   refreshing: false,
   monthLabel: 'Ноябрь 2026',
-  totals: [{ currencyId: 'c-usd', currencyCode: 'USD', incomeText: '+0.00 USD', expenseText: '−225.00 USD' }],
+  totals: [{ currencyId: 'c-usd', currencyCode: 'USD', label: 'Осталось', scopeText: 'Кошельки «в общей сумме»', incomeText: '+0.00 USD', expenseText: '−225.00 USD' }],
   overdueCount: 2,
-  overdueHint: 'Исполните или пропустите эти наступления',
+  overdueHint: '−800.00 USD',
   loanPayments: { count: 1, openCount: 1 },
   loansError: null,
   overdueElsewhere: [],
@@ -357,7 +357,7 @@ const forecast: ForecastViewModel = {
 /** The calendar from the financial plan read model: sums of days, a subset (plan filter), incomplete sums (P3.6). */
 export const calendarReadModel: PlanningCalendarViewModel = {
   ...calendar,
-  totals: [{ currencyId: 'c-usd', currencyCode: 'USD', incomeText: '+0.00 USD', expenseText: '−225.00 USD', subsetLabel: 'План «Аренда»', incomplete: true }],
+  totals: [{ currencyId: 'c-usd', currencyCode: 'USD', label: 'Осталось', scopeText: 'Кошельки «в общей сумме»', incomeText: '+0.00 USD', expenseText: '−225.00 USD', subsetLabel: 'План «Аренда»', incomplete: true }],
   totalsError: null,
   weeks: [
     [
@@ -429,7 +429,7 @@ export const overviewFixture: PlanningOverviewViewModel = {
       id: 'planned',
       title: 'Запланировано',
       coverage: 'Partial',
-      coverageText: 'неполные',
+      coverageText: 'неполно',
       values: [overviewLine('active-income', 'Доходы', '2 500.00 USD'), overviewLine('active-expense', 'Расходы', '1 815.00 USD')],
       details: [overviewLine('cancelled-expense', 'Отменено расходов', '100.00 USD')],
       link: { label: 'Финансовый план', target: { path: '/planning/plan', query: sharedQuery } },
@@ -476,9 +476,8 @@ export const overviewFixture: PlanningOverviewViewModel = {
     { date: '2026-12-20', dateText: '20.12.2026', inflowText: '2 000.00 USD', outflowText: '0.00 USD', budgetText: '0.00 USD', reserveText: '0.00 USD', cashText: '1 700.00 USD', freeText: '1 400.00 USD', negative: false },
   ],
   warnings: {
-    coverage: [{ metric: 'Schedule', text: 'Расписание: неполные', reasons: ['Нет курса BTC'] }],
-    exclusions: [overviewLine('exclusion-0', 'Плановая операция · 12.12.2026', '0.01 BTC — нет курса', false, { path: '/planning/plans', query: { planId: 'p-9' } })],
-    assumptions: ['Резерв не высвобождается до погашения кредита'],
+    coverage: [{ metric: 'Schedule', text: 'Расписание: неполно' }],
+    exclusions: [overviewLine('exclusion-0', 'Плановая операция · 12.12.2026', '0.01 BTC · нет курса', false, { path: '/planning/plans', query: { planId: 'p-9' } })],
     undatedLoans: [overviewLine('undated-l-2', 'Долг другу · без даты', 'осталось 500.00 USD', false, { path: '/obligations/loans', query: { loanId: 'l-2' } })],
   },
   links: {
@@ -488,7 +487,7 @@ export const overviewFixture: PlanningOverviewViewModel = {
   },
 };
 
-const noWarnings = { coverage: [], exclusions: [], assumptions: [], undatedLoans: [] };
+const noWarnings = { coverage: [], exclusions: [], undatedLoans: [] };
 
 const cell = (text: string, tone: PlanningMatrixCellViewModel['tone'] = 'default', note: string | null = null): PlanningMatrixCellViewModel => ({ text, tone, note });
 
@@ -535,7 +534,7 @@ export const matrixFixture: PlanningMatrixViewModel = {
   ],
   noMovements: false,
   undated: [{ key: 'undated-l-2', label: 'Долг другу', amountText: '500.00 USD', link: { path: '/obligations/loans', query: { loanId: 'l-2' } } }],
-  incompleteNote: 'Нет курса BTC: суммы неполные',
+  incompleteNote: 'Неполно · не учтено: 1',
 };
 
 /**

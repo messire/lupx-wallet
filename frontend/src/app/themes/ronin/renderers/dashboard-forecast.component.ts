@@ -44,10 +44,9 @@ import { RoninInkChartComponent } from '../ui/ink-chart.component';
         @case ('empty') {
           <app-empty-state
             [compact]="true"
-            title="Прогноз пока не построен"
-            description="Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток."
+            title="Нет плановых движений"
           >
-            <a class="rn-sheet__link" [routerLink]="view.links.planning">Открыть планирование</a>
+            <a class="rn-sheet__link" [routerLink]="view.links.planning">Планы</a>
           </app-empty-state>
         }
         @case ('error') {
@@ -58,7 +57,7 @@ import { RoninInkChartComponent } from '../ui/ink-chart.component';
       }
       @if (view.forecast; as data) {
         <div class="fc-head">
-          <span class="rn-muted rn-small">Ожидаемый остаток</span>
+          <span class="rn-muted rn-small">Деньги на конец</span>
           <span class="rn-small">на {{ data.toText }}: <b class="rn-amt" [class.rn-neg]="data.endNegative">{{ data.endText }}</b></span>
           <span class="rn-small">свободно: <b class="rn-amt" [class.rn-neg]="data.freeEndNegative">{{ data.freeEndText }}</b></span>
         </div>
@@ -81,7 +80,7 @@ import { RoninInkChartComponent } from '../ui/ink-chart.component';
           <p class="rn-notice rn-notice--shu"><app-icon name="alert" [size]="16" /><span>Кассовый разрыв с {{ data.firstNegativeDateText }}.</span></p>
         }
         @if (data.incomplete) {
-          <p class="rn-notice"><app-icon name="alert" [size]="16" /><span>Сумма неполная</span></p>
+          <p class="rn-notice"><app-icon name="alert" [size]="16" /><span>Неполно</span></p>
         }
       }
     </section>

@@ -85,14 +85,15 @@ describe('app routes — «Планирование» (ADR-0017 §11)', () => {
     // Rows 3–4: budgets.
     ['Бюджеты', '/planning/budgets?month=2026-12', '/planning/budgets?month=2026-12'],
     ['старые Бюджеты', '/budgets?month=2026-12', '/planning/budgets?month=2026-12'],
-    // Rows 5–6: the forecast left «Аналитика»: months → horizon (only 1, 3, 6, 12), the rest kept.
-    ['прогноз на 6 месяцев', '/analytics/forecast?months=6', '/planning?horizon=6'],
-    ['прогноз: прочие параметры сохраняются', '/analytics/forecast?months=12&currencyId=c-1', '/planning?currencyId=c-1&horizon=12'],
+    // Rows 5–6: the forecast left «Аналитика»: months → the Обзор `period` (3, 6, 12; 1 — the month), the rest kept.
+    ['прогноз на 6 месяцев', '/analytics/forecast?months=6', '/planning?period=6'],
+    ['прогноз: прочие параметры сохраняются', '/analytics/forecast?months=12&currencyId=c-1', '/planning?currencyId=c-1&period=12'],
     ['прогноз: недопустимый горизонт отбрасывается', '/analytics/forecast?months=5&currencyId=c-1', '/planning?currencyId=c-1'],
+    ['прогноз на 1 месяц — Обзор месяца', '/analytics/forecast?months=1', '/planning'],
     ['прогноз без параметров', '/analytics/forecast', '/planning'],
     // Row 7: v0.4 /forecast through the same chain.
     ['v0.4 прогноз', '/forecast', '/planning'],
-    ['v0.4 прогноз с горизонтом', '/forecast?months=3', '/planning?horizon=3'],
+    ['v0.4 прогноз с горизонтом', '/forecast?months=3', '/planning?period=3'],
     // Row 8: /analytics leads to «История баланса».
     ['Аналитика', '/analytics', '/analytics/balance'],
     // Rows 9–10: unchanged.

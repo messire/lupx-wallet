@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { environment } from '../../../../environments/environment';
 import { DataMutationsService } from '../../../core/http/data-mutations';
 import { decemberFinancialPlan } from '../../../data-access/reporting/financial-plan.testing';
-import { PlanningStateService, affectsFinancialPlan } from './planning-state.service';
+import { PLANNING_VIEW, PlanningStateService, affectsFinancialPlan } from './planning-state.service';
 
 const url = `${environment.apiBaseUrl}/reporting/financial-plan`;
 
@@ -18,13 +18,13 @@ describe('PlanningStateService', () => {
     TestBed.configureTestingModule({
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), PlanningStateService],
     });
-    httpMock = TestBed.inject(HttpTestingController);
-    router = TestBed.inject(Router);
   });
 
   afterEach(() => httpMock.verify());
 
   async function start(link: string): Promise<PlanningStateService> {
+    httpMock = TestBed.inject(HttpTestingController);
+    router = TestBed.inject(Router);
     await router.navigateByUrl(link);
     return TestBed.inject(PlanningStateService);
   }
@@ -45,16 +45,33 @@ describe('PlanningStateService', () => {
     expect(state.plan()?.totals.schedule.activeExpense.amount).toBe('1815');
   });
 
-  it('the matrix asks for horizon months; scope and wallets go to the request', async () => {
-    const state = await start('/?month=2026-12&horizon=6&scope=Wallets&walletIds=w-1&walletIds=w-2&currencyId=c-eur');
-    pending()[0].flush(decemberFinancialPlan());
-    state.setPeriodMode('horizon');
-    const [req] = pending();
+  it('the matrix asks for horizon months from the very first request; scope and wallets go to the request', async () => {
+    TestBed.overrideProvider(PLANNING_VIEW, { useValue: 'matrix' });
+    await start('/?month=2026-12&horizon=6&period=12&scope=Wallets&walletIds=w-1&walletIds=w-2&currencyId=c-eur');
+    const requests = pending();
+    expect(requests).toHaveLength(1);
+    const [req] = requests;
     expect(req.request.params.get('to')).toBe('2027-05-31');
     expect(req.request.params.get('scope')).toBe('Wallets');
     expect(req.request.params.getAll('walletIds')).toEqual(['w-1', 'w-2']);
     expect(req.request.params.get('currencyId')).toBe('c-eur');
     req.flush(decemberFinancialPlan());
+  });
+
+  it('the Обзор asks for its own `period` (not the matrix horizon) from the very first request', async () => {
+    TestBed.overrideProvider(PLANNING_VIEW, { useValue: 'overview' });
+    const state = await start('/?month=2026-12&horizon=6&period=3');
+    const requests = pending();
+    expect(requests).toHaveLength(1);
+    expect(requests[0].request.params.get('to')).toBe('2027-02-28');
+    requests[0].flush(decemberFinancialPlan());
+
+    state.setOverviewPeriod('month');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(router.url).toBe('/?horizon=6');
+    const [month] = pending();
+    expect(month.request.params.get('to')).toBe('2026-12-31');
+    month.flush(decemberFinancialPlan());
   });
 
   it('a newer period cancels the stale request: a late answer never shows', async () => {
@@ -136,7 +153,9 @@ describe('PlanningStateService', () => {
     expect(at('/loans/l-1/payments')).toBe(true);
     expect(at('/funds/f-1/reserve-plans')).toBe(true);
     expect(at('/budgets/b-1/limits/c-1')).toBe(true);
+    expect(at('/expense-categories/c-1')).toBe(true);
+    expect(at('/expense-categories/c-1/operation-types')).toBe(true);
     expect(at('/operation-types')).toBe(false);
-    expect(at('/expense-categories/c-1')).toBe(false);
+    expect(at('/currencies')).toBe(false);
   });
 });

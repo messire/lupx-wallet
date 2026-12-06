@@ -65,11 +65,11 @@ export const OVERVIEW_FIXTURE: PlanningOverviewViewModel = {
       link: { label: 'Финансовый план', target: matrixLink },
     },
     {
-      id: 'net',
-      title: 'Чистый плановый поток',
+      id: 'end',
+      title: 'На конец периода · 31.12.2026',
       coverage: 'Partial',
-      coverageText: 'неполные',
-      values: [{ key: 'net-flow', label: 'Запланированные доходы − расходы', text: '+2 185 USD', negative: false, link: null }],
+      coverageText: 'неполно',
+      values: [{ key: 'net-flow', label: 'Чистый плановый поток', text: '+2 185 USD', negative: false, link: null }],
       details: [],
       link: null,
     },
@@ -110,9 +110,8 @@ export const OVERVIEW_FIXTURE: PlanningOverviewViewModel = {
     { date: '2026-12-27', dateText: '27.12.2026', inflowText: '0 USD', outflowText: '1 500 USD', budgetText: '0 USD', reserveText: '0 USD', cashText: '-615 USD', freeText: '-1 015 USD', negative: true },
   ],
   warnings: {
-    coverage: [{ metric: 'Forecast', text: 'Прогноз: неполные', reasons: ['Нет курса EUR → USD'] }],
+    coverage: [{ metric: 'Forecast', text: 'Прогноз: неполно' }],
     exclusions: [{ key: 'ex-1', label: 'Платёж по кредиту', text: '200 EUR', negative: false, link: { path: '/obligations/loans', query: { loanId: 'l-1' } } }],
-    assumptions: ['Резерв не высвобождается до конца периода'],
     undatedLoans: [{ key: 'ul-1', label: 'Кредит у друга', text: '500 USD', negative: false, link: { path: '/obligations/loans', query: { loanId: 'l-2' } } }],
   },
   links: {
@@ -189,14 +188,14 @@ export const MATRIX_FIXTURE: PlanningMatrixViewModel = {
   ],
   noMovements: false,
   undated: [{ key: 'u-1', label: 'Кредит у друга', amountText: '500 USD', link: { path: '/obligations/loans', query: { loanId: 'l-2' } } }],
-  incompleteNote: 'Нет курса EUR → USD: суммы неполные',
+  incompleteNote: 'Неполно · не учтено: 1',
 };
 
 export const PLANNING_SLOT_FIXTURES: Readonly<Record<string, readonly PlanningSlotFixture[]>> = {
   'planning.overview': [
     { state: 'ready', vm: OVERVIEW_FIXTURE, intents: ['shift-month', 'current-month', 'period', 'scope'] },
     { state: 'stale', vm: { ...OVERVIEW_FIXTURE, stale: true }, intents: ['period'] },
-    { state: 'empty, no chart', vm: { ...OVERVIEW_FIXTURE, empty: true, chart: null, days: [], warnings: { coverage: [], exclusions: [], assumptions: [], undatedLoans: [] } }, intents: ['period'] },
+    { state: 'empty, no chart', vm: { ...OVERVIEW_FIXTURE, empty: true, chart: null, days: [], warnings: { coverage: [], exclusions: [], undatedLoans: [] } }, intents: ['period'] },
     { state: 'loading', vm: { ...OVERVIEW_FIXTURE, status: 'loading', cards: [], chart: null, days: [] }, intents: ['period'] },
     { state: 'error', vm: { ...OVERVIEW_FIXTURE, status: 'error', error: 'Нет связи с сервером', cards: [], chart: null, days: [] }, intents: ['retry'] },
   ],
@@ -217,7 +216,7 @@ export function calendarWithReadModel(base: PlanningCalendarViewModel): Planning
   return {
     ...base,
     weeks,
-    totals: [{ currencyId: 'c-usd', currencyCode: 'USD', incomeText: '+4 000 USD', expenseText: '−1 815 USD', subsetLabel: 'План «Аренда»', incomplete: true }],
+    totals: [{ currencyId: 'c-usd', currencyCode: 'USD', label: 'Осталось', scopeText: 'Кошельки «в общей сумме»', incomeText: '+4 000 USD', expenseText: '−1 815 USD', subsetLabel: 'План «Аренда»', incomplete: true }],
     totalsError: null,
   };
 }

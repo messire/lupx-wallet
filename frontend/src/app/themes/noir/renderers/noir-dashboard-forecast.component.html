@@ -27,11 +27,10 @@
     }
     @case ('empty') {
       <div class="nr-empty">
-        <p class="nr-title">Прогноз пока не построен</p>
+        <p class="nr-title">Нет плановых движений</p>
         <p class="nr-small nr-muted">
-          Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток.
         </p>
-        <a class="nr-btn nr-btn--sm" [routerLink]="view.links.planning">Открыть планирование</a>
+        <a class="nr-btn nr-btn--sm" [routerLink]="view.links.planning">Планы</a>
       </div>
     }
     @case ('error') {
@@ -56,7 +55,7 @@
         <p class="nr-mid" [class.nr-neg]="data.freeEndNegative"><nr-amount [text]="data.freeEndText" /></p>
       </div>
       <div>
-        <span class="nr-label">Минимум @if (data.minDateText) { · {{ data.minDateText }} }</span>
+        <span class="nr-label">Минимум денег @if (data.minDateText) { · {{ data.minDateText }} }</span>
         <p class="nr-mid" [class.nr-neg]="data.minNegative"><nr-amount [text]="data.minText" /></p>
       </div>
     </div>
@@ -72,7 +71,7 @@
       [label]="'Прогноз баланса до ' + data.toText + ': ожидается ' + data.endText + ', свободно ' + data.freeEndText + ', минимум ' + data.minText + ' — ' + data.minDateText"
     />
     <p class="nr-keyline fc-key">
-      <span><i style="background: var(--nr-hatch)"></i>прогноз (не факт)</span>
+      <span><i style="background: var(--nr-hatch)"></i>прогноз</span>
       <span>○ минимум по прогнозу</span>
       @if (data.firstNegativeDateText) {
         <span class="nr-neg">кассовый разрыв с {{ data.firstNegativeDateText }}</span>
@@ -81,12 +80,8 @@
     @if (data.incomplete) {
       <div class="nr-callout">
         <b aria-hidden="true">!</b>
-        <p>Сумма неполная</p>
+        <p>Неполно</p>
       </div>
     }
-    <div class="sheet-foot">
-      <span class="nr-small nr-muted">Плановые суммы — не факт: в журнал попадают после исполнения.</span>
-      <a class="nr-link" [routerLink]="view.links.forecast">Подробнее</a>
-    </div>
   }
 </section>

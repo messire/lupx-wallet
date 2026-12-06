@@ -455,6 +455,17 @@ describe('FundsComponent', () => {
       expect(block().textContent).toContain('Планов пополнения нет');
     });
 
+    it('a newer load cancels the one in flight: a late answer never overwrites the newer list (A → reload → A)', () => {
+      const { fixture, component } = openDetail();
+      const first = httpMock.expectOne(`${api}/funds/f-1/reserve-plans`);
+      component.loadReservePlans('f-1');
+      const second = httpMock.expectOne(`${api}/funds/f-1/reserve-plans`);
+      expect(first.cancelled).toBe(true);
+      second.flush([plan()]);
+      fixture.detectChanges();
+      expect(block().querySelectorAll('.reserve-plans__item')).toHaveLength(1);
+    });
+
     it('creates a plan over the open detail and reloads the list', () => {
       const { fixture, component } = openDetail();
       httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([]);

@@ -1,7 +1,7 @@
-import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { BehaviorSubject, Observable, Subject, catchError, combineLatest, distinctUntilChanged, filter, map, merge, of, startWith, switchMap } from 'rxjs';
+import { Observable, Subject, catchError, combineLatest, distinctUntilChanged, filter, map, merge, of, startWith, switchMap } from 'rxjs';
 import { DataMutation, DataMutationsService } from '../../../core/http/data-mutations';
 import { extractErrorMessage } from '../../../core/http/problem-details';
 import { FinancialPlan, FinancialPlanParams, FinancialPlanScopeKind } from '../../../data-access/reporting/financial-plan.models';
@@ -9,8 +9,9 @@ import { ReportingApiService } from '../../../data-access/reporting/reporting-ap
 import { shiftMonth, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import {
   PlanningHorizon,
-  PlanningPeriodMode,
+  PlanningOverviewPeriod,
   PlanningQuery,
+  PlanningView,
   parsePlanningQuery,
   sameFinancialPlanParams,
   toFinancialPlanParams,
@@ -19,9 +20,17 @@ import {
 
 /**
  * Writes that change the financial plan: plans and occurrences, operations and transfers, loans, funds and reserve
- * plans, budgets, wallets and accounts, exchange rates. Reference data (currencies, types, creditors, categories) does not.
+ * plans, budgets and expense categories (their operation types change the budget estimate), wallets and accounts,
+ * exchange rates. Other reference data (currencies, operation types, creditors) does not.
  */
-const FINANCIAL_PLAN_SOURCES = /\/(planned-transactions|operations|transfers|loans|funds|budgets|wallets|exchange-rates)(\/|$)/;
+const FINANCIAL_PLAN_SOURCES = /\/(planned-transactions|operations|transfers|loans|funds|budgets|expense-categories|wallets|exchange-rates)(\/|$)/;
+
+/**
+ * The tab that owns the state (`providers: [PlanningStateService, { provide: PLANNING_VIEW, useValue: 'matrix' }]`):
+ * the period of the very first request is the tab's own, so entering a tab never sends a request for another period.
+ * Default — the calendar (one month).
+ */
+export const PLANNING_VIEW = new InjectionToken<PlanningView>('PLANNING_VIEW', { factory: () => 'calendar' });
 
 export function affectsFinancialPlan(mutation: DataMutation): boolean {
   return FINANCIAL_PLAN_SOURCES.test(mutation.url.split('?')[0]);
@@ -52,7 +61,7 @@ export class PlanningStateService {
   private readonly mutations = inject(DataMutationsService);
   private readonly destroyRef = inject(DestroyRef);
 
-  private readonly periodMode$ = new BehaviorSubject<PlanningPeriodMode>('month');
+  private readonly view = inject(PLANNING_VIEW);
   private readonly refresh$ = new Subject<void>();
 
   /** The month "today" falls in — the default `month` (a link without it always opens the current month). */
@@ -65,14 +74,14 @@ export class PlanningStateService {
   readonly query = toSignal(this.query$, { requireSync: true });
   readonly month = computed(() => this.query().month);
   readonly horizon = computed(() => this.query().horizon);
+  readonly overviewPeriod = computed(() => this.query().overviewPeriod);
   readonly currencyId = computed(() => this.query().currencyId);
   readonly scope = computed(() => this.query().scope);
   readonly walletIds = computed(() => this.query().walletIds);
-  readonly periodMode = toSignal(this.periodMode$, { requireSync: true });
 
   /** GET /reporting/financial-plan params of the current state (the period is explicit). */
-  readonly requestParams$: Observable<FinancialPlanParams> = combineLatest([this.query$, this.periodMode$]).pipe(
-    map(([query, mode]) => toFinancialPlanParams(query, mode)),
+  readonly requestParams$: Observable<FinancialPlanParams> = this.query$.pipe(
+    map((query) => toFinancialPlanParams(query, this.view)),
     distinctUntilChanged(sameFinancialPlanParams),
   );
 
@@ -104,13 +113,6 @@ export class PlanningStateService {
       .subscribe((state) => this.load.set(state));
   }
 
-  /** The matrix asks for `horizon` months; the Обзор and the calendar — for one month (the default). */
-  setPeriodMode(mode: PlanningPeriodMode): void {
-    if (this.periodMode$.value !== mode) {
-      this.periodMode$.next(mode);
-    }
-  }
-
   /** Reloads the read model with the same params (a retry after an error). */
   refresh(): void {
     this.refresh$.next();
@@ -126,6 +128,11 @@ export class PlanningStateService {
 
   setHorizon(horizon: PlanningHorizon): void {
     this.update({ horizon });
+  }
+
+  /** Period of the Обзор (`period` in the URL; the month — no param). */
+  setOverviewPeriod(overviewPeriod: PlanningOverviewPeriod): void {
+    this.update({ overviewPeriod });
   }
 
   /** null — back to the server default currency. */

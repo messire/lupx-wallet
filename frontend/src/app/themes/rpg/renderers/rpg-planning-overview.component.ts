@@ -59,7 +59,7 @@ function trail(chart: PlanningOverviewChart) {
     <header class="screen-header">
       <div class="screen-header__text">
         <span class="rpg-lore" aria-hidden="true">Летопись казны</span>
-        <h1 class="screen-header__title">Обзор</h1>
+        <h1 class="screen-header__title">Планирование</h1>
       </div>
     </header>
 
@@ -76,6 +76,8 @@ function trail(chart: PlanningOverviewChart) {
             <button type="button" class="segmented__item" [attr.aria-pressed]="option.selected" (click)="selectPeriod(option.value)">{{ option.label }}</button>
           }
         </div>
+        <details class="lw-params" [open]="picking() !== null">
+          <summary class="lw-params__summary">Валюта и кошельки</summary>
         <label class="ctl__field">
           <span class="ctl__k">Валюта</span>
           <select class="ctl__select" (change)="selectCurrency($any($event.target).value)">
@@ -99,6 +101,7 @@ function trail(chart: PlanningOverviewChart) {
             </button>
           }
         </div>
+        </details>
       </div>
       <p class="ctl__meta rpg-muted">
         <span>{{ view.panel.scopeText }}</span>
@@ -155,14 +158,11 @@ function trail(chart: PlanningOverviewChart) {
           <div class="banner" role="note">
             <rpg-icon name="alert" [size]="18" />
             <div class="banner__b">
-              <b>Неполные данные</b>
+              <b>Неполно</b>
               <ul>
                 @for (entry of view.warnings.coverage; track entry.metric) {
                   <li>
                     {{ entry.text }}
-                    @for (reason of entry.reasons; track $index) {
-                      <span class="rpg-muted"> · {{ reason }}</span>
-                    }
                   </li>
                 }
               </ul>
@@ -315,20 +315,10 @@ function trail(chart: PlanningOverviewChart) {
               </div>
             </details>
           } @else {
-            <p class="rpg-muted">Прогноз по дням — только для текущего и будущих периодов</p>
+            <p class="rpg-muted">Нет прогноза для прошедшего периода</p>
           }
         </section>
 
-        @if (view.warnings.assumptions.length > 0) {
-          <details class="assume">
-            <summary>Допущения: {{ view.warnings.assumptions.length }}</summary>
-            <ul>
-              @for (assumption of view.warnings.assumptions; track $index) {
-                <li>{{ assumption }}</li>
-              }
-            </ul>
-          </details>
-        }
       </div>
     }
   `,

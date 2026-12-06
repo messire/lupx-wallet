@@ -188,7 +188,7 @@ export class DashboardComponent implements OnInit {
               },
             }
           : null,
-      links: { forecast: '/planning', planning: '/planning' },
+      links: { forecast: '/planning', planning: '/planning/plans' },
     };
   });
 

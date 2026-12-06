@@ -1,12 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
 import { catchError, of } from 'rxjs';
 import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { PlanningOverviewViewComponent } from '../../components/planning-overview/planning-overview-view.component';
-import { PLANNING_HORIZONS, PlanningHorizon, toPlanningQueryParams } from '../../state/planning-query';
-import { PlanningStateService } from '../../state/planning-state.service';
+import { PLANNING_OVERVIEW_HORIZONS, toPlanningQueryParams } from '../../state/planning-query';
+import { PLANNING_VIEW, PlanningStateService } from '../../state/planning-state.service';
 import {
   PlanningOverviewIntent,
   PlanningOverviewPeriod,
@@ -19,15 +18,14 @@ import {
  * `planning.overview`: the shared state (month, horizon, currency, scope — in the URL) and the read model come from
  * {@link PlanningStateService}; the page adds the currency and wallet lookups and the period mode.
  *
- * Period: the month (default) or `horizon` months from it. The mode is the page's own (not a URL param): an entry
- * with an explicit `horizon` in the URL (e.g. the redirect of the old `/analytics/forecast?months=N`) opens the
- * horizon, otherwise the month.
+ * Period: the month (default) or 3/6/12 months from it — the URL param `period` (the redirect of the old
+ * `/analytics/forecast?months=N` writes it). It is the Обзор's own: the matrix horizon never changes it.
  */
 @Component({
   selector: 'app-planning-overview',
   standalone: true,
   imports: [ThemeSlotComponent],
-  providers: [PlanningStateService],
+  providers: [PlanningStateService, { provide: PLANNING_VIEW, useValue: 'overview' }],
   template: `
     <div class="page">
       <lw-theme-slot name="planning.overview" [fallback]="renderer" [vm]="vm()" (action)="onAction($event)" />
@@ -37,16 +35,13 @@ import {
 })
 export class PlanningOverviewComponent {
   private readonly state = inject(PlanningStateService);
-  private readonly route = inject(ActivatedRoute);
 
   readonly renderer = PlanningOverviewViewComponent;
 
   private readonly currencies = signal<{ id: string; code: string }[]>([]);
   private readonly wallets = signal<{ id: string; name: string }[]>([]);
 
-  readonly period = computed<PlanningOverviewPeriod>(() =>
-    this.state.periodMode() === 'horizon' && this.state.horizon() !== 1 ? (this.state.horizon() as 3 | 6 | 12) : 'month',
-  );
+  readonly period = computed<PlanningOverviewPeriod>(() => this.state.overviewPeriod());
 
   readonly vm = computed<PlanningOverviewViewModel>(() => {
     const query = this.state.query();
@@ -74,9 +69,6 @@ export class PlanningOverviewComponent {
   });
 
   constructor() {
-    if (this.route.snapshot.queryParamMap.has('horizon')) {
-      this.state.setPeriodMode('horizon');
-    }
     // Lookups only name things; the amounts and the warnings do not depend on them.
     inject(ReferenceDataApiService)
       .listCurrencies({ limit: 100 })
@@ -100,11 +92,8 @@ export class PlanningOverviewComponent {
         this.state.setMonth(this.state.currentMonth());
         break;
       case 'period':
-        if (intent.period === 'month') {
-          this.state.setPeriodMode('month');
-        } else if ((PLANNING_HORIZONS as readonly number[]).includes(intent.period)) {
-          this.state.setHorizon(intent.period as PlanningHorizon);
-          this.state.setPeriodMode('horizon');
+        if (intent.period === 'month' || (PLANNING_OVERVIEW_HORIZONS as readonly number[]).includes(intent.period)) {
+          this.state.setOverviewPeriod(intent.period);
         }
         break;
       case 'currency':

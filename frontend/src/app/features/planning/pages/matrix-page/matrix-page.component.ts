@@ -4,14 +4,16 @@ import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component'
 import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
 import { PlanningApiService } from '../../../../data-access/planning/planning-api.service';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
+import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { MonthPickerComponent } from '@shared/ui/month-picker/month-picker.component';
 import { CursorPage } from '@shared/pagination/cursor-page';
 import { PlanningMatrixTableComponent } from '../../components/planning-matrix/planning-matrix-table.component';
 import { PLANNING_HORIZONS, PlanningHorizon } from '../../state/planning-query';
-import { PlanningStateService } from '../../state/planning-state.service';
+import { PLANNING_VIEW, PlanningStateService } from '../../state/planning-state.service';
 import { PlanningMatrixIntent, PlanningMatrixMode } from '../../view-models/planning-matrix.view-model';
+import { monthsLabel, planningScopeText } from '../../view-models/planning-overview.view-model';
 import { PlanningMatrixNames, buildPlanningMatrixViewModel } from './planning-matrix.builder';
 
 const NO_NAMES: PlanningMatrixNames = { operationTypes: new Map(), plans: new Map(), loans: new Map(), currencyCodes: new Map() };
@@ -35,7 +37,7 @@ function allPages<T>(page$: (cursor?: string) => Observable<CursorPage<T>>): Obs
   selector: 'app-planning-matrix',
   standalone: true,
   imports: [ThemeSlotComponent, ButtonComponent, IconComponent, MonthPickerComponent],
-  providers: [PlanningStateService],
+  providers: [PlanningStateService, { provide: PLANNING_VIEW, useValue: 'matrix' }],
   template: `
     <div class="page">
       <header class="screen-header">
@@ -54,7 +56,7 @@ function allPages<T>(page$: (cursor?: string) => Observable<CursorPage<T>>): Obs
         <div class="segmented" role="group" aria-label="Горизонт">
           @for (horizon of horizons; track horizon) {
             <button type="button" class="segmented__item" [attr.aria-pressed]="state.horizon() === horizon" (click)="setHorizon(horizon)">
-              {{ horizon }} мес
+              {{ monthsLabel(horizon) }}
             </button>
           }
         </div>
@@ -74,10 +76,12 @@ export class PlanningMatrixComponent {
 
   readonly matrixRenderer = PlanningMatrixTableComponent;
   readonly horizons = PLANNING_HORIZONS;
+  protected readonly monthsLabel = monthsLabel;
 
   readonly mode = signal<PlanningMatrixMode>('forecast');
   readonly expanded = signal<ReadonlySet<string>>(new Set());
   readonly names = signal<PlanningMatrixNames>(NO_NAMES);
+  private readonly wallets = signal<{ id: string; name: string }[]>([]);
 
   readonly vm = computed(() =>
     buildPlanningMatrixViewModel({
@@ -87,12 +91,16 @@ export class PlanningMatrixComponent {
       mode: this.mode(),
       expanded: this.expanded(),
       names: this.names(),
+      scopeText: planningScopeText(this.state.scope(), this.state.walletIds(), this.wallets()),
     }),
   );
 
   constructor() {
-    this.state.setPeriodMode('horizon');
     this.loadNames();
+    inject(WalletsApiService)
+      .list({ limit: 100 })
+      .pipe(catchError(() => of(null)))
+      .subscribe((page) => page && this.wallets.set(page.data.map(({ id, name }) => ({ id, name }))));
   }
 
   setHorizon(horizon: PlanningHorizon): void {

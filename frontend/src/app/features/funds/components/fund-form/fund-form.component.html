@@ -1,9 +1,4 @@
 <form class="entity-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-  <p class="metadata entity-form__intro">
-    Фонд откладывает часть денег кошельков под цель — например, отпуск или возврат долга. Деньги остаются в кошельках: резерв лишь помечает их
-    занятыми и уменьшает свободные средства. Расходы в счёт фонда уменьшают остаток до цели.
-  </p>
-
   <app-field label="Название" [required]="true" [error]="nameError()">
     <input appFieldControl type="text" formControlName="name" maxlength="200" placeholder="Например, «Отпуск» или «Долг Ивану»" />
   </app-field>
@@ -12,7 +7,7 @@
     label="Валюта"
     [required]="true"
     [error]="currencyError()"
-    [hint]="currencyLocked() ? 'По фонду уже были резервы или расходы — валюту изменить нельзя' : 'Резервировать и тратить можно из кошельков этой валюты'"
+    [hint]="currencyLocked() ? 'Не меняется: есть резервы или расходы' : null"
     [disabled]="currencyLocked()"
   >
     <app-select formControlName="currencyId" placeholder="— выберите валюту —">
@@ -31,15 +26,15 @@
     </div>
   </app-field>
 
-  <app-field label="Кредитор" hint="Необязательно. Кому должны, свободный текст — не связан со справочником «Кредиторы»" [error]="creditorError()">
+  <app-field label="Кредитор" hint="Необязательно" [error]="creditorError()">
     <input appFieldControl type="text" formControlName="creditorName" maxlength="200" placeholder="Например, «Иван»" />
   </app-field>
 
-  <app-field label="Дата начала" hint="Необязательно. Например, когда возник долг" [error]="startDateError()">
+  <app-field label="Дата начала" hint="Необязательно" [error]="startDateError()">
     <app-date-input formControlName="startDate" />
   </app-field>
 
-  <app-field label="На погашение кредита" hint="Необязательно. Платёж по такому кредиту из кошелька с резервом сам снимет резерв на сумму платежа">
+  <app-field label="На погашение кредита" hint="Необязательно">
     <app-select formControlName="linkedLoanId" emptyText="Нет активных кредитов">
       <app-select-option value="" label="— не связан —" />
       @for (option of linkOptions(); track option.value) {

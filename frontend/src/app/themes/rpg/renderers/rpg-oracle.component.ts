@@ -63,7 +63,7 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
               <h2 id="forecast-chart-heading">Ожидаемый остаток · {{ data.fromText }} — {{ data.toText }}</h2>
             </div>
             <p class="legend" aria-hidden="true">
-              <span><i class="rpg-dot"></i>Ожидаемый остаток</span>
+              <span><i class="rpg-dot"></i>Деньги на конец</span>
               <span><i class="rpg-dot rpg-dot--warn"></i>Минимум</span>
             </p>
           </div>
@@ -75,7 +75,7 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
               <dd class="h">Фактические балансы «в общей сумме», без вычета резервов</dd>
             </div>
             <div>
-              <dt>Ожидается на {{ data.toText }}</dt>
+              <dt>Деньги на {{ data.toText }}</dt>
               <dd class="rpg-num" [class.rpg-neg]="data.end.negative">{{ data.end.text }}</dd>
               <dd class="h">Горизонт {{ data.horizonMonths }} мес.</dd>
             </div>
@@ -138,7 +138,6 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
 
           <ul class="assume">
             <li><rpg-icon name="quill" [size]="14" />В {{ data.currencyCode }} — валюте основного кошелька. Курсы на {{ data.ratesAsOfText }}, {{ data.rateSource }}</li>
-            <li><rpg-icon name="quill" [size]="14" />Прогноз — ожидание по планам, а не фактические движения</li>
           </ul>
         </section>
 

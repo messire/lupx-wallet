@@ -40,7 +40,7 @@ export class CorsairDashboardForecastComponent {
       : null;
     return {
       start,
-      min: { title: `Минимум по прогнозу · ${forecast.minDateText}`, value: forecast.minText },
+      min: { title: `Минимум денег · ${forecast.minDateText}`, value: forecast.minText },
       end: { title: `на ${forecast.toText}`, value: forecast.endText },
       aria:
         `Прогноз баланса по ${forecast.toText}: на конец ${forecast.endText}, свободно ${forecast.freeEndText}, минимум ${forecast.minText} ${forecast.minDateText}` +

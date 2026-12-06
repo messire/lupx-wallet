@@ -10,6 +10,7 @@ import {
   PlanningMatrixUndatedViewModel,
   PlanningMatrixViewModel,
 } from '../../view-models/planning-matrix.view-model';
+import { PLANNING_TERMS } from '../../view-models/planning-overview.view-model';
 
 /** Names of the ids the read model returns (reference data loaded by the page; a missing one falls back to a generic label). */
 export interface PlanningMatrixNames {
@@ -26,13 +27,15 @@ export interface PlanningMatrixInput {
   readonly mode: PlanningMatrixMode;
   readonly expanded: ReadonlySet<string>;
   readonly names: PlanningMatrixNames;
+  /** Wallet scope of the shared state, the same label as on the Обзор («Кошельки «в общей сумме»»); '' — not shown. */
+  readonly scopeText?: string;
 }
 
 export const PLANNING_MATRIX_MODES: readonly { readonly id: PlanningMatrixMode; readonly label: string }[] = [
   { id: 'actual', label: 'Факт' },
   { id: 'assigned', label: 'План' },
-  { id: 'remaining', label: 'Осталось' },
-  { id: 'forecast', label: 'Прогноз' },
+  { id: 'remaining', label: PLANNING_TERMS.remaining },
+  { id: 'forecast', label: PLANNING_TERMS.forecast },
 ];
 
 const SHORT_MONTHS = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек'];
@@ -103,7 +106,7 @@ export function buildPlanningMatrixViewModel(input: PlanningMatrixInput): Planni
     ...base,
     refreshing: input.loading,
     staleError: input.loading ? null : input.error,
-    currencyCaption: code ? `Суммы в ${code}` : '',
+    currencyCaption: [code ? `Суммы в ${code}` : '', input.scopeText ?? ''].filter(Boolean).join(' · '),
   };
   if (months.length === 0) {
     return { ...common, status: 'empty' };
@@ -138,7 +141,7 @@ export function buildPlanningMatrixViewModel(input: PlanningMatrixInput): Planni
       mode === 'forecast'
         ? (t: FinancialPlanTotals) => (direction === 'Income' ? t.forecast.carriedOverdueIncome : t.forecast.carriedOverdueExpense)
         : (t: FinancialPlanTotals) => (direction === 'Income' ? t.schedule.overdueIncome : t.schedule.overdueExpense);
-    const label = mode === 'forecast' ? 'в т. ч. перенесённая просрочка' : 'в т. ч. просрочено';
+    const label = `в т. ч. ${PLANNING_TERMS.overdue.toLowerCase()}`;
     return anyNonZero(value) ? [totalRow(`overdue:${direction}`, label, 'subtotal', value)] : [];
   };
 
@@ -162,8 +165,8 @@ export function buildPlanningMatrixViewModel(input: PlanningMatrixInput): Planni
   if (mode === 'forecast' && (groups.budgets.length > 0 || anyNonZero((t) => t.forecast.budgetExpense))) {
     sections.push({
       key: 'budgets',
-      title: 'По бюджетам',
-      rows: [...rowsOf(groups.budgets, false), totalRow('total:budgets', 'Итого по бюджетам', 'total', (t) => t.forecast.budgetExpense)],
+      title: PLANNING_TERMS.budgets,
+      rows: [...rowsOf(groups.budgets, false), totalRow('total:budgets', `Итого ${PLANNING_TERMS.budgets.toLowerCase()}`, 'total', (t) => t.forecast.budgetExpense)],
     });
   }
 
@@ -184,39 +187,39 @@ export function buildPlanningMatrixViewModel(input: PlanningMatrixInput): Planni
   sections.push(
     {
       key: 'cash',
-      title: 'Деньги',
+      title: PLANNING_TERMS.cash,
       rows: [
-        totalRow('cash:start', 'Начальный остаток', 'balance', (t) => t.balances.cashStart),
-        totalRow('cash:net', 'Сальдо плана', 'balance', (t) => t.schedule.netPlannedFlow),
+        totalRow('cash:start', PLANNING_TERMS.cashStart, 'balance', (t) => t.balances.cashStart),
+        totalRow('cash:net', PLANNING_TERMS.netPlannedFlow, 'balance', (t) => t.schedule.netPlannedFlow),
         ...(mode === 'forecast'
           ? [
-              totalRow('cash:expected-income', 'Ожидаемые доходы', 'balance', (t) => t.forecast.expectedIncome),
-              totalRow('cash:expected-expense', 'Ожидаемые расходы', 'balance', (t) => t.forecast.expectedExpense),
+              totalRow('cash:expected-income', `${PLANNING_TERMS.expected}: доходы`, 'balance', (t) => t.forecast.expectedIncome),
+              totalRow('cash:expected-expense', `${PLANNING_TERMS.expected}: расходы`, 'balance', (t) => t.forecast.expectedExpense),
             ]
           : []),
-        totalRow('cash:end', 'Конечный остаток', 'total', (t) => t.balances.cashEnd),
-        minRow('cash:min', 'Минимум', (t) => t.balances.minCash),
+        totalRow('cash:end', PLANNING_TERMS.cashEnd, 'total', (t) => t.balances.cashEnd),
+        minRow('cash:min', PLANNING_TERMS.minCash, (t) => t.balances.minCash),
       ],
     },
     {
       key: 'reserves',
-      title: 'Резервы',
+      title: PLANNING_TERMS.reserved,
       rows: [
-        totalRow('reserved:start', 'Резерв на начало', 'balance', (t) => t.balances.reservedStart),
-        totalRow('reserved:planned', 'Плановые резервы', 'balance', (t) => t.forecast.plannedReserve),
+        totalRow('reserved:start', PLANNING_TERMS.reservedStart, 'balance', (t) => t.balances.reservedStart),
+        totalRow('reserved:planned', `${PLANNING_TERMS.fundTopUps}: ${PLANNING_TERMS.toReserve.toLowerCase()}`, 'balance', (t) => t.forecast.plannedReserve),
         ...(anyNonZero((t) => t.forecast.plannedReserveShortfall)
-          ? [totalRow('reserved:shortfall', 'Дефицит плановых резервов', 'subtotal', (t) => t.forecast.plannedReserveShortfall)]
+          ? [totalRow('reserved:shortfall', `${PLANNING_TERMS.fundTopUps}: ${PLANNING_TERMS.shortfall.toLowerCase()}`, 'subtotal', (t) => t.forecast.plannedReserveShortfall)]
           : []),
-        totalRow('reserved:end', 'Резерв на конец', 'total', (t) => t.balances.reservedEnd),
+        totalRow('reserved:end', PLANNING_TERMS.reservedEnd, 'total', (t) => t.balances.reservedEnd),
       ],
     },
     {
       key: 'free',
-      title: 'Свободно',
+      title: PLANNING_TERMS.free,
       rows: [
-        totalRow('free:start', 'Свободно на начало', 'balance', (t) => t.balances.freeStart),
-        totalRow('free:end', 'Свободно на конец', 'total', (t) => t.balances.freeEnd),
-        minRow('free:min', 'Минимум свободных', (t) => t.balances.minFree),
+        totalRow('free:start', PLANNING_TERMS.freeStart, 'balance', (t) => t.balances.freeStart),
+        totalRow('free:end', PLANNING_TERMS.freeEnd, 'total', (t) => t.balances.freeEnd),
+        minRow('free:min', PLANNING_TERMS.minFree, (t) => t.balances.minFree),
       ],
     },
   );
@@ -236,11 +239,7 @@ export function buildPlanningMatrixViewModel(input: PlanningMatrixInput): Planni
     sections,
     noMovements: months.every((month) => month.rows.length === 0) && undated.length === 0,
     undated,
-    incompleteNote: incomplete
-      ? plan.exclusions.length > 0
-        ? `Неполные данные: не учтено позиций — ${plan.exclusions.length}`
-        : 'Неполные данные'
-      : null,
+    incompleteNote: incomplete ? (plan.exclusions.length > 0 ? `Неполно · не учтено: ${plan.exclusions.length}` : 'Неполно') : null,
   };
 }
 

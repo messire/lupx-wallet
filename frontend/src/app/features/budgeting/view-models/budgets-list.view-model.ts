@@ -29,6 +29,11 @@ export interface BudgetCategoryRowViewModel {
   readonly meter: BudgetMeterViewModel | null;
   /** Remaining amount, or «Перерасход …». */
   readonly remainingText: string;
+  /**
+   * «ещё 400 USD» — still expected expenses of the category this month from the server estimate (ADR-0017 §13:
+   * limit − fact − planned); null for a past month or without it. The amount per day is not shown: the API has none.
+   */
+  readonly expectedText: string | null;
   /** Accessible names of «Изменить» / «Убрать» (intents `edit-limit` / `remove-limit`). */
   readonly editLabel: string;
   readonly removeLabel: string;

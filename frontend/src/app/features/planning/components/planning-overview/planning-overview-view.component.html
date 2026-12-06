@@ -1,6 +1,6 @@
 <header class="screen-header">
   <div class="screen-header__text">
-    <h1 class="screen-header__title">Обзор</h1>
+    <h1 class="screen-header__title">Планирование</h1>
   </div>
 </header>
 
@@ -18,6 +18,8 @@
     }
   </div>
 
+  <details class="lw-params" [open]="picking() !== null">
+    <summary class="lw-params__summary">Валюта и кошельки</summary>
   <label class="overview-panel__field">
     <span class="overview-panel__label">Валюта</span>
     <select class="overview-panel__select" (change)="selectCurrency($any($event.target).value)">
@@ -42,6 +44,7 @@
       </button>
     }
   </div>
+  </details>
 
   <p class="overview-panel__meta metadata">
     <span>{{ vm().panel.scopeText }}</span>
@@ -96,14 +99,11 @@
       <div class="notice notice--warning" role="note">
         <app-icon class="notice__icon" name="alert" [size]="18" />
         <div class="notice__text">
-          <p class="warnings__title">Неполные данные</p>
+          <p class="warnings__title">Неполно</p>
           <ul class="warnings__list">
             @for (entry of vm().warnings.coverage; track entry.metric) {
               <li>
                 {{ entry.text }}
-                @for (reason of entry.reasons; track $index) {
-                  <span class="cell-note">{{ reason }}</span>
-                }
               </li>
             }
           </ul>
@@ -226,19 +226,9 @@
           </div>
         </details>
       } @else {
-        <p class="metadata">Прогноз по дням — только для текущего и будущих периодов</p>
+        <p class="metadata">Нет прогноза для прошедшего периода</p>
       }
     </section>
 
-    @if (vm().warnings.assumptions.length > 0) {
-      <details class="report-note metadata">
-        <summary>Допущения: {{ vm().warnings.assumptions.length }}</summary>
-        <ul>
-          @for (assumption of vm().warnings.assumptions; track $index) {
-            <li>{{ assumption }}</li>
-          }
-        </ul>
-      </details>
-    }
   </div>
 }

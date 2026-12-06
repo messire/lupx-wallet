@@ -12,7 +12,7 @@ const vm: PlanningCalendarViewModel = {
   errorMessage: null,
   refreshing: false,
   monthLabel: 'Ноябрь 2026',
-  totals: [{ currencyId: 'c-usd', currencyCode: 'USD', incomeText: '+0.00 USD', expenseText: '−225.00 USD', subsetLabel: 'План «Аренда»', incomplete: true }],
+  totals: [{ currencyId: 'c-usd', currencyCode: 'USD', label: 'Осталось', scopeText: 'Кошельки «в общей сумме»', incomeText: '+0.00 USD', expenseText: '−225.00 USD', subsetLabel: 'План «Аренда»', incomplete: true }],
   totalsError: null,
   overdueCount: 0,
   overdueHint: '',

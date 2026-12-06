@@ -39,10 +39,7 @@
     } @else if (loadError()) {
       <app-error-state [message]="loadError()!" (retry)="loadFunds()" />
     } @else if (funds().length === 0) {
-      <app-empty-state
-        title="Фондов пока нет"
-        description="Создайте фонд, чтобы откладывать деньги под цель — например, отпуск — или на возврат долга и видеть, сколько осталось"
-      />
+      <app-empty-state title="Фондов пока нет" />
     } @else {
       <lw-theme-slot name="funds.list" [fallback]="fundsListRenderer" [vm]="fundsListVm()" (action)="onFundsListAction($event)" />
       @if (hasMore()) {
@@ -63,7 +60,7 @@
     @if (reservationsError(); as message) {
       <app-error-state [message]="message" (retry)="loadReservations()" />
     } @else if (visibleReservations().length === 0) {
-      <app-empty-state title="Кошельков пока нет" description="Резервы появятся, когда в фонд будут отложены деньги кошелька" />
+      <app-empty-state title="Резервов пока нет" />
     } @else {
       <div class="panel panel--flush">
         <div class="table-scroll" role="region" aria-label="Резервы по кошелькам и счетам" tabindex="0">

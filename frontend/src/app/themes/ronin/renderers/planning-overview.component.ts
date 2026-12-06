@@ -61,7 +61,7 @@ function inkLines(chart: PlanningOverviewChart) {
     @let view = vm();
     <header class="screen-header">
       <div class="screen-header__text">
-        <h1 class="screen-header__title">Обзор</h1>
+        <h1 class="screen-header__title">Планирование</h1>
       </div>
     </header>
 
@@ -78,6 +78,8 @@ function inkLines(chart: PlanningOverviewChart) {
             <button type="button" class="segmented__item" [attr.aria-pressed]="option.selected" (click)="selectPeriod(option.value)">{{ option.label }}</button>
           }
         </div>
+        <details class="lw-params" [open]="picking() !== null">
+          <summary class="lw-params__summary">Валюта и кошельки</summary>
         <label class="ctl__field">
           <span class="rn-eyebrow">Валюта</span>
           <select class="ctl__select" (change)="selectCurrency($any($event.target).value)">
@@ -101,6 +103,7 @@ function inkLines(chart: PlanningOverviewChart) {
             </button>
           }
         </div>
+        </details>
       </div>
       <p class="ctl__meta rn-small rn-muted">
         <span>{{ view.panel.scopeText }}</span>
@@ -156,14 +159,11 @@ function inkLines(chart: PlanningOverviewChart) {
           <div class="rn-notice" role="note">
             <app-icon name="alert" [size]="18" />
             <div class="notice__text">
-              <b>Неполные данные</b>
+              <b>Неполно</b>
               <ul>
                 @for (entry of view.warnings.coverage; track entry.metric) {
                   <li>
                     {{ entry.text }}
-                    @for (reason of entry.reasons; track $index) {
-                      <span class="rn-muted"> · {{ reason }}</span>
-                    }
                   </li>
                 }
               </ul>
@@ -315,20 +315,10 @@ function inkLines(chart: PlanningOverviewChart) {
               </div>
             </details>
           } @else {
-            <p class="rn-muted rn-small">Прогноз по дням — только для текущего и будущих периодов</p>
+            <p class="rn-muted rn-small">Нет прогноза для прошедшего периода</p>
           }
         </section>
 
-        @if (view.warnings.assumptions.length > 0) {
-          <details class="assume rn-small">
-            <summary>Допущения: {{ view.warnings.assumptions.length }}</summary>
-            <ul>
-              @for (assumption of view.warnings.assumptions; track $index) {
-                <li>{{ assumption }}</li>
-              }
-            </ul>
-          </details>
-        }
       </div>
     }
   `,

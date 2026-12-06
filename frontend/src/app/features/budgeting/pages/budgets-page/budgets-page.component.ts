@@ -1,15 +1,16 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Observable, forkJoin } from 'rxjs';
+import { Observable, Subject, catchError, forkJoin, map, of, switchMap } from 'rxjs';
+import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Budget, BudgetCategoryExecution, BudgetExecution, ExpenseCategory } from '../../../../data-access/budgeting/budgeting-api.models';
 import { BudgetingApiService } from '../../../../data-access/budgeting/budgeting-api.service';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
-import { formatAmount } from '@shared/money/money';
+import { formatAmount, isZeroAmount } from '@shared/money/money';
 import { formatRate } from '@shared/money/rate-math';
-import { formatMonthLabel, shiftMonth, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { formatMonthLabel, monthRange, shiftMonth, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
 import { BudgetsListComponent } from '../../components/budgets-list/budgets-list.component';
 import { BudgetCategoryRowViewModel, BudgetExecutionViewModel, BudgetsListIntent, BudgetsListViewModel } from '../../view-models/budgets-list.view-model';
@@ -62,6 +63,7 @@ type BudgetsTab = 'budget' | 'categories';
 })
 export class BudgetsComponent implements OnInit {
   private readonly budgetingService = inject(BudgetingApiService);
+  private readonly reportingService = inject(ReportingApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
 
@@ -89,6 +91,13 @@ export class BudgetsComponent implements OnInit {
   /** Switches between the month's budgets in different currencies. */
   readonly budgetSwitch = new FormControl('', { nonNullable: true });
   readonly execution = signal<BudgetExecution | null>(null);
+  /**
+   * «ещё N» of the month's categories: the server estimate of still expected expenses (`budgets` of
+   * GET /reporting/financial-plan, ADR-0017 §13 — limit − fact − planned), keyed `budgetId:categoryId`, in the budget
+   * currency. Only for the current and future months (a past month has no estimate); never computed here.
+   */
+  readonly estimates = signal<ReadonlyMap<string, string>>(new Map());
+  private readonly estimatesLoad$ = new Subject<string>();
   readonly isLoading = signal(false);
   readonly loadError = signal<string | null>(null);
   readonly executionError = signal<string | null>(null);
@@ -162,6 +171,7 @@ export class BudgetsComponent implements OnInit {
   });
 
   constructor() {
+    this.subscribeEstimates();
     this.budgetSwitch.valueChanges.pipe(takeUntilDestroyed()).subscribe((id) => {
       if (id && id !== this.selectedBudgetId()) {
         this.selectBudget(id);
@@ -259,6 +269,7 @@ export class BudgetsComponent implements OnInit {
     if (!budgetId) {
       return;
     }
+    this.loadEstimates();
     this.executionError.set(null);
     this.budgetingService.getExecution(budgetId).subscribe({
       next: (execution) => {
@@ -268,6 +279,39 @@ export class BudgetsComponent implements OnInit {
       },
       error: (error: unknown) => this.executionError.set(extractErrorMessage(error, 'Не удалось рассчитать исполнение бюджета.')),
     });
+  }
+
+  /** Reloads the estimates of the selected month; a newer load cancels the one in flight. */
+  loadEstimates(): void {
+    this.estimates.set(new Map());
+    this.estimatesLoad$.next(this.month());
+  }
+
+  private subscribeEstimates(): void {
+    this.estimatesLoad$
+      .pipe(
+        switchMap((month) =>
+          month < todayIsoDate().slice(0, 7)
+            ? of(new Map<string, string>())
+            : this.reportingService.getFinancialPlan(monthRange(month)).pipe(
+                map((plan) => {
+                  const estimates = new Map<string, string>();
+                  for (const budget of plan.budgets.months.find((entry) => entry.month === month)?.budgets ?? []) {
+                    for (const category of budget.categories) {
+                      if (category.estimate) {
+                        estimates.set(`${budget.budgetId}:${category.expenseCategoryId}`, category.estimate.amount);
+                      }
+                    }
+                  }
+                  return estimates;
+                }),
+                // The estimate is an addition to the execution: without it the table stays as it is.
+                catchError(() => of(new Map<string, string>())),
+              ),
+        ),
+        takeUntilDestroyed(),
+      )
+      .subscribe((estimates) => this.estimates.set(estimates));
   }
 
   // ---- budget create / delete ----
@@ -511,12 +555,19 @@ export class BudgetsComponent implements OnInit {
       actualText: this.amount(row.actual),
       meter: percent ? { percentText: percent, meterWidth: meterWidth(percent) } : null,
       remainingText: this.remainingLabel(row.remaining),
+      expectedText: this.expectedLabel(row.expenseCategoryId),
       editLabel: 'Изменить лимит: ' + row.name,
       removeLabel: 'Убрать лимит: ' + row.name,
     };
   }
 
   // ---- display helpers ----
+
+  /** «ещё 400 USD» — the server estimate of the category; null without it (past month, no rate, nothing loaded). */
+  private expectedLabel(categoryId: string): string | null {
+    const estimate = this.estimates().get(`${this.selectedBudgetId()}:${categoryId}`);
+    return estimate === undefined || isZeroAmount(estimate) ? null : `ещё ${this.amount(estimate)}`;
+  }
 
   currencyCode(id: string): string {
     return this.currencies().find((currency) => currency.id === id)?.code ?? '';

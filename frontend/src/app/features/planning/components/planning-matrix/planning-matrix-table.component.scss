@@ -28,8 +28,8 @@
 
 .matrix-scroll {
   max-width: 100%;
-  max-height: 75vh;
-  overflow: auto;
+  // No max-height (UX-15): the page scrolls vertically, only the matrix scrolls sideways.
+  overflow-x: auto;
   overscroll-behavior-x: contain;
   border: 1px solid var(--lw-surface-border);
   border-radius: var(--lw-radius-panel);

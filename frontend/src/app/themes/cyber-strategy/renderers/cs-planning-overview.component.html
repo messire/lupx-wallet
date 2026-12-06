@@ -1,7 +1,7 @@
 @let view = vm();
 <header class="screen-header">
   <div class="screen-header__text">
-    <h1 class="screen-header__title">Обзор <small class="hq-tag" aria-hidden="true">Штаб планирования</small></h1>
+    <h1 class="screen-header__title">Планирование <small class="hq-tag" aria-hidden="true">Штаб планирования</small></h1>
   </div>
 </header>
 
@@ -21,6 +21,8 @@
         <button type="button" class="segmented__item" [attr.aria-pressed]="option.selected" (click)="selectPeriod(option.value)">{{ option.label }}</button>
       }
     </div>
+    <details class="lw-params" [open]="picking() !== null">
+      <summary class="lw-params__summary">Валюта и кошельки</summary>
     <label class="cmd__field">
       <span class="cmd__k">Валюта</span>
       <select class="cmd__select" (change)="selectCurrency($any($event.target).value)">
@@ -44,6 +46,7 @@
         </button>
       }
     </div>
+    </details>
     <p class="cmd__meta">
       <span>{{ view.panel.scopeText }}</span>
       @if (view.panel.periodText) {
@@ -94,14 +97,11 @@
       <div class="msg" role="note">
         <cs-icon name="alert" [size]="16" />
         <div class="msg__b">
-          <b>Неполные данные</b>
+          <b>Неполно</b>
           <ul>
             @for (entry of view.warnings.coverage; track entry.metric) {
               <li>
                 {{ entry.text }}
-                @for (reason of entry.reasons; track $index) {
-                  <span class="mute"> · {{ reason }}</span>
-                }
               </li>
             }
           </ul>
@@ -253,20 +253,10 @@
             </div>
           </details>
         } @else {
-          <p class="mute">Прогноз по дням — только для текущего и будущих периодов</p>
+          <p class="mute">Нет прогноза для прошедшего периода</p>
         }
       </div>
     </section>
 
-    @if (view.warnings.assumptions.length > 0) {
-      <details class="assume">
-        <summary>Допущения: {{ view.warnings.assumptions.length }}</summary>
-        <ul>
-          @for (assumption of view.warnings.assumptions; track $index) {
-            <li>{{ assumption }}</li>
-          }
-        </ul>
-      </details>
-    }
   </div>
 }

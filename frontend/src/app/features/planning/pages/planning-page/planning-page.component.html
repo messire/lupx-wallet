@@ -110,7 +110,7 @@
           }
         </div>
       } @else {
-        <p class="metadata">План завершён — его наступления изменить нельзя.</p>
+        <p class="metadata">План завершён</p>
       }
       @if (occurrence.executions.length > 0) {
         <h3 class="dialog-section-title">Исполнения</h3>
@@ -178,13 +178,6 @@
         </app-field>
         @if (hasFollowingOccurrences(occurrence.plannedTransactionId)) {
           <app-checkbox label="Изменить для всех следующих платежей" formControlName="applyToFollowing" />
-        }
-        @if (amountForm.controls.applyToFollowing.value) {
-          <p class="metadata entity-form__intro">
-            Сумма изменится у этого и всех следующих платежей, прошлые останутся как были. Суммы, изменённые отдельно у следующих платежей, тоже заменятся.
-          </p>
-        } @else {
-          <p class="metadata entity-form__intro">Меняется только этот платёж; остальные — по сумме плана.</p>
         }
         @if (submitError()) {
           <p class="form-error" role="alert">{{ submitError() }}</p>
@@ -302,7 +295,7 @@
             }
           </ul>
         }
-        <p class="metadata">Показан период ±1 год от сегодняшнего дня.</p>
+        <p class="metadata">Период: ±1 год</p>
       }
     }
     <div dialogActions>
@@ -375,11 +368,11 @@
   >
     @if (confirmState(); as state) {
       @if (state.action === 'finish') {
-        <p>План «{{ planTitle(state.plan) }}» больше ничего не будет ожидать. Исполненные наступления сохранятся; изменить завершённый план нельзя.</p>
+        <p>«{{ planTitle(state.plan) }}» · исполнения сохранятся</p>
       } @else if (state.plan.hasExecutions) {
-        <p>У плана «{{ planTitle(state.plan) }}» есть исполнения, поэтому он не удалится, а будет завершён. Операции исполнения сохранятся.</p>
+        <p>«{{ planTitle(state.plan) }}» · есть исполнения — план будет завершён</p>
       } @else {
-        <p>План «{{ planTitle(state.plan) }}» будет удалён вместе с его отклонениями без возможности восстановления.</p>
+        <p>«{{ planTitle(state.plan) }}» · без восстановления</p>
       }
     }
     @if (submitError()) {

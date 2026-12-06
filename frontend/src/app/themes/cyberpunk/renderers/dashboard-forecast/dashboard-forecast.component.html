@@ -19,10 +19,9 @@
       @case ('empty') {
         <app-empty-state
           [compact]="true"
-          title="Прогноз пока не построен"
-          description="Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток."
+          title="Нет плановых движений"
         >
-          <a class="cp-lnk" [routerLink]="view.links.planning">Открыть планирование</a>
+          <a class="cp-lnk" [routerLink]="view.links.planning">Планы</a>
         </app-empty-state>
       }
       @case ('error') {
@@ -43,7 +42,7 @@
       />
       <dl class="cp-readouts fc__legend">
         <div>
-          <dt>Ожидается на {{ data.toText }}</dt>
+          <dt>Деньги на {{ data.toText }}</dt>
           <dd class="cp-m" [class.is-neg]="data.endNegative">{{ data.endText }}</dd>
         </div>
         <div>
@@ -51,7 +50,7 @@
           <dd class="cp-m" [class.is-neg]="data.freeEndNegative">{{ data.freeEndText }}</dd>
         </div>
         <div class="is-warn">
-          <dt>Минимум @if (data.minDateText) { · {{ data.minDateText }} }</dt>
+          <dt>Минимум денег @if (data.minDateText) { · {{ data.minDateText }} }</dt>
           <dd class="cp-m" [class.is-neg]="data.minNegative">{{ data.minText }}</dd>
         </div>
         @if (data.firstNegativeDateText) {
@@ -62,10 +61,10 @@
         }
       </dl>
       @if (data.incomplete) {
-        <p class="cp-note cp-note--warn"><span class="cp-code">PARTIAL</span><span>Сумма неполная</span></p>
+        <p class="cp-note cp-note--warn"><span class="cp-code">PARTIAL</span><span>Неполно</span></p>
       }
       <footer class="fc__foot">
-        <a class="cp-lnk" [routerLink]="view.links.forecast">Планирование — подробнее <app-icon name="chevron" [size]="14" /></a>
+        <a class="cp-lnk" [routerLink]="view.links.forecast">Планирование <app-icon name="chevron" [size]="14" /></a>
       </footer>
     }
   </div>

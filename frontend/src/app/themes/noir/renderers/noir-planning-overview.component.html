@@ -1,6 +1,6 @@
 @let view = vm();
 <header class="screen-header">
-  <h1 class="screen-header__title">Обзор <small class="screen-header__alias">· сводка по делу</small></h1>
+  <h1 class="screen-header__title">Планирование <small class="screen-header__alias">· сводка по делу</small></h1>
 </header>
 
 <section class="nr-sheet request" aria-label="Параметры обзора">
@@ -18,6 +18,8 @@
     </div>
   </div>
   <div class="request__row">
+    <details class="lw-params" [open]="picking() !== null">
+      <summary class="lw-params__summary">Валюта и кошельки</summary>
     <label class="request__field">
       <span class="nr-label">Валюта</span>
       <select class="request__select" (change)="selectCurrency($any($event.target).value)">
@@ -41,6 +43,7 @@
         </button>
       }
     </div>
+    </details>
   </div>
   <p class="request__meta nr-small nr-muted">
     <span>{{ view.panel.scopeText }}</span>
@@ -101,14 +104,11 @@
       <div class="nr-callout nr-callout--red" role="note">
         <b aria-hidden="true">!</b>
         <div>
-          <p class="warn__title">Неполные данные</p>
+          <p class="warn__title">Неполно</p>
           <ul class="warn__list">
             @for (entry of view.warnings.coverage; track entry.metric) {
               <li>
                 {{ entry.text }}
-                @for (reason of entry.reasons; track $index) {
-                  <span class="warn__reason">{{ reason }}</span>
-                }
               </li>
             }
           </ul>
@@ -247,19 +247,9 @@
           </div>
         </details>
       } @else {
-        <p class="nr-note">Прогноз по дням — только для текущего и будущих периодов</p>
+        <p class="nr-note">Нет прогноза для прошедшего периода</p>
       }
     </section>
 
-    @if (view.warnings.assumptions.length > 0) {
-      <details class="nr-sheet assume">
-        <summary class="nr-label">Допущения: {{ view.warnings.assumptions.length }}</summary>
-        <ol>
-          @for (assumption of view.warnings.assumptions; track $index) {
-            <li>{{ assumption }}</li>
-          }
-        </ol>
-      </details>
-    }
   </div>
 }

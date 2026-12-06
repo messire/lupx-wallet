@@ -23,12 +23,17 @@ import { BadgeTone } from '@shared/ui/badge/badge.component';
 export type PlanningCalendarView = 'month' | 'list';
 
 /**
- * Expected (not yet executed) sums of the month in the calculation currency of the financial plan, signed for display
- * (`totals.schedule.remaining*`, or the `scheduled.byPlan[]` row with the plan filter — ADR-0017 §11).
+ * Not yet executed sums of the month («Осталось») in the calculation currency of the financial plan, signed for display
+ * (`totals.schedule.remaining*`, or the `scheduled.byPlan[]` row with the plan filter — ADR-0017 §11). The same value
+ * and the same label as «Осталось доходов / расходов» of the Обзор and the mode «Осталось» of the matrix.
  */
 export interface PlanningPeriodTotalViewModel {
   readonly currencyId: string;
   readonly currencyCode: string;
+  /** «Осталось» (glossary PLANNING_TERMS.remaining). */
+  readonly label: string;
+  /** Wallet scope of the shared state: «Кошельки «в общей сумме»» / «Все кошельки» / «Кошельки: A, B». */
+  readonly scopeText: string;
   /** `+…` — expected income. */
   readonly incomeText: string;
   /** `−…` — expected expense. */
@@ -131,6 +136,7 @@ export interface PlanningCalendarViewModel {
   readonly totals: readonly PlanningPeriodTotalViewModel[];
   readonly totalsError?: string | null;
   readonly overdueCount: number;
+  /** Overdue sums of the month from the read model (`schedule.overdue*`): «−800 USD»; '' — none or a plan filter. */
   readonly overdueHint: string;
   /** Loan payments of the month; null when the calendar is filtered by a plan (loans are hidden then). */
   readonly loanPayments: { readonly count: number; readonly openCount: number } | null;

@@ -34,9 +34,8 @@ import { SpMeadowChartComponent } from '../ui/sp-meadow-chart.component';
         }
         @case ('empty') {
           <div class="sp-empty">
-            <h3>Прогноз пока не построен</h3>
-            <p>Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток.</p>
-            <a class="sp-btn" [routerLink]="view.links.planning"><sp-icon name="calendar" [size]="16" />Открыть планирование</a>
+            <h3>Нет плановых движений</h3>
+            <a class="sp-btn" [routerLink]="view.links.planning"><sp-icon name="calendar" [size]="16" />Планы</a>
           </div>
         }
         @case ('error') {
@@ -51,7 +50,7 @@ import { SpMeadowChartComponent } from '../ui/sp-meadow-chart.component';
       @if (view.forecast; as data) {
         <dl class="trio">
           <div>
-            <dt>Ожидаемый остаток · конец месяца</dt>
+            <dt>Деньги на конец месяца</dt>
             <dd><span class="sp-num" [class.is-neg]="data.endNegative">{{ data.endText }}</span> <small>на {{ data.toText }}</small></dd>
           </div>
           <div>
@@ -59,7 +58,7 @@ import { SpMeadowChartComponent } from '../ui/sp-meadow-chart.component';
             <dd><span class="sp-num" [class.is-neg]="data.freeEndNegative">{{ data.freeEndText }}</span></dd>
           </div>
           <div class="is-warn">
-            <dt><sp-icon name="alert" [size]="13" />Минимум @if (data.minDateText) { · {{ data.minDateText }} }</dt>
+            <dt><sp-icon name="alert" [size]="13" />Минимум денег @if (data.minDateText) { · {{ data.minDateText }} }</dt>
             <dd><span class="sp-num" [class.is-neg]="data.minNegative">{{ data.minText }}</span></dd>
           </div>
         </dl>
@@ -69,7 +68,7 @@ import { SpMeadowChartComponent } from '../ui/sp-meadow-chart.component';
           [to]="data.chart.to"
           [negativePeriods]="data.chart.negativePeriods"
           [currencyCode]="data.chart.currencyCode"
-          [minLabel]="'Минимум ' + data.minText"
+          [minLabel]="'Минимум денег ' + data.minText"
           [minDate]="data.chart.minBalanceDate"
           [height]="150"
         />
@@ -77,12 +76,8 @@ import { SpMeadowChartComponent } from '../ui/sp-meadow-chart.component';
           <p class="sp-banner is-clay"><sp-icon name="alert" [size]="16" /><span>Кассовый разрыв с {{ data.firstNegativeDateText }}</span></p>
         }
         @if (data.incomplete) {
-          <p class="sp-banner"><sp-icon name="alert" [size]="16" /><span>Сумма неполная</span></p>
+          <p class="sp-banner"><sp-icon name="alert" [size]="16" /><span>Неполно</span></p>
         }
-        <footer class="blk__foot">
-          <span class="sp-muted sp-small">Прогноз — план, а не факт</span>
-          <a class="sp-link" [routerLink]="view.links.forecast">Подробнее <sp-icon name="chevR" [size]="16" /></a>
-        </footer>
       }
     </section>
   `,

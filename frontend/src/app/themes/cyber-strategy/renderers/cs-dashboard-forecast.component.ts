@@ -25,7 +25,7 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
     <section class="cs-panel" aria-labelledby="dash-forecast-title">
       <header class="cs-ph">
         <span class="cs-tag" aria-hidden="true">T-03</span>
-        <h2 id="dash-forecast-title">Прогноз баланса <small>Карта времени · до конца месяца · план, не факт</small></h2>
+        <h2 id="dash-forecast-title">Прогноз баланса <small>Карта времени · до конца месяца</small></h2>
         <a class="cs-link" [routerLink]="view.links.forecast">Планирование <cs-icon name="chevron" [size]="14" /></a>
       </header>
       <div class="cs-pb">
@@ -43,10 +43,9 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
           @case ('empty') {
             <app-empty-state
               [compact]="true"
-              title="Прогноз пока не построен"
-              description="Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток."
+              title="Нет плановых движений"
             >
-              <a class="cs-link" [routerLink]="view.links.planning">Открыть планирование</a>
+              <a class="cs-link" [routerLink]="view.links.planning">Планы</a>
             </app-empty-state>
           }
           @case ('error') {
@@ -59,7 +58,7 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
           <div class="stats">
             <div class="stat">
               <span class="stat__code" aria-hidden="true">Финиш · {{ data.toText }}</span>
-              <span class="stat__k">Ожидаемый остаток на {{ data.toText }}</span>
+              <span class="stat__k">Деньги на {{ data.toText }}</span>
               <span class="num stat__v" [class.neg]="data.endNegative">{{ data.endText }}</span>
             </div>
             <div class="stat">
@@ -69,7 +68,7 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
             </div>
             <div class="stat stat--warn">
               <span class="stat__code" aria-hidden="true">Низшая точка</span>
-              <span class="stat__k">Минимум по прогнозу @if (data.minDateText) { · {{ data.minDateText }} }</span>
+              <span class="stat__k">Минимум денег @if (data.minDateText) { · {{ data.minDateText }} }</span>
               <span class="num stat__v" [class.neg]="data.minNegative">{{ data.minText }}</span>
             </div>
             <div class="stat" [class.stat--danger]="data.firstNegativeDateText">
@@ -84,11 +83,11 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
             [to]="data.chart.to"
             [negativePeriods]="data.chart.negativePeriods"
             [currencyCode]="data.chart.currencyCode"
-            [minText]="'Минимум ' + data.minText + ' · ' + data.minDateText"
+            [minText]="'Минимум денег ' + data.minText + ' · ' + data.minDateText"
             [minDate]="data.chart.minBalanceDate"
             [endText]="data.toText + ' · ' + data.endText"
             [height]="230"
-            [ariaLabel]="'Прогноз баланса до ' + data.toText + ': в конце ' + data.endText + ', свободно ' + data.freeEndText + ', минимум ' + data.minText + ' ' + data.minDateText + '. Номера — дни с плановыми движениями'"
+            [ariaLabel]="'Прогноз баланса до ' + data.toText + ': в конце ' + data.endText + ', свободно ' + data.freeEndText + ', минимум ' + data.minText + ' ' + data.minDateText"
           />
           @if (markers().length > 0) {
             <ol class="wps" aria-label="Дни с плановыми движениями">
@@ -104,12 +103,8 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
             </ol>
           }
           @if (data.incomplete) {
-            <p class="msg"><cs-icon name="alert" [size]="16" /><span>Сумма неполная</span></p>
+            <p class="msg"><cs-icon name="alert" [size]="16" /><span>Неполно</span></p>
           }
-          <p class="foot">
-            <span class="mute">Ступени — ожидаемый остаток на конец дня по данным сервера</span>
-            <a class="cs-link" [routerLink]="view.links.forecast">Подробнее <cs-icon name="chevron" [size]="14" /></a>
-          </p>
         }
       </div>
     </section>

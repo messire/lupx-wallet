@@ -4,7 +4,7 @@
     <div class="block__head">
       <div>
         <h2 class="block__title" id="dash-forecast-title">Прогноз баланса</h2>
-        <p class="muted small">Ожидаемый остаток · до конца месяца</p>
+        <p class="muted small">Деньги на конец месяца</p>
       </div>
       <a class="link" [routerLink]="view.links.forecast">Планирование <app-icon name="chevron" [size]="16" /></a>
     </div>
@@ -21,10 +21,9 @@
       @case ('empty') {
         <app-empty-state
           [compact]="true"
-          title="Прогноз пока не построен"
-          description="Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток."
+          title="Нет плановых движений"
         >
-          <a class="link" [routerLink]="view.links.planning">Открыть планирование</a>
+          <a class="link" [routerLink]="view.links.planning">Планы</a>
         </app-empty-state>
       }
       @case ('error') {
@@ -49,7 +48,7 @@
         [currencyCode]="data.chart.currencyCode"
       />
       <p class="forecast__min">
-        Минимум <strong [class.amount--negative]="data.minNegative">{{ data.minText }}</strong>
+        Минимум денег <strong [class.amount--negative]="data.minNegative">{{ data.minText }}</strong>
         @if (data.minDateText) {
           — {{ data.minDateText }}
         }
@@ -58,11 +57,8 @@
         }
       </p>
       @if (data.incomplete) {
-        <p class="notice notice--warning"><app-icon name="alert" [size]="16" /><span>Сумма неполная</span></p>
+        <p class="notice notice--warning"><app-icon name="alert" [size]="16" /><span>Неполно</span></p>
       }
-      <div class="block__foot block__foot--end">
-        <a class="link" [routerLink]="view.links.forecast">Подробнее <app-icon name="chevron" [size]="16" /></a>
-      </div>
     }
   </section>
 </app-card>

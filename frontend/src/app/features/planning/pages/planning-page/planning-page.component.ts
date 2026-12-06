@@ -21,7 +21,8 @@ import { Currency } from '../../../../data-access/reference-data/reference-data-
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { Money, amountValidator, formatMoney, positiveAmountValidator } from '@shared/money/money';
+import { Money, amountValidator, formatMoney, isZeroAmount, positiveAmountValidator } from '@shared/money/money';
+import { PLANNING_TERMS, planningScopeText } from '../../view-models/planning-overview.view-model';
 import { fieldError } from '@shared/forms/field-error';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { formatDateText, formatMonthLabel, monthRange, todayIsoDate } from '@shared/ui/date-input/calendar-date';
@@ -1013,7 +1014,7 @@ export class PlanningComponent implements OnInit {
     } else {
       this.clearPlanIdParam();
       this.activeTab.set('plans');
-      this.actionError.set('План из ссылки не найден в загруженном списке — возможно, он удалён или находится на следующей странице.');
+      this.actionError.set('План не найден');
     }
   }
 
@@ -1138,6 +1139,8 @@ export class PlanningComponent implements OnInit {
             {
               currencyId: totals.income.currencyId,
               currencyCode: this.currencyCode(totals.income.currencyId),
+              label: PLANNING_TERMS.remaining,
+              scopeText: planningScopeText(this.planningState.scope(), this.planningState.walletIds(), this.wallets()),
               incomeText: `+${this.money(totals.income)}`,
               expenseText: `−${this.money(totals.expense)}`,
               subsetLabel: totals.subset ? this.filteredPlanLabel() : null,
@@ -1147,7 +1150,7 @@ export class PlanningComponent implements OnInit {
         : [],
       totalsError: totals ? null : this.planningState.error(),
       overdueCount,
-      overdueHint: overdueCount > 0 ? 'Исполните или пропустите эти наступления' : 'Просроченных наступлений нет',
+      overdueHint: this.overdueAmountsText(),
       loanPayments: this.planFilterId() ? null : { count: this.loanEventCount(), openCount: this.openLoanEventCount() },
       loansError: this.loansError(),
       overdueElsewhere: this.overdueElsewhere().map((entry) => ({ ...entry, label: formatMonthLabel(entry.month) })),
@@ -1188,8 +1191,8 @@ export class PlanningComponent implements OnInit {
         dayGroups.length > 0
           ? null
           : this.planFilterId()
-            ? { title: 'У этого плана нет наступлений в этом месяце', description: 'Выберите другой месяц или «Все планы и кредиты»' }
-            : { title: 'В этом месяце ничего не запланировано', description: 'Добавьте плановый доход или расход — его наступления появятся здесь' },
+            ? { title: 'Нет наступлений плана в этом месяце', description: '' }
+            : { title: 'В этом месяце ничего не запланировано', description: '' },
     };
   });
 
@@ -1204,8 +1207,8 @@ export class PlanningComponent implements OnInit {
         plans.length > 0
           ? null
           : this.planStatusFilter() || this.planKindFilter()
-            ? { title: 'По этим условиям ничего не найдено', description: 'Измените фильтры' }
-            : { title: 'Плановых операций пока нет', description: 'Добавьте регулярный доход или расход — например, зарплату или аренду' },
+            ? { title: 'Ничего не найдено', description: '' }
+            : { title: 'Плановых операций пока нет', description: '' },
       plans: plans.map((plan) => this.planRow(plan)),
       hasMore: this.plansHasMore(),
       loadingMore: this.plansLoading(),
@@ -1464,6 +1467,21 @@ export class PlanningComponent implements OnInit {
       expenseText: amounts.expense ? `−${this.money(amounts.expense)}` : null,
       incomplete: amounts.incomplete,
     };
+  }
+
+  /** Overdue sums of the month from the read model (`schedule.overdue*`), signed; '' without them or with a plan filter. */
+  private overdueAmountsText(): string {
+    const plan = this.planningState.plan();
+    if (!plan || this.planFilterId()) {
+      return '';
+    }
+    const { overdueIncome, overdueExpense } = plan.totals.schedule;
+    return [
+      isZeroAmount(overdueIncome.amount) ? null : `+${this.money(overdueIncome)}`,
+      isZeroAmount(overdueExpense.amount) ? null : `−${this.money(overdueExpense)}`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
   }
 
   /** «План «Аренда»» — the subset label of the totals while the calendar is filtered by one plan. */

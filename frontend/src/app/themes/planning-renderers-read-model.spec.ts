@@ -65,15 +65,15 @@ describe('planning renderers: read-model fields (P3.8)', () => {
     it(`${theme} · overview shows the cards, the chart and the warnings as given`, async () => {
       const { el } = await render(theme, 'planning.overview', OVERVIEW_FIXTURE);
       const text = el.textContent ?? '';
-      expect(el.querySelector('h1')?.textContent).toContain('Обзор');
+      expect(el.querySelector('h1')?.textContent).toContain('Планирование');
       for (const card of OVERVIEW_FIXTURE.cards) {
         expect(el.querySelector(`[data-card="${card.id}"]`), card.id).not.toBeNull();
         for (const line of [...card.values, ...card.details]) {
           expect(text).toContain(line.text);
         }
       }
-      expect(text).toContain('неполные');
-      expect(text).toContain('Нет курса EUR → USD');
+      expect(text).toContain('неполно');
+      expect(text).toContain('Платёж по кредиту');
       expect(text).toContain('Кредит у друга');
       expect(el.querySelector('svg[role="img"]')?.getAttribute('aria-label')).toBe(OVERVIEW_FIXTURE.chart!.summary);
       expect(text).toContain('-1 015 USD');
@@ -90,4 +90,20 @@ describe('planning renderers: read-model fields (P3.8)', () => {
       expect(el.querySelector('[aria-expanded="true"]')).not.toBeNull();
     });
   }
+
+  // UX-01, UX-07, UX-10, UX-18 (issue #58 review): one label for `schedule.remaining*` in every theme, the wallet scope
+  // next to the totals, no explanatory sentences.
+  for (const theme of ['corsair', 'solarpunk', 'noir', ...THEMES]) {
+    it(`${theme} · calendar totals are «Осталось» with the wallet scope; no explanations`, async () => {
+      const { el } = await render(theme, 'planning.calendar', calendarWithReadModel(monthCalendar));
+      const text = el.textContent ?? '';
+      expect(text).toContain('Осталось');
+      expect(text).toContain('Кошельки «в общей сумме»');
+      expect(text).not.toContain('Ожидается');
+      expect(text).not.toContain('перетащить');
+      expect(text).not.toContain('Выберите день');
+      expect(text).not.toContain('Исполните или пропустите');
+    });
+  }
 });
+

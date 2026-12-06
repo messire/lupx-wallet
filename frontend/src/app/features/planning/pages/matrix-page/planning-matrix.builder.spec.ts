@@ -87,7 +87,7 @@ describe('buildPlanningMatrixViewModel', () => {
     expect(texts(row(forecast, `type:Expense:${FIXTURE_TYPE_RENT}`))).toEqual(['1 515']);
     expect(texts(row(forecast, 'total:expense'))).toEqual(['1 815']);
     expect(texts(row(forecast, 'overdue:Expense'))).toEqual(['800']);
-    expect(row(forecast, 'overdue:Expense').label).toBe('в т. ч. перенесённая просрочка');
+    expect(row(forecast, 'overdue:Expense').label).toBe('в т. ч. просрочено');
 
     const loan = row(forecast, `loan:${FIXTURE_LOAN}`);
     expect(loan.label).toBe('Кредит');
@@ -202,7 +202,7 @@ describe('buildPlanningMatrixViewModel', () => {
       { key: `undated:${FIXTURE_LOAN}`, label: 'Авто', amountText: '300', link: { path: '/obligations/loans', query: { loanId: FIXTURE_LOAN } } },
     ]);
     expect(vm.columns[0].incomplete).toBe(true);
-    expect(vm.incompleteNote).toBe('Неполные данные: не учтено позиций — 1');
+    expect(vm.incompleteNote).toBe('Неполно · не учтено: 1');
     expect(build().incompleteNote).toBeNull();
   });
 });

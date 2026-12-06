@@ -29,10 +29,9 @@
     @case ('empty') {
       <app-empty-state
         [compact]="true"
-        title="Прогноз пока не построен"
-        description="Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток."
+        title="Нет плановых движений"
       >
-        <a class="cs-link" [routerLink]="view.links.planning">Открыть планирование</a>
+        <a class="cs-link" [routerLink]="view.links.planning">Планы</a>
       </app-empty-state>
     }
     @case ('error') {
@@ -58,7 +57,7 @@
     }
     <dl class="figures">
       <div>
-        <dt>Ожидается на {{ data.toText }}</dt>
+        <dt>Деньги на {{ data.toText }}</dt>
         <dd class="num" [class.neg]="data.endNegative">{{ data.endText }}</dd>
       </div>
       <div>
@@ -66,7 +65,7 @@
         <dd class="num" [class.neg]="data.freeEndNegative">{{ data.freeEndText }}</dd>
       </div>
       <div class="is-warn">
-        <dt><crs-icon name="warn" [size]="15" />Минимум @if (data.minDateText) { · {{ data.minDateText }} }</dt>
+        <dt><crs-icon name="warn" [size]="15" />Минимум денег @if (data.minDateText) { · {{ data.minDateText }} }</dt>
         <dd class="num" [class.neg]="data.minNegative">{{ data.minText }}</dd>
       </div>
       @if (data.firstNegativeDateText) {
@@ -77,8 +76,7 @@
       }
     </dl>
     @if (data.incomplete) {
-      <p class="warnbox" role="note"><crs-icon name="warn" [size]="16" /><span>Сумма неполная</span></p>
+      <p class="warnbox" role="note"><crs-icon name="warn" [size]="16" /><span>Неполно</span></p>
     }
-    <p class="chart-note"><crs-icon name="flag" [size]="15" />Курс прокладывается по запланированным операциям. Пунктир — прогноз, не факт.</p>
   }
 </section>

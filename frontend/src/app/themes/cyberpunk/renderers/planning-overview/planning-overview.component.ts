@@ -60,7 +60,7 @@ function projection(chart: PlanningOverviewChart) {
     @let view = vm();
     <header class="screen-header">
       <div class="screen-header__text">
-        <h1 class="screen-header__title"><span class="cp-tag" aria-hidden="true">Пульт плана</span> Обзор</h1>
+        <h1 class="screen-header__title"><span class="cp-tag" aria-hidden="true">Пульт плана</span> Планирование</h1>
       </div>
     </header>
 
@@ -77,6 +77,8 @@ function projection(chart: PlanningOverviewChart) {
             <button type="button" class="segmented__item" [attr.aria-pressed]="option.selected" (click)="selectPeriod(option.value)">{{ option.label }}</button>
           }
         </div>
+        <details class="lw-params" [open]="picking() !== null">
+          <summary class="lw-params__summary">Валюта и кошельки</summary>
         <label class="ctl__field">
           <span class="cp-lbl">Валюта</span>
           <select class="ctl__select" (change)="selectCurrency($any($event.target).value)">
@@ -100,6 +102,7 @@ function projection(chart: PlanningOverviewChart) {
             </button>
           }
         </div>
+        </details>
       </div>
       <p class="ctl__meta cp-code">
         <span>{{ view.panel.scopeText }}</span>
@@ -150,14 +153,11 @@ function projection(chart: PlanningOverviewChart) {
           <div class="cp-note cp-note--warn alerts" role="note">
             <span class="cp-code">WARN</span>
             <div class="alerts__b">
-              <b>Неполные данные</b>
+              <b>Неполно</b>
               <ul>
                 @for (entry of view.warnings.coverage; track entry.metric) {
                   <li>
                     {{ entry.text }}
-                    @for (reason of entry.reasons; track $index) {
-                      <span class="cp-muted"> · {{ reason }}</span>
-                    }
                   </li>
                 }
               </ul>
@@ -274,7 +274,7 @@ function projection(chart: PlanningOverviewChart) {
                 <span><span class="cp-key cp-key--free"></span> Деньги {{ chart.startText }} → {{ chart.endText ?? '—' }}</span>
                 <span><span class="cp-key cp-key--res"></span> Свободно</span>
                 @if (chart.minText) {
-                  <span><span class="cp-key cp-key--warn"></span> Минимум {{ chart.minText }}</span>
+                  <span><span class="cp-key cp-key--warn"></span> Минимум денег {{ chart.minText }}</span>
                 }
                 @if (chart.negativePeriods.length > 0) {
                   <span><span class="cp-key cp-key--over"></span> Ниже нуля</span>
@@ -312,21 +312,11 @@ function projection(chart: PlanningOverviewChart) {
                 </div>
               </details>
             } @else {
-              <p class="cp-muted">Прогноз по дням — только для текущего и будущих периодов</p>
+              <p class="cp-muted">Нет прогноза для прошедшего периода</p>
             }
           </div>
         </section>
 
-        @if (view.warnings.assumptions.length > 0) {
-          <details class="assume">
-            <summary>Допущения: {{ view.warnings.assumptions.length }}</summary>
-            <ul>
-              @for (assumption of view.warnings.assumptions; track $index) {
-                <li>{{ assumption }}</li>
-              }
-            </ul>
-          </details>
-        }
       </div>
     }
   `,

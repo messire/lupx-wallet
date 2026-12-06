@@ -33,10 +33,10 @@ const PLANNING_TABS: SectionTab[] = [
 ];
 
 /** Query params shared by every «Планирование» tab (ADR-0017 §11): tab links carry them over. */
-const PLANNING_SHARED_QUERY_PARAMS = ['month', 'horizon', 'currencyId', 'scope', 'walletIds'];
+const PLANNING_SHARED_QUERY_PARAMS = ['month', 'horizon', 'period', 'currencyId', 'scope', 'walletIds'];
 
-/** Matrix horizons in months (ADR-0017 §11; the same set as the old forecast's `months`). */
-const PLANNING_HORIZONS = ['1', '3', '6', '12'];
+/** Periods of the Обзор in months (ADR-0017 §11, `period`); the old forecast's `months=1` is the month — no param. */
+const PLANNING_OVERVIEW_PERIODS = ['3', '6', '12'];
 
 /**
  * `/planning?planId=X` (old links: forecast, free funds, calendar, audit) opens the plan on «Планы» with every query
@@ -50,12 +50,13 @@ const redirectPlanIdToPlans: CanMatchFn = (_route, _segments, { queryParams }) =
 
 /**
  * The old «Аналитика → Прогноз» (`/analytics/forecast?months=N`, also `/forecast` through it) is the Обзор of
- * «Планирование» now: `months` becomes `horizon` (an unknown value is dropped — the default applies), the rest is kept.
+ * «Планирование» now: `months` becomes the Обзор `period` (1 or an unknown value is dropped — the month applies), the
+ * rest is kept.
  */
 const redirectForecastToPlanning: RedirectFunction = ({ queryParams }) => {
   const { months, ...rest } = queryParams;
-  const horizon = typeof months === 'string' && PLANNING_HORIZONS.includes(months) ? { horizon: months } : {};
-  return inject(Router).createUrlTree(['/planning'], { queryParams: { ...rest, ...horizon } });
+  const period = typeof months === 'string' && PLANNING_OVERVIEW_PERIODS.includes(months) ? { period: months } : {};
+  return inject(Router).createUrlTree(['/planning'], { queryParams: { ...rest, ...period } });
 };
 
 /**
@@ -315,7 +316,7 @@ export const routes: Routes = [
       { path: 'debts', redirectTo: redirectDebtsToFunds },
       { path: 'loans', redirectTo: 'obligations/loans' },
       { path: 'free-funds', redirectTo: 'dashboard/liquidity' },
-      // v0.4 `/forecast` → `analytics/forecast` → «Планирование» (`months` → `horizon`), ADR-0017 §11.
+      // v0.4 `/forecast` → `analytics/forecast` → «Планирование» (`months` → `period`), ADR-0017 §11.
       { path: 'forecast', redirectTo: 'analytics/forecast' },
       { path: 'balance-history', redirectTo: 'analytics/balance' },
       { path: 'reporting', redirectTo: 'analytics/total' },

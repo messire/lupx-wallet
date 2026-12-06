@@ -2,7 +2,7 @@
 <header class="screen-header ov-head">
   <div class="screen-header__text">
     <p class="ov-eyebrow" aria-hidden="true"><sp-icon name="sun" [size]="13" />Сезон сада</p>
-    <h1 class="screen-header__title">Обзор</h1>
+    <h1 class="screen-header__title">Планирование</h1>
   </div>
 </header>
 
@@ -21,6 +21,8 @@
     </div>
   </div>
   <div class="season-panel__row">
+    <details class="lw-params" [open]="picking() !== null">
+      <summary class="lw-params__summary">Валюта и кошельки</summary>
     <label class="season-panel__field">
       <span class="sp-label">Валюта</span>
       <select class="season-panel__select" (change)="selectCurrency($any($event.target).value)">
@@ -44,6 +46,7 @@
         </button>
       }
     </div>
+    </details>
   </div>
   <p class="season-panel__meta sp-small sp-muted">
     <span>{{ view.panel.scopeText }}</span>
@@ -99,14 +102,11 @@
       <div class="sp-banner" role="note">
         <sp-icon name="alert" [size]="16" />
         <div class="warn">
-          <p class="warn__title">Неполные данные</p>
+          <p class="warn__title">Неполно</p>
           <ul>
             @for (entry of view.warnings.coverage; track entry.metric) {
               <li>
                 {{ entry.text }}
-                @for (reason of entry.reasons; track $index) {
-                  <span class="warn__reason">{{ reason }}</span>
-                }
               </li>
             }
           </ul>
@@ -202,7 +202,7 @@
           [to]="chart.to"
           [negativePeriods]="chart.negativePeriods"
           [currencyCode]="chart.currencyCode"
-          [minLabel]="chart.minText ? 'Минимум ' + chart.minText : ''"
+          [minLabel]="chart.minText ? 'Минимум денег ' + chart.minText : ''"
           [minDate]="chart.minDate"
           [height]="220"
         />
@@ -238,19 +238,9 @@
           </div>
         </details>
       } @else {
-        <p class="sp-muted sp-small">Прогноз по дням — только для текущего и будущих периодов</p>
+        <p class="sp-muted sp-small">Нет прогноза для прошедшего периода</p>
       }
     </section>
 
-    @if (view.warnings.assumptions.length > 0) {
-      <details class="sp-card assume">
-        <summary>Допущения: {{ view.warnings.assumptions.length }}</summary>
-        <ul>
-          @for (assumption of view.warnings.assumptions; track $index) {
-            <li>{{ assumption }}</li>
-          }
-        </ul>
-      </details>
-    }
   </div>
 }

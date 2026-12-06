@@ -62,9 +62,11 @@ describe('planning renderers of the themes', () => {
             expect(text).toContain(line.text);
           }
         }
-        expect(text).toContain('неполные');
+        expect(text).toContain('неполно');
         expect(text).toContain('недоступно');
-        expect(text).toContain('Неполные данные');
+        expect(text).toContain('Неполно');
+        // Owner rule (UX-02): no server explanations — neither «Допущения» nor coverage reasons are rendered.
+        expect(text).not.toContain('Допущения');
         expect(el.querySelector('a[href^="/planning/plan"]')).not.toBeNull();
         expect(el.querySelector('a[href^="/planning/calendar"]')).not.toBeNull();
       });

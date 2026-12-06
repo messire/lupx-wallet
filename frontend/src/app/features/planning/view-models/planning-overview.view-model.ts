@@ -42,7 +42,7 @@ export interface PlanningOverviewLine {
   readonly link: PlanningOverviewLink | null;
 }
 
-export type PlanningOverviewCardId = 'planned' | 'execution' | 'net' | 'actual' | 'now' | 'end' | 'expected' | 'reserves' | 'gap';
+export type PlanningOverviewCardId = 'planned' | 'end' | 'execution' | 'now' | 'expected' | 'actual' | 'reserves' | 'gap';
 
 export interface PlanningOverviewCard {
   readonly id: PlanningOverviewCardId;
@@ -63,7 +63,7 @@ export interface PlanningOverviewOption<T> {
   readonly selected: boolean;
 }
 
-/** `month` — the month alone; 3/6/12 — that many months from it (the matrix horizon). */
+/** `month` — the month alone; 3/6/12 — that many months from it (URL param `period`, not the matrix horizon). */
 export type PlanningOverviewPeriod = 'month' | 3 | 6 | 12;
 
 export interface PlanningOverviewPanel {
@@ -126,12 +126,16 @@ export interface PlanningOverviewDayRow {
   readonly negative: boolean;
 }
 
+/**
+ * Short marks of incompleteness only (owner rule: no explanatory sentences in the UI). The server `coverage.reasons`
+ * and `assumptions` stay in the API for other clients and are not rendered (UX-02); the rates date is the panel's
+ * «Курсы на …».
+ */
 export interface PlanningOverviewWarnings {
-  /** Metrics with `Partial`/`Unavailable` coverage: «Прогноз: неполные» and the server reasons. */
-  readonly coverage: readonly { readonly metric: FinancialPlanMetric; readonly text: string; readonly reasons: readonly string[] }[];
-  /** Items left out of the totals with their own amounts — the missing sum is not zero. */
+  /** Metrics with `Partial`/`Unavailable` coverage: «Прогноз: неполно», «Сверка: недоступно». */
+  readonly coverage: readonly { readonly metric: FinancialPlanMetric; readonly text: string }[];
+  /** Items left out of the totals: what, amount in its own currency, «нет курса» — the missing sum is not zero. */
   readonly exclusions: readonly PlanningOverviewLine[];
-  readonly assumptions: readonly string[];
   /** Loan obligations without a date (not in the trajectory). */
   readonly undatedLoans: readonly PlanningOverviewLine[];
 }
@@ -168,11 +172,60 @@ export type PlanningOverviewIntent =
 
 // ------------------------------------------------------------------------------------------------ labels
 
+/**
+ * Glossary of short labels of «Планирование» (ADR-0017 §11): the Обзор, the matrix, the calendar and the dashboard use
+ * these words for the same read model values, and different values never share a word.
+ */
+export const PLANNING_TERMS = {
+  /** `schedule.active*`. */
+  planned: 'Запланировано',
+  /** `schedule.executed*`. */
+  executed: 'Исполнено',
+  /** `schedule.remaining*` — the rest of the schedule to execute (also the calendar totals). */
+  remaining: 'Осталось',
+  /** `schedule.overdue*`. */
+  overdue: 'Просрочено',
+  /** `schedule.netPlannedFlow`. */
+  netPlannedFlow: 'Чистый плановый поток',
+  /** `actual.*`. */
+  actual: 'Факт',
+  /** `forecast.expected*` = факт + прогноз + бюджеты. */
+  expected: 'Ожидается',
+  /** `forecast.*` without the fact. */
+  forecast: 'Прогноз',
+  /** `forecast.budgetExpense`. */
+  budgets: 'По бюджетам',
+  cash: 'Деньги',
+  free: 'Свободно',
+  reserved: 'Зарезервировано',
+  cashStart: 'Деньги на начало',
+  cashEnd: 'Деньги на конец',
+  reservedStart: 'Зарезервировано на начало',
+  reservedEnd: 'Зарезервировано на конец',
+  freeStart: 'Свободно на начало',
+  freeEnd: 'Свободно на конец',
+  minCash: 'Минимум денег',
+  minFree: 'Минимум свободных',
+  /** Fund reserve plans (ADR-0017 §14) — one name everywhere. */
+  fundTopUps: 'Пополнения фондов',
+  fundTopUp: 'План пополнения',
+  toReserve: 'Будет отложено',
+  shortfall: 'Дефицит',
+  /** Coverage `Partial`. */
+  incomplete: 'неполно',
+  unavailable: 'недоступно',
+} as const;
+
+/** `3 мес.` — one format of a number of months everywhere. */
+export function monthsLabel(count: number): string {
+  return `${count} мес.`;
+}
+
 export const PLANNING_OVERVIEW_PERIODS: readonly { value: PlanningOverviewPeriod; label: string }[] = [
   { value: 'month', label: 'Месяц' },
-  { value: 3, label: '3 мес.' },
-  { value: 6, label: '6 мес.' },
-  { value: 12, label: '12 мес.' },
+  { value: 3, label: monthsLabel(3) },
+  { value: 6, label: monthsLabel(6) },
+  { value: 12, label: monthsLabel(12) },
 ];
 
 export const PLANNING_SCOPE_LABELS: Readonly<Record<FinancialPlanScopeKind, string>> = {
@@ -202,7 +255,7 @@ export const PLANNING_EXCLUSION_LABELS: Readonly<Record<FinancialPlanExclusionSo
   FundAllocation: 'Резерв фонда',
   BudgetPlannedExpense: 'План в бюджете',
   BudgetEstimate: 'Оценка бюджета',
-  FundReservePlan: 'План резервирования',
+  FundReservePlan: PLANNING_TERMS.fundTopUp,
 };
 
 export const PLANNED_RESERVE_STATUS_LABELS: Readonly<Record<FinancialPlanPlannedReserveStatus, string>> = {
@@ -213,7 +266,7 @@ export const PLANNED_RESERVE_STATUS_LABELS: Readonly<Record<FinancialPlanPlanned
   AccountUnavailable: 'счёт недоступен',
 };
 
-const UNAVAILABLE = 'недоступно';
+const UNAVAILABLE = PLANNING_TERMS.unavailable;
 
 // ------------------------------------------------------------------------------------------------ formatting
 
@@ -247,7 +300,7 @@ function worst(statuses: readonly FinancialPlanCoverageStatus[]): FinancialPlanC
 }
 
 function coverageText(status: FinancialPlanCoverageStatus): string | null {
-  return status === 'Complete' ? null : status === 'Partial' ? 'неполные' : UNAVAILABLE;
+  return status === 'Complete' ? null : status === 'Partial' ? PLANNING_TERMS.incomplete : UNAVAILABLE;
 }
 
 /**
@@ -322,21 +375,31 @@ export function buildPlanningOverviewViewModel(source: PlanningOverviewSource): 
     cards: ready ? buildCards(plan, codeOf, links) : [],
     chart: ready ? buildChart(plan, codeOf) : null,
     days: ready ? buildDayRows(plan, codeOf) : [],
-    warnings: ready ? buildWarnings(plan, codeOf, source.wallets) : { coverage: [], exclusions: [], assumptions: [], undatedLoans: [] },
+    warnings: ready ? buildWarnings(plan, codeOf, source.wallets) : { coverage: [], exclusions: [], undatedLoans: [] },
     links,
   };
+}
+
+/** Explicit label of the wallet scope, the same on every tab: «Кошельки «в общей сумме»», «Все кошельки», «Кошельки: A, B». */
+export function planningScopeText(
+  scope: FinancialPlanScopeKind,
+  walletIds: readonly string[],
+  wallets: readonly { id: string; name: string }[],
+): string {
+  if (scope === 'AllWallets') {
+    return 'Все кошельки';
+  }
+  if (scope === 'Wallets') {
+    const names = new Map(wallets.map((wallet) => [wallet.id, wallet.name]));
+    return `Кошельки: ${walletIds.map((id) => names.get(id) ?? 'кошелёк').join(', ')}`;
+  }
+  return 'Кошельки «в общей сумме»';
 }
 
 function buildPanel(source: PlanningOverviewSource, codeOf: CurrencyCodeOf): PlanningOverviewPanel {
   const plan = source.plan;
   const selectedCurrency = source.currencyId ?? plan?.currencyId ?? null;
-  const walletNames = new Map(source.wallets.map((wallet) => [wallet.id, wallet.name]));
-  let scopeText = 'Кошельки «в общей сумме»';
-  if (source.scope === 'AllWallets') {
-    scopeText = 'Все кошельки';
-  } else if (source.scope === 'Wallets') {
-    scopeText = `Кошельки: ${source.walletIds.map((id) => walletNames.get(id) ?? 'кошелёк').join(', ')}`;
-  }
+  const scopeText = planningScopeText(source.scope, source.walletIds, source.wallets);
   return {
     month: source.month,
     isCurrentMonth: source.month === source.currentMonth,
@@ -395,12 +458,17 @@ function buildCards(plan: FinancialPlan, codeOf: CurrencyCodeOf, links: { matrix
   const to = formatDateText(plan.to);
 
   const fullSchedule = !isZeroAmount(schedule.cancelledIncome.amount) || !isZeroAmount(schedule.cancelledExpense.amount);
+  // Order (UX-05): the forecast end balance right after «Запланировано», so a phone shows both on the first screen.
   const cards: PlanningOverviewCard[] = [
     card(
       'planned',
-      'Запланировано',
+      PLANNING_TERMS.planned,
       ['Schedule'],
-      [amount('active-income', 'Доходы', schedule.activeIncome), amount('active-expense', 'Расходы', schedule.activeExpense)],
+      [
+        amount('active-income', 'Доходы', schedule.activeIncome),
+        amount('active-expense', 'Расходы', schedule.activeExpense),
+        line('net-flow', PLANNING_TERMS.netPlannedFlow, formatSignedMoney(schedule.netPlannedFlow, codeOf), isNegativeText(schedule.netPlannedFlow.amount)),
+      ],
       [
         ...(fullSchedule
           ? [amount('assigned-income', 'Полное расписание доходов', schedule.assignedIncome), amount('assigned-expense', 'Полное расписание расходов', schedule.assignedExpense)]
@@ -409,60 +477,17 @@ function buildCards(plan: FinancialPlan, codeOf: CurrencyCodeOf, links: { matrix
         ...ifNonZero('cancelled-expense', 'Отменено расходов', schedule.cancelledExpense),
         ...ifNonZero('loan-over-limit', 'Сверх суммы кредита', schedule.loanOverLimit),
       ],
-      { label: 'Финансовый план', target: links.matrix },
-    ),
-    card(
-      'execution',
-      'Исполнено и осталось',
-      ['Schedule'],
-      [
-        amount('executed-income', 'Исполнено доходов', schedule.executedIncome),
-        amount('remaining-income', 'Осталось доходов', schedule.remainingIncome),
-        amount('executed-expense', 'Исполнено расходов', schedule.executedExpense),
-        amount('remaining-expense', 'Осталось расходов', schedule.remainingExpense),
-      ],
-      [
-        ...ifNonZero('overdue-income', 'Просрочено доходов', schedule.overdueIncome),
-        ...ifNonZero('overdue-expense', 'Просрочено расходов', schedule.overdueExpense),
-        ...ifNonZero('overpaid-income', 'Переплата доходов', schedule.overpaidIncome),
-        ...ifNonZero('overpaid-expense', 'Переплата расходов', schedule.overpaidExpense),
-      ],
-      { label: 'Календарь', target: links.calendar },
-    ),
-    card(
-      'net',
-      'Чистый плановый поток',
-      ['Schedule'],
-      [line('net-flow', 'Запланированные доходы − расходы',formatSignedMoney(schedule.netPlannedFlow, codeOf), isNegativeText(schedule.netPlannedFlow.amount))],
-      [],
-    ),
-    card(
-      'actual',
-      'Факт периода',
-      ['Actual'],
-      [amount('actual-income', 'Доходы', actual.income), amount('actual-expense', 'Расходы', actual.expense)],
-      actual.incomeHistorical.amount === actual.income.amount && actual.expenseHistorical.amount === actual.expense.amount
-        ? []
-        : [
-            amount('actual-income-historical', 'Доходы по курсам дат операций', actual.incomeHistorical),
-            amount('actual-expense-historical', 'Расходы по курсам дат операций', actual.expenseHistorical),
-          ],
-    ),
-    card(
-      'now',
-      `Сейчас · ${asOf}`,
-      [], // the position on asOf; period coverage does not describe it
-      [amount('cash-now', 'Деньги', plan.position.cash), amount('free-now', 'Свободно', plan.position.free)],
-      [amount('reserved-now', 'Зарезервировано', plan.position.reserved)],
+      // No card link: «Финансовый план» and «Календарь» are the section tabs and the links of «Деньги по дням» (UX-05:
+      // a phone shows the end of the period on the first screen).
     ),
     card(
       'end',
       `На конец периода · ${to}`,
       ['CashBalance', 'FreeBalance'],
-      [nullable('cash-end', 'Деньги', balances.cashEnd), nullable('free-end', 'Свободно', balances.freeEnd)],
+      [nullable('cash-end', PLANNING_TERMS.cash, balances.cashEnd), nullable('free-end', PLANNING_TERMS.free, balances.freeEnd)],
       [
-        nullable('reserved-end', 'Зарезервировано', balances.reservedEnd),
-        ...(plan.reserves.reserveNotReleasedAssumption ? [line('free-assumption', 'Свободно', 'без высвобождения резерва')] : []),
+        nullable('reserved-end', PLANNING_TERMS.reserved, balances.reservedEnd),
+        ...(plan.reserves.reserveNotReleasedAssumption ? [line('free-assumption', PLANNING_TERMS.free, 'без высвобождения резерва')] : []),
         ...plan.reserves.uncertainReleases.map((release) =>
           line(
             `release-${release.loanId}-${release.position}`,
@@ -475,34 +500,70 @@ function buildCards(plan: FinancialPlan, codeOf: CurrencyCodeOf, links: { matrix
       ],
     ),
     card(
-      'expected',
-      'Ожидается за период',
-      ['Actual', 'Forecast', 'Budgets'],
-      [amount('expected-income', 'Доходы', forecast.expectedIncome), amount('expected-expense', 'Расходы', forecast.expectedExpense)],
+      'execution',
+      `${PLANNING_TERMS.executed} и ${PLANNING_TERMS.remaining.toLowerCase()}`,
+      ['Schedule'],
       [
-        amount('expected-income-actual', 'Доходы: факт', actual.income),
-        amount('expected-income-forecast', 'Доходы: по планам', forecast.income),
-        amount('expected-expense-actual', 'Расходы: факт', actual.expense),
-        amount('expected-expense-forecast', 'Расходы: по планам', forecast.expense),
-        amount('expected-expense-budgets', 'Расходы: по бюджетам', forecast.budgetExpense),
-        ...ifNonZero('carried-overdue-expense', 'В т. ч. просрочка на сегодня', forecast.carriedOverdueExpense),
-        ...ifNonZero('carried-overdue-income', 'В т. ч. просроченные доходы на сегодня', forecast.carriedOverdueIncome),
+        amount('executed-income', `${PLANNING_TERMS.executed} доходов`, schedule.executedIncome),
+        amount('remaining-income', `${PLANNING_TERMS.remaining} доходов`, schedule.remainingIncome),
+        amount('executed-expense', `${PLANNING_TERMS.executed} расходов`, schedule.executedExpense),
+        amount('remaining-expense', `${PLANNING_TERMS.remaining} расходов`, schedule.remainingExpense),
+      ],
+      [
+        ...ifNonZero('overdue-income', `${PLANNING_TERMS.overdue} доходов`, schedule.overdueIncome),
+        ...ifNonZero('overdue-expense', `${PLANNING_TERMS.overdue} расходов`, schedule.overdueExpense),
+        ...ifNonZero('overpaid-income', 'Переплата доходов', schedule.overpaidIncome),
+        ...ifNonZero('overpaid-expense', 'Переплата расходов', schedule.overpaidExpense),
       ],
     ),
     card(
+      'now',
+      `Сейчас · ${asOf}`,
+      [], // the position on asOf; period coverage does not describe it
+      [amount('cash-now', PLANNING_TERMS.cash, plan.position.cash), amount('free-now', PLANNING_TERMS.free, plan.position.free)],
+      [amount('reserved-now', PLANNING_TERMS.reserved, plan.position.reserved)],
+    ),
+    card(
+      'expected',
+      `${PLANNING_TERMS.expected} за период`,
+      ['Actual', 'Forecast', 'Budgets'],
+      [amount('expected-income', 'Доходы', forecast.expectedIncome), amount('expected-expense', 'Расходы', forecast.expectedExpense)],
+      [
+        amount('expected-income-actual', `Доходы: ${PLANNING_TERMS.actual.toLowerCase()}`, actual.income),
+        amount('expected-income-forecast', `Доходы: ${PLANNING_TERMS.forecast.toLowerCase()}`, forecast.income),
+        amount('expected-expense-actual', `Расходы: ${PLANNING_TERMS.actual.toLowerCase()}`, actual.expense),
+        amount('expected-expense-forecast', `Расходы: ${PLANNING_TERMS.forecast.toLowerCase()}`, forecast.expense),
+        amount('expected-expense-budgets', `Расходы: ${PLANNING_TERMS.budgets.toLowerCase()}`, forecast.budgetExpense),
+        ...ifNonZero('carried-overdue-expense', `В т. ч. ${PLANNING_TERMS.overdue.toLowerCase()} расходов`, forecast.carriedOverdueExpense),
+        ...ifNonZero('carried-overdue-income', `В т. ч. ${PLANNING_TERMS.overdue.toLowerCase()} доходов`, forecast.carriedOverdueIncome),
+      ],
+    ),
+    card(
+      'actual',
+      `${PLANNING_TERMS.actual} периода`,
+      ['Actual'],
+      [amount('actual-income', 'Доходы', actual.income), amount('actual-expense', 'Расходы', actual.expense)],
+      actual.incomeHistorical.amount === actual.income.amount && actual.expenseHistorical.amount === actual.expense.amount
+        ? []
+        : [
+            amount('actual-income-historical', 'Доходы по курсам дат операций', actual.incomeHistorical),
+            amount('actual-expense-historical', 'Расходы по курсам дат операций', actual.expenseHistorical),
+          ],
+    ),
+    card(
       'reserves',
-      'Плановые резервы',
+      PLANNING_TERMS.fundTopUps,
       ['ReservedBalance'],
       [
-        amount('planned-reserve', 'Будет отложено', forecast.plannedReserve),
-        line('planned-reserve-shortfall', 'Дефицит', money(forecast.plannedReserveShortfall), !isZeroAmount(forecast.plannedReserveShortfall.amount)),
+        amount('planned-reserve', PLANNING_TERMS.toReserve, forecast.plannedReserve),
+        line('planned-reserve-shortfall', PLANNING_TERMS.shortfall, money(forecast.plannedReserveShortfall), !isZeroAmount(forecast.plannedReserveShortfall.amount)),
       ],
       plan.reserves.plannedReserves.map((reserve) =>
         line(
           `reserve-${reserve.reservePlanId}-${reserve.date}`,
           `${reserve.fundName} · ${formatDateText(reserve.date)}`,
           `${money(reserve.amount.amount)} · ${PLANNED_RESERVE_STATUS_LABELS[reserve.status]}${
-            reserve.shortfall && !isZeroAmount(reserve.shortfall.amount) ? ` · дефицит ${money(reserve.shortfall)}` : ''
+            reserve.shortfall && !isZeroAmount(reserve.shortfall.amount) ? ` · ${PLANNING_TERMS.shortfall.toLowerCase()} ${money(reserve.shortfall)}` : ''
           }`,
           reserve.status === 'NotCovered' || reserve.status === 'PartiallyCovered' || reserve.status === 'AccountUnavailable',
           { path: '/funds', query: { fundId: reserve.fundId } },
@@ -515,8 +576,8 @@ function buildCards(plan: FinancialPlan, codeOf: CurrencyCodeOf, links: { matrix
       ['CashBalance', 'FreeBalance', 'Forecast'],
       [
         balances.minCash.amount
-          ? amount('min-cash', `Минимум денег${balances.minCash.date ? ` · ${formatDateText(balances.minCash.date)}` : ''}`, balances.minCash.amount)
-          : line('min-cash', 'Минимум денег', UNAVAILABLE),
+          ? amount('min-cash', `${PLANNING_TERMS.minCash}${balances.minCash.date ? ` · ${formatDateText(balances.minCash.date)}` : ''}`, balances.minCash.amount)
+          : line('min-cash', PLANNING_TERMS.minCash, UNAVAILABLE),
         line(
           'first-negative-cash',
           'Кассовый разрыв',
@@ -527,8 +588,8 @@ function buildCards(plan: FinancialPlan, codeOf: CurrencyCodeOf, links: { matrix
       ],
       [
         balances.minFree.amount
-          ? amount('min-free', `Минимум свободных${balances.minFree.date ? ` · ${formatDateText(balances.minFree.date)}` : ''}`, balances.minFree.amount)
-          : line('min-free', 'Минимум свободных', UNAVAILABLE),
+          ? amount('min-free', `${PLANNING_TERMS.minFree}${balances.minFree.date ? ` · ${formatDateText(balances.minFree.date)}` : ''}`, balances.minFree.amount)
+          : line('min-free', PLANNING_TERMS.minFree, UNAVAILABLE),
         line(
           'first-negative-free',
           'Свободные уходят в минус',
@@ -604,18 +665,14 @@ function buildWarnings(plan: FinancialPlan, codeOf: CurrencyCodeOf, wallets: rea
   return {
     coverage: plan.totals.coverage
       .filter((entry) => entry.status !== 'Complete')
-      .map((entry) => ({
-        metric: entry.metric,
-        text: `${PLANNING_METRIC_LABELS[entry.metric]}: ${coverageText(entry.status)}`,
-        reasons: entry.reasons,
-      })),
+      .map((entry) => ({ metric: entry.metric, text: `${PLANNING_METRIC_LABELS[entry.metric]}: ${coverageText(entry.status)}` })),
     exclusions: plan.exclusions.map((exclusion, index) => {
       const date = exclusion.occurrenceDate ?? exclusion.valuationDate;
       const wallet = exclusion.walletId ? walletNames.get(exclusion.walletId) : undefined;
       const label = [PLANNING_EXCLUSION_LABELS[exclusion.sourceType], wallet, date ? formatDateText(date) : null].filter(Boolean).join(' · ');
-      return line(`exclusion-${index}`, label, `${formatPlanMoney(exclusion.amount, codeOf)} — ${exclusion.reason}`, false, exclusionLink(exclusion));
+      // Every exclusion of the read model is a value without a rate; the server sentence (`reason`) is not shown (UX-02).
+      return line(`exclusion-${index}`, label, `${formatPlanMoney(exclusion.amount, codeOf)} · нет курса`, false, exclusionLink(exclusion));
     }),
-    assumptions: plan.assumptions,
     undatedLoans: plan.scheduled.undatedLoanObligations.map((obligation) =>
       line(
         `undated-${obligation.loanId}`,

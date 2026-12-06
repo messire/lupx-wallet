@@ -168,10 +168,6 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
     /// <summary>
     /// ADR-0017 §8: read-only порты модулей-владельцев для проекции финансового плана — ровно по одной реализации:
     /// Funds (<see cref="IFundReservesSource"/>, <see cref="IFundReservePlansSource"/>), Operations (<see cref="IOperationLedgerLookup"/>), Wallets
-    /// (<see cref="IWalletScopeSource"/>), BalanceHistory (<see cref="IAccountClosingBalancesLookup"/>).
-    }
-
-    /// Funds (<see cref="IFundReservesSource"/>), Operations (<see cref="IOperationLedgerLookup"/>), Wallets
     /// (<see cref="IWalletScopeSource"/>), BalanceHistory (<see cref="IAccountClosingBalancesLookup"/>), Budgeting
     /// (<c>IBudgetAnalyticsSource</c>).
     /// </summary>

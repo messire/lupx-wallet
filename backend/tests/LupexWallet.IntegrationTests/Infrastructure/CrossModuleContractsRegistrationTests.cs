@@ -134,4 +134,16 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
         scope.ServiceProvider.GetServices<IWalletReservationProbe>().Should().ContainSingle(
             "ADR-0010 §4: резервы кошелька хранит только модуль Funds");
     }
+
+    // ---- Planning (issue #58, ADR-0017 §8) ----
+
+    /// <summary>ADR-0017 §8: <see cref="LupexWallet.Planning.Application.IPlanScheduleSource"/> — exactly one implementation, Planning.Infrastructure.PlanScheduleSource.</summary>
+    [Fact]
+    public void PlanScheduleSource_HasExactlyOneRegisteredImplementation()
+    {
+        using var scope = Fixture.Factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetServices<LupexWallet.Planning.Application.IPlanScheduleSource>().Should().ContainSingle(
+            "ADR-0017 §8: расписание планов отдаёт только модуль Planning");
+    }
 }

@@ -208,6 +208,8 @@
 | `IBudgetAnalyticsSource` (Budgeting) | `ListMonthExecutionsAsync(DateOnly fromMonth, DateOnly toMonth, CancellationToken)` | по каждому бюджету месяцев периода — исполнение в форме `GetBudgetExecution` (лимит, факт по историческому курсу, остаток, без бюджета, исключённые операции); общая политика выносится из обработчика без изменения его ответа |
 | | `ListCategoryMembershipAsync(CancellationToken)` | `ExpenseCategoryId`, `Name`, `IsActive`, `OperationTypeIds[]` |
 
+**Реализация `IPlanScheduleSource` (P1.1, инженерные уточнения):** `Direction`/`PlanStatus`/`OccurrenceStatus` — собственные перечисления порта (`PlanScheduleDirection`, `PlanScheduleStatus`, `PlanScheduleOccurrenceStatus`), доменные типы Planning наружу не отдаются; сохранённые пропуски завершённого плана включаются через перегрузки `OccurrenceProjector.Project(..., keepSkippedOfFinishedPlan)` и `PlannedOccurrenceReader.ProjectAsync(..., asOf, keepSkippedOfFinishedPlans, ...)` (прежние перегрузки — без изменений); нижняя граница `ListOutstandingBeforeAsync` — самая ранняя из `StartDate` и дат переноса активных планов; логика — `Planning.Application.PlanScheduleReader`.
+
 Курсы — существующий `IExchangeRateLookup` (последний, исторический, пакет исторических за диапазон). Тест регистрации портов дополняется новыми портами; в P4 добавляется архитектурный тест графа ссылок Application-проектов (сейчас его нет).
 
 ### 9. Согласованное чтение

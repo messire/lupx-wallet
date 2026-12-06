@@ -33,6 +33,10 @@ public static class PlanningModuleExtensions
         // ADR-0010 §7: read-only port for Reporting.
         services.AddScoped<IPlannedOccurrencesSource, PlannedOccurrencesSource>();
 
+        // Issue #58 (ADR-0017 §8): full schedule with a passed asOf for Reporting's financial plan.
+        services.AddScoped<PlanScheduleReader>();
+        services.AddScoped<IPlanScheduleSource, PlanScheduleSource>();
+
         // ADR-0002 §4: an operation type or currency of a plan counts as used.
         services.AddScoped<IReferenceItemUsageProbe, PlanningReferenceItemUsageProbe>();
 

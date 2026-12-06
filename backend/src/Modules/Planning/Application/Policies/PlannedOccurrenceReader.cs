@@ -13,14 +13,27 @@ public sealed class PlannedOccurrenceReader(IOperationFactsLookup operationFacts
 {
     public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
+    public Task<IReadOnlyList<(PlannedTransaction Plan, PlannedOccurrence Occurrence)>> ProjectAsync(
+        IReadOnlyCollection<PlannedTransaction> plans, DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
+        ProjectAsync(plans, from, to, Today, keepSkippedOfFinishedPlans: false, cancellationToken);
+
+    /// <summary>
+    /// The same projection with «today» passed in (issue #58, ADR-0017 §2): overdue occurrences are those before
+    /// <paramref name="asOf"/>, the clock is not read. <paramref name="keepSkippedOfFinishedPlans"/> — see
+    /// <see cref="OccurrenceProjector.Project(PlannedTransaction, DateOnly, DateOnly, DateOnly, IReadOnlyDictionary{OperationId, ExecutionOperationFact}, bool)"/>.
+    /// </summary>
     public async Task<IReadOnlyList<(PlannedTransaction Plan, PlannedOccurrence Occurrence)>> ProjectAsync(
-        IReadOnlyCollection<PlannedTransaction> plans, DateOnly from, DateOnly to, CancellationToken cancellationToken)
+        IReadOnlyCollection<PlannedTransaction> plans,
+        DateOnly from,
+        DateOnly to,
+        DateOnly asOf,
+        bool keepSkippedOfFinishedPlans,
+        CancellationToken cancellationToken)
     {
         var facts = await LoadFactsAsync(plans, cancellationToken);
-        var today = Today;
 
         return plans
-            .SelectMany(plan => OccurrenceProjector.Project(plan, from, to, today, facts).Select(o => (plan, o)))
+            .SelectMany(plan => OccurrenceProjector.Project(plan, from, to, asOf, facts, keepSkippedOfFinishedPlans).Select(o => (plan, o)))
             .OrderBy(x => x.o.EffectiveDate)
             .ThenBy(x => x.plan.CreatedAt)
             .ThenBy(x => x.o.OccurrenceDate)

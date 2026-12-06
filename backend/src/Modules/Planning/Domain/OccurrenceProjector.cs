@@ -46,7 +46,20 @@ public static class OccurrenceProjector
         DateOnly from,
         DateOnly to,
         DateOnly today,
-        IReadOnlyDictionary<OperationId, ExecutionOperationFact> operationFacts)
+        IReadOnlyDictionary<OperationId, ExecutionOperationFact> operationFacts) =>
+        Project(plan, from, to, today, operationFacts, keepSkippedOfFinishedPlan: false);
+
+    /// <param name="keepSkippedOfFinishedPlan">
+    /// Issue #58 (ADR-0017 §5): a finished plan also returns its stored skips, so the financial plan shows them as
+    /// cancelled. Other not executed occurrences of a finished plan are still not returned (ADR-0017, Q3 option A).
+    /// </param>
+    public static IReadOnlyList<PlannedOccurrence> Project(
+        PlannedTransaction plan,
+        DateOnly from,
+        DateOnly to,
+        DateOnly today,
+        IReadOnlyDictionary<OperationId, ExecutionOperationFact> operationFacts,
+        bool keepSkippedOfFinishedPlan)
     {
         var recurrence = plan.Recurrence;
         var originals = new SortedSet<DateOnly>(OccurrenceSchedule.Expand(plan.StartDate, recurrence, from, to));
@@ -70,7 +83,8 @@ public static class OccurrenceProjector
                 continue;
             }
 
-            if (!plan.IsActive && occurrence.ExecutedAmount <= 0)
+            if (!plan.IsActive && occurrence.ExecutedAmount <= 0
+                && !(keepSkippedOfFinishedPlan && occurrence.Status == PlannedOccurrenceStatus.Skipped))
             {
                 continue;
             }

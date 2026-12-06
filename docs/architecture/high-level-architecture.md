@@ -97,6 +97,21 @@ frontend/
 
 `IWalletHistorySource` и `IWalletReservationProbe` остаются покошелёчными (удаление и архивирование кошелька целиком). На этапе 2 появились ссылки на `ExchangeRates.Application` у Application-проектов BalanceHistory, Budgeting, Funds, Operations и Reporting (способ 3). Новые подписки (способ 5): BalanceHistory и Operations — на `AccountRemoved`, ExchangeRates — на `AccountAdded` и `WalletDisplayCurrencyChanged`; Planning больше не подписан на `WalletCurrencyChanged`; в 0.9.0 само событие и смена валюты кошелька удалены (ADR-0014 §7), подписок на него нет ни у одного модуля.
 
+**Порты финансового плана (issue #58, [ADR-0017](./adr/0017-financial-plan-projection.md) §8).** Все — способ 3, только чтение, пакетные (фиксированное число запросов); потребитель — Reporting (`GET /reporting/financial-plan`). Существующие порты не менялись. С #58 у Reporting.Application появились ссылки на Application-проекты Operations и Budgeting (циклов нет: на Reporting не ссылается никто).
+
+| Порт | Владелец | Что отдаёт |
+|---|---|---|
+| `IPlanScheduleSource` | Planning | Полное расписание всех планов и статусов на период относительно `asOf` (`ListScheduleAsync`), просрочка до начала периода (`ListOutstandingBeforeAsync`), связи операций с наступлениями (`ListExecutionLinksAsync`) |
+| `ILoanScheduleSource` | Debts | Графики всех кредитов с ограничением суммой кредита, распределением оплат, обязательством без даты и двумя статусами пункта (`ListLoanSchedulesAsync(asOf)`) |
+| `IFundReservesSource` | Funds | Активные фонды: цель, остаток до цели, связь с кредитом, аллокации по счетам (`ListActiveFundReservesAsync`); связи трат с фондами (`ListSpendingLinksAsync`) |
+| `IFundReservePlansSource` | Funds | Наступления планов резервирования активных фондов за период (`ListReserveOccurrencesAsync`) |
+| `IOperationLedgerLookup` | Operations | Все виды транзакций с проводками за диапазон, включая переводы и корректирующие суммы (`ListLedgerAsync`) |
+| `IWalletScopeSource` | Wallets | Кошельки со счетами, признаками области и начальными балансами (`GetWalletsWithAccountsAsync`) |
+| `IAccountClosingBalancesLookup` | BalanceHistory | Остатки на конец дня по парам (счёт, дата) (`GetClosingBalancesAsync`) |
+| `IBudgetAnalyticsSource` | Budgeting | Исполнение бюджетов месяцев периода в форме `GET /budgets/{id}/execution` (`ListMonthExecutionsAsync`), состав категорий (`ListCategoryMembershipAsync`) |
+
+**Согласованное чтение и часы (ADR-0017 §2, §9).** Запрос с маркером `ISnapshotQuery<T>` (SharedKernel) выполняется `SnapshotQueryBehavior` (BuildingBlocks.Infrastructure) в одной транзакции `REPEATABLE READ`: чтения всех модулей идут последовательно через одно соединение PostgreSQL и видят один снимок. «Сегодня» для такого запроса берётся один раз из `TimeProvider` (в Host — `TimeProvider.System`, в интеграционных тестах подменяется). Прежние обработчики своё `DateTime.UtcNow` сохраняют.
+
 Подробно, с критерием выбора между портом и событием — [ADR-0001](./adr/0001-modular-monolith.md), §2–§3.
 
 ## 3. Данные: одна база, схема на модуль

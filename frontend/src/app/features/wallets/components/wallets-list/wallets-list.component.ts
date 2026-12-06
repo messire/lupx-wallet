@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { WalletPointerPhase, WalletsListIntent, WalletsListViewModel } from '../../view-models/wallets-list.view-model';
+import { MotionChangeDirective } from '../../../../core/motion/motion-mark.directive';
 
 /**
  * Default renderer of slot `wallets.list` (Indigo Glass): the grid of wallet cards (a list on phones) — name and
@@ -12,7 +13,7 @@ import { WalletPointerPhase, WalletsListIntent, WalletsListViewModel } from '../
 @Component({
   selector: 'app-wallets-list',
   standalone: true,
-  imports: [RouterLink, BadgeComponent, IconComponent],
+  imports: [MotionChangeDirective, RouterLink, BadgeComponent, IconComponent],
   templateUrl: './wallets-list.component.html',
   styleUrl: './wallets-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -30,8 +30,8 @@
           <span class="cp-pn-meta">{{ data.fromText }} → {{ data.toText }} · {{ data.currencyCode }}</span>
         </header>
         <div class="cp-pn-b">
-          <app-forecast-chart
-            cp-projection
+          <lw-cp-projection
+            data-slot-part="forecast-chart"
             [days]="data.chart.days"
             [from]="data.chart.from"
             [to]="data.chart.to"

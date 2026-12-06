@@ -182,7 +182,7 @@ tr.is-deleted td {
 
 :host-context([data-motion='full']) .cmap__water,
 :host-context([data-motion='full']) .ct__water {
-  animation: sp-flow 1.6s linear infinite;
+  animation: sp-flow 1.6s linear 3; /* a few pulses, not a loop (RECOMMENDED-9) */
 }
 
 @keyframes sp-flow {

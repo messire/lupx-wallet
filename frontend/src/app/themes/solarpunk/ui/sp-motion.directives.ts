@@ -1,7 +1,7 @@
-import { DestroyRef, Directive, ElementRef, inject, input } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { DataChange, DataChangeKind, MotionEventsService } from '../../../core/motion/motion-events.service';
-import { MotionService } from '../../../core/motion/motion.service';
+import { Directive, ElementRef, computed, inject, input } from '@angular/core';
+import { DataChange, DataChangeKind } from '../../../core/motion/motion-events.service';
+import { motionMarkMap, onGoalReached } from '../../../core/motion/motion-marks';
+import { replayMarkClasses } from '../../../core/motion/motion-mark.directive';
 
 /**
  * What a data animation of the Solarpunk theme listens to: an entity id (fund/operation/transfer), wallet ids whose
@@ -22,43 +22,25 @@ function matches(change: DataChange, match: SpPulseMatch | null): boolean {
 
 /**
  * Data animation (ADR-0015 §5): reacts ONLY to a confirmed `DataChange` of MotionEventsService — never to data
- * appearing or changing on screen. `min`: a short honey highlight (`sp-pulse--min`, 600 ms); `full`: a sunlight glint
- * along the stem bar plus the highlight (`sp-pulse--full`, 1.1 s); `off`: nothing. Styles live in the renderers.
+ * appearing or changing on screen (shared `core/motion/motion-marks`). `min`: a short honey highlight
+ * (`sp-pulse--min`, 600 ms); `full`: a sunlight glint along the stem bar plus the highlight (`sp-pulse--full`, 1.1 s);
+ * `off`: nothing. Styles live in the renderers.
  */
 @Directive({ selector: '[spPulse]', standalone: true })
 export class SpPulseDirective {
-  private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly motion = inject(MotionService);
-  private timer: ReturnType<typeof setTimeout> | null = null;
-
   readonly spPulse = input<SpPulseMatch | null>(null);
 
+  private readonly marks = motionMarkMap<true>(
+    (event) => (event.type === 'data-change' && matches(event, this.spPulse()) ? { ids: ['self'], value: true } : null),
+    { holdMs: { min: 600, full: 1100 } },
+  );
+
   constructor() {
-    inject(MotionEventsService)
-      .dataChanges$.pipe(takeUntilDestroyed())
-      .subscribe((change) => {
-        const level = this.motion.effective();
-        if (level === 'off' || !matches(change, this.spPulse())) return;
-        this.play(level === 'full' ? 'sp-pulse--full' : 'sp-pulse--min', level === 'full' ? 1100 : 600);
-      });
-    inject(DestroyRef).onDestroy(() => this.clear());
-  }
-
-  private play(cls: string, ms: number): void {
-    const node = this.el.nativeElement;
-    this.clear();
-    node.classList.remove('sp-pulse--full', 'sp-pulse--min');
-    void node.offsetWidth; // restart the animation
-    node.classList.add(cls);
-    this.timer = setTimeout(() => {
-      node.classList.remove(cls);
-      this.timer = null;
-    }, ms);
-  }
-
-  private clear(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
+    replayMarkClasses(
+      inject<ElementRef<HTMLElement>>(ElementRef).nativeElement,
+      computed(() => this.marks().get('self')),
+      (level) => [level === 'full' ? 'sp-pulse--full' : 'sp-pulse--min'],
+    );
   }
 }
 
@@ -69,30 +51,19 @@ export class SpPulseDirective {
  */
 @Directive({ selector: '[spBloom]', standalone: true })
 export class SpBloomDirective {
-  private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly motion = inject(MotionService);
-  private timer: ReturnType<typeof setTimeout> | null = null;
-
   /** Fund id of the card. */
   readonly spBloom = input<string | null>(null);
 
+  private readonly marks = motionMarkMap<true>(
+    (event) => (onGoalReached(event)?.[0] === this.spBloom() && this.spBloom() ? { ids: ['self'], value: true } : null),
+    { holdMs: { min: 700, full: 1800 } },
+  );
+
   constructor() {
-    inject(MotionEventsService)
-      .milestones$.pipe(takeUntilDestroyed())
-      .subscribe((milestone) => {
-        const level = this.motion.effective();
-        if (level === 'off' || milestone.kind !== 'fund-goal-reached' || milestone.fundId !== this.spBloom()) return;
-        const cls = level === 'full' ? 'sp-bloom-play' : 'sp-bloom-flash';
-        const node = this.el.nativeElement;
-        if (this.timer) clearTimeout(this.timer);
-        node.classList.add(cls);
-        this.timer = setTimeout(() => {
-          node.classList.remove(cls);
-          this.timer = null;
-        }, level === 'full' ? 1800 : 700);
-      });
-    inject(DestroyRef).onDestroy(() => {
-      if (this.timer) clearTimeout(this.timer);
-    });
+    replayMarkClasses(
+      inject<ElementRef<HTMLElement>>(ElementRef).nativeElement,
+      computed(() => this.marks().get('self')),
+      (level) => [level === 'full' ? 'sp-bloom-play' : 'sp-bloom-flash'],
+    );
   }
 }

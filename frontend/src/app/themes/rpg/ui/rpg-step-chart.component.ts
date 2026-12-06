@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { formatAmount } from '@shared/money/money';
+import { domainFittedAbove, stepChartGeometry } from '@shared/ui/chart/step-chart-geometry';
 import { DashboardForecastChartViewModel } from '../../../features/dashboard/view-models/dashboard-forecast.view-model';
 
 type ForecastDay = DashboardForecastChartViewModel['days'][number];
@@ -9,23 +10,10 @@ const W = 600;
 const PAD_TOP = 14;
 const PAD_BOTTOM = 10;
 
-/** Whole days between two ISO dates (UTC). */
-function daysBetween(from: string, to: string): number {
-  const [fy, fm, fd] = from.split('-').map(Number);
-  const [ty, tm, td] = to.split('-').map(Number);
-  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
-}
-
 /** «2026-12-21» → «21.12» (text of the server date, no calendar maths). */
 export function shortDate(iso: string): string {
   const [, month, day] = iso.split('-');
   return day && month ? `${day}.${month}` : iso;
-}
-
-/** Plot coordinate of a server amount — geometry only, never shown or summed (ADR-0005). */
-function plot(amount: string): number {
-  const value = Number.parseFloat(amount);
-  return Number.isFinite(value) ? value : 0;
 }
 
 interface Geometry {
@@ -173,7 +161,7 @@ export class RpgStepChartComponent {
   readonly from = input.required<string>();
   readonly to = input.required<string>();
   readonly negativePeriods = input<readonly NegativePeriod[]>([]);
-  /** Date of the minimum (server), if known; otherwise the lowest server day. */
+  /** Server `minBalanceDate`: the only place of the minimum marker (none without it). */
   readonly minDate = input<string | null>(null);
   readonly currencyCode = input('');
   readonly height = input(180);
@@ -190,53 +178,29 @@ export class RpgStepChartComponent {
 
   readonly geometry = computed<Geometry | null>(() => {
     const days = this.days();
-    if (days.length === 0) {
+    const h = this.height();
+    const chart = stepChartGeometry(
+      { days, from: this.from(), to: this.to(), negativePeriods: this.negativePeriods(), minBalanceDate: this.minDate() },
+      { width: W, height: h, padTop: PAD_TOP, padBottom: PAD_BOTTOM, domain: domainFittedAbove(0.35) },
+    );
+    if (!chart) {
       return null;
     }
-    const h = this.height();
-    const span = Math.max(1, daysBetween(this.from(), this.to()));
-    const values = days.map((day) => plot(day.expectedBalance.amount));
-    const hasNegative = values.some((value) => value < 0);
-    const top = Math.max(...values);
-    const bottom = hasNegative ? Math.min(...values) : Math.min(...values) - (top - Math.min(...values)) * 0.35;
-    const range = top - bottom || 1;
-    const x = (date: string) => Math.min(W, Math.max(0, (daysBetween(this.from(), date) / span) * W));
-    const y = (value: number) => PAD_TOP + ((top - value) / range) * (h - PAD_TOP - PAD_BOTTOM);
-    const r = (value: number) => Math.round(value * 10) / 10;
-
-    const points = days.map((day, index) => ({ x: r(x(day.date)), y: r(y(values[index])) }));
-    let line = `M ${points[0].x} ${points[0].y}`;
-    for (const point of points.slice(1)) {
-      line += ` H ${point.x} V ${point.y}`;
-    }
-    line += ` H ${W}`;
-    const area = `${line} V ${h} H ${points[0].x} Z`;
-    const zeroY = hasNegative ? r(y(0)) : null;
-
-    const dayWidth = W / span;
-    const negative = this.negativePeriods().map((period) => {
-      const start = x(period.from);
-      const end = Math.min(W, x(period.to) + dayWidth);
-      return { x: r(start), width: r(Math.max(2, end - start)) };
-    });
-
-    const minValue = Math.min(...values);
-    const minIndex = this.minDate() ? Math.max(0, days.findIndex((day) => day.date === this.minDate())) : values.indexOf(minValue);
-    const maxIndex = values.indexOf(top);
-    const minPoint = points[minIndex];
-    const showMin = days.length > 1 && values[minIndex] < values[0];
-    const last = points[points.length - 1];
+    const code = this.currencyCode() || null;
+    const last = chart.points[chart.points.length - 1];
+    // The minimum is the server's date only; not marked when it is today (the start of the line).
+    const min = chart.minPoint && chart.minPoint.index > 0 ? chart.minPoint : null;
     return {
-      line,
-      area,
-      zeroY,
-      negative,
+      line: chart.linePath,
+      area: chart.areaTo(h),
+      zeroY: chart.low < 0 ? chart.zeroY : null,
+      negative: chart.negativeAreas,
       end: { x: W, y: last.y },
-      min: showMin
-        ? { x: minPoint.x, y: minPoint.y, label: formatAmount(days[minIndex].expectedBalance.amount, this.currencyCode() || null), date: shortDate(days[minIndex].date), anchor: minPoint.x > W * 0.7 ? 'end' : 'start' }
+      min: min
+        ? { x: min.x, y: min.y, label: formatAmount(days[min.index].expectedBalance.amount, code), date: shortDate(min.date), anchor: min.x > W * 0.7 ? 'end' : 'start' }
         : null,
-      maxLabel: formatAmount(days[maxIndex].expectedBalance.amount, this.currencyCode() || null),
-      minLabel: formatAmount(days[minIndex].expectedBalance.amount, this.currencyCode() || null),
+      maxLabel: formatAmount(days[chart.highest.index].expectedBalance.amount, code),
+      minLabel: formatAmount(days[chart.lowest.index].expectedBalance.amount, code),
     };
   });
 

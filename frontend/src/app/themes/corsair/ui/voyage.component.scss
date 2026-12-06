@@ -48,9 +48,9 @@ svg {
   transform: rotate(-8deg);
 }
 
-/* Motion level full: the ship bobs; a confirmed «цель достигнута» draws the ring, then stamps the seal (once). */
+/* Motion level full: the ship bobs a few times (not a loop — RECOMMENDED-9); a confirmed «цель достигнута» draws the ring, then stamps the seal (once). */
 :host-context([data-motion='full']) {
-  .bob { animation: cs-bob 3s ease-in-out infinite; }
+  .bob { animation: cs-bob 3s ease-in-out 3; }
 
   .has-milestone .ring { animation: cs-ring 900ms ease-out both; }
   .has-milestone .stamp { animation: cs-stamp 420ms ease-out 900ms both; }

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { formatAmount } from '@shared/money/money';
+import { stepChartGeometry } from '@shared/ui/chart/step-chart-geometry';
 
 /** A server forecast day as the chart needs it (structurally the reporting `ForecastDay`). */
 export interface CpChartDay {
@@ -20,11 +21,6 @@ export interface CpChartMark {
 const WIDTH = 600;
 const PAD_Y = 14;
 
-function dayIndex(iso: string): number {
-  const [y, m, d] = iso.split('-').map(Number);
-  return Math.round(Date.UTC(y, m - 1, d) / 86_400_000);
-}
-
 function formatDate(iso: string): string {
   const [y, m, d] = iso.split('-');
   return `${d}.${m}.${y}`;
@@ -35,12 +31,10 @@ function formatDate(iso: string): string {
  * interpolation), with labelled start / minimum / end marks, a zero line and negative periods. Plot numbers are
  * coordinates only; every label is a server string. The forecast is a plan, not a fact: the caption says so.
  * Accessible alternative: the `aria-label` summary and the per-day table under a disclosure.
- *
- * Selector `app-forecast-chart[cp-projection]` keeps the `app-forecast-chart` element of the `analytics.forecast`
- * DOM contract without the feature's own component.
+ * The minimum mark is placed by the caller on the server's `minBalanceDate`.
  */
 @Component({
-  selector: 'lw-cp-projection, app-forecast-chart[cp-projection]',
+  selector: 'lw-cp-projection',
   standalone: true,
   templateUrl: './cp-projection-chart.component.html',
   styleUrl: './cp-projection-chart.component.scss',
@@ -68,30 +62,19 @@ export class CpProjectionChartComponent {
       return null;
     }
     const height = this.height();
-    const start = dayIndex(this.from());
-    const span = Math.max(1, dayIndex(this.to()) - start);
-    const values = days.map((day) => Number(day.expectedBalance.amount) || 0);
-    const max = Math.max(0, ...values);
-    const min = Math.min(0, ...values);
-    const range = max - min || 1;
-    const x = (iso: string) => Math.min(WIDTH, Math.max(0, ((dayIndex(iso) - start) / span) * WIDTH));
-    const y = (value: number) => PAD_Y + ((max - value) / range) * (height - 2 * PAD_Y);
-    const r = (value: number) => Number(value.toFixed(1));
-
-    const points = days.map((day, i) => ({ x: r(x(day.date)), y: r(y(values[i])), date: day.date, negative: day.isNegative }));
-    let line = `M ${points[0].x} ${points[0].y}`;
-    for (const point of points.slice(1)) {
-      line += ` H ${point.x} V ${point.y}`;
+    const chart = stepChartGeometry(
+      { days, from: this.from(), to: this.to(), negativePeriods: this.negativePeriods() },
+      { width: WIDTH, height, padTop: PAD_Y, padBottom: PAD_Y },
+    );
+    if (!chart) {
+      return null;
     }
-    line += ` H ${WIDTH}`;
-    const zeroY = r(y(0));
-    const area = `${line} V ${height} H ${points[0].x} Z`;
-    const dayWidth = WIDTH / span;
-    const negatives = this.negativePeriods().map((period) => {
-      const left = x(period.from);
-      const right = Math.min(WIDTH, x(period.to) + dayWidth);
-      return { x: r(left), width: r(Math.max(2, right - left)) };
-    });
+    const points = chart.points;
+    const x = chart.x;
+    const line = chart.linePath;
+    const zeroY = chart.zeroY ?? 0;
+    const area = chart.areaTo(height);
+    const negatives = chart.negativeAreas;
     const marks = this.marks().map((mark) => {
       const at = points.find((point) => point.date === mark.date) ?? (mark.tone === 'end' ? points[points.length - 1] : mark.tone === 'start' ? points[0] : null);
       const markX = mark.tone === 'end' ? WIDTH : at ? at.x : x(mark.date);
@@ -104,7 +87,7 @@ export class CpProjectionChartComponent {
         if (mark !== minMark && Math.abs(mark.left - minMark.left) < 22) mark.label = false;
       }
     }
-    return { height, line, area, zeroY, negatives, points, marks, showZero: min < 0 };
+    return { height, line, area, zeroY, negatives, points, marks, showZero: chart.low < 0 };
   });
 
   readonly summary = computed(() => {

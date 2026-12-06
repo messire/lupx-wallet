@@ -6,6 +6,7 @@ import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.co
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { DashboardPaymentsIntent, DashboardPaymentsViewModel } from '../../../../features/dashboard/view-models/dashboard-payments.view-model';
 import { CsIconComponent } from '../../ui/cs-icon.component';
+import { monthShort } from '@shared/format/ru-date';
 
 /**
  * Corsair renderer of slot `dashboard.payments`: «Лоция» — expected payments of 30 days as tide marks with the day in a
@@ -29,8 +30,7 @@ export class CorsairDashboardPaymentsComponent {
   }
 
   monthOf(iso: string): string {
-    const months = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
-    return months[Number(iso.slice(5, 7)) - 1] ?? '';
+    return monthShort(iso);
   }
 
   retry(): void {

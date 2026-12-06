@@ -33,6 +33,7 @@
           <tbody>
             @for (row of vm().rows; track row.key) {
               <tr
+                [lwMotionChange]="row.operationId"
                 [class.transfer-row]="row.kind === 'transfer'"
                 [class.is-deleted]="!!row.deleted"
                 [class.is-system]="row.kind === 'correction'"

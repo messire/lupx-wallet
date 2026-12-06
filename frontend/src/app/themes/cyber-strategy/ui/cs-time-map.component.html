@@ -22,9 +22,9 @@
       <line class="tm-zero" [attr.x1]="LEFT" [attr.x2]="g.endX" [attr.y1]="g.zeroY" [attr.y2]="g.zeroY" />
       <text class="tm-yl" [attr.x]="LEFT - 8" [attr.y]="g.zeroY + 4" text-anchor="end">0</text>
     }
-    @if (minText(); as min) {
+    @if (minText() && g.minY !== null) {
       <line class="tm-min" [attr.x1]="LEFT" [attr.x2]="g.endX" [attr.y1]="g.minY" [attr.y2]="g.minY" />
-      <text class="tm-minl" [class.is-neg]="g.minNegative" [attr.x]="g.endX" [attr.y]="g.minY + 15" text-anchor="end">{{ min }}</text>
+      <text class="tm-minl" [class.is-neg]="g.minNegative" [attr.x]="g.endX" [attr.y]="g.minY + 15" text-anchor="end">{{ minText() }}</text>
     }
     <line class="tm-today" [attr.x1]="g.todayX" [attr.x2]="g.todayX" [attr.y1]="g.top - 6" [attr.y2]="g.bottom" />
     <path class="tm-line" [attr.d]="g.line" />

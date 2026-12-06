@@ -164,7 +164,15 @@ export class DashboardComponent implements OnInit {
               minDateText: formatDayMonth(data.minBalanceDate),
               firstNegativeDateText: data.firstNegativeDate ? formatDayMonth(data.firstNegativeDate) : null,
               incomplete: data.excludedWallets.length > 0 || data.missingRates.length > 0,
-              chart: { days: data.days, from: data.from, to: data.to, negativePeriods: data.negativePeriods, currencyCode: this.code(data.endBalance) },
+              chart: {
+                days: data.days,
+                from: data.from,
+                to: data.to,
+                negativePeriods: data.negativePeriods,
+                currencyCode: this.code(data.endBalance),
+                minBalanceDate: data.minBalanceDate,
+                firstNegativeDate: data.firstNegativeDate ?? null,
+              },
             }
           : null,
       links: { forecast: '/analytics/forecast', planning: '/planning' },

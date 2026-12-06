@@ -11,7 +11,7 @@ type Horizon = ForecastViewModel['horizons'][number]['value'];
 
 /**
  * `analytics.forecast` — «Траектория капитала» (mockup analytics): horizon switch, four counters (now, end, minimum,
- * first negative date), notices, the time map with numbered route points (`app-forecast-chart` host kept for the
+ * first negative date), notices, the time map with numbered route points (`[data-slot-part=forecast-chart]` on it for the
  * slot DOM contract) and «События периода» — the movements by day under the same numbers, links `a.movement-link`.
  * The forecast is a plan, not a fact; figures are the server texts.
  */

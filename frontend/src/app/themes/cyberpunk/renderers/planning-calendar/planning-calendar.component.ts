@@ -10,6 +10,7 @@ import {
   PlanningCalendarViewModel,
   PlanningChipPointerPhase,
 } from '../../../../features/planning/view-models/planning-calendar.view-model';
+import { monthShort as monthShortOf } from '@shared/format/ru-date';
 
 /**
  * Cyberpunk `planning.calendar` — «[МАТРИЦА]» of the month with event markers and «[ОЧЕРЕДЬ]» of the selected day next
@@ -39,6 +40,6 @@ export class CyberpunkPlanningCalendarComponent {
   }
 
   monthShort(iso: string): string {
-    return ['ЯНВ', 'ФЕВ', 'МАР', 'АПР', 'МАЙ', 'ИЮН', 'ИЮЛ', 'АВГ', 'СЕН', 'ОКТ', 'НОЯ', 'ДЕК'][Number(iso.slice(5, 7)) - 1] ?? '';
+    return monthShortOf(iso, { standalone: true, upper: true });
   }
 }

@@ -8,6 +8,7 @@ import { IconComponent } from '@shared/ui/icon/icon.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { DashboardWalletsIntent, DashboardWalletsViewModel } from '../../view-models/dashboard-wallets.view-model';
+import { MotionChangeDirective } from '../../../../core/motion/motion-mark.directive';
 
 /**
  * Default renderer of slot `dashboard.wallets` (Indigo Glass): D06 «Кошельки» — the first wallets of the free-funds
@@ -17,7 +18,7 @@ import { DashboardWalletsIntent, DashboardWalletsViewModel } from '../../view-mo
 @Component({
   selector: 'app-dashboard-wallets',
   standalone: true,
-  imports: [RouterLink, BadgeComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent],
+  imports: [MotionChangeDirective, RouterLink, BadgeComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent],
   templateUrl: './dashboard-wallets.component.html',
   styleUrl: './dashboard-wallets.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { IconComponent } from '@shared/ui/icon/icon.component';
+import { observeWidth } from '../../../core/theme/observe-width';
 import { ShellLayoutIntent, ShellLayoutViewModel } from '../view-models/shell-layout.view-model';
 
 /**
@@ -21,26 +22,12 @@ import { ShellLayoutIntent, ShellLayoutViewModel } from '../view-models/shell-la
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ShellLayoutComponent {
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-
   readonly vm = input.required<ShellLayoutViewModel>();
   readonly action = output<ShellLayoutIntent>();
 
   /** Width of the header actions (theme + «Добавить»), px; 0 until measured. */
-  readonly actionsWidth = signal(0);
+  readonly actionsWidth = observeWidth('.topbar-actions');
 
-  constructor() {
-    const destroyRef = inject(DestroyRef);
-    afterNextRender(() => {
-      const actions = this.host.nativeElement.querySelector<HTMLElement>('.topbar-actions');
-      if (!actions || typeof ResizeObserver === 'undefined') {
-        return;
-      }
-      const observer = new ResizeObserver(() => this.actionsWidth.set(Math.ceil(actions.getBoundingClientRect().width)));
-      observer.observe(actions);
-      destroyRef.onDestroy(() => observer.disconnect());
-    });
-  }
 
   emit(intent: ShellLayoutIntent): void {
     this.action.emit(intent);

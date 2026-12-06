@@ -6,6 +6,7 @@ import { ErrorStateComponent } from '@shared/ui/error-state/error-state.componen
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { TransfersListIntent, TransfersListViewModel } from '../../view-models/transfers-list.view-model';
+import { MotionChangeDirective } from '../../../../core/motion/motion-mark.directive';
 
 /**
  * Default renderer of slot `transfers.list` (Indigo Glass): the transfer table (a list grouped by date below 900 px),
@@ -14,7 +15,7 @@ import { TransfersListIntent, TransfersListViewModel } from '../../view-models/t
 @Component({
   selector: 'app-transfers-list',
   standalone: true,
-  imports: [BadgeComponent, ButtonComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent],
+  imports: [MotionChangeDirective, BadgeComponent, ButtonComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent],
   templateUrl: './transfers-list.component.html',
   styleUrl: './transfers-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

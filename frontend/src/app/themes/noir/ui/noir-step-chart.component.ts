@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { formatAmount } from '@shared/money/money';
+import { domainFittedAbove, stepChartGeometry } from '@shared/ui/chart/step-chart-geometry';
 import { DashboardForecastChartViewModel } from '../../../features/dashboard/view-models/dashboard-forecast.view-model';
 
 type ChartDay = DashboardForecastChartViewModel['days'][number];
@@ -7,22 +8,12 @@ type ChartPeriod = DashboardForecastChartViewModel['negativePeriods'][number];
 
 const W = 600;
 
-function dayIndex(date: string): number {
-  const [y, m, d] = date.split('-').map(Number);
-  return Math.round(Date.UTC(y, m - 1, d) / 86_400_000);
-}
-
-function plot(amount: string): number {
-  const value = Number.parseFloat(amount);
-  return Number.isFinite(value) ? value : 0;
-}
-
 interface ChartGeometry {
   readonly line: string;
   readonly area: string;
   readonly zeroY: number | null;
   readonly negative: readonly { readonly x: number; readonly w: number }[];
-  readonly min: { readonly x: number; readonly y: number; readonly label: string; readonly anchor: 'start' | 'end' };
+  readonly min: { readonly x: number; readonly y: number; readonly label: string; readonly anchor: 'start' | 'end' } | null;
   readonly start: { readonly x: number; readonly y: number; readonly label: string };
   readonly end: { readonly x: number; readonly y: number; readonly label: string };
   readonly vLines: readonly number[];
@@ -61,17 +52,21 @@ interface ChartGeometry {
         }
         <path class="nr-chart__line" [attr.d]="g.line" />
         <circle class="nr-chart__dot" [attr.cx]="g.start.x" [attr.cy]="g.start.y" r="3" />
-        <ellipse class="nr-chart__min" [attr.cx]="g.min.x" [attr.cy]="g.min.y" rx="15" ry="9" />
+        @if (g.min; as m) {
+          <ellipse class="nr-chart__min" [attr.cx]="m.x" [attr.cy]="m.y" rx="15" ry="9" />
+        }
       </svg>
       @if (showLabels()) {
         @if (g.showStart) {<span class="nr-chart__lbl nr-chart__lbl--start" [style.top.%]="pct(g.start.y)">{{ g.start.label }}</span>}
-        <span
-          class="nr-chart__lbl nr-chart__lbl--min"
-          [class.is-end]="g.min.anchor === 'end'"
-          [style.left.%]="(g.min.x / W) * 100"
-          [style.top.%]="pct(g.min.y)"
-          >минимум {{ g.min.label }}</span
-        >
+        @if (g.min; as m) {
+          <span
+            class="nr-chart__lbl nr-chart__lbl--min"
+            [class.is-end]="m.anchor === 'end'"
+            [style.left.%]="(m.x / W) * 100"
+            [style.top.%]="pct(m.y)"
+            >минимум {{ m.label }}</span
+          >
+        }
       }
     }
   `,
@@ -154,6 +149,8 @@ export class NoirStepChartComponent {
   readonly to = input.required<string>();
   readonly negativePeriods = input<readonly ChartPeriod[]>([]);
   readonly currencyCode = input<string | null>(null);
+  /** Server `minBalanceDate`: the only place of the circled minimum (none without it). */
+  readonly minDate = input<string | null>(null);
   readonly height = input(160);
   readonly showLabels = input(true);
   /** Accessible summary (texts of the view model). */
@@ -165,55 +162,39 @@ export class NoirStepChartComponent {
 
   protected readonly geometry = computed<ChartGeometry | null>(() => {
     const days = this.days();
-    if (days.length === 0) {
+    const h = this.height();
+    const chart = stepChartGeometry(
+      { days, from: this.from(), to: this.to(), negativePeriods: this.negativePeriods(), minBalanceDate: this.minDate() },
+      { width: W, height: h, padTop: 16, padBottom: 16, domain: domainFittedAbove(0.25, true) },
+    );
+    if (!chart) {
       return null;
     }
-    const h = this.height();
-    const pad = 16;
-    const first = dayIndex(this.from());
-    const span = Math.max(1, dayIndex(this.to()) - first);
-    const x = (date: string) => Math.min(W, Math.max(0, ((dayIndex(date) - first) / span) * W));
-    const values = days.map((day) => plot(day.expectedBalance.amount));
-    const hasNegative = values.some((value) => value < 0);
-    const max = Math.max(...values);
-    const min = hasNegative ? Math.min(...values) : Math.min(...values) - (max - Math.min(...values)) * 0.25;
-    const top = Math.max(max, hasNegative ? 0 : max);
-    const range = top - min || 1;
-    const y = (value: number) => Number((pad + ((top - value) / range) * (h - 2 * pad)).toFixed(1));
-    const points = days.map((day, index) => ({ x: Number(x(day.date).toFixed(1)), y: y(values[index]) }));
-
-    let line = `M ${points[0].x} ${points[0].y}`;
-    for (const point of points.slice(1)) {
-      line += ` H ${point.x} V ${point.y}`;
-    }
-    line += ` H ${W}`;
-    const area = `${line} V ${h} H ${points[0].x} Z`;
-    const dayW = W / span;
-    const negative = this.negativePeriods().map((period) => {
-      const start = x(period.from);
-      return { x: start, w: Math.max(2, Math.min(W, x(period.to) + dayW) - start) };
-    });
-    const minIndex = values.indexOf(Math.min(...values));
+    const points = chart.points;
     const code = this.currencyCode();
-    const minPoint = points[minIndex];
-    const lastValueIndex = values.length - 1;
+    const withCode = (amount: string) => `${formatAmount(amount, code)}${code ? ' ' + code : ''}`;
+    // The minimum is the server's `minBalanceDate` only (none without it).
+    const minPoint = chart.minPoint;
+    const last = points[points.length - 1];
     const vLines = Array.from({ length: 5 }, (_, i) => Math.round(((i + 1) * W) / 6));
     return {
-      line,
-      area,
-      zeroY: hasNegative ? y(0) : null,
-      negative,
-      min: {
-        // A step holds the value until the next point: circle the middle of the lowest step.
-        x: Math.min(W - 16, (minPoint.x + (points[minIndex + 1]?.x ?? W)) / 2),
-        y: minPoint.y,
-        label: `${formatAmount(days[minIndex].expectedBalance.amount, code)}${code ? ' ' + code : ''}`,
-        anchor: minPoint.x > W * 0.55 ? 'end' : 'start',
-      },
-      start: { x: points[0].x, y: points[0].y, label: `${formatAmount(days[0].expectedBalance.amount, code)}${code ? ' ' + code : ''}` },
-      end: { x: W, y: points[lastValueIndex].y, label: formatAmount(days[lastValueIndex].expectedBalance.amount, code) },
+      line: chart.linePath,
+      area: chart.areaTo(h),
+      zeroY: chart.low < 0 ? chart.zeroY : null,
+      negative: chart.negativeAreas.map((area) => ({ x: area.x, w: area.width })),
+      min: minPoint
+        ? {
+            // A step holds the value until the next point: circle the middle of the lowest step.
+            x: Math.min(W - 16, (minPoint.x + (points[minPoint.index + 1]?.x ?? W)) / 2),
+            y: minPoint.y,
+            label: withCode(days[minPoint.index].expectedBalance.amount),
+            anchor: minPoint.x > W * 0.55 ? 'end' : 'start',
+          }
+        : null,
+      start: { x: points[0].x, y: points[0].y, label: withCode(days[0].expectedBalance.amount) },
+      end: { x: W, y: last.y, label: formatAmount(days[last.index].expectedBalance.amount, code) },
       vLines,
-      showStart: Math.abs(points[0].y - minPoint.y) > 24 || minPoint.x - points[0].x > 180,
+      showStart: !minPoint || Math.abs(points[0].y - minPoint.y) > 24 || minPoint.x - points[0].x > 180,
     };
   });
 }

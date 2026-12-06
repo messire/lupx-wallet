@@ -59,13 +59,15 @@
         </div>
       </dl>
 
-      <app-forecast-chart
+      <sp-meadow-chart
+        data-slot-part="forecast-chart"
         [days]="data.chart.days"
         [from]="data.chart.from"
         [to]="data.chart.to"
         [negativePeriods]="data.chart.negativePeriods"
         [currencyCode]="data.currencyCode"
         [minLabel]="'Минимум ' + data.min.text + ' · ' + data.minDateText"
+        [minDate]="data.chart.minBalanceDate"
         [height]="260"
       />
 

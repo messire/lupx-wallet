@@ -44,10 +44,10 @@
 /* Motion level full only: clouds drift over the chart, waves and the ship bob (static otherwise). */
 :host-context([data-motion='full']) {
   .clouds { display: block; }
-  .cloud { fill: #fffaf0; opacity: .55; animation: cs-drift 26s ease-in-out infinite alternate; }
+  .cloud { fill: #fffaf0; opacity: .55; animation: cs-drift 26s ease-in-out 2 alternate; }
   .cloud.k1 { animation-duration: 34s; animation-direction: alternate-reverse; }
   .wave,
-  .bob { animation: cs-bob 3.4s ease-in-out infinite; }
+  .bob { animation: cs-bob 3.4s ease-in-out 3; }
   .wave.w1 { animation-delay: -1.2s; }
   .wave.w2 { animation-delay: -2.4s; }
 }

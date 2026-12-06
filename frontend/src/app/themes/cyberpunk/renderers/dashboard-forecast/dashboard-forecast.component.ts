@@ -24,18 +24,16 @@ export class CyberpunkDashboardForecastComponent {
   readonly vm = input.required<DashboardForecastViewModel>();
   readonly action = output<DashboardForecastIntent>();
 
-  /** The minimum date of the chart: the server day whose balance text is the minimum (plot only, label = server text). */
+  /** Marks of the chart: the minimum on the server's `minBalanceDate` (never searched on the client) and the end. */
   readonly marks = computed<readonly CpChartMark[]>(() => {
     const data = this.vm().forecast;
     if (!data || data.chart.days.length === 0) {
       return [];
     }
-    const days = data.chart.days;
-    const minDay = days.reduce((low, day) => (Number(day.expectedBalance.amount) < Number(low.expectedBalance.amount) ? day : low), days[0]);
-    return [
-      { date: minDay.date, text: data.minText, caption: `минимум · ${data.minDateText}`, tone: 'min' },
-      { date: data.chart.to, text: data.endText, caption: `на ${data.toText}`, tone: 'end' },
-    ];
+    const min: CpChartMark[] = data.chart.minBalanceDate
+      ? [{ date: data.chart.minBalanceDate, text: data.minText, caption: `минимум · ${data.minDateText}`, tone: 'min' }]
+      : [];
+    return [...min, { date: data.chart.to, text: data.endText, caption: `на ${data.toText}`, tone: 'end' }];
   });
 
   retry(): void {

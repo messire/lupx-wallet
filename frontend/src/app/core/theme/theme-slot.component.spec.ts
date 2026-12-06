@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, Type, input, output, signal } from 
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeDefinition } from './theme-definition';
-import { ThemeSlotComponent } from './theme-slot.component';
+import { FIRST_PAINT_WAIT_MS, ThemeSlotComponent } from './theme-slot.component';
 import { TEST_DUSK, TEST_DUSK_ID, provideTestThemes } from './theme.testing';
 import { ThemeService } from './theme.service';
 import { DialogComponent } from '../../shared/ui/dialog/dialog.component';
@@ -375,6 +375,44 @@ describe('ThemeSlotComponent', () => {
       expect(draft.value).toBe('черновик');
       expect(page.closedCount).toBe(0);
     });
+  });
+
+  it('cold first paint of a content slot waits for the theme renderer instead of flashing the default one', async () => {
+    localStorage.setItem('lw.theme.v2', TEST_DUSK_ID);
+    const fixture = TestBed.createComponent(OwnerComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.default')).toBeNull();
+    await flush();
+    fixture.detectChanges();
+    expect(el.querySelector('.themed')?.textContent).toBe('themed 0');
+    expect(el.querySelector('.default')).toBeNull();
+  });
+
+  it('shows the default renderer only when the theme renderer is slow, then swaps to it', async () => {
+    vi.useFakeTimers();
+    try {
+      let resolve!: (type: Type<unknown>) => void;
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [provideTestThemes({ ...TEST_DUSK, renderers: { 'wallets.list': () => new Promise<Type<unknown>>((done) => (resolve = done)) } })],
+      });
+      localStorage.setItem('lw.theme.v2', TEST_DUSK_ID);
+      const fixture = TestBed.createComponent(OwnerComponent);
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.querySelector('.default')).toBeNull();
+      vi.advanceTimersByTime(FIRST_PAINT_WAIT_MS);
+      fixture.detectChanges();
+      expect(el.querySelector('.default')?.textContent).toBe('default 0');
+      resolve(ThemedCounterComponent);
+      await flush();
+      fixture.detectChanges();
+      expect(el.querySelector('.default')).toBeNull();
+      expect(el.querySelector('.themed')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('creates an already loaded theme renderer at once, without the default one first', async () => {

@@ -43,12 +43,14 @@
       </header>
       @if (labels(); as l) {
         <crs-sea-chart
+          data-slot-part="forecast-chart"
           [days]="data.chart.days"
           [from]="data.chart.from"
           [to]="data.chart.to"
           [negativePeriods]="data.chart.negativePeriods"
           [start]="l.start"
           [min]="l.min"
+          [minDate]="data.chart.minBalanceDate"
           [end]="l.end"
           [fromText]="data.fromText"
           [toText]="data.toText"

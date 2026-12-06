@@ -1,6 +1,6 @@
 <ul class="fund-grid" aria-label="Список фондов">
   @for (fund of vm().funds; track fund.id) {
-    <li class="fund-card" [class.is-closed]="!fund.active">
+    <li class="fund-card" [class.is-closed]="!fund.active" [lwMotionChange]="fund.id" [lwMotionChangeKinds]="fundKinds" [lwMotionGoal]="fund.id">
       <div class="fund-card__head">
         <h2 class="fund-card__title">
           <button type="button" class="title-button" (click)="emit('details', fund.id)">{{ fund.name }}</button>

@@ -79,6 +79,7 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
           [to]="data.chart.to"
           [negativePeriods]="data.chart.negativePeriods"
           [currencyCode]="data.chart.currencyCode"
+          [minDate]="data.chart.minBalanceDate"
           [height]="150"
         />
         @if (data.incomplete) {

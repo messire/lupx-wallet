@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, inject, input, signal } from '@angular/core';
 import { formatAmount } from '@shared/money/money';
+import { daysBetween, stepChartGeometry } from '@shared/ui/chart/step-chart-geometry';
 import { hexPoints } from './cs-hex';
 
 /** The server forecast day as the view models carry it (structural: themes do not import data-access). */
@@ -46,20 +47,9 @@ function toneOf(movements: readonly { readonly kind: string }[]): TimeMapTone {
   return kind === 'PlannedIncome' ? 'income' : kind === 'LoanPayment' ? 'loan' : 'expense';
 }
 
-function daysBetween(from: string, to: string): number {
-  const [fy, fm, fd] = from.split('-').map(Number);
-  const [ty, tm, td] = to.split('-').map(Number);
-  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
-}
-
 function addDays(iso: string, days: number): string {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
-}
-
-function plot(amount: string): number {
-  const value = Number.parseFloat(amount);
-  return Number.isFinite(value) ? value : 0;
 }
 
 const LEFT = 64;
@@ -74,7 +64,7 @@ const BOTTOM = 26;
  * the points for assistive technology.
  */
 @Component({
-  selector: 'cs-time-map, app-forecast-chart',
+  selector: 'cs-time-map',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './cs-time-map.component.scss',
@@ -88,6 +78,8 @@ export class CsTimeMapComponent {
   readonly currencyCode = input('');
   /** Ready text of the minimum («Минимум 9 814,60 USD · 21.12»), drawn on the minimum level; null — no level. */
   readonly minText = input<string | null>(null);
+  /** Server `minBalanceDate`: the only place of the minimum level (none without it). */
+  readonly minDate = input<string | null>(null);
   /** Ready text of the end point («30.12 · 14 720,40 USD»). */
   readonly endText = input<string | null>(null);
   readonly markers = input(true);
@@ -149,38 +141,28 @@ export class CsTimeMapComponent {
     const span = Math.max(1, daysBetween(from, this.to()));
     const W = this.W();
     const width = W - LEFT - RIGHT;
-    const values = days.map((day) => plot(day.expectedBalance.amount));
-    const max = Math.max(0, ...values);
-    const min = Math.min(0, ...values);
-    const range = max - min || 1;
-    const r1 = (value: number) => Number(value.toFixed(1));
-    const x = (date: string) => r1(LEFT + Math.min(width, Math.max(0, (daysBetween(from, date) / span) * width)));
-    const y = (value: number) => r1(top + ((max - value) / range) * (bottom - top));
-
-    const points = days.map((day, index) => ({ x: x(day.date), y: y(values[index]), date: day.date }));
-    let line = `M ${points[0].x} ${points[0].y}`;
-    for (const point of points.slice(1)) {
-      line += ` H ${point.x} V ${point.y}`;
-    }
+    const chart = stepChartGeometry(
+      { days, from, to: this.to(), negativePeriods: this.negativePeriods(), minBalanceDate: this.minDate() },
+      { width: W, height: H, padLeft: LEFT, padRight: RIGHT, padTop: top, padBottom: BOTTOM },
+    )!;
+    const x = chart.x;
+    const y = chart.y;
+    const points = chart.points;
     const endX = LEFT + width;
-    line += ` H ${endX}`;
-    const zeroY = y(0);
-    const area = `${line} V ${zeroY} H ${points[0].x} Z`;
-    const dayWidth = width / span;
-    const negatives = this.negativePeriods().map((period) => {
-      const start = x(period.from);
-      const end = Math.min(endX, x(period.to) + dayWidth);
-      return { x: start, width: r1(Math.max(2, end - start)) };
-    });
-
-    const maxIndex = values.indexOf(Math.max(...values));
-    const minIndex = values.indexOf(Math.min(...values));
+    const line = chart.linePath;
+    const zeroY = chart.zeroY ?? y(0);
+    const area = chart.areaTo(zeroY);
+    const negatives = chart.negativeAreas;
+    const { highest, lowest } = chart;
     const code = this.currencyCode();
+    // Scale edges (geometry) carry the exact server strings of those days.
     const yLabels = [
-      { y: y(values[maxIndex]), text: formatAmount(days[maxIndex].expectedBalance.amount, code || null) },
-      ...(minIndex !== maxIndex ? [{ y: y(values[minIndex]), text: formatAmount(days[minIndex].expectedBalance.amount, code || null) }] : []),
+      { y: highest.y, text: formatAmount(days[highest.index].expectedBalance.amount, code || null) },
+      ...(lowest.index !== highest.index ? [{ y: lowest.y, text: formatAmount(days[lowest.index].expectedBalance.amount, code || null) }] : []),
     ];
-    const showZero = min < 0 || zeroY < bottom - 4;
+    // The minimum level is the server's `minBalanceDate` only.
+    const minPoint = chart.minPoint;
+    const showZero = chart.low < 0 || zeroY < bottom - 4;
 
     const ticks = W < 600 ? 3 : 6;
     const xLabels = Array.from({ length: ticks + 1 }, (_, i) => {
@@ -209,8 +191,8 @@ export class CsTimeMapComponent {
       xLabels,
       todayX: points[0].x,
       end: { x: endX, y: last.y },
-      minY: y(values[minIndex]),
-      minNegative: values[minIndex] < 0,
+      minY: minPoint?.y ?? null,
+      minNegative: minPoint ? days[minPoint.index].isNegative : false,
       markers: markerShapes,
       endX,
     };

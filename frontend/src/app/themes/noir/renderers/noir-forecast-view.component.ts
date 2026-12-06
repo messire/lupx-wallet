@@ -5,11 +5,11 @@ import { NoirAmountComponent } from '../ui/noir-amount.component';
 import { NoirStepChartComponent } from '../ui/noir-step-chart.component';
 
 /**
- * The forecast chart of the Noir «Экспертиза» sheet. Its host keeps the `app-forecast-chart` element of the slot's DOM
- * contract (03-theme-system.md, `analytics.forecast`); it draws the Noir ink step chart from the server days.
+ * The forecast chart of the Noir «Экспертиза» sheet: the Noir ink step chart from the server days, the minimum on the
+ * server's `minBalanceDate`. The renderer marks it `data-slot-part="forecast-chart"` (DOM contract of `analytics.forecast`).
  */
 @Component({
-  selector: 'app-forecast-chart',
+  selector: 'nr-forecast-chart',
   standalone: true,
   imports: [NoirStepChartComponent],
   template: `<nr-step-chart
@@ -18,6 +18,7 @@ import { NoirStepChartComponent } from '../ui/noir-step-chart.component';
     [to]="chart().to"
     [negativePeriods]="chart().negativePeriods"
     [currencyCode]="currencyCode()"
+    [minDate]="chart().minBalanceDate"
     [height]="280"
     [label]="label()"
   />`,

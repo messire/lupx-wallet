@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/view-models/shell-layout.view-model';
 import { SpIconComponent, SpIconName } from '../ui/sp-icon.component';
+import { observeWidth } from '../../../core/theme/observe-width';
 
 /** Decorative section names (docs/design/v3/themes/solarpunk.md «Концепция»): always next to the real term, aria-hidden. */
 const DECO: Record<string, string> = {
@@ -47,23 +48,11 @@ const ADD_ICONS: Record<string, SpIconName> = { operation: 'up', transfer: 'tran
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SolarpunkShellComponent {
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-
   readonly vm = input.required<ShellLayoutViewModel>();
   readonly action = output<ShellLayoutIntent>();
 
-  readonly actionsWidth = signal(0);
+  readonly actionsWidth = observeWidth('.sp-actions');
 
-  constructor() {
-    const destroyRef = inject(DestroyRef);
-    afterNextRender(() => {
-      const actions = this.host.nativeElement.querySelector<HTMLElement>('.sp-actions');
-      if (!actions || typeof ResizeObserver === 'undefined') return;
-      const observer = new ResizeObserver(() => this.actionsWidth.set(Math.ceil(actions.getBoundingClientRect().width)));
-      observer.observe(actions);
-      destroyRef.onDestroy(() => observer.disconnect());
-    });
-  }
 
   deco(path: string): string {
     return DECO[path] ?? '';

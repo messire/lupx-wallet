@@ -29,7 +29,7 @@
     @if (view.rows.length > 0) {
       <ul class="rows">
         @for (fund of view.rows; track fund.id) {
-          <li class="fund">
+          <li class="fund" [lwMotionChange]="fund.id" [lwMotionChangeKinds]="fundKinds" [lwMotionGoal]="fund.id">
             <div class="fund__head">
               <span class="row__icon"><app-icon name="fund" [size]="18" /></span>
               <span class="row__text">

@@ -125,6 +125,7 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
           }
 
           <rpg-step-chart
+            data-slot-part="forecast-chart"
             class="chart"
             [days]="data.chart.days"
             [from]="data.chart.from"

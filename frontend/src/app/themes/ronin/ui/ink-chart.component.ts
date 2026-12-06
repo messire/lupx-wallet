@@ -19,12 +19,12 @@ export function shortDate(iso: string): string {
 }
 
 /**
- * Ronin forecast chart: a step line in ink over a light ink wash, the lowest point as a vermilion seal dot with the
- * server's own minimum text, negative periods shaded with shu. A plan, not a fact: the caller labels it so. The SVG
+ * Ronin forecast chart: a step line in ink over a light ink wash, the server's minimum (`minBalanceDate`) as a
+ * vermilion seal dot with the server's own minimum text, negative periods shaded with shu. A plan, not a fact: the caller labels it so. The SVG
  * is summarised by `summary`; with `table` a per-day table under a disclosure gives the exact amounts.
  */
 @Component({
-  selector: 'rn-ink-chart, app-forecast-chart[rn-ink]',
+  selector: 'rn-ink-chart',
   standalone: true,
   template: `
     @if (geometry(); as chart) {
@@ -52,10 +52,12 @@ export function shortDate(iso: string): string {
             <path class="ink-chart__line" [attr.d]="chart.line" />
           </svg>
           <!-- The minimum mark is HTML over the plot, so it stays round in the stretched viewBox. -->
-          <span class="ink-chart__min" [style.left.%]="(chart.min.x / chart.width) * 100" [style.top.%]="(chart.min.y / chart.height) * 100" aria-hidden="true">
-            <span class="ink-chart__dot"></span>
-            <span class="ink-chart__min-label" [class.is-right]="chart.min.x / chart.width > 0.7" [class.is-left]="chart.min.x / chart.width < 0.2">минимум {{ minText() }}</span>
-          </span>
+          @if (chart.minMark; as mark) {
+            <span class="ink-chart__min" [style.left.%]="(mark.x / chart.width) * 100" [style.top.%]="(mark.y / chart.height) * 100" aria-hidden="true">
+              <span class="ink-chart__dot"></span>
+              <span class="ink-chart__min-label" [class.is-right]="mark.x / chart.width > 0.7" [class.is-left]="mark.x / chart.width < 0.2">минимум {{ minText() }}</span>
+            </span>
+          }
           <span class="ink-chart__tick" [style.top.%]="(chart.max.y / chart.height) * 100" aria-hidden="true">{{ maxLabel() }}</span>
           @if (chart.max.y !== chart.min.y) {
             <span class="ink-chart__tick" [style.top.%]="(chart.min.y / chart.height) * 100" aria-hidden="true">{{ minLabel() }}</span>
@@ -248,15 +250,17 @@ export class RoninInkChartComponent {
   readonly to = input.required<string>();
   readonly negativePeriods = input<readonly { from: string; to: string }[]>([]);
   readonly currencyCode = input('');
-  /** The server's minimum text («6 220.30 USD»), shown next to the lowest point. */
+  /** The server's minimum text («6 220.30 USD»), shown at the server's `minDate`. */
   readonly minText = input.required<string>();
+  /** Server `minBalanceDate`: the only place of the minimum seal (none without it). */
+  readonly minDate = input<string | null>(null);
   readonly summary = input.required<string>();
   readonly table = input(false);
   /** First date below zero (server), marked with a vertical shu line. */
   readonly firstNegativeDate = input<string | null>(null);
 
   protected readonly gradientId = `rn-wash-${++nextGradientId}`;
-  protected readonly geometry = computed(() => inkStepChart(this.days(), this.from(), this.to(), this.negativePeriods(), 600, 200));
+  protected readonly geometry = computed(() => inkStepChart(this.days(), this.from(), this.to(), this.negativePeriods(), 600, 200, this.minDate()));
   protected readonly firstNegativeX = computed(() => {
     const date = this.firstNegativeDate();
     const span = daysBetween(this.from(), this.to());

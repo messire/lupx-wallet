@@ -11,12 +11,11 @@ import {
   PlanningCalendarViewModel,
   PlanningChipPointerPhase,
 } from '../../../features/planning/view-models/planning-calendar.view-model';
+import { dayOfMonth, monthShort } from '@shared/format/ru-date';
 
 /** `yyyy-mm-dd` → day number and short month for the day seal. */
-const MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 function sealOf(iso: string): { day: string; month: string } {
-  const [, month, day] = iso.split('-');
-  return { day: String(Number(day)), month: MONTHS[Number(month) - 1] ?? '' };
+  return { day: dayOfMonth(iso), month: monthShort(iso) };
 }
 
 /**

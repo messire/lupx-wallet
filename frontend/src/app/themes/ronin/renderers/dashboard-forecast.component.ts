@@ -68,6 +68,7 @@ import { RoninInkChartComponent } from '../ui/ink-chart.component';
           [negativePeriods]="data.chart.negativePeriods"
           [currencyCode]="data.chart.currencyCode"
           [minText]="data.minText"
+          [minDate]="data.chart.minBalanceDate"
           [summary]="'Прогноз баланса на месяц: на ' + data.toText + ' ' + data.endText + ', минимум ' + data.minText + ' — ' + data.minDateText + (data.firstNegativeDateText ? ', ниже нуля с ' + data.firstNegativeDateText : '')"
           [table]="true"
         />

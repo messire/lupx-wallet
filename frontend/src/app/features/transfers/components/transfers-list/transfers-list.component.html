@@ -32,7 +32,7 @@
           </thead>
           <tbody>
             @for (transfer of vm().rows; track transfer.id) {
-              <tr [class.is-deleted]="transfer.deleted" [class.is-group-start]="transfer.groupStart">
+              <tr [lwMotionChange]="transfer.id" [class.is-deleted]="transfer.deleted" [class.is-group-start]="transfer.groupStart">
                 <td class="date-col">{{ transfer.date }}</td>
                 <td class="wallet-col wallet-col--source">{{ transfer.sourceWalletName }}</td>
                 <td class="wallet-col wallet-col--target">

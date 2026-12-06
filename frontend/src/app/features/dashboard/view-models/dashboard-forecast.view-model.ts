@@ -18,6 +18,13 @@ export interface DashboardForecastChartViewModel {
   readonly to: string;
   readonly negativePeriods: readonly NegativePeriod[];
   readonly currencyCode: string;
+  /**
+   * Server `minBalanceDate` (ISO): the ONLY place of the minimum marker — a theme never searches for the lowest day
+   * itself (review CRITICAL-5). `minText`/`minDateText` of the summary are its texts.
+   */
+  readonly minBalanceDate: string | null;
+  /** Server `firstNegativeDate` (ISO), or null. */
+  readonly firstNegativeDate: string | null;
 }
 
 export interface DashboardForecastSummaryViewModel {

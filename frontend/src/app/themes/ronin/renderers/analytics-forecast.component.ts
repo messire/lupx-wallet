@@ -7,21 +7,20 @@ import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.co
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { ForecastIntent, ForecastViewModel } from '../../../features/reporting/view-models/analytics-forecast.view-model';
 import { RoninInkChartComponent } from '../ui/ink-chart.component';
+import { dayOfMonth, monthShort } from '@shared/format/ru-date';
 
 type Horizon = ForecastViewModel['horizons'][number]['value'];
 
 /** `yyyy-mm-dd` → day number and short month for the day seal. */
-const MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 function sealOf(iso: string): { day: string; month: string } {
-  const [, month, day] = iso.split('-');
-  return { day: String(Number(day)), month: MONTHS[Number(month) - 1] ?? '' };
+  return { day: dayOfMonth(iso), month: monthShort(iso) };
 }
 
 /**
  * Ronin `analytics.forecast` (mirai — «взгляд вперёд»): the figures of the forecast in an ink-ruled row, the
  * expected balance as an ink line (minimum = a vermilion seal dot with the server's text, negative periods in shu),
  * and the planned movements as an agenda of day seals beside it. A plan, not a fact. Keeps the DOM contract:
- * `.segmented__item[aria-pressed]`, `a.movement-link`, `app-forecast-chart`.
+ * `.segmented__item[aria-pressed]`, `a.movement-link`, `[data-slot-part=forecast-chart]`.
  */
 @Component({
   selector: 'rn-analytics-forecast',
@@ -121,8 +120,9 @@ function sealOf(iso: string): { day: string; month: string } {
             </div>
           }
 
-          <app-forecast-chart
-            rn-ink
+          <rn-ink-chart
+            class="an-chart"
+            data-slot-part="forecast-chart"
             [days]="data.chart.days"
             [from]="data.chart.from"
             [to]="data.chart.to"
@@ -130,6 +130,7 @@ function sealOf(iso: string): { day: string; month: string } {
             [firstNegativeDate]="data.chart.firstNegativeDate"
             [currencyCode]="data.currencyCode"
             [minText]="data.min.text"
+            [minDate]="data.chart.minBalanceDate"
             [summary]="'Прогноз остатка с ' + data.fromText + ' по ' + data.toText + ': сейчас ' + data.start.text + ', на конец ' + data.end.text + ', минимум ' + data.min.text + ' — ' + data.minDateText"
           />
           <p class="rn-legend">
@@ -271,7 +272,7 @@ function sealOf(iso: string): { day: string; month: string } {
       margin: 4px 0 0;
       padding-left: 18px;
     }
-    app-forecast-chart {
+    .an-chart {
       --rn-chart-height: 260px;
       display: block;
       margin-top: 8px;
@@ -361,7 +362,7 @@ function sealOf(iso: string): { day: string; month: string } {
       .figs__value {
         font-size: 17px;
       }
-      app-forecast-chart {
+      .an-chart {
         --rn-chart-height: 190px;
       }
     }

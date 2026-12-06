@@ -3,6 +3,7 @@
     <li
       class="wallet-card"
       [attr.data-wallet-id]="wallet.id"
+      [lwMotionChange]="wallet.id"
       [class.wallet-card--archived]="wallet.isArchived"
       [class.wallet-card--selected]="wallet.selected"
       [class.wallet-card--draggable]="wallet.drag.draggable"

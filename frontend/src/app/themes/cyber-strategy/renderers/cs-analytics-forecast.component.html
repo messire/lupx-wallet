@@ -94,13 +94,15 @@
         <span class="mute">{{ data.currencyCode }} · {{ data.fromText }} — {{ data.toText }}</span>
       </header>
       <div class="pb">
-        <app-forecast-chart
+        <cs-time-map
+          data-slot-part="forecast-chart"
           [days]="data.chart.days"
           [from]="data.chart.from"
           [to]="data.chart.to"
           [negativePeriods]="data.chart.negativePeriods"
           [currencyCode]="data.currencyCode"
           [minText]="'Минимум по прогнозу ' + data.min.text + ' · ' + data.minDateText"
+          [minDate]="data.chart.minBalanceDate"
           [endText]="data.toText + ' · ' + data.end.text"
           [height]="300"
           [ariaLabel]="'Прогноз баланса с ' + data.fromText + ' по ' + data.toText + ': от ' + data.start.text + ' до ' + data.end.text + ', минимум ' + data.min.text + '. Номера — дни с плановыми движениями'"

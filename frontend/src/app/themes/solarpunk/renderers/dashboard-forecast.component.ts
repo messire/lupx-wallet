@@ -66,6 +66,7 @@ import { SpMeadowChartComponent } from '../ui/sp-meadow-chart.component';
           [negativePeriods]="data.chart.negativePeriods"
           [currencyCode]="data.chart.currencyCode"
           [minLabel]="'Минимум ' + data.minText"
+          [minDate]="data.chart.minBalanceDate"
           [height]="150"
         />
         @if (data.firstNegativeDateText) {

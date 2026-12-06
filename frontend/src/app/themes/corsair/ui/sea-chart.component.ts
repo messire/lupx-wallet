@@ -1,3 +1,4 @@
+import { StepChartDomain, stepChartGeometry } from '@shared/ui/chart/step-chart-geometry';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, inject, input, signal } from '@angular/core';
 
 /** The server forecast point as the view models carry it (structurally a `ForecastDay`). Plot coordinates only. */
@@ -27,23 +28,24 @@ interface PlacedLabel extends SeaChartLabel {
 
 const PAD = { left: 26, right: 26, top: 36, bottom: 30 };
 
-function daysBetween(from: string, to: string): number {
-  const [fy, fm, fd] = from.split('-').map(Number);
-  const [ty, tm, td] = to.split('-').map(Number);
-  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
-}
-
-function plotValue(amount: string): number {
-  const value = Number.parseFloat(amount);
-  return Number.isFinite(value) ? value : 0;
-}
+/** Zero only when the course goes below it; a flat course gets ±10 % of air. */
+const seaDomain: StepChartDomain = (low, high) => {
+  let max = high;
+  let min = low < 0 ? Math.min(low, 0) : low;
+  if (max === min) {
+    const pad = Math.abs(max) * 0.1 || 1;
+    max += pad;
+    min -= pad;
+  }
+  return [min, max];
+};
 
 const r1 = (value: number) => Math.round(value * 10) / 10;
 
 /**
  * Corsair «морская карта» of a balance forecast (docs/design/v3/themes/corsair.md): the course is the server's expected
  * balance held until the next server point (a dashed step line, no interpolation), the ship is today, the reef and the
- * shoal line mark the minimum, the flag the end of the horizon, red hatching the negative periods. Labels are the
+ * shoal line mark the server's minimum (`minBalanceDate`), the flag the end of the horizon, red hatching the negative periods. Labels are the
  * view model's texts. It is a plan, not a fact — the caption says so. The SVG has one accessible summary (`ariaLabel`).
  * The drawing follows the measured width of the host so captions keep their size on phones.
  */
@@ -64,6 +66,8 @@ export class CsSeaChartComponent {
   readonly negativePeriods = input<readonly { readonly from: string; readonly to: string }[]>([]);
   readonly start = input<SeaChartLabel | null>(null);
   readonly min = input<SeaChartLabel | null>(null);
+  /** Server `minBalanceDate`: the only place of the reef and the minimum caption (none without it). */
+  readonly minDate = input<string | null>(null);
   readonly end = input<SeaChartLabel | null>(null);
   readonly fromText = input('');
   readonly toText = input('');
@@ -94,42 +98,26 @@ export class CsSeaChartComponent {
   readonly height = computed(() => (this.compact() ? 230 : this.tall() ? 330 : Math.max(250, Math.min(300, Math.round(this.width() * 0.4)))));
 
   readonly geometry = computed(() => {
-    const days = this.days();
     const W = this.width();
     const H = this.height();
-    if (days.length === 0) return null;
-    const span = Math.max(1, daysBetween(this.from(), this.to()));
-    const plotW = W - PAD.left - PAD.right;
-    const values = days.map((day) => plotValue(day.expectedBalance.amount));
-    const hasNegative = values.some((value) => value < 0);
-    let max = Math.max(...values);
-    let min = Math.min(...values, hasNegative ? 0 : Math.min(...values));
-    if (max === min) {
-      const pad = Math.abs(max) * 0.1 || 1;
-      max += pad;
-      min -= pad;
-    }
-    const x = (date: string) => r1(PAD.left + Math.min(1, Math.max(0, daysBetween(this.from(), date) / span)) * plotW);
-    const y = (value: number) => r1(PAD.top + ((max - value) / (max - min)) * (H - PAD.top - PAD.bottom));
-
-    const points: Point[] = days.map((day, index) => ({ x: x(day.date), y: y(values[index]) }));
-    let course = `M ${points[0].x} ${points[0].y}`;
-    for (const point of points.slice(1)) course += ` H ${point.x} V ${point.y}`;
+    const chart = stepChartGeometry(
+      { days: this.days(), from: this.from(), to: this.to(), negativePeriods: this.negativePeriods(), minBalanceDate: this.minDate() },
+      { width: W, height: H, padLeft: PAD.left, padRight: PAD.right, padTop: PAD.top, padBottom: PAD.bottom, domain: seaDomain },
+    );
+    if (!chart) return null;
+    const points: readonly Point[] = chart.points;
+    const course = chart.linePath;
     const endX = W - PAD.right;
-    course += ` H ${endX}`;
+    const plotW = endX - PAD.left;
     const floor = H - PAD.bottom + 6;
-    const depth = `${course} V ${floor} H ${points[0].x} Z`;
+    const depth = chart.areaTo(floor);
 
-    const minIndex = values.indexOf(Math.min(...values));
-    const reef = points[minIndex];
+    // The reef is the server's minimum (`minBalanceDate`) only; not drawn when it is today (the ship).
+    const minIndex = chart.minPoint?.index ?? -1;
+    const reef = chart.minPoint;
     const last = points[points.length - 1];
-    const dayWidth = plotW / span;
-    const negative = this.negativePeriods().map((period) => {
-      const start = x(period.from);
-      const finish = Math.min(endX, x(period.to) + dayWidth);
-      return { x: start, width: r1(Math.max(2, finish - start)) };
-    });
-    const zeroY = hasNegative ? y(0) : null;
+    const negative = chart.negativeAreas;
+    const zeroY = chart.low < 0 ? chart.zeroY : null;
 
     const waypoints = points.slice(1);
     const labels: PlacedLabel[] = [];
@@ -139,7 +127,7 @@ export class CsSeaChartComponent {
       labels.push({ ...start, x: points[0].x + 14, y: below ? points[0].y + 16 : points[0].y - 28, anchor: 'start' });
     }
     const minLabel = this.min();
-    if (minLabel && minIndex > 0) {
+    if (minLabel && reef && minIndex > 0) {
       const right = reef.x > W * 0.55;
       labels.push({ ...minLabel, x: right ? reef.x - 14 : reef.x + 14, y: Math.max(PAD.top, reef.y - 34), anchor: right ? 'end' : 'start' });
     }
@@ -167,9 +155,9 @@ export class CsSeaChartComponent {
       depth,
       waypoints,
       ship: points[0],
-      reef: minIndex > 0 ? reef : null,
+      reef: reef && minIndex > 0 ? reef : null,
       flag: { x: endX, y: last.y },
-      shoalY: reef.y,
+      shoalY: reef?.y ?? 0,
       plotLeft: PAD.left,
       plotWidth: plotW,
       floor,

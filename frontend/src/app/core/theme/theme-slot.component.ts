@@ -23,6 +23,12 @@ import { ThemeService } from './theme.service';
 import { keepTopLayerAcrossMove } from './top-layer';
 
 /**
+ * How long a content slot waits for a not yet imported theme renderer before it shows the default one (first paint
+ * only). The theme's renderers are preloaded when it is applied, so this is a safety net for a slow network.
+ */
+export const FIRST_PAINT_WAIT_MS = 1500;
+
+/**
  * A themable block (ADR-0015 §4): renders the active theme's renderer for `name`, or `fallback` (the default
  * renderer = the Indigo Glass markup) when the theme has none.
  *
@@ -36,8 +42,11 @@ import { keepTopLayerAcrossMove } from './top-layer';
  * - A theme switch swaps only the renderer: the page that owns the slot, its signals, forms, open dialogs and the
  *   URL stay as they are; no request is repeated. The switch follows `ThemeService.appliedTheme` (after the theme CSS
  *   is in place). A lazy renderer that fails to load leaves the default one and logs an error.
- * - Lazy renderers are cached by `ThemeService`: an already imported one is created at once. A content slot whose
- *   theme renderer is still loading shows the default renderer meanwhile.
+ * - Lazy renderers are cached (and preloaded on theme apply) by `ThemeService`: an already imported one is created at
+ *   once, synchronously. On first paint a content slot whose theme renderer is still loading renders nothing until it
+ *   arrives (never the default renderer first — no layout shift, no double mount animations); only after
+ *   {@link FIRST_PAINT_WAIT_MS} it shows the default renderer meanwhile. On a later theme switch the previous renderer
+ *   stays until the new one is loaded.
  * - `content` (shell only): a template rendered once and projected into the renderer's `<ng-content>`; its DOM nodes
  *   move from renderer to renderer, so e.g. the routed page under it survives a layout change. On first render a slot
  *   with `content` waits for the theme's layout instead of showing the default one first, so the page is created
@@ -70,6 +79,7 @@ export class ThemeSlotComponent<TVm = unknown, TIntent = unknown> {
   private rendered: { type: Type<unknown>; ref: ComponentRef<unknown>; subscription: OutputRefSubscription | null } | null = null;
   private contentView: EmbeddedViewRef<unknown> | null = null;
   private request = 0;
+  private readonly pendingTimers = new Set<ReturnType<typeof setTimeout>>();
   /** Loads this slot still waits for (released on destroy, so `data-theme-ready` never sticks). */
   private readonly pendingDone = new Set<() => void>();
 
@@ -78,6 +88,8 @@ export class ThemeSlotComponent<TVm = unknown, TIntent = unknown> {
       this.request++;
       this.pendingDone.forEach((done) => done());
       this.pendingDone.clear();
+      this.pendingTimers.forEach((timer) => clearTimeout(timer));
+      this.pendingTimers.clear();
     });
 
     effect(() => {
@@ -97,8 +109,14 @@ export class ThemeSlotComponent<TVm = unknown, TIntent = unknown> {
           return;
         }
         if (!this.rendered && !this.content()) {
-          // First paint of a content slot while the theme renderer loads: the default one, so the block is never empty.
-          this.render(fallback);
+          // First paint of a content slot: wait for the theme renderer (usually preloaded by ThemeService already),
+          // never flash the default one first; only a slow import shows the default one meanwhile.
+          const timer = setTimeout(() => {
+            if (request === this.request && !this.rendered) {
+              this.render(fallback);
+            }
+          }, FIRST_PAINT_WAIT_MS);
+          this.pendingTimers.add(timer);
         }
         const done = this.themeService.trackSlotLoad();
         this.pendingDone.add(done);

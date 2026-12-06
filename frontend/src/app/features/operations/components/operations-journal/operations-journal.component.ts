@@ -7,6 +7,7 @@ import { ErrorStateComponent } from '@shared/ui/error-state/error-state.componen
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { OperationsJournalIntent, OperationsJournalViewModel } from '../../view-models/operations-journal.view-model';
+import { MotionChangeDirective } from '../../../../core/motion/motion-mark.directive';
 
 /**
  * Default renderer of slot `operations.journal` (Indigo Glass): the journal table (a list grouped by date below
@@ -15,7 +16,7 @@ import { OperationsJournalIntent, OperationsJournalViewModel } from '../../view-
 @Component({
   selector: 'app-operations-journal',
   standalone: true,
-  imports: [RouterLink, BadgeComponent, ButtonComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent],
+  imports: [MotionChangeDirective, RouterLink, BadgeComponent, ButtonComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent],
   templateUrl: './operations-journal.component.html',
   styleUrl: './operations-journal.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

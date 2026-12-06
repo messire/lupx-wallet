@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { NavItem, ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/view-models/shell-layout.view-model';
 import { RpgIconComponent, RpgIconName } from '../ui/rpg-icon.component';
+import { observeWidth } from '../../../core/theme/observe-width';
 
 /** Decorative name and icon of a section (rpg.md «Метафоры»); the real term stays the visible label. */
 const SECTION_LORE: Readonly<Record<string, { readonly lore: string; readonly icon: RpgIconName }>> = {
@@ -32,26 +33,12 @@ const SECTION_LORE: Readonly<Record<string, { readonly lore: string; readonly ic
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RpgShellComponent {
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-
   readonly vm = input.required<ShellLayoutViewModel>();
   readonly action = output<ShellLayoutIntent>();
 
   /** Width of the header actions, px — heading rows of pages keep it free (`--lw-shell-actions-space`). */
-  readonly actionsWidth = signal(0);
+  readonly actionsWidth = observeWidth('.rpg-actions');
 
-  constructor() {
-    const destroyRef = inject(DestroyRef);
-    afterNextRender(() => {
-      const actions = this.host.nativeElement.querySelector<HTMLElement>('.rpg-actions');
-      if (!actions || typeof ResizeObserver === 'undefined') {
-        return;
-      }
-      const observer = new ResizeObserver(() => this.actionsWidth.set(Math.ceil(actions.getBoundingClientRect().width)));
-      observer.observe(actions);
-      destroyRef.onDestroy(() => observer.disconnect());
-    });
-  }
 
   lore(item: NavItem): string | null {
     return SECTION_LORE[item.path]?.lore ?? null;

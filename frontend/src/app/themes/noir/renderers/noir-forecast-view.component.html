@@ -46,7 +46,8 @@
         </div>
         <div class="nr-meta"><span>Горизонт: {{ data.horizonMonths }} мес. · {{ data.currencyCode }}</span></div>
       </div>
-      <app-forecast-chart
+      <nr-forecast-chart
+        data-slot-part="forecast-chart"
         [chart]="data.chart"
         [currencyCode]="data.currencyCode"
         [label]="'Ожидаемый остаток с ' + data.fromText + ' по ' + data.toText + ': сейчас ' + data.start.text + ', минимум ' + data.min.text + ' — ' + data.minDateText + ', в конце ' + data.end.text"

@@ -13,7 +13,7 @@ import { SpPlantComponent } from '../ui/sp-plant.component';
  * Solarpunk `analytics.forecast` — «Ландшафт · Прогноз»: the forecast meadow with the start, the minimum and the end,
  * the negative/incomplete notices and the basis of the calculation, and on the right the planned movements by day.
  * A forecast is a plan, not a fact. Keeps the DOM contract: `.segmented__item[aria-pressed]` horizons,
- * `a.movement-link`, the chart element `app-forecast-chart`.
+ * `a.movement-link`, the chart marked `data-slot-part="forecast-chart"`.
  */
 @Component({
   selector: 'sp-analytics-forecast',

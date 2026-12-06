@@ -80,6 +80,7 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
             [negativePeriods]="data.chart.negativePeriods"
             [currencyCode]="data.chart.currencyCode"
             [minText]="'Минимум ' + data.minText + ' · ' + data.minDateText"
+            [minDate]="data.chart.minBalanceDate"
             [endText]="data.toText + ' · ' + data.endText"
             [height]="230"
             [ariaLabel]="'Прогноз баланса до ' + data.toText + ': в конце ' + data.endText + ', минимум ' + data.minText + ' ' + data.minDateText + '. Номера — дни с плановыми движениями'"

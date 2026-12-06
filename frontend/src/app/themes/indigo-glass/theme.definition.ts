@@ -4,7 +4,9 @@ import { themeMeta } from '../theme-catalog';
 /**
  * Indigo Glass — the default theme and the base renderer (ADR-0015 §2, docs/design/v3/themes/indigo-glass.md).
  * Its tokens are the `:root` fallback in src/styles.scss (bundled with the app, so a failed theme CSS still has
- * them); its layout and every slot are the default renderers, so it declares no renderers of its own.
+ * them); its layout and every slot are the default renderers, so it declares no renderers of its own. Motion: data
+ * animation and milestones live in the default renderers (core/motion/motion-mark.directive.ts + styles.scss), the
+ * ambient is three slowly drifting light spots (motion `full`).
  */
 export const INDIGO_GLASS: ThemeDefinition<'indigo-glass'> = {
   ...themeMeta('indigo-glass'),
@@ -31,5 +33,8 @@ export const INDIGO_GLASS: ThemeDefinition<'indigo-glass'> = {
     line: '#4a4f7d',
   },
   renderers: {},
-  motion: { fullTransitionMs: 200 },
+  motion: {
+    fullTransitionMs: 200,
+    ambient: () => import('./ambient/indigo-ambient.component').then((m) => m.IndigoAmbientComponent),
+  },
 };

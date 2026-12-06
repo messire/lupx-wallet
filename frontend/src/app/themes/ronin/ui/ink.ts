@@ -1,3 +1,4 @@
+import { StepChartDomain, StepChartPoint, stepChartGeometry } from '@shared/ui/chart/step-chart-geometry';
 /**
  * Ronin ink geometry (presentation only): brush arcs of the ensō, brush strokes of progress bars, the forecast step
  * line. Every number here is a plot coordinate derived from values the view model already gives (percent widths, the
@@ -145,18 +146,7 @@ export function brushStrokes(segments: readonly InkSegment[], seed: number): { d
   return strokes;
 }
 
-/** Whole days between two ISO dates (UTC). */
-export function daysBetween(from: string, to: string): number {
-  const [fy, fm, fd] = from.split('-').map(Number);
-  const [ty, tm, td] = to.split('-').map(Number);
-  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
-}
-
-/** A server amount string as a plot number (never shown). */
-export function plotValue(amount: string): number {
-  const value = Number.parseFloat(amount);
-  return Number.isFinite(value) ? value : 0;
-}
+export { daysBetween, plotValue } from '@shared/ui/chart/step-chart-geometry';
 
 export interface InkChartPoint {
   readonly x: number;
@@ -176,15 +166,23 @@ export interface InkChartGeometry {
   readonly zeroY: number | null;
   readonly negativeAreas: readonly { x: number; width: number }[];
   readonly points: readonly InkChartPoint[];
-  /** The lowest point (first one if several) and the highest one. */
+  /** The lowest and the highest plotted points — scale edges only (first one if several). */
   readonly min: InkChartPoint;
   readonly max: InkChartPoint;
+  /** The server's minimum (`minBalanceDate`) — the vermilion seal; null without that date. */
+  readonly minMark: InkChartPoint | null;
 }
 
+/** Keep zero visible only when the balance goes below it; otherwise the data range (an ink line, not a bar). */
+const inkDomain: StepChartDomain = (bottom, top) => {
+  const low = bottom < 0 ? Math.min(bottom, 0) : bottom - (top - bottom || Math.abs(top) || 1) * 0.35;
+  return [low, top + (top - low || 1) * 0.08];
+};
+
 /**
- * Step-line geometry of a server forecast: X — dates within [from, to], Y — the expected balance at the end of each
- * server day, held flat until the next one. Indices of min/max points let the renderer put the server's own amount
- * text next to them.
+ * Step-line geometry of a server forecast on the shared `step-chart-geometry`: X — dates within [from, to], Y — the
+ * expected balance at the end of each server day, held flat until the next one. The minimum seal goes ONLY on the
+ * server's `minBalanceDate`.
  */
 export function inkStepChart(
   days: readonly { date: string; expectedBalance: { amount: string }; isNegative: boolean }[],
@@ -193,47 +191,23 @@ export function inkStepChart(
   negativePeriods: readonly { from: string; to: string }[],
   width: number,
   height: number,
+  minBalanceDate: string | null = null,
 ): InkChartGeometry | null {
-  if (days.length === 0) {
+  const chart = stepChartGeometry({ days, from, to, negativePeriods, minBalanceDate }, { width, height, padTop: 14, padBottom: 14, domain: inkDomain });
+  if (!chart) {
     return null;
   }
-  const padTop = 14;
-  const padBottom = 14;
-  const span = Math.max(1, daysBetween(from, to));
-  const values = days.map((day) => plotValue(day.expectedBalance.amount));
-  const top = Math.max(...values);
-  const bottom = Math.min(...values);
-  // Keep zero visible only when the balance goes below it; otherwise use the data range (an ink line, not a bar).
-  const low = bottom < 0 ? Math.min(bottom, 0) : bottom - (top - bottom || Math.abs(top) || 1) * 0.35;
-  const high = top + (top - low || 1) * 0.08;
-  const range = high - low || 1;
-  const x = (date: string) => Math.min(width, Math.max(0, (daysBetween(from, date) / span) * width));
-  const y = (value: number) => padTop + ((high - value) / range) * (height - padTop - padBottom);
-  const points = days.map((day, index) => ({ x: round(x(day.date)), y: round(y(values[index])), date: day.date, negative: day.isNegative }));
-  let line = `M ${points[0].x} ${points[0].y}`;
-  for (const point of points.slice(1)) {
-    line += ` H ${point.x} V ${point.y}`;
-  }
-  line += ` H ${width}`;
-  const wash = `${line} V ${height} H ${points[0].x} Z`;
-  const dayWidth = width / span;
-  const negativeAreas = negativePeriods.map((period) => {
-    const start = x(period.from);
-    const end = Math.min(width, x(period.to) + dayWidth);
-    return { x: round(start), width: round(Math.max(2, end - start)) };
-  });
-  const minIndex = values.indexOf(bottom);
-  const maxIndex = values.indexOf(top);
-  const zero = y(0);
+  const point = (p: StepChartPoint): InkChartPoint => ({ x: p.x, y: p.y, date: p.date, negative: p.negative });
   return {
     width,
     height,
-    line,
-    wash,
-    zeroY: low < 0 && zero <= height ? round(zero) : null,
-    negativeAreas,
-    points,
-    min: points[minIndex],
-    max: points[maxIndex],
+    line: chart.linePath,
+    wash: chart.areaTo(height),
+    zeroY: chart.low < 0 && chart.zeroY !== null && chart.zeroY <= height ? chart.zeroY : null,
+    negativeAreas: chart.negativeAreas,
+    points: chart.points.map(point),
+    min: point(chart.lowest),
+    max: point(chart.highest),
+    minMark: chart.minPoint ? point(chart.minPoint) : null,
   };
 }

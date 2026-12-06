@@ -40,7 +40,7 @@
       } @else {
         <ul class="rows">
           @for (wallet of view.rows; track wallet.id) {
-            <li class="row">
+            <li class="row" [lwMotionChange]="wallet.id">
               <span class="row__icon"><app-icon name="wallet" [size]="18" /></span>
               <span class="row__text">
                 <span class="row__title">{{ wallet.name }}</span>

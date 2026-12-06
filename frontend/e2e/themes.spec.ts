@@ -9,7 +9,8 @@ import { test, expect, login } from './fixtures';
  *
  * Per theme: each main route at 1440 and 390 px shows its heading in the page area with no horizontal overflow; the
  * navigation of the theme's shell layout works (desktop links, mobile bottom bar and «Ещё»); a theme switch keeps the
- * URL with its query, and keeps an open create form modal with its draft (ADR-0015 §4); no console errors.
+ * URL with its query, and keeps an open create form modal with its draft (ADR-0015 §4); the forecast chart carries
+ * `data-slot-part="forecast-chart"` (DOM contract of `analytics.forecast`); no console errors.
  *
  * One test per theme; `login()` reuses the worker's session, so the whole file makes at most one form login
  * (`POST /auth/login` is limited to 5 a minute). Read-only: nothing is created in the shared database.
@@ -115,6 +116,10 @@ for (const [index, theme] of THEMES.entries()) {
         await page.goto(route.path);
         await expectPage(page, theme.id, route.heading);
         await expectNoHorizontalOverflow(page, `${route.path} at ${viewport.width}px`);
+        if (route.path === '/analytics/forecast' && (await page.locator('#forecast-chart-heading').count()) > 0) {
+          // DOM contract of `analytics.forecast`: the chart (any theme drawing) carries the stable test hook.
+          await expect(page.locator('#main-content [data-slot-part="forecast-chart"]')).toHaveCount(1);
+        }
       }
     }
 

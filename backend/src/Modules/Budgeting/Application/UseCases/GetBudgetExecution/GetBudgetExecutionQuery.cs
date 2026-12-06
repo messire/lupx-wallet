@@ -64,98 +64,13 @@ public sealed class GetBudgetExecutionQueryHandler(
             return null;
         }
 
-        var month = budget.BudgetMonth;
         var categories = await categoryRepository.GetAllAsync(cancellationToken);
-        var limitedCategoryIds = budget.Limits.Select(l => l.ExpenseCategoryId).ToHashSet();
-        var limitedCategoryByType = categories
-            .Where(c => limitedCategoryIds.Contains(c.Id))
-            .SelectMany(c => c.OperationTypeIds.Select(t => (TypeId: t, CategoryId: c.Id)))
-            .ToDictionary(x => x.TypeId, x => x.CategoryId);
-
+        var month = budget.BudgetMonth;
         var facts = await operationFacts.ListInRangeAsync(month.FirstDay, month.LastDay, cancellationToken);
 
-        var rates = new Dictionary<(CurrencyId, DateOnly), AppliedRateDto?>();
-        var actualByCategory = limitedCategoryIds.ToDictionary(id => id, _ => 0m);
-        var unbudgeted = 0m;
-        var excluded = new List<ExcludedOperationDto>();
-
-        foreach (var fact in facts.OrderBy(f => f.OperationDate))
-        {
-            if (fact.IsDeleted || fact.Kind != OperationKind.Expense || fact.OperationTypeId is not { } typeId)
-            {
-                continue;
-            }
-
-            decimal amount;
-            if (fact.CurrencyId == budget.CurrencyId)
-            {
-                amount = fact.Amount;
-            }
-            else
-            {
-                var key = (fact.CurrencyId, fact.OperationDate);
-                if (!rates.TryGetValue(key, out var rate))
-                {
-                    rate = await FindRateAsync(fact.CurrencyId, budget.CurrencyId, fact.OperationDate, cancellationToken);
-                    rates[key] = rate;
-                }
-
-                if (rate is null)
-                {
-                    excluded.Add(new ExcludedOperationDto(
-                        fact.OperationId.Value, fact.CurrencyId.Value, fact.OperationDate, fact.Amount,
-                        await NoRateReasonAsync(fact.CurrencyId, budget.CurrencyId, fact.OperationDate, cancellationToken)));
-                    continue;
-                }
-
-                amount = fact.Amount * rate.Rate;
-            }
-
-            if (limitedCategoryByType.TryGetValue(typeId, out var categoryId))
-            {
-                actualByCategory[categoryId] += amount;
-            }
-            else
-            {
-                unbudgeted += amount;
-            }
-        }
-
-        var categoryById = categories.ToDictionary(c => c.Id);
-        var rows = budget.Limits
-            .Select(limit =>
-            {
-                var category = categoryById.GetValueOrDefault(limit.ExpenseCategoryId);
-                var actual = actualByCategory[limit.ExpenseCategoryId];
-                var remaining = limit.Limit - actual;
-                return new CategoryExecutionDto(
-                    limit.ExpenseCategoryId.Value,
-                    category?.Name ?? string.Empty,
-                    category?.IsActive ?? false,
-                    limit.Limit,
-                    actual,
-                    remaining,
-                    remaining < 0);
-            })
-            .OrderBy(r => r.Name, StringComparer.CurrentCulture)
-            .ToList();
-
-        var totalLimit = rows.Sum(r => r.Limit);
-        var totalBudgetedActual = rows.Sum(r => r.Actual);
-
-        return new BudgetExecutionDto(
-            budget.Id.Value,
-            month.ToString(),
-            budget.CurrencyId.Value,
-            rows,
-            unbudgeted,
-            totalLimit,
-            totalBudgetedActual,
-            totalLimit - totalBudgetedActual,
-            totalBudgetedActual + unbudgeted,
-            RateSourceName,
-            rates.Values.OfType<AppliedRateDto>().OrderBy(r => r.OperationDate).ThenBy(r => r.FromCurrencyId).ToList(),
-            excluded);
+        // Общая политика исполнения (ADR-0017 §8) — та же, что у порта IBudgetAnalyticsSource.
+        return await BudgetExecutionPolicy.EvaluateAsync(
+            budget, categories, facts, FindRateAsync, NoRateReasonAsync, RateSourceName, cancellationToken);
     }
 
     /// <summary>

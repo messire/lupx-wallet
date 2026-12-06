@@ -97,4 +97,10 @@ public sealed class BudgetRepository(BudgetingDbContext dbContext) : IBudgetRepo
 
         return new PageResult<Budget>(items, hasMore);
     }
+
+    public async Task<IReadOnlyList<Budget>> ListByMonthRangeAsync(DateOnly fromMonth, DateOnly toMonth, CancellationToken cancellationToken) =>
+        await dbContext.Budgets.AsNoTracking()
+            .Where(x => x.Month >= fromMonth && x.Month <= toMonth)
+            .OrderBy(x => x.Month).ThenBy(x => x.CreatedAt)
+            .ToListAsync(cancellationToken);
 }

@@ -13,6 +13,7 @@ import { NoirOperationsJournalComponent } from './noir-operations-journal.compon
 import { NoirPositionComponent } from './noir-position.component';
 import { NoirTransfersListComponent } from './noir-transfers-list.component';
 import { NoirWalletsListComponent } from './noir-wallets-list.component';
+import { walletColourAsTextViolations } from '../../../core/theme/theme.testing';
 
 function render<T>(type: Type<T>, vm: unknown): { fixture: ComponentFixture<T>; el: HTMLElement; actions: unknown[] } {
   const fixture = TestBed.createComponent(type);
@@ -120,7 +121,7 @@ describe('NoirWalletsListComponent (wallets.list)', () => {
     const { el } = render(NoirWalletsListComponent, { wallets: [wallet], dragging: false });
     const swatch = el.querySelector<HTMLElement>('.nr-sw')!;
     expect(swatch.style.getPropertyValue('--c')).toBe('#3E6B8A');
-    expect(el.innerHTML).not.toMatch(/color:\s*#3E6B8A/i);
+    expect(walletColourAsTextViolations(el, '#3E6B8A')).toEqual([]);
   });
 
   it('forwards pointer gestures for drag-to-transfer', () => {

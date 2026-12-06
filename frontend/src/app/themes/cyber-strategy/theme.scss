@@ -855,3 +855,14 @@ $t: ":root[data-theme='cyber-strategy']";
     animation: cs-fade 160ms ease-out both;
   }
 }
+
+// Touch targets ≥ 44×44 on touch screens and narrow viewports (issue #53 §5, review CRITICAL-4).
+// Desktop with a fine pointer keeps the compact sizes above.
+@media (pointer: coarse), (max-width: 767px) {
+  #{$t} {
+    :is(.segmented__item, .section-tabs__tab, .app-tabs__tab, .title-button, .cs-link) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+}

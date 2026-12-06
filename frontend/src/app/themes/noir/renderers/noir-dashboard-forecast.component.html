@@ -53,7 +53,7 @@
       </div>
       <div>
         <span class="nr-label">Минимум · {{ data.minDateText }}</span>
-        <p class="nr-mid nr-neg"><nr-amount [text]="data.minText" /></p>
+        <p class="nr-mid" [class.nr-neg]="data.minNegative"><nr-amount [text]="data.minText" /></p>
       </div>
     </div>
     <nr-step-chart

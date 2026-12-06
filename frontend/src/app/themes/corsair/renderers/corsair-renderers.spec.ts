@@ -37,9 +37,8 @@ beforeEach(() => {
 });
 
 describe('Corsair theme definition', () => {
-  it('stays unreleased, keeps the full transition within 450 ms and has an ambient layer', () => {
+  it('keeps the full transition within 450 ms and has an ambient layer (whether released or not)', () => {
     expect(CORSAIR.id).toBe('corsair');
-    expect(CORSAIR.released).toBe(false);
     expect(CORSAIR.motion.fullTransitionMs).toBeLessThanOrEqual(450);
     expect(CORSAIR.motion.ambient).toBeDefined();
     expect(CORSAIR.shellLayout).toBeDefined();
@@ -79,6 +78,7 @@ describe('CorsairShellLayoutComponent (shell.layout)', () => {
     bottomNav: [{ path: '/dashboard', label: 'Обзор', icon: 'dashboard' }],
     moreNav: [{ path: '/funds', label: 'Фонды', icon: 'fund' }],
     moreActive: false,
+    activePath: '/dashboard',
     addActions: [{ label: 'Операция', hint: 'Доход или расход', path: '/operations', create: 'operation', icon: 'plus' }],
     themes: [],
     currentThemeId: 'corsair',

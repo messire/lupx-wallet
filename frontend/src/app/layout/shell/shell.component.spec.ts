@@ -115,6 +115,17 @@ describe('ShellComponent', () => {
     expect(router.url).toBe('/operations/transfers?create=transfer');
   });
 
+  it('names the current section in the layout view model (activePath), subsections and query included', async () => {
+    const { fixture } = render();
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/operations/transfers?walletId=A');
+    expect(fixture.componentInstance.layoutVm().activePath).toBe('/operations');
+    await router.navigateByUrl('/wallets');
+    expect(fixture.componentInstance.layoutVm().activePath).toBe('/wallets');
+    await router.navigateByUrl('/login');
+    expect(fixture.componentInstance.layoutVm().activePath).toBeNull();
+  });
+
   it('switches the theme from the header without reloading', () => {
     const { fixture, el } = render();
     (el.querySelector('[data-menu-trigger="theme"]') as HTMLButtonElement).click();

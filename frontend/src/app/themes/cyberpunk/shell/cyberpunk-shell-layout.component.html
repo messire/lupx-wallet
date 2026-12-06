@@ -31,7 +31,7 @@
       </a>
       <div class="cp-sys">
         <div><span>Тема</span><b>{{ view.currentThemeLabel }}</b></div>
-        <div><span>Дата</span><b>{{ today }}</b></div>
+        <div><span>Дата</span><b>{{ today() }}</b></div>
       </div>
       <button
         type="button"
@@ -67,7 +67,7 @@
         <span class="cp-caret" aria-hidden="true"></span>
       </nav>
 
-      <span class="cp-top__date" aria-hidden="true">{{ today }}</span>
+      <span class="cp-top__date" aria-hidden="true">{{ today() }}</span>
 
       <div class="cp-top__actions">
         <div class="cp-menu-root" data-menu-root>

@@ -1577,3 +1577,39 @@ $cyrillic: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
     box-shadow: inset 0 0 0 0 transparent;
   }
 }
+
+// Touch targets ≥ 44×44 on touch screens and narrow viewports (issue #53 §5, review CRITICAL-4).
+// Desktop with a fine pointer keeps the compact sizes above.
+@media (pointer: coarse), (max-width: 767px) {
+  #{$t} {
+    .cp-ibtn {
+      min-width: 44px;
+      width: 44px;
+      min-height: 44px;
+      height: 44px;
+    }
+
+    :is(.cp-btn, .segmented__item, .title-button, .cp-lnk) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    // The current section of the path bar: a 44 px line box keeps the text on the bar's centre line.
+    .cp-path__s.is-on {
+      display: inline-block;
+      max-width: 100%;
+      line-height: 44px;
+      vertical-align: middle;
+    }
+
+    .cp-top-brand {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    lw-cp-projection summary {
+      min-height: 44px;
+      line-height: 44px;
+    }
+  }
+}

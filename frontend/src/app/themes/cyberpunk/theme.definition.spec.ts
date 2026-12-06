@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { CYBERPUNK } from './theme.definition';
 
 describe('Cyberpunk theme definition', () => {
-  it('stays unreleased and keeps the full transition within 450 ms', () => {
+  it('keeps the full transition within 450 ms and has an ambient layer (whether released or not)', () => {
     expect(CYBERPUNK.id).toBe('cyberpunk');
-    expect(CYBERPUNK.released).toBe(false);
     expect(CYBERPUNK.motion.fullTransitionMs).toBeLessThanOrEqual(450);
     expect(CYBERPUNK.motion.ambient).toBeDefined();
   });

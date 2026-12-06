@@ -99,16 +99,11 @@
 }
 
 .cs-readout__item {
-  display: none;
+  display: flex;
   flex-direction: column;
   min-width: 0;
+  margin: 0;
   color: var(--lw-text);
-  text-decoration: none;
-  pointer-events: none;
-
-  &.is-active {
-    display: flex;
-  }
 
   small {
     font: 500 10.5px/1.2 var(--cs-num);

@@ -262,7 +262,9 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
       border-radius: 6px;
     }
     .wallet-card__link:focus-visible {
-      outline: none;
+      /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+      outline: 2px solid transparent;
+      outline-offset: 2px;
     }
     .wallet-card__menu {
       position: relative;

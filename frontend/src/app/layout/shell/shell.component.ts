@@ -84,12 +84,22 @@ export class ShellComponent {
   /** «Ещё» is the active bottom tab while the user is in one of its sections. */
   readonly moreActive = computed(() => this.moreNav.some((item) => this.url().startsWith(item.path)));
 
+  /** The section of the current URL (longest matching nav path), for layouts that name it as text. */
+  readonly activePath = computed(() => {
+    const path = this.url().split(/[?#]/)[0];
+    const matches = [...this.mainNav, this.settingsNav]
+      .map((item) => item.path)
+      .filter((candidate) => path === candidate || path.startsWith(`${candidate}/`));
+    return matches.sort((a, b) => b.length - a.length)[0] ?? null;
+  });
+
   readonly layoutVm = computed<ShellLayoutViewModel>(() => ({
     mainNav: this.mainNav,
     settingsNav: this.settingsNav,
     bottomNav: this.bottomNav,
     moreNav: this.moreNav,
     moreActive: this.moreActive(),
+    activePath: this.activePath(),
     addActions: this.addActions,
     themes: this.themes,
     currentThemeId: this.theme(),

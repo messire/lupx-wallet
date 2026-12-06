@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { parseSvgShapeTable } from '@shared/ui/svg-shapes/svg-shapes';
+import { SvgShapesComponent } from '@shared/ui/svg-shapes/svg-shapes.component';
 
 /**
  * Corsair line icons (own drawings of the mockup, 24×24, 1.7 px stroke, `currentColor`). Decorative: always
@@ -37,9 +38,13 @@ export const CS_ICONS = {
 
 export type CsIconName = keyof typeof CS_ICONS;
 
+/** Parsed once; rendered by templates, not innerHTML (review MINOR-6). */
+const CS_ICON_SHAPES = parseSvgShapeTable(CS_ICONS);
+
 @Component({
   selector: 'crs-icon',
   standalone: true,
+  imports: [SvgShapesComponent],
   template: `<svg
     viewBox="0 0 24 24"
     [attr.width]="size()"
@@ -51,8 +56,7 @@ export type CsIconName = keyof typeof CS_ICONS;
     stroke-linejoin="round"
     aria-hidden="true"
     focusable="false"
-    [innerHTML]="paths()"
-  ></svg>`,
+  ><g [lwSvgShapes]="shapes()"></g></svg>`,
   styles: `
     :host {
       display: inline-flex;
@@ -63,11 +67,8 @@ export type CsIconName = keyof typeof CS_ICONS;
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CsIconComponent {
-  private readonly sanitizer = inject(DomSanitizer);
-
   readonly name = input.required<CsIconName>();
   readonly size = input(20);
 
-  // Static, trusted markup from CS_ICONS (no user input).
-  readonly paths = computed<SafeHtml>(() => this.sanitizer.bypassSecurityTrustHtml(CS_ICONS[this.name()]));
+  protected readonly shapes = computed(() => CS_ICON_SHAPES[this.name()] ?? []);
 }

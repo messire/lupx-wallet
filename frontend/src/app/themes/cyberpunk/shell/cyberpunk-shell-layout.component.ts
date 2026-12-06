@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/view-models/shell-layout.view-model';
@@ -25,8 +26,22 @@ export class CyberpunkShellLayoutComponent {
   readonly vm = input.required<ShellLayoutViewModel>();
   readonly action = output<ShellLayoutIntent>();
 
+  /** Device time; re-read when the tab becomes visible again, so the date does not go stale after midnight. */
+  private readonly now = signal(new Date());
+
   /** Today for the path bar (display only). */
-  readonly today = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()).replace(/\s*г\.$/, '');
+  readonly today = computed(() =>
+    new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(this.now()).replace(/\s*г\.$/, ''),
+  );
+
+  constructor() {
+    const document = inject(DOCUMENT);
+    const refresh = (): void => {
+      if (document.visibilityState === 'visible') this.now.set(new Date());
+    };
+    document.addEventListener('visibilitychange', refresh);
+    inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', refresh));
+  }
 
   emit(intent: ShellLayoutIntent): void {
     this.action.emit(intent);

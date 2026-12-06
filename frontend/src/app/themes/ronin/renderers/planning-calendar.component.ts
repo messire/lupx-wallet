@@ -333,7 +333,9 @@ function sealOf(iso: string): { day: string; month: string } {
       background: var(--rn-wash);
     }
     .day:focus-visible {
-      outline: none;
+      /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+      outline: 2px solid transparent;
+      outline-offset: -2px;
       box-shadow: inset 0 0 0 2px var(--rn-shu);
     }
     .day__number {

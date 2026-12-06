@@ -37,6 +37,9 @@ export class CsShellLayoutComponent {
     [...this.vm().mainNav, this.vm().settingsNav].map((item, index) => ({ item, number: sectorNumber(index), ...sectorOf(item.path) })),
   );
 
+  /** The sector of the current section, named as text in the readout (from `vm.activePath`, not hidden links). */
+  readonly activeSector = computed(() => this.sectors().find((sector) => sector.item.path === this.vm().activePath) ?? null);
+
   /** Bottom bar items with the sector icons. */
   readonly bottom = computed(() => this.vm().bottomNav.map((item) => ({ item, icon: sectorOf(item.path).icon })));
   readonly more = computed(() => this.vm().moreNav.map((item) => ({ item, ...sectorOf(item.path), number: this.numberOf(item.path) })));

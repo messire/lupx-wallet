@@ -65,7 +65,7 @@
 
 ### 7. Состав релиза
 
-Восемь тем: Indigo Glass (по умолчанию), Cyberpunk, RPG, Cyberpunk × Strategy, Ronin, Corsair, Solarpunk (единственная светлая), Noir. Арт-дирекции — [docs/design/v3/themes/](../../design/v3/themes/). Незавершённая тема не попадает в выбор: в реестре есть флаг `released`, выбор показывает только выпущенные.
+Восемь тем: Indigo Glass (по умолчанию), Cyberpunk, RPG, Cyberpunk × Strategy, Ronin (светлая бумага), Corsair, Solarpunk (светлая), Noir; светлые схемы (`colorScheme: light`) — только Solarpunk и Ronin. Арт-дирекции — [docs/design/v3/themes/](../../design/v3/themes/). Незавершённая тема не попадает в выбор: в реестре есть флаг `released`, выбор показывает только выпущенные.
 
 ### 8. Шрифты и ресурсы
 

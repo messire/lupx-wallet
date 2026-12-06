@@ -356,6 +356,10 @@
 
   .sp-btn {
     min-height: 34px;
+
+    @media (pointer: coarse), (max-width: 767px) {
+      min-height: 44px;
+    }
   }
 }
 

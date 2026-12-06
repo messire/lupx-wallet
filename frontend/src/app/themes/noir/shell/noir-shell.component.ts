@@ -1,7 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { AddAction, NavItem, ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/view-models/shell-layout.view-model';
 import { NoirIconComponent, noirIconFor } from '../ui/noir-icon.component';
+import { dayOfMonth, localIsoDate, monthShort } from '@shared/format/ru-date';
 
 /** Decorative case-file aliases of the sections, always next to the real section name (noir.md «Метафора»). */
 const ALIASES: Readonly<Record<string, string>> = {
@@ -49,12 +51,23 @@ export class NoirShellLayoutComponent {
   /** «Перевод» as a direct case-bar button (the same «Добавить» action, not a new one). */
   protected readonly transferAction = computed<AddAction | null>(() => this.vm().addActions.find((action) => action.create === 'transfer') ?? null);
 
+  /** Device time; re-read when the tab becomes visible again, so the stamp does not go stale after midnight. */
+  private readonly now = signal(new Date());
+
   /** Date stamp «30 НОЯ 2026» — decorative, today's date of the device. */
-  protected readonly stamp = (() => {
-    const now = new Date();
-    const months = ['ЯНВ', 'ФЕВ', 'МАР', 'АПР', 'МАЙ', 'ИЮН', 'ИЮЛ', 'АВГ', 'СЕН', 'ОКТ', 'НОЯ', 'ДЕК'];
-    return `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
-  })();
+  protected readonly stamp = computed(() => {
+    const today = localIsoDate(this.now());
+    return `${dayOfMonth(today)} ${monthShort(today, { standalone: true, upper: true })} ${today.slice(0, 4)}`;
+  });
+
+  constructor() {
+    const document = inject(DOCUMENT);
+    const refresh = (): void => {
+      if (document.visibilityState === 'visible') this.now.set(new Date());
+    };
+    document.addEventListener('visibilitychange', refresh);
+    inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', refresh));
+  }
 
   alias(path: string): string {
     return ALIASES[path] ?? '';

@@ -228,6 +228,41 @@ tr.is-system .jt__type {
   .status-col { grid-area: status; width: auto; justify-self: start; }
   .actions { grid-area: actions; width: auto; white-space: normal; text-align: right; }
 
+  /*
+   * Rows with text links («Открыть перевод», «История изменений») move the actions to their own line: in the top row
+   * the links took the whole width and squeezed the wallet column to a letter per line at 390 px.
+   */
+  .jt tbody tr:has(.actions .sp-link) {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'kind type amount'
+      'kind wallet amount'
+      'kind status status'
+      'kind actions actions';
+  }
+
+  .jt tbody tr.is-group-start:has(.actions .sp-link) {
+    grid-template-areas:
+      'date date date'
+      'kind type amount'
+      'kind wallet amount'
+      'kind status status'
+      'kind actions actions';
+  }
+
+  .jt tbody tr:has(.actions .sp-link) .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0 12px;
+
+    .sp-link + .sp-link,
+    .sp-link + .sp-ibtn {
+      margin-left: 0;
+    }
+  }
+
   .jt tbody tr:last-child {
     border-bottom: 0;
   }

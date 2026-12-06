@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { parseSvgShapeTable } from '@shared/ui/svg-shapes/svg-shapes';
+import { SvgShapesComponent } from '@shared/ui/svg-shapes/svg-shapes.component';
 
 /**
  * The RPG theme's own line icons (rpg.md «Иконки — собственный линейный набор 24 px / 1.6 px», drawn for the
@@ -51,10 +52,14 @@ const RPG_ICON_PATHS = {
 
 export type RpgIconName = keyof typeof RPG_ICON_PATHS;
 
+/** Parsed once; rendered by templates, not innerHTML (review MINOR-6). */
+const RPG_ICON_SHAPES = parseSvgShapeTable(RPG_ICON_PATHS);
+
 @Component({
   selector: 'rpg-icon',
   standalone: true,
-  template: `<svg viewBox="0 0 24 24" [attr.width]="size()" [attr.height]="size()" aria-hidden="true" focusable="false" [innerHTML]="paths()"></svg>`,
+  imports: [SvgShapesComponent],
+  template: `<svg viewBox="0 0 24 24" [attr.width]="size()" [attr.height]="size()" aria-hidden="true" focusable="false"><g [lwSvgShapes]="shapes()"></g></svg>`,
   styles: `
     :host {
       display: inline-flex;
@@ -72,11 +77,8 @@ export type RpgIconName = keyof typeof RPG_ICON_PATHS;
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RpgIconComponent {
-  private readonly sanitizer = inject(DomSanitizer);
-
   readonly name = input.required<RpgIconName>();
   readonly size = input<number>(20);
 
-  // Static markup from RPG_ICON_PATHS only, never user data.
-  protected readonly paths = computed<SafeHtml>(() => this.sanitizer.bypassSecurityTrustHtml(RPG_ICON_PATHS[this.name()]));
+  protected readonly shapes = computed(() => RPG_ICON_SHAPES[this.name()] ?? []);
 }

@@ -284,7 +284,9 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
   }
 
   &:focus-visible {
-    outline: none;
+    /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+    outline: 2px solid transparent;
+    outline-offset: 2px;
     box-shadow: var(--rn-focus-ring);
   }
 
@@ -391,7 +393,9 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
   color: var(--rn-ink);
 
   &:focus-visible {
-    outline: none;
+    /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+    outline: 2px solid transparent;
+    outline-offset: 2px;
     box-shadow: var(--rn-focus-ring);
   }
 }
@@ -466,7 +470,9 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
   }
 
   &:focus-visible {
-    outline: none;
+    /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+    outline: 2px solid transparent;
+    outline-offset: 2px;
     box-shadow: var(--rn-focus-ring);
   }
 }
@@ -539,7 +545,9 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
 }
 
 :root[data-theme='ronin'] .app-dialog__close:focus-visible {
-  outline: none;
+  /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   box-shadow: var(--rn-focus-ring);
 }
 
@@ -999,7 +1007,9 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
     }
 
     &:focus-visible {
-      outline: none;
+      /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+      outline: 2px solid transparent;
+      outline-offset: 2px;
       box-shadow: var(--rn-focus-ring);
     }
 
@@ -1049,7 +1059,9 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
     }
 
     &:focus-visible {
-      outline: none;
+      /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+      outline: 2px solid transparent;
+      outline-offset: 2px;
       box-shadow: var(--rn-focus-ring);
     }
   }
@@ -1503,4 +1515,25 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
   font-family: var(--rn-font-display);
   font-weight: 600;
   background: var(--rn-brush-underline) left bottom / 100% 8px no-repeat;
+}
+
+// Touch targets ≥ 44×44 on touch screens and narrow viewports (issue #53 §5, review CRITICAL-4).
+// Desktop with a fine pointer keeps the compact sizes above.
+@media (pointer: coarse), (max-width: 767px) {
+  :root[data-theme='ronin'] {
+    :is(.segmented__item, .title-button, .rn-sheet__link) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    rn-shell-layout .brand {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    rn-ink-chart summary {
+      min-height: 44px;
+      line-height: 44px;
+    }
+  }
 }

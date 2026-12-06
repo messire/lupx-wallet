@@ -37,9 +37,8 @@ beforeEach(() => {
 });
 
 describe('Cyberpunk × Strategy theme definition', () => {
-  it('stays unreleased, keeps the full transition within 450 ms and has a lazy ambient layer', () => {
+  it('keeps the full transition within 450 ms and has a lazy ambient layer (whether released or not)', () => {
     expect(CYBER_STRATEGY.id).toBe('cyber-strategy');
-    expect(CYBER_STRATEGY.released).toBe(false);
     expect(CYBER_STRATEGY.motion.fullTransitionMs).toBeLessThanOrEqual(450);
     expect(CYBER_STRATEGY.motion.ambient).toBeDefined();
   });

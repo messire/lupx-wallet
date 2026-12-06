@@ -55,7 +55,7 @@ $sp: ':root[data-theme="solarpunk"]';
   --lw-accent-hover: #23633b;
   --lw-accent-pressed: #1d5233;
   --lw-on-accent: #ffffff;
-  --lw-accent-secondary: #d9961a;
+  --lw-accent-secondary: #b77e16; /* focus/active borders: ≥ 3:1 (was #d9961a, 2.2:1) */
   --lw-success: #23633b;
   --lw-warning: #7a4e00;
   --lw-danger: #ad3f27;
@@ -66,12 +66,12 @@ $sp: ':root[data-theme="solarpunk"]';
   --lw-border-light: rgba(255, 255, 255, .9);
   --lw-surface-border: #dbe3cc;
   --lw-divider: #dbe3cc;
-  --lw-control-border: #7f9473;
+  --lw-control-border: #7a8f6e;
   --lw-accent-soft: #ddf0d8;
   --lw-disabled-bg: #ecefe2;
   --lw-disabled-text: #5f6f62;
   --lw-overlay: rgba(36, 64, 45, .32);
-  --lw-primary-fill: linear-gradient(100deg, #2e7a4b, #3a8a59);
+  --lw-primary-fill: linear-gradient(100deg, #2e7a4b, #378354); /* white text ≥ 4.5:1 on both stops */
   --lw-primary-hover: linear-gradient(100deg, #23633b, #2e7a4b);
   --lw-panel-reflection: linear-gradient(160deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 38%);
   --lw-workspace-background:
@@ -96,8 +96,8 @@ $sp: ':root[data-theme="solarpunk"]';
   --lw-field-shadow: inset 0 1px 2px rgba(29, 52, 39, .06);
 
   /* --- Финансовые и графические роли --- */
-  --lw-free: #4fa560;
-  --lw-reserve: #e2a52a;
+  --lw-free: #499959; /* ≥ 3:1 on --lw-bg (was #4fa560, 2.7:1) */
+  --lw-reserve: #b48018; /* ≥ 3:1 on --lw-bg (was #e2a52a, 1.9:1) */
   --lw-chart: #2e7a4b;
   --lw-chart-fill: rgba(111, 191, 115, .24);
   --lw-chart-grid: rgba(29, 52, 39, .12);
@@ -343,7 +343,9 @@ $sp: ':root[data-theme="solarpunk"]';
 #{$sp} .app-select__trigger[aria-expanded='true'] {
   border-color: var(--sp-leaf-600);
   box-shadow: 0 0 0 4px rgba(242, 180, 49, .4), 0 0 0 1px var(--sp-leaf-600);
-  outline: none !important;
+  /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+  outline: 2px solid transparent !important;
+  outline-offset: 2px;
 }
 
 #{$sp} .app-field__input[aria-invalid='true'] {
@@ -811,4 +813,27 @@ $sp: ':root[data-theme="solarpunk"]';
     column-gap: 28px;
   }
 
+}
+
+// Touch targets ≥ 44×44 on touch screens and narrow viewports (issue #53 §5, review CRITICAL-4).
+// Desktop with a fine pointer keeps the compact sizes above.
+@media (pointer: coarse), (max-width: 767px) {
+  #{$sp} {
+    .sp-ibtn {
+      min-width: 44px;
+      width: 44px;
+      min-height: 44px;
+      height: 44px;
+    }
+
+    :is(.sp-btn, .segmented__item, .section-tabs__tab, .app-tabs__tab, .title-button, .sp-link) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    .sp-top__brand {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
 }

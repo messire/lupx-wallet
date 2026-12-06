@@ -17,13 +17,13 @@
       </span>
     </a>
 
-    <!-- Readout of the active sector: decorative code + the plain section name (hidden links, routerLinkActive only). -->
+    <!-- Readout of the active sector (vm.activePath): decorative code + the plain section name, text only. -->
     <div class="cs-readout">
-      @for (sector of sectors(); track sector.item.path) {
-        <a class="cs-readout__item" [routerLink]="sector.item.path" routerLinkActive="is-active" tabindex="-1" aria-hidden="true">
+      @if (activeSector(); as sector) {
+        <p class="cs-readout__item">
           <small><b>Сектор {{ sector.number }}</b> · {{ sector.code }}</small>
           <span>{{ sector.item.label }}</span>
-        </a>
+        </p>
       }
     </div>
 

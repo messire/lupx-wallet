@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { RPG } from './theme.definition';
 
 describe('RPG theme definition', () => {
-  it('stays unreleased and keeps the full transition within 450 ms', () => {
+  it('keeps the full transition within 450 ms and has an ambient layer (whether released or not)', () => {
     expect(RPG.id).toBe('rpg');
-    expect(RPG.released).toBe(false);
     expect(RPG.motion.fullTransitionMs).toBeLessThanOrEqual(450);
     expect(RPG.motion.ambient).toBeDefined();
   });

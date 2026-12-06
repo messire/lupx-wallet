@@ -61,3 +61,23 @@ export class ManualStylesheetLoader implements ThemeStylesheetLoader {
 export function provideStylesheetLoader(loader: ThemeStylesheetLoader): Provider {
   return { provide: THEME_STYLESHEET_LOADER, useValue: loader };
 }
+
+/** `#RRGGBB` → `rgb(r, g, b)`, the form browsers (and jsdom) serialise colours in. */
+function hexToRgb(hex: string): string {
+  const value = Number.parseInt(hex.replace('#', ''), 16);
+  return `rgb(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255})`;
+}
+
+/**
+ * ADR-0015 §6: a wallet colour is shown only as a swatch, never as the colour of text. Checks every element of the
+ * rendered renderer: the computed `color` and the inline `style` attribute in both HEX and `rgb(...)` forms (Angular
+ * serialises `[style.color]` as `rgb(...)`, so a HEX-only regexp would pass on a violation). Returns the offending
+ * elements' tag names (an empty list when the rule holds).
+ */
+export function walletColourAsTextViolations(root: HTMLElement, hex: string): string[] {
+  const rgb = hexToRgb(hex);
+  const inline = new RegExp(`(^|[^-])color:\\s*(${hex}|${rgb.replace(/[()]/g, '\\$&')})`, 'i');
+  return [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))]
+    .filter((node) => getComputedStyle(node).color === rgb || inline.test(node.getAttribute('style') ?? ''))
+    .map((node) => node.tagName.toLowerCase() + (node.className && typeof node.className === 'string' ? `.${node.className.split(' ')[0]}` : ''));
+}

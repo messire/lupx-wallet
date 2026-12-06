@@ -205,6 +205,9 @@ $root: ":root[data-theme='rpg']";
   --lw-field-shadow: inset 0 2px 3px rgba(90, 60, 30, 0.1);
   --lw-free: #2a6638;
   --lw-reserve: #5b45a8;
+  /* Inherited gold of the dark frame is invisible on vellum (1.1:1): ink for figures and charts inside a form. */
+  --lw-hero-amount: var(--lw-text);
+  --lw-chart: #2b4d82;
   --lw-shadow: none;
   --lw-popover-shadow: 0 12px 30px rgba(60, 40, 20, 0.35), 0 0 0 1px #c9b78c;
   color: var(--lw-text);
@@ -1424,4 +1427,27 @@ $root: ":root[data-theme='rpg']";
 
 #{$root} .rpg-vellum .rpg-gem {
   box-shadow: 0 0 0 1.5px #0b0b16, 0 0 0 3px #f8f1dc;
+}
+
+// Touch targets ≥ 44×44 on touch screens and narrow viewports (issue #53 §5, review CRITICAL-4).
+// Desktop with a fine pointer keeps the compact sizes above.
+@media (pointer: coarse), (max-width: 767px) {
+  #{$root} {
+    .row-btn {
+      min-width: 44px;
+      width: 44px;
+      min-height: 44px;
+      height: 44px;
+    }
+
+    :is(.rpg-btn--sm, .segmented__item, .section-tabs__tab, .app-tabs__tab, .title-button, .rpg-link) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    .rpg-top__brand {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
 }

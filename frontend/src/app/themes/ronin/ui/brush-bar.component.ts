@@ -3,8 +3,9 @@ import { InkSegment, brushStrokes } from './ink';
 
 /**
  * A progress bar drawn as an ink brush stroke (Ronin). Segments are plot widths given by the view model. With
- * `label` it is a `progressbar` whose `valueText` carries the exact text; without it the bar is decorative and the
- * caller prints the value next to it. `inking` (set by the renderer only after a confirmed data change) re-draws the
+ * `label` it is an `img` named «label: valueText» — the exact text from the view model; segment widths are chart
+ * geometry, not a figure, so no `aria-valuenow` is derived from them (review MINOR-9). Without `label` the bar is
+ * decorative and the caller prints the value next to it. `inking` (set by the renderer only after a confirmed data change) re-draws the
  * stroke: a scaleX brush at motion `full`, a short density flash at `min`, nothing at `off` (theme.scss).
  */
 @Component({
@@ -15,13 +16,9 @@ import { InkSegment, brushStrokes } from './ink';
       viewBox="0 0 200 12"
       preserveAspectRatio="none"
       [class.is-inking]="inking()"
-      [attr.role]="label() ? 'progressbar' : null"
+      [attr.role]="label() ? 'img' : null"
       [attr.aria-hidden]="label() ? null : 'true'"
-      [attr.aria-label]="label()"
-      [attr.aria-valuetext]="label() ? valueText() : null"
-      [attr.aria-valuemin]="label() ? 0 : null"
-      [attr.aria-valuemax]="label() ? 100 : null"
-      [attr.aria-valuenow]="label() ? now() : null"
+      [attr.aria-label]="accessibleName()"
       focusable="false"
     >
       <path class="bar__track" d="M1 4.2Q100 3.4 199 4.4L199 8.2Q100 9 1 8Z" />
@@ -72,5 +69,9 @@ export class RoninBrushBarComponent {
   readonly inking = input(false);
 
   protected readonly strokes = computed(() => brushStrokes(this.segments(), this.seed()));
-  protected readonly now = computed(() => Math.round(this.segments().reduce((sum, segment) => sum + segment.percent, 0)));
+  protected readonly accessibleName = computed(() => {
+    const label = this.label();
+    const value = this.valueText();
+    return label ? (value ? `${label}: ${value}` : label) : null;
+  });
 }

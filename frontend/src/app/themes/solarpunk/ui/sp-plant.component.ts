@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { parseSvgShapes } from '@shared/ui/svg-shapes/svg-shapes';
+import { SvgShapesComponent } from '@shared/ui/svg-shapes/svg-shapes.component';
 
 /**
  * Growth stage of a fund plant (docs/design/v3/themes/solarpunk.md «Фонды»): a visual ratio of the server's coverage
@@ -35,20 +36,21 @@ let nextId = 0;
 @Component({
   selector: 'sp-plant',
   standalone: true,
-  template: `<svg class="sp-plant" [attr.width]="size()" [attr.height]="size() * 1.2" viewBox="0 0 80 96" aria-hidden="true" focusable="false" [innerHTML]="markup()"></svg>`,
+  imports: [SvgShapesComponent],
+  template: `<svg class="sp-plant" [attr.width]="size()" [attr.height]="size() * 1.2" viewBox="0 0 80 96" aria-hidden="true" focusable="false"><g [lwSvgShapes]="shapes()"></g></svg>`,
   styles: [':host { display: inline-flex; line-height: 0; } svg { display: block; overflow: visible; }'],
   host: { 'aria-hidden': 'true' },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SpPlantComponent {
-  private readonly sanitizer = inject(DomSanitizer);
   private readonly uid = `spp${nextId++}`;
 
   readonly stage = input.required<PlantStage>();
   readonly size = input(64);
 
-  // Built only from numbers of this file and the numeric stage — never from user text.
-  readonly markup = computed<SafeHtml>(() => this.sanitizer.bypassSecurityTrustHtml(drawPlant(this.stage(), this.uid)));
+  // Built only from numbers of this file and the numeric stage, parsed by the whitelist of svg-shapes and rendered by
+  // templates — no innerHTML, no sanitizer bypass (review MINOR-6).
+  protected readonly shapes = computed(() => parseSvgShapes(drawPlant(this.stage(), this.uid)));
 }
 
 function leaf(id: string, x: number, y: number, len: number, angle: number, fill: string): string {

@@ -54,6 +54,12 @@ export interface ShellLayoutViewModel {
   readonly moreNav: readonly NavItem[];
   /** «Ещё» holds the current section. */
   readonly moreActive: boolean;
+  /**
+   * Path of the current section (a `mainNav` path or `settingsNav.path`), or null outside them. For layouts that show
+   * the current section as text, not as an active link (review UI v3, MINOR-8: no hidden links just for
+   * `routerLinkActive`).
+   */
+  readonly activePath: string | null;
   readonly addActions: readonly AddAction[];
   readonly themes: readonly ShellThemeOption[];
   readonly currentThemeId: string;

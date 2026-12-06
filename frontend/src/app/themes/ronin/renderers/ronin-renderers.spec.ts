@@ -15,6 +15,7 @@ import { RoninFundsListComponent } from './funds-list.component';
 import { RoninOperationsJournalComponent } from './operations-journal.component';
 import { RoninTransfersListComponent } from './transfers-list.component';
 import { RoninWalletsListComponent } from './wallets-list.component';
+import { walletColourAsTextViolations } from '../../../core/theme/theme.testing';
 
 function render<T>(type: Type<T>, vm: unknown): { fixture: ComponentFixture<T>; el: HTMLElement; actions: unknown[] } {
   const fixture = TestBed.createComponent(type);
@@ -122,7 +123,14 @@ describe('RoninWalletsListComponent (wallets.list)', () => {
     const strip = el.querySelector<HTMLElement>('.tanzaku__color')!;
     expect(strip.getAttribute('aria-hidden')).toBe('true');
     expect(strip.style.background).not.toBe('');
-    expect(el.innerHTML).not.toMatch(/(^|[^-])color:\s*(#3E6B8A|rgb\(62, 107, 138\))/i);
+    expect(walletColourAsTextViolations(el, '#3E6B8A')).toEqual([]);
+  });
+
+  it('rings the colour strip with ink and sheet so a pale HEX stays visible on the paper (ADR-0015 §6)', () => {
+    const { el } = render(RoninWalletsListComponent, { wallets: [wallet], dragging: false });
+    const ring = getComputedStyle(el.querySelector<HTMLElement>('.tanzaku__color')!).boxShadow;
+    expect(ring).toContain('inset 0 0 0 1.5px var(--rn-ink)');
+    expect(ring).toContain('inset 0 0 0 3px var(--rn-sheet)');
   });
 
   it('forwards pointer gestures for drag-to-transfer', () => {

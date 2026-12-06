@@ -14,6 +14,7 @@ import { CyberpunkOperationsJournalComponent } from './operations-journal/operat
 import { CyberpunkTransfersListComponent } from './transfers-list/transfers-list.component';
 import { CpProjectionChartComponent } from './ui/cp-projection-chart.component';
 import { CyberpunkWalletsListComponent } from './wallets-list/wallets-list.component';
+import { walletColourAsTextViolations } from '../../../core/theme/theme.testing';
 
 function render<T>(type: Type<T>, vm: unknown): { fixture: ComponentFixture<T>; el: HTMLElement; actions: unknown[] } {
   const fixture = TestBed.createComponent(type);
@@ -118,7 +119,7 @@ describe('CyberpunkWalletsListComponent (wallets.list)', () => {
     const { el } = render(CyberpunkWalletsListComponent, { wallets: [wallet], dragging: false });
     const swatch = el.querySelector<HTMLElement>('.cp-sw')!;
     expect(swatch.style.getPropertyValue('--c')).toBe('#2DE2F0');
-    expect(el.innerHTML).not.toMatch(/color:\s*#2DE2F0/i);
+    expect(walletColourAsTextViolations(el, '#2DE2F0')).toEqual([]);
   });
 
   it('forwards pointer gestures for drag-to-transfer', () => {

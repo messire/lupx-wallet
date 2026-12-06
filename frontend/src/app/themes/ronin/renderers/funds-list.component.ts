@@ -175,7 +175,9 @@ import { RoninSealComponent } from '../ui/seal.component';
       text-decoration-color: var(--rn-line-ui);
     }
     .title-button:focus-visible {
-      outline: none;
+      /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+      outline: 2px solid transparent;
+      outline-offset: 2px;
       box-shadow: var(--rn-focus-ring);
     }
     .fund__chips {

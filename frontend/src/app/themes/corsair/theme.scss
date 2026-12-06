@@ -690,3 +690,19 @@ $paper-bg: radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(150, 100, 
     animation: none !important;
   }
 }
+
+// Touch targets ≥ 44×44 on touch screens and narrow viewports (issue #53 §5, review CRITICAL-4).
+// Desktop with a fine pointer keeps the compact sizes above.
+@media (pointer: coarse), (max-width: 767px) {
+  #{$t} {
+    :is(.segmented__item, .app-tabs__tab, .title-button, .cs-link) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    .crs-top__brand {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+}

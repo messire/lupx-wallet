@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { parseSvgShapeTable } from '@shared/ui/svg-shapes/svg-shapes';
+import { SvgShapesComponent } from '@shared/ui/svg-shapes/svg-shapes.component';
 
 /** Original 24px line icons of the Solarpunk theme (docs/design/v3/themes/solarpunk.md «Материалы и иконография»). */
 const PATHS = {
@@ -39,10 +40,14 @@ const PATHS = {
 
 export type SpIconName = keyof typeof PATHS;
 
+/** Parsed once; rendered by templates, not innerHTML (review MINOR-6). */
+const SHAPES = parseSvgShapeTable(PATHS);
+
 /** Decorative line icon (always `aria-hidden`); the accessible name lives on the control around it. */
 @Component({
   selector: 'sp-icon',
   standalone: true,
+  imports: [SvgShapesComponent],
   template: `<svg
     class="sp-ic"
     [attr.width]="size()"
@@ -55,18 +60,15 @@ export type SpIconName = keyof typeof PATHS;
     stroke-linejoin="round"
     aria-hidden="true"
     focusable="false"
-    [innerHTML]="markup()"
-  ></svg>`,
+  ><g [lwSvgShapes]="shapes()"></g></svg>`,
   styles: [':host { display: inline-flex; flex: none; line-height: 0; } svg { display: block; }'],
   host: { 'aria-hidden': 'true' },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SpIconComponent {
-  private readonly sanitizer = inject(DomSanitizer);
-
   readonly name = input.required<SpIconName>();
   readonly size = input(20);
 
-  // Static, compile-time constant markup of this file (never user data), so bypassing the sanitizer is safe.
-  readonly markup = computed<SafeHtml>(() => this.sanitizer.bypassSecurityTrustHtml(PATHS[this.name()] ?? ''));
+  /** Unknown name → an empty icon (not `bypassSecurityTrustHtml(undefined)`). */
+  protected readonly shapes = computed(() => SHAPES[this.name()] ?? []);
 }

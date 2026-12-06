@@ -158,8 +158,9 @@ import { confirmedChanges } from '../ui/motion';
       top: 0;
       bottom: 0;
       left: 0;
-      width: 9px;
-      border-right: 1.5px solid var(--rn-ink);
+      width: 12px;
+      /* ADR-0015 §6: a two-tone ring — ink (≥ 3:1 on the paper) outside, the sheet inside — keeps any HEX visible. */
+      box-shadow: inset 0 0 0 1.5px var(--rn-ink), inset 0 0 0 3px var(--rn-sheet);
       background: repeating-linear-gradient(135deg, var(--rn-paper-2) 0 3px, var(--rn-sheet) 3px 6px);
     }
     .tanzaku__top {
@@ -204,7 +205,9 @@ import { confirmedChanges } from '../ui/motion';
       inset: 0;
     }
     .tanzaku__link:focus-visible {
-      outline: none;
+      /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+      outline: 2px solid transparent;
+      outline-offset: 2px;
     }
     .tanzaku__chips {
       display: flex;

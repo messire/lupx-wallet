@@ -62,7 +62,9 @@
   }
 
   &:focus-visible {
-    outline: none;
+    /* Transparent, not none: forced-colors mode paints it, a box-shadow ring is dropped there (WCAG 2.4.7). */
+    outline: 2px solid transparent;
+    outline-offset: 2px;
 
     &::after {
       outline: 2px solid var(--nr-red);

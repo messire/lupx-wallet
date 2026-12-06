@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using LupexWallet.IntegrationTests.Debts;
+using LupexWallet.IntegrationTests.Funds;
 using LupexWallet.IntegrationTests.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -564,6 +565,78 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         At(plan, "budgets.months.0.budgets.0.categories.0.estimateInForecast").GetBoolean().Should().BeFalse();
         M(At(plan, "budgets.months.0.budgets.0.categories.0"), "estimate").Should().Be(400m);
         plan.GetProperty("assumptions").EnumerateArray().Should().Contain(a => a.GetString()!.Contains("бюджет"));
+    }
+
+    // ---- Резервы и свободный остаток (ADR-0017 §7, оракулы §12 п. 11, 13, 14) ----
+
+    private async Task<(Guid Usd, Guid Wallet)> ReservesScenarioAsync()
+    {
+        Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
+        await AuthenticateAsync();
+        var usd = (await Client.CreateCurrencyAsync("USD")).Id;
+        var wallet = await Client.CreateWalletAsync(1000m, AccountingStart, "Основной", currencyId: usd);
+        return (usd, wallet.Id);
+    }
+
+    [Fact]
+    public async Task Reserve400_FreeIs600LikeTotalAmount_OrdinaryExpense200_Gives800_400_400()
+    {
+        var (usd, wallet) = await ReservesScenarioAsync();
+        var fund = await Client.CreateFundAsync(usd, 1000m, name: "Отпуск");
+        await Client.ReserveFundAsync(fund.Id, wallet, 400m);
+        var expenseType = await Client.CreateOperationTypeIdAsync("Expense", "Расходы");
+        await CreatePlanAsync(expenseType, usd, D(12, 20), 200m, wallet);
+
+        var plan = await GetPlanAsync();
+
+        (M(plan, "position.cash"), M(plan, "position.reserved"), M(plan, "position.free")).Should().Be((1000m, 400m, 600m));
+        var total = await Client.GetFromJsonAsync<JsonElement>("/api/v1/reporting/total-amount");
+        M(total, "freeAmount").Should().Be(M(plan, "position.free"), "free = total-amount.freeAmount");
+
+        var balances = At(plan, "totals.balances");
+        (M(balances, "cashEnd"), M(balances, "reservedEnd"), M(balances, "freeEnd")).Should().Be((800m, 400m, 400m));
+        balances.GetProperty("firstNegativeFreeDate").ValueKind.Should().Be(JsonValueKind.Null);
+        At(plan, "forecast.movements.0.reserveRelease.status").GetString().Should().Be("NotLinked");
+
+        var reserves = plan.GetProperty("reserves");
+        reserves.GetProperty("available").GetBoolean().Should().BeTrue();
+        reserves.GetProperty("reserveNotReleasedAssumption").GetBoolean().Should().BeFalse();
+        reserves.GetProperty("uncertainReleases").GetArrayLength().Should().Be(0);
+        reserves.GetProperty("plannedReserves").GetArrayLength().Should().Be(0);
+        var block = reserves.GetProperty("funds").EnumerateArray().Single();
+        block.GetProperty("fundId").GetGuid().Should().Be(fund.Id);
+        block.GetProperty("name").GetString().Should().Be("Отпуск");
+        (M(block, "target.amount"), M(block, "remainingToTarget.amount"), M(block, "reserved.amount"), M(block, "reservedInScope"))
+            .Should().Be((1000m, 1000m, 400m, 400m));
+    }
+
+    [Fact]
+    public async Task LoanPaymentWithLinkedFund_KeepsTheReserve_ReportsTheUpperBoundOfARelease()
+    {
+        var (usd, wallet) = await ReservesScenarioAsync();
+        var creditor = await Client.CreateCreditorAsync();
+        var loan = await Client.CreateLoanAsync(creditor.Id, usd, 200m);
+        await (await Client.PutAsJsonAsync(
+            $"/api/v1/loans/{loan.Id}/schedule", new { Items = new[] { new { DueDate = D(12, 20), Amount = 200m } } }))
+            .ReadAsync<LoanResponse>();
+        var fund = await Client.CreateFundAsync(usd, 1000m, name: "На кредит", linkedLoanId: loan.Id);
+        await Client.ReserveFundAsync(fund.Id, wallet, 400m);
+
+        var plan = await GetPlanAsync();
+
+        var totals = plan.GetProperty("totals");
+        (M(totals, "balances.cashEnd"), M(totals, "balances.reservedEnd"), M(totals, "balances.freeEnd")).Should().Be((800m, 400m, 400m));
+        At(plan, "forecast.movements.0.reserveRelease.status").GetString().Should().Be("UnknownSource");
+        var reserves = plan.GetProperty("reserves");
+        reserves.GetProperty("reserveNotReleasedAssumption").GetBoolean().Should().BeTrue();
+        var uncertain = reserves.GetProperty("uncertainReleases").EnumerateArray().Single();
+        uncertain.GetProperty("loanId").GetGuid().Should().Be(loan.Id);
+        uncertain.GetProperty("position").GetInt32().Should().Be(At(plan, "forecast.movements.0.position").GetInt32());
+        uncertain.GetProperty("projectionDate").GetString().Should().Be("2026-12-20");
+        uncertain.GetProperty("fundIds").EnumerateArray().Select(f => f.GetGuid()).Should().Equal(fund.Id);
+        M(uncertain, "potentialRelease").Should().Be(200m, "free в диапазоне 400…600");
+        Coverage(totals, "FreeBalance").Should().Be("Partial");
+        At(plan, "reserves.funds.0.linkedLoanId").GetGuid().Should().Be(loan.Id);
     }
 
     // ---- Параметры ----

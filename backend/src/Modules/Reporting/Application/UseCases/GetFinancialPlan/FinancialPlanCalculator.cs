@@ -146,7 +146,7 @@ public static class FinancialPlanCalculator
                 reconciliation,
                 _reserveNotReleased,
                 BudgetMonths(),
-                new PlanReserves(timeframe != PlanTimeframe.Past, [], [], _reserveNotReleased),
+                BuildReserves(timeframe),
                 valuation.Exclusions,
                 valuation.LatestRatesAsOfDate,
                 PlanRateTable.Source,
@@ -525,6 +525,107 @@ public static class FinancialPlanCalculator
 
             var movements = _movements.Concat(_unassignedMovements).OrderBy(m => m.ProjectionDate).ThenBy(m => m.ScopeMembership).ToList();
             return new PlanForecast(_asOf, movements, days);
+        }
+
+        // ---- Reserves block (ADR-0017 §7): funds, uncertain releases ----
+
+        /// <summary>
+        /// funds[] — every active fund with its target, what is left to it, all its allocations (fund currency) and the
+        /// allocations on the accounts of the scope (calculation currency, the same accounts and exclusions as cash);
+        /// uncertainReleases[] — every forecast payment of a loan with a linked fund: the debited account is unknown, so the
+        /// reserve is not reduced (conservative free); the upper bound of a release is computed by
+        /// <see cref="ReserveReleaseSimulator"/> over the scope reserves of the linked funds — sequentially by projection
+        /// date, oldest fund first, never more than the payment and the rest of the reserve. For a past period the block
+        /// is not available (no reserve history).
+        /// </summary>
+        private PlanReserves BuildReserves(PlanTimeframe timeframe)
+        {
+            if (timeframe == PlanTimeframe.Past)
+            {
+                return new PlanReserves(false, [], [], false);
+            }
+
+            var scopeAccounts = _scopeAccounts.ToDictionary(a => a.AccountId);
+            var funds = new List<PlanReserveFund>();
+            var scopeReserve = new Dictionary<FundId, decimal>();
+            foreach (var fund in input.FundList.OrderBy(f => f.CreatedAt))
+            {
+                var reserved = 0m;
+                var inScope = 0m;
+                var inScopeMissing = false;
+                foreach (var allocation in input.FundAllocations.Where(a => a.FundId == fund.FundId))
+                {
+                    if (!_accounts.TryGetValue(allocation.AccountId, out var account))
+                    {
+                        continue;
+                    }
+
+                    if (ToBudgetCurrency(allocation.Amount, account.CurrencyId, fund.CurrencyId) is { } inFundCurrency)
+                    {
+                        reserved += inFundCurrency;
+                    }
+                    else
+                    {
+                        valuation.Exclude(
+                            PlanItemRef.FundAllocation(fund.FundId, account.WalletId, account.AccountId), allocation.Amount, account.CurrencyId,
+                            PlanRateBasis.Latest, null, PlanMetric.ReservedBalance);
+                    }
+
+                    if (scopeAccounts.ContainsKey(account.AccountId))
+                    {
+                        // An account without a rate is excluded together with its reserve, as cash (BuildPosition):
+                        // the value of the fund in the scope is then unknown (null), its known part bounds a release.
+                        if (valuation.TryRate(account.CurrencyId, PlanRateBasis.Latest, null, out var rate, out _))
+                        {
+                            inScope += allocation.Amount * rate;
+                        }
+                        else
+                        {
+                            inScopeMissing = true;
+                        }
+                    }
+                }
+
+                scopeReserve[fund.FundId] = inScope;
+                funds.Add(new PlanReserveFund(
+                    fund.FundId,
+                    fund.Name,
+                    fund.CurrencyId,
+                    fund.LinkedLoanId,
+                    Latest(fund.TargetAmount, fund.CurrencyId),
+                    Latest(fund.RemainingToTarget, fund.CurrencyId),
+                    Latest(reserved, fund.CurrencyId),
+                    inScopeMissing ? null : inScope));
+            }
+
+            // The upper bound of a release in the calculation currency: one virtual account holds the scope reserve of each fund.
+            var virtualAccount = new AccountId(Guid.Empty);
+            var createdAt = input.FundList.ToDictionary(f => f.FundId, f => f.CreatedAt.UtcDateTime);
+            var uncertain = _movements
+                .Where(m => m.ReserveRelease == PlanReserveReleaseStatus.UnknownSource)
+                .Select(m => (Movement: m, FundIds: input.FundList
+                    .Where(f => f.LinkedLoanId == m.LoanId)
+                    .OrderBy(f => f.CreatedAt)
+                    .Select(f => f.FundId)
+                    .ToList()))
+                .ToList();
+            var simulation = ReserveReleaseSimulator.Simulate(
+                scopeReserve.Select(r => new ReserveAllocationState(r.Key, virtualAccount, createdAt.GetValueOrDefault(r.Key), r.Value)).ToList(),
+                uncertain.Select((u, i) => new ReserveReleaseRequest(
+                    i.ToString(System.Globalization.CultureInfo.InvariantCulture), u.Movement.ProjectionDate, virtualAccount,
+                    u.Movement.Amount.ConvertedAmount!.Value, u.FundIds)).ToList());
+            var potential = simulation.Outcomes.ToDictionary(o => o.Key, o => o.Released);
+
+            return new PlanReserves(
+                true,
+                funds,
+                uncertain.Select((u, i) => new PlanUncertainRelease(
+                    u.Movement.LoanId!.Value,
+                    u.Movement.Position!.Value,
+                    u.Movement.ProjectionDate,
+                    u.FundIds,
+                    potential.GetValueOrDefault(i.ToString(System.Globalization.CultureInfo.InvariantCulture)))).ToList(),
+                _reserveNotReleased);
         }
 
         // ---- Budgets in the forecast (ADR-0017 §13, rule of the owner) ----

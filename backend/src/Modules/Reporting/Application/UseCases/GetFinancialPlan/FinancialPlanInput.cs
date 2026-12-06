@@ -167,7 +167,6 @@ public sealed record PlanAccountInput(
     DateOnly AccountingStartDate);
 
 /// <summary>An active fund (port IFundReservesSource): target and what is left to it in the fund currency, oldest first.</summary>
-/// <param name="RemainingIsPartial">Spendings without a rate are left out of <paramref name="RemainingToTarget"/> (ADR-0004 §9).</param>
 public sealed record PlanFundInput(
     FundId FundId,
     string Name,
@@ -175,8 +174,7 @@ public sealed record PlanFundInput(
     decimal TargetAmount,
     decimal RemainingToTarget,
     LoanId? LinkedLoanId,
-    DateTimeOffset CreatedAt,
-    bool RemainingIsPartial = false);
+    DateTimeOffset CreatedAt);
 
 /// <summary>An allocation of an active fund on an account, in the account currency (port IFundReservesSource).</summary>
 public sealed record PlanFundAllocationInput(FundId FundId, AccountId AccountId, decimal Amount, LoanId? LinkedLoanId);

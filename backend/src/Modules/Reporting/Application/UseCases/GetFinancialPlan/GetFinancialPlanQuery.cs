@@ -206,7 +206,10 @@ public sealed class GetFinancialPlanQueryHandler(
             funds.SelectMany(f => f.Allocations.Select(a => new PlanFundAllocationInput(
                 f.FundId, a.AccountId, a.Amount, f.LinkedLoanId is { } loanId ? new LoanId(loanId) : null))).ToList(),
             budgetExecutions.Select(b => ToBudget(b, memberships)).ToList(),
-            budgetTail.Select(o => ToOccurrence(o, ledgerById)).ToList());
+            budgetTail.Select(o => ToOccurrence(o, ledgerById)).ToList(),
+            funds.Select(f => new PlanFundInput(
+                f.FundId, f.Name, f.CurrencyId, f.TargetAmount, f.RemainingToTarget,
+                f.LinkedLoanId is { } linked ? new LoanId(linked) : null, f.CreatedAt)).ToList());
 
         // ---- Rates: one Latest read per currency, one batched history read per currency ----
         var latestCurrencies = scopeAccounts.Select(a => a.CurrencyId)
@@ -215,6 +218,8 @@ public sealed class GetFinancialPlanQueryHandler(
             .Concat(input.Ledger.Select(o => o.CurrencyId))
             .Concat(input.BudgetList.Select(b => b.CurrencyId))
             .Concat(input.BudgetTailOccurrenceList.Select(o => o.CurrencyId))
+            .Concat(input.FundList.Select(f => f.CurrencyId))
+            .Concat(accounts.Where(a => input.FundAllocations.Any(f => f.AccountId == a.AccountId)).Select(a => a.CurrencyId))
             .Distinct()
             .ToList();
         var historicalDates = new List<(CurrencyId, DateOnly)>();

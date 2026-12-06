@@ -719,4 +719,85 @@ public sealed class FinancialPlanCalculatorTests
         FinancialPlanCalculator.RequiredClosingDates(D(11, 1), D(1, 31, 2027), AsOf)
             .Should().Equal(D(10, 31), D(11, 30), AsOf);
     }
+
+    // ---- Ревью #58, R1: последняя котировка новее истории и отличается от неё ----
+
+    [Fact]
+    public void Bridge_converges_with_cash_now_when_the_latest_quote_differs_from_the_history_on_asOf()
+    {
+        var eurAccount = AccountId.New();
+        var expense = new PlanLedgerOperationInput(
+            OperationId.New(), PlanLedgerKind.Expense, D(12, 3), Eur, 100m, OperationTypeId.New(),
+            [new PlanPostingInput(eurAccount, Main, Eur, -100m)]);
+        // История отстаёт (последняя дата — 05.12, 1.20), котировка на asOf — 1.25.
+        var rates = new PlanRateTable.Builder(Usd, AsOf)
+            .WithLatest(Eur, 1.25m, AsOf)
+            .WithHistorical(Eur, D(11, 30), 1.10m)
+            .WithHistorical(Eur, D(12, 5), 1.20m)
+            .Build();
+
+        var result = Calculate(
+            Input(
+                ledger: [expense],
+                accounts: [Account(900m, eurAccount, currency: Eur)],
+                closings: new Dictionary<PlanAccountDate, decimal>
+                {
+                    [new(eurAccount, D(11, 30))] = 1000m,
+                    [new(eurAccount, AsOf)] = 900m,
+                }),
+            rates);
+
+        var balances = result.Totals.Balances;
+        result.Position.Cash.Should().Be(1125m);
+        balances.CashStart.Should().Be(1100m);
+        result.Totals.Actual.ExpenseHistorical.Should().Be(110m);
+        result.Reconciliation!.Closing.Should().Be(result.Position.Cash, "закрытие asOf в сверке — по тому же курсу, что cashNow");
+        result.Reconciliation.Lines.Should().ContainSingle(l => l.Kind == PlanReconciliationKind.Revaluation)
+            .Which.Amount.Should().Be(135m, "1125 − 1100 + 110: разница баз видна строкой переоценки");
+        result.Reconciliation.Lines.Should().NotContain(l => l.Kind == PlanReconciliationKind.Unexplained);
+        (balances.CashStart + result.Totals.Actual.IncomeHistorical - result.Totals.Actual.ExpenseHistorical + balances.OtherCashChanges)
+            .Should().Be(result.Position.Cash, "мост остатков текущего периода сходится с cashNow");
+        balances.CashEnd.Should().Be(result.Position.Cash);
+        result.Months.Single().Totals.Balances.OtherCashChanges.Should().Be(135m);
+    }
+
+    // ---- Ревью #58, N2: сумма исключения по метрике ----
+
+    [Fact]
+    public void Exclusion_of_a_partly_executed_occurrence_carries_the_assigned_amount_for_schedule_and_the_remaining_for_forecast()
+    {
+        var occurrence = Occ(D(12, 20), 800m, currency: NoRate, executed: 500m);
+
+        var result = Calculate(Input(occurrences: [occurrence]));
+
+        result.Exclusions.Should().HaveCount(2);
+        result.Exclusions.Single(e => e.Metrics.Contains(PlanMetric.Schedule))
+            .Should().Match<PlanExclusion>(e => e.Amount == 800m && e.Metrics.Count == 1);
+        result.Exclusions.Single(e => e.Metrics.Contains(PlanMetric.Forecast))
+            .Should().Match<PlanExclusion>(e => e.Amount == 300m && e.Metrics.Count == 1);
+    }
+
+    // ---- Ревью #58, UX-02: короткие подписи без служебных ссылок ----
+
+    [Fact]
+    public void Assumptions_and_coverage_reasons_are_short_labels_without_adr_references()
+    {
+        var loanId = LoanId.New();
+        var result = Calculate(
+            Input(
+                from: D(11, 1),
+                occurrences: [Occ(D(12, 20), 100m, currency: NoRate), Occ(D(12, 21), 50m, walletless: true, finished: true, executed: 50m)],
+                loans: [Loan([LoanItem(1, D(12, 20), 100m, 100m, 0m, 100m)], unscheduled: 50m, unscheduledRemaining: 50m, loanId: loanId)],
+                accounts: [Account(1000m), Account(10m, AccountId.New(), currency: NoRate)],
+                funds: [new PlanFundAllocationInput(FundId.New(), Cash, 100m, loanId)],
+                scope: new PlanScopeInput(PlanScopeKind.Wallets, new HashSet<WalletId> { Main }, new HashSet<WalletId> { Other })));
+
+        var texts = result.Assumptions
+            .Concat(result.Months.Select(m => m.Totals).Append(result.Totals).SelectMany(t => t.Coverage).SelectMany(c => c.Reasons))
+            .Distinct()
+            .ToList();
+        texts.Should().NotBeEmpty();
+        texts.Should().OnlyContain(t => !t.Contains("ADR") && !t.Contains('§') && !t.Contains("exclusions"));
+        texts.Should().OnlyContain(t => t.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 8, "подпись — не больше 8 слов");
+    }
 }

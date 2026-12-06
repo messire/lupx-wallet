@@ -116,8 +116,45 @@ public sealed class FinancialPlanReservesTests
             .Should().Be((loanId, 1, D(12, 20), 200m), "free в диапазоне 400…600");
         uncertain.FundIds.Should().Equal(fund.FundId);
         result.Reserves.ReserveNotReleasedAssumption.Should().BeTrue();
-        result.Totals.StatusOf(PlanMetric.FreeBalance).Should().Be(PlanCoverageStatus.Partial);
+        // Ревью #58, R6: допущение — отдельный флаг и строка assumptions[], а не причина неполноты: суммы полные.
+        result.Totals.Coverage.Single(c => c.Metric == PlanMetric.FreeBalance).Reasons
+            .Should().NotContain(r => r.Contains("высвобожден"));
+        result.Totals.StatusOf(PlanMetric.CashBalance).Should().Be(PlanCoverageStatus.Complete);
+        result.Totals.StatusOf(PlanMetric.Forecast).Should().Be(PlanCoverageStatus.Complete);
         result.Assumptions.Should().Contain(a => a.Contains("резерв не высвобожден"));
+    }
+
+    [Fact]
+    public void Reserve_not_released_assumption_alone_does_not_make_free_partial()
+    {
+        var loanId = LoanId.New();
+        var fund = Fund("На кредит", loanId);
+        var result = Calculate(
+            [Account(1000m)], [fund], [new PlanFundAllocationInput(fund.FundId, Cash, 400m, loanId)],
+            loans: [Loan(loanId, (1, D(1, 20, 2027), 200m))],
+            from: D(1, 1, 2027), to: D(1, 31, 2027));
+
+        result.Reserves.ReserveNotReleasedAssumption.Should().BeTrue();
+        result.Reserves.UncertainReleases.Should().ContainSingle().Which.PotentialRelease.Should().Be(200m);
+        result.Totals.StatusOf(PlanMetric.FreeBalance).Should().Be(PlanCoverageStatus.Complete, "free с допущением — флаг, не Partial");
+        result.Totals.StatusOf(PlanMetric.ReservedBalance).Should().Be(PlanCoverageStatus.Complete);
+        result.Months.Single().Totals.StatusOf(PlanMetric.FreeBalance).Should().Be(PlanCoverageStatus.Complete);
+        result.Assumptions.Should().Contain(a => a.Contains("резерв не высвобожден"));
+    }
+
+    [Fact]
+    public void Free_with_the_assumption_is_still_partial_when_an_account_has_no_rate()
+    {
+        var loanId = LoanId.New();
+        var fund = Fund("На кредит", loanId);
+        var result = Calculate(
+            [Account(1000m), Account(10m, AccountId.New(), currency: NoRate)], [fund],
+            [new PlanFundAllocationInput(fund.FundId, Cash, 400m, loanId)],
+            loans: [Loan(loanId, (1, D(1, 20, 2027), 200m))],
+            from: D(1, 1, 2027), to: D(1, 31, 2027));
+
+        result.Reserves.ReserveNotReleasedAssumption.Should().BeTrue();
+        result.Totals.StatusOf(PlanMetric.FreeBalance).Should().Be(PlanCoverageStatus.Partial, "реальное исключение счёта без курса");
     }
 
     [Fact]

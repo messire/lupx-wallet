@@ -1,3 +1,4 @@
+using LupexWallet.Operations.Application;
 using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Planning.Application;
@@ -26,7 +27,20 @@ public interface IPlanScheduleSource
     /// </summary>
     Task<IReadOnlyList<PlanScheduleItem>> ListOutstandingBeforeAsync(
         DateOnly before, DateOnly asOf, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Связи «операция → наступление плана» для данных операций (ревью #58, R2): операция периода может исполнять
+    /// наступление вне периода (полностью исполненное до from или досрочно исполненное после to) — такие наступления не
+    /// входят ни в расписание периода, ни в просрочку, но факт всё равно связан с планом. Возвращаются только
+    /// засчитанные исполнения (операция не удалена, её вид и валюта соответствуют плану — как у
+    /// <see cref="PlannedOccurrenceReader.FulfilsPlan"/>). Ровно один запрос при любом входе.
+    /// </summary>
+    Task<IReadOnlyList<PlanExecutionLink>> ListExecutionLinksAsync(
+        IReadOnlyCollection<OperationFact> operations, CancellationToken cancellationToken);
 }
+
+/// <summary>Засчитанное исполнение: операция <see cref="OperationId"/> исполняет наступление (план, исходная дата).</summary>
+public sealed record PlanExecutionLink(OperationId OperationId, PlannedTransactionId PlannedTransactionId, DateOnly OccurrenceDate);
 
 public enum PlanScheduleDirection
 {

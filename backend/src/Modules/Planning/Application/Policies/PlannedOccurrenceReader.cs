@@ -79,7 +79,11 @@ public sealed class PlannedOccurrenceReader(IOperationFactsLookup operationFacts
     /// delta adjustments and stated-balance corrections never fulfil a plan.
     /// </summary>
     public static bool FulfilsPlan(OperationFact fact, PlannedTransaction plan) =>
-        fact.Kind == ExpectedKind(plan.Direction) && fact.CurrencyId == plan.CurrencyId;
+        FulfilsPlan(fact, plan.Direction, plan.CurrencyId);
+
+    /// <summary>То же правило по направлению и валюте плана (без загрузки агрегата).</summary>
+    public static bool FulfilsPlan(OperationFact fact, PlannedDirection direction, CurrencyId currencyId) =>
+        fact.Kind == ExpectedKind(direction) && fact.CurrencyId == currencyId;
 
     public static OperationKind ExpectedKind(PlannedDirection direction) =>
         direction == PlannedDirection.Expense ? OperationKind.Expense : OperationKind.Income;

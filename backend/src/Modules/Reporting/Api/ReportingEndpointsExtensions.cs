@@ -31,14 +31,14 @@ public static class ReportingEndpointsExtensions
 
                 // Null — в системе еще нет ни одного кошелька, значит нет и основного
                 // кошелька, задающего валюту отображения (см. GetTotalAmountQuery).
-                return dto is null ? Results.NotFound() : Results.Ok(ToResponse(dto));
+                return dto is null ? NoPrimaryWallet() : Results.Ok(ToResponse(dto));
             })
             .WithName("getTotalAmount");
 
         group.MapGet("/free-funds", async (ISender sender, CancellationToken cancellationToken) =>
             {
                 var dto = await sender.Send(new GetFreeFundsQuery(), cancellationToken);
-                return dto is null ? Results.NotFound() : Results.Ok(ToResponse(dto));
+                return dto is null ? NoPrimaryWallet() : Results.Ok(ToResponse(dto));
             })
             .WithName("getFreeFunds");
 
@@ -54,14 +54,14 @@ public static class ReportingEndpointsExtensions
                 }
 
                 var dto = await sender.Send(new GetUpcomingPaymentsQuery(value), cancellationToken);
-                return dto is null ? Results.NotFound() : Results.Ok(ToResponse(dto));
+                return dto is null ? NoPrimaryWallet() : Results.Ok(ToResponse(dto));
             })
             .WithName("getUpcomingPayments");
 
         group.MapGet("/debts-summary", async (ISender sender, CancellationToken cancellationToken) =>
             {
                 var dto = await sender.Send(new GetDebtsSummaryQuery(), cancellationToken);
-                return dto is null ? Results.NotFound() : Results.Ok(ToResponse(dto));
+                return dto is null ? NoPrimaryWallet() : Results.Ok(ToResponse(dto));
             })
             .WithName("getReportingDebtsSummary");
 
@@ -77,7 +77,7 @@ public static class ReportingEndpointsExtensions
                 }
 
                 var dto = await sender.Send(new GetCashFlowForecastQuery(value), cancellationToken);
-                return dto is null ? Results.NotFound() : Results.Ok(ToResponse(dto));
+                return dto is null ? NoPrimaryWallet() : Results.Ok(ToResponse(dto));
             })
             .WithName("getCashFlowForecast");
 
@@ -134,7 +134,7 @@ public static class ReportingEndpointsExtensions
                     return Validation(detail);
                 }
 
-                return result.View is { } view ? Results.Ok(FinancialPlanResponseMapper.ToResponse(view)) : Results.NotFound();
+                return result.View is { } view ? Results.Ok(FinancialPlanResponseMapper.ToResponse(view)) : NoPrimaryWallet();
             })
             .WithName("getFinancialPlan");
 
@@ -157,6 +157,11 @@ public static class ReportingEndpointsExtensions
 
         return false;
     }
+
+    // 404 «нет основного кошелька» — с телом application/problem+json, как объявлено в openapi (ответ NotFound),
+    // а не пустым ответом (ревью #58, N1).
+    private static IResult NoPrimaryWallet() => Results.Problem(
+        statusCode: StatusCodes.Status404NotFound, title: "Primary wallet not found", detail: "Основной кошелёк не найден.");
 
     private static IResult Validation(string detail) => Results.Problem(
         statusCode: StatusCodes.Status400BadRequest, title: "Reporting validation failed", detail: detail, type: ValidationType);

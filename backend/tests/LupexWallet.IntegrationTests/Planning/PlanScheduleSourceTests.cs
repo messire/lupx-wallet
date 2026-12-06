@@ -144,4 +144,42 @@ public sealed class PlanScheduleSourceTests(ApiTestFixture fixture) : Integratio
             && i.ExpectedAmount == 50m && i.IsOverdue && i.PlanStatus == PlanScheduleStatus.Active);
         items.Should().NotContain(i => i.PlannedTransactionId.Value == recent || i.PlannedTransactionId.Value == oldFinished);
     }
+
+    // ---- Ревью #58, R2: связи «операция → наступление» по операциям ----
+
+    [Fact]
+    public async Task ListExecutionLinks_ReturnsCountedExecutionsOfTheGivenOperations()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(1000m, accountingStartDate: Today.AddYears(-1));
+        var expenseType = await Client.CreateOperationTypeIdAsync("Expense", "Аренда");
+        var plan = await CreatePlanAsync(expenseType, wallet.CurrencyId, Today.AddDays(-40), "100", wallet.Id);
+        var other = await CreatePlanAsync(expenseType, wallet.CurrencyId, Today.AddDays(30), "50", wallet.Id);
+        await ExecuteAsync(plan, Today.AddDays(-40), "100");
+        // Досрочное исполнение будущего наступления — операцией сегодняшнего дня.
+        (await Client.PostAsJsonAsync(OccurrenceUrl(other, Today.AddDays(30), "execute"), new { Amount = "50", OperationDate = Today }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var lookup = scope.ServiceProvider.GetRequiredService<LupexWallet.Operations.Application.IOperationFactsLookup>();
+        var executions = await WithSourceAsync(source => source.ListScheduleAsync(Today.AddDays(-60), Today.AddDays(60), Today, CancellationToken.None));
+        var operationIds = executions.SelectMany(i => i.Executions.Select(e => e.OperationId)).ToList();
+        operationIds.Should().HaveCount(2);
+        var facts = await lookup.GetByIdsAsync(operationIds, CancellationToken.None);
+
+        var links = await WithSourceAsync(source => source.ListExecutionLinksAsync(facts, CancellationToken.None));
+
+        links.Should().BeEquivalentTo(
+        [
+            new PlanExecutionLink(facts.Single(f => f.Amount == 100m).OperationId, new PlannedTransactionId(plan), Today.AddDays(-40)),
+            new PlanExecutionLink(facts.Single(f => f.Amount == 50m).OperationId, new PlannedTransactionId(other), Today.AddDays(30)),
+        ]);
+        (await WithSourceAsync(source => source.ListExecutionLinksAsync(facts.Where(f => f.Amount == 50m).ToList(), CancellationToken.None)))
+            .Should().ContainSingle().Which.PlannedTransactionId.Should().Be(new PlannedTransactionId(other));
+        (await WithSourceAsync(source => source.ListExecutionLinksAsync([], CancellationToken.None))).Should().BeEmpty();
+
+        // Удалённая операция не засчитывается и связью не считается.
+        var deletedFact = facts.Single(f => f.Amount == 50m) with { IsDeleted = true };
+        (await WithSourceAsync(source => source.ListExecutionLinksAsync([deletedFact], CancellationToken.None))).Should().BeEmpty();
+    }
 }

@@ -78,8 +78,9 @@ public static class FinancialPlanCalculator
     /// <summary>State of one calculation.</summary>
     private sealed class Run(FinancialPlanInput input, PlanValuation valuation)
     {
-        private const string ReserveNotReleasedText =
-            "Свободный остаток рассчитан с допущением «резерв не высвобожден»: для прогнозного платежа по кредиту со связанным фондом неизвестен счёт списания (ADR-0017 §7).";
+        // Тексты assumptions[] и coverage[].reasons — короткие подписи для UI (UX-02 ревью #58): без поясняющих
+        // абзацев и служебных ссылок на ADR; подробности — в ADR-0017 и api-design.
+        private const string ReserveNotReleasedText = "Свободно — допущение «резерв не высвобожден»";
 
         private readonly DateOnly _asOf = input.AsOf;
         private readonly PlanScopeInput _scope = input.Scope;
@@ -110,6 +111,7 @@ public static class FinancialPlanCalculator
             BuildMovements();
             BuildBudgetEstimates();
             BuildPlannedReserves();
+            BuildPrefixSums();
             CollectGlobalForecastReasons();
 
             var timeframe = TimeframeOf(input.From, input.To, _asOf);
@@ -212,7 +214,7 @@ public static class FinancialPlanCalculator
                     ? Max(o.EffectiveDate, _asOf)
                     : null;
                 var item = PlanItemRef.Occurrence(o.PlannedTransactionId, o.OccurrenceDate, o.WalletId);
-                ExcludeIfNoRate(item, o.PlannedAmount, o.CurrencyId, o.EffectiveDate, projection);
+                ExcludeIfNoRate(item, o.PlannedAmount, o.Remaining, o.CurrencyId, o.EffectiveDate, projection);
 
                 var result = new PlanScheduleItemResult(
                     PlanScheduleSourceType.PlannedOccurrence,
@@ -264,7 +266,7 @@ public static class FinancialPlanCalculator
 
                     var isOverdue = i.Remaining > 0m && i.DueDate < _asOf;
                     DateOnly? projection = i.Remaining > 0m && membership == PlanScopeMembership.InScope ? Max(i.DueDate, _asOf) : null;
-                    ExcludeIfNoRate(PlanItemRef.LoanItem(loan.LoanId, i.Position), i.OriginalAmount, loan.CurrencyId, i.DueDate, projection);
+                    ExcludeIfNoRate(PlanItemRef.LoanItem(loan.LoanId, i.Position), i.OriginalAmount, i.Remaining, loan.CurrencyId, i.DueDate, projection);
 
                     _items.Add(new PlanScheduleItemResult(
                         PlanScheduleSourceType.LoanScheduleItem,
@@ -355,27 +357,26 @@ public static class FinancialPlanCalculator
 
         private PlanAmount Latest(decimal amount, CurrencyId currencyId) => valuation.Value(amount, currencyId, PlanRateBasis.Latest, null);
 
-        private void ExcludeIfNoRate(PlanItemRef item, decimal amount, CurrencyId currencyId, DateOnly date, DateOnly? projection)
+        /// <summary>
+        /// Позиция без курса: для Schedule в exclusions[] пишется назначенная (исходная) сумма, для Forecast — остаток к
+        /// исполнению, который и не вошёл в прогноз (ревью #58, N2); при равных суммах — одна запись с обеими метриками.
+        /// </summary>
+        private void ExcludeIfNoRate(
+            PlanItemRef item, decimal scheduleAmount, decimal remaining, CurrencyId currencyId, DateOnly date, DateOnly? projection)
         {
             if (valuation.HasRate(currencyId, PlanRateBasis.Latest, null))
             {
                 return;
             }
 
-            var metrics = new List<PlanMetric>();
             if (InPeriod(date))
             {
-                metrics.Add(PlanMetric.Schedule);
+                valuation.ExcludeWithAmount(item, scheduleAmount, currencyId, PlanRateBasis.Latest, null, PlanMetric.Schedule);
             }
 
             if (projection is { } p && p <= input.To)
             {
-                metrics.Add(PlanMetric.Forecast);
-            }
-
-            if (metrics.Count > 0)
-            {
-                valuation.Exclude(item, amount, currencyId, PlanRateBasis.Latest, null, [.. metrics]);
+                valuation.ExcludeWithAmount(item, remaining, currencyId, PlanRateBasis.Latest, null, PlanMetric.Forecast);
             }
         }
 
@@ -486,20 +487,65 @@ public static class FinancialPlanCalculator
         {
             if (_items.Any(i => i.SourceType == PlanScheduleSourceType.LoanUnscheduled && i.Remaining.Amount > 0m))
             {
-                _globalForecastReasons.Add("Часть суммы кредита не покрыта графиком — обязательство без даты не входит в прогноз.");
+                _globalForecastReasons.Add("Часть кредита без графика — не в прогнозе");
             }
 
             if (_items.Any(i => i.ScopeMembership == PlanScopeMembership.Unassigned && i.Remaining.Amount > 0m
                                 && i.SourceType != PlanScheduleSourceType.LoanUnscheduled))
             {
-                _globalForecastReasons.Add("Плановые операции без кошелька и платежи по кредитам не приписаны выбранным кошелькам и не входят в прогноз.");
+                _globalForecastReasons.Add("Планы без кошелька и кредиты — вне прогноза");
             }
         }
 
         /// <summary>Projected cash at the end of <paramref name="date"/> (date ≥ asOf − 1): cashNow plus movements up to the date.</summary>
-        private decimal ProjectedClose(DateOnly date) =>
-            _cashNow + _movements.Where(m => m.ProjectionDate <= date).Sum(m => m.SignedConverted)
-                     - _budgetOutflows.Where(b => b.Date <= date).Sum(b => b.Converted);
+        private decimal ProjectedClose(DateOnly date) => _cashNow + _cashPrefix.UpTo(date);
+
+        // Накопленные по датам изменения cash и reserved траектории: считаются один раз после построения движений,
+        // долей бюджетов и плановых резервов, точка траектории — двоичный поиск, а не проход по всем движениям
+        // (ревью #58, N4: было O(точки × движения)).
+        private PrefixSums _cashPrefix = PrefixSums.Empty;
+        private PrefixSums _reservedPrefix = PrefixSums.Empty;
+
+        private void BuildPrefixSums()
+        {
+            _cashPrefix = PrefixSums.Of(
+                _movements.Select(m => (m.ProjectionDate, m.SignedConverted))
+                    .Concat(_budgetOutflows.Select(b => (b.Date, -b.Converted))));
+            _reservedPrefix = PrefixSums.Of(ValuedPlannedReserves().Select(p => (p.Date, p.Reserved!.Value)));
+        }
+
+        /// <summary>Сумма изменений с датой не позже заданной: отсортированные даты и накопленные итоги.</summary>
+        private sealed class PrefixSums(DateOnly[] dates, decimal[] totals)
+        {
+            public static readonly PrefixSums Empty = new([], []);
+
+            public static PrefixSums Of(IEnumerable<(DateOnly Date, decimal Amount)> changes)
+            {
+                var byDate = changes.GroupBy(c => c.Date).OrderBy(g => g.Key).ToList();
+                var dates = new DateOnly[byDate.Count];
+                var totals = new decimal[byDate.Count];
+                var running = 0m;
+                for (var i = 0; i < byDate.Count; i++)
+                {
+                    running += byDate[i].Sum(c => c.Amount);
+                    dates[i] = byDate[i].Key;
+                    totals[i] = running;
+                }
+
+                return new PrefixSums(dates, totals);
+            }
+
+            public decimal UpTo(DateOnly date)
+            {
+                var index = Array.BinarySearch(dates, date);
+                if (index < 0)
+                {
+                    index = ~index - 1;
+                }
+
+                return index < 0 ? 0m : totals[index];
+            }
+        }
 
         private PlanForecast BuildForecast()
         {
@@ -518,13 +564,17 @@ public static class FinancialPlanCalculator
             var days = new List<PlanForecastDay>();
             var cash = _cashNow;
             var reserved = _reservedNow;
+            // Группировка по дате один раз (ревью #58, N4), а не проход по всем движениям для каждого дня.
+            var movementsByDate = _movements.ToLookup(m => m.ProjectionDate);
+            var budgetsByDate = _budgetOutflows.ToLookup(b => b.Date);
+            var reservesByDate = ValuedPlannedReserves().ToLookup(p => p.Date);
             foreach (var date in dates)
             {
-                var day = _movements.Where(m => m.ProjectionDate == date).ToList();
+                var day = movementsByDate[date].ToList();
                 var inflow = day.Where(m => m.Direction == PlanDirection.Income).Sum(m => m.Amount.ConvertedAmount!.Value);
                 var outflow = day.Where(m => m.Direction == PlanDirection.Expense).Sum(m => m.Amount.ConvertedAmount!.Value);
-                var budgetOutflow = _budgetOutflows.Where(b => b.Date == date).Sum(b => b.Converted);
-                var plannedReserve = ValuedPlannedReserves().Where(p => p.Date == date).Sum(p => p.Reserved!.Value);
+                var budgetOutflow = budgetsByDate[date].Sum(b => b.Converted);
+                var plannedReserve = reservesByDate[date].Sum(p => p.Reserved!.Value);
                 cash += inflow - outflow - budgetOutflow;
                 reserved += plannedReserve;
                 var free = cash - reserved;
@@ -645,8 +695,7 @@ public static class FinancialPlanCalculator
         private IEnumerable<PlanPlannedReserve> ValuedPlannedReserves() => _plannedReserves.Where(p => p.Reserved is not null);
 
         /// <summary>Projected reserved at the end of <paramref name="date"/> (date ≥ asOf − 1): reservedNow plus the covered planned reserves up to the date.</summary>
-        private decimal ProjectedReserved(DateOnly date) =>
-            _reservedNow + ValuedPlannedReserves().Where(p => p.Date <= date).Sum(p => p.Reserved!.Value);
+        private decimal ProjectedReserved(DateOnly date) => _reservedNow + _reservedPrefix.UpTo(date);
 
         /// <summary>
         /// Occurrences of the reserve plans dated within [asOf, To] on the accounts of the scope, in the order of the port
@@ -801,7 +850,8 @@ public static class FinancialPlanCalculator
         /// For every limit of a current or future month (the last day not before asOf):
         /// <c>estimate = max(0, limit − actual_m − plannedRemaining_m)</c> in the budget currency, where plannedRemaining_m is
         /// the remaining of the still expected planned expenses of the category's operation types with the projection date
-        /// (overdue — asOf) in the month, of all wallets, by Latest rates. The estimate is spread evenly over the days from
+        /// (overdue — asOf) in the month that are in the forecast of the same scope (InScope; plans of the wallets outside
+        /// the scope do not lower the estimate — review #58, R3), by Latest rates. The estimate is spread evenly over the days from
         /// asOf (current month) or the first day (future month) to the end of the month; a share is converted by the Latest
         /// rate of the budget currency. A past month has only its actual; nothing is carried to another month. At
         /// scope=Wallets the estimate is not in the trajectory (a budget is not bound to a wallet).
@@ -811,6 +861,9 @@ public static class FinancialPlanCalculator
             var expected = input.Occurrences.Concat(input.BudgetTailOccurrenceList)
                 .DistinctBy(o => (o.PlannedTransactionId, o.OccurrenceDate))
                 .Where(o => o.Direction == PlanDirection.Expense && o.Remaining > 0m && !o.PlanFinished)
+                // Вычитаются только планы, входящие в прогноз той же области: план кошелька вне области в прогноз не
+                // попадает, поэтому оценку по бюджету он не уменьшает (ревью #58, R3; ADR-0017 §13).
+                .Where(o => MembershipOf(o.WalletId) == PlanScopeMembership.InScope)
                 .Select(o => (Occurrence: o, Projection: Max(o.EffectiveDate, _asOf)))
                 .ToList();
 
@@ -974,17 +1027,17 @@ public static class FinancialPlanCalculator
             var excludedOperations = states.Select(e => e.Budget).DistinctBy(b => b.BudgetId).Sum(b => b.ExcludedOperationCount);
             if (excludedOperations > 0)
             {
-                reasons.Add($"Операции без курса к валюте бюджета ({excludedOperations}) не вошли в факт бюджетов.");
+                reasons.Add($"Операции без курса к валюте бюджета: {excludedOperations}");
             }
 
             if (states.Any(e => e.PlannedRateMissing))
             {
-                reasons.Add("Плановые расходы категории без курса к валюте бюджета — оценка по бюджету не рассчитана.");
+                reasons.Add("Плановые расходы категории без курса");
             }
 
             if (states.Any(e => e.EstimateRateMissing))
             {
-                reasons.Add("Оценка по бюджету без курса к валюте расчёта не вошла в прогноз.");
+                reasons.Add("Оценка бюджета без курса");
             }
 
             return reasons;
@@ -995,7 +1048,7 @@ public static class FinancialPlanCalculator
             var start = Max(from, _asOf);
             if (_budgetEstimates.Any(e => (e.PlannedRateMissing || e.EstimateRateMissing) && e.Overlaps(start, to)))
             {
-                yield return "Оценка расходов по бюджетам неполная: нет курса (см. exclusions).";
+                yield return "Оценка бюджетов без курса";
             }
         }
 
@@ -1012,9 +1065,9 @@ public static class FinancialPlanCalculator
 
             var coverage = new List<PlanMetricCoverage>
             {
-                Coverage(PlanMetric.Schedule, scheduleExcluded > 0 ? [$"Позиции без курса к валюте расчёта ({scheduleExcluded}) не вошли в итоги."] : []),
-                Coverage(PlanMetric.Actual, actualExcluded > 0 ? [$"Операции без курса к валюте расчёта ({actualExcluded}) не вошли в итоги."] : []),
-                Coverage(PlanMetric.ActualHistorical, actualHistoricalExcluded > 0 ? [$"Операции без курса на дату операции ({actualHistoricalExcluded}) не вошли в итоги."] : []),
+                Coverage(PlanMetric.Schedule, scheduleExcluded > 0 ? [$"Позиции без курса: {scheduleExcluded}"] : []),
+                Coverage(PlanMetric.Actual, actualExcluded > 0 ? [$"Операции без курса: {actualExcluded}"] : []),
+                Coverage(PlanMetric.ActualHistorical, actualHistoricalExcluded > 0 ? [$"Операции без курса на дату: {actualHistoricalExcluded}"] : []),
             };
 
             var forecastReasons = new List<string>();
@@ -1022,7 +1075,7 @@ public static class FinancialPlanCalculator
             {
                 if (forecastExcluded > 0)
                 {
-                    forecastReasons.Add($"Ожидаемые движения без курса к валюте расчёта ({forecastExcluded}) не вошли в прогноз.");
+                    forecastReasons.Add($"Движения без курса: {forecastExcluded}");
                 }
 
                 forecastReasons.AddRange(_globalForecastReasons);
@@ -1036,18 +1089,18 @@ public static class FinancialPlanCalculator
             {
                 if (_positionPartial)
                 {
-                    cashCoverageReasons.Add("Счета без курса к валюте расчёта не вошли в текущий остаток.");
+                    cashCoverageReasons.Add("Счета без курса не учтены");
                 }
 
                 if (forecastReasons.Count > 0)
                 {
-                    cashCoverageReasons.Add("Прогноз остатка неполный.");
+                    cashCoverageReasons.Add("Прогноз остатка неполный");
                 }
             }
 
             coverage.Add(Coverage(PlanMetric.CashBalance, cashCoverageReasons));
 
-            const string noHistory = "История резервов не хранится — исторический резерв недоступен.";
+            const string noHistory = "История резервов не хранится";
             switch (timeframe)
             {
                 case PlanTimeframe.Past:
@@ -1058,34 +1111,33 @@ public static class FinancialPlanCalculator
                     var reservedReasons = new List<string>();
                     if (timeframe == PlanTimeframe.Current)
                     {
-                        reservedReasons.Add(noHistory + " Резерв на начало периода не показывается.");
+                        reservedReasons.Add("Резерв на начало периода недоступен");
                     }
 
                     if (_positionPartial)
                     {
-                        reservedReasons.Add("Резервы на счетах без курса к валюте расчёта не учтены.");
+                        reservedReasons.Add("Резервы счетов без курса не учтены");
                     }
 
                     // A fund allocation without a rate to the fund currency leaves reserves.funds[].reserved incomplete
                     // (ADR-0017 §7): the metric named by the exclusion is never shown as complete.
                     if (valuation.Exclusions.Any(e => e.Item.SourceType == PlanExclusionSource.FundAllocation))
                     {
-                        reservedReasons.Add("Аллокации фондов без курса к валюте фонда не вошли в резерв фонда.");
+                        reservedReasons.Add("Аллокации фондов без курса не учтены");
                     }
 
                     var unvalued = _plannedReserves.Count(p => p.Reserved is null && p.Date <= to);
                     if (unvalued > 0)
                     {
-                        reservedReasons.Add($"Плановые резервы без курса к валюте расчёта ({unvalued}) не вошли в резерв.");
+                        reservedReasons.Add($"Плановые резервы без курса: {unvalued}");
                     }
 
                     var freeReasons = new List<string>(reservedReasons);
                     freeReasons.AddRange(cashCoverageReasons);
-                    if (_reserveNotReleased && _movements.Any(m => m.ReserveRelease == PlanReserveReleaseStatus.UnknownSource
-                                                                    && m.ProjectionDate <= to))
-                    {
-                        freeReasons.Add(ReserveNotReleasedText);
-                    }
+                    // Допущение «резерв не высвобожден» (ADR-0017 §7) само по себе не делает free неполным: суммы
+                    // полные, это консервативный сценарий. Оно отдаётся отдельным флагом
+                    // reserves.reserveNotReleasedAssumption и строкой assumptions[]; Partial — только при исключениях
+                    // и нераспределённых суммах (ревью #58, R6).
 
                     coverage.Add(Coverage(PlanMetric.ReservedBalance, reservedReasons));
                     coverage.Add(Coverage(PlanMetric.FreeBalance, freeReasons.Distinct().ToList()));
@@ -1093,8 +1145,8 @@ public static class FinancialPlanCalculator
             }
 
             coverage.Add(timeframe == PlanTimeframe.Future
-                ? new PlanMetricCoverage(PlanMetric.Reconciliation, PlanCoverageStatus.Unavailable, ["Будущий период — сверка фактических остатков не выполняется."])
-                : Coverage(PlanMetric.Reconciliation, reconciliationExcluded ? ["Суммы без курса на дату не вошли в сверку."] : []));
+                ? new PlanMetricCoverage(PlanMetric.Reconciliation, PlanCoverageStatus.Unavailable, ["Сверка будущего периода не выполняется"])
+                : Coverage(PlanMetric.Reconciliation, reconciliationExcluded ? ["Суммы без курса не вошли в сверку"] : []));
             coverage.Add(Coverage(PlanMetric.Budgets, BudgetReasons(from, to)));
 
             return new PlanTotals(schedule, actual, forecast, balances, coverage);
@@ -1285,7 +1337,7 @@ public static class FinancialPlanCalculator
                     valuation.Exclude(
                         PlanItemRef.Account(account.WalletId, account.AccountId), balance, account.CurrencyId,
                         PlanRateBasis.Historical, date, PlanMetric.CashBalance);
-                    reasons.Add($"Остаток счёта без курса на {date:yyyy-MM-dd} не вошёл в итог.");
+                    reasons.Add($"Остаток счёта без курса на {date:yyyy-MM-dd}");
                     continue;
                 }
 
@@ -1326,6 +1378,11 @@ public static class FinancialPlanCalculator
                 }
 
                 var missing = dates.Distinct().Order().Where(d => !valuation.HasRate(account.CurrencyId, PlanRateBasis.Historical, d)).ToList();
+                if (to == _asOf && !valuation.HasRate(account.CurrencyId, PlanRateBasis.Latest, null))
+                {
+                    missing.Add(to);
+                }
+
                 if (missing.Count > 0)
                 {
                     valuation.Exclude(
@@ -1341,6 +1398,20 @@ public static class FinancialPlanCalculator
             decimal Rate(CurrencyId currencyId, DateOnly date)
             {
                 valuation.TryRate(currencyId, PlanRateBasis.Historical, date, out var rate, out _);
+                return rate;
+            }
+
+            // Закрытие дня asOf оценивается по Latest — тем же курсом, что cashNow (ревью #58, R1): если история курсов
+            // отстаёт от последней котировки или расходится с ней, разница попадает в строку Revaluation, и мост остатков
+            // текущего периода (cashStart + факт + сверка) сходится с cashNow. Прочие даты — по историческому курсу.
+            decimal CloseRate(CurrencyId currencyId, DateOnly date)
+            {
+                if (date != _asOf)
+                {
+                    return Rate(currencyId, date);
+                }
+
+                valuation.TryRate(currencyId, PlanRateBasis.Latest, null, out var rate, out _);
                 return rate;
             }
 
@@ -1431,10 +1502,10 @@ public static class FinancialPlanCalculator
                 var unexplained = close - open - postings.Sum(p => p.Amount) - initial;
 
                 var openValued = open * Rate(account.CurrencyId, opening);
-                var closeValued = close * Rate(account.CurrencyId, to);
+                var closeValued = close * CloseRate(account.CurrencyId, to);
                 var postingsValued = postings.Sum(p => p.Amount * Rate(account.CurrencyId, p.OperationDate));
                 var initialValued = isNew ? initial * Rate(account.CurrencyId, account.AccountingStartDate) : 0m;
-                var unexplainedValued = unexplained * Rate(account.CurrencyId, to);
+                var unexplainedValued = unexplained * CloseRate(account.CurrencyId, to);
 
                 openingTotal += openValued;
                 closingTotal += closeValued;
@@ -1498,18 +1569,18 @@ public static class FinancialPlanCalculator
             var result = new List<string>();
             if (valuation.AppliedRates.Any(r => r.Basis == PlanRateBasis.Latest))
             {
-                result.Add($"Будущие движения, текущие остатки и сопоставимый факт оценены по последним известным курсам на {valuation.LatestRatesAsOfDate:yyyy-MM-dd} (источник {PlanRateTable.Source}); будущие изменения курсов не учитываются.");
+                result.Add($"Курсы на {valuation.LatestRatesAsOfDate:yyyy-MM-dd}, без будущих изменений");
             }
 
             if (_scope.UnassignedInScope && (scheduled.Items.Any(i => i.WalletId is null && i.SourceType != PlanScheduleSourceType.LoanUnscheduled)
                                              || _movements.Any(m => m.WalletId is null)))
             {
-                result.Add("Плановые операции без кошелька и платежи по кредитам учитываются в траектории области (кошелёк не задан).");
+                result.Add("Планы без кошелька и кредиты — в прогнозе");
             }
 
             if (scheduled.Items.Any(i => i.PlanFinished))
             {
-                result.Add("Прошлые неисполненные наступления завершённых планов не показываются: расписание — текущая реконструкция по доступным данным.");
+                result.Add("Прошлые наступления завершённых планов не показаны");
             }
 
             if (_reserveNotReleased)
@@ -1519,12 +1590,12 @@ public static class FinancialPlanCalculator
 
             if (!_scope.UnassignedInScope && _budgetEstimates.Any(e => e.Estimate is > 0m))
             {
-                result.Add("Оценка расходов по бюджетам не входит в прогноз выбранных кошельков: бюджет не привязан к кошельку (ADR-0017 §13).");
+                result.Add("Оценка бюджетов — вне прогноза кошельков");
             }
 
             if (UsesCurrentInclusionFlags(input))
             {
-                result.Add("Область прошедших дат построена по текущим признакам «в общей сумме».");
+                result.Add("Прошлое — по текущим признакам «в общей сумме»");
             }
 
             return result;

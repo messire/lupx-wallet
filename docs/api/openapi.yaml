@@ -3869,7 +3869,7 @@ components:
             Complete — все позиции учтены; Partial — есть исключения без курса, обязательства без даты,
             нераспределённые суммы или допущение «резерв не высвобожден»;
             Unavailable — значение не вычисляется (например, исторический резерв).
-        reasons: { type: array, items: { type: string }, description: "Человекочитаемые причины для UI." }
+        reasons: { type: array, items: { type: string }, description: "Короткие подписи причин для UI (не больше 8 слов, без ссылок на ADR)." }
     FinancialPlanScheduleTotals:
       type: object
       description: >
@@ -4107,7 +4107,7 @@ components:
         walletId: { type: string, format: uuid }
         amount: { $ref: "#/components/schemas/FinancialPlanAmount", description: "Сумма транзакции, оценка Latest." }
         amountHistorical: { $ref: "#/components/schemas/FinancialPlanAmount", description: "Та же сумма по курсу на дату операции." }
-        plannedTransactionId: { type: [string, "null"], format: uuid, description: "Связь с наступлением плана, если есть (объясняет факт, не создаёт второй расход)." }
+        plannedTransactionId: { type: [string, "null"], format: uuid, description: "Связь с наступлением плана, если есть (объясняет факт, не создаёт второй расход); наступление может быть вне периода (исполнено досрочно или до from)." }
         occurrenceDate: { type: [string, "null"], format: date }
         loanId: { type: [string, "null"], format: uuid }
         fundId: { type: [string, "null"], format: uuid }
@@ -4212,7 +4212,7 @@ components:
               projectionDate: { type: string, format: date }
               fundIds: { type: array, items: { type: string, format: uuid } }
               potentialRelease: { $ref: "#/components/schemas/Money", description: "Верхняя граница освобождения: последовательно по projectionDate, oldest-first, не больше аллокаций фонда на счетах области и суммы платежа. free конца — в диапазоне freeEnd … freeEnd + Σ potentialRelease, не гарантия." }
-        reserveNotReleasedAssumption: { type: boolean, description: "free рассчитан с допущением «резерв не высвобожден» — консервативная сценарная оценка (ADR-0017 §7)." }
+        reserveNotReleasedAssumption: { type: boolean, description: "free рассчитан с допущением «резерв не высвобожден» — консервативная сценарная оценка (ADR-0017 §7); само допущение coverage FreeBalance = Partial не делает." }
     FinancialPlanPlannedReserve:
       type: object
       description: >
@@ -4244,7 +4244,7 @@ components:
         limit: { $ref: "#/components/schemas/Money" }
         actual: { $ref: "#/components/schemas/Money", description: "Как в GET /budgets/{id}/execution: все кошельки, курс на дату операции." }
         remaining: { $ref: "#/components/schemas/Money" }
-        remainingPlannedExpense: { $ref: "#/components/schemas/NullableMoney", description: "Остаток плановых расходов категории в месяце, в валюте бюджета по последнему курсу; null без курса." }
+        remainingPlannedExpense: { $ref: "#/components/schemas/NullableMoney", description: "Остаток ещё ожидаемых плановых расходов категории в месяце, входящих в прогноз той же области (планы кошельков вне области не вычитаются), в валюте бюджета по последнему курсу; null без курса." }
         isOverspent: { type: boolean }
         isPlanAboveRemaining: { type: boolean, description: "remainingPlannedExpense > remaining — план превышает остаток лимита." }
         estimate: { $ref: "#/components/schemas/NullableMoney", description: "Оценка ещё ожидаемых расходов: max(0, limit − actual − remainingPlannedExpense), в валюте бюджета. null для прошедшего месяца (только факт) или без курса плановых сумм." }
@@ -4362,7 +4362,7 @@ components:
         latestRatesAsOfDate: { type: string, format: date, description: "Самая ранняя дата применённых последних курсов; asOf, если пересчёт не понадобился." }
         rateSource: { type: string, example: Frankfurter }
         rates: { type: array, items: { $ref: "#/components/schemas/FinancialPlanAppliedRate" } }
-        assumptions: { type: array, items: { type: string }, description: "Явные допущения расчёта для показа в UI." }
+        assumptions: { type: array, items: { type: string }, description: "Явные допущения расчёта — короткие подписи (не больше 8 слов, без ссылок на ADR)." }
 
     # ---- Audit ----
     AuditFieldChange:

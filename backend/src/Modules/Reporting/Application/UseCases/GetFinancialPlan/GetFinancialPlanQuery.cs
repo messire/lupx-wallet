@@ -196,10 +196,12 @@ public sealed class GetFinancialPlanQueryHandler(
             .GroupBy(l => l.OperationId)
             .ToDictionary(g => g.Key, g => g.First().FundId);
         var occurrences = schedule.Concat(outstanding).Select(o => ToOccurrence(o, ledgerById)).ToList();
-        var planLinks = schedule.Concat(outstanding)
-            .SelectMany(o => o.Executions.Where(e => e.IsCounted).Select(e => (e.OperationId, o.PlannedTransactionId, o.OccurrenceDate)))
+        // Связи «факт → план» — из порта Planning по операциям журнала (один запрос), а не только по наступлениям
+        // расписания и просрочки: операция периода может исполнять наступление вне периода (ревью #58, R2).
+        var planLinks = (await planScheduleSource.ListExecutionLinksAsync(
+                ledgerById.Values.Where(o => o.Kind is OperationKind.Income or OperationKind.Expense).ToList(), cancellationToken))
             .GroupBy(l => l.OperationId)
-            .ToDictionary(g => g.Key, g => g.First());
+            .ToDictionary(g => g.Key, g => (g.Key, g.First().PlannedTransactionId, g.First().OccurrenceDate));
         var loanLinks = loans
             .SelectMany(l => l.Payments.Where(p => p.IsCounted).Select(p => (p.OperationId, LoanId: new LoanId(l.LoanId))))
             .GroupBy(l => l.OperationId)

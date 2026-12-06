@@ -280,4 +280,28 @@ public sealed class FinancialPlanBudgetsTests
         result.Months.Single().Rows.Should().NotContain(r => r.GroupKind == PlanRowGroupKind.Budget);
         result.Assumptions.Should().Contain(a => a.Contains("бюджет", StringComparison.OrdinalIgnoreCase));
     }
+
+    // ---- Ревью #58, R3: вычитаются только плановые расходы, входящие в прогноз той же области ----
+
+    [Fact]
+    public void Planned_expense_of_a_wallet_outside_the_scope_does_not_lower_the_budget_estimate()
+    {
+        var outside = WalletId.New();
+        var outsidePlan = new PlanOccurrenceInput(
+            PlannedTransactionId.New(), D(12, 20), D(12, 20), Food, PlanDirection.Expense, Usd, outside, false,
+            PlanItemStatus.Expected, 300m, 0m, 300m, 0m, 0m, []);
+        var walletless = new PlanOccurrenceInput(
+            PlannedTransactionId.New(), D(12, 21), D(12, 21), Food, PlanDirection.Expense, Usd, null, false,
+            PlanItemStatus.Expected, 50m, 0m, 50m, 0m, 0m, []);
+
+        var result = Calculate([Budget(500m, 100m)], occurrences: [outsidePlan, walletless]);
+
+        var category = Category(result, "2026-12");
+        category.RemainingPlannedExpense.Should().Be(50m, "план кошелька вне области в прогноз не входит и оценку не уменьшает");
+        category.Estimate.Should().Be(350m, "500 − 100 − 50 (план без кошелька входит в прогноз области IncludedInTotal)");
+        result.Totals.Forecast.Expense.Should().Be(50m);
+        result.Totals.Forecast.BudgetExpense.Should().Be(350m);
+        (result.Totals.Forecast.Expense + result.Totals.Forecast.BudgetExpense)
+            .Should().Be(400m, "ожидаемый расход области = лимит − факт, план чужого кошелька его не занижает");
+    }
 }

@@ -370,11 +370,25 @@ public sealed class PlanValuation(PlanRateTable rates)
 
     /// <summary>Records an excluded item; a repeated (item, currency, basis, date) only adds metrics.</summary>
     public void Exclude(
-        PlanItemRef item, decimal amount, CurrencyId currencyId, PlanRateBasis basis, DateOnly? date, params PlanMetric[] metrics)
+        PlanItemRef item, decimal amount, CurrencyId currencyId, PlanRateBasis basis, DateOnly? date, params PlanMetric[] metrics) =>
+        Exclude(item, amount, currencyId, basis, date, matchAmount: false, metrics);
+
+    /// <summary>
+    /// Как <see cref="Exclude(PlanItemRef, decimal, CurrencyId, PlanRateBasis, DateOnly?, PlanMetric[])"/>, но запись
+    /// с другой суммой не сливается: у позиции расписания метрика Schedule несёт назначенную сумму, а Forecast — остаток
+    /// к исполнению (ревью #58, N2). Совпадающие суммы дают одну запись с обеими метриками.
+    /// </summary>
+    public void ExcludeWithAmount(
+        PlanItemRef item, decimal amount, CurrencyId currencyId, PlanRateBasis basis, DateOnly? date, params PlanMetric[] metrics) =>
+        Exclude(item, amount, currencyId, basis, date, matchAmount: true, metrics);
+
+    private void Exclude(
+        PlanItemRef item, decimal amount, CurrencyId currencyId, PlanRateBasis basis, DateOnly? date, bool matchAmount, PlanMetric[] metrics)
     {
         var valuationDate = basis == PlanRateBasis.Historical ? date : null;
         var index = _exclusions.FindIndex(e =>
-            e.Item == item && e.CurrencyId == currencyId && e.Basis == basis && e.ValuationDate == valuationDate);
+            e.Item == item && e.CurrencyId == currencyId && e.Basis == basis && e.ValuationDate == valuationDate
+            && (!matchAmount || e.Amount == amount));
         if (index >= 0)
         {
             var existing = _exclusions[index];

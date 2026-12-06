@@ -108,10 +108,12 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
     private static string OccurrenceUrl(Guid planId, DateOnly date, string action) =>
         $"/api/v1/planned-transactions/{planId}/occurrences/{Iso(date)}/{action}";
 
-    private async Task<Guid> ExecuteAsync(Guid planId, DateOnly date, decimal amount)
+    private Task<Guid> ExecuteAsync(Guid planId, DateOnly date, decimal amount) => ExecuteOnAsync(planId, date, amount, date);
+
+    private async Task<Guid> ExecuteOnAsync(Guid planId, DateOnly date, decimal amount, DateOnly operationDate)
     {
         var response = await Client.PostAsJsonAsync(
-            OccurrenceUrl(planId, date, "execute"), new { Amount = amount, OperationDate = date });
+            OccurrenceUrl(planId, date, "execute"), new { Amount = amount, OperationDate = operationDate });
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("operationId").GetGuid();
     }
@@ -315,6 +317,30 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         var day = plan.GetProperty("scheduled").GetProperty("days").EnumerateArray().Single(d => d.GetProperty("date").GetString() == "2026-12-20");
         day.GetProperty("excludedItemCount").GetInt32().Should().Be(1);
         BreakdownsAddUp(plan);
+    }
+
+    // ---- Ревью #58, R2: факт периода, исполнивший наступление вне периода, связан с планом ----
+
+    [Fact]
+    public async Task ActualOfThePeriod_ExecutingAnOccurrenceOutsideThePeriod_KeepsItsPlanLink()
+    {
+        var s = await DecemberScenarioAsync();
+        var pastPlan = await CreatePlanAsync(s.ExpenseType, s.Usd, D(11, 20), 70m, s.MainWallet);
+        var latePayment = await ExecuteOnAsync(pastPlan, D(11, 20), 70m, D(12, 2));
+        var futurePlan = await CreatePlanAsync(s.ExpenseType, s.Usd, D(1, 10, 2027), 40m, s.MainWallet);
+        var earlyPayment = await ExecuteOnAsync(futurePlan, D(1, 10, 2027), 40m, D(12, 3));
+
+        var plan = await GetPlanAsync();
+
+        var late = At(plan, "actual.items").EnumerateArray().Single(i => i.GetProperty("operationId").GetGuid() == latePayment);
+        late.GetProperty("plannedTransactionId").GetGuid().Should().Be(pastPlan, "исполнение наступления до периода, полностью оплаченного");
+        late.GetProperty("occurrenceDate").GetString().Should().Be("2026-11-20");
+        var early = At(plan, "actual.items").EnumerateArray().Single(i => i.GetProperty("operationId").GetGuid() == earlyPayment);
+        early.GetProperty("plannedTransactionId").GetGuid().Should().Be(futurePlan, "досрочное исполнение наступления после периода");
+        early.GetProperty("occurrenceDate").GetString().Should().Be("2027-01-10");
+        plan.GetProperty("scheduled").GetProperty("items").EnumerateArray()
+            .Should().NotContain(i => i.GetProperty("plannedTransactionId").ValueKind == JsonValueKind.String
+                                      && i.GetProperty("plannedTransactionId").GetGuid() == futurePlan, "наступление вне периода");
     }
 
     // ---- Перенос 31.12 → 02.01 ----
@@ -639,7 +665,12 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         uncertain.GetProperty("projectionDate").GetString().Should().Be("2026-12-20");
         uncertain.GetProperty("fundIds").EnumerateArray().Select(f => f.GetGuid()).Should().Equal(fund.Id);
         M(uncertain, "potentialRelease").Should().Be(200m, "free в диапазоне 400…600");
-        Coverage(totals, "FreeBalance").Should().Be("Partial");
+        // Ревью #58, R6: допущение не делает free неполным (в текущем месяце Partial — только из-за резерва на начало).
+        totals.GetProperty("coverage").EnumerateArray().Single(c => c.GetProperty("metric").GetString() == "FreeBalance")
+            .GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).Should().NotContain(r => r!.Contains("высвобожден"));
+        Coverage(totals, "Forecast").Should().Be("Complete");
+        Coverage(totals, "CashBalance").Should().Be("Complete");
+        plan.GetProperty("assumptions").EnumerateArray().Select(a => a.GetString()).Should().Contain(a => a!.Contains("резерв не высвобожден"));
         At(plan, "reserves.funds.0.linkedLoanId").GetGuid().Should().Be(loan.Id);
     }
 
@@ -821,6 +852,16 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         await CreateReservePlanAsync(fund.Id, noRateWallet, 10m, D(12, 11));
 
         var december = await GetPlanAsync();
+        // Ревью #58, UX-02: допущения и причины неполноты — короткие подписи без служебных ссылок.
+        var texts = december.GetProperty("assumptions").EnumerateArray().Select(a => a.GetString()!)
+            .Concat(At(december, "months").EnumerateArray().Select(m => m.GetProperty("totals")).Prepend(december.GetProperty("totals"))
+                .SelectMany(t => t.GetProperty("coverage").EnumerateArray())
+                .SelectMany(c => c.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()!)))
+            .Distinct()
+            .ToList();
+        texts.Should().NotBeEmpty();
+        texts.Should().OnlyContain(t => !t.Contains("ADR") && !t.Contains('§'));
+        texts.Should().OnlyContain(t => t.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 8);
         At(december, "actual.items").EnumerateArray()
             .Should().Contain(i => i.GetProperty("fundId").ValueKind != JsonValueKind.Null && i.GetProperty("fundId").GetGuid() == fund.Id,
                 "трата фонда — факт со ссылкой на фонд");
@@ -855,7 +896,11 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
         await AuthenticateAsync();
 
-        (await Client.GetAsync(Url)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var response = await Client.GetAsync(Url);
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        // Ревью #58, N1: тело — application/problem+json, как в openapi (ответ NotFound).
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetInt32().Should().Be(404);
     }
 
     [Fact]

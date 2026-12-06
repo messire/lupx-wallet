@@ -17,6 +17,14 @@ public interface IWalletOperationsLookup
     /// </summary>
     Task<IReadOnlyList<DailyOperationsDelta>> GetDailyAccountDeltasUpToAsync(
         AccountId accountId, DateOnly throughDate, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// ADR-0017 §8 (batch closing balances, no N+1): the same daily deltas as
+    /// <see cref="GetDailyAccountDeltasUpToAsync"/> for several accounts in one query, ascending per account; an account
+    /// without postings is absent from the result.
+    /// </summary>
+    Task<IReadOnlyDictionary<AccountId, IReadOnlyList<DailyOperationsDelta>>> GetDailyDeltasOfAccountsUpToAsync(
+        IReadOnlyCollection<AccountId> accountIds, DateOnly throughDate, CancellationToken cancellationToken);
 }
 
 public sealed record DailyOperationsDelta(DateOnly OperationDate, decimal DeltaAmount);

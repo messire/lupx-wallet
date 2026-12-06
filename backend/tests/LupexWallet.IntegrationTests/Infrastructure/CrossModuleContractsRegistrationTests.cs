@@ -1,5 +1,8 @@
 using FluentAssertions;
+using LupexWallet.BalanceHistory.Application;
 using LupexWallet.BuildingBlocks.Infrastructure;
+using LupexWallet.Funds.Application;
+using LupexWallet.Operations.Application;
 using LupexWallet.Operations.Domain;
 using LupexWallet.ReferenceData.Application;
 using LupexWallet.Wallets.Application;
@@ -158,5 +161,24 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
         scope.ServiceProvider.GetServices<LupexWallet.Debts.Application.ILoanScheduleSource>().Should().ContainSingle(
             "ADR-0017 §8: полный график кредитов отдаёт только модуль Debts")
             .Which.Should().BeOfType<LupexWallet.Debts.Infrastructure.LoanScheduleSource>();
+    }
+
+    // ---- Финансовый план (ADR-0017 §8) ----
+
+    /// <summary>
+    /// ADR-0017 §8: read-only порты модулей-владельцев для проекции финансового плана — ровно по одной реализации:
+    /// Funds (<see cref="IFundReservesSource"/>), Operations (<see cref="IOperationLedgerLookup"/>), Wallets
+    /// (<see cref="IWalletScopeSource"/>), BalanceHistory (<see cref="IAccountClosingBalancesLookup"/>).
+    /// </summary>
+    [Fact]
+    public void FinancialPlanPorts_ResolveExactlyOneImplementationEach()
+    {
+        using var scope = Fixture.Factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetServices<IFundReservesSource>().Should().ContainSingle("ADR-0017 §8: резервы фондов — модуль Funds");
+        scope.ServiceProvider.GetServices<IOperationLedgerLookup>().Should().ContainSingle("ADR-0017 §8: журнал транзакций — модуль Operations");
+        scope.ServiceProvider.GetServices<IWalletScopeSource>().Should().ContainSingle("ADR-0017 §8: кошельки и счета — модуль Wallets");
+        scope.ServiceProvider.GetServices<IAccountClosingBalancesLookup>().Should().ContainSingle(
+            "ADR-0017 §8: остатки на конец дня — модуль BalanceHistory");
     }
 }

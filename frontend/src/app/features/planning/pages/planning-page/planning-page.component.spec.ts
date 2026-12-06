@@ -591,4 +591,18 @@ describe('PlanningComponent calendar from the financial plan read model', () => 
     expect(text).toContain('Создать операцию');
     expect(text).not.toContain('Будет создана');
   });
+
+  it('the plans tab marks one-off and recurring plans and filters by kind without losing one-off plans', async () => {
+    const fixture = await openDecember();
+    const component = fixture.componentInstance;
+    expect(component.plansListVm().plans.map((row) => [row.title, row.kindLabel])).toEqual([
+      ['Аренда', 'Повторяющийся'],
+      ['Ремонт', 'Разовый'],
+    ]);
+
+    component.planFilter.controls.kind.setValue('once');
+    expect(component.plansListVm().plans.map((row) => row.title)).toEqual(['Ремонт']);
+    component.planFilter.controls.kind.setValue('recurring');
+    expect(component.plansListVm().plans.map((row) => row.title)).toEqual(['Аренда']);
+  });
 });

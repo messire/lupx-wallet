@@ -70,6 +70,13 @@
           <app-select-option value="" label="Все" />
         </app-select>
       </app-field>
+      <app-field label="Вид" class="toolbar__field">
+        <app-select formControlName="kind">
+          <app-select-option value="" label="Разовые и повторяющиеся" />
+          <app-select-option value="once" label="Разовые" />
+          <app-select-option value="recurring" label="Повторяющиеся" />
+        </app-select>
+      </app-field>
     </form>
 
     <lw-theme-slot name="planning.list" [fallback]="plansListRenderer" [vm]="plansListVm()" (action)="onPlansListAction($event)" />

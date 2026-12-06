@@ -78,6 +78,8 @@ type PlanningTab = 'occurrences' | 'plans';
 type OccurrenceAction = 'execute' | 'move' | 'amount';
 type PlanAction = 'details' | 'occurrences' | 'edit' | 'finish' | 'delete';
 type CalendarView = 'month' | 'list';
+/** Plans tab: all, one-off (no recurrence) or recurring plans. */
+type PlanKindFilter = '' | 'once' | 'recurring';
 
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 /** Events shown inside a month-grid day before «+N». */
@@ -216,7 +218,13 @@ export class PlanningComponent implements OnInit {
   readonly plansHasMore = signal(false);
   readonly plansLoading = signal(false);
   readonly plansError = signal<string | null>(null);
-  readonly planFilter = this.formBuilder.nonNullable.group({ status: ['Active' as PlanStatus | ''] });
+  readonly planFilter = this.formBuilder.nonNullable.group({ status: ['Active' as PlanStatus | ''], kind: ['' as PlanKindFilter] });
+  /** One-off / recurring filter of the plans tab: applied to the loaded pages (the API has no such filter). */
+  private readonly planKindFilter = signal<PlanKindFilter>('');
+  readonly visiblePlans = computed(() => {
+    const kind = this.planKindFilter();
+    return kind ? this.plans().filter((plan) => (plan.recurrence ? 'recurring' : 'once') === kind) : this.plans();
+  });
   /** The status filter of the plans tab as a signal (for the `planning.list` view model). */
   private readonly planStatusFilter = signal<PlanStatus | ''>('Active');
   readonly rowActionsPlan = signal<PlannedTransaction | null>(null);
@@ -335,6 +343,7 @@ export class PlanningComponent implements OnInit {
       this.planFilterId.set(planId);
       this.loadOccurrences();
     });
+    this.planFilter.controls.kind.valueChanges.pipe(takeUntilDestroyed()).subscribe((kind) => this.planKindFilter.set(kind));
     this.planFilter.controls.status.valueChanges.pipe(takeUntilDestroyed()).subscribe((status) => {
       this.planStatusFilter.set(status);
       this.loadPlans();
@@ -1185,17 +1194,17 @@ export class PlanningComponent implements OnInit {
   });
 
   readonly plansListVm = computed<PlanningListViewModel>(() => {
-    const plans = this.plans();
+    const plans = this.visiblePlans();
     const error = this.plansError();
-    const status = this.plansLoading() && plans.length === 0 ? 'loading' : error ? 'error' : plans.length === 0 ? 'empty' : 'ready';
+    const status = this.plansLoading() && plans.length === 0 ? 'loading' : error ? 'error' : plans.length === 0 && !this.plansHasMore() ? 'empty' : 'ready';
     return {
       status,
       errorMessage: error,
       empty:
         plans.length > 0
           ? null
-          : this.planStatusFilter()
-            ? { title: 'По этим условиям ничего не найдено', description: 'Выберите другой статус' }
+          : this.planStatusFilter() || this.planKindFilter()
+            ? { title: 'По этим условиям ничего не найдено', description: 'Измените фильтры' }
             : { title: 'Плановых операций пока нет', description: 'Добавьте регулярный доход или расход — например, зарплату или аренду' },
       plans: plans.map((plan) => this.planRow(plan)),
       hasMore: this.plansHasMore(),
@@ -1344,6 +1353,8 @@ export class PlanningComponent implements OnInit {
       amountText: `${income ? '+' : '−'}${this.money(plan.amount)}`,
       positive: income,
       recurrenceText: recurrenceLabel(plan.recurrence, plan.startDate),
+      kindLabel: plan.recurrence ? 'Повторяющийся' : 'Разовый',
+      once: !plan.recurrence,
       startText: formatDateText(plan.startDate),
       walletText: plan.walletId ? this.walletName(plan.walletId) : 'Не выбран',
       statusLabel: plan.status === 'Active' ? 'Активен' : 'Завершён',

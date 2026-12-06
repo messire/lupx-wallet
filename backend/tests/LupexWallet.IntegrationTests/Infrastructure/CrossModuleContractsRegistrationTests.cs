@@ -146,4 +146,17 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
         scope.ServiceProvider.GetServices<LupexWallet.Planning.Application.IPlanScheduleSource>().Should().ContainSingle(
             "ADR-0017 §8: расписание планов отдаёт только модуль Planning");
     }
+
+    // ---- Debts (ADR-0017 §8) ----
+
+    /// <summary>ADR-0017 §6, §8: <see cref="LupexWallet.Debts.Application.ILoanScheduleSource"/> — exactly one implementation, Debts.Infrastructure.LoanScheduleSource.</summary>
+    [Fact]
+    public void LoanScheduleSource_HasExactlyOneRegisteredImplementation()
+    {
+        using var scope = Fixture.Factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetServices<LupexWallet.Debts.Application.ILoanScheduleSource>().Should().ContainSingle(
+            "ADR-0017 §8: полный график кредитов отдаёт только модуль Debts")
+            .Which.Should().BeOfType<LupexWallet.Debts.Infrastructure.LoanScheduleSource>();
+    }
 }

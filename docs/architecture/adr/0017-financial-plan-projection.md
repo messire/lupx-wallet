@@ -210,6 +210,8 @@
 
 **Реализация `IPlanScheduleSource` (P1.1, инженерные уточнения):** `Direction`/`PlanStatus`/`OccurrenceStatus` — собственные перечисления порта (`PlanScheduleDirection`, `PlanScheduleStatus`, `PlanScheduleOccurrenceStatus`), доменные типы Planning наружу не отдаются; сохранённые пропуски завершённого плана включаются через перегрузки `OccurrenceProjector.Project(..., keepSkippedOfFinishedPlan)` и `PlannedOccurrenceReader.ProjectAsync(..., asOf, keepSkippedOfFinishedPlans, ...)` (прежние перегрузки — без изменений); нижняя граница `ListOutstandingBeforeAsync` — самая ранняя из `StartDate` и дат переноса активных планов; логика — `Planning.Application.PlanScheduleReader`.
 
+Уточнение `ILoanScheduleSource` (P1.2, инженерное решение в рамках §6): у позиции без даты добавлено `UnscheduledCancelled` (неоплаченная часть отменённого кредита, чтобы тождество выполнялось без пересчёта у потребителя); `Status` пункта — `Paid`/`Partial`/`Overdue`/`Expected`/`OverLimit`/`Cancelled` (последний — непокрытая часть пункта отменённого кредита), `OriginalStatus` — значения `Evaluate` на дату `asOf`; `Payments[].Amount` — `null`, если операция неизвестна или не в валюте кредита; статусы — строки, как у `IDebtObligationsLookup`; чистая сборка записи — `LoanScheduleViewBuilder` (Debts.Application).
+
 Курсы — существующий `IExchangeRateLookup` (последний, исторический, пакет исторических за диапазон). Тест регистрации портов дополняется новыми портами; в P4 добавляется архитектурный тест графа ссылок Application-проектов (сейчас его нет).
 
 ### 9. Согласованное чтение

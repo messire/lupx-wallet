@@ -1,0 +1,120 @@
+@let view = vm();
+<section class="cs-panel" aria-labelledby="dash-wallets-title">
+  <header class="cs-ph">
+    <span class="cs-tag" aria-hidden="true">N-01</span>
+    <h2 id="dash-wallets-title">Кошельки <small>Ресурсная сеть</small></h2>
+    <a class="cs-link" [routerLink]="view.links.wallets">Все кошельки <cs-icon name="chevron" [size]="14" /></a>
+  </header>
+  <div class="cs-pb">
+    @if (view.stale) {
+      <cs-stale-note [failed]="view.status === 'error'" (retry)="retry()" />
+    }
+    @switch (view.status) {
+      @case ('loading') {
+        @if (!view.hasData) {
+          <app-loading-state label="Загрузка кошельков…">
+            <div class="cs-skel">
+              <div class="cs-skel__nodes"><i></i><i></i><i></i><i></i></div>
+              <span class="cs-skel__line" style="width: 80%"></span>
+              <span class="cs-skel__line" style="width: 60%"></span>
+            </div>
+          </app-loading-state>
+        }
+      }
+      @case ('no-primary') {
+        <ul class="bus" aria-label="Кошельки">
+          @for (wallet of view.lookupRows; track wallet.id) {
+            <li>
+              <span class="bus__m">
+                <b>{{ wallet.name }}</b>
+                <small>{{ wallet.currencyCode }}</small>
+              </span>
+              <span class="num" [class.neg]="wallet.negative">{{ wallet.balanceText }}</span>
+            </li>
+          }
+        </ul>
+      }
+      @case ('error') {
+        @if (!view.hasData) {
+          <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+        }
+      }
+    }
+
+    @if (view.hasData) {
+      @if (view.rows.length === 0) {
+        <app-empty-state [compact]="true" title="Нет активных кошельков">
+          <a class="cs-link" [routerLink]="view.links.wallets">Создать кошелёк</a>
+        </app-empty-state>
+      } @else {
+        <svg class="net" viewBox="0 0 800 400" aria-hidden="true" focusable="false">
+          @for (node of nodes(); track node.row.id) {
+            <path class="net__link" [attr.d]="node.link" />
+          }
+          <polygon class="hub__ring" [attr.points]="hub.ring" />
+          <polygon class="hub__plate" [attr.points]="hub.plate" />
+          <text class="hub__code" [attr.x]="hub.x" [attr.y]="hub.y - 26" text-anchor="middle">УЗЛЫ СЕТИ</text>
+          <text class="hub__k" [attr.x]="hub.x" [attr.y]="hub.y - 6" text-anchor="middle">Кошельки</text>
+          <text class="hub__v" [attr.x]="hub.x" [attr.y]="hub.y + 26" text-anchor="middle">{{ view.rows.length + view.moreCount }}</text>
+          @for (node of nodes(); track node.row.id) {
+            <g class="nn" [class.is-neg]="node.row.negative">
+              <polygon class="nn__halo" [attr.points]="node.halo" />
+              <polygon class="nn__plate" [attr.points]="node.plate" />
+              <polygon class="nn__core" [class.is-primary]="node.row.isPrimary" [attr.points]="node.core" />
+              <text class="nn__code" [attr.x]="node.x" [attr.y]="node.y + 4" text-anchor="middle">{{ node.code.slice(2) }}</text>
+              <text [attr.x]="node.tx" [attr.y]="node.ty" [attr.text-anchor]="node.anchor">
+                <tspan class="nn__name" [attr.x]="node.tx">{{ node.name }}</tspan>
+                <tspan class="nn__bal" [class.is-neg]="node.row.negative" [attr.x]="node.tx" dy="21">{{ node.row.balanceText }}</tspan>
+                <tspan class="nn__sub" [attr.x]="node.tx" dy="18">{{ node.sub }}</tspan>
+                @if (node.flags) {
+                  <tspan class="nn__flag" [attr.x]="node.tx" dy="16">{{ node.flags }}</tspan>
+                }
+              </text>
+            </g>
+          }
+        </svg>
+
+        <!-- The accessible form of the network: the node registry (a vertical bus on phones). -->
+        <ul class="bus bus--net" aria-label="Кошельки">
+          @for (wallet of view.rows; track wallet.id; let i = $index) {
+            <li>
+              <span class="bus__code" aria-hidden="true">N-{{ (i + 1).toString().padStart(2, '0') }}</span>
+              <span class="bus__m">
+                <b>
+                  {{ wallet.name }}
+                  @if (wallet.isPrimary) {
+                    <span class="cs-chip cs-chip--amber">Основной</span>
+                  }
+                </b>
+                <small>
+                  @if (wallet.freeText) {
+                    свободно {{ wallet.freeText }}
+                  } @else {
+                    {{ wallet.currencyCode }}
+                  }
+                  @if (!wallet.includeInTotal) {
+                    · не в общей сумме
+                  }
+                  @if (wallet.excludedReason) {
+                    · нет курса
+                  } @else if (wallet.hasExcludedAccounts) {
+                    · счёт без курса не учтён
+                  }
+                </small>
+              </span>
+              <span class="num" [class.neg]="wallet.negative">{{ wallet.balanceText }}</span>
+            </li>
+          }
+        </ul>
+        <p class="legend" aria-hidden="true">
+          <span><i class="lg-link"></i>Связь кошелька с сетью</span>
+          <span><i class="lg-core"></i>Основной кошелёк</span>
+          <span>своб. — свободно после резервов</span>
+        </p>
+        @if (view.moreCount > 0) {
+          <a class="cs-link" [routerLink]="view.links.wallets">Ещё {{ view.moreCount }} <cs-icon name="chevron" [size]="14" /></a>
+        }
+      }
+    }
+  </div>
+</section>

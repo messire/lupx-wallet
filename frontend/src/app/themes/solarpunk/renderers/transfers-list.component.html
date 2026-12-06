@@ -1,0 +1,116 @@
+@switch (vm().state) {
+  @case ('loading') {
+    <div class="sp-card"><div class="sp-skel" role="status" aria-live="polite"><p class="sp-skel__title"><sp-icon name="drop" [size]="18" />Загрузка…</p><i></i><i class="is-70"></i><i></i></div></div>
+  }
+  @case ('error') {
+    <div class="sp-error">
+      <p role="alert">{{ vm().errorMessage }}</p>
+      <button type="button" class="sp-btn" (click)="emit('retry')"><sp-icon name="refresh" [size]="16" />Повторить</button>
+    </div>
+  }
+  @case ('empty-filtered') {
+    <div class="sp-card sp-empty">
+      <sp-plant [stage]="0" [size]="54" />
+      <h3>По этим условиям ничего не найдено</h3>
+      <p>Попробуйте изменить условия или нажмите «Сбросить» в фильтрах</p>
+    </div>
+  }
+  @case ('empty') {
+    <div class="sp-card sp-empty">
+      <sp-plant [stage]="0" [size]="54" />
+      <h3>Переводов пока нет</h3>
+      <p>Добавьте первый перевод, чтобы учесть перемещение между кошельками</p>
+    </div>
+  }
+  @default {
+    @if (map(); as m) {
+      <section class="sp-card cmap" aria-label="Схема переводов">
+        <header class="sp-head">
+          <h2 class="sp-h2"><span class="sp-deco" aria-hidden="true">Каналы полива</span>Схема переводов</h2>
+          <span class="sp-muted sp-small cmap__note"><sp-icon name="drop" [size]="14" />вода течёт от отправителя к получателю · не расход</span>
+        </header>
+        <svg class="cmap__svg" [attr.viewBox]="'0 0 ' + mapW + ' ' + m.height" aria-hidden="true" focusable="false">
+          @for (c of m.channels; track c.key) {
+            <path class="cmap__bank" [attr.d]="c.d" />
+            <path class="cmap__water" [attr.d]="c.d" />
+          }
+          @for (n of m.nodes; track n.name) {
+            <g [attr.transform]="'translate(' + n.x + ' ' + n.y + ')'">
+              <ellipse cx="0" cy="18" rx="30" ry="7" fill="#e7dcc4" />
+              <circle r="20" fill="#fffdf5" stroke="#1d3427" stroke-opacity=".7" stroke-width="2" />
+              <path d="M-7 4c0-7 5-11 12-11 0 7-5 11-12 11zM-1 6c0-5-3.5-8-9-8 0 5 3.6 8 9 8z" fill="#4fa560" />
+              <text class="cmap__nm" [attr.y]="n.ny" text-anchor="middle">{{ n.name }}</text>
+            </g>
+          }
+          @for (c of m.channels; track c.key) {
+            <g [attr.transform]="'translate(' + c.lx + ' ' + c.ly + ')'">
+              <rect [attr.x]="-c.lw / 2" y="-11" [attr.width]="c.lw" height="22" rx="7" fill="#fffdf5" stroke="#bcdde3" />
+              <text class="cmap__lb" y="4" text-anchor="middle">{{ c.label }}</text>
+            </g>
+          }
+        </svg>
+      </section>
+    }
+
+    <div class="sp-card chans">
+      <div role="region" aria-label="Список переводов" tabindex="0" class="chans__scroll">
+        <table class="ct">
+          <thead class="visually-hidden">
+            <tr>
+              <th>Дата</th>
+              <th>Откуда</th>
+              <th>Канал</th>
+              <th>Куда</th>
+              <th>Сумма</th>
+              <th>Статус</th>
+              <th>Действия</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (transfer of vm().rows; track transfer.id) {
+              @let a = amounts(transfer);
+              <tr [class.is-deleted]="transfer.deleted" [class.is-group-start]="transfer.groupStart" [spPulse]="{ entityId: transfer.id }">
+                <td class="date-col">{{ day(transfer.date) }}</td>
+                <td class="wallet-col wallet-col--source"><small>Откуда</small><b>{{ transfer.sourceWalletName }}</b></td>
+                <td class="flow-col" aria-hidden="true">
+                  <svg viewBox="0 0 240 24" preserveAspectRatio="none"><path class="ct__bank" d="M2 12c40-10 80 10 120 0s80-10 116 0" /><path class="ct__water" d="M2 12c40-10 80 10 120 0s80-10 116 0" /></svg>
+                  @if (transfer.rateText) {
+                    <span class="sp-tag is-sun">обмен валюты</span>
+                  }
+                </td>
+                <td class="wallet-col wallet-col--target"><small><span class="route-arrow" aria-hidden="true">→ </span>Куда</small><b>{{ transfer.targetWalletName }}</b></td>
+                <td class="amount-col">
+                  <span class="ct__amt"><small>Отправлено</small><span class="sp-num is-xfer money">{{ a.sent }}</span></span>
+                  @if (a.received) {
+                    <span class="ct__amt"><small>Получено</small><span class="sp-num is-xfer">{{ a.received }}</span></span>
+                  }
+                  @if (transfer.rateText; as rate) {
+                    <span class="ct__rate transfer-rate">{{ rate }}</span>
+                  }
+                </td>
+                <td class="status-col">
+                  @if (transfer.deleted) {
+                    <span class="sp-tag is-sun">Удалён</span>
+                  }
+                </td>
+                <td class="actions">
+                  <button type="button" class="sp-ibtn" [attr.aria-label]="transfer.actionsLabel" (click)="emitRow('actions', transfer.id)">
+                    <sp-icon name="more" [size]="20" />
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    @if (vm().hasMore) {
+      <div class="load-more">
+        <button type="button" class="sp-btn" (click)="emit('load-more')" [disabled]="vm().loadingMore" [attr.aria-busy]="vm().loadingMore ? 'true' : null">
+          <sp-icon name="drop" [size]="16" />{{ vm().loadingMore ? 'Загрузка…' : 'Загрузить ещё' }}
+        </button>
+      </div>
+    }
+  }
+}

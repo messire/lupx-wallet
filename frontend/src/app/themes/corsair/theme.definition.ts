@@ -2,32 +2,63 @@ import { ThemeDefinition } from '../../core/theme/theme-definition';
 import { themeMeta } from '../theme-catalog';
 
 /**
- * Corsair (ADR-0015, docs/design/v3/themes/corsair.md). Stub registered unreleased; built out in stage C.
+ * Corsair — a pirate treasury (ADR-0015, docs/design/v3/themes/corsair.md, mockup docs/design/v3/mockups/corsair/):
+ * parchment sheets on a teal sea, a leather mast with ship names of the sections, wax seals, a captain's logbook,
+ * treasure chests (wallets), treasure-map voyages (funds) and a sea chart with reefs and shoals (forecast).
+ * Renderers are presentation-only (view models in, intents out); shared UI, dialogs and settings are themed by
+ * theme.scss (parchment tokens re-scoped on every sheet).
  */
 export const CORSAIR: ThemeDefinition<'corsair'> = {
   ...themeMeta('corsair'),
-  // Lavender, lilac and pastel tones around the indigo background; the first one is --lw-accent.
+  // Pennant colours of the chests: deep, saturated inks that read on parchment and on leather (always shown with an
+  // ink ring); the first one is --lw-accent.
   palette: [
-    { hex: '#D3C6FF', name: 'Лавандовый' },
-    { hex: '#9FB4FF', name: 'Барвинковый' },
-    { hex: '#8FD3F4', name: 'Небесный' },
-    { hex: '#A5EAD2', name: 'Мятный' },
-    { hex: '#B8E6A0', name: 'Салатовый' },
-    { hex: '#F6D398', name: 'Янтарный' },
-    { hex: '#F5A97F', name: 'Персиковый' },
-    { hex: '#FFC0CE', name: 'Розовый' },
-    { hex: '#EDC6EC', name: 'Сиреневый' },
-    { hex: '#C9A7EB', name: 'Орхидея' },
+    { hex: '#D8A646', name: 'Латунь' },
+    { hex: '#B33A26', name: 'Сургуч' },
+    { hex: '#1E4A78', name: 'Морская синь' },
+    { hex: '#2E6A36', name: 'Бутылочное стекло' },
+    { hex: '#7A2E6A', name: 'Пурпур' },
+    { hex: '#2F8A8A', name: 'Бирюза' },
+    { hex: '#C96A1E', name: 'Медь' },
+    { hex: '#5A4329', name: 'Табак' },
+    { hex: '#8A9A3A', name: 'Оливка' },
+    { hex: '#3A3F8F', name: 'Индиго' },
   ],
   preview: {
-    background: 'linear-gradient(135deg, #2c3570, #191d40 80%)',
-    navigation: '#1b2147',
-    panel: '#2f3560',
-    accent: '#d3c6ff',
-    free: '#8fddc3',
-    reserve: '#9a8ad5',
-    line: '#4a4f7d',
+    background: 'radial-gradient(120% 80% at 70% 0%, #1d4b52 0, transparent 60%), #0f2a30',
+    navigation: '#2b1a10',
+    panel: '#f3e6c8',
+    accent: '#d8a646',
+    free: '#e8bf55',
+    reserve: '#7a5410',
+    line: '#93703a',
   },
-  renderers: {},
-  motion: { fullTransitionMs: 200 },
+  shellLayout: () => import('./shell/corsair-shell-layout.component').then((m) => m.CorsairShellLayoutComponent),
+  renderers: {
+    'dashboard.position': () => import('./renderers/position/corsair-position.component').then((m) => m.CorsairPositionComponent),
+    'dashboard.forecast': () =>
+      import('./renderers/dashboard-forecast/corsair-dashboard-forecast.component').then((m) => m.CorsairDashboardForecastComponent),
+    'dashboard.wallets': () =>
+      import('./renderers/dashboard-wallets/corsair-dashboard-wallets.component').then((m) => m.CorsairDashboardWalletsComponent),
+    'dashboard.funds': () => import('./renderers/dashboard-funds/corsair-dashboard-funds.component').then((m) => m.CorsairDashboardFundsComponent),
+    'dashboard.recent': () =>
+      import('./renderers/dashboard-recent/corsair-dashboard-recent.component').then((m) => m.CorsairDashboardRecentComponent),
+    'dashboard.payments': () =>
+      import('./renderers/dashboard-payments/corsair-dashboard-payments.component').then((m) => m.CorsairDashboardPaymentsComponent),
+    'wallets.list': () => import('./renderers/wallets-list/corsair-wallets-list.component').then((m) => m.CorsairWalletsListComponent),
+    'funds.list': () => import('./renderers/funds-list/corsair-funds-list.component').then((m) => m.CorsairFundsListComponent),
+    'operations.journal': () =>
+      import('./renderers/operations-journal/corsair-operations-journal.component').then((m) => m.CorsairOperationsJournalComponent),
+    'transfers.list': () =>
+      import('./renderers/transfers-list/corsair-transfers-list.component').then((m) => m.CorsairTransfersListComponent),
+    'planning.calendar': () =>
+      import('./renderers/planning-calendar/corsair-planning-calendar.component').then((m) => m.CorsairPlanningCalendarComponent),
+    'analytics.forecast': () =>
+      import('./renderers/analytics-forecast/corsair-analytics-forecast.component').then((m) => m.CorsairAnalyticsForecastComponent),
+  },
+  motion: {
+    // Sheets unfold in 380 ms (+ a short cascade on the dashboard); drawers unroll in 400 ms.
+    fullTransitionMs: 400,
+    ambient: () => import('./ambient/corsair-ambient.component').then((m) => m.CorsairAmbientComponent),
+  },
 };

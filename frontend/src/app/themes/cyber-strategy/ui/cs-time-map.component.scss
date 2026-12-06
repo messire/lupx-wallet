@@ -1,0 +1,106 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.tm {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.tm-grid {
+  stroke: rgba(43, 85, 97, .55);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+
+.tm-zero {
+  stroke: var(--cs-line-3);
+  stroke-width: 1;
+}
+
+.tm-yl,
+.tm-xl {
+  font: 500 12px var(--cs-num);
+  fill: var(--lw-text-secondary);
+}
+
+.tm-line {
+  fill: none;
+  stroke: var(--cs-teal);
+  stroke-width: 2;
+}
+
+.tm-area {
+  stroke: none;
+}
+
+.tm-min {
+  stroke: var(--cs-warn);
+  stroke-width: 1.2;
+  stroke-dasharray: 6 4;
+}
+
+.tm-minl {
+  font: 500 12px var(--cs-num);
+  fill: var(--cs-warn);
+}
+
+.tm-minl.is-neg {
+  fill: var(--cs-danger);
+}
+
+.tm-today {
+  stroke: var(--cs-amber);
+  stroke-width: 1.4;
+}
+
+.tm-end {
+  fill: var(--lw-bg);
+  stroke: var(--cs-teal);
+  stroke-width: 2;
+}
+
+.tm-endl {
+  font: 500 12.5px var(--cs-num);
+  fill: var(--lw-text);
+  paint-order: stroke;
+  stroke: var(--lw-bg);
+  stroke-width: 4px;
+}
+
+.tm-ev {
+  --c: var(--cs-expense);
+
+  line {
+    stroke: var(--c);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+  }
+
+  polygon {
+    fill: #0b1a1f;
+    stroke: var(--c);
+    stroke-width: 1.6;
+  }
+
+  text {
+    font: 700 11px var(--cs-disp);
+    fill: var(--lw-text);
+  }
+}
+
+.tm-ev--income {
+  --c: var(--cs-income);
+}
+
+.tm-ev--loan {
+  --c: var(--cs-amber);
+}
+
+.tm-ev--mixed {
+  --c: var(--cs-info);
+}
+

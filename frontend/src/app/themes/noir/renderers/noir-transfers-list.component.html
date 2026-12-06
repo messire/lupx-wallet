@@ -1,0 +1,88 @@
+@switch (vm().state) {
+  @case ('loading') {
+    <div class="nr-sheet journal nr-skel" role="status" aria-label="Загрузка…">
+      <p class="nr-note nr-typing">Протокол печатается</p>
+      <i></i><i style="width: 84%"></i><i style="width: 70%"></i>
+    </div>
+  }
+  @case ('error') {
+    <div class="nr-sheet journal">
+      <div class="nr-err" role="alert">
+        <span class="nr-stamp nr-stamp--sm">Ошибка</span>
+        <p>{{ vm().errorMessage || 'Не удалось загрузить переводы.' }}</p>
+        <button type="button" class="nr-btn nr-btn--sm" (click)="emit('retry')">Повторить</button>
+      </div>
+    </div>
+  }
+  @case ('empty-filtered') {
+    <div class="nr-sheet journal nr-empty">
+      <p class="nr-title">По этим условиям ничего не найдено</p>
+      <p class="nr-small nr-muted">Попробуйте изменить условия или нажмите «Сбросить» в фильтрах</p>
+    </div>
+  }
+  @case ('empty') {
+    <div class="nr-sheet journal nr-empty">
+      <p class="nr-title">Переводов пока нет</p>
+      <p class="nr-small nr-muted">Добавьте первый перевод, чтобы учесть перемещение между кошельками</p>
+    </div>
+  }
+  @default {
+    <div class="nr-sheet nr-sheet--edge journal nr-feed">
+      <div class="journal__head">
+        <span class="nr-kicker">Протокол · <em>перемещений</em></span>
+        <span class="nr-small nr-muted">Перевод между своими кошельками — не доход и не расход</span>
+      </div>
+      <div class="journal__scroll" role="region" aria-label="Список переводов" tabindex="0">
+        <table class="log ruled">
+          <thead>
+            <tr>
+              <th class="num" scope="col"><span aria-hidden="true">№</span><span class="nr-vh">Строка</span></th>
+              <th scope="col">Дата</th>
+              <th scope="col">Откуда</th>
+              <th scope="col">Куда</th>
+              <th scope="col" class="amt">Сумма</th>
+              <th scope="col"><span class="nr-vh">Статус и действия</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (transfer of vm().rows; track transfer.id; let i = $index) {
+              <tr [class.is-deleted]="transfer.deleted" [class.is-group-start]="transfer.groupStart" [class.is-entered]="marked().has(transfer.id)">
+                <td class="num" aria-hidden="true">{{ lineNo(i) }}</td>
+                <td class="date-col">{{ transfer.date }}</td>
+                <td class="wallet-col wallet-col--source">{{ transfer.sourceWalletName }}</td>
+                <td class="wallet-col wallet-col--target"><span class="route-arrow" aria-hidden="true">→ </span>{{ transfer.targetWalletName }}</td>
+                <td class="amt amount-col">
+                  <span class="amount-wrap">
+                    <span class="amount">{{ transfer.amountText }}</span>
+                    <svg class="nr-pencil" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><path d="M2 4C30 1 62 6 98 2" /></svg>
+                  </span>
+                  @if (transfer.rateText; as rate) {
+                    <span class="row-note">{{ rate }}</span>
+                  }
+                </td>
+                <td class="actions">
+                  @if (transfer.deleted) {
+                    <span class="nr-tag nr-tag--red">Удалён</span>
+                    <button type="button" class="nr-btn nr-btn--sm nr-btn--ghost" (click)="emitRow('restore', transfer.id)">Восстановить</button>
+                  }
+                  <button type="button" class="nr-btn nr-btn--icon" [attr.aria-label]="transfer.actionsLabel" (click)="emitRow('actions', transfer.id)">
+                    <span aria-hidden="true">···</span>
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="journal__foot"><span>Записей на листе: {{ vm().rows.length }}</span></p>
+    </div>
+
+    @if (vm().hasMore) {
+      <div class="load-more">
+        <button type="button" class="nr-btn" [disabled]="vm().loadingMore" (click)="emit('load-more')">
+          {{ vm().loadingMore ? 'Загрузка…' : 'Загрузить ещё' }}
+        </button>
+      </div>
+    }
+  }
+}

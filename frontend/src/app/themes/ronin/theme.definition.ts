@@ -2,32 +2,49 @@ import { ThemeDefinition } from '../../core/theme/theme-definition';
 import { themeMeta } from '../theme-catalog';
 
 /**
- * Ronin (ADR-0015, docs/design/v3/themes/ronin.md). Stub registered unreleased; built out in stage C.
+ * Ronin (ADR-0015, docs/design/v3/themes/ronin.md, mockup docs/design/v3/mockups/ronin/): sumi ink on washi paper,
+ * vermilion as the only accent. Own shell (ink band with noren), ensō rings, brush strokes, tanzaku wallet cards,
+ * a hanko seal for a reached goal, ink forecast lines; ambient petals and ink clouds at motion `full`.
  */
 export const RONIN: ThemeDefinition<'ronin'> = {
   ...themeMeta('ronin'),
-  // Lavender, lilac and pastel tones around the indigo background; the first one is --lw-accent.
+  // Traditional pigments, all ≥ 3:1 on the paper sheet (#faf7f0); the first one is --lw-accent (shu).
   palette: [
-    { hex: '#D3C6FF', name: 'Лавандовый' },
-    { hex: '#9FB4FF', name: 'Барвинковый' },
-    { hex: '#8FD3F4', name: 'Небесный' },
-    { hex: '#A5EAD2', name: 'Мятный' },
-    { hex: '#B8E6A0', name: 'Салатовый' },
-    { hex: '#F6D398', name: 'Янтарный' },
-    { hex: '#F5A97F', name: 'Персиковый' },
-    { hex: '#FFC0CE', name: 'Розовый' },
-    { hex: '#EDC6EC', name: 'Сиреневый' },
-    { hex: '#C9A7EB', name: 'Орхидея' },
+    { hex: '#A82C1C', name: 'Киноварь' },
+    { hex: '#1C1A17', name: 'Тушь' },
+    { hex: '#2B5A3A', name: 'Сосна' },
+    { hex: '#3B5B8C', name: 'Индиго' },
+    { hex: '#6B4C8A', name: 'Глициния' },
+    { hex: '#8C3B5A', name: 'Слива' },
+    { hex: '#B5651D', name: 'Хурма' },
+    { hex: '#7A5C14', name: 'Охра' },
+    { hex: '#4E7A78', name: 'Морская волна' },
+    { hex: '#5E6B2F', name: 'Мох' },
   ],
   preview: {
-    background: 'linear-gradient(135deg, #2c3570, #191d40 80%)',
-    navigation: '#1b2147',
-    panel: '#2f3560',
-    accent: '#d3c6ff',
-    free: '#8fddc3',
-    reserve: '#9a8ad5',
-    line: '#4a4f7d',
+    background: '#f3eee3',
+    navigation: '#1c1a17',
+    panel: '#faf7f0',
+    accent: '#a82c1c',
+    free: '#1c1a17',
+    reserve: '#8f8676',
+    line: '#d8cfbd',
   },
-  renderers: {},
-  motion: { fullTransitionMs: 200 },
+  shellLayout: () => import('./shell/ronin-shell.component').then((m) => m.RoninShellLayoutComponent),
+  renderers: {
+    'dashboard.position': () => import('./renderers/dashboard-position.component').then((m) => m.RoninDashboardPositionComponent),
+    'dashboard.wallets': () => import('./renderers/dashboard-wallets.component').then((m) => m.RoninDashboardWalletsComponent),
+    'dashboard.funds': () => import('./renderers/dashboard-funds.component').then((m) => m.RoninDashboardFundsComponent),
+    'dashboard.forecast': () => import('./renderers/dashboard-forecast.component').then((m) => m.RoninDashboardForecastComponent),
+    'wallets.list': () => import('./renderers/wallets-list.component').then((m) => m.RoninWalletsListComponent),
+    'funds.list': () => import('./renderers/funds-list.component').then((m) => m.RoninFundsListComponent),
+    'operations.journal': () => import('./renderers/operations-journal.component').then((m) => m.RoninOperationsJournalComponent),
+    'transfers.list': () => import('./renderers/transfers-list.component').then((m) => m.RoninTransfersListComponent),
+    'planning.calendar': () => import('./renderers/planning-calendar.component').then((m) => m.RoninPlanningCalendarComponent),
+    'analytics.forecast': () => import('./renderers/analytics-forecast.component').then((m) => m.RoninAnalyticsForecastComponent),
+  },
+  motion: {
+    fullTransitionMs: 420,
+    ambient: () => import('./ambient/ronin-ambient.component').then((m) => m.RoninAmbientComponent),
+  },
 };

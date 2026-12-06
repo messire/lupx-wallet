@@ -1,0 +1,191 @@
+@let view = vm();
+<div class="cp-shell" [class.is-collapsed]="view.collapsed">
+  <!-- Rail (≥768px): numbered sections; collapsed / tablet — numbers and icons only. -->
+  <aside class="cp-rail" aria-label="Навигация">
+    <a class="cp-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <svg class="cp-logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <path d="M3 3h10v3H6v20h7v3H3zM29 3H19v3h7v20h-7v3h10z" />
+        <path d="M12 12h8v8h-8z" />
+      </svg>
+      <span class="cp-brand__text">
+        <b>Lupex<span>//</span>Deck</b>
+        <small>Личные финансы</small>
+      </span>
+    </a>
+
+    <nav class="cp-nav" aria-label="Разделы приложения">
+      @for (item of view.mainNav; track item.path; let i = $index) {
+        <a class="cp-nv" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="item.label">
+          <span class="cp-nv__n" aria-hidden="true">{{ num(i) }}</span>
+          <app-icon [name]="item.icon" [size]="18" />
+          <span class="cp-nv__l">{{ item.label }}</span>
+        </a>
+      }
+    </nav>
+
+    <div class="cp-rail__bottom">
+      <a class="cp-nv" [routerLink]="view.settingsNav.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="view.settingsNav.label">
+        <span class="cp-nv__n" aria-hidden="true">{{ num(view.mainNav.length) }}</span>
+        <app-icon [name]="view.settingsNav.icon" [size]="18" />
+        <span class="cp-nv__l">{{ view.settingsNav.label }}</span>
+      </a>
+      <div class="cp-sys">
+        <div><span>Тема</span><b>{{ view.currentThemeLabel }}</b></div>
+        <div><span>Дата</span><b>{{ today }}</b></div>
+      </div>
+      <button
+        type="button"
+        class="cp-nv cp-collapse"
+        [attr.aria-pressed]="view.collapsed"
+        [attr.aria-label]="view.collapsed ? 'Развернуть меню' : 'Свернуть меню'"
+        [attr.title]="view.collapsed ? 'Развернуть меню' : 'Свернуть меню'"
+        (click)="emit({ type: 'toggle-collapsed' })"
+      >
+        <span class="cp-nv__n" aria-hidden="true">&lt;&gt;</span>
+        <app-icon [name]="view.collapsed ? 'sidebar-expand' : 'sidebar-collapse'" [size]="18" />
+        <span class="cp-nv__l">Свернуть</span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="cp-ws">
+    <header class="cp-top">
+      <a class="cp-top-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+        <svg class="cp-logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path d="M3 3h10v3H6v20h7v3H3zM29 3H19v3h7v20h-7v3h10z" />
+          <path d="M12 12h8v8h-8z" />
+        </svg>
+      </a>
+
+      <!-- Path bar: the active section of the same links (others are display:none). -->
+      <nav class="cp-path" aria-label="Текущий раздел">
+        <span class="cp-path__p" aria-hidden="true">LPX://</span>
+        @for (item of view.mainNav; track item.path) {
+          <a class="cp-path__s" [routerLink]="item.path" routerLinkActive="is-on" ariaCurrentWhenActive="page">{{ item.label }}</a>
+        }
+        <a class="cp-path__s" [routerLink]="view.settingsNav.path" routerLinkActive="is-on" ariaCurrentWhenActive="page">{{ view.settingsNav.label }}</a>
+        <span class="cp-caret" aria-hidden="true"></span>
+      </nav>
+
+      <span class="cp-top__date" aria-hidden="true">{{ today }}</span>
+
+      <div class="cp-top__actions">
+        <div class="cp-menu-root" data-menu-root>
+          <button
+            type="button"
+            class="cp-tbtn cp-tbtn--theme"
+            data-menu-trigger="theme"
+            aria-haspopup="true"
+            [attr.aria-expanded]="view.openMenu === 'theme'"
+            aria-controls="theme-menu"
+            (click)="emit({ type: 'toggle-menu', menu: 'theme' })"
+          >
+            <app-icon name="palette" [size]="18" />
+            <span class="cp-tbtn__label">{{ view.currentThemeLabel }}</span>
+            <span class="visually-hidden">— сменить тему</span>
+          </button>
+          @if (view.openMenu === 'theme') {
+            <div id="theme-menu" class="cp-menu" role="group" aria-label="Тема оформления">
+              <p class="cp-menu__code" aria-hidden="true">THEME // {{ num(view.themes.length - 1) }}</p>
+              @for (option of view.themes; track option.id) {
+                <button
+                  type="button"
+                  class="cp-mi"
+                  [attr.aria-pressed]="view.currentThemeId === option.id"
+                  (click)="emit({ type: 'select-theme', themeId: option.id })"
+                >
+                  <span class="cp-mi__check" aria-hidden="true">{{ view.currentThemeId === option.id ? '◆' : '' }}</span>
+                  <span class="cp-mi__swatch" aria-hidden="true" [style.--p-bg]="option.preview.background" [style.--p-accent]="option.preview.accent"></span>
+                  <span class="cp-mi__text">
+                    <span>{{ option.label }}</span>
+                    <small>{{ option.description }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="cp-menu-root" data-menu-root>
+          <button
+            type="button"
+            class="cp-tbtn cp-tbtn--add"
+            data-menu-trigger="add"
+            aria-haspopup="true"
+            [attr.aria-expanded]="view.openMenu === 'add'"
+            aria-controls="add-menu"
+            (click)="emit({ type: 'toggle-menu', menu: 'add' })"
+          >
+            <app-icon name="plus" [size]="18" />
+            <span class="cp-tbtn__add-label">Добавить</span>
+          </button>
+          @if (view.openMenu === 'add') {
+            <div id="add-menu" class="cp-menu cp-menu--sheet" role="group" aria-label="Что добавить">
+              <p class="cp-menu__code" aria-hidden="true">INPUT // NEW</p>
+              @for (item of view.addActions; track item.create) {
+                <button type="button" class="cp-mi" (click)="emit({ type: 'add', action: item })">
+                  <span class="cp-mi__icon"><app-icon [name]="item.icon" [size]="18" /></span>
+                  <span class="cp-mi__text">
+                    <span>{{ item.label }}</span>
+                    <small>{{ item.hint }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </header>
+
+    <!-- The page area (ShellComponent's <main>) is projected here and moved, not recreated, on a theme switch. -->
+    <div class="cp-content">
+      <ng-content />
+    </div>
+  </div>
+
+  <!-- Mobile dock (<768px): four sections + «Ещё». -->
+  <nav class="cp-dock" aria-label="Разделы приложения">
+    @for (item of view.bottomNav; track item.path) {
+      <a class="cp-dock__i" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+        <app-icon [name]="item.icon" [size]="22" />
+        <span>{{ item.shortLabel ?? item.label }}</span>
+      </a>
+    }
+    <div class="cp-menu-root cp-dock__more" data-menu-root>
+      <button
+        type="button"
+        class="cp-dock__i"
+        data-menu-trigger="more"
+        [class.is-active]="view.moreActive"
+        aria-haspopup="true"
+        [attr.aria-expanded]="view.openMenu === 'more'"
+        aria-controls="more-menu"
+        (click)="emit({ type: 'toggle-menu', menu: 'more' })"
+      >
+        <app-icon name="menu" [size]="22" />
+        <span>Ещё</span>
+      </button>
+      @if (view.openMenu === 'more') {
+        <div id="more-menu" class="cp-menu cp-menu--sheet" role="group" aria-label="Другие разделы">
+          <p class="cp-menu__code" aria-hidden="true">MORE // {{ num(view.moreNav.length - 1) }}</p>
+          <p class="cp-menu__title" aria-hidden="true">Ещё разделы</p>
+          @for (item of view.moreNav; track item.path) {
+            <a class="cp-mi" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+              <span class="cp-mi__icon"><app-icon [name]="item.icon" [size]="18" /></span>
+              <span class="cp-mi__text"><span>{{ item.label }}</span></span>
+              <app-icon class="cp-mi__chev" name="chevron" [size]="16" />
+            </a>
+          }
+          <button type="button" class="cp-mi" (click)="emit({ type: 'logout' })">
+            <span class="cp-mi__icon"><app-icon name="logout" [size]="18" /></span>
+            <span class="cp-mi__text"><span>Выйти</span></span>
+          </button>
+        </div>
+      }
+    </div>
+  </nav>
+
+  @if (view.openMenu === 'more' || view.openMenu === 'add') {
+    <div class="cp-backdrop" aria-hidden="true"></div>
+  }
+</div>

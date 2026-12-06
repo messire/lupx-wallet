@@ -1,0 +1,57 @@
+@use '../../ui/corsair';
+
+:host {
+  display: grid;
+  min-width: 0;
+}
+
+@include corsair.sheet;
+
+.funds {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fund {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--cs-rule);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  crs-voyage {
+    --voyage-height: 44px;
+  }
+}
+
+.fund__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  color: var(--cs-brass-ink);
+}
+
+.fund__name {
+  flex: 1;
+  min-width: 0;
+  color: var(--cs-ink);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.fund__pct {
+  color: var(--cs-ink);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.fund__text {
+  margin: 0;
+}

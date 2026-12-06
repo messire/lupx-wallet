@@ -1,0 +1,214 @@
+:host {
+  display: block;
+}
+
+.stream {
+  margin-bottom: var(--lw-section-gap);
+}
+
+.stream__scroll {
+  position: relative;
+}
+
+.stream__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+
+  th {
+    height: 32px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--cp-ln2);
+    background: var(--cp-bg2);
+    color: var(--lw-text-muted);
+    font: 500 10.5px var(--cp-font-mono);
+    letter-spacing: .06em;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  td {
+    height: 52px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--cp-ln);
+    vertical-align: middle;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  tbody tr:hover td {
+    background: rgba(45, 226, 240, .03);
+  }
+
+  .amount-col {
+    text-align: right;
+    white-space: nowrap;
+  }
+}
+
+/* Timeline: a vertical line through the node column. */
+.node-col {
+  position: relative;
+  width: 28px;
+  padding: 0 0 0 14px !important;
+}
+
+td.node-col::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 18px;
+  width: 1px;
+  background: var(--cp-ln2);
+}
+
+.ev__node {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--lw-text-muted);
+  background: var(--lw-bg);
+  transform: rotate(45deg);
+}
+
+.ev--pos .ev__node { border-color: var(--lw-success); background: var(--lw-success); }
+.ev--neg .ev__node { border-color: var(--lw-danger); }
+.ev--adj .ev__node { border-color: var(--lw-warning); background: var(--lw-warning); }
+.ev--link .ev__node { border-color: var(--cp-cyan); }
+
+.date-col {
+  white-space: nowrap;
+}
+
+.ev__day {
+  display: block;
+  font: 500 13px var(--cp-font-mono);
+}
+
+.ev__year {
+  color: var(--lw-text-muted);
+  font: 500 10px var(--cp-font-mono);
+}
+
+.type-col {
+  min-width: 140px;
+}
+
+.ev__type {
+  display: block;
+  font-weight: 600;
+}
+
+.row-note {
+  display: block;
+  color: var(--lw-text-muted);
+  font-size: 12px;
+}
+
+.wallet-col {
+  color: var(--lw-text-secondary);
+  font-size: 12.5px;
+}
+
+.amount {
+  font-size: 14px;
+}
+
+.status-col {
+  white-space: nowrap;
+}
+
+td.actions {
+  white-space: nowrap;
+  text-align: right;
+
+  .cp-lnk {
+    margin-right: 6px;
+    font-size: 12px;
+  }
+
+  svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: square;
+  }
+}
+
+/* Deleted: grey and struck through, actions stay readable. */
+tr.is-deleted td:not(.actions):not(.status-col) {
+  color: var(--lw-text-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--lw-danger);
+
+  .cp-m,
+  .cp-kind {
+    color: inherit;
+  }
+}
+
+tr.is-deleted .ev__node {
+  border-style: dashed;
+  background: transparent;
+}
+
+.load-more {
+  display: flex;
+  justify-content: center;
+  margin: var(--lw-panel-gap) 0;
+}
+
+/* Phones: each record is a compact stream card (node · date · amount / type / wallet / actions). */
+@media (max-width: 899px) {
+  .stream__table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .stream__table tbody tr {
+    display: grid;
+    grid-template-columns: 22px auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'node date kind amount'
+      'node type type type'
+      'node wallet wallet wallet'
+      'node status actions actions';
+    align-items: center;
+    column-gap: 8px;
+    padding: 8px 10px 8px 0;
+    border-bottom: 1px solid var(--cp-ln);
+  }
+
+  .stream__table td {
+    height: auto;
+    padding: 1px 0;
+    border: 0;
+  }
+
+  .node-col { grid-area: node; align-self: stretch; padding: 6px 0 0 6px !important; }
+  td.node-col::before { left: 10px; }
+  .date-col { grid-area: date; }
+  .kind-col { grid-area: kind; }
+  .type-col { grid-area: type; min-width: 0; }
+  .wallet-col { grid-area: wallet; }
+  .amount-col { grid-area: amount; }
+  .status-col { grid-area: status; }
+  td.actions { grid-area: actions; }
+
+  .ev__day,
+  .ev__year {
+    display: inline;
+    margin-right: 4px;
+  }
+}

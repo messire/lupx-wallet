@@ -1,0 +1,289 @@
+/* Shared styles of the Noir dashboard renderers (the renderer kit classes `nr-*` live in theme.scss). */
+:host {
+  display: grid;
+  min-width: 0;
+}
+
+.nr-sheet {
+  display: flex;
+  flex-direction: column;
+}
+
+.nr-stale {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border: 1px dashed var(--nr-line);
+  font: italic 400 13px/1.35 var(--nr-font-head);
+  color: var(--nr-ink-2);
+}
+
+.report {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 10px 28px;
+}
+
+.report__total {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.report__bar {
+  margin-top: 6px;
+}
+
+.report__side {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding-left: 22px;
+  border-left: 1px dashed var(--nr-line);
+}
+
+.report__hint {
+  margin: 4px 0 0;
+}
+
+.report__excluded {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+.report__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px dashed var(--nr-line);
+}
+
+@container (max-width: 560px) {
+  .report {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .report__side {
+    padding-left: 0;
+    padding-top: 10px;
+    border-left: 0;
+    border-top: 1px dashed var(--nr-line);
+  }
+}
+
+:host {
+  container-type: inline-size;
+}
+
+@media (max-width: 767px) {
+  .nr-big {
+    font-size: 36px;
+  }
+}
+
+/* --- Dossier row (dashboard.wallets) --- */
+.dossiers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px;
+}
+
+.dcard {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+  padding: 12px 12px 11px;
+  border: 1px solid var(--nr-line);
+  border-radius: 2px;
+  background: var(--nr-paper-2) var(--nr-grain);
+  color: var(--nr-ink);
+}
+
+.dcard__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dcard__name {
+  font: 700 15px/1.15 var(--nr-font-head);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dcard__type {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--nr-ink-3);
+}
+
+.dcard .nr-mid {
+  font-size: 21px;
+}
+
+.dcard__rows {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 8px;
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--nr-ink-2);
+
+  dd {
+    margin: 0;
+    text-align: right;
+    white-space: nowrap;
+  }
+}
+
+.clip {
+  position: absolute;
+  top: -9px;
+  right: 14px;
+  width: 12px;
+  height: 30px;
+  border: 1.6px solid #6f6a60;
+  border-radius: 6px;
+  border-bottom-color: transparent;
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    top: 4px;
+    bottom: 8px;
+    border: 1.4px solid #6f6a60;
+    border-top: 0;
+    border-radius: 0 0 4px 4px;
+  }
+}
+
+@media (max-width: 767px) {
+  .dossiers {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .dcard {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 9px 12px;
+  }
+
+  .dcard__top,
+  .dcard__type {
+    grid-column: 1;
+  }
+
+  .dcard .nr-mid {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    font-size: 18px;
+    text-align: right;
+  }
+
+  .dcard__rows {
+    grid-column: 1 / -1;
+  }
+
+  .clip {
+    display: none;
+  }
+}
+
+/* --- Cases (dashboard.funds) --- */
+.cases {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.case {
+  display: grid;
+  gap: 5px;
+  padding: 8px 0 9px;
+  border-bottom: 1px solid var(--nr-rule);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.case__top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.case__name {
+  flex: 1;
+  min-width: 0;
+  font: 700 14px/1.2 var(--nr-font-head);
+}
+
+.case__fig {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--nr-ink-2);
+}
+
+.case .nr-stamp {
+  transform: rotate(-3deg);
+}
+
+.sheet-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+/* --- Forecast sheet (dashboard.forecast) --- */
+.fc-figs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin-bottom: 12px;
+  border: 1.5px solid var(--nr-ink);
+
+  > div {
+    display: grid;
+    gap: 4px;
+    padding: 8px 12px;
+    min-width: 0;
+  }
+
+  > div + div {
+    border-left: 1px dashed var(--nr-line);
+  }
+}
+
+.fc-chart {
+  --nr-chart-h: 190px;
+}
+
+.fc-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--nr-ink-3);
+}

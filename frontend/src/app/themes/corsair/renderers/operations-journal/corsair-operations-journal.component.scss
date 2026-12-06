@@ -1,0 +1,236 @@
+@use '../../ui/corsair';
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+@include corsair.sheet;
+@include corsair.buttons;
+
+/* Ledger sheet with the red margin after the date column. */
+.journal {
+  padding-bottom: 12px;
+  background:
+    linear-gradient(90deg, transparent 84px, rgba(154, 42, 28, .45) 84px, rgba(154, 42, 28, .45) 85.5px, transparent 85.5px),
+    radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(150, 100, 40, .2) 100%),
+    var(--cs-grain),
+    var(--cs-paper);
+}
+
+.table-scroll {
+  position: relative;
+  overflow-x: auto;
+
+  &:focus-visible {
+    outline: 3px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+}
+
+.ledger {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+
+  th {
+    padding: 0 8px 6px;
+    border-bottom: 2px solid var(--cs-ink-3);
+    color: var(--cs-ink-2);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  td {
+    padding: 6px 8px;
+    border-bottom: 1px solid rgba(169, 132, 76, .45);
+    vertical-align: middle;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .amount-col {
+    text-align: right;
+  }
+}
+
+.date-col {
+  width: 66px;
+
+  time {
+    display: inline-flex;
+    flex-direction: column;
+    line-height: 1.1;
+  }
+
+  b {
+    font: 700 14px var(--cs-display);
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+
+  small {
+    color: var(--cs-ink-2);
+    font-size: 11px;
+  }
+}
+
+.kind-col {
+  width: 40px;
+}
+
+.ll-kind {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 10px;
+  color: var(--cs-brass-ink);
+  background: var(--cs-warn-bg);
+}
+
+.k-income .ll-kind { color: var(--cs-pos); background: var(--cs-ok-bg); }
+.k-expense .ll-kind { color: var(--cs-neg); background: var(--cs-danger-bg); }
+.k-transfer .ll-kind { color: var(--cs-transfer); background: #d7e1ea; }
+
+.type-col {
+  min-width: 140px;
+}
+
+.type-name {
+  display: block;
+  font-weight: 700;
+}
+
+.row-note,
+.amount-category {
+  display: block;
+  color: var(--cs-ink-2);
+  font: italic 400 13px var(--cs-display);
+}
+
+.amount {
+  font-weight: 700;
+  font-size: 15.5px;
+}
+
+.wallet-col {
+  overflow-wrap: anywhere;
+}
+
+.status-col {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.actions {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+
+  .cs-link {
+    margin-right: 6px;
+    font-size: 13px;
+  }
+}
+
+/* Soft-deleted line (ADR-0002 §3): grey ink struck through in red; the actions stay readable. */
+tr.is-deleted td:not(.actions):not(.status-col) {
+  color: var(--cs-ink-2);
+  text-decoration: line-through;
+  text-decoration-color: var(--cs-neg);
+  text-decoration-thickness: 1.5px;
+
+  .amount {
+    color: inherit;
+  }
+}
+
+tr.is-system td {
+  background: rgba(225, 204, 158, .3);
+}
+
+.log-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+}
+
+:host-context([data-motion='min']) tr.is-latest td,
+:host-context([data-motion='full']) tr.is-latest td {
+  animation: cs-ink 1.4s ease-out both;
+}
+
+@keyframes cs-ink {
+  from { background-color: rgba(216, 166, 70, .35); }
+  to { background-color: transparent; }
+}
+
+/* Phones: each line is a compact entry; the date shows only at the start of its group. */
+@media (max-width: 899px) {
+  .journal {
+    padding-inline: 12px;
+    background:
+      linear-gradient(90deg, transparent 52px, rgba(154, 42, 28, .45) 52px, rgba(154, 42, 28, .45) 53.5px, transparent 53.5px),
+      var(--cs-grain),
+      var(--cs-paper);
+  }
+
+  .table-scroll {
+    overflow: visible;
+  }
+
+  .ledger thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .ledger,
+  .ledger tbody {
+    display: block;
+  }
+
+  .ledger tr {
+    display: grid;
+    grid-template-columns: 44px 26px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'date kind type amount'
+      'date kind wallet amount'
+      'date kind status actions';
+    column-gap: 8px;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(169, 132, 76, .45);
+  }
+
+  .ledger td {
+    padding: 0;
+    border: 0;
+  }
+
+  .date-col { grid-area: date; width: auto; align-self: start; padding-top: 2px; }
+  .kind-col { grid-area: kind; width: auto; }
+  .type-col { grid-area: type; min-width: 0; }
+  .wallet-col { grid-area: wallet; color: var(--cs-ink-2); font-size: 13px; }
+  .amount-col { grid-area: amount; text-align: right; }
+  .status-col { grid-area: status; width: auto; }
+  .actions { grid-area: actions; width: auto; }
+
+  .ledger tr:not(.is-group-start) .date-col time {
+    visibility: hidden;
+  }
+
+  .amount {
+    font-size: 15px;
+  }
+}

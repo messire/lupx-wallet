@@ -1,0 +1,237 @@
+@use '../../ui/corsair';
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+@include corsair.sheet;
+@include corsair.buttons;
+
+.chests {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: var(--lw-panel-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The card is a parchment sheet (theme.scss `.wallet-card`); the whole card opens the detail through the name link. */
+.chest-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px 18px;
+  touch-action: pan-y;
+  transition: box-shadow var(--lw-motion-fast) ease-out, transform var(--lw-motion-fast) ease-out;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 5px;
+    border: 1px solid rgba(122, 84, 16, .3);
+    border-radius: 2px;
+    pointer-events: none;
+  }
+
+  &:hover {
+    box-shadow: var(--lw-shadow), 0 0 0 1.5px var(--cs-edge);
+  }
+
+  &:focus-within {
+    box-shadow: var(--lw-shadow), 0 0 0 2px var(--cs-brass-ink);
+  }
+}
+
+.chest-card.is-archived {
+  background: repeating-linear-gradient(-45deg, rgba(110, 90, 62, .06) 0 8px, transparent 8px 16px), var(--cs-grain), #e4d8bd;
+
+  .cc-bal strong {
+    color: var(--cs-ink-2);
+  }
+}
+
+.chest-card.is-selected {
+  box-shadow: var(--lw-shadow), inset 0 0 0 2px var(--cs-brass-ink);
+}
+
+.chest-card.is-draggable {
+  cursor: grab;
+}
+
+.chest-card.is-drag-source {
+  opacity: .55;
+}
+
+.chest-card.is-drop-target {
+  box-shadow: var(--lw-shadow), 0 0 0 3px var(--cs-transfer);
+}
+
+.chest-card.is-drop-blocked {
+  box-shadow: var(--lw-shadow), 0 0 0 3px var(--cs-neg);
+}
+
+.cc-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.cc-id {
+  flex: 1;
+  min-width: 0;
+}
+
+.wallet-card__name {
+  margin: 0;
+  font: 800 20px/1.15 var(--cs-display);
+  overflow-wrap: anywhere;
+}
+
+.cc-link {
+  color: var(--cs-ink);
+  text-decoration: none;
+
+  /* The whole card is clickable (no button nested in a link: the menu sits above this layer). */
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+  }
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+}
+
+.cc-type {
+  margin: 2px 0 0;
+  color: var(--cs-ink-2);
+  font-size: 13.5px;
+}
+
+.cc-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 5px 0 0;
+}
+
+.hexcode {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 2px;
+  color: var(--cs-ink-2);
+  font: 500 12px ui-monospace, 'DejaVu Sans Mono', monospace;
+}
+
+.cc-flag {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--cs-brass-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.wallet-card__menu {
+  position: relative;
+  z-index: 1;
+  margin: -4px -6px 0 0;
+}
+
+.cc-bal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--cs-rule);
+
+  > span {
+    color: var(--cs-ink-2);
+    font-size: 13px;
+  }
+
+  strong {
+    font: 800 25px var(--cs-display);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.accounts {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px dashed var(--cs-rule);
+  border-radius: 4px;
+  list-style: none;
+  font-size: 14px;
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .is-archived {
+    color: var(--cs-ink-2);
+  }
+}
+
+.cc-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0;
+
+  div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  dt {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--cs-ink-2);
+    font-size: 13px;
+  }
+
+  dd {
+    margin: 0;
+    font-weight: 700;
+    font-size: 15.5px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.warnbox {
+  margin: 0;
+}
+
+/* A confirmed write touched this chest: a short highlight (min), a brass glint (full). */
+:host-context([data-motion='min']) .is-touched,
+:host-context([data-motion='full']) .is-touched {
+  animation: cs-glow 1.2s ease-out both;
+}
+
+@keyframes cs-glow {
+  from { box-shadow: var(--lw-shadow), 0 0 0 3px rgba(30, 74, 120, .55); }
+  to { box-shadow: var(--lw-shadow), 0 0 0 0 rgba(30, 74, 120, 0); }
+}

@@ -17,57 +17,57 @@
     {
       "id": "cyberpunk",
       "label": "Cyberpunk",
-      "description": "Тёмный HUD-терминал, хранилища и поток событий",
+      "description": "HUD-терминал: стойка хранилищ, поток событий, неон",
       "colorScheme": "dark",
-      "statusBarColor": "#1c2147",
+      "statusBarColor": "#06070b",
       "released": false
     },
     {
       "id": "rpg",
       "label": "RPG",
-      "description": "Журнал странника, инвентарь кошельков, фонды-квесты",
+      "description": "Журнал странника при свечах: инвентарь кошельков, летопись, доска квестов",
       "colorScheme": "dark",
-      "statusBarColor": "#1c2147",
+      "statusBarColor": "#0b0c18",
       "released": false
     },
     {
       "id": "cyber-strategy",
       "label": "Cyberpunk × Strategy",
-      "description": "Экономическая стратегия: ресурсная сеть, проекты, карта времени",
+      "description": "Экономический штаб: сеть кошельков, проекты-фонды, карта времени",
       "colorScheme": "dark",
-      "statusBarColor": "#1c2147",
+      "statusBarColor": "#061014",
       "released": false
     },
     {
       "id": "ronin",
       "label": "Ronin",
-      "description": "Тушь, бумага, чёрно-бело-красный минимализм",
+      "description": "Тушь на бумаге, киноварь, энсо и танзаку",
       "colorScheme": "light",
-      "statusBarColor": "#1c2147",
+      "statusBarColor": "#f3eee3",
       "released": false
     },
     {
       "id": "corsair",
       "label": "Corsair",
-      "description": "Пиратская казна: сундуки, морские карты, капитанский журнал",
+      "description": "Пиратская казна: пергамент, сундуки-кошельки, карты кладов и капитанский журнал",
       "colorScheme": "dark",
-      "statusBarColor": "#1c2147",
+      "statusBarColor": "#0f2a30",
       "released": false
     },
     {
       "id": "solarpunk",
       "label": "Solarpunk",
-      "description": "Светлый органический футуризм, рост как накопление",
+      "description": "Светлая оранжерея: грядки-кошельки, фонды-ростки, солнце и листья",
       "colorScheme": "light",
-      "statusBarColor": "#1c2147",
+      "statusBarColor": "#f3f1e4",
       "released": false
     },
     {
       "id": "noir",
       "label": "Noir",
-      "description": "Ретро-детектив: досье, журнал дел, штампы",
+      "description": "Ночное бюро детектива: досье, журнал дела, красный штемпель",
       "colorScheme": "dark",
-      "statusBarColor": "#1c2147",
+      "statusBarColor": "#141312",
       "released": false
     }
   ]

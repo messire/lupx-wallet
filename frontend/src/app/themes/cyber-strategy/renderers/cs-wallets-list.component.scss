@@ -1,0 +1,350 @@
+@use '../ui/cs' as cs;
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+@include cs.num;
+@include cs.chips;
+
+.ngrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ncard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--cs-line);
+  background: linear-gradient(160deg, rgba(22, 48, 57, .95), rgba(11, 25, 30, .95));
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  transition: border-color var(--lw-motion-fast) ease-out, opacity var(--lw-motion-fast) ease-out;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 20px;
+    height: 20px;
+    background: linear-gradient(225deg, var(--cs-line-2) 0 10px, transparent 10px);
+    pointer-events: none;
+  }
+
+  &:hover {
+    border-color: var(--cs-line-3);
+  }
+
+  &:focus-within {
+    border-color: var(--cs-amber-2);
+  }
+}
+
+.ncard.is-sel {
+  border-color: var(--cs-amber);
+  box-shadow: inset 0 0 0 1px var(--cs-amber);
+
+  &::after {
+    background: linear-gradient(225deg, var(--cs-amber) 0 10px, transparent 10px);
+  }
+}
+
+.ncard.is-archived {
+  opacity: .82;
+  background: linear-gradient(160deg, rgba(17, 34, 40, .9), rgba(9, 20, 24, .9));
+}
+
+.ncard.is-draggable {
+  cursor: grab;
+}
+
+.ncard.is-drag-source {
+  opacity: .55;
+  border-style: dashed;
+}
+
+.ncard.is-drop-target {
+  border-color: var(--cs-teal);
+  box-shadow: inset 0 0 0 2px var(--cs-teal);
+}
+
+.ncard.is-drop-blocked {
+  border-color: var(--cs-danger);
+  box-shadow: inset 0 0 0 2px rgba(255, 107, 129, .6);
+}
+
+.nc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.nc-t {
+  flex: 1;
+  min-width: 0;
+
+  h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  p {
+    margin: 0;
+    color: var(--lw-text-secondary);
+    font-size: 12px;
+  }
+}
+
+.wallet-card__link {
+  color: inherit;
+  text-decoration: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  &:focus-visible::after {
+    outline: 2px solid var(--cs-amber-2);
+    outline-offset: -3px;
+  }
+}
+
+.nc-id {
+  flex: none;
+  font: 500 10px var(--cs-num);
+  letter-spacing: .1em;
+  color: var(--lw-text-muted);
+}
+
+.wallet-card__menu {
+  position: relative;
+  z-index: 1;
+  flex: none;
+}
+
+.nc-menu {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--lw-text-secondary);
+  cursor: pointer;
+
+  &:hover,
+  &[aria-expanded='true'] {
+    border-color: var(--cs-line-2);
+    color: var(--lw-text);
+  }
+}
+
+.nc-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nc-bal {
+  display: flex;
+  flex-direction: column;
+
+  > span {
+    font-size: 11px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--lw-text-secondary);
+  }
+}
+
+.wallet-card__balance {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.nc-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 6px 0 0;
+  list-style: none;
+  border-top: 1px dashed var(--cs-line);
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  li.is-archived {
+    color: var(--lw-text-secondary);
+  }
+}
+
+.nc-acc-code {
+  font-family: var(--cs-num);
+  color: var(--lw-text-secondary);
+}
+
+.nc-dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--cs-line);
+
+  dt {
+    display: flex;
+    align-items: center;
+    font-size: 11.5px;
+    color: var(--lw-text-secondary);
+    white-space: nowrap;
+  }
+
+  dd {
+    margin: 0;
+    font-size: 13.5px;
+  }
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+}
+
+.dot--free {
+  background: var(--cs-teal);
+}
+
+.dot--res {
+  background: var(--cs-violet);
+}
+
+.nc-warn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--cs-warn);
+}
+
+.nc-warn--danger {
+  color: var(--cs-danger);
+}
+
+.nc-drop {
+  margin: 0;
+  font: 500 11px var(--cs-num);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--cs-teal);
+}
+
+.ncard.is-drop-blocked .nc-drop {
+  color: var(--cs-danger);
+}
+
+@media (max-width: 767px) {
+  .ngrid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .nc-menu {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Theme transition at «full»: plates deploy in sequence (≤ 420 ms). */
+:host-context([data-motion='full']) .ncard {
+  animation: cs-plate 400ms cubic-bezier(.2, .7, .2, 1) both;
+}
+
+@keyframes cs-plate {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Data animation (only after a confirmed write, motion events): min — a static teal edge for a moment; full — a
+   resource packet sweeps the plate (outgoing for the transfer source, incoming otherwise). */
+.ncard.is-hot {
+  border-color: var(--cs-teal);
+}
+
+:host-context([data-motion='full']) .ncard.is-hot::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 199, 102, .22), transparent);
+  pointer-events: none;
+  animation: cs-packet-in 420ms ease-out both;
+}
+
+:host-context([data-motion='full']) .ncard.is-flow-src::before {
+  animation-name: cs-packet-out;
+}
+
+@keyframes cs-packet-in {
+  from {
+    transform: translateX(260%);
+  }
+
+  to {
+    transform: translateX(-10%);
+  }
+}
+
+@keyframes cs-packet-out {
+  from {
+    transform: translateX(-10%);
+  }
+
+  to {
+    transform: translateX(260%);
+  }
+}

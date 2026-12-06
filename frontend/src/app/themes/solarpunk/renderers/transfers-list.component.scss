@@ -1,0 +1,253 @@
+:host {
+  display: block;
+  container-type: inline-size;
+  container-name: spchan;
+}
+
+.cmap {
+  margin-bottom: 16px;
+  padding-bottom: 6px;
+  background: linear-gradient(180deg, #fffdf5, #f3f8ea);
+}
+
+.cmap__note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cmap__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 340px;
+}
+
+.cmap__bank {
+  fill: none;
+  stroke: #cfe3e8;
+  stroke-width: 9;
+  stroke-linecap: round;
+}
+
+.cmap__water {
+  fill: none;
+  stroke: #2b7489;
+  stroke-width: 3;
+  stroke-dasharray: 14 10;
+  stroke-linecap: round;
+}
+
+.cmap__nm {
+  font: 800 14px var(--sp-font-display);
+  fill: #1d3427;
+}
+
+.cmap__lb {
+  font: 700 12.5px var(--lw-font);
+  fill: #1f5b6c;
+}
+
+.chans {
+  padding: 4px 8px;
+}
+
+.chans__scroll {
+  overflow-x: auto;
+}
+
+.ct {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+
+  td {
+    height: 66px;
+    padding: 8px 10px;
+    border-bottom: 1px dashed var(--sp-line);
+    vertical-align: middle;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  tbody tr:hover td {
+    background: var(--lw-surface-raised);
+  }
+
+  small {
+    display: block;
+    color: var(--lw-text-muted);
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+
+  b {
+    white-space: nowrap;
+  }
+}
+
+.date-col {
+  width: 64px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.route-arrow {
+  display: none;
+}
+
+.flow-col {
+  position: relative;
+  min-width: 120px;
+  text-align: center;
+
+  svg {
+    position: absolute;
+    inset: 50% 8px auto;
+    width: calc(100% - 16px);
+    height: 24px;
+    transform: translateY(-50%);
+  }
+
+  .sp-tag {
+    position: relative;
+    box-shadow: 0 0 0 2px var(--lw-surface);
+  }
+}
+
+.ct__bank {
+  fill: none;
+  stroke: #cfe3e8;
+  stroke-width: 7;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.ct__water {
+  fill: none;
+  stroke: #2b7489;
+  stroke-width: 2.4;
+  stroke-dasharray: 12 8;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.amount-col {
+  white-space: nowrap;
+}
+
+.ct__amt {
+  display: inline-grid;
+  vertical-align: top;
+  min-width: 120px;
+
+  .sp-num {
+    font-size: 15px;
+  }
+}
+
+.ct__rate {
+  display: block;
+  color: var(--lw-text-muted);
+  font-size: 11.5px;
+}
+
+.status-col,
+.actions {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+
+tr.is-deleted td {
+  background: repeating-linear-gradient(-45deg, rgba(236, 239, 226, .6) 0 8px, transparent 8px 16px);
+
+  .ct__water {
+    stroke: #9aa79a;
+  }
+
+  .sp-num {
+    text-decoration: line-through;
+    text-decoration-color: rgba(29, 52, 39, .45);
+  }
+}
+
+.load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+:host-context([data-motion='full']) .cmap__water,
+:host-context([data-motion='full']) .ct__water {
+  animation: sp-flow 1.6s linear infinite;
+}
+
+@keyframes sp-flow {
+  to { stroke-dashoffset: -24; }
+}
+
+@container spchan (max-width: 900px) {
+  .cmap {
+    display: none;
+  }
+}
+
+@container spchan (max-width: 720px) {
+  .chans {
+    padding: 4px 12px;
+  }
+
+  .ct,
+  .ct tbody {
+    display: block;
+  }
+
+  .ct tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'date actions'
+      'src src'
+      'flow flow'
+      'dst dst'
+      'amt amt'
+      'status status';
+    gap: 4px 10px;
+    padding: 12px 0;
+    border-bottom: 1px dashed var(--sp-line);
+  }
+
+  .ct tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .ct td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    width: auto;
+  }
+
+  .ct tbody tr:hover td {
+    background: none;
+  }
+
+  .date-col { grid-area: date; align-self: center; }
+  .wallet-col--source { grid-area: src; }
+  .flow-col { grid-area: flow; height: 24px; overflow: hidden; }
+  .flow-col svg { position: static; display: block; width: 100%; height: 24px; transform: none; }
+  .wallet-col--target { grid-area: dst; }
+  .amount-col { grid-area: amt; padding-top: 8px !important; border-top: 1px dashed var(--sp-line) !important; white-space: normal; }
+  .status-col { grid-area: status; }
+  .actions { grid-area: actions; margin: -6px -6px -6px 0; }
+
+  .ct__amt {
+    min-width: 0;
+    width: 50%;
+  }
+}

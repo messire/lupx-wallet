@@ -1,0 +1,27 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.cp-pn {
+  height: 100%;
+}
+
+.fc {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fc__legend {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+
+  .cp-m {
+    font-size: 14px;
+  }
+}
+
+.fc__foot {
+  display: flex;
+  justify-content: flex-end;
+}

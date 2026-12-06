@@ -1,0 +1,238 @@
+// Shared building blocks of the Cyberpunk × Strategy renderers (mockup .panel/.ph/.ph-tag/.num/.bar).
+// Component styles `@use '../ui/cs' as cs;` and `@include cs.panel;` etc. Theme tokens only.
+
+@mixin panel {
+  .cs-panel {
+    position: relative;
+    min-width: 0;
+    height: 100%;
+    background: var(--cs-panel-fill);
+    border: 1px solid var(--cs-line);
+    border-radius: 2px;
+  }
+
+  .cs-panel::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    pointer-events: none;
+    background: var(--cs-brackets);
+  }
+
+  .cs-ph {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    min-height: 42px;
+    padding: 9px 14px;
+    border-bottom: 1px dashed var(--cs-line);
+  }
+
+  .cs-ph h2,
+  .cs-ph h3 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font: 700 13px/1.25 var(--cs-disp);
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    color: var(--lw-text);
+
+    small {
+      margin-left: 6px;
+      font: 400 12.5px/1 var(--lw-font);
+      letter-spacing: 0;
+      text-transform: none;
+      color: var(--lw-text-secondary);
+    }
+  }
+
+  .cs-tag {
+    flex: none;
+    padding: 3px 5px;
+    border: 1px solid rgba(246, 169, 53, .45);
+    font: 500 10px/1 var(--cs-num);
+    letter-spacing: .08em;
+    color: var(--cs-amber-2);
+    white-space: nowrap;
+  }
+
+  .cs-pb {
+    padding: 12px 14px 14px;
+  }
+
+  .cs-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    color: var(--cs-teal);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .cs-ph {
+      padding: 8px 12px;
+    }
+
+    .cs-ph h2 small,
+    .cs-ph h3 small {
+      display: block;
+      margin: 3px 0 0;
+    }
+
+    .cs-pb {
+      padding: 10px 12px 12px;
+    }
+
+    .cs-link {
+      min-height: 44px;
+    }
+  }
+}
+
+@mixin num {
+  .num {
+    font-family: var(--cs-num);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.01em;
+    white-space: nowrap;
+  }
+
+  .neg {
+    color: var(--cs-expense);
+  }
+
+  .pos {
+    color: var(--cs-income);
+  }
+
+  .mute {
+    color: var(--lw-text-secondary);
+  }
+}
+
+@mixin bar {
+  .cs-bar {
+    position: relative;
+    display: block;
+    height: 6px;
+    overflow: hidden;
+    background: rgba(43, 85, 97, .55);
+  }
+
+  .cs-bar > i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--cs-teal);
+  }
+
+  .cs-bar--res > i {
+    background: var(--cs-violet);
+  }
+
+  .cs-bar--gold > i {
+    background: var(--cs-gold);
+  }
+
+  .cs-bar--split {
+    background: var(--cs-violet);
+  }
+
+  .cs-bar--split > i {
+    border-right: 2px solid var(--lw-bg);
+  }
+
+  .cs-bar--over > i {
+    background: repeating-linear-gradient(135deg, var(--cs-danger) 0 6px, #ff8fa0 6px 9px);
+  }
+}
+
+@mixin chips {
+  .cs-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 7px;
+    border: 1px solid currentColor;
+    border-radius: 2px;
+    font: 600 11px/1 var(--lw-font);
+    white-space: nowrap;
+    vertical-align: middle;
+  }
+
+  .cs-chip--amber {
+    color: var(--cs-amber-2);
+    background: rgba(246, 169, 53, .1);
+  }
+
+  .cs-chip--teal {
+    color: var(--cs-teal);
+    background: rgba(53, 224, 200, .08);
+  }
+
+  .cs-chip--gold {
+    color: var(--cs-gold);
+    background: rgba(255, 211, 107, .12);
+  }
+
+  .cs-chip--mute {
+    color: var(--lw-text-secondary);
+    border-color: var(--cs-line-2);
+  }
+
+  .cs-chip--danger {
+    color: var(--cs-danger);
+    background: rgba(255, 107, 129, .1);
+  }
+
+  .cs-chip--warn {
+    color: var(--cs-warn);
+    background: rgba(255, 209, 102, .1);
+  }
+}
+
+@mixin skeleton {
+  .cs-skel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px 0;
+  }
+
+  .cs-skel__nodes {
+    display: flex;
+    gap: 14px;
+    margin-bottom: 4px;
+  }
+
+  .cs-skel__nodes i {
+    width: 34px;
+    height: 38px;
+    background: var(--cs-panel-3);
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  }
+
+  .cs-skel__line {
+    height: 12px;
+    background: linear-gradient(90deg, var(--cs-panel-3), #1d3d47 50%, var(--cs-panel-3));
+  }
+}
+
+@mixin all {
+  @include panel;
+  @include num;
+  @include bar;
+  @include chips;
+  @include skeleton;
+}

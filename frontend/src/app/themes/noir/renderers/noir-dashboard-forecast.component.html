@@ -1,0 +1,87 @@
+@let view = vm();
+<section class="nr-sheet nr-feed" aria-labelledby="dash-forecast-title">
+  <div class="nr-head">
+    <div>
+      <span class="nr-kicker">Экспертиза · <em>прогноз на 1 месяц</em></span>
+      <h2 class="nr-title" id="dash-forecast-title">Прогноз баланса <small>· ожидаемый остаток</small></h2>
+    </div>
+    <div class="nr-meta"><a class="nr-link" [routerLink]="view.links.forecast">1/3/6/12 мес.</a></div>
+  </div>
+
+  @if (view.stale) {
+    <p class="nr-stale" role="status">
+      @if (view.status === 'error') {
+        Данные устарели: обновить не удалось.
+        <button type="button" class="nr-link" (click)="retry()">Повторить</button>
+      } @else {
+        <span class="nr-typing">Обновляется</span>
+      }
+    </p>
+  }
+
+  @switch (view.status) {
+    @case ('loading') {
+      @if (!view.forecast) {
+        <div class="nr-skel" role="status" aria-label="Загрузка прогноза…"><i style="width: 35%; height: 24px"></i><i style="height: 120px"></i></div>
+      }
+    }
+    @case ('empty') {
+      <div class="nr-empty">
+        <p class="nr-title">Прогноз пока не построен</p>
+        <p class="nr-small nr-muted">
+          Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток.
+        </p>
+        <a class="nr-btn nr-btn--sm" [routerLink]="view.links.planning">Открыть планирование</a>
+      </div>
+    }
+    @case ('error') {
+      @if (!view.hasData) {
+        <div class="nr-err" role="alert">
+          <span class="nr-stamp nr-stamp--sm">Ошибка</span>
+          <p>{{ view.error || 'Не удалось загрузить прогноз.' }}</p>
+          <button type="button" class="nr-btn nr-btn--sm" (click)="retry()">Повторить</button>
+        </div>
+      }
+    }
+  }
+
+  @if (view.forecast; as data) {
+    <div class="fc-figs">
+      <div>
+        <span class="nr-label">На {{ data.toText }}</span>
+        <p class="nr-mid" [class.nr-neg]="data.endNegative"><nr-amount [text]="data.endText" /></p>
+      </div>
+      <div>
+        <span class="nr-label">Минимум · {{ data.minDateText }}</span>
+        <p class="nr-mid nr-neg"><nr-amount [text]="data.minText" /></p>
+      </div>
+    </div>
+    <nr-step-chart
+      class="fc-chart"
+      [days]="data.chart.days"
+      [from]="data.chart.from"
+      [to]="data.chart.to"
+      [negativePeriods]="data.chart.negativePeriods"
+      [currencyCode]="data.chart.currencyCode"
+      [height]="190"
+      [label]="'Прогноз баланса до ' + data.toText + ': ожидается ' + data.endText + ', минимум ' + data.minText + ' — ' + data.minDateText"
+    />
+    <p class="nr-keyline fc-key">
+      <span><i style="background: var(--nr-hatch)"></i>прогноз (не факт)</span>
+      <span>○ минимум по прогнозу</span>
+      @if (data.firstNegativeDateText) {
+        <span class="nr-neg">ниже нуля с {{ data.firstNegativeDateText }}</span>
+      }
+    </p>
+    @if (data.incomplete) {
+      <div class="nr-callout">
+        <b aria-hidden="true">!</b>
+        <p>Сумма неполная: часть счетов или плановых сумм без курса не учтена.</p>
+      </div>
+    }
+    <div class="sheet-foot">
+      <span class="nr-small nr-muted">Плановые суммы — не факт: в журнал попадают после исполнения.</span>
+      <a class="nr-link" [routerLink]="view.links.forecast">Подробнее</a>
+    </div>
+  }
+</section>

@@ -1,0 +1,98 @@
+<ul class="projs" aria-label="Список фондов">
+  @for (fund of vm().funds; track fund.id; let i = $index) {
+    <li
+      class="fund-card proj"
+      [class.is-reached]="fund.reached"
+      [class.is-closed]="!fund.active"
+      [class.is-hot]="hot().has(fund.id)"
+      [class.ms-play]="milestone().has(fund.id)"
+    >
+      <div class="proj__emb">
+        <cs-emblem [progress]="fund.progress" [label]="fund.percentText + '%'" [reached]="fund.reached" [closed]="!fund.active" [size]="60" />
+        <span class="ms-ring" aria-hidden="true"></span>
+      </div>
+
+      <div class="proj__main">
+        <div class="proj__top">
+          <span class="cs-tag" aria-hidden="true">{{ fund.creditorName ? 'Обязательство' : 'Проект' }} {{ code(i) }}</span>
+          @if (fund.reached) {
+            <span class="cs-chip cs-chip--gold"><cs-icon name="check" [size]="12" />Цель достигнута</span>
+          }
+          <span class="cs-chip" [class.cs-chip--teal]="fund.active" [class.cs-chip--mute]="!fund.active">{{ fund.active ? 'Активен' : 'Закрыт' }}</span>
+        </div>
+        <h2 class="proj__title">
+          <button type="button" class="title-button" (click)="emit('details', fund.id)">{{ fund.name }}</button>
+        </h2>
+        <p class="proj__meta">
+          @if (fund.creditorName) {
+            <span>Кредитор: {{ fund.creditorName }}</span>
+          }
+          @if (fund.link; as link) {
+            <a class="cs-link" [routerLink]="link.target.path" [queryParams]="link.target.query"><cs-icon name="link" [size]="14" />{{ link.label }}</a>
+          }
+          <span>Отложено <b class="num">{{ fund.reservedText }}</b> · ещё отложить <b class="num">{{ fund.toReserveText }}</b></span>
+        </p>
+        <cs-build
+          [class.is-reached]="fund.reached"
+          [class.is-closed]="!fund.active"
+          [progress]="fund.progress"
+          [label]="'Покрытие цели фонда ' + fund.name + ': ' + fund.percentText + '%'"
+        />
+        <p class="proj__note" [class.gold]="fund.reached">
+          @if (fund.reached) {
+            <cs-icon name="check" [size]="14" />
+          }
+          Покрыто <span class="num">{{ fund.percentText }}%</span> цели — расходами и резервом
+        </p>
+        @if (fund.ratesNote; as note) {
+          <p class="proj__note" [class.warn]="note.missing">{{ note.text }}</p>
+        }
+      </div>
+
+      <dl class="proj__nums">
+        <div>
+          <dt>Цель</dt>
+          <dd class="num">{{ fund.targetText }}</dd>
+        </div>
+        @if (fund.spending; as spending) {
+          <div>
+            <dt>Потрачено</dt>
+            <dd class="num">{{ spending.spentText }}</dd>
+          </div>
+          <div>
+            <dt>Осталось до цели</dt>
+            <dd class="num">{{ spending.remainingText }}</dd>
+          </div>
+        } @else {
+          <div>
+            <dt>Зарезервировано</dt>
+            <dd class="num">{{ fund.reservedText }}</dd>
+          </div>
+        }
+        <div>
+          <dt>Дефицит обеспечения</dt>
+          <dd class="num" [class.neg]="fund.deficitText">{{ fund.deficitText ?? 'нет' }}</dd>
+        </div>
+      </dl>
+
+      <div class="proj__act">
+        @if (fund.canReserve) {
+          <button type="button" class="cs-btn" [attr.aria-label]="'Зарезервировать в фонде: ' + fund.name" (click)="emit('reserve', fund.id)">
+            <cs-icon name="plus" [size]="16" />Зарезервировать
+          </button>
+        }
+        @if (fund.canSpend) {
+          <button type="button" class="cs-btn" [attr.aria-label]="'Расход в счёт фонда: ' + fund.name" (click)="emit('spend', fund.id)">
+            <cs-icon name="out" [size]="16" />Расход в счёт фонда
+          </button>
+        }
+        @if (fund.loanPayment; as pay) {
+          <a class="cs-link" [routerLink]="pay.path" [queryParams]="pay.query">Внести платёж по кредиту</a>
+        }
+        <button type="button" class="cs-ibtn" [attr.aria-label]="'Действия с фондом: ' + fund.name" (click)="emit('more', fund.id)">
+          <cs-icon name="more" [size]="18" />
+        </button>
+      </div>
+    </li>
+  }
+</ul>

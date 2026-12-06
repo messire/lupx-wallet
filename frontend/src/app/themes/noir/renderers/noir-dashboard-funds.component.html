@@ -1,0 +1,79 @@
+@let view = vm();
+<section class="nr-sheet nr-feed" aria-labelledby="dash-funds-title">
+  <div class="nr-head">
+    <div>
+      <span class="nr-kicker">Дела · <em>в работе</em></span>
+      <h2 class="nr-title" id="dash-funds-title">Фонды</h2>
+    </div>
+    <div class="nr-meta"><a class="nr-link" [routerLink]="view.links.funds">Все</a></div>
+  </div>
+
+  @if (view.stale) {
+    <p class="nr-stale" role="status">
+      @if (view.status === 'error') {
+        Данные устарели: обновить не удалось.
+        <button type="button" class="nr-link" (click)="retry()">Повторить</button>
+      } @else {
+        <span class="nr-typing">Обновляется</span>
+      }
+    </p>
+  }
+
+  @switch (view.status) {
+    @case ('loading') {
+      @if (view.rows.length === 0) {
+        <div class="nr-skel" role="status" aria-label="Загрузка фондов…"><i></i><i style="width: 60%"></i><i></i></div>
+      }
+    }
+    @case ('empty') {
+      <div class="nr-empty">
+        <p class="nr-title">Активных фондов нет</p>
+        <p class="nr-small nr-muted">Ни одного дела в производстве.</p>
+        <a class="nr-btn nr-btn--ink nr-btn--sm" [routerLink]="view.links.funds">Создать фонд</a>
+      </div>
+    }
+    @case ('error') {
+      @if (!view.hasData) {
+        <div class="nr-err" role="alert">
+          <span class="nr-stamp nr-stamp--sm">Ошибка</span>
+          <p>{{ view.error || 'Не удалось загрузить фонды.' }}</p>
+          <button type="button" class="nr-btn nr-btn--sm" (click)="retry()">Повторить</button>
+        </div>
+      }
+    }
+  }
+
+  @if (view.rows.length > 0) {
+    <ul class="cases">
+      @for (fund of view.rows; track fund.id) {
+        <li class="case">
+          <div class="case__top">
+            <span class="case__name">{{ fund.name }}</span>
+            @if (fund.isReached) {
+              <span class="nr-stamp nr-stamp--sm">Достигнут</span>
+            }
+            <span class="nr-amt nr-small">покрыто {{ fund.percent }}%</span>
+          </div>
+          <div
+            class="nr-bar nr-bar--thin"
+            role="progressbar"
+            [attr.aria-label]="'Прогресс фонда ' + fund.name"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            [attr.aria-valuenow]="fund.width"
+            [attr.aria-valuetext]="'покрыто ' + fund.percent + '% цели: ' + fund.text"
+          >
+            <i [class.nr-f-ink]="fund.isReached" [class.nr-f-hatch]="!fund.isReached" [style.width.%]="fund.width"></i>
+          </div>
+          <p class="case__fig">{{ fund.text }}</p>
+          @if (fund.deficitText) {
+            <p class="case__fig nr-neg">Дефицит обеспечения: {{ fund.deficitText }}</p>
+          }
+        </li>
+      }
+    </ul>
+    @if (view.hasMore) {
+      <div class="sheet-foot"><a class="nr-link" [routerLink]="view.links.funds">Все фонды</a></div>
+    }
+  }
+</section>

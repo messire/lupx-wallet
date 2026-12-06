@@ -1,92 +1,857 @@
-// Cyberpunk × Strategy theme stylesheet (stub from _template, replaced in stage C).
-// This file is NOT built (not in angular.json); the real theme bundles are generated into angular.json by
-// `npm run theme:boot` from themes.json. Contract: docs/design/v3/03-theme-system.md «Состояние реализации».
+// Cyberpunk × Strategy — economy command room: resource network, projects, time map
+// (docs/design/v3/themes/cyber-strategy.md, approved mockup docs/design/v3/mockups/cyber-strategy/, ADR-0015).
+// Contract: docs/design/v3/03-theme-system.md «Состояние реализации» (copy of _template/theme.scss).
 //
 // Rules
-// 1. Every selector is scoped to the theme: `:root[data-theme='cyber-strategy']` for tokens, `[data-theme='cyber-strategy'] .x` for
-//    rare global overrides. Never restyle another theme; never use bare `:root`. The specificity (0,2,0) beats the
-//    Indigo Glass `:root` fallback in styles.scss, while the accessibility blocks of styles.scss
-//    (`prefers-reduced-transparency`, `forced-colors`) still win because styles.scss comes later in the cascade.
-// 2. REQUIRED: every colour/effect token below (54 names). Missing ones silently inherit Indigo Glass values —
-//    the contrast checks of stage D assume each theme sets them on purpose.
-// 3. `color-scheme` must equal `colorScheme` in themes.json; `--lw-bg` must equal its `statusBarColor`.
-// 4. OPTIONAL: geometry/typography tokens of styles.scss (`--lw-font`, `--lw-type-*`, `--lw-radius-*`,
-//    `--lw-sidebar-width`, `--lw-control-height` ≥ 36px and 44px on touch, …) — Indigo Glass values otherwise.
-//    Do not override `--lw-motion-fast/overlay`: MotionService owns them through `data-motion`.
-// 5. Motion: theme animations go under `:root[data-theme='cyber-strategy'][data-motion='full']` (≤ 450 ms) — `off`/`min`
-//    must stay static/functional. Ambient lives in the ambient component, not here.
-// 6. Fonts: SIL OFL 1.1 only, latin + cyrillic subsets, in public/themes/cyber-strategy/fonts/ (served at
-//    /themes/cyber-strategy/fonts/…), `font-display: swap`, `unicode-range`. Images: public/themes/cyber-strategy/ (own SVG/CSS only).
-//
-// @font-face {
-//   font-family: '<Family>';
-//   src: url('/themes/cyber-strategy/fonts/<family>-cyrillic.woff2') format('woff2');
-//   font-display: swap;
-//   unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-// }
+// 1. Every selector is scoped to the theme: `:root[data-theme='cyber-strategy']` for tokens and for the global rules
+//    that restyle shared UI (the `:root` prefix gives (0,3,0)+ and beats the encapsulated component styles).
+// 2. All 54 colour/effect tokens are set on purpose (contrast: themes/cyber-strategy.md «Палитра»).
+// 3. `color-scheme: dark` = themes.json; `--lw-bg` = statusBarColor (#061014).
+// 4. Geometry/typography: square tactical geometry (radii 2–3 px), Exo 2 / Tektur / IBM Plex Mono.
+// 5. Motion: theme animations only under `[data-motion='full']` (≤ 450 ms, motion.fullTransitionMs = 420);
+//    `min` gets a short fade; `off` is static (styles.scss zeroes everything).
+// 6. Fonts: SIL OFL 1.1, latin + cyrillic subsets, /themes/cyber-strategy/fonts/; images — own SVG.
 
-:root[data-theme='cyber-strategy'] {
+$cyr: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+$lat: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+
+@mixin face($family, $file, $weight) {
+  @font-face {
+    font-family: $family;
+    font-style: normal;
+    font-weight: $weight;
+    font-display: swap;
+    src: url('/themes/cyber-strategy/fonts/#{$file}-cyrillic-#{$weight}-normal.woff2') format('woff2');
+    unicode-range: $cyr;
+  }
+  @font-face {
+    font-family: $family;
+    font-style: normal;
+    font-weight: $weight;
+    font-display: swap;
+    src: url('/themes/cyber-strategy/fonts/#{$file}-latin-#{$weight}-normal.woff2') format('woff2');
+    unicode-range: $lat;
+  }
+}
+
+@include face('CS Tektur', 'tektur', 500);
+@include face('CS Tektur', 'tektur', 700);
+@include face('CS Exo 2', 'exo-2', 400);
+@include face('CS Exo 2', 'exo-2', 600);
+@include face('CS Plex Mono', 'ibm-plex-mono', 500);
+
+$t: ":root[data-theme='cyber-strategy']";
+
+#{$t} {
   color-scheme: dark; // = themes.json colorScheme
 
-  /* --- Палитра: <Theme name> --- */
-  --lw-bg: #1c2147;
-  --lw-surface: #292e50;
-  --lw-surface-raised: #3a416c;
-  --lw-glass: rgba(41, 47, 86, .75);
-  --lw-glass-strong: rgba(36, 41, 76, .94);
-  --lw-field: rgba(20, 24, 56, .6);
-  --lw-text: #f5f2ff;
-  --lw-text-secondary: #dcd8f2;
+  /* --- Палитра: Cyberpunk × Strategy (петроль + янтарь + бирюза) --- */
+  --lw-bg: #061014;
+  --lw-surface: #0d1d23;
+  --lw-surface-raised: #163039;
+  --lw-glass: rgba(13, 29, 35, .94);
+  --lw-glass-strong: rgba(11, 25, 30, .98);
+  --lw-field: #0a171c;
+  --lw-text: #e4f2ef;
+  --lw-text-secondary: #a9c4c1;
   /* Стрелка select: data URI не читает CSS-переменные, поэтому цвет = --lw-text-secondary темы. */
-  --lw-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23dcd8f2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --lw-text-muted: #c1c4e2;
-  --lw-accent: #d3c6ff;
-  --lw-accent-hover: #e5dcff;
-  --lw-accent-pressed: #bdaafa;
-  --lw-on-accent: #241d42;
-  --lw-accent-secondary: #edc6ec;
-  --lw-success: #a5ead2;
-  --lw-warning: #f6d398;
-  --lw-danger: #ffc0ce;
-  --lw-positive: var(--lw-success);
-  --lw-negative: var(--lw-danger);
-  --lw-focus: #ded3ff;
-  --lw-border: rgba(209, 199, 255, .2);
-  --lw-border-light: rgba(240, 212, 255, .1);
-  --lw-surface-border: rgba(209, 199, 255, .1);
-  --lw-divider: rgba(209, 199, 255, .12);
-  --lw-control-border: #8887b8;
-  --lw-accent-soft: rgba(188, 176, 255, .14);
-  --lw-disabled-bg: #36375e;
-  --lw-disabled-text: #b2abc9;
-  --lw-overlay: rgba(20, 24, 48, .72);
-  --lw-primary-fill: linear-gradient(115deg, #d3c6ff, #edc6ec);
-  --lw-primary-hover: linear-gradient(115deg, #e5dcff, #f4d7f1);
-  --lw-panel-reflection: linear-gradient(125deg, rgba(231, 214, 255, .04), rgba(175, 183, 255, .012) 45%, rgba(240, 171, 229, .016));
-  --lw-workspace-background: radial-gradient(ellipse at 19% 0%, #414b91 0%, transparent 52%), linear-gradient(135deg, #222956, #191d40 80%);
-  --lw-sidebar-background: rgba(27, 33, 71, .91);
-  --lw-bottom-nav-background: rgba(27, 33, 71, .96);
-  --lw-shadow: 0 8px 30px rgba(16, 20, 45, .13), inset 0 1px 0 var(--lw-border-light);
-  --lw-popover-shadow: 0 16px 40px rgba(9, 11, 40, .45);
-  --lw-blur: 16px;
+  --lw-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23a9c4c1' stroke-width='1.5' stroke-linecap='square'/%3E%3C/svg%3E");
+  --lw-text-muted: #86a5a2;
+  --lw-accent: #f6a935;
+  --lw-accent-hover: #ffc766;
+  --lw-accent-pressed: #e0952a;
+  --lw-on-accent: #1a1204;
+  --lw-accent-secondary: #35e0c8;
+  --lw-success: #86e37a;
+  --lw-warning: #ffd166;
+  --lw-danger: #ff6b81;
+  --lw-positive: #86e37a;
+  --lw-negative: #ff8a6b;
+  --lw-focus: #ffc766;
+  --lw-border: #2b5561;
+  --lw-border-light: rgba(43, 85, 97, .45);
+  --lw-surface-border: #1e3c45;
+  --lw-divider: rgba(30, 60, 69, .85);
+  --lw-control-border: #4f8792;
+  --lw-accent-soft: rgba(246, 169, 53, .12);
+  --lw-disabled-bg: #12262c;
+  --lw-disabled-text: #86a5a2;
+  --lw-overlay: rgba(3, 9, 11, .72);
+  --lw-primary-fill: #f6a935;
+  --lw-primary-hover: #ffc766;
+  --lw-panel-reflection: linear-gradient(180deg, rgba(53, 224, 200, .025), transparent 45%);
+  --lw-workspace-background:
+    url('/themes/cyber-strategy/contours.svg') right -120px top -40px / 1440px 900px no-repeat,
+    radial-gradient(1200px 600px at 18% -10%, rgba(53, 224, 200, .09), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(246, 169, 53, .07), transparent 60%),
+    url('/themes/cyber-strategy/hex.svg') 0 0 / 27.71px 48px repeat,
+    linear-gradient(180deg, #071318 0%, #061014 60%, #050d10 100%);
+  --lw-sidebar-background: rgba(8, 20, 24, .95);
+  --lw-bottom-nav-background: rgba(8, 20, 24, .97);
+  --lw-shadow: 0 10px 30px rgba(0, 0, 0, .28);
+  --lw-popover-shadow: 0 30px 80px rgba(0, 0, 0, .55);
+  --lw-blur: 4px;
   --lw-glow: none;
 
-  /* --- Заливки общих компонентов (кнопка, бейдж, скелетон, поле) — не литералы в компонентах
-         (issue #21): у каждой темы свои. --- */
-  --lw-control-fill: rgba(112, 104, 174, .16);
-  --lw-control-fill-hover: rgba(156, 142, 210, .27);
-  --lw-danger-fill: rgba(84, 39, 87, .25);
-  --lw-badge-fill: rgba(115, 101, 166, .2);
-  --lw-accent-border: rgba(219, 184, 248, .48);
-  --lw-skeleton: rgba(188, 169, 229, .25);
-  --lw-field-shadow: inset 0 2px 8px rgba(13, 17, 53, .12);
+  /* --- Заливки общих компонентов --- */
+  --lw-control-fill: #163039;
+  --lw-control-fill-hover: #1d3d47;
+  --lw-danger-fill: rgba(255, 107, 129, .12);
+  --lw-badge-fill: rgba(53, 224, 200, .08);
+  --lw-accent-border: rgba(246, 169, 53, .55);
+  --lw-skeleton: #163039;
+  --lw-field-shadow: none;
 
   /* --- Финансовые и графические роли --- */
-  --lw-free: #8fddc3;
-  --lw-reserve: #9a8ad5;
-  --lw-chart: #c4b2ff;
-  --lw-chart-fill: rgba(169, 153, 247, .18);
-  --lw-chart-grid: rgba(209, 199, 255, .12);
-  --lw-chart-negative: rgba(255, 192, 206, .18);
-  --lw-hero-amount: var(--lw-free);
+  --lw-free: #35e0c8;
+  --lw-reserve: #b7a3ff;
+  --lw-chart: #35e0c8;
+  --lw-chart-fill: rgba(53, 224, 200, .16);
+  --lw-chart-grid: rgba(43, 85, 97, .55);
+  --lw-chart-negative: rgba(255, 107, 129, .16);
+  --lw-hero-amount: #e4f2ef;
+
+  /* --- Геометрия и типографика (ADR-0015 §1: своя для темы) --- */
+  --lw-font: 'CS Exo 2', 'Exo 2', 'Segoe UI', system-ui, sans-serif;
+  --lw-type-display: 34px;
+  --lw-type-page: 24px;
+  --lw-type-section: 15px;
+  --lw-type-body: 14px;
+  --lw-type-small: 12.5px;
+  --lw-type-badge: 11px;
+  --lw-radius-sm: 2px;
+  --lw-radius-compact: 3px;
+  --lw-radius-lg: 4px;
+  --lw-radius-panel: 2px;
+  --lw-radius-control: 3px;
+  --lw-panel-gap: 14px;
+
+  /* --- Собственные токены темы (только внутри темы) --- */
+  --cs-disp: 'CS Tektur', 'CS Exo 2', 'Segoe UI', sans-serif;
+  --cs-num: 'CS Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace;
+  --cs-line: #1e3c45;
+  --cs-line-2: #2b5561;
+  --cs-line-3: #4f8792;
+  --cs-panel-2: #11262d;
+  --cs-panel-3: #163039;
+  --cs-bg-2: #0a171c;
+  --cs-amber: #f6a935;
+  --cs-amber-2: #ffc766;
+  --cs-teal: #35e0c8;
+  --cs-violet: #b7a3ff;
+  --cs-income: #86e37a;
+  --cs-expense: #ff8a6b;
+  --cs-warn: #ffd166;
+  --cs-danger: #ff6b81;
+  --cs-info: #7cbcff;
+  --cs-gold: #ffd36b;
+  --cs-slate: #5d7a80;
+  --cs-panel-fill: linear-gradient(180deg, rgba(17, 38, 45, .95), rgba(11, 25, 30, .95));
+  --cs-brackets:
+    linear-gradient(var(--cs-amber), var(--cs-amber)) left top / 12px 2px no-repeat,
+    linear-gradient(var(--cs-amber), var(--cs-amber)) left top / 2px 12px no-repeat,
+    linear-gradient(var(--cs-amber), var(--cs-amber)) right bottom / 12px 2px no-repeat,
+    linear-gradient(var(--cs-amber), var(--cs-amber)) right bottom / 2px 12px no-repeat,
+    linear-gradient(var(--cs-line-2), var(--cs-line-2)) right 10px top 4px / 26px 2px no-repeat;
+  --cs-cut: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+}
+
+/* ======================================================================== base */
+#{$t} body {
+  font-family: var(--lw-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+#{$t} :focus-visible {
+  outline: 2px solid var(--cs-amber-2);
+  outline-offset: 2px;
+}
+
+#{$t} ::selection {
+  background: rgba(246, 169, 53, .35);
+  color: var(--lw-text);
+}
+
+/* Numbers: tabular mono everywhere money is shown (spec «Типографика»). */
+#{$t} {
+  .money,
+  .amount,
+  .metric-value,
+  .metric__value,
+  .summary-value,
+  .row__amount,
+  .amount-col,
+  .date-col,
+  .detail-list dd,
+  input[inputmode='decimal'] {
+    font-family: var(--cs-num);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.01em;
+  }
+
+  .amount--negative,
+  .amount-negative,
+  .tone-negative {
+    color: var(--cs-expense);
+  }
+
+  .tone-positive,
+  .amount--income {
+    color: var(--cs-income);
+  }
+}
+
+/* ======================================================================== headings */
+#{$t} {
+  .page > h1,
+  .page-heading > h1,
+  .page-heading__text > h1,
+  .screen-header__title,
+  .dashboard__title,
+  .app-dialog__title,
+  h1 {
+    font-family: var(--cs-disp);
+    font-weight: 700;
+    letter-spacing: .03em;
+  }
+
+  .screen-header__title,
+  .page > h1,
+  .page-heading > h1,
+  .page-heading__text > h1,
+  .dashboard__title {
+    font-size: var(--lw-type-page);
+  }
+
+  // Panel titles: tactical uppercase display.
+  .panel__title,
+  .block__title,
+  .section-heading,
+  .section-heading h2,
+  .dialog-section-title,
+  .metric-label,
+  .day-group__title {
+    font-family: var(--cs-disp);
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+  }
+
+  .metric__label,
+  .summary-tile > span:first-child,
+  .app-field__label,
+  .detail-list dt {
+    letter-spacing: .02em;
+  }
+
+  .metric__label {
+    font-family: var(--cs-num);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    color: var(--cs-amber-2);
+  }
+
+  .metadata,
+  .cell-note,
+  .metric__hint {
+    color: var(--lw-text-secondary);
+  }
+
+  a.text-link,
+  .text-link,
+  .link,
+  .history-link {
+    color: var(--cs-teal);
+    font-weight: 600;
+  }
+}
+
+/* ======================================================================== panels / cards */
+#{$t} {
+  .app-card,
+  .panel,
+  .metric,
+  .summary-tile,
+  .table-card,
+  .filters-card,
+  .form-card,
+  .fund-card,
+  .event,
+  .day-group {
+    border-radius: 2px;
+  }
+
+  .app-card,
+  .panel,
+  .table-card,
+  .form-card {
+    position: relative;
+    background: var(--cs-panel-fill);
+    border: 1px solid var(--cs-line);
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  // Amber corner brackets + a line tag: the «tactical tablet» frame.
+  .app-card::before,
+  .panel::before,
+  .table-card::before,
+  .form-card::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    z-index: 0;
+    border-radius: 0;
+    pointer-events: none;
+    opacity: 1;
+    background: var(--cs-brackets);
+  }
+
+  .panel__head,
+  .block__head {
+    border-bottom: 1px dashed var(--cs-line);
+  }
+
+  .metric,
+  .summary-tile {
+    background: rgba(11, 25, 30, .92);
+    border: 1px solid var(--cs-line);
+    border-top: 2px solid var(--cs-teal);
+    box-shadow: none;
+  }
+
+  .notice {
+    border-radius: 0;
+    border: 0;
+    border-left: 3px solid var(--cs-info);
+    background: rgba(6, 16, 20, .6);
+  }
+
+  .notice--warning {
+    border-left-color: var(--cs-warn);
+    background: rgba(255, 209, 102, .07);
+  }
+
+  .notice--danger {
+    border-left-color: var(--cs-danger);
+    background: rgba(255, 107, 129, .07);
+  }
+
+  // Meters / progress: square, teal; done gold, over hatched red.
+  .meter,
+  .progress-bar {
+    border-radius: 0;
+    background: rgba(43, 85, 97, .55);
+    height: 6px;
+  }
+
+  .meter__fill,
+  .progress-bar__fill {
+    border-radius: 0;
+    background: var(--cs-teal);
+  }
+
+  .meter--done .meter__fill {
+    background: var(--cs-gold);
+  }
+
+  .meter--over .meter__fill {
+    background: repeating-linear-gradient(135deg, var(--cs-danger) 0 6px, #ff8fa0 6px 9px);
+  }
+
+  [role='progressbar'] {
+    border-radius: 0;
+  }
+}
+
+/* ======================================================================== buttons */
+#{$t} {
+  .app-button {
+    border-radius: var(--lw-radius-control);
+    font-weight: 600;
+    letter-spacing: .01em;
+    border: 1px solid var(--cs-line-3);
+    background: var(--cs-panel-3);
+    color: var(--lw-text);
+    box-shadow: none;
+  }
+
+  .app-button:hover:not(:disabled) {
+    border-color: var(--cs-teal);
+    background: #1d3d47;
+  }
+
+  .app-button--primary {
+    border-color: var(--cs-amber);
+    border-radius: 0;
+    background: var(--cs-amber);
+    color: var(--lw-on-accent);
+    clip-path: var(--cs-cut);
+    padding-inline: 16px;
+  }
+
+  .app-button--primary:hover:not(:disabled) {
+    border-color: var(--cs-amber-2);
+    background: var(--cs-amber-2);
+  }
+
+  .app-button--primary:focus-visible {
+    clip-path: none;
+  }
+
+  .app-button--ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--lw-text-secondary);
+  }
+
+  .app-button--ghost:hover:not(:disabled) {
+    border-color: var(--cs-line-2);
+    background: transparent;
+    color: var(--lw-text);
+  }
+
+  .app-button--danger {
+    border-color: rgba(255, 107, 129, .6);
+    background: var(--lw-danger-fill);
+    color: var(--cs-danger);
+  }
+
+  .app-button:disabled {
+    border-color: var(--cs-line);
+    background: var(--lw-disabled-bg);
+    color: var(--lw-disabled-text);
+    clip-path: none;
+  }
+
+  .app-error-state__retry {
+    border-radius: var(--lw-radius-control);
+    border: 1px solid var(--cs-line-3);
+    background: var(--cs-panel-3);
+    color: var(--lw-text);
+  }
+}
+
+/* ======================================================================== badges / chips */
+#{$t} {
+  .app-badge {
+    border-radius: 2px;
+    border: 1px solid currentColor;
+    background: transparent;
+    color: var(--lw-text-secondary);
+    font-weight: 600;
+    letter-spacing: .02em;
+  }
+
+  .app-badge--accent {
+    color: var(--cs-amber-2);
+    background: rgba(246, 169, 53, .1);
+  }
+
+  .app-badge--success {
+    color: var(--cs-teal);
+    background: rgba(53, 224, 200, .08);
+  }
+
+  .app-badge--warning {
+    color: var(--cs-warn);
+    background: rgba(255, 209, 102, .1);
+  }
+
+  .app-badge--danger {
+    color: var(--cs-danger);
+    background: rgba(255, 107, 129, .1);
+  }
+
+  .app-badge:not([class*='--']) {
+    border-color: var(--cs-line-2);
+  }
+}
+
+/* ======================================================================== fields, selects, listboxes */
+#{$t} {
+  .app-field__input,
+  .app-select__trigger,
+  select,
+  textarea {
+    border-radius: var(--lw-radius-control);
+    border-color: var(--cs-line-3);
+    background-color: var(--cs-bg-2);
+    box-shadow: none;
+  }
+
+  .app-field__input:hover:not(:disabled):not(:focus),
+  .app-select__trigger:hover {
+    border-color: var(--cs-teal);
+  }
+
+  .app-field__input:focus,
+  .app-field__input:focus-visible,
+  .app-select__trigger:focus-visible {
+    border-color: var(--cs-amber);
+    outline: 2px solid rgba(246, 169, 53, .4);
+    outline-offset: 0;
+  }
+
+  .app-field__label {
+    font-weight: 600;
+    color: var(--lw-text-secondary);
+  }
+
+  .app-anchored-panel,
+  .app-listbox {
+    border-radius: 2px;
+    border: 1px solid var(--cs-line-2);
+    border-top: 2px solid var(--cs-amber);
+    background: linear-gradient(180deg, #10242b, #0b191e);
+  }
+
+  .app-listbox__option {
+    border-radius: 0;
+  }
+
+  .app-listbox__option.is-highlighted,
+  .app-listbox__option:hover {
+    background: rgba(53, 224, 200, .08);
+    box-shadow: inset 2px 0 0 var(--cs-teal);
+  }
+
+  .app-listbox__option[aria-selected='true'] {
+    box-shadow: inset 2px 0 0 var(--cs-amber);
+  }
+
+  .input-suffix__code {
+    font-family: var(--cs-num);
+  }
+}
+
+/* ======================================================================== tabs / segmented */
+#{$t} {
+  .section-tabs__list,
+  .app-tabs {
+    border-bottom: 1px solid var(--cs-line);
+  }
+
+  .section-tabs__tab,
+  .app-tabs__tab {
+    font-weight: 600;
+    font-size: 13.5px;
+    color: var(--lw-text-secondary);
+    border-radius: 0;
+  }
+
+  .section-tabs__tab.is-active,
+  .section-tabs__tab[aria-current='page'],
+  .app-tabs__tab[aria-selected='true'] {
+    color: var(--lw-text);
+    border-bottom-color: var(--cs-amber);
+    background: linear-gradient(0deg, rgba(246, 169, 53, .1), transparent);
+  }
+
+  .segmented {
+    border-radius: var(--lw-radius-control);
+    border: 1px solid var(--cs-line-3);
+    background: var(--cs-bg-2);
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .segmented__item {
+    border-radius: 2px;
+    font-weight: 600;
+    color: var(--lw-text-secondary);
+  }
+
+  .segmented__item[aria-pressed='true'],
+  .segmented__item.is-active {
+    background: var(--cs-panel-3);
+    color: var(--lw-text);
+    box-shadow: inset 0 -2px 0 var(--cs-amber);
+  }
+}
+
+/* ======================================================================== tables */
+#{$t} {
+  .app-table th {
+    font-family: var(--cs-num);
+    font-weight: 500;
+    font-size: 10.5px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--lw-text-secondary);
+    border-bottom: 1px solid var(--cs-line-2);
+    background: transparent;
+  }
+
+  .app-table td {
+    border-bottom-color: rgba(30, 60, 69, .7);
+  }
+
+  .app-table tbody tr:hover {
+    background: rgba(53, 224, 200, .04);
+  }
+}
+
+/* ======================================================================== dialogs / drawers / overlays */
+#{$t} {
+  .app-dialog {
+    border-radius: 2px;
+    border: 1px solid var(--cs-line-2);
+    border-top: 2px solid var(--cs-amber);
+    background: linear-gradient(180deg, #10242b, #0b191e);
+    box-shadow: var(--lw-popover-shadow);
+  }
+
+  .app-dialog::backdrop {
+    background: rgba(3, 9, 11, .7);
+  }
+
+  .app-dialog--drawer {
+    border: 0;
+    border-left: 1px solid var(--cs-amber);
+    box-shadow: -20px 0 60px rgba(0, 0, 0, .5);
+  }
+
+  .app-dialog__header {
+    border-bottom: 1px dashed var(--cs-line);
+  }
+
+  .app-dialog__title {
+    font-size: 19px;
+  }
+
+  .app-dialog__actions {
+    border-top: 1px solid var(--cs-line);
+    background: rgba(6, 16, 20, .5);
+  }
+
+  .app-dialog__close {
+    border-radius: 2px;
+  }
+
+  .app-toast {
+    border-radius: 2px;
+    border: 1px solid var(--cs-line-2);
+    border-left: 3px solid var(--cs-teal);
+    background: #0b191e;
+    box-shadow: var(--lw-popover-shadow);
+  }
+
+  .app-toast--error {
+    border-left-color: var(--cs-danger);
+  }
+
+  .page-toast {
+    border-radius: 2px;
+  }
+}
+
+@media (max-width: 767px) {
+  #{$t} .app-dialog--drawer {
+    border-left: 0;
+    border-top: 2px solid var(--cs-amber);
+  }
+}
+
+/* ======================================================================== states */
+#{$t} {
+  .app-skeleton,
+  app-skeleton > span {
+    border-radius: 0;
+  }
+
+  .app-empty-state {
+    position: relative;
+    border-radius: 2px;
+    border: 1px dashed var(--cs-line-2);
+    background: rgba(6, 16, 20, .45);
+  }
+
+  // Hex mark above every empty state (spec «Состояния»: пусто — гекс + CTA).
+  .app-empty-state::before {
+    content: '';
+    display: block;
+    width: 44px;
+    height: 36px;
+    margin: 0 auto 4px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 88 72'%3E%3Cpolygon points='44,6 70,21 70,51 44,66 18,51 18,21' fill='none' stroke='%232b5561' stroke-dasharray='4 4' stroke-width='2'/%3E%3Cpolygon points='44,22 56,29 56,43 44,50 32,43 32,29' fill='none' stroke='%23f6a935' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+
+  .app-empty-state--compact {
+    padding: 10px 12px;
+  }
+
+  .app-empty-state--compact::before {
+    flex: none;
+    width: 26px;
+    height: 22px;
+    margin: 0;
+  }
+
+  .app-empty-state__title {
+    font-weight: 600;
+  }
+
+  .app-error-state {
+    border-radius: 2px;
+    border: 1px solid rgba(255, 107, 129, .35);
+    border-left: 3px solid var(--cs-danger);
+    background: rgba(255, 107, 129, .06);
+  }
+}
+
+/* ======================================================================== login */
+#{$t} {
+  .login-card,
+  .auth-card {
+    border-radius: 2px;
+    border: 1px solid var(--cs-line);
+    background: var(--cs-panel-fill);
+  }
+}
+
+/* ======================================================================== dashboard composition
+   «Ресурсная панель» (D01 + кредиты + минимум) across the top; the resource network (wallets) next to the
+   economy column (budget, payments); the time map across the width; projects / journal / intelligence below.
+   Page markup and slots are untouched: only grid areas of `.dash-grid > .dash-cell--*`. */
+@container dashboard (min-width: 1040px) {
+  #{$t} .dash-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-areas:
+      'hero hero hero hero hero hero hero hero loans loans min min'
+      'wal wal wal wal wal wal wal wal bud bud bud bud'
+      'wal wal wal wal wal wal wal wal pay pay pay pay'
+      'chart chart chart chart chart chart chart chart chart chart chart chart'
+      'fund fund fund fund fund fund rec rec rec rec rec rec';
+  }
+
+  #{$t} .dash-grid--risks {
+    grid-template-areas:
+      'hero hero hero hero hero hero hero hero loans loans min min'
+      'wal wal wal wal wal wal wal wal bud bud bud bud'
+      'wal wal wal wal wal wal wal wal pay pay pay pay'
+      'chart chart chart chart chart chart chart chart chart chart chart chart'
+      'fund fund fund fund rec rec rec rec risk risk risk risk';
+  }
+
+  #{$t} .dash-grid--no-primary {
+    grid-template-areas: none;
+  }
+
+  #{$t} .dash-cell--wallets {
+    align-self: stretch;
+  }
+
+  #{$t} .dash-cell--risk {
+    align-self: start;
+  }
+}
+
+#{$t} {
+  // Resource counters of the page markup (loans, forecast minimum): compact command-bar cells.
+  .dash-cell--loans,
+  .dash-cell--minimum {
+    .app-card {
+      background: linear-gradient(180deg, rgba(13, 29, 35, .96), rgba(8, 20, 24, .94));
+    }
+
+    .metric {
+      border: 0;
+      background: transparent;
+      gap: 10px;
+    }
+
+    .metric__icon {
+      width: 10px;
+      min-width: 10px;
+      height: 34px;
+      border-radius: 0;
+      background: var(--cs-expense);
+      color: transparent;
+      clip-path: polygon(0 4px, 50% 0, 100% 4px, 100% calc(100% - 4px), 50% 100%, 0 calc(100% - 4px));
+      overflow: hidden;
+    }
+
+    .metric-label {
+      font-family: var(--cs-num);
+      font-weight: 500;
+      font-size: 10px;
+      letter-spacing: .1em;
+      color: var(--cs-amber-2);
+    }
+
+    .metric-value {
+      font-size: 17px;
+      font-weight: 500;
+    }
+  }
+
+  .dash-cell--minimum .metric__icon {
+    background: var(--cs-warn);
+  }
+
+  .dashboard__status--ok .status-dot {
+    border-radius: 0;
+    background: var(--cs-teal);
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  }
+}
+
+/* ======================================================================== motion
+   full: panels «deploy» (line → open, 70 ms stagger is not possible without an index, so a single 400 ms reveal);
+   min: short fade; off: nothing (styles.scss). */
+@keyframes cs-deploy {
+  0% {
+    opacity: 0;
+    clip-path: polygon(0 0, 100% 0, 100% 2px, 0 2px);
+  }
+
+  100% {
+    opacity: 1;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+  }
+}
+
+@keyframes cs-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes cs-slide {
+  from {
+    transform: translateX(40px);
+    opacity: 0;
+  }
+
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+#{$t}[data-motion='full'] {
+  .app-card,
+  .panel,
+  .table-card {
+    animation: cs-deploy 400ms cubic-bezier(.2, .7, .2, 1) both;
+  }
+
+  .app-dialog--drawer[open] {
+    animation: cs-slide 320ms cubic-bezier(.2, .7, .2, 1) both;
+  }
+}
+
+#{$t}[data-motion='min'] {
+  .app-card,
+  .panel,
+  .table-card {
+    animation: cs-fade 160ms ease-out both;
+  }
 }

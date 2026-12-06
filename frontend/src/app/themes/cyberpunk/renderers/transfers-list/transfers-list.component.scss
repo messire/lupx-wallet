@@ -1,0 +1,254 @@
+:host {
+  display: block;
+}
+
+.cp-pn {
+  margin-bottom: var(--lw-section-gap);
+}
+
+.links {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 8px;
+  margin: -8px 0;
+}
+
+.lk td {
+  padding: 10px 8px;
+  border-top: 1px solid var(--cp-ln);
+  border-bottom: 1px solid var(--cp-ln);
+  background: var(--cp-bg2);
+  vertical-align: middle;
+}
+
+.lk td:first-child {
+  border-left: 1px solid var(--cp-ln);
+  padding-left: 12px;
+}
+
+.lk td:last-child {
+  border-right: 1px solid var(--cp-ln);
+}
+
+.lk__d {
+  width: 56px;
+  white-space: nowrap;
+
+  b {
+    display: block;
+    font: 500 13px var(--cp-font-mono);
+  }
+
+  small {
+    color: var(--lw-text-muted);
+    font: 500 10px var(--cp-font-mono);
+  }
+}
+
+.lk__cell--src,
+.lk__cell--dst {
+  width: 24%;
+}
+
+.lk__node {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--cp-ln3);
+  background: var(--lw-surface);
+  clip-path: var(--cp-chamfer-s);
+
+  small {
+    color: var(--lw-text-muted);
+    font: 500 9.5px var(--cp-font-mono);
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+
+  b {
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.lk__cell--wire {
+  min-width: 170px;
+  padding-inline: 0 !important;
+}
+
+.lk__wire {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  min-height: 50px;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    left: 0;
+    height: 2px;
+    background: repeating-linear-gradient(90deg, var(--cp-cyan) 0 6px, transparent 6px 9px);
+    opacity: .75;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: calc(50% - 4px);
+    right: 0;
+    border: 5px solid transparent;
+    border-right: 0;
+    border-left: 7px solid var(--cp-cyan);
+  }
+}
+
+.lk__amt {
+  position: relative;
+  padding: 0 8px;
+  background: var(--cp-bg2);
+  color: var(--lw-text);
+  font-size: 13px;
+}
+
+.lk__amt--recv {
+  color: var(--lw-success);
+  font-size: 12px;
+}
+
+.lk__fx {
+  position: absolute;
+  bottom: -2px;
+  padding: 0 6px;
+  background: var(--cp-bg2);
+  color: var(--cp-cyan);
+  font: 500 9.5px var(--cp-font-mono);
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+
+.lk__pulse {
+  position: absolute;
+  top: calc(50% - 5px);
+  left: 0;
+  width: 10px;
+  height: 10px;
+  background: var(--lw-accent);
+  opacity: 0;
+  transform: rotate(45deg);
+}
+
+.lk__status {
+  white-space: nowrap;
+}
+
+td.actions {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+
+  svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: square;
+  }
+}
+
+.lk.is-deleted td:not(.actions):not(.lk__status) {
+  color: var(--lw-text-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--lw-danger);
+
+  .lk__node,
+  .lk__amt {
+    opacity: .7;
+  }
+}
+
+/* Confirmed transfer: a pulse runs along the wire (full) / the channel lights (min). */
+:host-context([data-motion='full']) .lk.is-pulse .lk__pulse {
+  animation: cp-wire 900ms cubic-bezier(.3, .6, .3, 1);
+}
+
+@keyframes cp-wire {
+  0% {
+    left: 0;
+    opacity: 1;
+  }
+
+  90% {
+    left: calc(100% - 14px);
+    opacity: 1;
+  }
+
+  100% {
+    left: calc(100% - 14px);
+    opacity: 0;
+  }
+}
+
+.load-more {
+  display: flex;
+  justify-content: center;
+  margin: var(--lw-panel-gap) 0;
+}
+
+@media (max-width: 899px) {
+  .links,
+  .links tbody {
+    display: block;
+    margin: 0;
+  }
+
+  .lk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      'date actions'
+      'src dst'
+      'wire wire'
+      'status status';
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--cp-ln);
+    background: var(--cp-bg2);
+  }
+
+  .lk td,
+  .lk td:first-child,
+  .lk td:last-child {
+    width: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .lk__d { grid-area: date; }
+  .lk__cell--src { grid-area: src; }
+  .lk__cell--dst { grid-area: dst; }
+  .lk__cell--wire { grid-area: wire; min-width: 0; }
+  .lk__status { grid-area: status; }
+  .lk td.actions { grid-area: actions; }
+
+  .lk__status:empty {
+    display: none;
+  }
+
+  .lk__d b,
+  .lk__d small {
+    display: inline;
+    margin-right: 4px;
+  }
+}

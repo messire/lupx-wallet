@@ -1,0 +1,57 @@
+@if (geometry(); as g) {
+  <svg class="tm" [attr.viewBox]="'0 0 ' + W() + ' ' + g.H" role="img" [attr.aria-label]="ariaLabel()" preserveAspectRatio="xMidYMid meet" focusable="false">
+    <defs>
+      <linearGradient id="cs-tm-fill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#35e0c8" stop-opacity=".32" />
+        <stop offset="1" stop-color="#35e0c8" stop-opacity=".04" />
+      </linearGradient>
+      <pattern id="cs-tm-neg" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="8" height="8" fill="rgba(255,107,129,.08)" />
+        <rect width="3" height="8" fill="rgba(255,107,129,.22)" />
+      </pattern>
+    </defs>
+
+    @for (label of g.yLabels; track $index) {
+      <line class="tm-grid" [attr.x1]="LEFT" [attr.x2]="g.endX" [attr.y1]="label.y" [attr.y2]="label.y" />
+    }
+    @for (area of g.negatives; track $index) {
+      <rect [attr.x]="area.x" [attr.y]="g.top" [attr.width]="area.width" [attr.height]="g.bottom - g.top" fill="url(#cs-tm-neg)" />
+    }
+    <path class="tm-area" [attr.d]="g.area" fill="url(#cs-tm-fill)" />
+    @if (g.showZero) {
+      <line class="tm-zero" [attr.x1]="LEFT" [attr.x2]="g.endX" [attr.y1]="g.zeroY" [attr.y2]="g.zeroY" />
+      <text class="tm-yl" [attr.x]="LEFT - 8" [attr.y]="g.zeroY + 4" text-anchor="end">0</text>
+    }
+    @if (minText(); as min) {
+      <line class="tm-min" [attr.x1]="LEFT" [attr.x2]="g.endX" [attr.y1]="g.minY" [attr.y2]="g.minY" />
+      <text class="tm-minl" [class.is-neg]="g.minNegative" [attr.x]="g.endX" [attr.y]="g.minY + 15" text-anchor="end">{{ min }}</text>
+    }
+    <line class="tm-today" [attr.x1]="g.todayX" [attr.x2]="g.todayX" [attr.y1]="g.top - 6" [attr.y2]="g.bottom" />
+    <path class="tm-line" [attr.d]="g.line" />
+
+    @for (marker of g.markers; track marker.n) {
+      <g class="tm-ev" [class]="'tm-ev tm-ev--' + marker.tone">
+        <line [attr.x1]="marker.x" [attr.x2]="marker.x" [attr.y1]="marker.cy + 11" [attr.y2]="marker.lineTo" />
+        <polygon [attr.points]="marker.hex" />
+        <text [attr.x]="marker.x" [attr.y]="marker.cy + 4" text-anchor="middle">{{ marker.n }}</text>
+      </g>
+    }
+
+    <circle class="tm-end" [attr.cx]="g.end.x" [attr.cy]="g.end.y" r="5" />
+    @if (endText(); as end) {
+      <text class="tm-endl" [attr.x]="g.end.x - 10" [attr.y]="g.end.y - 10" text-anchor="end">{{ end }}</text>
+    }
+
+    @for (label of g.yLabels; track $index) {
+      <text class="tm-yl" [attr.x]="LEFT - 8" [attr.y]="label.y + 4" text-anchor="end">{{ label.text }}</text>
+    }
+    @for (label of g.xLabels; track $index) {
+      <text class="tm-xl" [attr.x]="label.x" [attr.y]="g.H - 6" [attr.text-anchor]="label.anchor">{{ label.text }}</text>
+    }
+  </svg>
+  <ul class="visually-hidden">
+    @for (row of rows(); track $index) {
+      <li>{{ row.date }}: {{ row.balance }} {{ currencyCode() }}@if (row.negative) { — ниже нуля }</li>
+    }
+  </ul>
+}

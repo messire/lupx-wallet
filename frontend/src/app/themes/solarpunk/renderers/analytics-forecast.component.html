@@ -1,0 +1,165 @@
+@let view = vm();
+<header class="screen-header fc-head">
+  <div class="screen-header__text">
+    <p class="fc-eyebrow" aria-hidden="true"><sp-icon name="leaf" [size]="13" />Ландшафт</p>
+    <h1 class="screen-header__title">Прогноз</h1>
+  </div>
+  <div class="segmented" role="group" aria-label="Горизонт прогноза">
+    @for (option of view.horizons; track option.value) {
+      <button type="button" class="segmented__item" [attr.aria-pressed]="option.selected" (click)="selectHorizon(option.value)">{{ option.label }}</button>
+    }
+  </div>
+</header>
+
+@if (view.status === 'loading') {
+  <div class="sp-card"><div class="sp-skel" role="status" aria-live="polite"><p class="sp-skel__title"><sp-icon name="chart" [size]="18" />Загрузка…</p><i class="is-big"></i><i style="height: 220px"></i></div></div>
+} @else if (view.status === 'no-primary') {
+  <div class="sp-card sp-empty">
+    <sp-plant [stage]="0" [size]="54" />
+    <h3>Прогноз не может быть построен</h3>
+    <p>В системе не назначен основной кошелёк — его валюта нужна для расчёта.</p>
+    <a class="sp-btn" [routerLink]="view.links.wallets"><sp-icon name="wallet" [size]="16" />Перейти к кошелькам</a>
+  </div>
+} @else if (view.status === 'error') {
+  <div class="sp-error">
+    <p role="alert">{{ view.error }}</p>
+    <button type="button" class="sp-btn" (click)="retry()"><sp-icon name="refresh" [size]="16" />Повторить</button>
+  </div>
+} @else if (view.data; as data) {
+  <div class="ana" [class.is-stale]="view.stale" [attr.aria-busy]="view.stale">
+    @if (view.stale) {
+      <p class="visually-hidden" role="status">Обновляем прогноз…</p>
+    }
+    <section class="sp-card ana__fc" aria-labelledby="forecast-chart-heading">
+      <header class="sp-head">
+        <h2 class="sp-h2" id="forecast-chart-heading"><span class="sp-deco" aria-hidden="true">Ландшафт</span>Прогноз общего баланса</h2>
+        <span class="sp-muted sp-small">{{ data.currencyCode }} · {{ data.fromText }} — {{ data.toText }}</span>
+      </header>
+      <dl class="trio" aria-label="Итоги прогноза">
+        <div>
+          <dt>Сейчас · {{ data.fromText }}</dt>
+          <dd><span class="sp-num" [class.is-neg]="data.start.negative">{{ data.start.text }}</span></dd>
+          <dd class="trio__h">Фактические балансы «в общей сумме», без вычета резервов</dd>
+        </div>
+        <div class="is-warn">
+          <dt><sp-icon name="alert" [size]="13" />Минимальный остаток · {{ data.minDateText }}</dt>
+          <dd><span class="sp-num" [class.is-neg]="data.min.negative">{{ data.min.text }}</span></dd>
+          <dd class="trio__h">
+            @if (data.firstNegativeDateText) {
+              <span class="sp-num is-neg">Ниже нуля с {{ data.firstNegativeDateText }}</span>
+            } @else {
+              Остаток не уходит ниже нуля
+            }
+          </dd>
+        </div>
+        <div>
+          <dt>Ожидается на {{ data.toText }}</dt>
+          <dd><span class="sp-num" [class.is-neg]="data.end.negative">{{ data.end.text }}</span></dd>
+          <dd class="trio__h">Горизонт {{ data.horizonMonths }} мес.</dd>
+        </div>
+      </dl>
+
+      <app-forecast-chart
+        [days]="data.chart.days"
+        [from]="data.chart.from"
+        [to]="data.chart.to"
+        [negativePeriods]="data.chart.negativePeriods"
+        [currencyCode]="data.currencyCode"
+        [minLabel]="'Минимум ' + data.min.text + ' · ' + data.minDateText"
+        [height]="260"
+      />
+
+      @if (data.negativePeriods.length > 0) {
+        <div class="sp-banner is-clay" role="note">
+          <sp-icon name="alert" [size]="16" />
+          <span><b>Отрицательный остаток:</b> {{ data.negativePeriods.join(', ') }}</span>
+        </div>
+      }
+      @if (data.excludedWallets.length > 0 || data.missingRates.length > 0) {
+        <div class="sp-banner" role="note">
+          <sp-icon name="alert" [size]="16" />
+          <span>
+            Прогноз неполный, не учтено:
+            <ul>
+              @for (excluded of data.excludedWallets; track excluded.walletId) {
+                <li>{{ excluded.text }}</li>
+              }
+              @for (missing of data.missingRates; track missing.currencyId) {
+                <li>{{ missing.text }}</li>
+              }
+            </ul>
+          </span>
+        </div>
+      }
+      <div class="sp-banner is-sky basis" role="note">
+        <sp-icon name="info" [size]="16" />
+        <span>
+          <b>Допущения прогноза</b>
+          В {{ data.currencyCode }} — валюте основного кошелька. Курсы на {{ data.ratesAsOfText }}, {{ data.rateSource }}.
+          Прогноз — план, а не факт: показывает ожидаемый остаток с учётом плановых движений.
+        </span>
+      </div>
+    </section>
+
+    <section class="sp-card ana__days" aria-labelledby="forecast-days-heading">
+      <header class="sp-head">
+        <h2 class="sp-h2" id="forecast-days-heading"><span class="sp-deco" aria-hidden="true">Сезон</span>Движения по дням</h2>
+        <span class="sp-muted sp-small">Дней с движениями: {{ data.days.length }}</span>
+      </header>
+      @if (data.days.length === 0) {
+        <div class="sp-empty">
+          <sp-plant [stage]="0" [size]="46" />
+          <h3>Движений не ожидается</h3>
+          <p>Добавьте плановые операции или график кредита — прогноз учитывает только их и текущие балансы.</p>
+          <a class="sp-btn" [routerLink]="view.links.planning"><sp-icon name="calendar" [size]="16" />Плановые операции</a>
+        </div>
+      } @else {
+        <ol class="days">
+          @for (day of data.days; track day.date) {
+            <li class="dayf" [class.is-neg]="day.negative">
+              <div class="dayf__h">
+                <b>{{ day.dateText }}</b>
+                <span class="dayf__bal">
+                  <small>Остаток на конец дня</small>
+                  <span class="sp-num" [class.is-neg]="day.negative">{{ day.balanceText }}</span>
+                  @if (day.negative) {
+                    <span class="sp-tag is-clay">ниже нуля</span>
+                  }
+                </span>
+              </div>
+              <ul class="mv">
+                @for (movement of day.movements; track $index) {
+                  <li>
+                    <span class="mv__t">
+                      @if (movement.link; as link) {
+                        <a class="movement-link" [routerLink]="link.path" [queryParams]="link.query">{{ movement.title }}</a>
+                      } @else {
+                        <b>{{ movement.title }}</b>
+                      }
+                      <small>
+                        {{ movement.kindLabel }}
+                        @if (movement.overdueSinceText) {
+                          · <span class="mv__od">просрочено с {{ movement.overdueSinceText }}, в расчёте на сегодня</span>
+                        }
+                        @if (movement.walletName) {
+                          · {{ movement.walletName }}
+                        }
+                      </small>
+                    </span>
+                    <span class="mv__a">
+                      <span class="sp-num" [class.is-neg]="movement.amount.negative">{{ movement.amount.text }}</span>
+                      @if (movement.originalAmountText) {
+                        <small>({{ movement.originalAmountText }})</small>
+                      }
+                    </span>
+                  </li>
+                }
+              </ul>
+              <p class="dayf__net">Изменение за день: <span class="sp-num" [class.is-neg]="day.netChange.negative">{{ day.netChange.text }}</span></p>
+            </li>
+          }
+        </ol>
+      }
+    </section>
+  </div>
+}

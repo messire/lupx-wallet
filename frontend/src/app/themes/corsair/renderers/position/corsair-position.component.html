@@ -1,0 +1,120 @@
+@let view = vm();
+@let data = view.amounts;
+<section class="cs-paper treasury" aria-labelledby="dash-hero-title">
+  <header class="cs-head">
+    <div>
+      <p class="cs-eyebrow">Казна</p>
+      <h2 id="dash-hero-title">Финансовое положение</h2>
+    </div>
+    @if (data) {
+      <span class="rates">{{ data.currencyCode ? 'В ' + data.currencyCode : 'Валюта основного кошелька' }}</span>
+    }
+  </header>
+
+  @if (view.stale) {
+    <p class="stale" role="status">
+      @if (view.status === 'error') {
+        Данные устарели: обновить не удалось.
+        <button type="button" (click)="retry()">Повторить</button>
+      } @else {
+        Обновляется…
+      }
+    </p>
+  }
+
+  @switch (view.status) {
+    @case ('loading') {
+      <app-loading-state label="Загрузка сводки…">
+        <app-skeleton width="55%" height="40px" />
+        <app-skeleton height="14px" />
+        <app-skeleton width="80%" height="14px" />
+      </app-loading-state>
+    }
+    @case ('no-primary') {
+      <div class="onboarding">
+        <crs-icon name="chest" [size]="34" />
+        <div>
+          <p class="onboarding__title">{{ view.noWallets ? 'Создайте первый кошелёк' : 'Назначьте основной кошелёк' }}</p>
+          <p class="cs-muted cs-small">
+            Сводка, ближайшие платежи, кредиты и прогноз считаются в валюте основного кошелька и появятся здесь после его
+            назначения.
+          </p>
+          <a class="cs-link" [routerLink]="view.links.wallets">
+            {{ view.noWallets ? 'Создать кошелёк' : 'Перейти к кошелькам' }}<crs-icon name="chevron" [size]="16" />
+          </a>
+        </div>
+      </div>
+    }
+    @case ('error') {
+      @if (!data) {
+        <app-error-state [message]="view.error ?? ''" (retry)="retry()" />
+      }
+    }
+  }
+
+  @if (data) {
+    <div class="t-total">
+      <span class="t-label">Свободные средства</span>
+      <strong class="num big" [class.neg]="data.freeNegative">{{ data.free.integer }}{{ data.free.fraction }}@if (data.free.code) { {{ data.free.code }}}</strong>
+      <span class="cs-muted cs-small">Фактический баланс минус резервы</span>
+    </div>
+
+    @switch (data.composition.kind) {
+      @case ('bar') {
+        <div
+          class="purse"
+          role="img"
+          [attr.aria-label]="'Состав фактического баланса: свободно ' + data.freeText + ', в резервах ' + data.reservedText"
+        >
+          <span class="purse__free" [class.purse__free--full]="data.composition.reservedShare === 0" [style.width.%]="data.composition.freeShare"></span>
+        </div>
+      }
+      @case ('deficit') {
+        <p class="warnbox warnbox--danger" role="note">
+          <crs-icon name="warn" [size]="16" />
+          <span>Резервы не обеспечены фактическим балансом. Дефицит обеспечения: {{ data.deficitText }}.</span>
+        </p>
+      }
+      @case ('zero') {
+        <p class="warnbox" role="note">Фактический баланс равен нулю.</p>
+      }
+      @case ('negative') {
+        <p class="warnbox warnbox--danger" role="note"><crs-icon name="warn" [size]="16" /><span>Фактический баланс отрицательный.</span></p>
+      }
+    }
+
+    <dl class="ledger">
+      <div>
+        <dt><crs-icon name="chest" [size]="16" />Фактический баланс</dt>
+        <dd class="num">{{ data.actualText }}</dd>
+      </div>
+      <div>
+        <dt><i class="dot dot--free" aria-hidden="true"></i>Свободно</dt>
+        <dd class="num" [class.neg]="data.freeNegative">{{ data.freeText }}</dd>
+      </div>
+      <div>
+        <dt><i class="dot dot--res" aria-hidden="true"></i>Зарезервировано в фондах</dt>
+        <dd class="num">{{ data.reservedText }}</dd>
+      </div>
+    </dl>
+
+    @if (data.excluded.length > 0) {
+      <div class="warnbox" role="note">
+        <crs-icon name="warn" [size]="16" />
+        <div>
+          <span>Сумма неполная</span>
+          <ul>
+            @for (wallet of data.excluded; track wallet.id) {
+              <li>{{ wallet.name }} — {{ wallet.reason }}</li>
+            }
+          </ul>
+        </div>
+      </div>
+    }
+
+    <footer class="foot">
+      <span class="cs-muted cs-small">Курсы на {{ data.ratesAsOf }} · {{ data.rateSource }}</span>
+      <a class="cs-link" [routerLink]="view.links.details">Детализация<crs-icon name="chevron" [size]="16" /></a>
+    </footer>
+  }
+</section>

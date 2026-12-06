@@ -1,0 +1,75 @@
+@if (geometry(); as g) {
+  <svg class="seachart" [attr.viewBox]="'0 0 ' + g.W + ' ' + g.H" [attr.width]="g.W" [attr.height]="g.H" role="img" [attr.aria-label]="ariaLabel()">
+    <defs>
+      <linearGradient [attr.id]="uid + '-depth'" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#1e4a78" stop-opacity=".22" />
+        <stop offset="1" stop-color="#1e4a78" stop-opacity=".03" />
+      </linearGradient>
+      <pattern [attr.id]="uid + '-hatch'" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <line x1="0" y1="0" x2="0" y2="5" stroke="#9a2a1c" stroke-opacity=".45" stroke-width="1.4" />
+      </pattern>
+    </defs>
+    <rect [attr.width]="g.W" [attr.height]="g.H" class="sea" />
+    <g class="rhumb">
+      @for (line of g.rhumbs; track $index) {
+        <line [attr.x1]="g.rose.x" [attr.y1]="g.rose.y" [attr.x2]="line.x2" [attr.y2]="line.y2" />
+      }
+    </g>
+    <g class="rose" [attr.transform]="'translate(' + g.rose.x + ' ' + g.rose.y + ')'">
+      <circle [attr.r]="g.rose.r" />
+      <circle [attr.r]="g.rose.r * 0.72" stroke-dasharray="1.5 2.5" />
+      <path class="rose-n" [attr.d]="'M0 ' + -g.rose.r * 1.15 + ' L' + g.rose.r * 0.18 + ' 0 L0 ' + g.rose.r * 1.15 + ' L' + -g.rose.r * 0.18 + ' 0Z'" />
+      <path class="rose-e" [attr.d]="'M' + -g.rose.r * 1.15 + ' 0 L0 ' + g.rose.r * 0.18 + ' L' + g.rose.r * 1.15 + ' 0 L0 ' + -g.rose.r * 0.18 + 'Z'" />
+      <text [attr.y]="-g.rose.r * 1.3" text-anchor="middle">N</text>
+    </g>
+    <g class="coast"><path [attr.d]="g.land1" class="c3" /><path [attr.d]="g.land1" class="c2" /><path [attr.d]="g.land1" class="c1" /></g>
+    <g class="coast"><path [attr.d]="g.land2" class="c3" /><path [attr.d]="g.land2" class="c2" /><path [attr.d]="g.land2" class="c1" /></g>
+    <g class="waves">
+      @for (wave of g.waves; track $index) {
+        <path class="wave" [class]="'wave w' + $index" [attr.d]="wave" />
+      }
+    </g>
+    @for (area of g.negative; track $index) {
+      <rect class="negative" [attr.x]="area.x" [attr.y]="0" [attr.width]="area.width" [attr.height]="g.floor" [attr.fill]="'url(#' + uid + '-hatch)'" />
+    }
+    @if (g.zeroY !== null) {
+      <line class="zero-line" [attr.x1]="g.plotLeft" [attr.x2]="g.plotLeft + g.plotWidth" [attr.y1]="g.zeroY" [attr.y2]="g.zeroY" />
+    }
+    @if (g.reef) {
+      <line class="shoal-line" [attr.x1]="g.plotLeft" [attr.x2]="g.plotLeft + g.plotWidth" [attr.y1]="g.shoalY" [attr.y2]="g.shoalY" />
+      <rect [attr.x]="g.plotLeft" [attr.y]="g.shoalY" [attr.width]="g.plotWidth" [attr.height]="g.floor - g.shoalY" [attr.fill]="'url(#' + uid + '-hatch)'" opacity=".45" />
+    }
+    <path [attr.d]="g.depth" [attr.fill]="'url(#' + uid + '-depth)'" />
+    <path [attr.d]="g.course" class="course" />
+    @for (point of g.waypoints; track $index) {
+      <circle [attr.cx]="point.x" [attr.cy]="point.y" r="2.6" class="waypoint" />
+    }
+    <g class="ship" [attr.transform]="'translate(' + g.ship.x + ' ' + g.ship.y + ')'">
+      <g class="bob"><path d="M-8 2 h16 l-3 5 h-10z" /><path d="M0 2 V-14 M0 -13 l8 9 h-8 M0 -12 l-6 8 h6" /></g>
+    </g>
+    @if (g.reef; as reef) {
+      <g class="reef" [attr.transform]="'translate(' + reef.x + ' ' + reef.y + ')'">
+        <circle r="9" [attr.fill]="'url(#' + uid + '-hatch)'" />
+        <circle r="9" class="reef-ring" />
+        <path d="M-4 -4l8 8M4 -4l-8 8" />
+      </g>
+    }
+    <g class="endflag" [attr.transform]="'translate(' + g.flag.x + ' ' + g.flag.y + ')'"><path d="M0 0 V-16 M0 -16 h9 l-2.5 3 l2.5 3 h-9" /></g>
+    @for (label of g.labels; track $index) {
+      <g class="clabel" [class.is-min]="$index === 1 && g.reef" [attr.transform]="'translate(' + label.x + ' ' + label.y + ')'">
+        <text [attr.text-anchor]="label.anchor" class="cl-t">{{ label.title }}</text>
+        <text [attr.text-anchor]="label.anchor" y="16" class="cl-v">{{ label.value }}</text>
+      </g>
+    }
+    <g class="clouds" aria-hidden="true">
+      <ellipse class="cloud k0" [attr.cx]="g.W * 0.3" cy="16" rx="46" ry="9" />
+      <ellipse class="cloud k1" [attr.cx]="g.W * 0.72" [attr.cy]="g.H * 0.5" rx="60" ry="10" />
+    </g>
+    @if (fromText()) {
+      <g class="axis-tag"><text [attr.x]="g.plotLeft" [attr.y]="g.H - 9" class="axis">{{ fromText() }}</text></g>
+    }
+    @if (toText()) {
+      <text [attr.x]="g.W - 26" [attr.y]="g.H - 9" text-anchor="end" class="axis">{{ toText() }}</text>
+    }
+  </svg>
+}

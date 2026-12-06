@@ -1,92 +1,692 @@
-// Corsair theme stylesheet (stub from _template, replaced in stage C).
-// This file is NOT built (not in angular.json); the real theme bundles are generated into angular.json by
-// `npm run theme:boot` from themes.json. Contract: docs/design/v3/03-theme-system.md «Состояние реализации».
+// Corsair — pirate treasury (ADR-0015, docs/design/v3/themes/corsair.md, mockup docs/design/v3/mockups/corsair/).
+// Built to the lazy bundle `theme-corsair.css` (angular.json, `npm run theme:boot`). Contract:
+// docs/design/v3/03-theme-system.md «Состояние реализации».
 //
-// Rules
-// 1. Every selector is scoped to the theme: `:root[data-theme='corsair']` for tokens, `[data-theme='corsair'] .x` for
-//    rare global overrides. Never restyle another theme; never use bare `:root`. The specificity (0,2,0) beats the
-//    Indigo Glass `:root` fallback in styles.scss, while the accessibility blocks of styles.scss
-//    (`prefers-reduced-transparency`, `forced-colors`) still win because styles.scss comes later in the cascade.
-// 2. REQUIRED: every colour/effect token below (54 names). Missing ones silently inherit Indigo Glass values —
-//    the contrast checks of stage D assume each theme sets them on purpose.
-// 3. `color-scheme` must equal `colorScheme` in themes.json; `--lw-bg` must equal its `statusBarColor`.
-// 4. OPTIONAL: geometry/typography tokens of styles.scss (`--lw-font`, `--lw-type-*`, `--lw-radius-*`,
-//    `--lw-sidebar-width`, `--lw-control-height` ≥ 36px and 44px on touch, …) — Indigo Glass values otherwise.
-//    Do not override `--lw-motion-fast/overlay`: MotionService owns them through `data-motion`.
-// 5. Motion: theme animations go under `:root[data-theme='corsair'][data-motion='full']` (≤ 450 ms) — `off`/`min`
-//    must stay static/functional. Ambient lives in the ambient component, not here.
-// 6. Fonts: SIL OFL 1.1 only, latin + cyrillic subsets, in public/themes/corsair/fonts/ (served at
-//    /themes/corsair/fonts/…), `font-display: swap`, `unicode-range`. Images: public/themes/corsair/ (own SVG/CSS only).
-//
-// @font-face {
-//   font-family: '<Family>';
-//   src: url('/themes/corsair/fonts/<family>-cyrillic.woff2') format('woff2');
-//   font-display: swap;
-//   unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-// }
+// Two materials:
+// - the frame (sea workspace, leather navigation and filters) — the `:root` tokens below: bone ink on dark leather;
+// - parchment sheets (cards, panels, dialogs, popovers, toasts, the login sheet) — the same token names re-scoped on
+//   those containers by `paper-tokens`, so every shared component inside a sheet switches to dark ink on paper without
+//   knowing about the theme. Anything not listed stays readable on the dark frame.
+// Theme animations only under [data-motion='full'] (≤ 400 ms, theme.definition.ts `fullTransitionMs`); ambient waves
+// are the ambient component. Fonts: Alegreya, Alegreya Sans, Marck Script — SIL OFL 1.1, latin + cyrillic subsets.
+
+$fonts: '/themes/corsair/fonts/';
+$cyr: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+$lat: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+
+@mixin face($family, $file, $weight, $style: normal) {
+  @font-face {
+    font-family: $family;
+    font-style: $style;
+    font-weight: $weight;
+    font-display: swap;
+    src: url('#{$fonts}#{$file}-cyrillic-#{$weight}-#{$style}.woff2') format('woff2');
+    unicode-range: $cyr;
+  }
+  @font-face {
+    font-family: $family;
+    font-style: $style;
+    font-weight: $weight;
+    font-display: swap;
+    src: url('#{$fonts}#{$file}-latin-#{$weight}-#{$style}.woff2') format('woff2');
+    unicode-range: $lat;
+  }
+}
+
+@include face('Alegreya', 'alegreya', 700);
+@include face('Alegreya', 'alegreya', 800);
+@include face('Alegreya', 'alegreya', 400, italic);
+@include face('Alegreya Sans', 'alegreya-sans', 400);
+@include face('Alegreya Sans', 'alegreya-sans', 500);
+@include face('Alegreya Sans', 'alegreya-sans', 700);
+@include face('Marck Script', 'marck-script', 400);
+
+$t: ":root[data-theme='corsair']";
+$grain: url('/themes/corsair/grain.svg');
+$leather: url('/themes/corsair/leather.svg');
+$waves: url('/themes/corsair/waves.svg');
 
 :root[data-theme='corsair'] {
   color-scheme: dark; // = themes.json colorScheme
 
-  /* --- Палитра: <Theme name> --- */
-  --lw-bg: #1c2147;
-  --lw-surface: #292e50;
-  --lw-surface-raised: #3a416c;
-  --lw-glass: rgba(41, 47, 86, .75);
-  --lw-glass-strong: rgba(36, 41, 76, .94);
-  --lw-field: rgba(20, 24, 56, .6);
-  --lw-text: #f5f2ff;
-  --lw-text-secondary: #dcd8f2;
+  /* --- Палитра: Corsair, рама (море и кожа) --- */
+  --lw-bg: #0f2a30;
+  --lw-surface: #2b1a10;
+  --lw-surface-raised: #3d2617;
+  --lw-glass: rgba(43, 26, 16, .94);
+  --lw-glass-strong: #2b1a10;
+  --lw-field: #1f130b;
+  --lw-text: #efe2c4;
+  --lw-text-secondary: #dccaa4;
   /* Стрелка select: data URI не читает CSS-переменные, поэтому цвет = --lw-text-secondary темы. */
-  --lw-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23dcd8f2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --lw-text-muted: #c1c4e2;
-  --lw-accent: #d3c6ff;
-  --lw-accent-hover: #e5dcff;
-  --lw-accent-pressed: #bdaafa;
-  --lw-on-accent: #241d42;
-  --lw-accent-secondary: #edc6ec;
-  --lw-success: #a5ead2;
-  --lw-warning: #f6d398;
-  --lw-danger: #ffc0ce;
+  --lw-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23dccaa4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --lw-text-muted: #c9b48c;
+  --lw-accent: #d8a646;
+  --lw-accent-hover: #e6b95c;
+  --lw-accent-pressed: #b8862e;
+  --lw-on-accent: #fbefdc;
+  --lw-accent-secondary: #9fd0cf;
+  --lw-success: #9ccf8a;
+  --lw-warning: #f2c66b;
+  --lw-danger: #f19a83;
   --lw-positive: var(--lw-success);
   --lw-negative: var(--lw-danger);
-  --lw-focus: #ded3ff;
-  --lw-border: rgba(209, 199, 255, .2);
-  --lw-border-light: rgba(240, 212, 255, .1);
-  --lw-surface-border: rgba(209, 199, 255, .1);
-  --lw-divider: rgba(209, 199, 255, .12);
-  --lw-control-border: #8887b8;
-  --lw-accent-soft: rgba(188, 176, 255, .14);
-  --lw-disabled-bg: #36375e;
-  --lw-disabled-text: #b2abc9;
-  --lw-overlay: rgba(20, 24, 48, .72);
-  --lw-primary-fill: linear-gradient(115deg, #d3c6ff, #edc6ec);
-  --lw-primary-hover: linear-gradient(115deg, #e5dcff, #f4d7f1);
-  --lw-panel-reflection: linear-gradient(125deg, rgba(231, 214, 255, .04), rgba(175, 183, 255, .012) 45%, rgba(240, 171, 229, .016));
-  --lw-workspace-background: radial-gradient(ellipse at 19% 0%, #414b91 0%, transparent 52%), linear-gradient(135deg, #222956, #191d40 80%);
-  --lw-sidebar-background: rgba(27, 33, 71, .91);
-  --lw-bottom-nav-background: rgba(27, 33, 71, .96);
-  --lw-shadow: 0 8px 30px rgba(16, 20, 45, .13), inset 0 1px 0 var(--lw-border-light);
-  --lw-popover-shadow: 0 16px 40px rgba(9, 11, 40, .45);
-  --lw-blur: 16px;
+  --lw-focus: #ffcf4a;
+  --lw-border: rgba(216, 166, 70, .4);
+  --lw-border-light: rgba(239, 226, 196, .08);
+  --lw-surface-border: rgba(216, 166, 70, .32);
+  --lw-divider: rgba(216, 166, 70, .22);
+  --lw-control-border: #a07a3c;
+  --lw-accent-soft: rgba(216, 166, 70, .18);
+  --lw-disabled-bg: #3a2a1e;
+  --lw-disabled-text: #a8977a;
+  --lw-overlay: rgba(8, 18, 20, .62);
+  /* Кнопка-печать: красный сургуч, светлый текст (--lw-on-accent, 8.8:1 на #7a2418). */
+  --lw-primary-fill: radial-gradient(120% 140% at 30% 20%, #b33a26, #7a2418 70%);
+  --lw-primary-hover: radial-gradient(120% 140% at 30% 20%, #c0412c, #86291c 70%);
+  --lw-panel-reflection: none;
+  --lw-workspace-background: #{$waves} 0 0 / 160px 56px, radial-gradient(1200px 600px at 70% -10%, #1d4b52 0, transparent 60%), #0f2a30;
+  --lw-sidebar-background: #{$grain}, #{$leather}, linear-gradient(180deg, #3d2617, #2b1a10 40%, #1a100a);
+  --lw-bottom-nav-background: #{$grain}, #{$leather}, linear-gradient(180deg, #3d2617, #1a100a);
+  --lw-shadow: 0 1px 0 #b99760, 0 2px 0 #8c6a3a, 0 12px 26px -10px rgba(0, 0, 0, .55);
+  --lw-popover-shadow: 0 16px 36px rgba(0, 0, 0, .55);
+  --lw-blur: 0px;
   --lw-glow: none;
 
-  /* --- Заливки общих компонентов (кнопка, бейдж, скелетон, поле) — не литералы в компонентах
-         (issue #21): у каждой темы свои. --- */
-  --lw-control-fill: rgba(112, 104, 174, .16);
-  --lw-control-fill-hover: rgba(156, 142, 210, .27);
-  --lw-danger-fill: rgba(84, 39, 87, .25);
-  --lw-badge-fill: rgba(115, 101, 166, .2);
-  --lw-accent-border: rgba(219, 184, 248, .48);
-  --lw-skeleton: rgba(188, 169, 229, .25);
-  --lw-field-shadow: inset 0 2px 8px rgba(13, 17, 53, .12);
+  /* --- Заливки общих компонентов --- */
+  --lw-control-fill: rgba(239, 226, 196, .06);
+  --lw-control-fill-hover: rgba(239, 226, 196, .14);
+  --lw-danger-fill: rgba(154, 42, 28, .28);
+  --lw-badge-fill: rgba(239, 226, 196, .08);
+  --lw-accent-border: rgba(216, 166, 70, .6);
+  --lw-skeleton: rgba(216, 166, 70, .22);
+  --lw-field-shadow: inset 0 1px 3px rgba(0, 0, 0, .4);
 
-  /* --- Финансовые и графические роли --- */
-  --lw-free: #8fddc3;
-  --lw-reserve: #9a8ad5;
-  --lw-chart: #c4b2ff;
-  --lw-chart-fill: rgba(169, 153, 247, .18);
-  --lw-chart-grid: rgba(209, 199, 255, .12);
-  --lw-chart-negative: rgba(255, 192, 206, .18);
-  --lw-hero-amount: var(--lw-free);
+  /* --- Финансовые и графические роли (на коже) --- */
+  --lw-free: #e8bf55;
+  --lw-reserve: #c9b48c;
+  --lw-chart: #9fd0cf;
+  --lw-chart-fill: rgba(159, 208, 207, .16);
+  --lw-chart-grid: rgba(216, 166, 70, .16);
+  --lw-chart-negative: rgba(241, 154, 131, .2);
+  --lw-hero-amount: var(--lw-text);
+
+  /* --- Геометрия и типографика --- */
+  --lw-font: 'Alegreya Sans', 'Inter', 'DejaVu Sans', system-ui, sans-serif;
+  --cs-display: 'Alegreya', 'Liberation Serif', Georgia, serif;
+  --cs-hand: 'Marck Script', 'Alegreya', cursive;
+  --lw-type-page: 28px;
+  --lw-type-section: 20px;
+  --lw-type-body: 15px;
+  --lw-type-small: 13.5px;
+  --lw-type-badge: 11.5px;
+  --lw-radius-sm: 6px;
+  --lw-radius-compact: 6px;
+  --lw-radius-lg: 14px;
+  --lw-radius-panel: 4px;
+  --lw-radius-control: 6px;
+  --lw-panel-padding: 16px;
+  --lw-panel-gap: 16px;
+  --lw-section-gap: 16px;
+  --lw-heading-height: 44px;
+  --lw-sidebar-width: 252px;
+  --lw-rail-width: 80px;
+  --lw-bottom-nav-height: 66px;
+
+  /* Собственные цвета темы (иллюстрации; не роли общих компонентов). */
+  --cs-paper: #f3e6c8;
+  --cs-paper-2: #ead8b0;
+  --cs-paper-3: #e1cc9e;
+  --cs-rule: #cdb486;
+  --cs-edge: #93703a;
+  --cs-ink: #2b1d10;
+  --cs-ink-2: #5a4329;
+  --cs-ink-3: #634f35;
+  --cs-brass: #d8a646;
+  --cs-brass-2: #b8862e;
+  --cs-brass-ink: #7a5410;
+  --cs-neg: #9a2a1c;
+  --cs-pos: #2e6a36;
+  --cs-transfer: #1e4a78;
+  --cs-warn-ink: #8a5300;
+  --cs-warn-bg: #f6dfa0;
+  --cs-ok-bg: #d6e4bf;
+  --cs-danger-bg: #f1cdbf;
+  --cs-sea-chart: #e6dcbc;
+  --cs-leather: #2b1a10;
+  --cs-bone: #efe2c4;
+  --cs-bone-2: #c9b48c;
+  --cs-grain: #{$grain};
+  --cs-leather-texture: #{$leather};
+}
+
+@media (max-width: 767px) {
+  :root[data-theme='corsair'] {
+    --lw-type-page: 24px;
+    --lw-panel-padding: 13px;
+    --lw-panel-gap: 12px;
+  }
+}
+
+// ------------------------------------------------------------------ parchment sheets
+
+/* Tokens of a parchment sheet: dark ink on paper (ink 13.2:1, ink-2 7.5:1, ink-3 5.1:1 on #f3e6c8; neg 6.2, pos 5.3,
+   transfer 7.4, brass-ink 5.5, warn-ink 5.1, edge 3.7 for UI borders, focus #0b4f9c 6.5). */
+@mixin paper-tokens {
+  --lw-surface: #f3e6c8;
+  --lw-surface-raised: #ead8b0;
+  --lw-glass: rgba(255, 250, 235, .45);
+  --lw-glass-strong: rgba(255, 250, 235, .55);
+  --lw-field: rgba(255, 252, 242, .78);
+  --lw-text: #2b1d10;
+  --lw-text-secondary: #5a4329;
+  --lw-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%235a4329' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --lw-text-muted: #634f35;
+  --lw-accent: #7a5410;
+  --lw-accent-hover: #5f410b;
+  --lw-accent-pressed: #4a3208;
+  --lw-accent-secondary: #1e4a78;
+  --lw-success: #2e6a36;
+  --lw-warning: #8a5300;
+  --lw-danger: #9a2a1c;
+  --lw-positive: #2e6a36;
+  --lw-negative: #9a2a1c;
+  --lw-focus: #0b4f9c;
+  --lw-border: rgba(122, 84, 16, .38);
+  --lw-border-light: rgba(255, 255, 255, .4);
+  --lw-surface-border: rgba(122, 84, 16, .3);
+  --lw-divider: rgba(169, 132, 76, .45);
+  --lw-control-border: #93703a;
+  --lw-accent-soft: rgba(122, 84, 16, .12);
+  --lw-disabled-bg: #e1cc9e;
+  --lw-disabled-text: #5f4c33;
+  --lw-control-fill: rgba(255, 250, 235, .5);
+  --lw-control-fill-hover: rgba(255, 250, 235, .85);
+  --lw-danger-fill: #f1cdbf;
+  --lw-badge-fill: rgba(255, 255, 255, .25);
+  --lw-accent-border: #7a5410;
+  --lw-skeleton: #e1cc9e;
+  --lw-field-shadow: inset 0 1px 3px rgba(90, 60, 20, .15);
+  --lw-free: #8a5a0e;
+  --lw-reserve: #5a4329;
+  --lw-chart: #1e4a78;
+  --lw-chart-fill: rgba(30, 74, 120, .16);
+  --lw-chart-grid: rgba(122, 84, 16, .18);
+  --lw-chart-negative: rgba(154, 42, 28, .16);
+  --lw-hero-amount: #2b1d10;
+  color: var(--lw-text);
+}
+
+$paper-bg: radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(150, 100, 40, .2) 100%), radial-gradient(40% 30% at 88% 8%, rgba(170, 120, 50, .1), transparent 70%), #{$grain}, #f3e6c8;
+
+/* Top-level sheets: paper, vignette, an inner double rule of a chart-maker. */
+#{$t} :is(.app-card, .table-card, .login-card, .alerts, .theme-tile, .fund-card, .wallet-card, .app-toast, .cs-paper) {
+  @include paper-tokens;
+  border: 0;
+  border-radius: var(--lw-radius-panel);
+  background: $paper-bg;
+  backdrop-filter: none;
+  box-shadow: var(--lw-shadow);
+}
+
+#{$t} .app-card::before {
+  inset: 5px;
+  border: 1px solid rgba(122, 84, 16, .3);
+  border-radius: 2px;
+  background: none;
+}
+
+/* Panels and metric tiles of the pages: sheets on the sea, inner insets inside a sheet. */
+#{$t} :is(.panel, .metric, .summary-tile) {
+  @include paper-tokens;
+  border: 0;
+  border-radius: var(--lw-radius-panel);
+  background: $paper-bg;
+  box-shadow: var(--lw-shadow);
+}
+
+#{$t} :is(.app-card, .app-dialog, .cs-paper, .panel) :is(.panel, .metric, .summary-tile) {
+  border: 1px solid var(--cs-rule);
+  background: rgba(255, 250, 235, .45);
+  box-shadow: none;
+}
+
+/* Popovers and listboxes are paper slips. */
+#{$t} :is(.app-anchored-panel, .app-listbox, .wallet-card__menu-popover) {
+  @include paper-tokens;
+  border: 1px solid var(--cs-edge);
+  background: #{$grain}, #f3e6c8;
+}
+
+/* Dialogs and drawers: a journal sheet bound in leather (mockup «Новая операция»). */
+#{$t} .app-dialog {
+  @include paper-tokens;
+  border: 0;
+  border-left: 6px solid var(--cs-leather);
+  background: linear-gradient(90deg, rgba(120, 80, 30, .24), transparent 22px), #{$grain}, #f3e6c8;
+  box-shadow: -18px 0 40px rgba(0, 0, 0, .5);
+}
+
+#{$t} .app-dialog::backdrop {
+  backdrop-filter: none;
+}
+
+#{$t} .app-dialog__header {
+  padding-bottom: var(--lw-space-3);
+  border-bottom: 2px solid var(--cs-ink-3);
+}
+
+#{$t} .app-dialog__title {
+  font-size: 24px;
+}
+
+#{$t} .app-dialog__actions {
+  padding-top: var(--lw-space-3);
+  border-top: 1px solid var(--cs-rule);
+}
+
+@media (max-width: 767px) {
+  #{$t} .app-dialog--drawer {
+    border-left: 0;
+    border-top: 6px solid var(--cs-leather);
+    border-radius: 14px 14px 0 0;
+  }
+}
+
+/* Leather strips: filters and the wallet summary sit on the frame (mockup «strip» / filters). */
+#{$t} :is(.filters-card, .summary__tile, .toolbar.filters, .filters) {
+  border-color: var(--lw-border);
+}
+
+#{$t} :is(.filters-card, .summary__tile) {
+  border: 0;
+  background: #{$grain}, #{$leather}, linear-gradient(180deg, #3d2617, #2b1a10);
+  box-shadow: inset 0 0 0 1px rgba(216, 166, 70, .35), 0 8px 18px -10px rgba(0, 0, 0, .6);
+}
+
+/* Archive tabs of the wallets page: leather pills on the sea, the active one a brass-ringed tab (bone 13:1). */
+#{$t} .list-tabs {
+  border: 0;
+  background: #{$grain}, #{$leather}, linear-gradient(180deg, #3d2617, #2b1a10);
+  box-shadow: inset 0 0 0 1px rgba(216, 166, 70, .35);
+}
+
+#{$t} .list-tabs__tab {
+  color: #dccaa4;
+  font-weight: 700;
+}
+
+#{$t} .list-tabs__tab.is-active {
+  background: rgba(216, 166, 70, .22);
+  color: var(--cs-bone);
+  box-shadow: inset 0 0 0 1px var(--cs-brass);
+}
+
+#{$t} .wallet-card__menu-item--danger {
+  color: var(--cs-neg);
+}
+
+// ------------------------------------------------------------------ type
+
+/* The sea is the canvas: the ambient layer (z-index -1) drifts above it, the mast and the sheets above both. */
+#{$t} body {
+  background: var(--lw-workspace-background);
+  background-attachment: fixed;
+  font-variant-numeric: lining-nums;
+  font-feature-settings: 'lnum' 1;
+}
+
+#{$t} :is(h1, h2, h3, .app-dialog__title, .metric__value, .metric-value, .summary-value, .app-empty-state__title) {
+  font-family: var(--cs-display);
+  font-weight: 800;
+  letter-spacing: .005em;
+}
+
+#{$t} :is(.money, .amount, .amount-col, .metric__value, .metric-value, .summary-value) {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+#{$t} :is(.page > h1, .page-heading > h1, .screen-header__title, .dashboard__title) {
+  color: var(--cs-bone);
+  font-size: var(--lw-type-page);
+  font-weight: 800;
+  line-height: 1.1;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .4);
+}
+
+#{$t} :is(.page-heading, .screen-header, .dashboard__header) {
+  padding-bottom: var(--lw-space-2);
+  border-bottom: 1px solid rgba(216, 166, 70, .3);
+}
+
+#{$t} :is(.app-card, .panel) :is(.screen-header, .page-heading) {
+  border-bottom: 0;
+}
+
+#{$t} :is(.panel__title, .block__title, .section-heading > h2, .day-group__title) {
+  font-family: var(--cs-display);
+  font-size: 19px;
+  font-weight: 800;
+}
+
+#{$t} :is(.metric-label, .metric__label) {
+  color: var(--lw-text-secondary);
+  font-weight: 700;
+}
+
+#{$t} a:not([class]) {
+  color: inherit;
+}
+
+#{$t} :is(.link, .text-link, .history-link, .movement-link) {
+  color: var(--lw-accent-secondary);
+  font-weight: 700;
+}
+
+#{$t} :is(.app-card, .panel, .app-dialog, .cs-paper, .table-card) :is(.link, .text-link, .history-link, .movement-link) {
+  color: #1e4a78;
+}
+
+// ------------------------------------------------------------------ controls
+
+#{$t} .app-button {
+  border-radius: var(--lw-radius-control);
+  font-weight: 700;
+}
+
+#{$t} .app-button--primary {
+  border-color: #4f150d;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 2px 0 #4f150d;
+  color: #fbefdc;
+}
+
+#{$t} .app-button--primary:active:not(:disabled) {
+  background: #7a2418;
+}
+
+#{$t} .app-button--danger {
+  border-color: var(--lw-danger);
+}
+
+#{$t} :is(.app-field__input, .app-select__trigger, .app-date-input__field, .app-date-input__control) {
+  border-width: 1.5px;
+  border-radius: 4px;
+}
+
+#{$t} .app-badge {
+  padding: 3px 7px 2px;
+  border-radius: 3px;
+  font-weight: 700;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+}
+
+#{$t} .segmented {
+  border-color: var(--lw-control-border);
+  border-radius: 999px;
+}
+
+#{$t} .segmented__item {
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+#{$t} .segmented__item[aria-pressed='true'] {
+  background: var(--lw-accent);
+  color: var(--cs-leather);
+}
+
+#{$t} :is(.app-card, .panel, .app-dialog, .cs-paper) .segmented__item[aria-pressed='true'] {
+  background: var(--cs-ink);
+  color: var(--cs-paper);
+}
+
+/* Section tabs (Операции/Переводы, Календарь/Бюджеты…): a paper tab lifted from the brass rule. */
+#{$t} .section-tabs__list {
+  gap: 4px;
+  border-bottom: 2px solid rgba(216, 166, 70, .35);
+}
+
+#{$t} .section-tabs__tab {
+  margin-bottom: -2px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  color: var(--cs-bone-2);
+  font-weight: 700;
+  font-size: 15.5px;
+}
+
+#{$t} .section-tabs__tab:hover {
+  color: var(--cs-bone);
+}
+
+#{$t} .section-tabs__tab.is-active {
+  background: #{$grain}, var(--cs-paper);
+  color: var(--cs-ink);
+  box-shadow: inset 0 -2px 0 var(--cs-brass), 0 0 0 1px rgba(216, 166, 70, .4);
+}
+
+#{$t} .app-tabs__tab[aria-selected='true'] {
+  border-bottom-color: var(--lw-accent);
+  font-weight: 700;
+}
+
+/* Tables: a ruled ledger. */
+#{$t} .app-table {
+  background: transparent;
+
+  th,
+  td {
+    border-bottom-color: var(--lw-divider);
+    font-size: 14px;
+  }
+
+  thead th {
+    color: var(--lw-text-secondary);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    border-bottom: 2px solid currentColor;
+  }
+}
+
+#{$t} :is(.app-card, .panel, .table-card, .app-dialog, .cs-paper) .app-table thead th {
+  border-bottom-color: var(--cs-ink-3);
+}
+
+/* Notices and banners (warning amber plate, danger red edge). */
+#{$t} .notice {
+  border-width: 1.5px;
+  border-radius: 4px;
+}
+
+#{$t} :is(.app-card, .panel, .app-dialog, .cs-paper) .notice--warning {
+  background: var(--cs-warn-bg);
+  color: var(--cs-warn-ink);
+  border-color: var(--cs-warn-ink);
+}
+
+#{$t} :is(.app-card, .panel, .app-dialog, .cs-paper) .notice--danger {
+  background: var(--cs-danger-bg);
+  color: var(--cs-neg);
+  border-color: var(--cs-neg);
+}
+
+// ------------------------------------------------------------------ states
+
+/* Loading: a compass rose before the label (spins only at motion level full). */
+#{$t} .app-loading-state__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+
+#{$t} .app-loading-state__label::before {
+  content: '';
+  flex: none;
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 4.5l2 7.5-2 7.5-2-7.5z' fill='black' fill-opacity='.35'/%3E%3Cpath d='M4.5 12l7.5-2 7.5 2-7.5 2z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 4.5l2 7.5-2 7.5-2-7.5z' fill='black' fill-opacity='.35'/%3E%3Cpath d='M4.5 12l7.5-2 7.5 2-7.5 2z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Empty: an empty log page with a quill above the title. */
+#{$t} .app-empty-state__title::before {
+  content: '';
+  display: block;
+  width: 56px;
+  height: 46px;
+  margin: 0 auto 6px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 46' fill='none' stroke-linecap='round'%3E%3Cpath d='M8 4h28l8 8v30H8z' fill='%23f3e6c8' fill-opacity='.85' stroke='%2393703a' stroke-width='1.5'/%3E%3Cpath d='M14 18h22M14 25h22M14 32h14' stroke='%23cdb486' stroke-width='1.5'/%3E%3Cpath d='M52 4L34 30' stroke='%237a5410' stroke-width='2.5'/%3E%3Cpath d='M34 30l-2 5 4-3' stroke='%237a5410' stroke-width='1.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+#{$t} .app-empty-state--compact .app-empty-state__title::before {
+  width: 40px;
+  height: 33px;
+}
+
+/* Error: a red edge on the sheet. */
+#{$t} .app-error-state {
+  padding: var(--lw-space-3);
+  border-left: 4px solid var(--lw-danger);
+  border-radius: 4px;
+  background: var(--lw-danger-fill);
+}
+
+#{$t} .app-error-state__message {
+  color: var(--lw-danger);
+  font-weight: 700;
+}
+
+#{$t} .app-toast {
+  border-left: 4px solid var(--cs-pos);
+}
+
+#{$t} .app-toast--error {
+  border-left-color: var(--cs-neg);
+}
+
+#{$t} .app-skeleton {
+  background: linear-gradient(90deg, var(--lw-skeleton), color-mix(in srgb, var(--lw-skeleton) 55%, transparent), var(--lw-skeleton));
+}
+
+/* The page skip link: brass plate, ink text. */
+#{$t} .skip-link {
+  background: var(--cs-brass);
+  color: var(--cs-ink);
+}
+
+// ------------------------------------------------------------------ pages
+
+/* Login: a single parchment sheet on the sea. */
+#{$t} .login-card::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border: 1px solid rgba(122, 84, 16, .3);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+#{$t} .login-card {
+  position: relative;
+}
+
+/* Dashboard composition (mockup «Капитанский мостик»): treasury beside the sea chart, the chests and the log on the
+   left, the pilotage (payments) and provisions (budget, funds) on the right. Only on the 12-column width. */
+@container dashboard (min-width: 1040px) {
+  #{$t} .dash-grid {
+    grid-template-areas:
+      'hero hero hero hero hero chart chart chart chart chart chart chart'
+      'loans loans loans loans loans loans min min min min min min'
+      'wal wal wal wal wal wal wal wal pay pay pay pay'
+      'rec rec rec rec rec rec rec rec bud bud bud bud'
+      'rec rec rec rec rec rec rec rec fund fund fund fund';
+  }
+
+  #{$t} .dash-grid--risks {
+    grid-template-areas:
+      'hero hero hero hero hero chart chart chart chart chart chart chart'
+      'risk risk risk risk risk risk risk risk risk risk risk risk'
+      'loans loans loans loans loans loans min min min min min min'
+      'wal wal wal wal wal wal wal wal pay pay pay pay'
+      'rec rec rec rec rec rec rec rec bud bud bud bud'
+      'rec rec rec rec rec rec rec rec fund fund fund fund';
+  }
+
+  #{$t} .dash-grid--no-primary {
+    grid-template-areas: none;
+  }
+
+  /* The log is as long as its entries: no empty parchment under the last line. */
+  #{$t} .dash-grid:not(.dash-grid--no-primary) .dash-cell--recent {
+    align-self: start;
+  }
+}
+
+#{$t} .dashboard__date,
+#{$t} .dashboard__status {
+  color: var(--cs-bone-2);
+}
+
+#{$t} .metric__icon {
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  background: rgba(216, 166, 70, .15);
+}
+
+// ------------------------------------------------------------------ motion (full only; off/min stay functional)
+
+@keyframes cs-unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scaleY(.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cs-unroll {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes cs-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+#{$t}[data-motion='full'] :is(.app-card, .panel, .cs-sheet) {
+  transform-origin: top center;
+  animation: cs-unfold 380ms cubic-bezier(.2, .7, .2, 1) both;
+}
+
+#{$t}[data-motion='full'] .dash-cell:nth-child(2) :is(.app-card, .cs-sheet) { animation-delay: 45ms; }
+#{$t}[data-motion='full'] .dash-cell:nth-child(n + 3) :is(.app-card, .cs-sheet) { animation-delay: 90ms; }
+
+#{$t}[data-motion='full'] .app-dialog--drawer[open] .app-dialog__body {
+  animation: cs-unroll 400ms ease-out both;
+}
+
+#{$t}[data-motion='full'] .app-loading-state__label::before {
+  animation: cs-spin 2.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #{$t} *,
+  #{$t} *::before,
+  #{$t} *::after {
+    animation: none !important;
+  }
 }

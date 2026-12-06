@@ -1,0 +1,97 @@
+@let view = vm();
+<section class="nr-sheet nr-feed" aria-labelledby="dash-wallets-title">
+  <div class="nr-head">
+    <div>
+      <span class="nr-kicker">Картотека · <em>досье</em></span>
+      <h2 class="nr-title" id="dash-wallets-title">Кошельки</h2>
+    </div>
+    <div class="nr-meta">
+      @if (view.moreCount > 0) {
+        <span>ещё {{ view.moreCount }} в картотеке</span>
+      }
+      <a class="nr-link" [routerLink]="view.links.wallets">Все кошельки</a>
+    </div>
+  </div>
+
+  @if (view.stale) {
+    <p class="nr-stale" role="status">
+      @if (view.status === 'error') {
+        Данные устарели: обновить не удалось.
+        <button type="button" class="nr-link" (click)="retry()">Повторить</button>
+      } @else {
+        <span class="nr-typing">Обновляется</span>
+      }
+    </p>
+  }
+
+  @switch (view.status) {
+    @case ('loading') {
+      @if (!view.hasData) {
+        <div class="nr-skel" role="status" aria-label="Загрузка кошельков…"><i></i><i style="width: 70%"></i></div>
+      }
+    }
+    @case ('no-primary') {
+      <ul class="dossiers">
+        @for (wallet of view.lookupRows; track wallet.id) {
+          <li class="dcard">
+            <span class="dcard__top"><span class="dcard__name">{{ wallet.name }}</span></span>
+            <span class="dcard__type">{{ wallet.currencyCode }}</span>
+            <p class="nr-mid" [class.nr-neg]="wallet.negative"><nr-amount [text]="wallet.balanceText" /></p>
+          </li>
+        }
+      </ul>
+    }
+    @case ('error') {
+      @if (!view.hasData) {
+        <div class="nr-err" role="alert">
+          <span class="nr-stamp nr-stamp--sm">Ошибка</span>
+          <p>{{ view.error || 'Не удалось загрузить кошельки.' }}</p>
+          <button type="button" class="nr-btn nr-btn--sm" (click)="retry()">Повторить</button>
+        </div>
+      }
+    }
+  }
+
+  @if (view.hasData) {
+    @if (view.rows.length === 0) {
+      <div class="nr-empty">
+        <p class="nr-title">Нет активных кошельков</p>
+        <a class="nr-btn nr-btn--ink nr-btn--sm" [routerLink]="view.links.wallets">Создать кошелёк</a>
+      </div>
+    } @else {
+      <ul class="dossiers">
+        @for (wallet of view.rows; track wallet.id; let first = $first) {
+          <li class="dcard">
+            @if (first) {
+              <span class="clip" aria-hidden="true"></span>
+            }
+            <span class="dcard__top"><span class="dcard__name">{{ wallet.name }}</span></span>
+            <span class="dcard__type">
+              {{ wallet.currencyCode }}
+              @if (wallet.isPrimary) {
+                <span class="nr-tag nr-tag--solid">Основной</span>
+              }
+              @if (!wallet.includeInTotal) {
+                <span class="nr-tag nr-tag--grey">Не в общей сумме</span>
+              }
+              @if (wallet.excludedReason) {
+                <span class="nr-tag nr-tag--red">Нет курса</span>
+              } @else if (wallet.hasExcludedAccounts) {
+                <span class="nr-tag nr-tag--red">Счёт без курса не учтён</span>
+              }
+            </span>
+            <p class="nr-mid" [class.nr-neg]="wallet.negative">
+              <span class="nr-vh">Баланс: </span><nr-amount [text]="wallet.balanceText" />
+            </p>
+            @if (wallet.freeText) {
+              <dl class="dcard__rows">
+                <dt>Свободно</dt>
+                <dd>{{ wallet.freeText }}</dd>
+              </dl>
+            }
+          </li>
+        }
+      </ul>
+    }
+  }
+</section>

@@ -1,0 +1,245 @@
+@use '../ui/cs' as cs;
+
+:host {
+  display: block;
+  min-width: 0;
+  height: 100%;
+}
+
+@include cs.all;
+
+.net {
+  display: block;
+  width: 100%;
+  max-width: 860px;
+  height: auto;
+  margin: 0 auto;
+  overflow: visible;
+}
+
+.net__link {
+  stroke: var(--cs-line-2);
+  stroke-width: 1.4;
+  stroke-dasharray: 3 6;
+}
+
+.hub__ring {
+  fill: none;
+  stroke: rgba(246, 169, 53, .55);
+  stroke-width: 1;
+  stroke-dasharray: 2 5;
+}
+
+.hub__plate {
+  fill: #0b1a1f;
+  stroke: var(--cs-amber);
+  stroke-width: 1.6;
+}
+
+.hub__code {
+  font: 500 10px var(--cs-num);
+  letter-spacing: .16em;
+  fill: var(--cs-amber-2);
+}
+
+.hub__k {
+  font: 400 12.5px var(--lw-font);
+  fill: var(--lw-text-secondary);
+}
+
+.hub__v {
+  font: 500 28px var(--cs-num);
+  fill: var(--lw-text);
+}
+
+.nn__halo {
+  fill: rgba(53, 224, 200, .05);
+  stroke: rgba(53, 224, 200, .22);
+}
+
+.nn__plate {
+  fill: #0b1a1f;
+  stroke: var(--cs-teal);
+  stroke-width: 1.4;
+}
+
+.nn__core {
+  fill: rgba(53, 224, 200, .25);
+  stroke: var(--cs-teal);
+}
+
+.nn__core.is-primary {
+  fill: rgba(246, 169, 53, .35);
+  stroke: var(--cs-amber);
+}
+
+.nn.is-neg .nn__plate {
+  stroke: var(--cs-expense);
+}
+
+.nn__code {
+  font: 700 9px var(--cs-disp);
+  fill: var(--lw-text);
+}
+
+.nn__name {
+  font: 600 15px var(--lw-font);
+  fill: var(--lw-text);
+}
+
+.nn__bal {
+  font: 500 16px var(--cs-num);
+  fill: var(--lw-text);
+}
+
+.nn__bal.is-neg {
+  fill: var(--cs-expense);
+}
+
+.nn__sub {
+  font: 500 12.5px var(--cs-num);
+  fill: var(--lw-text-secondary);
+}
+
+.nn__flag {
+  font: 600 11.5px var(--lw-font);
+  fill: var(--cs-warn);
+}
+
+.bus {
+  position: relative;
+  margin: 0;
+  padding: 0 0 0 14px;
+  list-style: none;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 18px;
+    bottom: 18px;
+    width: 2px;
+    background: repeating-linear-gradient(180deg, var(--cs-line-2) 0 4px, transparent 4px 8px);
+  }
+
+  li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 9px 0;
+    border-bottom: 1px solid rgba(30, 60, 69, .7);
+  }
+
+  li::before {
+    content: '';
+    position: absolute;
+    left: -10px;
+    top: 50%;
+    width: 9px;
+    height: 2px;
+    background: var(--cs-line-2);
+  }
+
+  li:last-child {
+    border-bottom: 0;
+  }
+}
+
+.bus__code {
+  flex: none;
+  font: 500 10px var(--cs-num);
+  letter-spacing: .08em;
+  color: var(--cs-amber-2);
+}
+
+.bus__m {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+
+  b {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  small {
+    color: var(--lw-text-secondary);
+    font-size: 12px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--lw-text-secondary);
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  i {
+    display: inline-block;
+    width: 18px;
+  }
+}
+
+.lg-link {
+  border-top: 1.5px dashed var(--cs-line-2);
+}
+
+.lg-core {
+  height: 10px;
+  width: 10px !important;
+  background: rgba(246, 169, 53, .35);
+  border: 1px solid var(--cs-amber);
+}
+
+// Wide: the map (decorative) above the node registry in two columns.
+@container dashboard (min-width: 640px) {
+  .bus--net {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 28px;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--cs-line);
+
+    &::before {
+      display: none;
+    }
+
+    li::before {
+      display: none;
+    }
+
+    li:nth-last-child(2):nth-child(odd) {
+      border-bottom: 0;
+    }
+  }
+}
+
+@container dashboard (max-width: 639.98px) {
+  .net {
+    display: none;
+  }
+
+  .legend span:not(:last-child) {
+    display: none;
+  }
+}

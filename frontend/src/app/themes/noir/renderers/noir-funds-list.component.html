@@ -1,0 +1,99 @@
+<ul class="casefiles" aria-label="Список фондов">
+  @for (fund of vm().funds; track fund.id; let i = $index) {
+    <li
+      class="nr-sheet cfile"
+      [class.is-closed]="!fund.active"
+      [class.is-reached]="fund.reached"
+      [class.has-stamp]="fund.reached || !fund.active"
+      [class.is-stamping]="stamping().has(fund.id)"
+      [class.is-entered]="marked().has(fund.id)"
+    >
+      @if (fund.reached) {
+        <span class="nr-stamp nr-stamp--milestone cfile__stamp" aria-hidden="true">Цель достигнута<small>дело раскрыто</small></span>
+      } @else if (!fund.active) {
+        <span class="nr-stamp nr-stamp--grey cfile__stamp" aria-hidden="true">Фонд закрыт<small>сдано в архив</small></span>
+      }
+      <div class="cfile__info">
+        <p class="cfile__no">
+          <span class="nr-label">Дело Ф-{{ number(i) }}</span>
+          @if (fund.reached) {
+            <span class="nr-tag nr-tag--redsolid">Достигнут</span>
+          }
+          <span class="nr-tag" [class.nr-tag--grey]="!fund.active">{{ fund.active ? 'Активен' : 'Закрыт' }}</span>
+        </p>
+        <h2 class="cfile__name">
+          <button type="button" class="title-button" (click)="emit('details', fund.id)">{{ fund.name }}</button>
+        </h2>
+        <div class="cfile__facts">
+          @if (fund.creditorName) {
+            <span>Кредитор: {{ fund.creditorName }}</span>
+          }
+          @if (fund.link; as link) {
+            <a class="nr-link" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }}</a>
+          }
+        </div>
+      </div>
+
+      <div class="cfile__figs">
+        <div>
+          <span class="nr-label">Цель</span>
+          <span class="nr-mid"><nr-amount [text]="fund.targetText" /></span>
+        </div>
+        <div>
+          <span class="nr-label">Зарезервировано</span>
+          <span class="nr-mid"><nr-amount [text]="fund.reservedText" /></span>
+        </div>
+        <div>
+          <span class="nr-label">Ещё отложить</span>
+          <span class="nr-mid"><nr-amount [text]="fund.toReserveText" /></span>
+        </div>
+      </div>
+
+      @if (fund.spending; as spending) {
+        <ul class="nr-ledger cfile__spent">
+          <li><span>Потрачено в счёт цели</span><span class="nr-lead"></span><span class="nr-amt">{{ spending.spentText }}</span></li>
+          <li><span>Осталось до цели</span><span class="nr-lead"></span><span class="nr-amt">{{ spending.remainingText }}</span></li>
+        </ul>
+      }
+
+      <div class="cfile__bar">
+        <div class="nr-bar" aria-hidden="true">
+          <i [class.nr-f-ink]="fund.reached" [class.nr-f-hatch]="!fund.reached" [style.width.%]="fund.progress"></i>
+        </div>
+        <p class="nr-keyline">
+          <span>покрыто {{ fund.percentText }}%</span>
+          <span><i style="background: var(--nr-hatch)"></i>расходы и резерв</span>
+          @if (fund.reached) {
+            <span class="nr-neg">Статус «Достигнут» подтверждён сервером</span>
+          }
+        </p>
+      </div>
+
+      @if (fund.deficitText) {
+        <p class="nr-callout nr-callout--red"><b aria-hidden="true">!</b><span>Дефицит обеспечения: {{ fund.deficitText }}</span></p>
+      }
+      @if (fund.ratesNote; as note) {
+        <p class="nr-small" [class.nr-neg]="note.missing" [class.nr-muted]="!note.missing">{{ note.text }}</p>
+      }
+
+      <div class="cfile__acts">
+        @if (fund.canReserve) {
+          <button type="button" class="nr-btn nr-btn--ink nr-btn--sm" [attr.aria-label]="'Зарезервировать в фонде: ' + fund.name" (click)="emit('reserve', fund.id)">
+            Зарезервировать
+          </button>
+        }
+        @if (fund.canSpend) {
+          <button type="button" class="nr-btn nr-btn--sm" [attr.aria-label]="'Расход в счёт фонда: ' + fund.name" (click)="emit('spend', fund.id)">
+            Расход в счёт фонда
+          </button>
+        }
+        @if (fund.loanPayment; as pay) {
+          <a class="nr-link" [routerLink]="pay.path" [queryParams]="pay.query">Внести платёж по кредиту</a>
+        }
+        <button type="button" class="nr-btn nr-btn--icon" [attr.aria-label]="'Действия с фондом: ' + fund.name" (click)="emit('more', fund.id)">
+          <span aria-hidden="true">···</span>
+        </button>
+      </div>
+    </li>
+  }
+</ul>

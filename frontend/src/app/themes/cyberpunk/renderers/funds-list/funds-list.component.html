@@ -1,0 +1,115 @@
+<ul class="funds" aria-label="Список фондов">
+  @for (fund of vm().funds; track fund.id) {
+    <li
+      class="cp-pn fund"
+      [class.cp-pn--acc]="fund.reached"
+      [class.fund--reached]="fund.reached"
+      [class.fund--closed]="!fund.active"
+      [class.is-pulse]="pulse.has(fund.id)"
+      [class.is-milestone]="pulse.milestone(fund.id)"
+    >
+      @if (fund.reached) {
+        <div class="fund__ring" aria-hidden="true">
+          <svg viewBox="0 0 120 120" focusable="false">
+            <circle class="ring__outer" cx="60" cy="60" r="54" />
+            <circle class="ring__inner" cx="60" cy="60" r="40" />
+            <path class="ring__check" d="M42 61 l12 12 l24 -26" />
+            <path class="ring__ticks" d="M60 2v10M60 108v10M2 60h10M108 60h10" />
+          </svg>
+        </div>
+      }
+      <div class="fund__body">
+        <div class="fund__h">
+          <span class="cp-kind" [class.cp-kind--fund]="!fund.creditorName" [class.cp-kind--loan]="!!fund.creditorName">{{ fund.creditorName ? 'Долг' : 'Цель' }}</span>
+          <span class="cp-code">{{ code(fund.name) }}</span>
+          <span class="fund__tags">
+            @if (fund.reached) {
+              <span class="cp-kind cp-kind--acc">✓ Достигнут</span>
+            }
+            <span class="cp-kind" [class.cp-kind--mute]="!fund.active">{{ fund.active ? 'Активен' : 'Закрыт' }}</span>
+          </span>
+          <button type="button" class="cp-ibtn" [attr.aria-label]="'Действия с фондом: ' + fund.name" (click)="emit('more', fund.id)">
+            <span aria-hidden="true">···</span>
+          </button>
+        </div>
+
+        <h2 class="fund__title">
+          <button type="button" class="title-button" (click)="emit('details', fund.id)">{{ fund.name }}</button>
+        </h2>
+        @if (fund.creditorName) {
+          <p class="fund__sub">Кредитор: {{ fund.creditorName }}</p>
+        }
+        @if (fund.link; as link) {
+          <a class="cp-lnk" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }}</a>
+        }
+
+        @if (fund.reached) {
+          <p class="fund__plate"><b>Цель достигнута</b><span>Статус «Достигнут» подтверждён сервером</span></p>
+        }
+
+        <div class="fund__amounts">
+          <div>
+            <p class="cp-lbl">Отложено (резерв)</p>
+            <p class="cp-m fund__reserved">{{ fund.reservedText }}</p>
+          </div>
+          <div class="fund__goal">
+            <p class="cp-lbl">Цель</p>
+            <p class="cp-m">{{ fund.targetText }}</p>
+          </div>
+        </div>
+
+        <div class="fund__progress">
+          <div class="cp-cells" aria-hidden="true">
+            <span class="cp-cells__f" [class.cp-cells__f--res]="!fund.reached" [class.cp-cells__f--acc]="fund.reached" [style.width.%]="fund.progress"></span>
+          </div>
+          <span class="cp-m fund__pct">покрыто {{ fund.percentText }}%</span>
+        </div>
+
+        <dl class="fund__lines">
+          <div>
+            <dt><span class="cp-key cp-key--res" aria-hidden="true"></span>Ещё отложить</dt>
+            <dd class="cp-m">{{ fund.toReserveText }}</dd>
+          </div>
+          @if (fund.spending; as spending) {
+            <div>
+              <dt><span class="cp-key cp-key--spent" aria-hidden="true"></span>Потрачено</dt>
+              <dd class="cp-m">{{ spending.spentText }}</dd>
+            </div>
+            <div>
+              <dt>Осталось до цели</dt>
+              <dd class="cp-m">{{ spending.remainingText }}</dd>
+            </div>
+          }
+          <div>
+            <dt>Дефицит обеспечения</dt>
+            <dd class="cp-m">
+              @if (fund.deficitText) {
+                <span class="is-neg cp-m">{{ fund.deficitText }}</span>
+              } @else {
+                <span class="cp-muted">нет</span>
+              }
+            </dd>
+          </div>
+        </dl>
+
+        @if (fund.ratesNote; as note) {
+          <p class="cp-note" [class.cp-note--warn]="note.missing">{{ note.text }}</p>
+        }
+
+        @if (fund.canReserve || fund.canSpend || fund.loanPayment) {
+          <div class="fund__actions">
+            @if (fund.canReserve) {
+              <button type="button" class="cp-btn" [attr.aria-label]="'Зарезервировать в фонде: ' + fund.name" (click)="emit('reserve', fund.id)">Зарезервировать</button>
+            }
+            @if (fund.canSpend) {
+              <button type="button" class="cp-btn" [attr.aria-label]="'Расход в счёт фонда: ' + fund.name" (click)="emit('spend', fund.id)">Расход</button>
+            }
+            @if (fund.loanPayment; as pay) {
+              <a class="cp-btn" [routerLink]="pay.path" [queryParams]="pay.query">Внести платёж по кредиту</a>
+            }
+          </div>
+        }
+      </div>
+    </li>
+  }
+</ul>

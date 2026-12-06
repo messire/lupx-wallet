@@ -1,0 +1,110 @@
+<ul class="ngrid" aria-label="Кошельки" [class.is-dragging]="vm().dragging">
+  @for (wallet of vm().wallets; track wallet.id; let i = $index) {
+    <li
+      class="wallet-card ncard"
+      [attr.data-wallet-id]="wallet.id"
+      [class.is-archived]="wallet.isArchived"
+      [class.is-sel]="wallet.selected"
+      [class.is-draggable]="wallet.drag.draggable"
+      [class.is-drag-source]="wallet.drag.source"
+      [class.is-drop-target]="wallet.drag.dropTarget"
+      [class.is-drop-blocked]="wallet.drag.dropBlocked"
+      [class.is-hot]="hot().has(wallet.id)"
+      [class.is-flow-src]="flowSource().has(wallet.id)"
+      (pointerdown)="pointer('down', wallet.id, $event)"
+      (pointermove)="pointer('move', wallet.id, $event)"
+      (pointerup)="pointer('up', wallet.id, $event)"
+      (pointercancel)="pointer('cancel', wallet.id, $event)"
+      (touchmove)="action.emit({ type: 'touch-move', event: $event })"
+      (contextmenu)="action.emit({ type: 'context-menu', walletId: wallet.id, event: $event })"
+      (dragstart)="$event.preventDefault()"
+    >
+      <header class="nc-head">
+        <cs-swatch [color]="wallet.color" [size]="22" />
+        <div class="nc-t">
+          <h3>
+            <!-- The whole plate is clickable through this link's ::after; the menu button sits above it. -->
+            <a class="wallet-card__link" [routerLink]="[]" [queryParams]="wallet.detailQueryParams" queryParamsHandling="merge">{{ wallet.name }}</a>
+          </h3>
+          <p>
+            {{ wallet.typeName }}@if (wallet.typeName) {<span aria-hidden="true"> · </span>}<span title="Валюта отображения"><span class="visually-hidden">валюта отображения </span><span class="wallet-card__currency">{{ wallet.displayCurrencyCode }}</span></span>
+          </p>
+        </div>
+        <span class="nc-id" aria-hidden="true">{{ code(i) }}</span>
+        <div class="wallet-card__menu">
+          <button
+            type="button"
+            class="nc-menu"
+            [attr.data-wallet-menu-trigger]="wallet.id"
+            [attr.aria-expanded]="wallet.menuOpen"
+            aria-haspopup="true"
+            [attr.aria-label]="'Действия: ' + wallet.name"
+            (click)="action.emit({ type: 'menu', walletId: wallet.id })"
+          >
+            <cs-icon name="more" [size]="18" />
+          </button>
+        </div>
+      </header>
+
+      @if (wallet.isPrimary || wallet.isArchived || !wallet.includeInTotal || wallet.editing) {
+        <div class="nc-flags">
+          @if (wallet.isPrimary) {
+            <span class="cs-chip cs-chip--amber">★ Основной</span>
+          }
+          @if (wallet.isArchived) {
+            <span class="cs-chip cs-chip--mute">Архивный</span>
+          }
+          @if (!wallet.includeInTotal) {
+            <span class="cs-chip cs-chip--mute">Не входит в итог</span>
+          }
+          @if (wallet.editing) {
+            <span class="cs-chip cs-chip--teal">Открыто для редактирования</span>
+          }
+        </div>
+      }
+
+      <div class="nc-bal">
+        <span aria-hidden="true">Баланс</span>
+        <p class="wallet-card__balance num" [class.neg]="wallet.balanceNegative">
+          <span class="visually-hidden">Фактический баланс: </span>{{ wallet.balanceText }}
+        </p>
+      </div>
+
+      @if (wallet.accounts.length > 1) {
+        <ul class="nc-accounts" aria-label="Счета кошелька">
+          @for (account of wallet.accounts; track account.id) {
+            <li class="wallet-card__account" [class.is-archived]="account.archived">
+              <span class="nc-acc-code">
+                {{ account.currencyCode }}@if (account.archived) {<span class="mute"> · в архиве</span>}
+              </span>
+              <span class="num" [class.neg]="account.negative">{{ account.balanceText }}</span>
+            </li>
+          }
+        </ul>
+      }
+      @if (wallet.excludedAccountCodes.length > 0) {
+        <p class="nc-warn"><cs-icon name="alert" [size]="14" />Без курса не учтены: {{ wallet.excludedAccountCodes.join(', ') }}</p>
+      }
+
+      @if (wallet.funds; as walletFree) {
+        <dl class="nc-dl">
+          <div>
+            <dt><b class="dot dot--free" aria-hidden="true"></b>Свободно</dt>
+            <dd class="num" [class.neg]="walletFree.freeNegative">{{ walletFree.freeText }}</dd>
+          </div>
+          <div>
+            <dt><b class="dot dot--res" aria-hidden="true"></b>Резерв</dt>
+            <dd class="num">{{ walletFree.reservedText }}</dd>
+          </div>
+        </dl>
+        @if (walletFree.deficitText) {
+          <p class="nc-warn nc-warn--danger"><cs-icon name="alert" [size]="14" />Дефицит обеспечения: {{ walletFree.deficitText }}</p>
+        }
+      }
+
+      @if (wallet.drag.dropTarget || wallet.drag.dropBlocked) {
+        <p class="nc-drop" aria-hidden="true">{{ wallet.drag.dropBlocked ? 'Перевод сюда невозможен' : 'Отпустите — поток сюда' }}</p>
+      }
+    </li>
+  }
+</ul>

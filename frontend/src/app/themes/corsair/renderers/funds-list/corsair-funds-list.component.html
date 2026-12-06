@@ -1,0 +1,83 @@
+<ul class="fund-cards" aria-label="Список фондов">
+  @for (fund of vm().funds; track fund.id) {
+    <li class="fund-card fund" [class.is-closed]="!fund.active" [class.is-reached]="fund.reached">
+      <header class="fund-h">
+        <crs-icon [name]="fund.creditorName ? 'scroll' : 'xmap'" [size]="26" />
+        <div class="fund-h__text">
+          <p class="cs-eyebrow">{{ fund.creditorName ? 'Долговая расписка · фонд' : 'Клад · фонд' }}</p>
+          <h2 class="fund-h__title">
+            <button type="button" class="title-button" (click)="emit('details', fund.id)">{{ fund.name }}</button>
+          </h2>
+        </div>
+        <span class="fund-h__badges">
+          @if (fund.reached) {
+            <span class="cs-badge cs-badge--ok">Цель достигнута</span>
+          }
+          <span class="cs-badge" [class.cs-badge--brass]="fund.active">{{ fund.active ? 'Активен' : 'Закрыт' }}</span>
+        </span>
+      </header>
+
+      <crs-voyage [progress]="fund.progress" [reached]="fund.reached" [closed]="!fund.active" [milestone]="milestones().has(fund.id)" />
+      <p class="voyage-cap"><span class="num">покрыто {{ fund.percentText }}%</span> цели — потрачено и отложено</p>
+
+      <dl class="fund-dl">
+        <div>
+          <dt>Цель</dt>
+          <dd class="num">{{ fund.targetText }}</dd>
+        </div>
+        <div>
+          <dt>Отложено (резерв)</dt>
+          <dd class="num">{{ fund.reservedText }}</dd>
+        </div>
+        @if (fund.spending; as spending) {
+          <div>
+            <dt>Потрачено</dt>
+            <dd class="num">{{ spending.spentText }}</dd>
+          </div>
+          <div>
+            <dt>Осталось до цели</dt>
+            <dd class="num">{{ spending.remainingText }}</dd>
+          </div>
+        }
+        <div>
+          <dt>Ещё отложить</dt>
+          <dd class="num">{{ fund.toReserveText }}</dd>
+        </div>
+        <div>
+          <dt>Дефицит обеспечения</dt>
+          <dd class="num" [class.neg]="!!fund.deficitText">{{ fund.deficitText ?? 'нет' }}</dd>
+        </div>
+      </dl>
+
+      @if (fund.creditorName) {
+        <p class="fund-meta"><crs-icon name="scroll" [size]="15" />Кредитор: {{ fund.creditorName }}</p>
+      }
+      @if (fund.link; as link) {
+        <a class="cs-link" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }}</a>
+      }
+      @if (fund.ratesNote; as note) {
+        <p class="fund-meta" [class.is-warn]="note.missing">
+          @if (note.missing) {
+            <crs-icon name="warn" [size]="15" />
+          }
+          {{ note.text }}
+        </p>
+      }
+
+      <div class="cc-act">
+        @if (fund.canReserve) {
+          <button type="button" class="btn btn--seal" [attr.aria-label]="'Зарезервировать в фонде: ' + fund.name" (click)="emit('reserve', fund.id)">Зарезервировать</button>
+        }
+        @if (fund.canSpend) {
+          <button type="button" class="btn" [attr.aria-label]="'Расход в счёт фонда: ' + fund.name" (click)="emit('spend', fund.id)">Расход в счёт фонда</button>
+        }
+        @if (fund.loanPayment; as pay) {
+          <a class="btn" [routerLink]="pay.path" [queryParams]="pay.query">Внести платёж по кредиту</a>
+        }
+        <button type="button" class="icon-btn more" [attr.aria-label]="'Действия с фондом: ' + fund.name" (click)="emit('more', fund.id)">
+          <crs-icon name="more" [size]="18" />
+        </button>
+      </div>
+    </li>
+  }
+</ul>

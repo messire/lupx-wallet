@@ -122,7 +122,7 @@
   </app-dialog>
 
   <!-- Исполнение -->
-  <app-dialog [open]="executeOccurrence() !== null" titleText="Исполнить наступление" size="md" (dismissRequested)="onDismissRequested($event)" (closed)="closeExecute()">
+  <app-dialog [open]="executeOccurrence() !== null" titleText="Новая операция по плану" size="md" (dismissRequested)="onDismissRequested($event)" (closed)="closeExecute()">
     @if (executeOccurrence(); as occurrence) {
       <app-occurrence-execute-form
         [occurrence]="occurrence"

@@ -48,7 +48,7 @@ function sealOf(iso: string): { day: string; month: string } {
         <div class="fig">
           <p class="rn-eyebrow">Платежи по кредитам в месяце</p>
           <p class="fig__value">{{ loans.count }}</p>
-          <p class="fig__hint">Из графиков кредитов, к оплате: {{ loans.openCount }}. В суммы планов не входят.</p>
+          <p class="fig__hint">Из графиков кредитов, к оплате: {{ loans.openCount }}.</p>
         </div>
       }
     </section>

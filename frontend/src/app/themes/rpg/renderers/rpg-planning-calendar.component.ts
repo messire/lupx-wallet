@@ -37,7 +37,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
         <div class="tile">
           <p class="tile__l">Платежи по кредитам в месяце</p>
           <p class="tile__v">{{ loans.count }}</p>
-          <p class="tile__h">Из графиков кредитов, к оплате: {{ loans.openCount }}. В суммы планов не входят.</p>
+          <p class="tile__h">Из графиков кредитов, к оплате: {{ loans.openCount }}.</p>
         </div>
       }
     </section>

@@ -1,11 +1,26 @@
 <section class="metrics" aria-label="Итоги месяца">
   @for (total of vm().totals; track total.currencyId) {
     <div class="metric">
-      <p class="metric__label">Ожидается по планам, {{ total.currencyCode }}</p>
+      <p class="metric__label">
+        Ожидается, {{ total.currencyCode }}
+        @if (total.subsetLabel) {
+          <app-badge tone="accent">{{ total.subsetLabel }}</app-badge>
+        }
+      </p>
       <p class="metric__value money"><span class="tone-positive">{{ total.incomeText }}</span></p>
       <p class="metric__value money">{{ total.expenseText }}</p>
-      <p class="metric__hint">Остаток к исполнению: доходы и расходы</p>
+      @if (total.incomplete) {
+        <p class="metric__hint">Неполно: нет курса</p>
+      }
     </div>
+  } @empty {
+    @if (vm().totalsError; as message) {
+      <div class="metric">
+        <p class="metric__label">Ожидается</p>
+        <p class="metric__hint">{{ message }}</p>
+        <app-button variant="ghost" (click)="action.emit({ type: 'retry-totals' })">Повторить</app-button>
+      </div>
+    }
   }
   <div class="metric">
     <p class="metric__label">Просрочено в этом месяце</p>
@@ -16,7 +31,7 @@
     <div class="metric">
       <p class="metric__label">Платежи по кредитам в месяце</p>
       <p class="metric__value">{{ loans.count }}</p>
-      <p class="metric__hint">Из графиков кредитов, к оплате: {{ loans.openCount }}. В суммы планов не входят.</p>
+      <p class="metric__hint">К оплате: {{ loans.openCount }}</p>
     </div>
   }
 </section>
@@ -72,6 +87,16 @@
                   (click)="action.emit({ type: 'select-day', date: day.date })"
                 >
                   <span class="day__number">{{ day.day }}</span>
+                  @if (day.amounts; as amounts) {
+                    <span class="day__sums money" aria-hidden="true" [class.is-incomplete]="amounts.incomplete">
+                      @if (amounts.incomeText) {
+                        <span class="day__sum tone-positive">{{ amounts.incomeText }}</span>
+                      }
+                      @if (amounts.expenseText) {
+                        <span class="day__sum">{{ amounts.expenseText }}</span>
+                      }
+                    </span>
+                  }
                   @if (day.chips.length > 0) {
                     <span class="day__events" aria-hidden="true">
                       @for (chip of day.chips; track chip.key) {

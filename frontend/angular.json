@@ -35,6 +35,41 @@
                 "input": "src/app/themes/indigo-glass/theme.scss",
                 "bundleName": "theme-indigo-glass",
                 "inject": false
+              },
+              {
+                "input": "src/app/themes/cyberpunk/theme.scss",
+                "bundleName": "theme-cyberpunk",
+                "inject": false
+              },
+              {
+                "input": "src/app/themes/rpg/theme.scss",
+                "bundleName": "theme-rpg",
+                "inject": false
+              },
+              {
+                "input": "src/app/themes/cyber-strategy/theme.scss",
+                "bundleName": "theme-cyber-strategy",
+                "inject": false
+              },
+              {
+                "input": "src/app/themes/ronin/theme.scss",
+                "bundleName": "theme-ronin",
+                "inject": false
+              },
+              {
+                "input": "src/app/themes/corsair/theme.scss",
+                "bundleName": "theme-corsair",
+                "inject": false
+              },
+              {
+                "input": "src/app/themes/solarpunk/theme.scss",
+                "bundleName": "theme-solarpunk",
+                "inject": false
+              },
+              {
+                "input": "src/app/themes/noir/theme.scss",
+                "bundleName": "theme-noir",
+                "inject": false
               }
             ]
           },

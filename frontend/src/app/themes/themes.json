@@ -13,6 +13,62 @@
       "colorScheme": "dark",
       "statusBarColor": "#1c2147",
       "released": true
+    },
+    {
+      "id": "cyberpunk",
+      "label": "Cyberpunk",
+      "description": "Тёмный HUD-терминал, хранилища и поток событий",
+      "colorScheme": "dark",
+      "statusBarColor": "#1c2147",
+      "released": false
+    },
+    {
+      "id": "rpg",
+      "label": "RPG",
+      "description": "Журнал странника, инвентарь кошельков, фонды-квесты",
+      "colorScheme": "dark",
+      "statusBarColor": "#1c2147",
+      "released": false
+    },
+    {
+      "id": "cyber-strategy",
+      "label": "Cyberpunk × Strategy",
+      "description": "Экономическая стратегия: ресурсная сеть, проекты, карта времени",
+      "colorScheme": "dark",
+      "statusBarColor": "#1c2147",
+      "released": false
+    },
+    {
+      "id": "ronin",
+      "label": "Ronin",
+      "description": "Тушь, бумага, чёрно-бело-красный минимализм",
+      "colorScheme": "light",
+      "statusBarColor": "#1c2147",
+      "released": false
+    },
+    {
+      "id": "corsair",
+      "label": "Corsair",
+      "description": "Пиратская казна: сундуки, морские карты, капитанский журнал",
+      "colorScheme": "dark",
+      "statusBarColor": "#1c2147",
+      "released": false
+    },
+    {
+      "id": "solarpunk",
+      "label": "Solarpunk",
+      "description": "Светлый органический футуризм, рост как накопление",
+      "colorScheme": "light",
+      "statusBarColor": "#1c2147",
+      "released": false
+    },
+    {
+      "id": "noir",
+      "label": "Noir",
+      "description": "Ретро-детектив: досье, журнал дел, штампы",
+      "colorScheme": "dark",
+      "statusBarColor": "#1c2147",
+      "released": false
     }
   ]
 }

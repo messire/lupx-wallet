@@ -1,0 +1,92 @@
+// Cyberpunk theme stylesheet (stub from _template, replaced in stage C).
+// This file is NOT built (not in angular.json); the real theme bundles are generated into angular.json by
+// `npm run theme:boot` from themes.json. Contract: docs/design/v3/03-theme-system.md «Состояние реализации».
+//
+// Rules
+// 1. Every selector is scoped to the theme: `:root[data-theme='cyberpunk']` for tokens, `[data-theme='cyberpunk'] .x` for
+//    rare global overrides. Never restyle another theme; never use bare `:root`. The specificity (0,2,0) beats the
+//    Indigo Glass `:root` fallback in styles.scss, while the accessibility blocks of styles.scss
+//    (`prefers-reduced-transparency`, `forced-colors`) still win because styles.scss comes later in the cascade.
+// 2. REQUIRED: every colour/effect token below (54 names). Missing ones silently inherit Indigo Glass values —
+//    the contrast checks of stage D assume each theme sets them on purpose.
+// 3. `color-scheme` must equal `colorScheme` in themes.json; `--lw-bg` must equal its `statusBarColor`.
+// 4. OPTIONAL: geometry/typography tokens of styles.scss (`--lw-font`, `--lw-type-*`, `--lw-radius-*`,
+//    `--lw-sidebar-width`, `--lw-control-height` ≥ 36px and 44px on touch, …) — Indigo Glass values otherwise.
+//    Do not override `--lw-motion-fast/overlay`: MotionService owns them through `data-motion`.
+// 5. Motion: theme animations go under `:root[data-theme='cyberpunk'][data-motion='full']` (≤ 450 ms) — `off`/`min`
+//    must stay static/functional. Ambient lives in the ambient component, not here.
+// 6. Fonts: SIL OFL 1.1 only, latin + cyrillic subsets, in public/themes/cyberpunk/fonts/ (served at
+//    /themes/cyberpunk/fonts/…), `font-display: swap`, `unicode-range`. Images: public/themes/cyberpunk/ (own SVG/CSS only).
+//
+// @font-face {
+//   font-family: '<Family>';
+//   src: url('/themes/cyberpunk/fonts/<family>-cyrillic.woff2') format('woff2');
+//   font-display: swap;
+//   unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+// }
+
+:root[data-theme='cyberpunk'] {
+  color-scheme: dark; // = themes.json colorScheme
+
+  /* --- Палитра: <Theme name> --- */
+  --lw-bg: #1c2147;
+  --lw-surface: #292e50;
+  --lw-surface-raised: #3a416c;
+  --lw-glass: rgba(41, 47, 86, .75);
+  --lw-glass-strong: rgba(36, 41, 76, .94);
+  --lw-field: rgba(20, 24, 56, .6);
+  --lw-text: #f5f2ff;
+  --lw-text-secondary: #dcd8f2;
+  /* Стрелка select: data URI не читает CSS-переменные, поэтому цвет = --lw-text-secondary темы. */
+  --lw-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23dcd8f2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --lw-text-muted: #c1c4e2;
+  --lw-accent: #d3c6ff;
+  --lw-accent-hover: #e5dcff;
+  --lw-accent-pressed: #bdaafa;
+  --lw-on-accent: #241d42;
+  --lw-accent-secondary: #edc6ec;
+  --lw-success: #a5ead2;
+  --lw-warning: #f6d398;
+  --lw-danger: #ffc0ce;
+  --lw-positive: var(--lw-success);
+  --lw-negative: var(--lw-danger);
+  --lw-focus: #ded3ff;
+  --lw-border: rgba(209, 199, 255, .2);
+  --lw-border-light: rgba(240, 212, 255, .1);
+  --lw-surface-border: rgba(209, 199, 255, .1);
+  --lw-divider: rgba(209, 199, 255, .12);
+  --lw-control-border: #8887b8;
+  --lw-accent-soft: rgba(188, 176, 255, .14);
+  --lw-disabled-bg: #36375e;
+  --lw-disabled-text: #b2abc9;
+  --lw-overlay: rgba(20, 24, 48, .72);
+  --lw-primary-fill: linear-gradient(115deg, #d3c6ff, #edc6ec);
+  --lw-primary-hover: linear-gradient(115deg, #e5dcff, #f4d7f1);
+  --lw-panel-reflection: linear-gradient(125deg, rgba(231, 214, 255, .04), rgba(175, 183, 255, .012) 45%, rgba(240, 171, 229, .016));
+  --lw-workspace-background: radial-gradient(ellipse at 19% 0%, #414b91 0%, transparent 52%), linear-gradient(135deg, #222956, #191d40 80%);
+  --lw-sidebar-background: rgba(27, 33, 71, .91);
+  --lw-bottom-nav-background: rgba(27, 33, 71, .96);
+  --lw-shadow: 0 8px 30px rgba(16, 20, 45, .13), inset 0 1px 0 var(--lw-border-light);
+  --lw-popover-shadow: 0 16px 40px rgba(9, 11, 40, .45);
+  --lw-blur: 16px;
+  --lw-glow: none;
+
+  /* --- Заливки общих компонентов (кнопка, бейдж, скелетон, поле) — не литералы в компонентах
+         (issue #21): у каждой темы свои. --- */
+  --lw-control-fill: rgba(112, 104, 174, .16);
+  --lw-control-fill-hover: rgba(156, 142, 210, .27);
+  --lw-danger-fill: rgba(84, 39, 87, .25);
+  --lw-badge-fill: rgba(115, 101, 166, .2);
+  --lw-accent-border: rgba(219, 184, 248, .48);
+  --lw-skeleton: rgba(188, 169, 229, .25);
+  --lw-field-shadow: inset 0 2px 8px rgba(13, 17, 53, .12);
+
+  /* --- Финансовые и графические роли --- */
+  --lw-free: #8fddc3;
+  --lw-reserve: #9a8ad5;
+  --lw-chart: #c4b2ff;
+  --lw-chart-fill: rgba(169, 153, 247, .18);
+  --lw-chart-grid: rgba(209, 199, 255, .12);
+  --lw-chart-negative: rgba(255, 192, 206, .18);
+  --lw-hero-amount: var(--lw-free);
+}

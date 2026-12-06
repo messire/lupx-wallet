@@ -2,7 +2,6 @@
   <header class="screen-header">
     <div class="screen-header__text">
       <h1 class="screen-header__title">Календарь и планы</h1>
-      <p class="screen-header__subtitle">Плановые доходы и расходы не меняют баланс, пока не исполнены. Платежи по кредитам показаны из их графиков.</p>
     </div>
     <div class="screen-header__actions">
       <app-button variant="primary" (click)="openCreatePlan()"><app-icon name="plus" [size]="18" /> Добавить план</app-button>
@@ -219,10 +218,6 @@
         }
       </div>
     }
-    <p class="metadata calendar-note">
-      Плановые операции не меняют баланс, пока не исполнены. Удаление операции исполнения в «Операциях» вернёт наступление в ожидаемые.
-      Даты просрочки считает сервер (UTC).
-    </p>
   </div>
 
   <ng-template #eventRow let-event>

@@ -37,6 +37,10 @@
   background: var(--lw-field);
 }
 
+.kind-segments--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .kind-segments__item {
   min-height: var(--lw-control-height);
   @include touch.touch-target;

@@ -486,6 +486,18 @@ export class OperationsComponent implements OnInit {
     this.isFormOpen.set(true);
   }
 
+  /**
+   * Корректировка → «Итоговый баланс» in the operation form: the user enters the resulting balance instead of the
+   * difference. The operation form closes and «Указать баланс» opens for the same wallet and account (ADR-0003 §6).
+   */
+  switchToStatedBalance(preset: { walletId: string | null; accountId: string | null }): void {
+    if (this.isSubmitting()) {
+      return;
+    }
+    this.cancelForm();
+    this.openStatedBalanceForm(preset.walletId, preset.accountId);
+  }
+
   cancelForm(): void {
     this.isFormOpen.set(false);
     this.editingOperation.set(null);

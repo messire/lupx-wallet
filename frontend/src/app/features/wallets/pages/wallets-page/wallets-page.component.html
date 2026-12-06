@@ -2,7 +2,6 @@
   <div class="page-heading">
     <div class="page-heading__text">
       <h1>Кошельки</h1>
-      <p class="page-subtitle">Фактический баланс, резерв и свободные средства по каждому кошельку.</p>
     </div>
     <app-button variant="primary" (click)="openForm()">Добавить кошелек</app-button>
   </div>
@@ -107,9 +106,6 @@
     <!-- Без кнопки: «Добавить кошелек» уже есть в заголовке страницы (не дублировать действие, ui-kit §5). -->
     <app-empty-state title="Кошельков пока нет" description="Создайте первый кошелек, чтобы начать учет" />
   } @else {
-    @if (canDragTransfer()) {
-      <p class="wallets-drag-hint metadata">Чтобы перевести деньги, перетащите карточку кошелька на другой кошелек (на телефоне — долгое нажатие); между валютами — по курсу.</p>
-    }
     <ul class="wallets-grid" aria-label="Кошельки" [class.is-dragging]="cardDrag() !== null">
       @for (wallet of visibleWallets(); track wallet.id) {
         @let walletFree = walletFunds(wallet.id);

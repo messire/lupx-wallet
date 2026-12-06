@@ -14,6 +14,17 @@
         </button>
       }
     </div>
+    @if (kind() === 'DeltaAdjustment') {
+      <div class="kind-segments kind-segments--two" role="group" aria-label="Как задать корректировку">
+        <button type="button" class="kind-segments__item is-active" aria-pressed="true">Изменение на сумму</button>
+        <button type="button" class="kind-segments__item" aria-pressed="false" [disabled]="isSubmitting()" (click)="requestStatedBalance()">
+          Итоговый баланс
+        </button>
+      </div>
+      @if (statedBalanceBlocked(); as blocked) {
+        <p class="form-error" role="alert">{{ blocked }}</p>
+      }
+    }
   }
 
   <app-field label="Кошелек" [error]="walletError()" [required]="true">

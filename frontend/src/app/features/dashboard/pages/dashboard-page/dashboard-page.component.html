@@ -178,13 +178,7 @@
             @if (data.excludedWallets.length > 0 || data.missingRates.length > 0) {
               <p class="notice notice--warning"><app-icon name="alert" [size]="16" /><span>Сумма неполная: часть счетов или плановых сумм без курса не учтена.</span></p>
             }
-            <div class="block__foot">
-              <span class="muted small">
-                Прогноз по планам и графикам кредитов, не факт.
-                @for (assumption of data.assumptions; track $index) {
-                  {{ assumption }}
-                }
-              </span>
+            <div class="block__foot block__foot--end">
               <a class="link" routerLink="/analytics/forecast">Подробнее <app-icon name="chevron" [size]="16" /></a>
             </div>
           }

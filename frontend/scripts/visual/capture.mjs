@@ -84,8 +84,10 @@ function measure() {
   };
 }
 
-async function settle(page) {
+async function settle(page, theme) {
   await page.waitForLoadState('networkidle');
+  // Core marks <html data-theme-ready="<theme>"> once the theme CSS and the lazy shell/renderers in view are in place.
+  await page.waitForFunction((id) => document.documentElement.getAttribute('data-theme-ready') === id, theme, { timeout: 15000 });
   await page.waitForFunction(() => document.querySelectorAll('app-loading-state').length === 0, null, { timeout: 15000 });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(250);
@@ -107,6 +109,7 @@ for (const theme of themes) {
         locale: 'ru-RU',
         timezoneId: 'Europe/Belgrade',
         reducedMotion: 'reduce',
+        serviceWorkers: 'block', // the production build's service worker would bypass page.route fixtures
       });
       await context.addInitScript(
         ([themeKey, themeId, preview, previewKey]) => {
@@ -133,7 +136,7 @@ for (const theme of themes) {
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
       });
       await page.goto(`${base}/dashboard`);
-      await settle(page);
+      await settle(page, theme);
       const name = `${theme}_${viewport.id}_${state}`;
       await page.screenshot({ path: path.join(out, `${name}_viewport.png`) });
       await page.screenshot({ path: path.join(out, `${name}_full.png`), fullPage: true });

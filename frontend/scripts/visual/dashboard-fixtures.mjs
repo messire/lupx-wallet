@@ -18,20 +18,21 @@ const CUR = {
 const money = (amount, cur = CUR.usd) => ({ amount, currencyId: cur.id, currencyCode: cur.code });
 const page = (data) => ({ data, pagination: { nextCursor: null, hasMore: false } });
 
-const KINDS = [
-  { id: 'k-inc', code: 'Income', name: 'Доход' },
-  { id: 'k-exp', code: 'Expense', name: 'Расход' },
-  { id: 'k-adj', code: 'Adjustment', name: 'Корректировка' },
+/** GET /operation-behavior-kinds (ADR-0014 §2): computed, no ids. */
+export const KINDS = [
+  { code: 'Income', name: 'Доход' },
+  { code: 'Expense', name: 'Расход' },
+  { code: 'DeltaAdjustment', name: 'Корректировка' },
 ];
 
 const TYPES = [
-  { id: 'ot-salary', name: 'Зарплата', behaviorKindId: 'k-inc', isActive: true },
-  { id: 'ot-food', name: 'Продукты', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-rent', name: 'Аренда квартиры', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-transport', name: 'Транспорт', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-cafe', name: 'Кафе и рестораны', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-utilities', name: 'Коммунальные услуги', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-internet', name: 'Интернет и связь', behaviorKindId: 'k-exp', isActive: true },
+  { id: 'ot-salary', name: 'Зарплата', behaviorKind: 'Income', isActive: true },
+  { id: 'ot-food', name: 'Продукты', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-rent', name: 'Аренда квартиры', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-transport', name: 'Транспорт', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-cafe', name: 'Кафе и рестораны', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-utilities', name: 'Коммунальные услуги', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-internet', name: 'Интернет и связь', behaviorKind: 'Expense', isActive: true },
 ];
 
 /** Wallet in the multi-account shape of the API (ADR-0012/0013): one account whose id is the wallet's. */
@@ -80,22 +81,50 @@ export function withAccount(w) {
   };
 }
 
-function operation(id, typeId, amount, date, walletId = 'w-main', cur = CUR.usd) {
+/** Behaviour of the fixture operation types (OperationType.behaviorKind) = the kind of the transaction they create. */
+export const TYPE_BEHAVIOR = {
+  'ot-salary': 'Income',
+  'ot-freelance': 'Income',
+  'ot-cashback': 'Income',
+  'ot-adjust': 'DeltaAdjustment',
+};
+
+/**
+ * An `Operation` of the API after issue #46 (ADR-0014): one financial transaction with postings on accounts. The
+ * fixture wallets have one account whose id is the wallet id. `amount` is unsigned for an income/expense, signed for an
+ * adjustment/correction, the debited amount for a transfer (`transfer` = { targetWalletId, targetAmount, rate }).
+ */
+export function operationRecord({ id, kind, typeId = null, amount, date, walletId = 'w-main', cur = CUR.usd, statedBalance = null, transfer = null, deleted = null }) {
+  const value = Number(amount);
+  const signed = kind === 'Expense' || kind === 'Transfer' ? -Math.abs(value) : kind === 'Income' ? Math.abs(value) : value;
+  const posting = (role, wallet, money_, extra = {}) => ({ role, walletId: wallet, accountId: wallet, amount: money_, coveredAmount: null, rate: null, isManualRate: false, ...extra });
+  const postings = [posting(kind === 'Transfer' ? 'TransferSource' : 'Main', walletId, money(signed.toFixed(2), cur))];
+  if (transfer) {
+    postings.push(posting('TransferTarget', transfer.targetWalletId, transfer.targetAmount, { rate: transfer.rate ?? '1' }));
+  }
   return {
     id,
+    kind,
     walletId,
-    operationTypeId: typeId,
-    amount: money(amount, cur),
+    accountId: walletId,
+    postings,
+    operationTypeId: kind === 'Transfer' || kind === 'StatedBalanceCorrection' ? null : typeId,
+    amount: money((kind === 'DeltaAdjustment' || kind === 'StatedBalanceCorrection' ? value : Math.abs(value)).toFixed(2), cur),
     operationDate: date,
-    adjustmentMode: null,
-    isCorrection: false,
-    statedBalance: null,
-    transferId: null,
-    isDeleted: false,
-    deletedAt: null,
+    adjustmentMode: kind === 'DeltaAdjustment' ? 'Delta' : null,
+    statedBalance: kind === 'StatedBalanceCorrection' ? statedBalance : null,
+    transfer: transfer
+      ? { targetWalletId: transfer.targetWalletId, targetAccountId: transfer.targetWalletId, targetAmount: transfer.targetAmount, rate: transfer.rate ?? '1', isManualRate: false }
+      : null,
+    isDeleted: !!deleted,
+    deletedAt: deleted,
     createdAt: `${date}T10:00:00Z`,
     updatedAt: `${date}T10:00:00Z`,
   };
+}
+
+function operation(id, typeId, amount, date, walletId = 'w-main', cur = CUR.usd) {
+  return operationRecord({ id, kind: TYPE_BEHAVIOR[typeId] ?? 'Expense', typeId, amount, date, walletId, cur });
 }
 
 function addDays(iso, days) {

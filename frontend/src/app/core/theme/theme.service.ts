@@ -1,6 +1,6 @@
 import { DOCUMENT } from '@angular/common';
-import { Injectable, computed, inject, signal } from '@angular/core';
-import { ThemeDefinition } from './theme-definition';
+import { Injectable, Type, computed, effect, inject, signal } from '@angular/core';
+import { RendererLoader, ThemeDefinition } from './theme-definition';
 import { THEME_STYLESHEET_LOADER } from './theme-stylesheet.loader';
 import { THEME_PREVIEW_STORAGE_KEY, THEME_REGISTRY, THEME_STORAGE_KEY, ThemeId, resolveStoredTheme } from './theme.registry';
 
@@ -19,6 +19,12 @@ export type { ThemeId } from './theme.registry';
  * Safety: a migrated id (`premium-fintech`) becomes its replacement and storage is rewritten; an unknown or
  * unreleased id gives the default; a storage failure keeps the choice for the session only; a stylesheet that fails
  * to load gives Indigo Glass for the session (storage keeps the user's choice) and a console error.
+ *
+ * Renderers: lazy theme components (shell layout, slot renderers) are imported once and cached here, so a slot that
+ * meets an already loaded renderer creates it at once (no default-renderer flash, no second layout swap). Applying a
+ * theme starts loading its shell layout and renderers. While a slot waits for a renderer of the applied theme,
+ * `<html>` has no `data-theme-ready`; when all are in place it gets `data-theme-ready="<applied id>"` (visual
+ * snapshots and e2e wait for it).
  */
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
@@ -37,8 +43,64 @@ export class ThemeService {
   readonly definition = computed(() => this.byId(this.theme()));
   readonly appliedDefinition = computed(() => this.byId(this.appliedTheme()));
 
+  private readonly loadedRenderers = new Map<RendererLoader, Type<unknown>>();
+  private readonly loadingRenderers = new Map<RendererLoader, Promise<Type<unknown>>>();
+  private readonly pendingSlotLoads = signal(0);
+
+  /** The applied theme's CSS and every renderer a slot waits for are in place. */
+  readonly ready = computed(() => this.pendingSlotLoads() === 0 && this.appliedTheme() === this.theme());
+
   constructor() {
     this.activate(this.theme());
+    effect(() => {
+      const root = this.document.documentElement;
+      if (this.ready()) {
+        root.setAttribute('data-theme-ready', this.appliedTheme());
+      } else {
+        root.removeAttribute('data-theme-ready');
+      }
+    });
+  }
+
+  /** The renderer of `loader` if it has already been imported (synchronous — no flash of the default renderer). */
+  loadedRenderer(loader: RendererLoader): Type<unknown> | undefined {
+    return this.loadedRenderers.get(loader);
+  }
+
+  /** Imports a renderer once; concurrent callers share the request, a failed import may be retried. */
+  loadRenderer(loader: RendererLoader): Promise<Type<unknown>> {
+    const loaded = this.loadedRenderers.get(loader);
+    if (loaded) {
+      return Promise.resolve(loaded);
+    }
+    let loading = this.loadingRenderers.get(loader);
+    if (!loading) {
+      loading = loader().then(
+        (type) => {
+          this.loadedRenderers.set(loader, type);
+          this.loadingRenderers.delete(loader);
+          return type;
+        },
+        (error: unknown) => {
+          this.loadingRenderers.delete(loader);
+          throw error;
+        },
+      );
+      this.loadingRenderers.set(loader, loading);
+    }
+    return loading;
+  }
+
+  /** A slot waits for a renderer: `data-theme-ready` is off until the returned callback is called (once). */
+  trackSlotLoad(): () => void {
+    this.pendingSlotLoads.update((count) => count + 1);
+    let done = false;
+    return () => {
+      if (!done) {
+        done = true;
+        this.pendingSlotLoads.update((count) => count - 1);
+      }
+    };
   }
 
   /** Released (or previewed) theme of the registry — the only values `setTheme` accepts. */
@@ -101,6 +163,17 @@ export class ThemeService {
     root.style.colorScheme = definition.colorScheme;
     this.document.querySelector('meta[name="theme-color"]')?.setAttribute('content', definition.statusBarColor);
     this.appliedTheme.set(theme);
+    this.preloadRenderers(definition);
+  }
+
+  /** Starts importing the theme's lazy components; failures surface later in the slot that needs them. */
+  private preloadRenderers(definition: ThemeDefinition): void {
+    const loaders = [definition.shellLayout, ...Object.values(definition.renderers)];
+    for (const loader of loaders) {
+      if (loader) {
+        this.loadRenderer(loader).catch(() => undefined);
+      }
+    }
   }
 
   private byId(theme: string): ThemeDefinition {

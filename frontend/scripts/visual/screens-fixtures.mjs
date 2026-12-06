@@ -10,7 +10,7 @@
 //
 // The Dashboard reporting blocks (free funds) and ids (w-main, w-eur, …) are taken from dashboard-fixtures.mjs.
 
-import { STATES as DASHBOARD, TODAY, withAccount } from './dashboard-fixtures.mjs';
+import { KINDS, STATES as DASHBOARD, TODAY, TYPE_BEHAVIOR, operationRecord, withAccount } from './dashboard-fixtures.mjs';
 
 export { TODAY };
 
@@ -49,28 +49,21 @@ function noise(key) {
 
 // ------------------------------------------------------------------ dictionaries (both states)
 
-const KINDS = [
-  { id: 'k-inc', code: 'Income', name: 'Доход' },
-  { id: 'k-exp', code: 'Expense', name: 'Расход' },
-  { id: 'k-trn', code: 'Transfer', name: 'Перевод' },
-  { id: 'k-adj', code: 'Adjustment', name: 'Корректировка' },
-];
-
 const TYPES = [
-  { id: 'ot-salary', name: 'Зарплата', behaviorKindId: 'k-inc', isActive: true },
-  { id: 'ot-freelance', name: 'Фриланс', behaviorKindId: 'k-inc', isActive: true },
-  { id: 'ot-cashback', name: 'Кэшбэк', behaviorKindId: 'k-inc', isActive: true },
-  { id: 'ot-food', name: 'Продукты', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-rent', name: 'Аренда квартиры', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-transport', name: 'Транспорт', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-cafe', name: 'Кафе и рестораны', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-utilities', name: 'Коммунальные услуги', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-internet', name: 'Интернет и связь', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-subscriptions', name: 'Подписки', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-loan', name: 'Платёж по кредиту', behaviorKindId: 'k-exp', isActive: true },
-  { id: 'ot-gifts', name: 'Подарки', behaviorKindId: 'k-exp', isActive: false },
-  { id: 'ot-transfer', name: 'Перевод между кошельками', behaviorKindId: 'k-trn', isActive: true },
-  { id: 'ot-adjust', name: 'Корректировка баланса', behaviorKindId: 'k-adj', isActive: true },
+  { id: 'ot-salary', name: 'Зарплата', behaviorKind: 'Income', isActive: true },
+  { id: 'ot-freelance', name: 'Фриланс', behaviorKind: 'Income', isActive: true },
+  { id: 'ot-cashback', name: 'Кэшбэк', behaviorKind: 'Income', isActive: true },
+  { id: 'ot-food', name: 'Продукты', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-rent', name: 'Аренда квартиры', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-transport', name: 'Транспорт', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-cafe', name: 'Кафе и рестораны', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-utilities', name: 'Коммунальные услуги', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-internet', name: 'Интернет и связь', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-subscriptions', name: 'Подписки', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-loan', name: 'Платёж по кредиту', behaviorKind: 'Expense', isActive: true },
+  { id: 'ot-gifts', name: 'Подарки', behaviorKind: 'Expense', isActive: false },
+  { id: 'ot-transfer', name: 'Перевод между кошельками', behaviorKind: 'Transfer', isActive: false },
+  { id: 'ot-adjust', name: 'Корректировка баланса', behaviorKind: 'DeltaAdjustment', isActive: true },
 ];
 
 const WALLET_TYPES = [
@@ -94,7 +87,7 @@ const AVAILABLE_CURRENCIES = [
 
 const typesFiltered = (q) =>
   page(
-    TYPES.filter((t) => (q.get('includeInactive') === 'true' || t.isActive) && (!q.get('behaviorKindId') || t.behaviorKindId === q.get('behaviorKindId'))),
+    TYPES.filter((t) => (q.get('includeInactive') === 'true' || t.isActive) && (!q.get('behaviorKind') || t.behaviorKind === q.get('behaviorKind'))),
   );
 const walletTypesFiltered = (q) => page(WALLET_TYPES.filter((t) => q.get('includeInactive') === 'true' || t.isActive));
 
@@ -131,22 +124,13 @@ const walletById = (id) => ALL_WALLETS.find((w) => w.id === id);
 
 function op(id, typeId, amount, date, walletId = 'w-main', extra = {}) {
   const cur = curById(walletById(walletId).currencyId);
-  return {
-    id,
-    walletId,
-    operationTypeId: typeId,
-    amount: money(amount, cur),
-    operationDate: date,
-    adjustmentMode: null,
-    isCorrection: false,
-    statedBalance: null,
-    transferId: null,
-    isDeleted: false,
-    deletedAt: null,
-    createdAt: `${date}T10:00:00Z`,
-    updatedAt: `${date}T10:00:00Z`,
-    ...extra,
-  };
+  const kind = extra.kind ?? (typeId ? TYPE_BEHAVIOR[typeId] ?? 'Expense' : 'StatedBalanceCorrection');
+  return operationRecord({ id, kind, typeId, amount, date, walletId, cur, statedBalance: extra.statedBalance ?? null, deleted: extra.deletedAt ?? null });
+}
+
+/** Target amount of a transfer between wallets of different currencies, at the fixture rates. */
+function converted(amount, fromCur, toCur) {
+  return fromCur.id === toCur.id ? Number(amount) : (Number(amount) * TO_USD[fromCur.id]) / TO_USD[toCur.id];
 }
 
 const TRANSFERS = [
@@ -154,18 +138,26 @@ const TRANSFERS = [
   { id: 't-2', from: 'w-main', to: 'w-old', amount: '500', date: '2026-11-12' },
   { id: 't-3', from: 'w-rsd', to: 'w-arch', amount: '5000', date: '2026-06-28' },
   { id: 't-4', from: 'w-cash', to: 'w-main', amount: '120', date: '2026-11-05', deleted: true },
-].map((t) => ({
-  id: t.id,
-  sourceWalletId: t.from,
-  targetWalletId: t.to,
-  sourceOperationId: `${t.id}-out`,
-  targetOperationId: `${t.id}-in`,
-  amount: money(t.amount, curById(walletById(t.from).currencyId)),
-  transferDate: t.date,
-  createdAt: `${t.date}T12:00:00Z`,
-  isDeleted: !!t.deleted,
-  deletedAt: t.deleted ? '2026-11-06T08:00:00Z' : null,
-}));
+].map((t) => {
+  const fromCur = curById(walletById(t.from).currencyId);
+  const toCur = curById(walletById(t.to).currencyId);
+  const target = converted(t.amount, fromCur, toCur);
+  return {
+    id: t.id,
+    sourceWalletId: t.from,
+    targetWalletId: t.to,
+    sourceAccountId: t.from,
+    targetAccountId: t.to,
+    amount: money(t.amount, fromCur),
+    targetAmount: money(target.toFixed(2), toCur),
+    rate: (target / Number(t.amount)).toFixed(6),
+    isManualRate: false,
+    transferDate: t.date,
+    createdAt: `${t.date}T12:00:00Z`,
+    isDeleted: !!t.deleted,
+    deletedAt: t.deleted ? '2026-11-06T08:00:00Z' : null,
+  };
+});
 
 const OPERATIONS = [
   op('o-01', 'ot-food', '64.20', '2026-11-29'),
@@ -182,31 +174,34 @@ const OPERATIONS = [
   op('o-12', 'ot-cashback', '18.40', '2026-11-10'),
   op('o-13', 'ot-rent', '1200', '2026-11-01'),
   // Stated balance correction (ADR-0003 §6): a system record without a type.
-  op('o-14', null, '-25.00', '2026-11-08', 'w-cash', { isCorrection: true, statedBalance: money('615.00') }),
-  op('o-19', 'ot-adjust', '35.00', '2026-11-18', 'w-rsd', { adjustmentMode: 'Delta' }),
+  op('o-14', null, '-25.00', '2026-11-08', 'w-cash', { statedBalance: money('615.00') }),
+  op('o-19', 'ot-adjust', '35.00', '2026-11-18', 'w-rsd'),
   op('o-15', 'ot-cafe', '27.00', '2026-11-03', 'w-main', { isDeleted: true, deletedAt: '2026-11-04T09:00:00Z' }),
   op('o-16', 'ot-food', '3400', '2026-10-30', 'w-rsd'),
   op('o-17', 'ot-utilities', '160', '2026-10-05'),
   op('o-18', 'ot-salary', '4500', '2026-10-05'),
-  ...TRANSFERS.flatMap((t) => [
-    op(t.sourceOperationId, 'ot-transfer', t.amount.amount, t.transferDate, t.sourceWalletId, {
-      transferId: t.id,
-      isDeleted: t.isDeleted,
-      deletedAt: t.deletedAt,
+  // A transfer is one transaction (kind Transfer) whose id is the transfer id (ADR-0014 §3).
+  ...TRANSFERS.map((t) =>
+    operationRecord({
+      id: t.id,
+      kind: 'Transfer',
+      amount: t.amount.amount,
+      date: t.transferDate,
+      walletId: t.sourceWalletId,
+      cur: curById(t.amount.currencyId),
+      transfer: { targetWalletId: t.targetWalletId, targetAmount: t.targetAmount, rate: t.rate },
+      deleted: t.deletedAt,
     }),
-    op(t.targetOperationId, 'ot-transfer', t.amount.amount, t.transferDate, t.targetWalletId, {
-      transferId: t.id,
-      isDeleted: t.isDeleted,
-      deletedAt: t.deletedAt,
-    }),
-  ]),
+  ),
 ].sort((a, b) => b.operationDate.localeCompare(a.operationDate) || b.id.localeCompare(a.id));
 
 function operationsList(q) {
   return page(
     OPERATIONS.filter(
       (o) =>
-        (!q.get('walletId') || o.walletId === q.get('walletId')) &&
+        (!q.get('walletId') || o.postings.some((p) => p.walletId === q.get('walletId'))) &&
+        (!q.get('accountId') || o.postings.some((p) => p.accountId === q.get('accountId'))) &&
+        (!q.get('kind') || o.kind === q.get('kind')) &&
         (!q.get('operationTypeId') || o.operationTypeId === q.get('operationTypeId')) &&
         (!q.get('dateFrom') || o.operationDate >= q.get('dateFrom')) &&
         (!q.get('dateTo') || o.operationDate <= q.get('dateTo')),
@@ -231,14 +226,40 @@ function balanceOn(walletId, date) {
   return money(Math.max(0, value).toFixed(2), cur);
 }
 
+/** Account snapshots (BalanceSnapshot; the fixture wallets have one account whose id is the wallet id). */
 function balanceHistory(walletId, q) {
   const w = walletById(walletId);
   if (!w) return undefined;
   const from = q.get('from') ?? addDays(TODAY, -30);
   const to = q.get('to') ?? TODAY;
   const data = [];
-  for (let d = from; d <= to && d <= TODAY; d = addDays(d, 1)) data.push({ walletId, date: d, balance: balanceOn(walletId, d) });
+  for (let d = from; d <= to && d <= TODAY; d = addDays(d, 1)) data.push({ walletId, accountId: walletId, date: d, balance: balanceOn(walletId, d) });
   return page(data);
+}
+
+/** The wallet chart in its display currency (WalletDisplayBalancePointPage). */
+function displayBalanceHistory(walletId, q) {
+  const w = walletById(walletId);
+  if (!w) return undefined;
+  const from = q.get('from') ?? addDays(TODAY, -30);
+  const to = q.get('to') ?? TODAY;
+  const data = [];
+  for (let d = from; d <= to && d <= TODAY; d = addDays(d, 1)) data.push({ date: d, balance: balanceOn(walletId, d), ratesAsOfDate: null, excludedAccountIds: [] });
+  return { ...page(data), walletId, displayCurrencyId: w.displayCurrencyId ?? w.currencyId };
+}
+
+/** GET /wallets/{id}/balance: an account (`accountId`) or the wallet in its display currency. */
+function balanceSnapshot(walletId, q) {
+  if (!walletById(walletId)) return NOT_FOUND;
+  const date = q.get('date') ?? TODAY;
+  const accountId = q.get('accountId');
+  return {
+    walletId,
+    accountId: accountId ?? null,
+    date,
+    balance: balanceOn(walletId, date),
+    ...(accountId ? {} : { ratesAsOfDate: null, excludedAccountIds: [] }),
+  };
 }
 
 // ------------------------------------------------------------------ full: planning
@@ -658,6 +679,7 @@ function totalAmount(q) {
       freeAmount: null,
       ratesAsOfDate: date,
       excludedWallets: [],
+      excludedAccounts: [],
     };
   }
   return {
@@ -668,6 +690,7 @@ function totalAmount(q) {
     freeAmount: FREE_FUNDS.freeAmount,
     ratesAsOfDate: TODAY,
     excludedWallets: [],
+    excludedAccounts: [],
   };
 }
 
@@ -723,8 +746,9 @@ const common = [
 const full = [
   ['/wallets', (_, q) => page(q.get('includeArchived') === 'true' ? ALL_WALLETS : ACTIVE_WALLETS)],
   ['/wallets/:id', ([id]) => walletById(id) ?? NOT_FOUND],
-  ['/wallets/:id/balance', ([id], q) => (walletById(id) ? { walletId: id, date: q.get('date') ?? TODAY, balance: balanceOn(id, q.get('date') ?? TODAY) } : NOT_FOUND)],
+  ['/wallets/:id/balance', ([id], q) => balanceSnapshot(id, q)],
   ['/wallets/:id/balance-history', ([id], q) => balanceHistory(id, q) ?? NOT_FOUND],
+  ['/wallets/:id/display-balance-history', ([id], q) => displayBalanceHistory(id, q) ?? NOT_FOUND],
   ['/operations', (_, q) => operationsList(q)],
   ['/transfers', (_, q) => transfersList(q)],
   ['/planned-transactions', (_, q) => page(PLANS.filter((p) => !q.get('status') || p.status === q.get('status')))],
@@ -752,6 +776,7 @@ const empty = [
   ['/wallets/:id', () => NOT_FOUND],
   ['/wallets/:id/balance', () => NOT_FOUND],
   ['/wallets/:id/balance-history', () => NOT_FOUND],
+  ['/wallets/:id/display-balance-history', () => NOT_FOUND],
   ['/operations', () => page([])],
   ['/transfers', () => page([])],
   ['/planned-transactions', () => page([])],

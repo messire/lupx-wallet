@@ -74,7 +74,8 @@
 | Motion | `src/app/core/motion/motion.service.ts`, `src/app/core/motion/motion-events.service.ts`; настройка — «Оформление» (`features/settings/pages/appearance-page`) |
 | Границы | `scripts/lib/theme-rules.mjs` (+ `theme-rules.test.mjs`), вызывается из `scripts/check-feature-boundaries.mjs` |
 | Тестовый реестр | `src/app/core/theme/theme.testing.ts` (`provideTestThemes`, вторая выпущенная тема `test-dusk` и черновик `test-draft`) |
-| Визуальные снимки | `scripts/visual/capture-screens.mjs`, `capture.mjs`: темы из `themes.json` (`--themes` не задан — выпущенные; `--themes all` — все, невыпущенные в режиме превью) |
+| Визуальные снимки | `scripts/visual/capture-screens.mjs`, `capture.mjs`: темы из `themes.json` (`--themes` не задан — выпущенные; `--themes all` — все, невыпущенные в режиме превью). Ждут `data-theme-ready`, блокируют service worker (иначе его запросы обходят фикстуры), ошибки консоли попадают в отчёт. Фикстуры `screens-fixtures.mjs`/`dashboard-fixtures.mjs` — в форме API после issue #46 (`Operation.kind`/`postings`, перевод — одна транзакция, `behaviorKind`, `display-balance-history`) |
+| E2E по темам | `e2e/themes.spec.ts`: каждая тема реестра (превью) × основные маршруты на 1440/390 px — заголовок, без горизонтального переполнения, навигация (desktop, нижняя панель и «Ещё»), смена темы сохраняет URL с query и открытую форму модальной с черновиком, без ошибок консоли |
 
 ### Выбор, хранение, сбои
 
@@ -85,7 +86,7 @@
 
 ### Слоты: контракт
 
-Владелец (страница/оболочка) хранит состояние, делает запросы и обрабатывает намерения; renderer только показывает `vm` и сообщает намерения. В разметке владельца: `<lw-theme-slot name="…" [fallback]="DefaultRenderer" [vm]="vm()" (action)="onAction($event)" />`. Слот сначала рисует renderer по умолчанию, затем (если у темы есть свой) лениво импортирует и подменяет его; ошибка импорта → `console.error` и renderer по умолчанию. Renderer: `vm = input.required<TVm>()`, `action = output<TIntent>()` (`ThemeRenderer<TVm, TIntent>`), без `data-access`, сервисов API и фасадов.
+Владелец (страница/оболочка) хранит состояние, делает запросы и обрабатывает намерения; renderer только показывает `vm` и сообщает намерения. В разметке владельца: `<lw-theme-slot name="…" [fallback]="DefaultRenderer" [vm]="vm()" (action)="onAction($event)" />`. Ленивые renderers кэширует `ThemeService` (`loadRenderer`/`loadedRenderer`; применение темы сразу начинает загрузку её `shellLayout` и `renderers`): уже загруженный renderer слот создаёт сразу. Слот контента, чей renderer ещё грузится, на это время рисует renderer по умолчанию и затем подменяет его. Слот с проекцией (`shell.layout`) при первом рендере **ждёт** layout темы и ничего не рисует до него — страница создаётся сразу внутри итогового layout, поэтому диалог, открытый deep link'ом (`/funds?fundId=…`, `/obligations/loans?loanId=…`), никогда не переносится. При смене темы область страницы переносится между layouts через `keepTopLayerAcrossMove` (`core/theme/top-layer.ts`): модальные `<dialog>` снова открываются модально (без события `close`), открытые popover показываются снова, фокус возвращается на прежний элемент — темам обходные пути не нужны. Ошибка импорта → `console.error` и renderer по умолчанию. Когда CSS темы на месте и ни один слот не ждёт renderer, на `<html>` стоит `data-theme-ready="<id>"` — его ждут визуальные снимки и e2e. Renderer: `vm = input.required<TVm>()`, `action = output<TIntent>()` (`ThemeRenderer<TVm, TIntent>`), без `data-access`, сервисов API и фасадов.
 
 | Слот | Владелец | Renderer по умолчанию | VM / Intent (`*.view-model.ts`) | Обязательный DOM-контракт |
 |---|---|---|---|---|
@@ -146,5 +147,5 @@
 
 - Вертикальный срез радикальной темы (`cyber-strategy`) — отдельный шаг; пока у Indigo Glass нет собственных renderers и ambient, все слоты рисуют renderers по умолчанию.
 - Остальные слоты из списка выше (`dashboard.wallets`, `operations.journal`, …).
-- Параметризация e2e по реестру: при одной выпущенной теме `ui-v2-shell.spec.ts` проверяет миграцию `premium-fintech`, состав меню, перезагрузку и выход.
+- Параметризация e2e по реестру сделана отдельным `e2e/themes.spec.ts` (все темы, обзорный проход); существующие сценарии с финансовыми проверками пока идут только в теме по умолчанию.
 - События не публикуют платёж по кредиту и исполнение плана (ADR-0015 §5 их не перечисляет).

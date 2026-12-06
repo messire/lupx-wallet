@@ -65,6 +65,13 @@ of about a minute between them.
   (К10 «Б», М18); an account without operations is deleted (М16). The assertions do not depend on the rate value; the
   scenarios wait for the needed pair (`ensureRate`: a new account currency triggers a rates refresh — network required).
   One `login()`.
+- `themes.spec.ts` — UI v3 themes (ADR-0015): one test per theme of `src/app/themes/themes.json` (unreleased ones through
+  `lw.theme.preview = '1'`). Every main route (Обзор, Свободные средства, Кошельки, Операции, Переводы, Календарь и планы,
+  Бюджеты, Кредиты, Кредиторы, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,
+  the page `<h1>` (a theme renderer may add a suffix), no horizontal overflow; shell navigation (desktop links, the mobile
+  bottom bar and «Ещё»); a theme switch from the menu keeps the URL with its query; a theme switch with the «Новая
+  операция» form open keeps it modal with its draft and the query; no console errors. Read-only, one `login()` per worker;
+  about 10 s per theme.
 - `responsive-visual.spec.ts` — not a pass/fail suite; captures the Wallets
   screen at 360/768/1440px and at 200% zoom with a long Russian wallet name
   and a large amount, for manual visual review (screenshots saved under

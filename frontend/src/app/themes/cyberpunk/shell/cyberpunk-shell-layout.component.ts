@@ -1,4 +1,4 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, ElementRef, inject, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/view-models/shell-layout.view-model';
@@ -25,11 +25,6 @@ export class CyberpunkShellLayoutComponent {
   readonly vm = input.required<ShellLayoutViewModel>();
   readonly action = output<ShellLayoutIntent>();
 
-  constructor() {
-    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-    afterNextRender(() => restoreModalDialogs(host));
-  }
-
   /** Today for the path bar (display only). */
   readonly today = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()).replace(/\s*г\.$/, '');
 
@@ -43,18 +38,3 @@ export class CyberpunkShellLayoutComponent {
   }
 }
 
-/**
- * The lazy layout receives the page area by moving its nodes out of the default layout. A `<dialog>` already opened
- * with `showModal()` (a deep link such as `/obligations/loans?loanId=…`) leaves the top layer when it is moved and
- * stays `open` but non-modal: no backdrop, no inertness, laid out in the page flow. Re-open such dialogs as modal.
- * Removing the `open` attribute does not fire `close`, so the page's dialog state is untouched.
- */
-function restoreModalDialogs(root: HTMLElement): void {
-  for (const dialog of Array.from(root.querySelectorAll<HTMLDialogElement>('dialog[open]'))) {
-    if (dialog.matches(':modal')) {
-      continue;
-    }
-    dialog.removeAttribute('open');
-    dialog.showModal();
-  }
-}

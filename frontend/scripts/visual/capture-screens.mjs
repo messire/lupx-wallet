@@ -220,6 +220,12 @@ function measure() {
 
 async function settle(page) {
   await page.waitForLoadState('networkidle').catch(() => {});
+  // The applied theme's CSS and every lazy renderer a slot waits for (shell layout included) are in place: core sets
+  // `data-theme-ready="<theme>"` on <html> (ThemeService). The login screen has no slots, so it is ready at once.
+  const theme = page.lwTheme;
+  await page
+    .waitForFunction((id) => document.documentElement.getAttribute('data-theme-ready') === id, theme, { timeout: 15000 })
+    .catch(() => process.stdout.write(`  ! theme ${theme} not ready after 15 s\n`));
   await page
     .waitForFunction(() => document.querySelectorAll('app-loading-state').length === 0, null, { timeout: 15000 })
     .catch(() => process.stdout.write('  ! loading state still visible after 15 s\n'));
@@ -250,6 +256,9 @@ for (const theme of themes) {
           locale: 'ru-RU',
           timezoneId: 'Europe/Belgrade',
           reducedMotion: 'reduce',
+          // The production build registers the Angular service worker; requests it makes are invisible to page.route,
+          // so the fixtures would be bypassed (the SPA server answers index.html) once it takes control.
+          serviceWorkers: 'block',
         });
         await context.addInitScript(
           ([themeKey, themeId, preview, previewKey, withToken]) => {
@@ -263,9 +272,14 @@ for (const theme of themes) {
           [THEME_STORAGE_KEY, theme, needsPreview(theme), THEME_PREVIEW_STORAGE_KEY, auth],
         );
         const page = await context.newPage();
+        page.lwTheme = theme;
         const unknown = new Set();
         const pageErrors = [];
         page.on('pageerror', (error) => pageErrors.push(String(error.message).slice(0, 200)));
+        // Angular's ErrorHandler logs template/runtime errors with console.error instead of throwing them to the page.
+        page.on('console', (message) => {
+          if (message.type() === 'error' && !/Failed to load resource/.test(message.text())) pageErrors.push(message.text().slice(0, 200));
+        });
         await page.clock.setFixedTime(new Date(`${TODAY}T09:00:00Z`));
         await page.route('**/api/v1/**', async (route) => {
           const url = new URL(route.request().url());

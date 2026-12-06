@@ -124,6 +124,8 @@ const dashboardForecast: DashboardForecastViewModel = {
   forecast: {
     endText: '1 700.00 USD',
     endNegative: false,
+    freeEndText: '1 200.00 USD',
+    freeEndNegative: false,
     toText: '31 дек.',
     minText: '−300.00 USD',
     minNegative: true,

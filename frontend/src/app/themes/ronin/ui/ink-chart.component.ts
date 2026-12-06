@@ -8,7 +8,8 @@ let nextGradientId = 0;
 export interface InkChartDay {
   readonly date: string;
   readonly expectedBalance: { readonly amount: string };
-  readonly netChange: { readonly amount: string };
+  /** Absent in the financial-plan forecast (dashboard.forecast): the column is then not shown. */
+  readonly netChange?: { readonly amount: string };
   readonly isNegative: boolean;
 }
 
@@ -75,7 +76,9 @@ export function shortDate(iso: string): string {
               <thead>
                 <tr>
                   <th scope="col">Дата</th>
-                  <th scope="col">Изменение</th>
+                  @if (hasNetChange()) {
+                    <th scope="col">Изменение</th>
+                  }
                   <th scope="col">Остаток</th>
                 </tr>
               </thead>
@@ -83,7 +86,9 @@ export function shortDate(iso: string): string {
                 @for (day of days(); track day.date) {
                   <tr [class.is-negative]="day.isNegative">
                     <th scope="row">{{ short(day.date) }}</th>
-                    <td>{{ money(day.netChange.amount) }} {{ currencyCode() }}</td>
+                    @if (hasNetChange()) {
+                      <td>{{ money(day.netChange?.amount ?? '') }} {{ currencyCode() }}</td>
+                    }
                     <td>
                       {{ money(day.expectedBalance.amount) }} {{ currencyCode() }}
                       @if (day.isNegative) {
@@ -246,6 +251,7 @@ export function shortDate(iso: string): string {
 })
 export class RoninInkChartComponent {
   readonly days = input.required<readonly InkChartDay[]>();
+  readonly hasNetChange = computed(() => this.days().every((day) => day.netChange));
   readonly from = input.required<string>();
   readonly to = input.required<string>();
   readonly negativePeriods = input<readonly { from: string; to: string }[]>([]);

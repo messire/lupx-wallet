@@ -21,8 +21,8 @@ import { RoninInkChartComponent } from '../ui/ink-chart.component';
     <section class="rn-sheet rn-sheet--fill" aria-labelledby="dash-forecast-title">
       <div class="rn-sheet__head">
         <h2 class="rn-sheet__title" id="dash-forecast-title">Прогноз баланса</h2>
-        <span class="rn-sheet__alias">1 месяц</span>
-        <a class="rn-sheet__link" [routerLink]="view.links.forecast">Аналитика · 1/3/6/12 мес.</a>
+        <span class="rn-sheet__alias">до конца месяца</span>
+        <a class="rn-sheet__link" [routerLink]="view.links.forecast">Планирование</a>
       </div>
       @if (view.stale) {
         <p class="rn-stale" role="status">
@@ -60,6 +60,7 @@ import { RoninInkChartComponent } from '../ui/ink-chart.component';
         <div class="fc-head">
           <span class="rn-muted rn-small">Ожидаемый остаток</span>
           <span class="rn-small">на {{ data.toText }}: <b class="rn-amt" [class.rn-neg]="data.endNegative">{{ data.endText }}</b></span>
+          <span class="rn-small">свободно: <b class="rn-amt" [class.rn-neg]="data.freeEndNegative">{{ data.freeEndText }}</b></span>
         </div>
         <rn-ink-chart
           [days]="data.chart.days"
@@ -69,18 +70,18 @@ import { RoninInkChartComponent } from '../ui/ink-chart.component';
           [currencyCode]="data.chart.currencyCode"
           [minText]="data.minText"
           [minDate]="data.chart.minBalanceDate"
-          [summary]="'Прогноз баланса на месяц: на ' + data.toText + ' ' + data.endText + ', минимум ' + data.minText + ' — ' + data.minDateText + (data.firstNegativeDateText ? ', ниже нуля с ' + data.firstNegativeDateText : '')"
+          [summary]="'Прогноз баланса до конца месяца: на ' + data.toText + ' ' + data.endText + ', свободно ' + data.freeEndText + ', минимум ' + data.minText + ' — ' + data.minDateText + (data.firstNegativeDateText ? ', кассовый разрыв с ' + data.firstNegativeDateText : '')"
           [table]="true"
         />
         <p class="rn-legend">
           <span><span class="rn-key"></span>прогноз (факт + планы)</span>
-          <span><span class="rn-key rn-key--shu"></span>минимум <b class="rn-amt" [class.rn-neg]="data.minNegative">{{ data.minText }}</b> — {{ data.minDateText }}</span>
+          <span><span class="rn-key rn-key--shu"></span>минимум <b class="rn-amt" [class.rn-neg]="data.minNegative">{{ data.minText }}</b> @if (data.minDateText) { — {{ data.minDateText }} }</span>
         </p>
         @if (data.firstNegativeDateText) {
-          <p class="rn-notice rn-notice--shu"><app-icon name="alert" [size]="16" /><span>Остаток уйдёт ниже нуля с {{ data.firstNegativeDateText }}.</span></p>
+          <p class="rn-notice rn-notice--shu"><app-icon name="alert" [size]="16" /><span>Кассовый разрыв с {{ data.firstNegativeDateText }}.</span></p>
         }
         @if (data.incomplete) {
-          <p class="rn-notice"><app-icon name="alert" [size]="16" /><span>Сумма неполная: часть счетов или плановых сумм без курса не учтена.</span></p>
+          <p class="rn-notice"><app-icon name="alert" [size]="16" /><span>Сумма неполная</span></p>
         }
       }
     </section>

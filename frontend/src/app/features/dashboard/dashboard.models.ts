@@ -2,16 +2,18 @@
 // Money stays a decimal string everywhere (ADR-0005); JS numbers appear only as chart/bar coordinates.
 
 import { Operation } from '../../data-access/operations/operations-api.models';
+import { FinancialPlan, FinancialPlanForecastMovement, FinancialPlanMetric } from '../../data-access/reporting/financial-plan.models';
 import {
-  CashFlowForecast,
   DebtsSummaryReport,
   ExcludedAccount,
+  ForecastMovementKind,
   FreeFunds,
   MissingRate,
+  NegativePeriod,
   UpcomingPayments,
 } from '../../data-access/reporting/reporting-api.models';
-import { compareAmounts, isValidAmount, isZeroAmount } from '@shared/money/money';
-import { describeDate } from '@shared/ui/date-input/calendar-date';
+import { Money, compareAmounts, isValidAmount, isZeroAmount } from '@shared/money/money';
+import { addDays, describeDate } from '@shared/ui/date-input/calendar-date';
 
 /**
  * Independent state of one dashboard block (06-frontend-and-api.md "Data fetching"):
@@ -129,7 +131,8 @@ export interface RiskSources {
   freeFunds: FreeFunds | null;
   upcoming: UpcomingPayments | null;
   debts: DebtsSummaryReport | null;
-  forecast: CashFlowForecast | null;
+  /** D05 source: GET /reporting/financial-plan of the current month (ADR-0017 §10). */
+  forecast: FinancialPlan | null;
 }
 
 export interface RiskFormatters {
@@ -174,11 +177,12 @@ export function buildRisks(sources: RiskSources, format: RiskFormatters): RiskIt
       linkLabel: 'Календарь',
     });
   }
-  if (forecast?.firstNegativeDate) {
+  const firstNegativeCashDate = forecast?.totals.balances.firstNegativeCashDate;
+  if (firstNegativeCashDate) {
     risks.push({
       id: 'negative-forecast',
       tone: 'danger',
-      text: `По прогнозу остаток станет отрицательным ${formatDayMonth(forecast.firstNegativeDate)}`,
+      text: `По прогнозу остаток станет отрицательным ${formatDayMonth(firstNegativeCashDate)}`,
       link: '/planning',
       linkLabel: 'Прогноз',
     });
@@ -186,7 +190,6 @@ export function buildRisks(sources: RiskSources, format: RiskFormatters): RiskIt
   const missing = [
     { id: 'missing-upcoming', rates: upcoming?.missingRates ?? [], scope: 'ближайшие платежи', link: '/planning/calendar' },
     { id: 'missing-debts', rates: debts?.missingRates ?? [], scope: 'кредиты', link: '/obligations/loans' },
-    { id: 'missing-forecast', rates: forecast?.missingRates ?? [], scope: 'прогноз', link: '/planning' },
   ];
   for (const entry of missing) {
     if (entry.rates.length > 0) {
@@ -199,11 +202,73 @@ export function buildRisks(sources: RiskSources, format: RiskFormatters): RiskIt
       });
     }
   }
+  if (forecast && isForecastIncomplete(forecast)) {
+    risks.push({ id: 'missing-forecast', tone: 'warning', text: 'Прогноз: сумма неполная', link: '/planning', linkLabel: 'Открыть' });
+  }
   return risks;
 }
 
 function missingCodes(rates: MissingRate[], currencyCode: (id: string) => string): string {
   return rates.map((rate) => currencyCode(rate.currencyId) || 'валюты').join(', ');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// D05: the financial plan of the current month (ADR-0017 §10) — server values only, no arithmetic on money
+// ---------------------------------------------------------------------------------------------------------------
+
+const FORECAST_METRICS: readonly FinancialPlanMetric[] = ['Forecast', 'CashBalance', 'FreeBalance'];
+
+/** The forecast, cash or free balance is not complete by the server coverage, or items are excluded from them. */
+export function isForecastIncomplete(plan: FinancialPlan): boolean {
+  return (
+    plan.totals.coverage.some((entry) => FORECAST_METRICS.includes(entry.metric) && entry.status !== 'Complete') ||
+    plan.exclusions.some((exclusion) => exclusion.metrics.some((metric) => FORECAST_METRICS.includes(metric)))
+  );
+}
+
+function movementKind(movement: FinancialPlanForecastMovement): ForecastMovementKind {
+  if (movement.sourceType === 'LoanScheduleItem') {
+    return 'LoanPayment';
+  }
+  return movement.direction === 'Income' ? 'PlannedIncome' : 'PlannedExpense';
+}
+
+/** Server `forecast.days` as chart points: `cashClose` and the kinds of the day's movements (by `projectionDate`). */
+export function forecastChartDays(plan: FinancialPlan): {
+  date: string;
+  expectedBalance: Money;
+  isNegative: boolean;
+  movements: { kind: ForecastMovementKind }[];
+}[] {
+  return plan.forecast.days.map((day) => ({
+    date: day.date,
+    expectedBalance: day.cashClose,
+    isNegative: day.isCashNegative,
+    movements: plan.forecast.movements
+      .filter((movement) => movement.projectionDate === day.date)
+      .map((movement) => ({ kind: movementKind(movement) })),
+  }));
+}
+
+/**
+ * Negative server days grouped into periods: a run of `isCashNegative` days lasts until the day before the next
+ * non-negative server day (the balance holds until then), the last run — until `to`. Dates only, no amounts.
+ */
+export function negativeCashPeriods(days: readonly { date: string; isCashNegative: boolean }[], to: string): NegativePeriod[] {
+  const periods: NegativePeriod[] = [];
+  let start: string | null = null;
+  for (const day of days) {
+    if (day.isCashNegative && start === null) {
+      start = day.date;
+    } else if (!day.isCashNegative && start !== null) {
+      periods.push({ from: start, to: addDays(day.date, -1) });
+      start = null;
+    }
+  }
+  if (start !== null) {
+    periods.push({ from: start, to });
+  }
+  return periods;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -6,7 +6,8 @@ import { stepChartGeometry } from '@shared/ui/chart/step-chart-geometry';
 export interface CpChartDay {
   readonly date: string;
   readonly expectedBalance: { readonly amount: string };
-  readonly netChange: { readonly amount: string };
+  /** Absent in the financial-plan forecast (dashboard.forecast): the column is then not shown. */
+  readonly netChange?: { readonly amount: string };
   readonly isNegative: boolean;
 }
 
@@ -42,6 +43,7 @@ function formatDate(iso: string): string {
 })
 export class CpProjectionChartComponent {
   readonly days = input.required<readonly CpChartDay[]>();
+  readonly hasNetChange = computed(() => this.days().every((day) => day.netChange));
   readonly from = input.required<string>();
   readonly to = input.required<string>();
   readonly negativePeriods = input<readonly { readonly from: string; readonly to: string }[]>([]);

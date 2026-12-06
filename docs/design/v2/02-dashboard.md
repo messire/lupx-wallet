@@ -12,7 +12,7 @@
 | D02 | Исключения / риск | `excludedWallets`, deficit, overdue, `firstNegativeDate`, missing rates | Открыть соответствующий экран; показать причины |
 | D03 | Обязательства | `totalDebtAmount`, `totalLoanRemainingAmount`, count | Долги / кредиты |
 | D04 | Платежи 30 дней | `totalAmount`, `overdueAmount`, список ближайших непогашенных | Календарь/кредит; исполнение через контекстное действие |
-| D05 | Прогноз 1 месяц | `startBalance`, `endBalance`, `minBalance`, `minBalanceDate`, `firstNegativeDate`, `days` | Полный прогноз (1/3/6/12 месяцев) |
+| D05 | Прогноз до конца текущего месяца (`GET /reporting/financial-plan`, ADR-0017 §10) | `totals.balances`: `cashEnd`, `freeEnd`, `minCash`, `firstNegativeCashDate`; `forecast.days`; `coverage`/`exclusions` → «Сумма неполная» | «Планирование» → Обзор (`/planning`) |
 | D06 | Кошельки | активные, основной первым, оригинальные суммы, reserve/free при наличии | Все кошельки / detail |
 | D07 | Бюджет текущего месяца | выбранная валюта бюджета, limit, budgetedActual, remaining, unbudgeted, exclusions | Бюджет / переключить валюту при нескольких |
 | D08 | Фонды | 2–3 активных фонда, цель и резерв в валюте каждого фонда | Все фонды / detail |

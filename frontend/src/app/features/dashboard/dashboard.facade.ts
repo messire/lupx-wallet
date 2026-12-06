@@ -8,8 +8,8 @@ import { Operation } from '../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../data-access/operations/operations-api.service';
 import { Currency, OperationType } from '../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../data-access/reference-data/reference-data-api.service';
+import { FinancialPlan } from '../../data-access/reporting/financial-plan.models';
 import {
-  CashFlowForecast,
   DebtsSummaryReport,
   FreeFunds,
   UpcomingPayments,
@@ -90,9 +90,10 @@ export class DashboardFacade {
     notFoundMeansNoPrimary: true,
   });
 
-  readonly forecast = new DashboardQuery<CashFlowForecast>(() => this.reporting.getCashFlowForecast(1), {
+  /** D05: the financial plan of the current month with the server defaults (ADR-0017 §10, Q4). */
+  readonly forecast = new DashboardQuery<FinancialPlan>(() => this.reporting.getFinancialPlan(), {
     errorText: 'Не удалось загрузить прогноз.',
-    isEmpty: (data) => data.days.length === 0,
+    isEmpty: (plan) => plan.forecast.days.length === 0,
     notFoundMeansNoPrimary: true,
   });
 

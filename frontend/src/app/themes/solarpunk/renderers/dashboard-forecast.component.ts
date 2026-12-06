@@ -17,7 +17,7 @@ import { SpMeadowChartComponent } from '../ui/sp-meadow-chart.component';
     <section class="sp-card blk" aria-labelledby="dash-forecast-title">
       <header class="sp-head">
         <h2 class="sp-h2" id="dash-forecast-title"><span class="sp-deco" aria-hidden="true">Ландшафт</span>Прогноз баланса</h2>
-        <a class="sp-link" [routerLink]="view.links.forecast">1/3/6/12 мес. <sp-icon name="chevR" [size]="16" /></a>
+        <a class="sp-link" [routerLink]="view.links.forecast">Планирование <sp-icon name="chevR" [size]="16" /></a>
       </header>
       @if (view.stale) {
         <p class="sp-stale" role="status">
@@ -51,11 +51,15 @@ import { SpMeadowChartComponent } from '../ui/sp-meadow-chart.component';
       @if (view.forecast; as data) {
         <dl class="trio">
           <div>
-            <dt>Ожидаемый остаток · 1 месяц</dt>
+            <dt>Ожидаемый остаток · конец месяца</dt>
             <dd><span class="sp-num" [class.is-neg]="data.endNegative">{{ data.endText }}</span> <small>на {{ data.toText }}</small></dd>
           </div>
+          <div>
+            <dt>Свободно на {{ data.toText }}</dt>
+            <dd><span class="sp-num" [class.is-neg]="data.freeEndNegative">{{ data.freeEndText }}</span></dd>
+          </div>
           <div class="is-warn">
-            <dt><sp-icon name="alert" [size]="13" />Минимум · {{ data.minDateText }}</dt>
+            <dt><sp-icon name="alert" [size]="13" />Минимум @if (data.minDateText) { · {{ data.minDateText }} }</dt>
             <dd><span class="sp-num" [class.is-neg]="data.minNegative">{{ data.minText }}</span></dd>
           </div>
         </dl>
@@ -70,10 +74,10 @@ import { SpMeadowChartComponent } from '../ui/sp-meadow-chart.component';
           [height]="150"
         />
         @if (data.firstNegativeDateText) {
-          <p class="sp-banner is-clay"><sp-icon name="alert" [size]="16" /><span>Ниже нуля с {{ data.firstNegativeDateText }}</span></p>
+          <p class="sp-banner is-clay"><sp-icon name="alert" [size]="16" /><span>Кассовый разрыв с {{ data.firstNegativeDateText }}</span></p>
         }
         @if (data.incomplete) {
-          <p class="sp-banner"><sp-icon name="alert" [size]="16" /><span>Сумма неполная: часть счетов или плановых сумм без курса не учтена.</span></p>
+          <p class="sp-banner"><sp-icon name="alert" [size]="16" /><span>Сумма неполная</span></p>
         }
         <footer class="blk__foot">
           <span class="sp-muted sp-small">Прогноз — план, а не факт</span>
@@ -87,7 +91,7 @@ import { SpMeadowChartComponent } from '../ui/sp-meadow-chart.component';
       :host { display: block; min-width: 0; height: 100%; }
       .blk { display: flex; flex-direction: column; gap: 8px; height: 100%; }
       .sp-head { margin-bottom: 2px; }
-      .trio { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+      .trio { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 0; }
       .trio > div { padding: 8px 12px; border-radius: 14px 4px 14px 14px; background: var(--lw-surface-raised); }
       .trio > .is-warn { background: #fff7dd; }
       .trio dt { display: flex; align-items: center; gap: 4px; color: var(--lw-text-muted); font-size: 11.5px; font-weight: 700; }

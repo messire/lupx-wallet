@@ -2,10 +2,10 @@
 <section class="nr-sheet nr-feed" aria-labelledby="dash-forecast-title">
   <div class="nr-head">
     <div>
-      <span class="nr-kicker">Экспертиза · <em>прогноз на 1 месяц</em></span>
+      <span class="nr-kicker">Экспертиза · <em>прогноз до конца месяца</em></span>
       <h2 class="nr-title" id="dash-forecast-title">Прогноз баланса <small>· ожидаемый остаток</small></h2>
     </div>
-    <div class="nr-meta"><a class="nr-link" [routerLink]="view.links.forecast">1/3/6/12 мес.</a></div>
+    <div class="nr-meta"><a class="nr-link" [routerLink]="view.links.forecast">Планирование</a></div>
   </div>
 
   @if (view.stale) {
@@ -52,7 +52,11 @@
         <p class="nr-mid" [class.nr-neg]="data.endNegative"><nr-amount [text]="data.endText" /></p>
       </div>
       <div>
-        <span class="nr-label">Минимум · {{ data.minDateText }}</span>
+        <span class="nr-label">Свободно на {{ data.toText }}</span>
+        <p class="nr-mid" [class.nr-neg]="data.freeEndNegative"><nr-amount [text]="data.freeEndText" /></p>
+      </div>
+      <div>
+        <span class="nr-label">Минимум @if (data.minDateText) { · {{ data.minDateText }} }</span>
         <p class="nr-mid" [class.nr-neg]="data.minNegative"><nr-amount [text]="data.minText" /></p>
       </div>
     </div>
@@ -65,19 +69,19 @@
       [currencyCode]="data.chart.currencyCode"
       [minDate]="data.chart.minBalanceDate"
       [height]="190"
-      [label]="'Прогноз баланса до ' + data.toText + ': ожидается ' + data.endText + ', минимум ' + data.minText + ' — ' + data.minDateText"
+      [label]="'Прогноз баланса до ' + data.toText + ': ожидается ' + data.endText + ', свободно ' + data.freeEndText + ', минимум ' + data.minText + ' — ' + data.minDateText"
     />
     <p class="nr-keyline fc-key">
       <span><i style="background: var(--nr-hatch)"></i>прогноз (не факт)</span>
       <span>○ минимум по прогнозу</span>
       @if (data.firstNegativeDateText) {
-        <span class="nr-neg">ниже нуля с {{ data.firstNegativeDateText }}</span>
+        <span class="nr-neg">кассовый разрыв с {{ data.firstNegativeDateText }}</span>
       }
     </p>
     @if (data.incomplete) {
       <div class="nr-callout">
         <b aria-hidden="true">!</b>
-        <p>Сумма неполная: часть счетов или плановых сумм без курса не учтена.</p>
+        <p>Сумма неполная</p>
       </div>
     }
     <div class="sheet-foot">

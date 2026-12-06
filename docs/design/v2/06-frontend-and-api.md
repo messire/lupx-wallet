@@ -34,7 +34,7 @@ Dashboard read facade в `features/dashboard` вызывает существу�
 | Свободные средства | `GET /reporting/free-funds` | `FreeFunds`, per wallet, exclusions, applied rates |
 | Платежи | `GET /reporting/upcoming-payments?days=30` | `UpcomingPayments`; days 1..366, overdue включены |
 | Обязательства | `GET /reporting/debts-summary` | `DebtsSummaryReport`, debt/loan отдельно, missing rates |
-| Прогноз | `GET /reporting/cash-flow-forecast?months=1` | `CashFlowForecast`, 1/3/6/12, signed movement, min/negative periods |
+| Прогноз (главная, D05) | `GET /reporting/financial-plan` (параметры по умолчанию — текущий месяц) | `FinancialPlan`: `totals.balances` (cash/free на конец месяца, `minCash`, `firstNegativeCashDate`), `forecast.days`, `coverage`; ADR-0017 §10. `GET /reporting/cash-flow-forecast` — для совместимости |
 | История кошелька | `GET /wallets/{id}/balance-history?from=&to=` | cursor-based; `GET /wallets/{id}/balance?date=` для точки |
 | Бюджет | `BudgetExecution` из budgeting service | limit, budgetedActual, actual, remaining, unbudgeted, applied/excluded |
 | Кошельки | `Wallet`, `WalletFreeFunds` | join по walletId, валюта по currencyId |

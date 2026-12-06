@@ -42,7 +42,6 @@
         <thead>
           <tr>
             <th scope="col">Дата</th>
-            <th scope="col">Изменение</th>
             <th scope="col">Остаток</th>
           </tr>
         </thead>
@@ -50,7 +49,6 @@
           @for (day of days(); track day.date) {
             <tr [class.step-chart__row--negative]="day.isNegative">
               <th scope="row">{{ formatDayMonth(day.date) }}</th>
-              <td>{{ formatAmount(day.netChange.amount, currencyCode()) }} {{ currencyCode() }}</td>
               <td>
                 {{ formatAmount(day.expectedBalance.amount, currencyCode()) }} {{ currencyCode() }}
                 @if (day.isNegative) {

@@ -2,10 +2,10 @@
 <section class="cs-paper chart-panel" aria-labelledby="dash-forecast-title">
   <header class="cs-head">
     <div>
-      <p class="cs-eyebrow">Морская карта · курс на 1 месяц</p>
+      <p class="cs-eyebrow">Морская карта · курс до конца месяца</p>
       <h2 id="dash-forecast-title">Прогноз баланса</h2>
     </div>
-    <a class="cs-link" [routerLink]="view.links.forecast">Аналитика<crs-icon name="chevron" [size]="16" /></a>
+    <a class="cs-link" [routerLink]="view.links.forecast">Планирование<crs-icon name="chevron" [size]="16" /></a>
   </header>
 
   @if (view.stale) {
@@ -61,19 +61,23 @@
         <dt>Ожидается на {{ data.toText }}</dt>
         <dd class="num" [class.neg]="data.endNegative">{{ data.endText }}</dd>
       </div>
+      <div>
+        <dt>Свободно на {{ data.toText }}</dt>
+        <dd class="num" [class.neg]="data.freeEndNegative">{{ data.freeEndText }}</dd>
+      </div>
       <div class="is-warn">
-        <dt><crs-icon name="warn" [size]="15" />Минимум · {{ data.minDateText }}</dt>
+        <dt><crs-icon name="warn" [size]="15" />Минимум @if (data.minDateText) { · {{ data.minDateText }} }</dt>
         <dd class="num" [class.neg]="data.minNegative">{{ data.minText }}</dd>
       </div>
       @if (data.firstNegativeDateText) {
         <div class="is-neg">
-          <dt>Ниже нуля с</dt>
+          <dt>Кассовый разрыв с</dt>
           <dd>{{ data.firstNegativeDateText }}</dd>
         </div>
       }
     </dl>
     @if (data.incomplete) {
-      <p class="warnbox" role="note"><crs-icon name="warn" [size]="16" /><span>Сумма неполная: часть счетов или плановых сумм без курса не учтена.</span></p>
+      <p class="warnbox" role="note"><crs-icon name="warn" [size]="16" /><span>Сумма неполная</span></p>
     }
     <p class="chart-note"><crs-icon name="flag" [size]="15" />Курс прокладывается по запланированным операциям. Пунктир — прогноз, не факт.</p>
   }

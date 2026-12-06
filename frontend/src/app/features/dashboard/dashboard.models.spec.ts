@@ -1,12 +1,15 @@
 import {
   buildComposition,
   buildRisks,
+  forecastChartDays,
   formatDayMonth,
   formatLongDate,
+  isForecastIncomplete,
+  negativeCashPeriods,
   plural,
   selectRecentOperations,
 } from './dashboard.models';
-import { forecastFixture, freeFundsFixture, operationFixture, upcomingFixture, usd } from './dashboard.testing';
+import { financialPlanFixture, freeFundsFixture, operationFixture, upcomingFixture, usd } from './dashboard.testing';
 
 describe('dashboard models', () => {
   describe('buildComposition (D01)', () => {
@@ -60,14 +63,14 @@ describe('dashboard models', () => {
           }),
           upcoming: upcomingFixture({ overdueAmount: usd('100'), missingRates: [{ currencyId: 'c-eur', reason: 'нет курса', itemCount: 1 }] }),
           debts: null,
-          forecast: forecastFixture(),
+          forecast: financialPlanFixture(),
         },
         format,
       );
       expect(risks.map((risk) => risk.id)).toEqual(['deficit', 'excluded-wallets', 'overdue', 'negative-forecast', 'missing-upcoming']);
       expect(risks[0].text).toContain('500 USD');
       expect(risks[1].text).toContain('Сумма неполная: 1 кошелёк');
-      expect(risks[3].text).toContain('10 декабря');
+      expect(risks[3].text).toContain('27 декабря');
       expect(risks[4].text).toContain('EUR');
     });
 
@@ -92,8 +95,43 @@ describe('dashboard models', () => {
       expect(risks[0].text).toBe('Сумма неполная: 1 кошелёк и 2 счёта без курса не входят в сводку');
     });
 
+    it('flags an incomplete forecast by the server coverage of the financial plan', () => {
+      const plan = financialPlanFixture({ firstNegativeCashDate: null });
+      plan.totals.coverage = plan.totals.coverage.map((entry) => (entry.metric === 'CashBalance' ? { ...entry, status: 'Partial' as const } : entry));
+      const risks = buildRisks({ freeFunds: null, upcoming: null, debts: null, forecast: plan }, format);
+      expect(risks.map((risk) => risk.id)).toEqual(['missing-forecast']);
+      expect(risks[0].link).toBe('/planning');
+    });
+
     it('is empty when nothing is at risk', () => {
-      expect(buildRisks({ freeFunds: freeFundsFixture(), upcoming: upcomingFixture(), debts: null, forecast: forecastFixture({ firstNegativeDate: null }) }, format)).toEqual([]);
+      expect(buildRisks({ freeFunds: freeFundsFixture(), upcoming: upcomingFixture(), debts: null, forecast: financialPlanFixture({ firstNegativeCashDate: null }) }, format)).toEqual([]);
+    });
+  });
+
+  describe('D05 from the financial plan (ADR-0017 §10)', () => {
+    it('maps the server days to chart points with cashClose and the kinds of the day movements', () => {
+      const days = forecastChartDays(financialPlanFixture());
+      expect(days.map((day) => [day.date, day.expectedBalance.amount, day.isNegative])).toEqual([
+        ['2026-12-06', '400', false],
+        ['2026-12-17', '100', false],
+        ['2026-12-27', '-615', true],
+        ['2026-12-31', '3385', false],
+      ]);
+      expect(days[1].movements).toEqual([{ kind: 'LoanPayment' }]);
+      expect(days[2].movements).toEqual([{ kind: 'PlannedExpense' }]);
+      expect(days[3].movements).toEqual([{ kind: 'PlannedIncome' }]);
+    });
+
+    it('groups negative server days into periods by the server flag (dates only)', () => {
+      const plan = financialPlanFixture();
+      expect(negativeCashPeriods(plan.forecast.days, plan.to)).toEqual([{ from: '2026-12-27', to: '2026-12-30' }]);
+    });
+
+    it('is incomplete when an item is excluded from the forecast', () => {
+      const plan = financialPlanFixture();
+      expect(isForecastIncomplete(plan)).toBe(false);
+      plan.exclusions = [{ sourceType: 'Account', amount: usd('10'), valuationDate: null, reason: 'Нет курса', metrics: ['FreeBalance'] }];
+      expect(isForecastIncomplete(plan)).toBe(true);
     });
   });
 

@@ -78,17 +78,20 @@
               }
             }
           }
-          @if (forecast.data; as data) {
-            @if (forecast.status !== 'empty') {
-              <p class="metric-value" [class.amount--negative]="isNegative(data.minBalance.amount)">{{ money(data.minBalance) }}</p>
-              <p class="muted small">
-                {{ formatDayMonth(data.minBalanceDate) }} ·
-                @if (data.firstNegativeDate) {
-                  ниже нуля с {{ formatDayMonth(data.firstNegativeDate) }}
-                } @else {
-                  остаток не уходит в минус
-                }
-              </p>
+          @if (forecastVm().forecast; as data) {
+            <p class="metric-value" [class.amount--negative]="data.minNegative">{{ data.minText }}</p>
+            <p class="muted small">
+              @if (data.minDateText) {
+                {{ data.minDateText }} ·
+              }
+              @if (data.firstNegativeDateText) {
+                кассовый разрыв с {{ data.firstNegativeDateText }}
+              } @else {
+                остаток не уходит в минус
+              }
+            </p>
+            @if (data.incomplete) {
+              <app-badge tone="warning">Сумма неполная</app-badge>
             }
           }
         </div>

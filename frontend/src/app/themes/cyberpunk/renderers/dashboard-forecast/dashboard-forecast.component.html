@@ -2,7 +2,7 @@
 <section class="cp-pn" aria-labelledby="dash-forecast-title">
   <header class="cp-pn-h">
     <h2 class="cp-pn-t" id="dash-forecast-title"><span class="cp-tag" aria-hidden="true">Проекция</span><span>Прогноз баланса</span></h2>
-    <span class="cp-pn-meta">1 мес. · план</span>
+    <span class="cp-pn-meta">до конца месяца · план</span>
   </header>
   <div class="cp-pn-b fc">
     @if (view.stale) {
@@ -46,22 +46,26 @@
           <dt>Ожидается на {{ data.toText }}</dt>
           <dd class="cp-m" [class.is-neg]="data.endNegative">{{ data.endText }}</dd>
         </div>
+        <div>
+          <dt>Свободно на {{ data.toText }}</dt>
+          <dd class="cp-m" [class.is-neg]="data.freeEndNegative">{{ data.freeEndText }}</dd>
+        </div>
         <div class="is-warn">
-          <dt>Минимум · {{ data.minDateText }}</dt>
+          <dt>Минимум @if (data.minDateText) { · {{ data.minDateText }} }</dt>
           <dd class="cp-m" [class.is-neg]="data.minNegative">{{ data.minText }}</dd>
         </div>
         @if (data.firstNegativeDateText) {
           <div>
-            <dt>Ниже нуля с</dt>
+            <dt>Кассовый разрыв с</dt>
             <dd class="cp-m is-neg">{{ data.firstNegativeDateText }}</dd>
           </div>
         }
       </dl>
       @if (data.incomplete) {
-        <p class="cp-note cp-note--warn"><span class="cp-code">PARTIAL</span><span>Сумма неполная: часть счетов или плановых сумм без курса не учтена.</span></p>
+        <p class="cp-note cp-note--warn"><span class="cp-code">PARTIAL</span><span>Сумма неполная</span></p>
       }
       <footer class="fc__foot">
-        <a class="cp-lnk" [routerLink]="view.links.forecast">1/3/6/12 мес. — подробнее <app-icon name="chevron" [size]="14" /></a>
+        <a class="cp-lnk" [routerLink]="view.links.forecast">Планирование — подробнее <app-icon name="chevron" [size]="14" /></a>
       </footer>
     }
   </div>

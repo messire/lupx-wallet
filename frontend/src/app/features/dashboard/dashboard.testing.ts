@@ -2,6 +2,8 @@
 
 import { BudgetExecution } from '../../data-access/budgeting/budgeting-api.models';
 import { Operation } from '../../data-access/operations/operations-api.models';
+import { FinancialPlan, FinancialPlanBalances } from '../../data-access/reporting/financial-plan.models';
+import { decemberFinancialPlan } from '../../data-access/reporting/financial-plan.testing';
 import { CashFlowForecast, DebtsSummaryReport, FreeFunds, UpcomingPayments } from '../../data-access/reporting/reporting-api.models';
 
 export const usd = (amount: string) => ({ amount, currencyId: 'c-usd', currencyCode: 'USD' });
@@ -90,6 +92,12 @@ export function forecastFixture(overrides: Partial<CashFlowForecast> = {}): Cash
     missingRates: [],
     ...overrides,
   };
+}
+
+/** D05 source: the December oracle of GET /reporting/financial-plan (ADR-0017 §12) with optional balance overrides. */
+export function financialPlanFixture(balances: Partial<FinancialPlanBalances> = {}, overrides: Partial<FinancialPlan> = {}): FinancialPlan {
+  const plan = decemberFinancialPlan();
+  return { ...plan, totals: { ...plan.totals, balances: { ...plan.totals.balances, ...balances } }, ...overrides };
 }
 
 export function executionFixture(totals: BudgetExecution['totals'], overrides: Partial<BudgetExecution> = {}): BudgetExecution {

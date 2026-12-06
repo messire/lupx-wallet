@@ -211,4 +211,23 @@ public sealed class FinancialPlanReservesTests
         result.Totals.Balances.ReservedEnd.Should().BeNull();
         result.Totals.StatusOf(PlanMetric.FreeBalance).Should().Be(PlanCoverageStatus.Unavailable);
     }
+
+    // ---- P2.6: метрика, названная исключением, не бывает Complete ----
+
+    [Fact]
+    public void Fund_allocation_without_a_rate_to_the_fund_currency_marks_ReservedBalance_partial_in_a_future_period()
+    {
+        var fund = Fund("Без курса", currency: NoRate);
+        var result = Calculate(
+            [Account(1000m)], [fund], [new PlanFundAllocationInput(fund.FundId, Cash, 400m, null)],
+            from: D(1, 1, 2027), to: D(1, 31, 2027));
+
+        result.Exclusions.Should().Contain(e => e.Item.SourceType == PlanExclusionSource.FundAllocation);
+        result.Totals.StatusOf(PlanMetric.ReservedBalance).Should().Be(PlanCoverageStatus.Partial);
+        result.Months.Single().Totals.StatusOf(PlanMetric.ReservedBalance).Should().Be(PlanCoverageStatus.Partial);
+        foreach (var metric in result.Exclusions.SelectMany(e => e.Metrics).Distinct())
+        {
+            result.Totals.StatusOf(metric).Should().NotBe(PlanCoverageStatus.Complete, $"метрика {metric} названа в exclusions");
+        }
+    }
 }

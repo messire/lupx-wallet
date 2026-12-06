@@ -190,6 +190,11 @@ public sealed class GetFinancialPlanQueryHandler(
 
         // ---- Inputs of the calculator ----
         var ledgerById = ledger.Where(o => !o.IsDeleted).GroupBy(o => o.OperationId).ToDictionary(g => g.Key, g => g.First());
+        // Fund spendings among the income/expense facts of the period (actual[].fundId); one query, after the other reads.
+        var fundLinks = (await fundReservesSource.ListSpendingLinksAsync(
+                ledgerById.Values.Where(o => o.Kind == OperationKind.Expense).Select(o => o.OperationId).ToList(), cancellationToken))
+            .GroupBy(l => l.OperationId)
+            .ToDictionary(g => g.Key, g => g.First().FundId);
         var occurrences = schedule.Concat(outstanding).Select(o => ToOccurrence(o, ledgerById)).ToList();
         var planLinks = schedule.Concat(outstanding)
             .SelectMany(o => o.Executions.Where(e => e.IsCounted).Select(e => (e.OperationId, o.PlannedTransactionId, o.OccurrenceDate)))
@@ -209,7 +214,7 @@ public sealed class GetFinancialPlanQueryHandler(
             closings.ToDictionary(c => new PlanAccountDate(c.AccountId, c.Date), c => c.Balance),
             occurrences,
             loans.Select(ToLoan).ToList(),
-            ledgerById.Values.Select(o => ToLedger(o, planLinks, loanLinks)).ToList(),
+            ledgerById.Values.Select(o => ToLedger(o, planLinks, loanLinks, fundLinks)).ToList(),
             funds.SelectMany(f => f.Allocations.Select(a => new PlanFundAllocationInput(
                 f.FundId, a.AccountId, a.Amount, f.LinkedLoanId is { } loanId ? new LoanId(loanId) : null))).ToList(),
             budgetExecutions.Select(b => ToBudget(b, memberships)).ToList(),
@@ -318,7 +323,8 @@ public sealed class GetFinancialPlanQueryHandler(
     private static PlanLedgerOperationInput ToLedger(
         OperationFact fact,
         IReadOnlyDictionary<OperationId, (OperationId OperationId, PlannedTransactionId PlannedTransactionId, DateOnly OccurrenceDate)> planLinks,
-        IReadOnlyDictionary<OperationId, LoanId> loanLinks)
+        IReadOnlyDictionary<OperationId, LoanId> loanLinks,
+        IReadOnlyDictionary<OperationId, FundId> fundLinks)
     {
         var linked = planLinks.TryGetValue(fact.OperationId, out var link);
         return new PlanLedgerOperationInput(
@@ -338,6 +344,7 @@ public sealed class GetFinancialPlanQueryHandler(
             fact.Postings.Select(p => new PlanPostingInput(p.AccountId, p.WalletId, p.CurrencyId, p.Amount)).ToList(),
             linked ? link.PlannedTransactionId : null,
             linked ? link.OccurrenceDate : null,
-            loanLinks.TryGetValue(fact.OperationId, out var loanId) ? loanId : null);
+            loanLinks.TryGetValue(fact.OperationId, out var loanId) ? loanId : null,
+            fundLinks.TryGetValue(fact.OperationId, out var fundId) ? fundId : null);
     }
 }

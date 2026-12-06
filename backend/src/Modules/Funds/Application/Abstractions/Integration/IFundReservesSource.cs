@@ -15,7 +15,17 @@ public interface IFundReservesSource
     /// ADR-0017 §7). Only non-zero allocations, in the account currency, ordered by their creation.
     /// </summary>
     Task<IReadOnlyList<FundReserveView>> ListActiveFundReservesAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Which of <paramref name="operationIds"/> are spendings of a fund (any status — the link of a fact does not depend
+    /// on the fund being closed), for FinancialPlanActualItem.fundId (ADR-0017 §5: a link explains a fact, never adds a
+    /// second one). Exactly one query, whatever the input.
+    /// </summary>
+    Task<IReadOnlyList<FundSpendingLink>> ListSpendingLinksAsync(IReadOnlyCollection<OperationId> operationIds, CancellationToken cancellationToken);
 }
+
+/// <summary>An operation linked to a fund as its spending (one operation is a spending of at most one fund).</summary>
+public sealed record FundSpendingLink(OperationId OperationId, FundId FundId);
 
 /// <param name="TargetAmount">Target in the fund currency.</param>
 /// <param name="RemainingToTarget">

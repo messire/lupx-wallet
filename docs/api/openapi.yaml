@@ -4198,7 +4198,7 @@ components:
               reservedInScope: { $ref: "#/components/schemas/NullableMoney", description: "Аллокации на счетах области, в валюте расчёта." }
         plannedReserves:
           type: array
-          description: Наступления планов резервирования активных фондов на счетах области с датой в [asOf, to] (ADR-0017 §14).
+          description: Наступления планов резервирования активных фондов на счетах области с датой в [asOf, to] (ADR-0017 §14); наступление на удалённом счёте (кошелёк неизвестен) — только при scope ≠ Wallets, со статусом AccountUnavailable.
           items: { $ref: "#/components/schemas/FinancialPlanPlannedReserve" }
         uncertainReleases:
           type: array

@@ -113,6 +113,8 @@ public static class FinancialPlanCalculator
             CollectGlobalForecastReasons();
 
             var timeframe = TimeframeOf(input.From, input.To, _asOf);
+            // Before the totals: its exclusions (fund allocations without a rate) mark the coverage of ReservedBalance.
+            var reserves = BuildReserves(timeframe);
             var totals = Totals(input.From, input.To);
             var months = Segments(input.From, input.To)
                 .Select(s => new PlanMonth(
@@ -148,7 +150,7 @@ public static class FinancialPlanCalculator
                 reconciliation,
                 _reserveNotReleased,
                 BudgetMonths(),
-                BuildReserves(timeframe),
+                reserves,
                 valuation.Exclusions,
                 valuation.LatestRatesAsOfDate,
                 PlanRateTable.Source,
@@ -1062,6 +1064,13 @@ public static class FinancialPlanCalculator
                     if (_positionPartial)
                     {
                         reservedReasons.Add("Резервы на счетах без курса к валюте расчёта не учтены.");
+                    }
+
+                    // A fund allocation without a rate to the fund currency leaves reserves.funds[].reserved incomplete
+                    // (ADR-0017 §7): the metric named by the exclusion is never shown as complete.
+                    if (valuation.Exclusions.Any(e => e.Item.SourceType == PlanExclusionSource.FundAllocation))
+                    {
+                        reservedReasons.Add("Аллокации фондов без курса к валюте фонда не вошли в резерв фонда.");
                     }
 
                     var unvalued = _plannedReserves.Count(p => p.Reserved is null && p.Date <= to);

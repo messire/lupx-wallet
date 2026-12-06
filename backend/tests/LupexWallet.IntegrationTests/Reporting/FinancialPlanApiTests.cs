@@ -24,6 +24,7 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
     private const string Url = "/api/v1/reporting/financial-plan";
     private static readonly DateOnly AsOf = new(2026, 12, 6);
     private static readonly DateOnly AccountingStart = new(2025, 1, 1);
+    private readonly FinancialPlanContract _contract = FinancialPlanContract.Create();
 
     private sealed record Scenario(
         Guid Usd, Guid Eur, Guid Usdt, Guid Rub, Guid MainWallet, Guid UsdtWallet, Guid IncomeType, Guid ExpenseType,
@@ -59,7 +60,10 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
     {
         var response = await Client.GetAsync(Url + query);
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        return await response.Content.ReadFromJsonAsync<JsonElement>();
+        var plan = await response.Content.ReadFromJsonAsync<JsonElement>();
+        // Каждый ответ сверяется со схемами FinancialPlan* openapi.yaml в обе стороны (P2.6).
+        _contract.Validate(plan);
+        return plan;
     }
 
     private async Task<JsonElement> GetPlanAsync(DateOnly from, DateOnly to, string extra = "") =>
@@ -751,6 +755,96 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         (M(unavailable, "reserved"), M(unavailable, "shortfall")).Should().Be((0m, 300m));
         (M(all, "totals.forecast.plannedReserve"), M(all, "totals.forecast.plannedReserveShortfall")).Should().Be((100m, 300m));
         M(all, "totals.balances.reservedEnd").Should().Be(100m);
+    }
+
+    // ---- P2.6: сверка контракта со схемами FinancialPlan* openapi.yaml ----
+
+    /// <summary>
+    /// Поля схем, которые при текущей модели данных не бывают непустыми (ADR-0017 §7): освобождение резерва прогнозным
+    /// платежом не моделируется — у планового платежа нет фонда и счёта, у кредита нет кошелька.
+    /// </summary>
+    private static readonly string[] UnreachableWithCurrentData =
+    [
+        "FinancialPlanForecastMovement.reserveRelease.releases",
+        "FinancialPlanForecastMovement.reserveRelease.releases[].fundId",
+        "FinancialPlanForecastMovement.reserveRelease.releases[].accountId",
+        "FinancialPlanForecastMovement.reserveRelease.releases[].amount",
+    ];
+
+    [Fact]
+    public async Task EveryFieldOfTheFinancialPlanSchemas_IsInTheResponse_AndEveryResponseFieldIsInTheSchemas()
+    {
+        var s = await DecemberScenarioAsync();
+        // Исполнение с переплатой, факт, сверка; план в валюте без курса; план без кошелька; кредит с частью без графика.
+        await ExecuteAsync(s.UsdtPlan, D(12, 2), 900m);
+        await Client.CreateOperationReturningIdAsync(s.MainWallet, s.ExpenseType, 25m, D(11, 20));
+        var otherType = await Client.CreateOperationTypeIdAsync("Expense", "Прочие расходы");
+        var noRate = (await Client.CreateCurrencyAsync("XTS", "Без курса")).Id;
+        await CreatePlanAsync(otherType, noRate, D(12, 15), 10m, s.MainWallet);
+        await CreatePlanAsync(otherType, s.Usd, D(12, 18), 40m, null);
+        await CreatePlanAsync(otherType, s.Usd, D(1, 20, 2027), 100000m, s.MainWallet);
+        var creditor = await Client.CreateCreditorAsync();
+        var partial = await Client.CreateLoanAsync(creditor.Id, s.Usd, 1000m);
+        await (await Client.PutAsJsonAsync(
+            $"/api/v1/loans/{partial.Id}/schedule", new { Items = new[] { new { DueDate = D(12, 22), Amount = 700m } } }))
+            .ReadAsync<LoanResponse>();
+        await (await Client.PayAsync($"/api/v1/loans/{partial.Id}/payments", s.MainWallet, otherType, 100m, D(12, 4))).ReadAsync<LoanResponse>();
+        var noRateLoan = await Client.CreateLoanAsync(creditor.Id, noRate, 50m);
+        await (await Client.PutAsJsonAsync(
+            $"/api/v1/loans/{noRateLoan.Id}/schedule", new { Items = new[] { new { DueDate = D(12, 23), Amount = 50m } } }))
+            .ReadAsync<LoanResponse>();
+        // Кошелёк в валюте без курса: счёт, операция и план резервирования — в exclusions.
+        var noRateWallet = (await Client.CreateWalletAsync(100m, AccountingStart, "Без курса", currencyId: noRate)).Id;
+        await Client.CreateOperationReturningIdAsync(noRateWallet, otherType, 5m, D(11, 21));
+        // Перевод в кошелёк вне области scope=Wallets — строка сверки TransfersAcrossScope.
+        var savings = (await Client.CreateWalletAsync(0m, AccountingStart, "Накопления", currencyId: s.Usd)).Id;
+        (await Client.PostAsJsonAsync("/api/v1/transfers", new { SourceAccountId = s.MainWallet, TargetWalletId = savings, Amount = 30m, TransferDate = D(12, 3) }))
+            .EnsureSuccessStatusCode();
+        // Бюджет декабря с лимитом категории расходов.
+        var category = await Client.PostAsJsonAsync("/api/v1/expense-categories", new { Name = "Прочее", OperationTypeIds = new[] { s.ExpenseType } });
+        category.StatusCode.Should().Be(HttpStatusCode.Created, await category.Content.ReadAsStringAsync());
+        var categoryId = (await category.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var budget = await Client.PostAsJsonAsync("/api/v1/budgets", new { Month = "2026-12", CurrencyId = s.Usd });
+        budget.StatusCode.Should().Be(HttpStatusCode.Created, await budget.Content.ReadAsStringAsync());
+        var budgetId = (await budget.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        (await Client.PutAsJsonAsync($"/api/v1/budgets/{budgetId}/limits/{categoryId}", new { Limit = "5000" })).EnsureSuccessStatusCode();
+        // Бюджет января в валюте без курса — оценка в exclusions (BudgetEstimate).
+        var januaryBudget = await Client.PostAsJsonAsync("/api/v1/budgets", new { Month = "2027-01", CurrencyId = noRate });
+        januaryBudget.StatusCode.Should().Be(HttpStatusCode.Created, await januaryBudget.Content.ReadAsStringAsync());
+        var januaryBudgetId = (await januaryBudget.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        (await Client.PutAsJsonAsync($"/api/v1/budgets/{januaryBudgetId}/limits/{categoryId}", new { Limit = "70" })).EnsureSuccessStatusCode();
+        // Фонд, связанный с кредитом, с резервом и тратой; планы резервирования (на счёте без курса — в exclusions).
+        var fund = await Client.CreateFundAsync(s.Usd, 2000m, name: "На кредит", linkedLoanId: s.LoanId);
+        await Client.ReserveFundAsync(fund.Id, s.MainWallet, 200m);
+        (await Client.SpendAsync(fund.Id, s.MainWallet, otherType, 20m, D(12, 4))).EnsureSuccessStatusCode();
+        await CreateReservePlanAsync(fund.Id, s.MainWallet, 100m, D(12, 10), monthly: true);
+        await CreateReservePlanAsync(fund.Id, noRateWallet, 10m, D(12, 11));
+
+        var december = await GetPlanAsync();
+        At(december, "actual.items").EnumerateArray()
+            .Should().Contain(i => i.GetProperty("fundId").ValueKind != JsonValueKind.Null && i.GetProperty("fundId").GetGuid() == fund.Id,
+                "трата фонда — факт со ссылкой на фонд");
+        // coverage[] — по всем метрикам у итогов периода и каждого месяца, метрика из exclusions не бывает Complete.
+        var metrics = new[] { "Schedule", "Actual", "ActualHistorical", "Forecast", "CashBalance", "ReservedBalance", "FreeBalance", "Reconciliation", "Budgets" };
+        foreach (var totals in At(december, "months").EnumerateArray().Select(m => m.GetProperty("totals")).Prepend(december.GetProperty("totals")))
+        {
+            totals.GetProperty("coverage").EnumerateArray().Select(c => c.GetProperty("metric").GetString()).Should().BeEquivalentTo(metrics);
+        }
+
+        foreach (var metric in december.GetProperty("exclusions").EnumerateArray()
+                     .SelectMany(e => e.GetProperty("metrics").EnumerateArray().Select(m => m.GetString()!)).Distinct())
+        {
+            Coverage(december.GetProperty("totals"), metric).Should().NotBe("Complete", $"метрика {metric} названа в exclusions");
+        }
+
+        await GetPlanAsync(D(11, 1), D(11, 30));
+        await GetPlanAsync(D(1, 1, 2027), D(1, 31, 2027));
+        await GetPlanAsync(D(11, 1), D(1, 31, 2027));
+        await GetPlanAsync($"?scope=Wallets&walletIds={s.MainWallet}");
+        await GetPlanAsync($"?scope=AllWallets&currencyId={s.Eur}");
+
+        var missing = _contract.AllPaths().Except(_contract.Seen).Order().ToList();
+        missing.Should().BeEquivalentTo(UnreachableWithCurrentData, "каждое поле схем FinancialPlan* встречается в живом ответе непустым");
     }
 
     // ---- Параметры ----

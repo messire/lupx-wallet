@@ -58,4 +58,36 @@ public sealed class FundReservesSourceTests(ApiTestFixture fixture) : Integratio
         secondView.Allocations.Should().ContainSingle().Which.Amount.Should().Be(150m);
         secondView.CreatedAt.Should().BeAfter(firstView.CreatedAt);
     }
+
+    [Fact]
+    public async Task ListSpendingLinks_ReturnsTheFundOfEachSpending_AlsoOfAClosedFund_OtherOperationsAreAbsent()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 1000m);
+        var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Покупки");
+        var open = await Client.CreateFundAsync(wallet.CurrencyId, 500m, name: "Открытый");
+        var closed = await Client.CreateFundAsync(wallet.CurrencyId, 500m, name: "Закрытый");
+        var openSpending = await SpendingOperationIdAsync(open.Id, wallet.Id, expenseTypeId, 30m);
+        var closedSpending = await SpendingOperationIdAsync(closed.Id, wallet.Id, expenseTypeId, 40m);
+        (await Client.PostAsync($"/api/v1/funds/{closed.Id}/close", null)).EnsureSuccessStatusCode();
+        var plain = await Client.CreateOperationReturningIdAsync(wallet.Id, expenseTypeId, 5m, FundsTestHelpers.Today);
+
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var source = scope.ServiceProvider.GetRequiredService<IFundReservesSource>();
+        var links = await source.ListSpendingLinksAsync(
+            [new OperationId(openSpending), new OperationId(closedSpending), new OperationId(plain)], CancellationToken.None);
+
+        links.Should().BeEquivalentTo(new[]
+        {
+            new FundSpendingLink(new OperationId(openSpending), new FundId(open.Id)),
+            new FundSpendingLink(new OperationId(closedSpending), new FundId(closed.Id)),
+        });
+        (await source.ListSpendingLinksAsync([], CancellationToken.None)).Should().BeEmpty();
+    }
+
+    private async Task<Guid> SpendingOperationIdAsync(Guid fundId, Guid walletId, Guid operationTypeId, decimal amount)
+    {
+        var fund = await (await Client.SpendAsync(fundId, walletId, operationTypeId, amount)).ReadAsync<FundResponse>();
+        return fund.Spendings.Single().OperationId;
+    }
 }

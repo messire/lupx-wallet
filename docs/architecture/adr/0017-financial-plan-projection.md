@@ -346,6 +346,8 @@ P0 (этот ADR, контракт, план) выполнен; P1.1–P1.8 (п�
 
 P0 (этот ADR, контракт, план) выполнен; P1.1–P1.8 (порты Planning, Debts, Funds, Operations, Wallets, BalanceHistory, `SnapshotQueryBehavior` и `TimeProvider`, `PlanValuation`, `FinancialPlanCalculator`) — в коде. Калькулятор P1.8 написан до принятия этого ADR: окно просрочки 366 дней (`DefaultOverdueWindowDays`, `OverdueBeyondWindow`) из него убирается в P1.9 (§2). Эндпоинт и матрица — P1.9–P1.10; порт Budgeting (P2.2), бюджеты в прогнозе (§13, P2.3), блок резервов и свободный остаток (§7, P2.4) — в коде; планы резервирования (§14), экраны — P2.1, P2.5, P3; ADR обновляется по факту реализации.
 
+P0 (этот ADR, контракт, план) выполнен; P1.1–P1.8 (порты Planning, Debts, Funds, Operations, Wallets, BalanceHistory, `SnapshotQueryBehavior` и `TimeProvider`, `PlanValuation`, `FinancialPlanCalculator`) — в коде. Калькулятор P1.8 написан до принятия этого ADR: окно просрочки 366 дней (`DefaultOverdueWindowDays`, `OverdueBeyondWindow`) из него убирается в P1.9 (§2). Эндпоинт, бюджеты в прогнозе (§13), планы резервирования (§14), экраны — P1.9–P3; ADR обновляется по факту реализации. Фундамент фронтенда P3.1–P3.3 — в коде: `getFinancialPlan` и модели `FinancialPlan*`, CRUD планов резервирования (`FundsApiService`), маршруты и redirects §11 (каждая строка таблицы — тест `app.routes.spec.ts`; «Календарь» и «Планы» — одна страница по двум путям, Обзор и Финансовый план — заготовки маршрутов до P3.4/P3.5), общее состояние вкладок `features/planning/state/` (параметры в URL, отмена устаревших запросов, перезапрос после подтверждённых записей через `core/http/data-mutations.ts`), слоты `planning.overview`, `planning.matrix` объявлены.
+
 ## Принятые решения (2026-12-06)
 
 | Тема | Решение | Где |

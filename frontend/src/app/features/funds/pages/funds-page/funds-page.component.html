@@ -249,6 +249,45 @@
     </div>
   </app-dialog>
 
+  <!-- План пополнения (поверх детали фонда) -->
+  <app-dialog
+    [open]="reservePlanForm() !== null"
+    [titleText]="reservePlanForm()?.plan ? 'Изменить план пополнения' : 'Новый план пополнения'"
+    size="md"
+    (dismissRequested)="onDismissRequested($event)"
+    (closed)="closeReservePlanForm()"
+  >
+    @if (reservePlanForm(); as state) {
+      <app-reserve-plan-form
+        [accounts]="reservePlanAccounts()"
+        [plan]="state.plan"
+        [isSubmitting]="isSubmitting()"
+        [errorMessage]="submitError()"
+        (save)="saveReservePlan($event)"
+        (cancel)="closeReservePlanForm()"
+      />
+    }
+  </app-dialog>
+
+  <app-dialog
+    [open]="reservePlanToDelete() !== null"
+    titleText="Удалить план пополнения?"
+    size="sm"
+    (dismissRequested)="onDismissRequested($event)"
+    (closed)="closeReservePlanDelete()"
+  >
+    @if (reservePlanToDelete(); as state) {
+      <p>План на {{ money(state.plan.amount) }} будет удалён. Резервы фонда не изменятся.</p>
+    }
+    @if (submitError()) {
+      <p class="form-error" role="alert">{{ submitError() }}</p>
+    }
+    <div dialogActions>
+      <app-button variant="secondary" [disabled]="isSubmitting()" (click)="closeReservePlanDelete()">Не сейчас</app-button>
+      <app-button variant="danger" [loading]="isSubmitting()" loadingText="Удаление…" (click)="deleteReservePlan()">Удалить</app-button>
+    </div>
+  </app-dialog>
+
   <!-- Подтверждение -->
   <app-dialog
     [open]="confirmState() !== null"

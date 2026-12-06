@@ -1,0 +1,30 @@
+<div class="page">
+  <div class="page-heading">
+    <h1>Стенд</h1>
+  </div>
+
+  <app-button variant="danger" (click)="askConfirmation()">Скопировать с прода</app-button>
+
+  @if (result(); as done) {
+    <div class="stand__result" role="status">
+      <p>Данные заменены: {{ totalRows() }} строк, миграций применено: {{ done.appliedMigrations.length }}.</p>
+      <app-button variant="primary" (click)="reload()">Обновить страницу</app-button>
+    </div>
+  }
+</div>
+
+<app-dialog
+  [open]="confirmOpen()"
+  titleText="Заменить данные стенда копией прода?"
+  size="sm"
+  (dismissRequested)="onDismissRequested($event)"
+  (closed)="cancel()"
+>
+  @if (error(); as message) {
+    <p class="stand__error" role="alert">{{ message }}</p>
+  }
+  <div class="form-actions">
+    <app-button variant="danger" [loading]="copying()" loadingText="Копирование…" (click)="copy()">Заменить</app-button>
+    <app-button variant="secondary" [disabled]="copying()" (click)="cancel()">Отмена</app-button>
+  </div>
+</app-dialog>

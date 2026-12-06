@@ -2600,7 +2600,7 @@ paths:
       description: >
         200 — только на staging-стенде (заданы ProdCopy__Enabled и ProdCopy__SourceConnectionString,
         окружение Railway не production). В production маршрута нет — 404; по этому ответу
-        фронтенд не показывает раздел «Данные стенда».
+        фронтенд не показывает вкладку «Настройки → Стенд».
       operationId: getProdCopyStatus
       responses:
         "200":

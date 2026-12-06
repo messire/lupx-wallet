@@ -2,7 +2,9 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { ProdCopyApiService } from '../../data-access/maintenance/prod-copy-api.service';
 import { SectionLayoutComponent, SectionTab } from './section-layout.component';
 
 @Component({ standalone: true, template: 'page' })
@@ -53,5 +55,50 @@ describe('SectionLayoutComponent', () => {
     const harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/operations/transfers?walletId=x');
     expect(activeTabs(harness)).toEqual(['Переводы']);
+  });
+});
+
+describe('SectionLayoutComponent — tab only on the staging stand (ADR-0016)', () => {
+  const SETTINGS: SectionTab[] = [
+    { path: 'appearance', label: 'Оформление' },
+    { path: 'audit', label: 'Аудит' },
+    { path: 'stand', label: 'Стенд', requires: 'prodCopy' },
+  ];
+
+  function setUp(available: boolean): void {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ProdCopyApiService, useValue: { isAvailable: () => of(available) } },
+        provideRouter([
+          {
+            path: 'settings',
+            component: SectionLayoutComponent,
+            data: { title: 'Настройки', tabs: SETTINGS },
+            children: [
+              { path: 'appearance', component: StubPageComponent },
+              { path: 'audit', component: StubPageComponent },
+              { path: 'stand', component: StubPageComponent },
+            ],
+          },
+        ]),
+      ],
+    });
+  }
+
+  async function labels(): Promise<string[]> {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/settings/appearance');
+    return Array.from(harness.routeNativeElement!.querySelectorAll('.section-tabs__tab')).map((a) => a.textContent!.trim());
+  }
+
+  it('hides «Стенд» where the backend has no prod-copy route (production)', async () => {
+    setUp(false);
+    expect(await labels()).toEqual(['Оформление', 'Аудит']);
+  });
+
+  it('shows «Стенд» on the staging stand', async () => {
+    setUp(true);
+    expect(await labels()).toEqual(['Оформление', 'Аудит', 'Стенд']);
   });
 });

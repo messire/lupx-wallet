@@ -3,11 +3,11 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { environment } from '../../../../../environments/environment';
-import { ProdCopyPanelComponent } from './prod-copy-panel.component';
+import { StandPageComponent } from './stand-page.component';
 
 const URL = `${environment.apiBaseUrl}/maintenance/prod-copy`;
 
-describe('ProdCopyPanelComponent (ADR-0016)', () => {
+describe('StandPageComponent (ADR-0016)', () => {
   let http: HttpTestingController;
   // jsdom has no HTMLDialogElement.showModal/close (see dialog.component.spec.ts).
   const proto = HTMLDialogElement.prototype as unknown as Record<string, unknown>;
@@ -31,7 +31,7 @@ describe('ProdCopyPanelComponent (ADR-0016)', () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      imports: [ProdCopyPanelComponent],
+      imports: [StandPageComponent],
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
@@ -40,23 +40,13 @@ describe('ProdCopyPanelComponent (ADR-0016)', () => {
   afterEach(() => http.verify());
 
   function render() {
-    const fixture = TestBed.createComponent(ProdCopyPanelComponent);
+    const fixture = TestBed.createComponent(StandPageComponent);
     fixture.detectChanges();
     return fixture;
   }
 
-  it('shows nothing when the backend has no such route (production: 404)', () => {
-    const fixture = render();
-    http.expectOne(URL).flush(null, { status: 404, statusText: 'Not Found' });
-    fixture.detectChanges();
-
-    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Скопировать с прода');
-  });
-
   it('copies only after confirmation and reports the result', () => {
     const fixture = render();
-    http.expectOne(URL).flush({ available: true });
-    fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
 
     const start = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('Скопировать с прода'))!;
@@ -65,7 +55,7 @@ describe('ProdCopyPanelComponent (ADR-0016)', () => {
     http.expectNone((req) => req.method === 'POST');
     expect(fixture.componentInstance.confirmOpen()).toBe(true);
 
-    const confirm = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('Заменить данные'))!;
+    const confirm = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Заменить')!;
     confirm.click();
     const post = http.expectOne((req) => req.method === 'POST' && req.url === URL);
     post.flush({
@@ -81,14 +71,11 @@ describe('ProdCopyPanelComponent (ADR-0016)', () => {
     fixture.detectChanges();
 
     expect(fixture.componentInstance.confirmOpen()).toBe(false);
-    expect(el.textContent).toContain('Данные заменены: 125 строк в 2 таблицах.');
-    expect(el.textContent).toContain('Применено миграций этой версии: 1.');
+    expect(el.textContent).toContain('Данные заменены: 125 строк, миграций применено: 1.');
   });
 
   it('keeps the dialog open with the server message on failure', () => {
     const fixture = render();
-    http.expectOne(URL).flush({ available: true });
-    fixture.detectChanges();
 
     fixture.componentInstance.askConfirmation();
     fixture.componentInstance.copy();

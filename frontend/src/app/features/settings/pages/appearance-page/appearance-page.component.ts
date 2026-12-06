@@ -5,7 +5,6 @@ import { Router } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { MotionLevel, MotionService } from '../../../../core/motion/motion.service';
 import { ThemeService } from '../../../../core/theme/theme.service';
-import { ProdCopyPanelComponent } from '../../components/prod-copy-panel/prod-copy-panel.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { RadioGroupComponent } from '@shared/ui/radio/radio-group.component';
 import { RadioOptionComponent } from '@shared/ui/radio/radio-option.component';
@@ -20,12 +19,12 @@ export const MOTION_OPTIONS: readonly { value: MotionLevel; label: string }[] = 
  * Settings → Оформление (docs/design/v2/03-screen-specifications.md §3.7, ADR-0015 §2 and §5): a preview tile per
  * released theme of the registry (miniature colours come from `ThemeDefinition.preview`), the motion level
  * (MotionService; the system «reduce motion» setting wins and is explained), and the explicit «Выйти» action.
- * Both choices are stored on this device only. On the staging stand only — «Данные стенда» (ADR-0016).
+ * Both choices are stored on this device only.
  */
 @Component({
   selector: 'app-appearance-page',
   standalone: true,
-  imports: [ButtonComponent, ProdCopyPanelComponent, ReactiveFormsModule, RadioGroupComponent, RadioOptionComponent],
+  imports: [ButtonComponent, ReactiveFormsModule, RadioGroupComponent, RadioOptionComponent],
   templateUrl: './appearance-page.component.html',
   styleUrl: './appearance-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

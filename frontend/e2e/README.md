@@ -56,6 +56,13 @@ of about a minute between them.
   «Осталось» on the card is 350 and the server's `spent`/`remaining`/`reserved` and the wallet reservation (released
   from 200 to 50); the expense is listed in the fund detail. Closes the fund at the end so the wallet teardown can
   archive the wallet. One `login()`.
+- `planning.spec.ts` — «Планирование» (ADR-0017 §11, §13, P4): a USD wallet of 1000, through the API a planned income
+  300 and a planned expense 100 today and a budget limit 500 on the expense's category; every page narrowed to the
+  wallet (`scope=Wallets`) and USD. Обзор — «Запланировано» 300/100, «Осталось» доходов/расходов, «На конец периода»
+  1200; the matrix rows of both types; the calendar cell sums and arrow-key focus in the grid; executing the expense from
+  the day panel («Действия» → «Исполнить…» → «Создать операцию») updates the cell and the Обзор (исполнено 100, осталось
+  0); `/forecast` and `/analytics/forecast?months=3` redirect to `/planning`; «Бюджеты» shows «осталось 400 USD · в
+  день 400 / days left» (owner's rule). Deletes the operation, plans, limit and category at the end. One `login()`.
 - `multi-currency.spec.ts` — stage 2, multi-currency wallets (ADR-0012): «Добавить счёт» in the wallet detail; the owner
   example 100 EUR + 100 USD with an expense of −150 EUR — the «Списание по счетам» preview (−100 EUR from the EUR account,
   50 EUR covered from USD), the edited rate of the USD part (1.2 → −60 USD) and the resulting balances 0 EUR / 40 USD; an

@@ -8,8 +8,15 @@ import { extname, join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
-const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
+// Playwright comes from frontend/node_modules (the repo's only package); fall back to a global install.
+const FRONTEND = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../frontend/package.json');
+let playwright;
+try {
+  playwright = createRequire(FRONTEND)('playwright');
+} catch {
+  playwright = createRequire(import.meta.url)('playwright');
+}
+const { chromium } = playwright;
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const SCREENS = ['dashboard', 'wallets', 'wallet-detail', 'operations', 'transfers', 'operation-form', 'funds', 'planning', 'analytics', 'nav', 'states'];

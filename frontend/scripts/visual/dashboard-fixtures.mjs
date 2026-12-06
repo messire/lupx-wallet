@@ -93,12 +93,19 @@ export const TYPE_BEHAVIOR = {
  * An `Operation` of the API after issue #46 (ADR-0014): one financial transaction with postings on accounts. The
  * fixture wallets have one account whose id is the wallet id. `amount` is unsigned for an income/expense, signed for an
  * adjustment/correction, the debited amount for a transfer (`transfer` = { targetWalletId, targetAmount, rate }).
+ * `spills` — an expense taken from several accounts (ADR-0012 §2): { amount (unsigned), cur, rate, isManualRate }; the
+ * `Main` posting then holds the rest of `amount` in the operation's own currency.
  */
-export function operationRecord({ id, kind, typeId = null, amount, date, walletId = 'w-main', cur = CUR.usd, statedBalance = null, transfer = null, deleted = null }) {
+export function operationRecord({ id, kind, typeId = null, amount, date, walletId = 'w-main', cur = CUR.usd, statedBalance = null, transfer = null, deleted = null, spills = [] }) {
   const value = Number(amount);
   const signed = kind === 'Expense' || kind === 'Transfer' ? -Math.abs(value) : kind === 'Income' ? Math.abs(value) : value;
   const posting = (role, wallet, money_, extra = {}) => ({ role, walletId: wallet, accountId: wallet, amount: money_, coveredAmount: null, rate: null, isManualRate: false, ...extra });
-  const postings = [posting(kind === 'Transfer' ? 'TransferSource' : 'Main', walletId, money(signed.toFixed(2), cur))];
+  const spilled = spills.reduce((sum, spill) => sum + Number(spill.amount) * Number(spill.rate), 0);
+  const main = spills.length ? -(Math.abs(value) - spilled) : signed;
+  const postings = [posting(kind === 'Transfer' ? 'TransferSource' : 'Main', walletId, money(main.toFixed(2), cur))];
+  for (const spill of spills) {
+    postings.push(posting('Spill', walletId, money((-Number(spill.amount)).toFixed(2), spill.cur), { rate: spill.rate, isManualRate: !!spill.isManualRate }));
+  }
   if (transfer) {
     postings.push(posting('TransferTarget', transfer.targetWalletId, transfer.targetAmount, { rate: transfer.rate ?? '1' }));
   }

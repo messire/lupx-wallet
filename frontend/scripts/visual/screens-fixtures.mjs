@@ -125,7 +125,7 @@ const walletById = (id) => ALL_WALLETS.find((w) => w.id === id);
 function op(id, typeId, amount, date, walletId = 'w-main', extra = {}) {
   const cur = curById(walletById(walletId).currencyId);
   const kind = extra.kind ?? (typeId ? TYPE_BEHAVIOR[typeId] ?? 'Expense' : 'StatedBalanceCorrection');
-  return operationRecord({ id, kind, typeId, amount, date, walletId, cur, statedBalance: extra.statedBalance ?? null, deleted: extra.deletedAt ?? null });
+  return operationRecord({ id, kind, typeId, amount, date, walletId, cur, statedBalance: extra.statedBalance ?? null, deleted: extra.deletedAt ?? null, spills: extra.spills ?? [] });
 }
 
 /** Target amount of a transfer between wallets of different currencies, at the fixture rates. */
@@ -180,6 +180,8 @@ const OPERATIONS = [
   op('o-16', 'ot-food', '3400', '2026-10-30', 'w-rsd'),
   op('o-17', 'ot-utilities', '160', '2026-10-05'),
   op('o-18', 'ot-salary', '4500', '2026-10-05'),
+  // An expense taken from two accounts (ADR-0012 §2): «Списано: 100 EUR + 60.00 USD (курс 1.2, вручную)».
+  op('o-20', 'ot-food', '150', '2026-11-27', 'w-eur', { spills: [{ amount: '60', cur: CUR.usd, rate: '0.833333', isManualRate: true }] }),
   // A transfer is one transaction (kind Transfer) whose id is the transfer id (ADR-0014 §3).
   ...TRANSFERS.map((t) =>
     operationRecord({

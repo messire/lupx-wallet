@@ -2,7 +2,6 @@ import { HttpClientTestingModule, HttpTestingController } from '@angular/common/
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
-import { OperationBehaviorKind, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataComponent } from './reference-data-page.component';
 
 /**
@@ -32,11 +31,6 @@ afterAll(() => {
   proto['close'] = originalClose;
 });
 
-const behaviorKinds: OperationBehaviorKind[] = [
-  { code: 'Income', name: 'Доход' },
-  { code: 'Expense', name: 'Расход' },
-  { code: 'DeltaAdjustment', name: 'Корректировка' },
-];
 
 const availableCurrencies = [
   { code: 'EUR', name: 'Euro', isActive: false },
@@ -59,10 +53,7 @@ describe('ReferenceDataComponent', () => {
     httpMock.verify();
   });
 
-  function createComponent(
-    available = availableCurrencies,
-    operationTypes: OperationType[] = [{ id: 'ot-1', name: 'Зарплата', behaviorKind: 'Income', isActive: true }],
-  ) {
+  function createComponent(available = availableCurrencies) {
     const fixture = TestBed.createComponent(ReferenceDataComponent);
     fixture.detectChanges();
 
@@ -73,16 +64,11 @@ describe('ReferenceDataComponent', () => {
       ],
       pagination: { nextCursor: null, hasMore: false },
     });
-    httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/operation-types`).flush({
-      data: operationTypes,
-      pagination: { nextCursor: null, hasMore: false },
-    });
     httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/currencies`).flush({
       data: [{ id: 'c-1', code: 'USD', name: 'US Dollar' }],
       pagination: { nextCursor: null, hasMore: false },
     });
     httpMock.expectOne(`${environment.apiBaseUrl}/currencies/available`).flush(available);
-    httpMock.expectOne(`${environment.apiBaseUrl}/operation-behavior-kinds`).flush(behaviorKinds);
 
     fixture.detectChanges();
     return fixture;
@@ -93,36 +79,13 @@ describe('ReferenceDataComponent', () => {
     const component = fixture.componentInstance;
 
     expect(component.walletTypes().length).toBe(2);
-    expect(component.operationTypes().length).toBe(1);
     expect(component.currencies().length).toBe(1);
     expect(component.isLoading()).toBe(false);
   });
 
-  it('offers the computed behavior list (Income, Expense, DeltaAdjustment) for a new type', () => {
+  it('opens the tab addressed by ?tab= and keeps the other tabs (ADR-0018 §3)', () => {
     const fixture = createComponent();
-    const component = fixture.componentInstance;
-
-    expect(component.behaviorKinds().map((kind) => kind.code)).toEqual(['Income', 'Expense', 'DeltaAdjustment']);
-  });
-
-  it('shows a deactivated pre-#46 «Перевод» type with its behavior name, without a «Системный» badge and without «Удалить» (ADR-0014 §2, §8)', () => {
-    const fixture = createComponent(availableCurrencies, [
-      { id: 'ot-old', name: 'Перевод', behaviorKind: 'Transfer', isActive: false },
-      { id: 'ot-1', name: 'Зарплата', behaviorKind: 'Income', isActive: true },
-    ]);
-    const rows = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('tr')).filter((row) =>
-      row.querySelector('.cell-main'),
-    );
-    const oldRow = rows.find((row) => row.querySelector('.cell-main')?.textContent?.trim() === 'Перевод')!;
-    const userRow = rows.find((row) => row.querySelector('.cell-main')?.textContent?.trim() === 'Зарплата')!;
-
-    expect(oldRow.textContent).not.toContain('Системный');
-    expect(oldRow.textContent).toContain('Деактивирован');
-    expect(oldRow.textContent).not.toContain('Деактивировать');
-    expect(oldRow.textContent).not.toContain('Удалить'); // pre-0.9.0 data still refers to it (review S7, UX R6)
-    expect(userRow.textContent).toContain('Доход');
-    expect(userRow.textContent).toContain('Деактивировать');
-    expect(userRow.textContent).toContain('Удалить');
+    expect(fixture.componentInstance.tabs.map((tab) => tab.id)).toEqual(['wallet-types', 'operation-types', 'currencies']);
   });
 
   it('renders active/inactive status for wallet types', () => {
@@ -388,10 +351,8 @@ describe('ReferenceDataComponent', () => {
         const fixture = TestBed.createComponent(ReferenceDataComponent);
         fixture.detectChanges();
         httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/wallet-types`).flush(emptyPage);
-        httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/operation-types`).flush(emptyPage);
         httpMock.expectOne(currencyListUrl).flush(emptyPage);
         httpMock.expectOne(`${environment.apiBaseUrl}/currencies/available`).flush(available);
-        httpMock.expectOne(`${environment.apiBaseUrl}/operation-behavior-kinds`).flush(behaviorKinds);
         fixture.detectChanges();
         return (fixture.nativeElement as HTMLElement).textContent ?? '';
       };
@@ -597,10 +558,8 @@ describe('ReferenceDataComponent', () => {
       const fixture = TestBed.createComponent(ReferenceDataComponent);
       fixture.detectChanges();
       httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/wallet-types`).flush(emptyPage);
-      httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/operation-types`).flush(emptyPage);
       httpMock.expectOne(currencyListUrl).flush(emptyPage);
       httpMock.expectOne(`${environment.apiBaseUrl}/currencies/available`).flush(availableCurrencies);
-      httpMock.expectOne(`${environment.apiBaseUrl}/operation-behavior-kinds`).flush(behaviorKinds);
       fixture.detectChanges();
 
       expect((fixture.nativeElement as HTMLElement).textContent).toContain('Активных валют пока нет');
@@ -743,12 +702,10 @@ describe('ReferenceDataComponent', () => {
           data: [{ id: 'wt-1', name: 'Наличные', isActive: true }],
           pagination: { nextCursor: null, hasMore: false },
         });
-        httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/operation-types`).flush(emptyPage);
         httpMock.expectOne(currencyListUrl).flush({
           data: [{ id: 'c-1', code: 'USD', name: 'US Dollar' }],
           pagination: { nextCursor: null, hasMore: false },
         });
-        httpMock.expectOne(`${environment.apiBaseUrl}/operation-behavior-kinds`).flush(behaviorKinds);
         httpMock.expectOne(`${environment.apiBaseUrl}/currencies/available`).flush('boom', { status: 500, statusText: 'Server Error' });
         fixture.detectChanges();
         return fixture;

@@ -1,0 +1,437 @@
+@if (returnTo()) {
+  <div class="ote-return">
+    <app-button variant="secondary" type="button" (click)="backToOperation()">← Вернуться к операции</app-button>
+  </div>
+}
+
+<app-tabs
+  class="ote-kinds"
+  [tabs]="kindTabs"
+  [selectedId]="kind()"
+  ariaLabel="Направление типов"
+  (selectedIdChange)="selectKind($event)"
+/>
+
+@if (notice(); as message) {
+  <p class="ote-notice" role="status">
+    {{ message }}
+    <button type="button" class="ote-notice__close" aria-label="Скрыть" (click)="notice.set(null)">×</button>
+  </p>
+}
+@if (actionError(); as message) {
+  <p class="form-error" role="alert">{{ message }}</p>
+}
+@if (loadError(); as message) {
+  <p class="form-error" role="alert">{{ message }}</p>
+}
+
+<div class="ote" [class.ote--detail-open]="detailOpen() && selected()">
+  <section class="panel ote__master" aria-label="Дерево типов">
+    <div class="ote__toolbar">
+      <input
+        class="app-field__input ote__search"
+        type="search"
+        placeholder="Поиск"
+        aria-label="Поиск типа"
+        [ngModel]="query()"
+        (ngModelChange)="query.set($event)"
+      />
+      <app-button variant="primary" type="button" (click)="startCreate(null)">Добавить</app-button>
+    </div>
+    <div class="ote__toolbar ote__toolbar--secondary">
+      @if (isTree()) {
+        <button type="button" class="text-link ote__link" (click)="expandAll()">Развернуть все</button>
+        <button type="button" class="text-link ote__link" (click)="collapseAll()">Свернуть все</button>
+      }
+      <label class="ote__archived-toggle">
+        <input type="checkbox" [checked]="showArchived()" (change)="showArchived.set($any($event.target).checked)" />
+        Показать архивные
+      </label>
+    </div>
+
+    <ul
+      #tree
+      class="ote__tree"
+      role="tree"
+      aria-label="Типы операций"
+      [class.is-dragging]="draggingId() !== null"
+      (dragleave)="onDragLeave($event)"
+    >
+      @for (row of rows(); track row.type.id; let i = $index) {
+        <li
+          [id]="rowId(row.type)"
+          role="treeitem"
+          class="ote__row"
+          [class.is-selected]="row.type.id === selected()?.id"
+          [class.is-archived]="!row.type.isActive"
+          [class.is-dragged]="row.type.id === draggingId()"
+          [class.drop-before]="dropPreview()?.targetId === row.type.id && dropPreview()?.position === 'before'"
+          [class.drop-after]="dropPreview()?.targetId === row.type.id && dropPreview()?.position === 'after'"
+          [class.drop-inside]="dropPreview()?.targetId === row.type.id && dropPreview()?.position === 'inside'"
+          [attr.aria-level]="row.level + 1"
+          [attr.aria-expanded]="row.hasChildren ? row.expanded : null"
+          [attr.aria-selected]="row.type.id === selected()?.id"
+          [attr.aria-label]="row.label + (row.type.isActive ? '' : ' (в архиве)')"
+          [attr.data-type-id]="row.type.id"
+          [tabindex]="row.type.id === selected()?.id || (!selected() && i === 0) ? 0 : -1"
+          [style.--ote-level]="row.level"
+          [draggable]="!isSearching() && renamingId() !== row.type.id"
+          (click)="select(row.type)"
+          (dblclick)="startRename(row.type)"
+          (keydown)="onRowKeydown($event, row, i)"
+          (contextmenu)="onRowContextMenu($event, row.type)"
+          (pointerdown)="onRowPointerDown($event, row.type)"
+          (pointermove)="onRowPointerMove($event)"
+          (pointerup)="onRowPointerUp($event)"
+          (pointercancel)="onRowPointerUp($event)"
+          (dragstart)="onDragStart($event, row.type)"
+          (dragover)="onDragOver($event, row.type)"
+          (drop)="onDrop($event, row.type)"
+          (dragend)="onDragEnd()"
+        >
+          @if (row.hasChildren) {
+            <button
+              type="button"
+              class="ote__chevron"
+              [class.is-expanded]="row.expanded"
+              tabindex="-1"
+              [attr.aria-label]="(row.expanded ? 'Свернуть ' : 'Развернуть ') + row.type.name"
+              (click)="$event.stopPropagation(); toggleExpanded(row.type.id)"
+            >
+              <app-icon name="chevron" [size]="16" />
+            </button>
+          } @else {
+            <span class="ote__chevron-space" aria-hidden="true"></span>
+          }
+          @if (iconOf(row.type); as icon) {
+            <app-icon class="ote__icon" [name]="icon" [size]="16" [style.color]="row.type.color ?? null" />
+          } @else if (row.type.color) {
+            <span class="ote__dot" [style.background]="row.type.color" aria-hidden="true"></span>
+          }
+          @if (renamingId() === row.type.id) {
+            <input
+              class="app-field__input ote__rename"
+              [id]="'ot-rename-' + row.type.id"
+              type="text"
+              maxlength="200"
+              aria-label="Новое название"
+              [ngModel]="renameText()"
+              (ngModelChange)="renameText.set($event)"
+              (keydown)="onRenameKeydown($event, row.type)"
+              (blur)="commitRename(row.type)"
+              (click)="$event.stopPropagation()"
+              (dblclick)="$event.stopPropagation()"
+            />
+          } @else {
+            <span class="ote__name">{{ row.label }}</span>
+          }
+          @if (!row.type.isActive) {
+            <span class="ote__badge">архив</span>
+          }
+        </li>
+      } @empty {
+        <li class="ote__empty" role="none">
+          {{ isSearching() ? 'Ничего не найдено' : store.loaded() ? 'Типов пока нет' : 'Загрузка…' }}
+        </li>
+      }
+    </ul>
+
+    @if (draggingId() !== null && isTree()) {
+      <div
+        class="ote__root-drop"
+        [class.is-active]="dropPreview()?.targetId === null"
+        (dragover)="onDragOver($event, null)"
+        (drop)="onDrop($event, null)"
+      >
+        Переместить в корень
+      </div>
+    }
+  </section>
+
+  <section class="panel ote__detail" aria-label="Свойства типа">
+    @if (selected(); as node) {
+      <div class="ote__detail-head">
+        <button type="button" class="text-link ote__back" (click)="closeDetail()">← К списку</button>
+        <h2 class="ote__title">{{ node.name }}</h2>
+        @if (!node.isActive) {
+          <span class="ote__badge">архив</span>
+        }
+        <button
+          type="button"
+          class="ote__more"
+          aria-haspopup="menu"
+          [attr.aria-label]="'Действия с типом «' + node.name + '»'"
+          (click)="openMenuFromButton($event, node)"
+        >
+          ···
+        </button>
+      </div>
+      <p class="metadata ote__path">{{ selectedPath() }}</p>
+
+      <dl class="ote__usage">
+        @if (usage(); as u) {
+          <div><dt>Операций</dt><dd>{{ u.operationCount }}@if (u.deletedOperationCount) { <span class="metadata"> + {{ u.deletedOperationCount }} удал.</span> }</dd></div>
+          <div><dt>Подкатегорий</dt><dd>{{ u.childCount }}</dd></div>
+          <div><dt>Планов</dt><dd>{{ u.planCount }}</dd></div>
+          @if (u.budgetCategory; as category) {
+            <div><dt>Бюджет</dt><dd>{{ category.name }}</dd></div>
+          }
+        } @else if (usageError(); as message) {
+          <div><dd class="form-error">{{ message }}</dd></div>
+        } @else {
+          <div><dd class="metadata">…</dd></div>
+        }
+      </dl>
+
+      <form class="ote__form" [formGroup]="detailsForm" (ngSubmit)="saveDetails()" novalidate>
+        <app-field label="Название" [required]="true" [error]="nameError()">
+          <input appFieldControl type="text" formControlName="name" maxlength="200" />
+        </app-field>
+        @if (isTree() && node.isActive) {
+          <app-field label="Родитель">
+            <app-select formControlName="parentId" placeholder="— корень —">
+              <app-select-option value="" label="— корень —" />
+              @for (option of parentOptions(); track option.id) {
+                <app-select-option [value]="option.id" [label]="option.label" />
+              }
+            </app-select>
+          </app-field>
+        }
+        <fieldset class="ote__icons">
+          <legend>Иконка</legend>
+          <div class="ote__icon-grid">
+            <button
+              type="button"
+              class="ote__icon-option"
+              [class.is-active]="!detailsForm.controls.icon.value"
+              [attr.aria-pressed]="!detailsForm.controls.icon.value"
+              aria-label="Без иконки"
+              (click)="detailsForm.controls.icon.setValue('')"
+            >
+              —
+            </button>
+            @for (icon of icons; track icon.name) {
+              <button
+                type="button"
+                class="ote__icon-option"
+                [class.is-active]="detailsForm.controls.icon.value === icon.name"
+                [attr.aria-pressed]="detailsForm.controls.icon.value === icon.name"
+                [attr.aria-label]="icon.label"
+                [title]="icon.label"
+                (click)="chooseIcon(icon.name)"
+              >
+                <app-icon [name]="icon.name" [size]="20" />
+              </button>
+            }
+          </div>
+        </fieldset>
+        <app-field label="Цвет" [error]="colorError()">
+          <app-color-input formControlName="color" ariaLabel="Цвет" />
+        </app-field>
+        <div class="form-actions">
+          <app-button type="submit" variant="primary" [loading]="isSaving()" loadingText="Сохранение…">Сохранить</app-button>
+          <app-button type="button" variant="secondary" [disabled]="isSaving()" (click)="resetDetails(node)">Отменить</app-button>
+          @if (usage(); as u) {
+            @if (u.childCount === 0 && u.operationCount === 0 && u.deletedOperationCount === 0 && u.planCount === 0 && !u.budgetCategory) {
+              <app-button type="button" variant="danger" (click)="requestDelete(node)">Удалить</app-button>
+            }
+          }
+        </div>
+      </form>
+    } @else {
+      <p class="metadata ote__placeholder">Выберите тип в дереве</p>
+    }
+  </section>
+</div>
+
+@if (menu(); as open) {
+  <app-context-menu
+    [entries]="menuEntries()"
+    [x]="open.request.x"
+    [y]="open.request.y"
+    [returnFocus]="open.request.returnFocus"
+    [label]="'Действия с типом «' + open.node.name + '»'"
+    (selected)="onMenuSelected($event)"
+    (closed)="closeMenu()"
+  />
+}
+
+<app-operation-type-create-dialog
+  [open]="isCreating()"
+  [presetKind]="kind()"
+  [presetParentId]="createParentId()"
+  (created)="onCreated($event)"
+  (dismissed)="isCreating.set(false)"
+/>
+
+<app-dialog [open]="historyNode() !== null" titleText="История операций" size="sm" (dismissRequested)="historyNode.set(null)" (closed)="historyNode.set(null)">
+  @if (historyNode(); as node) {
+    <p>Операции типа «{{ node.name }}»:</p>
+  }
+  <div dialogActions>
+    <app-button variant="primary" type="button" (click)="openHistory(false)">Только этот тип</app-button>
+    <app-button variant="secondary" type="button" (click)="openHistory(true)">Вся ветка</app-button>
+  </div>
+</app-dialog>
+
+<app-dialog [open]="moveNode() !== null" titleText="Переместить" size="sm" (dismissRequested)="moveNode.set(null)" (closed)="moveNode.set(null)">
+  @if (moveNode(); as node) {
+    <p class="metadata">{{ store.path(node.id) }}</p>
+    <div class="ote__dialog-fields">
+      @if (node.behaviorKind !== 'DeltaAdjustment') {
+        <app-field label="Родитель">
+          <app-select ariaLabel="Родитель" [ngModel]="moveParentId()" (ngModelChange)="setMoveParent($event)" placeholder="— корень —">
+            <app-select-option value="" label="— корень —" />
+            @for (option of moveParentOptions(); track option.id) {
+              <app-select-option [value]="option.id" [label]="option.label" />
+            }
+          </app-select>
+        </app-field>
+      }
+      <app-field label="Позиция">
+        <app-select ariaLabel="Позиция" [ngModel]="moveIndex()" (ngModelChange)="moveIndex.set($event)">
+          @for (option of movePositionOptions(); track option.value) {
+            <app-select-option [value]="option.value" [label]="option.label" />
+          }
+        </app-select>
+      </app-field>
+    </div>
+  }
+  <div dialogActions>
+    <app-button variant="secondary" type="button" (click)="moveNode.set(null)">Отмена</app-button>
+    <app-button variant="primary" type="button" (click)="confirmMove()">Переместить</app-button>
+  </div>
+</app-dialog>
+
+<app-dialog [open]="mergeNode() !== null" titleText="Объединить с другой" size="md" (dismissRequested)="mergeNode.set(null)" (closed)="mergeNode.set(null)">
+  @if (mergeNode(); as node) {
+    <div class="ote__dialog-fields">
+      <p><span class="metadata">Источник:</span> {{ store.path(node.id) }}</p>
+      <app-field label="Цель">
+        <app-operation-type-picker
+          ariaLabel="Цель"
+          [directions]="[node.behaviorKind === 'Income' ? 'Income' : node.behaviorKind === 'DeltaAdjustment' ? 'DeltaAdjustment' : 'Expense']"
+          [allowCreate]="false"
+          [excludeBranchOf]="node.id"
+          [ngModel]="mergeTargetId()"
+          (ngModelChange)="setMergeTarget($event)"
+        />
+      </app-field>
+      @if (mergePreview(); as preview) {
+        <dl class="ote__preview">
+          <div><dt>Источник</dt><dd>{{ store.path(preview.source.id) }} — уйдёт в архив</dd></div>
+          <div><dt>Цель</dt><dd>{{ store.path(preview.target.id) }}</dd></div>
+          <div>
+            <dt>Операции</dt>
+            <dd>{{ preview.operationCount }}@if (preview.deletedOperationCount) { + {{ preview.deletedOperationCount }} удалённых }</dd>
+          </div>
+          <div><dt>Планы</dt><dd>{{ preview.planCount }}</dd></div>
+          <div>
+            <dt>Подкатегории под цель</dt>
+            <dd>
+              @for (child of preview.movedChildren; track child.id; let last = $last) {
+                {{ child.name }}{{ last ? '' : ', ' }}
+              } @empty {
+                нет
+              }
+            </dd>
+          </div>
+          <div>
+            <dt>Бюджет</dt>
+            <dd>
+              {{ preview.budget.sourceCategory?.name ?? 'без категории' }} → {{ preview.budget.targetCategory?.name ?? 'без категории' }}
+            </dd>
+          </div>
+          @if (preview.nameConflicts.length) {
+            <div><dt>Совпадают имена</dt><dd>{{ preview.nameConflicts.join(', ') }}</dd></div>
+          }
+        </dl>
+        @if (!preview.canMerge) {
+          <ul class="form-error ote__reasons" role="alert">
+            @for (reason of preview.blockingReasons; track reason) {
+              <li>{{ reason }}</li>
+            }
+          </ul>
+        }
+      }
+      @if (mergeError(); as message) {
+        <p class="form-error" role="alert">{{ message }}</p>
+      }
+    </div>
+  }
+  <div dialogActions>
+    <app-button variant="secondary" type="button" [disabled]="busy()" (click)="mergeNode.set(null)">Отмена</app-button>
+    <app-button
+      variant="primary"
+      type="button"
+      [disabled]="!mergePreview()?.canMerge"
+      [loading]="busy()"
+      loadingText="Объединение…"
+      (click)="confirmMerge()"
+    >
+      Объединить
+    </app-button>
+  </div>
+</app-dialog>
+
+<app-dialog [open]="archiveNode() !== null" titleText="Архивировать" size="sm" (dismissRequested)="archiveNode.set(null)" (closed)="archiveNode.set(null)">
+  @if (archiveNode(); as node) {
+    @if (archivePreview(); as preview) {
+      <p>В архив уйдут ({{ preview.nodes.length }}):</p>
+      <ul class="ote__list">
+        @for (item of preview.nodes; track item.id) {
+          <li>{{ item.path }}</li>
+        }
+      </ul>
+      @if (preview.activePlanCount > 0) {
+        <p>Активные планы на эти типы ({{ preview.activePlanCount }}) не изменятся, но исполнить их с архивным типом нельзя:</p>
+        <ul class="ote__list">
+          @for (plan of preview.plans; track plan.id) {
+            <li>{{ plan.name }}</li>
+          }
+        </ul>
+      }
+    } @else if (!archiveError()) {
+      <p class="metadata">{{ store.path(node.id) }}…</p>
+    }
+    @if (archiveError(); as message) {
+      <p class="form-error" role="alert">{{ message }}</p>
+    }
+  }
+  <div dialogActions>
+    <app-button variant="secondary" type="button" [disabled]="busy()" (click)="archiveNode.set(null)">Отмена</app-button>
+    <app-button variant="danger" type="button" [disabled]="!archivePreview()" [loading]="busy()" loadingText="Архивирование…" (click)="confirmArchive()">
+      Архивировать
+    </app-button>
+  </div>
+</app-dialog>
+
+<app-dialog [open]="restoreNode() !== null" titleText="Восстановить" size="sm" (dismissRequested)="restoreNode.set(null)" (closed)="restoreNode.set(null)">
+  @if (restoreNode(); as node) {
+    <p>{{ store.path(node.id) }}</p>
+    <label class="ote__checkbox">
+      <input type="checkbox" [checked]="restoreDescendants()" (change)="restoreDescendants.set($any($event.target).checked)" />
+      вместе с подкатегориями
+    </label>
+    @if (restoreError(); as message) {
+      <p class="form-error" role="alert">{{ message }}</p>
+    }
+  }
+  <div dialogActions>
+    <app-button variant="secondary" type="button" [disabled]="busy()" (click)="restoreNode.set(null)">Отмена</app-button>
+    <app-button variant="primary" type="button" [loading]="busy()" loadingText="Восстановление…" (click)="confirmRestore()">Восстановить</app-button>
+  </div>
+</app-dialog>
+
+<app-dialog [open]="deleteNode() !== null" titleText="Удалить тип" size="sm" (dismissRequested)="deleteNode.set(null)" (closed)="deleteNode.set(null)">
+  @if (deleteNode(); as node) {
+    <p>Тип «{{ node.name }}» будет удалён.</p>
+    @if (deleteError(); as message) {
+      <p class="form-error" role="alert">{{ message }}</p>
+    }
+  }
+  <div dialogActions>
+    <app-button variant="secondary" type="button" [disabled]="busy()" (click)="deleteNode.set(null)">Отмена</app-button>
+    <app-button variant="danger" type="button" [loading]="busy()" loadingText="Удаление…" (click)="confirmDelete()">Удалить</app-button>
+  </div>
+</app-dialog>

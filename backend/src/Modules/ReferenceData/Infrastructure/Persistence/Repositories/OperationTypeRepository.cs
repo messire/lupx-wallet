@@ -14,6 +14,50 @@ public sealed class OperationTypeRepository(ReferenceDataDbContext dbContext) : 
     public Task<OperationType?> GetByIdAsync(OperationTypeId id, CancellationToken cancellationToken) =>
         dbContext.OperationTypes.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
 
+    public async Task<OperationKind?> FindBehaviorAsync(OperationTypeId id, CancellationToken cancellationToken)
+    {
+        var behaviors = await dbContext.OperationTypes.AsNoTracking()
+            .Where(x => x.Id == id)
+            .Select(x => x.Behavior)
+            .ToListAsync(cancellationToken);
+        return behaviors.Count == 0 ? null : behaviors[0];
+    }
+
+    public async Task<IReadOnlyList<OperationType>> ListTreeAsync(OperationKind behavior, CancellationToken cancellationToken) =>
+        await dbContext.OperationTypes.Where(x => x.Behavior == behavior).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<OperationType>> ListAllAsync(
+        bool includeInactive, OperationKind? behavior, CancellationToken cancellationToken)
+    {
+        var query = dbContext.OperationTypes.AsNoTracking();
+        if (!includeInactive)
+        {
+            query = query.Where(x => x.IsActive);
+        }
+
+        if (behavior is { } kind)
+        {
+            query = query.Where(x => x.Behavior == kind);
+        }
+
+        var items = await query.ToListAsync(cancellationToken);
+
+        // Roots first, then grouped by parent; inside a group — the manual order (contract of GET /operation-types/tree).
+        return items
+            .OrderBy(x => x.ParentId is null ? 0 : 1)
+            .ThenBy(x => x.ParentId?.Value ?? Guid.Empty)
+            .ThenBy(x => x.SortOrder)
+            .ThenBy(x => x.Name, StringComparer.Ordinal)
+            .ThenBy(x => x.Id.Value)
+            .ToList();
+    }
+
+    public Task<bool> HasChildrenAsync(OperationTypeId id, CancellationToken cancellationToken)
+    {
+        OperationTypeId? parentId = id;
+        return dbContext.OperationTypes.AnyAsync(x => x.ParentId == parentId, cancellationToken);
+    }
+
     public async Task<OperationTypePageResult> ListAsync(
         bool includeInactive,
         OperationKind? behavior,

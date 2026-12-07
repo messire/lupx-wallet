@@ -64,7 +64,8 @@ public sealed class GetFinancialPlanQueryHandler(
     IAccountClosingBalancesLookup closingBalancesLookup,
     IBudgetAnalyticsSource budgetAnalyticsSource,
     IExchangeRateLookup exchangeRateLookup,
-    ICurrencyLookup currencyLookup) : IRequestHandler<GetFinancialPlanQuery, FinancialPlanQueryResult>
+    ICurrencyLookup currencyLookup,
+    IOperationTypeTreeLookup operationTypeTree) : IRequestHandler<GetFinancialPlanQuery, FinancialPlanQueryResult>
 {
     public async Task<FinancialPlanQueryResult> Handle(GetFinancialPlanQuery request, CancellationToken cancellationToken)
     {
@@ -256,6 +257,10 @@ public sealed class GetFinancialPlanQueryHandler(
             exchangeRateLookup, currencyLookup, currencyId, asOf, latestCurrencies, historicalDates, cancellationToken);
 
         var plan = FinancialPlanCalculator.Calculate(input, rates);
+        // ADR-0018 §2: the same actual facts grouped by the branches of the current type tree. One more read, always —
+        // the number of queries does not depend on the data (FinancialPlanApiTests.SqlCommandCount_*).
+        plan = plan with { TypeBranches = FinancialPlanTypeBranches.Build(plan.Actual, await operationTypeTree.ListAsync(cancellationToken)) };
+
         return FinancialPlanQueryResult.Ok(new FinancialPlanView(plan, scope, FinancialPlanCalculator.UsesCurrentInclusionFlags(input)));
     }
 

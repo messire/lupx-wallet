@@ -14,3 +14,23 @@ public sealed record OperationTypeDeleted(OperationTypeId OperationTypeId) : Dom
 public sealed record CurrencyCreated(CurrencyId CurrencyId) : DomainEvent;
 public sealed record CurrencyRenamed(CurrencyId CurrencyId) : DomainEvent;
 public sealed record CurrencyDeleted(CurrencyId CurrencyId) : DomainEvent;
+
+/// <summary>ADR-0018: name, icon or color changed (audit action "Updated").</summary>
+public sealed record OperationTypeUpdated(OperationTypeId OperationTypeId) : DomainEvent;
+
+/// <summary>ADR-0018: the node got another parent or position (audit action "Moved"); the branch moves with it.</summary>
+public sealed record OperationTypeMoved(OperationTypeId OperationTypeId, OperationTypeId? ParentId) : DomainEvent;
+
+/// <summary>ADR-0018 §5 п. 2: an archived node became active again (audit action "Restored").</summary>
+public sealed record OperationTypeRestored(OperationTypeId OperationTypeId) : DomainEvent;
+
+/// <summary>
+/// ADR-0018 §5 п. 3: the source was merged into the target and archived (audit action "Merged"): operations (soft-deleted
+/// included) and plans were re-pointed by their owners, the direct children moved under the target.
+/// </summary>
+public sealed record OperationTypeMerged(
+    OperationTypeId SourceId,
+    OperationTypeId TargetId,
+    int MovedOperations,
+    int MovedPlans,
+    int MovedChildren) : DomainEvent;

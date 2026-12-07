@@ -426,4 +426,8 @@ public sealed record FinancialPlanResponse(
     DateOnly LatestRatesAsOfDate,
     string RateSource,
     IReadOnlyList<FinancialPlanAppliedRateResponse> Rates,
-    IReadOnlyList<string> Assumptions);
+    IReadOnlyList<string> Assumptions,
+    IReadOnlyList<FinancialPlanTypeBranchResponse> TypeBranches);
+
+/// <summary>ADR-0018 §2: actual of the period of a type node — own and with all descendants, in the calculation currency.</summary>
+public sealed record FinancialPlanTypeBranchResponse(Guid OperationTypeId, Guid? ParentId, string Direction, MoneyResponse Own, MoneyResponse Branch);

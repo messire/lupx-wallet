@@ -72,6 +72,10 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeCreated>>, OperationTypeCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeDeactivated>>, OperationTypeDeactivatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeDeleted>>, OperationTypeDeletedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeUpdated>>, OperationTypeUpdatedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeMoved>>, OperationTypeMovedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeRestored>>, OperationTypeRestoredAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeMerged>>, OperationTypeMergedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<CurrencyCreated>>, CurrencyCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<CurrencyRenamed>>, CurrencyRenamedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<CurrencyDeleted>>, CurrencyDeletedAuditHandler>();

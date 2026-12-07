@@ -37,6 +37,8 @@ public static class BudgetingModuleExtensions
 
         // ADR-0002 §4: an operation type in a category and a currency of a budget count as used.
         services.AddScoped<IReferenceItemUsageProbe, BudgetingReferenceItemUsageProbe>();
+        // ADR-0018: usage, merge previews and merge re-pointing of operation-type references.
+        services.AddScoped<IOperationTypeBudgetMembershipPort, BudgetingOperationTypePort>();
 
         return services;
     }

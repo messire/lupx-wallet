@@ -1,3 +1,4 @@
+using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
 using MediatR;
 
@@ -5,7 +6,11 @@ namespace LupexWallet.Operations.Application;
 
 public sealed record OperationPageDto(IReadOnlyList<OperationDto> Data, string? NextCursor, bool HasMore);
 
-/// <summary>UC-11/UC-12/UC-16 list (docs/api/openapi.yaml: GET /operations): transactions of every kind, a transfer as one row.</summary>
+/// <summary>
+/// UC-11/UC-12/UC-16 list (docs/api/openapi.yaml: GET /operations): transactions of every kind, a transfer as one row.
+/// <see cref="IncludeTypeDescendants"/> with <see cref="OperationTypeId"/> — the transactions of the whole branch of the
+/// type (ADR-0018 §2); otherwise only of the type itself.
+/// </summary>
 public sealed record ListOperationsQuery(
     Guid? WalletId,
     Guid? OperationTypeId,
@@ -14,9 +19,11 @@ public sealed record ListOperationsQuery(
     string? Cursor,
     int Limit,
     Guid? AccountId = null,
-    OperationKind? Kind = null) : IRequest<OperationPageDto>, IQuery<OperationPageDto>;
+    OperationKind? Kind = null,
+    bool IncludeTypeDescendants = false) : IRequest<OperationPageDto>, IQuery<OperationPageDto>;
 
-public sealed class ListOperationsQueryHandler(IOperationRepository repository) : IRequestHandler<ListOperationsQuery, OperationPageDto>
+public sealed class ListOperationsQueryHandler(IOperationRepository repository, IOperationTypeTreeLookup operationTypeTree)
+    : IRequestHandler<ListOperationsQuery, OperationPageDto>
 {
     public async Task<OperationPageDto> Handle(ListOperationsQuery request, CancellationToken cancellationToken)
     {
@@ -29,7 +36,10 @@ public sealed class ListOperationsQueryHandler(IOperationRepository repository) 
             request.DateFrom,
             request.DateTo,
             request.AccountId is { } a ? new AccountId(a) : null,
-            request.Kind);
+            request.Kind,
+            request.IncludeTypeDescendants && request.OperationTypeId is { } root
+                ? await operationTypeTree.GetBranchIdsAsync(new OperationTypeId(root), cancellationToken)
+                : null);
 
         var page = await repository.ListAsync(filter, cursor, limit, cancellationToken);
 

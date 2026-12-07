@@ -50,12 +50,35 @@ CREATE TABLE reference_data.operation_types (
     is_active          boolean      NOT NULL DEFAULT true,
     created_at         timestamptz  NOT NULL DEFAULT now(),
     updated_at         timestamptz  NOT NULL DEFAULT now(),
+    -- ADR-0018 (#65, миграция OperationTypeHierarchy): дерево типов по направлению
+    parent_id          uuid         NULL,      -- родитель того же behavior_kind; NULL — корень
+    sort_order         integer      NOT NULL DEFAULT 0,  -- ручной порядок среди соседей
+    icon               varchar(40)  NULL,      -- ключ набора иконок UI
+    color              varchar(7)   NULL,      -- #RRGGBB
     CONSTRAINT ck_operation_types_behavior_kind
-        CHECK (behavior_kind IN ('Income', 'Expense', 'DeltaAdjustment', 'Transfer'))
+        CHECK (behavior_kind IN ('Income', 'Expense', 'DeltaAdjustment', 'Transfer')),
+    CONSTRAINT ck_operation_types_icon CHECK (icon IS NULL OR icon ~ '^[a-z0-9-]{1,40}$'),
+    CONSTRAINT ck_operation_types_color CHECK (color IS NULL OR color ~ '^#[0-9A-Fa-f]{6}$'),
+    CONSTRAINT ck_operation_types_not_own_parent CHECK (parent_id IS NULL OR parent_id <> id),
+    CONSTRAINT ck_operation_types_sort_order CHECK (sort_order >= 0),
+    CONSTRAINT fk_operation_types_parent FOREIGN KEY (parent_id)
+        REFERENCES reference_data.operation_types (id) ON DELETE RESTRICT
 );
-CREATE UNIQUE INDEX ux_operation_types_active_name
-    ON reference_data.operation_types (lower(name)) WHERE is_active;
+-- ADR-0018 §5 п. 4: имя уникально (без учёта регистра) среди АКТИВНЫХ соседей одного родителя и направления;
+-- одинаковые имена в разных ветках допустимы. Заменил глобальный ux_operation_types_active_name.
+CREATE UNIQUE INDEX ux_operation_types_active_sibling_name
+    ON reference_data.operation_types
+       (behavior_kind, coalesce(parent_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(name))
+    WHERE is_active;
+CREATE INDEX ix_operation_types_parent_id ON reference_data.operation_types (parent_id);
 CREATE INDEX ix_operation_types_behavior_kind ON reference_data.operation_types (behavior_kind_id);  -- устаревший, остаётся с колонкой
+
+-- Миграция OperationTypeHierarchy (без потери данных): существующие строки сохраняют id, behavior_kind и
+-- is_active, становятся корнями (parent_id NULL); sort_order = row_number() OVER (PARTITION BY behavior_kind
+-- ORDER BY name, created_at, id) - 1. Проверки дерева (цикл, направление, активный родитель, корни
+-- DeltaAdjustment) — в домене (OperationTypeTree) под advisory-lock дерева направления
+-- (pg_advisory_xact_lock(hashtextextended('operation-type-tree:<behavior>', 0))); индекс имён и FK — страховка БД.
+-- Down восстанавливает глобальный индекс имён и падает, если два активных типа с одним именем живут в разных ветках.
 
 -- Активные валюты пользователя (ADR-0004, §7). Наличие строки = валюта активна; колонки is_active нет
 -- (состояния «деактивирована» у валюты нет; колонка удалена миграцией AvailableCurrenciesAndNoDeactivation).

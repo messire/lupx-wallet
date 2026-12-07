@@ -53,9 +53,9 @@ public sealed class SpendingPlan : AggregateRoot<SpendingPlanId>
         DateOnly startDate,
         DateOnly endDate,
         IEnumerable<Guid> walletIds,
-        IEnumerable<Guid> operationTypeIds)
+        IEnumerable<Guid> operationTypeIds,
+        DateTimeOffset now)
     {
-        var now = DateTimeOffset.UtcNow;
         var plan = new SpendingPlan { Id = id, CreatedAt = now, UpdatedAt = now };
         plan.Name = NormalizeName(name);
         plan.ApplyBase(currencyId, amount, startDate, endDate, walletIds, operationTypeIds);
@@ -94,7 +94,7 @@ public sealed class SpendingPlan : AggregateRoot<SpendingPlanId>
     }
 
     /// <summary>The name changes freely (ADR-0019 §8), even for a finished plan.</summary>
-    public void Rename(string name)
+    public void Rename(string name, DateTimeOffset now)
     {
         EnsureNotDeleted();
         var normalized = NormalizeName(name);
@@ -104,7 +104,7 @@ public sealed class SpendingPlan : AggregateRoot<SpendingPlanId>
         }
 
         Name = normalized;
-        Touch();
+        Touch(now);
         Raise(new SpendingPlanUpdated(Id));
     }
 
@@ -125,7 +125,7 @@ public sealed class SpendingPlan : AggregateRoot<SpendingPlanId>
     /// </summary>
     public void ChangeBase(
         CurrencyId currencyId, decimal amount, DateOnly startDate, DateOnly endDate,
-        IEnumerable<Guid> walletIds, IEnumerable<Guid> operationTypeIds)
+        IEnumerable<Guid> walletIds, IEnumerable<Guid> operationTypeIds, DateTimeOffset now)
     {
         EnsureNotDeleted();
         if (FinishedOn is not null)
@@ -134,12 +134,12 @@ public sealed class SpendingPlan : AggregateRoot<SpendingPlanId>
         }
 
         ApplyBase(currencyId, amount, startDate, endDate, walletIds, operationTypeIds);
-        Touch();
+        Touch(now);
         Raise(new SpendingPlanUpdated(Id));
     }
 
     /// <summary>Early finish (ADR-0019 §8): only an active plan; FinishedOn = asOf, B, EndDate and L are kept.</summary>
-    public void Finish(DateOnly asOf)
+    public void Finish(DateOnly asOf, DateTimeOffset now)
     {
         EnsureNotDeleted();
         if (StatusAsOf(asOf) != SpendingPlanStatus.Active)
@@ -148,16 +148,16 @@ public sealed class SpendingPlan : AggregateRoot<SpendingPlanId>
         }
 
         FinishedOn = asOf;
-        Touch();
+        Touch(now);
         Raise(new SpendingPlanFinished(Id));
     }
 
     /// <summary>Soft deletion (ADR-0002).</summary>
-    public void MarkAsDeleted()
+    public void MarkAsDeleted(DateTimeOffset now)
     {
         EnsureNotDeleted();
-        DeletedAt = DateTimeOffset.UtcNow;
-        UpdatedAt = DeletedAt.Value;
+        DeletedAt = now;
+        UpdatedAt = now;
         Raise(new SpendingPlanDeleted(Id));
     }
 
@@ -210,5 +210,5 @@ public sealed class SpendingPlan : AggregateRoot<SpendingPlanId>
         }
     }
 
-    private void Touch() => UpdatedAt = DateTimeOffset.UtcNow;
+    private void Touch(DateTimeOffset now) => UpdatedAt = now;
 }

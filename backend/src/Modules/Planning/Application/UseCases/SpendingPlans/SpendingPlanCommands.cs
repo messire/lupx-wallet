@@ -29,7 +29,10 @@ public sealed record SpendingPlanDto(
 /// <summary>«Today» of the spending-plan commands: the UTC date of the application clock (ADR-0019 §2).</summary>
 public static class SpendingPlanClock
 {
-    public static DateOnly Today(TimeProvider timeProvider) => DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+    public static DateOnly Today(TimeProvider timeProvider) => Today(timeProvider.GetUtcNow());
+
+    /// <summary>The UTC date of an instant read once per command: asOf and the CreatedAt/UpdatedAt stamps share one clock read.</summary>
+    public static DateOnly Today(DateTimeOffset now) => DateOnly.FromDateTime(now.UtcDateTime);
 }
 
 /// <summary>
@@ -118,14 +121,15 @@ public sealed class CreateSpendingPlanCommandHandler(
 {
     public async Task<SpendingPlanDto> Handle(CreateSpendingPlanCommand request, CancellationToken cancellationToken)
     {
-        var asOf = SpendingPlanClock.Today(timeProvider);
+        var now = timeProvider.GetUtcNow();
+        var asOf = SpendingPlanClock.Today(now);
         var (start, end) = SpendingPlan.ResolvePeriod(request.StartDate, request.EndDate, asOf);
         var currencyId = new CurrencyId(request.CurrencyId);
 
         // Parameter invariants first (cheap, 400 without reading other modules), then the references.
         var plan = SpendingPlan.Create(
             SpendingPlanId.New(), request.Name ?? string.Empty, currencyId, request.Amount, start, end,
-            request.WalletIds, request.OperationTypeIds);
+            request.WalletIds, request.OperationTypeIds, now);
         await references.EnsureAsync(currencyId, plan.WalletIds, plan.OperationTypeIds, current: null, cancellationToken);
 
         repository.Add(plan);
@@ -159,7 +163,8 @@ public sealed class UpdateSpendingPlanCommandHandler(
 {
     public async Task<SpendingPlanDto> Handle(UpdateSpendingPlanCommand request, CancellationToken cancellationToken)
     {
-        var asOf = SpendingPlanClock.Today(timeProvider);
+        var now = timeProvider.GetUtcNow();
+        var asOf = SpendingPlanClock.Today(now);
         var plan = await repository.GetForUpdateAsync(new SpendingPlanId(request.Id), cancellationToken)
             ?? throw new SpendingPlanNotFoundException();
 
@@ -183,12 +188,12 @@ public sealed class UpdateSpendingPlanCommandHandler(
             }
 
             await references.EnsureAsync(currencyId, walletIds, typeIds, plan, cancellationToken);
-            plan.ChangeBase(currencyId, amount, start, end, walletIds, typeIds);
+            plan.ChangeBase(currencyId, amount, start, end, walletIds, typeIds, now);
         }
 
         if (request.Name is not null)
         {
-            plan.Rename(request.Name);
+            plan.Rename(request.Name, now);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -206,10 +211,11 @@ public sealed class FinishSpendingPlanCommandHandler(
 {
     public async Task<SpendingPlanDto> Handle(FinishSpendingPlanCommand request, CancellationToken cancellationToken)
     {
-        var asOf = SpendingPlanClock.Today(timeProvider);
+        var now = timeProvider.GetUtcNow();
+        var asOf = SpendingPlanClock.Today(now);
         var plan = await repository.GetForUpdateAsync(new SpendingPlanId(request.Id), cancellationToken)
             ?? throw new SpendingPlanNotFoundException();
-        plan.Finish(asOf);
+        plan.Finish(asOf, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return SpendingPlanDto.FromDomain(plan, asOf);
     }
@@ -219,14 +225,15 @@ public sealed class FinishSpendingPlanCommandHandler(
 
 public sealed record DeleteSpendingPlanCommand(Guid Id) : IRequest<Unit>, ICommand<Unit>;
 
-public sealed class DeleteSpendingPlanCommandHandler(ISpendingPlanRepository repository, IPlanningUnitOfWork unitOfWork)
+public sealed class DeleteSpendingPlanCommandHandler(
+    ISpendingPlanRepository repository, IPlanningUnitOfWork unitOfWork, TimeProvider timeProvider)
     : IRequestHandler<DeleteSpendingPlanCommand, Unit>
 {
     public async Task<Unit> Handle(DeleteSpendingPlanCommand request, CancellationToken cancellationToken)
     {
         var plan = await repository.GetForUpdateAsync(new SpendingPlanId(request.Id), cancellationToken)
             ?? throw new SpendingPlanNotFoundException();
-        plan.MarkAsDeleted();
+        plan.MarkAsDeleted(timeProvider.GetUtcNow());
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Unit.Value;
     }

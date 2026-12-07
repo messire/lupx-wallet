@@ -9,9 +9,10 @@ namespace LupexWallet.UnitTests.Planning;
 public sealed class SpendingPlanTests
 {
     private static readonly CurrencyId Rub = CurrencyId.New();
+    private static readonly DateTimeOffset Now = new(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
 
     private static SpendingPlan Create(DateOnly start, DateOnly end, decimal amount = 1000m, string name = "Декабрь") =>
-        SpendingPlan.Create(SpendingPlanId.New(), name, Rub, amount, start, end, [], []);
+        SpendingPlan.Create(SpendingPlanId.New(), name, Rub, amount, start, end, [], [], Now);
 
     [Fact]
     public void ResolvePeriod_NoDates_FromAsOfToEndOfMonth()
@@ -74,12 +75,14 @@ public sealed class SpendingPlanTests
     {
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
-        var plan = SpendingPlan.Create(SpendingPlanId.New(), " План ", Rub, 10m, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 2), [a, b, a], [b, b]);
+        var plan = SpendingPlan.Create(SpendingPlanId.New(), " План ", Rub, 10m, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 2), [a, b, a], [b, b], Now);
 
         plan.Name.Should().Be("План");
         plan.WalletIds.Should().Equal(a, b);
         plan.OperationTypeIds.Should().Equal(b);
         plan.DomainEvents.Should().ContainSingle(e => e is SpendingPlanCreated);
+        plan.CreatedAt.Should().Be(Now);
+        plan.UpdatedAt.Should().Be(Now);
     }
 
     [Fact]
@@ -96,26 +99,26 @@ public sealed class SpendingPlanTests
     public void Finish_OnlyActive_SetsFinishedOn_KeepsBase()
     {
         var plan = Create(new DateOnly(2026, 12, 10), new DateOnly(2026, 12, 20));
-        FluentActions.Invoking(() => plan.Finish(new DateOnly(2026, 12, 9))).Should().Throw<SpendingPlanNotActiveException>();
+        FluentActions.Invoking(() => plan.Finish(new DateOnly(2026, 12, 9), Now)).Should().Throw<SpendingPlanNotActiveException>();
 
-        plan.Finish(new DateOnly(2026, 12, 12));
+        plan.Finish(new DateOnly(2026, 12, 12), Now);
 
         plan.FinishedOn.Should().Be(new DateOnly(2026, 12, 12));
         plan.EndDate.Should().Be(new DateOnly(2026, 12, 20));
         plan.Amount.Should().Be(1000m);
         plan.StatusAsOf(new DateOnly(2026, 12, 12)).Should().Be(SpendingPlanStatus.Completed);
-        FluentActions.Invoking(() => plan.Finish(new DateOnly(2026, 12, 13))).Should().Throw<SpendingPlanNotActiveException>();
+        FluentActions.Invoking(() => plan.Finish(new DateOnly(2026, 12, 13), Now)).Should().Throw<SpendingPlanNotActiveException>();
     }
 
     [Fact]
     public void FinishedPlan_OnlyRenameAllowed()
     {
         var plan = Create(new DateOnly(2026, 12, 10), new DateOnly(2026, 12, 20));
-        plan.Finish(new DateOnly(2026, 12, 12));
+        plan.Finish(new DateOnly(2026, 12, 12), Now);
 
-        plan.Rename("Новое имя");
+        plan.Rename("Новое имя", Now);
         plan.Name.Should().Be("Новое имя");
-        FluentActions.Invoking(() => plan.ChangeBase(Rub, 5m, plan.StartDate, plan.EndDate, [], []))
+        FluentActions.Invoking(() => plan.ChangeBase(Rub, 5m, plan.StartDate, plan.EndDate, [], [], Now))
             .Should().Throw<SpendingPlanFinishedException>();
     }
 
@@ -124,7 +127,7 @@ public sealed class SpendingPlanTests
     {
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
-        var plan = SpendingPlan.Create(SpendingPlanId.New(), "П", Rub, 10m, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 2), [a, b], []);
+        var plan = SpendingPlan.Create(SpendingPlanId.New(), "П", Rub, 10m, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 2), [a, b], [], Now);
 
         plan.IsBaseChange(Rub, 10m, plan.StartDate, plan.EndDate, [b, a], []).Should().BeFalse();
         plan.IsBaseChange(Rub, 11m, plan.StartDate, plan.EndDate, [a, b], []).Should().BeTrue();
@@ -135,10 +138,13 @@ public sealed class SpendingPlanTests
     public void MarkAsDeleted_SoftDeletes_AndRaisesEvent()
     {
         var plan = Create(new DateOnly(2026, 12, 10), new DateOnly(2026, 12, 20));
-        plan.MarkAsDeleted();
+        var deletedAt = Now.AddHours(1);
+        plan.MarkAsDeleted(deletedAt);
 
         plan.IsDeleted.Should().BeTrue();
+        plan.DeletedAt.Should().Be(deletedAt);
+        plan.UpdatedAt.Should().Be(deletedAt);
         plan.DomainEvents.Should().Contain(e => e is SpendingPlanDeleted);
-        FluentActions.Invoking(plan.MarkAsDeleted).Should().Throw<SpendingPlanNotFoundException>();
+        FluentActions.Invoking(() => plan.MarkAsDeleted(Now)).Should().Throw<SpendingPlanNotFoundException>();
     }
 }

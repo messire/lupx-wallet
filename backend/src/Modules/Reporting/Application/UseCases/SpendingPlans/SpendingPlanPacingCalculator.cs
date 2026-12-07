@@ -205,8 +205,10 @@ public static class SpendingPlanPacingCalculator
         var daysCompleted = 0;
         var spentCompleted = 0m;
         decimal? todaySpent = null;
-        for (var date = plan.StartDate; date <= lastShown; date = date.AddDays(1))
+        // Iterate by day number: date.AddDays(1) after DateOnly.MaxValue (a plan ending 9999-12-31) would throw.
+        for (var dayNumber = plan.StartDate.DayNumber; dayNumber <= lastShown.DayNumber; dayNumber++)
         {
+            var date = DateOnly.FromDayNumber(dayNumber);
             var k = date.DayNumber - plan.StartDate.DayNumber + 1;
             var planned = k * limit;
             // An early finished plan has no current day: every shown day up to FinishedOn (even FinishedOn = asOf) is

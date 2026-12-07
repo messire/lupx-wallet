@@ -333,4 +333,13 @@ public sealed class SpendingPlanPacingCalculatorTests
         result.Summary.DailyLimit.Should().Be(1000m / 3m);
         result.Days[2].PlannedCumulative.Should().Be(3 * (1000m / 3m));
     }
+
+    [Fact]
+    public void PlanEndingOnDateOnlyMaxValue_IsCalculatedWithoutOverflow()
+    {
+        var result = Calc(Plan(start: DateOnly.MaxValue, end: DateOnly.MaxValue), Dec(7), []);
+
+        result.Days.Should().ContainSingle().Which.Date.Should().Be(DateOnly.MaxValue);
+        result.Summary.DaysTotal.Should().Be(1);
+    }
 }

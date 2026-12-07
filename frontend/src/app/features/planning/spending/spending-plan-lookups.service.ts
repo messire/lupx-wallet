@@ -8,7 +8,7 @@ import { SpendingWalletOption } from '../components/spending-plan-form/spending-
 /**
  * Lookups of «Планы расходов» (issue #67): active currencies (codes of the amounts, the form's selector) and wallets
  * with archived ones (the form offers active ones and keeps archived ones already in a plan). Best effort: a failure
- * leaves an empty list — amounts are then shown without a code. Provided by each page.
+ * leaves an empty list — amounts are then shown without a code, rounded to 2 decimals. Provided by each page.
  */
 @Injectable()
 export class SpendingPlanLookups {
@@ -34,7 +34,13 @@ export class SpendingPlanLookups {
     this.walletsRequested = true;
     this.walletsApi
       .list({ includeArchived: true, limit: 100 })
-      .pipe(catchError(() => EMPTY))
+      .pipe(
+        catchError(() => {
+          // Let the next opening of the form try again.
+          this.walletsRequested = false;
+          return EMPTY;
+        }),
+      )
       .subscribe((page) => this.wallets.set(page.data.map(({ id, name, isArchived }) => ({ id, name, isArchived }))));
   }
 

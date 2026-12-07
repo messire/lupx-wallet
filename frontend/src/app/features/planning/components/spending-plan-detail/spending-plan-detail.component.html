@@ -14,7 +14,7 @@
   <section class="period" aria-label="Период">
     <app-badge [tone]="data.status === 'Active' ? 'accent' : 'neutral'">{{ data.statusLabel }}</app-badge>
     <span class="period__dates">{{ data.periodText }}</span>
-    <span class="period__days">{{ data.daysText }}@if (data.finishedText) { · {{ data.finishedText }}}</span>
+    <span class="period__days">{{ data.daysText }}</span>
     <span class="meter period__meter" role="progressbar" aria-label="Прошло дней" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="data.daysWidth" [attr.aria-valuetext]="data.daysText">
       <span class="meter__fill" [style.width.%]="data.daysWidth"></span>
     </span>
@@ -39,13 +39,13 @@
     <ul class="chips" aria-label="Кошельки">
       <li class="chips__label"><app-icon name="wallet" [size]="14" /> Кошельки</li>
       @for (chip of data.wallets; track chip.key) {
-        <li class="chip" [class.chip--muted]="chip.muted">{{ chip.label }}</li>
+        <li class="scope-chip" [class.scope-chip--muted]="chip.muted">{{ chip.label }}</li>
       }
     </ul>
     <ul class="chips" aria-label="Типы расходов">
       <li class="chips__label">Типы{{ data.typesWithSubtypes ? ' с подтипами' : '' }}</li>
       @for (chip of data.operationTypes; track chip.key) {
-        <li class="chip" [class.chip--muted]="chip.muted">{{ chip.label }}</li>
+        <li class="scope-chip" [class.scope-chip--muted]="chip.muted">{{ chip.label }}</li>
       }
     </ul>
   </section>
@@ -75,8 +75,8 @@
           <th scope="col">Дата</th>
           <th scope="col" class="num">План</th>
           <th scope="col" class="num">Факт</th>
-          <th scope="col" class="num">За день</th>
-          <th scope="col" class="num">Накоплено</th>
+          <th scope="col" class="num">Откл. за день</th>
+          <th scope="col" class="num">Откл. накоп.</th>
           <th scope="col" class="num">Дин. лимит</th>
         </tr>
       </thead>
@@ -89,7 +89,8 @@
                 <span class="today-mark">сегодня</span>
               }
               @if (row.partial) {
-                <span class="partial-mark" title="неполные данные">*</span>
+                <span class="partial-mark" title="неполные данные" aria-hidden="true">*</span>
+                <span class="visually-hidden">неполные данные</span>
               }
             </th>
             <td class="num">{{ row.planText }}</td>

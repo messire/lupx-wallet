@@ -106,4 +106,23 @@ describe('spending plans view models', () => {
     const keys = buildSpendingPlanDetailViewModel({ loading: false, error: null, pacing }, { codeOf }).data!.metrics.map((item) => item.key);
     expect(keys).toEqual(['amount', 'spent', 'remaining', 'daily']);
   });
+
+  it('a plan finished early: the same period in the list and in the detail, no «today» row', () => {
+    const summary = summaryOf({ status: 'Completed', finishedOn: '2026-12-06' }, { todayAverageLimit: null });
+    const report = { asOf: '2026-12-07', items: [summary] };
+    const row = buildSpendingPlansListViewModel({ loading: false, error: null, report }, codeOf).groups[0].rows[0];
+    const data = buildSpendingPlanDetailViewModel({ loading: false, error: null, pacing: { ...ORACLE_PACING, summary } }, { codeOf }).data!;
+    expect(row.periodText).toBe('2 дек – 6 дек 2026 · план до 21 дек');
+    expect(data.periodText).toBe(row.periodText);
+    expect(data.statusLabel).toBe('Завершён досрочно');
+    expect(data.rows.some((day) => day.state === 'Current')).toBe(false);
+    expect(data.charts.days.some((day) => day.state === 'Current')).toBe(false);
+  });
+
+  it('amounts are rounded to 2 decimals while the currency code is unknown', () => {
+    const summary = summaryOf({ currencyId: 'c-unknown' }, { dailyLimit: '52.631578947368421052631578947', deviationToDate: '-0.0004' });
+    const data = buildSpendingPlanDetailViewModel({ loading: false, error: null, pacing: { ...ORACLE_PACING, summary } }, { codeOf }).data!;
+    expect(data.metrics.find((item) => item.key === 'daily')!.value).toBe('52.63');
+    expect(data.metrics.find((item) => item.key === 'deviation')).toMatchObject({ value: '0.00', tone: 'zero' });
+  });
 });

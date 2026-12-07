@@ -53,6 +53,6 @@ describe('SpendingPlansApiService', () => {
     const req = httpMock.expectOne((r) => r.url === `${base}/reporting/spending-plans/available-amount`);
     expect(req.request.params.get('currencyId')).toBe('c-1');
     expect(req.request.params.getAll('walletIds')).toEqual(['w-1', 'w-2']);
-    req.flush({ currencyId: 'c-1', amount: '10', coverage: 'Complete', excludedAccountIds: [], ratesAsOfDate: null });
+    req.flush({ currencyId: 'c-1', amount: '10', coverage: 'Complete', excludedAccountIds: [], ratesAsOfDate: '2026-12-07' });
   });
 });

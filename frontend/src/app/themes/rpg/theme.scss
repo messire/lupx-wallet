@@ -775,6 +775,28 @@ $root: ":root[data-theme='rpg']";
       'bud bud bud bud bud bud bud rec rec rec rec rec';
   }
 
+  /* An active spending plan (#67, slot `dashboard.spending`): the theme's own area `spend` — without it the card
+     would fall outside the explicit grid. `:where()` keeps the specificity below `--no-primary` (declared after). */
+  #{$root} .dash-grid--spending {
+    grid-template-areas:
+      'hero hero hero hero hero loans loans loans pay pay pay pay'
+      'hero hero hero hero hero min min min pay pay pay pay'
+      'fund fund fund fund fund wal wal wal pay pay pay pay'
+      'spend spend spend spend spend spend spend rec rec rec rec rec'
+      'chart chart chart chart chart chart chart rec rec rec rec rec'
+      'bud bud bud bud bud bud bud rec rec rec rec rec';
+  }
+
+  #{$root} .dash-grid--spending:where(.dash-grid--risks) {
+    grid-template-areas:
+      'hero hero hero hero hero loans loans loans risk risk risk risk'
+      'hero hero hero hero hero min min min pay pay pay pay'
+      'fund fund fund fund fund wal wal wal pay pay pay pay'
+      'spend spend spend spend spend spend spend rec rec rec rec rec'
+      'chart chart chart chart chart chart chart rec rec rec rec rec'
+      'bud bud bud bud bud bud bud rec rec rec rec rec';
+  }
+
   #{$root} .dash-grid--no-primary {
     grid-template-areas: none;
   }

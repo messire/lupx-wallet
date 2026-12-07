@@ -334,15 +334,21 @@ export class DashboardComponent implements OnInit {
 
   // --- Spending plan (slot dashboard.spending, #67) ---
 
-  /** The plan chosen in the widget, remembered across visits (a stale id falls back to the first by end date). */
+  /** The plan chosen in the widget, remembered across visits (a stale id falls back to the first active one). */
   private readonly spendingPlanId = signal<string | null>(readStoredSpendingPlan());
 
   readonly spendingVm = computed<DashboardSpendingViewModel>(() =>
     buildDashboardSpendingViewModel(this.facade.spendingPlans.value(), this.spendingPlanId(), (id) => this.facade.currencyCode(id)),
   );
 
-  /** Left out until an active plan is known (no empty card for users without plans). */
-  readonly showSpending = computed(() => this.spendingVm().plan !== null);
+  /**
+   * Shown while loading, on a failure (with «Повторить») and with an active plan; left out only once the report is
+   * loaded without active plans (no empty card for users without plans).
+   */
+  readonly showSpending = computed(() => {
+    const vm = this.spendingVm();
+    return vm.plan !== null || vm.status === 'loading' || vm.status === 'error';
+  });
 
   onSpendingAction(intent: DashboardSpendingIntent): void {
     if (intent.type === 'retry') {

@@ -769,6 +769,27 @@ $lat: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0
       'bud bud bud bud bud bud bud fund fund fund fund fund';
   }
 
+  /* An active spending plan (#67, slot `dashboard.spending`): the theme's own area `spend` — without it the card
+     would fall outside the explicit grid. `:where()` keeps the specificity below `--no-primary` (declared after). */
+  :root[data-theme='noir'] .dash-grid--spending {
+    grid-template-areas:
+      'hero hero hero hero hero hero hero hero pay pay pay pay'
+      'chart chart chart chart chart chart chart chart bud bud bud bud'
+      'loans loans loans loans min min min min spend spend spend spend'
+      'wal wal wal wal wal wal wal wal wal wal wal wal'
+      'rec rec rec rec rec rec rec fund fund fund fund fund';
+  }
+
+  :root[data-theme='noir'] .dash-grid--spending:where(.dash-grid--risks) {
+    grid-template-areas:
+      'hero hero hero hero hero hero hero hero risk risk risk risk'
+      'chart chart chart chart chart chart chart chart pay pay pay pay'
+      'loans loans loans loans min min min min spend spend spend spend'
+      'wal wal wal wal wal wal wal wal wal wal wal wal'
+      'rec rec rec rec rec rec rec fund fund fund fund fund'
+      'bud bud bud bud bud bud bud fund fund fund fund fund';
+  }
+
   :root[data-theme='noir'] .dash-grid--no-primary {
     grid-template-areas: none;
   }

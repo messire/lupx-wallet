@@ -4,8 +4,8 @@ import { DashboardBlockViewModel, DashboardRetryIntent } from './dashboard-block
 /**
  * Slot `dashboard.spending` — the compact card of an active spending plan on «Обзор» (issue #67, ADR-0019 §11).
  * Owner: pages/dashboard-page/DashboardComponent (keeps the chosen plan in localStorage). Default renderer:
- * components/dashboard-spending/DashboardSpendingComponent. The page leaves the block out when there are no active
- * plans. Amounts are server values as text (ADR-0005).
+ * components/dashboard-spending/DashboardSpendingComponent. The page leaves the block out only once loaded without
+ * active plans (loading and error are shown). Amounts are server values as text (ADR-0005).
  */
 
 export interface DashboardSpendingOptionViewModel {

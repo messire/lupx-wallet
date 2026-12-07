@@ -1,3 +1,4 @@
+import { flattenOperationTypeTree, operationTypePath } from '../../../../data-access/reference-data/operation-type-tree';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -206,7 +207,10 @@ export class BudgetsComponent implements OnInit {
     }).subscribe({
       next: ({ currencies, types, categories }) => {
         this.currencies.set(currencies.data);
-        this.expenseTypes.set(types.data.filter((type) => type.behaviorKind === 'Expense'));
+        // ADR-0018 §1: the hierarchy is shown (tree order, full path), membership stays explicit per type.
+        const index = this.operationTypesStore.index();
+        const ordered = flattenOperationTypeTree(index, 'Expense', new Set(index.byId.keys()));
+        this.expenseTypes.set(ordered.map((row) => ({ ...row.type, name: operationTypePath(index, row.type.id) })));
         this.categories.set(categories.data);
       },
       error: (error: unknown) => this.lookupsError.set(extractErrorMessage(error, 'Не удалось загрузить категории и справочники.')),

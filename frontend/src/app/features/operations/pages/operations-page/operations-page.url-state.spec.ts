@@ -202,7 +202,21 @@ describe('OperationsComponent — URL state and prefill', () => {
     expect(component.presetWalletId()).toBe('wallet-1');
     const segment = (fixture.nativeElement as HTMLElement).querySelector('.kind-segments__item.is-active');
     expect(segment?.textContent?.trim()).toBe('Доход');
-    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { create: null, kind: null } }));
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { create: null, kind: null, date: null } }));
+  });
+
+  it('?create=operation&kind=Expense&date= (a calendar day, #65 §3) opens the regular form on that date', () => {
+    setup({ create: 'operation', kind: 'Expense', date: '2025-10-31' });
+    const { fixture, navigate } = create();
+    const component = fixture.componentInstance;
+
+    expect(component.isFormOpen()).toBe(true);
+    expect(component.presetDate()).toBe('2025-10-31');
+    const date = (fixture.nativeElement as HTMLElement).querySelector('app-date-input');
+    expect(date).toBeTruthy();
+    const form = fixture.debugElement.query((el) => el.name === 'app-operation-form').componentInstance as { form: { controls: { operationDate: { value: string } } } };
+    expect(form.form.controls.operationDate.value).toBe('2025-10-31');
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { create: null, kind: null, date: null } }));
   });
 
   it('?create=stated-balance&walletId= opens «Указать баланс» with the wallet preset', () => {
@@ -280,7 +294,7 @@ describe('OperationsComponent — URL state and prefill', () => {
 
     expect(fixture.componentInstance.isStatedBalanceFormOpen()).toBe(true);
     expect(fixture.componentInstance.presetAccountId()).toBe('acc-usd');
-    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { create: null, kind: null, accountId: null } }));
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { create: null, kind: null, date: null, accountId: null } }));
     httpMock.match(() => true).forEach((req) =>
       req.flush({ walletId: 'wallet-1', date: '2026-09-01', balance: { amount: '0', currencyId: 'c-usd' }, data: [], ...emptyPage }),
     );

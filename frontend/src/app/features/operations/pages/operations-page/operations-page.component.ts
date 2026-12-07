@@ -159,6 +159,8 @@ export class OperationsComponent implements OnInit {
   /** Prefill of the create forms: the applied wallet filter, or the wallet the page was opened from. */
   readonly presetWalletId = signal<string | null>(null);
   readonly presetKind = signal<OperationFormKind | null>(null);
+  /** Date of the create form opened with `?date=` (a calendar day, issue #65 §3); null — today. */
+  readonly presetDate = signal<string | null>(null);
   /** Account of «Указать баланс» opened from an account row of the wallet detail. */
   readonly presetAccountId = signal<string | null>(null);
 
@@ -256,7 +258,7 @@ export class OperationsComponent implements OnInit {
 
       const intent = params.get('create');
       if (intent === 'operation') {
-        this.openCreateForm(parseOperationKind(params.get('kind')), params.get('walletId'));
+        this.openCreateForm(parseOperationKind(params.get('kind')), params.get('walletId'), params.get('date'));
       } else if (intent === 'stated-balance') {
         this.openStatedBalanceForm(params.get('walletId'), params.get('accountId'));
       } else {
@@ -264,7 +266,7 @@ export class OperationsComponent implements OnInit {
       }
       this.router.navigate([], {
         relativeTo: this.route,
-        queryParams: params.has('accountId') ? { create: null, kind: null, accountId: null } : { create: null, kind: null },
+        queryParams: params.has('accountId') ? { create: null, kind: null, date: null, accountId: null } : { create: null, kind: null, date: null },
         queryParamsHandling: 'merge',
         replaceUrl: true,
       });
@@ -400,8 +402,9 @@ export class OperationsComponent implements OnInit {
       });
   }
 
-  openCreateForm(kind: OperationFormKind | null = null, walletId: string | null = null): void {
+  openCreateForm(kind: OperationFormKind | null = null, walletId: string | null = null, date: string | null = null): void {
     this.presetKind.set(kind);
+    this.presetDate.set(date);
     this.presetWalletId.set(walletId ?? this.filteredWalletId());
     this.editingOperation.set(null);
     this.submitError.set(null);

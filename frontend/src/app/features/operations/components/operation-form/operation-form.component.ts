@@ -107,6 +107,11 @@ export class OperationFormComponent {
   readonly presetWalletId = input<string | null>(null);
   /** Create mode: segment selected on open; `Expense` by default. */
   readonly presetKind = input<OperationFormKind | null>(null);
+  /**
+   * Create mode: the operation date on open (`yyyy-MM-dd`, e.g. the calendar day the form was opened from — issue #65
+   * §3); today when null. The server's rule «not later than today» is unchanged.
+   */
+  readonly presetDate = input<string | null>(null);
 
   readonly save = output<CreateOperationRequest | UpdateOperationRequest>();
   readonly cancel = output<void>();
@@ -235,6 +240,13 @@ export class OperationFormComponent {
       const kind = this.presetKind();
       if (kind) {
         untracked(() => this.kind.set(kind));
+      }
+    });
+
+    effect(() => {
+      const date = this.presetDate();
+      if (date && /^\d{4}-\d{2}-\d{2}$/.test(date) && !untracked(() => this.isEditMode())) {
+        untracked(() => this.form.controls.operationDate.setValue(date));
       }
     });
 

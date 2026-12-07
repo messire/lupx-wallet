@@ -52,6 +52,18 @@
     </div>
 
     <lw-theme-slot name="planning.calendar" [fallback]="calendarRenderer" [vm]="calendarVm()" (action)="onCalendarAction($event)" />
+    @if (dayContextMenu(); as menu) {
+      <app-context-menu
+        [attr.data-day-context-menu]="menu.date"
+        [entries]="menu.entries"
+        [x]="menu.request.x"
+        [y]="menu.request.y"
+        [returnFocus]="menu.request.returnFocus"
+        [label]="'Действия: ' + menu.title"
+        (selected)="onDayContextSelect(menu.date, $event)"
+        (closed)="dayContextMenu.set(null)"
+      />
+    }
   </div>
 
   <!-- Планы -->

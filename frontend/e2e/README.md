@@ -24,7 +24,9 @@ Set `E2E_BASE_URL` if the frontend isn't on `http://localhost:4200`.
 list of available currencies (ADR-0004 §7) is empty on a fresh database and is filled only by a rates
 refresh; `createWallet` and the currency helpers in `fixtures.ts` (`ensureAvailableCurrency`,
 `ensureCurrency`) call `POST /exchange-rates/refresh` when the needed code is missing, and fail with an
-explicit message if it is still absent afterwards (no network). A wallet's currency is chosen by code in
+explicit message if it is still absent afterwards (no network). Where the host is blocked, the backend can be
+pointed at a local Frankfurter-compatible stub (`ExchangeRates__FrankfurterBaseUrl=http://127.0.0.1:<port>/v2/`,
+endpoints `currencies` and `rates`) — the specs do not depend on the rate values. A wallet's currency is chosen by code in
 the currency combobox — there is no quick-add for currencies.
 
 Login is limited to 5 requests/minute and every test logs in: run spec files one at a time with a pause
@@ -74,7 +76,7 @@ of about a minute between them.
   One `login()`.
 - `context-menus.spec.ts` — issue #65: the wallet context menu (right click → the six actions in order with a separator,
   Escape, «Добавить доход» opens the form with the wallet, «История» opens `/operations?walletId=`, the menu stays inside a
-  390 px screen without page overflow); the calendar day menu (a past day → «Добавить трату» opens the form on that date,
+  390 px screen without page overflow; the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»); the calendar day menu (a past day → «Добавить трату» opens the form on that date,
   a future day — items disabled with «Нельзя добавить операцию на будущую дату»); the «Анимации» switch (Вкл. by default,
   Выкл. survives a reload and a theme change, no ambient layer).
 - `themes.spec.ts` — UI v3 themes (ADR-0015): one test per theme of `src/app/themes/themes.json` (unreleased ones through

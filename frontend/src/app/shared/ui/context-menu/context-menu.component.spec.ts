@@ -146,6 +146,36 @@ describe('ContextMenuComponent', () => {
     expect(document.activeElement).not.toBe(host.trigger);
   });
 
+  it('a right click elsewhere closes it and the owner reopens it in the same tick: the kept instance is live again', async () => {
+    await render();
+    const outside = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('#outside')!;
+    // The owner's handler of the new right click runs after the menu's capture listener closed it (same tick).
+    outside.addEventListener('contextmenu', () => {
+      host.open.set(true);
+      host.x.set(30);
+      host.y.set(40);
+    });
+    outside.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(host.reasons).toEqual(['outside']);
+    expect(menu()).not.toBeNull();
+    items()[0].click();
+    fixture.detectChanges();
+    expect(host.selected).toEqual(['a']);
+    expect(host.reasons).toEqual(['outside', 'select']);
+  });
+
+  it('Escape closes it also while focus is outside the menu', async () => {
+    await render();
+    const outside = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('#outside')!;
+    outside.focus();
+    key('Escape', outside);
+    expect(host.reasons).toEqual(['escape']);
+    expect(document.activeElement).toBe(host.trigger);
+  });
+
   it('scroll and resize close it', async () => {
     await render();
     window.dispatchEvent(new Event('resize'));

@@ -11,7 +11,8 @@ test('wallet: right click opens six actions in order; «Добавить дох�
   await createWallet(page, { name });
 
   const card = page.locator('.wallet-card', { hasText: name });
-  await card.locator('.wallet-card__balance').click({ button: 'right' });
+  // The card's stretched link covers it, so the right click lands on the link inside the card, as a user's does.
+  await card.click({ button: 'right' });
 
   const menu = page.getByRole('menu', { name: `Действия с кошельком «${name}»` });
   await expect(menu).toBeVisible();
@@ -22,7 +23,7 @@ test('wallet: right click opens six actions in order; «Добавить дох�
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
 
-  await card.locator('.wallet-card__balance').click({ button: 'right' });
+  await card.click({ button: 'right' });
   await menu.getByRole('menuitem', { name: 'Добавить доход' }).click();
   await expect(page).toHaveURL(/\/operations\?.*walletId=/);
   const dialog = page.getByRole('dialog');
@@ -47,6 +48,31 @@ test('wallet: «История» opens the operations filtered by the wallet; th
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await menu.getByRole('menuitem', { name: 'История' }).click();
+  await expect(page).toHaveURL(/\/operations\?walletId=/);
+});
+
+test('wallet: the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»', async ({ page }) => {
+  const name = `E2E деталь ${Date.now()}`;
+  const walletId = await createWallet(page, { name });
+
+  await page.goto(`/wallets?wallet=${walletId}`);
+  const header = page.locator('[data-wallet-header]');
+  await header.click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: `Действия с кошельком «${name}»` });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Добавить трату', 'Добавить доход', 'Изменить остаток', 'Добавить счёт', 'История', 'Архивировать']);
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await menu.getByRole('menuitem', { name: 'Добавить счёт' }).click();
+  await expect(page.getByRole('dialog', { name: `Новый счёт в «${name}»` })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.goto('/dashboard');
+  const row = page.locator('[data-wallet-id]').filter({ visible: true }).first();
+  await expect(row).toBeVisible();
+  await row.click({ button: 'right' });
+  const dashboardMenu = page.getByRole('menu');
+  // The primary wallet's «Архивировать» also shows why it is disabled: compare the labels.
+  await expect(dashboardMenu.locator('.app-context-menu__label')).toHaveText(['Добавить трату', 'Добавить доход', 'Изменить остаток', 'Добавить счёт', 'История', 'Архивировать']);
+  await dashboardMenu.getByRole('menuitem', { name: 'История' }).click();
   await expect(page).toHaveURL(/\/operations\?walletId=/);
 });
 

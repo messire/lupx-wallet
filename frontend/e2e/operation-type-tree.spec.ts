@@ -147,6 +147,25 @@ test('selector: «Открыть справочник» and «Вернуться
   await expect(restored.locator('button.otp__trigger')).toHaveText(type.name);
 });
 
+test('selector: «Открыть справочник» from the plan form returns to the same form with its values', async ({ page }) => {
+  const run = Date.now();
+  const type = await createType(page, `E2E план-черновик ${run}`);
+  await page.goto('/planning/plans');
+  await page.getByRole('button', { name: 'Добавить план' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Новая плановая операция' });
+  await chooseOperationType(dialog, type.name);
+  await dialog.locator('input[formcontrolname="amount"]').fill('21.00');
+  await dialog.locator('button.otp__trigger').click();
+  await dialog.getByRole('button', { name: 'Открыть справочник' }).click();
+
+  await expect(page).toHaveURL(/\/settings\/reference-data\?.*tab=operation-types/);
+  await page.getByRole('button', { name: '← Вернуться к операции' }).click();
+  const restored = page.getByRole('dialog', { name: 'Новая плановая операция' });
+  await expect(restored.locator('input[formcontrolname="amount"]')).toHaveValue('21.00');
+  await expect(restored.locator('button.otp__trigger')).toHaveText(type.name);
+  await expect(page).not.toHaveURL(/draft=/);
+});
+
 test('editor: «Переместить» moves a whole branch to the root; ids stay', async ({ page }) => {
   const run = Date.now();
   const root = await createType(page, `E2E перенос ${run}`);

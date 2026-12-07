@@ -4,7 +4,7 @@ import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Valida
 import { amountValidator, positiveAmountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { PlannedTransaction, PlannedTransactionWriteRequest, RecurrenceFrequency } from '../../../../data-access/planning/planning-api.models';
-import { Currency, OperationType, OperationTypeBehavior } from '../../../../data-access/reference-data/reference-data-api.models';
+import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { splitIsoDate, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import {
   DAY_OF_MONTH_OPTIONS,
@@ -13,9 +13,9 @@ import {
   isLastDayOfMonth,
   nextDateOnDayOfMonth,
 } from '../../planning.models';
+import { OperationTypePickerComponent } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
 import {
   CreatedOperationType,
-  OperationTypeCreateDialogComponent,
 } from '@shared/operation-types/operation-type-create-dialog/operation-type-create-dialog.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
@@ -55,7 +55,7 @@ type EndMode = 'never' | 'until' | 'count';
     DateInputComponent,
     FieldComponent,
     FieldControlDirective,
-    OperationTypeCreateDialogComponent,
+    OperationTypePickerComponent,
     RadioGroupComponent,
     RadioOptionComponent,
     SelectComponent,
@@ -86,8 +86,7 @@ export class PlanFormComponent implements OnInit {
   readonly typeCreated = output<PlanTypeOption>();
 
   /** A plan is income or expense only, so the new-type dialog offers just these two behaviors. */
-  protected readonly planBehaviorKinds: readonly OperationTypeBehavior[] = ['Income', 'Expense'];
-  readonly isCreatingType = signal(false);
+  protected readonly planDirections = ['Expense', 'Income'] as const;
   /** A created type until the `types` input brings it, so the selected value has its label right away. */
   private readonly createdTypes = signal<PlanTypeOption[]>([]);
 
@@ -220,7 +219,6 @@ export class PlanFormComponent implements OnInit {
 
   /** The new type is selected right away; a type of another behavior than Income/Expense is not offered by the dialog. */
   onTypeCreated(created: CreatedOperationType): void {
-    this.isCreatingType.set(false);
     const direction = created.behaviorKindCode;
     if (direction !== 'Income' && direction !== 'Expense') {
       return;

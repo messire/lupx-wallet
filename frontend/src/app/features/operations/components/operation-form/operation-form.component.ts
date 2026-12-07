@@ -26,6 +26,25 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { CreatedOperationType, OperationTypeCreateDialogComponent } from '@shared/operation-types/operation-type-create-dialog/operation-type-create-dialog.component';
+import { OperationTypePickerComponent, OperationTypePickerDirection } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
+import { OPERATION_TYPES_EDITOR_PATH, operationTypesEditorQuery } from '@shared/operation-types/operation-types-editor-link';
+import { FormDraftService } from '@shared/forms/form-draft';
+import { Router } from '@angular/router';
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
+import { OperationTypeDirection } from '../../../../data-access/reference-data/operation-type-tree';
+
+/** Key of the create-form draft saved before «Открыть справочник» (issue #65 §6). */
+export const OPERATION_FORM_DRAFT_KEY = 'operation-form';
+
+/** The saved create-form draft. */
+export interface OperationFormDraft {
+  kind: OperationFormKind;
+  walletId: string;
+  operationTypeId: string;
+  currencyId: string;
+  amount: string;
+  operationDate: string;
+}
 
 export interface WalletOption {
   id: string;
@@ -85,6 +104,7 @@ interface SplitKey {
     SelectOptionDirective,
     DateInputComponent,
     OperationTypeCreateDialogComponent,
+    OperationTypePickerComponent,
     ExpenseSplitPreviewComponent,
   ],
   templateUrl: './operation-form.component.html',
@@ -94,6 +114,9 @@ interface SplitKey {
 export class OperationFormComponent {
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly typesStore = inject(OperationTypesStore);
+  private readonly drafts = inject(FormDraftService);
+  private readonly router = inject(Router);
 
   readonly wallets = input.required<WalletOption[]>();
   /** Only active types allowed for direct creation via /operations (behavior Income, Expense or DeltaAdjustment). */
@@ -112,6 +135,8 @@ export class OperationFormComponent {
    * §3); today when null. The server's rule «not later than today» is unchanged.
    */
   readonly presetDate = input<string | null>(null);
+  /** Create mode: restore the draft saved before «Открыть справочник» (`?draft=1` of the return URL). */
+  readonly restoreDraft = input(false);
 
   readonly save = output<CreateOperationRequest | UpdateOperationRequest>();
   readonly cancel = output<void>();
@@ -146,7 +171,23 @@ export class OperationFormComponent {
     const kind = this.kind();
     return types.filter((type) => type.behaviorKindCode === kind);
   });
+  /**
+   * Income and expense types are chosen in the tree selector (ADR-0018 §3); a manual adjustment keeps its flat list.
+   * While editing, the selector offers both directions (the type may change the kind, UC-13) unless the operation is
+   * an adjustment.
+   */
+  readonly usesTreePicker = computed(() =>
+    this.isEditMode() ? this.selectedBehaviorKindCode() !== 'DeltaAdjustment' : this.kind() !== 'DeltaAdjustment',
+  );
+  readonly pickerDirections = computed<readonly OperationTypeDirection[]>(() => {
+    if (this.isEditMode()) {
+      return ['Expense', 'Income'];
+    }
+    const kind = this.kind();
+    return kind === 'Income' ? ['Income'] : ['Expense'];
+  });
   private presetWalletApplied = false;
+  private draftRestored = false;
   readonly selectedBehaviorKindCode = signal<OperationTypeOption['behaviorKindCode'] | null>(null);
   readonly isAdjustment = computed(() => this.selectedBehaviorKindCode() === 'DeltaAdjustment');
   readonly isExpense = computed(() => this.selectedBehaviorKindCode() === 'Expense');
@@ -241,6 +282,23 @@ export class OperationFormComponent {
       if (kind) {
         untracked(() => this.kind.set(kind));
       }
+    });
+
+    effect(() => {
+      if (this.restoreDraft() && !this.draftRestored && !untracked(() => this.isEditMode())) {
+        this.draftRestored = true;
+        untracked(() => this.applyDraft());
+      }
+    });
+
+    // The store may load after the value is set (a reload): resolve the behavior of the selected type then.
+    effect(() => {
+      this.typesStore.index();
+      untracked(() => {
+        if (!this.selectedBehaviorKindCode()) {
+          this.updateSelectedBehaviorKind(this.form.controls.operationTypeId.value || null);
+        }
+      });
     });
 
     effect(() => {
@@ -483,7 +541,46 @@ export class OperationFormComponent {
 
   private updateSelectedBehaviorKind(typeId: string | null): void {
     const type = this.operationTypes().find((candidate) => candidate.id === typeId);
-    this.selectedBehaviorKindCode.set(type?.behaviorKindCode ?? null);
+    this.selectedBehaviorKindCode.set(type?.behaviorKindCode ?? this.typesStore.byId(typeId)?.behaviorKind ?? null);
+  }
+
+  /**
+   * «Открыть справочник» in the selector (issue #65 §6): the create-form draft is saved, the editor opens on the
+   * direction's tab and offers «Вернуться к операции», which reopens this form with the draft.
+   */
+  openTypesEditor(direction: OperationTypePickerDirection): void {
+    if (this.isEditMode()) {
+      return;
+    }
+    const value = this.form.getRawValue();
+    const draft: OperationFormDraft = { kind: this.kind(), ...value };
+    const returnTo = `/operations?create=operation&kind=${this.kind()}&draft=1`;
+    this.drafts.save(OPERATION_FORM_DRAFT_KEY, draft, returnTo);
+    void this.router.navigate([OPERATION_TYPES_EDITOR_PATH], {
+      queryParams: operationTypesEditorQuery({ kind: direction, typeId: value.operationTypeId || null, returnTo }),
+    });
+  }
+
+  private applyDraft(): void {
+    const draft = this.drafts.take<OperationFormDraft>(OPERATION_FORM_DRAFT_KEY);
+    if (!draft) {
+      return;
+    }
+    const value = draft.value;
+    if (OPERATION_KINDS.some((option) => option.value === value.kind)) {
+      this.kind.set(value.kind);
+    }
+    this.presetWalletApplied = true;
+    this.form.patchValue({
+      walletId: value.walletId ?? '',
+      operationTypeId: value.operationTypeId ?? '',
+      amount: value.amount ?? '',
+      operationDate: value.operationDate || this.today(),
+    });
+    if (value.currencyId) {
+      this.form.controls.currencyId.setValue(value.currencyId);
+    }
+    this.updateSelectedBehaviorKind(value.operationTypeId ?? null);
   }
 
   private today(): string {

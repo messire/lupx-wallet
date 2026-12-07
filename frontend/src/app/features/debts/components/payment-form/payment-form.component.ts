@@ -1,3 +1,4 @@
+import { OperationTypePickerComponent } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
@@ -30,6 +31,7 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
   selector: 'app-payment-form',
   standalone: true,
   imports: [
+    OperationTypePickerComponent,
     ReactiveFormsModule,
     ButtonComponent,
     DateInputComponent,
@@ -43,6 +45,9 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PaymentFormComponent implements OnInit {
+  /** Fund spendings and loan payments are expenses: the tree selector of expense types (ADR-0018 §3). */
+  protected readonly expenseDirection = ['Expense'] as const;
+
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -200,7 +205,7 @@ export class PaymentFormComponent implements OnInit {
   }
 
   typeHint(): string | null {
-    return this.operationTypes().length === 0 ? 'Нет активных типов расхода — добавьте тип в «Справочниках»' : 'Погашение будет учтено как обычный расход этого типа';
+    return 'Погашение будет учтено как обычный расход этого типа';
   }
 
   amountError(): string | null {

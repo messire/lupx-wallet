@@ -142,7 +142,7 @@ describe('OperationsComponent', () => {
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [wallet], ...emptyPage });
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/currencies`).flush({ data: currencies, ...emptyPage });
     httpMock
-      .expectOne((r) => r.url === `${environment.apiBaseUrl}/operation-types`)
+      .expectOne((r) => r.url === `${environment.apiBaseUrl}/operation-types/tree`)
       .flush({ data: operationTypes, ...emptyPage });
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`).flush({ data: operations, ...emptyPage });
 
@@ -822,7 +822,7 @@ describe('OperationsComponent', () => {
     fixture.detectChanges();
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [wallet], ...emptyPage });
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/currencies`).flush({ data: currencies, ...emptyPage });
-    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operation-types`).flush({ data: operationTypes, ...emptyPage });
+    httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operation-types/tree`).flush({ data: operationTypes, ...emptyPage });
     httpMock
       .expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`)
       .flush({ data: [operation1, sameDayOperation], pagination: { nextCursor: 'cursor-1', hasMore: true } });

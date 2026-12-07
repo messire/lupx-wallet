@@ -189,8 +189,8 @@ export const PLANNING_TERMS = {
   netPlannedFlow: 'Чистый плановый поток',
   /** `actual.*`. */
   actual: 'Факт',
-  /** `forecast.expected*` = факт + прогноз + бюджеты. */
-  expected: 'Ожидается',
+  /** `forecast.expected*` = факт + прогноз + бюджеты: уже полученное и ещё ожидаемое вместе, поэтому «Итого», а не «Ожидается». */
+  expected: 'Итого',
   /** `forecast.*` without the fact. */
   forecast: 'Прогноз',
   /** `forecast.budgetExpense`. */

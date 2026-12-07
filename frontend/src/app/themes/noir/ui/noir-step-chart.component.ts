@@ -26,6 +26,12 @@ interface ChartGeometry {
  * numbers are coordinates only — every label is the server amount string (formatAmount, ADR-0005). A forecast is a
  * plan, not a fact: the area is hatched, never filled solid.
  */
+/** The circled minimum: the middle of the lowest step; its label goes to the side with more room (never past the chart). */
+function minMark(point: { x: number; y: number }, nextX: number, label: string) {
+  const x = Math.min(W - 16, (point.x + nextX) / 2);
+  return { x, y: point.y, label, anchor: x > W * 0.5 ? ('end' as const) : ('start' as const) };
+}
+
 @Component({
   selector: 'nr-step-chart',
   standalone: true,
@@ -79,6 +85,8 @@ interface ChartGeometry {
         linear-gradient(90deg, rgba(26, 24, 22, 0.06) 1px, transparent 1px);
       background-size: 20px 20px;
       border: 1px solid var(--nr-rule, #c9bfa9);
+      /* A label never widens the page (the chart holds labels of any length). */
+      overflow-x: clip;
     }
     .nr-chart {
       display: block;
@@ -182,15 +190,7 @@ export class NoirStepChartComponent {
       area: chart.areaTo(h),
       zeroY: chart.low < 0 ? chart.zeroY : null,
       negative: chart.negativeAreas.map((area) => ({ x: area.x, w: area.width })),
-      min: minPoint
-        ? {
-            // A step holds the value until the next point: circle the middle of the lowest step.
-            x: Math.min(W - 16, (minPoint.x + (points[minPoint.index + 1]?.x ?? W)) / 2),
-            y: minPoint.y,
-            label: withCode(days[minPoint.index].expectedBalance.amount),
-            anchor: minPoint.x > W * 0.55 ? 'end' : 'start',
-          }
-        : null,
+      min: minPoint ? minMark(minPoint, points[minPoint.index + 1]?.x ?? W, withCode(days[minPoint.index].expectedBalance.amount)) : null,
       start: { x: points[0].x, y: points[0].y, label: withCode(days[0].expectedBalance.amount) },
       end: { x: W, y: last.y, label: formatAmount(days[last.index].expectedBalance.amount, code) },
       vLines,

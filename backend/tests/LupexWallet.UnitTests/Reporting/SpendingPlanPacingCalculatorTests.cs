@@ -194,7 +194,51 @@ public sealed class SpendingPlanPacingCalculatorTests
         result.Summary.Status.Should().Be(SpendingPlanPacingStatus.Completed);
         result.Summary.DailyLimit.Should().Be(50m); // L of the original N = 20
         result.Days.Should().HaveCount(3);
+        result.Days.Should().OnlyContain(d => d.State == SpendingPlanDayState.Completed);
         result.Summary.Spent.Should().Be(30m);
+        result.Summary.DaysCompleted.Should().Be(3);
+        result.Summary.PlannedToDate.Should().Be(150m);
+        result.Summary.DeviationToDate.Should().Be(120m);
+        result.Summary.DaysLeft.Should().Be(0);
+        result.Summary.TodayAverageLimit.Should().BeNull();
+        result.Summary.TodaySpent.Should().BeNull();
+    }
+
+    [Fact]
+    public void FactWindows_MergeOverlappingAndAdjacent_KeepDistantSeparate_SkipFuture()
+    {
+        var windows = SpendingPlanPacingCalculator.FactWindows(
+            [
+                Plan(start: new DateOnly(2024, 3, 1), end: new DateOnly(2024, 3, 31)),
+                Plan(start: Dec(1), end: Dec(20)),
+                Plan(start: Dec(5), end: Dec(31)),                          // overlaps, cut at asOf
+                Plan(start: new DateOnly(2024, 4, 1), end: new DateOnly(2024, 4, 5)),   // adjacent to March
+                Plan(start: new DateOnly(2024, 3, 10), end: new DateOnly(2024, 5, 5), finishedOn: new DateOnly(2024, 3, 20)),
+                Plan(start: Dec(20), end: Dec(25)),                         // future: no facts
+            ],
+            Dec(10));
+
+        windows.Should().Equal(
+            (new DateOnly(2024, 3, 1), new DateOnly(2024, 4, 5)),
+            (Dec(1), Dec(10)));
+    }
+
+    [Fact]
+    public void EarlyFinishToday_FinishedOnDayIsCompleted_IncludedInPlannedDeviationAndDynamicLimit()
+    {
+        // R4: a plan finished early today has no current day — FinishedOn = asOf is a completed day.
+        var plan = Plan(finishedOn: Dec(3));
+        var result = Calc(plan, Dec(3), [Expense(Dec(1), 30m), Expense(Dec(2), 65m), Expense(Dec(3), 45m)]);
+
+        result.Summary.Status.Should().Be(SpendingPlanPacingStatus.Completed);
+        result.Days.Should().HaveCount(3);
+        result.Days.Should().OnlyContain(d => d.State == SpendingPlanDayState.Completed);
+        result.Days[2].DynamicLimit.Should().Be((1000m - 140m) / 17m);
+        result.Summary.Spent.Should().Be(140m);
+        result.Summary.DaysCompleted.Should().Be(3);
+        result.Summary.PlannedToDate.Should().Be(150m);
+        result.Summary.DeviationToDate.Should().Be(10m);
+        result.Summary.DynamicLimit.Should().Be((1000m - 140m) / 17m);
         result.Summary.DaysLeft.Should().Be(0);
         result.Summary.TodayAverageLimit.Should().BeNull();
         result.Summary.TodaySpent.Should().BeNull();

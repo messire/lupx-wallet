@@ -5711,7 +5711,8 @@ components:
         [date, index, state, plan, plannedCumulative, actual, actualCumulative, dailyDeviation, cumulativeDeviation, dynamicLimit, partial]
       description: >
         Для Future фактические значения null. Для Current — факт на сейчас, dynamicLimit = null. Для Completed:
-        dynamicLimit = (B − ΣE(1..k)) / (N − k), null при N − k = 0. Дни после finishedOn не выводятся.
+        dynamicLimit = (B − ΣE(1..k)) / (N − k), null при N − k = 0. У досрочно завершённого плана все дни по
+        finishedOn включительно — Completed (и если finishedOn = asOf), дни после finishedOn не выводятся.
       properties:
         date: { type: string, format: date }
         index: { type: integer, description: Номер дня k, с 1. }

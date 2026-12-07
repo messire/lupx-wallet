@@ -88,6 +88,33 @@ public static class SpendingPlanPacingCalculator
         return to < plan.StartDate ? null : to;
     }
 
+    /// <summary>
+    /// The fact windows [StartDate, FactsTo] of the plans merged into disjoint ascending intervals (overlapping or adjacent
+    /// windows join), so the ledger is read only for the covered days, not for the whole span between distant plans (R3).
+    /// </summary>
+    public static IReadOnlyList<(DateOnly From, DateOnly To)> FactWindows(IEnumerable<SpendingPlanParameters> plans, DateOnly asOf)
+    {
+        var merged = new List<(DateOnly From, DateOnly To)>();
+        var windows = plans
+            .Select(p => (From: p.StartDate, To: FactsTo(p, asOf)))
+            .Where(w => w.To is not null)
+            .Select(w => (w.From, To: w.To!.Value))
+            .OrderBy(w => w.From);
+        foreach (var window in windows)
+        {
+            if (merged.Count > 0 && window.From.DayNumber <= merged[^1].To.DayNumber + 1)
+            {
+                var last = merged[^1];
+                merged[^1] = (last.From, window.To > last.To ? window.To : last.To);
+                continue;
+            }
+
+            merged.Add(window);
+        }
+
+        return merged;
+    }
+
     /// <summary>The last day shown: FinishedOn for an early finished plan, otherwise EndDate.</summary>
     public static DateOnly LastShownDay(SpendingPlanParameters plan) => plan.FinishedOn is { } finished ? Min(finished, plan.EndDate) : plan.EndDate;
 
@@ -182,7 +209,9 @@ public static class SpendingPlanPacingCalculator
         {
             var k = date.DayNumber - plan.StartDate.DayNumber + 1;
             var planned = k * limit;
-            var state = date < asOf ? SpendingPlanDayState.Completed
+            // An early finished plan has no current day: every shown day up to FinishedOn (even FinishedOn = asOf) is
+            // completed (ADR-0019 §6, §8).
+            var state = date < asOf || (plan.FinishedOn is not null && date <= asOf) ? SpendingPlanDayState.Completed
                 : date == asOf ? SpendingPlanDayState.Current
                 : SpendingPlanDayState.Future;
 

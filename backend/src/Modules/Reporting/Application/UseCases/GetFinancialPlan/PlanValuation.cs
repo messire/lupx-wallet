@@ -185,6 +185,8 @@ public sealed class PlanRateTable
     /// Loads the rates of one request: per currency one Latest read and one batched history read over the
     /// range of the requested dates (no N+1, review W3 R3). Latest is the newest of "history on asOf" and
     /// "latest quote" whose date is not after asOf (ADR-0017 §4: the same rate as the historical valuation of asOf).
+    /// With <paramref name="historicalWindows"/> (disjoint date intervals) the history is read once per currency and
+    /// window that holds its dates, so the gaps between distant windows are not read (ADR-0019, review R3).
     /// </summary>
     public static async Task<PlanRateTable> LoadAsync(
         IExchangeRateLookup exchangeRateLookup,
@@ -193,7 +195,8 @@ public sealed class PlanRateTable
         DateOnly asOf,
         IEnumerable<CurrencyId> latestCurrencies,
         IEnumerable<(CurrencyId CurrencyId, DateOnly Date)> historicalDates,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<(DateOnly From, DateOnly To)>? historicalWindows = null)
     {
         var latest = new Dictionary<CurrencyId, PlanRate>();
         var historical = new Dictionary<CurrencyId, SortedList<DateOnly, PlanRate>>();
@@ -234,13 +237,21 @@ public sealed class PlanRateTable
 
         foreach (var group in historicalNeeds)
         {
-            var from = group.Min(d => d.Date);
-            var to = group.Max(d => d.Date);
-            var rates = await exchangeRateLookup.GetHistoricalRatesAsync(group.Key, targetCurrencyId, from, to, cancellationToken);
+            var ranges = historicalWindows is null
+                ? [(From: group.Min(d => d.Date), To: group.Max(d => d.Date))]
+                : historicalWindows
+                    .Select(w => group.Where(d => d.Date >= w.From && d.Date <= w.To).Select(d => d.Date).ToList())
+                    .Where(dates => dates.Count > 0)
+                    .Select(dates => (From: dates.Min(), To: dates.Max()))
+                    .ToList();
             var byDate = new SortedList<DateOnly, PlanRate>();
-            foreach (var (date, rate) in rates)
+            foreach (var (from, to) in ranges)
             {
-                byDate[date] = new PlanRate(rate.Rate, rate.RatesAsOfDate);
+                var rates = await exchangeRateLookup.GetHistoricalRatesAsync(group.Key, targetCurrencyId, from, to, cancellationToken);
+                foreach (var (date, rate) in rates)
+                {
+                    byDate[date] = new PlanRate(rate.Rate, rate.RatesAsOfDate);
+                }
             }
 
             historical[group.Key] = byDate;

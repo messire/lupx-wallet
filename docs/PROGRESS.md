@@ -38,11 +38,18 @@
 
 - `PATCH /spending-plans/{id}`: отсутствующее (или `null`) поле не меняется; поэтому в PATCH можно передать одну дату — вторая берётся из плана (правило «обе или ни одной» — только для создания). Значения, совпадающие с текущими (списки — как множества), изменением базы не считаются и подтверждения не требуют.
 - Технические пределы: `name` ≤ 200 символов, `walletIds`/`operationTypeIds` ≤ 100 элементов (как `walletIds` финансового плана); повторы в списках убираются.
-- `summary.dynamicLimit` у досрочно завершённого плана — историческое значение на конец последнего завершённого дня (по исходным B и N); `todayAverageLimit`/`todaySpent` — только у `Active`. День `finishedOn`, если он сегодня, имеет `state = Current`.
+- `summary.dynamicLimit` у досрочно завершённого плана — историческое значение на конец последнего завершённого дня (по исходным B и N); `todayAverageLimit`/`todaySpent` — только у `Active`. День `finishedOn` — всегда `state = Completed` (и если он сегодня): входит в `plannedToDate`, `deviationToDate` и `dynamicLimit` (уточнено по ревью R4).
 - Удалённый кошелёк — физически удалён в Wallets; в области read model он `{ id, name: null, isDeleted: true }`. Тип, отсутствующий в дереве, — `{ name: "", path: "", isArchived: true }`.
 - Слияние типов: ответ `movedPlans` по-прежнему считает только плановые операции; фильтры планов расходов переносятся тем же вызовом порта (включая мягко удалённые планы).
 - Порт `IOperationTypeTreeLookup`: `OperationTypeTreeNode` получил поле `Name` (необязательный параметр, совместимо).
 - Аудит: форматтер diff (`DispatchDomainEventsInterceptor`) пишет примитивные коллекции как id через запятую.
+
+### Ревью: исправлено (backend, 2026-12-07)
+
+По [ревью](reviews/issue67-review.md):
+- **R4** (решение ведущего): у досрочно завершённого плана все дни по `FinishedOn` включительно — `Completed`, и если `FinishedOn = asOf`. День входит в `plannedToDate`, `deviationToDate` и историю `dynamicLimit`; `todayAverageLimit`/`todaySpent` — `null`; дни после `FinishedOn` не выводятся. Обновлены ADR-0019 §6, §8, api-design, openapi (`SpendingPlanDay`), unit- и integration-тесты.
+- **R3**: `GET /reporting/spending-plans` читает журнал не за весь объединённый период, а по непересекающимся интервалам `[StartDate, min(EndDate, FinishedOn, asOf)]` (`SpendingPlanPacingCalculator.FactWindows`), последовательно в одном снимке. Исторические курсы — по каждой валюте и интервалу (`PlanRateTable.LoadAsync`, необязательный параметр `historicalWindows`; финансовый план не изменился). ADR-0019 «Последствия» обновлён. Тесты: unit на слияние интервалов, integration на планы с разрывом больше года.
+- **R8** (backend): `CreatedAt`/`UpdatedAt`/`DeletedAt` плана берутся из `TimeProvider` обработчика: методы агрегата получают `now`, как в Funds. Дата `asOf` и метки времени берутся из одного чтения часов.
 
 ## Issue #65: согласование ADR (2026-12-07)
 

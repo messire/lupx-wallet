@@ -26,8 +26,9 @@ public sealed record SpendingPlanDetailView(DateOnly AsOf, SpendingPlanPacingVie
 
 /// <summary>
 /// GET /reporting/spending-plans (ADR-0019 §10): summaries of every non-deleted plan — Active first, then Future, then
-/// Completed, by end date inside a group. The ledger is read once for the union of the plans' fact windows; the rates once
-/// per plan currency. One consistent snapshot (ADR-0017 §9).
+/// Completed, by end date inside a group. The ledger is read once per merged fact window of the plans (disjoint intervals,
+/// not the whole span between distant plans); the rates once per plan currency and window. One consistent snapshot
+/// (ADR-0017 §9).
 /// </summary>
 public sealed record GetSpendingPlansSummaryQuery : IRequest<SpendingPlanListView>, ISnapshotQuery<SpendingPlanListView>;
 
@@ -60,27 +61,27 @@ public sealed class SpendingPlanPacingReader(
         var wallets = await walletScopeSource.GetWalletsWithAccountsAsync(cancellationToken);
         var tree = await typeTree.ListAsync(cancellationToken);
 
-        // One ledger read for the union of the fact windows.
-        var windows = plans
-            .Select(p => (Plan: p, To: SpendingPlanPacingCalculator.FactsTo(p, asOf)))
-            .Where(w => w.To is not null)
-            .ToList();
-        IReadOnlyList<OperationFact> ledger = windows.Count == 0
-            ? []
-            : await ledgerLookup.ListLedgerAsync(
-                windows.Min(w => w.Plan.StartDate), windows.Max(w => w.To!.Value), cancellationToken);
+        // The ledger is read per merged fact window, strictly one after another (one snapshot): the volume is bounded by
+        // the covered days, not by the span between distant plans (R3). Windows are disjoint, so no fact repeats.
+        var factWindows = SpendingPlanPacingCalculator.FactWindows(plans, asOf);
+        var ledger = new List<OperationFact>();
+        foreach (var (from, to) in factWindows)
+        {
+            ledger.AddRange(await ledgerLookup.ListLedgerAsync(from, to, cancellationToken));
+        }
 
-        // Historical rates of every expense currency over the dates of its facts, once per plan currency.
+        // Historical rates of every expense currency over the dates of its facts — one batched read per currency and
+        // window (not over the gaps between windows), once per plan currency.
         var historical = ledger
             .Where(f => !f.IsDeleted && f.Kind == OperationKind.Expense)
-            .GroupBy(f => f.CurrencyId)
-            .SelectMany(g => new[] { (g.Key, g.Min(f => f.OperationDate)), (g.Key, g.Max(f => f.OperationDate)) })
+            .Select(f => (f.CurrencyId, f.OperationDate))
+            .Distinct()
             .ToList();
         var tables = new Dictionary<CurrencyId, PlanRateTable>();
         foreach (var currencyId in plans.Select(p => p.CurrencyId).Distinct())
         {
             tables[currencyId] = await PlanRateTable.LoadAsync(
-                exchangeRateLookup, currencyLookup, currencyId, asOf, [], historical, cancellationToken);
+                exchangeRateLookup, currencyLookup, currencyId, asOf, [], historical, cancellationToken, factWindows);
         }
 
         var walletNames = wallets.ToDictionary(w => w.WalletId.Value, w => w.Name);

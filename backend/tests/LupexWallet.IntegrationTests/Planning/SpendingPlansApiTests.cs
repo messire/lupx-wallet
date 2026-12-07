@@ -337,6 +337,51 @@ public sealed class SpendingPlansApiTests(ApiTestFixture fixture) : IntegrationT
     }
 
     [Fact]
+    public async Task List_PlansYearsApart_ReadPerWindow_FactsOfTheGapNotCounted()
+    {
+        var s = await ArrangeAsync();
+        var old = (await CreatePlanAsync(s.Rub, start: new DateOnly(2025, 2, 1), end: new DateOnly(2025, 2, 10), name: "Давний"))
+            .GetProperty("id").GetGuid();
+        var current = (await CreatePlanAsync(s.Rub, start: Dec(1), end: Dec(20))).GetProperty("id").GetGuid();
+        await SpendAsync(s.Main, s.Rub, s.Food, 10m, new DateOnly(2025, 2, 3));
+        await SpendAsync(s.Main, s.Rub, s.Food, 777m, new DateOnly(2025, 7, 1));   // between the windows
+        await SpendAsync(s.Main, s.Rub, s.Food, 40m, Dec(2));
+        await SpendAsync(s.UsdWallet, s.Usd, s.Food, 1m, new DateOnly(2025, 2, 4));
+
+        var items = (await GetJsonAsync(ReportUrl)).GetProperty("items").EnumerateArray()
+            .ToDictionary(i => i.GetProperty("plan").GetProperty("id").GetGuid());
+
+        Dec(items[old].GetProperty("spent")).Should().Be(100m);      // 10 RUB + 1 USD × 90
+        Dec(items[current].GetProperty("spent")).Should().Be(40m);
+        items[old].GetProperty("plan").GetProperty("status").GetString().Should().Be("Completed");
+    }
+
+    [Fact]
+    public async Task Pacing_FinishedToday_LastDayCompleted_NoTodayLimit()
+    {
+        var s = await ArrangeAsync();
+        var id = (await CreatePlanAsync(s.Rub, start: Dec(1), end: Dec(20))).GetProperty("id").GetGuid();
+        await SpendAsync(s.Main, s.Rub, s.Food, 30m, Dec(1));
+        await SpendAsync(s.Main, s.Rub, s.Food, 20m, Dec(6));
+        (await Client.PostAsync($"{Url}/{id}/finish", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var pacing = await GetJsonAsync($"{ReportUrl}/{id}");
+
+        var summary = pacing.GetProperty("summary");
+        summary.GetProperty("plan").GetProperty("status").GetString().Should().Be("Completed");
+        summary.GetProperty("daysCompleted").GetInt32().Should().Be(6);
+        Dec(summary.GetProperty("spent")).Should().Be(50m);
+        Dec(summary.GetProperty("plannedToDate")).Should().Be(300m);
+        Dec(summary.GetProperty("deviationToDate")).Should().Be(250m);
+        Dec(summary.GetProperty("dynamicLimit")).Should().Be(950m / 14m);
+        summary.GetProperty("todayAverageLimit").ValueKind.Should().Be(JsonValueKind.Null);
+        summary.GetProperty("todaySpent").ValueKind.Should().Be(JsonValueKind.Null);
+        var days = pacing.GetProperty("days").EnumerateArray().ToList();
+        days.Should().HaveCount(6);
+        days.Should().OnlyContain(d => d.GetProperty("state").GetString() == "Completed");
+    }
+
+    [Fact]
     public async Task AvailableAmount_FreeFundsOfWallets_InPlanCurrency()
     {
         var s = await ArrangeAsync();

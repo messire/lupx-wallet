@@ -77,16 +77,29 @@ describe('SpendingPlanFormComponent', () => {
     component.toggleWallet('w-1', true);
     component.requestAvailable();
     expect(requested).toEqual({ currencyId: 'c-usd', walletIds: ['w-1'] });
-    fixture.componentRef.setInput('available', { status: 'ready', amount: '1234.56', partial: true });
+    fixture.componentRef.setInput('available', { status: 'ready', amount: '1234.56', partial: true, request: { currencyId: 'c-usd', walletIds: ['w-1'] } });
     fixture.detectChanges();
     expect(component.form.controls.amount.value).toBe('1234.56');
     expect(root.textContent).toContain('неполные данные');
   });
 
+  it('«Взять доступный остаток» answered for another currency or wallets is ignored', () => {
+    create();
+    component.form.patchValue({ amount: '300' });
+    component.toggleWallet('w-1', true);
+    fixture.componentRef.setInput('available', { status: 'ready', amount: '999', partial: true, request: { currencyId: 'c-other', walletIds: ['w-1'] } });
+    fixture.detectChanges();
+    expect(component.form.controls.amount.value).toBe('300');
+    expect(component.availableHint()).toBeNull();
+    fixture.componentRef.setInput('available', { status: 'ready', amount: '999', partial: false, request: { currencyId: 'c-usd', walletIds: [] } });
+    fixture.detectChanges();
+    expect(component.form.controls.amount.value).toBe('300');
+  });
+
   it('«Взять доступный остаток» with no free funds keeps the amount field and shows a short note', () => {
     const root = create();
     component.form.patchValue({ amount: '300' });
-    fixture.componentRef.setInput('available', { status: 'ready', amount: '-12.5', partial: false });
+    fixture.componentRef.setInput('available', { status: 'ready', amount: '-12.5', partial: false, request: { currencyId: 'c-usd', walletIds: [] } });
     fixture.detectChanges();
     expect(component.form.controls.amount.value).toBe('300');
     expect(root.textContent).toContain('нет свободных средств: −12.5 USD');

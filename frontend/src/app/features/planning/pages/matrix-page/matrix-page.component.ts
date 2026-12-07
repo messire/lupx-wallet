@@ -16,6 +16,7 @@ import { PLANNING_VIEW, PlanningStateService } from '../../state/planning-state.
 import { PlanningMatrixIntent, PlanningMatrixMode } from '../../view-models/planning-matrix.view-model';
 import { monthsLabel, planningScopeText } from '../../view-models/planning-overview.view-model';
 import { PlanningMatrixNames, buildPlanningMatrixViewModel } from './planning-matrix.builder';
+import { TypeBranchesComponent } from '../../components/type-branches/type-branches.component';
 
 const NO_NAMES: PlanningMatrixNames = { operationTypes: new Map(), plans: new Map(), loans: new Map(), currencyCodes: new Map() };
 
@@ -37,7 +38,7 @@ function allPages<T>(page$: (cursor?: string) => Observable<CursorPage<T>>): Obs
 @Component({
   selector: 'app-planning-matrix',
   standalone: true,
-  imports: [ThemeSlotComponent, ButtonComponent, IconComponent, MonthPickerComponent],
+  imports: [ThemeSlotComponent, ButtonComponent, IconComponent, MonthPickerComponent, TypeBranchesComponent],
   providers: [PlanningStateService, { provide: PLANNING_VIEW, useValue: 'matrix' }],
   template: `
     <div class="page">
@@ -64,6 +65,8 @@ function allPages<T>(page$: (cursor?: string) => Observable<CursorPage<T>>): Obs
       </div>
 
       <lw-theme-slot name="planning.matrix" [fallback]="matrixRenderer" [vm]="vm()" (action)="onAction($event)" />
+
+      <app-type-branches [branches]="typeBranches()" [currencyCode]="planCurrencyCode()" />
     </div>
   `,
   styleUrl: './matrix-page.component.scss',
@@ -96,6 +99,13 @@ export class PlanningMatrixComponent {
       scopeText: planningScopeText(this.state.scope(), this.state.walletIds(), this.wallets()),
     }),
   );
+
+  /** ADR-0018 §2: the period actual by branches of the type tree (server values). */
+  readonly typeBranches = computed(() => this.state.plan()?.typeBranches ?? []);
+  readonly planCurrencyCode = computed(() => {
+    const plan = this.state.plan();
+    return plan ? (this.names().currencyCodes.get(plan.currencyId) ?? null) : null;
+  });
 
   constructor() {
     this.loadNames();

@@ -451,6 +451,19 @@ export interface FinancialPlanAppliedRate {
   source: string;
 }
 
+/**
+ * Actual of the period by a node of the operation type tree (ADR-0018 §2): `own` — the node's own operations, `branch`
+ * — the node and all its descendants, each operation once. Only nodes with a non-zero `branch`; the tree is the current
+ * reference (`parentId`).
+ */
+export interface FinancialPlanTypeBranch {
+  operationTypeId: string;
+  parentId: string | null;
+  direction: 'Income' | 'Expense';
+  own: Money;
+  branch: Money;
+}
+
 /** GET /reporting/financial-plan — read model FinancialPlanProjection (ADR-0017). */
 export interface FinancialPlan {
   asOf: string;
@@ -473,4 +486,6 @@ export interface FinancialPlan {
   rateSource: string;
   rates: FinancialPlanAppliedRate[];
   assumptions: string[];
+  /** ADR-0018 §2 (issue #65). Always sent by the server; optional only for fixtures older than the field. */
+  typeBranches?: FinancialPlanTypeBranch[];
 }

@@ -29,7 +29,13 @@ import {
   WalletListTab,
   WalletMenuAction,
   WalletTransferOption,
+  WalletContextAction,
+  walletContextMenuEntries,
+  walletContextRoute,
 } from '../../wallets.models';
+import { ContextMenuComponent } from '@shared/ui/context-menu/context-menu.component';
+import { ContextMenuEntry, ContextMenuRequest, contextMenuRequest, isContextMenuKey } from '@shared/ui/context-menu/context-menu.models';
+import { LongPress } from '@shared/ui/context-menu/long-press';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
@@ -117,6 +123,7 @@ interface FreeFundsState {
     WalletDetailComponent,
     TransferFormComponent,
     ThemeSlotComponent,
+    ContextMenuComponent,
   ],
   templateUrl: './wallets-page.component.html',
   styleUrl: './wallets-page.component.scss',
@@ -351,7 +358,7 @@ export class WalletsComponent implements OnInit {
     this.destroyRef.onDestroy(() => (this.isDestroyed = true));
     // Capture phase: the click that ends a card drag must not reach the card's link (it would open the detail).
     const suppressClick = (event: MouseEvent) => {
-      if (this.suppressNextCardClick) {
+      if (this.suppressNextCardClick && (event.target as HTMLElement | null)?.closest?.('[data-wallet-id]')) {
         this.suppressNextCardClick = false;
         event.preventDefault();
         event.stopPropagation();
@@ -361,6 +368,7 @@ export class WalletsComponent implements OnInit {
     this.destroyRef.onDestroy(() => {
       this.host.nativeElement.removeEventListener('click', suppressClick, true);
       this.cancelCardDrag();
+      this.cardLongPress.cancel();
     });
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const walletId = params.get('wallet');
@@ -958,9 +966,69 @@ export class WalletsComponent implements OnInit {
     });
   }
 
+  // ---- Wallet context menu (issue #65 §2): right click, touch long press, ContextMenu key / Shift+F10 ----
+
+  /** The open context menu: the wallet, its entries at the moment of opening and where it opened. */
+  readonly walletContextMenu = signal<{ walletId: string; name: string; entries: readonly ContextMenuEntry[]; request: ContextMenuRequest } | null>(null);
+  /** The card a touch press started on (for the long press). */
+  private longPressCard: { walletId: string; element: HTMLElement } | null = null;
+  private readonly cardLongPress = new LongPress((x, y) => this.onCardLongPress(x, y));
+
+  openWalletContextMenu(wallet: Wallet, request: ContextMenuRequest): void {
+    this.openWalletMenuClosed();
+    this.walletContextMenu.set({ walletId: wallet.id, name: wallet.name, entries: walletContextMenuEntries(wallet), request });
+  }
+
+  /** An item of the wallet context menu: the existing forms, the operations filter and the archive confirmation. */
+  onWalletContextSelect(walletId: string, id: string): void {
+    const wallet = this.walletById(walletId);
+    if (!wallet) {
+      return;
+    }
+    const action = id as WalletContextAction;
+    const route = walletContextRoute(action, wallet.id);
+    if (route) {
+      this.router.navigate([route.path], { queryParams: route.queryParams });
+    } else if (action === 'add-account') {
+      this.openAddAccount(wallet);
+    } else if (action === 'archive') {
+      this.requestConfirm(wallet.id, 'archive');
+    }
+  }
+
+  /** ContextMenu key / Shift+F10 on a focused card (where the browser does not turn it into a `contextmenu` event). */
+  @HostListener('keydown', ['$event'])
+  onHostKeydownForContextMenu(event: KeyboardEvent): void {
+    if (!isContextMenuKey(event)) {
+      return;
+    }
+    const card = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-wallet-id]');
+    const wallet = card ? this.walletById(card.dataset['walletId'] ?? '') : null;
+    if (!card || !wallet || card.closest('dialog, .app-context-menu')) {
+      return;
+    }
+    event.preventDefault();
+    this.openWalletContextMenu(wallet, contextMenuRequest(card));
+  }
+
+  private onCardLongPress(x: number, y: number): void {
+    const target = this.longPressCard;
+    const wallet = target ? this.walletById(target.walletId) : null;
+    if (!target || !wallet || this.cardDrag()) {
+      return;
+    }
+    // The finger is still down: its click must not open the wallet; a move from here on drags the card instead.
+    this.suppressNextCardClick = true;
+    if (this.pendingCardDrag?.sourceId === wallet.id) {
+      this.pendingCardDrag.armed = true;
+    }
+    this.openWalletContextMenu(wallet, { x, y, returnFocus: contextMenuRequest(target.element).returnFocus });
+  }
+
   // ---- Wallet card "···" menu ----
 
   toggleWalletMenu(walletId: string): void {
+    this.walletContextMenu.set(null);
     if (this.openMenuWalletId() === walletId) {
       this.openMenuWalletId.set(null);
       this.menuPopoverPosition.set(null);
@@ -1117,39 +1185,44 @@ export class WalletsComponent implements OnInit {
   }
 
   onCardPointerDown(pointer: PointerEvent, wallet: Wallet): void {
-    if (!this.isCardDraggable(wallet) || this.transferTarget() || (pointer.pointerType === 'mouse' && pointer.button !== 0)) {
-      return;
-    }
     // The card menu is its own control, not a handle.
     if ((pointer.target as HTMLElement | null)?.closest('.wallet-card__menu')) {
       return;
     }
-    const pending: PendingCardDrag = {
+    // Touch: a long press opens the context menu (any wallet, archived too); moving on after it drags the card.
+    const element = ((pointer.target as HTMLElement | null)?.closest<HTMLElement>('[data-wallet-id]') ?? pointer.currentTarget) as HTMLElement;
+    this.longPressCard = { walletId: wallet.id, element };
+    this.cardLongPress.start(pointer);
+    if (!this.isCardDraggable(wallet) || this.transferTarget() || (pointer.pointerType === 'mouse' && pointer.button !== 0)) {
+      return;
+    }
+    this.pendingCardDrag = {
       element: pointer.currentTarget as HTMLElement,
       sourceId: wallet.id,
       pointerId: pointer.pointerId,
       startX: pointer.clientX,
       startY: pointer.clientY,
-      timer: null,
+      armed: false,
     };
-    if (pointer.pointerType === 'touch') {
-      pending.timer = setTimeout(() => this.startCardDrag(pending, pending.startX, pending.startY), TOUCH_DRAG_DELAY_MS);
-    }
-    this.pendingCardDrag = pending;
   }
 
   onCardPointerMove(pointer: PointerEvent): void {
+    if (this.cardLongPress.move(pointer)) {
+      // Moving before the long press ends is a scroll, not a press or a drag.
+      this.cancelPendingCardDrag();
+      return;
+    }
     const pending = this.pendingCardDrag;
     if (pending && pending.pointerId === pointer.pointerId && !this.cardDrag()) {
       const distance = Math.hypot(pointer.clientX - pending.startX, pointer.clientY - pending.startY);
-      if (pointer.pointerType === 'touch') {
-        // Moving before the long press ends is a scroll, not a drag.
-        if (distance > DRAG_THRESHOLD_PX) {
-          this.cancelPendingCardDrag();
+      if (pointer.pointerType === 'touch' || pointer.pointerType === 'pen') {
+        // Before the long press: a scroll (handled above). After it: the menu gives way to dragging the card.
+        if (!pending.armed || distance <= TOUCH_DRAG_AFTER_PRESS_PX) {
+          return;
         }
-        return;
-      }
-      if (distance > DRAG_THRESHOLD_PX) {
+        this.walletContextMenu.set(null);
+        this.startCardDrag(pending, pointer.clientX, pointer.clientY);
+      } else if (distance > DRAG_THRESHOLD_PX) {
         this.startCardDrag(pending, pointer.clientX, pointer.clientY);
       }
     }
@@ -1163,6 +1236,11 @@ export class WalletsComponent implements OnInit {
 
   onCardPointerUp(pointer: PointerEvent): void {
     const drag = this.cardDrag();
+    if (this.cardLongPress.firedFor(pointer.pointerId) && !drag) {
+      // The press opened the menu: the click that follows this pointerup is not a tap on the card.
+      setTimeout(() => (this.suppressNextCardClick = false));
+    }
+    this.cardLongPress.end(pointer);
     this.cancelPendingCardDrag();
     if (!drag || drag.pointerId !== pointer.pointerId) {
       return;
@@ -1188,19 +1266,37 @@ export class WalletsComponent implements OnInit {
    * long press has started a drag, the touch moves are claimed here so the browser does not pan (or cancel the drag).
    */
   onCardTouchMove(event: TouchEvent): void {
-    if (this.cardDrag() && event.cancelable) {
+    if ((this.cardDrag() || this.pendingCardDrag?.armed) && event.cancelable) {
       event.preventDefault();
     }
   }
 
-  /** The long press on a draggable card starts a drag, not the system context menu. */
+  /**
+   * Right click, the browser's long press or the keyboard on a card: the wallet context menu instead of the system one
+   * (only on the card). During a drag — nothing; after our own long press the browser's event changes nothing.
+   */
   onCardContextMenu(event: MouseEvent, wallet: Wallet): void {
-    if (this.isCardDraggable(wallet) && (this.pendingCardDrag || this.cardDrag())) {
-      event.preventDefault();
+    event.preventDefault();
+    if (this.cardDrag()) {
+      return;
     }
+    const open = this.walletContextMenu();
+    if (open?.walletId === wallet.id && this.pendingCardDrag?.armed) {
+      return;
+    }
+    const card = ((event.target as HTMLElement | null)?.closest<HTMLElement>('[data-wallet-id]') ?? event.currentTarget) as HTMLElement | null;
+    if (!card) {
+      return;
+    }
+    this.cardLongPress.cancel();
+    this.openWalletContextMenu(wallet, contextMenuRequest(card, event));
   }
 
   onCardPointerCancel(): void {
+    if (this.suppressNextCardClick && !this.cardDrag()) {
+      setTimeout(() => (this.suppressNextCardClick = false));
+    }
+    this.cardLongPress.end();
     this.cancelPendingCardDrag();
     this.cancelCardDrag();
   }
@@ -1218,6 +1314,7 @@ export class WalletsComponent implements OnInit {
     }
     const source = this.walletById(pending.sourceId);
     this.openWalletMenuClosed();
+    this.walletContextMenu.set(null);
     this.actionError.set(null);
     this.cardDrag.set({
       sourceId: pending.sourceId,
@@ -1230,9 +1327,6 @@ export class WalletsComponent implements OnInit {
   }
 
   private cancelPendingCardDrag(): void {
-    if (this.pendingCardDrag?.timer) {
-      clearTimeout(this.pendingCardDrag.timer);
-    }
     this.pendingCardDrag = null;
   }
 
@@ -1526,7 +1620,8 @@ export class WalletsComponent implements OnInit {
 }
 
 const DRAG_THRESHOLD_PX = 6;
-const TOUCH_DRAG_DELAY_MS = 400;
+/** After the long press opened the menu, a finger moving this far from the start drags the card instead, px. */
+const TOUCH_DRAG_AFTER_PRESS_PX = 12;
 const AUTO_SCROLL_EDGE_PX = 48;
 const AUTO_SCROLL_STEP_PX = 6;
 
@@ -1537,7 +1632,8 @@ interface PendingCardDrag {
   pointerId: number;
   startX: number;
   startY: number;
-  timer: ReturnType<typeof setTimeout> | null;
+  /** Touch: the long press has opened the context menu; a further move starts the drag. */
+  armed: boolean;
 }
 
 /** A wallet card being dragged onto another one to start a transfer. */

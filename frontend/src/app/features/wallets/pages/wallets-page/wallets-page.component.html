@@ -187,6 +187,20 @@
     </div>
   }
 
+  <!-- Wallet context menu (issue #65 §2): right click, long press, ContextMenu key / Shift+F10 on a card. -->
+  @if (walletContextMenu(); as menu) {
+    <app-context-menu
+      [attr.data-wallet-context-menu]="menu.walletId"
+      [entries]="menu.entries"
+      [x]="menu.request.x"
+      [y]="menu.request.y"
+      [returnFocus]="menu.request.returnFocus"
+      [label]="'Действия с кошельком «' + menu.name + '»'"
+      (selected)="onWalletContextSelect(menu.walletId, $event)"
+      (closed)="walletContextMenu.set(null)"
+    />
+  }
+
   <!-- Wallet detail (03 §3.1 «Деталь») — an in-page drawer bound to ?wallet=<id>. -->
   <app-dialog
     [open]="detailWalletId() !== null"

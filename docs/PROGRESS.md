@@ -4,6 +4,38 @@
 
 Приняты изменения документации без реализации: [ADR-0018](architecture/adr/0018-operation-type-hierarchy.md) — дерево типов операций и редактор; [ADR-0015](architecture/adr/0015-ui-v3-theme-system.md) §5 — два режима анимации, Вкл. по умолчанию; [ADR-0002](architecture/adr/0002-record-lifecycle.md) — расширение правил справочника; Q1 в пользовательских сценариях пересмотрен. Разделение бюджетных категорий и типов, единая транзакция и правила тем остаются. Спорные политики архива/слияния/имён требуют явного решения владельца, см. ADR-0018 §5. Код, миграции и тесты не менялись; #65 остаётся открытым.
 
+## ПЛАН: issue #65 — контекстные меню, анимации, дерево типов операций (2026-12-07)
+
+Владелец: «прочитай и выполни … не останавливайся пока не закончишь, затем слей всё в staging». Правила ADR-0018 §5 (архив ветки, восстановление, слияние, одинаковые имена) — предложенные в #65 безопасные варианты, вынесены владельцу на подтверждение 2026-12-07; реализуются по ним (см. ниже «Правила §5»).
+
+### Правила §5 (предложено владельцу, безопасные варианты #65)
+
+1. **Архив родителя** — предпросмотр (активные потомки, число активных планов на узлы ветки); после подтверждения архивируется вся активная ветка, ранее архивные остаются архивными. Планы не меняются; исполнение плана с архивным типом запрещено, как и раньше.
+2. **Восстановление** — узел и все его архивные предки; архивные потомки — только при явном `includeDescendants = true`.
+3. **Слияние** источника в цель (одно направление, цель активна, не сам узел и не его потомок): операции (включая мягко удалённые) и планы источника переходят на цель, прямые дети источника переезжают под цель (в конец, ID сохраняются), источник архивируется, не удаляется. Бюджет: если источник входит в бюджетную категорию, а цель — не в ту же самую, слияние отклоняется целиком (409 с описанием конфликта), ничего не меняется. Конфликт имён детей под целью — тоже 409 без изменений. Атомарно, аудит `Merged` (источник, цель, число перенесённых ссылок).
+4. **Имена** — уникальны (без учёта регистра, после trim) среди **активных соседей** одного родителя и направления; одинаковые имена в разных ветках допустимы. Прежний глобальный уникальный индекс снимается.
+
+### Контракт API (источник истины после правки — `docs/api/openapi.yaml`)
+
+- `OperationType` (ответ) += `parentId` (uuid|null), `sortOrder` (int), `icon` (string|null, ключ из набора иконок UI, `^[a-z0-9-]{1,40}$`), `color` (string|null, `#RRGGBB`).
+- `GET /operation-types/tree?behaviorKind=&includeInactive=` → `{ data: OperationType[] }` — весь справочник без пагинации, порядок: по `parentId`, затем `sortOrder`. Прежний `GET /operation-types` остаётся (с новыми полями).
+- `POST /operation-types` += `parentId?`, `icon?`, `color?`. Родитель существует, активен, того же `behaviorKind` (`DeltaAdjustment` — только корни). Новый узел — последним среди соседей.
+- `PATCH /operation-types/{id}` `{ name?, icon?, color? }` (явное `null` очищает icon/color) → `OperationType`.
+- `POST /operation-types/{id}/move` `{ parentId: uuid|null, index: int }` — новый родитель (или корень) и позиция среди его соседей (0…n, усечение до n). Запрет: себя/потомка родителем, другое направление, отсутствующий родитель (400/409). Ветка переезжает целиком, ID не меняются.
+- `GET /operation-types/{id}/usage` → `{ operationCount, deletedOperationCount, planCount, activePlanCount, childCount, activeChildCount, budgetCategory: {id,name}|null }`.
+- `GET /operation-types/{id}/archive-preview` → `{ nodes: [{id,name,path}], activePlanCount, plans: [{id,name}] }` — активные узлы ветки, которые уйдут в архив.
+- `POST /operation-types/{id}/archive` → `OperationType[]` (заархивированные). `POST /operation-types/{id}/deactivate` — синоним (совместимость).
+- `POST /operation-types/{id}/restore` `{ includeDescendants: bool }` → `OperationType[]` (восстановленные). Конфликт имени среди активных соседей → 409.
+- `GET /operation-types/{id}/merge-preview?targetId=` → `{ source, target, movedChildren: [...], operationCount, deletedOperationCount, planCount, budget: { sourceCategory, targetCategory, conflict: bool }, nameConflicts: [names], canMerge: bool, blockingReasons: [string] }`.
+- `POST /operation-types/{id}/merge` `{ targetId }` → `{ target: OperationType, archivedSource: OperationType, movedOperations, movedPlans, movedChildren }`; 409 при конфликте.
+- `DELETE /operation-types/{id}` — 409 также при наличии детей.
+- `GET /operations?operationTypeId=&includeTypeDescendants=true` — фильтр по всей ветке.
+- `GET /reporting/financial-plan` += `typeBranches[]`: `{ operationTypeId, parentId, direction, own: Money, branch: Money }` — факт периода по типам (как `actual` разреза по типам, без кредитов), только узлы с ненулевым `branch`; собственный итог узла и итог ветки (узел + все потомки, каждая операция один раз).
+
+### Волны
+
+W1 параллельно: (а) backend: ReferenceData (модель, миграция `OperationTypeHierarchy`, use cases, конкурентность через advisory-lock на дерево направления), порты Operations/Planning/Budgeting для usage/merge, фильтр ветки в Operations, `typeBranches` в Reporting, аудит, unit + integration, openapi/api-design/ddd-model/schema; (б) frontend: переключатель анимаций, общее контекстное меню, меню кошелька и дня календаря. W2: frontend дерева — общий store типов, селектор-дерево с быстрым созданием во всех формах, редактор справочника, история/отчёт по веткам, e2e. W3: ревью, документация, PR в `staging`.
+
 ## ПЛАН: объединение долга и фонда, мультивалютные кошельки (2026-12-02)
 
 Решения владельца 2026-12-02: [ADR-0010](architecture/adr/0010-financial-planning.md) В13–В16 (долг и фонд — одна сущность, кредит не меняется, кредитор у фонда — необязательный текст, перенос данных на проде) и [ADR-0012](architecture/adr/0012-multi-currency-wallets.md) М1–М8 (счета в кошельке, списание с нескольких валют, перевод с конвертацией, валюта отображения у кошелька и фонда). Код не менялся, реализация не начата.

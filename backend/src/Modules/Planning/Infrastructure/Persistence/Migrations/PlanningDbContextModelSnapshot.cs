@@ -218,6 +218,81 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LupexWallet.Planning.Domain.SpendingPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CurrencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("currency_id");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<DateOnly?>("FinishedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("finished_on");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid[]>("OperationTypeIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("operation_type_ids");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid[]>("WalletIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("wallet_ids");
+
+                    b.HasKey("Id")
+                        .HasName("pk_spending_plans");
+
+                    b.HasIndex("CurrencyId")
+                        .HasDatabaseName("ix_spending_plans_currency");
+
+                    b.HasIndex("OperationTypeIds")
+                        .HasDatabaseName("ix_spending_plans_operation_types");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("OperationTypeIds"), "gin");
+
+                    b.ToTable("spending_plans", "planning", t =>
+                        {
+                            t.HasCheckConstraint("ck_spending_plans_amount_positive", "amount > 0");
+
+                            t.HasCheckConstraint("ck_spending_plans_finished_on", "finished_on IS NULL OR (finished_on >= start_date AND finished_on <= end_date)");
+
+                            t.HasCheckConstraint("ck_spending_plans_period", "start_date <= end_date AND end_date - start_date < 366");
+                        });
+                });
+
             modelBuilder.Entity("LupexWallet.Planning.Domain.OccurrenceExecution", b =>
                 {
                     b.HasOne("LupexWallet.Planning.Domain.PlannedTransaction", null)

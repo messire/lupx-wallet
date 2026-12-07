@@ -56,3 +56,13 @@ public sealed record PlannedAmountChangeSnapshot(DateOnly EffectiveFrom, decimal
 
 public sealed record PlannedOccurrenceExecuted(
     PlannedTransactionId PlannedTransactionId, DateOnly OccurrenceDate, OperationId OperationId, decimal Amount) : DomainEvent;
+
+// ---- SpendingPlan (ADR-0019 §8): audit uses the ChangeTracker diff of the plan row ----
+
+public sealed record SpendingPlanCreated(SpendingPlanId SpendingPlanId) : DomainEvent;
+
+public sealed record SpendingPlanUpdated(SpendingPlanId SpendingPlanId) : DomainEvent;
+
+public sealed record SpendingPlanFinished(SpendingPlanId SpendingPlanId) : DomainEvent;
+
+public sealed record SpendingPlanDeleted(SpendingPlanId SpendingPlanId) : DomainEvent;

@@ -243,8 +243,12 @@ export function buildPlanningMatrixViewModel(input: PlanningMatrixInput): Planni
   };
 }
 
+/**
+ * Only `Partial` means missing data. `Unavailable` is expected and not a gap: the server does not reconcile future
+ * months and has no reserve history for some past ones; those cells are shown empty.
+ */
 function hasIncompleteCoverage(totals: FinancialPlanTotals): boolean {
-  return totals.coverage.some((coverage) => coverage.status !== 'Complete');
+  return totals.coverage.some((coverage) => coverage.status === 'Partial');
 }
 
 function column(month: FinancialPlanMonth, asOf: string): PlanningMatrixColumnViewModel {
@@ -426,7 +430,8 @@ function monthOf(months: readonly FinancialPlanMonth[], date: string | null): st
 /**
  * Detail entries of the operation-type groups for the mode: plan occurrences by effective date (`assigned`,
  * `remaining`), operations by operation date (`actual`; a loan payment belongs to the loan row), forecast movements by
- * projection date (`forecast`). Items outside the scope and zero amounts are left out.
+ * projection date (`forecast`). Only `InScope` items are listed, as in the server's group totals (`Unassigned` and
+ * `OutsideScope` are not), and zero amounts are left out.
  */
 function detailEntries(plan: FinancialPlan, mode: PlanningMatrixMode, names: NameResolver): Map<GroupKey, DetailEntry[]> {
   const result = new Map<GroupKey, DetailEntry[]>();
@@ -465,7 +470,7 @@ function detailEntries(plan: FinancialPlan, mode: PlanningMatrixMode, names: Nam
     // отфильтрованном по периоду scheduled.items его нет (ревью PR #63).
     for (const movement of plan.forecast.movements) {
       const month = monthOf(plan.months, movement.projectionDate);
-      if (month === null || movement.sourceType !== 'PlannedOccurrence' || !movement.plannedTransactionId) continue;
+      if (month === null || movement.sourceType !== 'PlannedOccurrence' || !movement.plannedTransactionId || movement.scopeMembership !== 'InScope') continue;
       add(typeKey(movement.direction, movement.operationTypeId), planEntry(movement.plannedTransactionId, month, movement.amount));
     }
     return result;
@@ -473,7 +478,7 @@ function detailEntries(plan: FinancialPlan, mode: PlanningMatrixMode, names: Nam
 
   for (const item of plan.scheduled.items) {
     const month = monthOf(plan.months, item.effectiveDate);
-    if (month === null || item.sourceType !== 'PlannedOccurrence' || !item.plannedTransactionId || item.scopeMembership === 'OutsideScope') continue;
+    if (month === null || item.sourceType !== 'PlannedOccurrence' || !item.plannedTransactionId || item.scopeMembership !== 'InScope') continue;
     add(typeKey(item.direction, item.operationTypeId), planEntry(item.plannedTransactionId, month, mode === 'assigned' ? item.assigned : item.remaining));
   }
   return result;

@@ -1,5 +1,59 @@
 # Прогресс проекта
 
+## ПЛАН: issue #67 — планы расходования средств (2026-12-07)
+
+Владелец: «прочитай новый issue 67 и выполняй … делай в несколько этапов, но не останавливайся пока не закончишь, затем слей всё в staging». Решения P0 — [ADR-0019](architecture/adr/0019-spending-plans.md) (по предложениям issue, без вопросов владельцу). Ветка `claude/project-thread-9l3h8s` → PR в `staging`.
+
+### Этапы
+
+| # | Что | Статус |
+|---|---|---|
+| P0 | ADR-0019, контракт API (ниже) | готово |
+| P1 | Backend: `SpendingPlan` в Planning (домен, миграция add-only, CRUD, аудит, usage probe, слияние типов), порт `ISpendingPlansSource`, Reporting read model (`SpendingPlanPacingCalculator`), OpenAPI, api-design, unit + integration | готово (2026-12-07): агрегат `SpendingPlan` + миграция `20261207121016_AddSpendingPlans` (таблица `planning.spending_plans`, области — `uuid[]`), `/spending-plans` (CRUD, finish, 400/409), аудит `SpendingPlan`, usage probe и перенос фильтров при слиянии типов; Reporting: `SpendingPlanPacingCalculator`, `/reporting/spending-plans`, `/{id}`, `/available-amount`; openapi, api-design «Планы расходов», schema.md, ddd-model, high-level. Тесты: unit 33 новых (оракул ADR и граничные случаи), integration 11 новых (`SpendingPlansApiTests`, регистрация порта) |
+| P2 | Frontend: `data-access/spending-plans`; вкладка «Планы расходов» (`/planning/spending`, `/planning/spending/:id`): список по статусам, форма (сумма из доступного остатка, пара дат, кошельки, типы деревом), подтверждение пересчёта (`confirmRecalculation`), завершение и удаление с подтверждением; деталь — метрики, область, «неполные данные», 4 SVG-графика + таблица по дням; виджет Обзора (выбор плана в localStorage). Слоты `planning.spending-list`, `planning.spending-detail`, `dashboard.spending` — общий renderer по умолчанию для всех 8 тем (токены темы). Unit: builder (оракул ADR-0019 §6), логика формы, форма, деталь, маршруты, виджет; build, тесты, границы — зелёные. В форме изменения плана обе даты обязательны (у плана они сохранены) | готово |
+| Ревью: исправлено (frontend) | По [ревью](reviews/issue67-review.md): C1 — область `spend` добавлена в шаблоны Обзора всех 7 тем с собственной раскладкой (`.dash-grid--spending`, пара с `--risks` через `:where()`, чтобы `--no-primary` по-прежнему побеждал; то же в базовом SCSS), проверено скриншотами 8 тем × 1440/390 (Обзор, список, деталь, форма); R1 — виджет показывает загрузку и ошибку с «Повторить», скрыт только при загруженном отчёте без активных планов; R2 — без кода валюты суммы округляются до 2 знаков, знак отклонения — по округлённому значению; R5 — один период в списке и детали для досрочно завершённого («начало – finishedOn · план до …»), у завершённого плана нет строки «сегодня»; R6 — заголовки «Откл. за день» / «Откл. накоп.», звёздочка неполных данных `aria-hidden` + скрытый текст «неполные данные»; R7 — план по умолчанию — первый активный в серверном порядке; R8 — `ratesAsOfDate` не nullable, сброс `walletsRequested` при ошибке, при доступном остатке ≤ 0 поле суммы не заполняется, пометка «нет свободных средств». Попутно: чипы области в детали переименованы в `.scope-chip` (глобальный `.chip` темы Noir давал светлый текст на светлом фоне). Unit-тесты дополнены; build, тесты, границы — зелёные | готово |
+| P3 | Ревью (`docs/reviews/issue67-review.md`): C1 + R1–R8 исправлены; e2e `spending-plans.spec.ts` на реальном API — оракул ADR-0019 сходится; дублирующая кнопка «Новый план» в пустом списке убрана; PR в staging | готово |
+| P3+ | Замечания Codex к PR #71: ответ «Взять доступный остаток» применяется только к той валюте и тем кошелькам, для которых запрошен; кошельки в форме читаются всеми страницами (больше 100) | готово |
+| P3++ | Замечание Codex к релизному PR #75: план с концом 9999-12-31 (`DateOnly.MaxValue`) ронял расчёт — цикл по дням вызывал `AddDays(1)` после последней даты, а список считает все планы, поэтому ломались `GET /reporting/spending-plans` и виджет Обзора. Цикл идёт по номеру дня; unit-тест `PlanEndingOnDateOnlyMaxValue_IsCalculatedWithoutOverflow` | готово |
+
+### Контракт API (источник истины после P1 — `docs/api/openapi.yaml`)
+
+Деньги — строки decimal (ADR-0005), даты — `yyyy-MM-dd`, enum — строки PascalCase. Ошибки — ProblemDetails (400 валидация, 404, 409).
+
+**Planning**
+- `GET /spending-plans` → `SpendingPlanResponse[]` (неудалённые, по `startDate` убыв.).
+- `POST /spending-plans` `{ name, currencyId, amount, startDate?, endDate?, walletIds: uuid[], operationTypeIds: uuid[] }` → 201 `SpendingPlanResponse`. Даты обе или ни одной; без дат — `asOf`..конец месяца.
+- `GET /spending-plans/{id}` → `SpendingPlanResponse`.
+- `PATCH /spending-plans/{id}` `{ name?, currencyId?, amount?, startDate?, endDate?, walletIds?, operationTypeIds?, confirmRecalculation? }` → 200. Изменение любого поля кроме `name` без `confirmRecalculation: true` → 409. Завершённый досрочно план: меняется только `name`.
+- `DELETE /spending-plans/{id}` → 204 (мягкое удаление).
+- `POST /spending-plans/{id}/finish` → 200 `SpendingPlanResponse` (`finishedOn = asOf`); не активный → 409.
+- `SpendingPlanResponse` = `{ id, name, currencyId, amount, startDate, endDate, finishedOn: date|null, walletIds, operationTypeIds, status: Future|Active|Completed, createdAt, updatedAt }`.
+
+**Reporting**
+- `GET /reporting/spending-plans` → `{ asOf, items: SpendingPlanSummary[] }`.
+- `GET /reporting/spending-plans/{id}` → `SpendingPlanPacing` = `{ asOf, summary: SpendingPlanSummary, days: SpendingPlanDay[], exclusions: SpendingPlanExclusion[] }`.
+- `GET /reporting/spending-plans/available-amount?currencyId=&walletIds=` → `{ currencyId, amount, coverage: Complete|Partial, excludedAccountIds: uuid[], ratesAsOfDate }`.
+- `SpendingPlanSummary` = `{ plan: SpendingPlanResponse, daysTotal, daysCompleted, daysLeft (включая сегодня; 0 если завершён; N если будущий), dailyLimit, spent, remaining, deficit, plannedToDate, deviationToDate, dynamicLimit: string|null, todayAverageLimit: string|null, todaySpent: string|null, coverage: Complete|Partial, scope: { wallets: [{ id, name|null, isDeleted }], operationTypes: [{ id, name, path, isArchived }] } }`.
+- `SpendingPlanDay` = `{ date, index (с 1), state: Completed|Current|Future, plan, plannedCumulative, actual|null, actualCumulative|null, dailyDeviation|null, cumulativeDeviation|null, dynamicLimit|null, partial: bool }`. Для `Current` — `actual` и накопленные по факту на сейчас, `dynamicLimit = null`; для `Future` — фактические `null`.
+- `SpendingPlanExclusion` = `{ operationId, date, amount, currencyId, reason }`.
+
+### Уточнения реализации P1 (контракт не переименовывался)
+
+- `PATCH /spending-plans/{id}`: отсутствующее (или `null`) поле не меняется; поэтому в PATCH можно передать одну дату — вторая берётся из плана (правило «обе или ни одной» — только для создания). Значения, совпадающие с текущими (списки — как множества), изменением базы не считаются и подтверждения не требуют.
+- Технические пределы: `name` ≤ 200 символов, `walletIds`/`operationTypeIds` ≤ 100 элементов (как `walletIds` финансового плана); повторы в списках убираются.
+- `summary.dynamicLimit` у досрочно завершённого плана — историческое значение на конец последнего завершённого дня (по исходным B и N); `todayAverageLimit`/`todaySpent` — только у `Active`. День `finishedOn` — всегда `state = Completed` (и если он сегодня): входит в `plannedToDate`, `deviationToDate` и `dynamicLimit` (уточнено по ревью R4).
+- Удалённый кошелёк — физически удалён в Wallets; в области read model он `{ id, name: null, isDeleted: true }`. Тип, отсутствующий в дереве, — `{ name: "", path: "", isArchived: true }`.
+- Слияние типов: ответ `movedPlans` по-прежнему считает только плановые операции; фильтры планов расходов переносятся тем же вызовом порта (включая мягко удалённые планы).
+- Порт `IOperationTypeTreeLookup`: `OperationTypeTreeNode` получил поле `Name` (необязательный параметр, совместимо).
+- Аудит: форматтер diff (`DispatchDomainEventsInterceptor`) пишет примитивные коллекции как id через запятую.
+
+### Ревью: исправлено (backend, 2026-12-07)
+
+По [ревью](reviews/issue67-review.md):
+- **R4** (решение ведущего): у досрочно завершённого плана все дни по `FinishedOn` включительно — `Completed`, и если `FinishedOn = asOf`. День входит в `plannedToDate`, `deviationToDate` и историю `dynamicLimit`; `todayAverageLimit`/`todaySpent` — `null`; дни после `FinishedOn` не выводятся. Обновлены ADR-0019 §6, §8, api-design, openapi (`SpendingPlanDay`), unit- и integration-тесты.
+- **R3**: `GET /reporting/spending-plans` читает журнал не за весь объединённый период, а по непересекающимся интервалам `[StartDate, min(EndDate, FinishedOn, asOf)]` (`SpendingPlanPacingCalculator.FactWindows`), последовательно в одном снимке. Исторические курсы — по каждой валюте и интервалу (`PlanRateTable.LoadAsync`, необязательный параметр `historicalWindows`; финансовый план не изменился). ADR-0019 «Последствия» обновлён. Тесты: unit на слияние интервалов, integration на планы с разрывом больше года.
+- **R8** (backend): `CreatedAt`/`UpdatedAt`/`DeletedAt` плана берутся из `TimeProvider` обработчика: методы агрегата получают `now`, как в Funds. Дата `asOf` и метки времени берутся из одного чтения часов.
+
 ## Issue #65: согласование ADR (2026-12-07)
 
 Приняты изменения документации без реализации: [ADR-0018](architecture/adr/0018-operation-type-hierarchy.md) — дерево типов операций и редактор; [ADR-0015](architecture/adr/0015-ui-v3-theme-system.md) §5 — два режима анимации, Вкл. по умолчанию; [ADR-0002](architecture/adr/0002-record-lifecycle.md) — расширение правил справочника; Q1 в пользовательских сценариях пересмотрен. Разделение бюджетных категорий и типов, единая транзакция и правила тем остаются. Политики архива/слияния/имён утверждены владельцем 2026-12-07, см. ADR-0018 §5. Код, миграции и тесты не менялись; #65 остаётся открытым.
@@ -3528,3 +3582,4 @@ ADR-0015 принят (владелец утвердил макеты). Этап
 
 - **Автоматическое ревью PR #63 (Codex), 2026-12-06:** (1) главная показывала «Прогноз: сумма неполная» каждый месяц — `isForecastIncomplete` учитывал coverage `FreeBalance`, который у текущего месяца всегда `Partial` из-за недоступного резерва на начало периода; теперь неполнота — по coverage `Forecast`/`CashBalance` и исключениям, затрагивающим прогноз, cash или free; (2) coverage `CashBalance`/`FreeBalance` будущего сегмента был `Complete`, хотя движение без курса или оценка бюджета без курса между `asOf` и началом сегмента сдвигают перенесённые остатки — теперь учитывается вся траектория `[asOf, конец сегмента]`; (3) просроченное наступление до начала периода в режиме «Прогноз» матрицы детализировалось в «Без типа» — в `FinancialPlanForecastMovement` добавлено поле `operationTypeId` (контракт аддитивно: openapi, api-design, DTO), фронтенд берёт тип из движения. Тесты: unit (`FinancialPlanCalculatorTests`), integration (`OverdueOlderThanAYear_IsCarriedToAsOfOnce`), frontend (`dashboard.models.spec`, `planning-matrix.builder.spec`).
 - **После релиза в staging, 2026-12-07:** (1) карточка Обзора «Ожидается за период» переименована в «Итого за период» (строки матрицы — «Итого: доходы/расходы»): в сумму входит уже полученное, слово «Ожидается» читалось как «запланировано» (на стенде план 4 000, показано 10 421.63 = получено 6 421.63 + ЗП 31.12). (2) Noir, график «Деньги по дням»: подпись «минимум …» выбирала сторону по началу ступени, а стоит в её середине, и на 390 px вылезала за край страницы на 1–2 px (зависело от даты минимума). Сторона подписи теперь по её точке, график не расширяет страницу (`overflow-x: clip`).
+- **Автоматическое ревью релизного PR #70 (Codex), исправлено после выпуска v0.14.0, 2026-12-07:** (1) матрица «Финансового плана» помечала «Неполно» любой месяц, где coverage не `Complete`, включая ожидаемое `Unavailable` (сверка будущего месяца, нет истории резервов) — полный прогноз всегда выглядел неполным; теперь «Неполно» только при `Partial` или исключениях. (2) При области «Кошельки» в раскрытых строках типа были планы без кошелька (`Unassigned`), не входящие в итог группы (`FinancialPlanBreakdown` берёт только `InScope`); в «Прогнозе» фильтра области не было совсем. Теперь детализация во всех режимах — только `InScope`. Тесты: `planning-matrix.builder.spec`.

@@ -226,4 +226,27 @@ describe('buildPlanningMatrixViewModel', () => {
     expect(vm.incompleteNote).toBe('Неполно · не учтено: 1');
     expect(build().incompleteNote).toBeNull();
   });
+
+  it('an unavailable metric (no reconciliation of a future month, no reserve history) is not "Неполно"', () => {
+    const plan = decemberFinancialPlan();
+    for (const totals of [plan.totals, plan.months[0].totals]) {
+      totals.coverage = totals.coverage.map((coverage) =>
+        coverage.metric === 'Reconciliation' || coverage.metric === 'ReservedBalance' ? { ...coverage, status: 'Unavailable' as const } : coverage,
+      );
+    }
+    const vm = build(plan);
+    expect(vm.columns[0].incomplete).toBe(false);
+    expect(vm.incompleteNote).toBeNull();
+  });
+
+  it('expanded rows list only in-scope plans: an unassigned plan of the same type is left out, as in the group total', () => {
+    const key = `type:Expense:${FIXTURE_TYPE_RENT}`;
+    const plan = decemberFinancialPlan();
+    for (const item of plan.scheduled.items.filter((i) => i.plannedTransactionId === FIXTURE_PLAN_USDT)) item.scopeMembership = 'Unassigned';
+    for (const movement of plan.forecast.movements.filter((m) => m.plannedTransactionId === FIXTURE_PLAN_USDT)) movement.scopeMembership = 'Unassigned';
+    for (const mode of ['assigned', 'remaining', 'forecast'] as const) {
+      const rows = build(plan, { mode, expanded: [key] }).sections.find((s) => s.key === 'expense')!.rows;
+      expect(rows.filter((r) => r.kind === 'detail').map((r) => r.label), mode).toEqual(['Аренда EUR']);
+    }
+  });
 });

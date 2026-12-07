@@ -79,6 +79,8 @@ describe('app routes — «Планирование» (ADR-0017 §11)', () => {
     ['Календарь', '/planning/calendar?month=2026-12&scope=AllWallets', '/planning/calendar?month=2026-12&scope=AllWallets'],
     ['Финансовый план', '/planning/plan?month=2026-12&horizon=6', '/planning/plan?month=2026-12&horizon=6'],
     ['Планы', '/planning/plans', '/planning/plans'],
+    ['Планы расходов (#67)', '/planning/spending', '/planning/spending'],
+    ['план расходов (#67)', '/planning/spending/sp-1', '/planning/spending/sp-1'],
     // Row 2: /planning?planId=X → /planning/plans?planId=X, other params too.
     ['план по ссылке', '/planning?planId=p-1', '/planning/plans?planId=p-1'],
     ['план по ссылке с общими параметрами', '/planning?planId=p-1&month=2026-12', '/planning/plans?planId=p-1&month=2026-12'],
@@ -148,5 +150,21 @@ describe('app routes — «Стенд»', () => {
     const harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/settings/stand');
     expect(TestBed.inject(Router).url).toBe('/settings/appearance');
+  });
+});
+
+/** «Планы расходов» is its own tab of «Планирование» (#67, ADR-0019 §11), with the list and the detail of a plan. */
+describe('app routes — «Планы расходов»', () => {
+  const planning = routes.flatMap((route) => route.children ?? []).find((route) => route.path === 'planning')!;
+
+  it('is a tab of «Планирование» between «Планы» and «Бюджеты»', () => {
+    const tabs = (planning.data?.['tabs'] as { path: string; label: string }[]).map((tab) => tab.label);
+    expect(tabs.slice(tabs.indexOf('Планы'), tabs.indexOf('Бюджеты') + 1)).toEqual(['Планы', 'Планы расходов', 'Бюджеты']);
+  });
+
+  it('routes the list and the detail', () => {
+    const paths = (planning.children ?? []).map((route) => route.path);
+    expect(paths).toContain('spending');
+    expect(paths).toContain('spending/:id');
   });
 });

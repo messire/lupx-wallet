@@ -32,6 +32,7 @@ public static class ReferenceDataModuleExtensions
         services.AddScoped<CurrencyActivationPolicy>();
         services.AddScoped<IReferenceDataUnitOfWork, ReferenceDataUnitOfWork>();
         services.AddScoped<IOperationTypeLookup, OperationTypeLookup>();
+        services.AddScoped<IOperationTypeTreeLookup, OperationTypeTreeLookup>();
         services.AddScoped<ICurrencyLookup, CurrencyLookup>();
 
         // Ports published for other modules (ADR-0001 §2, way c).

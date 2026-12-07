@@ -39,6 +39,8 @@ public static class PlanningModuleExtensions
 
         // ADR-0002 §4: an operation type or currency of a plan counts as used.
         services.AddScoped<IReferenceItemUsageProbe, PlanningReferenceItemUsageProbe>();
+        // ADR-0018: usage, merge previews and merge re-pointing of operation-type references.
+        services.AddScoped<IOperationTypePlansPort, PlanningOperationTypePort>();
 
         // Registered manually: MediatR scans only *.Application assemblies in Program.cs.
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletDeleted>>, PlanningWalletDeletedHandler>();

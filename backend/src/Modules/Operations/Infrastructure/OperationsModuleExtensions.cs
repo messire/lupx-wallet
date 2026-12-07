@@ -54,6 +54,8 @@ public static class OperationsModuleExtensions
         // ADR-0002, §4: одна из двух реализаций ReferenceData.Application.IReferenceItemUsageProbe
         // (удалённые операции считаются использованием).
         services.AddScoped<IReferenceItemUsageProbe, OperationsReferenceItemUsageProbe>();
+        // ADR-0018: usage, merge previews and merge re-pointing of operation-type references.
+        services.AddScoped<IOperationTypeOperationsPort, OperationsOperationTypePort>();
 
         // ADR-0002, §2; ADR-0013 §9: balance corrections are removed with the wallet or the account.
         // Registered manually: MediatR scans only *.Application assemblies in Program.cs.

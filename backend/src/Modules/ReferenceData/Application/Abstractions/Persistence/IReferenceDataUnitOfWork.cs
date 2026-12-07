@@ -21,4 +21,12 @@ public interface IReferenceDataUnitOfWork
     /// are waited for by it. Must not be taken before an exclusive lock on the same code in one transaction.
     /// </summary>
     Task LockCurrencyCodeSharedAsync(string code, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// ADR-0018 §1: exclusive lock on the operation-type tree of <paramref name="behavior"/> until the ambient transaction
+    /// ends (an advisory transaction lock). Every tree mutation (create, move, rename, archive, restore, merge, delete)
+    /// takes it before reading the tree, so it validates against the state committed by the others — two concurrent
+    /// moves cannot build a cycle and two siblings cannot get the same name.
+    /// </summary>
+    Task LockOperationTypeTreeAsync(LupexWallet.SharedKernel.OperationKind behavior, CancellationToken cancellationToken);
 }

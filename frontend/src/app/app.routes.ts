@@ -29,6 +29,7 @@ const PLANNING_TABS: SectionTab[] = [
   { path: 'plan', label: 'Финансовый план' },
   { path: 'calendar', label: 'Календарь' },
   { path: 'plans', label: 'Планы' },
+  { path: 'spending', label: 'Планы расходов' },
   { path: 'budgets', label: 'Бюджеты' },
 ];
 
@@ -169,7 +170,7 @@ export const routes: Routes = [
         ],
       },
 
-      // --- Планирование (ADR-0017 §11): Обзор, Финансовый план, Календарь и Планы (#9, #13), Бюджеты (#11) ---
+      // --- Планирование (ADR-0017 §11): Обзор, Финансовый план, Календарь и Планы (#9, #13), Планы расходов (#67), Бюджеты (#11) ---
       {
         path: 'planning',
         title: 'Планирование · LupexWallet',
@@ -196,6 +197,23 @@ export const routes: Routes = [
             title: planningViewTitle,
             loadComponent: () =>
               import('./features/planning/pages/planning-page/planning-page.component').then((m) => m.PlanningComponent),
+          },
+          {
+            // Spending plans (#67, ADR-0019 §11): the list and the detail of a plan.
+            path: 'spending',
+            title: 'Планы расходов · LupexWallet',
+            loadComponent: () =>
+              import('./features/planning/pages/spending-plans-page/spending-plans-page.component').then(
+                (m) => m.SpendingPlansPageComponent,
+              ),
+          },
+          {
+            path: 'spending/:id',
+            title: 'План расходов · LupexWallet',
+            loadComponent: () =>
+              import('./features/planning/pages/spending-plan-detail-page/spending-plan-detail-page.component').then(
+                (m) => m.SpendingPlanDetailPageComponent,
+              ),
           },
           {
             path: 'budgets',

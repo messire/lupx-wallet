@@ -74,6 +74,10 @@ of about a minute between them.
   (К10 «Б», М18); an account without operations is deleted (М16). The assertions do not depend on the rate value; the
   scenarios wait for the needed pair (`ensureRate`: a new account currency triggers a rates refresh — network required).
   One `login()`.
+- `spending-plans.spec.ts` — issue #67 «Планы расходов» (ADR-0019): a USD wallet, a plan of 1000 USD for 20 days created
+  through the form (start five days ago, the wallet checked), expenses 30, 65, 45, 60, 20 on the first five days through the
+  API; the detail shows the ADR oracle (spent 220, remaining 780, daily limit 50, dynamic 52, 52 a day on average from today,
+  deviation +30) and 20 table rows; the plan is in the list and the Обзор widget; deleted with confirmation. One `login()`.
 - `context-menus.spec.ts` — issue #65: the wallet context menu (right click → the six actions in order with a separator,
   Escape, «Добавить доход» opens the form with the wallet, «История» opens `/operations?walletId=`, the menu stays inside a
   390 px screen without page overflow; the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»); the calendar day menu (a past day → «Добавить трату» opens the form on that date,

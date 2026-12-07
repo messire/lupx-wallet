@@ -431,3 +431,70 @@ public sealed record FinancialPlanResponse(
 
 /// <summary>ADR-0018 §2: actual of the period of a type node — own and with all descendants, in the calculation currency.</summary>
 public sealed record FinancialPlanTypeBranchResponse(Guid OperationTypeId, Guid? ParentId, string Direction, MoneyResponse Own, MoneyResponse Branch);
+
+// ---- Spending plans (ADR-0019; openapi SpendingPlan*) ----
+
+/// <summary>The plan as in Planning's SpendingPlanResponse (the same fields and formats).</summary>
+public sealed record SpendingPlanPlanResponse(
+    Guid Id,
+    string Name,
+    Guid CurrencyId,
+    string Amount,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    DateOnly? FinishedOn,
+    IReadOnlyList<Guid> WalletIds,
+    IReadOnlyList<Guid> OperationTypeIds,
+    string Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record SpendingPlanScopeWalletResponse(Guid Id, string? Name, bool IsDeleted);
+
+public sealed record SpendingPlanScopeTypeResponse(Guid Id, string Name, string Path, bool IsArchived);
+
+public sealed record SpendingPlanScopeResponse(
+    IReadOnlyList<SpendingPlanScopeWalletResponse> Wallets, IReadOnlyList<SpendingPlanScopeTypeResponse> OperationTypes);
+
+public sealed record SpendingPlanSummaryResponse(
+    SpendingPlanPlanResponse Plan,
+    int DaysTotal,
+    int DaysCompleted,
+    int DaysLeft,
+    string DailyLimit,
+    string Spent,
+    string Remaining,
+    string Deficit,
+    string PlannedToDate,
+    string DeviationToDate,
+    string? DynamicLimit,
+    string? TodayAverageLimit,
+    string? TodaySpent,
+    string Coverage,
+    SpendingPlanScopeResponse Scope);
+
+public sealed record SpendingPlanSummaryListResponse(DateOnly AsOf, IReadOnlyList<SpendingPlanSummaryResponse> Items);
+
+public sealed record SpendingPlanDayResponse(
+    DateOnly Date,
+    int Index,
+    string State,
+    string Plan,
+    string PlannedCumulative,
+    string? Actual,
+    string? ActualCumulative,
+    string? DailyDeviation,
+    string? CumulativeDeviation,
+    string? DynamicLimit,
+    bool Partial);
+
+public sealed record SpendingPlanExclusionResponse(Guid OperationId, DateOnly Date, string Amount, Guid CurrencyId, string Reason);
+
+public sealed record SpendingPlanPacingResponse(
+    DateOnly AsOf,
+    SpendingPlanSummaryResponse Summary,
+    IReadOnlyList<SpendingPlanDayResponse> Days,
+    IReadOnlyList<SpendingPlanExclusionResponse> Exclusions);
+
+public sealed record SpendingPlanAvailableAmountResponse(
+    Guid CurrencyId, string Amount, string Coverage, IReadOnlyList<Guid> ExcludedAccountIds, DateOnly RatesAsOfDate);

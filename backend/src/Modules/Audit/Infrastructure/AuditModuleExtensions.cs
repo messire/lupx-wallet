@@ -45,6 +45,7 @@ public static class AuditModuleExtensions
 
         // Planning (ADR-0010 §6, §8)
         PlanningAuditHandlers.Register(services);
+        SpendingPlanAuditHandlers.Register(services);
 
         return services;
     }

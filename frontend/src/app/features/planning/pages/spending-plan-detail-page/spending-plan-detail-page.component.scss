@@ -1,0 +1,29 @@
+@use '../../../../shared/styles/v2-screen' as v2;
+
+@include v2.host;
+@include v2.header;
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  margin-bottom: var(--lw-space-1);
+  color: var(--lw-accent);
+  font-size: var(--lw-type-small);
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+}
+
+.page-toast {
+  display: block;
+  margin-bottom: var(--lw-space-3);
+}

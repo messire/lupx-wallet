@@ -799,6 +799,27 @@ $sp: ':root[data-theme="solarpunk"]';
       'rec rec rec rec rec rec rec rec rec rec rec rec';
   }
 
+  /* An active spending plan (#67, slot `dashboard.spending`): the theme's own area `spend` — without it the card
+     would fall outside the explicit grid. `:where()` keeps the specificity below `--no-primary` (declared after). */
+  :root[data-theme='solarpunk'] .dash-grid--spending {
+    grid-template-areas:
+      'hero hero hero hero hero hero hero hero hero hero hero hero'
+      'wal wal wal wal fund fund fund fund pay pay pay pay'
+      'loans loans loans loans min min min min spend spend spend spend'
+      'chart chart chart chart chart chart chart bud bud bud bud bud'
+      'rec rec rec rec rec rec rec rec rec rec rec rec';
+  }
+
+  :root[data-theme='solarpunk'] .dash-grid--spending:where(.dash-grid--risks) {
+    grid-template-areas:
+      'hero hero hero hero hero hero hero hero hero hero hero hero'
+      'risk risk risk risk risk risk risk risk risk risk risk risk'
+      'wal wal wal wal fund fund fund fund pay pay pay pay'
+      'loans loans loans loans min min min min spend spend spend spend'
+      'chart chart chart chart chart chart chart bud bud bud bud bud'
+      'rec rec rec rec rec rec rec rec rec rec rec rec';
+  }
+
   :root[data-theme='solarpunk'] .dash-grid--no-primary {
     grid-template-areas: none;
   }

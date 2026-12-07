@@ -1,4 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
+import { SpendingPlansReport } from '../../../../data-access/spending-plans/spending-plans-api.models';
+import { DASHBOARD_SPENDING_PLAN_KEY } from '../../dashboard-spending';
+import { spendingSummaryFixture as spendingSummary } from '../../dashboard.testing';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
@@ -40,6 +43,7 @@ describe('DashboardComponent', () => {
     budget?: ReturnType<typeof executionFixture> | null;
     forecast?: ReturnType<typeof financialPlanFixture>;
     funds?: unknown[];
+    spending?: SpendingPlansReport | 'error' | 'pending';
   }
 
   function render(answers: Answers = {}) {
@@ -70,6 +74,12 @@ describe('DashboardComponent', () => {
       take('/budgets').flush(emptyPage);
     }
     take('/funds').flush(answers.funds ? { data: answers.funds, pagination: { nextCursor: null, hasMore: false } } : emptyPage);
+    const spending = take('/reporting/spending-plans');
+    if (answers.spending === 'error') {
+      spending.flush({ title: 'Сбой' }, { status: 500, statusText: 'Server Error' });
+    } else if (answers.spending !== 'pending') {
+      spending.flush(answers.spending ?? { asOf: '2026-12-07', items: [] });
+    }
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
       take('/operations').flush(emptyPage);
     }
@@ -235,6 +245,7 @@ describe('DashboardComponent', () => {
     take('/budgets').flush(budgets);
     take('/budgets/b-usd/execution').flush(executionFixture({ limit: '4000', budgetedActual: '1000', remaining: '3000', actual: '1000' }));
     take('/funds').flush(null, { status: 500, statusText: 'Server Error' });
+    take('/reporting/spending-plans').flush({ asOf: '2026-12-07', items: [] });
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
       take('/operations').flush(emptyPage);
     }
@@ -253,6 +264,59 @@ describe('DashboardComponent', () => {
     take('/funds').flush(emptyPage);
     fixture.detectChanges();
     expect(element.querySelector('.dash-cell--funds')?.textContent).toContain('Активных фондов нет');
+  });
+
+  describe('spending plan widget (#67)', () => {
+    const report = (items: SpendingPlansReport['items']): SpendingPlansReport => ({ asOf: '2026-12-07', items });
+
+    afterEach(() => localStorage.removeItem(DASHBOARD_SPENDING_PLAN_KEY));
+
+    it('is left out without active plans', () => {
+      const { element } = render({ spending: report([spendingSummary({ id: 'done', status: 'Completed' })]) });
+      expect(element.querySelector('.dash-cell--spending')).toBeNull();
+      expect(element.querySelector('.dash-grid--spending')).toBeNull();
+    });
+
+    it('shows the card while loading instead of leaving it out', () => {
+      const { element } = render({ spending: 'pending' });
+      expect(element.querySelector('.dash-cell--spending app-loading-state')).not.toBeNull();
+      expect(element.querySelector('.dash-grid--spending')).not.toBeNull();
+    });
+
+    it('shows a loading failure with «Повторить» instead of leaving the card out', () => {
+      const { element } = render({ spending: 'error' });
+      const cell = element.querySelector('.dash-cell--spending')!;
+      expect(cell.querySelector('app-error-state')).not.toBeNull();
+      expect(cell.textContent).toContain('Повторить');
+    });
+
+    it('shows the first active plan in the server order: remainder, today\'s average limit, signed deviation and a link to the detail', () => {
+      const { element } = render({
+        spending: report([
+          spendingSummary({ id: 'early', name: 'Неделя', endDate: '2026-12-31' }, { remaining: '-15', deviationToDate: '-15' }),
+          spendingSummary({ id: 'late', name: 'Отпуск', endDate: '2026-12-10' }),
+        ]),
+      });
+      const cell = element.querySelector('.dash-cell--spending')!;
+      const text = (cell.textContent ?? '').replace(/\s+/g, ' ');
+      expect(text).toContain('Неделя');
+      expect(text).toContain('в среднем на день, включая сегодня');
+      expect(text).toContain('\u221215 USD');
+      expect(text).toContain('перерасход');
+      expect(cell.querySelector('a[href="/planning/spending/early"]')).not.toBeNull();
+      expect(cell.querySelectorAll('.segmented__item')).toHaveLength(2);
+    });
+
+    it('remembers the chosen plan', () => {
+      const { element, fixture } = render({
+        spending: report([spendingSummary({ id: 'a', name: 'Первый', endDate: '2026-12-10' }), spendingSummary({ id: 'b', name: 'Второй', endDate: '2026-12-20' })]),
+      });
+      const second = [...element.querySelectorAll<HTMLButtonElement>('.dash-cell--spending .segmented__item')].find((button) => button.textContent?.includes('Второй'))!;
+      second.click();
+      fixture.detectChanges();
+      expect(localStorage.getItem(DASHBOARD_SPENDING_PLAN_KEY)).toBe('b');
+      expect(element.querySelector('.dash-cell--spending a[href="/planning/spending/b"]')).not.toBeNull();
+    });
   });
 
   describe('wallet context menu of «Кошельки» (issue #65 §2)', () => {

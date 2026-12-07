@@ -64,6 +64,13 @@ public readonly record struct PlannedTransactionId(Guid Value)
     public override string ToString() => Value.ToString();
 }
 
+/// <summary>SpendingPlan aggregate of Planning (ADR-0019 §1).</summary>
+public readonly record struct SpendingPlanId(Guid Value)
+{
+    public static SpendingPlanId New() => new(Guid.NewGuid());
+    public override string ToString() => Value.ToString();
+}
+
 // ---- Budgeting (ADR-0010 §5) ----
 
 public readonly record struct ExpenseCategoryId(Guid Value)

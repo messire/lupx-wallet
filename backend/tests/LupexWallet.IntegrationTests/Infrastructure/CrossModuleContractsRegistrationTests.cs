@@ -150,6 +150,31 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
             "ADR-0017 §8: расписание планов отдаёт только модуль Planning");
     }
 
+    /// <summary>
+    /// ADR-0019 §1: <see cref="LupexWallet.Planning.Application.ISpendingPlansSource"/> — exactly one implementation,
+    /// Planning.Infrastructure.SpendingPlansSource; the read-model queries are snapshot queries (ADR-0017 §9).
+    /// </summary>
+    [Fact]
+    public void SpendingPlansSource_HasExactlyOneRegisteredImplementation_AndPacingQueriesUseSnapshot()
+    {
+        using var scope = Fixture.Factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetServices<LupexWallet.Planning.Application.ISpendingPlansSource>().Should().ContainSingle(
+            "ADR-0019 §1: параметры планов расходов отдаёт только модуль Planning");
+        scope.ServiceProvider.GetRequiredService<LupexWallet.Reporting.Application.SpendingPlanPacingReader>().Should().NotBeNull();
+
+        foreach (var (query, response) in new[]
+                 {
+                     (typeof(LupexWallet.Reporting.Application.GetSpendingPlansSummaryQuery), typeof(LupexWallet.Reporting.Application.SpendingPlanListView)),
+                     (typeof(LupexWallet.Reporting.Application.GetSpendingPlanPacingQuery), typeof(LupexWallet.Reporting.Application.SpendingPlanDetailView)),
+                 })
+        {
+            scope.ServiceProvider.GetServices(typeof(IRequestHandler<,>).MakeGenericType(query, response)).Should().ContainSingle();
+            scope.ServiceProvider.GetServices(typeof(IPipelineBehavior<,>).MakeGenericType(query, response))
+                .Should().Contain(b => b!.GetType().IsGenericType && b.GetType().GetGenericTypeDefinition() == typeof(SnapshotQueryBehavior<,>));
+        }
+    }
+
     // ---- Debts (ADR-0017 §8) ----
 
     /// <summary>ADR-0017 §6, §8: <see cref="LupexWallet.Debts.Application.ILoanScheduleSource"/> — exactly one implementation, Debts.Infrastructure.LoanScheduleSource.</summary>

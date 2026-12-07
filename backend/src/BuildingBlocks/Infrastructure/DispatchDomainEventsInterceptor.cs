@@ -289,6 +289,9 @@ public sealed class DispatchDomainEventsInterceptor(IDomainEventDispatcher dispa
         DateTimeOffset dto => dto.ToString("O", CultureInfo.InvariantCulture),
         DateTime dt => dt.ToString("O", CultureInfo.InvariantCulture),
         IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+        string text => text,
+        // A primitive collection (e.g. uuid[] scopes of a spending plan, ADR-0019): items comma-separated, "" when empty.
+        System.Collections.IEnumerable items => string.Join(",", items.Cast<object?>().Select(Format)),
         _ => value.ToString(),
     };
 }

@@ -78,3 +78,40 @@ public sealed record PlannedOccurrenceExecuteRequest(
 public sealed record OperationPartRequest(Guid? AccountId, decimal? Amount, decimal? CoveredAmount);
 
 public sealed record PlannedOccurrenceExecutionResultResponse(PlannedOccurrenceResponse Occurrence, Guid OperationId);
+
+// ---- Spending plans (ADR-0019; openapi SpendingPlan*) ----
+
+/// <summary>POST /spending-plans. Amount is nullable so that a missing field is answered with 400.</summary>
+public sealed record SpendingPlanCreateRequest(
+    string? Name,
+    Guid? CurrencyId,
+    decimal? Amount,
+    DateOnly? StartDate,
+    DateOnly? EndDate,
+    IReadOnlyList<Guid>? WalletIds,
+    IReadOnlyList<Guid>? OperationTypeIds);
+
+/// <summary>PATCH /spending-plans/{id}: a missing field is unchanged; a base change needs ConfirmRecalculation = true.</summary>
+public sealed record SpendingPlanUpdateRequest(
+    string? Name,
+    Guid? CurrencyId,
+    decimal? Amount,
+    DateOnly? StartDate,
+    DateOnly? EndDate,
+    IReadOnlyList<Guid>? WalletIds,
+    IReadOnlyList<Guid>? OperationTypeIds,
+    bool? ConfirmRecalculation);
+
+public sealed record SpendingPlanResponse(
+    Guid Id,
+    string Name,
+    Guid CurrencyId,
+    string Amount,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    DateOnly? FinishedOn,
+    IReadOnlyList<Guid> WalletIds,
+    IReadOnlyList<Guid> OperationTypeIds,
+    string Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);

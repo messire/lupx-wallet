@@ -1,0 +1,108 @@
+@use '../../../../shared/styles/v2-screen' as v2;
+
+// Default renderer of slot `planning.spending-list` (issue #67): dense rows grouped by status. Only --lw-* tokens.
+
+@include v2.meter;
+
+:host {
+  display: block;
+}
+
+.group {
+  margin-bottom: var(--lw-space-4);
+}
+
+.group__title {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  margin: 0 0 var(--lw-space-2);
+  font-size: var(--lw-type-body);
+  font-weight: 600;
+}
+
+.group__count {
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-small);
+  font-weight: 400;
+}
+
+.rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: var(--lw-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  min-width: 0;
+  border: 1px solid var(--lw-surface-border);
+  border-radius: var(--lw-radius-sm);
+  background: var(--lw-glass);
+}
+
+.row--done {
+  opacity: 0.85;
+}
+
+.row__link {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--lw-space-2) var(--lw-space-3);
+  color: inherit;
+  text-decoration: none;
+  border-radius: inherit;
+
+  &:hover {
+    background: var(--lw-accent-soft);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+}
+
+.row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2);
+}
+
+.row__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.row__period {
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+}
+
+.row__figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--lw-space-3);
+  font-size: var(--lw-type-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.fig__label {
+  color: var(--lw-text-muted);
+}
+
+.fig--accent {
+  font-weight: 600;
+}
+
+.tone-positive {
+  color: var(--lw-positive);
+}
+
+.tone-negative {
+  color: var(--lw-negative);
+}

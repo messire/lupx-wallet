@@ -921,3 +921,25 @@ input[type='number'].app-field__input {
     opacity: 0.85;
   }
 }
+
+// Issue #65, review R2: wherever a touch long press opens our context menu (wallet cards incl. archived and
+// non-draggable ones on «Кошельки» and «Обзор», the wallet detail header, a day of «Планирование → Календарь»),
+// the system callout of iOS (link preview / «Открыть ссылку») and text selection must not appear on top of it.
+// One global rule for every theme — a renderer cannot forget it. `user-select` only for touch input, so mouse users
+// still select and copy the wallet name and amounts.
+[data-wallet-id],
+[data-wallet-id] a,
+[data-wallet-header],
+[data-wallet-header] a,
+.month__grid [data-date] {
+  -webkit-touch-callout: none;
+}
+
+@media (pointer: coarse) {
+  [data-wallet-id],
+  [data-wallet-header],
+  .month__grid [data-date] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}

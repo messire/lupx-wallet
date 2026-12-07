@@ -147,7 +147,8 @@
 
   // Drop preview: a line before/after the row, a box around it for «inside».
   &.drop-before::before,
-  &.drop-after::after {
+  &.drop-after::after,
+  &.drop-inside-first::after {
     content: '';
     position: absolute;
     left: calc(var(--ote-level, 0) * 18px);
@@ -162,8 +163,14 @@
     top: -2px;
   }
 
-  &.drop-after::after {
+  &.drop-after::after,
+  &.drop-inside-first::after {
     bottom: -2px;
+  }
+
+  // An expanded parent: the line at its bottom edge is the top of its first child, indented to the child level.
+  &.drop-inside-first::after {
+    left: calc((var(--ote-level, 0) + 1) * 18px);
   }
 
   &.drop-inside {

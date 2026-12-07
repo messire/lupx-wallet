@@ -52,6 +52,8 @@ export interface OperationTypeUpdateRequest {
   name?: string;
   icon?: string | null;
   color?: string | null;
+  /** New parent (null — the root): the branch moves to the end of its children in the same transaction. */
+  parentId?: string | null;
 }
 
 /** POST /operation-types/{id}/move: the new parent (null — root) and the position among its siblings. */

@@ -1,4 +1,5 @@
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { amountValidator } from '@shared/money/money';
@@ -586,6 +587,6 @@ export class OperationFormComponent {
   }
 
   private today(): string {
-    return new Date().toISOString().slice(0, 10);
+    return todayUtcIsoDate();
   }
 }

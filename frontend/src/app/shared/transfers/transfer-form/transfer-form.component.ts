@@ -5,7 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
 import { amountValidator, isValidAmount } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
-import { formatDateText } from '@shared/ui/date-input/calendar-date';
+import { formatDateText, todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
 import { CreateTransferRequest } from '../../../data-access/transfers/transfers-api.models';
 import { ExchangeRatePair } from '../../../data-access/exchange-rates/exchange-rates-api.models';
 import { ExchangeRatesApiService } from '../../../data-access/exchange-rates/exchange-rates-api.service';
@@ -750,7 +750,7 @@ export class TransferFormComponent {
   }
 
   private today(): string {
-    return new Date().toISOString().slice(0, 10);
+    return todayUtcIsoDate();
   }
 }
 

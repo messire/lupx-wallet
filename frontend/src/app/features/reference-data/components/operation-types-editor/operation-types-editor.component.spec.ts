@@ -7,6 +7,7 @@ import { environment } from '../../../../../environments/environment';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { flushOperationTypeTree, typeNode } from '@shared/testing/operation-types.testing';
 import { EDITOR_EXPANDED_KEY, OperationTypesEditorComponent } from './operation-types-editor.component';
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 
 const api = environment.apiBaseUrl;
 // Example names from issue #65 — test data only.
@@ -19,6 +20,18 @@ const tree = [
   typeNode('gone', 'Архивный', { sortOrder: 2, isActive: false }),
   typeNode('salary', 'Зарплата', { behaviorKind: 'Income' }),
 ];
+const mergePreviewOf = (targetId: string) => ({
+  source: tree[4],
+  target: tree.find((type) => type.id === targetId)!,
+  movedChildren: [],
+  operationCount: 0,
+  deletedOperationCount: 0,
+  planCount: 0,
+  budget: { sourceCategory: null, targetCategory: null, conflict: false },
+  nameConflicts: [],
+  canMerge: false,
+  blockingReasons: [],
+});
 const usage = { operationCount: 3, deletedOperationCount: 1, planCount: 0, activePlanCount: 0, childCount: 2, activeChildCount: 2, budgetCategory: null };
 
 describe('OperationTypesEditorComponent (ADR-0018 §3, issue #65 §6)', () => {
@@ -235,6 +248,91 @@ describe('OperationTypesEditorComponent (ADR-0018 §3, issue #65 §6)', () => {
     component.runAction('history', tree[0]);
     component.openHistory(false);
     expect(navigate).toHaveBeenCalledWith(['/operations'], { queryParams: { operationTypeId: 'food' } });
+  });
+
+  it('the tree always keeps exactly one tabbable row, even when the selected row is hidden (review R3)', async () => {
+    await setup({ tab: 'operation-types', type: 'tea' });
+    flushUsage();
+    const tabbable = () => Array.from(root().querySelectorAll('.ote__row')).filter((el) => el.getAttribute('tabindex') === '0');
+    expect(tabbable().map((el) => el.getAttribute('data-type-id'))).toEqual(['tea']);
+    component.collapseAll();
+    fixture.detectChanges();
+    expect(tabbable().map((el) => el.getAttribute('data-type-id'))).toEqual(['food']);
+    component.query.set('Авто');
+    fixture.detectChanges();
+    expect(tabbable().map((el) => el.getAttribute('data-type-id'))).toEqual(['car']);
+  });
+
+  it('«Сохранить» sends name, appearance and a new parent in one PATCH — one transaction (review M4)', async () => {
+    await setup({ tab: 'operation-types', type: 'car' });
+    flushUsage();
+    component.detailsForm.patchValue({ name: 'Машина', parentId: 'food', color: '#aa00cc' });
+    component.saveDetails();
+    const request = httpMock.expectOne(`${api}/operation-types/car`);
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual({ name: 'Машина', color: '#AA00CC', parentId: 'food' });
+    httpMock.expectNone(`${api}/operation-types/car/move`);
+    request.flush({ detail: 'Имя «Машина» уже занято' }, { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+    expect(component.actionError()).toBe('Имя «Машина» уже занято');
+  });
+
+  it('«Сохранить» with only a parent moved to the root sends parentId: null', async () => {
+    await setup({ tab: 'operation-types', type: 'sweet' });
+    flushUsage();
+    component.detailsForm.patchValue({ parentId: '' });
+    component.saveDetails();
+    const request = httpMock.expectOne(`${api}/operation-types/sweet`);
+    expect(request.request.body).toEqual({ parentId: null });
+    request.flush(typeNode('sweet', 'Сладкое'));
+  });
+
+  it('the restore dialog names the archived ancestors restored with the node (review M8)', async () => {
+    const archivedTree = [
+      ...tree,
+      typeNode('old', 'Старое', { sortOrder: 3, isActive: false }),
+      typeNode('older', 'Совсем старое', { parentId: 'old', isActive: false }),
+      typeNode('leaf', 'Лист', { parentId: 'older', isActive: false }),
+    ];
+    await setup();
+    flushOperationTypeTree(httpMock, archivedTree);
+    TestBed.inject(OperationTypesStore).refresh().subscribe();
+    flushOperationTypeTree(httpMock, archivedTree);
+    component.runAction('restore', archivedTree.find((type) => type.id === 'leaf')!);
+    fixture.detectChanges();
+    flushUsage();
+    const text = root().querySelector('dialog[open] [data-restore-ancestors]')?.textContent?.replace(/\s+/g, ' ').trim();
+    expect(text).toBe('Вместе с ним восстановятся архивные родители: «Старое», «Совсем старое».');
+    component.restoreNode.set(null);
+    component.runAction('restore', tree[5]);
+    fixture.detectChanges();
+    expect(root().querySelector('dialog[open] [data-restore-ancestors]')).toBeNull();
+  });
+
+  it('a late error of the merge preview for a previous target does not hide the current preview (review M9)', async () => {
+    await setup();
+    component.runAction('merge', tree[4]);
+    component.setMergeTarget('food');
+    const first = httpMock.expectOne((req) => req.url.endsWith('/car/merge-preview') && req.params.get('targetId') === 'food');
+    component.setMergeTarget('salary');
+    const second = httpMock.expectOne((req) => req.url.endsWith('/car/merge-preview') && req.params.get('targetId') === 'salary');
+    second.flush({ ...mergePreviewOf('salary'), canMerge: true });
+    first.flush({ detail: 'old' }, { status: 409, statusText: 'Conflict' });
+    expect(component.mergeError()).toBeNull();
+    expect(component.mergePreview()?.target.id).toBe('salary');
+  });
+
+  it('leaving the page during a touch long press does not open the menu afterwards (review M5)', async () => {
+    vi.useFakeTimers();
+    try {
+      await setup();
+      row('car').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: 5, clientY: 5 }));
+      fixture.destroy();
+      vi.advanceTimersByTime(1000);
+      expect(component.menu()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows «Вернуться к операции» for a safe returnTo only', async () => {

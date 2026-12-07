@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   computed,
   effect,
@@ -13,13 +14,14 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { Observable, finalize, of, switchMap } from 'rxjs';
+import { Observable, finalize } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import {
   OperationType,
   OperationTypeArchivePreview,
   OperationTypeMergePreview,
   OperationTypeMoveRequest,
+  OperationTypeUpdateRequest,
   OperationTypeUsage,
 } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
@@ -225,6 +227,17 @@ export class OperationTypesEditorComponent {
     }));
   });
 
+  /**
+   * The roving tab stop of the tree (review #65 R3): the selected row when it is visible, otherwise the first visible
+   * row — so the tree always keeps exactly one tabbable item (a collapsed ancestor, «Показать архивные» off or a search
+   * that misses the selected node must not take the tree out of the Tab order).
+   */
+  readonly tabStopId = computed<string | null>(() => {
+    const rows = this.rows();
+    const selectedId = this.selected()?.id;
+    return selectedId && rows.some((row) => row.type.id === selectedId) ? selectedId : (rows[0]?.type.id ?? null);
+  });
+
   readonly isSearching = computed(() => this.query().trim().length > 0);
   readonly hasArchived = computed(() => this.store.all().some((type) => type.behaviorKind === this.kind() && !type.isActive));
 
@@ -266,12 +279,24 @@ export class OperationTypesEditorComponent {
     ];
   });
 
+  /**
+   * Archived ancestors of the node in the «Восстановить» dialog, from the root down: they are restored with it (ADR-0018
+   * §5 п. 2), so the dialog names them before the action (review #65 M8).
+   */
+  readonly restoreAncestors = computed(() => {
+    const node = this.restoreNode();
+    return node ? ancestorsOf(this.index(), node.id).filter((ancestor) => !ancestor.isActive) : [];
+  });
+
   readonly mergeSourceChildren = computed(() => {
     const node = this.mergeNode();
     return node ? childrenOf(this.index(), node.id).filter((child) => child.isActive) : [];
   });
 
   constructor() {
+    // A touch held when the page is left must not open the menu of a destroyed editor (review #65 M5).
+    inject(DestroyRef).onDestroy(() => this.longPress.cancel());
+
     this.store.refresh().subscribe({
       error: (error: unknown) => this.loadError.set(extractErrorMessage(error, 'Не удалось загрузить типы операций.')),
     });
@@ -492,23 +517,28 @@ export class OperationTypesEditorComponent {
     const name = value.name.trim();
     const icon = value.icon || null;
     const color = value.color ? value.color.toUpperCase() : null;
-    const patch: { name?: string; icon?: string | null; color?: string | null } = {};
+    // One PATCH (name, appearance and parent) — one server transaction: a refused change leaves nothing half-saved
+    // (review #65 M4); the parent moves the branch to the end of the new parent's children.
+    const patch: OperationTypeUpdateRequest = {};
     if (name !== node.name) patch.name = name;
     if (icon !== (node.icon ?? null)) patch.icon = icon;
     if (color !== (node.color ?? null)) patch.color = color;
     const parentId = value.parentId || null;
-    const parentChanged = this.isTree() && parentId !== (node.parentId ?? null);
+    if (this.isTree() && parentId !== (node.parentId ?? null)) patch.parentId = parentId;
+    if (!Object.keys(patch).length) {
+      this.notice.set('Сохранено');
+      return;
+    }
 
-    const update: Observable<unknown> = Object.keys(patch).length ? this.api.updateOperationType(node.id, patch) : of(null);
-    const steps: Observable<unknown> = update.pipe(
-      switchMap(() =>
-        parentChanged
-          ? this.api.moveOperationType(node.id, { parentId, index: siblingsForMove(this.index(), node, parentId).length })
-          : of(null),
-      ),
-    );
     this.isSaving.set(true);
-    this.run(steps.pipe(finalize(() => this.isSaving.set(false))), 'Не удалось сохранить тип.', () => this.notice.set('Сохранено'));
+    this.run(
+      this.api.updateOperationType(node.id, patch).pipe(finalize(() => this.isSaving.set(false))),
+      'Не удалось сохранить тип.',
+      () => {
+        if (patch.parentId) this.setExpanded(new Set([...this.expanded(), patch.parentId]));
+        this.notice.set('Сохранено');
+      },
+    );
   }
 
   resetDetails(node: OperationType): void {
@@ -682,7 +712,13 @@ export class OperationTypesEditorComponent {
     if (target) {
       const element = event.currentTarget as HTMLElement;
       const rect = element.getBoundingClientRect();
-      position = dropPositionFor(event.clientY - rect.top, rect.height, dragged.behaviorKind !== 'DeltaAdjustment' && target.isActive);
+      const row = this.rows().find((candidate) => candidate.type.id === target.id);
+      position = dropPositionFor(
+        event.clientY - rect.top,
+        rect.height,
+        dragged.behaviorKind !== 'DeltaAdjustment' && target.isActive,
+        !!row && row.hasChildren && row.expanded,
+      );
     }
     const request = moveRequestForDrop(this.index(), dragged, target, position);
     if (!request) {
@@ -754,7 +790,12 @@ export class OperationTypesEditorComponent {
       next: (preview) => {
         if (this.mergeTargetId() === targetId) this.mergePreview.set(preview);
       },
-      error: (error: unknown) => this.mergeError.set(extractErrorMessage(error, 'Не удалось получить предпросмотр объединения.')),
+      // A late error of the request for a previous target must not replace the preview of the current one (review M9).
+      error: (error: unknown) => {
+        if (this.mergeTargetId() === targetId) {
+          this.mergeError.set(extractErrorMessage(error, 'Не удалось получить предпросмотр объединения.'));
+        }
+      },
     });
   }
 

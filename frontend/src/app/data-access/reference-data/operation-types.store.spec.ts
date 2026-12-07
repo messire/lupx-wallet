@@ -47,6 +47,17 @@ describe('OperationTypesStore', () => {
     expect(store.all().map((type) => type.name)).toEqual(['Еда (новое)']);
     expect(store.byId('sweet')).toBeNull();
   });
+
+  it('a late answer of an overtaken request does not replace the newer tree (review #65 M3)', () => {
+    store.load().subscribe();
+    store.refresh().subscribe();
+    const [older, newer] = httpMock.match(OPERATION_TYPE_TREE_URL);
+    newer.flush({ data: [typeNode('food', 'Еда'), typeNode('new', 'Новый')] });
+    expect(store.loading()).toBe(false);
+    older.flush({ data: [typeNode('food', 'Еда')] });
+    expect(store.all().map((type) => type.id)).toEqual(['food', 'new']);
+    expect(store.loading()).toBe(false);
+  });
 });
 
 describe('RecentOperationTypes', () => {

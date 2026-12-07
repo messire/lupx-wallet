@@ -26,7 +26,7 @@ import { Money, amountValidator, formatMoney, isZeroAmount, positiveAmountValida
 import { PLANNING_TERMS, planningScopeText } from '../../view-models/planning-overview.view-model';
 import { fieldError } from '@shared/forms/field-error';
 import { appendPage } from '@shared/pagination/cursor-page';
-import { formatDateText, formatMonthLabel, monthRange, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { formatDateText, formatMonthLabel, monthRange, todayIsoDate, todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
 import { CalendarAmounts, calendarDayAmounts, calendarPeriodTotals } from '../../calendar-read-model';
 import { PlanningStateService } from '../../state/planning-state.service';
 import { parsePlanningQuery } from '../../state/planning-query';
@@ -373,7 +373,7 @@ export class PlanningComponent implements OnInit {
   private readonly dayLongPress = new LongPress((x, y) => this.onDayLongPress(x, y));
 
   openDayContextMenu(date: string, request: ContextMenuRequest): void {
-    this.dayContextMenu.set({ date, title: describeDate(date), entries: dayContextMenuEntries(date, todayIsoDate()), request });
+    this.dayContextMenu.set({ date, title: describeDate(date), entries: dayContextMenuEntries(date, todayUtcIsoDate()), request });
   }
 
   /** The day's `contextmenu` (forwarded by every calendar renderer): the menu instead of the system one, not during a drag. */

@@ -6,20 +6,31 @@ import {
 } from '../../../../data-access/reference-data/operation-type-tree';
 import { ContextMenuEntry } from '@shared/ui/context-menu/context-menu.models';
 
-/** Where a dragged node lands relative to the row under the pointer (ADR-0018 §3, issue #65 §6 «Drag & Drop»). */
-export type DropPosition = 'before' | 'after' | 'inside';
+/**
+ * Where a dragged node lands relative to the row under the pointer (ADR-0018 §3, issue #65 §6 «Drag & Drop»):
+ * before/after the row on its level, inside it at the end, or inside it as the first child (`inside-first`).
+ */
+export type DropPosition = 'before' | 'after' | 'inside' | 'inside-first';
 
-/** The upper and lower quarter of a row mean «before»/«after»; the middle — «inside» (when nesting is allowed). */
-export function dropPositionFor(offsetY: number, height: number, canNest: boolean): DropPosition {
+/**
+ * The upper and lower quarter of a row mean «before»/«after»; the middle — «inside» (when nesting is allowed).
+ *
+ * `expandedWithChildren` — the row is an expanded parent whose children are shown right under it (review #65 R5): the
+ * bottom edge of such a row is the top of its first child, so «after» there would land the node after the whole
+ * subtree, far from the line. The lower quarter becomes «first child» instead (the line sits exactly where the node
+ * lands); without nesting (an archived parent) the lower half is «before» the row — there is no honest «after» line.
+ */
+export function dropPositionFor(offsetY: number, height: number, canNest: boolean, expandedWithChildren = false): DropPosition {
+  const after: DropPosition = expandedWithChildren ? (canNest ? 'inside-first' : 'before') : 'after';
   if (height <= 0) {
-    return canNest ? 'inside' : 'after';
+    return canNest ? 'inside' : after;
   }
   const ratio = offsetY / height;
   if (!canNest) {
-    return ratio < 0.5 ? 'before' : 'after';
+    return ratio < 0.5 ? 'before' : after;
   }
   if (ratio < 0.25) return 'before';
-  if (ratio > 0.75) return 'after';
+  if (ratio > 0.75) return after;
   return 'inside';
 }
 
@@ -50,11 +61,11 @@ export function moveRequestForDrop(
   if (target.behaviorKind !== dragged.behaviorKind || isSelfOrDescendant(index, dragged.id, target.id)) {
     return null;
   }
-  if (position === 'inside') {
+  if (position === 'inside' || position === 'inside-first') {
     if (!target.isActive || dragged.behaviorKind === 'DeltaAdjustment') {
       return null;
     }
-    return { parentId: target.id, index: siblingsForMove(index, dragged, target.id).length };
+    return { parentId: target.id, index: position === 'inside-first' ? 0 : siblingsForMove(index, dragged, target.id).length };
   }
   const parentId = target.parentId ?? null;
   const siblings = siblingsForMove(index, dragged, parentId);

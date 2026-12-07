@@ -34,6 +34,20 @@ describe('editor drop position', () => {
     expect(dropPositionFor(30, 40, false)).toBe('after');
     expect(dropPositionFor(0, 0, true)).toBe('inside');
   });
+
+  it('an expanded parent with visible children: the lower quarter is «first child», never «after the subtree» (R5)', () => {
+    expect(dropPositionFor(2, 40, true, true)).toBe('before');
+    expect(dropPositionFor(20, 40, true, true)).toBe('inside');
+    expect(dropPositionFor(38, 40, true, true)).toBe('inside-first');
+    expect(dropPositionFor(30, 40, false, true)).toBe('before');
+    expect(dropPositionFor(38, 40, true, false)).toBe('after');
+  });
+
+  it('«first child» lands at index 0 of the target, the line under the row is where the node really goes', () => {
+    expect(moveRequestForDrop(index, node('car'), node('food'), 'inside-first')).toEqual({ parentId: 'food', index: 0 });
+    expect(moveRequestForDrop(index, node('tea'), node('food'), 'inside-first')).toEqual({ parentId: 'food', index: 0 });
+    expect(moveRequestForDrop(index, node('car'), node('gone'), 'inside-first')).toBeNull();
+  });
 });
 
 describe('moveRequestForDrop (server index rule: siblings without the node, active only for an active node)', () => {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { environment } from '../../../../../environments/environment';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { useTimeZone } from '@shared/testing/time-zone.testing';
 import { FUTURE_DAY_REASON, dayContextMenuEntries, dayContextRoute } from '../../day-context-menu';
 import { PlanningComponent } from './planning-page.component';
 
@@ -112,6 +113,23 @@ describe('PlanningComponent — day context menu', () => {
     expect(expense.textContent).toContain(FUTURE_DAY_REASON);
     expense.click();
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('the «future» limit is the server UTC day: at 05:30 in UTC+9 the local today (D+1) is still a future day', async () => {
+    const restoreTz = useTimeZone('Asia/Tokyo');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T20:30:00Z'));
+    try {
+      const fixture = await render('2026-12');
+      rightClick(fixture, '2026-12-08');
+      expect(items(fixture).every((item) => item.getAttribute('aria-disabled') === 'true')).toBe(true);
+      fixture.componentInstance.dayContextMenu.set(null);
+      fixture.detectChanges();
+      rightClick(fixture, '2026-12-07');
+      expect(items(fixture).some((item) => item.getAttribute('aria-disabled') === 'true')).toBe(false);
+    } finally {
+      restoreTz();
+    }
   });
 
   it('today is allowed', () => {

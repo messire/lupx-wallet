@@ -23,6 +23,8 @@ export class OperationTypesStore {
   private readonly state = signal<readonly OperationType[]>([]);
   private readonly isLoaded = signal(false);
   private inFlight: Observable<OperationType[]> | null = null;
+  /** Generation of the latest request: a response of an older one (overtaken by `refresh()`) is not applied. */
+  private generation = 0;
 
   /** Every type, archived included, in server order. */
   readonly all = this.state.asReadonly();
@@ -92,14 +94,20 @@ export class OperationTypesStore {
       return this.inFlight;
     }
     this.loading.set(true);
+    const generation = ++this.generation;
     const request = this.api.getOperationTypeTree({ includeInactive: true }).pipe(
       tap((types) => {
-        this.state.set(types);
-        this.isLoaded.set(true);
+        // A late answer of a request that `refresh()` has overtaken must not put back an older tree (review #65 M3).
+        if (generation === this.generation) {
+          this.state.set(types);
+          this.isLoaded.set(true);
+        }
       }),
       map((types) => [...types]),
       finalize(() => {
-        this.loading.set(false);
+        if (generation === this.generation) {
+          this.loading.set(false);
+        }
         if (this.inFlight === request) {
           this.inFlight = null;
         }

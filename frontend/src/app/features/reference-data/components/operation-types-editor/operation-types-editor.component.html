@@ -68,12 +68,13 @@
           [class.drop-before]="dropPreview()?.targetId === row.type.id && dropPreview()?.position === 'before'"
           [class.drop-after]="dropPreview()?.targetId === row.type.id && dropPreview()?.position === 'after'"
           [class.drop-inside]="dropPreview()?.targetId === row.type.id && dropPreview()?.position === 'inside'"
+          [class.drop-inside-first]="dropPreview()?.targetId === row.type.id && dropPreview()?.position === 'inside-first'"
           [attr.aria-level]="row.level + 1"
           [attr.aria-expanded]="row.hasChildren ? row.expanded : null"
           [attr.aria-selected]="row.type.id === selected()?.id"
           [attr.aria-label]="row.label + (row.type.isActive ? '' : ' (в архиве)')"
           [attr.data-type-id]="row.type.id"
-          [tabindex]="row.type.id === selected()?.id || (!selected() && i === 0) ? 0 : -1"
+          [tabindex]="row.type.id === tabStopId() ? 0 : -1"
           [style.--ote-level]="row.level"
           [draggable]="!isSearching() && renamingId() !== row.type.id"
           (click)="select(row.type)"
@@ -409,6 +410,14 @@
 <app-dialog [open]="restoreNode() !== null" titleText="Восстановить" size="sm" (dismissRequested)="restoreNode.set(null)" (closed)="restoreNode.set(null)">
   @if (restoreNode(); as node) {
     <p>{{ store.path(node.id) }}</p>
+    @if (restoreAncestors().length) {
+      <p class="ote__restore-ancestors" data-restore-ancestors>
+        Вместе с ним восстановятся архивные родители:
+        @for (ancestor of restoreAncestors(); track ancestor.id; let last = $last) {
+          «{{ ancestor.name }}»{{ last ? '.' : ', ' }}
+        }
+      </p>
+    }
     <label class="ote__checkbox">
       <input type="checkbox" [checked]="restoreDescendants()" (change)="restoreDescendants.set($any($event.target).checked)" />
       вместе с подкатегориями

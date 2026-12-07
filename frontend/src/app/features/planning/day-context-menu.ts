@@ -8,8 +8,9 @@ export const FUTURE_DAY_REASON = 'Нельзя добавить операцию
 /**
  * «Добавить трату» / «Добавить доход» for a day of the month grid (any day: empty, of an adjacent month). The actual
  * operation may not be later than today (the existing rule of Operations): for a later day both items are disabled with
- * the reason — the menu never switches to a plan and never replaces the date. Dates are local `yyyy-MM-dd` strings
- * compared as text (the day of the cell, no Date/time zone conversion).
+ * the reason — the menu never switches to a plan and never replaces the date. Dates are `yyyy-MM-dd` strings compared as
+ * text (the day of the cell, no Date/time zone conversion); `today` is the server's «today» — `todayUtcIsoDate()`, the
+ * same day the operation form defaults to and the server validates against (review #65 R1).
  */
 export function dayContextMenuEntries(date: string, today: string): readonly ContextMenuEntry[] {
   const reason = date > today ? FUTURE_DAY_REASON : null;

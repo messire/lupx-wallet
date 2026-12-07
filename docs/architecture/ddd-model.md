@@ -1,5 +1,7 @@
 # DDD-модель предметной области
 
+> **Согласовано, не реализовано (#65, 2026-12-07):** [ADR-0018](./adr/0018-operation-type-hierarchy.md) расширяет существующий `OperationType` иерархией `Expense`/`Income`. Ниже описано текущее состояние модели до реализации. Отдельный `ExpenseCategory` и единая транзакция сохраняются.
+
 Источники: [wallet_business_prompt_ru_v2.md](../requirements/wallet_business_prompt_ru_v2.md), [user-scenarios.md](../requirements/user-scenarios.md), [glossary.md](../requirements/glossary.md), ADR-0001…ADR-0006, [ADR-0012](./adr/0012-multi-currency-wallets.md), [ADR-0013](./adr/0013-accounts-implementation.md), [ADR-0014](./adr/0014-unified-transaction-with-postings.md).
 
 > **Этап 2 (мультивалютные кошельки, ADR-0012, ADR-0013):** кошелёк — контейнер счетов, по одному счёту на валюту. Деньги, баланс, операции, переводы, слепки, корректирующие суммы и резервы фондов теперь относятся к **счёту** (`AccountId`), а не к кошельку; у кошелька остаются атрибуты отображения, дата начала учёта и валюта отображения. Разделы ниже обновлены под это; прежний путь смены валюты кошелька (`PUT /wallets/{id}/currency`, только кошелёк с одним счётом) удалён в 0.9.0 ([ADR-0014](./adr/0014-unified-transaction-with-postings.md) §7).

@@ -1,3 +1,4 @@
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -96,6 +97,7 @@ export class FundsComponent implements OnInit {
   private readonly debtsService = inject(DebtsApiService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
   private readonly formBuilder = inject(FormBuilder);
   private readonly motionEvents = inject(MotionEventsService);
 
@@ -432,7 +434,7 @@ export class FundsComponent implements OnInit {
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
       loans: this.debtsService.listLoans({ limit: 100 }),
-      types: this.referenceDataService.listOperationTypes({ limit: 100 }),
+      types: this.operationTypesStore.page(),
     }).subscribe({
       next: ({ currencies, wallets, loans, types }) => {
         this.currencies.set(currencies.data);

@@ -26,7 +26,7 @@ describe('PlanningMatrixComponent (Финансовый план)', () => {
 
   function flushLookups(): void {
     httpMock.match((req) => req.url === `${api}/currencies`).forEach((req) => req.flush(page([{ id: FIXTURE_USD, code: 'USD', name: 'Доллар' }])));
-    httpMock.match((req) => req.url === `${api}/operation-types`).forEach((req) =>
+    httpMock.match((req) => req.url === `${api}/operation-types/tree`).forEach((req) =>
       req.flush(
         page([
           { id: FIXTURE_TYPE_SALARY, name: 'Зарплата', behaviorKind: 'Income' },

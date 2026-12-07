@@ -1,3 +1,4 @@
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -135,6 +136,7 @@ export class PlanningComponent implements OnInit {
   private readonly reportingService = inject(ReportingApiService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
   private readonly formBuilder = inject(FormBuilder);
   private readonly debtsService = inject(DebtsApiService);
   private readonly route = inject(ActivatedRoute);
@@ -544,7 +546,7 @@ export class PlanningComponent implements OnInit {
     forkJoin({
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
-      types: this.referenceDataService.listOperationTypes({ includeInactive: true, limit: 100 }),
+      types: this.operationTypesStore.page(),
       plans: this.planningService.list({ limit: 100 }),
     }).subscribe({
       next: ({ currencies, wallets, types, plans }) => {

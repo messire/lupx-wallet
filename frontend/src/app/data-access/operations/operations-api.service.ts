@@ -23,6 +23,8 @@ export interface OperationListFilters extends CursorPageOptions {
   /** Only transactions of this kind. */
   kind?: OperationKind;
   operationTypeId?: string;
+  /** With `operationTypeId`: the whole branch of the type (the node and all its descendants, ADR-0018 §2). */
+  includeTypeDescendants?: boolean;
   dateFrom?: string;
   dateTo?: string;
 }
@@ -44,6 +46,9 @@ export class OperationsApiService {
     }
     if (filters.operationTypeId) {
       params = params.set('operationTypeId', filters.operationTypeId);
+      if (filters.includeTypeDescendants) {
+        params = params.set('includeTypeDescendants', 'true');
+      }
     }
     if (filters.dateFrom) {
       params = params.set('dateFrom', filters.dateFrom);

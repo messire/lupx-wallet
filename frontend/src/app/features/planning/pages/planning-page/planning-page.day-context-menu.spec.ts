@@ -51,7 +51,7 @@ describe('PlanningComponent — day context menu', () => {
     fixture.componentInstance.setView('month');
     fixture.detectChanges();
     httpMock
-      .match((req) => /\/(currencies|wallets|operation-types|operation-behavior-kinds)$/.test(req.url))
+      .match((req) => /\/(currencies|wallets|operation-types|operation-types\/tree|operation-behavior-kinds)$/.test(req.url))
       .forEach((req) => req.flush(req.request.url.endsWith('/operation-behavior-kinds') ? [] : page([])));
     httpMock.match((req) => req.url === `${api}/planned-transactions`).forEach((req) => req.flush(page([])));
     httpMock.match((req) => req.url === `${api}/reporting/upcoming-payments`).forEach((req) => req.flush({ items: [] }));

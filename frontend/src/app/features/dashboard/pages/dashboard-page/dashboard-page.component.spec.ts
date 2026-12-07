@@ -59,7 +59,7 @@ describe('DashboardComponent', () => {
     }
     take('/wallets').flush({ data: [{ id: 'w-1', name: 'Основной', displayCurrencyId: 'c-usd', isPrimary: true, currentBalance: { amount: '1234.56', currencyId: 'c-usd' } }], pagination: { nextCursor: null, hasMore: false } });
     take('/currencies').flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }], pagination: { nextCursor: null, hasMore: false } });
-    take('/operation-types').flush({ data: [{ id: 'ot-rent', name: 'Аренда', behaviorKind: 'Expense', isActive: true }], pagination: { nextCursor: null, hasMore: false } });
+    take('/operation-types/tree').flush({ data: [{ id: 'ot-rent', name: 'Аренда', behaviorKind: 'Expense', isActive: true }], pagination: { nextCursor: null, hasMore: false } });
     if (answers.budget) {
       take('/budgets').flush({
         data: [{ id: 'b-usd', month: '2026-11', currencyId: 'c-usd', limits: [], createdAt: '', updatedAt: '' }],
@@ -224,7 +224,7 @@ describe('DashboardComponent', () => {
     take('/reporting/financial-plan').flush(financialPlanFixture());
     take('/wallets').flush({ data: [{ id: 'w-1', name: 'Основной', displayCurrencyId: 'c-usd', isPrimary: true, currentBalance: { amount: '1234.56', currencyId: 'c-usd' } }], pagination: { nextCursor: null, hasMore: false } });
     take('/currencies').flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }, { id: 'c-eur', code: 'EUR', name: 'Euro' }], pagination: { nextCursor: null, hasMore: false } });
-    take('/operation-types').flush(emptyPage);
+    take('/operation-types/tree').flush(emptyPage);
     const budgets = {
       data: [
         { id: 'b-usd', month: '2026-11', currencyId: 'c-usd', limits: [], createdAt: '', updatedAt: '' },

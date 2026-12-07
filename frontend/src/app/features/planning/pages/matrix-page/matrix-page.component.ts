@@ -1,3 +1,4 @@
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { EMPTY, Observable, catchError, expand, forkJoin, map, of, reduce, take } from 'rxjs';
 import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
@@ -71,6 +72,7 @@ function allPages<T>(page$: (cursor?: string) => Observable<CursorPage<T>>): Obs
 export class PlanningMatrixComponent {
   protected readonly state = inject(PlanningStateService);
   private readonly referenceData = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
   private readonly planning = inject(PlanningApiService);
   private readonly debts = inject(DebtsApiService);
 
@@ -132,7 +134,7 @@ export class PlanningMatrixComponent {
         map((page) => page.data),
         catchError(() => of([])),
       ),
-      types: this.referenceData.listOperationTypes({ includeInactive: true, limit: 100 }).pipe(
+      types: this.operationTypesStore.page().pipe(
         map((page) => page.data),
         catchError(() => of([])),
       ),

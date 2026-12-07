@@ -1,3 +1,4 @@
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Subscription } from 'rxjs';
@@ -108,7 +109,7 @@ export class WalletDetailComponent {
   readonly history = signal<Block<WalletDisplayBalancePoint[]>>(loading());
   readonly operations = signal<Block<Operation[]>>(loading());
 
-  private readonly operationTypes = signal<OperationType[]>([]);
+  private readonly typesStore = inject(OperationTypesStore);
   /**
    * Wallets of the other side of a transfer missing from `wallets` (the page lists only active or only archived ones):
    * loaded once with the archived ones, so an archived wallet is named, not «другой кошелёк» (UC-03, UC-16).
@@ -204,10 +205,7 @@ export class WalletDetailComponent {
   constructor() {
     inject(DestroyRef).onDestroy(() => this.subscriptions.unsubscribe());
 
-    this.referenceDataService.listOperationTypes({ limit: 100 }).subscribe({
-      next: (page) => this.operationTypes.set(page.data),
-      error: () => this.operationTypes.set([]),
-    });
+    this.typesStore.ensureLoaded();
 
     effect(() => {
       const walletId = this.walletId();
@@ -452,7 +450,7 @@ export class WalletDetailComponent {
     if (operation.kind === 'Transfer') {
       return `Перевод: ${transferRouteText(operation, this.transferLookups)}`;
     }
-    return this.operationTypes().find((type) => type.id === operation.operationTypeId)?.name ?? 'Операция';
+    return this.typesStore.byId(operation.operationTypeId) ? this.typesStore.path(operation.operationTypeId) : 'Операция';
   }
 
   /**

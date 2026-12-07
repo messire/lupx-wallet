@@ -1,3 +1,4 @@
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
@@ -84,6 +85,7 @@ export class LoansComponent implements OnInit {
   private readonly debtsService = inject(DebtsApiService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
   private readonly formBuilder = inject(FormBuilder);
 
   protected readonly statusLabels = OBLIGATION_STATUS_LABELS;
@@ -272,7 +274,7 @@ export class LoansComponent implements OnInit {
       creditors: this.debtsService.listCreditors({ includeInactive: true, limit: 100 }),
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
-      types: this.referenceDataService.listOperationTypes({ limit: 100 }),
+      types: this.operationTypesStore.page(),
     }).subscribe({
       next: ({ creditors, currencies, wallets, types }) => {
         this.creditors.set(creditors.data);

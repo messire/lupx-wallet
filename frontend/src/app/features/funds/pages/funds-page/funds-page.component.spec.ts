@@ -66,7 +66,7 @@ describe('FundsComponent', () => {
     const fixture = TestBed.createComponent(FundsComponent);
     fixture.detectChanges();
     httpMock
-      .match((req) => /\/(currencies|wallets|loans|operation-types|operation-behavior-kinds)$/.test(req.url))
+      .match((req) => /\/(currencies|wallets|loans|operation-types|operation-types\/tree|operation-behavior-kinds)$/.test(req.url))
       .forEach((req) => req.flush(req.request.url.endsWith('/operation-behavior-kinds') ? [] : page([])));
     httpMock.match((req) => req.url.endsWith('/wallet-reservations')).forEach((req) => req.flush([]));
     return fixture;

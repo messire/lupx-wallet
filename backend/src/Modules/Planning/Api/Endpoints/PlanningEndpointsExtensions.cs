@@ -22,6 +22,7 @@ public static class PlanningEndpointsExtensions
     {
         MapPlannedTransactions(app);
         MapOccurrences(app);
+        MapSpendingPlans(app);
         return app;
     }
 
@@ -135,6 +136,52 @@ public static class PlanningEndpointsExtensions
                 new PlannedOccurrenceExecutionResultResponse(ToResponse(result.Occurrence), result.OperationId));
         })).WithName("executePlannedOccurrence");
     }
+
+    /// <summary>ADR-0019: CRUD of spending plans; the read model (pacing) is in Reporting.</summary>
+    private static void MapSpendingPlans(IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/spending-plans").WithTags("Planning");
+
+        group.MapGet("/", (ISender sender, CancellationToken ct) => Handle(async () =>
+            Results.Ok((await sender.Send(new ListSpendingPlansQuery(), ct)).Select(ToResponse).ToList())))
+            .WithName("listSpendingPlans");
+
+        group.MapPost("/", ([FromBody] SpendingPlanCreateRequest request, ISender sender, CancellationToken ct) => Handle(async () =>
+        {
+            var currencyId = request.CurrencyId ?? throw new PlanningRequestInvalidException("Укажите валюту плана.");
+            var dto = await sender.Send(new CreateSpendingPlanCommand(
+                request.Name, currencyId, RequireAmount(request.Amount), request.StartDate, request.EndDate,
+                request.WalletIds ?? [], request.OperationTypeIds ?? []), ct);
+            var response = ToResponse(dto);
+            return Results.Created($"/api/v1/spending-plans/{response.Id}", response);
+        })).WithName("createSpendingPlan");
+
+        group.MapGet("/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => Handle(async () =>
+        {
+            var dto = await sender.Send(new GetSpendingPlanQuery(id), ct) ?? throw new SpendingPlanNotFoundException();
+            return Results.Ok(ToResponse(dto));
+        })).WithName("getSpendingPlan");
+
+        group.MapPatch("/{id:guid}", (Guid id, [FromBody] SpendingPlanUpdateRequest request, ISender sender, CancellationToken ct) =>
+            Handle(async () => Results.Ok(ToResponse(await sender.Send(new UpdateSpendingPlanCommand(
+                id, request.Name, request.CurrencyId, request.Amount, request.StartDate, request.EndDate,
+                request.WalletIds, request.OperationTypeIds, request.ConfirmRecalculation ?? false), ct)))))
+            .WithName("updateSpendingPlan");
+
+        group.MapDelete("/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => Handle(async () =>
+        {
+            await sender.Send(new DeleteSpendingPlanCommand(id), ct);
+            return Results.NoContent();
+        })).WithName("deleteSpendingPlan");
+
+        group.MapPost("/{id:guid}/finish", (Guid id, ISender sender, CancellationToken ct) => Handle(async () =>
+            Results.Ok(ToResponse(await sender.Send(new FinishSpendingPlanCommand(id), ct)))))
+            .WithName("finishSpendingPlan");
+    }
+
+    private static SpendingPlanResponse ToResponse(SpendingPlanDto dto) => new(
+        dto.Id, dto.Name, dto.CurrencyId, dto.Amount.ToString(CultureInfo.InvariantCulture), dto.StartDate, dto.EndDate,
+        dto.FinishedOn, dto.WalletIds, dto.OperationTypeIds, dto.Status.ToString(), dto.CreatedAt, dto.UpdatedAt);
 
     private static async Task<IResult> Handle(Func<Task<IResult>> action)
     {

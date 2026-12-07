@@ -138,6 +138,49 @@ public static class ReportingEndpointsExtensions
             })
             .WithName("getFinancialPlan");
 
+        // ADR-0019 §6–§7, §10: read model of the spending plans (the plans themselves — Planning, /spending-plans).
+        group.MapGet("/spending-plans", async (ISender sender, CancellationToken cancellationToken) =>
+                Results.Ok(SpendingPlanResponseMapper.ToResponse(await sender.Send(new GetSpendingPlansSummaryQuery(), cancellationToken))))
+            .WithName("getSpendingPlansSummary");
+
+        group.MapGet("/spending-plans/available-amount", async (
+                ISender sender,
+                CancellationToken cancellationToken,
+                [FromQuery] string? currencyId = null,
+                [FromQuery] string[]? walletIds = null) =>
+            {
+                if (currencyId is null || !Guid.TryParse(currencyId, out var currency))
+                {
+                    return Validation("Параметр currencyId обязателен — идентификатор валюты (uuid).");
+                }
+
+                var wallets = new List<Guid>();
+                foreach (var value in walletIds ?? [])
+                {
+                    if (!Guid.TryParse(value, out var walletId))
+                    {
+                        return Validation("Параметр walletIds — идентификаторы кошельков (uuid).");
+                    }
+
+                    wallets.Add(walletId);
+                }
+
+                var result = await sender.Send(new GetSpendingPlanAvailableAmountQuery(currency, wallets), cancellationToken);
+                return result.Value is { } available
+                    ? Results.Ok(SpendingPlanResponseMapper.ToResponse(available))
+                    : Validation(result.ValidationError!);
+            })
+            .WithName("getSpendingPlanAvailableAmount");
+
+        group.MapGet("/spending-plans/{id:guid}", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
+            {
+                var view = await sender.Send(new GetSpendingPlanPacingQuery(id), cancellationToken);
+                return view is null
+                    ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found", detail: "План расходов не найден.")
+                    : Results.Ok(SpendingPlanResponseMapper.ToResponse(view));
+            })
+            .WithName("getSpendingPlanPacing");
+
         return app;
     }
 

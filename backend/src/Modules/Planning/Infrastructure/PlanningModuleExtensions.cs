@@ -30,6 +30,11 @@ public static class PlanningModuleExtensions
         services.AddScoped<PlannedTransactionReferences>();
         services.AddScoped<PlannedOccurrenceReader>();
 
+        // ADR-0019: spending plans — storage, reference validation and the read port for Reporting.
+        services.AddScoped<ISpendingPlanRepository, SpendingPlanRepository>();
+        services.AddScoped<SpendingPlanReferences>();
+        services.AddScoped<ISpendingPlansSource, SpendingPlansSource>();
+
         // ADR-0010 §7: read-only port for Reporting.
         services.AddScoped<IPlannedOccurrencesSource, PlannedOccurrencesSource>();
 

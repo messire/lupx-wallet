@@ -1,5 +1,6 @@
 // Test fixtures for the dashboard specs (shaped like the API, values chosen per case — not demo data in runtime).
 
+import { SpendingPlanSummary } from '../../data-access/spending-plans/spending-plans-api.models';
 import { BudgetExecution } from '../../data-access/budgeting/budgeting-api.models';
 import { Operation } from '../../data-access/operations/operations-api.models';
 import { FinancialPlan, FinancialPlanBalances } from '../../data-access/reporting/financial-plan.models';
@@ -139,3 +140,42 @@ export function operationFixture(id: string, overrides: Partial<Operation> = {})
 }
 
 export const emptyPage = { data: [], pagination: { nextCursor: null, hasMore: false } };
+
+/** An active spending plan summary of GET /reporting/spending-plans (ADR-0019 §6 oracle values) with overrides. */
+export function spendingSummaryFixture(
+  plan: Partial<SpendingPlanSummary['plan']>,
+  values: Partial<Omit<SpendingPlanSummary, 'plan'>> = {},
+): SpendingPlanSummary {
+  return {
+    plan: {
+      id: 'sp-1',
+      name: 'Декабрь',
+      currencyId: 'c-usd',
+      amount: '1000',
+      startDate: '2026-12-02',
+      endDate: '2026-12-21',
+      finishedOn: null,
+      walletIds: [],
+      operationTypeIds: [],
+      status: 'Active',
+      createdAt: '',
+      updatedAt: '',
+      ...plan,
+    },
+    daysTotal: 20,
+    daysCompleted: 5,
+    daysLeft: 15,
+    dailyLimit: '50',
+    spent: '220',
+    remaining: '780',
+    deficit: '0',
+    plannedToDate: '250',
+    deviationToDate: '30',
+    dynamicLimit: '52',
+    todayAverageLimit: '52',
+    todaySpent: '0',
+    coverage: 'Complete',
+    scope: { wallets: [], operationTypes: [] },
+    ...values,
+  };
+}

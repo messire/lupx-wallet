@@ -1408,6 +1408,29 @@ $cyrillic: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
       'fund fund fund fund fund fund fund fund fund fund fund fund';
   }
 
+  /* An active spending plan (#67, slot `dashboard.spending`): the theme's own area `spend` — without it the card
+     would fall outside the explicit grid. `:where()` keeps the specificity below `--no-primary` (declared after). */
+  #{$t} .dash-grid--spending {
+    grid-template-areas:
+      'hero hero hero hero hero hero hero hero loans loans loans loans'
+      'hero hero hero hero hero hero hero hero min min min min'
+      'hero hero hero hero hero hero hero hero spend spend spend spend'
+      'wal wal wal wal wal wal wal wal rec rec rec rec'
+      'chart chart chart chart pay pay pay pay bud bud bud bud'
+      'fund fund fund fund fund fund fund fund fund fund fund fund';
+  }
+
+  #{$t} .dash-grid--spending:where(.dash-grid--risks) {
+    grid-template-areas:
+      'hero hero hero hero hero hero hero hero loans loans loans loans'
+      'hero hero hero hero hero hero hero hero min min min min'
+      'hero hero hero hero hero hero hero hero spend spend spend spend'
+      'risk risk risk risk risk risk risk risk risk risk risk risk'
+      'wal wal wal wal wal wal wal wal rec rec rec rec'
+      'chart chart chart chart pay pay pay pay bud bud bud bud'
+      'fund fund fund fund fund fund fund fund fund fund fund fund';
+  }
+
   #{$t} .dash-grid--no-primary {
     grid-template-areas: none;
   }

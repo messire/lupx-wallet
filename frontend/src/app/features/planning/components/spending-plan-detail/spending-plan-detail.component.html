@@ -1,0 +1,106 @@
+@let view = vm();
+@switch (view.status) {
+  @case ('loading') {
+    <app-loading-state label="Загрузка плана…">
+      <app-skeleton height="72px" />
+      <app-skeleton height="160px" />
+    </app-loading-state>
+  }
+  @case ('error') {
+    <app-error-state [message]="view.errorMessage ?? ''" (retry)="action.emit({ type: 'retry' })" />
+  }
+}
+@if (view.data; as data) {
+  <section class="period" aria-label="Период">
+    <app-badge [tone]="data.status === 'Active' ? 'accent' : 'neutral'">{{ data.statusLabel }}</app-badge>
+    <span class="period__dates">{{ data.periodText }}</span>
+    <span class="period__days">{{ data.daysText }}</span>
+    <span class="meter period__meter" role="progressbar" aria-label="Прошло дней" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="data.daysWidth" [attr.aria-valuetext]="data.daysText">
+      <span class="meter__fill" [style.width.%]="data.daysWidth"></span>
+    </span>
+    @if (data.partial) {
+      <app-badge tone="warning">неполные данные</app-badge>
+    }
+  </section>
+
+  <dl class="metrics-grid">
+    @for (metric of data.metrics; track metric.key) {
+      <div class="metric-tile" [attr.data-metric]="metric.key">
+        <dt class="metric-tile__label">{{ metric.label }}</dt>
+        <dd class="metric-tile__value" [class.tone-positive]="metric.tone === 'saving'" [class.tone-negative]="metric.tone === 'overspend'">{{ metric.value }}</dd>
+        @if (metric.note) {
+          <dd class="metric-tile__note">{{ metric.note }}</dd>
+        }
+      </div>
+    }
+  </dl>
+
+  <section class="scope" aria-label="Область плана">
+    <ul class="chips" aria-label="Кошельки">
+      <li class="chips__label"><app-icon name="wallet" [size]="14" /> Кошельки</li>
+      @for (chip of data.wallets; track chip.key) {
+        <li class="scope-chip" [class.scope-chip--muted]="chip.muted">{{ chip.label }}</li>
+      }
+    </ul>
+    <ul class="chips" aria-label="Типы расходов">
+      <li class="chips__label">Типы{{ data.typesWithSubtypes ? ' с подтипами' : '' }}</li>
+      @for (chip of data.operationTypes; track chip.key) {
+        <li class="scope-chip" [class.scope-chip--muted]="chip.muted">{{ chip.label }}</li>
+      }
+    </ul>
+  </section>
+
+  @if (data.exclusions.length > 0) {
+    <details class="exclusions">
+      <summary>Не учтено без курса: {{ data.exclusions.length }}</summary>
+      <ul>
+        @for (item of data.exclusions; track item.id) {
+          <li>{{ item.text }}</li>
+        }
+      </ul>
+    </details>
+  }
+
+  <div class="charts">
+    @for (kind of chartKinds; track kind) {
+      <app-spending-plan-chart class="charts__item" [kind]="kind" [chart]="data.charts" />
+    }
+  </div>
+
+  <div class="table-wrap" role="region" aria-label="По дням" tabindex="0">
+    <table class="app-table days-table">
+      <caption class="visually-hidden">План и факт по дням</caption>
+      <thead>
+        <tr>
+          <th scope="col">Дата</th>
+          <th scope="col" class="num">План</th>
+          <th scope="col" class="num">Факт</th>
+          <th scope="col" class="num">Откл. за день</th>
+          <th scope="col" class="num">Откл. накоп.</th>
+          <th scope="col" class="num">Дин. лимит</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of data.rows; track row.date) {
+          <tr [class.is-future]="row.state === 'Future'" [class.is-current]="row.state === 'Current'" [attr.aria-current]="row.state === 'Current' ? 'date' : null">
+            <th scope="row" class="date">
+              {{ row.dateText }}
+              @if (row.state === 'Current') {
+                <span class="today-mark">сегодня</span>
+              }
+              @if (row.partial) {
+                <span class="partial-mark" title="неполные данные" aria-hidden="true">*</span>
+                <span class="visually-hidden">неполные данные</span>
+              }
+            </th>
+            <td class="num">{{ row.planText }}</td>
+            <td class="num">{{ row.actualText }}</td>
+            <td class="num" [class.tone-positive]="row.dailyDeviationTone === 'saving'" [class.tone-negative]="row.dailyDeviationTone === 'overspend'">{{ row.dailyDeviationText }}</td>
+            <td class="num" [class.tone-positive]="row.cumulativeDeviationTone === 'saving'" [class.tone-negative]="row.cumulativeDeviationTone === 'overspend'">{{ row.cumulativeDeviationText }}</td>
+            <td class="num">{{ row.dynamicLimitText }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

@@ -1,0 +1,69 @@
+<div class="page">
+  <a class="back-link" routerLink="/planning/spending"><app-icon name="chevron-left" [size]="16" /> Планы расходов</a>
+  <header class="screen-header">
+    <div class="screen-header__text">
+      <h1 class="screen-header__title">{{ title() }}</h1>
+    </div>
+    @if (plan(); as current) {
+      <div class="screen-header__actions">
+        <app-button variant="secondary" (click)="openEdit()">Изменить</app-button>
+        @if (current.status === 'Active') {
+          <app-button variant="secondary" (click)="requestFinish()">Завершить досрочно</app-button>
+        }
+        <app-button variant="danger" (click)="requestDelete()">Удалить</app-button>
+      </div>
+    }
+  </header>
+
+  @if (successMessage(); as message) {
+    <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
+  }
+
+  <lw-theme-slot name="planning.spending-detail" [fallback]="detailRenderer" [vm]="vm()" (action)="onAction($event)" />
+
+  <app-dialog [open]="editOpen()" titleText="Изменить план" size="md" (dismissRequested)="onDismissRequested($event)" (closed)="closeEdit()">
+    @if (editOpen() && plan(); as current) {
+      <app-spending-plan-form
+        [plan]="current"
+        [currencies]="lookups.currencies()"
+        [wallets]="lookups.wallets()"
+        [scopeWallets]="pacing()?.summary?.scope?.wallets ?? []"
+        [available]="available.state()"
+        [isSubmitting]="isSubmitting() && confirm() === null"
+        [errorMessage]="confirm() === null ? submitError() : null"
+        (availableRequested)="requestAvailable($event)"
+        (save)="save($event)"
+        (cancel)="closeEdit()"
+      />
+    }
+  </app-dialog>
+
+  <app-dialog
+    [open]="confirm() !== null"
+    [titleText]="confirm()?.kind === 'delete' ? 'Удалить план?' : confirm()?.kind === 'finish' ? 'Завершить досрочно?' : 'Пересчитать план?'"
+    size="sm"
+    (dismissRequested)="onDismissRequested($event)"
+    (closed)="closeConfirm()"
+  >
+    @switch (confirm()?.kind) {
+      @case ('recalculate') {
+        <p>Показатели плана будут пересчитаны по новым параметрам</p>
+      }
+      @case ('finish') {
+        <p>План завершится сегодня</p>
+      }
+      @case ('delete') {
+        <p>План «{{ title() }}» будет удалён</p>
+      }
+    }
+    @if (submitError() && confirm() !== null) {
+      <p class="form-error" role="alert">{{ submitError() }}</p>
+    }
+    <div dialogActions>
+      <app-button variant="secondary" [disabled]="isSubmitting()" (click)="closeConfirm()">Отмена</app-button>
+      <app-button [variant]="confirm()?.kind === 'delete' ? 'danger' : 'primary'" [loading]="isSubmitting()" loadingText="Сохранение…" (click)="confirmAction()">
+        {{ confirm()?.kind === 'delete' ? 'Удалить' : confirm()?.kind === 'finish' ? 'Завершить' : 'Пересчитать' }}
+      </app-button>
+    </div>
+  </app-dialog>
+</div>

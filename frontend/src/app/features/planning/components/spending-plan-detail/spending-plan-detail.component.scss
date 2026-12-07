@@ -1,0 +1,218 @@
+@use '../../../../shared/styles/v2-screen' as v2;
+
+// Default renderer of slot `planning.spending-detail` (issue #67): dense metrics, scope chips, charts and the day
+// table. Only --lw-* tokens.
+
+@include v2.meter;
+
+:host {
+  display: block;
+  container-type: inline-size;
+  container-name: spending;
+}
+
+.period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-1) var(--lw-space-3);
+  margin-bottom: var(--lw-space-3);
+  font-size: var(--lw-type-small);
+}
+
+.period__dates {
+  font-weight: 600;
+}
+
+.period__days {
+  color: var(--lw-text-secondary);
+}
+
+.period__meter {
+  flex: 1 1 120px;
+  max-width: 240px;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--lw-space-2);
+  margin: 0 0 var(--lw-space-3);
+}
+
+.metric-tile {
+  min-width: 0;
+  padding: var(--lw-space-2) var(--lw-space-3);
+  border: 1px solid var(--lw-surface-border);
+  border-radius: var(--lw-radius-sm);
+  background: var(--lw-glass);
+}
+
+.metric-tile__label,
+.metric-tile__note {
+  margin: 0;
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+  line-height: 1.3;
+}
+
+.metric-tile__note {
+  color: var(--lw-text-muted);
+}
+
+.metric-tile__value {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.tone-positive {
+  color: var(--lw-positive);
+}
+
+.tone-negative {
+  color: var(--lw-negative);
+}
+
+.scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-1);
+  margin-bottom: var(--lw-space-3);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--lw-type-small);
+}
+
+.chips__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: var(--lw-space-1);
+  color: var(--lw-text-muted);
+}
+
+.scope-chip {
+  padding: 1px var(--lw-space-2);
+  border: 1px solid var(--lw-border);
+  border-radius: 999px;
+  overflow-wrap: anywhere;
+}
+
+.scope-chip--muted {
+  color: var(--lw-text-muted);
+  border-style: dashed;
+}
+
+.exclusions {
+  margin-bottom: var(--lw-space-3);
+  padding: var(--lw-space-2) var(--lw-space-3);
+  border: 1px solid var(--lw-warning);
+  border-radius: var(--lw-radius-sm);
+  font-size: var(--lw-type-small);
+
+  summary {
+    cursor: pointer;
+  }
+
+  ul {
+    margin: var(--lw-space-1) 0 0;
+    padding-left: var(--lw-space-5, 20px);
+  }
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lw-space-3);
+  margin-bottom: var(--lw-space-3);
+}
+
+@container spending (min-width: 760px) {
+  .charts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.charts__item {
+  padding: var(--lw-space-2) var(--lw-space-3);
+  border: 1px solid var(--lw-surface-border);
+  border-radius: var(--lw-radius-sm);
+  background: var(--lw-glass);
+}
+
+.table-wrap {
+  max-height: 480px;
+  overflow: auto;
+  border: 1px solid var(--lw-surface-border);
+  border-radius: var(--lw-radius-sm);
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+}
+
+.days-table {
+  width: 100%;
+  font-size: var(--lw-type-small);
+  font-variant-numeric: tabular-nums;
+
+  th,
+  td {
+    height: auto;
+    padding: 4px var(--lw-space-2);
+    white-space: nowrap;
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--lw-surface, var(--lw-glass-strong));
+  }
+
+  .num {
+    text-align: right;
+  }
+
+  .date {
+    font-weight: 500;
+    text-align: left;
+  }
+
+  .is-future {
+    color: var(--lw-text-muted);
+    opacity: 0.75;
+  }
+
+  .is-current {
+    background: var(--lw-accent-soft, transparent);
+    font-weight: 600;
+  }
+}
+
+.today-mark {
+  margin-left: var(--lw-space-1);
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--lw-accent);
+  color: var(--lw-on-accent, var(--lw-bg));
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.partial-mark {
+  margin-left: 2px;
+  color: var(--lw-warning);
+}

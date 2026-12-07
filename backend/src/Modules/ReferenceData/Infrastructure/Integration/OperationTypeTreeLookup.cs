@@ -11,9 +11,9 @@ public sealed class OperationTypeTreeLookup(ReferenceDataDbContext dbContext) : 
     public async Task<IReadOnlyList<OperationTypeTreeNode>> ListAsync(CancellationToken cancellationToken)
     {
         var rows = await dbContext.OperationTypes.AsNoTracking()
-            .Select(x => new { x.Id, x.ParentId, x.Behavior, x.IsActive })
+            .Select(x => new { x.Id, x.ParentId, x.Behavior, x.IsActive, x.Name })
             .ToListAsync(cancellationToken);
-        return rows.Select(x => new OperationTypeTreeNode(x.Id, x.ParentId, x.Behavior, x.IsActive)).ToList();
+        return rows.Select(x => new OperationTypeTreeNode(x.Id, x.ParentId, x.Behavior, x.IsActive, x.Name)).ToList();
     }
 
     public async Task<IReadOnlyList<OperationTypeId>> GetBranchIdsAsync(OperationTypeId rootId, CancellationToken cancellationToken)

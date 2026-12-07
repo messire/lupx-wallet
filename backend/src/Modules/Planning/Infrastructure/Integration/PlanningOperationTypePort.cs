@@ -32,8 +32,28 @@ public sealed class PlanningOperationTypePort(PlanningDbContext dbContext) : IOp
             .ToList();
     }
 
-    public Task<int> ReassignAsync(OperationTypeId sourceId, OperationTypeId targetId, CancellationToken cancellationToken) =>
-        dbContext.PlannedTransactions
+    /// <summary>
+    /// Re-points the planned transactions (their number is returned — movedPlans of the merge) and, in the same transaction,
+    /// the filters of spending plans (ADR-0019 §9, deleted ones included): source → target in place, duplicates dropped,
+    /// the first position of each id kept. The set of counted facts of a plan does not change.
+    /// </summary>
+    public async Task<int> ReassignAsync(OperationTypeId sourceId, OperationTypeId targetId, CancellationToken cancellationToken)
+    {
+        var moved = await dbContext.PlannedTransactions
             .Where(p => p.OperationTypeId == sourceId)
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.OperationTypeId, targetId), cancellationToken);
+
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+             UPDATE planning.spending_plans
+             SET operation_type_ids = ARRAY(
+                 SELECT t.id
+                 FROM unnest(array_replace(operation_type_ids, {sourceId.Value}, {targetId.Value})) WITH ORDINALITY AS t(id, position)
+                 GROUP BY t.id
+                 ORDER BY min(t.position))
+             WHERE {sourceId.Value} = ANY(operation_type_ids)
+             """,
+            cancellationToken);
+        return moved;
+    }
 }

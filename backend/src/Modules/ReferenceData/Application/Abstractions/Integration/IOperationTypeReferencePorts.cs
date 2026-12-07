@@ -64,4 +64,5 @@ public interface IOperationTypeTreeLookup
     Task<IReadOnlyList<OperationTypeId>> GetBranchIdsAsync(OperationTypeId rootId, CancellationToken cancellationToken);
 }
 
-public sealed record OperationTypeTreeNode(OperationTypeId Id, OperationTypeId? ParentId, OperationKind Behavior, bool IsActive);
+/// <param name="Name">Display name of the node (spending-plan scope, ADR-0019 §3); empty when the caller did not read it.</param>
+public sealed record OperationTypeTreeNode(OperationTypeId Id, OperationTypeId? ParentId, OperationKind Behavior, bool IsActive, string Name = "");

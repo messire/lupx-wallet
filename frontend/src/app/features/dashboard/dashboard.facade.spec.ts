@@ -42,6 +42,7 @@ describe('DashboardFacade', () => {
     take('/operation-types/tree').flush(emptyPage);
     take('/budgets').flush(emptyPage);
     take('/funds').flush(emptyPage);
+    take('/reporting/spending-plans').flush({ asOf: '2026-12-07', items: [] });
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
       take('/operations').flush(emptyPage);
     }
@@ -116,6 +117,7 @@ describe('DashboardFacade', () => {
     take('/currencies').flush(emptyPage);
     take('/operation-types/tree').flush(emptyPage);
     take('/funds').flush(emptyPage);
+    take('/reporting/spending-plans').flush({ asOf: '2026-12-07', items: [] });
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
       take('/operations').flush(emptyPage);
     }
@@ -156,6 +158,7 @@ describe('DashboardFacade', () => {
     take('/operation-types/tree').flush(emptyPage);
     take('/budgets').flush(emptyPage);
     take('/funds').flush(emptyPage);
+    take('/reporting/spending-plans').flush({ asOf: '2026-12-07', items: [] });
 
     // First window: only two operations — not enough, the window widens.
     const first = take('/operations');

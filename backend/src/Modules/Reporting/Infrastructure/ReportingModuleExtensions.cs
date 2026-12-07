@@ -5,7 +5,7 @@ namespace LupexWallet.Reporting.Infrastructure;
 
 /// <summary>
 /// Composition root of the Reporting module (no schema of its own — reads only through other
-/// modules' contracts) — called from Host/Program.cs. Intentionally registers nothing: Reporting.Application
+/// modules' contracts) — called from Host/Program.cs. Registers only SpendingPlanPacingReader (ADR-0019); otherwise Reporting.Application
 /// references Wallets.Application.IWalletTotalsSource, BalanceHistory.Application.IWalletBalanceOnDateLookup
 /// and ExchangeRates.Application.IExchangeRateLookup directly, and their implementations are already
 /// registered by AddWalletsModule/AddBalanceHistoryModule/AddExchangeRatesModule (top-down direction,
@@ -19,6 +19,8 @@ public static class ReportingModuleExtensions
 {
     public static IServiceCollection AddReportingModule(this IServiceCollection services, IConfiguration configuration)
     {
+        // ADR-0019: adapter of the owners' ports to the spending-plan calculator, shared by the list and the detail queries.
+        services.AddScoped<LupexWallet.Reporting.Application.SpendingPlanPacingReader>();
         return services;
     }
 }

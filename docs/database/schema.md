@@ -543,6 +543,32 @@ CREATE UNIQUE INDEX ux_occurrence_executions_operation ON planning.occurrence_ex
 
 **Конкурентный доступ.** Команды над планом блокируют его строку (`SELECT … FOR UPDATE`) до конца транзакции — два одновременных исполнения одного наступления не превысят ожидаемую сумму.
 
+**Планы расходов** (issue #67, [ADR-0019](../architecture/adr/0019-spending-plans.md); миграция `20261207121016_AddSpendingPlans`, только добавление таблицы):
+
+```sql
+CREATE TABLE planning.spending_plans (
+    id                  uuid          PRIMARY KEY,
+    name                varchar(200)  NOT NULL,
+    currency_id         uuid          NOT NULL,             -- reference_data.currencies.id, без FK
+    amount              numeric       NOT NULL,             -- B
+    start_date          date          NOT NULL,
+    end_date            date          NOT NULL,
+    finished_on         date          NULL,                 -- досрочное завершение
+    wallet_ids          uuid[]        NOT NULL,             -- пусто — все кошельки; id удалённого кошелька остаётся
+    operation_type_ids  uuid[]        NOT NULL,             -- пусто — все расходы; тип — вместе с потомками
+    created_at          timestamptz   NOT NULL,
+    updated_at          timestamptz   NOT NULL,
+    deleted_at          timestamptz   NULL,                 -- мягкое удаление (ADR-0002)
+    CONSTRAINT ck_spending_plans_amount_positive CHECK (amount > 0),
+    CONSTRAINT ck_spending_plans_period CHECK (start_date <= end_date AND end_date - start_date < 366),
+    CONSTRAINT ck_spending_plans_finished_on CHECK (finished_on IS NULL OR (finished_on >= start_date AND finished_on <= end_date))
+);
+CREATE INDEX ix_spending_plans_currency        ON planning.spending_plans (currency_id);
+CREATE INDEX ix_spending_plans_operation_types ON planning.spending_plans USING gin (operation_type_ids);
+```
+
+Дневные итоги не хранятся — считаются Reporting при чтении. Области — массивы `uuid[]` в порядке выбора без повторов: читаются вместе с планом; слияние типов переводит ссылки одним `UPDATE` (`array_replace` с удалением дублей) в транзакции слияния. Команды над планом блокируют его строку (`SELECT … FOR UPDATE`).
+
 **Удаление.** План без исполнений удаляется физически вместе с `occurrence_overrides` и `planned_amount_changes` (каскад); план с исполнениями только переводится в `Finished` (ADR-0010, §8). Удаление кошелька обнуляет `wallet_id` у его планов. Тип операции и валюта плана (любого статуса) считаются использованными (ADR-0002, §4).
 
 ## Схема `budgeting`

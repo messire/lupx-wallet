@@ -44,6 +44,8 @@ export const NOIR: ThemeDefinition<'noir'> = {
     'funds.list': () => import('./renderers/noir-funds-list.component').then((m) => m.NoirFundsListComponent),
     'operations.journal': () => import('./renderers/noir-operations-journal.component').then((m) => m.NoirOperationsJournalComponent),
     'transfers.list': () => import('./renderers/noir-transfers-list.component').then((m) => m.NoirTransfersListComponent),
+    'planning.overview': () => import('./renderers/noir-planning-overview.component').then((m) => m.NoirPlanningOverviewComponent),
+    'planning.matrix': () => import('./renderers/noir-planning-matrix.component').then((m) => m.NoirPlanningMatrixComponent),
     'planning.calendar': () => import('./renderers/noir-planning-calendar.component').then((m) => m.NoirPlanningCalendarComponent),
     'analytics.forecast': () => import('./renderers/noir-forecast-view.component').then((m) => m.NoirForecastViewComponent),
   },

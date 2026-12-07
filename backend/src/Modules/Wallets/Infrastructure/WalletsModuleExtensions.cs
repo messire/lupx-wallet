@@ -35,6 +35,9 @@ public static class WalletsModuleExtensions
         services.AddScoped<IWalletCurrencySet, WalletCurrencySet>();
         services.AddScoped<IWalletTotalsSource, WalletTotalsSource>();
 
+        // ADR-0017 §8: wallets with accounts, initial balances and accounting start dates for the financial plan (Reporting).
+        services.AddScoped<IWalletScopeSource, WalletScopeSource>();
+
         // ADR-0002, §4: одна из реализаций ReferenceData.Application.IReferenceItemUsageProbe.
         services.AddScoped<IReferenceItemUsageProbe, WalletsReferenceItemUsageProbe>();
 

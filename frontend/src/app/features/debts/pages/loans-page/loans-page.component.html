@@ -121,6 +121,8 @@
       <app-payment-form
         [wallets]="paymentWallets()"
         [operationTypes]="expenseTypes()"
+        [loanId]="loan.id"
+        [restoreDraft]="restorePaymentDraft()"
         [remainingAmount]="loan.remainingAmount.amount"
         [currencyCode]="currencyCode(loan.currencyId)"
         [currencyId]="loan.currencyId"

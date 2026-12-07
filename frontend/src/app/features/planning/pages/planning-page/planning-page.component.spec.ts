@@ -1,6 +1,10 @@
 import { PlannedOccurrence } from '../../../../data-access/planning/planning-api.models';
 import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { dataMutationsInterceptor } from '../../../../core/http/data-mutations';
+import { FIXTURE_PLAN_RENT_EUR, FIXTURE_USD, decemberFinancialPlan } from '../../../../data-access/reporting/financial-plan.testing';
 import { Router, provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
@@ -69,7 +73,7 @@ describe('PlanningComponent calendar', () => {
 
   function flushLookups(): void {
     httpMock
-      .match((req) => /\/(currencies|wallets|operation-types|operation-behavior-kinds)$/.test(req.url))
+      .match((req) => /\/(currencies|wallets|operation-types|operation-types\/tree|operation-behavior-kinds)$/.test(req.url))
       .forEach((req) => req.flush(req.request.url.endsWith('/operation-behavior-kinds') ? [] : page([])));
     httpMock.match((req) => req.url === `${api}/planned-transactions`).forEach((req) => req.flush(page([])));
     httpMock.match((req) => req.url === `${api}/reporting/upcoming-payments`).forEach((req) => req.flush({ items: [] }));
@@ -79,7 +83,7 @@ describe('PlanningComponent calendar', () => {
     return httpMock.expectOne((req) => req.url === `${api}/planned-occurrences`);
   }
 
-  it('shows loan schedule items from every loan page next to plan occurrences, without adding them to plan totals', () => {
+  it('shows loan schedule items from every loan page next to plan occurrences as links to the loan', () => {
     const fixture = TestBed.createComponent(PlanningComponent);
     fixture.detectChanges();
     flushLookups();
@@ -91,7 +95,8 @@ describe('PlanningComponent calendar', () => {
     const component = fixture.componentInstance;
     expect(component.events().map((event) => event.kind)).toEqual(['plan', 'loan']);
     expect(component.loanEventCount()).toBe(1);
-    expect(component.periodTotals()).toEqual([{ currencyId: 'c-rub', income: '0', expense: '1000' }]);
+    // The month totals come only from the financial plan read model — nothing is added up from the occurrences.
+    expect(component.periodTotals()).toBeNull();
 
     const loanEvent = component.events()[1];
     expect(component.loanEventQuery(loanEvent)).toEqual({ loanId: 'l-1', action: 'pay' });
@@ -122,10 +127,11 @@ describe('PlanningComponent calendar', () => {
     const component = fixture.componentInstance;
     expect(component.events()).toHaveLength(1);
     expect(component.loansError()).toBeTruthy();
-    expect(fixture.nativeElement.textContent).toContain('Наступления планов показаны полностью');
+    expect(fixture.nativeElement.textContent).toContain(component.loansError()!);
+    expect(fixture.nativeElement.textContent).not.toContain('Наступления планов показаны полностью');
   });
 
-  it('opens a month chosen in the month picker and loads its occurrences', () => {
+  it('opens a month chosen in the month picker through the shared URL month and loads its occurrences', async () => {
     const fixture = TestBed.createComponent(PlanningComponent);
     const component = fixture.componentInstance;
     fixture.detectChanges();
@@ -148,8 +154,10 @@ describe('PlanningComponent calendar', () => {
       (button) => button.textContent?.trim() === 'Март',
     ) as HTMLButtonElement;
     march.click();
+    await fixture.whenStable();
     fixture.detectChanges();
 
+    expect(TestBed.inject(Router).url).toBe(`/?month=${year}-03`);
     expect(component.month()).toBe(`${year}-03`);
     const request = occurrencesRequest();
     expect(request.request.params.get('from')).toBe(`${year}-03-01`);
@@ -210,11 +218,11 @@ describe('PlanningComponent calendar', () => {
     expect(component.drag()).toBeNull();
   });
 
-  it('opens the destination month after a drop on a day of the next month', () => {
+  it('opens the destination month after a drop on a day of the next month', async () => {
     // A fixed month whose grid ends with days of the next month (December 2026 ends on a Thursday).
+    await TestBed.inject(Router).navigateByUrl('/?month=2026-12');
     const fixture = TestBed.createComponent(PlanningComponent);
     const component = fixture.componentInstance;
-    component.month.set('2026-12');
     component.setView('month');
     fixture.detectChanges();
     flushLookups();
@@ -241,6 +249,8 @@ describe('PlanningComponent calendar', () => {
     httpMock
       .expectOne(`${api}/planned-transactions/p-1/occurrences/2026-12-05/move`)
       .flush({ ...december, effectiveDate: '2027-01-03', isMoved: true });
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/?month=2027-01');
     expect(component.month()).toBe('2027-01');
     expect(component.selectedDate()).toBe('2027-01-03');
     expect(occurrencesRequest().request.params.get('from')).toBe('2027-01-01');
@@ -259,7 +269,7 @@ describe('PlanningComponent calendar', () => {
     component.amountOccurrence.set(occurrence as PlannedOccurrence);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Изменить для всех следующих платежей');
-    expect(fixture.nativeElement.textContent).toContain('тоже заменятся');
+    expect(fixture.nativeElement.textContent).not.toContain('тоже заменятся');
 
     component.saveAmount();
     const put = httpMock.expectOne(`${api}/planned-transactions/p-1/occurrences/${day('05')}/amount`);
@@ -354,7 +364,7 @@ describe('PlanningComponent ?planId= drill-down', () => {
     fixture.detectChanges();
     httpMock.match((req) => req.url === `${api}/planned-transactions`).forEach((req) => req.flush(page(plans)));
     httpMock
-      .match((req) => /\/(currencies|wallets|operation-types|operation-behavior-kinds|loans)$/.test(req.url))
+      .match((req) => /\/(currencies|wallets|operation-types|operation-types\/tree|operation-behavior-kinds|loans)$/.test(req.url))
       .forEach((req) => req.flush(req.request.url.endsWith('/operation-behavior-kinds') ? [] : page([])));
     return fixture;
   }
@@ -397,5 +407,203 @@ describe('PlanningComponent ?planId= drill-down', () => {
     second.flush(page([{ ...occurrence, plannedTransactionId: 'p-2' }]));
     expect(fixture.componentInstance.detailOccurrences().map((item) => item.plannedTransactionId)).toEqual(['p-2']);
     expect(fixture.componentInstance.detailLoading()).toBe(false);
+  });
+});
+
+/** Routed as `/planning/calendar` and `/planning/plans` (ADR-0017 §11): the section tabs switch the view. */
+describe('PlanningComponent routed views', () => {
+  let restoreDialog: () => void;
+
+  beforeEach(async () => {
+    restoreDialog = stubNativeDialog();
+    await TestBed.configureTestingModule({
+      imports: [HttpClientTestingModule],
+      providers: [provideRouter([{ path: 'planning/:view', component: PlanningComponent }])],
+    }).compileComponents();
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    restoreDialog();
+  });
+
+  it('shows the view of the URL, hides the inner tabs and switches the view through the URL keeping shared params', async () => {
+    const { RouterTestingHarness } = await import('@angular/router/testing');
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/planning/plans?month=2026-12&planId=p-9', PlanningComponent);
+    harness.detectChanges();
+    expect(component.routedView()).toBe(true);
+    expect(component.activeTab()).toBe('plans');
+    expect(harness.routeNativeElement!.querySelector('h1')!.textContent!.trim()).toBe('Планы');
+    expect(harness.routeNativeElement!.querySelector<HTMLElement>('app-tabs')!.parentElement!.hidden).toBe(true);
+
+    component.selectTab('occurrences');
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/planning/calendar?month=2026-12');
+    expect(component.activeTab()).toBe('occurrences');
+  });
+});
+
+/** P3.6: sums of the calendar come from GET /reporting/financial-plan (ADR-0017 §11), the month is the shared URL month. */
+describe('PlanningComponent calendar from the financial plan read model', () => {
+  let httpMock: HttpTestingController;
+  let restoreDialog: () => void;
+  const rentPlan = {
+    id: FIXTURE_PLAN_RENT_EUR,
+    operationTypeId: 't-rent',
+    direction: 'Expense',
+    amount: { amount: '650', currencyId: 'c-eur' },
+    walletId: null,
+    description: 'Аренда',
+    startDate: '2026-01-27',
+    recurrence: { frequency: 'Monthly', interval: 1 },
+    status: 'Active',
+    hasExecutions: false,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  };
+  const oneOffPlan = { ...rentPlan, id: 'p-once', description: 'Ремонт', recurrence: null };
+  const december = { ...occurrence, occurrenceDate: '2026-12-05', effectiveDate: '2026-12-05' };
+
+  beforeEach(async () => {
+    restoreDialog = stubNativeDialog();
+    await TestBed.configureTestingModule({
+      imports: [PlanningComponent],
+      providers: [provideRouter([]), provideHttpClient(withInterceptors([dataMutationsInterceptor])), provideHttpClientTesting()],
+    }).compileComponents();
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    restoreDialog();
+  });
+
+  const planRequests = () => httpMock.match((req) => req.url === `${api}/reporting/financial-plan`);
+
+  async function openDecember(): Promise<ComponentFixture<PlanningComponent>> {
+    await TestBed.inject(Router).navigateByUrl('/?month=2026-12');
+    const fixture = TestBed.createComponent(PlanningComponent);
+    fixture.componentInstance.setView('month');
+    fixture.detectChanges();
+    httpMock
+      .match((req) => /\/(currencies|wallets|operation-types|operation-types\/tree|operation-behavior-kinds)$/.test(req.url))
+      .forEach((req) =>
+        req.flush(
+          req.request.url.endsWith('/currencies')
+            ? page([{ id: FIXTURE_USD, code: 'USD', name: 'Доллар', isActive: true }])
+            : req.request.url.endsWith('/operation-behavior-kinds')
+              ? []
+              : page([]),
+        ),
+      );
+    httpMock.match((req) => req.url === `${api}/planned-transactions`).forEach((req) => req.flush(page([rentPlan, oneOffPlan])));
+    httpMock.match((req) => req.url === `${api}/reporting/upcoming-payments`).forEach((req) => req.flush({ items: [] }));
+    httpMock.match((req) => req.url === `${api}/loans`).forEach((req) => req.flush(page([])));
+    httpMock.match((req) => req.url === `${api}/planned-occurrences`).forEach((req) => req.flush({ data: [december] }));
+    const [request] = planRequests();
+    expect(request.request.params.get('from')).toBe('2026-12-01');
+    expect(request.request.params.get('to')).toBe('2026-12-31');
+    request.flush(decemberFinancialPlan());
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const dayVm = (fixture: ComponentFixture<PlanningComponent>, date: string) =>
+    fixture.componentInstance
+      .calendarVm()
+      .weeks.flat()
+      .find((cell) => cell.date === date)!;
+
+  it('fills the day cells and the month totals from scheduled.days[] and totals.schedule', async () => {
+    const fixture = await openDecember();
+    const vm = fixture.componentInstance.calendarVm();
+
+    expect(dayVm(fixture, '2026-12-17').amounts).toEqual({ incomeText: null, expenseText: '−300 USD', incomplete: false });
+    expect(dayVm(fixture, '2026-12-31').amounts?.incomeText).toBe('+4 000 USD');
+    expect(dayVm(fixture, '2026-12-05').amounts).toBeNull();
+    expect(dayVm(fixture, '2026-12-17').ariaLabel).toContain('ожидается −300 USD');
+    expect(vm.totals).toEqual([
+      { currencyId: FIXTURE_USD, currencyCode: 'USD', label: 'Осталось', scopeText: 'Кошельки «в общей сумме»', incomeText: '+4 000 USD', expenseText: '−1 815 USD', subsetLabel: null, incomplete: false },
+    ]);
+    const cell = (fixture.nativeElement as HTMLElement).querySelector('button.day[data-date="2026-12-27"] .day__sums');
+    expect(cell?.textContent).toContain('−715 USD');
+  });
+
+  it('with the plan filter shows the byPlan totals labelled as a subset and only that plan in the cells', async () => {
+    const fixture = await openDecember();
+    fixture.componentInstance.occurrenceFilter.setValue({ planId: FIXTURE_PLAN_RENT_EUR });
+    httpMock.match((req) => req.url === `${api}/planned-occurrences`).forEach((req) => req.flush({ data: [] }));
+    httpMock.match((req) => req.url === `${api}/reporting/upcoming-payments`).forEach((req) => req.flush({ items: [] }));
+    fixture.detectChanges();
+
+    // The filter is local: the read model is not requested again.
+    expect(planRequests()).toHaveLength(0);
+    const [total] = fixture.componentInstance.calendarVm().totals;
+    expect(total.expenseText).toBe('−715 USD');
+    expect(total.subsetLabel).toBe('План «Аренда»');
+    expect(dayVm(fixture, '2026-12-27').amounts?.expenseText).toBe('−715 USD');
+    expect(dayVm(fixture, '2026-12-17').amounts).toBeNull();
+    expect((fixture.nativeElement as HTMLElement).querySelector('.metrics')?.textContent).toContain('План «Аренда»');
+  });
+
+  it('reloads the read model after a confirmed write (skip) and keeps the totals of the server', async () => {
+    const fixture = await openDecember();
+    fixture.componentInstance.toggleSkip(december as PlannedOccurrence);
+    httpMock.expectOne(`${api}/planned-transactions/p-1/occurrences/2026-12-05/skip`).flush({ ...december, status: 'Skipped' });
+
+    const [reload] = planRequests();
+    expect(reload).toBeTruthy();
+    const plan = decemberFinancialPlan();
+    plan.totals.schedule = { ...plan.totals.schedule, remainingExpense: { amount: '815', currencyId: FIXTURE_USD } };
+    reload.flush(plan);
+    expect(fixture.componentInstance.calendarVm().totals[0].expenseText).toBe('−815 USD');
+  });
+
+  it('switches the month through the shared state: the URL, the occurrences and the read model follow', async () => {
+    const fixture = await openDecember();
+    fixture.componentInstance.nextMonth();
+    await fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe('/?month=2027-01');
+    expect(httpMock.expectOne((req) => req.url === `${api}/planned-occurrences`).request.params.get('from')).toBe('2027-01-01');
+    expect(planRequests().map((req) => req.request.params.get('from'))).toEqual(['2027-01-01']);
+  });
+
+  it('offers retry when the read model fails while the occurrences stay usable', async () => {
+    await TestBed.inject(Router).navigateByUrl('/?month=2026-12');
+    const fixture = TestBed.createComponent(PlanningComponent);
+    fixture.detectChanges();
+    planRequests()[0].flush({ title: 'boom' }, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.calendarVm().totals).toEqual([]);
+    expect(fixture.componentInstance.calendarVm().totalsError).toBeTruthy();
+
+    fixture.componentInstance.onCalendarAction({ type: 'retry-totals' });
+    expect(planRequests()).toHaveLength(1);
+  });
+
+  it('the execute dialog says a new operation is created, in its title and button', async () => {
+    const fixture = await openDecember();
+    fixture.componentInstance.executeOccurrence.set(december as PlannedOccurrence);
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Новая операция по плану');
+    expect(text).toContain('Создать операцию');
+    expect(text).not.toContain('Будет создана');
+  });
+
+  it('the plans tab marks one-off and recurring plans and filters by kind without losing one-off plans', async () => {
+    const fixture = await openDecember();
+    const component = fixture.componentInstance;
+    expect(component.plansListVm().plans.map((row) => [row.title, row.kindLabel])).toEqual([
+      ['Аренда', 'Повторяющийся'],
+      ['Ремонт', 'Разовый'],
+    ]);
+
+    component.planFilter.controls.kind.setValue('once');
+    expect(component.plansListVm().plans.map((row) => row.title)).toEqual(['Ремонт']);
+    component.planFilter.controls.kind.setValue('recurring');
+    expect(component.plansListVm().plans.map((row) => row.title)).toEqual(['Аренда']);
   });
 });

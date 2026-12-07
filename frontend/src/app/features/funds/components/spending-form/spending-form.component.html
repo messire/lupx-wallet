@@ -1,8 +1,5 @@
 <form class="entity-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-  <p class="metadata entity-form__intro">
-    Будет создана обычная операция расхода из выбранного кошелька — она появится в операциях и уменьшит баланс.
-    {{ remainingLabel() }}.
-  </p>
+  <p class="metadata entity-form__intro">{{ remainingLabel() }}</p>
 
   <app-field label="Кошелёк" [required]="true" [error]="walletError()" [hint]="walletHint()">
     <app-select formControlName="walletId" placeholder="— выберите кошелёк —" emptyText="Нет подходящих кошельков">
@@ -13,11 +10,12 @@
   </app-field>
 
   <app-field label="Тип расхода" [required]="true" [error]="typeError()" [hint]="typeHint()">
-    <app-select formControlName="operationTypeId" placeholder="— выберите тип —" emptyText="Нет активных типов расхода">
-      @for (type of operationTypes(); track type.id) {
-        <app-select-option [value]="type.id" [label]="type.name" />
-      }
-    </app-select>
+    <app-operation-type-picker
+      formControlName="operationTypeId"
+      [directions]="expenseDirection"
+      [editorLink]="fundId() !== null"
+      (editorRequested)="openTypesEditor($event)"
+    />
   </app-field>
 
   <app-field label="Валюта расхода" [hint]="currencyHint()">

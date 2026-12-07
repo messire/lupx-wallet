@@ -4,7 +4,7 @@
 //
 // Every selector is scoped to `[data-theme='ronin']`. Global overrides use `:root[data-theme='ronin'] …` (0,3,0+),
 // which beats the emulated component styles of shared/ui (`.x[_ngcontent]`, 0,2,0) whatever the order of the
-// stylesheets. Theme movement only under `[data-motion='full']` (≤ 420 ms; `min` keeps short functional fades).
+// stylesheets. Theme movement only under `[data-motion='full']` (≤ 420 ms; `off` is static).
 
 // ---------------------------------------------------------------- fonts (SIL OFL 1.1, public/themes/ronin/fonts)
 $cyrillic: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
@@ -735,14 +735,6 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
   }
 }
 
-@keyframes rn-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
 
 @keyframes rn-drawer {
   from {
@@ -761,10 +753,6 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
 
 :root[data-theme='ronin'][data-motion='full'] .rn-reveal {
   animation: rn-brush-in 420ms cubic-bezier(.2, .7, .2, 1) both;
-}
-
-:root[data-theme='ronin'][data-motion='min'] .rn-reveal {
-  animation: rn-fade 180ms ease-out both;
 }
 
 // ---------------------------------------------------------------- shared Ronin pieces of the theme renderers
@@ -1129,14 +1117,6 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
   }
 }
 
-@keyframes rn-ink-flash {
-  0% {
-    opacity: .45;
-  }
-  100% {
-    opacity: 1;
-  }
-}
 
 @keyframes rn-stamp {
   0% {
@@ -1165,16 +1145,11 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
   animation: rn-ink-grow 420ms cubic-bezier(.3, .6, .2, 1) both;
 }
 
-:root[data-theme='ronin'][data-motion='min'] rn-brush-bar svg.is-inking .bar__fill {
-  animation: rn-ink-flash 400ms ease-out both;
-}
-
 :root[data-theme='ronin'][data-motion='full'] .rn-seal-slot.is-stamping {
   animation: rn-stamp 420ms cubic-bezier(.3, 1.6, .5, 1) both;
 }
 
-:root[data-theme='ronin'][data-motion='full'] .is-inked,
-:root[data-theme='ronin'][data-motion='min'] .is-inked {
+:root[data-theme='ronin'][data-motion='full'] .is-inked {
   animation: rn-row-ink 420ms ease-out both;
 }
 

@@ -4,7 +4,7 @@ import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Valida
 import { amountValidator, positiveAmountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { PlannedTransaction, PlannedTransactionWriteRequest, RecurrenceFrequency } from '../../../../data-access/planning/planning-api.models';
-import { Currency, OperationType, OperationTypeBehavior } from '../../../../data-access/reference-data/reference-data-api.models';
+import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { splitIsoDate, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import {
   DAY_OF_MONTH_OPTIONS,
@@ -13,9 +13,10 @@ import {
   isLastDayOfMonth,
   nextDateOnDayOfMonth,
 } from '../../planning.models';
+import { OperationTypePickerComponent, OperationTypePickerDirection } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
+import { OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
 import {
   CreatedOperationType,
-  OperationTypeCreateDialogComponent,
 } from '@shared/operation-types/operation-type-create-dialog/operation-type-create-dialog.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
@@ -34,6 +35,11 @@ export interface PlanTypeOption {
 }
 
 type EndMode = 'never' | 'until' | 'count';
+
+/** Key of the plan form draft saved before «Открыть справочник» (issue #65 §6). */
+export const PLAN_FORM_DRAFT_KEY = 'plan-form';
+/** Query parameter of the return URL: the plan whose edit form reopens, or `new`. */
+export const PLAN_FORM_DRAFT_PARAM = 'planForm';
 
 /**
  * Planned transaction create/edit form (#9, ADR-0010 §6): an income or expense operation type (the direction comes
@@ -55,7 +61,7 @@ type EndMode = 'never' | 'until' | 'count';
     DateInputComponent,
     FieldComponent,
     FieldControlDirective,
-    OperationTypeCreateDialogComponent,
+    OperationTypePickerComponent,
     RadioGroupComponent,
     RadioOptionComponent,
     SelectComponent,
@@ -68,6 +74,7 @@ type EndMode = 'never' | 'until' | 'count';
 export class PlanFormComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
 
   protected readonly frequencies = FREQUENCY_OPTIONS;
   protected readonly dayOfMonthOptions = DAY_OF_MONTH_OPTIONS;
@@ -79,6 +86,8 @@ export class PlanFormComponent implements OnInit {
   readonly plan = input<PlannedTransaction | null>(null);
   readonly isSubmitting = input(false);
   readonly errorMessage = input<string | null>(null);
+  /** Restore the draft saved before «Открыть справочник» (the page reopened this form from `?draft=plan-form`). */
+  readonly restoreDraft = input(false);
 
   readonly save = output<PlannedTransactionWriteRequest>();
   readonly cancel = output<void>();
@@ -86,8 +95,7 @@ export class PlanFormComponent implements OnInit {
   readonly typeCreated = output<PlanTypeOption>();
 
   /** A plan is income or expense only, so the new-type dialog offers just these two behaviors. */
-  protected readonly planBehaviorKinds: readonly OperationTypeBehavior[] = ['Income', 'Expense'];
-  readonly isCreatingType = signal(false);
+  protected readonly planDirections = ['Expense', 'Income'] as const;
   /** A created type until the `types` input brings it, so the selected value has its label right away. */
   private readonly createdTypes = signal<PlanTypeOption[]>([]);
 
@@ -193,6 +201,29 @@ export class PlanFormComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.fillFromPlan();
+    if (this.restoreDraft()) {
+      const draft = this.editorReturn.take<ReturnType<typeof this.form.getRawValue>>(PLAN_FORM_DRAFT_KEY);
+      if (draft) {
+        this.form.patchValue(draft);
+      }
+    }
+  }
+
+  /**
+   * «Открыть справочник» in the type selector (issue #65 §6): the entered values are saved, the editor opens, and its
+   * «Вернуться к операции» reopens this form (create or the same plan's edit) with them.
+   */
+  openTypesEditor(direction: OperationTypePickerDirection): void {
+    const value = this.form.getRawValue();
+    this.editorReturn.open(PLAN_FORM_DRAFT_KEY, value, {
+      kind: direction,
+      typeId: value.operationTypeId || null,
+      reopen: { [PLAN_FORM_DRAFT_PARAM]: this.plan()?.id ?? 'new' },
+    });
+  }
+
+  private fillFromPlan(): void {
     const plan = this.plan();
     if (!plan) {
       if (this.currencies().length === 1) {
@@ -220,7 +251,6 @@ export class PlanFormComponent implements OnInit {
 
   /** The new type is selected right away; a type of another behavior than Income/Expense is not offered by the dialog. */
   onTypeCreated(created: CreatedOperationType): void {
-    this.isCreatingType.set(false);
     const direction = created.behaviorKindCode;
     if (direction !== 'Income' && direction !== 'Expense') {
       return;

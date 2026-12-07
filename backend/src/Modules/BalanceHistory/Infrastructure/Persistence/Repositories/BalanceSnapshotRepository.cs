@@ -19,6 +19,22 @@ public sealed class BalanceSnapshotRepository(BalanceHistoryDbContext dbContext)
             .Where(x => x.AccountId == accountId && x.SnapshotDate >= from && x.SnapshotDate <= to)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<BalanceSnapshot>> GetForAccountsOnDatesAsync(
+        IReadOnlyCollection<AccountId> accountIds, IReadOnlyCollection<DateOnly> dates, CancellationToken cancellationToken)
+    {
+        if (accountIds.Count == 0 || dates.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = accountIds.Distinct().ToList();
+        var days = dates.Distinct().ToList();
+        return await dbContext.BalanceSnapshots
+            .AsNoTracking()
+            .Where(x => ids.Contains(x.AccountId) && days.Contains(x.SnapshotDate))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<BalanceSnapshot>> GetAllForWalletAsync(WalletId walletId, CancellationToken cancellationToken) =>
         await dbContext.BalanceSnapshots
             .Where(x => x.WalletId == walletId)

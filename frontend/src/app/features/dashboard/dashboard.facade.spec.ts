@@ -7,7 +7,7 @@ import {
   debtsFixture,
   emptyPage,
   executionFixture,
-  forecastFixture,
+  financialPlanFixture,
   freeFundsFixture,
   operationFixture,
   upcomingFixture,
@@ -39,7 +39,7 @@ describe('DashboardFacade', () => {
   function flushSecondarySources(options: { wallets?: unknown } = {}): void {
     take('/wallets').flush(options.wallets ?? emptyPage);
     take('/currencies').flush(emptyPage);
-    take('/operation-types').flush(emptyPage);
+    take('/operation-types/tree').flush(emptyPage);
     take('/budgets').flush(emptyPage);
     take('/funds').flush(emptyPage);
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
@@ -52,14 +52,14 @@ describe('DashboardFacade', () => {
     const free = take('/reporting/free-funds');
     const upcoming = take('/reporting/upcoming-payments');
     const debts = take('/reporting/debts-summary');
-    const forecast = take('/reporting/cash-flow-forecast');
+    const forecast = take('/reporting/financial-plan');
     expect(upcoming.request.params.get('days')).toBe('30');
-    expect(forecast.request.params.get('months')).toBe('1');
+    expect(forecast.request.params.keys()).toEqual([]);
 
     debts.flush({ title: 'Ошибка', detail: 'Отчёт недоступен' }, serverError);
     free.flush(freeFundsFixture());
     upcoming.flush(upcomingFixture());
-    forecast.flush(forecastFixture());
+    forecast.flush(financialPlanFixture());
     flushSecondarySources();
 
     expect(facade.debts.value()).toMatchObject({ status: 'error', error: 'Отчёт недоступен', data: null });
@@ -81,7 +81,7 @@ describe('DashboardFacade', () => {
     take('/reporting/free-funds').flush(null, notFound);
     take('/reporting/upcoming-payments').flush(null, notFound);
     take('/reporting/debts-summary').flush(null, notFound);
-    take('/reporting/cash-flow-forecast').flush(null, notFound);
+    take('/reporting/financial-plan').flush(null, notFound);
     flushSecondarySources();
 
     expect(facade.freeFunds.value()).toEqual({ status: 'no-primary', data: null, error: null, stale: false });
@@ -97,7 +97,7 @@ describe('DashboardFacade', () => {
     take('/reporting/free-funds').flush(freeFundsFixture());
     take('/reporting/upcoming-payments').flush(upcomingFixture());
     take('/reporting/debts-summary').flush(debtsFixture());
-    take('/reporting/cash-flow-forecast').flush(forecastFixture());
+    take('/reporting/financial-plan').flush(financialPlanFixture());
     flushSecondarySources();
 
     facade.freeFunds.load();
@@ -112,9 +112,9 @@ describe('DashboardFacade', () => {
     take('/reporting/free-funds').flush(freeFundsFixture());
     take('/reporting/upcoming-payments').flush(upcomingFixture());
     take('/reporting/debts-summary').flush(debtsFixture());
-    take('/reporting/cash-flow-forecast').flush(forecastFixture());
+    take('/reporting/financial-plan').flush(financialPlanFixture());
     take('/currencies').flush(emptyPage);
-    take('/operation-types').flush(emptyPage);
+    take('/operation-types/tree').flush(emptyPage);
     take('/funds').flush(emptyPage);
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
       take('/operations').flush(emptyPage);
@@ -150,10 +150,10 @@ describe('DashboardFacade', () => {
     take('/reporting/free-funds').flush(freeFundsFixture());
     take('/reporting/upcoming-payments').flush(upcomingFixture());
     take('/reporting/debts-summary').flush(debtsFixture());
-    take('/reporting/cash-flow-forecast').flush(forecastFixture());
+    take('/reporting/financial-plan').flush(financialPlanFixture());
     take('/wallets').flush(emptyPage);
     take('/currencies').flush(emptyPage);
-    take('/operation-types').flush(emptyPage);
+    take('/operation-types/tree').flush(emptyPage);
     take('/budgets').flush(emptyPage);
     take('/funds').flush(emptyPage);
 

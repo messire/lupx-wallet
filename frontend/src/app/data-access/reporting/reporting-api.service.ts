@@ -10,6 +10,7 @@ import {
   TotalAmount,
   UpcomingPayments,
 } from './reporting-api.models';
+import { FinancialPlan, FinancialPlanParams } from './financial-plan.models';
 
 /**
  * HTTP client of the Reporting module (docs/api/openapi.yaml, tag Reporting; ADR-0010 §7). Every report is computed
@@ -50,5 +51,29 @@ export class ReportingApiService {
     return this.http.get<CashFlowForecast>(`${this.baseUrl}/cash-flow-forecast`, {
       params: new HttpParams().set('months', months),
     });
+  }
+
+  /**
+   * Financial plan of a period — schedule, actual cash flow and balance forecast (issue #58, ADR-0017). Omitted
+   * params take the server defaults (current month, primary wallet currency, IncludedInTotal). `walletIds` is sent as
+   * a repeated parameter and only with `scope = 'Wallets'`.
+   */
+  getFinancialPlan(params: FinancialPlanParams = {}): Observable<FinancialPlan> {
+    let query = new HttpParams();
+    if (params.from && params.to) {
+      query = query.set('from', params.from).set('to', params.to);
+    }
+    if (params.currencyId) {
+      query = query.set('currencyId', params.currencyId);
+    }
+    if (params.scope) {
+      query = query.set('scope', params.scope);
+    }
+    if (params.scope === 'Wallets') {
+      for (const walletId of params.walletIds ?? []) {
+        query = query.append('walletIds', walletId);
+      }
+    }
+    return this.http.get<FinancialPlan>(`${this.baseUrl}/financial-plan`, { params: query });
   }
 }

@@ -370,36 +370,60 @@ export function isoDateDaysAgo(daysAgo: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** An operation type as GET /operation-types/tree returns it (ADR-0018). */
+export interface OperationTypeDto {
+  id: string;
+  name: string;
+  behaviorKind: 'Income' | 'Expense' | 'DeltaAdjustment' | 'Transfer';
+  isActive: boolean;
+  parentId: string | null;
+  sortOrder: number;
+}
+
+const BEHAVIOR_BY_LABEL = { Доход: 'Income', Расход: 'Expense', 'Ручная корректировка': 'DeltaAdjustment' } as const;
+
+/** The whole operation type reference, archived included (GET /operation-types/tree, no 100 limit). */
+export async function operationTypeTree(page: Page): Promise<OperationTypeDto[]> {
+  const { body } = await apiRequest<{ data: OperationTypeDto[] }>(page, 'GET', '/operation-types/tree?includeInactive=true');
+  return body?.data ?? [];
+}
+
 /**
- * Creates an operation type via the Reference Data screen if it doesn't already
- * exist — the Operations form has no quick-add for it (unlike the wallet type
- * in the wallet form), so tests that need one must seed it here first. Reused
- * across tests by design (idempotent, checks for an existing row first) — not
- * torn down, since it doesn't accumulate the way per-test wallets do.
+ * Makes sure an active root operation type with this exact name and behavior exists — the forms choose it in the
+ * tree selector. Created through the API (the reference editor has its own scenarios in operation-type-tree.spec).
+ * Reused across tests by design (idempotent) — not torn down, since it doesn't accumulate the way per-test wallets do.
+ * Returns the type id. Must be called before the page that chooses the type is opened (the app caches the tree).
  */
 export async function ensureOperationType(
   page: Page,
   name: string,
   behaviorKindLabel: 'Доход' | 'Расход' | 'Ручная корректировка',
-): Promise<void> {
-  await page.goto('/reference-data');
-  await page.getByRole('tab', { name: 'Типы операций' }).click();
-
-  // Reference Data keeps all three tab panels in the DOM; the panel is found by its tab's name, so the lookup waits
-  // for the switch to "Типы операций" instead of catching the previous panel that was still shown.
-  const panel = page.getByRole('tabpanel', { name: 'Типы операций' });
-  // The name cell must match exactly: a substring match would take «E2E расход» for an existing «E2E расход фонда»
-  // (specs share one database) and never create it.
-  const exactName = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
-  const existingRow = panel.locator('.ref-table td.cell-main').filter({ hasText: exactName });
-  if (await existingRow.count()) {
-    return;
+): Promise<string> {
+  const behaviorKind = BEHAVIOR_BY_LABEL[behaviorKindLabel];
+  const existing = (await operationTypeTree(page)).find(
+    (type) => type.isActive && !type.parentId && type.behaviorKind === behaviorKind && type.name === name,
+  );
+  if (existing) {
+    return existing.id;
   }
+  const created = await apiRequest<OperationTypeDto>(page, 'POST', '/operation-types', { name, behaviorKind });
+  expect(created.status, `POST /operation-types «${name}»`).toBe(201);
+  return created.body!.id;
+}
 
-  await panel.locator('input[formcontrolname="name"]').fill(name);
-  await chooseOption(panel, 'behaviorKind', behaviorKindLabel);
-  await panel.getByRole('button', { name: 'Добавить', exact: true }).click();
-  await expect(existingRow).toBeVisible();
+/**
+ * Chooses an operation type in the tree selector (`app-operation-type-picker`, ADR-0018 §3) of `scope`: opens it,
+ * searches by the last name of `path` and clicks the hit with the full path («Родитель / Ребёнок»).
+ */
+export async function chooseOperationType(scope: Locator, path: string, controlName = 'operationTypeId'): Promise<void> {
+  const picker = scope.locator(`app-operation-type-picker[formcontrolname="${controlName}"]`);
+  const trigger = picker.locator('button.otp__trigger');
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  const name = path.split(' / ').at(-1)!;
+  await picker.locator('input.otp__search').fill(name);
+  await picker.getByRole('treeitem', { name: path, exact: true }).click();
+  await expect(trigger).toHaveText(path);
 }
 
 /** Opens the Operations screen unless it is already open (a repeated `goto` would drop the list filter). */
@@ -445,7 +469,11 @@ export async function createOperation(
   await expect(dialog).toBeVisible();
   await selectOperationKind(dialog, options.kind ?? 'Расход');
   await chooseOption(dialog, 'walletId', options.walletName);
-  await chooseOption(dialog, 'operationTypeId', options.typeName);
+  if ((options.kind ?? 'Расход') === 'Корректировка') {
+    await chooseOption(dialog, 'operationTypeId', options.typeName);
+  } else {
+    await chooseOperationType(dialog, options.typeName);
+  }
   await dialog.locator('input[formcontrolname="amount"]').fill(options.amount);
   if (options.date) {
     await dateField(dialog, 'operationDate').fill(options.date);

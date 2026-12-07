@@ -1,0 +1,116 @@
+@let m = vm();
+@switch (m.status) {
+  @case ('loading') {
+    <div class="sp-card"><div class="sp-skel" role="status" aria-live="polite"><p class="sp-skel__title"><sp-icon name="list" [size]="18" />Загрузка финансового плана</p><i class="is-big"></i><i class="is-70"></i><i class="is-50"></i></div></div>
+  }
+  @case ('error') {
+    <div class="sp-error">
+      <p role="alert">{{ m.errorMessage ?? 'Не удалось загрузить финансовый план.' }}</p>
+      <button type="button" class="sp-btn" (click)="retry()"><sp-icon name="refresh" [size]="16" />Повторить</button>
+    </div>
+  }
+  @case ('empty') {
+    <div class="sp-card sp-empty"><h3>Нет данных за период</h3></div>
+  }
+  @default {
+    <section class="sp-card rows" [class.is-refreshing]="m.refreshing" aria-labelledby="sp-matrix-title">
+      <header class="sp-head">
+        <h2 class="sp-h2" id="sp-matrix-title"><span class="sp-deco" aria-hidden="true">Грядки</span>{{ m.currencyCaption }}</h2>
+        <div class="segmented" role="group" aria-label="Показатель">
+          @for (mode of m.modes; track mode.id) {
+            <button type="button" class="segmented__item" [attr.aria-pressed]="m.mode === mode.id" (click)="setMode(mode.id)">{{ mode.label }}</button>
+          }
+        </div>
+      </header>
+      @if (m.refreshing) {
+        <p class="visually-hidden" role="status">Обновление…</p>
+      }
+      @if (m.staleError; as message) {
+        <div class="sp-banner is-clay" role="alert">
+          <sp-icon name="alert" [size]="16" />
+          <span>{{ message }}</span>
+          <button type="button" class="sp-btn" (click)="retry()"><sp-icon name="refresh" [size]="14" />Повторить</button>
+        </div>
+      }
+      @if (m.incompleteNote; as note) {
+        <div class="sp-banner">
+          <sp-icon name="alert" [size]="16" />
+          <span>{{ note }}</span>
+        </div>
+      }
+
+      <div class="rows__scroll" tabindex="0" role="region" aria-label="Финансовый план по месяцам">
+        <table class="gm">
+          <thead>
+            <tr>
+              <th scope="col" class="gm__corner">Статья</th>
+              @for (column of m.columns; track column.month) {
+                <th scope="col" class="gm__month" [class.is-current]="column.isCurrent">
+                  <a class="gm__month-link" [routerLink]="column.calendarLink.path" [queryParams]="column.calendarLink.query">{{ column.label }}</a>
+                  <span class="gm__kind">{{ column.timeframeLabel }}@if (column.incomplete) { <span title="Неполные данные"> ≈</span>}</span>
+                </th>
+              }
+            </tr>
+          </thead>
+          @for (section of m.sections; track section.key) {
+            <tbody [attr.data-section]="section.key">
+              <tr class="gm__bed">
+                <th scope="rowgroup" class="gm__title">{{ section.title }}</th>
+                <td [attr.colspan]="m.columns.length"></td>
+              </tr>
+              @for (row of section.rows; track row.key) {
+                <tr [class]="'gm__row gm__row--' + row.kind">
+                  <th scope="row" class="gm__title">
+                    <span class="gm__label">
+                      @if (row.expandable) {
+                        <button type="button" class="gm__toggle" [attr.aria-expanded]="row.expanded" [attr.aria-label]="(row.expanded ? 'Свернуть: ' : 'Раскрыть: ') + row.label" (click)="toggle(row.key)">
+                          <sp-icon name="chev" [size]="14" />
+                        </button>
+                      }
+                      @if (row.link; as link) {
+                        <a class="gm__link" [routerLink]="link.path" [queryParams]="link.query">{{ row.label }}</a>
+                      } @else {
+                        <span>{{ row.label }}</span>
+                      }
+                    </span>
+                  </th>
+                  @for (cell of row.cells; track $index) {
+                    <td [class]="'gm__cell sp-num is-' + cell.tone">
+                      {{ cell.text }}
+                      @if (cell.note) {
+                        <span class="gm__note">{{ cell.note }}</span>
+                      }
+                    </td>
+                  }
+                </tr>
+              }
+              @if (section.key === 'expense' && m.noMovements) {
+                <tr class="gm__row gm__row--empty">
+                  <th scope="row" class="gm__title">Нет движений</th>
+                  <td [attr.colspan]="m.columns.length"></td>
+                </tr>
+              }
+            </tbody>
+          }
+        </table>
+      </div>
+    </section>
+
+    @if (m.undated.length > 0) {
+      <section class="sp-card undated" aria-labelledby="sp-undated-title">
+        <header class="sp-head">
+          <h2 class="sp-h2" id="sp-undated-title"><span class="sp-deco" aria-hidden="true">Опоры</span>Кредиты без даты платежа</h2>
+        </header>
+        <ul class="undated__list">
+          @for (item of m.undated; track item.key) {
+            <li class="undated__item">
+              <span class="sp-kind is-loan" aria-hidden="true"><sp-icon name="bank" [size]="15" /></span>
+              <a class="gm__link" [routerLink]="item.link.path" [queryParams]="item.link.query">{{ item.label }}</a>
+              <span class="sp-num undated__amount">{{ item.amountText }}</span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+}

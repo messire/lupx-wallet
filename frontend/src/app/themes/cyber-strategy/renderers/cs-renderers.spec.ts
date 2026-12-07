@@ -28,7 +28,7 @@ function render<T>(type: Type<T>, vm: unknown): { fixture: ComponentFixture<T>; 
   return { fixture, el: fixture.nativeElement as HTMLElement, actions };
 }
 
-function setMotion(level: 'off' | 'min' | 'full'): void {
+function setMotion(level: 'off' | 'full'): void {
   TestBed.inject(MotionService).level.set(level);
 }
 
@@ -355,7 +355,7 @@ describe('CsPlanningCalendarComponent (planning.calendar)', () => {
     errorMessage: null,
     refreshing: false,
     monthLabel: 'Ноябрь 2026',
-    totals: [{ currencyId: 'usd', currencyCode: 'USD', incomeText: '+0.00 USD', expenseText: '−225.00 USD' }],
+    totals: [{ currencyId: 'usd', currencyCode: 'USD', label: 'Осталось', scopeText: 'Кошельки «в общей сумме»', incomeText: '+0.00 USD', expenseText: '−225.00 USD' }],
     overdueCount: 2,
     overdueHint: 'Исполните или пропустите эти наступления',
     loanPayments: { count: 1, openCount: 1 },

@@ -41,6 +41,9 @@ public static class BalanceHistoryModuleExtensions
         // Направление "сверху вниз" для Reporting (порт у владельца — ADR-0001, §2, способ c) — см. IWalletBalanceOnDateLookup.
         services.AddScoped<IWalletBalanceOnDateLookup, WalletBalanceOnDateLookup>();
 
+        // ADR-0017 §8: batch end-of-day balances per (account, date) for the financial plan (Reporting).
+        services.AddScoped<IAccountClosingBalancesLookup, AccountClosingBalancesLookup>();
+
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationCreated>>, OperationCreatedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationUpdated>>, OperationUpdatedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationDeleted>>, OperationDeletedHandler>();

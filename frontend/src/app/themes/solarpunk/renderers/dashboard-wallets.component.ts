@@ -1,3 +1,4 @@
+import { ContextMenuTargetsDirective } from '@shared/ui/context-menu/context-menu-targets.directive';
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { DashboardWalletsIntent, DashboardWalletsViewModel } from '../../../features/dashboard/view-models/dashboard-wallets.view-model';
@@ -11,10 +12,10 @@ import { SpPulseDirective } from '../ui/sp-motion.directives';
 @Component({
   selector: 'sp-dashboard-wallets',
   standalone: true,
-  imports: [RouterLink, SpIconComponent, SpPulseDirective],
+  imports: [ContextMenuTargetsDirective, RouterLink, SpIconComponent, SpPulseDirective],
   template: `
     @let view = vm();
-    <section class="sp-card blk" aria-labelledby="dash-wallets-title">
+    <section [lwContextMenuTargets]="'data-wallet-id'" (contextMenuGesture)="action.emit({ type: 'wallet-gesture', gesture: $event })" class="sp-card blk" aria-labelledby="dash-wallets-title">
       <header class="sp-head">
         <h2 class="sp-h2" id="dash-wallets-title"><span class="sp-deco" aria-hidden="true">Грядки</span>Кошельки</h2>
         <a class="sp-link" [routerLink]="view.links.wallets">Все кошельки <sp-icon name="chevR" [size]="16" /></a>
@@ -35,7 +36,7 @@ import { SpPulseDirective } from '../ui/sp-motion.directives';
         @case ('no-primary') {
           <ul class="sp-rows">
             @for (wallet of view.lookupRows; track wallet.id) {
-              <li class="wrow">
+              <li [attr.data-wallet-id]="wallet.id" tabindex="0" class="wrow">
                 <span class="wrow__bud" aria-hidden="true"><sp-icon name="wallet" [size]="16" /></span>
                 <span class="wrow__t"><b>{{ wallet.name }}</b><small>{{ wallet.currencyCode }}</small></span>
                 <span class="wrow__v"><span class="sp-num" [class.is-neg]="wallet.negative">{{ wallet.balanceText }}</span></span>
@@ -61,7 +62,7 @@ import { SpPulseDirective } from '../ui/sp-motion.directives';
         } @else {
           <ul class="sp-rows">
             @for (wallet of view.rows; track wallet.id) {
-              <li class="wrow" [spPulse]="{ walletId: wallet.id }">
+              <li [attr.data-wallet-id]="wallet.id" tabindex="0" class="wrow" [spPulse]="{ walletId: wallet.id }">
                 <span class="wrow__bud" [class.is-primary]="wallet.isPrimary" aria-hidden="true"><sp-icon name="wallet" [size]="16" /></span>
                 <span class="wrow__t">
                   <b>{{ wallet.name }}</b>

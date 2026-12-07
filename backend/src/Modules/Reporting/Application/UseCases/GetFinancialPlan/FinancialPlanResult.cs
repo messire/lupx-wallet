@@ -1,0 +1,444 @@
+using LupexWallet.SharedKernel;
+
+namespace LupexWallet.Reporting.Application;
+
+/// <summary>Completeness of a metric (FinancialPlanMetricCoverage.status).</summary>
+public enum PlanCoverageStatus
+{
+    Complete,
+    Partial,
+    Unavailable,
+}
+
+/// <summary>How a balance point is obtained (FinancialPlanBalances.startBasis / endBasis).</summary>
+public enum PlanBalanceBasis
+{
+    HistoricalClose,
+    ProjectedClose,
+}
+
+/// <summary>Reconciliation line kind (FinancialPlanReconciliationLine.kind; ADR-0017 §5).</summary>
+public enum PlanReconciliationKind
+{
+    TransfersAcrossScope,
+    TransferConversionDifference,
+    DeltaAdjustments,
+    StatedBalanceCorrections,
+    OpeningBalancesOfNewAccounts,
+    PostingValuationDifference,
+    Revaluation,
+    Unexplained,
+}
+
+public sealed record PlanDatedAmount(decimal? Amount, DateOnly? Date);
+
+public sealed record PlanMetricCoverage(PlanMetric Metric, PlanCoverageStatus Status, IReadOnlyList<string> Reasons);
+
+/// <summary>
+/// Schedule totals in the calculation currency (FinancialPlanScheduleTotals). Identity:
+/// <c>Assigned + Overpaid = Executed + Remaining + Cancelled</c> per direction; LoanOverLimit is outside it.
+/// </summary>
+public sealed record PlanScheduleTotals(
+    decimal AssignedIncome,
+    decimal AssignedExpense,
+    decimal CancelledIncome,
+    decimal CancelledExpense,
+    decimal LoanOverLimit,
+    decimal ExecutedIncome,
+    decimal ExecutedExpense,
+    decimal OverpaidIncome,
+    decimal OverpaidExpense,
+    decimal RemainingIncome,
+    decimal RemainingExpense,
+    decimal OverdueIncome,
+    decimal OverdueExpense)
+{
+    public static readonly PlanScheduleTotals Zero = new(0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m);
+
+    /// <summary>
+    /// Totals of schedule items in the calculation currency: the sum of the valued items only (an item without a rate
+    /// is in the exclusions). LoanUnscheduled items must not be passed (they are not part of the calendar totals).
+    /// </summary>
+    public static PlanScheduleTotals Of(IEnumerable<PlanScheduleItemResult> items)
+    {
+        var valued = items.Where(i => i.IsValued).ToList();
+
+        decimal Sum(PlanDirection direction, Func<PlanScheduleItemResult, PlanAmount> amount) =>
+            valued.Where(i => i.Direction == direction).Sum(i => amount(i).ConvertedAmount!.Value);
+
+        decimal Overdue(PlanDirection direction) =>
+            valued.Where(i => i.Direction == direction && i.IsOverdue).Sum(i => i.Remaining.ConvertedAmount!.Value);
+
+        return new PlanScheduleTotals(
+            Sum(PlanDirection.Income, i => i.Assigned),
+            Sum(PlanDirection.Expense, i => i.Assigned),
+            Sum(PlanDirection.Income, i => i.Cancelled),
+            Sum(PlanDirection.Expense, i => i.Cancelled),
+            valued.Sum(i => i.OverLimit.ConvertedAmount!.Value),
+            Sum(PlanDirection.Income, i => i.Executed),
+            Sum(PlanDirection.Expense, i => i.Executed),
+            Sum(PlanDirection.Income, i => i.Overpaid),
+            Sum(PlanDirection.Expense, i => i.Overpaid),
+            Sum(PlanDirection.Income, i => i.Remaining),
+            Sum(PlanDirection.Expense, i => i.Remaining),
+            Overdue(PlanDirection.Income),
+            Overdue(PlanDirection.Expense));
+    }
+
+    public decimal ActiveIncome => AssignedIncome - CancelledIncome;
+    public decimal ActiveExpense => AssignedExpense - CancelledExpense;
+    public decimal NetPlannedFlow => ActiveIncome - ActiveExpense;
+}
+
+/// <summary>Actual cash flow by operation date (FinancialPlanActualTotals).</summary>
+public sealed record PlanActualTotals(decimal Income, decimal Expense, decimal IncomeHistorical, decimal ExpenseHistorical);
+
+/// <summary>Still expected movements of the trajectory (FinancialPlanForecastTotals).</summary>
+/// <param name="BudgetExpense">Σ daily shares of the budget estimates in the segment from asOf (ADR-0017 §13); 0 at scope=Wallets.</param>
+/// <param name="ExpectedExpense">Actual expense + <paramref name="Expense"/> + <paramref name="BudgetExpense"/>.</param>
+/// <param name="PlannedReserve">Σ covered parts of the reserve plan occurrences in the segment from asOf (ADR-0017 §14): reserved ↑, free ↓.</param>
+/// <param name="PlannedReserveShortfall">Σ shortfalls of these occurrences — not a reserve.</param>
+public sealed record PlanForecastTotals(
+    decimal Income,
+    decimal Expense,
+    decimal BudgetExpense,
+    decimal ExpectedIncome,
+    decimal ExpectedExpense,
+    decimal CarriedOverdueIncome,
+    decimal CarriedOverdueExpense,
+    decimal PlannedReserve,
+    decimal PlannedReserveShortfall);
+
+/// <summary>
+/// Balances of a period (FinancialPlanBalances). Reserved/free of a historical point are null (no reserve history);
+/// free is the conservative "reserve not released" estimate of the base mode (ADR-0017 §7).
+/// </summary>
+public sealed record PlanBalances(
+    PlanBalanceBasis StartBasis,
+    PlanBalanceBasis EndBasis,
+    decimal? CashStart,
+    decimal? CashEnd,
+    decimal? ReservedStart,
+    decimal? ReservedEnd,
+    decimal? FreeStart,
+    decimal? FreeEnd,
+    decimal? OtherCashChanges,
+    PlanDatedAmount MinCash,
+    PlanDatedAmount MinFree,
+    DateOnly? FirstNegativeCashDate,
+    DateOnly? FirstNegativeFreeDate);
+
+public sealed record PlanTotals(
+    PlanScheduleTotals Schedule,
+    PlanActualTotals Actual,
+    PlanForecastTotals Forecast,
+    PlanBalances Balances,
+    IReadOnlyList<PlanMetricCoverage> Coverage)
+{
+    public PlanCoverageStatus StatusOf(PlanMetric metric) => Coverage.Single(c => c.Metric == metric).Status;
+}
+
+/// <summary>Group of a matrix row (FinancialPlanMonthRow.groupKind).</summary>
+public enum PlanRowGroupKind
+{
+    OperationType,
+    Loan,
+    Budget,
+}
+
+/// <summary>
+/// A matrix row (FinancialPlanMonthRow): the items of a month of one operation type or one loan, in the calculation
+/// currency. Assigned/Executed/Remaining — schedule items of the scope by effective date; Actual — income/expense
+/// transactions of the month (Latest basis; a loan payment goes to the loan row); Forecast — still expected movements
+/// of the trajectory with projection date in [max(from, asOf), to]. The rows of a month add up to its totals.
+/// </summary>
+public sealed record PlanMonthRow(
+    PlanRowGroupKind GroupKind,
+    PlanDirection Direction,
+    OperationTypeId? OperationTypeId,
+    LoanId? LoanId,
+    decimal Assigned,
+    decimal Executed,
+    decimal Remaining,
+    decimal Actual,
+    decimal Forecast,
+    ExpenseCategoryId? ExpenseCategoryId = null);
+
+/// <summary>A calendar month of the period, clipped by From/To (FinancialPlanMonth).</summary>
+public sealed record PlanMonth(string Month, DateOnly From, DateOnly To, PlanTimeframe Timeframe, PlanTotals Totals, IReadOnlyList<PlanMonthRow> Rows);
+
+/// <summary>Position on asOf (FinancialPlanPosition): current balances of the scope by Latest rates.</summary>
+public sealed record PlanPosition(DateOnly Date, decimal Cash, decimal Reserved, decimal Free);
+
+public sealed record PlanExecutionResult(OperationId OperationId, DateOnly? OperationDate, PlanAmount Amount, bool IsCounted);
+
+/// <summary>A scheduled item with valued amounts (FinancialPlanScheduleItem).</summary>
+public sealed record PlanScheduleItemResult(
+    PlanScheduleSourceType SourceType,
+    PlanDirection Direction,
+    CurrencyId CurrencyId,
+    PlannedTransactionId? PlannedTransactionId,
+    DateOnly? OccurrenceDate,
+    LoanId? LoanId,
+    string? LoanName,
+    int? Position,
+    OperationTypeId? OperationTypeId,
+    WalletId? WalletId,
+    PlanScopeMembership ScopeMembership,
+    DateOnly? OriginalDate,
+    DateOnly? EffectiveDate,
+    DateOnly? ProjectionDate,
+    PlanItemStatus Status,
+    PlanItemStatus? OriginalStatus,
+    bool IsOverdue,
+    bool PlanFinished,
+    bool IsMoved,
+    bool IsAmountChanged,
+    PlanAmount OriginalAmount,
+    PlanAmount Assigned,
+    PlanAmount Executed,
+    PlanAmount Remaining,
+    PlanAmount Cancelled,
+    PlanAmount Overpaid,
+    PlanAmount OverLimit,
+    IReadOnlyList<PlanExecutionResult> Executions)
+{
+    /// <summary>False when the item has no rate to the calculation currency (it is in the exclusions).</summary>
+    public bool IsValued => Assigned.ConvertedAmount is not null;
+}
+
+/// <summary>An undated loan obligation (scheduled.undatedLoanObligations).</summary>
+public sealed record PlanUndatedLoanObligation(
+    LoanId LoanId,
+    string LoanName,
+    CurrencyId CurrencyId,
+    PlanAmount Unscheduled,
+    PlanAmount UnscheduledPaid,
+    PlanAmount UnscheduledRemaining,
+    PlanAmount Overpaid);
+
+/// <summary>A day of the calendar (FinancialPlanScheduleDay): schedule items of the scope with this effective date.</summary>
+public sealed record PlanScheduleDay(DateOnly Date, PlanScheduleTotals Totals, int ItemCount, int ExcludedItemCount);
+
+/// <summary>Period totals of one planned transaction of the scope (FinancialPlanSchedulePlanTotals).</summary>
+public sealed record PlanSchedulePlanTotals(PlannedTransactionId PlannedTransactionId, PlanScheduleTotals Totals, int ExcludedItemCount);
+
+/// <summary>Schedule detail (FinancialPlanScheduled).</summary>
+public sealed record PlanScheduled(
+    IReadOnlyList<PlanScheduleItemResult> Items,
+    IReadOnlyList<PlanScheduleDay> Days,
+    IReadOnlyList<PlanSchedulePlanTotals> ByPlan,
+    PlanScheduleTotals OutsideScope,
+    PlanScheduleTotals Unassigned,
+    IReadOnlyList<PlanUndatedLoanObligation> UndatedLoanObligations);
+
+/// <summary>An income or expense transaction of the period in the scope (FinancialPlanActualItem).</summary>
+public sealed record PlanActualItem(
+    OperationId OperationId,
+    PlanDirection Kind,
+    OperationTypeId? OperationTypeId,
+    DateOnly OperationDate,
+    WalletId WalletId,
+    CurrencyId CurrencyId,
+    PlanAmount Amount,
+    PlanAmount AmountHistorical,
+    PlannedTransactionId? PlannedTransactionId,
+    DateOnly? OccurrenceDate,
+    LoanId? LoanId,
+    FundId? FundId);
+
+/// <summary>Reserve release status of a forecast movement (ADR-0017 §7).</summary>
+public enum PlanReserveReleaseStatus
+{
+    NotLinked,
+    Released,
+    UnknownSource,
+}
+
+/// <summary>
+/// A still expected movement (FinancialPlanForecastMovement). InScope movements form the cash trajectory;
+/// Unassigned ones (scope=Wallets: walletless plans and loan payments) are listed but are not part of it.
+/// </summary>
+public sealed record PlanForecastMovement(
+    PlanScheduleSourceType SourceType,
+    PlanDirection Direction,
+    CurrencyId CurrencyId,
+    PlannedTransactionId? PlannedTransactionId,
+    DateOnly? OccurrenceDate,
+    LoanId? LoanId,
+    int? Position,
+    OperationTypeId? OperationTypeId,
+    WalletId? WalletId,
+    PlanScopeMembership ScopeMembership,
+    DateOnly OriginalDate,
+    DateOnly EffectiveDate,
+    DateOnly ProjectionDate,
+    bool IsOverdue,
+    PlanAmount Amount,
+    PlanReserveReleaseStatus ReserveRelease)
+{
+    /// <summary>Signed converted amount: positive inflow, negative outflow.</summary>
+    public decimal SignedConverted => Direction == PlanDirection.Income ? Amount.ConvertedAmount!.Value : -Amount.ConvertedAmount!.Value;
+}
+
+/// <summary>A day of the trajectory with the balances at the end of the day (FinancialPlanForecastDay).</summary>
+/// <param name="BudgetOutflow">Daily share of the budget estimates (ADR-0017 §13): lowers cash and free.</param>
+/// <param name="PlannedReserve">Covered reserve plans of the day (ADR-0017 §14): reserved ↑, free ↓, cash unchanged.</param>
+public sealed record PlanForecastDay(
+    DateOnly Date,
+    decimal Inflow,
+    decimal Outflow,
+    decimal BudgetOutflow,
+    decimal PlannedReserve,
+    decimal CashClose,
+    decimal ReservedClose,
+    decimal FreeClose,
+    bool IsCashNegative,
+    bool IsFreeNegative);
+
+/// <summary>
+/// The cash trajectory from asOf to To (FinancialPlanForecast); empty for a past period. There is no overdue window:
+/// every unexecuted overdue item of the scope is carried to asOf once (decision of 2026-12-06).
+/// </summary>
+public sealed record PlanForecast(
+    DateOnly? StartDate,
+    IReadOnlyList<PlanForecastMovement> Movements,
+    IReadOnlyList<PlanForecastDay> Days);
+
+public sealed record PlanReconciliationLine(
+    PlanReconciliationKind Kind, decimal Amount, IReadOnlyList<OperationId> OperationIds, IReadOnlyList<AccountId> AccountIds);
+
+/// <summary>
+/// Reconciliation of the actual part [From, min(To, asOf)] on the historical basis (FinancialPlanReconciliation):
+/// <c>Closing = Opening + Income − Expense + Σ Lines</c>.
+/// </summary>
+public sealed record PlanReconciliation(
+    DateOnly From,
+    DateOnly To,
+    decimal Opening,
+    decimal Closing,
+    decimal Income,
+    decimal Expense,
+    IReadOnlyList<PlanReconciliationLine> Lines);
+
+/// <summary>
+/// A limit of a budget (FinancialPlanBudgetCategory), amounts in the budget currency. Estimate =
+/// max(0, Limit − Actual − RemainingPlannedExpense) for a current or future month, null for a past month or without the
+/// rates of the planned amounts (ADR-0017 §13).
+/// <para>The owner's rule for the «Бюджеты» tab: <see cref="RemainingToSpend"/> = max(0, Limit − Actual) — what is left of
+/// the limit by the actual only (unlike the estimate, the planned expenses are not subtracted); it is spread over
+/// <see cref="RemainingDays"/> — the days of the month from max(asOf, first day) to its last day inclusive —
+/// <see cref="RemainingPerDay"/> = RemainingToSpend / RemainingDays without rounding. Both are null for a past month.</para>
+/// </summary>
+public sealed record PlanBudgetCategoryResult(
+    ExpenseCategoryId ExpenseCategoryId,
+    string Name,
+    decimal Limit,
+    decimal Actual,
+    decimal Remaining,
+    decimal? RemainingPlannedExpense,
+    bool IsOverspent,
+    bool IsPlanAboveRemaining,
+    decimal? Estimate,
+    DateOnly? EstimateFrom,
+    DateOnly? EstimateTo,
+    bool EstimateInForecast,
+    decimal RemainingToSpend,
+    decimal? RemainingPerDay,
+    int? RemainingDays);
+
+/// <summary>A budget of a month of the period (FinancialPlanBudgets.months[].budgets[]).</summary>
+public sealed record PlanBudgetResult(
+    BudgetId BudgetId,
+    CurrencyId CurrencyId,
+    IReadOnlyList<PlanBudgetCategoryResult> Categories,
+    decimal UnbudgetedActual,
+    int ExcludedOperationCount);
+
+/// <summary>Budgets of a calendar month of the period, "yyyy-MM".</summary>
+public sealed record PlanBudgetMonth(string Month, IReadOnlyList<PlanBudgetResult> Budgets);
+
+/// <summary>A fund of the reserves block (FinancialPlanReserves.funds[]).</summary>
+/// <param name="Reserved">All allocations of the fund (any wallet), in the fund currency (an allocation on an account of another
+/// currency — by the Latest rates; without a rate the converted amount is null and the allocation is in the exclusions).</param>
+/// <param name="ReservedInScope">Allocations on the accounts of the scope, in the calculation currency; null without a rate.</param>
+public sealed record PlanReserveFund(
+    FundId FundId,
+    string Name,
+    CurrencyId CurrencyId,
+    LoanId? LinkedLoanId,
+    PlanAmount Target,
+    PlanAmount RemainingToTarget,
+    PlanAmount Reserved,
+    decimal? ReservedInScope);
+
+/// <summary>
+/// A forecast payment linked to a fund whose debited account is unknown (FinancialPlanReserves.uncertainReleases[]):
+/// the reserve is not reduced; <paramref name="PotentialRelease"/> is the upper bound of a release (ADR-0017 §7).
+/// </summary>
+public sealed record PlanUncertainRelease(
+    LoanId LoanId, int Position, DateOnly ProjectionDate, IReadOnlyList<FundId> FundIds, decimal PotentialRelease);
+
+/// <summary>Coverage of a reserve plan occurrence (FinancialPlanPlannedReserve.status, ADR-0017 §14).</summary>
+public enum PlanPlannedReserveStatus
+{
+    Covered,
+    PartiallyCovered,
+    NotCovered,
+    TargetReached,
+    AccountUnavailable,
+}
+
+/// <summary>
+/// An occurrence of a reserve plan in the forecast (FinancialPlanPlannedReserve). <paramref name="Amount"/> is in the
+/// account currency; <paramref name="Reserved"/> (covered part) and <paramref name="Shortfall"/> are in the calculation
+/// currency, null without a rate (then the occurrence is in the exclusions and outside the trajectory).
+/// </summary>
+public sealed record PlanPlannedReserve(
+    Guid ReservePlanId,
+    FundId FundId,
+    string FundName,
+    AccountId AccountId,
+    WalletId? WalletId,
+    CurrencyId CurrencyId,
+    DateOnly Date,
+    PlanAmount Amount,
+    decimal? Reserved,
+    decimal? Shortfall,
+    PlanPlannedReserveStatus Status);
+
+/// <summary>Reserves block (FinancialPlanReserves).</summary>
+public sealed record PlanReserves(
+    bool Available,
+    IReadOnlyList<PlanReserveFund> Funds,
+    IReadOnlyList<PlanUncertainRelease> UncertainReleases,
+    IReadOnlyList<PlanPlannedReserve> PlannedReserves,
+    bool ReserveNotReleasedAssumption);
+
+/// <summary>Output of <see cref="FinancialPlanCalculator"/> — the model of FinancialPlan in docs/api/openapi.yaml.</summary>
+public sealed record FinancialPlanResult(
+    DateOnly AsOf,
+    DateOnly From,
+    DateOnly To,
+    PlanTimeframe Timeframe,
+    CurrencyId CurrencyId,
+    PlanScopeKind ScopeKind,
+    PlanPosition Position,
+    PlanTotals Totals,
+    IReadOnlyList<PlanMonth> Months,
+    PlanScheduled Scheduled,
+    IReadOnlyList<PlanActualItem> Actual,
+    PlanForecast Forecast,
+    PlanReconciliation? Reconciliation,
+    bool ReserveNotReleasedAssumption,
+    IReadOnlyList<PlanBudgetMonth> Budgets,
+    PlanReserves Reserves,
+    IReadOnlyList<PlanExclusion> Exclusions,
+    DateOnly LatestRatesAsOfDate,
+    string RateSource,
+    IReadOnlyList<PlanAppliedRate> Rates,
+    IReadOnlyList<string> Assumptions)
+{
+    /// <summary>ADR-0018 §2: actual of the period by the branches of the type tree, filled by the query handler.</summary>
+    public IReadOnlyList<PlanTypeBranch> TypeBranches { get; init; } = [];
+}

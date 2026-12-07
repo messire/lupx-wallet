@@ -54,8 +54,8 @@ export interface ThemePreview {
 export type RendererLoader = () => Promise<Type<unknown>>;
 
 /**
- * What the theme does at motion level `full` (ADR-0015 §5). Levels `off` and `min` are the same for every theme:
- * no ambient, instant (`off`) or short functional (`min`) transitions on the base `--lw-motion-*` tokens.
+ * What the theme does at motion level `full` (ADR-0015 §5). Level `off` is the same for every theme:
+ * no ambient, instant transitions (#65: only `off` and `full`).
  */
 export interface ThemeMotionProfile {
   /** Ambient background layer, rendered by `<lw-ambient>` only at effective level `full` (contract: {@link ThemeAmbient}). */

@@ -132,3 +132,15 @@ export function isoDate(daysBack = 0): string {
   date.setUTCDate(date.getUTCDate() - daysBack);
   return date.toISOString().slice(0, 10);
 }
+
+// ---- Context menu of a wallet (issue #65 §2): the one builder lives in shared (the Dashboard uses it too) ----
+
+export type { WalletContextAction } from '@shared/wallets/wallet-context-menu';
+export {
+  ARCHIVED_WALLET_REASON,
+  PRIMARY_WALLET_ARCHIVE_REASON,
+  WALLET_CONTEXT_ACTION_PARAM,
+  isWalletContextAction,
+  walletContextMenuEntries,
+  walletContextRoute,
+} from '@shared/wallets/wallet-context-menu';

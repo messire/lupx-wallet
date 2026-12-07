@@ -1,0 +1,357 @@
+using LupexWallet.BalanceHistory.Application;
+using LupexWallet.Budgeting.Application;
+using LupexWallet.Debts.Application;
+using LupexWallet.ExchangeRates.Application;
+using LupexWallet.Funds.Application;
+using LupexWallet.Operations.Application;
+using LupexWallet.Planning.Application;
+using LupexWallet.ReferenceData.Application;
+using LupexWallet.SharedKernel;
+using LupexWallet.Wallets.Application;
+using MediatR;
+
+namespace LupexWallet.Reporting.Application;
+
+/// <summary>
+/// GET /reporting/financial-plan (ADR-0017): period [From, To] (both or none — then the current calendar month of asOf),
+/// calculation currency (null — the display currency of the primary wallet), scope and its wallets. Read in one
+/// consistent snapshot (<see cref="ISnapshotQuery{TResponse}"/>, ADR-0017 §9).
+/// </summary>
+public sealed record GetFinancialPlanQuery(
+    DateOnly? From,
+    DateOnly? To,
+    Guid? CurrencyId,
+    PlanScopeKind Scope,
+    IReadOnlyList<Guid> WalletIds) : IRequest<FinancialPlanQueryResult>, ISnapshotQuery<FinancialPlanQueryResult>
+{
+    /// <summary>Longest period (12 calendar months with a leap year, ADR-0017 §2).</summary>
+    public const int MaxPeriodDays = 366;
+
+    /// <summary>The latest allowed end of the period: asOf + 731 days (the limit of GET /planned-occurrences).</summary>
+    public const int MaxHorizonDays = 731;
+
+    /// <summary>openapi: walletIds maxItems.</summary>
+    public const int MaxWalletIds = 100;
+}
+
+/// <summary>A calculated plan with the resolved scope (FinancialPlan.scope).</summary>
+public sealed record FinancialPlanView(FinancialPlanResult Plan, PlanScopeInput Scope, bool UsesCurrentInclusionFlags);
+
+/// <summary>Outcome of <see cref="GetFinancialPlanQuery"/>: a plan, a validation error (400) or no primary wallet (404).</summary>
+public sealed record FinancialPlanQueryResult(FinancialPlanView? View, string? ValidationError, bool PrimaryWalletMissing)
+{
+    public static FinancialPlanQueryResult Ok(FinancialPlanView view) => new(view, null, false);
+
+    public static FinancialPlanQueryResult Invalid(string detail) => new(null, detail, false);
+
+    public static readonly FinancialPlanQueryResult NoPrimaryWallet = new(null, null, true);
+}
+
+/// <summary>
+/// Adapter of the owners' ports to the pure <see cref="FinancialPlanCalculator"/>: asOf is read once from
+/// <see cref="TimeProvider"/> (UTC), every port is read once, strictly one after another — the snapshot of the request
+/// is one connection and one transaction, so nothing is read in parallel (ADR-0017 §9). The number of queries does not
+/// depend on the number of plans, loans or operations (batched ports, one rate read per currency).
+/// </summary>
+public sealed class GetFinancialPlanQueryHandler(
+    TimeProvider timeProvider,
+    IWalletScopeSource walletScopeSource,
+    IPlanScheduleSource planScheduleSource,
+    ILoanScheduleSource loanScheduleSource,
+    IOperationLedgerLookup operationLedgerLookup,
+    IFundReservesSource fundReservesSource,
+    IFundReservePlansSource fundReservePlansSource,
+    IAccountClosingBalancesLookup closingBalancesLookup,
+    IBudgetAnalyticsSource budgetAnalyticsSource,
+    IExchangeRateLookup exchangeRateLookup,
+    ICurrencyLookup currencyLookup,
+    IOperationTypeTreeLookup operationTypeTree) : IRequestHandler<GetFinancialPlanQuery, FinancialPlanQueryResult>
+{
+    public async Task<FinancialPlanQueryResult> Handle(GetFinancialPlanQuery request, CancellationToken cancellationToken)
+    {
+        var asOf = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+
+        // ---- Parameters that do not need data ----
+        if (request.From.HasValue != request.To.HasValue)
+        {
+            return FinancialPlanQueryResult.Invalid("Параметры from и to задаются вместе.");
+        }
+
+        var from = request.From ?? new DateOnly(asOf.Year, asOf.Month, 1);
+        var to = request.To ?? from.AddMonths(1).AddDays(-1);
+        if (from > to)
+        {
+            return FinancialPlanQueryResult.Invalid("Параметр from не может быть позже to.");
+        }
+
+        if (to.DayNumber - from.DayNumber + 1 > GetFinancialPlanQuery.MaxPeriodDays)
+        {
+            return FinancialPlanQueryResult.Invalid($"Период не может быть длиннее {GetFinancialPlanQuery.MaxPeriodDays} дней.");
+        }
+
+        if (to > asOf.AddDays(GetFinancialPlanQuery.MaxHorizonDays))
+        {
+            return FinancialPlanQueryResult.Invalid(
+                $"Параметр to не может быть позже {asOf.AddDays(GetFinancialPlanQuery.MaxHorizonDays):yyyy-MM-dd} (сегодня + {GetFinancialPlanQuery.MaxHorizonDays} дней).");
+        }
+
+        if (request.Scope == PlanScopeKind.Wallets && request.WalletIds.Count == 0)
+        {
+            return FinancialPlanQueryResult.Invalid("При scope=Wallets параметр walletIds обязателен и не может быть пустым.");
+        }
+
+        if (request.Scope != PlanScopeKind.Wallets && request.WalletIds.Count > 0)
+        {
+            return FinancialPlanQueryResult.Invalid("Параметр walletIds задаётся только при scope=Wallets.");
+        }
+
+        if (request.WalletIds.Count > GetFinancialPlanQuery.MaxWalletIds)
+        {
+            return FinancialPlanQueryResult.Invalid($"Параметр walletIds — не больше {GetFinancialPlanQuery.MaxWalletIds} кошельков.");
+        }
+
+        // ---- Wallets: primary wallet, scope ----
+        var wallets = await walletScopeSource.GetWalletsWithAccountsAsync(cancellationToken);
+        var primary = wallets.Primary();
+        if (primary is null)
+        {
+            return FinancialPlanQueryResult.NoPrimaryWallet;
+        }
+
+        var currencyId = primary.DisplayCurrencyId;
+        if (request.CurrencyId is { } requested)
+        {
+            if (await currencyLookup.GetAsync(new CurrencyId(requested), cancellationToken) is null)
+            {
+                return FinancialPlanQueryResult.Invalid("Валюта расчёта currencyId неизвестна или неактивна.");
+            }
+
+            currencyId = new CurrencyId(requested);
+        }
+
+        var known = wallets.Select(w => w.WalletId).ToHashSet();
+        var unknown = request.WalletIds.Where(id => !known.Contains(new WalletId(id))).ToList();
+        if (unknown.Count > 0)
+        {
+            return FinancialPlanQueryResult.Invalid($"Неизвестный кошелёк: {string.Join(", ", unknown.Distinct())}.");
+        }
+
+        var chosen = request.WalletIds.Select(id => new WalletId(id)).ToHashSet();
+        var inScope = wallets
+            .Where(w => request.Scope switch
+            {
+                PlanScopeKind.IncludedInTotal => w.IncludeInTotal,
+                PlanScopeKind.AllWallets => true,
+                _ => chosen.Contains(w.WalletId),
+            })
+            .Select(w => w.WalletId)
+            .ToHashSet();
+        var scope = new PlanScopeInput(request.Scope, inScope, known.Where(w => !inScope.Contains(w)).ToHashSet());
+
+        // ---- Owners' data, strictly sequential (one snapshot, one connection) ----
+        var schedule = await planScheduleSource.ListScheduleAsync(from, to, asOf, cancellationToken);
+        // Every still expected occurrence before the period — overdue of any age and, for a future period, the months
+        // between asOf and From — is part of the trajectory (no overdue window, decision of 2026-12-06).
+        var outstanding = await planScheduleSource.ListOutstandingBeforeAsync(from, asOf, cancellationToken);
+        var loans = await loanScheduleSource.ListLoanSchedulesAsync(asOf, cancellationToken);
+        var actualTo = to < asOf ? to : asOf;
+        var ledger = from <= asOf
+            ? await operationLedgerLookup.ListLedgerAsync(from, actualTo, cancellationToken)
+            : [];
+        var funds = await fundReservesSource.ListActiveFundReservesAsync(cancellationToken);
+        // Reserve plans (ADR-0017 §14): occurrences from asOf — a future period starts from the reserve of the trajectory
+        // that includes the occurrences between asOf and From; earlier ones are already in the current allocations.
+        var reserveOccurrences = to >= asOf
+            ? await fundReservePlansSource.ListReserveOccurrencesAsync(asOf, to, cancellationToken)
+            : [];
+
+        // Budgets (ADR-0017 §13): the months from min(from, asOf) — a future period starts from the trajectory of the
+        // months between asOf and From — to the month of To. The still expected planned expenses of a category are those
+        // of the whole month, so the occurrences after To up to the end of its month are read as well.
+        var budgetExecutions = await budgetAnalyticsSource.ListMonthExecutionsAsync(from < asOf ? from : asOf, to, cancellationToken);
+        var memberships = budgetExecutions.Count == 0
+            ? []
+            : await budgetAnalyticsSource.ListCategoryMembershipAsync(cancellationToken);
+        var toMonthEnd = new DateOnly(to.Year, to.Month, 1).AddMonths(1).AddDays(-1);
+        var budgetTail = budgetExecutions.Count > 0 && to < toMonthEnd && toMonthEnd >= asOf
+            ? await planScheduleSource.ListScheduleAsync(to.AddDays(1), toMonthEnd, asOf, cancellationToken)
+            : [];
+
+        var accounts = wallets
+            .SelectMany(w => w.Accounts.Select(a => new PlanAccountInput(
+                a.AccountId, w.WalletId, a.CurrencyId, a.CurrentBalance, a.InitialBalance, a.AccountingStartDate,
+                a.IsArchived || w.IsArchived)))
+            .ToList();
+        var scopeAccounts = accounts.Where(a => inScope.Contains(a.WalletId)).ToList();
+        var closingDates = FinancialPlanCalculator.RequiredClosingDates(from, to, asOf);
+        var closings = scopeAccounts.Count == 0 || closingDates.Count == 0
+            ? []
+            : await closingBalancesLookup.GetClosingBalancesAsync(
+                scopeAccounts.Select(a => a.AccountId).ToList(), closingDates, cancellationToken);
+
+        // ---- Inputs of the calculator ----
+        var ledgerById = ledger.Where(o => !o.IsDeleted).GroupBy(o => o.OperationId).ToDictionary(g => g.Key, g => g.First());
+        // Fund spendings among the income/expense facts of the period (actual[].fundId); one query, after the other reads.
+        var fundLinks = (await fundReservesSource.ListSpendingLinksAsync(
+                ledgerById.Values.Where(o => o.Kind == OperationKind.Expense).Select(o => o.OperationId).ToList(), cancellationToken))
+            .GroupBy(l => l.OperationId)
+            .ToDictionary(g => g.Key, g => g.First().FundId);
+        var occurrences = schedule.Concat(outstanding).Select(o => ToOccurrence(o, ledgerById)).ToList();
+        // Связи «факт → план» — из порта Planning по операциям журнала (один запрос), а не только по наступлениям
+        // расписания и просрочки: операция периода может исполнять наступление вне периода (ревью #58, R2).
+        var planLinks = (await planScheduleSource.ListExecutionLinksAsync(
+                ledgerById.Values.Where(o => o.Kind is OperationKind.Income or OperationKind.Expense).ToList(), cancellationToken))
+            .GroupBy(l => l.OperationId)
+            .ToDictionary(g => g.Key, g => (g.Key, g.First().PlannedTransactionId, g.First().OccurrenceDate));
+        var loanLinks = loans
+            .SelectMany(l => l.Payments.Where(p => p.IsCounted).Select(p => (p.OperationId, LoanId: new LoanId(l.LoanId))))
+            .GroupBy(l => l.OperationId)
+            .ToDictionary(g => g.Key, g => g.First().LoanId);
+
+        var input = new FinancialPlanInput(
+            asOf,
+            from,
+            to,
+            scope,
+            accounts,
+            closings.ToDictionary(c => new PlanAccountDate(c.AccountId, c.Date), c => c.Balance),
+            occurrences,
+            loans.Select(ToLoan).ToList(),
+            ledgerById.Values.Select(o => ToLedger(o, planLinks, loanLinks, fundLinks)).ToList(),
+            funds.SelectMany(f => f.Allocations.Select(a => new PlanFundAllocationInput(
+                f.FundId, a.AccountId, a.Amount, f.LinkedLoanId is { } loanId ? new LoanId(loanId) : null))).ToList(),
+            budgetExecutions.Select(b => ToBudget(b, memberships)).ToList(),
+            budgetTail.Select(o => ToOccurrence(o, ledgerById)).ToList(),
+            funds.Select(f => new PlanFundInput(
+                f.FundId, f.Name, f.CurrencyId, f.TargetAmount, f.RemainingToTarget,
+                f.LinkedLoanId is { } linked ? new LoanId(linked) : null, f.CreatedAt)).ToList(),
+            reserveOccurrences.Select(o => new PlanReserveOccurrenceInput(
+                o.ReservePlanId, o.FundId, o.AccountId, o.WalletId, o.AccountCurrencyId, o.Date, o.Amount, o.PlanCreatedAt)).ToList());
+
+        // ---- Rates: one Latest read per currency, one batched history read per currency ----
+        var latestCurrencies = scopeAccounts.Select(a => a.CurrencyId)
+            .Concat(occurrences.Select(o => o.CurrencyId))
+            .Concat(input.Loans.Select(l => l.CurrencyId))
+            .Concat(input.Ledger.Select(o => o.CurrencyId))
+            .Concat(input.BudgetList.Select(b => b.CurrencyId))
+            .Concat(input.BudgetTailOccurrenceList.Select(o => o.CurrencyId))
+            .Concat(input.FundList.Select(f => f.CurrencyId))
+            .Concat(input.ReserveOccurrenceList.Select(o => o.CurrencyId))
+            .Concat(accounts.Where(a => input.FundAllocations.Any(f => f.AccountId == a.AccountId)).Select(a => a.CurrencyId))
+            .Distinct()
+            .ToList();
+        var historicalDates = new List<(CurrencyId, DateOnly)>();
+        if (from <= asOf)
+        {
+            var historicalCurrencies = scopeAccounts.Select(a => a.CurrencyId)
+                .Concat(input.Ledger.SelectMany(o => o.Postings.Select(p => p.CurrencyId).Append(o.CurrencyId)))
+                .Distinct();
+            foreach (var currency in historicalCurrencies)
+            {
+                historicalDates.Add((currency, from.AddDays(-1)));
+                historicalDates.Add((currency, actualTo));
+            }
+        }
+
+        var rates = await PlanRateTable.LoadAsync(
+            exchangeRateLookup, currencyLookup, currencyId, asOf, latestCurrencies, historicalDates, cancellationToken);
+
+        var plan = FinancialPlanCalculator.Calculate(input, rates);
+        // ADR-0018 §2: the same actual facts grouped by the branches of the current type tree. One more read, always —
+        // the number of queries does not depend on the data (FinancialPlanApiTests.SqlCommandCount_*).
+        plan = plan with { TypeBranches = FinancialPlanTypeBranches.Build(plan.Actual, await operationTypeTree.ListAsync(cancellationToken)) };
+
+        return FinancialPlanQueryResult.Ok(new FinancialPlanView(plan, scope, FinancialPlanCalculator.UsesCurrentInclusionFlags(input)));
+    }
+
+    private static PlanOccurrenceInput ToOccurrence(PlanScheduleItem o, IReadOnlyDictionary<OperationId, OperationFact> ledger) =>
+        new(
+            o.PlannedTransactionId,
+            o.OccurrenceDate,
+            o.EffectiveDate,
+            o.OperationTypeId,
+            o.Direction == PlanScheduleDirection.Income ? PlanDirection.Income : PlanDirection.Expense,
+            o.CurrencyId,
+            o.WalletId,
+            o.PlanStatus == PlanScheduleStatus.Finished,
+            o.OccurrenceStatus switch
+            {
+                PlanScheduleOccurrenceStatus.PartiallyExecuted => PlanItemStatus.PartiallyExecuted,
+                PlanScheduleOccurrenceStatus.Executed => PlanItemStatus.Executed,
+                PlanScheduleOccurrenceStatus.Skipped => PlanItemStatus.Skipped,
+                _ => PlanItemStatus.Expected,
+            },
+            o.PlannedAmount,
+            o.ExecutedAmount,
+            o.ExpectedAmount,
+            o.CancelledAmount,
+            o.OverpaidAmount,
+            // The date of an execution is known when the operation is in the ledger of the period; otherwise null.
+            o.Executions.Select(e => new PlanExecutionInput(
+                e.OperationId, ledger.TryGetValue(e.OperationId, out var fact) ? fact.OperationDate : null, e.Amount, e.IsCounted)).ToList(),
+            o.IsMoved,
+            o.IsAmountChanged);
+
+    private static PlanBudgetInput ToBudget(BudgetMonthExecution budget, IReadOnlyList<ExpenseCategoryMembership> memberships)
+    {
+        var types = memberships.ToDictionary(m => m.ExpenseCategoryId.Value, m => m.OperationTypeIds);
+        return new PlanBudgetInput(
+            budget.BudgetId,
+            budget.Month,
+            budget.CurrencyId,
+            budget.Execution.Categories.Select(c => new PlanBudgetCategoryInput(
+                new ExpenseCategoryId(c.ExpenseCategoryId), c.Name, c.Limit, c.Actual, types.GetValueOrDefault(c.ExpenseCategoryId, []))).ToList(),
+            budget.Execution.UnbudgetedActual,
+            budget.Execution.ExcludedOperations.Count);
+    }
+
+    private static LoanScheduleInput ToLoan(LoanScheduleView loan) =>
+        new(
+            new LoanId(loan.LoanId),
+            loan.Name,
+            loan.CurrencyId,
+            loan.Items.Select(i => new LoanScheduleItemInput(
+                i.Position,
+                i.DueDate,
+                i.Amount,
+                i.PayableAmount,
+                i.OverLimitAmount,
+                i.PaidAmount,
+                i.RemainingAmount,
+                i.CancelledAmount,
+                Enum.Parse<PlanItemStatus>(i.Status),
+                Enum.Parse<PlanItemStatus>(i.OriginalStatus))).ToList(),
+            loan.UnscheduledAmount,
+            loan.UnscheduledPaid,
+            loan.UnscheduledRemaining,
+            loan.UnscheduledCancelled,
+            loan.OverpaidAmount);
+
+    private static PlanLedgerOperationInput ToLedger(
+        OperationFact fact,
+        IReadOnlyDictionary<OperationId, (OperationId OperationId, PlannedTransactionId PlannedTransactionId, DateOnly OccurrenceDate)> planLinks,
+        IReadOnlyDictionary<OperationId, LoanId> loanLinks,
+        IReadOnlyDictionary<OperationId, FundId> fundLinks)
+    {
+        var linked = planLinks.TryGetValue(fact.OperationId, out var link);
+        return new PlanLedgerOperationInput(
+            fact.OperationId,
+            fact.Kind switch
+            {
+                OperationKind.Income => PlanLedgerKind.Income,
+                OperationKind.Expense => PlanLedgerKind.Expense,
+                OperationKind.Transfer => PlanLedgerKind.Transfer,
+                OperationKind.DeltaAdjustment => PlanLedgerKind.DeltaAdjustment,
+                _ => PlanLedgerKind.StatedBalanceCorrection,
+            },
+            fact.OperationDate,
+            fact.CurrencyId,
+            fact.Amount,
+            fact.OperationTypeId,
+            fact.Postings.Select(p => new PlanPostingInput(p.AccountId, p.WalletId, p.CurrencyId, p.Amount)).ToList(),
+            linked ? link.PlannedTransactionId : null,
+            linked ? link.OccurrenceDate : null,
+            loanLinks.TryGetValue(fact.OperationId, out var loanId) ? loanId : null,
+            fundLinks.TryGetValue(fact.OperationId, out var fundId) ? fundId : null);
+    }
+}

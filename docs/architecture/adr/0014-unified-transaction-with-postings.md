@@ -39,7 +39,7 @@
 - `SharedKernel`: `enum OperationKind { Income, Expense, Transfer, DeltaAdjustment, StatedBalanceCorrection }` и `enum PostingRole`. Имена членов — коды в API и в БД.
 - У пользовательского `OperationType` поле `Behavior` с допустимыми значениями `Income`, `Expense`, `DeltaAdjustment` (`OperationKinds.IsOperationTypeBehavior`); в БД — колонка `operation_types.behavior_kind text` с CHECK. Строки с прежним поведением `Transfer` (системный тип #45 и созданные вручную) деактивируются миграцией и не используются командами.
 - Таблица `operation_behavior_kinds`, фиксированные GUID (`OperationBehaviorKind.WellKnownIds`), `OperationBehaviorKindId`, `BehaviorKindMapping`, `SystemTransferId`, `IsSystem`, `SystemOperationTypeProtectedException`, `IOperationTypeLookup.FindActiveByBehaviorKindCodeAsync` удаляются из кода. `GET /operation-behavior-kinds` отдаёт вычисляемый список `[{code, name}]`.
-- У перевода и корректирующей суммы нет типа операции (`operation_type_id IS NULL`). Вид операции (`Kind`) и пользовательский тип (`OperationType`) — разные понятия; `OperationType` и `ExpenseCategory` не объединяются.
+- У перевода и корректирующей суммы нет типа операции (`operation_type_id IS NULL`). Вид операции (`Kind`) и пользовательский тип (`OperationType`) — разные понятия; `OperationType` и `ExpenseCategory` не объединяются. Иерархия пользовательских типов `Income`/`Expense` по [ADR-0018](./0018-operation-type-hierarchy.md) (#65) не меняет `OperationKind`, финансовые факты или проводки.
 
 ### 3. `Transfer` больше не агрегат
 

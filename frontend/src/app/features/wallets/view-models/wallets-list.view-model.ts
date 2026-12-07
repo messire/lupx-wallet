@@ -12,8 +12,12 @@ import { IconName } from '@shared/ui/icon/icon.component';
  * - each card element carries `data-wallet-id` (drop target lookup by `elementFromPoint`);
  * - the «···» button carries `data-wallet-menu-trigger="<id>"` and sits inside an element with class
  *   `wallet-card__menu` (the page positions its popover from the trigger and returns focus to it);
- * - drag-to-transfer is optional: forward the card's pointer/touch/contextmenu events as `pointer` intents to
- *   support it; a renderer that does not forward them simply offers transfers through the menu only.
+ * - the wallet context menu (issue #65 §2) is required in every theme: forward the card's `contextmenu` as
+ *   `context-menu` (right click, the browser's long press, ContextMenu key / Shift+F10 on the focused card) and its
+ *   pointer events as `pointer` (the touch long press, ~500 ms, is detected by the owner; a move cancels it, so the
+ *   page still scrolls); the owner builds the menu, the renderer never does;
+ * - drag-to-transfer uses the same `pointer`/`touch-move` intents (mouse: a move; touch: a move after the long
+ *   press); a renderer that does not forward them simply offers transfers through the menu only.
  */
 
 export interface WalletAccountViewModel {
@@ -64,8 +68,9 @@ export interface WalletsListViewModel {
 export type WalletPointerPhase = 'down' | 'move' | 'up' | 'cancel';
 
 /**
- * `menu` — toggle the «···» actions of a wallet; `pointer`/`touch-move`/`context-menu` — the card gestures of
- * drag-to-transfer (raw DOM events; the owner decides what they mean).
+ * `menu` — toggle the «···» actions of a wallet; `context-menu` — the card's `contextmenu` event (opens the wallet
+ * context menu); `pointer`/`touch-move` — the card gestures of the touch long press and of drag-to-transfer (raw DOM
+ * events; the owner decides what they mean).
  */
 export type WalletsListIntent =
   | { readonly type: 'menu'; readonly walletId: string }

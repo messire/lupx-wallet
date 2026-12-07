@@ -1,9 +1,9 @@
 import { BadgeTone } from '@shared/ui/badge/badge.component';
 
 /**
- * Slot `planning.list` — the «Планы» tab of «Календарь и планы» below its status filter: the planned transactions
+ * Slot `planning.list` — the «Планы» tab of «Планирование» (`/planning/plans`) below its status and kind filters: the planned transactions
  * with their amount, recurrence, start, wallet and status (docs/design/v2/03 §3.3, ADR-0010 §6, ADR-0015 §4).
- * Owner: pages/planning-page/PlanningComponent (status filter, paging, `?planId=`, the plan dialogs and writes).
+ * Owner: pages/planning-page/PlanningComponent (status and one-off/recurring filters, paging, `?planId=`, the plan dialogs and writes).
  * Default renderer: components/plans-list/PlansListComponent.
  *
  * Amounts are server values formatted for display (ADR-0005). A plan is an expectation, not a fact: it changes no
@@ -21,6 +21,10 @@ export interface PlanRowViewModel {
   /** Income (positive tone). */
   readonly positive: boolean;
   readonly recurrenceText: string;
+  /** «Разовый» / «Повторяющийся» — the kind of the plan (ADR-0017 §11: «Планы» — one-off and recurring). */
+  readonly kindLabel?: string;
+  /** A one-off plan (no recurrence): `recurrenceText` repeats the kind. */
+  readonly once?: boolean;
   readonly startText: string;
   /** Wallet name or «Не выбран». */
   readonly walletText: string;

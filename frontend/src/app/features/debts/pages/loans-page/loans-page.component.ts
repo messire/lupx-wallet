@@ -1,3 +1,4 @@
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
@@ -35,7 +36,7 @@ import { meterWidth, percentOf } from '@shared/money/percent';
 import { CreditorCreateDialogComponent } from '../../components/creditor-create-dialog/creditor-create-dialog.component';
 import { LoanScheduleEditorComponent } from '../../components/loan-schedule-editor/loan-schedule-editor.component';
 import { ObligationFormComponent } from '../../components/obligation-form/obligation-form.component';
-import { PaymentFormComponent } from '../../components/payment-form/payment-form.component';
+import { PAYMENT_FORM_DRAFT_KEY, PaymentFormComponent } from '../../components/payment-form/payment-form.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
@@ -47,6 +48,8 @@ import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
 import { LoansListComponent } from '../../components/loans-list/loans-list.component';
 import { LoanRowViewModel, LoansListIntent, LoansListViewModel } from '../../view-models/loans-list.view-model';
+import { FORM_DRAFT_QUERY_PARAM, OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
+import { RecentOperationTypes } from '../../../../data-access/reference-data/recent-operation-types';
 
 type RowAction = 'pay' | 'details' | 'edit' | 'schedule' | 'cancel' | 'delete';
 
@@ -84,6 +87,7 @@ export class LoansComponent implements OnInit {
   private readonly debtsService = inject(DebtsApiService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
   private readonly formBuilder = inject(FormBuilder);
 
   protected readonly statusLabels = OBLIGATION_STATUS_LABELS;
@@ -97,6 +101,8 @@ export class LoansComponent implements OnInit {
   private readonly reportingService = inject(ReportingApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly recentTypes = inject(RecentOperationTypes);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
 
   /** Loans total in the primary wallet currency (GET /reporting/debts-summary); null without a primary wallet. */
   readonly primarySummary = signal<DebtsSummaryReport | null>(null);
@@ -156,6 +162,8 @@ export class LoansComponent implements OnInit {
   private afterClose: (() => void) | null = null;
 
   readonly paymentLoan = signal<Loan | null>(null);
+  /** The payment form reopened from the reference editor restores its draft (issue #65 §6). */
+  readonly restorePaymentDraft = signal(false);
   readonly detailsLoan = signal<Loan | null>(null);
   readonly scheduleLoan = signal<Loan | null>(null);
   readonly confirmState = signal<{ action: 'cancel' | 'delete'; loan: Loan } | null>(null);
@@ -214,6 +222,8 @@ export class LoansComponent implements OnInit {
     this.loadPrimarySummary();
     const loanId = query.get('loanId');
     if (loanId) {
+      // Back from the reference editor: `&draft=loan-payment` restores the payment form's draft.
+      this.restorePaymentDraft.set(this.editorReturn.isRequested(query, PAYMENT_FORM_DRAFT_KEY));
       this.openById(loanId, query.get('action') === 'pay' ? 'pay' : 'details');
     }
   }
@@ -260,7 +270,7 @@ export class LoansComponent implements OnInit {
   private clearLinkParams(): void {
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { loanId: null, action: null },
+      queryParams: { loanId: null, action: null, [FORM_DRAFT_QUERY_PARAM]: null },
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
@@ -272,7 +282,7 @@ export class LoansComponent implements OnInit {
       creditors: this.debtsService.listCreditors({ includeInactive: true, limit: 100 }),
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
-      types: this.referenceDataService.listOperationTypes({ limit: 100 }),
+      types: this.operationTypesStore.page(),
     }).subscribe({
       next: ({ creditors, currencies, wallets, types }) => {
         this.creditors.set(creditors.data);
@@ -409,6 +419,7 @@ export class LoansComponent implements OnInit {
     this.submitError.set(null);
     switch (next.action) {
       case 'pay':
+        this.restorePaymentDraft.set(false);
         this.paymentLoan.set(next.loan);
         break;
       case 'details':
@@ -503,6 +514,7 @@ export class LoansComponent implements OnInit {
       return;
     }
     this.submit(this.debtsService.recordLoanPayment(loan.id, request), 'Не удалось зафиксировать платёж.', (updated) => {
+      this.recentTypes.recordUsed(request.operationTypeId);
       this.paymentLoan.set(null);
       this.successMessage.set(updated.status === 'Repaid' ? 'Кредит погашен полностью' : 'Платёж учтён');
       this.walletsService.list({ includeArchived: true, limit: 100 }).subscribe({ next: (page) => this.wallets.set(page.data), error: () => undefined });

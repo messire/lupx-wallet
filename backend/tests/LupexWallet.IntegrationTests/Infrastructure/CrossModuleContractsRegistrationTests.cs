@@ -1,5 +1,8 @@
 using FluentAssertions;
+using LupexWallet.BalanceHistory.Application;
 using LupexWallet.BuildingBlocks.Infrastructure;
+using LupexWallet.Funds.Application;
+using LupexWallet.Operations.Application;
 using LupexWallet.Operations.Domain;
 using LupexWallet.ReferenceData.Application;
 using LupexWallet.Wallets.Application;
@@ -133,5 +136,72 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
 
         scope.ServiceProvider.GetServices<IWalletReservationProbe>().Should().ContainSingle(
             "ADR-0010 §4: резервы кошелька хранит только модуль Funds");
+    }
+
+    // ---- Planning (issue #58, ADR-0017 §8) ----
+
+    /// <summary>ADR-0017 §8: <see cref="LupexWallet.Planning.Application.IPlanScheduleSource"/> — exactly one implementation, Planning.Infrastructure.PlanScheduleSource.</summary>
+    [Fact]
+    public void PlanScheduleSource_HasExactlyOneRegisteredImplementation()
+    {
+        using var scope = Fixture.Factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetServices<LupexWallet.Planning.Application.IPlanScheduleSource>().Should().ContainSingle(
+            "ADR-0017 §8: расписание планов отдаёт только модуль Planning");
+    }
+
+    // ---- Debts (ADR-0017 §8) ----
+
+    /// <summary>ADR-0017 §6, §8: <see cref="LupexWallet.Debts.Application.ILoanScheduleSource"/> — exactly one implementation, Debts.Infrastructure.LoanScheduleSource.</summary>
+    [Fact]
+    public void LoanScheduleSource_HasExactlyOneRegisteredImplementation()
+    {
+        using var scope = Fixture.Factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetServices<LupexWallet.Debts.Application.ILoanScheduleSource>().Should().ContainSingle(
+            "ADR-0017 §8: полный график кредитов отдаёт только модуль Debts")
+            .Which.Should().BeOfType<LupexWallet.Debts.Infrastructure.LoanScheduleSource>();
+    }
+
+    // ---- Финансовый план (ADR-0017 §8) ----
+
+    /// <summary>
+    /// ADR-0017 §8: read-only порты модулей-владельцев для проекции финансового плана — ровно по одной реализации:
+    /// Funds (<see cref="IFundReservesSource"/>, <see cref="IFundReservePlansSource"/>), Operations (<see cref="IOperationLedgerLookup"/>), Wallets
+    /// (<see cref="IWalletScopeSource"/>), BalanceHistory (<see cref="IAccountClosingBalancesLookup"/>), Budgeting
+    /// (<c>IBudgetAnalyticsSource</c>).
+    /// </summary>
+    [Fact]
+    public void FinancialPlanPorts_ResolveExactlyOneImplementationEach()
+    {
+        using var scope = Fixture.Factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetServices<IFundReservesSource>().Should().ContainSingle("ADR-0017 §8: резервы фондов — модуль Funds");
+        scope.ServiceProvider.GetServices<IFundReservePlansSource>().Should().ContainSingle(
+            "ADR-0017 §8, §14: наступления планов резервирования — модуль Funds")
+            .Which.Should().BeOfType<LupexWallet.Funds.Infrastructure.FundReservePlansSource>();
+        scope.ServiceProvider.GetServices<IOperationLedgerLookup>().Should().ContainSingle("ADR-0017 §8: журнал транзакций — модуль Operations");
+        scope.ServiceProvider.GetServices<IWalletScopeSource>().Should().ContainSingle("ADR-0017 §8: кошельки и счета — модуль Wallets");
+        scope.ServiceProvider.GetServices<IAccountClosingBalancesLookup>().Should().ContainSingle(
+            "ADR-0017 §8: остатки на конец дня — модуль BalanceHistory");
+        scope.ServiceProvider.GetServices<LupexWallet.Budgeting.Application.IBudgetAnalyticsSource>().Should().ContainSingle(
+            "ADR-0017 §8: исполнение бюджетов и членство категорий — модуль Budgeting")
+            .Which.Should().BeOfType<LupexWallet.Budgeting.Infrastructure.BudgetAnalyticsSource>();
+    }
+
+    /// <summary>
+    /// P1.9: обработчик GET /reporting/financial-plan собирается из DI со всеми портами и часами (TimeProvider), а
+    /// снимочный запрос проходит через <see cref="SnapshotQueryBehavior{TRequest,TResponse}"/> (ADR-0017 §9).
+    /// </summary>
+    [Fact]
+    public void FinancialPlanQuery_HandlerAndSnapshotBehaviorResolve()
+    {
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var query = typeof(LupexWallet.Reporting.Application.GetFinancialPlanQuery);
+        var response = typeof(LupexWallet.Reporting.Application.FinancialPlanQueryResult);
+
+        scope.ServiceProvider.GetServices(typeof(IRequestHandler<,>).MakeGenericType(query, response)).Should().ContainSingle();
+        scope.ServiceProvider.GetServices(typeof(IPipelineBehavior<,>).MakeGenericType(query, response))
+            .Should().Contain(b => b!.GetType().IsGenericType && b.GetType().GetGenericTypeDefinition() == typeof(SnapshotQueryBehavior<,>));
     }
 }

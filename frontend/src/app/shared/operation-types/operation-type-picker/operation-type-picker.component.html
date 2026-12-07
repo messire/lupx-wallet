@@ -1,0 +1,149 @@
+<div class="otp" (focusout)="onFocusOut($event)">
+  <button
+    #trigger
+    type="button"
+    class="app-field__input app-select__trigger otp__trigger"
+    [class.app-select__trigger--placeholder]="!triggerLabel()"
+    [attr.id]="field?.controlId() ?? null"
+    aria-haspopup="dialog"
+    [attr.aria-expanded]="isOpen()"
+    [attr.aria-controls]="isOpen() ? panelId : null"
+    [attr.aria-label]="ariaLabel()"
+    [attr.aria-describedby]="field?.describedBy() ?? null"
+    [attr.aria-invalid]="field?.invalid() ? 'true' : null"
+    [attr.aria-required]="field?.required() ? 'true' : null"
+    [disabled]="disabled()"
+    (click)="toggle()"
+    (keydown)="onTriggerKeydown($event)"
+  >
+    @if (selectedType(); as type) {
+      @if (iconOf(type); as icon) {
+        <app-icon class="otp__icon" [name]="icon" [size]="16" [style.color]="type.color ?? null" />
+      } @else if (type.color) {
+        <span class="otp__dot" [style.background]="type.color" aria-hidden="true"></span>
+      }
+    }
+    <span class="app-select__value otp__trigger-text">{{ triggerLabel() ?? placeholder() }}</span>
+  </button>
+
+  @if (isOpen()) {
+    <div
+      class="otp__panel"
+      [id]="panelId"
+      role="dialog"
+      aria-label="Выбор типа операции"
+      [appAnchoredPanel]="triggerElement()"
+      (keydown)="onPanelKeydown($event)"
+    >
+      @if (directions().length > 1) {
+        <div class="otp__directions" role="group" aria-label="Направление">
+          @for (item of directions(); track item) {
+            <button
+              type="button"
+              class="otp__direction"
+              [class.is-active]="direction() === item"
+              [attr.aria-pressed]="direction() === item"
+              (mousedown)="$event.preventDefault()"
+              (click)="setDirection(item)"
+            >
+              {{ directionLabels[item] }}
+            </button>
+          }
+        </div>
+      }
+      <input
+        #search
+        class="app-field__input otp__search"
+        type="search"
+        role="combobox"
+        autocomplete="off"
+        placeholder="Поиск"
+        aria-label="Поиск типа"
+        aria-autocomplete="list"
+        aria-expanded="true"
+        [attr.aria-controls]="panelId + '-tree'"
+        [attr.aria-activedescendant]="activeDescendant()"
+        [value]="query()"
+        (input)="onSearch($any($event.target).value)"
+      />
+      <ul class="otp__tree" role="tree" [id]="panelId + '-tree'" aria-label="Типы операций" (mousedown)="$event.preventDefault()">
+        @for (item of items(); track item.key; let i = $index) {
+          @if (item.kind === 'recent' && item === recentItems()[0]) {
+            <li class="otp__section" role="none">Недавние</li>
+          }
+          @if ((item.kind === 'node' || item.kind === 'hit') && item === treeItems()[0] && recentItems().length > 0) {
+            <li class="otp__section" role="none">Все</li>
+          }
+          <li
+            [id]="itemId(item.key)"
+            role="treeitem"
+            class="otp__item"
+            [class.otp__item--create]="item.kind === 'create'"
+            [class.otp__item--archived]="item.kind !== 'create' && item.kind !== 'clear' && !item.type.isActive"
+            [class.is-highlighted]="item.key === highlightedKey()"
+            [attr.aria-selected]="item.kind === 'clear' ? (value() === null ? 'true' : 'false') : item.kind !== 'create' && item.type.id === value() ? 'true' : 'false'"
+            [attr.aria-level]="item.kind === 'node' ? item.level + 1 : 1"
+            [attr.aria-expanded]="item.kind === 'node' && item.hasChildren ? item.expanded : null"
+            [attr.aria-posinset]="item.kind === 'node' ? item.posInSet : null"
+            [attr.aria-setsize]="item.kind === 'node' ? item.setSize : null"
+            [attr.aria-label]="item.label"
+            [style.--otp-level]="item.kind === 'node' ? item.level : 0"
+            (click)="activate(item)"
+            (mousemove)="highlightedKey.set(item.key)"
+          >
+            @if (item.kind === 'create') {
+              <app-icon name="plus" [size]="16" />
+              <span class="otp__label">{{ item.label }}</span>
+            } @else if (item.kind === 'clear') {
+              <span class="otp__label">{{ item.label }}</span>
+            } @else {
+              @if (item.kind === 'node') {
+                @if (item.hasChildren) {
+                  <button
+                    type="button"
+                    class="otp__chevron"
+                    [class.is-expanded]="item.expanded"
+                    tabindex="-1"
+                    [attr.aria-label]="(item.expanded ? 'Свернуть ' : 'Развернуть ') + item.label"
+                    (click)="onChevron($event, item.type.id)"
+                  >
+                    <app-icon name="chevron" [size]="16" />
+                  </button>
+                } @else {
+                  <span class="otp__chevron-space" aria-hidden="true"></span>
+                }
+              }
+              @if (iconOf(item.type); as icon) {
+                <app-icon class="otp__icon" [name]="icon" [size]="16" [style.color]="item.type.color ?? null" />
+              } @else if (item.type.color) {
+                <span class="otp__dot" [style.background]="item.type.color" aria-hidden="true"></span>
+              }
+              <span class="otp__label">{{ item.label }}</span>
+              @if (!item.type.isActive) {
+                <span class="otp__archived">архив</span>
+              }
+            }
+          </li>
+        }
+      </ul>
+      @if (query().trim() && treeItems().length === 0) {
+        <p class="app-listbox__empty">Ничего не найдено</p>
+      } @else if (!query().trim() && !hasActiveTypes()) {
+        <p class="app-listbox__empty">Типов пока нет</p>
+      }
+      @if (editorLink()) {
+        <button type="button" class="otp__editor-link" (mousedown)="$event.preventDefault()" (click)="requestEditor()">
+          Открыть справочник
+        </button>
+      }
+    </div>
+  }
+</div>
+
+<app-operation-type-create-dialog
+  [open]="isCreating()"
+  [presetKind]="direction()"
+  [presetName]="createName()"
+  (created)="onCreated($event)"
+  (dismissed)="onCreateDismissed()"
+/>

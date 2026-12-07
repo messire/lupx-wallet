@@ -84,7 +84,7 @@ describe('OperationsComponent — URL state and prefill', () => {
       .expectOne((r) => r.url === `${environment.apiBaseUrl}/currencies`)
       .flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }], ...emptyPage });
     httpMock
-      .expectOne((r) => r.url === `${environment.apiBaseUrl}/operation-types`)
+      .expectOne((r) => r.url === `${environment.apiBaseUrl}/operation-types/tree`)
       .flush({ data: [{ id: 'ot-exp', name: 'Продукты', behaviorKind: 'Expense', isActive: true }], ...emptyPage });
     const list = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`);
     const listParams = list.request.params;
@@ -114,6 +114,36 @@ describe('OperationsComponent — URL state and prefill', () => {
     expect(fixture.componentInstance.activeFilterCount()).toBe(3);
   });
 
+  it('maps ?operationTypeId=&includeTypeDescendants=true to the branch filter (ADR-0018 §2, editor «История операций»)', () => {
+    setup({ operationTypeId: 'ot-exp', includeTypeDescendants: 'true' });
+    const { fixture, listParams } = create();
+
+    expect(listParams.get('operationTypeId')).toBe('ot-exp');
+    expect(listParams.get('includeTypeDescendants')).toBe('true');
+    expect(fixture.componentInstance.filterForm.getRawValue().includeTypeDescendants).toBe(true);
+    const scope = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Операции типа"]');
+    expect(Array.from(scope?.querySelectorAll('button') ?? []).map((button) => [button.textContent?.trim(), button.getAttribute('aria-pressed')])).toEqual([
+      ['Только этот тип', 'false'],
+      ['Вся ветка', 'true'],
+    ]);
+  });
+
+  it('without the flag the type filter is «Только этот тип»; «Вся ветка» sends includeTypeDescendants and writes it into the URL', () => {
+    setup({ operationTypeId: 'ot-exp' });
+    const { fixture, listParams, navigate } = create();
+    expect(listParams.has('includeTypeDescendants')).toBe(false);
+
+    fixture.componentInstance.setTypeScope(true);
+    fixture.componentInstance.applyFilters();
+    const request = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`);
+    expect(request.request.params.get('includeTypeDescendants')).toBe('true');
+    request.flush({ data: [], ...emptyPage });
+    expect(navigate).toHaveBeenLastCalledWith(
+      [],
+      expect.objectContaining({ queryParams: expect.objectContaining({ operationTypeId: 'ot-exp', includeTypeDescendants: 'true' }) }),
+    );
+  });
+
   it('writes the applied filters into the URL, replacing the history entry', () => {
     setup({});
     const { fixture, navigate } = create();
@@ -126,7 +156,7 @@ describe('OperationsComponent — URL state and prefill', () => {
     expect(navigate).toHaveBeenLastCalledWith(
       [],
       expect.objectContaining({
-        queryParams: { walletId: 'wallet-1', operationTypeId: null, dateFrom: null, dateTo: null },
+        queryParams: { walletId: 'wallet-1', operationTypeId: null, includeTypeDescendants: null, dateFrom: null, dateTo: null },
         replaceUrl: true,
       }),
     );
@@ -143,7 +173,7 @@ describe('OperationsComponent — URL state and prefill', () => {
     expect(reload.request.params.get('walletId')).toBeNull();
     expect(reload.request.params.get('dateFrom')).toBeNull();
     reload.flush({ data: [], ...emptyPage });
-    expect(component.filterForm.getRawValue()).toEqual({ walletId: '', operationTypeId: '', dateFrom: '', dateTo: '' });
+    expect(component.filterForm.getRawValue()).toEqual({ walletId: '', operationTypeId: '', includeTypeDescendants: false, dateFrom: '', dateTo: '' });
     expect(component.activeFilterCount()).toBe(0);
   });
 
@@ -202,7 +232,21 @@ describe('OperationsComponent — URL state and prefill', () => {
     expect(component.presetWalletId()).toBe('wallet-1');
     const segment = (fixture.nativeElement as HTMLElement).querySelector('.kind-segments__item.is-active');
     expect(segment?.textContent?.trim()).toBe('Доход');
-    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { create: null, kind: null } }));
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { create: null, kind: null, date: null, draft: null } }));
+  });
+
+  it('?create=operation&kind=Expense&date= (a calendar day, #65 §3) opens the regular form on that date', () => {
+    setup({ create: 'operation', kind: 'Expense', date: '2025-10-31' });
+    const { fixture, navigate } = create();
+    const component = fixture.componentInstance;
+
+    expect(component.isFormOpen()).toBe(true);
+    expect(component.presetDate()).toBe('2025-10-31');
+    const date = (fixture.nativeElement as HTMLElement).querySelector('app-date-input');
+    expect(date).toBeTruthy();
+    const form = fixture.debugElement.query((el) => el.name === 'app-operation-form').componentInstance as { form: { controls: { operationDate: { value: string } } } };
+    expect(form.form.controls.operationDate.value).toBe('2025-10-31');
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { create: null, kind: null, date: null, draft: null } }));
   });
 
   it('?create=stated-balance&walletId= opens «Указать баланс» with the wallet preset', () => {
@@ -280,7 +324,7 @@ describe('OperationsComponent — URL state and prefill', () => {
 
     expect(fixture.componentInstance.isStatedBalanceFormOpen()).toBe(true);
     expect(fixture.componentInstance.presetAccountId()).toBe('acc-usd');
-    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { create: null, kind: null, accountId: null } }));
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { create: null, kind: null, date: null, draft: null, accountId: null } }));
     httpMock.match(() => true).forEach((req) =>
       req.flush({ walletId: 'wallet-1', date: '2026-09-01', balance: { amount: '0', currencyId: 'c-usd' }, data: [], ...emptyPage }),
     );

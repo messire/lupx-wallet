@@ -94,10 +94,10 @@ function runBoot({ storage = {}, storageThrows = false, reducedMotion = false } 
   return { attributes, style, meta, link: appended[0], store };
 }
 
-test('boot: no stored value → default theme, its colours, its stylesheet, motion min', () => {
+test('boot: no stored value → default theme, its colours, its stylesheet, motion full', () => {
   const { attributes, style, meta, link } = runBoot();
   assert.equal(attributes['data-theme'], 'indigo-glass');
-  assert.equal(attributes['data-motion'], 'min');
+  assert.equal(attributes['data-motion'], 'full');
   assert.equal(style.colorScheme, 'dark');
   assert.equal(meta.content, '#1c2147');
   assert.equal(link.id, 'lw-theme-css');
@@ -143,6 +143,8 @@ test('boot: stylesheet error falls back to the default theme and marks the link'
 
 test('boot: motion level from storage; prefers-reduced-motion forces off', () => {
   assert.equal(runBoot({ storage: { 'lw.motion.v1': 'full' } }).attributes['data-motion'], 'full');
-  assert.equal(runBoot({ storage: { 'lw.motion.v1': 'bogus' } }).attributes['data-motion'], 'min');
+  assert.equal(runBoot({ storage: { 'lw.motion.v1': 'bogus' } }).attributes['data-motion'], 'full');
+  assert.equal(runBoot({ storage: { 'lw.motion.v1': 'min' } }).attributes['data-motion'], 'full');
+  assert.equal(runBoot({ storage: { 'lw.motion.v1': 'off' } }).attributes['data-motion'], 'off');
   assert.equal(runBoot({ storage: { 'lw.motion.v1': 'full' }, reducedMotion: true }).attributes['data-motion'], 'off');
 });

@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MOTION_STORAGE_KEY, MotionService } from './motion.service';
+import { MOTION_STORAGE_KEY, MotionService, migrateStoredMotion } from './motion.service';
 
 describe('MotionService', () => {
   let reduced: boolean;
@@ -36,11 +36,49 @@ describe('MotionService', () => {
     }
   });
 
-  it('defaults to «min» and mirrors the effective level to data-motion', () => {
+  it('defaults to «full» (Вкл.) and mirrors the effective level to data-motion', () => {
     const motion = TestBed.inject(MotionService);
-    expect(motion.level()).toBe('min');
-    expect(motion.effective()).toBe('min');
-    expect(document.documentElement.getAttribute('data-motion')).toBe('min');
+    expect(motion.level()).toBe('full');
+    expect(motion.effective()).toBe('full');
+    expect(document.documentElement.getAttribute('data-motion')).toBe('full');
+  });
+
+  it.each([
+    ['off', 'off'],
+    ['full', 'full'],
+    ['min', 'full'],
+    ['wild', 'full'],
+    ['', 'full'],
+  ])('migrates the stored value %j to %s without rewriting it', (stored, expected) => {
+    localStorage.setItem(MOTION_STORAGE_KEY, stored);
+    const motion = TestBed.inject(MotionService);
+    expect(motion.level()).toBe(expected);
+    expect(document.documentElement.getAttribute('data-motion')).toBe(expected);
+    expect(localStorage.getItem(MOTION_STORAGE_KEY)).toBe(stored);
+  });
+
+  it('migrateStoredMotion: missing value → full', () => {
+    expect(migrateStoredMotion(null)).toBe('full');
+    expect(migrateStoredMotion(undefined)).toBe('full');
+  });
+
+  it('setEnabled switches between Вкл. (full) and Выкл. (off) and persists for the next start', () => {
+    const motion = TestBed.inject(MotionService);
+    motion.setEnabled(false);
+    expect(localStorage.getItem(MOTION_STORAGE_KEY)).toBe('off');
+    expect(document.documentElement.getAttribute('data-motion')).toBe('off');
+    TestBed.resetTestingModule();
+    expect(TestBed.inject(MotionService).level()).toBe('off');
+    TestBed.inject(MotionService).setEnabled(true);
+    expect(localStorage.getItem(MOTION_STORAGE_KEY)).toBe('full');
+  });
+
+  it('reduced motion does not overwrite the stored preference', () => {
+    reduced = true;
+    const motion = TestBed.inject(MotionService);
+    expect(motion.effective()).toBe('off');
+    expect(motion.level()).toBe('full');
+    expect(localStorage.getItem(MOTION_STORAGE_KEY)).toBeNull();
   });
 
   it('restores and stores the chosen level (lw.motion.v1)', () => {
@@ -55,9 +93,10 @@ describe('MotionService', () => {
   it('ignores an invalid stored or requested level', () => {
     localStorage.setItem(MOTION_STORAGE_KEY, 'wild');
     const motion = TestBed.inject(MotionService);
-    expect(motion.level()).toBe('min');
-    motion.setLevel('wild' as never);
-    expect(motion.level()).toBe('min');
+    expect(motion.level()).toBe('full');
+    motion.setLevel('off');
+    motion.setLevel('min' as never);
+    expect(motion.level()).toBe('off');
   });
 
   it('prefers-reduced-motion forces «off» whatever the choice, and follows the system setting live', () => {
@@ -92,8 +131,8 @@ describe('MotionService', () => {
       throw new Error('blocked');
     });
     const motion = TestBed.inject(MotionService);
-    expect(motion.level()).toBe('min');
-    motion.setLevel('full');
-    expect(motion.effective()).toBe('full');
+    expect(motion.level()).toBe('full');
+    motion.setLevel('off');
+    expect(motion.effective()).toBe('off');
   });
 });

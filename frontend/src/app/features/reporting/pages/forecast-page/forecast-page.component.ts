@@ -1,3 +1,4 @@
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -47,6 +48,7 @@ export class ForecastComponent implements OnInit {
   private readonly reportingService = inject(ReportingApiService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
   private readonly planningService = inject(PlanningApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -174,7 +176,7 @@ export class ForecastComponent implements OnInit {
       return { path: '/obligations/loans', query: { loanId: movement.loanId } };
     }
     if (movement.plannedTransactionId) {
-      return { path: '/planning', query: { planId: movement.plannedTransactionId } };
+      return { path: '/planning/plans', query: { planId: movement.plannedTransactionId } };
     }
     return null;
   }
@@ -250,7 +252,7 @@ export class ForecastComponent implements OnInit {
     forkJoin({
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
-      types: this.referenceDataService.listOperationTypes({ includeInactive: true, limit: 100 }),
+      types: this.operationTypesStore.page(),
       plans: this.planningService.list({ limit: 100 }),
     }).subscribe({
       next: ({ wallets, currencies, types, plans }) => {

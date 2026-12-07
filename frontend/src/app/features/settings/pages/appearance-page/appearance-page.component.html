@@ -48,14 +48,22 @@
 
   <section class="motion" aria-labelledby="motion-heading">
     <div class="section-heading">
-      <h2 id="motion-heading">Движение</h2>
+      <h2 id="motion-heading">Анимации</h2>
       <span class="metadata">Сохраняется на этом устройстве</span>
     </div>
-    <app-radio-group [formControl]="motionControl" ariaLabelledBy="motion-heading">
-      @for (option of motionOptions; track option.value) {
-        <app-radio-option [value]="option.value" [label]="option.label" />
-      }
-    </app-radio-group>
+    <button
+      type="button"
+      role="switch"
+      class="switch"
+      data-motion-switch
+      aria-labelledby="motion-heading"
+      [attr.aria-checked]="motionEnabled()"
+      [class.is-on]="motionEnabled()"
+      (click)="toggleMotion()"
+    >
+      <span class="switch__track" aria-hidden="true"><span class="switch__thumb"></span></span>
+      <span class="switch__label">{{ motionEnabled() ? 'Вкл.' : 'Выкл.' }}</span>
+    </button>
     @if (motion.systemReduced()) {
       <p class="motion__note" role="note">В системе включено «Уменьшить движение» — анимации выключены, пока оно включено.</p>
     }

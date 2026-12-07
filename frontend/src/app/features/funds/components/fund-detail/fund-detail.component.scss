@@ -37,3 +37,41 @@
 .tone-negative {
   color: var(--lw-negative);
 }
+
+// «Планы пополнения» (ADR-0017 §14): one row per plan; on a phone the actions wrap under the text (no overflow).
+.reserve-plans__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lw-space-2);
+}
+
+.reserve-plans__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reserve-plans__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lw-space-2);
+  padding: var(--lw-space-2) 0;
+  border-bottom: 1px solid var(--lw-border);
+}
+
+.reserve-plans__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reserve-plans__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-1);
+}

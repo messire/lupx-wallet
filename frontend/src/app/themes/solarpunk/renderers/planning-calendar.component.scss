@@ -214,6 +214,41 @@
   }
 }
 
+.day__sums {
+  display: grid;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.25;
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &.is-incomplete > span::after {
+    content: ' ≈';
+  }
+}
+
+.season__subset {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.season__h--warn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sp-sun-ink);
+  font-weight: 700;
+}
+
+.season__retry {
+  justify-self: start;
+}
+
 .day__events {
   display: grid;
   gap: 3px;
@@ -416,6 +451,7 @@
   }
 
   .day__n em,
+  .day__sums,
   .day__events {
     display: none;
   }

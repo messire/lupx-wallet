@@ -24,7 +24,9 @@ Set `E2E_BASE_URL` if the frontend isn't on `http://localhost:4200`.
 list of available currencies (ADR-0004 §7) is empty on a fresh database and is filled only by a rates
 refresh; `createWallet` and the currency helpers in `fixtures.ts` (`ensureAvailableCurrency`,
 `ensureCurrency`) call `POST /exchange-rates/refresh` when the needed code is missing, and fail with an
-explicit message if it is still absent afterwards (no network). A wallet's currency is chosen by code in
+explicit message if it is still absent afterwards (no network). Where the host is blocked, the backend can be
+pointed at a local Frankfurter-compatible stub (`ExchangeRates__FrankfurterBaseUrl=http://127.0.0.1:<port>/v2/`,
+endpoints `currencies` and `rates`) — the specs do not depend on the rate values. A wallet's currency is chosen by code in
 the currency combobox — there is no quick-add for currencies.
 
 Login is limited to 5 requests/minute and every test logs in: run spec files one at a time with a pause
@@ -56,6 +58,13 @@ of about a minute between them.
   «Осталось» on the card is 350 and the server's `spent`/`remaining`/`reserved` and the wallet reservation (released
   from 200 to 50); the expense is listed in the fund detail. Closes the fund at the end so the wallet teardown can
   archive the wallet. One `login()`.
+- `planning.spec.ts` — «Планирование» (ADR-0017 §11, §13, P4): a USD wallet of 1000, through the API a planned income
+  300 and a planned expense 100 today and a budget limit 500 on the expense's category; every page narrowed to the
+  wallet (`scope=Wallets`) and USD. Обзор — «Запланировано» 300/100, «Осталось» доходов/расходов, «На конец периода»
+  1200; the matrix rows of both types; the calendar cell sums and arrow-key focus in the grid; executing the expense from
+  the day panel («Действия» → «Исполнить…» → «Создать операцию») updates the cell and the Обзор (исполнено 100, осталось
+  0); `/forecast` and `/analytics/forecast?months=3` redirect to `/planning`; «Бюджеты» shows «осталось 400 USD · в
+  день 400 / days left» (owner's rule). Deletes the operation, plans, limit and category at the end. One `login()`.
 - `multi-currency.spec.ts` — stage 2, multi-currency wallets (ADR-0012): «Добавить счёт» in the wallet detail; the owner
   example 100 EUR + 100 USD with an expense of −150 EUR — the «Списание по счетам» preview (−100 EUR from the EUR account,
   50 EUR covered from USD), the edited rate of the USD part (1.2 → −60 USD) and the resulting balances 0 EUR / 40 USD; an
@@ -65,6 +74,11 @@ of about a minute between them.
   (К10 «Б», М18); an account without operations is deleted (М16). The assertions do not depend on the rate value; the
   scenarios wait for the needed pair (`ensureRate`: a new account currency triggers a rates refresh — network required).
   One `login()`.
+- `context-menus.spec.ts` — issue #65: the wallet context menu (right click → the six actions in order with a separator,
+  Escape, «Добавить доход» opens the form with the wallet, «История» opens `/operations?walletId=`, the menu stays inside a
+  390 px screen without page overflow; the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»); the calendar day menu (a past day → «Добавить трату» opens the form on that date,
+  a future day — items disabled with «Нельзя добавить операцию на будущую дату»); the «Анимации» switch (Вкл. by default,
+  Выкл. survives a reload and a theme change, no ambient layer).
 - `themes.spec.ts` — UI v3 themes (ADR-0015): one test per theme of `src/app/themes/themes.json` (unreleased ones through
   `lw.theme.preview = '1'`). Every main route (Обзор, Свободные средства, Кошельки, Операции, Переводы, Календарь и планы,
   Бюджеты, Кредиты, Кредиторы, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,

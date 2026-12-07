@@ -41,24 +41,40 @@ describe('AppearanceComponent', () => {
     expect(tiles[1].textContent).toContain('Test Dusk');
   });
 
-  it('sets the motion level (default «Минимальное») and stores it', () => {
+  it('«Анимации» is one switch, Вкл. by default, toggles off/full and stores it', () => {
     const fixture = TestBed.createComponent(AppearanceComponent);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
-    const group = el.querySelector('[role="radiogroup"][aria-labelledby="motion-heading"]')!;
-    const radios = [...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-    expect([...group.querySelectorAll('.app-radio__label')].map((label) => label.textContent?.trim())).toEqual([
-      'Выключено',
-      'Минимальное',
-      'Полное',
-    ]);
-    expect(radios[1].checked).toBe(true);
+    expect(el.querySelector('#motion-heading')?.textContent?.trim()).toBe('Анимации');
+    expect(el.querySelectorAll('[aria-labelledby="motion-heading"] input[type="radio"]').length).toBe(0);
+    const toggle = el.querySelector<HTMLButtonElement>('[role="switch"][data-motion-switch]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(toggle.textContent?.trim()).toBe('Вкл.');
 
-    radios[2].click();
+    toggle.click();
     fixture.detectChanges();
-    expect(TestBed.inject(MotionService).level()).toBe('full');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(toggle.textContent?.trim()).toBe('Выкл.');
+    expect(TestBed.inject(MotionService).level()).toBe('off');
+    expect(localStorage.getItem(MOTION_STORAGE_KEY)).toBe('off');
+    expect(document.documentElement.getAttribute('data-motion')).toBe('off');
+
+    toggle.click();
+    fixture.detectChanges();
     expect(localStorage.getItem(MOTION_STORAGE_KEY)).toBe('full');
     expect(document.documentElement.getAttribute('data-motion')).toBe('full');
+  });
+
+  it('switching the theme keeps the motion choice', () => {
+    localStorage.setItem(MOTION_STORAGE_KEY, 'off');
+    const fixture = TestBed.createComponent(AppearanceComponent);
+    fixture.detectChanges();
+    const tiles = fixture.nativeElement.querySelectorAll('[role="radio"]') as NodeListOf<HTMLButtonElement>;
+    tiles[1].click();
+    fixture.detectChanges();
+    expect(TestBed.inject(MotionService).level()).toBe('off');
+    expect(localStorage.getItem(MOTION_STORAGE_KEY)).toBe('off');
+    expect(fixture.nativeElement.querySelector('[data-motion-switch]').getAttribute('aria-checked')).toBe('false');
   });
 
   it('explains that the system setting turns motion off', () => {

@@ -123,10 +123,23 @@ export function weekdayIndex(isoDate: string): number {
   return (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7;
 }
 
-/** Today in the user's local calendar (the same day the native date input offered). */
+/**
+ * Today in the user's local calendar (the same day the native date input offered). For display and navigation only
+ * (highlighting «today», the current month); never use it as the «not later than today» limit of an actual
+ * operation/transfer/spending — that limit is {@link todayUtcIsoDate}, the same day the server validates against.
+ */
 export function todayIsoDate(): string {
   const now = new Date();
   return toIsoDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
+}
+
+/**
+ * Today in UTC (`yyyy-MM-dd`) — the server's «today» for the rule «an actual operation is not later than today»
+ * (`OperationDateValidator`, `DateTime.UtcNow`). Every client-side «future date» check and every default date of a form
+ * that the server checks this way uses this one helper (review #65 R1), so the client never offers a day the server rejects.
+ */
+export function todayUtcIsoDate(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
 /**

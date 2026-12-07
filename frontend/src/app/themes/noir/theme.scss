@@ -1279,7 +1279,7 @@ $lat: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0
     white-space: nowrap;
   }
 
-  // Data animation (only on a confirmed MotionEventsService event): min — a short highlight; full — the row is
+  // Data animation (only on a confirmed MotionEventsService event, motion full): the row is
   // typed in and underlined with the red pencil. Never on load or refresh.
   .nr-pencil {
     position: absolute;
@@ -1297,10 +1297,6 @@ $lat: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0
       stroke-linecap: round;
     }
   }
-}
-
-:root[data-theme='noir'][data-motion='min'] .is-entered {
-  animation: nr-hl 0.4s ease-out both;
 }
 
 :root[data-theme='noir'][data-motion='full'] {
@@ -1328,10 +1324,6 @@ $lat: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0
   }
 }
 
-:root[data-theme='noir'][data-motion='min'] .nr-feed {
-  animation: nr-fade 0.16s ease-out both;
-}
-
 @keyframes nr-feed {
   from {
     clip-path: inset(0 0 100% 0);
@@ -1343,23 +1335,7 @@ $lat: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0
   }
 }
 
-@keyframes nr-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
 
-@keyframes nr-hl {
-  from {
-    background-color: rgba(158, 31, 25, 0.16);
-  }
-  to {
-    background-color: transparent;
-  }
-}
 
 @keyframes nr-carbon {
   0% {

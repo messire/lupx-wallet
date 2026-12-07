@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MotionService } from '../core/motion/motion.service';
 import { RendererLoader } from '../core/theme/theme-definition';
 import { THEME_DEFINITIONS } from './index';
-import { FIXTURE_WALLET_RGB, SLOT_FIXTURES } from './renderer-fixtures.testing';
+import { FIXTURE_WALLET_RGB, PLANNING_PENDING, PLANNING_SLOTS, SLOT_FIXTURES } from './renderer-fixtures.testing';
 
 /**
  * Parametrized renderer contract (review RECOMMENDED-5, ADR-0015 §4): for every theme and every slot it overrides
@@ -35,7 +35,7 @@ describe('theme renderer contract', () => {
   beforeEach(() => {
     localStorage.clear();
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
-    TestBed.inject(MotionService).level.set('min');
+    TestBed.inject(MotionService).level.set('full');
     errors = vi.spyOn(console, 'error');
   });
 
@@ -44,6 +44,21 @@ describe('theme renderer contract', () => {
   it('covers every overridden slot with fixtures', () => {
     const missing = [...new Set(overridden.map((entry) => entry.slot))].filter((slot) => !SLOT_FIXTURES[slot]);
     expect(missing).toEqual([]);
+  });
+
+  it('requires the whole set of planning renderers from a theme that overrides one of them', () => {
+    const incomplete = THEME_DEFINITIONS.filter((definition) => !PLANNING_PENDING.includes(definition.id))
+      .map((definition) => ({ id: definition.id, slots: PLANNING_SLOTS.filter((slot) => slot in definition.renderers) }))
+      .filter(({ slots }) => slots.length > 0 && slots.length < PLANNING_SLOTS.length)
+      .map(({ id, slots }) => `${id}: ${PLANNING_SLOTS.filter((slot) => !slots.includes(slot)).join(', ')}`);
+    expect(incomplete).toEqual([]);
+  });
+
+  it('keeps the pending list of planning renderers current', () => {
+    const done = THEME_DEFINITIONS.filter((definition) => PLANNING_PENDING.includes(definition.id))
+      .filter((definition) => PLANNING_SLOTS.every((slot) => slot in definition.renderers))
+      .map((definition) => definition.id);
+    expect(done, 'remove these themes from PLANNING_PENDING').toEqual([]);
   });
 
   for (const { theme, slot, loader } of overridden) {
@@ -63,7 +78,8 @@ describe('theme renderer contract', () => {
         }
         view.detectChanges();
         const emitted = intentTypes(actions);
-        for (const intent of fixture.intents) {
+        const expected = PLANNING_PENDING.includes(theme) ? fixture.intents.filter((intent) => intent !== 'retry-totals') : fixture.intents;
+        for (const intent of expected) {
           expect(emitted, `intent "${intent}"`).toContain(intent);
         }
 

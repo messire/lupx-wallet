@@ -1,0 +1,425 @@
+@use '../../../../shared/styles/v2-screen' as v2;
+
+@include v2.panels;
+@include v2.notices;
+
+// Editor of the operation type tree (ADR-0018 §3). Master–detail on desktop, stacked on a phone. Only --lw-* tokens.
+
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-panel-gap);
+  min-width: 0;
+}
+
+.ote-return {
+  display: flex;
+}
+
+.ote-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lw-space-2);
+  margin: 0;
+  padding: var(--lw-space-2) var(--lw-space-3);
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-sm);
+  background: var(--lw-accent-soft);
+  color: var(--lw-text);
+  font-size: var(--lw-type-small);
+}
+
+.ote-notice__close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.ote {
+  display: grid;
+  grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr);
+  gap: var(--lw-panel-gap);
+  align-items: start;
+  min-width: 0;
+}
+
+.ote > .panel {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.ote__master {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-2);
+}
+
+.ote__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2);
+}
+
+.ote__toolbar--secondary {
+  gap: var(--lw-space-1) var(--lw-space-3);
+  font-size: var(--lw-type-small);
+}
+
+.ote__search {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.ote__link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ote__archived-toggle,
+.ote__checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  color: var(--lw-text-muted);
+  cursor: pointer;
+
+  input {
+    accent-color: var(--lw-accent);
+  }
+}
+
+.ote__tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.ote__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  min-height: 36px;
+  padding: 2px var(--lw-space-2) 2px calc(var(--lw-space-1) + var(--ote-level, 0) * 18px);
+  border: 1px solid transparent;
+  border-radius: var(--lw-radius-sm);
+  color: var(--lw-text);
+  font-size: var(--lw-type-small);
+  cursor: pointer;
+  user-select: none;
+  -webkit-touch-callout: none;
+
+  @media (pointer: coarse), (max-width: 767px) {
+    min-height: var(--lw-control-height);
+  }
+
+  &:hover {
+    background: var(--lw-accent-soft);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: -2px;
+  }
+
+  &.is-selected {
+    background: var(--lw-accent-soft);
+    border-color: var(--lw-accent);
+  }
+
+  &.is-archived .ote__name {
+    color: var(--lw-text-muted);
+  }
+
+  &.is-dragged {
+    opacity: 0.5;
+  }
+
+  // Drop preview: a line before/after the row, a box around it for «inside».
+  &.drop-before::before,
+  &.drop-after::after,
+  &.drop-inside-first::after {
+    content: '';
+    position: absolute;
+    left: calc(var(--ote-level, 0) * 18px);
+    right: 0;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--lw-accent);
+    pointer-events: none;
+  }
+
+  &.drop-before::before {
+    top: -2px;
+  }
+
+  &.drop-after::after,
+  &.drop-inside-first::after {
+    bottom: -2px;
+  }
+
+  // An expanded parent: the line at its bottom edge is the top of its first child, indented to the child level.
+  &.drop-inside-first::after {
+    left: calc((var(--ote-level, 0) + 1) * 18px);
+  }
+
+  &.drop-inside {
+    border: 2px dashed var(--lw-accent);
+    background: var(--lw-accent-soft);
+  }
+}
+
+.ote__chevron,
+.ote__chevron-space {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.ote__chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text-muted);
+  cursor: pointer;
+
+  app-icon {
+    transition: transform var(--lw-motion-fast) ease-out;
+  }
+
+  &.is-expanded app-icon {
+    transform: rotate(90deg);
+  }
+}
+
+.ote__icon {
+  color: var(--lw-text-muted);
+}
+
+.ote__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.ote__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ote__rename {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 30px;
+  padding: 2px var(--lw-space-2);
+}
+
+.ote__badge {
+  flex: none;
+  margin-left: auto;
+  padding: 0 var(--lw-space-1);
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-sm);
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-caption, 12px);
+}
+
+.ote__empty {
+  padding: var(--lw-space-3);
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-small);
+}
+
+.ote__root-drop {
+  padding: var(--lw-space-2) var(--lw-space-3);
+  border: 2px dashed var(--lw-border);
+  border-radius: var(--lw-radius-sm);
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-small);
+  text-align: center;
+
+  &.is-active {
+    border-color: var(--lw-accent);
+    background: var(--lw-accent-soft);
+    color: var(--lw-text);
+  }
+}
+
+.ote__detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-2);
+}
+
+.ote__detail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  min-width: 0;
+}
+
+.ote__back {
+  display: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ote__title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--lw-type-h3, 18px);
+}
+
+.ote__more {
+  margin-left: auto;
+  min-width: 36px;
+  min-height: 36px;
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ote__path {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ote__usage,
+.ote__preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-2) var(--lw-space-4);
+  margin: 0;
+
+  div {
+    min-width: 0;
+  }
+
+  dt {
+    color: var(--lw-text-muted);
+    font-size: var(--lw-type-caption, 12px);
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.ote__preview {
+  flex-direction: column;
+}
+
+.ote__form,
+.ote__dialog-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-3);
+}
+
+.ote__icons {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+
+  legend {
+    margin-bottom: var(--lw-space-1);
+    color: var(--lw-text-muted);
+    font-size: var(--lw-type-small);
+  }
+}
+
+.ote__icon-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-1);
+}
+
+.ote__icon-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text);
+  cursor: pointer;
+
+  &.is-active {
+    border-color: var(--lw-accent);
+    background: var(--lw-accent-soft);
+    color: var(--lw-accent);
+  }
+}
+
+.ote__list,
+.ote__reasons {
+  margin: 0;
+  padding-left: var(--lw-space-4);
+}
+
+.ote__placeholder {
+  margin: 0;
+}
+
+@media (max-width: 767px) {
+  .ote {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ote__detail {
+    display: none;
+  }
+
+  .ote--detail-open {
+    .ote__master {
+      display: none;
+    }
+
+    .ote__detail {
+      display: flex;
+    }
+  }
+
+  .ote__back {
+    display: inline;
+  }
+}
+
+// The projected wrapper is the only flex item of .app-dialog__actions: it lays out its own buttons.
+.ote__dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--lw-space-2);
+}

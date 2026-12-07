@@ -1,0 +1,252 @@
+<header class="screen-header">
+  <h1 class="screen-header__title">Планирование</h1>
+</header>
+
+<section class="cs-paper helm" aria-label="Параметры обзора">
+  <div class="helm__row">
+    <div class="helm__month" role="group" aria-label="Месяц">
+      <button type="button" class="icon-btn" aria-label="Предыдущий месяц" (click)="emit({ type: 'shift-month', delta: -1 })"><crs-icon name="back" [size]="18" /></button>
+      <app-month-picker [month]="vm().panel.month" (monthChange)="emit({ type: 'month', month: $event })" />
+      <button type="button" class="icon-btn" aria-label="Следующий месяц" (click)="emit({ type: 'shift-month', delta: 1 })"><crs-icon name="chevron" [size]="18" /></button>
+      <button type="button" class="btn" [disabled]="vm().panel.isCurrentMonth" (click)="emit({ type: 'current-month' })">Сегодня</button>
+    </div>
+    <div class="rope" role="group" aria-label="Период">
+      @for (option of vm().panel.periods; track option.value) {
+        <button type="button" class="rope__item" [attr.aria-pressed]="option.selected" (click)="selectPeriod(option.value)">{{ option.label }}</button>
+      }
+    </div>
+  </div>
+  <div class="helm__row">
+    <details class="lw-params" [open]="picking() !== null">
+      <summary class="lw-params__summary">Валюта и кошельки</summary>
+    <label class="helm__field">
+      <span class="cs-eyebrow">Валюта</span>
+      <select class="helm__select" (change)="selectCurrency($any($event.target).value)">
+        @if (vm().panel.currencies.length === 0) {
+          <option value="" selected>{{ vm().panel.currencyCode || 'По умолчанию' }}</option>
+        }
+        @for (currency of vm().panel.currencies; track currency.value) {
+          <option [value]="currency.value" [selected]="currency.selected">{{ currency.label }}</option>
+        }
+      </select>
+    </label>
+    <div class="rope" role="group" aria-label="Область кошельков">
+      @for (scope of vm().panel.scopes; track scope.value) {
+        <button
+          type="button"
+          class="rope__item"
+          [attr.aria-pressed]="scope.value === 'Wallets' ? scope.selected || picking() !== null : scope.selected && picking() === null"
+          (click)="selectScope(scope.value)"
+        >
+          {{ scope.label }}
+        </button>
+      }
+    </div>
+    </details>
+  </div>
+  <p class="helm__meta cs-small">
+    <span>{{ vm().panel.scopeText }}</span>
+    @if (vm().panel.periodText) {
+      <span>{{ vm().panel.periodText }}</span>
+    }
+    @if (vm().panel.ratesText) {
+      <span>{{ vm().panel.ratesText }}</span>
+    }
+  </p>
+  @if (picking(); as picked) {
+    <fieldset class="picker">
+      <legend class="cs-eyebrow">Кошельки</legend>
+      <div class="picker__list">
+        @for (wallet of vm().panel.wallets; track wallet.value) {
+          <label class="picker__item">
+            <input type="checkbox" [checked]="picked.includes(wallet.value)" (change)="toggleWallet(wallet.value, $any($event.target).checked)" />
+            <span>{{ wallet.label }}</span>
+          </label>
+        }
+      </div>
+      <div class="picker__actions">
+        <button type="button" class="btn btn--seal" [disabled]="picked.length === 0" (click)="applyWallets()">Применить</button>
+        <button type="button" class="btn" (click)="cancelWallets()">Отмена</button>
+      </div>
+    </fieldset>
+  }
+</section>
+
+@if (vm().status === 'loading') {
+  <div class="cs-paper">
+    <app-loading-state label="Загрузка…">
+      <app-skeleton height="120px" />
+      <app-skeleton height="240px" />
+    </app-loading-state>
+  </div>
+} @else if (vm().status === 'error') {
+  <div class="cs-paper">
+    <app-error-state [message]="vm().error ?? ''" (retry)="emit({ type: 'retry' })" />
+    <a class="cs-link" [routerLink]="vm().links.wallets.path">Кошельки</a>
+  </div>
+} @else {
+  <div class="hold" [class.is-stale]="vm().stale" [attr.aria-busy]="vm().stale">
+    @if (vm().stale) {
+      <p class="visually-hidden" role="status">Обновляем…</p>
+    }
+
+    @if (vm().empty) {
+      <p class="warnbox calm" role="note">
+        <crs-icon name="flag" [size]="16" />
+        <span>Нет планов, операций и прогноза за период</span>
+        <a class="cs-link" routerLink="/planning/plans" [queryParams]="vm().links.matrix.query">Планы</a>
+      </p>
+    }
+
+    @if (hasWarnings()) {
+      <div class="warnbox" role="note">
+        <crs-icon name="warn" [size]="16" />
+        <div class="warn__body">
+          <p class="warn__title">Неполно</p>
+          <ul>
+            @for (entry of vm().warnings.coverage; track entry.metric) {
+              <li>
+                {{ entry.text }}
+              </li>
+            }
+          </ul>
+          @if (vm().warnings.exclusions.length > 0) {
+            <details class="warn__more">
+              <summary>Не учтено: {{ vm().warnings.exclusions.length }}</summary>
+              <ul>
+                @for (item of vm().warnings.exclusions; track item.key) {
+                  <li>
+                    @if (item.link; as link) {
+                      <a class="cs-link" [routerLink]="link.path" [queryParams]="link.query">{{ item.label }}</a>
+                    } @else {
+                      {{ item.label }}
+                    }
+                    <small class="warn__reason num">{{ item.text }}</small>
+                  </li>
+                }
+              </ul>
+            </details>
+          }
+          @if (vm().warnings.undatedLoans.length > 0) {
+            <ul>
+              @for (item of vm().warnings.undatedLoans; track item.key) {
+                <li>
+                  <a class="cs-link" [routerLink]="item.link?.path" [queryParams]="item.link?.query">{{ item.label }}</a>
+                  <small class="warn__reason num">{{ item.text }}</small>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      </div>
+    }
+
+    <section class="tallies" aria-label="Итоги периода">
+      @for (card of vm().cards; track card.id) {
+        <article class="cs-paper tally" [attr.data-card]="card.id" [attr.aria-labelledby]="'crs-overview-' + card.id">
+          <header class="tally__head">
+            <h2 class="tally__title" [id]="'crs-overview-' + card.id">{{ card.title }}</h2>
+            @if (card.coverageText) {
+              <span class="cs-badge" [class.cs-badge--warn]="card.coverage === 'Partial'" [class.cs-badge--danger]="card.coverage === 'Unavailable'">{{ card.coverageText }}</span>
+            }
+          </header>
+          <dl class="tally__values">
+            @for (value of card.values; track value.key) {
+              <div [attr.data-line]="value.key">
+                <dt>{{ value.label }}</dt>
+                <dd class="num" [class.neg]="value.negative">
+                  @if (value.link; as link) {
+                    <a class="cs-link" [routerLink]="link.path" [queryParams]="link.query">{{ value.text }}</a>
+                  } @else {
+                    {{ value.text }}
+                  }
+                </dd>
+              </div>
+            }
+          </dl>
+          @if (card.details.length > 0) {
+            <dl class="tally__details">
+              @for (detail of card.details; track detail.key) {
+                <div [attr.data-line]="detail.key">
+                  <dt>
+                    @if (detail.link; as link) {
+                      <a class="cs-link" [routerLink]="link.path" [queryParams]="link.query">{{ detail.label }}</a>
+                    } @else {
+                      {{ detail.label }}
+                    }
+                  </dt>
+                  <dd class="num" [class.neg]="detail.negative">{{ detail.text }}</dd>
+                </div>
+              }
+            </dl>
+          }
+          @if (card.link; as link) {
+            <a class="cs-link tally__link" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }} <crs-icon name="chevron" [size]="14" /></a>
+          }
+        </article>
+      }
+    </section>
+
+    <section class="cs-paper course" aria-labelledby="crs-overview-chart">
+      <header class="cs-head">
+        <div>
+          <p class="cs-eyebrow">Морская карта</p>
+          <h2 id="crs-overview-chart">Деньги по дням</h2>
+        </div>
+        <span class="course__links">
+          <a class="cs-link" [routerLink]="vm().links.calendar.path" [queryParams]="vm().links.calendar.query">Календарь</a>
+          <a class="cs-link" [routerLink]="vm().links.matrix.path" [queryParams]="vm().links.matrix.query">Финансовый план</a>
+        </span>
+      </header>
+      @if (course(); as c) {
+        <crs-sea-chart
+          [days]="c.days"
+          [from]="c.chart.from"
+          [to]="c.chart.to"
+          [negativePeriods]="c.chart.negativePeriods"
+          [start]="c.start"
+          [min]="c.min"
+          [minDate]="c.chart.minDate"
+          [end]="c.end"
+          [fromText]="c.fromText"
+          [toText]="c.toText"
+          [ariaLabel]="c.chart.summary"
+        />
+        <details class="log">
+          <summary>Таблица по дням</summary>
+          <div class="log__scroll" role="region" aria-label="Таблица по дням" tabindex="0">
+            <table class="log__table">
+              <thead>
+                <tr>
+                  <th scope="col">Дата</th>
+                  <th scope="col" class="r">Приход</th>
+                  <th scope="col" class="r">Расход</th>
+                  <th scope="col" class="r">По бюджетам</th>
+                  <th scope="col" class="r">В резерв</th>
+                  <th scope="col" class="r">Деньги</th>
+                  <th scope="col" class="r">Свободно</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (day of vm().days; track day.date) {
+                  <tr [class.is-negative]="day.negative">
+                    <th scope="row" class="log__date">{{ day.dateText }}</th>
+                    <td class="r num" data-label="Приход">{{ day.inflowText }}</td>
+                    <td class="r num" data-label="Расход">{{ day.outflowText }}</td>
+                    <td class="r num" data-label="По бюджетам">{{ day.budgetText }}</td>
+                    <td class="r num" data-label="В резерв">{{ day.reserveText }}</td>
+                    <td class="r num" data-label="Деньги" [class.neg]="day.negative">{{ day.cashText }}</td>
+                    <td class="r num" data-label="Свободно">{{ day.freeText }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </details>
+      } @else {
+        <p class="cs-muted">Нет прогноза для прошедшего периода</p>
+      }
+    </section>
+
+  </div>
+}

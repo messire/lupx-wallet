@@ -1,0 +1,209 @@
+// Common pieces of the planning renderers of Cyberpunk × Strategy (overview, matrix): panel, header, tag, buttons,
+// links and messages in the vocabulary of cs-planning-calendar. Theme tokens only.
+@use 'cs';
+
+@mixin base {
+  @include cs.num;
+
+  :host {
+    display: block;
+    min-width: 0;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .panel {
+    position: relative;
+    min-width: 0;
+    border: 1px solid var(--cs-line);
+    border-radius: 2px;
+    background: var(--cs-panel-fill);
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -1px;
+      pointer-events: none;
+      background: var(--cs-brackets);
+    }
+  }
+
+  .ph {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 9px 14px;
+    border-bottom: 1px dashed var(--cs-line);
+
+    h2 {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+      font: 700 13px/1.25 var(--cs-disp);
+      letter-spacing: .07em;
+      text-transform: uppercase;
+    }
+  }
+
+  .pb {
+    padding: 12px 14px 14px;
+  }
+
+  .tag {
+    padding: 3px 5px;
+    border: 1px solid rgba(246, 169, 53, .45);
+    font: 500 10px/1 var(--cs-num);
+    letter-spacing: .08em;
+    color: var(--cs-amber-2);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--cs-line-3);
+    border-radius: 3px;
+    background: var(--cs-panel-3);
+    color: var(--lw-text);
+    font: 600 12.5px var(--lw-font);
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      border-color: var(--cs-teal);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--lw-focus);
+      outline-offset: 2px;
+    }
+
+    &:disabled {
+      border-style: dashed;
+      color: var(--lw-disabled-text);
+      cursor: not-allowed;
+    }
+  }
+
+  .btn--icon {
+    width: 32px;
+    padding: 0;
+  }
+
+  .btn--primary {
+    border-color: var(--cs-amber);
+    background: var(--cs-amber);
+    color: var(--lw-on-accent);
+  }
+
+  .link {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--cs-teal);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--lw-focus);
+      outline-offset: 2px;
+    }
+  }
+
+  .mute {
+    color: var(--lw-text-secondary);
+    font-size: 13px;
+  }
+
+  .msg {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 10px;
+    padding: 9px 12px;
+    border-left: 3px solid var(--cs-warn);
+    background: rgba(255, 209, 102, .07);
+    font-size: 13px;
+
+    cs-icon {
+      color: var(--cs-warn);
+    }
+
+    p,
+    .msg__b {
+      flex: 1;
+      min-width: min(200px, 100%);
+    }
+
+    ul {
+      margin: 4px 0 0;
+      padding-left: 16px;
+    }
+
+    li {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .msg--danger {
+    border-left-color: var(--cs-danger);
+    background: rgba(255, 107, 129, .07);
+
+    cs-icon {
+      color: var(--cs-danger);
+    }
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border: 1px solid var(--cs-line-2);
+    border-radius: 2px;
+    color: var(--lw-text-secondary);
+    font: 600 11px/1 var(--lw-font);
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+    vertical-align: middle;
+  }
+
+  .chip--warn {
+    border-color: currentColor;
+    color: var(--cs-warn);
+    background: rgba(255, 209, 102, .1);
+  }
+
+  .table-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+
+    &:focus-visible {
+      outline: 2px solid var(--lw-focus);
+      outline-offset: -2px;
+    }
+  }
+
+  @media (max-width: 767.98px) {
+    .btn,
+    .segmented__item {
+      min-height: 44px;
+    }
+
+    .btn--icon {
+      width: 44px;
+    }
+  }
+}

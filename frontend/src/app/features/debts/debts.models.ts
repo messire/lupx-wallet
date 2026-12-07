@@ -1,3 +1,4 @@
+import { todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
 import { LoanScheduleItemStatus, ObligationStatus, Payment } from '../../data-access/debts/debts-api.models';
 import { BadgeTone } from '@shared/ui/badge/badge.component';
 
@@ -85,6 +86,7 @@ export interface ObligationFormValue {
   startDate: string;
 }
 
+/** The server's «today» (UTC), see `todayUtcIsoDate`. */
 export function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayUtcIsoDate();
 }

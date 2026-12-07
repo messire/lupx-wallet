@@ -1,5 +1,5 @@
 @let view = vm();
-<section class="nr-sheet nr-feed" aria-labelledby="dash-wallets-title">
+<section [lwContextMenuTargets]="'data-wallet-id'" (contextMenuGesture)="action.emit({ type: 'wallet-gesture', gesture: $event })" class="nr-sheet nr-feed" aria-labelledby="dash-wallets-title">
   <div class="nr-head">
     <div>
       <span class="nr-kicker">Картотека · <em>досье</em></span>
@@ -33,7 +33,7 @@
     @case ('no-primary') {
       <ul class="dossiers">
         @for (wallet of view.lookupRows; track wallet.id) {
-          <li class="dcard">
+          <li [attr.data-wallet-id]="wallet.id" tabindex="0" class="dcard">
             <span class="dcard__top"><span class="dcard__name">{{ wallet.name }}</span></span>
             <span class="dcard__type">{{ wallet.currencyCode }}</span>
             <p class="nr-mid" [class.nr-neg]="wallet.negative"><nr-amount [text]="wallet.balanceText" /></p>
@@ -61,7 +61,7 @@
     } @else {
       <ul class="dossiers">
         @for (wallet of view.rows; track wallet.id; let first = $first) {
-          <li class="dcard">
+          <li [attr.data-wallet-id]="wallet.id" tabindex="0" class="dcard">
             @if (first) {
               <span class="clip" aria-hidden="true"></span>
             }

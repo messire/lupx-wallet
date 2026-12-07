@@ -16,7 +16,7 @@ describe('motionMarks (shared helper of theme renderers)', () => {
     TestBed.resetTestingModule();
     events = TestBed.inject(MotionEventsService);
     motion = TestBed.inject(MotionService);
-    motion.setLevel('min');
+    motion.setLevel('full');
     scope = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
   });
 
@@ -50,8 +50,9 @@ describe('motionMarks (shared helper of theme renderers)', () => {
     expect(marks().size).toBe(0);
   });
 
-  it('respects `levels` (a celebration only at full) and the per-level hold', () => {
-    const marks = inScope(() => motionMarkMap((event) => ({ ids: onGoalReached(event) ?? [], value: 'x' }), { holdMs: { min: 100, full: 300 }, levels: ['full'] }));
+  it('marks again after motion is switched back on, with the full level and hold', () => {
+    motion.setLevel('off');
+    const marks = inScope(() => motionMarkMap((event) => ({ ids: onGoalReached(event) ?? [], value: 'x' }), { holdMs: 300 }));
     events.publishMilestone({ kind: 'fund-goal-reached', fundId: 'f1' });
     expect(marks().size).toBe(0);
     motion.setLevel('full');
@@ -69,7 +70,7 @@ describe('motionMarks (shared helper of theme renderers)', () => {
     const first = marks().get('f1')!.seq;
     vi.advanceTimersByTime(300);
     events.publishDataChange({ kind: 'release', entityId: 'f1' });
-    expect(marks().get('f1')).toMatchObject({ value: 'release', level: 'min' });
+    expect(marks().get('f1')).toMatchObject({ value: 'release', level: 'full' });
     expect(marks().get('f1')!.seq).toBeGreaterThan(first);
     vi.advanceTimersByTime(300);
     expect(marks().has('f1')).toBe(true);

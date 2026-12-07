@@ -48,7 +48,9 @@
           <thead>
             <tr>
               <th scope="col">Дата</th>
-              <th scope="col">Изменение</th>
+              @if (hasNetChange()) {
+                <th scope="col">Изменение</th>
+              }
               <th scope="col">Остаток</th>
             </tr>
           </thead>
@@ -56,7 +58,9 @@
             @for (day of days(); track day.date) {
               <tr [class.is-neg]="day.isNegative">
                 <th scope="row">{{ formatDate(day.date) }}</th>
-                <td>{{ formatAmount(day.netChange.amount, currencyCode()) }} {{ currencyCode() }}</td>
+                @if (hasNetChange()) {
+                  <td>{{ formatAmount(day.netChange?.amount ?? '', currencyCode()) }} {{ currencyCode() }}</td>
+                }
                 <td>
                   {{ formatAmount(day.expectedBalance.amount, currencyCode()) }} {{ currencyCode() }}
                   @if (day.isNegative) {

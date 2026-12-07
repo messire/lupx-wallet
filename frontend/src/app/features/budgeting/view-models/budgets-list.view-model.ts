@@ -29,6 +29,13 @@ export interface BudgetCategoryRowViewModel {
   readonly meter: BudgetMeterViewModel | null;
   /** Remaining amount, or «Перерасход …». */
   readonly remainingText: string;
+  /**
+   * «осталось 400 USD · в день 15.38 USD» — the owner's rule (ADR-0017 §13): what is left of the limit by the fact,
+   * max(0, limit − fact), spread over the remaining days of the month; both amounts come from the server
+   * (`remainingToSpend`, `remainingPerDay` of GET /reporting/financial-plan), only formatted. Null for a past month,
+   * without them or when nothing is left.
+   */
+  readonly remainingPerDayText: string | null;
   /** Accessible names of «Изменить» / «Убрать» (intents `edit-limit` / `remove-limit`). */
   readonly editLabel: string;
   readonly removeLabel: string;

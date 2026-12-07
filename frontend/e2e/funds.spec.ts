@@ -1,4 +1,4 @@
-import { test, expect, login, createWallet, ensureOperationType, chooseOption, apiRequest } from './fixtures';
+import { test, expect, login, createWallet, ensureOperationType, chooseOption, apiRequest, chooseOperationType } from './fixtures';
 
 /**
  * Stage 1 of the debt/fund merge (ADR-0010 В13–В16, docs/PROGRESS.md): a fund is a goal or a debt — money is reserved
@@ -85,7 +85,7 @@ test('creates a fund, records an expense against it: «Осталось» decrea
     await expect(spending).toBeVisible();
     // The wallet holding the fund's reserve is preselected; its option shows the reserve.
     await expect(spending.locator('app-select[formcontrolname="walletId"]').getByRole('combobox')).toHaveText(new RegExp(`${walletName} — резерв 200([.,]00)? EUR`));
-    await chooseOption(spending, 'operationTypeId', typeName);
+    await chooseOperationType(spending, typeName);
     await expect(spending.locator('input[formcontrolname="amount"]')).toHaveValue('');
     await spending.locator('input[formcontrolname="amount"]').fill('150');
     const [recorded] = await Promise.all([

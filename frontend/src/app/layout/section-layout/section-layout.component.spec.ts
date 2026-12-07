@@ -58,6 +58,35 @@ describe('SectionLayoutComponent', () => {
   });
 });
 
+describe('SectionLayoutComponent — shared query params (ADR-0017 §11)', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          {
+            path: 'planning',
+            component: SectionLayoutComponent,
+            data: { title: 'Планирование', tabs: [{ path: '', label: 'Обзор' }, { path: 'calendar', label: 'Календарь' }], sharedQueryParams: ['month', 'walletIds'] },
+            children: [
+              { path: '', component: StubPageComponent },
+              { path: 'calendar', component: StubPageComponent },
+            ],
+          },
+        ]),
+      ],
+    });
+  });
+
+  it('tab links carry the shared params (repeated ones too) and drop the others', async () => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/planning?month=2026-12&walletIds=a&walletIds=b&planId=p-1');
+    const hrefs = Array.from(harness.routeNativeElement!.querySelectorAll<HTMLAnchorElement>('.section-tabs__tab')).map((a) =>
+      a.getAttribute('href'),
+    );
+    expect(hrefs).toEqual(['/planning?month=2026-12&walletIds=a&walletIds=b', '/planning/calendar?month=2026-12&walletIds=a&walletIds=b']);
+  });
+});
+
 describe('SectionLayoutComponent — tab only on the staging stand (ADR-0016)', () => {
   const SETTINGS: SectionTab[] = [
     { path: 'appearance', label: 'Оформление' },

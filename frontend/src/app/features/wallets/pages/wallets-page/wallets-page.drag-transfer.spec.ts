@@ -283,7 +283,7 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
     expect(component.openMenuWalletId()).toBeNull();
   });
 
-  it('touch starts dragging only after a long press; an early move is a scroll', () => {
+  it('touch: a long press opens the context menu, a move after it drags the card; an early move is a scroll', () => {
     vi.useFakeTimers();
     try {
       const fixture = create();
@@ -292,10 +292,15 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
       source.dispatchEvent(pointer('pointermove', 60, 'touch'));
       vi.advanceTimersByTime(500);
       expect(fixture.componentInstance.cardDrag()).toBeNull();
+      expect(fixture.componentInstance.walletContextMenu()).toBeNull();
 
       source.dispatchEvent(pointer('pointerdown', 10, 'touch'));
       vi.advanceTimersByTime(500);
+      expect(fixture.componentInstance.walletContextMenu()?.walletId).toBe('w-2');
+      expect(fixture.componentInstance.cardDrag()).toBeNull();
+      source.dispatchEvent(pointer('pointermove', 40, 'touch'));
       expect(fixture.componentInstance.cardDrag()?.sourceId).toBe('w-2');
+      expect(fixture.componentInstance.walletContextMenu()).toBeNull();
       source.dispatchEvent(pointer('pointercancel', 10, 'touch'));
     } finally {
       vi.useRealTimers();

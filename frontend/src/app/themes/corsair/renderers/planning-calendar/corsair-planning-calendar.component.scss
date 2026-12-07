@@ -45,6 +45,21 @@
   font-size: 12.5px;
 }
 
+.tally__label .cs-badge {
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.tally__hint--warn {
+  color: var(--cs-warn-ink);
+  font-weight: 700;
+}
+
+.tally__retry {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+
 .banner {
   display: flex;
   flex-wrap: wrap;
@@ -187,6 +202,26 @@
   color: var(--cs-ink-2);
   font: 800 15px var(--cs-display);
   font-variant-numeric: lining-nums tabular-nums;
+}
+
+.cd-sums {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--cs-ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &.is-incomplete > span::after {
+    content: ' ≈';
+  }
 }
 
 .cd.has .cd-n {
@@ -406,5 +441,9 @@
 
   .cd-more {
     font-size: 11px;
+  }
+
+  .cd-sums {
+    display: none;
   }
 }

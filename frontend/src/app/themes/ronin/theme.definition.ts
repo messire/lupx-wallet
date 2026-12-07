@@ -40,6 +40,8 @@ export const RONIN: ThemeDefinition<'ronin'> = {
     'funds.list': () => import('./renderers/funds-list.component').then((m) => m.RoninFundsListComponent),
     'operations.journal': () => import('./renderers/operations-journal.component').then((m) => m.RoninOperationsJournalComponent),
     'transfers.list': () => import('./renderers/transfers-list.component').then((m) => m.RoninTransfersListComponent),
+    'planning.overview': () => import('./renderers/planning-overview.component').then((m) => m.RoninPlanningOverviewComponent),
+    'planning.matrix': () => import('./renderers/planning-matrix.component').then((m) => m.RoninPlanningMatrixComponent),
     'planning.calendar': () => import('./renderers/planning-calendar.component').then((m) => m.RoninPlanningCalendarComponent),
     'analytics.forecast': () => import('./renderers/analytics-forecast.component').then((m) => m.RoninAnalyticsForecastComponent),
   },

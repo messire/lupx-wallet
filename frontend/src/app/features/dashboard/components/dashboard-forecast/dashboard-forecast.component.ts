@@ -11,7 +11,7 @@ import { ForecastStepChartComponent } from '../forecast-step-chart/forecast-step
 import { DashboardStaleNoteComponent } from '../stale-note/stale-note.component';
 
 /**
- * Default renderer of slot `dashboard.forecast` (Indigo Glass): D05 «Прогноз баланса» — the expected end balance,
+ * Default renderer of slot `dashboard.forecast` (Indigo Glass): D05 «Прогноз баланса» — money and free balance at the end of the month,
  * the step chart of the server points, the minimum and an incomplete-sum notice. Presentation only (vm in, intents out).
  */
 @Component({

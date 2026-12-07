@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { toCursorParams } from '../../shared/pagination/cursor-page';
 import {
@@ -9,8 +9,15 @@ import {
   CurrencyPage,
   OperationBehaviorKind,
   OperationType,
+  OperationTypeArchivePreview,
   OperationTypeBehavior,
+  OperationTypeCreateRequest,
+  OperationTypeMergePreview,
+  OperationTypeMergeResult,
+  OperationTypeMoveRequest,
   OperationTypePage,
+  OperationTypeUpdateRequest,
+  OperationTypeUsage,
   ReferenceItem,
   ReferenceItemPage,
 } from './reference-data-api.models';
@@ -49,10 +56,68 @@ export class ReferenceDataApiService {
     return this.http.get<OperationTypePage>(`${environment.apiBaseUrl}/operation-types`, { params });
   }
 
-  createOperationType(name: string, behaviorKind: OperationTypeBehavior): Observable<OperationType> {
-    return this.http.post<OperationType>(`${environment.apiBaseUrl}/operation-types`, { name, behaviorKind });
+  /**
+   * GET /operation-types/tree — the whole reference without pagination (ADR-0018, no 100 limit); roots first, then
+   * nodes grouped by parentId, each group by sortOrder. Consumers read it through `OperationTypesStore`.
+   */
+  getOperationTypeTree(options: { includeInactive?: boolean; behaviorKind?: OperationTypeBehavior } = {}): Observable<OperationType[]> {
+    let params = new HttpParams();
+    if (options.includeInactive) {
+      params = params.set('includeInactive', 'true');
+    }
+    if (options.behaviorKind) {
+      params = params.set('behaviorKind', options.behaviorKind);
+    }
+    return this.http
+      .get<{ data: OperationType[] }>(`${environment.apiBaseUrl}/operation-types/tree`, { params })
+      .pipe(map((tree) => tree.data));
   }
 
+  /** POST /operation-types; `parentId` — an active type of the same behavior (a DeltaAdjustment type is a root only). */
+  createOperationType(request: OperationTypeCreateRequest): Observable<OperationType> {
+    return this.http.post<OperationType>(`${environment.apiBaseUrl}/operation-types`, request);
+  }
+
+  /** PATCH /operation-types/{id}: name, icon, color. */
+  updateOperationType(id: string, request: OperationTypeUpdateRequest): Observable<OperationType> {
+    return this.http.patch<OperationType>(`${environment.apiBaseUrl}/operation-types/${id}`, request);
+  }
+
+  /** POST /operation-types/{id}/move: the whole branch moves, ids and references stay. */
+  moveOperationType(id: string, request: OperationTypeMoveRequest): Observable<OperationType> {
+    return this.http.post<OperationType>(`${environment.apiBaseUrl}/operation-types/${id}/move`, request);
+  }
+
+  getOperationTypeUsage(id: string): Observable<OperationTypeUsage> {
+    return this.http.get<OperationTypeUsage>(`${environment.apiBaseUrl}/operation-types/${id}/usage`);
+  }
+
+  getOperationTypeArchivePreview(id: string): Observable<OperationTypeArchivePreview> {
+    return this.http.get<OperationTypeArchivePreview>(`${environment.apiBaseUrl}/operation-types/${id}/archive-preview`);
+  }
+
+  /** POST /operation-types/{id}/archive: the node and its active descendants; returns the archived ones. */
+  archiveOperationType(id: string): Observable<OperationType[]> {
+    return this.http.post<OperationType[]>(`${environment.apiBaseUrl}/operation-types/${id}/archive`, {});
+  }
+
+  /** POST /operation-types/{id}/restore: the node and its archived ancestors; descendants only when asked. */
+  restoreOperationType(id: string, includeDescendants: boolean): Observable<OperationType[]> {
+    return this.http.post<OperationType[]>(`${environment.apiBaseUrl}/operation-types/${id}/restore`, { includeDescendants });
+  }
+
+  getOperationTypeMergePreview(id: string, targetId: string): Observable<OperationTypeMergePreview> {
+    return this.http.get<OperationTypeMergePreview>(`${environment.apiBaseUrl}/operation-types/${id}/merge-preview`, {
+      params: new HttpParams().set('targetId', targetId),
+    });
+  }
+
+  /** POST /operation-types/{id}/merge — atomic; 409 with the reason and nothing changed on a conflict. */
+  mergeOperationType(id: string, targetId: string): Observable<OperationTypeMergeResult> {
+    return this.http.post<OperationTypeMergeResult>(`${environment.apiBaseUrl}/operation-types/${id}/merge`, { targetId });
+  }
+
+  /** Compatibility synonym of `archiveOperationType` (archives the branch, returns the type itself). */
   deactivateOperationType(id: string): Observable<OperationType> {
     return this.http.post<OperationType>(`${environment.apiBaseUrl}/operation-types/${id}/deactivate`, {});
   }

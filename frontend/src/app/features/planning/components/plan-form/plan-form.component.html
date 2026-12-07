@@ -4,17 +4,13 @@
   </p>
 
   <app-field label="Тип операции" [required]="true" [error]="typeError()" hint="Доход или расход — направление берётся из типа">
-    <app-select
+    <app-operation-type-picker
       formControlName="operationTypeId"
-      placeholder="— выберите тип —"
-      emptyText="Нет активных типов дохода и расхода"
-      createLabel="+ добавить новый"
-      (createRequested)="isCreatingType.set(true)"
-    >
-      @for (option of typeOptions(); track option.type.id) {
-        <app-select-option [value]="option.type.id" [label]="directionLabel(option)" />
-      }
-    </app-select>
+      [directions]="planDirections"
+      [editorLink]="true"
+      (typeCreated)="onTypeCreated($event)"
+      (editorRequested)="openTypesEditor($event)"
+    />
   </app-field>
 
   <app-field label="Валюта" [required]="true" [error]="currencyError()">
@@ -105,10 +101,3 @@
     <app-button type="button" variant="secondary" (click)="cancel.emit()">Отмена</app-button>
   </div>
 </form>
-
-<app-operation-type-create-dialog
-  [open]="isCreatingType()"
-  [allowedKinds]="planBehaviorKinds"
-  (created)="onTypeCreated($event)"
-  (dismissed)="isCreatingType.set(false)"
-/>

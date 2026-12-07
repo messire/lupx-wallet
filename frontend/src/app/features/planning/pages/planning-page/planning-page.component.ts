@@ -1,9 +1,10 @@
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { EMPTY, Observable, Subscription, expand, forkJoin, reduce, take } from 'rxjs';
+import { EMPTY, Observable, Subscription, distinctUntilChanged, expand, forkJoin, map, reduce, take } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Loan } from '../../../../data-access/debts/debts-api.models';
 import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
@@ -21,10 +22,14 @@ import { Currency } from '../../../../data-access/reference-data/reference-data-
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { Money, addAmounts, amountValidator, formatMoney, positiveAmountValidator } from '@shared/money/money';
+import { Money, amountValidator, formatMoney, isZeroAmount, positiveAmountValidator } from '@shared/money/money';
+import { PLANNING_TERMS, planningScopeText } from '../../view-models/planning-overview.view-model';
 import { fieldError } from '@shared/forms/field-error';
 import { appendPage } from '@shared/pagination/cursor-page';
-import { formatDateText, formatMonthLabel, monthRange, shiftMonth, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { formatDateText, formatMonthLabel, monthRange, todayIsoDate, todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
+import { CalendarAmounts, calendarDayAmounts, calendarPeriodTotals } from '../../calendar-read-model';
+import { PlanningStateService } from '../../state/planning-state.service';
+import { parsePlanningQuery } from '../../state/planning-query';
 import {
   CalendarEvent,
   LOAN_ITEM_STATUS_LABELS,
@@ -45,13 +50,14 @@ import { PlanningCalendarComponent } from '../../components/planning-calendar/pl
 import { PlansListComponent } from '../../components/plans-list/plans-list.component';
 import {
   PlanningCalendarChipViewModel,
+  PlanningCalendarDayAmountsViewModel,
   PlanningCalendarEventViewModel,
   PlanningCalendarIntent,
   PlanningCalendarViewModel,
 } from '../../view-models/planning-calendar.view-model';
 import { PlanRowViewModel, PlanningListIntent, PlanningListViewModel } from '../../view-models/planning-list.view-model';
 import { OccurrenceExecuteFormComponent } from '../../components/occurrence-execute-form/occurrence-execute-form.component';
-import { PlanFormComponent, PlanTypeOption } from '../../components/plan-form/plan-form.component';
+import { PLAN_FORM_DRAFT_KEY, PLAN_FORM_DRAFT_PARAM, PlanFormComponent, PlanTypeOption } from '../../components/plan-form/plan-form.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
@@ -69,24 +75,25 @@ import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { MonthPickerComponent } from '@shared/ui/month-picker/month-picker.component';
 import { addDays, describeDate } from '@shared/ui/date-input/calendar-date';
+import { ContextMenuComponent } from '@shared/ui/context-menu/context-menu.component';
+import { ContextMenuEntry, ContextMenuRequest, contextMenuRequest, isContextMenuKey } from '@shared/ui/context-menu/context-menu.models';
+import { LongPress } from '@shared/ui/context-menu/long-press';
+import { DayContextAction, dayContextMenuEntries, dayContextRoute } from '../../day-context-menu';
+import { FORM_DRAFT_QUERY_PARAM, OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
+import { RecentOperationTypes } from '../../../../data-access/reference-data/recent-operation-types';
 
 type PlanningTab = 'occurrences' | 'plans';
 type OccurrenceAction = 'execute' | 'move' | 'amount';
 type PlanAction = 'details' | 'occurrences' | 'edit' | 'finish' | 'delete';
 type CalendarView = 'month' | 'list';
+/** Plans tab: all, one-off (no recurrence) or recurring plans. */
+type PlanKindFilter = '' | 'once' | 'recurring';
 
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 /** Events shown inside a month-grid day before «+N». */
 const DAY_EVENT_LIMIT = 2;
 /** A narrow viewport opens the calendar as a list (03 §3.3: month on desktop, list on mobile). */
 const NARROW_QUERY = '(max-width: 767px)';
-
-/** Expected sums of a period per currency and direction. */
-interface PeriodTotal {
-  currencyId: string;
-  income: string;
-  expense: string;
-}
 
 /**
  * Planned transactions (#9, ADR-0010 §6, #13). The «Календарь» tab lists the computed occurrences of a month
@@ -119,9 +126,11 @@ interface PeriodTotal {
     TabsComponent,
     ThemeSlotComponent,
     ToastComponent,
+    ContextMenuComponent,
   ],
   templateUrl: './planning-page.component.html',
   styleUrl: './planning-page.component.scss',
+  providers: [PlanningStateService],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PlanningComponent implements OnInit {
@@ -129,10 +138,21 @@ export class PlanningComponent implements OnInit {
   private readonly reportingService = inject(ReportingApiService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
   private readonly formBuilder = inject(FormBuilder);
   private readonly debtsService = inject(DebtsApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly recentTypes = inject(RecentOperationTypes);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  /**
+   * Shared state of «Планирование» (ADR-0017 §11): the month of the calendar is the `month` of the URL, the sums of the
+   * days and of the month come from its financial plan; a confirmed write reloads it.
+   */
+  readonly planningState = inject(PlanningStateService);
+  /** The day to select after the month of the URL changes (a drop on a day of the adjacent month). */
+  private pendingSelectedDate: string | null = null;
   /** `?planId=` (drill-down from the forecast): the plan detail opens once the plan list has loaded. */
   private pendingPlanId: string | null = null;
   /** The open plan detail came from `?planId=`: closing it drops the parameter (reload must not reopen it). */
@@ -157,6 +177,11 @@ export class PlanningComponent implements OnInit {
     { id: 'plans', label: 'Планы' },
   ];
   readonly activeTab = signal<PlanningTab>('occurrences');
+  /**
+   * The page is routed as `/planning/calendar` or `/planning/plans` (ADR-0017 §11): the section tabs switch the view
+   * and the inner tabs are hidden. Without the route param (tests, embedding) the inner tabs work as before.
+   */
+  readonly routedView = signal(false);
 
   readonly currencies = signal<Currency[]>([]);
   readonly wallets = signal<Wallet[]>([]);
@@ -164,7 +189,8 @@ export class PlanningComponent implements OnInit {
   readonly lookupsError = signal<string | null>(null);
 
   // occurrences
-  readonly month = signal(todayIsoDate().slice(0, 7));
+  /** `YYYY-MM` of the calendar — the shared `month` of «Планирование» (URL). */
+  readonly month = this.planningState.month;
   readonly occurrences = signal<PlannedOccurrence[]>([]);
   readonly occurrencesLoading = signal(false);
   readonly occurrencesError = signal<string | null>(null);
@@ -205,12 +231,19 @@ export class PlanningComponent implements OnInit {
   readonly plansHasMore = signal(false);
   readonly plansLoading = signal(false);
   readonly plansError = signal<string | null>(null);
-  readonly planFilter = this.formBuilder.nonNullable.group({ status: ['Active' as PlanStatus | ''] });
+  readonly planFilter = this.formBuilder.nonNullable.group({ status: ['Active' as PlanStatus | ''], kind: ['' as PlanKindFilter] });
+  /** One-off / recurring filter of the plans tab: applied to the loaded pages (the API has no such filter). */
+  private readonly planKindFilter = signal<PlanKindFilter>('');
+  readonly visiblePlans = computed(() => {
+    const kind = this.planKindFilter();
+    return kind ? this.plans().filter((plan) => (plan.recurrence ? 'recurring' : 'once') === kind) : this.plans();
+  });
   /** The status filter of the plans tab as a signal (for the `planning.list` view model). */
   private readonly planStatusFilter = signal<PlanStatus | ''>('Active');
   readonly rowActionsPlan = signal<PlannedTransaction | null>(null);
   private nextPlanAction: { action: PlanAction; plan: PlannedTransaction } | null = null;
-  readonly planFormState = signal<{ plan: PlannedTransaction | null } | null>(null);
+  /** The open plan form; `restoreDraft` — reopened from the reference editor with the saved draft (issue #65 §6). */
+  readonly planFormState = signal<{ plan: PlannedTransaction | null; restoreDraft?: boolean } | null>(null);
   readonly confirmState = signal<{ action: 'finish' | 'delete'; plan: PlannedTransaction } | null>(null);
 
   readonly successMessage = signal<string | null>(null);
@@ -221,20 +254,12 @@ export class PlanningComponent implements OnInit {
   /** Every plan known to the page (for names, statuses and the occurrence filter), independent of the plans tab filter. */
   readonly allPlans = signal<PlannedTransaction[]>([]);
 
-  readonly periodTotals = computed<PeriodTotal[]>(() => {
-    const totals = new Map<string, PeriodTotal>();
-    for (const occurrence of this.occurrences()) {
-      const currencyId = occurrence.expectedAmount.currencyId;
-      const total = totals.get(currencyId) ?? { currencyId, income: '0', expense: '0' };
-      if (occurrence.direction === 'Income') {
-        total.income = addAmounts(total.income, occurrence.expectedAmount.amount);
-      } else {
-        total.expense = addAmounts(total.expense, occurrence.expectedAmount.amount);
-      }
-      totals.set(currencyId, total);
-    }
-    return [...totals.values()];
-  });
+  /**
+   * Expected sums of the days (`scheduled.days[]`, or the filtered plan's items) and of the month (`totals.schedule`, or
+   * the plan's `scheduled.byPlan[]` row) — from the read model, never added up here (ADR-0017 §11, ADR-0011 п. 9).
+   */
+  readonly dayAmounts = computed(() => calendarDayAmounts(this.planningState.plan(), this.planFilterId() || null));
+  readonly periodTotals = computed(() => calendarPeriodTotals(this.planningState.plan(), this.planFilterId() || null));
 
   /** Plan occurrences of the month plus, without a plan filter, the loan schedule items of the month. */
   readonly events = computed<CalendarEvent[]>(() => {
@@ -313,22 +338,142 @@ export class PlanningComponent implements OnInit {
   );
 
   constructor() {
+    // The month lives in the URL (shared with the other tabs): a new month resets the selection and loads its occurrences.
+    this.route.queryParamMap
+      .pipe(
+        map((params) => parsePlanningQuery(params, this.planningState.currentMonth()).month),
+        distinctUntilChanged(),
+        takeUntilDestroyed(),
+      )
+      .subscribe((month) => this.onMonthChanged(month));
+    this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      const view = params.get('view');
+      if (view === 'calendar' || view === 'plans') {
+        this.routedView.set(true);
+        this.activeTab.set(view === 'plans' ? 'plans' : 'occurrences');
+      }
+    });
     this.occurrenceFilter.controls.planId.valueChanges.pipe(takeUntilDestroyed()).subscribe((planId) => {
       this.planFilterId.set(planId);
       this.loadOccurrences();
     });
+    this.planFilter.controls.kind.valueChanges.pipe(takeUntilDestroyed()).subscribe((kind) => this.planKindFilter.set(kind));
     this.planFilter.controls.status.valueChanges.pipe(takeUntilDestroyed()).subscribe((status) => {
       this.planStatusFilter.set(status);
       this.loadPlans();
+    });
+    this.listenForDayLongPress();
+  }
+
+  // ---- Day context menu (issue #65 §3): right click, touch long press, ContextMenu key / Shift+F10 on a day ----
+
+  /** The open day menu: the date of the cell (local `yyyy-MM-dd`, adjacent months too) and where it opened. */
+  readonly dayContextMenu = signal<{ date: string; title: string; entries: readonly ContextMenuEntry[]; request: ContextMenuRequest } | null>(null);
+  private longPressDay: { date: string; element: HTMLElement } | null = null;
+  private readonly dayLongPress = new LongPress((x, y) => this.onDayLongPress(x, y));
+
+  openDayContextMenu(date: string, request: ContextMenuRequest): void {
+    this.dayContextMenu.set({ date, title: describeDate(date), entries: dayContextMenuEntries(date, todayUtcIsoDate()), request });
+  }
+
+  /** The day's `contextmenu` (forwarded by every calendar renderer): the menu instead of the system one, not during a drag. */
+  onDayContextMenu(event: MouseEvent, date: string): void {
+    event.preventDefault();
+    if (this.drag() || this.pendingDrag) {
+      return;
+    }
+    if (this.dayContextMenu()?.date === date && this.suppressNextDayClick) {
+      return; // the browser's own event of our long press
+    }
+    const cell = ((event.target as HTMLElement | null)?.closest<HTMLElement>('[data-date]') ?? event.currentTarget) as HTMLElement | null;
+    if (cell) {
+      this.dayLongPress.cancel();
+      this.openDayContextMenu(date, contextMenuRequest(cell, event));
+    }
+  }
+
+  /** «Добавить трату» / «Добавить доход»: the regular form of an actual operation with the date of the day. */
+  onDayContextSelect(date: string, id: string): void {
+    const route = dayContextRoute(id as DayContextAction, date);
+    this.router.navigate([route.path], { queryParams: route.queryParams });
+  }
+
+  private onDayLongPress(x: number, y: number): void {
+    const target = this.longPressDay;
+    if (!target || this.drag() || this.pendingDrag) {
+      return;
+    }
+    this.suppressNextDayClick = true;
+    this.openDayContextMenu(target.date, { x, y, returnFocus: target.element });
+  }
+
+  /**
+   * Touch long press on a day of the month grid (DOM contract `.month__grid [data-date]`, any theme): the owner
+   * listens on its host, so renderers forward only `contextmenu`. A press on a draggable chip is the chip's drag; a
+   * move cancels the press (the page scrolls as before).
+   */
+  private listenForDayLongPress(): void {
+    const element = this.host.nativeElement;
+    const down = (event: PointerEvent) => {
+      const day = (event.target as HTMLElement | null)?.closest?.<HTMLElement>('.month__grid [data-date]');
+      if (!day || this.pendingDrag || this.drag()) {
+        this.dayLongPress.cancel();
+        return;
+      }
+      this.longPressDay = { date: day.dataset['date'] ?? '', element: day };
+      this.dayLongPress.start(event);
+    };
+    const move = (event: PointerEvent) => {
+      this.dayLongPress.move(event);
+    };
+    const end = (event: PointerEvent) => {
+      if (this.dayLongPress.firedFor(event.pointerId)) {
+        setTimeout(() => (this.suppressNextDayClick = false));
+      }
+      this.dayLongPress.end(event);
+    };
+    element.addEventListener('pointerdown', down);
+    element.addEventListener('pointermove', move);
+    element.addEventListener('pointerup', end);
+    element.addEventListener('pointercancel', end);
+    inject(DestroyRef).onDestroy(() => {
+      this.dayLongPress.cancel();
+      element.removeEventListener('pointerdown', down);
+      element.removeEventListener('pointermove', move);
+      element.removeEventListener('pointerup', end);
+      element.removeEventListener('pointercancel', end);
     });
   }
 
   ngOnInit(): void {
     this.pendingPlanId = this.route.snapshot.queryParamMap.get('planId');
     this.loadLookups();
-    this.loadOccurrences();
     this.loadLoans();
     this.loadPlans();
+    this.reopenPlanFormFromDraft();
+  }
+
+  /** Back from the reference editor (`?draft=plan-form&planForm=<id|new>`): the same plan form with the saved draft. */
+  private reopenPlanFormFromDraft(): void {
+    const query = this.route.snapshot.queryParamMap;
+    if (!this.editorReturn.isRequested(query, PLAN_FORM_DRAFT_KEY)) {
+      return;
+    }
+    const target = query.get(PLAN_FORM_DRAFT_PARAM);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [FORM_DRAFT_QUERY_PARAM]: null, [PLAN_FORM_DRAFT_PARAM]: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    if (!target || target === 'new') {
+      this.planFormState.set({ plan: null, restoreDraft: true });
+      return;
+    }
+    this.planningService.get(target).subscribe({
+      next: (plan) => this.planFormState.set({ plan, restoreDraft: true }),
+      error: (error: unknown) => this.actionError.set(extractErrorMessage(error, 'План не найден — возможно, он удалён.')),
+    });
   }
 
   setView(view: CalendarView): void {
@@ -410,7 +555,19 @@ export class PlanningComponent implements OnInit {
   }
 
   selectTab(id: string): void {
-    this.activeTab.set(id as PlanningTab);
+    this.showTab(id as PlanningTab);
+  }
+
+  /** Switches the view; when routed — through the URL (`calendar` / `plans`), keeping the shared query params. */
+  private showTab(tab: PlanningTab): void {
+    this.activeTab.set(tab);
+    if (this.routedView()) {
+      this.router.navigate(['..', tab === 'plans' ? 'plans' : 'calendar'], {
+        relativeTo: this.route,
+        queryParams: { planId: null },
+        queryParamsHandling: 'merge',
+      });
+    }
   }
 
   loadLookups(): void {
@@ -418,7 +575,7 @@ export class PlanningComponent implements OnInit {
     forkJoin({
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
-      types: this.referenceDataService.listOperationTypes({ includeInactive: true, limit: 100 }),
+      types: this.operationTypesStore.page(),
       plans: this.planningService.list({ limit: 100 }),
     }).subscribe({
       next: ({ currencies, wallets, types, plans }) => {
@@ -442,11 +599,11 @@ export class PlanningComponent implements OnInit {
   // ---- occurrences ----
 
   previousMonth(): void {
-    this.goToMonth(shiftMonth(this.month(), -1));
+    this.planningState.shiftMonth(-1);
   }
 
   nextMonth(): void {
-    this.goToMonth(shiftMonth(this.month(), 1));
+    this.planningState.shiftMonth(1);
   }
 
   currentMonth(): void {
@@ -458,10 +615,20 @@ export class PlanningComponent implements OnInit {
     return this.month() === todayIsoDate().slice(0, 7);
   }
 
+  /** Opens the month through the shared state (URL); the same month is reloaded in place. */
   goToMonth(month: string): void {
-    this.month.set(month);
+    if (month === this.month()) {
+      this.onMonthChanged(month);
+    } else {
+      this.planningState.setMonth(month);
+    }
+  }
+
+  private onMonthChanged(month: string): void {
     // The selected day follows the month: today in the current month, otherwise nothing until the user picks a day.
-    this.selectedDate.set(this.today().startsWith(month) ? this.today() : null);
+    const pending = this.pendingSelectedDate;
+    this.pendingSelectedDate = null;
+    this.selectedDate.set(pending?.startsWith(month) ? pending : this.today().startsWith(month) ? this.today() : null);
     this.focusedDate.set(null);
     this.loadOccurrences();
   }
@@ -694,7 +861,12 @@ export class PlanningComponent implements OnInit {
         // A day of the adjacent month shown in the grid: open that month so the moved payment stays visible.
         const targetMonth = date.slice(0, 7);
         if (targetMonth !== this.month()) {
-          this.month.set(targetMonth);
+          this.pendingSelectedDate = date;
+          this.planningState.setMonth(targetMonth);
+          if (this.detailPlan()) {
+            this.loadPlanDetail();
+          }
+          return;
         }
         this.selectDate(date);
         this.reloadAfterOccurrenceChange();
@@ -895,6 +1067,7 @@ export class PlanningComponent implements OnInit {
     }
     const request$ = state.plan ? this.planningService.update(state.plan.id, request) : this.planningService.create(request);
     this.submit(request$, 'Не удалось сохранить плановую операцию.', () => {
+      this.recentTypes.recordUsed(request.operationTypeId);
       this.planFormState.set(null);
       this.successMessage.set(state.plan ? 'План сохранён' : 'План создан');
       this.loadPlans();
@@ -930,7 +1103,7 @@ export class PlanningComponent implements OnInit {
         break;
       case 'occurrences':
         this.detailPlan.set(null);
-        this.activeTab.set('occurrences');
+        this.showTab('occurrences');
         this.occurrenceFilter.setValue({ planId: next.plan.id });
         break;
       case 'edit':
@@ -960,7 +1133,7 @@ export class PlanningComponent implements OnInit {
     } else {
       this.clearPlanIdParam();
       this.activeTab.set('plans');
-      this.actionError.set('План из ссылки не найден в загруженном списке — возможно, он удалён или находится на следующей странице.');
+      this.actionError.set('План не найден');
     }
   }
 
@@ -1072,20 +1245,31 @@ export class PlanningComponent implements OnInit {
     const today = this.today();
     const dayGroups = this.dayGroups();
     const overdueCount = this.overdueCount();
+    const totals = this.periodTotals();
+    const amounts = this.dayAmounts();
     return {
       view: this.view(),
       status,
       errorMessage: error,
       refreshing: loading && status !== 'loading',
       monthLabel: formatMonthLabel(this.month()),
-      totals: this.periodTotals().map((total) => ({
-        currencyId: total.currencyId,
-        currencyCode: this.currencyCode(total.currencyId),
-        incomeText: `+${this.money({ amount: total.income, currencyId: total.currencyId })}`,
-        expenseText: `−${this.money({ amount: total.expense, currencyId: total.currencyId })}`,
-      })),
+      totals: totals
+        ? [
+            {
+              currencyId: totals.income.currencyId,
+              currencyCode: this.currencyCode(totals.income.currencyId),
+              label: PLANNING_TERMS.remaining,
+              scopeText: planningScopeText(this.planningState.scope(), this.planningState.walletIds(), this.wallets()),
+              incomeText: `+${this.money(totals.income)}`,
+              expenseText: `−${this.money(totals.expense)}`,
+              subsetLabel: totals.subset ? this.filteredPlanLabel() : null,
+              incomplete: totals.incomplete,
+            },
+          ]
+        : [],
+      totalsError: totals ? null : this.planningState.error(),
       overdueCount,
-      overdueHint: overdueCount > 0 ? 'Исполните или пропустите эти наступления' : 'Просроченных наступлений нет',
+      overdueHint: this.overdueAmountsText(),
       loanPayments: this.planFilterId() ? null : { count: this.loanEventCount(), openCount: this.openLoanEventCount() },
       loansError: this.loansError(),
       overdueElsewhere: this.overdueElsewhere().map((entry) => ({ ...entry, label: formatMonthLabel(entry.month) })),
@@ -1099,7 +1283,8 @@ export class PlanningComponent implements OnInit {
           selected: selectedDate === day.date,
           tabStop: day.date === tabStop,
           dropTarget: drag?.targetDate === day.date,
-          ariaLabel: this.dayLabel(day.date, day.events.length),
+          ariaLabel: this.dayLabel(day.date, day.events.length, amounts.get(day.date)),
+          amounts: this.dayAmountsVm(amounts.get(day.date)),
           chips: day.events.slice(0, DAY_EVENT_LIMIT).map((event) => this.calendarChip(event, drag)),
           moreCount: Math.max(0, day.events.length - DAY_EVENT_LIMIT),
         })),
@@ -1125,24 +1310,24 @@ export class PlanningComponent implements OnInit {
         dayGroups.length > 0
           ? null
           : this.planFilterId()
-            ? { title: 'У этого плана нет наступлений в этом месяце', description: 'Выберите другой месяц или «Все планы и кредиты»' }
-            : { title: 'В этом месяце ничего не запланировано', description: 'Добавьте плановый доход или расход — его наступления появятся здесь' },
+            ? { title: 'Нет наступлений плана в этом месяце', description: '' }
+            : { title: 'В этом месяце ничего не запланировано', description: '' },
     };
   });
 
   readonly plansListVm = computed<PlanningListViewModel>(() => {
-    const plans = this.plans();
+    const plans = this.visiblePlans();
     const error = this.plansError();
-    const status = this.plansLoading() && plans.length === 0 ? 'loading' : error ? 'error' : plans.length === 0 ? 'empty' : 'ready';
+    const status = this.plansLoading() && plans.length === 0 ? 'loading' : error ? 'error' : plans.length === 0 && !this.plansHasMore() ? 'empty' : 'ready';
     return {
       status,
       errorMessage: error,
       empty:
         plans.length > 0
           ? null
-          : this.planStatusFilter()
-            ? { title: 'По этим условиям ничего не найдено', description: 'Выберите другой статус' }
-            : { title: 'Плановых операций пока нет', description: 'Добавьте регулярный доход или расход — например, зарплату или аренду' },
+          : this.planStatusFilter() || this.planKindFilter()
+            ? { title: 'Ничего не найдено', description: '' }
+            : { title: 'Плановых операций пока нет', description: '' },
       plans: plans.map((plan) => this.planRow(plan)),
       hasMore: this.plansHasMore(),
       loadingMore: this.plansLoading(),
@@ -1154,9 +1339,19 @@ export class PlanningComponent implements OnInit {
       case 'select-day':
         this.onDayClick(intent.date);
         break;
-      case 'grid-keydown':
+      case 'grid-keydown': {
+        const day = (intent.event.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-date]');
+        if (isContextMenuKey(intent.event) && day?.dataset['date']) {
+          intent.event.preventDefault();
+          this.openDayContextMenu(day.dataset['date'], contextMenuRequest(day));
+          break;
+        }
         this.onGridKeydown(intent.event);
         this.onDragKeydown(intent.event);
+        break;
+      }
+      case 'day-context-menu':
+        this.onDayContextMenu(intent.event, intent.date);
         break;
       case 'chip-pointer':
         if (intent.phase === 'down') {
@@ -1197,6 +1392,9 @@ export class PlanningComponent implements OnInit {
         break;
       case 'retry-loans':
         this.loadLoans();
+        break;
+      case 'retry-totals':
+        this.planningState.refresh();
         break;
     }
   }
@@ -1287,6 +1485,8 @@ export class PlanningComponent implements OnInit {
       amountText: `${income ? '+' : '−'}${this.money(plan.amount)}`,
       positive: income,
       recurrenceText: recurrenceLabel(plan.recurrence, plan.startDate),
+      kindLabel: plan.recurrence ? 'Повторяющийся' : 'Разовый',
+      once: !plan.recurrence,
       startText: formatDateText(plan.startDate),
       walletText: plan.walletId ? this.walletName(plan.walletId) : 'Не выбран',
       statusLabel: plan.status === 'Active' ? 'Активен' : 'Завершён',
@@ -1379,8 +1579,44 @@ export class PlanningComponent implements OnInit {
     return event.loan.status === 'Active' && isLoanItemOpen(event.item) ? { loanId: event.loan.id, action: 'pay' } : { loanId: event.loan.id };
   }
 
-  dayLabel(date: string, count: number): string {
-    return `${describeDate(date)}${count > 0 ? `, событий: ${count}` : ', событий нет'}`;
+  dayLabel(date: string, count: number, amounts?: CalendarAmounts): string {
+    const sums = this.dayAmountsVm(amounts);
+    const parts = [sums?.incomeText, sums?.expenseText].filter((text): text is string => !!text);
+    const sumsText = parts.length > 0 ? `, ожидается ${parts.join(' ')}${sums?.incomplete ? ' (неполно)' : ''}` : '';
+    return `${describeDate(date)}${count > 0 ? `, событий: ${count}` : ', событий нет'}${sumsText}`;
+  }
+
+  /** Signed sums of a day cell (formatting only). */
+  private dayAmountsVm(amounts: CalendarAmounts | undefined): PlanningCalendarDayAmountsViewModel | null {
+    if (!amounts) {
+      return null;
+    }
+    return {
+      incomeText: amounts.income ? `+${this.money(amounts.income)}` : null,
+      expenseText: amounts.expense ? `−${this.money(amounts.expense)}` : null,
+      incomplete: amounts.incomplete,
+    };
+  }
+
+  /** Overdue sums of the month from the read model (`schedule.overdue*`), signed; '' without them or with a plan filter. */
+  private overdueAmountsText(): string {
+    const plan = this.planningState.plan();
+    if (!plan || this.planFilterId()) {
+      return '';
+    }
+    const { overdueIncome, overdueExpense } = plan.totals.schedule;
+    return [
+      isZeroAmount(overdueIncome.amount) ? null : `+${this.money(overdueIncome)}`,
+      isZeroAmount(overdueExpense.amount) ? null : `−${this.money(overdueExpense)}`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+
+  /** «План «Аренда»» — the subset label of the totals while the calendar is filtered by one plan. */
+  private filteredPlanLabel(): string {
+    const plan = this.plan(this.planFilterId());
+    return plan ? `План «${this.planTitle(plan)}»` : 'Один план';
   }
 
   private reloadAfterOccurrenceChange(): void {

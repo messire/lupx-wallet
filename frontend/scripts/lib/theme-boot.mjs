@@ -40,7 +40,7 @@ export function renderBootScript(catalog) {
     `    m = localStorage.getItem(${JSON.stringify(MOTION_STORAGE_KEY)});`,
     '  } catch (e) {}',
     '  if (!t || !T.hasOwnProperty(t) || !(T[t].r || p)) t = D;',
-    "  if (m !== 'off' && m !== 'min' && m !== 'full') m = 'min';",
+    "  if (m !== 'off') m = 'full';",
     "  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) m = 'off';",
     "  h.setAttribute('data-motion', m);",
     '  function apply(id) {',

@@ -13,10 +13,12 @@ describe('NoirDashboardForecastComponent (dashboard.forecast)', () => {
       error: null,
       stale: false,
       hasData: true,
-      links: { forecast: '/analytics/forecast', planning: '/planning' },
+      links: { forecast: '/planning', planning: '/planning' },
       forecast: {
         endText: '1 200.00 USD',
         endNegative: false,
+        freeEndText: '900.00 USD',
+        freeEndNegative: false,
         toText: '5 янв.',
         minText: minNegative ? '−300.00 USD' : '800.00 USD',
         minNegative,
@@ -25,8 +27,8 @@ describe('NoirDashboardForecastComponent (dashboard.forecast)', () => {
         incomplete: false,
         chart: {
           days: [
-            { date: '2026-12-06', netChange: money('0'), expectedBalance: money('1000'), isNegative: false, movements: [] },
-            { date: '2026-12-21', netChange: money('-200'), expectedBalance: money(minNegative ? '-300' : '800'), isNegative: minNegative, movements: [] },
+            { date: '2026-12-06', expectedBalance: money('1000'), isNegative: false, movements: [] },
+            { date: '2026-12-21', expectedBalance: money(minNegative ? '-300' : '800'), isNegative: minNegative, movements: [] },
           ],
           from: '2026-12-06',
           to: '2027-01-05',
@@ -45,7 +47,7 @@ describe('NoirDashboardForecastComponent (dashboard.forecast)', () => {
     fixture.componentRef.setInput('vm', vm(minNegative));
     fixture.detectChanges();
     const figures = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('.fc-figs .nr-mid');
-    return figures[1];
+    return figures[2];
   }
 
   it('does not paint a positive minimum red', () => {

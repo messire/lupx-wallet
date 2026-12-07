@@ -16,8 +16,8 @@ export function confirmedChanges(idsOf: (change: DataChange) => readonly string[
 
 /**
  * Funds whose goal was just reached by a confirmed write (`Milestone 'fund-goal-reached'`): the seal is lowered at
- * motion `full` only; at `min`/`off` the static seal (from `isReached`) is all there is.
+ * motion `full` only; at `off` the static seal (from `isReached`) is all there is.
  */
 export function goalMilestones(): Signal<ReadonlySet<string>> {
-  return motionMarks(onGoalReached, { holdMs: INK_MS, levels: ['full'] });
+  return motionMarks(onGoalReached, { holdMs: INK_MS });
 }

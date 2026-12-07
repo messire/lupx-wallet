@@ -29,6 +29,9 @@ public interface IBudgetRepository
 
     /// <summary>Ordered by month descending, then creation time.</summary>
     Task<PageResult<Budget>> ListAsync(DateOnly? month, BudgetCursor? afterCursor, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Бюджеты месяцев [fromMonth; toMonth] (первые дни месяцев) с лимитами, по месяцу и времени создания; только чтение.</summary>
+    Task<IReadOnlyList<Budget>> ListByMonthRangeAsync(DateOnly fromMonth, DateOnly toMonth, CancellationToken cancellationToken);
 }
 
 public interface IBudgetingUnitOfWork

@@ -1,0 +1,392 @@
+@use '../../ui/corsair';
+
+// Corsair «Казна корабля» (slot planning.overview). Parchment sheets on the sea; the page never scrolls sideways —
+// only the day log does.
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+@include corsair.sheet;
+@include corsair.buttons;
+
+.screen-header {
+  display: flex;
+  align-items: center;
+  min-height: var(--lw-heading-height);
+  margin-bottom: var(--lw-section-gap);
+}
+
+.screen-header__title {
+  margin: 0;
+}
+
+.helm {
+  display: grid;
+  gap: 10px;
+  margin-bottom: var(--lw-section-gap);
+}
+
+.helm__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  min-width: 0;
+}
+
+.helm__month {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.helm__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.helm__field .cs-eyebrow {
+  margin: 0;
+}
+
+.helm__select {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--cs-edge);
+  border-radius: 6px;
+  background: rgba(255, 250, 235, .6);
+  color: var(--cs-ink);
+  font: 700 14px var(--lw-font);
+
+  &:focus-visible {
+    outline: 3px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+}
+
+.rope {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px;
+  border: 1px solid var(--cs-edge);
+  border-radius: 999px;
+  background: rgba(225, 204, 158, .45);
+}
+
+.rope__item {
+  min-width: 44px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cs-ink-2);
+  font: 700 14px var(--lw-font);
+  cursor: pointer;
+
+  &[aria-pressed='true'] {
+    background: var(--cs-leather);
+    color: var(--cs-bone);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+}
+
+.helm__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  color: var(--cs-ink-2);
+
+  span {
+    overflow-wrap: anywhere;
+  }
+}
+
+.picker {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--cs-edge);
+  border-radius: 4px;
+}
+
+.picker__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.picker__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+
+  input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--cs-brass-ink);
+  }
+}
+
+.picker__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.hold {
+  display: grid;
+  gap: var(--lw-panel-gap);
+  min-width: 0;
+}
+
+.hold.is-stale {
+  opacity: .7;
+}
+
+.warnbox {
+  margin: 0;
+}
+
+.warnbox.calm {
+  align-items: center;
+  flex-wrap: wrap;
+  border-color: var(--cs-edge);
+  background: var(--cs-paper);
+  color: var(--cs-ink);
+}
+
+.warn__body {
+  min-width: 0;
+}
+
+.warn__title {
+  margin: 0;
+}
+
+.warn__reason {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.warn__more summary {
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.tallies {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: var(--lw-panel-gap);
+}
+
+.tally {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tally__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.tally__title {
+  margin: 0;
+  font: 800 17px var(--cs-display);
+  overflow-wrap: anywhere;
+}
+
+.tally__values,
+.tally__details {
+  display: grid;
+  margin: 0;
+
+  > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 10px;
+    padding: 4px 0;
+    border-bottom: 1px dashed var(--cs-rule);
+  }
+
+  dt {
+    min-width: 0;
+    color: var(--cs-ink-2);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  dd {
+    margin: 0;
+    margin-left: auto;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+}
+
+.tally__values dd {
+  font: 800 18px var(--cs-display);
+}
+
+.tally__details {
+  font-size: 13px;
+
+  dt {
+    font-size: 13px;
+  }
+
+  dd {
+    font-weight: 700;
+  }
+}
+
+.tally__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  margin-top: auto;
+  min-height: 32px;
+}
+
+.course__links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+crs-sea-chart {
+  display: block;
+  margin: 0 -6px;
+}
+
+.log {
+  margin-top: 10px;
+
+  summary {
+    min-height: 32px;
+    color: var(--cs-ink-2);
+    font-weight: 700;
+    cursor: pointer;
+  }
+}
+
+.log__scroll {
+  overflow-x: auto;
+
+  &:focus-visible {
+    outline: 3px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+}
+
+.log__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+
+  th,
+  td {
+    padding: 6px 10px;
+    border-bottom: 1px solid rgba(169, 132, 76, .45);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  thead th {
+    border-bottom: 2px solid var(--cs-ink-3);
+    color: var(--cs-ink-2);
+    font-size: 12px;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+
+  .r {
+    text-align: right;
+  }
+
+  tr.is-negative {
+    background: rgba(154, 42, 28, .06);
+  }
+}
+
+.log__date {
+  font: 700 14px var(--cs-display);
+}
+
+.assume summary {
+  min-height: 32px;
+  color: var(--cs-ink-2);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.assume ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--cs-ink-2);
+}
+
+/* Phones: the day log becomes cards (no sideways scroll of the page). */
+@media (max-width: 767px) {
+  .helm__field {
+    flex: 1 1 100%;
+  }
+
+  .log__table {
+    thead {
+      display: none;
+    }
+
+    tr {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(169, 132, 76, .45);
+    }
+
+    th,
+    td {
+      padding: 2px 0;
+      border: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    th {
+      grid-column: 1 / -1;
+    }
+
+    .r {
+      text-align: left;
+    }
+
+    td[data-label]::before {
+      content: attr(data-label) ': ';
+      color: var(--cs-ink-2);
+      font-weight: 500;
+    }
+  }
+}

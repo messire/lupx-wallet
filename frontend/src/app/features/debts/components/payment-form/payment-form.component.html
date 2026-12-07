@@ -13,11 +13,12 @@
   </app-field>
 
   <app-field label="Тип расхода" [required]="true" [error]="typeError()" [hint]="typeHint()">
-    <app-select formControlName="operationTypeId" placeholder="— выберите тип —" emptyText="Нет активных типов расхода">
-      @for (type of operationTypes(); track type.id) {
-        <app-select-option [value]="type.id" [label]="type.name" />
-      }
-    </app-select>
+    <app-operation-type-picker
+      formControlName="operationTypeId"
+      [directions]="expenseDirection"
+      [editorLink]="loanId() !== null"
+      (editorRequested)="openTypesEditor($event)"
+    />
   </app-field>
 
   <app-field label="Сумма" [required]="true" [error]="amountError()">

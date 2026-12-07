@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, IsActiveMatchOptions, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ActivatedRoute, IsActiveMatchOptions, Params, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { combineLatest, map, of, switchMap } from 'rxjs';
 import { ProdCopyApiService } from '../../data-access/maintenance/prod-copy-api.service';
 
@@ -31,6 +31,7 @@ export interface SectionTab {
             <a
               class="section-tabs__tab"
               [routerLink]="tab.path ? tab.path : './'"
+              [queryParams]="sharedQuery()"
               routerLinkActive="is-active"
               [routerLinkActiveOptions]="tab.path ? subsetMatch : exactPathMatch"
               ariaCurrentWhenActive="page"
@@ -80,6 +81,27 @@ export class SectionLayoutComponent {
       ),
     ),
     { initialValue: [] as SectionTab[] },
+  );
+
+  /**
+   * Query params common to every tab of the section (route `data.sharedQueryParams`, e.g. the period, currency and
+   * scope of «Планирование», ADR-0017 §11): tab links carry the current values over; other params (deep links such as
+   * `planId`) stay on their tab.
+   */
+  readonly sharedQuery = toSignal(
+    combineLatest([this.route.data, this.route.queryParamMap]).pipe(
+      map(([data, query]) => {
+        const params: Params = {};
+        for (const key of (data['sharedQueryParams'] as string[] | undefined) ?? []) {
+          const values = query.getAll(key);
+          if (values.length > 0) {
+            params[key] = values.length > 1 ? values : values[0];
+          }
+        }
+        return params;
+      }),
+    ),
+    { initialValue: {} as Params },
   );
 
   readonly label = toSignal(this.route.data.pipe(map((data) => `Вкладки раздела «${data['title'] ?? ''}»`)), {

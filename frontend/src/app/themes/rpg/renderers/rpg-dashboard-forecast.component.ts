@@ -5,7 +5,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
 import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
 
 /**
- * `dashboard.forecast` of the RPG theme — «Оракул · 1 месяц» (rpg.md «Обзор»): end balance and minimum as figures,
+ * `dashboard.forecast` of the RPG theme — «Оракул · до конца месяца» (rpg.md «Обзор»): end money, free balance and minimum as figures,
  * the step chart below. A forecast is a plan, never a fact. Every state of the view model.
  */
 @Component({
@@ -17,10 +17,10 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
     <section class="rpg-panel" aria-labelledby="dash-forecast-title">
       <div class="rpg-phead">
         <div class="rpg-phead__t">
-          <span class="rpg-lore" aria-hidden="true">Оракул · 1 месяц</span>
+          <span class="rpg-lore" aria-hidden="true">Оракул · до конца месяца</span>
           <h2 id="dash-forecast-title">Прогноз баланса</h2>
         </div>
-        <a class="rpg-link" [routerLink]="view.links.forecast">1/3/6/12 мес. <rpg-icon name="chevron" [size]="16" /></a>
+        <a class="rpg-link" [routerLink]="view.links.forecast">Планирование <rpg-icon name="chevron" [size]="16" /></a>
       </div>
 
       @if (view.stale) {
@@ -43,9 +43,8 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
         }
         @case ('empty') {
           <div class="rpg-empty">
-            <b>Прогноз пока не построен</b>
-            <p>Сервер не вернул ни одной точки прогноза. Добавьте плановые доходы и расходы, чтобы увидеть ожидаемый остаток.</p>
-            <a class="rpg-link" [routerLink]="view.links.planning">Открыть планирование</a>
+            <b>Нет плановых движений</b>
+            <a class="rpg-link" [routerLink]="view.links.planning">Планы</a>
           </div>
         }
         @case ('error') {
@@ -61,15 +60,19 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
       @if (view.forecast; as data) {
         <dl class="k">
           <div>
-            <dt>Ожидается на {{ data.toText }}</dt>
+            <dt>Деньги на {{ data.toText }}</dt>
             <dd class="rpg-num" [class.rpg-neg]="data.endNegative">{{ data.endText }}</dd>
           </div>
           <div>
-            <dt>Минимум · {{ data.minDateText }}</dt>
+            <dt>Свободно на {{ data.toText }}</dt>
+            <dd class="rpg-num" [class.rpg-neg]="data.freeEndNegative">{{ data.freeEndText }}</dd>
+          </div>
+          <div>
+            <dt>Минимум денег @if (data.minDateText) { · {{ data.minDateText }} }</dt>
             <dd class="rpg-num" [class.rpg-warn]="!data.minNegative" [class.rpg-neg]="data.minNegative">{{ data.minText }}</dd>
           </div>
           <div>
-            <dt>Ниже нуля</dt>
+            <dt>Кассовый разрыв</dt>
             <dd [class.rpg-neg]="!!data.firstNegativeDateText">{{ data.firstNegativeDateText ? 'с ' + data.firstNegativeDateText : 'не уходит в минус' }}</dd>
           </div>
         </dl>
@@ -83,9 +86,8 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
           [height]="150"
         />
         @if (data.incomplete) {
-          <p class="warn"><rpg-icon name="alert" [size]="16" /><span><span class="rpg-tag rpg-tag--warn">Сумма неполная</span> часть счетов или плановых сумм без курса не учтена.</span></p>
+          <p class="warn"><rpg-icon name="alert" [size]="16" /><span class="rpg-tag rpg-tag--warn">Неполно</span></p>
         }
-        <p class="assume"><rpg-icon name="quill" [size]="14" />Прогноз — ожидание по планам, а не фактические движения</p>
       }
     </section>
   `,
@@ -96,7 +98,7 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
     }
     .k {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
       gap: 8px;
       margin: 0 0 8px;
     }

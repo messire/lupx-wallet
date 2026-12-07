@@ -42,6 +42,8 @@ export const CYBERPUNK: ThemeDefinition<'cyberpunk'> = {
     'funds.list': () => import('./renderers/funds-list/funds-list.component').then((m) => m.CyberpunkFundsListComponent),
     'operations.journal': () => import('./renderers/operations-journal/operations-journal.component').then((m) => m.CyberpunkOperationsJournalComponent),
     'transfers.list': () => import('./renderers/transfers-list/transfers-list.component').then((m) => m.CyberpunkTransfersListComponent),
+    'planning.overview': () => import('./renderers/planning-overview/planning-overview.component').then((m) => m.CyberpunkPlanningOverviewComponent),
+    'planning.matrix': () => import('./renderers/planning-matrix/planning-matrix.component').then((m) => m.CyberpunkPlanningMatrixComponent),
     'planning.calendar': () => import('./renderers/planning-calendar/planning-calendar.component').then((m) => m.CyberpunkPlanningCalendarComponent),
     'analytics.forecast': () => import('./renderers/analytics-forecast/analytics-forecast.component').then((m) => m.CyberpunkAnalyticsForecastComponent),
   },

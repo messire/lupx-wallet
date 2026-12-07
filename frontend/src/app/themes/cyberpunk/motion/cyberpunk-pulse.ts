@@ -6,7 +6,7 @@ import { changedIds, motionMarkMap, onGoalReached } from '../../../core/motion/m
 export type CyberpunkPulseKind = DataChangeKind | 'fund-goal-reached';
 
 /** Highlight lengths: the CSS animations of the renderers fit into them. */
-const DURATION_MS = { min: 900, full: 1400 } as const;
+const DURATION_MS = 1400;
 
 /**
  * Data animation and milestones of the Cyberpunk renderers (ADR-0015 §5) on the shared `core/motion/motion-marks`.
@@ -41,7 +41,7 @@ export class CyberpunkPulse {
   }
 
   /** Current level of a shown change for the id, for a CSS modifier. */
-  levelFor(id: string): 'min' | 'full' | null {
+  levelFor(id: string): 'full' | null {
     return (this.milestones().get(id) ?? this.changes().get(id))?.level ?? null;
   }
 }

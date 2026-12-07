@@ -78,21 +78,24 @@
               }
             }
           }
-          @if (forecast.data; as data) {
-            @if (forecast.status !== 'empty') {
-              <p class="metric-value" [class.amount--negative]="isNegative(data.minBalance.amount)">{{ money(data.minBalance) }}</p>
-              <p class="muted small">
-                {{ formatDayMonth(data.minBalanceDate) }} ·
-                @if (data.firstNegativeDate) {
-                  ниже нуля с {{ formatDayMonth(data.firstNegativeDate) }}
-                } @else {
-                  остаток не уходит в минус
-                }
-              </p>
+          @if (forecastVm().forecast; as data) {
+            <p class="metric-value" [class.amount--negative]="data.minNegative">{{ data.minText }}</p>
+            <p class="muted small">
+              @if (data.minDateText) {
+                {{ data.minDateText }} ·
+              }
+              @if (data.firstNegativeDateText) {
+                кассовый разрыв с {{ data.firstNegativeDateText }}
+              } @else {
+                остаток не уходит в минус
+              }
+            </p>
+            @if (data.incomplete) {
+              <app-badge tone="warning">Сумма неполная</app-badge>
             }
           }
         </div>
-        <a class="metric__link" routerLink="/analytics/forecast" aria-label="Открыть прогноз"><app-icon name="chevron" [size]="20" /></a>
+        <a class="metric__link" routerLink="/planning" aria-label="Открыть прогноз"><app-icon name="chevron" [size]="20" /></a>
       </section>
     </app-card>
 
@@ -118,6 +121,19 @@
       <div class="dash-cell dash-cell--wallets" [class.dash-cell--fit]="walletsFit()">
         <lw-theme-slot name="dashboard.wallets" [fallback]="walletsRenderer" [vm]="walletsVm()" (action)="onWalletsAction($event)" />
       </div>
+    }
+    <!-- Wallet context menu of D06 (issue #65 §2): right click, long press, ContextMenu key / Shift+F10 on a row. -->
+    @if (walletContextMenu(); as menu) {
+      <app-context-menu
+        [attr.data-wallet-context-menu]="menu.walletId"
+        [entries]="menu.entries"
+        [x]="menu.request.x"
+        [y]="menu.request.y"
+        [returnFocus]="menu.request.returnFocus"
+        [label]="'Действия с кошельком «' + menu.name + '»'"
+        (selected)="onWalletContextSelect(menu.walletId, $event)"
+        (closed)="walletContextMenu.set(null)"
+      />
     }
 
     <!-- D07: budget of the current month -->

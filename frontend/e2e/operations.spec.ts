@@ -1,4 +1,4 @@
-import { test, expect, login, createWallet, ensureOperationType, isoDateDaysAgo, chooseOption, dateField, filterOperationsByWallet } from './fixtures';
+import { test, expect, login, createWallet, ensureOperationType, isoDateDaysAgo, chooseOption, dateField, filterOperationsByWallet, chooseOperationType } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -16,7 +16,7 @@ test('creates an operation through the dialog and shows a success confirmation',
   await expect(dialog).toBeVisible();
 
   await chooseOption(dialog, 'walletId', walletName);
-  await chooseOption(dialog, 'operationTypeId', 'E2E расход');
+  await chooseOperationType(dialog, 'E2E расход');
   await dialog.locator('input[formcontrolname="amount"]').fill('12.50');
   await dialog.getByRole('button', { name: 'Создать', exact: true }).click();
 
@@ -47,7 +47,7 @@ test('soft-deletes a past-dated operation: the row stays, struck through with a 
   await page.locator('.page-heading').getByRole('button', { name: 'Добавить операцию' }).click();
   const createDialog = page.getByRole('dialog', { name: 'Новая операция' });
   await chooseOption(createDialog, 'walletId', walletName);
-  await chooseOption(createDialog, 'operationTypeId', 'E2E расход');
+  await chooseOperationType(createDialog, 'E2E расход');
   await createDialog.locator('input[formcontrolname="amount"]').fill('5.00');
   // ADR-0002: a past date must not prevent deletion (the old "today only" rule is gone).
   await dateField(createDialog, 'operationDate').fill(isoDateDaysAgo(10));

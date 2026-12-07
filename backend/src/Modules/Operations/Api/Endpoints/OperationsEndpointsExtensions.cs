@@ -73,7 +73,7 @@ public static class OperationsEndpointsExtensions
             [FromQuery] Guid? walletId = null, [FromQuery] Guid? operationTypeId = null,
             [FromQuery] DateOnly? dateFrom = null, [FromQuery] DateOnly? dateTo = null,
             [FromQuery] string? cursor = null, [FromQuery] int limit = 20, [FromQuery] Guid? accountId = null,
-            [FromQuery] string? kind = null) =>
+            [FromQuery] string? kind = null, [FromQuery] bool includeTypeDescendants = false) =>
         {
             OperationKind? kindFilter = null;
             if (kind is not null)
@@ -91,7 +91,8 @@ public static class OperationsEndpointsExtensions
             }
 
             var page = await sender.Send(
-                new ListOperationsQuery(walletId, operationTypeId, dateFrom, dateTo, cursor, limit, accountId, kindFilter), ct);
+                new ListOperationsQuery(
+                    walletId, operationTypeId, dateFrom, dateTo, cursor, limit, accountId, kindFilter, includeTypeDescendants), ct);
             return Results.Ok(ToResponse(page));
         }).WithName("listOperations");
 

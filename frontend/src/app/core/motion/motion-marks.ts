@@ -2,17 +2,12 @@ import { DestroyRef, Injector, Signal, assertInInjectionContext, computed, injec
 import { DataChange, DataChangeKind, MotionEvent, MotionEventsService } from './motion-events.service';
 import { MotionService } from './motion.service';
 
-/** A motion level at which something moves (`off` never marks anything). */
-export type ActiveMotionLevel = 'min' | 'full';
+/** The motion level at which something moves (`off` never marks anything; #65 removed `min`). */
+export type ActiveMotionLevel = 'full';
 
 export interface MotionMarkOptions {
-  /** How long an id stays marked: one value, or per level (the CSS animations of the theme fit into it). */
-  readonly holdMs: number | Readonly<Record<ActiveMotionLevel, number>>;
-  /**
-   * Levels at which an event marks (default: both). A milestone celebration is usually `['full']`: at `min` the
-   * static «Цель достигнута» status from the view model is all there is (03-theme-system.md «Motion»).
-   */
-  readonly levels?: readonly ActiveMotionLevel[];
+  /** How long an id stays marked (the CSS animations of the theme fit into it). */
+  readonly holdMs: number;
   /** Injector for a call outside an injection context (e.g. a helper service method). */
   readonly injector?: Injector;
 }
@@ -35,7 +30,7 @@ export interface MotionMark<T> {
  *
  * Reacts ONLY to {@link MotionEventsService} events — published by the owner of a write after a confirmed answer —
  * and never infers a change from data, so loading, refetch and theme switch mark nothing. Nothing is marked while the
- * effective motion level is `off` or not in `levels`. Every id has its own timer: a repeated event for an id restarts
+ * effective motion level is `off`. Every id has its own timer: a repeated event for an id restarts
  * it (new `seq`), a milestone and a data change of one entity do not overwrite each other when the renderer keeps them
  * in two marks. Subscription and timers end with the injection context (`DestroyRef`).
  */
@@ -51,14 +46,13 @@ export function motionMarkMap<T>(
     const events = inject(MotionEventsService);
     const motion = inject(MotionService);
     const destroyRef = inject(DestroyRef);
-    const levels = options.levels ?? ['min', 'full'];
     const marks = signal<ReadonlyMap<string, MotionMark<T>>>(new Map());
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
     let seq = 0;
 
     const subscription = events.events$.subscribe((event) => {
       const level = motion.effective();
-      if (level === 'off' || !levels.includes(level)) {
+      if (level === 'off') {
         return;
       }
       const selection = select(event, level);
@@ -66,7 +60,7 @@ export function motionMarkMap<T>(
         return;
       }
       const mark: MotionMark<T> = { value: selection.value, level, seq: ++seq };
-      const holdMs = typeof options.holdMs === 'number' ? options.holdMs : options.holdMs[level];
+      const holdMs = options.holdMs;
       marks.update((current) => {
         const next = new Map(current);
         selection.ids.forEach((id) => next.set(id, mark));

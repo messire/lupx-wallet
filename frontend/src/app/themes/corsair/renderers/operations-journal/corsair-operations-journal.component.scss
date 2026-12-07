@@ -163,7 +163,6 @@ tr.is-system td {
   padding-top: 12px;
 }
 
-:host-context([data-motion='min']) tr.is-latest td,
 :host-context([data-motion='full']) tr.is-latest td {
   animation: cs-ink 1.4s ease-out both;
 }

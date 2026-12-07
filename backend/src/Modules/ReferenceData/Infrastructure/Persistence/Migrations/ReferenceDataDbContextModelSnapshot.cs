@@ -93,9 +93,19 @@ namespace LupexWallet.ReferenceData.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("behavior_kind");
 
+                    b.Property<string>("Color")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("color");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<string>("Icon")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("icon");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
@@ -107,6 +117,14 @@ namespace LupexWallet.ReferenceData.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_id");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -114,14 +132,20 @@ namespace LupexWallet.ReferenceData.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_operation_types");
 
-                    b.HasIndex("Name")
-                        .IsUnique()
-                        .HasDatabaseName("ux_operation_types_active_name")
-                        .HasFilter("is_active");
+                    b.HasIndex("ParentId")
+                        .HasDatabaseName("ix_operation_types_parent_id");
 
                     b.ToTable("operation_types", "reference_data", t =>
                         {
                             t.HasCheckConstraint("ck_operation_types_behavior_kind", "behavior_kind IN ('Income', 'Expense', 'DeltaAdjustment', 'Transfer')");
+
+                            t.HasCheckConstraint("ck_operation_types_color", "color IS NULL OR color ~ '^#[0-9A-Fa-f]{6}$'");
+
+                            t.HasCheckConstraint("ck_operation_types_icon", "icon IS NULL OR icon ~ '^[a-z0-9-]{1,40}$'");
+
+                            t.HasCheckConstraint("ck_operation_types_not_own_parent", "parent_id IS NULL OR parent_id <> id");
+
+                            t.HasCheckConstraint("ck_operation_types_sort_order", "sort_order >= 0");
                         });
                 });
 
@@ -158,6 +182,15 @@ namespace LupexWallet.ReferenceData.Infrastructure.Migrations
                         .HasFilter("is_active");
 
                     b.ToTable("wallet_types", "reference_data");
+                });
+
+            modelBuilder.Entity("LupexWallet.ReferenceData.Domain.OperationType", b =>
+                {
+                    b.HasOne("LupexWallet.ReferenceData.Domain.OperationType", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_operation_types_parent");
                 });
 #pragma warning restore 612, 618
         }

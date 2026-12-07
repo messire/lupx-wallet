@@ -19,7 +19,7 @@ const SECTORS: Readonly<Record<string, { readonly code: string; readonly icon: C
   planning: { code: 'Карта времени', icon: 'calendar' },
   obligations: { code: 'Обязательства', icon: 'bank' },
   funds: { code: 'Проекты', icon: 'project' },
-  analytics: { code: 'Прогноз', icon: 'chart' },
+  analytics: { code: 'Архив', icon: 'chart' },
   settings: { code: 'Конфигурация', icon: 'gear' },
 };
 

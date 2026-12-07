@@ -138,3 +138,82 @@ internal static class FundAllocationAudit
 
     private static string Format(decimal value) => value.ToString(CultureInfo.InvariantCulture);
 }
+
+/// <summary>
+/// Reserve plans (ADR-0017 §14): child entities, so the fund-row diff (UpdatedAt) is replaced by explicit fields
+/// "ReservePlan[planId].Field" — all fields on create (old null) and delete (new null), only the changed ones on update.
+/// </summary>
+public sealed class FundReservePlanCreatedAuditHandler(AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor)
+    : INotificationHandler<DomainEventNotification<FundReservePlanCreated>>
+{
+    public Task Handle(DomainEventNotification<FundReservePlanCreated> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        return FundReservePlanAudit.RecordAsync(recorder, interceptor, e, e.FundId, e.ReservePlanId, "ReservePlanCreated", null, e.Values, cancellationToken);
+    }
+}
+
+public sealed class FundReservePlanUpdatedAuditHandler(AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor)
+    : INotificationHandler<DomainEventNotification<FundReservePlanUpdated>>
+{
+    public Task Handle(DomainEventNotification<FundReservePlanUpdated> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        return FundReservePlanAudit.RecordAsync(
+            recorder, interceptor, e, e.FundId, e.ReservePlanId, "ReservePlanUpdated", e.OldValues, e.NewValues, cancellationToken);
+    }
+}
+
+public sealed class FundReservePlanDeletedAuditHandler(AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor)
+    : INotificationHandler<DomainEventNotification<FundReservePlanDeleted>>
+{
+    public Task Handle(DomainEventNotification<FundReservePlanDeleted> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        return FundReservePlanAudit.RecordAsync(
+            recorder, interceptor, e, e.FundId, e.ReservePlanId, "ReservePlanDeleted", e.OldValues, null, cancellationToken);
+    }
+}
+
+internal static class FundReservePlanAudit
+{
+    public static Task RecordAsync(
+        AuditRecorder recorder,
+        DispatchDomainEventsInterceptor interceptor,
+        LupexWallet.SharedKernel.IDomainEvent domainEvent,
+        LupexWallet.SharedKernel.FundId fundId,
+        FundReservePlanId planId,
+        string action,
+        FundReservePlanValues? oldValues,
+        FundReservePlanValues? newValues,
+        CancellationToken cancellationToken)
+    {
+        // The fund-row diff (UpdatedAt) is shared by all events of this save; drop it so it is not kept in the scope.
+        _ = interceptor.TakeChanges(domainEvent.EventId);
+
+        var oldFields = Fields(oldValues);
+        var newFields = Fields(newValues);
+        var changes = oldFields.Keys.Union(newFields.Keys)
+            .Select(name => (
+                Name: name,
+                Old: oldFields.GetValueOrDefault(name),
+                New: newFields.GetValueOrDefault(name)))
+            .Where(f => f.Old != f.New)
+            .Select(f => new AuditFieldChange($"ReservePlan[{planId.Value}].{f.Name}", f.Old, f.New))
+            .ToList();
+
+        return recorder.RecordAsync("Fund", fundId.Value, action, changes, cancellationToken);
+    }
+
+    private static Dictionary<string, string?> Fields(FundReservePlanValues? values) => values is null
+        ? []
+        : new Dictionary<string, string?>
+        {
+            ["AccountId"] = values.AccountId.Value.ToString(),
+            ["CurrencyId"] = values.CurrencyId.Value.ToString(),
+            ["Amount"] = values.Amount.ToString(CultureInfo.InvariantCulture),
+            ["Frequency"] = values.Frequency.ToString(),
+            ["StartDate"] = values.StartDate.ToString("O", CultureInfo.InvariantCulture),
+            ["EndDate"] = values.EndDate?.ToString("O", CultureInfo.InvariantCulture),
+        };
+}

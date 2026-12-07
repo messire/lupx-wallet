@@ -1,15 +1,18 @@
+import { flattenOperationTypeTree, operationTypePath } from '../../../../data-access/reference-data/operation-type-tree';
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Observable, forkJoin } from 'rxjs';
+import { Observable, Subject, catchError, forkJoin, map, of, switchMap } from 'rxjs';
+import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Budget, BudgetCategoryExecution, BudgetExecution, ExpenseCategory } from '../../../../data-access/budgeting/budgeting-api.models';
 import { BudgetingApiService } from '../../../../data-access/budgeting/budgeting-api.service';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
-import { formatAmount } from '@shared/money/money';
+import { formatAmount, isZeroAmount } from '@shared/money/money';
 import { formatRate } from '@shared/money/rate-math';
-import { formatMonthLabel, shiftMonth, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { formatMonthLabel, monthRange, shiftMonth, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
 import { BudgetsListComponent } from '../../components/budgets-list/budgets-list.component';
 import { BudgetCategoryRowViewModel, BudgetExecutionViewModel, BudgetsListIntent, BudgetsListViewModel } from '../../view-models/budgets-list.view-model';
@@ -36,6 +39,12 @@ type BudgetsTab = 'budget' | 'categories';
  * or overspent, the «Без бюджета» row, totals, and a note on applied historical rates and expenses excluded for a
  * missing rate (В8). The categories tab edits the dictionary that groups expense operation types (В1).
  */
+/** «Осталось · в день» of a category from the server (decimal strings in the budget currency). */
+interface RemainingPace {
+  readonly toSpend: string;
+  readonly perDay: string | null;
+}
+
 @Component({
   selector: 'app-budgets',
   standalone: true,
@@ -62,7 +71,9 @@ type BudgetsTab = 'budget' | 'categories';
 })
 export class BudgetsComponent implements OnInit {
   private readonly budgetingService = inject(BudgetingApiService);
+  private readonly reportingService = inject(ReportingApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
   private readonly formBuilder = inject(FormBuilder);
 
   /** Default renderer of slot `budgets.list` (ADR-0015 §4). */
@@ -89,6 +100,14 @@ export class BudgetsComponent implements OnInit {
   /** Switches between the month's budgets in different currencies. */
   readonly budgetSwitch = new FormControl('', { nonNullable: true });
   readonly execution = signal<BudgetExecution | null>(null);
+  /**
+   * «осталось N · в день M» of the month's categories by the owner's rule (`budgets` of GET /reporting/financial-plan,
+   * ADR-0017 §13): `remainingToSpend` = max(0, limit − fact) and `remainingPerDay` over the remaining days of the month,
+   * both computed by the server, keyed `budgetId:categoryId`, in the budget currency. Only for the current and future
+   * months (a past month has no days left); never computed here — only formatted.
+   */
+  readonly remainingPace = signal<ReadonlyMap<string, RemainingPace>>(new Map());
+  private readonly remainingPaceLoad$ = new Subject<string>();
   readonly isLoading = signal(false);
   readonly loadError = signal<string | null>(null);
   readonly executionError = signal<string | null>(null);
@@ -162,6 +181,7 @@ export class BudgetsComponent implements OnInit {
   });
 
   constructor() {
+    this.subscribeRemainingPace();
     this.budgetSwitch.valueChanges.pipe(takeUntilDestroyed()).subscribe((id) => {
       if (id && id !== this.selectedBudgetId()) {
         this.selectBudget(id);
@@ -182,12 +202,15 @@ export class BudgetsComponent implements OnInit {
     this.lookupsError.set(null);
     forkJoin({
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
-      types: this.referenceDataService.listOperationTypes({ includeInactive: true, limit: 100 }),
+      types: this.operationTypesStore.page(),
       categories: this.budgetingService.listCategories({ includeInactive: true, limit: 100 }),
     }).subscribe({
       next: ({ currencies, types, categories }) => {
         this.currencies.set(currencies.data);
-        this.expenseTypes.set(types.data.filter((type) => type.behaviorKind === 'Expense'));
+        // ADR-0018 §1: the hierarchy is shown (tree order, full path), membership stays explicit per type.
+        const index = this.operationTypesStore.index();
+        const ordered = flattenOperationTypeTree(index, 'Expense', new Set(index.byId.keys()));
+        this.expenseTypes.set(ordered.map((row) => ({ ...row.type, name: operationTypePath(index, row.type.id) })));
         this.categories.set(categories.data);
       },
       error: (error: unknown) => this.lookupsError.set(extractErrorMessage(error, 'Не удалось загрузить категории и справочники.')),
@@ -259,6 +282,7 @@ export class BudgetsComponent implements OnInit {
     if (!budgetId) {
       return;
     }
+    this.loadRemainingPace();
     this.executionError.set(null);
     this.budgetingService.getExecution(budgetId).subscribe({
       next: (execution) => {
@@ -268,6 +292,40 @@ export class BudgetsComponent implements OnInit {
       },
       error: (error: unknown) => this.executionError.set(extractErrorMessage(error, 'Не удалось рассчитать исполнение бюджета.')),
     });
+  }
+
+  /** Reloads «осталось · в день» of the selected month; a newer load cancels the one in flight. */
+  loadRemainingPace(): void {
+    this.remainingPace.set(new Map());
+    this.remainingPaceLoad$.next(this.month());
+  }
+
+  private subscribeRemainingPace(): void {
+    this.remainingPaceLoad$
+      .pipe(
+        switchMap((month) =>
+          month < todayIsoDate().slice(0, 7)
+            ? of(new Map<string, RemainingPace>())
+            : this.reportingService.getFinancialPlan(monthRange(month)).pipe(
+                map((plan) => {
+                  const pace = new Map<string, RemainingPace>();
+                  for (const budget of plan.budgets.months.find((entry) => entry.month === month)?.budgets ?? []) {
+                    for (const category of budget.categories) {
+                      pace.set(`${budget.budgetId}:${category.expenseCategoryId}`, {
+                        toSpend: category.remainingToSpend.amount,
+                        perDay: category.remainingPerDay?.amount ?? null,
+                      });
+                    }
+                  }
+                  return pace;
+                }),
+                // «Осталось · в день» is an addition to the execution: without it the table stays as it is.
+                catchError(() => of(new Map<string, RemainingPace>())),
+              ),
+        ),
+        takeUntilDestroyed(),
+      )
+      .subscribe((pace) => this.remainingPace.set(pace));
   }
 
   // ---- budget create / delete ----
@@ -511,12 +569,26 @@ export class BudgetsComponent implements OnInit {
       actualText: this.amount(row.actual),
       meter: percent ? { percentText: percent, meterWidth: meterWidth(percent) } : null,
       remainingText: this.remainingLabel(row.remaining),
+      remainingPerDayText: this.remainingPaceLabel(row.expenseCategoryId),
       editLabel: 'Изменить лимит: ' + row.name,
       removeLabel: 'Убрать лимит: ' + row.name,
     };
   }
 
   // ---- display helpers ----
+
+  /**
+   * «осталось 400 USD · в день 15.38 USD» — the server amounts of the category, only formatted; null without them (past
+   * month, nothing loaded) or when nothing is left (the row already says «Перерасход» or 0).
+   */
+  private remainingPaceLabel(categoryId: string): string | null {
+    const pace = this.remainingPace().get(`${this.selectedBudgetId()}:${categoryId}`);
+    if (pace === undefined || isZeroAmount(pace.toSpend)) {
+      return null;
+    }
+    const left = `осталось ${this.amount(pace.toSpend)}`;
+    return pace.perDay === null ? left : `${left} · в день ${this.amount(pace.perDay)}`;
+  }
 
   currencyCode(id: string): string {
     return this.currencies().find((currency) => currency.id === id)?.code ?? '';

@@ -1,30 +1,20 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
-import { MotionLevel, MotionService } from '../../../../core/motion/motion.service';
+import { MotionService } from '../../../../core/motion/motion.service';
 import { ThemeService } from '../../../../core/theme/theme.service';
 import { ButtonComponent } from '@shared/ui/button/button.component';
-import { RadioGroupComponent } from '@shared/ui/radio/radio-group.component';
-import { RadioOptionComponent } from '@shared/ui/radio/radio-option.component';
-
-export const MOTION_OPTIONS: readonly { value: MotionLevel; label: string }[] = [
-  { value: 'off', label: 'Выключено' },
-  { value: 'min', label: 'Минимальное' },
-  { value: 'full', label: 'Полное' },
-];
 
 /**
  * Settings → Оформление (docs/design/v2/03-screen-specifications.md §3.7, ADR-0015 §2 and §5): a preview tile per
- * released theme of the registry (miniature colours come from `ThemeDefinition.preview`), the motion level
- * (MotionService; the system «reduce motion» setting wins and is explained), and the explicit «Выйти» action.
+ * released theme of the registry (miniature colours come from `ThemeDefinition.preview`), the «Анимации» switch
+ * Вкл./Выкл. (MotionService, #65; the system «reduce motion» setting wins and is explained), and the explicit «Выйти» action.
  * Both choices are stored on this device only.
  */
 @Component({
   selector: 'app-appearance-page',
   standalone: true,
-  imports: [ButtonComponent, ReactiveFormsModule, RadioGroupComponent, RadioOptionComponent],
+  imports: [ButtonComponent],
   templateUrl: './appearance-page.component.html',
   styleUrl: './appearance-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,11 +27,11 @@ export class AppearanceComponent {
 
   readonly themes = this.themeService.themes;
   readonly current = this.themeService.theme;
-  readonly motionOptions = MOTION_OPTIONS;
-  readonly motionControl = new FormControl<MotionLevel>(this.motion.level(), { nonNullable: true });
+  /** The user's choice (not the effective level): the system «reduce motion» does not flip the switch. */
+  readonly motionEnabled = computed(() => this.motion.level() === 'full');
 
-  constructor() {
-    this.motionControl.valueChanges.pipe(takeUntilDestroyed(inject(DestroyRef))).subscribe((level) => this.motion.setLevel(level));
+  toggleMotion(): void {
+    this.motion.setEnabled(!this.motionEnabled());
   }
 
   select(theme: string): void {

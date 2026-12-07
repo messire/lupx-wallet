@@ -1,3 +1,4 @@
+import { OperationTypesStore } from '../../data-access/reference-data/operation-types.store';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { EMPTY, Observable, catchError, expand, map, of, reduce, shareReplay, switchMap } from 'rxjs';
 import { Budget, BudgetExecution } from '../../data-access/budgeting/budgeting-api.models';
@@ -8,8 +9,8 @@ import { Operation } from '../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../data-access/operations/operations-api.service';
 import { Currency, OperationType } from '../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../data-access/reference-data/reference-data-api.service';
+import { FinancialPlan } from '../../data-access/reporting/financial-plan.models';
 import {
-  CashFlowForecast,
   DebtsSummaryReport,
   FreeFunds,
   UpcomingPayments,
@@ -58,6 +59,7 @@ export class DashboardFacade {
   private readonly fundsApi = inject(FundsApiService);
   private readonly operationsApi = inject(OperationsApiService);
   private readonly referenceData = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
 
   readonly today = todayIsoDate();
   readonly currentMonth = this.today.slice(0, 7);
@@ -90,9 +92,10 @@ export class DashboardFacade {
     notFoundMeansNoPrimary: true,
   });
 
-  readonly forecast = new DashboardQuery<CashFlowForecast>(() => this.reporting.getCashFlowForecast(1), {
+  /** D05: the financial plan of the current month with the server defaults (ADR-0017 §10, Q4). */
+  readonly forecast = new DashboardQuery<FinancialPlan>(() => this.reporting.getFinancialPlan(), {
     errorText: 'Не удалось загрузить прогноз.',
-    isEmpty: (data) => data.days.length === 0,
+    isEmpty: (plan) => plan.forecast.days.length === 0,
     notFoundMeansNoPrimary: true,
   });
 
@@ -187,8 +190,8 @@ export class DashboardFacade {
       .listCurrencies({ limit: PAGE_LIMIT })
       .pipe(catchError(() => EMPTY))
       .subscribe((page) => this.currencies.set(page.data));
-    this.referenceData
-      .listOperationTypes({ includeInactive: true, limit: PAGE_LIMIT })
+    this.operationTypesStore
+      .page()
       .pipe(catchError(() => EMPTY))
       .subscribe((page) => this.operationTypes.set(page.data));
   }

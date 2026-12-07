@@ -1,0 +1,86 @@
+import { Type } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { MotionService } from '../core/motion/motion.service';
+import { RendererLoader } from '../core/theme/theme-definition';
+import { THEME_DEFINITIONS } from './index';
+import { PLANNING_PENDING, calendarReadModel, matrixFixture, overviewFixture } from './renderer-fixtures.testing';
+
+/**
+ * Informational parity of the «Планирование» renderers of the themes (ADR-0015 §4, ADR-0017 §11, P3.8): every server
+ * text of the view model reaches the screen as it is — sums of the calendar days and the subset label of the month
+ * totals, the card values of the overview, the cells and the month links of the matrix. The functional side (intents
+ * per state) is the parametrized contract spec.
+ */
+
+const themes = THEME_DEFINITIONS.filter((definition) => !PLANNING_PENDING.includes(definition.id) && 'planning.overview' in definition.renderers);
+
+async function render(loader: RendererLoader | undefined, vm: unknown): Promise<HTMLElement> {
+  const type = (await loader!()) as Type<unknown>;
+  const view = TestBed.createComponent(type);
+  view.componentRef.setInput('vm', vm);
+  view.detectChanges();
+  return view.nativeElement as HTMLElement;
+}
+
+describe('planning renderers of the themes', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    TestBed.inject(MotionService).level.set('full');
+  });
+
+  it('has themes to check', () => {
+    expect(themes.length).toBeGreaterThan(0);
+  });
+
+  for (const theme of themes) {
+    describe(theme.id, () => {
+      it('shows the calendar day sums and the subset label of the month totals from the read model', async () => {
+        const el = await render(theme.renderers['planning.calendar'], calendarReadModel);
+        const text = el.textContent ?? '';
+        expect(text).toContain('−200.00 USD');
+        expect(text).toContain('+1 250.00 USD');
+        expect(text).toContain('План «Аренда»');
+        expect(text.toLowerCase()).toContain('неполно');
+        expect(text).not.toContain('не входят');
+      });
+
+      it('shows the totals error with «Повторить» instead of the month totals', async () => {
+        const el = await render(theme.renderers['planning.calendar'], { ...calendarReadModel, totals: [], totalsError: 'Не удалось загрузить итоги' });
+        expect(el.textContent).toContain('Не удалось загрузить итоги');
+        expect(Array.from(el.querySelectorAll('button')).some((button) => button.textContent?.includes('Повторить'))).toBe(true);
+      });
+
+      it('shows every card value and detail of the overview verbatim, with the coverage marks', async () => {
+        const el = await render(theme.renderers['planning.overview'], overviewFixture);
+        // A theme may typeset the currency code apart (a non-breaking space); the text itself is unchanged.
+        const text = (el.textContent ?? '').replace(/\u00a0/g, ' ');
+        for (const card of overviewFixture.cards) {
+          expect(text).toContain(card.title);
+          for (const line of [...card.values, ...card.details]) {
+            expect(text).toContain(line.text);
+          }
+        }
+        expect(text).toContain('неполно');
+        expect(text).toContain('недоступно');
+        expect(text).toContain('Неполно');
+        // Owner rule (UX-02): no server explanations — neither «Допущения» nor coverage reasons are rendered.
+        expect(text).not.toContain('Допущения');
+        expect(el.querySelector('a[href^="/planning/plan"]')).not.toBeNull();
+        expect(el.querySelector('a[href^="/planning/calendar"]')).not.toBeNull();
+      });
+
+      it('shows the matrix cells verbatim with month links to the calendar and the loans without a date', async () => {
+        const el = await render(theme.renderers['planning.matrix'], matrixFixture);
+        const text = el.textContent ?? '';
+        expect(text).toContain('1 250.00 · 1 250.00');
+        expect(text).toContain('9 дек');
+        expect(text).toContain('Долг другу');
+        expect(el.querySelector('a[href="/planning/calendar?month=2027-01"]')).not.toBeNull();
+        expect(el.querySelector('[role="region"]')).not.toBeNull();
+        expect(el.querySelector('button[aria-expanded="true"]')).not.toBeNull();
+      });
+    });
+  }
+});

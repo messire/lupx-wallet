@@ -105,4 +105,35 @@ describe('FundsApiService', () => {
     req.flush([]);
     expect(result).toEqual([]);
   });
+
+  it('reserve plans: list, get, create, update (PATCH, whole body) and delete under the fund', () => {
+    const request = { accountId: 'a-1', amount: '150.50', frequency: 'Monthly' as const, startDate: '2026-12-10', endDate: null };
+
+    service.listReservePlans('f-1').subscribe();
+    const list = httpMock.expectOne(`${base}/f-1/reserve-plans`);
+    expect(list.request.method).toBe('GET');
+    list.flush([]);
+
+    service.getReservePlan('f-1', 'rp-1').subscribe();
+    const get = httpMock.expectOne(`${base}/f-1/reserve-plans/rp-1`);
+    expect(get.request.method).toBe('GET');
+    get.flush({});
+
+    service.createReservePlan('f-1', request).subscribe();
+    const create = httpMock.expectOne(`${base}/f-1/reserve-plans`);
+    expect(create.request.method).toBe('POST');
+    expect(create.request.body).toEqual(request);
+    create.flush({});
+
+    service.updateReservePlan('f-1', 'rp-1', { ...request, frequency: 'Once' }).subscribe();
+    const update = httpMock.expectOne(`${base}/f-1/reserve-plans/rp-1`);
+    expect(update.request.method).toBe('PATCH');
+    expect(update.request.body.amount).toBe('150.50');
+    update.flush({});
+
+    service.deleteReservePlan('f-1', 'rp-1').subscribe();
+    const remove = httpMock.expectOne(`${base}/f-1/reserve-plans/rp-1`);
+    expect(remove.request.method).toBe('DELETE');
+    remove.flush(null, { status: 204, statusText: 'No Content' });
+  });
 });

@@ -40,8 +40,8 @@ export function flashLabel(change: DataChange): string {
 /**
  * Per-renderer helper for data animations and milestones (ADR-0015 §5) on the shared `core/motion/motion-marks`.
  * Reacts ONLY to events of MotionEventsService (published by the page after a confirmed write) — never infers a
- * change from data. Nothing is shown at motion level `off`; the CSS of the renderer decides what `min` and `full`
- * look like. Provide it in the renderer's `providers`; timers and subscriptions end with the renderer.
+ * change from data. Nothing is shown at motion level `off`; the CSS of the renderer decides what `full` looks
+ * like. Provide it in the renderer's `providers`; timers and subscriptions end with the renderer.
  */
 @Injectable()
 export class RpgMotionFx {
@@ -59,7 +59,7 @@ export class RpgMotionFx {
   readonly milestones = computed<ReadonlySet<string>>(() => this.milestoneSource()?.() ?? new Set<string>());
 
   /** Effective motion level now. */
-  level(): 'off' | 'min' | 'full' {
+  level(): 'off' | 'full' {
     return this.motion.effective();
   }
 
@@ -68,13 +68,13 @@ export class RpgMotionFx {
     this.changeSource.set(
       motionMarkMap<RpgFlash>(
         (event) => (event.type === 'data-change' ? { ids: keysOf(event), value: { kind: event.kind, label: flashLabel(event), seq: 0 } } : null),
-        { holdMs: { min: 2200, full: 2600 }, injector: this.injector },
+        { holdMs: 2600, injector: this.injector },
       ),
     );
   }
 
   /** Mark funds whose goal was reached by a confirmed write; the stamp plays once (only at `full`). */
   watchMilestones(): void {
-    this.milestoneSource.set(motionMarks(onGoalReached, { holdMs: 1800, levels: ['full'], injector: this.injector }));
+    this.milestoneSource.set(motionMarks(onGoalReached, { holdMs: 1800, injector: this.injector }));
   }
 }

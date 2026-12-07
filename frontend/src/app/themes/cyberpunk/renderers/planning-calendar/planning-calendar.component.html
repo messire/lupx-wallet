@@ -1,14 +1,25 @@
 @let view = vm();
 <dl class="cp-readouts pc-readouts" aria-label="Итоги месяца">
   @for (total of view.totals; track total.currencyId) {
-    <div>
-      <dt>Ожидается по планам, {{ total.currencyCode }}</dt>
+    <div [class.is-warn]="total.incomplete">
+      <dt>{{ total.label }}, {{ total.currencyCode }}</dt>
+      @if (total.subsetLabel) {
+        <dd><span class="cp-kind cp-kind--acc">{{ total.subsetLabel }}</span></dd>
+      }
       <dd class="pc-io"><span class="cp-m is-pos">{{ total.incomeText }}</span><span class="cp-m">{{ total.expenseText }}</span></dd>
-      <dd class="pc-hint">остаток к исполнению</dd>
+      <dd class="pc-hint">{{ total.scopeText }}{{ total.incomplete ? ' · неполно: нет курса' : '' }}</dd>
     </div>
+  } @empty {
+    @if (view.totalsError; as message) {
+      <div class="is-warn">
+        <dt>Осталось</dt>
+        <dd class="pc-hint">{{ message }}</dd>
+        <dd><button type="button" class="cp-note__retry" (click)="action.emit({ type: 'retry-totals' })">Повторить</button></dd>
+      </div>
+    }
   }
   <div [class.is-neg]="view.overdueCount > 0">
-    <dt>Просрочено в этом месяце</dt>
+    <dt>Просрочено</dt>
     <dd class="cp-m" [class.is-neg]="view.overdueCount > 0">{{ view.overdueCount }}</dd>
     <dd class="pc-hint">{{ view.overdueHint }}</dd>
   </div>
@@ -16,7 +27,7 @@
     <div>
       <dt>Платежи по кредитам в месяце</dt>
       <dd class="cp-m">{{ loans.count }}</dd>
-      <dd class="pc-hint">из графиков кредитов, к оплате: {{ loans.openCount }}; в суммы планов не входят</dd>
+      <dd class="pc-hint">из графиков кредитов, к оплате: {{ loans.openCount }}</dd>
     </div>
   }
 </dl>
@@ -24,7 +35,7 @@
 @if (view.loansError; as message) {
   <div class="cp-note cp-note--warn pc-note" role="note">
     <app-icon name="alert" [size]="16" />
-    <span>{{ message }} Наступления планов показаны полностью.</span>
+    <span>{{ message }}</span>
     <button type="button" class="cp-note__retry" (click)="action.emit({ type: 'retry-loans' })">Повторить</button>
   </div>
 }
@@ -75,8 +86,19 @@
                     [attr.aria-pressed]="day.selected"
                     [attr.aria-label]="day.ariaLabel"
                     (click)="action.emit({ type: 'select-day', date: day.date })"
+                    (contextmenu)="action.emit({ type: 'day-context-menu', date: day.date, event: $event })"
                   >
                     <span class="day__number">{{ day.day }}@if (day.isToday) {<small> сегодня</small>}</span>
+                    @if (day.amounts; as amounts) {
+                      <span class="day__sums" aria-hidden="true" [class.is-incomplete]="amounts.incomplete">
+                        @if (amounts.incomeText) {
+                          <span class="cp-m is-pos">{{ amounts.incomeText }}</span>
+                        }
+                        @if (amounts.expenseText) {
+                          <span class="cp-m">{{ amounts.expenseText }}</span>
+                        }
+                      </span>
+                    }
                     @if (day.chips.length > 0) {
                       <span class="day__events" aria-hidden="true">
                         @for (chip of day.chips; track chip.key) {
@@ -114,7 +136,6 @@
           <span><span class="cp-key cp-key--pos"></span> доход</span>
           <span><span class="cp-key cp-key--loan"></span> платёж по кредиту</span>
           <span><span class="cp-key cp-key--over"></span> просрочено</span>
-          <span class="cp-muted">Плановый платёж можно перетащить на другой день, чтобы перенести только его</span>
         </p>
       </div>
       @if (view.drag; as dragged) {
@@ -143,7 +164,7 @@
             </ul>
           }
         } @else {
-          <p class="cp-muted queue__hint">Выберите день, чтобы увидеть все его события и действия.</p>
+          <p class="cp-muted queue__hint">День не выбран</p>
         }
       </div>
     </section>

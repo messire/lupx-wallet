@@ -1,3 +1,4 @@
+import { ContextMenuGesture } from '@shared/ui/context-menu/context-menu-targets.directive';
 import { DashboardBlockViewModel, DashboardRetryIntent } from './dashboard-block.view-model';
 
 /**
@@ -45,4 +46,10 @@ export interface DashboardWalletsViewModel extends DashboardBlockViewModel {
   readonly links: { readonly wallets: string };
 }
 
-export type DashboardWalletsIntent = DashboardRetryIntent;
+/**
+ * `retry`; `wallet-gesture` — the wallet context menu (issue #65 §2) is required in every theme: the renderer puts
+ * `[lwContextMenuTargets]="'data-wallet-id'"` on the block and `data-wallet-id` + `tabindex="0"` on every wallet row
+ * (both lists), and forwards the directive's gestures (right click, touch long press, ContextMenu key / Shift+F10).
+ * The owner builds the menu and runs its actions.
+ */
+export type DashboardWalletsIntent = DashboardRetryIntent | { readonly type: 'wallet-gesture'; readonly gesture: ContextMenuGesture };

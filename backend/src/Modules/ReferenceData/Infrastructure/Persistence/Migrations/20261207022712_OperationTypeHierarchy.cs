@@ -170,13 +170,9 @@ namespace LupexWallet.ReferenceData.Infrastructure.Persistence.Migrations
                 schema: "reference_data",
                 table: "operation_types");
 
-            migrationBuilder.CreateIndex(
-                name: "ux_operation_types_active_name",
-                schema: "reference_data",
-                table: "operation_types",
-                column: "name",
-                unique: true,
-                filter: "is_active");
+            // The original index of InitialCreate: lower(name) among the active types, case ignored.
+            migrationBuilder.Sql(
+                "CREATE UNIQUE INDEX ux_operation_types_active_name ON reference_data.operation_types (lower(name)) WHERE is_active;");
         }
     }
 }

@@ -101,6 +101,13 @@ public sealed class OperationTypeHierarchyMigrationTests(ApiTestFixture fixture)
                 command.CommandText = "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'reference_data' AND table_name = 'operation_types' AND column_name IN ('parent_id', 'sort_order', 'icon', 'color')";
                 ((long)(await command.ExecuteScalarAsync())!).Should().Be(0);
             }
+
+            // Down restores the original InitialCreate index — lower(name) among the active types, case ignored.
+            var caseDuplicate = async () => await ExecAsync(connection, """
+                INSERT INTO reference_data.operation_types (id, name, behavior_kind, is_active, created_at, updated_at)
+                VALUES (gen_random_uuid(), 'ТРАНСПОРТ', 'Income', true, now(), now());
+                """);
+            await caseDuplicate.Should().ThrowAsync<PostgresException>().Where(e => e.ConstraintName == "ux_operation_types_active_name");
         }
         finally
         {

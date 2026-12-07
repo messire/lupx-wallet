@@ -505,7 +505,11 @@ public sealed class MergeOperationTypeCommandHandler(
         var movedPlans = await plans.ReassignAsync(source.Id, target.Id, cancellationToken);
         var movedChildren = check.MovedChildren.Count;
 
-        tree.Merge(source, target, movedOperations, movedPlans);
+        // Archive first and persist, then move the children: a child named like the source (merge into the direct
+        // parent) must not meet the still-active source under ux_operation_types_active_sibling_name.
+        var children = tree.ArchiveMergeSource(source, target, movedOperations, movedPlans);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        tree.MoveMergedChildren(target, children);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return new OperationTypeMergeResultDto(

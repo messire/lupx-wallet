@@ -296,17 +296,33 @@ public sealed class OperationTypeTree
     /// </summary>
     public void Merge(OperationType source, OperationType target, int movedOperations, int movedPlans)
     {
+        var children = ArchiveMergeSource(source, target, movedOperations, movedPlans);
+        MoveMergedChildren(target, children);
+    }
+
+    /// <summary>
+    /// First step of <see cref="Merge"/>: validates and archives the source, returning its direct children to move.
+    /// The archival is persisted before the children move: a child may share the source's name under the target
+    /// (merge into the direct parent), and the active-siblings unique index must not see both active at once.
+    /// </summary>
+    public IReadOnlyList<OperationType> ArchiveMergeSource(OperationType source, OperationType target, int movedOperations, int movedPlans)
+    {
         var check = CheckMerge(source, target);
         EnsureMergeAllowed(check);
 
-        var children = check.MovedChildren;
+        var children = check.MovedChildren.ToList();
+        source.ArchiveAsMergedInto(target.Id, movedOperations, movedPlans, children.Count);
+        return children;
+    }
+
+    /// <summary>Second step of <see cref="Merge"/>: appends the source's former children to the target's children.</summary>
+    public void MoveMergedChildren(OperationType target, IReadOnlyList<OperationType> children)
+    {
         var next = NextSortOrder(target.Id);
         foreach (var child in children)
         {
             child.MoveTo(target.Id, next++);
         }
-
-        source.ArchiveAsMergedInto(target.Id, movedOperations, movedPlans, children.Count);
     }
 
     /// <summary>Throws the conflict of a merge check (direction → 400, other blocking reasons and conflicts → 409).</summary>

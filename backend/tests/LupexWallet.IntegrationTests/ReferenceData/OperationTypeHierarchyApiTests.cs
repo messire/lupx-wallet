@@ -427,6 +427,28 @@ public sealed class OperationTypeHierarchyApiTests(ApiTestFixture fixture) : Int
     }
 
     [Fact]
+    public async Task Merge_IntoDirectParent_ChildNamedLikeSource_Succeeds()
+    {
+        // Food / Food: the source's child has the source's name; after the merge it is the parent's child and the
+        // archived source must not collide with it under the active-siblings unique index.
+        await AuthenticateAsync();
+        var parent = await CreateAsync("Расходы");
+        var source = await CreateAsync("Еда", parent.Id);
+        var sameNamedChild = await CreateAsync("Еда", source.Id);
+
+        var preview = await Client.GetFromJsonAsync<JsonElement>($"{Url}/{source.Id}/merge-preview?targetId={parent.Id}");
+        preview.GetProperty("canMerge").GetBoolean().Should().BeTrue(preview.GetRawText());
+
+        var merge = await Client.PostAsJsonAsync($"{Url}/{source.Id}/merge", new { TargetId = parent.Id });
+        merge.StatusCode.Should().Be(HttpStatusCode.OK, await merge.Content.ReadAsStringAsync());
+
+        var tree = await TreeAsync("Expense");
+        tree.Single(t => t.Id == sameNamedChild.Id).ParentId.Should().Be(parent.Id);
+        tree.Single(t => t.Id == sameNamedChild.Id).IsActive.Should().BeTrue();
+        tree.Single(t => t.Id == source.Id).IsActive.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Merge_Rejections_SelfDescendantInactiveTargetOtherDirection()
     {
         await AuthenticateAsync();

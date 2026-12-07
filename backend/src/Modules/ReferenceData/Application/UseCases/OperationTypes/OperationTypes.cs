@@ -34,6 +34,9 @@ public interface IOperationTypeRepository
     /// <summary>Every type of the behavior (archived included), tracked — the state for <see cref="OperationTypeTree"/>.</summary>
     Task<IReadOnlyList<OperationType>> ListTreeAsync(OperationKind behavior, CancellationToken cancellationToken);
 
+    /// <summary>Every type of the behavior (archived included) without tracking — the tree of read-only queries (usage, previews).</summary>
+    Task<IReadOnlyList<OperationType>> ListTreeReadOnlyAsync(OperationKind behavior, CancellationToken cancellationToken);
+
     /// <summary>Whole reference without pagination, ordered by parent (roots first), then manual order (GET /operation-types/tree).</summary>
     Task<IReadOnlyList<OperationType>> ListAllAsync(bool includeInactive, OperationKind? behavior, CancellationToken cancellationToken);
 
@@ -73,7 +76,7 @@ public sealed class OperationTypeTreeLoader(IOperationTypeRepository repository,
         var typeId = new OperationTypeId(id);
         var behavior = await repository.FindBehaviorAsync(typeId, cancellationToken)
             ?? throw new KeyNotFoundException($"OperationType {id} не найден.");
-        var tree = new OperationTypeTree(behavior, await repository.ListTreeAsync(behavior, cancellationToken));
+        var tree = new OperationTypeTree(behavior, await repository.ListTreeReadOnlyAsync(behavior, cancellationToken));
         var node = tree.Find(typeId) ?? throw new KeyNotFoundException($"OperationType {id} не найден.");
         return (tree, node);
     }
@@ -115,10 +118,14 @@ public sealed class CreateOperationTypeCommandHandler(
     }
 }
 
-// ---- ADR-0018: PATCH — название, иконка, цвет ----
+// ---- ADR-0018: PATCH — название, иконка, цвет и (необязательно) родитель — одной транзакцией ----
 /// <param name="SetIcon">True when the request carries <c>icon</c> (an explicit null clears it).</param>
+/// <param name="SetParent">
+/// True when the request carries <c>parentId</c> (null — the root level): a changed parent moves the branch to the end
+/// of the new parent's children, in the same transaction and under the same tree lock as the rename (review #65 M4).
+/// </param>
 public sealed record UpdateOperationTypeCommand(
-    Guid Id, string? Name, bool SetIcon, string? Icon, bool SetColor, string? Color)
+    Guid Id, string? Name, bool SetIcon, string? Icon, bool SetColor, string? Color, bool SetParent = false, Guid? ParentId = null)
     : IRequest<OperationTypeDto>, ICommand<OperationTypeDto>;
 
 public sealed class UpdateOperationTypeCommandHandler(IOperationTypeRepository repository, IReferenceDataUnitOfWork unitOfWork)
@@ -128,7 +135,15 @@ public sealed class UpdateOperationTypeCommandHandler(IOperationTypeRepository r
     {
         var (tree, node) = await new OperationTypeTreeLoader(repository, unitOfWork).LoadLockedForAsync(request.Id, cancellationToken);
 
-        if (request.Name is not null)
+        OperationTypeId? parentId = request.ParentId is { } p ? new OperationTypeId(p) : null;
+        if (request.SetParent && parentId != node.ParentId)
+        {
+            await OperationTypeParentGuard.EnsureInTreeAsync(repository, tree, parentId, cancellationToken);
+
+            // Rename (if any) is applied by the move itself: one uniqueness check for the final state.
+            tree.Move(node, parentId, int.MaxValue, request.Name);
+        }
+        else if (request.Name is not null)
         {
             tree.Rename(node, request.Name);
         }
@@ -154,20 +169,32 @@ public sealed class MoveOperationTypeCommandHandler(IOperationTypeRepository rep
         var (tree, node) = await new OperationTypeTreeLoader(repository, unitOfWork).LoadLockedForAsync(request.Id, cancellationToken);
 
         OperationTypeId? parentId = request.ParentId is { } p ? new OperationTypeId(p) : null;
-        if (parentId is { } pid && tree.Find(pid) is null)
-        {
-            // Not in this tree: either missing or of another direction.
-            if (await repository.FindBehaviorAsync(pid, cancellationToken) is null)
-            {
-                throw new OperationTypeParentNotFoundException(pid.Value);
-            }
-
-            throw new OperationTypeDirectionMismatchException("Перемещение между направлениями запрещено: родитель должен быть того же направления.");
-        }
+        await OperationTypeParentGuard.EnsureInTreeAsync(repository, tree, parentId, cancellationToken);
 
         tree.Move(node, parentId, request.Index);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return OperationTypeDto.FromDomain(node);
+    }
+}
+
+/// <summary>A new parent of a moved node must be in the same (locked) tree: missing → 404, another direction → 400.</summary>
+internal static class OperationTypeParentGuard
+{
+    public static async Task EnsureInTreeAsync(
+        IOperationTypeRepository repository, OperationTypeTree tree, OperationTypeId? parentId, CancellationToken cancellationToken)
+    {
+        if (parentId is not { } pid || tree.Find(pid) is not null)
+        {
+            return;
+        }
+
+        // Not in this tree: either missing or of another direction.
+        if (await repository.FindBehaviorAsync(pid, cancellationToken) is null)
+        {
+            throw new OperationTypeParentNotFoundException(pid.Value);
+        }
+
+        throw new OperationTypeDirectionMismatchException("Перемещение между направлениями запрещено: родитель должен быть того же направления.");
     }
 }
 
@@ -409,7 +436,7 @@ public sealed class GetOperationTypeMergePreviewQueryHandler(
     public async Task<OperationTypeMergePreviewDto> Handle(GetOperationTypeMergePreviewQuery request, CancellationToken cancellationToken)
     {
         var (behavior, targetId) = await OperationTypeMergeRules.ResolveAsync(repository, request.Id, request.TargetId, cancellationToken);
-        var tree = new OperationTypeTree(behavior, await repository.ListTreeAsync(behavior, cancellationToken));
+        var tree = new OperationTypeTree(behavior, await repository.ListTreeReadOnlyAsync(behavior, cancellationToken));
         var source = tree.Find(new OperationTypeId(request.Id)) ?? throw new KeyNotFoundException($"OperationType {request.Id} не найден.");
         var target = tree.Find(targetId) ?? throw new OperationTypeMergeTargetNotFoundException(request.TargetId);
 

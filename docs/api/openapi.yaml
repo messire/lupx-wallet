@@ -608,7 +608,12 @@ paths:
       operationId: updateOperationType
       description: >
         Отсутствующее поле не меняется; явный null очищает icon/color (name не может быть null). Переименование
-        проверяет уникальность среди активных соседей.
+        проверяет уникальность среди активных соседей. Необязательный parentId (null — в корень) переносит ветку в
+        конец детей нового родителя в той же транзакции, что и остальные поля (карточка редактора сохраняет имя,
+        оформление и родителя одним запросом); уникальность имени проверяется один раз — для итогового состояния
+        (новое имя среди новых соседей). Ошибки родителя — как у moveOperationType (400 — отсутствующий родитель,
+        другое направление, подкатегория ручной корректировки, parentId не UUID; 409 — цикл, архивный родитель, имя
+        занято у нового родителя). Точная позиция — POST /move.
       requestBody:
         required: true
         content:
@@ -3346,6 +3351,7 @@ components:
         name: { type: string, maxLength: 200 }
         icon: { type: [string, "null"], pattern: "^[a-z0-9-]{1,40}$" }
         color: { type: [string, "null"], pattern: "^#[0-9A-Fa-f]{6}$" }
+        parentId: { type: [string, "null"], format: uuid, description: "Новый родитель (null — в корень); ветка встаёт последней среди его детей." }
     OperationTypeMoveRequest:
       type: object
       required: [index]

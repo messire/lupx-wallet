@@ -29,4 +29,13 @@ public interface IReferenceDataUnitOfWork
     /// moves cannot build a cycle and two siblings cannot get the same name.
     /// </summary>
     Task LockOperationTypeTreeAsync(LupexWallet.SharedKernel.OperationKind behavior, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Shared form of <see cref="LockOperationTypeTreeAsync"/> for a transaction of another module that starts
+    /// referencing a type of the tree (an operation, a plan, a fund spending, a loan payment, a budget category member;
+    /// review #65 M1): such transactions do not block each other, but a merge/archive of the tree waits for them to
+    /// commit and they wait for it — so the type's «active» check and the new reference cannot slip between a merge's
+    /// re-pointing of the references and its commit. Must not be taken before the exclusive lock in one transaction.
+    /// </summary>
+    Task LockOperationTypeTreeSharedAsync(LupexWallet.SharedKernel.OperationKind behavior, CancellationToken cancellationToken);
 }

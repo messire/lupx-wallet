@@ -128,13 +128,14 @@ public static class ReferenceDataEndpointsExtensions
                 return Results.Created($"/api/v1/operation-types/{response.Id}", response);
             })).WithName("createOperationType");
 
-        // PATCH { name?, icon?, color? }: an absent field is unchanged, an explicit null clears icon/color.
+        // PATCH { name?, icon?, color?, parentId? }: an absent field is unchanged, an explicit null clears icon/color;
+        // parentId (null — the root) moves the branch to the end of the new parent in the same transaction (review #65 M4).
         group.MapPatch("/{id:guid}", async (Guid id, [FromBody] JsonElement body, ISender sender, CancellationToken ct) =>
             await Handle(async () =>
             {
                 if (body.ValueKind != JsonValueKind.Object)
                 {
-                    throw new OperationTypeAppearanceInvalidException("Тело запроса — объект { name?, icon?, color? }.");
+                    throw new OperationTypeAppearanceInvalidException("Тело запроса — объект { name?, icon?, color?, parentId? }.");
                 }
 
                 var (hasName, name) = ReadString(body, "name");
@@ -145,7 +146,17 @@ public static class ReferenceDataEndpointsExtensions
 
                 var (hasIcon, icon) = ReadString(body, "icon");
                 var (hasColor, color) = ReadString(body, "color");
-                var dto = await sender.Send(new UpdateOperationTypeCommand(id, name, hasIcon, icon, hasColor, color), ct);
+                var (hasParent, parentText) = ReadString(body, "parentId");
+                Guid? parentId = null;
+                if (parentText is not null)
+                {
+                    parentId = Guid.TryParse(parentText, out var parsed)
+                        ? parsed
+                        : throw new OperationTypeAppearanceInvalidException("Поле parentId должно быть UUID или null.");
+                }
+
+                var dto = await sender.Send(
+                    new UpdateOperationTypeCommand(id, name, hasIcon, icon, hasColor, color, hasParent, parentId), ct);
                 return Results.Ok(ToResponse(dto));
             })).WithName("updateOperationType");
 

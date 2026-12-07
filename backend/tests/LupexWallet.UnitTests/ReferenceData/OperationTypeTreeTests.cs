@@ -261,6 +261,40 @@ public sealed class OperationTypeTreeTests
     }
 
     [Fact]
+    public void Move_WithRename_ChecksOnlyTheFinalNameAtTheNewParent()
+    {
+        var tree = Expense();
+        var food = Add(tree, "Еда");
+        var cafe = Add(tree, "Кафе");
+        Add(tree, "Десерты", food);
+        Add(tree, "Выпечка", cafe);
+        var cafeDesserts = Add(tree, "Десерты", cafe);
+
+        // The old name is taken at the new parent and the new name at the old one: the final state is valid.
+        tree.Move(cafeDesserts, food.Id, int.MaxValue, " Выпечка ");
+
+        cafeDesserts.Name.Should().Be("Выпечка");
+        cafeDesserts.ParentId.Should().Be(food.Id);
+        tree.ChildrenOf(food.Id).Last().Should().Be(cafeDesserts);
+    }
+
+    [Fact]
+    public void Move_WithRename_FinalNameTakenAtNewParent_ThrowsAndChangesNothing()
+    {
+        var tree = Expense();
+        var food = Add(tree, "Еда");
+        var cafe = Add(tree, "Кафе");
+        Add(tree, "Торты", food);
+        var cafeDesserts = Add(tree, "Десерты", cafe);
+
+        var act = () => tree.Move(cafeDesserts, food.Id, 0, "торты");
+
+        act.Should().Throw<OperationTypeNameConflictException>();
+        cafeDesserts.Name.Should().Be("Десерты");
+        cafeDesserts.ParentId.Should().Be(cafe.Id);
+    }
+
+    [Fact]
     public void Move_NodeOfOtherDirection_Throws()
     {
         var expense = Expense();

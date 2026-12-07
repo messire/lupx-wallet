@@ -26,6 +26,9 @@ public sealed class OperationTypeRepository(ReferenceDataDbContext dbContext) : 
     public async Task<IReadOnlyList<OperationType>> ListTreeAsync(OperationKind behavior, CancellationToken cancellationToken) =>
         await dbContext.OperationTypes.Where(x => x.Behavior == behavior).ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<OperationType>> ListTreeReadOnlyAsync(OperationKind behavior, CancellationToken cancellationToken) =>
+        await dbContext.OperationTypes.AsNoTracking().Where(x => x.Behavior == behavior).ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<OperationType>> ListAllAsync(
         bool includeInactive, OperationKind? behavior, CancellationToken cancellationToken)
     {

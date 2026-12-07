@@ -124,7 +124,12 @@ public sealed class OperationTypeTree
     /// node, all siblings for an archived one (the moved node itself excluded); a larger index puts it last. IDs and the
     /// references of the branch do not change.
     /// </summary>
-    public void Move(OperationType node, OperationTypeId? parentId, int index)
+    /// <param name="renameTo">
+    /// Optional new name applied together with the move (PATCH with <c>name</c> and <c>parentId</c>): uniqueness is
+    /// checked once, for the final state — the new name among the new siblings — so neither «rename, then move» nor
+    /// «move, then rename» can fail on an intermediate state (review #65 M4).
+    /// </param>
+    public void Move(OperationType node, OperationTypeId? parentId, int index, string? renameTo = null)
     {
         EnsureMember(node);
         EnsureHierarchyOperation(node);
@@ -148,9 +153,10 @@ public sealed class OperationTypeTree
             EnsureValidNewParent(pid, node.Id);
         }
 
-        if (node.IsActive && parentId != node.ParentId)
+        var finalName = renameTo is null ? node.Name : OperationType.NormalizeName(renameTo);
+        if (node.IsActive && (parentId != node.ParentId || !string.Equals(finalName, node.Name, StringComparison.Ordinal)))
         {
-            EnsureNameFree(parentId, node.Name, node.Id);
+            EnsureNameFree(parentId, finalName, node.Id);
         }
 
         var oldParentId = node.ParentId;
@@ -181,6 +187,8 @@ public sealed class OperationTypeTree
         {
             Renumber(oldParentId);
         }
+
+        node.Rename(finalName);
     }
 
     /// <summary>Archives the node and every active descendant (ADR-0018 §5 п. 1); returns the archived nodes.</summary>

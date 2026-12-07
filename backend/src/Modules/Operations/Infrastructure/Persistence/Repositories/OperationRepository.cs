@@ -178,23 +178,17 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
     }
 
     /// <summary>
-    /// <c>x.OperationTypeId == id1 || … || idN</c>: EF Core cannot translate <c>Contains</c> over a nullable value-converted
-    /// id; a branch has a handful of nodes, so an OR chain of equalities is fine. An empty list matches nothing.
+    /// The operation type is one of <paramref name="ids"/> (a branch, ADR-0018): <c>t.id IN (SELECT … WHERE
+    /// operation_type_id = ANY(@ids))</c> — one array parameter and one cached query plan for any branch size (review #65
+    /// M7). EF Core 8 cannot translate <c>Contains</c> over a nullable value-converted id, hence the composable raw SQL
+    /// subquery. An empty list matches nothing.
     /// </summary>
-    private static System.Linq.Expressions.Expression<Func<Operation, bool>> OperationTypeIn(IReadOnlyList<OperationTypeId> ids)
+    private System.Linq.Expressions.Expression<Func<Operation, bool>> OperationTypeIn(IReadOnlyList<OperationTypeId> ids)
     {
-        var parameter = System.Linq.Expressions.Expression.Parameter(typeof(Operation), "x");
-        var property = System.Linq.Expressions.Expression.Property(parameter, nameof(Operation.OperationTypeId));
-        System.Linq.Expressions.Expression body = System.Linq.Expressions.Expression.Constant(false);
-        foreach (var id in ids.Distinct())
-        {
-            var holder = new IdHolder((OperationTypeId?)id);
-            var value = System.Linq.Expressions.Expression.Property(System.Linq.Expressions.Expression.Constant(holder), nameof(IdHolder.Value));
-            body = System.Linq.Expressions.Expression.OrElse(body, System.Linq.Expressions.Expression.Equal(property, value));
-        }
-
-        return System.Linq.Expressions.Expression.Lambda<Func<Operation, bool>>(body, parameter);
+        var values = ids.Select(id => id.Value).Distinct().ToArray();
+        var matching = dbContext.Operations
+            .FromSql($"SELECT * FROM operations.transactions WHERE operation_type_id = ANY({values})")
+            .Select(o => o.Id);
+        return x => matching.Contains(x.Id);
     }
-
-    private sealed record IdHolder(OperationTypeId? Value);
 }

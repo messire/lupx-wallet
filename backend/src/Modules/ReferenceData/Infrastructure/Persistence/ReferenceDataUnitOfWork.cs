@@ -36,10 +36,19 @@ public sealed class ReferenceDataUnitOfWork(ReferenceDataDbContext dbContext) : 
 
     public async Task LockOperationTypeTreeAsync(LupexWallet.SharedKernel.OperationKind behavior, CancellationToken cancellationToken)
     {
-        var lockKey = "operation-type-tree:" + behavior;
+        var lockKey = OperationTypeTreeLockKey(behavior);
         await dbContext.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", cancellationToken);
     }
+
+    public async Task LockOperationTypeTreeSharedAsync(LupexWallet.SharedKernel.OperationKind behavior, CancellationToken cancellationToken)
+    {
+        var lockKey = OperationTypeTreeLockKey(behavior);
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock_shared(hashtextextended({lockKey}, 0))", cancellationToken);
+    }
+
+    private static string OperationTypeTreeLockKey(LupexWallet.SharedKernel.OperationKind behavior) => "operation-type-tree:" + behavior;
 
     public async Task LockCurrencyCodeAsync(string code, CancellationToken cancellationToken)
     {

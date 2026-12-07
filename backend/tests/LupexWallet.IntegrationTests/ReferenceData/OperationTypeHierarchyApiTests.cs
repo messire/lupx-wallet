@@ -168,6 +168,45 @@ public sealed class OperationTypeHierarchyApiTests(ApiTestFixture fixture) : Int
         audit.GetProperty("data").EnumerateArray().Select(e => e.GetProperty("action").GetString()).Should().Contain("Updated");
     }
 
+    [Fact]
+    public async Task Patch_WithParentId_RenamesAndMovesInOneTransaction_NameCheckedForFinalState()
+    {
+        await AuthenticateAsync();
+        var food = await CreateAsync("Еда");
+        var veg = await CreateAsync("Овощи", food.Id);
+        var greens = await CreateAsync("Зелень", food.Id);
+        var market = await CreateAsync("Рынок");
+        var marketVeg = await CreateAsync("Овощи", market.Id);
+        await CreateAsync("Фрукты", market.Id);
+
+        // Old name taken at the new parent, new name taken at the old one — only the final state counts.
+        var both = await Client.PatchAsJsonAsync($"{Url}/{veg.Id}", new { name = "Зелень", parentId = market.Id, color = "#00ff00" });
+        both.StatusCode.Should().Be(HttpStatusCode.OK, await both.Content.ReadAsStringAsync());
+        var moved = await GetAsync(veg.Id);
+        moved.Should().BeEquivalentTo(new { Name = "Зелень", ParentId = (Guid?)market.Id, Color = "#00FF00" });
+        (await TreeAsync("Expense")).Where(t => t.ParentId == market.Id).Select(t => t.Name).Should().Equal("Овощи", "Фрукты", "Зелень");
+
+        // The final name is taken at the new parent: 409, neither the name nor the parent nor the color changed.
+        var conflict = await Client.PatchAsJsonAsync($"{Url}/{greens.Id}", new { name = "Фрукты", parentId = market.Id, color = "#0000FF" });
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await GetAsync(greens.Id)).Should().BeEquivalentTo(new { Name = "Зелень", ParentId = (Guid?)food.Id, Color = (string?)null });
+
+        // null — to the root; same parent — only the rename; bad/missing/foreign parents are refused.
+        var toRoot = await Client.PatchAsJsonAsync($"{Url}/{marketVeg.Id}", new { parentId = (Guid?)null });
+        toRoot.StatusCode.Should().Be(HttpStatusCode.OK, await toRoot.Content.ReadAsStringAsync());
+        (await GetAsync(marketVeg.Id)).ParentId.Should().BeNull();
+        (await Client.PatchAsJsonAsync($"{Url}/{greens.Id}", new { name = "Травы", parentId = food.Id })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await GetAsync(greens.Id)).Should().BeEquivalentTo(new { Name = "Травы", ParentId = (Guid?)food.Id });
+        (await Client.PatchAsJsonAsync($"{Url}/{greens.Id}", new { parentId = "not-a-guid" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Client.PatchAsJsonAsync($"{Url}/{greens.Id}", new { parentId = Guid.NewGuid() })).StatusCode.Should().Be(HttpStatusCode.BadRequest, "родителя нет");
+        var income = await CreateAsync("Зарплата", behavior: "Income");
+        (await Client.PatchAsJsonAsync($"{Url}/{greens.Id}", new { parentId = income.Id })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Client.PatchAsJsonAsync($"{Url}/{food.Id}", new { parentId = greens.Id })).StatusCode.Should().Be(HttpStatusCode.Conflict, "цикл");
+
+        var audit = await Client.GetFromJsonAsync<JsonElement>($"/api/v1/audit-entries?entityType=OperationType&entityId={veg.Id}&limit=50");
+        audit.GetProperty("data").EnumerateArray().Select(e => e.GetProperty("action").GetString()).Should().Contain(["Updated", "Moved"]);
+    }
+
     // ---- Перемещение ----
 
     [Fact]

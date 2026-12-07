@@ -1,0 +1,73 @@
+// Shared context menu (issue #65). Theme look comes from the tokens; themes may add rules for `.app-context-menu`.
+:host {
+  position: fixed;
+  inset: auto;
+  z-index: 40;
+  display: grid;
+  gap: 2px;
+  box-sizing: border-box;
+  min-width: 200px;
+  max-width: min(320px, calc(100vw - 16px));
+  margin: 0;
+  padding: var(--lw-space-2);
+  border: 1px solid var(--lw-surface-border);
+  border-radius: var(--lw-radius-panel);
+  background: var(--lw-surface);
+  color: var(--lw-text);
+  box-shadow: var(--lw-popover-shadow);
+  overflow: visible;
+}
+
+.app-context-menu__item {
+  display: grid;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--lw-control-height);
+  padding: var(--lw-space-1) var(--lw-space-3);
+  border: none;
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--lw-type-small);
+  text-align: left;
+  cursor: pointer;
+  align-content: center;
+
+  &:hover:not(.is-disabled),
+  &:focus-visible {
+    background: var(--lw-accent-soft);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: -2px;
+  }
+
+  &.is-danger {
+    color: var(--lw-danger);
+  }
+
+  &.is-disabled {
+    cursor: default;
+
+    .app-context-menu__label {
+      color: var(--lw-text-muted);
+    }
+  }
+}
+
+.app-context-menu__reason {
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-badge);
+  line-height: 1.3;
+  white-space: normal;
+}
+
+.app-context-menu__separator {
+  display: block;
+  height: 1px;
+  margin: var(--lw-space-1) 0;
+  background: var(--lw-divider);
+}

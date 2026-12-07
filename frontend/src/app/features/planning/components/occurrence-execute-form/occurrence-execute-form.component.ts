@@ -4,7 +4,7 @@ import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Valida
 import { amountValidator, compareAmounts, formatAmount, isValidAmount, positiveAmountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { PlannedOccurrence, PlannedOccurrenceExecuteRequest } from '../../../../data-access/planning/planning-api.models';
-import { formatDateText, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { formatDateText, todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
 import { PlanWalletOption, accountingStartIn, planAccountHint } from '../../planning.models';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { OperationPartRequest } from '../../../../data-access/operations/operations-api.models';
@@ -58,7 +58,7 @@ export class OccurrenceExecuteFormComponent implements OnInit {
   readonly save = output<PlannedOccurrenceExecuteRequest>();
   readonly cancel = output<void>();
 
-  readonly maxDate = todayIsoDate();
+  readonly maxDate = todayUtcIsoDate();
   private readonly walletId = signal('');
   readonly amount = signal('');
   /** The operation date, for the split preview (accounts whose accounting starts later are not proposed). */

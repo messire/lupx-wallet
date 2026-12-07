@@ -204,6 +204,8 @@
       <app-spending-form
         [wallets]="spendingWallets()"
         [operationTypes]="expenseTypes()"
+        [fundId]="fund.id"
+        [restoreDraft]="restoreSpendingDraft()"
         [remainingAmount]="fund.remaining.amount"
         [fundCurrencyId]="fund.currencyId"
         [currencies]="currencies()"

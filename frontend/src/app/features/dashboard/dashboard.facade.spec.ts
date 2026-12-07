@@ -39,7 +39,7 @@ describe('DashboardFacade', () => {
   function flushSecondarySources(options: { wallets?: unknown } = {}): void {
     take('/wallets').flush(options.wallets ?? emptyPage);
     take('/currencies').flush(emptyPage);
-    take('/operation-types').flush(emptyPage);
+    take('/operation-types/tree').flush(emptyPage);
     take('/budgets').flush(emptyPage);
     take('/funds').flush(emptyPage);
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
@@ -114,7 +114,7 @@ describe('DashboardFacade', () => {
     take('/reporting/debts-summary').flush(debtsFixture());
     take('/reporting/financial-plan').flush(financialPlanFixture());
     take('/currencies').flush(emptyPage);
-    take('/operation-types').flush(emptyPage);
+    take('/operation-types/tree').flush(emptyPage);
     take('/funds').flush(emptyPage);
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
       take('/operations').flush(emptyPage);
@@ -153,7 +153,7 @@ describe('DashboardFacade', () => {
     take('/reporting/financial-plan').flush(financialPlanFixture());
     take('/wallets').flush(emptyPage);
     take('/currencies').flush(emptyPage);
-    take('/operation-types').flush(emptyPage);
+    take('/operation-types/tree').flush(emptyPage);
     take('/budgets').flush(emptyPage);
     take('/funds').flush(emptyPage);
 

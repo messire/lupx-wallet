@@ -96,66 +96,8 @@
       [attr.aria-labelledby]="tabsRef.tabElementId('operation-types')"
       [hidden]="activeTab() !== 'operation-types'"
     >
-      <form class="panel quick-form" [formGroup]="operationTypeForm" (ngSubmit)="submitOperationType()">
-        <app-field label="Название типа операции" class="quick-form__field">
-          <input type="text" appFieldControl formControlName="name" placeholder="Например, «Зарплата»" />
-        </app-field>
-        <app-field label="Вид поведения" class="quick-form__field">
-          <app-select formControlName="behaviorKind" placeholder="— вид поведения —">
-            @for (kind of behaviorKinds(); track kind.code) {
-              <app-select-option [value]="kind.code" [label]="kind.name" />
-            }
-          </app-select>
-        </app-field>
-        <app-button
-          type="submit"
-          variant="primary"
-          class="quick-form__submit app-field-align"
-          [disabled]="operationTypeForm.invalid"
-          [loading]="isSubmittingOperationType()"
-          loadingText="Сохранение…"
-        >
-          Добавить
-        </app-button>
-      </form>
-
-      @if (operationTypes().length === 0) {
-        <app-empty-state title="Типы операций пока не добавлены" description="Добавьте первый тип, чтобы использовать его при создании операции." />
-      } @else {
-          <div class="panel panel--flush ref-panel">
-          <table class="app-table data-table ref-table">
-            <thead>
-              <tr>
-                <th>Название</th>
-                <th>Вид поведения</th>
-                <th>Статус</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (item of operationTypes(); track item.id) {
-                <tr>
-                  <td class="cell-main">{{ item.name }}</td>
-                  <td data-label="Вид поведения">{{ behaviorKindName(item.behaviorKind) }}</td>
-                  <td data-label="Статус">
-                    <app-badge [tone]="item.isActive ? 'success' : 'neutral'">
-                      {{ item.isActive ? 'Активен' : 'Деактивирован' }}
-                    </app-badge>
-                  </td>
-                  <td class="actions"><div class="ref-table__actions">
-                    @if (item.isActive) {
-                      <app-button variant="ghost" (click)="deactivateOperationType(item)">Деактивировать</app-button>
-                    }
-                    <!-- The former transfer type stays while the pre-0.9.0 data refers to it (ADR-0014 §8): no «Удалить». -->
-                    @if (item.behaviorKind !== 'Transfer') {
-                      <app-button variant="danger" (click)="deleteOperationType(item)">Удалить</app-button>
-                    }
-                  </div></td>
-                </tr>
-              }
-            </tbody>
-          </table>
-          </div>
+      @if (activeTab() === 'operation-types') {
+        <app-operation-types-editor [active]="activeTab() === 'operation-types'" />
       }
     </div>
 

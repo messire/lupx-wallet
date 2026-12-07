@@ -1,3 +1,4 @@
+import { ContextMenuTargetsDirective } from '@shared/ui/context-menu/context-menu-targets.directive';
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { DashboardWalletsIntent, DashboardWalletsViewModel } from '../../../features/dashboard/view-models/dashboard-wallets.view-model';
@@ -11,7 +12,7 @@ import { NoirAmountComponent } from '../ui/noir-amount.component';
 @Component({
   selector: 'nr-dashboard-wallets',
   standalone: true,
-  imports: [RouterLink, NoirAmountComponent],
+  imports: [ContextMenuTargetsDirective, RouterLink, NoirAmountComponent],
   templateUrl: './noir-dashboard-wallets.component.html',
   styleUrl: './noir-dashboard.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

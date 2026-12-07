@@ -11,6 +11,8 @@ import {
   ensureOperationType,
   isoDateDaysAgo,
   selectOperationKind,
+  chooseOperationType,
+  operationTypeTree,
 } from './fixtures';
 
 /**
@@ -109,8 +111,7 @@ async function ensureRate(page: Page, fromCode: string, toCode: string): Promise
 }
 
 async function operationTypeId(page: Page, name: string): Promise<string> {
-  const { body } = await apiRequest<{ data: Array<{ id: string; name: string }> }>(page, 'GET', '/operation-types?limit=100');
-  const type = body?.data.find((item) => item.name === name);
+  const type = (await operationTypeTree(page)).find((item) => item.isActive && item.name === name);
   expect(type, `operation type ${name}`).toBeTruthy();
   return type!.id;
 }
@@ -136,7 +137,7 @@ async function openExpenseForm(page: Page, options: { walletName: string; curren
   await expect(dialog).toBeVisible();
   await selectOperationKind(dialog, 'Расход');
   await chooseOption(dialog, 'walletId', options.walletName);
-  await chooseOption(dialog, 'operationTypeId', EXPENSE_TYPE);
+  await chooseOperationType(dialog, EXPENSE_TYPE);
   const currencyTrigger = dialog.locator('app-select[formcontrolname="currencyId"]').getByRole('combobox');
   await currencyTrigger.click();
   await page.getByRole('option', { name: new RegExp(`^${options.currencyCode} — `) }).click();
@@ -411,7 +412,7 @@ test('an account with operations is archived, and a new operation in its currenc
   const dialog = page.getByRole('dialog', { name: 'Новая операция' });
   await selectOperationKind(dialog, 'Доход');
   await chooseOption(dialog, 'walletId', walletName);
-  await chooseOption(dialog, 'operationTypeId', INCOME_TYPE);
+  await chooseOperationType(dialog, INCOME_TYPE);
   const currencyTrigger = dialog.locator('app-select[formcontrolname="currencyId"]').getByRole('combobox');
   await currencyTrigger.click();
   await page.getByRole('option', { name: /^USD — / }).click();

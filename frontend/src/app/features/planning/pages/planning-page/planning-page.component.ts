@@ -1,5 +1,6 @@
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -25,7 +26,7 @@ import { Money, amountValidator, formatMoney, isZeroAmount, positiveAmountValida
 import { PLANNING_TERMS, planningScopeText } from '../../view-models/planning-overview.view-model';
 import { fieldError } from '@shared/forms/field-error';
 import { appendPage } from '@shared/pagination/cursor-page';
-import { formatDateText, formatMonthLabel, monthRange, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { formatDateText, formatMonthLabel, monthRange, todayIsoDate, todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
 import { CalendarAmounts, calendarDayAmounts, calendarPeriodTotals } from '../../calendar-read-model';
 import { PlanningStateService } from '../../state/planning-state.service';
 import { parsePlanningQuery } from '../../state/planning-query';
@@ -56,7 +57,7 @@ import {
 } from '../../view-models/planning-calendar.view-model';
 import { PlanRowViewModel, PlanningListIntent, PlanningListViewModel } from '../../view-models/planning-list.view-model';
 import { OccurrenceExecuteFormComponent } from '../../components/occurrence-execute-form/occurrence-execute-form.component';
-import { PlanFormComponent, PlanTypeOption } from '../../components/plan-form/plan-form.component';
+import { PLAN_FORM_DRAFT_KEY, PLAN_FORM_DRAFT_PARAM, PlanFormComponent, PlanTypeOption } from '../../components/plan-form/plan-form.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
@@ -74,6 +75,12 @@ import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { MonthPickerComponent } from '@shared/ui/month-picker/month-picker.component';
 import { addDays, describeDate } from '@shared/ui/date-input/calendar-date';
+import { ContextMenuComponent } from '@shared/ui/context-menu/context-menu.component';
+import { ContextMenuEntry, ContextMenuRequest, contextMenuRequest, isContextMenuKey } from '@shared/ui/context-menu/context-menu.models';
+import { LongPress } from '@shared/ui/context-menu/long-press';
+import { DayContextAction, dayContextMenuEntries, dayContextRoute } from '../../day-context-menu';
+import { FORM_DRAFT_QUERY_PARAM, OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
+import { RecentOperationTypes } from '../../../../data-access/reference-data/recent-operation-types';
 
 type PlanningTab = 'occurrences' | 'plans';
 type OccurrenceAction = 'execute' | 'move' | 'amount';
@@ -119,6 +126,7 @@ const NARROW_QUERY = '(max-width: 767px)';
     TabsComponent,
     ThemeSlotComponent,
     ToastComponent,
+    ContextMenuComponent,
   ],
   templateUrl: './planning-page.component.html',
   styleUrl: './planning-page.component.scss',
@@ -130,10 +138,14 @@ export class PlanningComponent implements OnInit {
   private readonly reportingService = inject(ReportingApiService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
   private readonly formBuilder = inject(FormBuilder);
   private readonly debtsService = inject(DebtsApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly recentTypes = inject(RecentOperationTypes);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   /**
    * Shared state of «Планирование» (ADR-0017 §11): the month of the calendar is the `month` of the URL, the sums of the
    * days and of the month come from its financial plan; a confirmed write reloads it.
@@ -230,7 +242,8 @@ export class PlanningComponent implements OnInit {
   private readonly planStatusFilter = signal<PlanStatus | ''>('Active');
   readonly rowActionsPlan = signal<PlannedTransaction | null>(null);
   private nextPlanAction: { action: PlanAction; plan: PlannedTransaction } | null = null;
-  readonly planFormState = signal<{ plan: PlannedTransaction | null } | null>(null);
+  /** The open plan form; `restoreDraft` — reopened from the reference editor with the saved draft (issue #65 §6). */
+  readonly planFormState = signal<{ plan: PlannedTransaction | null; restoreDraft?: boolean } | null>(null);
   readonly confirmState = signal<{ action: 'finish' | 'delete'; plan: PlannedTransaction } | null>(null);
 
   readonly successMessage = signal<string | null>(null);
@@ -349,6 +362,87 @@ export class PlanningComponent implements OnInit {
       this.planStatusFilter.set(status);
       this.loadPlans();
     });
+    this.listenForDayLongPress();
+  }
+
+  // ---- Day context menu (issue #65 §3): right click, touch long press, ContextMenu key / Shift+F10 on a day ----
+
+  /** The open day menu: the date of the cell (local `yyyy-MM-dd`, adjacent months too) and where it opened. */
+  readonly dayContextMenu = signal<{ date: string; title: string; entries: readonly ContextMenuEntry[]; request: ContextMenuRequest } | null>(null);
+  private longPressDay: { date: string; element: HTMLElement } | null = null;
+  private readonly dayLongPress = new LongPress((x, y) => this.onDayLongPress(x, y));
+
+  openDayContextMenu(date: string, request: ContextMenuRequest): void {
+    this.dayContextMenu.set({ date, title: describeDate(date), entries: dayContextMenuEntries(date, todayUtcIsoDate()), request });
+  }
+
+  /** The day's `contextmenu` (forwarded by every calendar renderer): the menu instead of the system one, not during a drag. */
+  onDayContextMenu(event: MouseEvent, date: string): void {
+    event.preventDefault();
+    if (this.drag() || this.pendingDrag) {
+      return;
+    }
+    if (this.dayContextMenu()?.date === date && this.suppressNextDayClick) {
+      return; // the browser's own event of our long press
+    }
+    const cell = ((event.target as HTMLElement | null)?.closest<HTMLElement>('[data-date]') ?? event.currentTarget) as HTMLElement | null;
+    if (cell) {
+      this.dayLongPress.cancel();
+      this.openDayContextMenu(date, contextMenuRequest(cell, event));
+    }
+  }
+
+  /** «Добавить трату» / «Добавить доход»: the regular form of an actual operation with the date of the day. */
+  onDayContextSelect(date: string, id: string): void {
+    const route = dayContextRoute(id as DayContextAction, date);
+    this.router.navigate([route.path], { queryParams: route.queryParams });
+  }
+
+  private onDayLongPress(x: number, y: number): void {
+    const target = this.longPressDay;
+    if (!target || this.drag() || this.pendingDrag) {
+      return;
+    }
+    this.suppressNextDayClick = true;
+    this.openDayContextMenu(target.date, { x, y, returnFocus: target.element });
+  }
+
+  /**
+   * Touch long press on a day of the month grid (DOM contract `.month__grid [data-date]`, any theme): the owner
+   * listens on its host, so renderers forward only `contextmenu`. A press on a draggable chip is the chip's drag; a
+   * move cancels the press (the page scrolls as before).
+   */
+  private listenForDayLongPress(): void {
+    const element = this.host.nativeElement;
+    const down = (event: PointerEvent) => {
+      const day = (event.target as HTMLElement | null)?.closest?.<HTMLElement>('.month__grid [data-date]');
+      if (!day || this.pendingDrag || this.drag()) {
+        this.dayLongPress.cancel();
+        return;
+      }
+      this.longPressDay = { date: day.dataset['date'] ?? '', element: day };
+      this.dayLongPress.start(event);
+    };
+    const move = (event: PointerEvent) => {
+      this.dayLongPress.move(event);
+    };
+    const end = (event: PointerEvent) => {
+      if (this.dayLongPress.firedFor(event.pointerId)) {
+        setTimeout(() => (this.suppressNextDayClick = false));
+      }
+      this.dayLongPress.end(event);
+    };
+    element.addEventListener('pointerdown', down);
+    element.addEventListener('pointermove', move);
+    element.addEventListener('pointerup', end);
+    element.addEventListener('pointercancel', end);
+    inject(DestroyRef).onDestroy(() => {
+      this.dayLongPress.cancel();
+      element.removeEventListener('pointerdown', down);
+      element.removeEventListener('pointermove', move);
+      element.removeEventListener('pointerup', end);
+      element.removeEventListener('pointercancel', end);
+    });
   }
 
   ngOnInit(): void {
@@ -356,6 +450,30 @@ export class PlanningComponent implements OnInit {
     this.loadLookups();
     this.loadLoans();
     this.loadPlans();
+    this.reopenPlanFormFromDraft();
+  }
+
+  /** Back from the reference editor (`?draft=plan-form&planForm=<id|new>`): the same plan form with the saved draft. */
+  private reopenPlanFormFromDraft(): void {
+    const query = this.route.snapshot.queryParamMap;
+    if (!this.editorReturn.isRequested(query, PLAN_FORM_DRAFT_KEY)) {
+      return;
+    }
+    const target = query.get(PLAN_FORM_DRAFT_PARAM);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [FORM_DRAFT_QUERY_PARAM]: null, [PLAN_FORM_DRAFT_PARAM]: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    if (!target || target === 'new') {
+      this.planFormState.set({ plan: null, restoreDraft: true });
+      return;
+    }
+    this.planningService.get(target).subscribe({
+      next: (plan) => this.planFormState.set({ plan, restoreDraft: true }),
+      error: (error: unknown) => this.actionError.set(extractErrorMessage(error, 'План не найден — возможно, он удалён.')),
+    });
   }
 
   setView(view: CalendarView): void {
@@ -457,7 +575,7 @@ export class PlanningComponent implements OnInit {
     forkJoin({
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
-      types: this.referenceDataService.listOperationTypes({ includeInactive: true, limit: 100 }),
+      types: this.operationTypesStore.page(),
       plans: this.planningService.list({ limit: 100 }),
     }).subscribe({
       next: ({ currencies, wallets, types, plans }) => {
@@ -949,6 +1067,7 @@ export class PlanningComponent implements OnInit {
     }
     const request$ = state.plan ? this.planningService.update(state.plan.id, request) : this.planningService.create(request);
     this.submit(request$, 'Не удалось сохранить плановую операцию.', () => {
+      this.recentTypes.recordUsed(request.operationTypeId);
       this.planFormState.set(null);
       this.successMessage.set(state.plan ? 'План сохранён' : 'План создан');
       this.loadPlans();
@@ -1220,9 +1339,19 @@ export class PlanningComponent implements OnInit {
       case 'select-day':
         this.onDayClick(intent.date);
         break;
-      case 'grid-keydown':
+      case 'grid-keydown': {
+        const day = (intent.event.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-date]');
+        if (isContextMenuKey(intent.event) && day?.dataset['date']) {
+          intent.event.preventDefault();
+          this.openDayContextMenu(day.dataset['date'], contextMenuRequest(day));
+          break;
+        }
         this.onGridKeydown(intent.event);
         this.onDragKeydown(intent.event);
+        break;
+      }
+      case 'day-context-menu':
+        this.onDayContextMenu(intent.event, intent.date);
         break;
       case 'chip-pointer':
         if (intent.phase === 'down') {

@@ -40,7 +40,7 @@ describe('LoansComponent cross-links', () => {
     const fixture = TestBed.createComponent(LoansComponent);
     fixture.detectChanges();
     httpMock
-      .match((req) => /\/(creditors|currencies|wallets|operation-types|operation-behavior-kinds|loans)$/.test(req.url))
+      .match((req) => /\/(creditors|currencies|wallets|operation-types|operation-types\/tree|operation-behavior-kinds|loans)$/.test(req.url))
       .forEach((req) => req.flush(req.request.url.endsWith('/operation-behavior-kinds') ? [] : page([])));
     httpMock.match(`${api}/reporting/debts-summary`).forEach((req) => req.flush({}, { status: 404, statusText: 'Not Found' }));
     return fixture;

@@ -1,3 +1,4 @@
+import { OperationTypesStore } from '../../data-access/reference-data/operation-types.store';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { EMPTY, Observable, catchError, expand, map, of, reduce, shareReplay, switchMap } from 'rxjs';
 import { Budget, BudgetExecution } from '../../data-access/budgeting/budgeting-api.models';
@@ -58,6 +59,7 @@ export class DashboardFacade {
   private readonly fundsApi = inject(FundsApiService);
   private readonly operationsApi = inject(OperationsApiService);
   private readonly referenceData = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
 
   readonly today = todayIsoDate();
   readonly currentMonth = this.today.slice(0, 7);
@@ -188,8 +190,8 @@ export class DashboardFacade {
       .listCurrencies({ limit: PAGE_LIMIT })
       .pipe(catchError(() => EMPTY))
       .subscribe((page) => this.currencies.set(page.data));
-    this.referenceData
-      .listOperationTypes({ includeInactive: true, limit: PAGE_LIMIT })
+    this.operationTypesStore
+      .page()
       .pipe(catchError(() => EMPTY))
       .subscribe((page) => this.operationTypes.set(page.data));
   }

@@ -36,16 +36,26 @@
   </app-field>
 
   <app-field label="Тип операции" [error]="operationTypeError()" [required]="true">
-    <app-select
-      formControlName="operationTypeId"
-      placeholder="— выберите тип —"
-      createLabel="+ добавить новый"
-      (createRequested)="isCreatingOperationType.set(true)"
-    >
-      @for (type of visibleOperationTypes(); track type.id) {
-        <app-select-option [value]="type.id" [label]="type.name" />
-      }
-    </app-select>
+    @if (usesTreePicker()) {
+      <app-operation-type-picker
+        formControlName="operationTypeId"
+        [directions]="pickerDirections()"
+        [editorLink]="true"
+        (typeCreated)="onOperationTypeCreated($event)"
+        (editorRequested)="openTypesEditor($event)"
+      />
+    } @else {
+      <app-select
+        formControlName="operationTypeId"
+        placeholder="— выберите тип —"
+        createLabel="+ добавить новый"
+        (createRequested)="isCreatingOperationType.set(true)"
+      >
+        @for (type of visibleOperationTypes(); track type.id) {
+          <app-select-option [value]="type.id" [label]="type.name" />
+        }
+      </app-select>
+    }
   </app-field>
 
   <!-- Stage 2 (ADR-0012 §2): the operation has its own currency — any active one; the wallet's account in it is used. -->
@@ -106,6 +116,7 @@
 
 <app-operation-type-create-dialog
   [open]="isCreatingOperationType()"
+  [presetKind]="isEditMode() ? null : 'DeltaAdjustment'"
   (created)="onOperationTypeCreated($event)"
   (dismissed)="isCreatingOperationType.set(false)"
 />

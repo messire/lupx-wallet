@@ -10,3 +10,30 @@
   margin: 0 0 var(--lw-space-3);
   overflow-wrap: anywhere;
 }
+
+/* «Только этот тип / Вся ветка» of the type filter (ADR-0018 §2). */
+.type-scope {
+  display: flex;
+  align-self: flex-end;
+  gap: var(--lw-space-1);
+}
+
+.type-scope__item {
+  flex: 1 1 0;
+  min-height: var(--lw-control-height);
+  padding: 0 var(--lw-space-3);
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text-muted);
+  font: inherit;
+  font-size: var(--lw-type-small);
+  white-space: nowrap;
+  cursor: pointer;
+
+  &.is-active {
+    border-color: var(--lw-accent);
+    background: var(--lw-accent-soft);
+    color: var(--lw-text);
+  }
+}

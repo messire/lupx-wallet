@@ -1,4 +1,5 @@
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { amountValidator } from '@shared/money/money';
@@ -26,6 +27,25 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { CreatedOperationType, OperationTypeCreateDialogComponent } from '@shared/operation-types/operation-type-create-dialog/operation-type-create-dialog.component';
+import { OperationTypePickerComponent, OperationTypePickerDirection } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
+import { OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
+import { OperationTypeDirection } from '../../../../data-access/reference-data/operation-type-tree';
+
+/** Key of the form draft saved before «Открыть справочник» (issue #65 §6), create and edit alike. */
+export const OPERATION_FORM_DRAFT_KEY = 'operation-form';
+
+/** The saved form draft. */
+export interface OperationFormDraft {
+  kind: OperationFormKind;
+  /** Edit mode: the edited operation as it was opened (the page reopens its edit form); absent/null — create. */
+  editing?: Operation | null;
+  walletId: string;
+  operationTypeId: string;
+  currencyId: string;
+  amount: string;
+  operationDate: string;
+}
 
 export interface WalletOption {
   id: string;
@@ -85,6 +105,7 @@ interface SplitKey {
     SelectOptionDirective,
     DateInputComponent,
     OperationTypeCreateDialogComponent,
+    OperationTypePickerComponent,
     ExpenseSplitPreviewComponent,
   ],
   templateUrl: './operation-form.component.html',
@@ -94,6 +115,8 @@ interface SplitKey {
 export class OperationFormComponent {
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly typesStore = inject(OperationTypesStore);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
 
   readonly wallets = input.required<WalletOption[]>();
   /** Only active types allowed for direct creation via /operations (behavior Income, Expense or DeltaAdjustment). */
@@ -107,6 +130,13 @@ export class OperationFormComponent {
   readonly presetWalletId = input<string | null>(null);
   /** Create mode: segment selected on open; `Expense` by default. */
   readonly presetKind = input<OperationFormKind | null>(null);
+  /**
+   * Create mode: the operation date on open (`yyyy-MM-dd`, e.g. the calendar day the form was opened from — issue #65
+   * §3); today when null. The server's rule «not later than today» is unchanged.
+   */
+  readonly presetDate = input<string | null>(null);
+  /** Restore the draft saved before «Открыть справочник» (`?draft=operation-form` of the return URL), create or edit. */
+  readonly restoreDraft = input(false);
 
   readonly save = output<CreateOperationRequest | UpdateOperationRequest>();
   readonly cancel = output<void>();
@@ -141,7 +171,23 @@ export class OperationFormComponent {
     const kind = this.kind();
     return types.filter((type) => type.behaviorKindCode === kind);
   });
+  /**
+   * Income and expense types are chosen in the tree selector (ADR-0018 §3); a manual adjustment keeps its flat list.
+   * While editing, the selector offers both directions (the type may change the kind, UC-13) unless the operation is
+   * an adjustment.
+   */
+  readonly usesTreePicker = computed(() =>
+    this.isEditMode() ? this.selectedBehaviorKindCode() !== 'DeltaAdjustment' : this.kind() !== 'DeltaAdjustment',
+  );
+  readonly pickerDirections = computed<readonly OperationTypeDirection[]>(() => {
+    if (this.isEditMode()) {
+      return ['Expense', 'Income'];
+    }
+    const kind = this.kind();
+    return kind === 'Income' ? ['Income'] : ['Expense'];
+  });
   private presetWalletApplied = false;
+  private draftRestored = false;
   readonly selectedBehaviorKindCode = signal<OperationTypeOption['behaviorKindCode'] | null>(null);
   readonly isAdjustment = computed(() => this.selectedBehaviorKindCode() === 'DeltaAdjustment');
   readonly isExpense = computed(() => this.selectedBehaviorKindCode() === 'Expense');
@@ -238,6 +284,30 @@ export class OperationFormComponent {
       }
     });
 
+    effect(() => {
+      if (this.restoreDraft() && !this.draftRestored && !untracked(() => this.isEditMode())) {
+        this.draftRestored = true;
+        untracked(() => this.applyDraft());
+      }
+    });
+
+    // The store may load after the value is set (a reload): resolve the behavior of the selected type then.
+    effect(() => {
+      this.typesStore.index();
+      untracked(() => {
+        if (!this.selectedBehaviorKindCode()) {
+          this.updateSelectedBehaviorKind(this.form.controls.operationTypeId.value || null);
+        }
+      });
+    });
+
+    effect(() => {
+      const date = this.presetDate();
+      if (date && /^\d{4}-\d{2}-\d{2}$/.test(date) && !untracked(() => this.isEditMode())) {
+        untracked(() => this.form.controls.operationDate.setValue(date));
+      }
+    });
+
     // The wallet list may arrive after the form is opened — apply the preset once it contains the wallet.
     effect(() => {
       const walletId = this.presetWalletId();
@@ -278,6 +348,11 @@ export class OperationFormComponent {
         this.updateSelectedBehaviorKind(operation.operationTypeId);
         this.selectedWalletId.set(operation.walletId);
         this.selectedCurrencyId.set(operation.amount.currencyId);
+        // Back from the reference editor: the values the user had entered replace the operation's own.
+        if (untracked(() => this.restoreDraft()) && !this.draftRestored) {
+          this.draftRestored = true;
+          untracked(() => this.applyDraft());
+        }
       }
     });
 
@@ -471,10 +546,47 @@ export class OperationFormComponent {
 
   private updateSelectedBehaviorKind(typeId: string | null): void {
     const type = this.operationTypes().find((candidate) => candidate.id === typeId);
-    this.selectedBehaviorKindCode.set(type?.behaviorKindCode ?? null);
+    this.selectedBehaviorKindCode.set(type?.behaviorKindCode ?? this.typesStore.byId(typeId)?.behaviorKind ?? null);
+  }
+
+  /**
+   * «Открыть справочник» in the selector (issue #65 §6): the form draft is saved (with the edited operation in edit
+   * mode), the editor opens on the direction's tab and offers «Вернуться к операции», which reopens this form — create
+   * or the same edit — with the draft.
+   */
+  openTypesEditor(direction: OperationTypePickerDirection): void {
+    const value = this.form.getRawValue();
+    const editing = this.editingOperation();
+    const draft: OperationFormDraft = { kind: this.kind(), editing, ...value };
+    this.editorReturn.open(OPERATION_FORM_DRAFT_KEY, draft, {
+      kind: direction,
+      typeId: value.operationTypeId || null,
+      reopen: editing ? {} : { create: 'operation', kind: this.kind() },
+    });
+  }
+
+  private applyDraft(): void {
+    const value = this.editorReturn.take<OperationFormDraft>(OPERATION_FORM_DRAFT_KEY);
+    if (!value) {
+      return;
+    }
+    if (OPERATION_KINDS.some((option) => option.value === value.kind)) {
+      this.kind.set(value.kind);
+    }
+    this.presetWalletApplied = true;
+    this.form.patchValue({
+      walletId: value.walletId ?? '',
+      operationTypeId: value.operationTypeId ?? '',
+      amount: value.amount ?? '',
+      operationDate: value.operationDate || this.today(),
+    });
+    if (value.currencyId) {
+      this.form.controls.currencyId.setValue(value.currencyId);
+    }
+    this.updateSelectedBehaviorKind(value.operationTypeId ?? null);
   }
 
   private today(): string {
-    return new Date().toISOString().slice(0, 10);
+    return todayUtcIsoDate();
   }
 }

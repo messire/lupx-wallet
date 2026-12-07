@@ -27,7 +27,7 @@ async function render(loader: RendererLoader | undefined, vm: unknown): Promise<
 describe('planning renderers of the themes', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
-    TestBed.inject(MotionService).level.set('min');
+    TestBed.inject(MotionService).level.set('full');
   });
 
   it('has themes to check', () => {

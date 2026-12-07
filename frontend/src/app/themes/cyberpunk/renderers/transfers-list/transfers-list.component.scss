@@ -176,7 +176,7 @@ td.actions {
   }
 }
 
-/* Confirmed transfer: a pulse runs along the wire (full) / the channel lights (min). */
+/* Confirmed transfer: a pulse runs along the wire (motion full). */
 :host-context([data-motion='full']) .lk.is-pulse .lk__pulse {
   animation: cp-wire 900ms cubic-bezier(.3, .6, .3, 1);
 }

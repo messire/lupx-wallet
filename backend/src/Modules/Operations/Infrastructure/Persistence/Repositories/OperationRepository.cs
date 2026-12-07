@@ -53,7 +53,12 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
             query = query.Where(x => x.Kind == kind);
         }
 
-        if (filter.OperationTypeId is { } operationTypeId)
+        if (filter.OperationTypeIds is { } operationTypeIds)
+        {
+            // ADR-0018: the whole branch of the type (resolved by ReferenceData).
+            query = query.Where(OperationTypeIn(operationTypeIds));
+        }
+        else if (filter.OperationTypeId is { } operationTypeId)
         {
             query = query.Where(x => x.OperationTypeId == operationTypeId);
         }
@@ -170,5 +175,20 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
         }
 
         dbContext.Operations.Remove(correction);
+    }
+
+    /// <summary>
+    /// The operation type is one of <paramref name="ids"/> (a branch, ADR-0018): <c>t.id IN (SELECT … WHERE
+    /// operation_type_id = ANY(@ids))</c> — one array parameter and one cached query plan for any branch size (review #65
+    /// M7). EF Core 8 cannot translate <c>Contains</c> over a nullable value-converted id, hence the composable raw SQL
+    /// subquery. An empty list matches nothing.
+    /// </summary>
+    private System.Linq.Expressions.Expression<Func<Operation, bool>> OperationTypeIn(IReadOnlyList<OperationTypeId> ids)
+    {
+        var values = ids.Select(id => id.Value).Distinct().ToArray();
+        var matching = dbContext.Operations
+            .FromSql($"SELECT * FROM operations.transactions WHERE operation_type_id = ANY({values})")
+            .Select(o => o.Id);
+        return x => matching.Contains(x.Id);
     }
 }

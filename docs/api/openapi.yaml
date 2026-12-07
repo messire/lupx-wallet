@@ -531,8 +531,9 @@ paths:
   /operation-types:
     get:
       tags: [OperationTypes]
-      summary: Список типов операций
+      summary: Список типов операций (страницы по имени)
       operationId: listOperationTypes
+      description: Плоский список с курсором по имени. Для дерева без пагинации — GET /operation-types/tree.
       parameters:
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
@@ -554,6 +555,10 @@ paths:
       tags: [OperationTypes]
       summary: Добавить тип операции (UC-15)
       operationId: createOperationType
+      description: >
+        ADR-0018: необязательный родитель — существующий активный тип того же behaviorKind (у DeltaAdjustment
+        только корни). Новый узел — последним среди соседей. Имя уникально (без учёта регистра, после trim) среди
+        активных соседей одного родителя и направления.
       requestBody:
         required: true
         content:
@@ -566,13 +571,160 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OperationType" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "409":
+          description: Имя занято среди активных соседей или родитель в архиве.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /operation-types/tree:
+    get:
+      tags: [OperationTypes]
+      summary: Весь справочник типов операций без пагинации (дерево)
+      operationId: getOperationTypeTree
+      description: >
+        ADR-0018: все типы (без лимита 100). Порядок: сначала корни, затем узлы, сгруппированные по parentId;
+        внутри группы — по sortOrder. Клиент строит дерево по parentId.
+      parameters:
+        - name: behaviorKind
+          in: query
+          schema: { $ref: "#/components/schemas/OperationTypeBehavior" }
+        - name: includeInactive
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperationTypeTree" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /operation-types/{id}:
+    parameters: [{ $ref: "#/components/parameters/IdParam" }]
+    patch:
+      tags: [OperationTypes]
+      summary: Изменить название, иконку, цвет
+      operationId: updateOperationType
+      description: >
+        Отсутствующее поле не меняется; явный null очищает icon/color (name не может быть null). Переименование
+        проверяет уникальность среди активных соседей. Необязательный parentId (null — в корень) переносит ветку в
+        конец детей нового родителя в той же транзакции, что и остальные поля (карточка редактора сохраняет имя,
+        оформление и родителя одним запросом); уникальность имени проверяется один раз — для итогового состояния
+        (новое имя среди новых соседей). Ошибки родителя — как у moveOperationType (400 — отсутствующий родитель,
+        другое направление, подкатегория ручной корректировки, parentId не UUID; 409 — цикл, архивный родитель, имя
+        занято у нового родителя). Точная позиция — POST /move.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperationTypeUpdateRequest" }
+      responses:
+        "200":
+          description: Изменён
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperationType" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [OperationTypes]
+      summary: Удалить неиспользуемый тип операции без подкатегорий
+      operationId: deleteOperationType
+      responses:
+        "204": { description: Удален }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >
+            У типа есть подкатегории (включая архивные) или тип используется операцией (включая удаленные), планом
+            или бюджетной категорией — используйте архивирование. Пока сохраняется старая таблица
+            operations.operations (ADR-0014 §8), используемым считается и тип, на который ссылаются её строки.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /operation-types/{id}/move:
+    parameters: [{ $ref: "#/components/parameters/IdParam" }]
+    post:
+      tags: [OperationTypes]
+      summary: Переместить ветку (новый родитель и позиция)
+      operationId: moveOperationType
+      description: >
+        ADR-0018: ветка переезжает целиком, ID и ссылки не меняются. index — позиция среди соседей нового
+        родителя без самого узла: для активного узла считаются только активные соседи (архивные сохраняют
+        относительный порядок), для архивного — все; index больше числа соседей — в конец. 400 — другое
+        направление, отсутствующий родитель, отрицательный index, подкатегория у DeltaAdjustment; 409 — родитель
+        сам узел или его потомок (в том числе при конкурентном изменении), родитель в архиве, имя занято.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperationTypeMoveRequest" }
+      responses:
+        "200":
+          description: Перемещён
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperationType" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /operation-types/{id}/usage:
+    parameters: [{ $ref: "#/components/parameters/IdParam" }]
+    get:
+      tags: [OperationTypes]
+      summary: Использование типа (операции, планы, подкатегории, бюджет)
+      operationId: getOperationTypeUsage
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperationTypeUsage" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /operation-types/{id}/archive-preview:
+    parameters: [{ $ref: "#/components/parameters/IdParam" }]
+    get:
+      tags: [OperationTypes]
+      summary: Предпросмотр архивирования ветки
+      operationId: getOperationTypeArchivePreview
+      description: Активные узлы ветки, которые уйдут в архив (с полным путём), и активные планы на них.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperationTypeArchivePreview" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /operation-types/{id}/archive:
+    parameters: [{ $ref: "#/components/parameters/IdParam" }]
+    post:
+      tags: [OperationTypes]
+      summary: Архивировать ветку
+      operationId: archiveOperationType
+      description: >
+        ADR-0018 §5 п. 1: архивируются узел и все его активные потомки; ранее архивные остаются архивными. Планы и
+        операции не меняются (исполнение плана с архивным типом запрещено, как и раньше). Аудит — Deactivated на
+        каждый заархивированный узел.
+      responses:
+        "200":
+          description: Заархивированные узлы
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/OperationType" } }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /operation-types/{id}/deactivate:
     parameters: [{ $ref: "#/components/parameters/IdParam" }]
     post:
       tags: [OperationTypes]
-      summary: Деактивировать тип операции
+      summary: Деактивировать тип операции (синоним archive)
       operationId: deactivateOperationType
+      description: Совместимость — архивирует ветку, как POST /archive, но возвращает сам тип.
       responses:
         "200":
           description: Деактивирован
@@ -581,23 +733,80 @@ paths:
               schema: { $ref: "#/components/schemas/OperationType" }
         "404": { $ref: "#/components/responses/NotFound" }
 
-  /operation-types/{id}:
+  /operation-types/{id}/restore:
     parameters: [{ $ref: "#/components/parameters/IdParam" }]
-    delete:
+    post:
       tags: [OperationTypes]
-      summary: Удалить неиспользуемый тип операции
-      operationId: deleteOperationType
+      summary: Восстановить из архива
+      operationId: restoreOperationType
+      description: >
+        ADR-0018 §5 п. 2: восстанавливаются узел и все его архивные предки; архивные потомки — только при
+        includeDescendants = true. Конфликт имени среди активных соседей — 409, ничего не меняется. Тело
+        необязательно (по умолчанию includeDescendants = false).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperationTypeRestoreRequest" }
       responses:
-        "204": { description: Удален }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: >
-            Тип используется операцией (включая удаленные) — используйте деактивацию. Пока сохраняется старая
-            таблица operations.operations (ADR-0014 §8), используемым считается и тип, на который ссылаются её строки
-            (ноги переводов до 0.9.0 — деактивированный тип «Перевод»).
+        "200":
+          description: Восстановленные узлы (предки первыми)
           content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/OperationType" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /operation-types/{id}/merge-preview:
+    parameters: [{ $ref: "#/components/parameters/IdParam" }]
+    get:
+      tags: [OperationTypes]
+      summary: Предпросмотр объединения с другим типом
+      operationId: getOperationTypeMergePreview
+      description: >
+        Ничего не меняет. Недопустимая цель (сам узел, потомок, архивная цель), бюджетный конфликт и конфликт имён
+        детей — в blockingReasons, canMerge = false. 400 — цель не задана, не найдена или другого направления.
+      parameters:
+        - name: targetId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperationTypeMergePreview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /operation-types/{id}/merge:
+    parameters: [{ $ref: "#/components/parameters/IdParam" }]
+    post:
+      tags: [OperationTypes]
+      summary: Объединить тип с другим (источник → цель)
+      operationId: mergeOperationType
+      description: >
+        ADR-0018 §5 п. 3, атомарно: операции источника (включая мягко удалённые) и его планы переходят на цель,
+        прямые дети источника переезжают под цель (в конец, ID сохраняются), источник архивируется (не удаляется).
+        Суммы, даты и проводки не меняются. 409 без изменений — цель сам узел, его потомок или в архиве; источник
+        входит в бюджетную категорию, а цель — не в ту же; у цели есть активные дети с теми же именами.
+        400 — цель не найдена или другого направления. Аудит — Merged у источника (цель и число перенесённых ссылок).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperationTypeMergeRequest" }
+      responses:
+        "200":
+          description: Объединено
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperationTypeMergeResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
 
   /operation-behavior-kinds:
     get:
@@ -751,6 +960,12 @@ paths:
           in: query
           description: Только операции этого типа; корректирующие суммы (без типа) в выборку не попадают.
           schema: { type: string, format: uuid }
+        - name: includeTypeDescendants
+          in: query
+          description: >
+            ADR-0018 §2: вместе с operationTypeId — операции всей ветки типа (узел и все потомки, включая архивные);
+            false — только собственные операции узла.
+          schema: { type: boolean, default: false }
         - name: dateFrom
           in: query
           schema: { type: string, format: date }
@@ -3105,7 +3320,7 @@ components:
 
     OperationType:
       type: object
-      required: [id, name, behaviorKind, isActive]
+      required: [id, name, behaviorKind, isActive, parentId, sortOrder, icon, color]
       properties:
         id: { type: string, format: uuid, readOnly: true }
         name: { type: string, maxLength: 200 }
@@ -3117,18 +3332,130 @@ components:
             деактивированных типов, созданных до issue #46 (прежний системный тип «Перевод»):
             перевод больше не использует тип операции, такой тип нельзя выбрать в командах.
         isActive: { type: boolean, readOnly: true }
+        parentId: { type: [string, "null"], format: uuid, description: "ADR-0018: родитель того же behaviorKind; null — корень." }
+        sortOrder: { type: integer, minimum: 0, description: "Ручной порядок среди соседей (по возрастанию)." }
+        icon: { type: [string, "null"], pattern: "^[a-z0-9-]{1,40}$", description: "Ключ из набора иконок UI." }
+        color: { type: [string, "null"], pattern: "^#[0-9A-F]{6}$", description: "Цвет #RRGGBB (хранится в верхнем регистре)." }
     OperationTypeCreateRequest:
       type: object
       required: [name, behaviorKind]
       properties:
         name: { type: string, maxLength: 200 }
         behaviorKind: { $ref: "#/components/schemas/OperationTypeBehavior" }
+        parentId: { type: [string, "null"], format: uuid }
+        icon: { type: [string, "null"], pattern: "^[a-z0-9-]{1,40}$" }
+        color: { type: [string, "null"], pattern: "^#[0-9A-Fa-f]{6}$" }
+    OperationTypeUpdateRequest:
+      type: object
+      properties:
+        name: { type: string, maxLength: 200 }
+        icon: { type: [string, "null"], pattern: "^[a-z0-9-]{1,40}$" }
+        color: { type: [string, "null"], pattern: "^#[0-9A-Fa-f]{6}$" }
+        parentId: { type: [string, "null"], format: uuid, description: "Новый родитель (null — в корень); ветка встаёт последней среди его детей." }
+    OperationTypeMoveRequest:
+      type: object
+      required: [index]
+      properties:
+        parentId: { type: [string, "null"], format: uuid, description: "null — в корень." }
+        index: { type: integer, minimum: 0 }
+    OperationTypeRestoreRequest:
+      type: object
+      properties:
+        includeDescendants: { type: boolean, default: false }
+    OperationTypeMergeRequest:
+      type: object
+      required: [targetId]
+      properties:
+        targetId: { type: string, format: uuid }
     OperationTypePage:
       type: object
       required: [data, pagination]
       properties:
         data: { type: array, items: { $ref: "#/components/schemas/OperationType" } }
         pagination: { $ref: "#/components/schemas/CursorPageMeta" }
+    OperationTypeTree:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/OperationType" } }
+    OperationTypeBudgetCategoryRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+    OperationTypeUsage:
+      type: object
+      required: [operationCount, deletedOperationCount, planCount, activePlanCount, childCount, activeChildCount, budgetCategory]
+      properties:
+        operationCount: { type: integer, description: "Неудалённые операции типа (без потомков)." }
+        deletedOperationCount: { type: integer, description: "Мягко удалённые операции типа." }
+        planCount: { type: integer, description: "Планы типа, включая завершённые." }
+        activePlanCount: { type: integer }
+        childCount: { type: integer, description: "Прямые подкатегории, включая архивные." }
+        activeChildCount: { type: integer }
+        budgetCategory:
+          oneOf:
+            - $ref: "#/components/schemas/OperationTypeBudgetCategoryRef"
+            - type: "null"
+    OperationTypeArchivePreview:
+      type: object
+      required: [nodes, activePlanCount, plans]
+      properties:
+        nodes:
+          type: array
+          items:
+            type: object
+            required: [id, name, path]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              path: { type: string, example: "Еда / Сладкое" }
+        activePlanCount: { type: integer }
+        plans:
+          type: array
+          description: Активные планы на узлах ветки; name — описание плана или «План с ДД.ММ.ГГГГ».
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+    OperationTypeMergePreview:
+      type: object
+      required: [source, target, movedChildren, operationCount, deletedOperationCount, planCount, budget, nameConflicts, canMerge, blockingReasons]
+      properties:
+        source: { $ref: "#/components/schemas/OperationType" }
+        target: { $ref: "#/components/schemas/OperationType" }
+        movedChildren: { type: array, items: { $ref: "#/components/schemas/OperationType" }, description: "Прямые дети источника, которые переедут под цель." }
+        operationCount: { type: integer }
+        deletedOperationCount: { type: integer }
+        planCount: { type: integer }
+        budget:
+          type: object
+          required: [sourceCategory, targetCategory, conflict]
+          properties:
+            sourceCategory:
+              oneOf:
+                - $ref: "#/components/schemas/OperationTypeBudgetCategoryRef"
+                - type: "null"
+            targetCategory:
+              oneOf:
+                - $ref: "#/components/schemas/OperationTypeBudgetCategoryRef"
+                - type: "null"
+            conflict: { type: boolean, description: "Источник в бюджетной категории, цель — не в той же." }
+        nameConflicts: { type: array, items: { type: string }, description: "Активные дети источника, чьи имена заняты у цели." }
+        canMerge: { type: boolean }
+        blockingReasons: { type: array, items: { type: string } }
+    OperationTypeMergeResult:
+      type: object
+      required: [target, archivedSource, movedOperations, movedPlans, movedChildren]
+      properties:
+        target: { $ref: "#/components/schemas/OperationType" }
+        archivedSource: { $ref: "#/components/schemas/OperationType" }
+        movedOperations: { type: integer, description: "Перенесённые операции, включая мягко удалённые." }
+        movedPlans: { type: integer }
+        movedChildren: { type: integer }
 
     Currency:
       type: object
@@ -4348,7 +4675,7 @@ components:
     FinancialPlan:
       type: object
       description: GET /reporting/financial-plan — read model FinancialPlanProjection (ADR-0017).
-      required: [asOf, from, to, timeframe, currencyId, scope, position, totals, months, scheduled, actual, forecast, reserves, budgets, reconciliation, exclusions, latestRatesAsOfDate, rateSource, rates, assumptions]
+      required: [asOf, from, to, timeframe, currencyId, scope, position, totals, months, scheduled, actual, forecast, reserves, budgets, reconciliation, exclusions, latestRatesAsOfDate, rateSource, rates, assumptions, typeBranches]
       properties:
         asOf: { type: string, format: date, description: "Сегодня UTC — одна дата на весь расчёт." }
         from: { type: string, format: date }
@@ -4373,6 +4700,24 @@ components:
         rateSource: { type: string, example: Frankfurter }
         rates: { type: array, items: { $ref: "#/components/schemas/FinancialPlanAppliedRate" } }
         assumptions: { type: array, items: { type: string }, description: "Явные допущения расчёта — короткие подписи (не больше 8 слов, без ссылок на ADR)." }
+        typeBranches:
+          type: array
+          items: { $ref: "#/components/schemas/FinancialPlanTypeBranch" }
+          description: >
+            ADR-0018 §2: факт периода по веткам дерева типов операций — те же факты, что actual разреза по типам
+            (months[].rows с groupKind = OperationType, база Latest, валюта расчёта), без платежей по кредитам и без
+            операций без курса. Только узлы с ненулевым branch; архивные типы входят в историю. Узлы — по текущему
+            справочнику (переименование и перенос меняют группировку, но не факты).
+    FinancialPlanTypeBranch:
+      type: object
+      description: Факт периода по узлу дерева типов операций (ADR-0018 §2).
+      required: [operationTypeId, parentId, direction, own, branch]
+      properties:
+        operationTypeId: { type: string, format: uuid }
+        parentId: { type: [string, "null"], format: uuid, description: "Родитель по текущему справочнику; null — корень." }
+        direction: { type: string, enum: [Income, Expense] }
+        own: { $ref: "#/components/schemas/Money", description: "Собственные операции узла." }
+        branch: { $ref: "#/components/schemas/Money", description: "Узел и все его потомки; каждая операция один раз." }
 
     # ---- Audit ----
     AuditFieldChange:

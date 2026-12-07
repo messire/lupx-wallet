@@ -15,6 +15,9 @@ import { BadgeTone } from '@shared/ui/badge/badge.component';
  * - the month grid element (`role="grid"`, class `month__grid`) forwards its `keydown` as `grid-keydown`; inside it
  *   every day is a focusable element with `data-date="<yyyy-MM-dd>"` and `tabindex` 0 only for `day.tabStop`, -1
  *   otherwise (the owner moves the roving Tab stop and focuses `[data-date]` inside the grid; Escape cancels a drag);
+ * - every day `[data-date]` of the grid (adjacent months and empty days too) forwards its `contextmenu` as
+ *   `day-context-menu` with its own `date` (required: the day context menu, issue #65 §3); the touch long press on a day
+ *   is detected by the owner on `.month__grid [data-date]` (no extra intent), a move cancels it;
  * - drag-and-drop move is optional: forward the chip's pointer/touch/contextmenu events as `chip-*` intents to support
  *   it (the drop target is found with `elementFromPoint` → closest `.month__grid [data-date]`); without them an
  *   occurrence is moved through «Действия» → «Перенести…».
@@ -162,7 +165,9 @@ export interface PlanningCalendarViewModel {
 export type PlanningChipPointerPhase = 'down' | 'move' | 'up' | 'cancel';
 
 /**
- * `select-day` — a click on a day; `grid-keydown` — a key in the month grid (arrows/Home/End move the Tab stop,
+ * `select-day` — a click on a day; `day-context-menu` — the day's `contextmenu` event (right click, the browser's long
+ * press, ContextMenu key / Shift+F10): the owner opens «Добавить трату» / «Добавить доход» for that date (issue #65 §3);
+ `grid-keydown` — a key in the month grid (arrows/Home/End move the Tab stop,
  * Escape cancels a drag; raw event, the owner decides); `chip-pointer`/`chip-touch-move`/`chip-context-menu` — the
  * gestures of drag-and-drop move (raw DOM events); `occurrence-actions` — «Действия» of a plan occurrence;
  * `go-to-month` — open a month with overdue payments; `retry` — reload the month; `retry-loans` — reload loan schedules;
@@ -170,6 +175,7 @@ export type PlanningChipPointerPhase = 'down' | 'move' | 'up' | 'cancel';
  */
 export type PlanningCalendarIntent =
   | { readonly type: 'select-day'; readonly date: string }
+  | { readonly type: 'day-context-menu'; readonly date: string; readonly event: MouseEvent }
   | { readonly type: 'grid-keydown'; readonly event: KeyboardEvent }
   | { readonly type: 'chip-pointer'; readonly phase: PlanningChipPointerPhase; readonly eventKey: string; readonly event: PointerEvent }
   | { readonly type: 'chip-touch-move'; readonly event: TouchEvent }

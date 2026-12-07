@@ -259,7 +259,7 @@ describe('WalletsComponent — UI v2', () => {
     function openDetail(fixture: ComponentFixture<WalletsComponent>, wallet: Wallet = second) {
       params.next(convertToParamMap({ wallet: wallet.id }));
       fixture.detectChanges();
-      httpMock.expectOne((r) => r.url === `${api}/operation-types`).flush(page([{ id: 'ot-1', name: 'Продукты', behaviorKind: 'Expense', isActive: true }]));
+      httpMock.expectOne((r) => r.url === `${api}/operation-types/tree`).flush(page([{ id: 'ot-1', name: 'Продукты', behaviorKind: 'Expense', isActive: true }]));
       httpMock.expectOne(`${api}/wallets/${wallet.id}`).flush(wallet);
       const history = httpMock.expectOne((r) => r.url === `${api}/wallets/${wallet.id}/display-balance-history`);
       history.flush(page([{ date: '2026-09-01', balance: usd('60.00'), ratesAsOfDate: null, excludedAccountIds: [] }, { date: '2026-09-02', balance: usd('50.00'), ratesAsOfDate: null, excludedAccountIds: [] }]));
@@ -330,7 +330,7 @@ describe('WalletsComponent — UI v2', () => {
       const fixture = create({ wallets: [base, second] });
       params.next(convertToParamMap({ wallet: second.id }));
       fixture.detectChanges();
-      httpMock.expectOne((r) => r.url === `${api}/operation-types`).flush(page([]));
+      httpMock.expectOne((r) => r.url === `${api}/operation-types/tree`).flush(page([]));
       httpMock.expectOne(`${api}/wallets/${second.id}`).flush(second);
       httpMock.expectOne((r) => r.url === `${api}/wallets/${second.id}/display-balance-history`).flush(page([]));
       httpMock.expectOne((r) => r.url === `${api}/operations`).flush(

@@ -1,3 +1,4 @@
+import { ContextMenuTargetsDirective } from '@shared/ui/context-menu/context-menu-targets.directive';
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
@@ -13,10 +14,10 @@ import { DashboardWalletsIntent, DashboardWalletsViewModel } from '../../../feat
 @Component({
   selector: 'rn-dashboard-wallets',
   standalone: true,
-  imports: [RouterLink, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent],
+  imports: [ContextMenuTargetsDirective, RouterLink, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent],
   template: `
     @let view = vm();
-    <section class="rn-sheet rn-sheet--fill" aria-labelledby="dash-wallets-title">
+    <section [lwContextMenuTargets]="'data-wallet-id'" (contextMenuGesture)="action.emit({ type: 'wallet-gesture', gesture: $event })" class="rn-sheet rn-sheet--fill" aria-labelledby="dash-wallets-title">
       <div class="rn-sheet__head">
         <h2 class="rn-sheet__title" id="dash-wallets-title">Кошельки</h2>
         <a class="rn-sheet__link" [routerLink]="view.links.wallets">Все кошельки</a>
@@ -42,7 +43,7 @@ import { DashboardWalletsIntent, DashboardWalletsViewModel } from '../../../feat
         @case ('no-primary') {
           <ul class="wlist">
             @for (wallet of view.lookupRows; track wallet.id) {
-              <li>
+              <li [attr.data-wallet-id]="wallet.id" tabindex="0">
                 <span class="tz" aria-hidden="true"></span>
                 <span class="nm"><span class="name">{{ wallet.name }}</span><span class="sub">{{ wallet.currencyCode }}</span></span>
                 <span class="bal rn-amt" [class.rn-neg]="wallet.negative">{{ wallet.balanceText }}</span>
@@ -64,7 +65,7 @@ import { DashboardWalletsIntent, DashboardWalletsViewModel } from '../../../feat
         } @else {
           <ul class="wlist">
             @for (wallet of view.rows; track wallet.id) {
-              <li>
+              <li [attr.data-wallet-id]="wallet.id" tabindex="0">
                 <span class="tz" [class.tz--primary]="wallet.isPrimary" aria-hidden="true"></span>
                 <span class="nm">
                   <span class="name">{{ wallet.name }}</span>

@@ -1,3 +1,4 @@
+import { ContextMenuTargetsDirective } from '@shared/ui/context-menu/context-menu-targets.directive';
 import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
@@ -15,7 +16,7 @@ import { CpStaleNoteComponent } from '../ui/cp-stale-note.component';
 @Component({
   selector: 'lw-cp-dashboard-wallets',
   standalone: true,
-  imports: [RouterLink, EmptyStateComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, CpStaleNoteComponent],
+  imports: [ContextMenuTargetsDirective, RouterLink, EmptyStateComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, CpStaleNoteComponent],
   providers: [CyberpunkPulse],
   templateUrl: './dashboard-wallets.component.html',
   styleUrl: './dashboard-wallets.component.scss',

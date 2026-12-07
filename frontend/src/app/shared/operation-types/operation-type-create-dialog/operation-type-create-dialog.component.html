@@ -2,24 +2,33 @@
   @if (open()) {
     <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
       <app-field label="Название" [required]="true" [error]="nameError()">
-        <input appFieldControl type="text" formControlName="name" placeholder="Например, «Зарплата»" />
+        <input appFieldControl type="text" formControlName="name" maxlength="200" placeholder="Например, «Зарплата»" />
       </app-field>
-
-      <app-field label="Вид поведения" [required]="true" [error]="behaviorKindError()">
-        <app-select formControlName="behaviorKind" placeholder="— вид поведения —">
-          @for (kind of visibleBehaviorKinds(); track kind.code) {
-            <app-select-option [value]="kind.code" [label]="kind.name" />
-          }
-        </app-select>
-      </app-field>
-      @if (kindsLoadError()) {
-        <app-button variant="ghost" type="button" (click)="loadBehaviorKinds()">Повторить</app-button>
+      @if (!presetKind()) {
+        <app-field label="Вид поведения" [required]="true" [error]="behaviorKindError()">
+          <app-select formControlName="behaviorKind" placeholder="— вид поведения —">
+            @for (kind of visibleBehaviorKinds(); track kind.code) {
+              <app-select-option [value]="kind.code" [label]="kind.name" />
+            }
+          </app-select>
+        </app-field>
+        @if (kindsLoadError()) {
+          <app-button variant="ghost" type="button" (click)="loadBehaviorKinds()">Повторить</app-button>
+        }
       }
-
+      @if (canHaveParent()) {
+        <app-field label="Родитель">
+          <app-select formControlName="parentId" placeholder="— без родителя (корень) —">
+            <app-select-option value="" label="— без родителя (корень) —" />
+            @for (option of parentOptions(); track option.id) {
+              <app-select-option [value]="option.id" [label]="option.label" />
+            }
+          </app-select>
+        </app-field>
+      }
       @if (error(); as message) {
         <p class="form-error" role="alert">{{ message }}</p>
       }
-
       <div class="form-actions">
         <app-button type="submit" variant="primary" [loading]="isSubmitting()" loadingText="Сохранение…">Добавить</app-button>
         <app-button type="button" variant="secondary" [disabled]="isSubmitting()" (click)="cancel()">Отмена</app-button>

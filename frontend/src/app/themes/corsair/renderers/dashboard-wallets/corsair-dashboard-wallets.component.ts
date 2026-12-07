@@ -1,3 +1,4 @@
+import { ContextMenuTargetsDirective } from '@shared/ui/context-menu/context-menu-targets.directive';
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
@@ -15,7 +16,7 @@ import { CsIconComponent } from '../../ui/cs-icon.component';
 @Component({
   selector: 'crs-dashboard-wallets',
   standalone: true,
-  imports: [RouterLink, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent, CsChestComponent, CsIconComponent],
+  imports: [ContextMenuTargetsDirective, RouterLink, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent, CsChestComponent, CsIconComponent],
   templateUrl: './corsair-dashboard-wallets.component.html',
   styleUrl: './corsair-dashboard-wallets.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

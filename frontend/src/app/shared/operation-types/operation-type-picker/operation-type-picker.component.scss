@@ -1,0 +1,199 @@
+// Tree selector of an operation type (ADR-0018 §3). The trigger reuses the app-select look; the panel reuses
+// .app-anchored-panel (global, themed). Only --lw-* tokens.
+
+:host {
+  display: block;
+  position: relative;
+  min-width: 0;
+}
+
+.otp__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--lw-space-2);
+  width: 100%;
+  min-width: 0;
+  padding-right: 36px;
+  text-align: left;
+  cursor: pointer;
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px;
+  background-image: var(--lw-select-arrow);
+
+  &[aria-expanded='true'] {
+    border-color: var(--lw-accent);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+  }
+}
+
+.otp__trigger-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.otp__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-1);
+  --app-panel-max: 380px;
+}
+
+.otp__directions {
+  display: flex;
+  gap: var(--lw-space-1);
+}
+
+.otp__direction {
+  flex: 1 1 0;
+  min-height: 32px;
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text-muted);
+  font: inherit;
+  font-size: var(--lw-type-small);
+  cursor: pointer;
+
+  &.is-active {
+    border-color: var(--lw-accent);
+    background: var(--lw-accent-soft);
+    color: var(--lw-text);
+  }
+}
+
+.otp__search {
+  min-height: 36px;
+}
+
+.otp__tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.otp__section {
+  padding: var(--lw-space-2) var(--lw-space-3) var(--lw-space-1);
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-caption, 12px);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.otp__item {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  min-height: 36px;
+  padding: var(--lw-space-1) var(--lw-space-3) var(--lw-space-1) calc(var(--lw-space-2) + var(--otp-level, 0) * 18px);
+  border-radius: calc(var(--lw-radius-sm) - 2px);
+  color: var(--lw-text);
+  font-size: var(--lw-type-small);
+  cursor: pointer;
+
+  @media (pointer: coarse), (max-width: 767px) {
+    min-height: var(--lw-control-height);
+  }
+
+  &.is-highlighted {
+    background: var(--lw-accent-soft);
+    color: var(--lw-accent-hover);
+  }
+
+  &[aria-selected='true']::after {
+    content: '✓' / '';
+    margin-left: auto;
+    color: var(--lw-accent);
+  }
+}
+
+.otp__item--create {
+  color: var(--lw-accent);
+  font-weight: 500;
+  border-bottom: 1px solid var(--lw-divider);
+  border-radius: calc(var(--lw-radius-sm) - 2px) calc(var(--lw-radius-sm) - 2px) 0 0;
+}
+
+.otp__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.otp__chevron,
+.otp__chevron-space {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.otp__chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text-muted);
+  cursor: pointer;
+
+  app-icon {
+    transition: transform var(--lw-motion-fast) ease-out;
+  }
+
+  &.is-expanded app-icon {
+    transform: rotate(90deg);
+  }
+
+  &:hover {
+    color: var(--lw-text);
+    background: var(--lw-surface-hover, var(--lw-accent-soft));
+  }
+}
+
+.otp__icon {
+  color: var(--lw-text-muted);
+}
+
+.otp__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.otp__editor-link {
+  align-self: flex-start;
+  margin-top: var(--lw-space-1);
+  padding: var(--lw-space-1) var(--lw-space-3);
+  border: 0;
+  background: transparent;
+  color: var(--lw-accent);
+  font: inherit;
+  font-size: var(--lw-type-small);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.otp__item--archived .otp__label {
+  color: var(--lw-text-muted);
+}
+
+.otp__archived {
+  flex: none;
+  padding: 0 var(--lw-space-1);
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-sm);
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-caption, 12px);
+}

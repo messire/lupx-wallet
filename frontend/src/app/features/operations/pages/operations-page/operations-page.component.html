@@ -42,13 +42,38 @@
       </app-field>
 
       <app-field label="Тип операции" class="filters__field">
-        <app-select formControlName="operationTypeId">
-          <app-select-option value="" label="— все —" />
-          @for (type of allOperationTypeOptions(); track type.id) {
-            <app-select-option [value]="type.id" [label]="type.name" />
-          }
-        </app-select>
+        <app-operation-type-picker
+          formControlName="operationTypeId"
+          placeholder="— все —"
+          clearLabel="— все —"
+          [directions]="['Expense', 'Income', 'DeltaAdjustment']"
+          [allowCreate]="false"
+          [includeArchived]="true"
+        />
       </app-field>
+
+      @if (filterTypeId()) {
+        <div class="filters__field type-scope" role="group" aria-label="Операции типа">
+          <button
+            type="button"
+            class="type-scope__item"
+            [class.is-active]="!filterForm.controls.includeTypeDescendants.value"
+            [attr.aria-pressed]="!filterForm.controls.includeTypeDescendants.value"
+            (click)="setTypeScope(false)"
+          >
+            Только этот тип
+          </button>
+          <button
+            type="button"
+            class="type-scope__item"
+            [class.is-active]="filterForm.controls.includeTypeDescendants.value"
+            [attr.aria-pressed]="filterForm.controls.includeTypeDescendants.value"
+            (click)="setTypeScope(true)"
+          >
+            Вся ветка
+          </button>
+        </div>
+      }
 
       <app-field label="С даты" class="filters__field">
         <app-date-input formControlName="dateFrom" />
@@ -89,6 +114,8 @@
         [editingOperation]="editingOperation()"
         [presetWalletId]="presetWalletId()"
         [presetKind]="presetKind()"
+        [presetDate]="presetDate()"
+        [restoreDraft]="restoreDraft()"
         [isSubmitting]="isSubmitting()"
         [errorMessage]="submitError()"
         (save)="saveOperation($event)"

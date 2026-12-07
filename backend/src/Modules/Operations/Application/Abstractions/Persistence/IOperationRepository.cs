@@ -40,13 +40,16 @@ public sealed record OperationCursor(DateOnly OperationDate, DateTimeOffset Crea
 /// <param name="WalletId">Transactions with a posting on any account of the wallet (a transfer is in both wallets).</param>
 /// <param name="AccountId">Transactions with a posting on the account (Main, Spill, TransferSource or TransferTarget).</param>
 /// <param name="Kind">Only transactions of this kind.</param>
+/// <param name="OperationTypeIds">ADR-0018: when set, transactions of any of these types (a whole branch); overrides
+/// <paramref name="OperationTypeId"/>.</param>
 public sealed record OperationListFilter(
     WalletId? WalletId,
     OperationTypeId? OperationTypeId,
     DateOnly? DateFrom,
     DateOnly? DateTo,
     AccountId? AccountId = null,
-    OperationKind? Kind = null);
+    OperationKind? Kind = null,
+    IReadOnlyList<OperationTypeId>? OperationTypeIds = null);
 
 public sealed record OperationPageResult(IReadOnlyList<Operation> Items, bool HasMore);
 

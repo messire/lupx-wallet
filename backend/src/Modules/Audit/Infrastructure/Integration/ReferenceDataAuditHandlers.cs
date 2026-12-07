@@ -1,5 +1,6 @@
 using LupexWallet.BuildingBlocks.Infrastructure;
 using LupexWallet.ReferenceData.Domain;
+using LupexWallet.Audit.Domain;
 using MediatR;
 
 namespace LupexWallet.Audit.Infrastructure;
@@ -58,4 +59,48 @@ public sealed class CurrencyDeletedAuditHandler(AuditRecorder recorder) : INotif
 {
     public Task Handle(DomainEventNotification<CurrencyDeleted> notification, CancellationToken cancellationToken) =>
         recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Currency", notification.DomainEvent.CurrencyId.Value, "Deleted", cancellationToken);
+}
+
+// ---- ADR-0018: hierarchy of operation types (archive of a branch = one "Deactivated" entry per archived node) ----
+
+public sealed class OperationTypeUpdatedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<OperationTypeUpdated>>
+{
+    public Task Handle(DomainEventNotification<OperationTypeUpdated> notification, CancellationToken cancellationToken) =>
+        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "OperationType", notification.DomainEvent.OperationTypeId.Value, "Updated", cancellationToken);
+}
+
+public sealed class OperationTypeMovedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<OperationTypeMoved>>
+{
+    public Task Handle(DomainEventNotification<OperationTypeMoved> notification, CancellationToken cancellationToken) =>
+        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "OperationType", notification.DomainEvent.OperationTypeId.Value, "Moved", cancellationToken);
+}
+
+public sealed class OperationTypeRestoredAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<OperationTypeRestored>>
+{
+    public Task Handle(DomainEventNotification<OperationTypeRestored> notification, CancellationToken cancellationToken) =>
+        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "OperationType", notification.DomainEvent.OperationTypeId.Value, "Restored", cancellationToken);
+}
+
+/// <summary>
+/// ADR-0018 §4: one "Merged" entry on the source — its archival diff plus the target and the number of re-pointed
+/// operations (soft-deleted included), plans and moved children. Money and postings are never changed by a merge.
+/// </summary>
+public sealed class OperationTypeMergedAuditHandler(AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor)
+    : INotificationHandler<DomainEventNotification<OperationTypeMerged>>
+{
+    public Task Handle(DomainEventNotification<OperationTypeMerged> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        var changes = interceptor.TakeChanges(e.EventId)
+            .Select(c => new AuditFieldChange(c.FieldName, c.OldValue, c.NewValue))
+            .Concat(
+            [
+                new AuditFieldChange("MergedIntoId", null, e.TargetId.Value.ToString()),
+                new AuditFieldChange("MovedOperations", null, e.MovedOperations.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                new AuditFieldChange("MovedPlans", null, e.MovedPlans.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                new AuditFieldChange("MovedChildren", null, e.MovedChildren.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            ])
+            .ToList();
+        return recorder.RecordAsync("OperationType", e.SourceId.Value, "Merged", changes, cancellationToken);
+    }
 }

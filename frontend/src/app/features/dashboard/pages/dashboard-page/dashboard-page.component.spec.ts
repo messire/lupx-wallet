@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
 import { FreeFunds } from '../../../../data-access/reporting/reporting-api.models';
 import { RECENT_WINDOWS_DAYS } from '../../dashboard.facade';
@@ -59,7 +59,7 @@ describe('DashboardComponent', () => {
     }
     take('/wallets').flush({ data: [{ id: 'w-1', name: 'Основной', displayCurrencyId: 'c-usd', isPrimary: true, currentBalance: { amount: '1234.56', currencyId: 'c-usd' } }], pagination: { nextCursor: null, hasMore: false } });
     take('/currencies').flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }], pagination: { nextCursor: null, hasMore: false } });
-    take('/operation-types').flush({ data: [{ id: 'ot-rent', name: 'Аренда', behaviorKind: 'Expense', isActive: true }], pagination: { nextCursor: null, hasMore: false } });
+    take('/operation-types/tree').flush({ data: [{ id: 'ot-rent', name: 'Аренда', behaviorKind: 'Expense', isActive: true }], pagination: { nextCursor: null, hasMore: false } });
     if (answers.budget) {
       take('/budgets').flush({
         data: [{ id: 'b-usd', month: '2026-11', currencyId: 'c-usd', limits: [], createdAt: '', updatedAt: '' }],
@@ -224,7 +224,7 @@ describe('DashboardComponent', () => {
     take('/reporting/financial-plan').flush(financialPlanFixture());
     take('/wallets').flush({ data: [{ id: 'w-1', name: 'Основной', displayCurrencyId: 'c-usd', isPrimary: true, currentBalance: { amount: '1234.56', currencyId: 'c-usd' } }], pagination: { nextCursor: null, hasMore: false } });
     take('/currencies').flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }, { id: 'c-eur', code: 'EUR', name: 'Euro' }], pagination: { nextCursor: null, hasMore: false } });
-    take('/operation-types').flush(emptyPage);
+    take('/operation-types/tree').flush(emptyPage);
     const budgets = {
       data: [
         { id: 'b-usd', month: '2026-11', currencyId: 'c-usd', limits: [], createdAt: '', updatedAt: '' },
@@ -253,5 +253,39 @@ describe('DashboardComponent', () => {
     take('/funds').flush(emptyPage);
     fixture.detectChanges();
     expect(element.querySelector('.dash-cell--funds')?.textContent).toContain('Активных фондов нет');
+  });
+
+  describe('wallet context menu of «Кошельки» (issue #65 §2)', () => {
+    function openMenu(element: HTMLElement, fixture: ReturnType<typeof render>['fixture']): HTMLElement {
+      const row = element.querySelector<HTMLElement>('app-dashboard-wallets [data-wallet-id="w-1"]')!;
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 15, clientY: 20 });
+      (row.firstElementChild ?? row).dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      fixture.detectChanges();
+      return element.querySelector<HTMLElement>('app-context-menu[data-wallet-context-menu="w-1"]')!;
+    }
+    const item = (menu: HTMLElement, label: string) =>
+      Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((el) => el.querySelector('.app-context-menu__label')?.textContent?.trim() === label)!;
+
+    it('right click on a wallet row opens the same six actions; the primary wallet cannot be archived', () => {
+      const { fixture, element } = render();
+      const menu = openMenu(element, fixture);
+      expect(menu).not.toBeNull();
+      const labels = Array.from(menu.querySelectorAll('[role="menuitem"] .app-context-menu__label')).map((el) => el.textContent?.trim());
+      expect(labels).toEqual(['Добавить трату', 'Добавить доход', 'Изменить остаток', 'Добавить счёт', 'История', 'Архивировать']);
+      expect(item(menu, 'Архивировать').getAttribute('aria-disabled')).toBe('true');
+    });
+
+    it.each([
+      ['Добавить доход', ['/operations'], { create: 'operation', kind: 'Income', walletId: 'w-1' }],
+      ['История', ['/operations'], { walletId: 'w-1' }],
+      ['Добавить счёт', ['/wallets'], { walletAction: 'add-account', walletId: 'w-1' }],
+    ])('«%s» leads to the existing form / command with this wallet', (label, path, queryParams) => {
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      const { fixture, element } = render();
+      item(openMenu(element, fixture), label).click();
+      fixture.detectChanges();
+      expect(navigate).toHaveBeenCalledWith(path, { queryParams });
+    });
   });
 });

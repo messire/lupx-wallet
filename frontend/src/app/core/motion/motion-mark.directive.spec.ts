@@ -49,14 +49,13 @@ describe('MotionChangeDirective / MotionGoalDirective (default renderers, Indigo
     expect(card.classList).toContain('lw-motion-mark');
   });
 
-  it('min: a short frame for a confirmed change of the entity, removed after the hold', () => {
-    motion.setLevel('min');
+  it('full: a frame for a confirmed change of the entity, removed after the hold', () => {
+    motion.setLevel('full');
     const { fixture, card } = render();
     events.publishDataChange({ kind: 'reserve', entityId: 'f1' });
     fixture.detectChanges();
     expect(card.classList).toContain('lw-confirmed');
-    expect(card.classList).not.toContain('lw-confirmed--full');
-    vi.advanceTimersByTime(1200);
+    vi.advanceTimersByTime(1400);
     fixture.detectChanges();
     expect(card.classList).not.toContain('lw-confirmed');
   });
@@ -72,7 +71,7 @@ describe('MotionChangeDirective / MotionGoalDirective (default renderers, Indigo
   });
 
   it('ignores other entities, filtered kinds and motion off', () => {
-    motion.setLevel('min');
+    motion.setLevel('full');
     const { fixture, card } = render();
     events.publishDataChange({ kind: 'reserve', entityId: 'other' });
     fixture.componentInstance.kinds.set(['reserve']);
@@ -87,7 +86,7 @@ describe('MotionChangeDirective / MotionGoalDirective (default renderers, Indigo
   });
 
   it('milestone: two soft pulses only at full and only for fund-goal-reached of this fund', () => {
-    motion.setLevel('min');
+    motion.setLevel('off');
     const { fixture, card } = render();
     events.publishMilestone({ kind: 'fund-goal-reached', fundId: 'f1' });
     fixture.detectChanges();

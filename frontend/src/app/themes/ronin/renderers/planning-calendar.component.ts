@@ -124,6 +124,7 @@ function sealOf(iso: string): { day: string; month: string } {
                       [attr.aria-pressed]="day.selected"
                       [attr.aria-label]="day.ariaLabel"
                       (click)="action.emit({ type: 'select-day', date: day.date })"
+                      (contextmenu)="action.emit({ type: 'day-context-menu', date: day.date, event: $event })"
                     >
                       <span class="day__number">{{ day.day }}@if (day.isToday) {<small> сегодня</small>}</span>
                       @if (day.amounts; as amounts) {

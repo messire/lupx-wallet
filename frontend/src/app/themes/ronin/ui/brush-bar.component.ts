@@ -6,7 +6,7 @@ import { InkSegment, brushStrokes } from './ink';
  * `label` it is an `img` named «label: valueText» — the exact text from the view model; segment widths are chart
  * geometry, not a figure, so no `aria-valuenow` is derived from them (review MINOR-9). Without `label` the bar is
  * decorative and the caller prints the value next to it. `inking` (set by the renderer only after a confirmed data change) re-draws the
- * stroke: a scaleX brush at motion `full`, a short density flash at `min`, nothing at `off` (theme.scss).
+ * stroke: a scaleX brush at motion `full`, nothing at `off` (theme.scss).
  */
 @Component({
   selector: 'rn-brush-bar',

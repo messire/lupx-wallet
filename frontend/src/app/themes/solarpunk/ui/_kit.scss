@@ -462,12 +462,7 @@ $sp: ':root[data-theme="solarpunk"]';
   100% { transform: scale(1.2); opacity: 0; }
 }
 
-@keyframes sp-flash {
-  0% { box-shadow: 0 0 0 0 rgba(242, 180, 49, .6); }
-  100% { box-shadow: 0 0 0 10px rgba(242, 180, 49, 0); }
-}
 
-:root[data-theme='solarpunk'][data-motion='min'] .sp-pulse--min,
 :root[data-theme='solarpunk'][data-motion='full'] .sp-pulse--full {
   animation: sp-hl 600ms ease-out;
   border-radius: 10px;
@@ -509,10 +504,6 @@ $sp: ':root[data-theme="solarpunk"]';
   .sp-halo {
     animation: sp-halo 1.6s ease-out both;
   }
-}
-
-:root[data-theme='solarpunk'][data-motion='min'] .sp-bloom-flash {
-  animation: sp-flash 700ms ease-out;
 }
 
 /* Decorative SVG parts move a few cycles and stop (review RECOMMENDED-9): continuous motion next to amounts belongs

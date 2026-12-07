@@ -122,6 +122,19 @@
         <lw-theme-slot name="dashboard.wallets" [fallback]="walletsRenderer" [vm]="walletsVm()" (action)="onWalletsAction($event)" />
       </div>
     }
+    <!-- Wallet context menu of D06 (issue #65 §2): right click, long press, ContextMenu key / Shift+F10 on a row. -->
+    @if (walletContextMenu(); as menu) {
+      <app-context-menu
+        [attr.data-wallet-context-menu]="menu.walletId"
+        [entries]="menu.entries"
+        [x]="menu.request.x"
+        [y]="menu.request.y"
+        [returnFocus]="menu.request.returnFocus"
+        [label]="'Действия с кошельком «' + menu.name + '»'"
+        (selected)="onWalletContextSelect(menu.walletId, $event)"
+        (closed)="walletContextMenu.set(null)"
+      />
+    }
 
     <!-- D07: budget of the current month -->
     <div class="dash-cell dash-cell--budget" [class.dash-cell--fit]="facade.budget.value().status === 'empty'">

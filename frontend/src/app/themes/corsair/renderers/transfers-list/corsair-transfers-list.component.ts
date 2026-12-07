@@ -12,7 +12,7 @@ import { latestChange } from '../../ui/motion-marks';
  * Corsair renderer of slot `transfers.list`: «Перевозка монет между сундуками» — each transfer is a route
  * «сундук → пунктир → сундук» with the amount (both amounts and the rate of a conversion) on the course. A transfer is
  * neither income nor expense, so it is drawn in the transfer ink, never red/green. A confirmed transfer of this
- * session pours coins along its route once (motion full) or highlights it (min). DOM contract: rows with `is-deleted`,
+ * session pours coins along its route once (motion full). DOM contract: rows with `is-deleted`,
  * «Действия с переводом…» buttons. Presentation only.
  */
 @Component({

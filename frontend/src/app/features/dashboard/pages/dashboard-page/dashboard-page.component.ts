@@ -1,5 +1,9 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { ContextMenuComponent } from '@shared/ui/context-menu/context-menu.component';
+import { ContextMenuGestures } from '@shared/ui/context-menu/context-menu-gestures';
+import { ContextMenuEntry, ContextMenuRequest } from '@shared/ui/context-menu/context-menu.models';
+import { isWalletContextAction, walletContextMenuEntries, walletContextRoute } from '@shared/wallets/wallet-context-menu';
 import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
 import { Operation } from '../../../../data-access/operations/operations-api.models';
 import { UpcomingPayment, WalletFreeFunds } from '../../../../data-access/reporting/reporting-api.models';
@@ -72,6 +76,7 @@ const BUDGET_CATEGORY_ROWS = 3;
   standalone: true,
   imports: [
     RouterLink,
+    ContextMenuComponent,
     ThemeSlotComponent,
     BadgeComponent,
     CardComponent,
@@ -88,7 +93,12 @@ const BUDGET_CATEGORY_ROWS = 3;
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DashboardComponent implements OnInit {
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.walletGestures.cancel());
+  }
+
   protected readonly facade = inject(DashboardFacade);
+  private readonly router = inject(Router);
 
   protected readonly todayLabel = formatLongDate(this.facade.today);
   protected readonly formatDayMonth = formatDayMonth;
@@ -333,7 +343,45 @@ export class DashboardComponent implements OnInit {
   onWalletsAction(intent: DashboardWalletsIntent): void {
     if (intent.type === 'retry') {
       this.facade.freeFunds.load();
+      return;
     }
+    const gesture = intent.gesture;
+    switch (gesture.type) {
+      case 'context-menu':
+        this.walletGestures.contextMenu(gesture.event, gesture.key);
+        break;
+      case 'pointer':
+        this.walletGestures.pointer(gesture.phase, gesture.event, gesture.key);
+        break;
+      case 'keydown':
+        this.walletGestures.keydown(gesture.event, gesture.key);
+        break;
+    }
+  }
+
+  // --- Wallet context menu of D06 (issue #65 §2): the same menu and actions as on the «Кошельки» cards ---
+
+  readonly walletContextMenu = signal<{ walletId: string; name: string; entries: readonly ContextMenuEntry[]; request: ContextMenuRequest } | null>(null);
+  private readonly walletGestures = new ContextMenuGestures<string>('[data-wallet-id]', (walletId, request) => this.openWalletContextMenu(walletId, request));
+
+  openWalletContextMenu(walletId: string, request: ContextMenuRequest): void {
+    const wallet = this.facade.wallets().find((candidate) => candidate.id === walletId);
+    const row = this.walletRows().find((candidate) => candidate.id === walletId);
+    const name = wallet?.name ?? row?.name;
+    if (!name) {
+      return;
+    }
+    const state = { isArchived: wallet?.isArchived ?? false, isPrimary: wallet?.isPrimary ?? row?.isPrimary ?? false };
+    this.walletContextMenu.set({ walletId, name, entries: walletContextMenuEntries(state), request });
+  }
+
+  /** Operation forms and the history open on «Операции»; «Добавить счёт»/«Архивировать» — the wallets page commands. */
+  onWalletContextSelect(walletId: string, id: string): void {
+    if (!isWalletContextAction(id)) {
+      return;
+    }
+    const route = walletContextRoute(id, walletId);
+    void this.router.navigate([route.path], { queryParams: route.queryParams });
   }
 
   onBudgetAction(intent: DashboardBudgetIntent): void {

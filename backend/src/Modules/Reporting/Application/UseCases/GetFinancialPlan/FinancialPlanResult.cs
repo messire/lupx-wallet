@@ -437,4 +437,8 @@ public sealed record FinancialPlanResult(
     DateOnly LatestRatesAsOfDate,
     string RateSource,
     IReadOnlyList<PlanAppliedRate> Rates,
-    IReadOnlyList<string> Assumptions);
+    IReadOnlyList<string> Assumptions)
+{
+    /// <summary>ADR-0018 §2: actual of the period by the branches of the type tree, filled by the query handler.</summary>
+    public IReadOnlyList<PlanTypeBranch> TypeBranches { get; init; } = [];
+}

@@ -9,7 +9,7 @@
 // 3. `color-scheme: dark` = themes.json; `--lw-bg` = statusBarColor (#061014).
 // 4. Geometry/typography: square tactical geometry (radii 2–3 px), Exo 2 / Tektur / IBM Plex Mono.
 // 5. Motion: theme animations only under `[data-motion='full']` (≤ 450 ms, motion.fullTransitionMs = 420);
-//    `min` gets a short fade; `off` is static (styles.scss zeroes everything).
+//    `off` is static (styles.scss zeroes everything).
 // 6. Fonts: SIL OFL 1.1, latin + cyrillic subsets, /themes/cyber-strategy/fonts/; images — own SVG.
 
 $cyr: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
@@ -801,7 +801,7 @@ $t: ":root[data-theme='cyber-strategy']";
 
 /* ======================================================================== motion
    full: panels «deploy» (line → open, 70 ms stagger is not possible without an index, so a single 400 ms reveal);
-   min: short fade; off: nothing (styles.scss). */
+   off: nothing (styles.scss). */
 @keyframes cs-deploy {
   0% {
     opacity: 0;
@@ -814,15 +814,6 @@ $t: ":root[data-theme='cyber-strategy']";
   }
 }
 
-@keyframes cs-fade {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
 
 @keyframes cs-slide {
   from {
@@ -845,14 +836,6 @@ $t: ":root[data-theme='cyber-strategy']";
 
   .app-dialog--drawer[open] {
     animation: cs-slide 320ms cubic-bezier(.2, .7, .2, 1) both;
-  }
-}
-
-#{$t}[data-motion='min'] {
-  .app-card,
-  .panel,
-  .table-card {
-    animation: cs-fade 160ms ease-out both;
   }
 }
 

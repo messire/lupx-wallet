@@ -639,7 +639,7 @@ $paper-bg: radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(150, 100, 
   background: rgba(216, 166, 70, .15);
 }
 
-// ------------------------------------------------------------------ motion (full only; off/min stay functional)
+// ------------------------------------------------------------------ motion (full only; off is static)
 
 @keyframes cs-unfold {
   from {

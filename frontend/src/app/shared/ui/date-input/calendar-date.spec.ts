@@ -8,8 +8,11 @@ import {
   monthRange,
   parseDateText,
   shiftMonth,
+  todayIsoDate,
+  todayUtcIsoDate,
   weekdayIndex,
 } from './calendar-date';
+import { useTimeZone } from '@shared/testing/time-zone.testing';
 
 describe('calendar-date', () => {
   it('formats, shifts and spans a yyyy-MM month', () => {
@@ -56,5 +59,30 @@ describe('calendar-date', () => {
 
   it('describes a day for screen readers', () => {
     expect(describeDate('2026-11-14')).toBe('14 ноября 2026, суббота');
+  });
+});
+
+/** Review #65 R1: the «not later than today» limit is the server's UTC day, not the local one. */
+describe('todayUtcIsoDate', () => {
+  let restoreTz = () => {};
+  afterEach(() => {
+    vi.useRealTimers();
+    restoreTz();
+  });
+
+  it('east of UTC after local midnight: local today is D+1, the UTC (server) today is still D', () => {
+    restoreTz = useTimeZone('Asia/Tokyo');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T20:30:00Z'));
+    expect(todayIsoDate()).toBe('2026-12-08');
+    expect(todayUtcIsoDate()).toBe('2026-12-07');
+  });
+
+  it('west of UTC before local midnight: local today is D-1, the UTC today is D', () => {
+    restoreTz = useTimeZone('America/New_York');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-08T02:00:00Z'));
+    expect(todayIsoDate()).toBe('2026-12-07');
+    expect(todayUtcIsoDate()).toBe('2026-12-08');
   });
 });

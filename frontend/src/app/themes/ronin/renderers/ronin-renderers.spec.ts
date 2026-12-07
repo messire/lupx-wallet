@@ -26,7 +26,7 @@ function render<T>(type: Type<T>, vm: unknown): { fixture: ComponentFixture<T>; 
   return { fixture, el: fixture.nativeElement as HTMLElement, actions };
 }
 
-function setMotion(level: 'off' | 'min' | 'full'): void {
+function setMotion(level: 'off' | 'full'): void {
   TestBed.inject(MotionService).level.set(level);
 }
 

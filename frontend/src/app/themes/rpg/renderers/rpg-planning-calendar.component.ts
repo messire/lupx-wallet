@@ -121,6 +121,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
                       [attr.aria-pressed]="day.selected"
                       [attr.aria-label]="day.ariaLabel"
                       (click)="action.emit({ type: 'select-day', date: day.date })"
+                      (contextmenu)="action.emit({ type: 'day-context-menu', date: day.date, event: $event })"
                     >
                       <span class="day__n">{{ day.day }}@if (day.isToday) {<em> сегодня</em>}</span>
                       @if (day.amounts; as amounts) {

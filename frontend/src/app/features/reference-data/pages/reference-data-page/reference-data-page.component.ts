@@ -1,12 +1,13 @@
 import { Component, computed, inject, OnInit, signal, viewChild } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { OperationTypesEditorComponent } from '../../components/operation-types-editor/operation-types-editor.component';
 import { finalize, forkJoin } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { CurrencyOption } from '@shared/currencies/currency-option';
 import { CurrencySelectComponent } from '@shared/currencies/currency-select/currency-select.component';
-import { AvailableCurrency, Currency, OperationBehaviorKind, OperationType, OperationTypeBehavior, ReferenceItem } from '../../../../data-access/reference-data/reference-data-api.models';
+import { AvailableCurrency, Currency, ReferenceItem } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
@@ -19,15 +20,13 @@ import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
-import { SelectComponent } from '@shared/ui/select/select.component';
-import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
 export type ReferenceTab = 'wallet-types' | 'operation-types' | 'currencies';
 
 /**
- * UC-26 (wallet type list), UC-27 (operation type list), UC-28 (currencies) — a
- * single screen with three tabs. Wallet and operation types: list with an active
- * flag, create, deactivate, delete. Currencies work differently (ADR-0004 §7): the
+ * UC-26 (wallet type list), UC-27 (operation type tree editor, ADR-0018 §3), UC-28 (currencies) — a
+ * single screen with three tabs, addressable by `?tab=`. Wallet types: list with an active
+ * flag, create, deactivate, delete. Operation types: OperationTypesEditorComponent. Currencies work differently (ADR-0004 §7): the
  * list holds only active currencies, a currency is added to it from the list
  * provided by the exchange-rate service, and removed from it ("Убрать из активных")
  * — there is no deactivation. The list of available currencies is loaded as its own
@@ -41,8 +40,6 @@ export type ReferenceTab = 'wallet-types' | 'operation-types' | 'currencies';
   selector: 'app-reference-data',
   standalone: true,
   imports: [
-    SelectComponent,
-    SelectOptionDirective,
     ReactiveFormsModule,
     RouterLink,
     CurrencySelectComponent,
@@ -57,6 +54,7 @@ export type ReferenceTab = 'wallet-types' | 'operation-types' | 'currencies';
     ErrorStateComponent,
     DialogComponent,
     ToastComponent,
+    OperationTypesEditorComponent,
   ],
   templateUrl: './reference-data-page.component.html',
   styleUrl: './reference-data-page.component.scss',
@@ -64,6 +62,8 @@ export type ReferenceTab = 'wallet-types' | 'operation-types' | 'currencies';
 export class ReferenceDataComponent implements OnInit {
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly formBuilder = inject(FormBuilder);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
 
   /** Panels switch in place (no route navigation) — app-tabs (ui-kit.md §5 "Tabs"). */
   readonly tabs: readonly TabDefinition[] = [
@@ -75,12 +75,10 @@ export class ReferenceDataComponent implements OnInit {
   readonly activeTab = signal<ReferenceTab>('wallet-types');
 
   readonly walletTypes = signal<ReferenceItem[]>([]);
-  readonly operationTypes = signal<OperationType[]>([]);
   readonly currencies = signal<Currency[]>([]);
   readonly availableCurrencies = signal<AvailableCurrency[]>([]);
   readonly availableCurrenciesLoading = signal(false);
   readonly availableCurrenciesError = signal<string | null>(null);
-  readonly behaviorKinds = signal<OperationBehaviorKind[]>([]);
 
   /** Available currencies minus the ones already active — nothing to offer twice. */
   readonly addableCurrencies = computed<CurrencyOption[]>(() => {
@@ -107,19 +105,18 @@ export class ReferenceDataComponent implements OnInit {
   readonly walletTypeForm = this.formBuilder.nonNullable.group({
     name: ['', Validators.required],
   });
-  readonly operationTypeForm = this.formBuilder.nonNullable.group({
-    name: ['', Validators.required],
-    behaviorKind: ['' as OperationTypeBehavior | '', Validators.required],
-  });
   readonly currencyForm = this.formBuilder.nonNullable.group({
     code: ['', Validators.required],
   });
 
   readonly isSubmittingWalletType = signal(false);
-  readonly isSubmittingOperationType = signal(false);
   readonly isSubmittingCurrency = signal(false);
 
   ngOnInit(): void {
+    const tab = this.route.snapshot.queryParamMap.get('tab');
+    if (this.tabs.some((item) => item.id === tab)) {
+      this.activeTab.set(tab as ReferenceTab);
+    }
     this.loadAll();
   }
 
@@ -127,6 +124,13 @@ export class ReferenceDataComponent implements OnInit {
   selectTab(tab: string): void {
     this.activeTab.set(tab as ReferenceTab);
     this.actionError.set(null);
+    // The tab is part of the address (the operation type editor is opened by a link); other tabs drop its params.
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: tab === 'operation-types' ? { tab } : { tab, kind: null, type: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   loadAll(): void {
@@ -139,15 +143,11 @@ export class ReferenceDataComponent implements OnInit {
     // must also show deactivated items with their active flag. Currencies have no such state.
     forkJoin({
       walletTypes: this.referenceDataService.listWalletTypes({ includeInactive: true, limit: 100 }),
-      operationTypes: this.referenceDataService.listOperationTypes({ includeInactive: true, limit: 100 }),
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
-      behaviorKinds: this.referenceDataService.listOperationBehaviorKinds(),
     }).subscribe({
       next: (result) => {
         this.walletTypes.set(result.walletTypes.data);
-        this.operationTypes.set(result.operationTypes.data);
         this.currencies.set(result.currencies.data);
-        this.behaviorKinds.set(result.behaviorKinds);
         this.isLoading.set(false);
       },
       error: (error: unknown) => {
@@ -176,11 +176,6 @@ export class ReferenceDataComponent implements OnInit {
   retryAvailableCurrencies(): void {
     this.loadAvailableCurrencies();
     this.focusElement(this.tabsComponent()?.panelElementId('currencies'));
-  }
-
-  /** The list has Income, Expense and DeltaAdjustment; `Transfer` is only on a deactivated pre-#46 type (ADR-0014 §2). */
-  behaviorKindName(code: OperationType['behaviorKind']): string {
-    return this.behaviorKinds().find((kind) => kind.code === code)?.name ?? (code === 'Transfer' ? 'Перевод' : '—');
   }
 
   submitWalletType(): void {
@@ -218,48 +213,6 @@ export class ReferenceDataComponent implements OnInit {
       next: () => this.reloadWalletTypes(),
       error: (error: unknown) =>
         this.actionError.set(extractErrorMessage(error, 'Не удалось удалить тип кошелька: возможно, он уже используется.')),
-    });
-  }
-
-  submitOperationType(): void {
-    if (this.operationTypeForm.invalid || this.isSubmittingOperationType()) {
-      return;
-    }
-
-    this.actionError.set(null);
-    this.isSubmittingOperationType.set(true);
-    const { name, behaviorKind } = this.operationTypeForm.getRawValue();
-    if (!behaviorKind) {
-      return;
-    }
-
-    this.referenceDataService.createOperationType(name, behaviorKind).subscribe({
-      next: () => {
-        this.isSubmittingOperationType.set(false);
-        this.operationTypeForm.reset({ name: '', behaviorKind: '' });
-        this.reloadOperationTypes();
-      },
-      error: (error: unknown) => {
-        this.isSubmittingOperationType.set(false);
-        this.actionError.set(extractErrorMessage(error, 'Не удалось создать тип операции.'));
-      },
-    });
-  }
-
-  deactivateOperationType(item: OperationType): void {
-    this.actionError.set(null);
-    this.referenceDataService.deactivateOperationType(item.id).subscribe({
-      next: () => this.reloadOperationTypes(),
-      error: (error: unknown) => this.actionError.set(extractErrorMessage(error, 'Не удалось деактивировать тип операции.')),
-    });
-  }
-
-  deleteOperationType(item: OperationType): void {
-    this.actionError.set(null);
-    this.referenceDataService.deleteOperationType(item.id).subscribe({
-      next: () => this.reloadOperationTypes(),
-      error: (error: unknown) =>
-        this.actionError.set(extractErrorMessage(error, 'Не удалось удалить тип операции: возможно, он уже используется.')),
     });
   }
 
@@ -335,12 +288,6 @@ export class ReferenceDataComponent implements OnInit {
     this.referenceDataService
       .listWalletTypes({ includeInactive: true, limit: 100 })
       .subscribe((page) => this.walletTypes.set(page.data));
-  }
-
-  private reloadOperationTypes(): void {
-    this.referenceDataService
-      .listOperationTypes({ includeInactive: true, limit: 100 })
-      .subscribe((page) => this.operationTypes.set(page.data));
   }
 
   /** Both lists change together: an added/removed currency flips its `isActive` in the available list. Loaded as two independent streams. */

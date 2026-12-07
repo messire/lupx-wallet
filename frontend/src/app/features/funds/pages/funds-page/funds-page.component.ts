@@ -1,3 +1,4 @@
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -31,7 +32,7 @@ import { IconComponent } from '@shared/ui/icon/icon.component';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { AllocationAccountOption, AllocationFormComponent } from '../../components/allocation-form/allocation-form.component';
 import { FundFormComponent, FundLinkOption } from '../../components/fund-form/fund-form.component';
-import { SpendingFormComponent } from '../../components/spending-form/spending-form.component';
+import { SPENDING_FORM_DRAFT_KEY, SPENDING_FORM_DRAFT_PARAM, SpendingFormComponent } from '../../components/spending-form/spending-form.component';
 import { ReservePlanAccountOption, ReservePlanFormComponent } from '../../components/reserve-plan-form/reserve-plan-form.component';
 import { SPENDING_NOT_COUNTED_HINT, SpendingWalletOption, fundSaveErrorMessage, spendingStateLabel } from '../../funds.models';
 import { ButtonComponent } from '@shared/ui/button/button.component';
@@ -49,6 +50,8 @@ import { FundsListComponent } from '../../components/funds-list/funds-list.compo
 import { FundCardViewModel, FundsListIntent, FundsListViewModel } from '../../view-models/funds-list.view-model';
 import { FundDetailComponent } from '../../components/fund-detail/fund-detail.component';
 import { FundDetailIntent, FundDetailReservePlansViewModel, FundDetailViewModel } from '../../view-models/funds-detail.view-model';
+import { FORM_DRAFT_QUERY_PARAM, OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
+import { RecentOperationTypes } from '../../../../data-access/reference-data/recent-operation-types';
 
 type FundsTab = 'funds' | 'wallets';
 type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' | 'delete';
@@ -96,6 +99,7 @@ export class FundsComponent implements OnInit {
   private readonly debtsService = inject(DebtsApiService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
   private readonly formBuilder = inject(FormBuilder);
   private readonly motionEvents = inject(MotionEventsService);
 
@@ -133,6 +137,8 @@ export class FundsComponent implements OnInit {
   readonly formState = signal<{ fund: Fund | null } | null>(null);
   readonly allocationState = signal<{ mode: 'reserve' | 'release'; fund: Fund } | null>(null);
   readonly spendingFund = signal<Fund | null>(null);
+  /** The spending form reopened from the reference editor restores its draft (issue #65 §6). */
+  readonly restoreSpendingDraft = signal(false);
   readonly detailsFund = signal<Fund | null>(null);
   /** View model of slot `funds.detail` (the open fund detail), null when it is closed. */
   readonly fundDetailVm = computed<FundDetailViewModel | null>(() => {
@@ -268,6 +274,8 @@ export class FundsComponent implements OnInit {
 
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly recentTypes = inject(RecentOperationTypes);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
   readonly actionError = signal<string | null>(null);
 
   ngOnInit(): void {
@@ -278,6 +286,7 @@ export class FundsComponent implements OnInit {
     // fund detail, also for a fund outside the first page. A debt merged into an existing fund kept the fund's id, so
     // an old debt link (`from=debt`) may not find it — the message then points to the list instead of «deleted».
     const query = this.route.snapshot.queryParamMap;
+    this.reopenSpendingFromDraft();
     const fundId = query.get('fundId');
     if (fundId) {
       const fromDebt = query.get('from') === 'debt';
@@ -291,6 +300,29 @@ export class FundsComponent implements OnInit {
           ),
       });
     }
+  }
+
+  /** Back from the reference editor (`?draft=fund-spending&spendFundId=<id>`): the fund's spending form with the draft. */
+  private reopenSpendingFromDraft(): void {
+    const query = this.route.snapshot.queryParamMap;
+    const fundId = query.get(SPENDING_FORM_DRAFT_PARAM);
+    if (!this.editorReturn.isRequested(query, SPENDING_FORM_DRAFT_KEY) || !fundId) {
+      return;
+    }
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [FORM_DRAFT_QUERY_PARAM]: null, [SPENDING_FORM_DRAFT_PARAM]: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    this.fundsService.get(fundId).subscribe({
+      next: (fund) => {
+        this.submitError.set(null);
+        this.restoreSpendingDraft.set(true);
+        this.spendingFund.set(fund);
+      },
+      error: (error: unknown) => this.actionError.set(extractErrorMessage(error, 'Фонд не найден — возможно, он удалён.')),
+    });
   }
 
   /** Opens the fund detail and loads the fund's reserve plans. */
@@ -432,7 +464,7 @@ export class FundsComponent implements OnInit {
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
       loans: this.debtsService.listLoans({ limit: 100 }),
-      types: this.referenceDataService.listOperationTypes({ limit: 100 }),
+      types: this.operationTypesStore.page(),
     }).subscribe({
       next: ({ currencies, wallets, loans, types }) => {
         this.currencies.set(currencies.data);
@@ -562,6 +594,7 @@ export class FundsComponent implements OnInit {
         this.allocationState.set({ mode: next.action, fund: next.fund });
         break;
       case 'spend':
+        this.restoreSpendingDraft.set(false);
         this.spendingFund.set(next.fund);
         break;
       case 'details':
@@ -610,6 +643,7 @@ export class FundsComponent implements OnInit {
       return;
     }
     this.submit(this.fundsService.recordSpending(fund.id, request), 'Не удалось учесть расход.', (updated) => {
+      this.recentTypes.recordUsed(request.operationTypeId);
       this.motionEvents.publishDataChange({ kind: 'fund-spending', entityId: fund.id });
       // `fund` is the state on screen before this write; `updated` is the server's answer to it.
       this.publishGoalReached(fund, updated as Fund | null);

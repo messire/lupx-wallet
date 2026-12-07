@@ -35,7 +35,7 @@ describe('theme renderer contract', () => {
   beforeEach(() => {
     localStorage.clear();
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
-    TestBed.inject(MotionService).level.set('min');
+    TestBed.inject(MotionService).level.set('full');
     errors = vi.spyOn(console, 'error');
   });
 

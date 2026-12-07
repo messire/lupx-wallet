@@ -820,6 +820,11 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         await ExecuteAsync(s.UsdtPlan, D(12, 2), 900m);
         await Client.CreateOperationReturningIdAsync(s.MainWallet, s.ExpenseType, 25m, D(11, 20));
         var otherType = await Client.CreateOperationTypeIdAsync("Expense", "Прочие расходы");
+        // ADR-0018: подтип с фактом — typeBranches с непустым parentId.
+        var subTypeResponse = await Client.PostAsJsonAsync("/api/v1/operation-types", new { Name = "Прочие мелочи", BehaviorKind = "Expense", ParentId = otherType });
+        subTypeResponse.StatusCode.Should().Be(HttpStatusCode.Created, await subTypeResponse.Content.ReadAsStringAsync());
+        var subType = (await subTypeResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await Client.CreateOperationReturningIdAsync(s.MainWallet, subType, 7m, D(12, 5));
         var noRate = (await Client.CreateCurrencyAsync("XTS", "Без курса")).Id;
         await CreatePlanAsync(otherType, noRate, D(12, 15), 10m, s.MainWallet);
         await CreatePlanAsync(otherType, s.Usd, D(12, 18), 40m, null);

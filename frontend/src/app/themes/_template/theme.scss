@@ -13,7 +13,7 @@
 // 4. OPTIONAL: geometry/typography tokens of styles.scss (`--lw-font`, `--lw-type-*`, `--lw-radius-*`,
 //    `--lw-sidebar-width`, `--lw-control-height` ≥ 36px and 44px on touch, …) — Indigo Glass values otherwise.
 //    Do not override `--lw-motion-fast/overlay`: MotionService owns them through `data-motion`.
-// 5. Motion: theme animations go under `:root[data-theme='<id>'][data-motion='full']` (≤ 450 ms) — `off`/`min`
+// 5. Motion: theme animations go under `:root[data-theme='<id>'][data-motion='full']` (≤ 450 ms) — `off`
 //    must stay static/functional. Ambient lives in the ambient component, not here.
 // 6. Fonts: SIL OFL 1.1 only, latin + cyrillic subsets, in public/themes/<id>/fonts/ (served at
 //    /themes/<id>/fonts/…), `font-display: swap`, `unicode-range`. Images: public/themes/<id>/ (own SVG/CSS only).

@@ -10,11 +10,13 @@ import { Money, formatAmount, formatMoney, isZeroAmount } from '@shared/money/mo
 import { formatRate } from '@shared/money/rate-math';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
+import { OperationTypePickerComponent } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { CreateOperationRequest, Operation, OperationKind, StatedBalanceResult, UpdateOperationRequest } from '../../../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
-import { OperationFormComponent, WalletOption } from '../../components/operation-form/operation-form.component';
+import { OPERATION_FORM_DRAFT_KEY, OperationFormComponent, OperationFormDraft, WalletOption } from '../../components/operation-form/operation-form.component';
 import { StatedBalanceFormComponent, StatedBalanceFormValue } from '../../components/stated-balance-form/stated-balance-form.component';
 import { OperationCurrencyOption, OperationFormKind, OperationTypeOption, parseOperationKind } from '../../operations.models';
 import { OperationRow, TransferSide, toOperationRows, transferAmountText, transferRouteText } from '@shared/transfers/transfer-rows';
@@ -36,6 +38,8 @@ import {
   OperationsJournalState,
   OperationsJournalViewModel,
 } from '../../view-models/operations-journal.view-model';
+import { OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
+import { RecentOperationTypes } from '../../../../data-access/reference-data/recent-operation-types';
 
 /**
  * UC-11 (income), UC-12 (expense), UC-13 (edit), UC-14 (delete), UC-15 (list),
@@ -78,6 +82,7 @@ import {
     FieldComponent,
     ToastComponent,
     ThemeSlotComponent,
+    OperationTypePickerComponent,
   ],
   templateUrl: './operations-page.component.html',
   styleUrl: './operations-page.component.scss',
@@ -91,13 +96,21 @@ export class OperationsComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly recentTypes = inject(RecentOperationTypes);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly formatMoney = formatMoney;
 
   readonly wallets = signal<Wallet[]>([]);
   readonly currencies = signal<Currency[]>([]);
-  readonly operationTypesRaw = signal<OperationType[]>([]);
+  private readonly typesStore = inject(OperationTypesStore);
+  /** Every operation type, archived included (the shared store). */
+  readonly operationTypesRaw = computed<OperationType[]>(() => [...this.typesStore.all()]);
+  /** The form restores the draft saved before «Открыть справочник» (`?draft=operation-form`). */
+  readonly restoreDraft = signal(false);
+  /** The type filter's value — shows the «Только этот тип / Вся ветка» switch. */
+  readonly filterTypeId = signal('');
 
   readonly operations = signal<Operation[]>([]);
   readonly nextCursor = signal<string | null>(null);
@@ -133,6 +146,8 @@ export class OperationsComponent implements OnInit {
     {
       walletId: [''],
       operationTypeId: [''],
+      /** «Вся ветка» of the chosen type (ADR-0018 §2); false — «Только этот тип». */
+      includeTypeDescendants: [false],
       dateFrom: [''],
       dateTo: [''],
     },
@@ -148,7 +163,7 @@ export class OperationsComponent implements OnInit {
   /** Number of filters of the last applied load — the mobile «Фильтры · N» toggle. */
   readonly activeFilterCount = signal(0);
   /** Filters of the last applied load (the list shows them; the form may hold an unapplied draft). */
-  private readonly appliedFilters = signal({ walletId: '', operationTypeId: '', dateFrom: '', dateTo: '' });
+  private readonly appliedFilters = signal({ walletId: '', operationTypeId: '', includeTypeDescendants: false, dateFrom: '', dateTo: '' });
   /** The first URL emission always loads, even with no filters in it. */
   private filtersInitialized = false;
   /** The in-flight list request (first page or «Загрузить ещё»): a newer filter load cancels it, so a late response can't overwrite the list. */
@@ -159,6 +174,8 @@ export class OperationsComponent implements OnInit {
   /** Prefill of the create forms: the applied wallet filter, or the wallet the page was opened from. */
   readonly presetWalletId = signal<string | null>(null);
   readonly presetKind = signal<OperationFormKind | null>(null);
+  /** Date of the create form opened with `?date=` (a calendar day, issue #65 §3); null — today. */
+  readonly presetDate = signal<string | null>(null);
   /** Account of «Указать баланс» opened from an account row of the wallet detail. */
   readonly presetAccountId = signal<string | null>(null);
 
@@ -223,10 +240,22 @@ export class OperationsComponent implements OnInit {
     this.operationTypesRaw().map((type) => ({ id: type.id, name: type.name, behaviorKindCode: type.behaviorKind })),
   );
 
-  /** Types allowed for creation via /operations: a former «Transfer» type (deactivated, ADR-0014 §2) is never offered. */
-  readonly creatableOperationTypeOptions = computed<OperationTypeOption[]>(() =>
-    this.allOperationTypeOptions().filter((type) => type.behaviorKindCode !== 'Transfer'),
-  );
+  /**
+   * Types allowed for creation via /operations: active ones, never a former «Transfer» type (deactivated, ADR-0014
+   * §2); an edited operation keeps its current (possibly archived) type.
+   */
+  readonly creatableOperationTypeOptions = computed<OperationTypeOption[]>(() => {
+    const currentId = this.editingOperation()?.operationTypeId ?? null;
+    return this.operationTypesRaw()
+      .filter((type) => type.behaviorKind !== 'Transfer' && (type.isActive || type.id === currentId))
+      .map((type) => ({ id: type.id, name: this.typesStore.path(type.id), behaviorKindCode: type.behaviorKind }));
+  });
+
+  constructor() {
+    this.filterForm.controls.operationTypeId.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe((typeId) => this.filterTypeId.set(typeId ?? ''));
+  }
 
   ngOnInit(): void {
     // Applied filters come from the URL (a wallet's «Все операции» link, reload, bookmark). The route is
@@ -238,6 +267,7 @@ export class OperationsComponent implements OnInit {
       const urlFilters = {
         walletId: params.get('walletId') ?? '',
         operationTypeId: params.get('operationTypeId') ?? '',
+        includeTypeDescendants: params.get('includeTypeDescendants') === 'true',
         dateFrom: params.get('dateFrom') ?? '',
         dateTo: params.get('dateTo') ?? '',
       };
@@ -246,6 +276,7 @@ export class OperationsComponent implements OnInit {
         !this.filtersInitialized ||
         urlFilters.walletId !== applied.walletId ||
         urlFilters.operationTypeId !== applied.operationTypeId ||
+        urlFilters.includeTypeDescendants !== applied.includeTypeDescendants ||
         urlFilters.dateFrom !== applied.dateFrom ||
         urlFilters.dateTo !== applied.dateTo;
       if (changed) {
@@ -255,16 +286,24 @@ export class OperationsComponent implements OnInit {
       }
 
       const intent = params.get('create');
-      if (intent === 'operation') {
-        this.openCreateForm(parseOperationKind(params.get('kind')), params.get('walletId'));
+      // Back from the reference editor (`draft=operation-form`): the same form — create, or the edit of the saved
+      // operation — reopens with the draft (issue #65 §6).
+      const fromDraft = this.editorReturn.isRequested(params, OPERATION_FORM_DRAFT_KEY);
+      const draftEditing = fromDraft ? (this.editorReturn.peek<OperationFormDraft>(OPERATION_FORM_DRAFT_KEY)?.editing ?? null) : null;
+      if (draftEditing) {
+        this.openEditForm(draftEditing, true);
+      } else if (intent === 'operation') {
+        this.openCreateForm(parseOperationKind(params.get('kind')), params.get('walletId'), params.get('date'), fromDraft);
       } else if (intent === 'stated-balance') {
         this.openStatedBalanceForm(params.get('walletId'), params.get('accountId'));
-      } else {
+      } else if (!fromDraft) {
         return;
       }
       this.router.navigate([], {
         relativeTo: this.route,
-        queryParams: params.has('accountId') ? { create: null, kind: null, accountId: null } : { create: null, kind: null },
+        queryParams: params.has('accountId')
+          ? { create: null, kind: null, date: null, draft: null, accountId: null }
+          : { create: null, kind: null, date: null, draft: null },
         queryParamsHandling: 'merge',
         replaceUrl: true,
       });
@@ -282,14 +321,19 @@ export class OperationsComponent implements OnInit {
     this.referenceDataService.listCurrencies({ limit: 100 }).subscribe((page) => this.currencies.set(page.data));
   }
 
+  /** The full tree from the shared store (ADR-0018: no 100 limit); archived types name old operations. */
   loadOperationTypes(): void {
-    this.referenceDataService.listOperationTypes({ limit: 100 }).subscribe((page) => this.operationTypesRaw.set(page.data));
+    this.typesStore.ensureLoaded();
   }
 
-  /** "+ добавить новый" in the operation form (ADR-0009 §7): the new type joins the list at once, then the list is re-read. */
+  /** "+ добавить новый" in the operation form (ADR-0009 §7): the store already holds it and re-reads the tree. */
   onOperationTypeCreated(operationType: OperationType): void {
-    this.operationTypesRaw.update((types) => [...types.filter((type) => type.id !== operationType.id), operationType]);
-    this.loadOperationTypes();
+    this.typesStore.upsert([operationType]);
+  }
+
+  /** «Только этот тип» / «Вся ветка» of the type filter. */
+  setTypeScope(includeDescendants: boolean): void {
+    this.filterForm.controls.includeTypeDescendants.setValue(includeDescendants);
   }
 
   loadOperations(): void {
@@ -311,6 +355,7 @@ export class OperationsComponent implements OnInit {
       .list({
         walletId: filters.walletId || undefined,
         operationTypeId: filters.operationTypeId || undefined,
+        includeTypeDescendants: (filters.operationTypeId && filters.includeTypeDescendants) || undefined,
         dateFrom: filters.dateFrom || undefined,
         dateTo: filters.dateTo || undefined,
       })
@@ -334,7 +379,7 @@ export class OperationsComponent implements OnInit {
   }
 
   resetFilters(): void {
-    this.filterForm.reset({ walletId: '', operationTypeId: '', dateFrom: '', dateTo: '' });
+    this.filterForm.reset({ walletId: '', operationTypeId: '', includeTypeDescendants: false, dateFrom: '', dateTo: '' });
     this.loadOperations();
     this.syncFiltersToUrl();
   }
@@ -354,6 +399,7 @@ export class OperationsComponent implements OnInit {
       queryParams: {
         walletId: filters.walletId || null,
         operationTypeId: filters.operationTypeId || null,
+        includeTypeDescendants: filters.operationTypeId && filters.includeTypeDescendants ? 'true' : null,
         dateFrom: filters.dateFrom || null,
         dateTo: filters.dateTo || null,
       },
@@ -381,6 +427,7 @@ export class OperationsComponent implements OnInit {
       .list({
         walletId: filters.walletId || undefined,
         operationTypeId: filters.operationTypeId || undefined,
+        includeTypeDescendants: (filters.operationTypeId && filters.includeTypeDescendants) || undefined,
         dateFrom: filters.dateFrom || undefined,
         dateTo: filters.dateTo || undefined,
         cursor,
@@ -400,8 +447,10 @@ export class OperationsComponent implements OnInit {
       });
   }
 
-  openCreateForm(kind: OperationFormKind | null = null, walletId: string | null = null): void {
+  openCreateForm(kind: OperationFormKind | null = null, walletId: string | null = null, date: string | null = null, fromDraft = false): void {
+    this.restoreDraft.set(fromDraft);
     this.presetKind.set(kind);
+    this.presetDate.set(date);
     this.presetWalletId.set(walletId ?? this.filteredWalletId());
     this.editingOperation.set(null);
     this.submitError.set(null);
@@ -500,13 +549,14 @@ export class OperationsComponent implements OnInit {
     return 'Не удалось указать баланс.';
   }
 
-  openEditForm(operation: Operation): void {
+  openEditForm(operation: Operation, fromDraft = false): void {
     if (!isEditableKind(operation.kind) || operation.isDeleted) {
       // A transfer is not edited (409, ADR-0014 §3) — it is managed from the "Transfers" screen;
       // a deleted operation must be restored first (ADR-0002 §3); a correction amount is
       // calculated by the system and replaced only by stating the balance again (ADR-0003 §6).
       return;
     }
+    this.restoreDraft.set(fromDraft);
     this.editingOperation.set(operation);
     this.submitError.set(null);
     this.isFormOpen.set(true);
@@ -598,6 +648,8 @@ export class OperationsComponent implements OnInit {
       next: (saved) => {
         // ADR-0015 §5: a confirmed write of the user — the only source of a data animation.
         if (saved) {
+          // «Недавние» of the type selector: the type of a saved operation, not of a mere choice (issue #65 §5).
+          this.recentTypes.recordUsed(saved.operationTypeId);
           this.motionEvents.publishDataChange({ kind: operationChangeKind(saved.kind), entityId: saved.id, amount: saved.amount, walletIds: [saved.walletId] });
         }
         this.isSubmitting.set(false);
@@ -911,7 +963,7 @@ export class OperationsComponent implements OnInit {
     if (operationTypeId === null) {
       return '—';
     }
-    return this.operationTypesRaw().find((type) => type.id === operationTypeId)?.name ?? operationTypeId;
+    return this.typesStore.path(operationTypeId);
   }
 
   /** Badge tone by the transaction kind: color is not the only cue — the operation type's text label also serves as one. */

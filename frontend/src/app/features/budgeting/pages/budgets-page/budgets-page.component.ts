@@ -1,3 +1,5 @@
+import { flattenOperationTypeTree, operationTypePath } from '../../../../data-access/reference-data/operation-type-tree';
+import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -71,6 +73,7 @@ export class BudgetsComponent implements OnInit {
   private readonly budgetingService = inject(BudgetingApiService);
   private readonly reportingService = inject(ReportingApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
+  private readonly operationTypesStore = inject(OperationTypesStore);
   private readonly formBuilder = inject(FormBuilder);
 
   /** Default renderer of slot `budgets.list` (ADR-0015 §4). */
@@ -199,12 +202,15 @@ export class BudgetsComponent implements OnInit {
     this.lookupsError.set(null);
     forkJoin({
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
-      types: this.referenceDataService.listOperationTypes({ includeInactive: true, limit: 100 }),
+      types: this.operationTypesStore.page(),
       categories: this.budgetingService.listCategories({ includeInactive: true, limit: 100 }),
     }).subscribe({
       next: ({ currencies, types, categories }) => {
         this.currencies.set(currencies.data);
-        this.expenseTypes.set(types.data.filter((type) => type.behaviorKind === 'Expense'));
+        // ADR-0018 §1: the hierarchy is shown (tree order, full path), membership stays explicit per type.
+        const index = this.operationTypesStore.index();
+        const ordered = flattenOperationTypeTree(index, 'Expense', new Set(index.byId.keys()));
+        this.expenseTypes.set(ordered.map((row) => ({ ...row.type, name: operationTypePath(index, row.type.id) })));
         this.categories.set(categories.data);
       },
       error: (error: unknown) => this.lookupsError.set(extractErrorMessage(error, 'Не удалось загрузить категории и справочники.')),

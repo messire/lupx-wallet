@@ -161,8 +161,8 @@
 }
 
 /* Уровень движения (MotionService, ADR-0015 §5): `data-motion` на <html> = действующий уровень (off при
-   prefers-reduced-motion). `off` — мгновенно для всех компонентов; `min` (по умолчанию) — короткие функциональные
-   переходы на --lw-motion-*; тематическое движение тем — только под [data-motion='full']. */
+   prefers-reduced-motion). Два режима (#65): `off` (Выкл.) — мгновенно для всех компонентов; `full` (Вкл., по умолчанию)
+   — переходы на --lw-motion-* и тематическое движение тем под [data-motion='full']. */
 :root[data-motion='off'] {
   --lw-motion-fast: 0ms;
   --lw-motion-overlay: 0ms;
@@ -194,11 +194,11 @@
   position: relative;
 }
 
-:root:is([data-motion='min'], [data-motion='full']) .lw-confirmed:not(tr) {
+:root[data-motion='full'] .lw-confirmed:not(tr) {
   animation: lw-confirm-frame 1.2s ease-out;
 }
 
-:root:is([data-motion='min'], [data-motion='full']) tr.lw-confirmed > td {
+:root[data-motion='full'] tr.lw-confirmed > td {
   animation: lw-confirm-cell 1.2s ease-out;
 }
 
@@ -919,5 +919,27 @@ input[type='number'].app-field__input {
     cursor: pointer;
     font-size: 0.875rem;
     opacity: 0.85;
+  }
+}
+
+// Issue #65, review R2: wherever a touch long press opens our context menu (wallet cards incl. archived and
+// non-draggable ones on «Кошельки» and «Обзор», the wallet detail header, a day of «Планирование → Календарь»),
+// the system callout of iOS (link preview / «Открыть ссылку») and text selection must not appear on top of it.
+// One global rule for every theme — a renderer cannot forget it. `user-select` only for touch input, so mouse users
+// still select and copy the wallet name and amounts.
+[data-wallet-id],
+[data-wallet-id] a,
+[data-wallet-header],
+[data-wallet-header] a,
+.month__grid [data-date] {
+  -webkit-touch-callout: none;
+}
+
+@media (pointer: coarse) {
+  [data-wallet-id],
+  [data-wallet-header],
+  .month__grid [data-date] {
+    -webkit-user-select: none;
+    user-select: none;
   }
 }

@@ -32,8 +32,8 @@ export function replayMarkClasses(el: HTMLElement, mark: Signal<MotionMark<unkno
 /**
  * Data animation of the default renderers (Indigo Glass, and every theme for the slots it does not override;
  * ADR-0015 §5, indigo-glass.md «Motion»): the host — a row or a card of the entity `lwMotionChange` (an operation,
- * transfer, fund or wallet id) — gets `lw-confirmed` (motion `min`: a short frame) or `lw-confirmed lw-confirmed--full`
- * (`full`: a light sweep across it) ONLY when a confirmed `DataChange` of MotionEventsService names it (the entity or
+ * transfer, fund or wallet id) — gets `lw-confirmed lw-confirmed--full` (motion `full`: a frame and a light sweep across it)
+ * ONLY when a confirmed `DataChange` of MotionEventsService names it (the entity or
  * one of its wallets). Loading, refetch and theme switch never animate; nothing at `off`. Styles: src/styles.scss.
  */
 @Directive({ selector: '[lwMotionChange]', standalone: true, host: { class: 'lw-motion-mark' } })
@@ -52,21 +52,21 @@ export class MotionChangeDirective {
       }
       return changedIds(event).includes(id) ? { ids: ['host'], value: true } : null;
     },
-    { holdMs: { min: 1200, full: 1400 } },
+    { holdMs: 1400 },
   );
 
   constructor() {
     replayMarkClasses(
       inject<ElementRef<HTMLElement>>(ElementRef).nativeElement,
       computed(() => this.marks().get('host')),
-      (level) => (level === 'full' ? ['lw-confirmed', 'lw-confirmed--full'] : ['lw-confirmed']),
+      () => ['lw-confirmed', 'lw-confirmed--full'],
     );
   }
 }
 
 /**
  * Milestone of the default renderers: two soft light pulses around the fund card (`lw-goal-pulse`) ONLY on
- * `Milestone 'fund-goal-reached'` for `lwMotionGoal` and ONLY at motion `full`. At `min`/`off` the static
+ * `Milestone 'fund-goal-reached'` for `lwMotionGoal` and ONLY at motion `full`. At `off` the static
  * «Достигнут» badge from `isReached` is all there is (03-theme-system.md «Motion»). Styles: src/styles.scss.
  */
 @Directive({ selector: '[lwMotionGoal]', standalone: true, host: { class: 'lw-motion-mark' } })
@@ -79,7 +79,7 @@ export class MotionGoalDirective {
       const id = this.lwMotionGoal();
       return id && onGoalReached(event)?.includes(id) ? { ids: ['host'], value: true } : null;
     },
-    { holdMs: 2000, levels: ['full'] },
+    { holdMs: 2000 },
   );
 
   constructor() {

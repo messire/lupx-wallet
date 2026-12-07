@@ -283,7 +283,7 @@ cs-build {
   }
 }
 
-/* Data animation (motion event, min: static edge above; full: the violet edge pulses once). */
+/* Data animation (motion event: static edge above; full: the violet edge pulses once). */
 :host-context([data-motion='full']) .proj.is-hot::before {
   animation: cs-edge 420ms ease-out both;
 }

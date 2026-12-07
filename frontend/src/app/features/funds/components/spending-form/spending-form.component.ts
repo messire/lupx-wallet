@@ -1,3 +1,5 @@
+import { OperationTypePickerComponent, OperationTypePickerDirection } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
+import { OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
@@ -12,7 +14,7 @@ import { Currency, OperationType } from '../../../../data-access/reference-data/
 import { ExchangeRatePair } from '../../../../data-access/exchange-rates/exchange-rates-api.models';
 import { OperationPartRequest } from '../../../../data-access/operations/operations-api.models';
 import { SpendingWalletOption, missingAccountHint } from '../../funds.models';
-import { formatDateText, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { formatDateText, todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
@@ -42,10 +44,16 @@ const optionalPositiveRateValidator: ValidatorFn = (control): ValidationErrors |
  * Client-side checks mirror the contract (amount > 0 and, converted, ≤ remaining; date ≤ today and not before the
  * account's accounting start); the server stays the source of truth and its error is shown under the form.
  */
+/** Key of the fund spending draft saved before «Открыть справочник» (issue #65 §6). */
+export const SPENDING_FORM_DRAFT_KEY = 'fund-spending';
+/** Query parameter of the return URL: the fund whose spending form reopens. */
+export const SPENDING_FORM_DRAFT_PARAM = 'spendFundId';
+
 @Component({
   selector: 'app-spending-form',
   standalone: true,
   imports: [
+    OperationTypePickerComponent,
     ReactiveFormsModule,
     ButtonComponent,
     DateInputComponent,
@@ -59,9 +67,18 @@ const optionalPositiveRateValidator: ValidatorFn = (control): ValidationErrors |
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SpendingFormComponent implements OnInit {
+  /** Fund spendings and loan payments are expenses: the tree selector of expense types (ADR-0018 §3). */
+  protected readonly expenseDirection = ['Expense'] as const;
+
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
   private readonly exchangeRatesApi = inject(ExchangeRatesApiService);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
+
+  /** The fund of the spending: «Открыть справочник» reopens this form for it on return. */
+  readonly fundId = input<string | null>(null);
+  /** Restore the draft saved before «Открыть справочник» (the page reopened this form from `?draft=fund-spending`). */
+  readonly restoreDraft = input(false);
 
   /** Not archived wallets of any currency. */
   readonly wallets = input.required<SpendingWalletOption[]>();
@@ -86,7 +103,7 @@ export class SpendingFormComponent implements OnInit {
   readonly amount = signal('');
   private readonly manualRate = signal('');
   /** The expense date, for the split preview (accounts whose accounting starts later are not proposed). */
-  readonly spendingDate = signal(todayIsoDate());
+  readonly spendingDate = signal(todayUtcIsoDate());
   /** Explicit parts from the split preview; null — the server splits by itself. */
   private readonly parts = signal<OperationPartRequest[] | null>(null);
   /** False while a rate in the split preview is invalid or a required rate is missing (UC-12, М7). */
@@ -94,7 +111,7 @@ export class SpendingFormComponent implements OnInit {
   /** The form tried to save: the preview shows a missing required rate as an error. */
   readonly submitAttempted = signal(false);
 
-  readonly maxDate = todayIsoDate();
+  readonly maxDate = todayUtcIsoDate();
   readonly selectedWallet = computed(() => this.wallets().find((wallet) => wallet.id === this.walletId()));
   readonly expenseCurrencyId = computed(() => this.currencyId() || this.fundCurrencyId());
   /** The account the expense lands on, else the wallet's date (a new account gets it, К4). */
@@ -165,7 +182,7 @@ export class SpendingFormComponent implements OnInit {
     currencyId: [''],
     amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
     manualRate: ['', [optionalPositiveRateValidator]],
-    spendingDate: [todayIsoDate(), Validators.required],
+    spendingDate: [todayUtcIsoDate(), Validators.required],
   });
 
   constructor() {
@@ -239,6 +256,27 @@ export class SpendingFormComponent implements OnInit {
       this.form.controls.operationTypeId.setValue(types[0].id);
     }
     this.form.controls.currencyId.setValue(this.fundCurrencyId());
+    if (this.restoreDraft()) {
+      const draft = this.editorReturn.take<ReturnType<typeof this.form.getRawValue>>(SPENDING_FORM_DRAFT_KEY);
+      if (draft) {
+        // Key order of the form: the currency before the manual rate, which a currency change clears.
+        this.form.patchValue(draft);
+      }
+    }
+  }
+
+  /** «Открыть справочник» in the type selector (issue #65 §6): the values are kept and this form reopens on return. */
+  openTypesEditor(direction: OperationTypePickerDirection): void {
+    const fundId = this.fundId();
+    if (!fundId) {
+      return;
+    }
+    const value = this.form.getRawValue();
+    this.editorReturn.open(SPENDING_FORM_DRAFT_KEY, value, {
+      kind: direction,
+      typeId: value.operationTypeId || null,
+      reopen: { [SPENDING_FORM_DRAFT_PARAM]: fundId },
+    });
   }
 
   onSplitValidChange(valid: boolean): void {
@@ -311,7 +349,7 @@ export class SpendingFormComponent implements OnInit {
   }
 
   typeHint(): string | null {
-    return this.operationTypes().length === 0 ? 'Нет активных типов расхода' : null;
+    return null;
   }
 
   amountError(): string | null {

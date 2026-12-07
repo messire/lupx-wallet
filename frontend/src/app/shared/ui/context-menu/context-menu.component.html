@@ -1,0 +1,25 @@
+@for (entry of entries(); track $index) {
+  @if (isSeparator(entry)) {
+    <span class="app-context-menu__separator" role="separator"></span>
+  } @else {
+    @let index = indexOf(entry);
+    <button
+      type="button"
+      role="menuitem"
+      tabindex="-1"
+      class="app-context-menu__item"
+      [attr.id]="itemId(index)"
+      [attr.data-menu-item]="entry.id"
+      [class.is-danger]="entry.danger"
+      [class.is-disabled]="entry.disabled"
+      [attr.aria-disabled]="entry.disabled ? 'true' : null"
+      [attr.aria-describedby]="entry.disabled && entry.disabledReason ? itemId(index) + '-reason' : null"
+      (click)="choose(entry)"
+    >
+      <span class="app-context-menu__label">{{ entry.label }}</span>
+      @if (entry.disabled && entry.disabledReason) {
+        <span class="app-context-menu__reason" [attr.id]="itemId(index) + '-reason'">{{ entry.disabledReason }}</span>
+      }
+    </button>
+  }
+}

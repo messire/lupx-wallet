@@ -138,8 +138,7 @@
   padding-top: 12px;
 }
 
-/* Confirmed transfer: a highlight (min); coins travel the route once (full). */
-:host-context([data-motion='min']) .is-latest,
+/* Confirmed transfer: a highlight and coins travel the route once (motion full). */
 :host-context([data-motion='full']) .is-latest {
   animation: cs-glow 1.4s ease-out both;
 }

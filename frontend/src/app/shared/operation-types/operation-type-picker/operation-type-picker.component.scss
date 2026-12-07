@@ -8,7 +8,34 @@
 }
 
 .otp__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
   gap: var(--lw-space-2);
+  width: 100%;
+  min-width: 0;
+  padding-right: 36px;
+  text-align: left;
+  cursor: pointer;
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px;
+  background-image: var(--lw-select-arrow);
+
+  &[aria-expanded='true'] {
+    border-color: var(--lw-accent);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+  }
+}
+
+.otp__trigger-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .otp__panel {

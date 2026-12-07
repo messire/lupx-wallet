@@ -407,3 +407,12 @@
     display: inline;
   }
 }
+
+// The projected wrapper is the only flex item of .app-dialog__actions: it lays out its own buttons.
+.ote__dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--lw-space-2);
+}

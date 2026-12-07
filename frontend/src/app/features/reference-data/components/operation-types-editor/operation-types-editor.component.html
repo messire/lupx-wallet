@@ -268,7 +268,7 @@
   @if (historyNode(); as node) {
     <p>Операции типа «{{ node.name }}»:</p>
   }
-  <div dialogActions>
+  <div dialogActions class="ote__dialog-actions">
     <app-button variant="primary" type="button" (click)="openHistory(false)">Только этот тип</app-button>
     <app-button variant="secondary" type="button" (click)="openHistory(true)">Вся ветка</app-button>
   </div>
@@ -297,7 +297,7 @@
       </app-field>
     </div>
   }
-  <div dialogActions>
+  <div dialogActions class="ote__dialog-actions">
     <app-button variant="secondary" type="button" (click)="moveNode.set(null)">Отмена</app-button>
     <app-button variant="primary" type="button" (click)="confirmMove()">Переместить</app-button>
   </div>
@@ -359,7 +359,7 @@
       }
     </div>
   }
-  <div dialogActions>
+  <div dialogActions class="ote__dialog-actions">
     <app-button variant="secondary" type="button" [disabled]="busy()" (click)="mergeNode.set(null)">Отмена</app-button>
     <app-button
       variant="primary"
@@ -398,7 +398,7 @@
       <p class="form-error" role="alert">{{ message }}</p>
     }
   }
-  <div dialogActions>
+  <div dialogActions class="ote__dialog-actions">
     <app-button variant="secondary" type="button" [disabled]="busy()" (click)="archiveNode.set(null)">Отмена</app-button>
     <app-button variant="danger" type="button" [disabled]="!archivePreview()" [loading]="busy()" loadingText="Архивирование…" (click)="confirmArchive()">
       Архивировать
@@ -417,7 +417,7 @@
       <p class="form-error" role="alert">{{ message }}</p>
     }
   }
-  <div dialogActions>
+  <div dialogActions class="ote__dialog-actions">
     <app-button variant="secondary" type="button" [disabled]="busy()" (click)="restoreNode.set(null)">Отмена</app-button>
     <app-button variant="primary" type="button" [loading]="busy()" loadingText="Восстановление…" (click)="confirmRestore()">Восстановить</app-button>
   </div>
@@ -430,7 +430,7 @@
       <p class="form-error" role="alert">{{ message }}</p>
     }
   }
-  <div dialogActions>
+  <div dialogActions class="ote__dialog-actions">
     <app-button variant="secondary" type="button" [disabled]="busy()" (click)="deleteNode.set(null)">Отмена</app-button>
     <app-button variant="danger" type="button" [loading]="busy()" loadingText="Удаление…" (click)="confirmDelete()">Удалить</app-button>
   </div>

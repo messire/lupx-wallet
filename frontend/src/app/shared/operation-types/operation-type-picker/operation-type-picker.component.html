@@ -23,7 +23,7 @@
         <span class="otp__dot" [style.background]="type.color" aria-hidden="true"></span>
       }
     }
-    <span class="app-select__value">{{ triggerLabel() ?? placeholder() }}</span>
+    <span class="app-select__value otp__trigger-text">{{ triggerLabel() ?? placeholder() }}</span>
   </button>
 
   @if (isOpen()) {

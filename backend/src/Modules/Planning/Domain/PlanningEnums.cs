@@ -33,3 +33,11 @@ public enum PlannedOccurrenceStatus
     Executed,
     Skipped,
 }
+
+/// <summary>Computed status of a spending plan (ADR-0019 §8); never stored.</summary>
+public enum SpendingPlanStatus
+{
+    Future,
+    Active,
+    Completed,
+}

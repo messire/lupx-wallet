@@ -10,6 +10,8 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
 
     public DbSet<PlannedTransaction> PlannedTransactions => Set<PlannedTransaction>();
 
+    public DbSet<SpendingPlan> SpendingPlans => Set<SpendingPlan>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -17,5 +19,6 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
         modelBuilder.ApplyConfiguration(new OccurrenceOverrideConfiguration());
         modelBuilder.ApplyConfiguration(new OccurrenceExecutionConfiguration());
         modelBuilder.ApplyConfiguration(new PlannedAmountChangeConfiguration());
+        modelBuilder.ApplyConfiguration(new SpendingPlanConfiguration());
     }
 }

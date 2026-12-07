@@ -89,3 +89,50 @@ public sealed class PlannedOccurrenceNotSkippedException()
 /// <summary>The plan's default wallet changed while the execution waited for its lock (review v0.4.0, R7).</summary>
 public sealed class PlannedTransactionModifiedConcurrentlyException()
     : PlanningConflictException("Плановая операция изменена параллельно — обновите данные и повторите.");
+
+// ---- SpendingPlan (ADR-0019) ----
+
+public sealed class SpendingPlanNotFoundException() : PlanningNotFoundException("План расходов не найден.");
+
+public sealed class SpendingPlanNameRequiredException() : PlanningDomainException("Укажите название плана расходов.");
+
+public sealed class SpendingPlanNameTooLongException(int maxLength)
+    : PlanningDomainException($"Название плана расходов — не длиннее {maxLength} символов.");
+
+public sealed class SpendingPlanAmountMustBePositiveException()
+    : PlanningDomainException("Сумма плана расходов должна быть больше нуля.");
+
+public sealed class SpendingPlanDatesTogetherException()
+    : PlanningDomainException("Даты начала и окончания задаются вместе.");
+
+public sealed class SpendingPlanStartAfterEndException()
+    : PlanningDomainException("Дата начала не может быть позже даты окончания.");
+
+public sealed class SpendingPlanPeriodTooLongException(int maxDays)
+    : PlanningDomainException($"Период плана расходов не может быть длиннее {maxDays} дней.");
+
+public sealed class SpendingPlanOperationTypeNotFoundException(Guid id)
+    : PlanningDomainException($"Тип операции не найден: {id}.");
+
+public sealed class SpendingPlanOperationTypeNotExpenseException(Guid id)
+    : PlanningDomainException($"В плане расходов можно выбрать только расходные типы операций: {id}.");
+
+public sealed class SpendingPlanOperationTypeArchivedException(Guid id)
+    : PlanningDomainException($"Тип операции в архиве — выберите активный тип: {id}.");
+
+public sealed class SpendingPlanWalletNotFoundException(Guid id)
+    : PlanningDomainException($"Кошелёк не найден: {id}.");
+
+public sealed class SpendingPlanTooManyIdsException(string field, int max)
+    : PlanningDomainException($"Поле {field} — не больше {max} элементов.");
+
+/// <summary>A base parameter changed without confirmRecalculation = true (ADR-0019 §8).</summary>
+public sealed class SpendingPlanRecalculationNotConfirmedException()
+    : PlanningConflictException(
+        "Показатели плана будут пересчитаны по новым параметрам — подтвердите изменение (confirmRecalculation = true).");
+
+public sealed class SpendingPlanFinishedException()
+    : PlanningConflictException("План расходов завершён досрочно — можно изменить только название.");
+
+public sealed class SpendingPlanNotActiveException()
+    : PlanningConflictException("Завершить досрочно можно только активный план расходов.");

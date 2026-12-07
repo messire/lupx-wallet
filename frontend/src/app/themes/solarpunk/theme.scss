@@ -6,7 +6,7 @@
 //
 // Selectors: tokens under `:root[data-theme='solarpunk']`; global rules under `:root[data-theme='solarpunk'] …`
 // (specificity ≥ 0,3,0 beats the emulated component styles `.x[_ngcontent]` = 0,2,0). Theme motion only under
-// `[data-motion='full']` (≤ 420 ms), short functional fades under `[data-motion='min']`.
+// `[data-motion='full']` (≤ 420 ms), nothing under `[data-motion='off']` (#65: two modes).
 
 @use 'ui/kit';
 
@@ -732,7 +732,7 @@ $sp: ':root[data-theme="solarpunk"]';
 }
 
 /* =================================================================== motion */
-/* Functional fade at `min`, a short «sprouting» rise at `full` (≤ 420 ms). */
+/* A short «sprouting» rise at `full` (≤ 420 ms); nothing at `off`. */
 
 @keyframes sp-fade {
   from { opacity: 0; }
@@ -747,10 +747,6 @@ $sp: ':root[data-theme="solarpunk"]';
 @keyframes sp-sheet {
   from { opacity: 0; transform: translateX(32px); }
   to { opacity: 1; transform: none; }
-}
-
-:root[data-theme='solarpunk'][data-motion='min'] .shell-main > * {
-  animation: sp-fade 160ms ease-out both;
 }
 
 :root[data-theme='solarpunk'][data-motion='full'] .shell-main > * {

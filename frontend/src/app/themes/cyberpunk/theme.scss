@@ -1521,10 +1521,6 @@ $cyrillic: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 
 // Data animation of the renderers (`.is-pulse`, set only for a confirmed write via MotionEventsService; nothing at `off`).
-#{$t}[data-motion='min'] .is-pulse {
-  animation: cp-highlight 900ms ease-out;
-}
-
 #{$t}[data-motion='full'] .is-pulse {
   animation: cp-scan 1100ms ease-out;
 }
@@ -1533,17 +1529,6 @@ $cyrillic: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
   animation: cp-frame 1100ms ease-out;
 }
 
-@keyframes cp-highlight {
-  from {
-    box-shadow: inset 0 0 0 1px var(--lw-accent);
-    background-color: rgba(243, 230, 0, .1);
-  }
-
-  to {
-    box-shadow: inset 0 0 0 0 transparent;
-    background-color: transparent;
-  }
-}
 
 @keyframes cp-scan {
   0% {

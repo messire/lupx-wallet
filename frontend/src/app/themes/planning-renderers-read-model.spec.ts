@@ -38,7 +38,7 @@ async function render(theme: string, slot: string, vm: unknown) {
 describe('planning renderers: read-model fields (P3.8)', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
-    TestBed.inject(MotionService).level.set('min');
+    TestBed.inject(MotionService).level.set('full');
   });
 
   for (const theme of THEMES) {

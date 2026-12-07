@@ -115,6 +115,62 @@
   margin-top: var(--lw-section-gap);
 }
 
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lw-space-3);
+  min-height: 44px;
+  padding: 0 var(--lw-space-2) 0 0;
+  border: 0;
+  background: none;
+  color: var(--lw-text);
+  font: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+    border-radius: var(--lw-radius-control);
+  }
+}
+
+.switch__track {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  border: 1px solid var(--lw-control-border);
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color var(--lw-motion-fast) ease-out;
+}
+
+.switch__thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--lw-text-muted);
+  transition: transform var(--lw-motion-fast) ease-out;
+}
+
+.switch.is-on .switch__track {
+  border-color: var(--lw-accent);
+  background: var(--lw-accent);
+}
+
+.switch.is-on .switch__thumb {
+  transform: translateX(20px);
+  background: var(--lw-on-accent);
+}
+
+.switch__label {
+  min-width: 3.5em;
+  text-align: left;
+  font-weight: 600;
+}
+
 .motion__note {
   max-width: var(--lw-text-measure);
   margin: var(--lw-space-2) 0 0;

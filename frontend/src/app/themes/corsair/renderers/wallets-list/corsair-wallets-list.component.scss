@@ -227,8 +227,7 @@
   margin: 0;
 }
 
-/* A confirmed write touched this chest: a short highlight (min), a brass glint (full). */
-:host-context([data-motion='min']) .is-touched,
+/* A confirmed write touched this chest: a brass glint (motion full). */
 :host-context([data-motion='full']) .is-touched {
   animation: cs-glow 1.2s ease-out both;
 }

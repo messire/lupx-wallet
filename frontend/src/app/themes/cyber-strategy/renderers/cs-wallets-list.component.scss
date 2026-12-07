@@ -309,7 +309,7 @@
   }
 }
 
-/* Data animation (only after a confirmed write, motion events): min — a static teal edge for a moment; full — a
+/* Data animation (only after a confirmed write, motion events): a teal edge for a moment and, at full, a
    resource packet sweeps the plate (outgoing for the transfer source, incoming otherwise). */
 .ncard.is-hot {
   border-color: var(--cs-teal);

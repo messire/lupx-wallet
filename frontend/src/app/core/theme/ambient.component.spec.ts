@@ -51,7 +51,14 @@ describe('AmbientComponent', () => {
     return { fixture, root: (fixture.nativeElement as HTMLElement).querySelector('.scope') as HTMLElement };
   }
 
-  it('is not loaded at the default level «min»', async () => {
+  it('is loaded at the default level (Вкл. = full)', async () => {
+    const { root } = await render();
+    expect(loads).toBe(1);
+    expect(root.querySelector('.ambient')).not.toBeNull();
+  });
+
+  it('is not loaded when «Анимации» is Выкл. (off)', async () => {
+    localStorage.setItem('lw.motion.v1', 'off');
     const { root } = await render();
     expect(loads).toBe(0);
     expect(root.querySelector('.ambient')).toBeNull();

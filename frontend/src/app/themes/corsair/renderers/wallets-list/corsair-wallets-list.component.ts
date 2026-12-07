@@ -10,7 +10,7 @@ import { latestChange } from '../../ui/motion-marks';
  * colour is only its pennant and a ringed swatch next to the HEX code), the actual balance, a purse bar of
  * free/reserved, accounts of a multi-currency wallet and warnings. Keeps the DOM contract of the slot
  * (`data-wallet-id`, `.wallet-card__menu` with `data-wallet-menu-trigger`, pointer events for drag-to-transfer).
- * A confirmed transfer briefly highlights the two chests (motion `min`/`full`, ADR-0015 §5). Presentation only.
+ * A confirmed transfer briefly highlights the two chests (motion `full`, ADR-0015 §5). Presentation only.
  */
 @Component({
   selector: 'crs-wallets-list',

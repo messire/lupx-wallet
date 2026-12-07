@@ -624,20 +624,7 @@
   }
 }
 
-@keyframes cs-menu-fade {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
 
 :host-context([data-motion='full']) .cs-menu {
   animation: cs-menu-deploy 300ms cubic-bezier(.2, .7, .2, 1) both;
-}
-
-:host-context([data-motion='min']) .cs-menu {
-  animation: cs-menu-fade 140ms ease-out both;
 }

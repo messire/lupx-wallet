@@ -118,7 +118,7 @@ describe('RpgFundsListComponent', () => {
   it('flashes a confirmed reserve with the server amount', () => {
     const motion = TestBed.inject(MotionService);
     const events = TestBed.inject(MotionEventsService);
-    motion.level.set('min');
+    motion.level.set('full');
     motion.systemReduced.set(false);
     const { fixture, host } = render({ funds: [fund()] });
 

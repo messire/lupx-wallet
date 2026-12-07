@@ -161,8 +161,8 @@
 }
 
 /* Уровень движения (MotionService, ADR-0015 §5): `data-motion` на <html> = действующий уровень (off при
-   prefers-reduced-motion). `off` — мгновенно для всех компонентов; `min` (по умолчанию) — короткие функциональные
-   переходы на --lw-motion-*; тематическое движение тем — только под [data-motion='full']. */
+   prefers-reduced-motion). Два режима (#65): `off` (Выкл.) — мгновенно для всех компонентов; `full` (Вкл., по умолчанию)
+   — переходы на --lw-motion-* и тематическое движение тем под [data-motion='full']. */
 :root[data-motion='off'] {
   --lw-motion-fast: 0ms;
   --lw-motion-overlay: 0ms;
@@ -194,11 +194,11 @@
   position: relative;
 }
 
-:root:is([data-motion='min'], [data-motion='full']) .lw-confirmed:not(tr) {
+:root[data-motion='full'] .lw-confirmed:not(tr) {
   animation: lw-confirm-frame 1.2s ease-out;
 }
 
-:root:is([data-motion='min'], [data-motion='full']) tr.lw-confirmed > td {
+:root[data-motion='full'] tr.lw-confirmed > td {
   animation: lw-confirm-cell 1.2s ease-out;
 }
 

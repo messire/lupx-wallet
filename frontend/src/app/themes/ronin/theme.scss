@@ -1355,6 +1355,29 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
     grid-template-rows: auto auto auto auto 1fr;
   }
 
+  /* An active spending plan (#67, slot `dashboard.spending`): the theme's own area `spend` — without it the card
+     would fall outside the explicit grid. `:where()` keeps the specificity below `--no-primary` (declared after). */
+  :root[data-theme='ronin'] .dash-grid--spending {
+    grid-template-areas:
+      'hero hero hero hero hero hero hero bud bud bud bud bud'
+      'spend spend spend spend spend spend spend bud bud bud bud bud'
+      'wal wal wal wal chart chart chart chart chart pay pay pay'
+      'rec rec rec rec rec rec fund fund fund loans loans loans'
+      'rec rec rec rec rec rec fund fund fund min min min';
+    grid-template-rows: auto auto auto auto 1fr;
+  }
+
+  :root[data-theme='ronin'] .dash-grid--spending:where(.dash-grid--risks) {
+    grid-template-areas:
+      'hero hero hero hero hero hero hero bud bud bud bud bud'
+      'spend spend spend spend spend spend spend bud bud bud bud bud'
+      'risk risk risk risk risk risk risk risk risk risk risk risk'
+      'wal wal wal wal chart chart chart chart chart pay pay pay'
+      'rec rec rec rec rec rec fund fund fund loans loans loans'
+      'rec rec rec rec rec rec fund fund fund min min min';
+    grid-template-rows: auto auto auto auto auto 1fr;
+  }
+
   :root[data-theme='ronin'] .dash-grid--no-primary {
     grid-template-areas: none;
     grid-template-rows: none;

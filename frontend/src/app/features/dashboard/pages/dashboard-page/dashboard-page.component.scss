@@ -129,7 +129,9 @@
       'bud bud bud bud fund fund fund fund rec rec rec rec';
   }
 
-  // An active spending plan (#67) shares the metrics row with the loans total and the forecast minimum.
+  // An active spending plan (#67) shares the metrics row with the loans total and the forecast minimum. Every theme
+  // that redefines the areas declares its own `spend` (ADR-0015, themes/*/theme.scss) — a missing area would push the
+  // card outside the explicit grid. `:where()` keeps the specificity of the pair below `--no-primary` (declared after).
   .dash-grid--spending {
     grid-template-areas:
       'hero hero hero hero hero hero hero hero pay pay pay pay'
@@ -138,7 +140,7 @@
       'bud bud bud bud fund fund fund fund rec rec rec rec';
   }
 
-  .dash-grid--spending.dash-grid--risks {
+  .dash-grid--spending:where(.dash-grid--risks) {
     grid-template-areas:
       'hero hero hero hero hero hero hero hero pay pay pay pay'
       'risk risk risk risk risk risk risk risk risk risk risk risk'

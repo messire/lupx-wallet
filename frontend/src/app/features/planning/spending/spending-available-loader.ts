@@ -19,7 +19,7 @@ export class SpendingAvailableLoader {
     this.subscription?.unsubscribe();
     this.state.set({ status: 'loading' });
     this.subscription = this.api.getAvailableAmount(request.currencyId, request.walletIds).subscribe({
-      next: (result) => this.state.set({ status: 'ready', amount: result.amount, partial: result.coverage === 'Partial' }),
+      next: (result) => this.state.set({ status: 'ready', amount: result.amount, partial: result.coverage === 'Partial', request }),
       error: (error: unknown) => this.state.set({ status: 'error', message: extractErrorMessage(error, 'Не удалось получить остаток.') }),
     });
   }

@@ -29,7 +29,7 @@ export interface SpendingWalletOption {
 export type SpendingAvailableState =
   | { readonly status: 'loading' }
   | { readonly status: 'error'; readonly message: string }
-  | { readonly status: 'ready'; readonly amount: string; readonly partial: boolean };
+  | { readonly status: 'ready'; readonly amount: string; readonly partial: boolean; readonly request: SpendingAvailableRequest };
 
 /** What «Взять доступный остаток» asks for: the plan currency and the selected wallets (none — all). */
 export interface SpendingAvailableRequest {
@@ -131,15 +131,18 @@ export class SpendingPlanFormComponent implements OnInit {
     });
   });
 
-  readonly availableHint = computed(() => {
+  /** The answer of «Взять доступный остаток» for the currency and wallets now in the form; an answer to older ones is ignored. */
+  private readonly currentAvailable = computed(() => {
     const state = this.available();
-    return state?.status === 'ready' && state.partial ? 'неполные данные' : null;
+    return state?.status === 'ready' && this.isCurrentRequest(state.request) ? state : null;
   });
+
+  readonly availableHint = computed(() => (this.currentAvailable()?.partial ? 'неполные данные' : null));
 
   /** No free funds (zero or negative): the value is shown next to the button, the amount field is left as it is. */
   readonly noFreeFundsText = computed(() => {
-    const state = this.available();
-    return state?.status === 'ready' && !hasFreeFunds(state.amount) ? `нет свободных средств: ${spendingMoney(state.amount, this.currencyCode())}` : null;
+    const state = this.currentAvailable();
+    return state && !hasFreeFunds(state.amount) ? `нет свободных средств: ${spendingMoney(state.amount, this.currencyCode())}` : null;
   });
 
   constructor() {
@@ -159,7 +162,8 @@ export class SpendingPlanFormComponent implements OnInit {
     // The free funds came back: fill them in (the user sees and saves them, ADR-0019 §7).
     effect(() => {
       const state = this.available();
-      if (state?.status === 'ready' && hasFreeFunds(state.amount)) {
+      // Inputs read untracked: changing the currency or wallets later neither applies nor re-applies an old answer.
+      if (state?.status === 'ready' && hasFreeFunds(state.amount) && untracked(() => this.isCurrentRequest(state.request))) {
         untracked(() => {
           controls.amount.setValue(state.amount);
           controls.amount.markAsTouched();
@@ -211,6 +215,15 @@ export class SpendingPlanFormComponent implements OnInit {
 
   removeType(id: string): void {
     this.operationTypeIds.update((ids) => ids.filter((item) => item !== id));
+  }
+
+  private isCurrentRequest(request: SpendingAvailableRequest): boolean {
+    const walletIds = this.walletIds();
+    return (
+      request.currencyId === this.currencyId() &&
+      request.walletIds.length === walletIds.length &&
+      request.walletIds.every((id) => walletIds.includes(id))
+    );
   }
 
   requestAvailable(): void {

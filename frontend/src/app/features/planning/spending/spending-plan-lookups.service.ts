@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { EMPTY, catchError } from 'rxjs';
+import { EMPTY, catchError, expand, reduce } from 'rxjs';
 import { Currency } from '../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../data-access/reference-data/reference-data-api.service';
 import { WalletsApiService } from '../../../data-access/wallets/wallets-api.service';
@@ -32,16 +32,23 @@ export class SpendingPlanLookups {
       return;
     }
     this.walletsRequested = true;
+    // Every page (the list is cursor-paginated, 100 a page): a wallet missing here would show as deleted.
     this.walletsApi
       .list({ includeArchived: true, limit: 100 })
       .pipe(
+        expand((page) =>
+          page.pagination.hasMore && page.pagination.nextCursor
+            ? this.walletsApi.list({ includeArchived: true, limit: 100, cursor: page.pagination.nextCursor })
+            : EMPTY,
+        ),
+        reduce((all: SpendingWalletOption[], page) => [...all, ...page.data.map(({ id, name, isArchived }) => ({ id, name, isArchived }))], []),
         catchError(() => {
           // Let the next opening of the form try again.
           this.walletsRequested = false;
           return EMPTY;
         }),
       )
-      .subscribe((page) => this.wallets.set(page.data.map(({ id, name, isArchived }) => ({ id, name, isArchived }))));
+      .subscribe((wallets) => this.wallets.set(wallets));
   }
 
   currencyCode = (currencyId: string): string => this.currencies().find((currency) => currency.id === currencyId)?.code ?? '';

@@ -150,6 +150,8 @@ internal static class FinancialPlanResponseMapper
             plan.RateSource,
             plan.Rates.Select(x => new FinancialPlanAppliedRateResponse(
                 x.FromCurrencyId.Value, x.ToCurrencyId.Value, x.Rate.ToString(CultureInfo.InvariantCulture), x.RateDate, x.Basis.ToString(), x.Source)).ToList(),
-            plan.Assumptions);
+            plan.Assumptions,
+            plan.TypeBranches.Select(b => new FinancialPlanTypeBranchResponse(
+                b.OperationTypeId.Value, b.ParentId?.Value, b.Direction.ToString(), M(b.Own), M(b.Branch))).ToList());
     }
 }

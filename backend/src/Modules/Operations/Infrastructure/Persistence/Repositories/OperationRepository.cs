@@ -53,7 +53,12 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
             query = query.Where(x => x.Kind == kind);
         }
 
-        if (filter.OperationTypeId is { } operationTypeId)
+        if (filter.OperationTypeIds is { } operationTypeIds)
+        {
+            // ADR-0018: the whole branch of the type (resolved by ReferenceData).
+            query = query.Where(OperationTypeIn(operationTypeIds));
+        }
+        else if (filter.OperationTypeId is { } operationTypeId)
         {
             query = query.Where(x => x.OperationTypeId == operationTypeId);
         }
@@ -171,4 +176,25 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
 
         dbContext.Operations.Remove(correction);
     }
+
+    /// <summary>
+    /// <c>x.OperationTypeId == id1 || … || idN</c>: EF Core cannot translate <c>Contains</c> over a nullable value-converted
+    /// id; a branch has a handful of nodes, so an OR chain of equalities is fine. An empty list matches nothing.
+    /// </summary>
+    private static System.Linq.Expressions.Expression<Func<Operation, bool>> OperationTypeIn(IReadOnlyList<OperationTypeId> ids)
+    {
+        var parameter = System.Linq.Expressions.Expression.Parameter(typeof(Operation), "x");
+        var property = System.Linq.Expressions.Expression.Property(parameter, nameof(Operation.OperationTypeId));
+        System.Linq.Expressions.Expression body = System.Linq.Expressions.Expression.Constant(false);
+        foreach (var id in ids.Distinct())
+        {
+            var holder = new IdHolder((OperationTypeId?)id);
+            var value = System.Linq.Expressions.Expression.Property(System.Linq.Expressions.Expression.Constant(holder), nameof(IdHolder.Value));
+            body = System.Linq.Expressions.Expression.OrElse(body, System.Linq.Expressions.Expression.Equal(property, value));
+        }
+
+        return System.Linq.Expressions.Expression.Lambda<Func<Operation, bool>>(body, parameter);
+    }
+
+    private sealed record IdHolder(OperationTypeId? Value);
 }

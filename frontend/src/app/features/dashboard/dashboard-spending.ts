@@ -15,15 +15,15 @@ import { DashboardSpendingViewModel } from './view-models/dashboard-spending.vie
 /** localStorage key of the plan chosen in the «Обзор» widget (issue #67). */
 export const DASHBOARD_SPENDING_PLAN_KEY = 'lw.dashboard.spending-plan.v1';
 
-/** Active plans, earliest end first (the default is the first one, ADR-0019 §11). */
+/**
+ * Active plans in the server order (end date, then creation — the same as the «Активные» group of the list); the
+ * default is the first one (ADR-0019 §11). No client re-sort.
+ */
 export function activeSpendingPlans(report: SpendingPlansReport | null): SpendingPlanSummary[] {
-  return (report?.items ?? [])
-    .filter((item) => item.plan.status === 'Active')
-    .slice()
-    .sort((left, right) => left.plan.endDate.localeCompare(right.plan.endDate) || left.plan.name.localeCompare(right.plan.name));
+  return (report?.items ?? []).filter((item) => item.plan.status === 'Active');
 }
 
-/** The remembered plan when it is still active, else the first by end date. */
+/** The remembered plan when it is still active, else the first in the server order. */
 export function chooseSpendingPlan(active: readonly SpendingPlanSummary[], preferredId: string | null): SpendingPlanSummary | null {
   return active.find((item) => item.plan.id === preferredId) ?? active[0] ?? null;
 }

@@ -2,7 +2,8 @@ import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effec
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { fieldError } from '@shared/forms/field-error';
-import { amountValidator, positiveAmountValidator } from '@shared/money/money';
+import { amountValidator, compareAmounts, positiveAmountValidator } from '@shared/money/money';
+import { spendingMoney } from '@shared/spending-plans/spending-plan-text';
 import { OperationTypePickerComponent } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
@@ -135,6 +136,12 @@ export class SpendingPlanFormComponent implements OnInit {
     return state?.status === 'ready' && state.partial ? 'неполные данные' : null;
   });
 
+  /** No free funds (zero or negative): the value is shown next to the button, the amount field is left as it is. */
+  readonly noFreeFundsText = computed(() => {
+    const state = this.available();
+    return state?.status === 'ready' && !hasFreeFunds(state.amount) ? `нет свободных средств: ${spendingMoney(state.amount, this.currencyCode())}` : null;
+  });
+
   constructor() {
     const controls = this.form.controls;
     controls.currencyId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.currencyId.set(id));
@@ -152,7 +159,7 @@ export class SpendingPlanFormComponent implements OnInit {
     // The free funds came back: fill them in (the user sees and saves them, ADR-0019 §7).
     effect(() => {
       const state = this.available();
-      if (state?.status === 'ready') {
+      if (state?.status === 'ready' && hasFreeFunds(state.amount)) {
         untracked(() => {
           controls.amount.setValue(state.amount);
           controls.amount.markAsTouched();
@@ -255,4 +262,9 @@ export class SpendingPlanFormComponent implements OnInit {
   onDateBlur(): void {
     this.updatePeriodError();
   }
+}
+
+/** A positive amount of free funds can be the plan amount (`amount > 0`); zero or a negative one cannot. */
+function hasFreeFunds(amount: string): boolean {
+  return compareAmounts(amount.trim(), '0') > 0;
 }

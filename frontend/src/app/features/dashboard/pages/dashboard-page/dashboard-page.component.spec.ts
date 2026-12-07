@@ -43,7 +43,7 @@ describe('DashboardComponent', () => {
     budget?: ReturnType<typeof executionFixture> | null;
     forecast?: ReturnType<typeof financialPlanFixture>;
     funds?: unknown[];
-    spending?: SpendingPlansReport;
+    spending?: SpendingPlansReport | 'error' | 'pending';
   }
 
   function render(answers: Answers = {}) {
@@ -74,7 +74,12 @@ describe('DashboardComponent', () => {
       take('/budgets').flush(emptyPage);
     }
     take('/funds').flush(answers.funds ? { data: answers.funds, pagination: { nextCursor: null, hasMore: false } } : emptyPage);
-    take('/reporting/spending-plans').flush(answers.spending ?? { asOf: '2026-12-07', items: [] });
+    const spending = take('/reporting/spending-plans');
+    if (answers.spending === 'error') {
+      spending.flush({ title: 'Сбой' }, { status: 500, statusText: 'Server Error' });
+    } else if (answers.spending !== 'pending') {
+      spending.flush(answers.spending ?? { asOf: '2026-12-07', items: [] });
+    }
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
       take('/operations').flush(emptyPage);
     }
@@ -272,11 +277,24 @@ describe('DashboardComponent', () => {
       expect(element.querySelector('.dash-grid--spending')).toBeNull();
     });
 
-    it('shows the active plan ending first: remainder, today\'s average limit, signed deviation and a link to the detail', () => {
+    it('shows the card while loading instead of leaving it out', () => {
+      const { element } = render({ spending: 'pending' });
+      expect(element.querySelector('.dash-cell--spending app-loading-state')).not.toBeNull();
+      expect(element.querySelector('.dash-grid--spending')).not.toBeNull();
+    });
+
+    it('shows a loading failure with «Повторить» instead of leaving the card out', () => {
+      const { element } = render({ spending: 'error' });
+      const cell = element.querySelector('.dash-cell--spending')!;
+      expect(cell.querySelector('app-error-state')).not.toBeNull();
+      expect(cell.textContent).toContain('Повторить');
+    });
+
+    it('shows the first active plan in the server order: remainder, today\'s average limit, signed deviation and a link to the detail', () => {
       const { element } = render({
         spending: report([
-          spendingSummary({ id: 'late', name: 'Отпуск', endDate: '2026-12-31' }),
-          spendingSummary({ id: 'early', name: 'Неделя', endDate: '2026-12-10' }, { remaining: '-15', deviationToDate: '-15' }),
+          spendingSummary({ id: 'early', name: 'Неделя', endDate: '2026-12-31' }, { remaining: '-15', deviationToDate: '-15' }),
+          spendingSummary({ id: 'late', name: 'Отпуск', endDate: '2026-12-10' }),
         ]),
       });
       const cell = element.querySelector('.dash-cell--spending')!;

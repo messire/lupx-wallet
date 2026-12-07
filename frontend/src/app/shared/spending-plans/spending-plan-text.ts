@@ -1,6 +1,6 @@
 import { SpendingPlanStatus } from '../../data-access/spending-plans/spending-plans-api.models';
 import { dayMonth, isoDateParts } from '../format/ru-date';
-import { formatAmount, isValidAmount, isZeroAmount } from '../money/money';
+import { formatAmount, isValidAmount, isZeroAmount, roundAmount, roundToCurrency } from '../money/money';
 
 /**
  * Display texts of spending plans (issue #67, ADR-0019) shared by «Планирование → Планы расходов» and the «Обзор»
@@ -13,9 +13,20 @@ export type SpendingTone = 'saving' | 'overspend' | 'zero';
 
 const MINUS = '−';
 
+/** Fraction digits used while the plan currency's code is unknown (lookups loading or failed). */
+const FALLBACK_FRACTION_DIGITS = 2;
+
+/**
+ * The amount rounded for display: to the currency's minor unit, or to 2 decimals while the code is unknown — an
+ * unrounded server value (e.g. L = B/N) is never shown as-is.
+ */
+function shownAmount(amount: string, currencyCode: string): string {
+  return currencyCode ? formatAmount(amount, currencyCode) : formatAmount(roundAmount(amount, FALLBACK_FRACTION_DIGITS));
+}
+
 /** «1 234.50 USD» (no sign change; a negative value keeps a true minus «−»). */
 export function spendingMoney(amount: string, currencyCode: string): string {
-  const text = formatAmount(amount, currencyCode || null);
+  const text = shownAmount(amount, currencyCode);
   const signed = text.startsWith('-') ? `${MINUS}${text.slice(1)}` : text;
   return currencyCode ? `${signed} ${currencyCode}` : signed;
 }
@@ -25,17 +36,18 @@ export function spendingTone(amount: string | null, currencyCode: string): Spend
   if (amount === null || !isValidAmount(amount)) {
     return 'zero';
   }
-  const shown = formatAmount(amount, currencyCode || null);
-  if (isZeroAmount(shown.replace(/ /g, ''))) {
+  // Sign of the value as shown (rounded, without separators), not of the unrounded server value.
+  const rounded = currencyCode ? roundToCurrency(amount, currencyCode) : roundAmount(amount, FALLBACK_FRACTION_DIGITS);
+  if (isZeroAmount(rounded)) {
     return 'zero';
   }
-  return shown.startsWith('-') ? 'overspend' : 'saving';
+  return rounded.trim().startsWith('-') ? 'overspend' : 'saving';
 }
 
 /** «+30.00 USD» / «−15.00 USD» / «0.00 USD» — the sign is always written, never conveyed by colour only. */
 export function signedSpendingMoney(amount: string, currencyCode: string): string {
   const tone = spendingTone(amount, currencyCode);
-  const unsigned = formatAmount(amount.trim().replace(/^-/, ''), currencyCode || null);
+  const unsigned = shownAmount(amount.trim().replace(/^-/, ''), currencyCode);
   const text = currencyCode ? `${unsigned} ${currencyCode}` : unsigned;
   return tone === 'saving' ? `+${text}` : tone === 'overspend' ? `${MINUS}${text}` : text;
 }
@@ -55,6 +67,16 @@ export function spendingPeriodText(startDate: string, endDate: string): string {
   return start.year === end.year
     ? `${dayMonth(startDate)} – ${dayMonth(endDate)} ${end.year}`
     : `${dayMonth(startDate)} ${start.year} – ${dayMonth(endDate)} ${end.year}`;
+}
+
+/**
+ * Period of a plan, the same in the list and in the detail: a plan finished early (ADR-0019 §8) ends on its
+ * `finishedOn`, the original end follows as «план до …».
+ */
+export function spendingPlanPeriodText(plan: { readonly startDate: string; readonly endDate: string; readonly finishedOn: string | null }): string {
+  return plan.finishedOn
+    ? `${spendingPeriodText(plan.startDate, plan.finishedOn)} · план до ${dayMonth(plan.endDate)}`
+    : spendingPeriodText(plan.startDate, plan.endDate);
 }
 
 /** «день 5 из 20» (completed days of the active plan), «20 дней» for a future plan, «завершён» otherwise. */

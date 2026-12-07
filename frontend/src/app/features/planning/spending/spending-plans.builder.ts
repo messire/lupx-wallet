@@ -13,7 +13,7 @@ import {
   spendingDaysText,
   spendingDaysWidth,
   spendingMoney,
-  spendingPeriodText,
+  spendingPlanPeriodText,
   spendingTone,
   spendingToneLabel,
 } from '@shared/spending-plans/spending-plan-text';
@@ -54,7 +54,7 @@ export function buildSpendingPlanRow(summary: SpendingPlanSummary, codeOf: Curre
     name: plan.name,
     link: `/planning/spending/${plan.id}`,
     status: plan.status,
-    periodText: spendingPeriodText(plan.startDate, plan.finishedOn ?? plan.endDate),
+    periodText: spendingPlanPeriodText(plan),
     daysText: spendingDaysText(plan.status, summary.daysCompleted, summary.daysTotal, summary.daysLeft),
     daysWidth: spendingDaysWidth(summary.daysCompleted, summary.daysTotal),
     spentText: money(summary.spent),
@@ -166,6 +166,8 @@ export function buildSpendingPlanDetailData(pacing: SpendingPlanPacing, names: D
   const code = names.codeOf(plan.currencyId);
   const money = (amount: string) => spendingMoney(amount, code);
   const signed = (amount: string | null) => (amount === null ? '—' : signedSpendingMoney(amount, code));
+  // Only an active plan has a «today» (ADR-0019 §8: every day of a finished plan up to finishedOn is completed).
+  const stateOf = (day: SpendingPlanDay): SpendingPlanDay['state'] => (plan.status !== 'Active' && day.state === 'Current' ? 'Completed' : day.state);
   const completed = days.filter((day) => day.state !== 'Future');
   const lastFact = completed.at(-1) ?? null;
 
@@ -189,10 +191,9 @@ export function buildSpendingPlanDetailData(pacing: SpendingPlanPacing, names: D
   return {
     status: plan.status,
     statusLabel: plan.finishedOn ? 'Завершён досрочно' : SPENDING_STATUS_LABELS[plan.status],
-    periodText: spendingPeriodText(plan.startDate, plan.endDate),
+    periodText: spendingPlanPeriodText(plan),
     daysText: spendingDaysText(plan.status, summary.daysCompleted, summary.daysTotal, summary.daysLeft),
     daysWidth: spendingDaysWidth(summary.daysCompleted, summary.daysTotal),
-    finishedText: plan.finishedOn ? `завершён ${dayMonth(plan.finishedOn)}` : null,
     metrics: buildMetrics(summary, days, code),
     wallets,
     operationTypes,
@@ -208,7 +209,7 @@ export function buildSpendingPlanDetailData(pacing: SpendingPlanPacing, names: D
     charts: {
       days: days.map((day) => ({
         date: day.date,
-        state: day.state,
+        state: stateOf(day),
         plan: day.plan,
         plannedCumulative: day.plannedCumulative,
         actual: day.actual,
@@ -231,7 +232,7 @@ export function buildSpendingPlanDetailData(pacing: SpendingPlanPacing, names: D
     rows: days.map((day) => ({
       date: day.date,
       dateText: dayText(day.date),
-      state: day.state,
+      state: stateOf(day),
       planText: money(day.plan),
       actualText: day.actual === null ? '—' : money(day.actual),
       dailyDeviationText: signed(day.dailyDeviation),

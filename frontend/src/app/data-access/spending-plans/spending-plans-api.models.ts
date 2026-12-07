@@ -148,5 +148,5 @@ export interface SpendingPlanAvailableAmount {
   readonly amount: string;
   readonly coverage: SpendingPlanCoverage;
   readonly excludedAccountIds: readonly string[];
-  readonly ratesAsOfDate: string | null;
+  readonly ratesAsOfDate: string;
 }

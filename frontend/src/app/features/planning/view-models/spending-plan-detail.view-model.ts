@@ -75,8 +75,6 @@ export interface SpendingPlanDetailDataViewModel {
   readonly periodText: string;
   readonly daysText: string;
   readonly daysWidth: number;
-  /** «Досрочно завершён 10 дек», or null. */
-  readonly finishedText: string | null;
   readonly metrics: readonly SpendingMetricViewModel[];
   readonly wallets: readonly SpendingScopeChipViewModel[];
   readonly operationTypes: readonly SpendingScopeChipViewModel[];

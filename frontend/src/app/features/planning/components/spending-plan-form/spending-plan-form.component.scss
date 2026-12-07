@@ -13,6 +13,11 @@
   gap: var(--lw-space-2);
 }
 
+.spending-form__note {
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-small);
+}
+
 .spending-form__group {
   display: flex;
   flex-direction: column;

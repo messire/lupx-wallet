@@ -83,6 +83,15 @@ describe('SpendingPlanFormComponent', () => {
     expect(root.textContent).toContain('неполные данные');
   });
 
+  it('«Взять доступный остаток» with no free funds keeps the amount field and shows a short note', () => {
+    const root = create();
+    component.form.patchValue({ amount: '300' });
+    fixture.componentRef.setInput('available', { status: 'ready', amount: '-12.5', partial: false });
+    fixture.detectChanges();
+    expect(component.form.controls.amount.value).toBe('300');
+    expect(root.textContent).toContain('нет свободных средств: −12.5 USD');
+  });
+
   it('a plan finished early changes only its name', () => {
     create({ ...ORACLE_PLAN, status: 'Completed', finishedOn: '2026-12-05', walletIds: ['w-old'] });
     expect(component.form.controls.name.enabled).toBe(true);

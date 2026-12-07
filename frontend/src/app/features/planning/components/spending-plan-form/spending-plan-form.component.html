@@ -1,0 +1,111 @@
+<form class="entity-form spending-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <app-field label="Название" [required]="true" [error]="nameError()">
+    <input appFieldControl type="text" formControlName="name" placeholder="Например, «Декабрь»" />
+  </app-field>
+
+  <div class="spending-form__row">
+    <app-field label="Валюта" [required]="true" [error]="currencyError()" [disabled]="nameOnly()">
+      <app-select formControlName="currencyId" placeholder="— валюта —">
+        @for (currency of currencies(); track currency.id) {
+          <app-select-option [value]="currency.id" [label]="currency.code + ' — ' + currency.name" />
+        }
+      </app-select>
+    </app-field>
+
+    <app-field label="Сумма" [required]="true" [error]="amountError()" [disabled]="nameOnly()">
+      <div class="input-suffix">
+        <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
+        @if (currencyCode()) {
+          <span class="input-suffix__code">{{ currencyCode() }}</span>
+        }
+      </div>
+    </app-field>
+  </div>
+
+  @if (!nameOnly()) {
+    <div class="spending-form__available">
+      <app-button
+        variant="secondary"
+        [disabled]="isSubmitting() || !form.controls.currencyId.value"
+        [loading]="available()?.status === 'loading'"
+        loadingText="Считаем…"
+        (click)="requestAvailable()"
+      >
+        Взять доступный остаток
+      </app-button>
+      @if (availableHint(); as hint) {
+        <app-badge tone="warning">{{ hint }}</app-badge>
+      }
+      @if (available(); as state) {
+        @if (state.status === 'error') {
+          <span class="form-error" role="alert">{{ state.message }}</span>
+        }
+      }
+    </div>
+  }
+
+  <fieldset class="spending-form__group" (focusout)="onDateBlur()">
+    <legend class="spending-form__legend">Период</legend>
+    <div class="spending-form__row">
+      <app-field label="Начало" [disabled]="nameOnly()">
+        <app-date-input formControlName="startDate" />
+      </app-field>
+      <app-field label="Окончание" [disabled]="nameOnly()">
+        <app-date-input formControlName="endDate" />
+      </app-field>
+    </div>
+    @if (periodError(); as error) {
+      <p class="form-error" role="alert">{{ error }}</p>
+    } @else if (noDates() && !plan()) {
+      <p class="spending-form__note">до конца месяца</p>
+    }
+  </fieldset>
+
+  <fieldset class="spending-form__group" [disabled]="nameOnly() || isSubmitting()">
+    <legend class="spending-form__legend">Кошельки</legend>
+    @if (walletIds().length === 0) {
+      <p class="spending-form__note">Все кошельки</p>
+    }
+    <div class="spending-form__wallets">
+      @for (wallet of walletOptions(); track wallet.id) {
+        <label class="wallet-option">
+          <input type="checkbox" [checked]="isWalletSelected(wallet.id)" (change)="toggleWallet(wallet.id, $any($event.target).checked)" />
+          <span>{{ wallet.label }}</span>
+        </label>
+      }
+    </div>
+  </fieldset>
+
+  <fieldset class="spending-form__group" [disabled]="nameOnly() || isSubmitting()">
+    <legend class="spending-form__legend">Типы расходов</legend>
+    @if (typeChips().length === 0) {
+      <p class="spending-form__note">Все расходы</p>
+    } @else {
+      <ul class="type-chips" aria-label="Выбранные типы, с подтипами">
+        @for (chip of typeChips(); track chip.id) {
+          <li class="type-chip">
+            <span>{{ chip.label }}</span>
+            <button type="button" class="type-chip__remove" [disabled]="nameOnly() || isSubmitting()" [attr.aria-label]="'Убрать: ' + chip.label" (click)="removeType(chip.id)">
+              <app-icon name="close" [size]="14" />
+            </button>
+          </li>
+        }
+        <li class="spending-form__note">с подтипами</li>
+      </ul>
+    }
+    @if (!nameOnly()) {
+      <app-field label="Добавить тип">
+        <app-operation-type-picker [formControl]="typePicker" [directions]="['Expense']" [allowCreate]="false" placeholder="— выберите тип —" />
+      </app-field>
+    }
+  </fieldset>
+
+  @if (errorMessage()) {
+    <p class="form-error" role="alert">{{ errorMessage() }}</p>
+  }
+
+  <div class="form-actions">
+    <app-button type="submit" variant="primary" [loading]="isSubmitting()" loadingText="Сохранение…">{{ plan() ? 'Сохранить' : 'Создать' }}</app-button>
+    <app-button type="button" variant="secondary" (click)="cancel.emit()">Отмена</app-button>
+  </div>
+</form>

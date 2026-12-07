@@ -1,0 +1,104 @@
+// Spending plan form (issue #67): dense two-column rows on a wide dialog, one column on a phone. Only --lw-* tokens.
+
+.spending-form__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: var(--lw-space-3);
+}
+
+.spending-form__available {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2);
+}
+
+.spending-form__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--lw-space-2) var(--lw-space-3) var(--lw-space-3);
+  border: 1px solid var(--lw-surface-border);
+  border-radius: var(--lw-radius-sm);
+}
+
+.spending-form__legend {
+  padding: 0 var(--lw-space-1);
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+  font-weight: 600;
+}
+
+.spending-form__note {
+  margin: 0;
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-small);
+}
+
+.spending-form__wallets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+  gap: 2px var(--lw-space-3);
+}
+
+.wallet-option {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-2);
+  min-height: 36px;
+  min-width: 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+
+  input {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    accent-color: var(--lw-accent);
+  }
+}
+
+.type-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.type-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 2px 1px var(--lw-space-2);
+  border: 1px solid var(--lw-border);
+  border-radius: 999px;
+  font-size: var(--lw-type-small);
+  overflow-wrap: anywhere;
+}
+
+.type-chip__remove {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--lw-text-secondary);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--lw-negative);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 1px;
+  }
+}

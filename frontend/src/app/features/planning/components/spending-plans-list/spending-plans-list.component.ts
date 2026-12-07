@@ -1,10 +1,8 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
-import { ButtonComponent } from '@shared/ui/button/button.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
-import { IconComponent } from '@shared/ui/icon/icon.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { TODAY_AVERAGE_LABEL } from '@shared/spending-plans/spending-plan-text';
@@ -17,7 +15,7 @@ import { SpendingPlansListIntent, SpendingPlansListViewModel } from '../../view-
 @Component({
   selector: 'app-spending-plans-list',
   standalone: true,
-  imports: [RouterLink, BadgeComponent, ButtonComponent, EmptyStateComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent],
+  imports: [RouterLink, BadgeComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, SkeletonComponent],
   template: `
     @let view = vm();
     @switch (view.status) {
@@ -31,9 +29,7 @@ import { SpendingPlansListIntent, SpendingPlansListViewModel } from '../../view-
         <app-error-state [message]="view.errorMessage ?? ''" (retry)="action.emit({ type: 'retry' })" />
       }
       @case ('empty') {
-        <app-empty-state title="Планов расходов нет">
-          <app-button variant="primary" (click)="action.emit({ type: 'create' })"><app-icon name="plus" [size]="18" /> Новый план</app-button>
-        </app-empty-state>
+        <app-empty-state title="Планов расходов нет" />
       }
     }
     @for (group of view.groups; track group.status) {

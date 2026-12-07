@@ -1,3 +1,4 @@
+import { ContextMenuTargetsDirective } from '@shared/ui/context-menu/context-menu-targets.directive';
 import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { DashboardWalletsIntent, DashboardWalletsViewModel } from '../../../features/dashboard/view-models/dashboard-wallets.view-model';
@@ -12,11 +13,11 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
 @Component({
   selector: 'rpg-dashboard-wallets',
   standalone: true,
-  imports: [RouterLink, RpgIconComponent],
+  imports: [ContextMenuTargetsDirective, RouterLink, RpgIconComponent],
   providers: [RpgMotionFx],
   template: `
     @let view = vm();
-    <section class="rpg-panel" aria-labelledby="dash-wallets-title">
+    <section [lwContextMenuTargets]="'data-wallet-id'" (contextMenuGesture)="action.emit({ type: 'wallet-gesture', gesture: $event })" class="rpg-panel" aria-labelledby="dash-wallets-title">
       <div class="rpg-phead">
         <div class="rpg-phead__t">
           <span class="rpg-lore" aria-hidden="true">Инвентарь</span>
@@ -46,7 +47,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
         @case ('no-primary') {
           <ul class="slots">
             @for (wallet of view.lookupRows; track wallet.id) {
-              <li class="slot">
+              <li [attr.data-wallet-id]="wallet.id" tabindex="0" class="slot">
                 <span class="slot__frame"><rpg-icon name="pouch" [size]="22" /></span>
                 <span class="slot__b">
                   <span class="slot__n">{{ wallet.name }}</span>
@@ -76,7 +77,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
           <ul class="slots">
             @for (wallet of view.rows; track wallet.id) {
               @let flash = fx.flashes().get(wallet.id);
-              <li class="slot rpg-flash" [class.slot--main]="wallet.isPrimary" [class.is-flashing]="!!flash">
+              <li [attr.data-wallet-id]="wallet.id" tabindex="0" class="slot rpg-flash" [class.slot--main]="wallet.isPrimary" [class.is-flashing]="!!flash">
                 @if (flash) {
                   <span class="rpg-flash__tag" role="status">{{ flash.label }}</span>
                   <span class="rpg-coins" aria-hidden="true"><i style="--x: 20%; --d: 0ms"></i><i style="--x: 50%; --d: 90ms"></i><i style="--x: 75%; --d: 170ms"></i></span>

@@ -10,7 +10,12 @@
   </app-field>
 
   <app-field label="Тип расхода" [required]="true" [error]="typeError()" [hint]="typeHint()">
-    <app-operation-type-picker formControlName="operationTypeId" [directions]="expenseDirection" />
+    <app-operation-type-picker
+      formControlName="operationTypeId"
+      [directions]="expenseDirection"
+      [editorLink]="fundId() !== null"
+      (editorRequested)="openTypesEditor($event)"
+    />
   </app-field>
 
   <app-field label="Валюта расхода" [hint]="currencyHint()">

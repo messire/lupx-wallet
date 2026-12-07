@@ -1,5 +1,5 @@
 @let view = vm();
-<section class="cs-panel" aria-labelledby="dash-wallets-title">
+<section [lwContextMenuTargets]="'data-wallet-id'" (contextMenuGesture)="action.emit({ type: 'wallet-gesture', gesture: $event })" class="cs-panel" aria-labelledby="dash-wallets-title">
   <header class="cs-ph">
     <span class="cs-tag" aria-hidden="true">N-01</span>
     <h2 id="dash-wallets-title">Кошельки <small>Ресурсная сеть</small></h2>
@@ -24,7 +24,7 @@
       @case ('no-primary') {
         <ul class="bus" aria-label="Кошельки">
           @for (wallet of view.lookupRows; track wallet.id) {
-            <li>
+            <li [attr.data-wallet-id]="wallet.id" tabindex="0">
               <span class="bus__m">
                 <b>{{ wallet.name }}</b>
                 <small>{{ wallet.currencyCode }}</small>
@@ -57,7 +57,7 @@
           <text class="hub__k" [attr.x]="hub.x" [attr.y]="hub.y - 6" text-anchor="middle">Кошельки</text>
           <text class="hub__v" [attr.x]="hub.x" [attr.y]="hub.y + 26" text-anchor="middle">{{ view.rows.length + view.moreCount }}</text>
           @for (node of nodes(); track node.row.id) {
-            <g class="nn" [class.is-neg]="node.row.negative">
+            <g [attr.data-wallet-id]="node.row.id" class="nn" [class.is-neg]="node.row.negative">
               <polygon class="nn__halo" [attr.points]="node.halo" />
               <polygon class="nn__plate" [attr.points]="node.plate" />
               <polygon class="nn__core" [class.is-primary]="node.row.isPrimary" [attr.points]="node.core" />
@@ -77,7 +77,7 @@
         <!-- The accessible form of the network: the node registry (a vertical bus on phones). -->
         <ul class="bus bus--net" aria-label="Кошельки">
           @for (wallet of view.rows; track wallet.id; let i = $index) {
-            <li>
+            <li [attr.data-wallet-id]="wallet.id" tabindex="0">
               <span class="bus__code" aria-hidden="true">N-{{ (i + 1).toString().padStart(2, '0') }}</span>
               <span class="bus__m">
                 <b>

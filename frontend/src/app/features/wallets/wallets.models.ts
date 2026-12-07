@@ -3,7 +3,6 @@
 
 import { IconName } from '@shared/ui/icon/icon.component';
 import { Account, Wallet } from '../../data-access/wallets/wallets-api.models';
-import { ContextMenuEntry } from '@shared/ui/context-menu/context-menu.models';
 
 /**
  * Actions of a wallet card's «···» menu and of the wallet detail panel. The currency of a wallet is no longer
@@ -134,46 +133,14 @@ export function isoDate(daysBack = 0): string {
   return date.toISOString().slice(0, 10);
 }
 
-// ---- Context menu of a wallet card (issue #65 §2) ----
+// ---- Context menu of a wallet (issue #65 §2): the one builder lives in shared (the Dashboard uses it too) ----
 
-/** Items of the wallet context menu, strictly in this order (separator before «Архивировать»). */
-export type WalletContextAction = 'add-expense' | 'add-income' | 'adjust-balance' | 'add-account' | 'history' | 'archive';
-
-/** Where a navigating item of the wallet context menu leads: the existing forms and the operations filter. */
-export function walletContextRoute(action: WalletContextAction, walletId: string): { path: string; queryParams: Record<string, string> } | null {
-  switch (action) {
-    case 'add-expense':
-      return { path: '/operations', queryParams: { create: 'operation', kind: 'Expense', walletId } };
-    case 'add-income':
-      return { path: '/operations', queryParams: { create: 'operation', kind: 'Income', walletId } };
-    case 'adjust-balance':
-      // The existing balance correction («Указать баланс», ADR-0003 §6) — never a direct write of the balance.
-      return { path: '/operations', queryParams: { create: 'stated-balance', walletId } };
-    case 'history':
-      return { path: '/operations', queryParams: { walletId } };
-    default:
-      return null;
-  }
-}
-
-export const ARCHIVED_WALLET_REASON = 'Кошелёк в архиве';
-export const PRIMARY_WALLET_ARCHIVE_REASON = 'Основной кошелёк нельзя архивировать — сначала назначьте другой основным';
-
-/**
- * Entries of the wallet context menu (right click, long press, ContextMenu key / Shift+F10). Unavailable actions stay
- * in place, disabled with the reason: an archived wallet takes no new operations, corrections or accounts and is not
- * archived again; the primary wallet can not be archived (the domain rule of Wallet.Archive).
- */
-export function walletContextMenuEntries(wallet: Pick<Wallet, 'isArchived' | 'isPrimary'>): readonly ContextMenuEntry[] {
-  const archived = wallet.isArchived ? ARCHIVED_WALLET_REASON : null;
-  const item = (id: WalletContextAction, label: string, reason: string | null) => ({ id, label, disabled: reason !== null, disabledReason: reason });
-  return [
-    item('add-expense', 'Добавить трату', archived),
-    item('add-income', 'Добавить доход', archived),
-    item('adjust-balance', 'Изменить остаток', archived),
-    item('add-account', 'Добавить счёт', archived),
-    item('history', 'История', null),
-    { separator: true },
-    { ...item('archive', 'Архивировать', wallet.isArchived ? 'Кошелёк уже в архиве' : wallet.isPrimary ? PRIMARY_WALLET_ARCHIVE_REASON : null), danger: true },
-  ];
-}
+export type { WalletContextAction } from '@shared/wallets/wallet-context-menu';
+export {
+  ARCHIVED_WALLET_REASON,
+  PRIMARY_WALLET_ARCHIVE_REASON,
+  WALLET_CONTEXT_ACTION_PARAM,
+  isWalletContextAction,
+  walletContextMenuEntries,
+  walletContextRoute,
+} from '@shared/wallets/wallet-context-menu';

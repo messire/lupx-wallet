@@ -1,6 +1,6 @@
 @let view = vm();
 <app-card>
-  <section class="block" aria-labelledby="dash-wallets-title">
+  <section class="block" aria-labelledby="dash-wallets-title" [lwContextMenuTargets]="'data-wallet-id'" (contextMenuGesture)="action.emit({ type: 'wallet-gesture', gesture: $event })">
     <div class="block__head">
       <h2 class="block__title" id="dash-wallets-title">Кошельки</h2>
       <a class="link" [routerLink]="view.links.wallets">Все <app-icon name="chevron" [size]="16" /></a>
@@ -15,7 +15,7 @@
       @case ('no-primary') {
         <ul class="rows">
           @for (wallet of view.lookupRows; track wallet.id) {
-            <li class="row">
+            <li class="row" [attr.data-wallet-id]="wallet.id" tabindex="0">
               <span class="row__icon"><app-icon name="wallet" [size]="18" /></span>
               <span class="row__text">
                 <span class="row__title">{{ wallet.name }}</span>
@@ -40,7 +40,7 @@
       } @else {
         <ul class="rows">
           @for (wallet of view.rows; track wallet.id) {
-            <li class="row" [lwMotionChange]="wallet.id">
+            <li class="row" [attr.data-wallet-id]="wallet.id" tabindex="0" [lwMotionChange]="wallet.id">
               <span class="row__icon"><app-icon name="wallet" [size]="18" /></span>
               <span class="row__text">
                 <span class="row__title">{{ wallet.name }}</span>

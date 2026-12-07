@@ -121,6 +121,15 @@ describe('OperationTypePickerComponent (ADR-0018 §3)', () => {
     expect(fixture.componentInstance.control.value).toBe('sweet');
   });
 
+  it('choosing a type does not record it in «Недавние» — the form records it on a successful save', () => {
+    open();
+    key('ArrowDown');
+    key('Enter');
+    expect(fixture.componentInstance.control.value).not.toBe('');
+    const recent = TestBed.inject(RecentOperationTypes);
+    expect(recent.ids('Expense')).toEqual([]);
+  });
+
   it('«Недавние» lists recent active types of the direction once, below «Добавить новую»', () => {
     const recent = TestBed.inject(RecentOperationTypes);
     recent.record('Expense', 'tea');

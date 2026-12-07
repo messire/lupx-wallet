@@ -40,7 +40,7 @@
       <app-operation-type-picker
         formControlName="operationTypeId"
         [directions]="pickerDirections()"
-        [editorLink]="!isEditMode()"
+        [editorLink]="true"
         (typeCreated)="onOperationTypeCreated($event)"
         (editorRequested)="openTypesEditor($event)"
       />

@@ -29,7 +29,9 @@ import {
   WalletListTab,
   WalletMenuAction,
   WalletTransferOption,
+  WALLET_CONTEXT_ACTION_PARAM,
   WalletContextAction,
+  isWalletContextAction,
   walletContextMenuEntries,
   walletContextRoute,
 } from '../../wallets.models';
@@ -371,6 +373,20 @@ export class WalletsComponent implements OnInit {
       this.cardLongPress.cancel();
     });
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const contextAction = params.get(WALLET_CONTEXT_ACTION_PARAM);
+      const contextWalletId = params.get('walletId');
+      if (contextAction && contextWalletId) {
+        if (isWalletContextAction(contextAction)) {
+          this.pendingContextAction = { action: contextAction, walletId: contextWalletId };
+          queueMicrotask(() => this.runPendingContextAction());
+        }
+        void this.router.navigate([], {
+          relativeTo: this.route,
+          queryParams: { [WALLET_CONTEXT_ACTION_PARAM]: null, walletId: null },
+          queryParamsHandling: 'merge',
+          replaceUrl: true,
+        });
+      }
       const walletId = params.get('wallet');
       if (walletId !== this.detailWalletId()) {
         this.accountActionNotice.set(null);
@@ -400,6 +416,7 @@ export class WalletsComponent implements OnInit {
       next: (page) => {
         this.wallets.set(page.data);
         this.isLoading.set(false);
+        this.runPendingContextAction();
       },
       error: (error: unknown) => {
         this.loadError.set(extractErrorMessage(error, 'Не удалось загрузить список кошельков.'));
@@ -969,31 +986,59 @@ export class WalletsComponent implements OnInit {
   // ---- Wallet context menu (issue #65 §2): right click, touch long press, ContextMenu key / Shift+F10 ----
 
   /** The open context menu: the wallet, its entries at the moment of opening and where it opened. */
-  readonly walletContextMenu = signal<{ walletId: string; name: string; entries: readonly ContextMenuEntry[]; request: ContextMenuRequest } | null>(null);
+  readonly walletContextMenu = signal<{
+    walletId: string;
+    name: string;
+    entries: readonly ContextMenuEntry[];
+    request: ContextMenuRequest;
+    /** The wallet as it was when the menu opened (the detail may show a wallet of the other tab). */
+    wallet: Wallet;
+    /** Opened on the wallet detail header: rendered inside the detail drawer (outside a modal dialog it is inert). */
+    inDetail: boolean;
+  } | null>(null);
+  /** «Добавить счёт»/«Архивировать» asked by the menu of another page (`?walletAction=&walletId=`), run once loaded. */
+  private pendingContextAction: { action: WalletContextAction; walletId: string } | null = null;
   /** The card a touch press started on (for the long press). */
   private longPressCard: { walletId: string; element: HTMLElement } | null = null;
   private readonly cardLongPress = new LongPress((x, y) => this.onCardLongPress(x, y));
 
-  openWalletContextMenu(wallet: Wallet, request: ContextMenuRequest): void {
+  openWalletContextMenu(wallet: Wallet, request: ContextMenuRequest, inDetail = false): void {
     this.openWalletMenuClosed();
-    this.walletContextMenu.set({ walletId: wallet.id, name: wallet.name, entries: walletContextMenuEntries(wallet), request });
+    this.walletContextMenu.set({ walletId: wallet.id, name: wallet.name, entries: walletContextMenuEntries(wallet), request, wallet, inDetail });
   }
 
-  /** An item of the wallet context menu: the existing forms, the operations filter and the archive confirmation. */
-  onWalletContextSelect(walletId: string, id: string): void {
-    const wallet = this.walletById(walletId);
-    if (!wallet) {
+  /** The wallet detail header asked for the menu (right click, long press, keyboard): the same menu, in the drawer. */
+  onDetailContextMenu(event: { wallet: Wallet; request: ContextMenuRequest }): void {
+    this.openWalletContextMenu(event.wallet, event.request, true);
+  }
+
+  /**
+   * An item of the wallet context menu: the existing forms, the operations filter and the archive confirmation. The
+   * same handler serves the menu of another page (the Dashboard), which comes here as `?walletAction=&walletId=`.
+   */
+  onWalletContextSelect(walletId: string, id: string, known?: Wallet): void {
+    const wallet = known?.id === walletId ? known : this.walletById(walletId);
+    if (!wallet || !isWalletContextAction(id)) {
       return;
     }
-    const action = id as WalletContextAction;
-    const route = walletContextRoute(action, wallet.id);
-    if (route) {
-      this.router.navigate([route.path], { queryParams: route.queryParams });
-    } else if (action === 'add-account') {
+    if (id === 'add-account') {
       this.openAddAccount(wallet);
-    } else if (action === 'archive') {
+    } else if (id === 'archive') {
       this.requestConfirm(wallet.id, 'archive');
+    } else {
+      const route = walletContextRoute(id, wallet.id);
+      this.router.navigate([route.path], { queryParams: route.queryParams });
     }
+  }
+
+  /** Runs the command asked through `?walletAction=` once the wallet is in the loaded list. */
+  private runPendingContextAction(): void {
+    const pending = this.pendingContextAction;
+    if (!pending || !this.walletById(pending.walletId)) {
+      return;
+    }
+    this.pendingContextAction = null;
+    this.onWalletContextSelect(pending.walletId, pending.action);
   }
 
   /** ContextMenu key / Shift+F10 on a focused card (where the browser does not turn it into a `contextmenu` event). */

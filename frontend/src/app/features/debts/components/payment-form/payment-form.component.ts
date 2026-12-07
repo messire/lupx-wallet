@@ -1,4 +1,5 @@
-import { OperationTypePickerComponent } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
+import { OperationTypePickerComponent, OperationTypePickerDirection } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
+import { OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
@@ -27,6 +28,9 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
  * Stage 2 (ADR-0012, К9): any wallet — the expense is in the loan currency on the wallet's account of it (a missing one
  * is created); the rest is taken from the other accounts, previewed below the amount, a corrected part rate is sent as `parts`.
  */
+/** Key of the loan payment draft saved before «Открыть справочник» (issue #65 §6). */
+export const PAYMENT_FORM_DRAFT_KEY = 'loan-payment';
+
 @Component({
   selector: 'app-payment-form',
   standalone: true,
@@ -50,6 +54,12 @@ export class PaymentFormComponent implements OnInit {
 
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
+
+  /** The paid loan: «Открыть справочник» reopens its payment form (`?loanId=&action=pay`) on return. */
+  readonly loanId = input<string | null>(null);
+  /** Restore the draft saved before «Открыть справочник» (the page reopened this form from `?draft=loan-payment`). */
+  readonly restoreDraft = input(false);
 
   /** Not archived wallets of any currency. */
   readonly wallets = input.required<PaymentWalletOption[]>();
@@ -157,6 +167,26 @@ export class PaymentFormComponent implements OnInit {
     if (amount) {
       this.form.controls.amount.setValue(amount);
     }
+    if (this.restoreDraft()) {
+      const draft = this.editorReturn.take<ReturnType<typeof this.form.getRawValue>>(PAYMENT_FORM_DRAFT_KEY);
+      if (draft) {
+        this.form.patchValue(draft);
+      }
+    }
+  }
+
+  /** «Открыть справочник» in the type selector (issue #65 §6): the values are kept and this form reopens on return. */
+  openTypesEditor(direction: OperationTypePickerDirection): void {
+    const loanId = this.loanId();
+    if (!loanId) {
+      return;
+    }
+    const value = this.form.getRawValue();
+    this.editorReturn.open(PAYMENT_FORM_DRAFT_KEY, value, {
+      kind: direction,
+      typeId: value.operationTypeId || null,
+      reopen: { loanId, action: 'pay' },
+    });
   }
 
   submit(): void {

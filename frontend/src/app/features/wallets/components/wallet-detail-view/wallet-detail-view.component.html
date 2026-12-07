@@ -12,7 +12,18 @@
 } @else {
   @let w = model.wallet;
   <div class="detail" [style.--wallet-accent]="w.color">
-    <header class="detail__head">
+    <header
+      class="detail__head"
+      data-wallet-header
+      tabindex="0"
+      [attr.aria-label]="'Кошелёк «' + w.name + '»'"
+      (contextmenu)="action.emit({ type: 'context-menu', event: $event })"
+      (pointerdown)="action.emit({ type: 'pointer', phase: 'down', event: $event })"
+      (pointermove)="action.emit({ type: 'pointer', phase: 'move', event: $event })"
+      (pointerup)="action.emit({ type: 'pointer', phase: 'up', event: $event })"
+      (pointercancel)="action.emit({ type: 'pointer', phase: 'cancel', event: $event })"
+      (keydown)="action.emit({ type: 'keydown', event: $event })"
+    >
       <span class="detail__icon" [class.detail__icon--custom]="w.color"><app-icon [name]="w.icon" [size]="24" /></span>
       <div class="detail__title-block">
         <p class="detail__meta">

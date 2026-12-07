@@ -16,7 +16,7 @@ import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { CreateOperationRequest, Operation, OperationKind, StatedBalanceResult, UpdateOperationRequest } from '../../../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
-import { OperationFormComponent, WalletOption } from '../../components/operation-form/operation-form.component';
+import { OPERATION_FORM_DRAFT_KEY, OperationFormComponent, OperationFormDraft, WalletOption } from '../../components/operation-form/operation-form.component';
 import { StatedBalanceFormComponent, StatedBalanceFormValue } from '../../components/stated-balance-form/stated-balance-form.component';
 import { OperationCurrencyOption, OperationFormKind, OperationTypeOption, parseOperationKind } from '../../operations.models';
 import { OperationRow, TransferSide, toOperationRows, transferAmountText, transferRouteText } from '@shared/transfers/transfer-rows';
@@ -38,6 +38,8 @@ import {
   OperationsJournalState,
   OperationsJournalViewModel,
 } from '../../view-models/operations-journal.view-model';
+import { OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
+import { RecentOperationTypes } from '../../../../data-access/reference-data/recent-operation-types';
 
 /**
  * UC-11 (income), UC-12 (expense), UC-13 (edit), UC-14 (delete), UC-15 (list),
@@ -94,6 +96,8 @@ export class OperationsComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly recentTypes = inject(RecentOperationTypes);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly formatMoney = formatMoney;
@@ -103,7 +107,7 @@ export class OperationsComponent implements OnInit {
   private readonly typesStore = inject(OperationTypesStore);
   /** Every operation type, archived included (the shared store). */
   readonly operationTypesRaw = computed<OperationType[]>(() => [...this.typesStore.all()]);
-  /** The create form restores the draft saved before «Открыть справочник» (`?draft=1`). */
+  /** The form restores the draft saved before «Открыть справочник» (`?draft=operation-form`). */
   readonly restoreDraft = signal(false);
   /** The type filter's value — shows the «Только этот тип / Вся ветка» switch. */
   readonly filterTypeId = signal('');
@@ -282,12 +286,17 @@ export class OperationsComponent implements OnInit {
       }
 
       const intent = params.get('create');
-      if (intent === 'operation') {
-        this.restoreDraft.set(params.get('draft') === '1');
-        this.openCreateForm(parseOperationKind(params.get('kind')), params.get('walletId'), params.get('date'), this.restoreDraft());
+      // Back from the reference editor (`draft=operation-form`): the same form — create, or the edit of the saved
+      // operation — reopens with the draft (issue #65 §6).
+      const fromDraft = this.editorReturn.isRequested(params, OPERATION_FORM_DRAFT_KEY);
+      const draftEditing = fromDraft ? (this.editorReturn.peek<OperationFormDraft>(OPERATION_FORM_DRAFT_KEY)?.editing ?? null) : null;
+      if (draftEditing) {
+        this.openEditForm(draftEditing, true);
+      } else if (intent === 'operation') {
+        this.openCreateForm(parseOperationKind(params.get('kind')), params.get('walletId'), params.get('date'), fromDraft);
       } else if (intent === 'stated-balance') {
         this.openStatedBalanceForm(params.get('walletId'), params.get('accountId'));
-      } else {
+      } else if (!fromDraft) {
         return;
       }
       this.router.navigate([], {
@@ -540,13 +549,14 @@ export class OperationsComponent implements OnInit {
     return 'Не удалось указать баланс.';
   }
 
-  openEditForm(operation: Operation): void {
+  openEditForm(operation: Operation, fromDraft = false): void {
     if (!isEditableKind(operation.kind) || operation.isDeleted) {
       // A transfer is not edited (409, ADR-0014 §3) — it is managed from the "Transfers" screen;
       // a deleted operation must be restored first (ADR-0002 §3); a correction amount is
       // calculated by the system and replaced only by stating the balance again (ADR-0003 §6).
       return;
     }
+    this.restoreDraft.set(fromDraft);
     this.editingOperation.set(operation);
     this.submitError.set(null);
     this.isFormOpen.set(true);
@@ -638,6 +648,8 @@ export class OperationsComponent implements OnInit {
       next: (saved) => {
         // ADR-0015 §5: a confirmed write of the user — the only source of a data animation.
         if (saved) {
+          // «Недавние» of the type selector: the type of a saved operation, not of a mere choice (issue #65 §5).
+          this.recentTypes.recordUsed(saved.operationTypeId);
           this.motionEvents.publishDataChange({ kind: operationChangeKind(saved.kind), entityId: saved.id, amount: saved.amount, walletIds: [saved.walletId] });
         }
         this.isSubmitting.set(false);

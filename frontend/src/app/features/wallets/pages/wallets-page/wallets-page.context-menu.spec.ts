@@ -76,6 +76,7 @@ describe('WalletsComponent — wallet context menu', () => {
   let httpMock: HttpTestingController;
   let restoreDialog: () => void;
   let router: Router;
+  let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
 
   beforeAll(() => {
     restoreDialog = stubNativeDialog();
@@ -83,7 +84,7 @@ describe('WalletsComponent — wallet context menu', () => {
   afterAll(() => restoreDialog());
 
   beforeEach(() => {
-    const params = new BehaviorSubject(convertToParamMap({}));
+    params = new BehaviorSubject(convertToParamMap({}));
     TestBed.configureTestingModule({
       imports: [WalletsComponent, HttpClientTestingModule],
       providers: [
@@ -267,5 +268,29 @@ describe('WalletsComponent — wallet context menu', () => {
     fixture.detectChanges();
     expect(menuOf(fixture)).toBeNull();
     expect(fixture.componentInstance.openMenuWalletId()).toBe('w-2');
+  });
+
+  it.each([
+    ['add-account', (fixture: ComponentFixture<WalletsComponent>) => expect(fixture.componentInstance.addingAccountWallet()?.id).toBe('w-3')],
+    ['archive', (fixture: ComponentFixture<WalletsComponent>) => expect(fixture.componentInstance.pendingConfirm()).toEqual({ walletId: 'w-3', action: 'archive' })],
+  ])('`?walletAction=%s&walletId=` (the menu of the Dashboard) runs the same command once the wallets are loaded', (action, check) => {
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    params.next(convertToParamMap({ walletAction: action, walletId: 'w-3' }));
+    const fixture = create();
+    check(fixture);
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { walletAction: null, walletId: null }, replaceUrl: true }));
+    httpMock.expectNone((r) => r.url.includes('/archive'));
+  });
+
+  it('the wallet detail header asks for the menu: the same entries, rendered inside the detail drawer', () => {
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const fixture = create();
+    const component = fixture.componentInstance;
+    component.onDetailContextMenu({ wallet: card, request: { x: 10, y: 10, returnFocus: null } });
+    const menu = component.walletContextMenu();
+    expect(menu?.inDetail).toBe(true);
+    expect(menu?.entries).toEqual(walletContextMenuEntries(card));
+    component.onWalletContextSelect('w-1', 'add-income', card);
+    expect(navigate).toHaveBeenCalledWith(['/operations'], { queryParams: { create: 'operation', kind: 'Income', walletId: 'w-1' } });
   });
 });

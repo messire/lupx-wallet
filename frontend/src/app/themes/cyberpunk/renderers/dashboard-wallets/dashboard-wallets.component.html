@@ -1,5 +1,5 @@
 @let view = vm();
-<section class="cp-pn rack-pn" aria-labelledby="dash-wallets-title">
+<section [lwContextMenuTargets]="'data-wallet-id'" (contextMenuGesture)="action.emit({ type: 'wallet-gesture', gesture: $event })" class="cp-pn rack-pn" aria-labelledby="dash-wallets-title">
   <header class="cp-pn-h">
     <h2 class="cp-pn-t" id="dash-wallets-title"><span class="cp-tag" aria-hidden="true">Хранилища</span><span>Кошельки</span></h2>
     @if (view.hasData && view.rows.length > 0) {
@@ -22,7 +22,7 @@
       @case ('no-primary') {
         <ul class="rack" aria-label="Активные кошельки">
           @for (wallet of view.lookupRows; track wallet.id; let i = $index) {
-            <li class="vr vr--slim" [class.is-pulse]="pulse.has(wallet.id)">
+            <li [attr.data-wallet-id]="wallet.id" tabindex="0" class="vr vr--slim" [class.is-pulse]="pulse.has(wallet.id)">
               <span class="cp-code">{{ code(i) }}</span>
               <span class="vr__id"><b>{{ wallet.name }}</b><small>{{ wallet.currencyCode }}</small></span>
               <span class="vr__bal cp-m" [class.is-neg]="wallet.negative">{{ wallet.balanceText }}</span>
@@ -44,7 +44,7 @@
       } @else {
         <ul class="rack" aria-label="Кошельки в сводке">
           @for (wallet of view.rows; track wallet.id; let i = $index) {
-            <li class="vr" [class.is-primary]="wallet.isPrimary" [class.is-out]="!wallet.includeInTotal" [class.is-pulse]="pulse.has(wallet.id)">
+            <li [attr.data-wallet-id]="wallet.id" tabindex="0" class="vr" [class.is-primary]="wallet.isPrimary" [class.is-out]="!wallet.includeInTotal" [class.is-pulse]="pulse.has(wallet.id)">
               <span class="cp-code">{{ code(i) }}</span>
               <span class="vr__id">
                 <b>{{ wallet.name }}</b>

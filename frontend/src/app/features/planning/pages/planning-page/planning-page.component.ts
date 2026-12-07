@@ -57,7 +57,7 @@ import {
 } from '../../view-models/planning-calendar.view-model';
 import { PlanRowViewModel, PlanningListIntent, PlanningListViewModel } from '../../view-models/planning-list.view-model';
 import { OccurrenceExecuteFormComponent } from '../../components/occurrence-execute-form/occurrence-execute-form.component';
-import { PlanFormComponent, PlanTypeOption } from '../../components/plan-form/plan-form.component';
+import { PLAN_FORM_DRAFT_KEY, PLAN_FORM_DRAFT_PARAM, PlanFormComponent, PlanTypeOption } from '../../components/plan-form/plan-form.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
@@ -79,6 +79,8 @@ import { ContextMenuComponent } from '@shared/ui/context-menu/context-menu.compo
 import { ContextMenuEntry, ContextMenuRequest, contextMenuRequest, isContextMenuKey } from '@shared/ui/context-menu/context-menu.models';
 import { LongPress } from '@shared/ui/context-menu/long-press';
 import { DayContextAction, dayContextMenuEntries, dayContextRoute } from '../../day-context-menu';
+import { FORM_DRAFT_QUERY_PARAM, OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
+import { RecentOperationTypes } from '../../../../data-access/reference-data/recent-operation-types';
 
 type PlanningTab = 'occurrences' | 'plans';
 type OccurrenceAction = 'execute' | 'move' | 'amount';
@@ -141,6 +143,8 @@ export class PlanningComponent implements OnInit {
   private readonly debtsService = inject(DebtsApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly recentTypes = inject(RecentOperationTypes);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   /**
    * Shared state of «Планирование» (ADR-0017 §11): the month of the calendar is the `month` of the URL, the sums of the
@@ -238,7 +242,8 @@ export class PlanningComponent implements OnInit {
   private readonly planStatusFilter = signal<PlanStatus | ''>('Active');
   readonly rowActionsPlan = signal<PlannedTransaction | null>(null);
   private nextPlanAction: { action: PlanAction; plan: PlannedTransaction } | null = null;
-  readonly planFormState = signal<{ plan: PlannedTransaction | null } | null>(null);
+  /** The open plan form; `restoreDraft` — reopened from the reference editor with the saved draft (issue #65 §6). */
+  readonly planFormState = signal<{ plan: PlannedTransaction | null; restoreDraft?: boolean } | null>(null);
   readonly confirmState = signal<{ action: 'finish' | 'delete'; plan: PlannedTransaction } | null>(null);
 
   readonly successMessage = signal<string | null>(null);
@@ -445,6 +450,30 @@ export class PlanningComponent implements OnInit {
     this.loadLookups();
     this.loadLoans();
     this.loadPlans();
+    this.reopenPlanFormFromDraft();
+  }
+
+  /** Back from the reference editor (`?draft=plan-form&planForm=<id|new>`): the same plan form with the saved draft. */
+  private reopenPlanFormFromDraft(): void {
+    const query = this.route.snapshot.queryParamMap;
+    if (!this.editorReturn.isRequested(query, PLAN_FORM_DRAFT_KEY)) {
+      return;
+    }
+    const target = query.get(PLAN_FORM_DRAFT_PARAM);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [FORM_DRAFT_QUERY_PARAM]: null, [PLAN_FORM_DRAFT_PARAM]: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    if (!target || target === 'new') {
+      this.planFormState.set({ plan: null, restoreDraft: true });
+      return;
+    }
+    this.planningService.get(target).subscribe({
+      next: (plan) => this.planFormState.set({ plan, restoreDraft: true }),
+      error: (error: unknown) => this.actionError.set(extractErrorMessage(error, 'План не найден — возможно, он удалён.')),
+    });
   }
 
   setView(view: CalendarView): void {
@@ -1038,6 +1067,7 @@ export class PlanningComponent implements OnInit {
     }
     const request$ = state.plan ? this.planningService.update(state.plan.id, request) : this.planningService.create(request);
     this.submit(request$, 'Не удалось сохранить плановую операцию.', () => {
+      this.recentTypes.recordUsed(request.operationTypeId);
       this.planFormState.set(null);
       this.successMessage.set(state.plan ? 'План сохранён' : 'План создан');
       this.loadPlans();

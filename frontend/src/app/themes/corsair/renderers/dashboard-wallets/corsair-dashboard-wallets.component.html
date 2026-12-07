@@ -1,5 +1,5 @@
 @let view = vm();
-<section class="cs-paper" aria-labelledby="dash-wallets-title">
+<section [lwContextMenuTargets]="'data-wallet-id'" (contextMenuGesture)="action.emit({ type: 'wallet-gesture', gesture: $event })" class="cs-paper" aria-labelledby="dash-wallets-title">
   <header class="cs-head">
     <div>
       <p class="cs-eyebrow">Сундуки казны</p>
@@ -28,7 +28,7 @@
     @case ('no-primary') {
       <ul class="chest-strip">
         @for (wallet of view.lookupRows; track wallet.id) {
-          <li class="cs">
+          <li [attr.data-wallet-id]="wallet.id" tabindex="0" class="cs">
             <crs-chest [size]="52" />
             <span class="cs-name">{{ wallet.name }}</span>
             <span class="cs-type">{{ wallet.currencyCode }}</span>
@@ -52,7 +52,7 @@
     } @else {
       <ul class="chest-strip">
         @for (wallet of view.rows; track wallet.id) {
-          <li class="cs" [class.is-out]="!wallet.includeInTotal">
+          <li [attr.data-wallet-id]="wallet.id" tabindex="0" class="cs" [class.is-out]="!wallet.includeInTotal">
             <crs-chest [size]="52" />
             <span class="cs-name">{{ wallet.name }}</span>
             <span class="cs-type">

@@ -1,4 +1,5 @@
 import { IconName } from '@shared/ui/icon/icon.component';
+import { ContextMenuPointerPhase } from '@shared/ui/context-menu/context-menu-gestures';
 
 /**
  * Slot `wallets.detail` — the content of the wallet detail drawer (`/wallets?wallet=<id>`, docs/design/v2/03 §3.1
@@ -148,10 +149,16 @@ export interface WalletDetailViewModel {
 
 /**
  * `retry` — re-read the wallet, its operations and history; `command` — a lifecycle command of the wallet;
- * `account` — archive/delete one account (the page confirms); `dismiss-notice` — hide the account/wallet notice.
+ * `account` — archive/delete one account (the page confirms); `dismiss-notice` — hide the account/wallet notice;
+ * `context-menu` / `pointer` / `keydown` — the wallet context menu of the header (issue #65 §2): the renderer forwards the
+ * header's `contextmenu`, its pointer events (touch long press) and keys (ContextMenu / Shift+F10); the owner builds the
+ * menu. The header carries `data-wallet-header` and is focusable.
  */
 export type WalletDetailIntent =
   | { readonly type: 'retry' }
+  | { readonly type: 'context-menu'; readonly event: MouseEvent }
+  | { readonly type: 'pointer'; readonly phase: ContextMenuPointerPhase; readonly event: PointerEvent }
+  | { readonly type: 'keydown'; readonly event: KeyboardEvent }
   | { readonly type: 'command'; readonly command: WalletDetailCommand }
   | { readonly type: 'account'; readonly action: 'archive' | 'delete'; readonly accountId: string }
   | { readonly type: 'dismiss-notice'; readonly notice: 'account' | 'wallet' };

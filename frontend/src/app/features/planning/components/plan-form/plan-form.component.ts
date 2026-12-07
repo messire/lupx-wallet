@@ -13,7 +13,8 @@ import {
   isLastDayOfMonth,
   nextDateOnDayOfMonth,
 } from '../../planning.models';
-import { OperationTypePickerComponent } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
+import { OperationTypePickerComponent, OperationTypePickerDirection } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
+import { OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
 import {
   CreatedOperationType,
 } from '@shared/operation-types/operation-type-create-dialog/operation-type-create-dialog.component';
@@ -34,6 +35,11 @@ export interface PlanTypeOption {
 }
 
 type EndMode = 'never' | 'until' | 'count';
+
+/** Key of the plan form draft saved before «Открыть справочник» (issue #65 §6). */
+export const PLAN_FORM_DRAFT_KEY = 'plan-form';
+/** Query parameter of the return URL: the plan whose edit form reopens, or `new`. */
+export const PLAN_FORM_DRAFT_PARAM = 'planForm';
 
 /**
  * Planned transaction create/edit form (#9, ADR-0010 §6): an income or expense operation type (the direction comes
@@ -68,6 +74,7 @@ type EndMode = 'never' | 'until' | 'count';
 export class PlanFormComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
 
   protected readonly frequencies = FREQUENCY_OPTIONS;
   protected readonly dayOfMonthOptions = DAY_OF_MONTH_OPTIONS;
@@ -79,6 +86,8 @@ export class PlanFormComponent implements OnInit {
   readonly plan = input<PlannedTransaction | null>(null);
   readonly isSubmitting = input(false);
   readonly errorMessage = input<string | null>(null);
+  /** Restore the draft saved before «Открыть справочник» (the page reopened this form from `?draft=plan-form`). */
+  readonly restoreDraft = input(false);
 
   readonly save = output<PlannedTransactionWriteRequest>();
   readonly cancel = output<void>();
@@ -192,6 +201,29 @@ export class PlanFormComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.fillFromPlan();
+    if (this.restoreDraft()) {
+      const draft = this.editorReturn.take<ReturnType<typeof this.form.getRawValue>>(PLAN_FORM_DRAFT_KEY);
+      if (draft) {
+        this.form.patchValue(draft);
+      }
+    }
+  }
+
+  /**
+   * «Открыть справочник» in the type selector (issue #65 §6): the entered values are saved, the editor opens, and its
+   * «Вернуться к операции» reopens this form (create or the same plan's edit) with them.
+   */
+  openTypesEditor(direction: OperationTypePickerDirection): void {
+    const value = this.form.getRawValue();
+    this.editorReturn.open(PLAN_FORM_DRAFT_KEY, value, {
+      kind: direction,
+      typeId: value.operationTypeId || null,
+      reopen: { [PLAN_FORM_DRAFT_PARAM]: this.plan()?.id ?? 'new' },
+    });
+  }
+
+  private fillFromPlan(): void {
     const plan = this.plan();
     if (!plan) {
       if (this.currencies().length === 1) {

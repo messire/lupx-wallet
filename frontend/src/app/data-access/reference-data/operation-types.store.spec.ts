@@ -50,23 +50,51 @@ describe('OperationTypesStore', () => {
 });
 
 describe('RecentOperationTypes', () => {
-  beforeEach(() => localStorage.clear());
+  let httpMock: HttpTestingController;
+
+  beforeEach(() => {
+    localStorage.clear();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  /** A fresh instance (as after a reload), reading the stored list. */
+  function create(): RecentOperationTypes {
+    return TestBed.runInInjectionContext(() => new RecentOperationTypes());
+  }
 
   it('keeps the most recent first per direction, without duplicates, at most 5, persisted', () => {
-    const recent = new RecentOperationTypes();
+    const recent = create();
     for (const id of ['a', 'b', 'a', 'c', 'd', 'e', 'f']) {
       recent.record('Expense', id);
     }
     recent.record('Income', 'z');
     expect(recent.ids('Expense')).toEqual(['f', 'e', 'd', 'c', 'a']);
     expect(recent.ids('Income')).toEqual(['z']);
-    expect(new RecentOperationTypes().ids('Expense')).toEqual(['f', 'e', 'd', 'c', 'a']);
+    expect(create().ids('Expense')).toEqual(['f', 'e', 'd', 'c', 'a']);
   });
 
   it('survives a broken stored value', () => {
     localStorage.setItem(RECENT_OPERATION_TYPES_KEY, '{oops');
-    expect(new RecentOperationTypes().ids('Expense')).toEqual([]);
+    expect(create().ids('Expense')).toEqual([]);
     localStorage.setItem(RECENT_OPERATION_TYPES_KEY, JSON.stringify({ Expense: ['x', 'x', 7] }));
-    expect(new RecentOperationTypes().ids('Expense')).toEqual(['x']);
+    expect(create().ids('Expense')).toEqual(['x']);
+  });
+
+  it('recordUsed: a saved type goes to its direction; unknown ids and manual adjustment types are ignored', () => {
+    const store = TestBed.inject(OperationTypesStore);
+    store.refresh().subscribe();
+    httpMock.expectOne(OPERATION_TYPE_TREE_URL).flush({
+      data: [typeNode('food', 'Еда'), typeNode('salary', 'Зарплата', { behaviorKind: 'Income' }), typeNode('fix', 'Корректировка', { behaviorKind: 'DeltaAdjustment' })],
+    });
+    const recent = TestBed.inject(RecentOperationTypes);
+    recent.recordUsed('food');
+    recent.recordUsed('salary');
+    recent.recordUsed('fix');
+    recent.recordUsed('missing');
+    recent.recordUsed(null);
+    expect(recent.ids('Expense')).toEqual(['food']);
+    expect(recent.ids('Income')).toEqual(['salary']);
+    httpMock.verify();
   });
 });

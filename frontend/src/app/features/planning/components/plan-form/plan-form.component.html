@@ -7,7 +7,9 @@
     <app-operation-type-picker
       formControlName="operationTypeId"
       [directions]="planDirections"
+      [editorLink]="true"
       (typeCreated)="onTypeCreated($event)"
+      (editorRequested)="openTypesEditor($event)"
     />
   </app-field>
 

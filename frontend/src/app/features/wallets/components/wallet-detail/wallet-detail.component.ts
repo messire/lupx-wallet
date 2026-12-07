@@ -26,6 +26,8 @@ import {
   WalletDetailWalletViewModel,
 } from '../../view-models/wallets-detail.view-model';
 import { WalletDetailViewComponent } from '../wallet-detail-view/wallet-detail-view.component';
+import { ContextMenuGestures } from '@shared/ui/context-menu/context-menu-gestures';
+import { ContextMenuRequest } from '@shared/ui/context-menu/context-menu.models';
 
 type LoadStatus = 'loading' | 'success' | 'error';
 
@@ -101,6 +103,18 @@ export class WalletDetailComponent {
   readonly accountAction = output<WalletAccountActionEvent>();
   /** The wallet no longer exists (404): the page closes the panel and refreshes the list. */
   readonly missing = output<void>();
+  /**
+   * The wallet context menu asked on the header (issue #65 §2: right click, touch long press, ContextMenu key /
+   * Shift+F10): the page opens the same menu as on the cards and handles its items.
+   */
+  readonly contextMenu = output<{ wallet: Wallet; request: ContextMenuRequest }>();
+
+  private readonly headerGestures = new ContextMenuGestures<null>('[data-wallet-header]', (_key, request) => {
+    const wallet = this.wallet().data;
+    if (wallet) {
+      this.contextMenu.emit({ wallet, request });
+    }
+  });
 
   /** Default renderer of slot `wallets.detail` (ADR-0015 §4). */
   readonly renderer = WalletDetailViewComponent;
@@ -203,7 +217,10 @@ export class WalletDetailComponent {
   });
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.subscriptions.unsubscribe());
+    inject(DestroyRef).onDestroy(() => {
+      this.subscriptions.unsubscribe();
+      this.headerGestures.cancel();
+    });
 
     this.typesStore.ensureLoaded();
 
@@ -305,6 +322,15 @@ export class WalletDetailComponent {
     switch (intent.type) {
       case 'retry':
         this.retry();
+        break;
+      case 'context-menu':
+        this.headerGestures.contextMenu(intent.event, null);
+        break;
+      case 'pointer':
+        this.headerGestures.pointer(intent.phase, intent.event, null);
+        break;
+      case 'keydown':
+        this.headerGestures.keydown(intent.event, null);
         break;
       case 'command':
         this.emit(intent.command);

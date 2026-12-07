@@ -70,8 +70,8 @@ export const DIRECTION_LABELS: Record<OperationTypePickerDirection, string> = {
  * - «Добавить новую» is always the first row — with an empty reference, while searching, above «Недавние»;
  * - the chevron expands/collapses a branch, a click on the name selects the node; every active node is selectable,
  *   parents included; archived nodes are not offered, but an archived current value is still shown on the trigger;
- * - search over every level shows the full path; «Недавние» — recently chosen active types of the direction,
- *   without duplicates;
+ * - search over every level shows the full path; «Недавние» — active types of the direction recently used in saved
+ *   operations/plans (recorded by the owner on save, not on choice), without duplicates;
  * - keyboard: the search box keeps focus, ↑/↓ move, → expands (or goes to the first child), ← collapses (or goes to
  *   the parent), Enter chooses, Escape closes;
  * - `directions` — the direction(s) the form allows; with two, a switch «Траты / Доходы» is shown in the panel;
@@ -430,10 +430,8 @@ export class OperationTypePickerComponent implements ControlValueAccessor {
     this.editorRequested.emit(this.direction());
   }
 
+  /** Choosing does not touch «Недавние»: the form records the type once the operation/plan is saved (`recordUsed`). */
   private choose(type: OperationType): void {
-    if (type.behaviorKind === 'Expense' || type.behaviorKind === 'Income') {
-      this.recent.record(type.behaviorKind, type.id);
-    }
     this.close(true);
     if (type.id !== this.value()) {
       this.value.set(type.id);

@@ -1,3 +1,4 @@
+import { ContextMenuTargetsDirective } from '@shared/ui/context-menu/context-menu-targets.directive';
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
@@ -36,7 +37,7 @@ function clip(text: string, max: number): string {
 @Component({
   selector: 'cs-dashboard-wallets',
   standalone: true,
-  imports: [RouterLink, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, CsIconComponent, CsStaleNoteComponent],
+  imports: [ContextMenuTargetsDirective, RouterLink, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, CsIconComponent, CsStaleNoteComponent],
   templateUrl: './cs-dashboard-wallets.component.html',
   styleUrl: './cs-dashboard-wallets.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -27,18 +27,18 @@ import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { CreatedOperationType, OperationTypeCreateDialogComponent } from '@shared/operation-types/operation-type-create-dialog/operation-type-create-dialog.component';
 import { OperationTypePickerComponent, OperationTypePickerDirection } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
-import { OPERATION_TYPES_EDITOR_PATH, operationTypesEditorQuery } from '@shared/operation-types/operation-types-editor-link';
-import { FormDraftService } from '@shared/forms/form-draft';
-import { Router } from '@angular/router';
+import { OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { OperationTypeDirection } from '../../../../data-access/reference-data/operation-type-tree';
 
-/** Key of the create-form draft saved before «Открыть справочник» (issue #65 §6). */
+/** Key of the form draft saved before «Открыть справочник» (issue #65 §6), create and edit alike. */
 export const OPERATION_FORM_DRAFT_KEY = 'operation-form';
 
-/** The saved create-form draft. */
+/** The saved form draft. */
 export interface OperationFormDraft {
   kind: OperationFormKind;
+  /** Edit mode: the edited operation as it was opened (the page reopens its edit form); absent/null — create. */
+  editing?: Operation | null;
   walletId: string;
   operationTypeId: string;
   currencyId: string;
@@ -115,8 +115,7 @@ export class OperationFormComponent {
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
   private readonly typesStore = inject(OperationTypesStore);
-  private readonly drafts = inject(FormDraftService);
-  private readonly router = inject(Router);
+  private readonly editorReturn = inject(OperationTypesEditorReturn);
 
   readonly wallets = input.required<WalletOption[]>();
   /** Only active types allowed for direct creation via /operations (behavior Income, Expense or DeltaAdjustment). */
@@ -135,7 +134,7 @@ export class OperationFormComponent {
    * §3); today when null. The server's rule «not later than today» is unchanged.
    */
   readonly presetDate = input<string | null>(null);
-  /** Create mode: restore the draft saved before «Открыть справочник» (`?draft=1` of the return URL). */
+  /** Restore the draft saved before «Открыть справочник» (`?draft=operation-form` of the return URL), create or edit. */
   readonly restoreDraft = input(false);
 
   readonly save = output<CreateOperationRequest | UpdateOperationRequest>();
@@ -348,6 +347,11 @@ export class OperationFormComponent {
         this.updateSelectedBehaviorKind(operation.operationTypeId);
         this.selectedWalletId.set(operation.walletId);
         this.selectedCurrencyId.set(operation.amount.currencyId);
+        // Back from the reference editor: the values the user had entered replace the operation's own.
+        if (untracked(() => this.restoreDraft()) && !this.draftRestored) {
+          this.draftRestored = true;
+          untracked(() => this.applyDraft());
+        }
       }
     });
 
@@ -545,28 +549,26 @@ export class OperationFormComponent {
   }
 
   /**
-   * «Открыть справочник» in the selector (issue #65 §6): the create-form draft is saved, the editor opens on the
-   * direction's tab and offers «Вернуться к операции», which reopens this form with the draft.
+   * «Открыть справочник» in the selector (issue #65 §6): the form draft is saved (with the edited operation in edit
+   * mode), the editor opens on the direction's tab and offers «Вернуться к операции», which reopens this form — create
+   * or the same edit — with the draft.
    */
   openTypesEditor(direction: OperationTypePickerDirection): void {
-    if (this.isEditMode()) {
-      return;
-    }
     const value = this.form.getRawValue();
-    const draft: OperationFormDraft = { kind: this.kind(), ...value };
-    const returnTo = `/operations?create=operation&kind=${this.kind()}&draft=1`;
-    this.drafts.save(OPERATION_FORM_DRAFT_KEY, draft, returnTo);
-    void this.router.navigate([OPERATION_TYPES_EDITOR_PATH], {
-      queryParams: operationTypesEditorQuery({ kind: direction, typeId: value.operationTypeId || null, returnTo }),
+    const editing = this.editingOperation();
+    const draft: OperationFormDraft = { kind: this.kind(), editing, ...value };
+    this.editorReturn.open(OPERATION_FORM_DRAFT_KEY, draft, {
+      kind: direction,
+      typeId: value.operationTypeId || null,
+      reopen: editing ? {} : { create: 'operation', kind: this.kind() },
     });
   }
 
   private applyDraft(): void {
-    const draft = this.drafts.take<OperationFormDraft>(OPERATION_FORM_DRAFT_KEY);
-    if (!draft) {
+    const value = this.editorReturn.take<OperationFormDraft>(OPERATION_FORM_DRAFT_KEY);
+    if (!value) {
       return;
     }
-    const value = draft.value;
     if (OPERATION_KINDS.some((option) => option.value === value.kind)) {
       this.kind.set(value.kind);
     }

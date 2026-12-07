@@ -361,6 +361,7 @@
         [currencies]="currencies()"
         [wallets]="walletOptions()"
         [plan]="state.plan"
+        [restoreDraft]="state.restoreDraft ?? false"
         [isSubmitting]="isSubmitting()"
         [errorMessage]="submitError()"
         (save)="savePlan($event)"

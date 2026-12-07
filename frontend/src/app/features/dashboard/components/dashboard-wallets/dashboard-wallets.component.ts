@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ContextMenuTargetsDirective } from '@shared/ui/context-menu/context-menu-targets.directive';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { CardComponent } from '@shared/ui/card/card.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
@@ -18,7 +19,7 @@ import { MotionChangeDirective } from '../../../../core/motion/motion-mark.direc
 @Component({
   selector: 'app-dashboard-wallets',
   standalone: true,
-  imports: [MotionChangeDirective, RouterLink, BadgeComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent],
+  imports: [ContextMenuTargetsDirective, MotionChangeDirective, RouterLink, BadgeComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent],
   templateUrl: './dashboard-wallets.component.html',
   styleUrl: './dashboard-wallets.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

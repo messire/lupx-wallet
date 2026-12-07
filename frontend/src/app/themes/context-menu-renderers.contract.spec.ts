@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { RendererLoader } from '../core/theme/theme-definition';
 import { WalletsListComponent } from '../features/wallets/components/wallets-list/wallets-list.component';
+import { DashboardWalletsComponent } from '../features/dashboard/components/dashboard-wallets/dashboard-wallets.component';
 import { PlanningCalendarComponent } from '../features/planning/components/planning-calendar/planning-calendar.component';
 import { THEME_DEFINITIONS } from './index';
 import { SLOT_FIXTURES } from './renderer-fixtures.testing';
@@ -40,9 +41,11 @@ describe('context menu intents of the theme renderers (#65)', () => {
 
   const wallets = renderersOf('wallets.list', WalletsListComponent);
   const calendars = renderersOf('planning.calendar', PlanningCalendarComponent);
+  const dashboardWallets = renderersOf('dashboard.wallets', DashboardWalletsComponent);
 
   it('covers all 8 themes', () => {
     expect(wallets.length).toBe(THEME_DEFINITIONS.length);
+    expect(dashboardWallets.length).toBe(THEME_DEFINITIONS.length);
     expect(calendars.length).toBe(THEME_DEFINITIONS.length);
   });
 
@@ -81,6 +84,34 @@ describe('context menu intents of the theme renderers (#65)', () => {
       const forwarded = actions.filter((action) => action.type === 'day-context-menu').map((action) => action['date']);
       expect(forwarded).toEqual(days.map((day) => day.date));
       view.destroy();
+    });
+  }
+
+  for (const { theme, load } of dashboardWallets) {
+    it(`${theme} · dashboard.wallets forwards the wallet gestures of every row (summary and no-primary lists)`, async () => {
+      const fixtures = SLOT_FIXTURES['dashboard.wallets'].filter((fixture) => fixture.state === 'success' || fixture.state === 'no-primary lookup');
+      for (const fixture of fixtures) {
+        const vm = fixture.vm as { rows: { id: string }[]; lookupRows: { id: string }[]; status: string };
+        const ids = vm.status === 'no-primary' ? vm.lookupRows.map((row) => row.id) : vm.rows.map((row) => row.id);
+        expect(ids.length).toBeGreaterThan(0);
+        const { el, actions, view } = await render(load, vm);
+        for (const id of ids) {
+          // The focusable row of the list (an SVG node of the same wallet, if any, is not the keyboard target).
+          const row = Array.from(el.querySelectorAll<HTMLElement>(`[data-wallet-id="${id}"]`)).find((candidate) => candidate.getAttribute('tabindex') === '0');
+          expect(row, `row ${id} (${fixture.state})`).toBeTruthy();
+          const inner = row!.querySelector<HTMLElement>('*') ?? row!;
+          inner.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+          inner.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 1 }));
+          inner.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ContextMenu' }));
+        }
+        const gestures = actions.filter((action) => action.type === 'wallet-gesture').map((action) => action['gesture'] as { type: string; key: string });
+        for (const id of ids) {
+          for (const type of ['context-menu', 'pointer', 'keydown']) {
+            expect(gestures.some((gesture) => gesture.type === type && gesture.key === id), `${type} ${id} (${fixture.state})`).toBe(true);
+          }
+        }
+        view.destroy();
+      }
     });
   }
 });

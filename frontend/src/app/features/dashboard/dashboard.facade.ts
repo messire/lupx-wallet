@@ -16,6 +16,8 @@ import {
   UpcomingPayments,
 } from '../../data-access/reporting/reporting-api.models';
 import { ReportingApiService } from '../../data-access/reporting/reporting-api.service';
+import { SpendingPlansReport } from '../../data-access/spending-plans/spending-plans-api.models';
+import { SpendingPlansApiService } from '../../data-access/spending-plans/spending-plans-api.service';
 import { Wallet, WalletPage } from '../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../data-access/wallets/wallets-api.service';
 import { formatMoney } from '@shared/money/money';
@@ -60,6 +62,7 @@ export class DashboardFacade {
   private readonly operationsApi = inject(OperationsApiService);
   private readonly referenceData = inject(ReferenceDataApiService);
   private readonly operationTypesStore = inject(OperationTypesStore);
+  private readonly spendingPlansApi = inject(SpendingPlansApiService);
 
   readonly today = todayIsoDate();
   readonly currentMonth = this.today.slice(0, 7);
@@ -114,7 +117,13 @@ export class DashboardFacade {
     isEmpty: (data) => data.operations.length === 0,
   });
 
-  private readonly queries = [this.freeFunds, this.upcoming, this.debts, this.forecast, this.budget, this.funds, this.recent];
+  /** Spending plans (#67): the widget shows an active one; without active plans it is left out. */
+  readonly spendingPlans = new DashboardQuery<SpendingPlansReport>(() => this.spendingPlansApi.getReport(), {
+    errorText: 'Не удалось загрузить планы расходов.',
+    isEmpty: (report) => !report.items.some((item) => item.plan.status === 'Active'),
+  });
+
+  private readonly queries = [this.freeFunds, this.upcoming, this.debts, this.forecast, this.budget, this.funds, this.recent, this.spendingPlans];
 
   /** D02: warnings from whichever reporting sources have answered. */
   readonly risks = computed<RiskItem[]>(() =>

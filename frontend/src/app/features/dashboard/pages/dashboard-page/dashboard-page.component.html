@@ -15,7 +15,7 @@
     }
   </header>
 
-  <div class="dash-grid" [class.dash-grid--risks]="showRisks()" [class.dash-grid--no-primary]="noPrimary()">
+  <div class="dash-grid" [class.dash-grid--risks]="showRisks()" [class.dash-grid--no-primary]="noPrimary()" [class.dash-grid--spending]="showSpending()">
     <!-- D01: financial position; without a primary wallet — the only onboarding message of the page. -->
     <app-financial-summary class="dash-cell dash-cell--hero" />
 
@@ -99,6 +99,13 @@
       </section>
     </app-card>
 
+    }
+
+    <!-- Spending plan (#67): only while an active plan exists. -->
+    @if (showSpending()) {
+      <div class="dash-cell dash-cell--spending">
+        <lw-theme-slot name="dashboard.spending" [fallback]="spendingRenderer" [vm]="spendingVm()" (action)="onSpendingAction($event)" />
+      </div>
     }
 
     <!-- D05: forecast chart -->

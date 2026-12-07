@@ -21,6 +21,9 @@ import { DashboardFundsComponent } from '../../components/dashboard-funds/dashbo
 import { DashboardPaymentsComponent } from '../../components/dashboard-payments/dashboard-payments.component';
 import { DashboardRecentComponent } from '../../components/dashboard-recent/dashboard-recent.component';
 import { DashboardWalletsComponent } from '../../components/dashboard-wallets/dashboard-wallets.component';
+import { DashboardSpendingComponent } from '../../components/dashboard-spending/dashboard-spending.component';
+import { DASHBOARD_SPENDING_PLAN_KEY, buildDashboardSpendingViewModel } from '../../dashboard-spending';
+import { DashboardSpendingIntent, DashboardSpendingViewModel } from '../../view-models/dashboard-spending.view-model';
 import { FinancialSummaryComponent } from '../../components/financial-summary/financial-summary.component';
 import { DashboardStaleNoteComponent } from '../../components/stale-note/stale-note.component';
 import { DashboardFacade } from '../../dashboard.facade';
@@ -112,6 +115,7 @@ export class DashboardComponent implements OnInit {
   protected readonly budgetRenderer = DashboardBudgetComponent;
   protected readonly fundsRenderer = DashboardFundsComponent;
   protected readonly recentRenderer = DashboardRecentComponent;
+  protected readonly spendingRenderer = DashboardSpendingComponent;
 
   // --- Page states (UI v2.1, docs/design/v2/visual-refinement-v2.1.md «Dashboard») ---
 
@@ -328,6 +332,31 @@ export class DashboardComponent implements OnInit {
     this.facade.loadAll();
   }
 
+  // --- Spending plan (slot dashboard.spending, #67) ---
+
+  /** The plan chosen in the widget, remembered across visits (a stale id falls back to the first by end date). */
+  private readonly spendingPlanId = signal<string | null>(readStoredSpendingPlan());
+
+  readonly spendingVm = computed<DashboardSpendingViewModel>(() =>
+    buildDashboardSpendingViewModel(this.facade.spendingPlans.value(), this.spendingPlanId(), (id) => this.facade.currencyCode(id)),
+  );
+
+  /** Left out until an active plan is known (no empty card for users without plans). */
+  readonly showSpending = computed(() => this.spendingVm().plan !== null);
+
+  onSpendingAction(intent: DashboardSpendingIntent): void {
+    if (intent.type === 'retry') {
+      this.facade.spendingPlans.load();
+      return;
+    }
+    this.spendingPlanId.set(intent.planId);
+    try {
+      localStorage.setItem(DASHBOARD_SPENDING_PLAN_KEY, intent.planId);
+    } catch {
+      // Storage unavailable: the choice lasts for this visit.
+    }
+  }
+
   onPaymentsAction(intent: DashboardPaymentsIntent): void {
     if (intent.type === 'retry') {
       this.facade.upcoming.load();
@@ -468,5 +497,13 @@ export class DashboardComponent implements OnInit {
       return { id: operation.id, title, meta, amountText: `−${amount}`, tone: 'negative' };
     }
     return { id: operation.id, title, meta, amountText: amount, tone: negativeAmount ? 'negative' : 'neutral' };
+  }
+}
+
+function readStoredSpendingPlan(): string | null {
+  try {
+    return localStorage.getItem(DASHBOARD_SPENDING_PLAN_KEY);
+  } catch {
+    return null;
   }
 }

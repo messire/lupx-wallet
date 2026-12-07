@@ -1,5 +1,39 @@
 # Прогресс проекта
 
+## ПЛАН: issue #67 — планы расходования средств (2026-12-07)
+
+Владелец: «прочитай новый issue 67 и выполняй … делай в несколько этапов, но не останавливайся пока не закончишь, затем слей всё в staging». Решения P0 — [ADR-0019](architecture/adr/0019-spending-plans.md) (по предложениям issue, без вопросов владельцу). Ветка `claude/project-thread-9l3h8s` → PR в `staging`.
+
+### Этапы
+
+| # | Что | Статус |
+|---|---|---|
+| P0 | ADR-0019, контракт API (ниже) | готово |
+| P1 | Backend: `SpendingPlan` в Planning (домен, миграция add-only, CRUD, аудит, usage probe, слияние типов), порт `ISpendingPlansSource`, Reporting read model (`SpendingPlanPacingCalculator`), OpenAPI, api-design, unit + integration | в работе |
+| P2 | Frontend: data-access, вкладка «Планы расходов», список, форма, деталь (4 графика + таблица), виджет Обзора, темы, unit | в работе |
+| P3 | e2e, ревью, docs (ddd-model, high-level, user-scenarios, glossary), PR в staging | — |
+
+### Контракт API (источник истины после P1 — `docs/api/openapi.yaml`)
+
+Деньги — строки decimal (ADR-0005), даты — `yyyy-MM-dd`, enum — строки PascalCase. Ошибки — ProblemDetails (400 валидация, 404, 409).
+
+**Planning**
+- `GET /spending-plans` → `SpendingPlanResponse[]` (неудалённые, по `startDate` убыв.).
+- `POST /spending-plans` `{ name, currencyId, amount, startDate?, endDate?, walletIds: uuid[], operationTypeIds: uuid[] }` → 201 `SpendingPlanResponse`. Даты обе или ни одной; без дат — `asOf`..конец месяца.
+- `GET /spending-plans/{id}` → `SpendingPlanResponse`.
+- `PATCH /spending-plans/{id}` `{ name?, currencyId?, amount?, startDate?, endDate?, walletIds?, operationTypeIds?, confirmRecalculation? }` → 200. Изменение любого поля кроме `name` без `confirmRecalculation: true` → 409. Завершённый досрочно план: меняется только `name`.
+- `DELETE /spending-plans/{id}` → 204 (мягкое удаление).
+- `POST /spending-plans/{id}/finish` → 200 `SpendingPlanResponse` (`finishedOn = asOf`); не активный → 409.
+- `SpendingPlanResponse` = `{ id, name, currencyId, amount, startDate, endDate, finishedOn: date|null, walletIds, operationTypeIds, status: Future|Active|Completed, createdAt, updatedAt }`.
+
+**Reporting**
+- `GET /reporting/spending-plans` → `{ asOf, items: SpendingPlanSummary[] }`.
+- `GET /reporting/spending-plans/{id}` → `SpendingPlanPacing` = `{ asOf, summary: SpendingPlanSummary, days: SpendingPlanDay[], exclusions: SpendingPlanExclusion[] }`.
+- `GET /reporting/spending-plans/available-amount?currencyId=&walletIds=` → `{ currencyId, amount, coverage: Complete|Partial, excludedAccountIds: uuid[], ratesAsOfDate }`.
+- `SpendingPlanSummary` = `{ plan: SpendingPlanResponse, daysTotal, daysCompleted, daysLeft (включая сегодня; 0 если завершён; N если будущий), dailyLimit, spent, remaining, deficit, plannedToDate, deviationToDate, dynamicLimit: string|null, todayAverageLimit: string|null, todaySpent: string|null, coverage: Complete|Partial, scope: { wallets: [{ id, name|null, isDeleted }], operationTypes: [{ id, name, path, isArchived }] } }`.
+- `SpendingPlanDay` = `{ date, index (с 1), state: Completed|Current|Future, plan, plannedCumulative, actual|null, actualCumulative|null, dailyDeviation|null, cumulativeDeviation|null, dynamicLimit|null, partial: bool }`. Для `Current` — `actual` и накопленные по факту на сейчас, `dynamicLimit = null`; для `Future` — фактические `null`.
+- `SpendingPlanExclusion` = `{ operationId, date, amount, currencyId, reason }`.
+
 ## Issue #65: согласование ADR (2026-12-07)
 
 Приняты изменения документации без реализации: [ADR-0018](architecture/adr/0018-operation-type-hierarchy.md) — дерево типов операций и редактор; [ADR-0015](architecture/adr/0015-ui-v3-theme-system.md) §5 — два режима анимации, Вкл. по умолчанию; [ADR-0002](architecture/adr/0002-record-lifecycle.md) — расширение правил справочника; Q1 в пользовательских сценариях пересмотрен. Разделение бюджетных категорий и типов, единая транзакция и правила тем остаются. Политики архива/слияния/имён утверждены владельцем 2026-12-07, см. ADR-0018 §5. Код, миграции и тесты не менялись; #65 остаётся открытым.

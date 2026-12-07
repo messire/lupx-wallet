@@ -9,7 +9,7 @@
 | # | Что | Статус |
 |---|---|---|
 | P0 | ADR-0019, контракт API (ниже) | готово |
-| P1 | Backend: `SpendingPlan` в Planning (домен, миграция add-only, CRUD, аудит, usage probe, слияние типов), порт `ISpendingPlansSource`, Reporting read model (`SpendingPlanPacingCalculator`), OpenAPI, api-design, unit + integration | в работе |
+| P1 | Backend: `SpendingPlan` в Planning (домен, миграция add-only, CRUD, аудит, usage probe, слияние типов), порт `ISpendingPlansSource`, Reporting read model (`SpendingPlanPacingCalculator`), OpenAPI, api-design, unit + integration | готово (2026-12-07): агрегат `SpendingPlan` + миграция `20261207121016_AddSpendingPlans` (таблица `planning.spending_plans`, области — `uuid[]`), `/spending-plans` (CRUD, finish, 400/409), аудит `SpendingPlan`, usage probe и перенос фильтров при слиянии типов; Reporting: `SpendingPlanPacingCalculator`, `/reporting/spending-plans`, `/{id}`, `/available-amount`; openapi, api-design «Планы расходов», schema.md, ddd-model, high-level. Тесты: unit 33 новых (оракул ADR и граничные случаи), integration 11 новых (`SpendingPlansApiTests`, регистрация порта) |
 | P2 | Frontend: data-access, вкладка «Планы расходов», список, форма, деталь (4 графика + таблица), виджет Обзора, темы, unit | в работе |
 | P3 | e2e, ревью, docs (ddd-model, high-level, user-scenarios, glossary), PR в staging | — |
 
@@ -33,6 +33,16 @@
 - `SpendingPlanSummary` = `{ plan: SpendingPlanResponse, daysTotal, daysCompleted, daysLeft (включая сегодня; 0 если завершён; N если будущий), dailyLimit, spent, remaining, deficit, plannedToDate, deviationToDate, dynamicLimit: string|null, todayAverageLimit: string|null, todaySpent: string|null, coverage: Complete|Partial, scope: { wallets: [{ id, name|null, isDeleted }], operationTypes: [{ id, name, path, isArchived }] } }`.
 - `SpendingPlanDay` = `{ date, index (с 1), state: Completed|Current|Future, plan, plannedCumulative, actual|null, actualCumulative|null, dailyDeviation|null, cumulativeDeviation|null, dynamicLimit|null, partial: bool }`. Для `Current` — `actual` и накопленные по факту на сейчас, `dynamicLimit = null`; для `Future` — фактические `null`.
 - `SpendingPlanExclusion` = `{ operationId, date, amount, currencyId, reason }`.
+
+### Уточнения реализации P1 (контракт не переименовывался)
+
+- `PATCH /spending-plans/{id}`: отсутствующее (или `null`) поле не меняется; поэтому в PATCH можно передать одну дату — вторая берётся из плана (правило «обе или ни одной» — только для создания). Значения, совпадающие с текущими (списки — как множества), изменением базы не считаются и подтверждения не требуют.
+- Технические пределы: `name` ≤ 200 символов, `walletIds`/`operationTypeIds` ≤ 100 элементов (как `walletIds` финансового плана); повторы в списках убираются.
+- `summary.dynamicLimit` у досрочно завершённого плана — историческое значение на конец последнего завершённого дня (по исходным B и N); `todayAverageLimit`/`todaySpent` — только у `Active`. День `finishedOn`, если он сегодня, имеет `state = Current`.
+- Удалённый кошелёк — физически удалён в Wallets; в области read model он `{ id, name: null, isDeleted: true }`. Тип, отсутствующий в дереве, — `{ name: "", path: "", isArchived: true }`.
+- Слияние типов: ответ `movedPlans` по-прежнему считает только плановые операции; фильтры планов расходов переносятся тем же вызовом порта (включая мягко удалённые планы).
+- Порт `IOperationTypeTreeLookup`: `OperationTypeTreeNode` получил поле `Name` (необязательный параметр, совместимо).
+- Аудит: форматтер diff (`DispatchDomainEventsInterceptor`) пишет примитивные коллекции как id через запятую.
 
 ## Issue #65: согласование ADR (2026-12-07)
 

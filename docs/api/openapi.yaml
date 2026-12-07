@@ -1706,6 +1706,74 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
 
+  /reporting/spending-plans:
+    get:
+      tags: [Reporting]
+      summary: Сводки всех планов расходов (issue #67, ADR-0019)
+      operationId: getSpendingPlansSummary
+      description: >
+        Read model планов расходов, считается при запросе и не хранится (ADR-0019 §1, §6). Все неудалённые
+        планы: сначала Active, затем Future, затем Completed; внутри группы — по endDate. Одна дата asOf
+        (сегодня UTC) и один согласованный снимок; журнал операций читается один раз за объединённый период.
+        Список и виджет Обзора. Суммы — строки decimal без округления (ADR-0005).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SpendingPlanSummaryList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /reporting/spending-plans/available-amount:
+    get:
+      tags: [Reporting]
+      summary: Доступный остаток для суммы плана расходов (ADR-0019 §7)
+      operationId: getSpendingPlanAvailableAmount
+      description: >
+        Свободные средства выбранных кошельков (без walletIds — всех неархивных) = остаток счетов минус
+        действующие резервы фондов (то же определение free, что у /reporting/free-funds), в валюте плана по
+        текущему курсу. Счёт без курса исключается и перечисляется в excludedAccountIds, coverage = Partial.
+        Значение только подставляется в форму — сохранённая сумма плана за балансом не следует.
+      parameters:
+        - name: currencyId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: walletIds
+          in: query
+          description: Кошельки области; повторяемый параметр. Без него — все неархивные кошельки.
+          schema: { type: array, items: { type: string, format: uuid } }
+          style: form
+          explode: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SpendingPlanAvailableAmount" }
+        "400":
+          description: Нет или неизвестна валюта; неизвестный кошелёк; неверный формат.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /reporting/spending-plans/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IdParam"
+    get:
+      tags: [Reporting]
+      summary: Темп расходования по плану — сводка, ряды по дням, исключения (ADR-0019 §6)
+      operationId: getSpendingPlanPacing
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SpendingPlanPacing" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   # ---------- Audit ----------
   /audit-entries:
     get:
@@ -1852,6 +1920,132 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: План уже завершен.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  # ---------- Planning: планы расходов (ADR-0019) ----------
+  /spending-plans:
+    get:
+      tags: [Planning]
+      summary: Список планов расходов (issue #67)
+      operationId: listSpendingPlans
+      description: Неудалённые планы, по startDate убыв. Показатели темпа — /reporting/spending-plans.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SpendingPlan" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Planning]
+      summary: Создать план расходов
+      operationId: createSpendingPlan
+      description: >
+        Даты задаются обе (границы включительно) или ни одной — тогда startDate = сегодня (UTC), endDate —
+        последний день текущего месяца; вычисленные границы сохраняются. Период не длиннее 366 дней.
+        Пустой walletIds — все кошельки; пустой operationTypeIds — все расходы (выбранный тип учитывается
+        вместе с потомками по текущему дереву). Типы — только расходные и активные; кошельки — существующие.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SpendingPlanCreateRequest" }
+      responses:
+        "201":
+          description: Создан
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SpendingPlan" }
+        "400":
+          description: >
+            Нет названия/валюты/суммы; сумма ≤ 0; задана только одна дата («Даты начала и окончания задаются
+            вместе»); startDate позже endDate; период длиннее 366 дней; неизвестная или неактивная валюта;
+            неизвестный кошелёк; тип не найден, не расходный или в архиве.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /spending-plans/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IdParam"
+    get:
+      tags: [Planning]
+      summary: План расходов
+      operationId: getSpendingPlan
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SpendingPlan" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Planning]
+      summary: Изменить план расходов
+      operationId: updateSpendingPlan
+      description: >
+        Отсутствующее поле не меняется. Название меняется свободно. Изменение любого параметра базы
+        (currencyId, amount, startDate, endDate, walletIds, operationTypeIds — списки сравниваются как
+        множества) требует confirmRecalculation = true, иначе 409: показатели пересчитываются по новым
+        параметрам целиком, прежние значения остаются в аудите. Досрочно завершённый план — только
+        название (иначе 409). Удалённый кошелёк, уже бывший в плане, можно оставить или убрать, добавить —
+        нельзя (400); архивный тип — аналогично.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SpendingPlanUpdateRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SpendingPlan" }
+        "400":
+          description: Те же правила полей, что при создании.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Изменение базы без confirmRecalculation = true; изменение базы досрочно завершённого плана.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+    delete:
+      tags: [Planning]
+      summary: Удалить план расходов (мягко, ADR-0002)
+      operationId: deleteSpendingPlan
+      responses:
+        "204": { description: Удалён }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /spending-plans/{id}/finish:
+    parameters:
+      - $ref: "#/components/parameters/IdParam"
+    post:
+      tags: [Planning]
+      summary: Завершить план расходов досрочно
+      operationId: finishSpendingPlan
+      description: >
+        finishedOn = сегодня (UTC). Сумма, endDate и дневной лимит сохраняются; учитываются факты по
+        finishedOn включительно, дни после него не выводятся. Завершить можно только активный план.
+      responses:
+        "200":
+          description: Завершён
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SpendingPlan" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: План не активен (будущий или уже завершён).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -5413,6 +5607,150 @@ components:
           type: array
           description: "Миграции кода стенда, применённые поверх данных прода, в виде «схема: id»; пусто, если версии совпадают."
           items: { type: string }
+
+    # ---------- Планы расходов (ADR-0019) ----------
+    SpendingPlanCreateRequest:
+      type: object
+      required: [name, currencyId, amount]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        currencyId: { type: string, format: uuid }
+        amount: { type: string, description: "Сумма плана B > 0, decimal-строка (число тоже принимается)." }
+        startDate: { type: [string, "null"], format: date, description: Задаётся вместе с endDate. }
+        endDate: { type: [string, "null"], format: date, description: Задаётся вместе с startDate. }
+        walletIds: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: "Пусто — все кошельки." }
+        operationTypeIds: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: "Пусто — все расходы; тип — с подтипами." }
+    SpendingPlanUpdateRequest:
+      type: object
+      properties:
+        name: { type: [string, "null"], minLength: 1, maxLength: 200 }
+        currencyId: { type: [string, "null"], format: uuid }
+        amount: { type: [string, "null"] }
+        startDate: { type: [string, "null"], format: date }
+        endDate: { type: [string, "null"], format: date }
+        walletIds: { type: [array, "null"], maxItems: 100, items: { type: string, format: uuid } }
+        operationTypeIds: { type: [array, "null"], maxItems: 100, items: { type: string, format: uuid } }
+        confirmRecalculation: { type: [boolean, "null"], description: "Обязательно true при изменении параметров базы." }
+    SpendingPlan:
+      type: object
+      required: [id, name, currencyId, amount, startDate, endDate, finishedOn, walletIds, operationTypeIds, status, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        currencyId: { type: string, format: uuid }
+        amount: { type: string, description: Сумма плана B (decimal-строка). }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        finishedOn: { type: [string, "null"], format: date, description: Дата досрочного завершения. }
+        walletIds: { type: array, items: { type: string, format: uuid }, description: "Пусто — все кошельки; удалённый кошелёк остаётся в списке." }
+        operationTypeIds: { type: array, items: { type: string, format: uuid } }
+        status:
+          type: string
+          enum: [Future, Active, Completed]
+          description: Вычисляется по asOf — Future (startDate > asOf), Completed (endDate < asOf или задан finishedOn), иначе Active.
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    SpendingPlanScopeWallet:
+      type: object
+      required: [id, name, isDeleted]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: [string, "null"], description: null — кошелёк удалён. }
+        isDeleted: { type: boolean }
+    SpendingPlanScopeOperationType:
+      type: object
+      required: [id, name, path, isArchived]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        path: { type: string, description: "Полный путь по текущему дереву: «Еда / Сладкое»." }
+        isArchived: { type: boolean }
+    SpendingPlanScope:
+      type: object
+      required: [wallets, operationTypes]
+      properties:
+        wallets: { type: array, items: { $ref: "#/components/schemas/SpendingPlanScopeWallet" }, description: "Пусто — все кошельки." }
+        operationTypes: { type: array, items: { $ref: "#/components/schemas/SpendingPlanScopeOperationType" }, description: "Пусто — все расходы; каждый тип — с подтипами." }
+    SpendingPlanSummary:
+      type: object
+      required:
+        [plan, daysTotal, daysCompleted, daysLeft, dailyLimit, spent, remaining, deficit, plannedToDate, deviationToDate,
+         dynamicLimit, todayAverageLimit, todaySpent, coverage, scope]
+      description: >
+        Формулы ADR-0019 §6: L = B/N; spent = ΣE по дням до asOf включительно; remaining = B − spent (может быть
+        отрицательным); deficit = max(0, −remaining); plannedToDate = k₀×L и deviationToDate = k₀×L − ΣE(1..k₀)
+        по k₀ завершённым дням; dynamicLimit = (B − ΣE(1..k₀)) / (N − k₀) на конец последнего завершённого дня
+        (null без завершённых дней или при N − k₀ = 0); todayAverageLimit = max(0, remaining) / (N − k₀) —
+        «в среднем на день, включая сегодня», только у активного плана; todaySpent — расход сегодня, только у
+        активного плана. Будущий план: факт 0, только плановый ряд.
+      properties:
+        plan: { $ref: "#/components/schemas/SpendingPlan" }
+        daysTotal: { type: integer, description: N }
+        daysCompleted: { type: integer, description: k₀ — завершённые дни (d < asOf). }
+        daysLeft: { type: integer, description: "Осталось дней, включая сегодня; 0 у завершённого; N у будущего." }
+        dailyLimit: { type: string }
+        spent: { type: string }
+        remaining: { type: string }
+        deficit: { type: string }
+        plannedToDate: { type: string }
+        deviationToDate: { type: string, description: Плюс — экономия, минус — перерасход. }
+        dynamicLimit: { type: [string, "null"] }
+        todayAverageLimit: { type: [string, "null"] }
+        todaySpent: { type: [string, "null"] }
+        coverage: { type: string, enum: [Complete, Partial], description: "Partial — есть факты без курса (exclusions)." }
+        scope: { $ref: "#/components/schemas/SpendingPlanScope" }
+    SpendingPlanSummaryList:
+      type: object
+      required: [asOf, items]
+      properties:
+        asOf: { type: string, format: date }
+        items: { type: array, items: { $ref: "#/components/schemas/SpendingPlanSummary" } }
+    SpendingPlanDay:
+      type: object
+      required:
+        [date, index, state, plan, plannedCumulative, actual, actualCumulative, dailyDeviation, cumulativeDeviation, dynamicLimit, partial]
+      description: >
+        Для Future фактические значения null. Для Current — факт на сейчас, dynamicLimit = null. Для Completed:
+        dynamicLimit = (B − ΣE(1..k)) / (N − k), null при N − k = 0. Дни после finishedOn не выводятся.
+      properties:
+        date: { type: string, format: date }
+        index: { type: integer, description: Номер дня k, с 1. }
+        state: { type: string, enum: [Completed, Current, Future] }
+        plan: { type: string, description: L }
+        plannedCumulative: { type: string, description: k×L }
+        actual: { type: [string, "null"], description: "E(d); завершённый день без расходов — 0." }
+        actualCumulative: { type: [string, "null"] }
+        dailyDeviation: { type: [string, "null"], description: "L − E(d)." }
+        cumulativeDeviation: { type: [string, "null"], description: "k×L − ΣE." }
+        dynamicLimit: { type: [string, "null"] }
+        partial: { type: boolean, description: В дне есть факт без курса. }
+    SpendingPlanExclusion:
+      type: object
+      required: [operationId, date, amount, currencyId, reason]
+      description: Факт без исторического курса — в итоги не входит (не заменяется нулём).
+      properties:
+        operationId: { type: string, format: uuid }
+        date: { type: string, format: date }
+        amount: { type: string, description: Исходная сумма в валюте операции. }
+        currencyId: { type: string, format: uuid }
+        reason: { type: string }
+    SpendingPlanPacing:
+      type: object
+      required: [asOf, summary, days, exclusions]
+      properties:
+        asOf: { type: string, format: date }
+        summary: { $ref: "#/components/schemas/SpendingPlanSummary" }
+        days: { type: array, items: { $ref: "#/components/schemas/SpendingPlanDay" } }
+        exclusions: { type: array, items: { $ref: "#/components/schemas/SpendingPlanExclusion" } }
+    SpendingPlanAvailableAmount:
+      type: object
+      required: [currencyId, amount, coverage, excludedAccountIds, ratesAsOfDate]
+      properties:
+        currencyId: { type: string, format: uuid }
+        amount: { type: string, description: Свободные средства в валюте плана (может быть отрицательным). }
+        coverage: { type: string, enum: [Complete, Partial] }
+        excludedAccountIds: { type: array, items: { type: string, format: uuid }, description: Счета без курса. }
+        ratesAsOfDate: { type: string, format: date }
 
   responses:
     BadRequest:

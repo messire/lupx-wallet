@@ -72,6 +72,11 @@ of about a minute between them.
   (К10 «Б», М18); an account without operations is deleted (М16). The assertions do not depend on the rate value; the
   scenarios wait for the needed pair (`ensureRate`: a new account currency triggers a rates refresh — network required).
   One `login()`.
+- `context-menus.spec.ts` — issue #65: the wallet context menu (right click → the six actions in order with a separator,
+  Escape, «Добавить доход» opens the form with the wallet, «История» opens `/operations?walletId=`, the menu stays inside a
+  390 px screen without page overflow); the calendar day menu (a past day → «Добавить трату» opens the form on that date,
+  a future day — items disabled with «Нельзя добавить операцию на будущую дату»); the «Анимации» switch (Вкл. by default,
+  Выкл. survives a reload and a theme change, no ambient layer).
 - `themes.spec.ts` — UI v3 themes (ADR-0015): one test per theme of `src/app/themes/themes.json` (unreleased ones through
   `lw.theme.preview = '1'`). Every main route (Обзор, Свободные средства, Кошельки, Операции, Переводы, Календарь и планы,
   Бюджеты, Кредиты, Кредиторы, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,

@@ -277,9 +277,21 @@ public sealed record PlanForecastMovement(
     PlanAmount Amount,
     PlanReserveReleaseStatus ReserveRelease)
 {
+    /// <summary>
+    /// R1b (ADR-0020 §2): releases of a payment with a known account (status Released): per fund, on the payment account, in
+    /// the account currency (valued in the calculation currency). Empty otherwise.
+    /// </summary>
+    public IReadOnlyList<PlanMovementRelease> Releases { get; init; } = [];
+
+    /// <summary>Released reserve in the calculation currency (reserved ↓, free ↑ by it on the projection date).</summary>
+    public decimal ReleasedConverted => Releases.Sum(r => r.Amount.ConvertedAmount ?? 0m);
+
     /// <summary>Signed converted amount: positive inflow, negative outflow.</summary>
     public decimal SignedConverted => Direction == PlanDirection.Income ? Amount.ConvertedAmount!.Value : -Amount.ConvertedAmount!.Value;
 }
+
+/// <summary>A release of a fund reserve by a forecast payment on its known account (FinancialPlanForecastMovement.reserveRelease.releases[]).</summary>
+public sealed record PlanMovementRelease(FundId FundId, AccountId AccountId, PlanAmount Amount);
 
 /// <summary>A day of the trajectory with the balances at the end of the day (FinancialPlanForecastDay).</summary>
 /// <param name="BudgetOutflow">Daily share of the budget estimates (ADR-0017 §13): lowers cash and free.</param>
@@ -294,7 +306,14 @@ public sealed record PlanForecastDay(
     decimal ReservedClose,
     decimal FreeClose,
     bool IsCashNegative,
-    bool IsFreeNegative);
+    bool IsFreeNegative)
+{
+    /// <summary>R1b (ADR-0020 §2): reserves released by the payments of the day (reserved ↓, free ↑; cash unchanged).</summary>
+    public decimal ReserveRelease { get; init; }
+
+    /// <summary>R1b: the part of <see cref="PlanForecastDay.BudgetOutflow"/> of necessary categories (mandatory trajectory).</summary>
+    public decimal NecessaryBudgetOutflow { get; init; }
+}
 
 /// <summary>
 /// The cash trajectory from asOf to To (FinancialPlanForecast); empty for a past period. There is no overdue window:
@@ -345,7 +364,14 @@ public sealed record PlanBudgetCategoryResult(
     bool EstimateInForecast,
     decimal RemainingToSpend,
     decimal? RemainingPerDay,
-    int? RemainingDays);
+    int? RemainingDays)
+{
+    /// <summary>R1b (ADR-0020 §2): necessary category — the estimate is in the mandatory trajectory.</summary>
+    public bool Necessary { get; init; }
+
+    /// <summary>R1b: the category is limited by two or more chosen budgets of the month — not summed, not in the forecast.</summary>
+    public bool IsConflict { get; init; }
+}
 
 /// <summary>A budget of a month of the period (FinancialPlanBudgets.months[].budgets[]).</summary>
 public sealed record PlanBudgetResult(
@@ -353,10 +379,22 @@ public sealed record PlanBudgetResult(
     CurrencyId CurrencyId,
     IReadOnlyList<PlanBudgetCategoryResult> Categories,
     decimal UnbudgetedActual,
-    int ExcludedOperationCount);
+    int ExcludedOperationCount)
+{
+    /// <summary>R1b (ADR-0020 §2): the budget is in the month's choice (automatic — every budget).</summary>
+    public bool IsSelected { get; init; } = true;
+}
+
+/// <summary>The budget choice of a month in the budgets block (R1b).</summary>
+public sealed record PlanBudgetMonthSelection(
+    bool IsExplicit, bool IsConflict, IReadOnlyList<ExpenseCategoryId> ConflictCategoryIds, IReadOnlyList<BudgetId> MissingBudgetIds);
 
 /// <summary>Budgets of a calendar month of the period, "yyyy-MM".</summary>
-public sealed record PlanBudgetMonth(string Month, IReadOnlyList<PlanBudgetResult> Budgets);
+public sealed record PlanBudgetMonth(string Month, IReadOnlyList<PlanBudgetResult> Budgets)
+{
+    /// <summary>R1b (ADR-0020 §2): how the budgets of the month are chosen.</summary>
+    public PlanBudgetMonthSelection Selection { get; init; } = new(false, false, [], []);
+}
 
 /// <summary>A fund of the reserves block (FinancialPlanReserves.funds[]).</summary>
 /// <param name="Reserved">All allocations of the fund (any wallet), in the fund currency (an allocation on an account of another

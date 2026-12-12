@@ -4,9 +4,13 @@ namespace LupexWallet.Budgeting.Api;
 
 public sealed record BudgetingPageMeta(string? NextCursor, bool HasMore);
 
-public sealed record ExpenseCategoryResponse(Guid Id, string Name, bool IsActive, IReadOnlyList<Guid> OperationTypeIds);
-public sealed record ExpenseCategoryCreateRequest(string Name, IReadOnlyList<Guid>? OperationTypeIds);
-public sealed record ExpenseCategoryUpdateRequest(string? Name, IReadOnlyList<Guid>? OperationTypeIds);
+public sealed record ExpenseCategoryResponse(Guid Id, string Name, bool IsActive, IReadOnlyList<Guid> OperationTypeIds, bool IsNecessary);
+
+/// <summary>R1b (ADR-0020 §2): isNecessary is optional, default false.</summary>
+public sealed record ExpenseCategoryCreateRequest(string Name, IReadOnlyList<Guid>? OperationTypeIds, bool? IsNecessary = null);
+
+/// <summary>Partial: a null field is left unchanged (R1b: isNecessary as well).</summary>
+public sealed record ExpenseCategoryUpdateRequest(string? Name, IReadOnlyList<Guid>? OperationTypeIds, bool? IsNecessary = null);
 public sealed record ExpenseCategoryPageResponse(IReadOnlyList<ExpenseCategoryResponse> Data, BudgetingPageMeta Pagination);
 
 public sealed record CategoryLimitResponse(Guid ExpenseCategoryId, string Limit);
@@ -33,3 +37,20 @@ public sealed record BudgetExecutionResponse(
     string RateSource,
     IReadOnlyList<AppliedRateResponse> AppliedRates,
     IReadOnlyList<ExcludedOperationResponse> ExcludedOperations);
+
+/// <summary>R1b (ADR-0020 §2): GET/PUT /budget-selections/{month}.</summary>
+public sealed record BudgetSelectionBudgetResponse(Guid BudgetId, Guid CurrencyId, IReadOnlyList<Guid> ExpenseCategoryIds, bool IsEffective);
+
+public sealed record BudgetMonthSelectionResponse(
+    string Month,
+    string Mode,
+    string Status,
+    IReadOnlyList<Guid> SelectedBudgetIds,
+    IReadOnlyList<Guid> EffectiveBudgetIds,
+    IReadOnlyList<Guid> ConflictCategoryIds,
+    IReadOnlyList<Guid> MissingBudgetIds,
+    IReadOnlyList<BudgetSelectionBudgetResponse> Budgets,
+    DateTimeOffset? UpdatedAt);
+
+/// <summary>An empty list returns the month to the automatic mode.</summary>
+public sealed record BudgetMonthSelectionRequest(IReadOnlyList<Guid>? BudgetIds);

@@ -1,6 +1,8 @@
 using LupexWallet.BuildingBlocks.Infrastructure;
 using LupexWallet.Debts.Application;
 using LupexWallet.ReferenceData.Application;
+using LupexWallet.Wallets.Domain;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +37,10 @@ public static class DebtsModuleExtensions
 
         // ADR-0017 §6, §8: full loan schedules for the financial plan of Reporting.
         services.AddScoped<ILoanScheduleSource, LoanScheduleSource>();
+
+        // ADR-0020 §2 (R1b): loan facts for the explicit plan ↔ loan link of Planning; default wallet unlinked on deletion.
+        services.AddScoped<ILoanLinkLookup, LoanLinkLookup>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<WalletDeleted>>, DebtsWalletDeletedHandler>();
 
         // ADR-0002 §4: currencies referenced by loans are in use.
         services.AddScoped<IReferenceItemUsageProbe, DebtsReferenceItemUsageProbe>();

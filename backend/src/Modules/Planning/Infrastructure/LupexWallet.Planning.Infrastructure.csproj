@@ -3,6 +3,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Application\LupexWallet.Planning.Application.csproj" />
     <ProjectReference Include="..\..\Wallets\Domain\LupexWallet.Wallets.Domain.csproj" />
+    <ProjectReference Include="..\..\Debts\Domain\LupexWallet.Debts.Domain.csproj" />
+    <ProjectReference Include="..\..\Funds\Domain\LupexWallet.Funds.Domain.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Infrastructure\LupexWallet.BuildingBlocks.Infrastructure.csproj" />
   </ItemGroup>
 

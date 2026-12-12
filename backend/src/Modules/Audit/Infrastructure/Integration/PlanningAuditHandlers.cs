@@ -21,6 +21,8 @@ public static class PlanningAuditHandlers
         services.AddScoped<INotificationHandler<DomainEventNotification<PlannedTransactionCreated>>, PlannedTransactionCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<PlannedTransactionUpdated>>, PlannedTransactionUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<PlannedTransactionFinished>>, PlannedTransactionFinishedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<PlannedTransactionLoanLinkChanged>>, PlannedTransactionLoanLinkChangedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<PlannedTransactionFundLinkChanged>>, PlannedTransactionFundLinkChangedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<PlannedTransactionDeleted>>, PlannedTransactionDeletedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<PlannedOccurrenceSkipped>>, PlannedOccurrenceSkippedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<PlannedOccurrenceUnskipped>>, PlannedOccurrenceUnskippedAuditHandler>();
@@ -87,6 +89,24 @@ public sealed class PlannedTransactionUpdatedAuditHandler(AuditRecorder recorder
             .ToList();
         return recorder.RecordAsync(PlanningAuditHandlers.EntityType, e.PlannedTransactionId.Value, "Updated", changes, cancellationToken);
     }
+}
+
+/// <summary>R1b (ADR-0020 §2): the explicit loan link changed — fields LoanId and LoanLinkState from the root diff.</summary>
+public sealed class PlannedTransactionLoanLinkChangedAuditHandler(AuditRecorder recorder)
+    : INotificationHandler<DomainEventNotification<PlannedTransactionLoanLinkChanged>>
+{
+    public Task Handle(DomainEventNotification<PlannedTransactionLoanLinkChanged> notification, CancellationToken cancellationToken) =>
+        recorder.RecordFromChangeTrackerAsync(
+            notification.DomainEvent, PlanningAuditHandlers.EntityType, notification.DomainEvent.PlannedTransactionId.Value, "LoanLinkChanged", cancellationToken);
+}
+
+/// <summary>R1b (ADR-0020 §2): the fund link changed — field FundId from the root diff.</summary>
+public sealed class PlannedTransactionFundLinkChangedAuditHandler(AuditRecorder recorder)
+    : INotificationHandler<DomainEventNotification<PlannedTransactionFundLinkChanged>>
+{
+    public Task Handle(DomainEventNotification<PlannedTransactionFundLinkChanged> notification, CancellationToken cancellationToken) =>
+        recorder.RecordFromChangeTrackerAsync(
+            notification.DomainEvent, PlanningAuditHandlers.EntityType, notification.DomainEvent.PlannedTransactionId.Value, "FundLinkChanged", cancellationToken);
 }
 
 public sealed class PlannedTransactionFinishedAuditHandler(AuditRecorder recorder)

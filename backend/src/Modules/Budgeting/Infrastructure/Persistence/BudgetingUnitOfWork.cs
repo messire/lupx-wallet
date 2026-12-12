@@ -25,6 +25,8 @@ public sealed class BudgetingUnitOfWork(BudgetingDbContext dbContext) : IBudgeti
                     ex.Entries.Select(e => e.Entity).OfType<ExpenseCategory>().FirstOrDefault()?.Name ?? string.Empty),
                 BudgetConfiguration.MonthCurrencyUniqueIndex => new BudgetingConflictException(
                     "Бюджет на этот месяц в этой валюте уже есть (создан параллельно)."),
+                BudgetMonthSelectionConfiguration.MonthUniqueIndex => new BudgetingConflictException(
+                    "Выбор бюджетов этого месяца изменён параллельно — обновите данные и повторите."),
                 _ => ex,
             };
         }

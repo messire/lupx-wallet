@@ -35,10 +35,18 @@ public sealed record LoanResponse(
     MoneyResponse AmountToRepay, MoneyResponse PaidAmount, MoneyResponse RemainingAmount, MoneyResponse ScheduledAmount,
     DateOnly StartDate, string Status, LoanScheduleItemResponse? NextPayment,
     IReadOnlyList<LoanScheduleItemResponse> Schedule, IReadOnlyList<PaymentResponse> Payments,
-    DateTimeOffset? CancelledAt, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    DateTimeOffset? CancelledAt, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
+    Guid? DefaultWalletId, Guid? ExpenseOperationTypeId);
 
-public sealed record LoanCreateRequest(Guid? CreditorId, string? Name, Guid? CurrencyId, decimal? AmountToRepay, DateOnly? StartDate);
-public sealed record LoanUpdateRequest(Guid? CreditorId, string? Name, decimal? AmountToRepay, DateOnly? StartDate);
+/// <summary>R1b (ADR-0020 §2): defaultWalletId and expenseOperationTypeId are optional; null/absent — not set.</summary>
+public sealed record LoanCreateRequest(
+    Guid? CreditorId, string? Name, Guid? CurrencyId, decimal? AmountToRepay, DateOnly? StartDate,
+    Guid? DefaultWalletId = null, Guid? ExpenseOperationTypeId = null);
+
+/// <summary>All fields in full (PATCH convention): an absent defaultWalletId/expenseOperationTypeId clears it.</summary>
+public sealed record LoanUpdateRequest(
+    Guid? CreditorId, string? Name, decimal? AmountToRepay, DateOnly? StartDate,
+    Guid? DefaultWalletId = null, Guid? ExpenseOperationTypeId = null);
 public sealed record LoanPageResponse(IReadOnlyList<LoanResponse> Data, CursorPageMeta Pagination);
 
 public sealed record LoanScheduleItemRequest(DateOnly? DueDate, decimal? Amount);

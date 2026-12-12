@@ -29,6 +29,8 @@ public static class BudgetingModuleExtensions
 
         services.AddScoped<IExpenseCategoryRepository, ExpenseCategoryRepository>();
         services.AddScoped<IBudgetRepository, BudgetRepository>();
+        services.AddScoped<IBudgetMonthSelectionRepository, BudgetMonthSelectionRepository>();
+        services.AddScoped<BudgetSelectionReader>();
         services.AddScoped<IBudgetingUnitOfWork, BudgetingUnitOfWork>();
         services.AddScoped<ExpenseCategoryMembershipPolicy>();
 

@@ -55,6 +55,19 @@ public sealed class PlannedExecutionDateOutOfRangeException(DateOnly date, DateO
 
 public sealed class PlannedOccurrenceRangeInvalidException(string message) : PlanningDomainException(message);
 
+public sealed class PlannedLoanNotFoundException() : PlanningDomainException("Кредит не найден.");
+
+public sealed class PlannedFundNotFoundException() : PlanningDomainException("Фонд не найден.");
+
+public sealed class PlannedLinkRequiresExpenseException()
+    : PlanningDomainException("Связать с кредитом или фондом можно только плановый расход.");
+
+public sealed class PlannedLoanLinkCurrencyMismatchException()
+    : PlanningDomainException("Подтвердить связь можно только для плана в валюте кредита.");
+
+public sealed class PlannedFundLinkedToLoanException()
+    : PlanningDomainException("Фонд связан с кредитом — его платежи идут по графику кредита, свяжите план с кредитом.");
+
 /// <summary>A request field is missing or has an unknown value (e.g. an enum name).</summary>
 public sealed class PlanningRequestInvalidException(string message) : PlanningDomainException(message);
 
@@ -87,6 +100,23 @@ public sealed class PlannedOccurrenceNotSkippedException()
     : PlanningConflictException("Наступление не пропущено — отменять нечего.");
 
 /// <summary>The plan's default wallet changed while the execution waited for its lock (review v0.4.0, R7).</summary>
+/// <summary>ADR-0020 §2 (R1b): a plan confirmed as the loan schedule is executed only by the loan payment form.</summary>
+public sealed class PlannedLinkedToLoanExecutionException()
+    : PlanningConflictException("План подтверждён как платёж по кредиту — внесите платёж в форме кредита.");
+
+/// <summary>ADR-0020 §2 (R1b): Confirmed is refused while separate executions exist; the history is not changed.</summary>
+public sealed class PlannedLoanLinkIncompatibleExecutionsException(int count)
+    : PlanningConflictException(
+        $"У плана есть исполнения, не являющиеся платежами по кредиту ({count}). " +
+        "Оставьте связь «Возможный дубль» или «Независимо», либо завершите план и создайте новый — история исполнений не меняется.");
+
+public sealed class PlannedLoanCancelledException() : PlanningConflictException("Кредит отменён — связать с ним план нельзя.");
+
+public sealed class PlannedFundClosedException() : PlanningConflictException("Фонд закрыт — связать с ним план нельзя.");
+
+/// <summary>A plan is either a loan payment (Pending/Confirmed) or a fund payment, not both.</summary>
+public sealed class PlannedLinkConflictException(string message) : PlanningConflictException(message);
+
 public sealed class PlannedTransactionModifiedConcurrentlyException()
     : PlanningConflictException("Плановая операция изменена параллельно — обновите данные и повторите.");
 

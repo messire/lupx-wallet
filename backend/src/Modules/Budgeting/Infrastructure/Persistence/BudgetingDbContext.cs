@@ -10,11 +10,13 @@ public sealed class BudgetingDbContext(DbContextOptions<BudgetingDbContext> opti
 
     public DbSet<ExpenseCategory> ExpenseCategories => Set<ExpenseCategory>();
     public DbSet<Budget> Budgets => Set<Budget>();
+    public DbSet<BudgetMonthSelection> BudgetMonthSelections => Set<BudgetMonthSelection>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.ApplyConfiguration(new ExpenseCategoryConfiguration());
         modelBuilder.ApplyConfiguration(new BudgetConfiguration());
+        modelBuilder.ApplyConfiguration(new BudgetMonthSelectionConfiguration());
     }
 }

@@ -145,6 +145,19 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("finished_at");
 
+                    b.Property<Guid?>("FundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fund_id");
+
+                    b.Property<Guid?>("LoanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("loan_id");
+
+                    b.Property<string>("LoanLinkState")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("loan_link_state");
+
                     b.Property<Guid>("OperationTypeId")
                         .HasColumnType("uuid")
                         .HasColumnName("operation_type_id");
@@ -194,6 +207,14 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                     b.HasIndex("CurrencyId")
                         .HasDatabaseName("ix_planned_transactions_currency");
 
+                    b.HasIndex("FundId")
+                        .HasDatabaseName("ix_planned_transactions_fund")
+                        .HasFilter("fund_id IS NOT NULL");
+
+                    b.HasIndex("LoanId")
+                        .HasDatabaseName("ix_planned_transactions_loan")
+                        .HasFilter("loan_id IS NOT NULL");
+
                     b.HasIndex("OperationTypeId")
                         .HasDatabaseName("ix_planned_transactions_operation_type");
 
@@ -207,6 +228,8 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                     b.ToTable("planned_transactions", "planning", t =>
                         {
                             t.HasCheckConstraint("ck_planned_transactions_amount_positive", "amount > 0");
+
+                            t.HasCheckConstraint("ck_planned_transactions_loan_link_complete", "(loan_id IS NULL) = (loan_link_state IS NULL)");
 
                             t.HasCheckConstraint("ck_planned_transactions_recurrence_complete", "(recurrence_frequency IS NULL) = (recurrence_interval IS NULL)");
 

@@ -168,6 +168,10 @@ public sealed class GetFinancialPlanQueryHandler(
         var memberships = budgetExecutions.Count == 0
             ? []
             : await budgetAnalyticsSource.ListCategoryMembershipAsync(cancellationToken);
+        // R1b (ADR-0020 §2): the budget choice of the months is the owner's (Budgeting) — read only when there are budgets.
+        var selections = budgetExecutions.Count == 0
+            ? []
+            : await budgetAnalyticsSource.ListMonthSelectionsAsync(from < asOf ? from : asOf, to, cancellationToken);
         var toMonthEnd = new DateOnly(to.Year, to.Month, 1).AddMonths(1).AddDays(-1);
         var budgetTail = budgetExecutions.Count > 0 && to < toMonthEnd && toMonthEnd >= asOf
             ? await planScheduleSource.ListScheduleAsync(to.AddDays(1), toMonthEnd, asOf, cancellationToken)
@@ -222,7 +226,13 @@ public sealed class GetFinancialPlanQueryHandler(
                 f.FundId, f.Name, f.CurrencyId, f.TargetAmount, f.RemainingToTarget,
                 f.LinkedLoanId is { } linked ? new LoanId(linked) : null, f.CreatedAt)).ToList(),
             reserveOccurrences.Select(o => new PlanReserveOccurrenceInput(
-                o.ReservePlanId, o.FundId, o.AccountId, o.WalletId, o.AccountCurrencyId, o.Date, o.Amount, o.PlanCreatedAt)).ToList());
+                o.ReservePlanId, o.FundId, o.AccountId, o.WalletId, o.AccountCurrencyId, o.Date, o.Amount, o.PlanCreatedAt)).ToList(),
+            selections.Select(r => new PlanBudgetSelectionInput(
+                r.Month,
+                r.IsExplicit,
+                r.EffectiveBudgetIds.ToList(),
+                r.ConflictCategoryIds.ToList(),
+                r.MissingBudgetIds.ToList())).ToList());
 
         // ---- Rates: one Latest read per currency, one batched history read per currency ----
         var latestCurrencies = scopeAccounts.Select(a => a.CurrencyId)
@@ -286,17 +296,26 @@ public sealed class GetFinancialPlanQueryHandler(
             o.Executions.Select(e => new PlanExecutionInput(
                 e.OperationId, ledger.TryGetValue(e.OperationId, out var fact) ? fact.OperationDate : null, e.Amount, e.IsCounted)).ToList(),
             o.IsMoved,
-            o.IsAmountChanged);
+            o.IsAmountChanged)
+        {
+            LinkedLoanId = o.LoanId,
+            LoanLinkState = o.LoanLinkState is { } state ? (PlanLoanLinkState)(int)state : null,
+            FundId = o.FundId,
+        };
 
     private static PlanBudgetInput ToBudget(BudgetMonthExecution budget, IReadOnlyList<ExpenseCategoryMembership> memberships)
     {
-        var types = memberships.ToDictionary(m => m.ExpenseCategoryId.Value, m => m.OperationTypeIds);
+        var categories = memberships.ToDictionary(m => m.ExpenseCategoryId.Value);
         return new PlanBudgetInput(
             budget.BudgetId,
             budget.Month,
             budget.CurrencyId,
             budget.Execution.Categories.Select(c => new PlanBudgetCategoryInput(
-                new ExpenseCategoryId(c.ExpenseCategoryId), c.Name, c.Limit, c.Actual, types.GetValueOrDefault(c.ExpenseCategoryId, []))).ToList(),
+                new ExpenseCategoryId(c.ExpenseCategoryId), c.Name, c.Limit, c.Actual,
+                categories.TryGetValue(c.ExpenseCategoryId, out var m) ? m.OperationTypeIds : [])
+            {
+                IsNecessary = m?.IsNecessary ?? false,
+            }).ToList(),
             budget.Execution.UnbudgetedActual,
             budget.Execution.ExcludedOperations.Count);
     }
@@ -321,7 +340,11 @@ public sealed class GetFinancialPlanQueryHandler(
             loan.UnscheduledPaid,
             loan.UnscheduledRemaining,
             loan.UnscheduledCancelled,
-            loan.OverpaidAmount);
+            loan.OverpaidAmount)
+        {
+            DefaultWalletId = loan.DefaultWalletId,
+            ExpenseOperationTypeId = loan.ExpenseOperationTypeId,
+        };
 
     private static PlanLedgerOperationInput ToLedger(
         OperationFact fact,

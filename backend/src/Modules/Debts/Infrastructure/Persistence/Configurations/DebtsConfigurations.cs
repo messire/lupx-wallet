@@ -41,6 +41,11 @@ public sealed class LoanConfiguration : IEntityTypeConfiguration<Loan>
         builder.Property<decimal>("_amountToRepay").HasColumnName("amount_to_repay").HasColumnType("numeric").IsRequired();
         builder.Property(x => x.StartDate).HasColumnName("start_date").IsRequired();
         builder.Property(x => x.CancelledAt).HasColumnName("cancelled_at");
+        // R1b (ADR-0020 §2): nullable, ids of other modules without FK (ADR-0001).
+        builder.Property(x => x.DefaultWalletId)
+            .HasConversion(id => id == null ? (Guid?)null : id.Value.Value, v => v == null ? null : new WalletId(v.Value)).HasColumnName("default_wallet_id");
+        builder.Property(x => x.ExpenseOperationTypeId)
+            .HasConversion(id => id == null ? (Guid?)null : id.Value.Value, v => v == null ? null : new OperationTypeId(v.Value)).HasColumnName("expense_operation_type_id");
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
         builder.Ignore(x => x.AmountToRepay);

@@ -18,7 +18,8 @@ public sealed record UpdatePlannedTransactionCommand(
 public sealed class UpdatePlannedTransactionCommandHandler(
     IPlannedTransactionRepository repository,
     IPlanningUnitOfWork unitOfWork,
-    PlannedTransactionReferences references) : IRequestHandler<UpdatePlannedTransactionCommand, PlannedTransactionDto>
+    PlannedTransactionReferences references,
+    LupexWallet.Debts.Application.ILoanLinkLookup loanLinkLookup) : IRequestHandler<UpdatePlannedTransactionCommand, PlannedTransactionDto>
 {
     public async Task<PlannedTransactionDto> Handle(UpdatePlannedTransactionCommand request, CancellationToken cancellationToken)
     {
@@ -39,6 +40,13 @@ public sealed class UpdatePlannedTransactionCommandHandler(
         if (walletId is { } wallet)
         {
             await references.GetWalletAccountsAsync(wallet, cancellationToken);
+        }
+
+        // R1b (ADR-0020 §2): a plan confirmed as the loan schedule stays in the loan currency.
+        if (plan.RepresentsLoan && currencyId != plan.CurrencyId && plan.LoanId is { } loanId
+            && await loanLinkLookup.GetAsync(loanId, cancellationToken) is { } loan && loan.CurrencyId != currencyId)
+        {
+            throw new PlannedLoanLinkCurrencyMismatchException();
         }
 
         plan.Update(

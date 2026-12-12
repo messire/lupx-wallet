@@ -6,7 +6,8 @@
 
 | Этап | Issue | Предшественники | Результат / критерий выхода |
 |---|---|---|---|
-| R0 | [#84](https://github.com/messire/lupx-wallet/issues/84) | — | Единая бизнес-дата, ReferenceData user settings, UTC scheduling и финансовые даты jobs |\n| R1a | [#77](https://github.com/messire/lupx-wallet/issues/77) | R0 | Общие политики Reporting, scope, числовые оракулы |
+| R0 | [#84](https://github.com/messire/lupx-wallet/issues/84) | — | Единая бизнес-дата, ReferenceData user settings, UTC scheduling и финансовые даты jobs |
+| R1a | [#77](https://github.com/messire/lupx-wallet/issues/77) | R0 | Общие политики Reporting, scope, числовые оракулы |
 | R1b | [#83](https://github.com/messire/lupx-wallet/issues/83) | R1a | Атрибуция кредитов, бюджетов, счетов и освобождения резервов |
 | R2 | [#78](https://github.com/messire/lupx-wallet/issues/78) | R1b | Минимальная главная и автоматический дневной лимит без обязательного плана; e2e |
 | R3 | [#79](https://github.com/messire/lupx-wallet/issues/79) | R1b, R2 | Сроки и стратегии Fund, исполнение резервов, раздельный прогресс; обновление проекции |

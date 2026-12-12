@@ -15,7 +15,7 @@ public sealed class DebtsWalletDeletedHandler(DebtsDbContext dbContext) : INotif
     public async Task Handle(DomainEventNotification<WalletDeleted> notification, CancellationToken cancellationToken)
     {
         var walletId = notification.DomainEvent.WalletId;
-        var loans = await dbContext.Loans.Where(l => l.DefaultWalletId == walletId).ToListAsync(cancellationToken);
+        var loans = await dbContext.Loans.AsSplitQuery().Where(l => l.DefaultWalletId == walletId).ToListAsync(cancellationToken);
         if (loans.Count == 0)
         {
             return;

@@ -118,4 +118,32 @@ public sealed class LoanTests
         loan.Invoking(l => l.RecordPayment(OperationId.New(), walletId, new Money(1m, Eur), Today, 0m)).Should().Throw<LoanNotActiveException>();
         loan.Status(0m).Should().Be(ObligationStatus.Cancelled);
     }
+
+    // ---- R1b (ADR-0020 §2): the default payment wallet and the expense type of a loan ----
+
+    [Fact]
+    public void Create_and_Update_store_the_default_wallet_and_the_expense_type_full_replacement()
+    {
+        var wallet = WalletId.New();
+        var type = OperationTypeId.New();
+        var loan = Loan.Create(LoanId.New(), CreditorId.New(), "Ипотека", new Money(1000m, Eur), new DateOnly(2026, 1, 1), wallet, type);
+        (loan.DefaultWalletId, loan.ExpenseOperationTypeId).Should().Be(((WalletId?)wallet, (OperationTypeId?)type));
+
+        loan.Update(loan.CreditorId, loan.Name, 1000m, loan.StartDate);
+
+        (loan.DefaultWalletId, loan.ExpenseOperationTypeId).Should().Be(((WalletId?)null, (OperationTypeId?)null), "PATCH кредита — полная замена");
+    }
+
+    [Fact]
+    public void UnlinkDefaultWallet_clears_it_once()
+    {
+        var loan = Loan.Create(LoanId.New(), CreditorId.New(), "Ипотека", new Money(1000m, Eur), new DateOnly(2026, 1, 1), WalletId.New());
+        loan.ClearDomainEvents();
+
+        loan.UnlinkDefaultWallet();
+        loan.UnlinkDefaultWallet();
+
+        loan.DefaultWalletId.Should().BeNull();
+        loan.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<LoanUpdated>();
+    }
 }

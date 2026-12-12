@@ -16,7 +16,8 @@ public sealed record LoanScheduleItemResponse(DateOnly DueDate, MoneyResponse Am
 public sealed record LoanResponse(
     Guid Id, Guid CreditorId, string Name, Guid CurrencyId, MoneyResponse AmountToRepay, MoneyResponse PaidAmount,
     MoneyResponse RemainingAmount, MoneyResponse ScheduledAmount, DateOnly StartDate, string Status,
-    LoanScheduleItemResponse? NextPayment, List<LoanScheduleItemResponse> Schedule, List<PaymentResponse> Payments);
+    LoanScheduleItemResponse? NextPayment, List<LoanScheduleItemResponse> Schedule, List<PaymentResponse> Payments,
+    Guid? DefaultWalletId = null, Guid? ExpenseOperationTypeId = null);
 
 public sealed record LoanPage(List<LoanResponse> Data, PageMeta Pagination);
 

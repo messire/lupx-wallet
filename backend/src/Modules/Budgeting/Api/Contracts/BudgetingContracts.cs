@@ -42,6 +42,7 @@ public sealed record BudgetExecutionResponse(
 public sealed record BudgetSelectionBudgetResponse(Guid BudgetId, Guid CurrencyId, IReadOnlyList<Guid> ExpenseCategoryIds, bool IsEffective);
 
 public sealed record BudgetMonthSelectionResponse(
+    Guid Id,
     string Month,
     string Mode,
     string Status,

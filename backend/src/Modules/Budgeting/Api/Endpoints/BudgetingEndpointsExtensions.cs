@@ -140,6 +140,7 @@ public static class BudgetingEndpointsExtensions
     }
 
     private static BudgetMonthSelectionResponse ToResponse(BudgetMonthSelectionDto dto) => new(
+        dto.Id,
         dto.Month,
         dto.Mode.ToString(),
         dto.Status.ToString(),

@@ -33,7 +33,7 @@ public sealed class BudgetMonthSelection : AggregateRoot<Guid>
         var now = DateTimeOffset.UtcNow;
         var selection = new BudgetMonthSelection
         {
-            Id = Guid.NewGuid(),
+            Id = IdFor(month),
             Month = month.FirstDay,
             _budgetIds = Normalize(budgetIds),
             CreatedAt = now,
@@ -42,6 +42,17 @@ public sealed class BudgetMonthSelection : AggregateRoot<Guid>
 
         selection.Raise(new BudgetMonthSelectionChanged(selection.Id, selection.Month, null, selection.BudgetIds));
         return selection;
+    }
+
+    /// <summary>
+    /// The id of the choice of a month is derived from the month, so the audit history of a month (entityType
+    /// BudgetMonthSelection, entityId = this id) stays one across clearing and choosing again.
+    /// </summary>
+    public static Guid IdFor(BudgetMonth month)
+    {
+        var bytes = System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"lupex:budget-month-selection:{month.Year:D4}-{month.Month:D2}"));
+        return new Guid(bytes.AsSpan(0, 16));
     }
 
     /// <summary>Replaces the set; a no-op raises nothing.</summary>

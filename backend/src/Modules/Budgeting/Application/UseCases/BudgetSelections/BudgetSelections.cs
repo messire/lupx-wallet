@@ -9,6 +9,7 @@ public sealed record BudgetSelectionBudgetDto(Guid BudgetId, Guid CurrencyId, IR
 
 /// <summary>GET /budget-selections/{month} (ADR-0020 §2, R1b): the explicit choice and how the forecast uses the budgets.</summary>
 public sealed record BudgetMonthSelectionDto(
+    Guid Id,
     string Month,
     BudgetSelectionMode Mode,
     BudgetSelectionStatus Status,
@@ -37,6 +38,7 @@ public sealed class BudgetSelectionReader(IBudgetRepository budgets, IBudgetMont
         var resolution = BudgetSelectionPolicy.Resolve(month.FirstDay, monthBudgets.Select(ToCandidate).ToList(), selection?.BudgetIds);
         var effective = resolution.EffectiveBudgetIds.ToHashSet();
         return new BudgetMonthSelectionDto(
+            BudgetMonthSelection.IdFor(month),
             month.ToString(),
             resolution.Mode,
             resolution.Status,

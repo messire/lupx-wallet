@@ -9,7 +9,7 @@ public sealed class LoanLinkLookup(DebtsDbContext dbContext) : ILoanLinkLookup
 {
     public async Task<LoanLinkInfo?> GetAsync(LoanId loanId, CancellationToken cancellationToken)
     {
-        var loan = await dbContext.Loans.AsNoTracking().FirstOrDefaultAsync(l => l.Id == loanId, cancellationToken);
+        var loan = await dbContext.Loans.AsNoTracking().AsSplitQuery().FirstOrDefaultAsync(l => l.Id == loanId, cancellationToken);
         return loan is null
             ? null
             : new LoanLinkInfo(loan.Id, loan.Name, loan.CurrencyId, loan.IsCancelled, loan.Payments.Select(p => p.OperationId).ToList());

@@ -1679,9 +1679,11 @@ paths:
         - name: scope
           in: query
           description: >
-            Область кошельков денежной траектории (ADR-0017 §3). IncludedInTotal — кошельки «в общей
-            сумме» (по умолчанию); AllWallets — все кошельки; Wallets — только walletIds.
-          schema: { type: string, enum: [IncludedInTotal, AllWallets, Wallets], default: IncludedInTotal }
+            Область счетов денежной траектории (ADR-0017 §3, ADR-0020 §3). IncludedInTotal — все счета кошельков
+            «в общей сумме», включая архивные (по умолчанию, legacy); SpendableIncluded — неархивные счета
+            неархивных кошельков «в общей сумме» (операционная область, копилка входит только по признаку «в общей
+            сумме»); AllWallets — все кошельки; Wallets — только walletIds.
+          schema: { type: string, enum: [IncludedInTotal, SpendableIncluded, AllWallets, Wallets], default: IncludedInTotal }
         - name: walletIds
           in: query
           description: >
@@ -4569,10 +4571,10 @@ components:
       type: object
       required: [kind, walletIds, outsideWalletIds, usesCurrentInclusionFlags]
       properties:
-        kind: { type: string, enum: [IncludedInTotal, AllWallets, Wallets] }
-        walletIds: { type: array, items: { type: string, format: uuid }, description: "Кошельки области." }
+        kind: { type: string, enum: [IncludedInTotal, SpendableIncluded, AllWallets, Wallets] }
+        walletIds: { type: array, items: { type: string, format: uuid }, description: "Кошельки области (при SpendableIncluded архивные счета этих кошельков в область не входят)." }
         outsideWalletIds: { type: array, items: { type: string, format: uuid }, description: "Кошельки вне области (их планы — подытог outsideScope)." }
-        usesCurrentInclusionFlags: { type: boolean, description: "Для прошедших дат область построена по текущим признакам «в общей сумме»." }
+        usesCurrentInclusionFlags: { type: boolean, description: "Для прошедших дат область построена по текущим признакам «в общей сумме» (при SpendableIncluded — и архивации)." }
     FinancialPlanPosition:
       type: object
       description: >

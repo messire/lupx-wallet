@@ -66,13 +66,20 @@ public sealed class GetFreeFundsQueryHandler(
             .GroupBy(r => r.AccountId)
             .ToDictionary(g => g.Key, g => g.Sum(r => r.Reserved));
 
-        // The summary converter (primary currency) reports only the rates the summary applied; wallet
-        // display currencies get their own converters (one rate lookup per currency pair and converter).
+        // Legacy scope of the summary (ADR-0020 §3: kept exactly) — accounts of the "include in total" wallets, archived ones
+        // included (К8): their balance and reserves are still real. Shared policies: scope, position (cash/reserved/free/deficit).
+        var scope = ReportingScopePolicy.Resolve(PlanScopeKind.IncludedInTotal, wallets.Select(ToScopeWallet));
+        var positions = wallets.ToDictionary(
+            w => w.WalletId,
+            w => w.Accounts
+                .Select(a => new PositionAccount(w.WalletId, a.AccountId, a.CurrencyId, a.CurrentBalance, reservedByAccount.GetValueOrDefault(a.AccountId)))
+                .ToList());
+
+        // The summary converter (primary currency) reports only the rates the summary applied; wallet display currencies get
+        // their own converters (one rate lookup per currency pair and converter).
         var summaryConverter = new LatestRateConverter(exchangeRateLookup, currencyLookup, primary.DisplayCurrencyId);
         var displayConverters = new Dictionary<CurrencyId, LatestRateConverter>();
 
-        var summary = new FreeFundsCalculator.Summary();
-        var exclusions = new AccountExclusions();
         var rows = new List<WalletFreeFundsDto>();
         foreach (var wallet in wallets)
         {
@@ -82,93 +89,57 @@ public sealed class GetFreeFundsQueryHandler(
                 displayConverters[wallet.DisplayCurrencyId] = displayConverter;
             }
 
-            var walletSums = new FreeFundsCalculator.Summary();
-            var accounts = new List<AccountFreeFundsDto>();
-            var excludedAccountIds = new List<Guid>();
-
-            // Archived accounts are listed and counted (К8): their balance and reserves are still real.
-            foreach (var account in wallet.Accounts)
-            {
-                var row = FreeFundsCalculator.ForAccount(account, reservedByAccount.GetValueOrDefault(account.AccountId));
-                accounts.Add(row);
-
-                var displayRate = await displayConverter.RateAsync(account.CurrencyId, cancellationToken);
-                if (displayRate is null)
-                {
-                    excludedAccountIds.Add(row.AccountId);
-                }
-                else
-                {
-                    walletSums.Add(row, displayRate.Value);
-                }
-
-                if (!wallet.IncludeInTotal)
-                {
-                    continue;
-                }
-
-                var rate = await summaryConverter.RateAsync(account.CurrencyId, cancellationToken);
-                if (rate is null)
-                {
-                    exclusions.Add(wallet.WalletId, account, await summaryConverter.NoRateReasonAsync(account.CurrencyId, cancellationToken));
-                    continue;
-                }
-
-                summary.Add(row, rate.Value);
-            }
+            var accounts = positions[wallet.WalletId];
+            var walletPosition = PositionPolicy.Calculate(
+                accounts, await displayConverter.PreloadAsync(accounts.Select(a => a.CurrencyId), cancellationToken));
+            var archived = wallet.Accounts.ToDictionary(a => a.AccountId, a => a.IsArchived);
 
             rows.Add(new WalletFreeFundsDto(
                 wallet.WalletId.Value, wallet.DisplayCurrencyId.Value,
                 wallet.IncludeInTotal, wallet.IsPrimary,
-                walletSums.Actual, walletSums.Reserved, walletSums.Free, walletSums.Deficit,
-                accounts, excludedAccountIds));
+                walletPosition.Cash, walletPosition.Reserved, walletPosition.Free, walletPosition.Deficit,
+                accounts.Select(a => FreeFundsCalculator.ForAccount(a, archived[a.AccountId])).ToList(),
+                walletPosition.Excluded.Select(a => a.AccountId.Value).ToList()));
+        }
+
+        var scopeAccounts = wallets.SelectMany(w => positions[w.WalletId]).Where(a => scope.ContainsAccount(a.WalletId, a.AccountId)).ToList();
+        var summary = PositionPolicy.Calculate(
+            scopeAccounts, await summaryConverter.PreloadAsync(scopeAccounts.Select(a => a.CurrencyId), cancellationToken));
+        var exclusions = new AccountExclusions();
+        foreach (var account in summary.Excluded)
+        {
+            exclusions.Add(account.WalletId, account.AccountId, account.CurrencyId, await summaryConverter.NoRateReasonAsync(account.CurrencyId, cancellationToken));
         }
 
         var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
         return new FreeFundsDto(
             primary.DisplayCurrencyId.Value,
-            summary.Actual,
+            summary.Cash,
             summary.Reserved,
             summary.Free,
             summary.Deficit,
             summaryConverter.RatesAsOfDate(today),
             LatestRateConverter.Source,
             summaryConverter.AppliedRates,
-            exclusions.FullyExcludedWallets(wallets.Where(w => w.IncludeInTotal)),
+            exclusions.FullyExcludedWallets(wallets.Where(w => scope.WalletIds.Contains(w.WalletId))),
             exclusions.Accounts,
             rows.OrderByDescending(r => r.IsPrimary).ToList());
     }
+
+    /// <summary>The scope view of a wallet of <see cref="IWalletTotalsSource"/>.</summary>
+    internal static ScopeWallet ToScopeWallet(WalletAccountsTotalInfo wallet) =>
+        new(wallet.WalletId, wallet.IncludeInTotal, wallet.IsArchived, wallet.Accounts.Select(a => new ScopeAccount(a.AccountId, a.IsArchived)).ToList());
 }
 
-/// <summary>Pure free-funds arithmetic (ADR-0010 §4 B7, §7), per account since stage 2 (ADR-0012 М3).</summary>
+/// <summary>Per-account free-funds row (ADR-0010 §4 B7, §7; ADR-0012 М3) over the shared <see cref="PositionPolicy"/>.</summary>
 public static class FreeFundsCalculator
 {
-    public static AccountFreeFundsDto ForAccount(AccountTotalInfo account, decimal reserved) => new(
+    public static AccountFreeFundsDto ForAccount(PositionAccount account, bool isArchived) => new(
         account.AccountId.Value,
         account.CurrencyId.Value,
-        account.IsArchived,
-        account.CurrentBalance,
-        reserved,
-        ReservationCoverage.Free(account.CurrentBalance, reserved),
-        ReservationCoverage.WalletDeficit(account.CurrentBalance, reserved));
-
-    /// <summary>
-    /// Converted sums; Free = Actual − Reserved exactly, so the headline total stays consistent.
-    /// Deficit is the sum of account deficits: a surplus on one account does not cover a reserve on another
-    /// (reserves are per account, ADR-0012 М3).
-    /// </summary>
-    public sealed class Summary
-    {
-        public decimal Actual { get; private set; }
-        public decimal Reserved { get; private set; }
-        public decimal Deficit { get; private set; }
-        public decimal Free => Actual - Reserved;
-
-        public void Add(AccountFreeFundsDto account, decimal rate)
-        {
-            Actual += account.Balance * rate;
-            Reserved += account.Reserved * rate;
-            Deficit += account.Deficit * rate;
-        }
-    }
+        isArchived,
+        account.Balance,
+        account.Reserved,
+        PositionPolicy.Free(account),
+        PositionPolicy.Deficit(account));
 }

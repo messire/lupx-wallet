@@ -441,4 +441,13 @@ public sealed record FinancialPlanResult(
 {
     /// <summary>ADR-0018 §2: actual of the period by the branches of the type tree, filled by the query handler.</summary>
     public IReadOnlyList<PlanTypeBranch> TypeBranches { get; init; } = [];
+
+    /// <summary>
+    /// The shared cash/reserved/free trajectory of the scope from asOf (ADR-0020 §2); not part of the API response. Consumers
+    /// of the projection (<see cref="IFinancialProjectionService"/>, R1b/R2) read balances of any day from it.
+    /// </summary>
+    public ProjectionTrajectory? Trajectory { get; init; }
+
+    /// <summary>Coverage of <see cref="Trajectory"/> over [asOf, To] (CashBalance, FreeBalance); empty without a trajectory.</summary>
+    public IReadOnlyList<PlanMetricCoverage> TrajectoryCoverage { get; init; } = [];
 }

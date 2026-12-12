@@ -60,78 +60,74 @@ public sealed class GetCashFlowForecastQueryHandler(
         var to = today.AddMonths(request.Months);
         var converter = new LatestRateConverter(exchangeRateLookup, currencyLookup, primary.DisplayCurrencyId);
 
-        // Start: actual balances of the accounts of the "include in total" wallets (archived accounts
-        // included, К8) — reserves do not leave the account. An account without a rate is left out.
-        var startBalance = 0m;
-        var includedWallets = wallets.Where(w => w.IncludeInTotal).ToList();
+        // Shared policies (ADR-0020 §2): legacy scope IncludedInTotal (archived accounts included, К8), position = actual
+        // balances of the scope accounts — reserves do not leave the account, so the forecast starts from cash.
+        var scope = ReportingScopePolicy.Resolve(PlanScopeKind.IncludedInTotal, wallets.Select(GetFreeFundsQueryHandler.ToScopeWallet));
+        var scopeAccounts = wallets
+            .SelectMany(w => w.Accounts.Select(a => new PositionAccount(w.WalletId, a.AccountId, a.CurrencyId, a.CurrentBalance, 0m)))
+            .Where(a => scope.ContainsAccount(a.WalletId, a.AccountId))
+            .ToList();
+        var position = PositionPolicy.Calculate(
+            scopeAccounts, await converter.PreloadAsync(scopeAccounts.Select(a => a.CurrencyId), cancellationToken));
         var exclusions = new AccountExclusions();
-        foreach (var wallet in includedWallets)
+        foreach (var account in position.Excluded)
         {
-            foreach (var account in wallet.Accounts)
-            {
-                var rate = await converter.RateAsync(account.CurrencyId, cancellationToken);
-                if (rate is null)
-                {
-                    exclusions.Add(wallet.WalletId, account, await converter.NoRateReasonAsync(account.CurrencyId, cancellationToken));
-                    continue;
-                }
-
-                startBalance += account.CurrentBalance * rate.Value;
-            }
+            exclusions.Add(account.WalletId, account.AccountId, account.CurrencyId, await converter.NoRateReasonAsync(account.CurrencyId, cancellationToken));
         }
 
-        // The forecast contract keeps its shape (no excludedAccounts): a wallet none of whose accounts
-        // entered the start balance is in excludedWallets, as before; an account left out of a wallet that
-        // still counts is reported in missingRates (one item per account), so no exclusion is silent.
+        // The forecast contract keeps its shape (no excludedAccounts): a wallet none of whose accounts entered the start balance
+        // is in excludedWallets, as before; an account left out of a wallet that still counts is reported in missingRates (one
+        // item per account), so no exclusion is silent.
+        var includedWallets = wallets.Where(w => scope.WalletIds.Contains(w.WalletId)).ToList();
         var excludedWallets = exclusions.FullyExcludedWallets(includedWallets);
-        var fullyExcluded = excludedWallets.Select(w => w.WalletId).ToHashSet();
-        foreach (var account in exclusions.Accounts.Where(a => !fullyExcluded.Contains(a.WalletId)))
+        var fullyExcluded = excludedWallets.Select(w => new WalletId(w.WalletId)).ToHashSet();
+        foreach (var account in exclusions.Accounts.Where(a => !fullyExcluded.Contains(new WalletId(a.WalletId))))
         {
             converter.CountMissing(new CurrencyId(account.CurrencyId));
         }
 
-        // A planned item bound to a wallet that is left out of the total (or excluded for a missing rate) does not move the total.
-        var outsideTotal = wallets.Where(w => !w.IncludeInTotal).Select(w => w.WalletId)
-            .Concat(excludedWallets.Select(w => new WalletId(w.WalletId)))
-            .ToHashSet();
+        // A planned item bound to a wallet outside the scope (or to a wallet excluded for a missing rate) does not move the
+        // total; walletless plans and loan payments are in the scope (shared membership rule).
+        var trajectoryScope = scope with { WalletIds = scope.WalletIds.Where(w => !fullyExcluded.Contains(w)).ToHashSet() };
 
-        var movements = new List<ForecastMovementDto>();
+        // Normalized movements (shared identity and overdue rules): the remaining part only, an overdue item carried to today
+        // once; the overdue window of this legacy report is the lower bound of the read (OverdueLookbackDays).
         var planned = await plannedOccurrencesSource.ListExpectedAsync(
             today.AddDays(-GetUpcomingPaymentsQuery.OverdueLookbackDays), to, cancellationToken);
-        foreach (var o in planned)
-        {
-            if (o.WalletId is { } walletId && outsideTotal.Contains(walletId))
-            {
-                continue;
-            }
+        var loanItems = await debtObligationsLookup.ListUnpaidScheduleItemsAsync(to, cancellationToken);
+        var normalized = ForecastMovementPolicy.Distinct(
+            planned
+                .Where(o => trajectoryScope.MembershipOf(o.WalletId) == PlanScopeMembership.InScope)
+                .Select(o => ForecastMovementPolicy.FromOccurrence(
+                    o.PlannedTransactionId, o.OccurrenceDate, o.EffectiveDate,
+                    o.SignedAmount >= 0m ? PlanDirection.Income : PlanDirection.Expense,
+                    Math.Abs(o.SignedAmount), o.CurrencyId, o.WalletId, today, o.IsOverdue))
+                .Concat(loanItems
+                    .GroupBy(i => (i.LoanId, i.DueDate))
+                    .SelectMany(g => g.Select((item, ordinal) => ForecastMovementPolicy.FromLoanItem(
+                        MovementIdentity.LoanDue(item.LoanId, item.DueDate, ordinal),
+                        item.DueDate, item.OutstandingAmount, item.CurrencyId, today, item.IsOverdue)))));
+        var loanNames = loanItems.GroupBy(i => i.LoanId).ToDictionary(g => g.Key, g => g.First().LoanName);
 
-            var converted = await converter.ConvertAsync(o.SignedAmount, o.CurrencyId, cancellationToken);
+        var movements = new List<ForecastMovementDto>();
+        foreach (var m in normalized)
+        {
+            var converted = await converter.ConvertAsync(m.SignedAmount, m.CurrencyId, cancellationToken);
             if (converted is null)
             {
                 continue;
             }
 
+            var isLoan = m.Identity.Source == MovementSource.LoanScheduleItem;
             movements.Add(new ForecastMovementDto(
-                o.SignedAmount >= 0m ? MovementKinds.PlannedIncome : MovementKinds.PlannedExpense,
-                Max(o.EffectiveDate, today), o.EffectiveDate, o.IsOverdue, o.SignedAmount, o.CurrencyId.Value, converted.Value,
-                o.PlannedTransactionId.Value, o.WalletId?.Value, null, null));
+                isLoan ? MovementKinds.LoanPayment : m.Class == MovementClass.Income ? MovementKinds.PlannedIncome : MovementKinds.PlannedExpense,
+                m.ProjectionDate, m.OriginalDate, m.IsOverdue, m.SignedAmount, m.CurrencyId.Value, converted.Value,
+                isLoan ? null : m.Identity.SourceId, m.WalletId?.Value,
+                isLoan ? m.Identity.SourceId : null,
+                isLoan ? loanNames[m.Identity.SourceId] : null));
         }
 
-        foreach (var item in await debtObligationsLookup.ListUnpaidScheduleItemsAsync(to, cancellationToken))
-        {
-            var amount = -item.OutstandingAmount;
-            var converted = await converter.ConvertAsync(amount, item.CurrencyId, cancellationToken);
-            if (converted is null)
-            {
-                continue;
-            }
-
-            movements.Add(new ForecastMovementDto(
-                MovementKinds.LoanPayment, Max(item.DueDate, today), item.DueDate, item.IsOverdue, amount, item.CurrencyId.Value,
-                converted.Value, null, null, item.LoanId, item.LoanName));
-        }
-
-        var projection = CashFlowForecastCalculator.Project(today, to, startBalance, movements);
+        var projection = CashFlowForecastCalculator.Project(today, to, position.Cash, movements);
         var ratesAsOf = converter.RatesAsOfDate(today);
 
         return new CashFlowForecastDto(
@@ -139,7 +135,7 @@ public sealed class GetCashFlowForecastQueryHandler(
             today,
             to,
             request.Months,
-            startBalance,
+            position.Cash,
             projection.EndBalance,
             projection.MinBalance,
             projection.MinBalanceDate,
@@ -153,8 +149,6 @@ public sealed class GetCashFlowForecastQueryHandler(
             excludedWallets,
             await converter.MissingRatesAsync(cancellationToken));
     }
-
-    private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
 
     private static IReadOnlyList<string> Assumptions(DateOnly ratesAsOf, bool anyRates)
     {

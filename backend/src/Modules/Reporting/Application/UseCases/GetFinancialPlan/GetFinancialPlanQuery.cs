@@ -136,17 +136,13 @@ public sealed class GetFinancialPlanQueryHandler(
             return FinancialPlanQueryResult.Invalid($"Неизвестный кошелёк: {string.Join(", ", unknown.Distinct())}.");
         }
 
+        // The single scope rule of Reporting (ADR-0020 §3): legacy scopes as before, SpendableIncluded without archived wallets
+        // and accounts.
         var chosen = request.WalletIds.Select(id => new WalletId(id)).ToHashSet();
-        var inScope = wallets
-            .Where(w => request.Scope switch
-            {
-                PlanScopeKind.IncludedInTotal => w.IncludeInTotal,
-                PlanScopeKind.AllWallets => true,
-                _ => chosen.Contains(w.WalletId),
-            })
-            .Select(w => w.WalletId)
-            .ToHashSet();
-        var scope = new PlanScopeInput(request.Scope, inScope, known.Where(w => !inScope.Contains(w)).ToHashSet());
+        var scope = ReportingScopePolicy.Resolve(
+            request.Scope,
+            wallets.Select(w => new ScopeWallet(w.WalletId, w.IncludeInTotal, w.IsArchived, w.Accounts.Select(a => new ScopeAccount(a.AccountId, a.IsArchived)).ToList())),
+            chosen);
 
         // ---- Owners' data, strictly sequential (one snapshot, one connection) ----
         var schedule = await planScheduleSource.ListScheduleAsync(from, to, asOf, cancellationToken);
@@ -182,7 +178,7 @@ public sealed class GetFinancialPlanQueryHandler(
                 a.AccountId, w.WalletId, a.CurrencyId, a.CurrentBalance, a.InitialBalance, a.AccountingStartDate,
                 a.IsArchived || w.IsArchived)))
             .ToList();
-        var scopeAccounts = accounts.Where(a => inScope.Contains(a.WalletId)).ToList();
+        var scopeAccounts = accounts.Where(a => scope.ContainsAccount(a.WalletId, a.AccountId)).ToList();
         var closingDates = FinancialPlanCalculator.RequiredClosingDates(from, to, asOf);
         var closings = scopeAccounts.Count == 0 || closingDates.Count == 0
             ? []

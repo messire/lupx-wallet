@@ -57,6 +57,26 @@ public sealed class LatestRateConverter(IExchangeRateLookup exchangeRateLookup, 
         return rate?.Rate;
     }
 
+    /// <summary>
+    /// Reads the rates of the given currencies once (in order) and returns a synchronous rate function for the pure shared
+    /// policies (<see cref="PositionPolicy"/>): the rate to the target currency, or null when unknown (never 1:1).
+    /// </summary>
+    public async Task<Func<CurrencyId, decimal?>> PreloadAsync(IEnumerable<CurrencyId> currencyIds, CancellationToken cancellationToken)
+    {
+        var loaded = new Dictionary<CurrencyId, decimal?>();
+        foreach (var currencyId in currencyIds)
+        {
+            if (!loaded.ContainsKey(currencyId))
+            {
+                loaded[currencyId] = await RateAsync(currencyId, cancellationToken);
+            }
+        }
+
+        return currencyId => loaded.TryGetValue(currencyId, out var rate)
+            ? rate
+            : throw new InvalidOperationException($"The rate of {currencyId.Value} was not preloaded.");
+    }
+
     /// <summary>Rates of other currencies actually applied, by currency.</summary>
     public IReadOnlyList<AppliedRateDto> AppliedRates =>
         _rates

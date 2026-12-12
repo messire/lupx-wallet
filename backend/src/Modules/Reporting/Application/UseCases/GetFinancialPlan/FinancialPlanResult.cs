@@ -168,7 +168,14 @@ public sealed record PlanMonthRow(
 public sealed record PlanMonth(string Month, DateOnly From, DateOnly To, PlanTimeframe Timeframe, PlanTotals Totals, IReadOnlyList<PlanMonthRow> Rows);
 
 /// <summary>Position on asOf (FinancialPlanPosition): current balances of the scope by Latest rates.</summary>
-public sealed record PlanPosition(DateOnly Date, decimal Cash, decimal Reserved, decimal Free);
+public sealed record PlanPosition(DateOnly Date, decimal Cash, decimal Reserved, decimal Free)
+{
+    /// <summary>
+    /// R2: Σ account deficits of the scope (a reserve above the account balance, ADR-0012 М3) — the main page shows it; not part of
+    /// the financial-plan response.
+    /// </summary>
+    public decimal Deficit { get; init; }
+}
 
 public sealed record PlanExecutionResult(OperationId OperationId, DateOnly? OperationDate, PlanAmount Amount, bool IsCounted);
 

@@ -508,7 +508,11 @@ CREATE TABLE planning.planned_transactions (
     status                varchar(16)  NOT NULL,  -- 'Active' | 'Finished'
     created_at            timestamptz  NOT NULL,
     updated_at            timestamptz  NOT NULL,
-    finished_at           timestamptz
+    finished_at           timestamptz,
+    loan_id               uuid,                   -- R1b: debts.loans.id, без FK; явная связь с кредитом
+    loan_link_state       varchar(16),            -- R1b: 'Pending' | 'Confirmed' | 'Rejected' | 'Independent'; задан вместе с loan_id
+    fund_id               uuid                    -- R1b: funds.funds.id, без FK; платёж по цели (освобождает резерв фонда)
+    -- ck_planned_transactions_loan_link_complete: (loan_id IS NULL) = (loan_link_state IS NULL).
     -- ck_planned_transactions_recurrence_*: частота и интервал задаются вместе; until и count
     -- взаимоисключающие и без частоты не задаются; interval и count >= 1;
     -- day_of_month задаётся только при частоте 'Monthly', от 1 до 31.
@@ -517,6 +521,8 @@ CREATE INDEX ix_planned_transactions_created        ON planning.planned_transact
 CREATE INDEX ix_planned_transactions_wallet         ON planning.planned_transactions (wallet_id) WHERE wallet_id IS NOT NULL;
 CREATE INDEX ix_planned_transactions_operation_type ON planning.planned_transactions (operation_type_id);
 CREATE INDEX ix_planned_transactions_currency       ON planning.planned_transactions (currency_id);
+CREATE INDEX ix_planned_transactions_loan           ON planning.planned_transactions (loan_id) WHERE loan_id IS NOT NULL;  -- R1b
+CREATE INDEX ix_planned_transactions_fund           ON planning.planned_transactions (fund_id) WHERE fund_id IS NOT NULL;  -- R1b
 
 -- Отклонения наступления (OccurrenceOverride): одна строка на исходную дату наступления.
 CREATE TABLE planning.occurrence_overrides (
@@ -549,6 +555,8 @@ CREATE TABLE planning.occurrence_executions (
 CREATE INDEX ix_occurrence_executions_occurrence ON planning.occurrence_executions (planned_transaction_id, occurrence_date);
 CREATE UNIQUE INDEX ux_occurrence_executions_operation ON planning.occurrence_executions (operation_id);
 ```
+
+**Связи R1b (ADR-0022).** Миграция `20261212214000_PlannedTransactionLinks` — только добавление nullable-колонок, фильтрованных индексов и CHECK; существующие планы остаются без связей (независимые потоки). `loan_id`/`fund_id` — ссылки на другие схемы без FK: удаление кредита или фонда снимает связь подпиской Planning (аудит `LoanLinkChanged`/`FundLinkChanged`).
 
 **Наступления не хранятся.** Они вычисляются из `start_date` и `recurrence_*` при каждом запросе; хранятся только отклонения и исполнения. Строка `occurrence_overrides` без отклонений (не пропущено, не перенесено, сумма плана) удаляется. Сумма наступления: `occurrence_overrides.amount`, иначе `amount` последней строки `planned_amount_changes` с `effective_from` не позже исходной даты, иначе `planned_transactions.amount`. При изменении расписания отклонения дат, которых в нем больше нет, удаляются; исполненные наступления обязаны остаться в расписании.
 
@@ -596,6 +604,7 @@ CREATE TABLE budgeting.expense_categories (
     id          uuid         PRIMARY KEY,
     name        varchar(200) NOT NULL,
     is_active   boolean      NOT NULL,
+    is_necessary boolean     NOT NULL DEFAULT false,   -- R1b: обязательная категория (лимит — в обязательной траектории)
     created_at  timestamptz  NOT NULL,
     updated_at  timestamptz  NOT NULL
 );
@@ -630,7 +639,20 @@ CREATE TABLE budgeting.budget_category_limits (
     PRIMARY KEY (budget_id, expense_category_id)
 );
 CREATE INDEX ix_budget_category_limits_category ON budgeting.budget_category_limits (expense_category_id);
+
+-- R1b (ADR-0020 §2, ADR-0022): явный выбор бюджетов месяца; один глобальный набор на месяц.
+CREATE TABLE budgeting.budget_month_selections (
+    id          uuid        PRIMARY KEY,   -- детерминирован от месяца (одна запись аудита на месяц)
+    month       date        NOT NULL,
+    budget_ids  uuid[]      NOT NULL,      -- budgeting.budgets.id без FK: удалённый бюджет остаётся в наборе (предупреждение)
+    created_at  timestamptz NOT NULL,
+    updated_at  timestamptz NOT NULL,
+    CONSTRAINT ck_budget_month_selections_first_day CHECK (date_part('day', month) = 1)
+);
+CREATE UNIQUE INDEX ux_budget_month_selections_month ON budgeting.budget_month_selections (month);
 ```
+
+- Миграция `20261212214409_BudgetSelectionsAndNecessary` (R1b) — только добавление: колонка `is_necessary` (существующие категории — `false`) и таблица `budget_month_selections` (пустая; нет строки — автоматический режим «все бюджеты месяца»). Пустой набор не хранится: строка удаляется.
 
 - Исполнение бюджета не хранится: считается при запросе из операций (`IOperationFactsLookup`) и исторических курсов (`IExchangeRateLookup`).
 - Тип операции, входящий в категорию (активную или нет), и валюта бюджета считаются «используемыми» для правил удаления ReferenceData (`BudgetingReferenceItemUsageProbe`).
@@ -795,7 +817,9 @@ CREATE TABLE debts.loans (
     start_date       date         NOT NULL,
     cancelled_at     timestamptz  NULL,
     created_at       timestamptz  NOT NULL,
-    updated_at       timestamptz  NOT NULL
+    updated_at       timestamptz  NOT NULL,
+    default_wallet_id          uuid NULL,  -- R1b: wallets.wallets.id, без FK; кошелёк платежей (сбрасывается при удалении кошелька)
+    expense_operation_type_id  uuid NULL   -- R1b: reference_data.operation_types.id, без FK; тип расхода платежей (тип «используется»)
 );
 CREATE INDEX ix_loans_creditor    ON debts.loans (creditor_id);
 CREATE INDEX ix_loans_currency    ON debts.loans (currency_id);
@@ -879,7 +903,7 @@ CREATE INDEX ix_loan_payments_loan ON debts.loan_payments (loan_id);
 | `exchange_rates` | ExchangeRates | `latest_exchange_rates`, `historical_exchange_rates`, `historical_rate_coverage` |
 | `audit` | Audit | `audit_entries` |
 | `planning` | Planning | `planned_transactions`, `occurrence_overrides`, `occurrence_executions` |
-| `budgeting` | Budgeting | `expense_categories`, `expense_category_operation_types`, `budgets`, `budget_category_limits` |
+| `budgeting` | Budgeting | `expense_categories`, `expense_category_operation_types`, `budgets`, `budget_category_limits`, `budget_month_selections` |
 | `funds` | Funds | `funds`, `fund_allocations`, `fund_spendings`, `fund_linked_releases`, `fund_reserve_plans` |
 | `debts` | Debts | `creditors`, `loans`, `loan_schedule_items`, `loan_payments`; устаревшие без маппинга — `debts`, `debt_repayments` (В13) |
 

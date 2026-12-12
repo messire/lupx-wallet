@@ -57,6 +57,7 @@ async function arrange(page: import('@playwright/test').Page, stamp: number) {
     walletTypeId: walletType.body!.id,
     currencyCode: currency.code,
     initialBalanceAmount: 5000,
+    accountingStartDate: new Date().toISOString().slice(0, 10),
   });
   expect(wallet.status).toBe(201);
   const typeId = await ensureOperationType(page, `E2E R1b ипотека ${stamp}`, 'Расход');

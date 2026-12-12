@@ -6,10 +6,11 @@
 
 | Этап | Issue | Предшественники | Результат / критерий выхода |
 |---|---|---|---|
-| R1 | [#77](https://github.com/messire/lupx-wallet/issues/77) | — | Общие политики Reporting, атрибуция движений, исключение известных дублей, покрытие/дефицит; числовые оракулы |
-| R2 | [#78](https://github.com/messire/lupx-wallet/issues/78) | R1 | Минимальная главная и автоматический дневной лимит без обязательного плана; e2e |
-| R3 | [#79](https://github.com/messire/lupx-wallet/issues/79) | R1, R2 | Сроки и стратегии Fund, исполнение резервов, раздельный прогресс; обновление проекции |
-| R4 | [#80](https://github.com/messire/lupx-wallet/issues/80) | R1, R3 | FinancialPlan, шаблон/override, baseline/revisions, порт, назначения и дневной лимит |
+| R1a | [#77](https://github.com/messire/lupx-wallet/issues/77) | — | Общие политики Reporting, единая бизнес-дата, scope, числовые оракулы |
+| R1b | [#83](https://github.com/messire/lupx-wallet/issues/83) | R1a | Атрибуция кредитов, бюджетов, счетов и освобождения резервов |
+| R2 | [#78](https://github.com/messire/lupx-wallet/issues/78) | R1b | Минимальная главная и автоматический дневной лимит без обязательного плана; e2e |
+| R3 | [#79](https://github.com/messire/lupx-wallet/issues/79) | R1b, R2 | Сроки и стратегии Fund, исполнение резервов, раздельный прогресс; обновление проекции |
+| R4 | [#80](https://github.com/messire/lupx-wallet/issues/80) | R1b, R3 | FinancialPlan, шаблон/override, baseline/revisions, порт, назначения и дневной лимит |
 | R5 | [#81](https://github.com/messire/lupx-wallet/issues/81) | R4 | Годовой кабинет, матрица и редактор, сверка план/факт |
 | R6 | [#82](https://github.com/messire/lupx-wallet/issues/82) | R2, R3, R5 | Навигация, совместимость, сквозная регрессия и приёмка staging |
 

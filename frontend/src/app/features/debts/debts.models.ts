@@ -84,6 +84,10 @@ export interface ObligationFormValue {
   currencyId: string;
   amount: string;
   startDate: string;
+  /** R1b: '' — not set. */
+  defaultWalletId: string;
+  /** R1b: '' — not set. */
+  expenseOperationTypeId: string;
 }
 
 /** The business date «today» (ADR-0020 §1), see `todayIsoDate`. */

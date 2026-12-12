@@ -78,6 +78,13 @@ of about a minute between them.
   through the form (start five days ago, the wallet checked), expenses 30, 65, 45, 60, 20 on the first five days through the
   API; the detail shows the ADR oracle (spent 220, remaining 780, daily limit 50, dynamic 52, 52 a day on average from today,
   deviation +30) and 20 table rows; the plan is in the list and the Обзор widget; deleted with confirmation. One `login()`.
+- `plan-links.spec.ts` — R1b (issue #83, ADR-0020 §2/§8): through the API a wallet in an active currency (EUR is
+  activated on an empty stand — it must be in the available list), an expense type, a creditor and a loan; the plan detail
+  («Связи») links a monthly planned expense to the loan as «Это платёж кредита» (the server then refuses the plan's own
+  execution, 409); the loan form («Изменить условия») sets «Кошелёк платежей» and «Тип расхода»; the category editor marks
+  a category «Обязательная категория» (badge in the list); at 390 px «Бюджеты в прогнозе» of the current month shows the
+  overlap of the EUR and USD budgets, an explicit choice is saved and reset back to all budgets (limits removed at the end).
+  One `login()` per test.
 - `context-menus.spec.ts` — issue #65: the wallet context menu (right click → the six actions in order with a separator,
   Escape, «Добавить доход» opens the form with the wallet, «История» opens `/operations?walletId=`, the menu stays inside a
   390 px screen without page overflow; the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»); the calendar day menu (a past day → «Добавить трату» opens the form on that date,

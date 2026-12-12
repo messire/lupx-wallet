@@ -1,4 +1,4 @@
-import { OccurrenceStatus, PlannedOccurrence, Recurrence, RecurrenceFrequency } from '../../data-access/planning/planning-api.models';
+import { LoanLinkState, OccurrenceStatus, PlannedOccurrence, Recurrence, RecurrenceFrequency } from '../../data-access/planning/planning-api.models';
 import { Loan, LoanScheduleItem } from '../../data-access/debts/debts-api.models';
 import { BadgeTone } from '@shared/ui/badge/badge.component';
 import { formatDateText, monthGrid, splitIsoDate, toIsoDate } from '@shared/ui/date-input/calendar-date';
@@ -115,8 +115,23 @@ export const OCCURRENCE_STATUS_TONES: Record<OccurrenceDisplayStatus, BadgeTone>
 
 /** Can still be executed: expected, or partially executed with a remainder. */
 export function isExecutable(occurrence: PlannedOccurrence): boolean {
-  return occurrence.status === 'Expected' || occurrence.status === 'PartiallyExecuted';
+  return (occurrence.status === 'Expected' || occurrence.status === 'PartiallyExecuted') && !isPaidByLoan(occurrence);
 }
+
+/** R1b: a plan confirmed as a view of a loan schedule is executed only by a loan payment (the server answers 409 otherwise). */
+export function isPaidByLoan(occurrence: Pick<PlannedOccurrence, 'loanLinkState'>): boolean {
+  return occurrence.loanLinkState === 'Confirmed';
+}
+
+/** R1b: labels of the loan link states (ADR-0020 §2). */
+export const LOAN_LINK_STATE_LABELS: Record<LoanLinkState, string> = {
+  Pending: 'Возможный дубль',
+  Confirmed: 'Это платёж кредита',
+  Rejected: 'Не дубль',
+  Independent: 'Независимые',
+};
+
+export const LOAN_LINK_STATES: LoanLinkState[] = ['Pending', 'Confirmed', 'Rejected', 'Independent'];
 
 /** A wallet offered by the plan and execute forms (any currency, ADR-0012). */
 export interface PlanWalletOption {

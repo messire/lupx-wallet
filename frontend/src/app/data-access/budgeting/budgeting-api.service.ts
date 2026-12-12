@@ -12,6 +12,7 @@ import {
   ExpenseCategoryCreateRequest,
   ExpenseCategoryPage,
   ExpenseCategoryUpdateRequest,
+  BudgetMonthSelection,
 } from './budgeting-api.models';
 
 /** HTTP client of the Budgeting module (docs/api/openapi.yaml, tags ExpenseCategories, Budgets; ADR-0010 §5). */
@@ -73,5 +74,15 @@ export class BudgetingApiService {
 
   getExecution(budgetId: string): Observable<BudgetExecution> {
     return this.http.get<BudgetExecution>(`${this.baseUrl}/budgets/${budgetId}/execution`);
+  }
+
+  /** R1b: the budget choice of a month (`YYYY-MM`). */
+  getMonthSelection(month: string): Observable<BudgetMonthSelection> {
+    return this.http.get<BudgetMonthSelection>(`${this.baseUrl}/budget-selections/${month}`);
+  }
+
+  /** R1b: an explicit consistent set; an empty list returns the month to the automatic choice (400 — overlap, foreign month). */
+  setMonthSelection(month: string, budgetIds: string[]): Observable<BudgetMonthSelection> {
+    return this.http.put<BudgetMonthSelection>(`${this.baseUrl}/budget-selections/${month}`, { budgetIds });
   }
 }

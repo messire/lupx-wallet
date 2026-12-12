@@ -10,6 +10,8 @@ export interface ExpenseCategory {
   isActive: boolean;
   /** Operation types with the Expense behavior; a type belongs to at most one category. */
   operationTypeIds: string[];
+  /** R1b: a necessary category — its limits go into the mandatory trajectory of every month (no copying per budget). */
+  isNecessary?: boolean;
 }
 
 export type ExpenseCategoryPage = CursorPage<ExpenseCategory>;
@@ -17,12 +19,43 @@ export type ExpenseCategoryPage = CursorPage<ExpenseCategory>;
 export interface ExpenseCategoryCreateRequest {
   name: string;
   operationTypeIds?: string[];
+  isNecessary?: boolean;
 }
 
 /** An absent field is not changed; `operationTypeIds` is the full new set. */
 export interface ExpenseCategoryUpdateRequest {
   name?: string;
   operationTypeIds?: string[];
+  isNecessary?: boolean;
+}
+
+/** R1b (ADR-0020 §2): how the budgets of a month are chosen for the forecast. */
+export type BudgetSelectionMode = 'Automatic' | 'Explicit';
+/** Consistent — the used budgets limit disjoint categories; Conflict — a category is limited twice (not summed). */
+export type BudgetSelectionStatus = 'Empty' | 'Consistent' | 'Conflict';
+
+export interface BudgetSelectionBudget {
+  budgetId: string;
+  currencyId: string;
+  expenseCategoryIds: string[];
+  /** The budget is in the set the forecast uses. */
+  isEffective: boolean;
+}
+
+/** GET/PUT /budget-selections/{month}. */
+export interface BudgetMonthSelection {
+  /** Constant per month (one audit history). */
+  id: string;
+  month: string;
+  mode: BudgetSelectionMode;
+  status: BudgetSelectionStatus;
+  selectedBudgetIds: string[];
+  effectiveBudgetIds: string[];
+  conflictCategoryIds: string[];
+  /** Chosen budgets that were deleted since — excluded. */
+  missingBudgetIds: string[];
+  budgets: BudgetSelectionBudget[];
+  updatedAt: string | null;
 }
 
 export interface CategoryLimit {

@@ -57,6 +57,10 @@ export interface Loan {
   nextPayment: LoanScheduleItem | null;
   schedule: LoanScheduleItem[];
   payments: Payment[];
+  /** R1b: the wallet loan payments are paid from (the forecast releases the linked fund reserve on its account); null — not set. */
+  defaultWalletId?: string | null;
+  /** R1b: the expense type of the payments — the budget category of this type counts the remaining payments. */
+  expenseOperationTypeId?: string | null;
   cancelledAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -70,6 +74,9 @@ export interface LoanCreateRequest {
   currencyId: string;
   amountToRepay: string;
   startDate: string;
+  /** R1b: omitted/null — not set (PATCH is a full replacement: omitted clears it). */
+  defaultWalletId?: string | null;
+  expenseOperationTypeId?: string | null;
 }
 
 export type LoanUpdateRequest = Omit<LoanCreateRequest, 'currencyId'>;

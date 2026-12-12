@@ -36,6 +36,24 @@
     <app-date-input formControlName="startDate" />
   </app-field>
 
+  <app-field label="Кошелёк платежей" hint="С него прогноз спишет платёж и освободит резерв фонда">
+    <app-select formControlName="defaultWalletId" data-testid="loan-default-wallet">
+      <app-select-option value="" label="— не задан —" />
+      @for (wallet of walletOptions(); track wallet.id) {
+        <app-select-option [value]="wallet.id" [label]="wallet.name" />
+      }
+    </app-select>
+  </app-field>
+
+  <app-field label="Тип расхода" hint="Платежи учитываются в бюджете категории этого типа">
+    <app-select formControlName="expenseOperationTypeId" data-testid="loan-expense-type">
+      <app-select-option value="" label="— не задан —" />
+      @for (type of expenseTypeOptions(); track type.id) {
+        <app-select-option [value]="type.id" [label]="type.name" />
+      }
+    </app-select>
+  </app-field>
+
   @if (errorMessage()) {
     <p class="form-error" role="alert">{{ errorMessage() }}</p>
   }

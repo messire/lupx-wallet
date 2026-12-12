@@ -55,6 +55,17 @@
       }
     </div>
 
+    @if (showMonthSelection() && monthSelection(); as selection) {
+      <app-budget-selection
+        [selection]="selection"
+        [budgetLabel]="budgetSelectionLabel"
+        [categoryName]="categoryNameOf"
+        [isSubmitting]="selectionSubmitting()"
+        [errorMessage]="selectionError()"
+        (save)="saveMonthSelection($event)"
+      />
+    }
+
     <lw-theme-slot name="budgets.list" [fallback]="budgetsListRenderer" [vm]="budgetsListVm()" (action)="onBudgetsListAction($event)" />
   </div>
 
@@ -97,6 +108,9 @@
                   <td class="types-col" data-label="Типы расхода">{{ typeNames(category) }}</td>
                   <td data-label="Статус">
                     <app-badge [tone]="category.isActive ? 'success' : 'neutral'">{{ category.isActive ? 'Активна' : 'Деактивирована' }}</app-badge>
+                    @if (category.isNecessary) {
+                      <app-badge tone="accent">Обязательная</app-badge>
+                    }
                   </td>
                   <td class="actions">
                     <app-button variant="ghost" [ariaLabel]="'Изменить категорию: ' + category.name" (click)="openCategoryForm(category)">Изменить</app-button>

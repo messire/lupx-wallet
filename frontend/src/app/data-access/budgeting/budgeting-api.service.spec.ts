@@ -61,4 +61,17 @@ describe('BudgetingApiService', () => {
       .flush({ title: 'Conflict', status: 409 }, { status: 409, statusText: 'Conflict' });
     expect(status).toBe(409);
   });
+
+  it('month selection: GET and PUT /budget-selections/{month} (R1b)', () => {
+    service.getMonthSelection('2026-12').subscribe();
+    const get = httpMock.expectOne(`${base}/budget-selections/2026-12`);
+    expect(get.request.method).toBe('GET');
+    get.flush({});
+
+    service.setMonthSelection('2026-12', ['b-1']).subscribe();
+    const put = httpMock.expectOne(`${base}/budget-selections/2026-12`);
+    expect(put.request.method).toBe('PUT');
+    expect(put.request.body).toEqual({ budgetIds: ['b-1'] });
+    put.flush({});
+  });
 });

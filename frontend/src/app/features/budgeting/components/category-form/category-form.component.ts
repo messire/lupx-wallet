@@ -11,6 +11,8 @@ import { FieldControlDirective } from '@shared/ui/field/field-control.directive'
 export interface CategoryFormValue {
   name: string;
   operationTypeIds: string[];
+  /** R1b: the category is necessary (applies to every month). */
+  isNecessary: boolean;
 }
 
 /** An expense operation type offered in the form; `ownerName` — the other category it already belongs to. */
@@ -48,6 +50,7 @@ export class CategoryFormComponent implements OnInit {
   readonly types = new FormRecord<FormControl<boolean>>({});
   readonly form = this.formBuilder.nonNullable.group({
     name: ['', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(200)]],
+    isNecessary: [false],
     types: this.types,
   });
 
@@ -90,6 +93,7 @@ export class CategoryFormComponent implements OnInit {
     }
     if (category) {
       this.form.controls.name.setValue(category.name);
+      this.form.controls.isNecessary.setValue(category.isNecessary ?? false);
     }
   }
 
@@ -104,7 +108,7 @@ export class CategoryFormComponent implements OnInit {
     const selected = Object.entries(this.types.getRawValue())
       .filter(([, checked]) => checked)
       .map(([id]) => id);
-    this.save.emit({ name: this.form.controls.name.value.trim(), operationTypeIds: selected });
+    this.save.emit({ name: this.form.controls.name.value.trim(), operationTypeIds: selected, isNecessary: this.form.controls.isNecessary.value });
   }
 
   choiceLabel(choice: TypeChoice): string {

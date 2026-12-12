@@ -35,7 +35,7 @@ public sealed class PaymentOperationTypeNotExpenseException()
 public sealed class PaymentDateOutOfRangeException(DateOnly date, DateOnly accountingStartDate, DateOnly today)
     : DebtsValidationException(
         $"Дата платежа ({date:yyyy-MM-dd}) должна быть не раньше даты начала учета счёта " +
-        $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd} UTC).");
+        $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd}).");
 
 public sealed class LoanScheduleItemAmountMustBePositiveException()
     : DebtsValidationException("Сумма каждого платежа графика должна быть больше нуля.");

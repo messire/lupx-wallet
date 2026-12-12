@@ -45,6 +45,7 @@ const ROUTES: readonly { path: string; heading: string }[] = [
   { path: '/analytics/balance', heading: 'История баланса' },
   { path: '/analytics/total', heading: 'Сумма на дату' },
   { path: '/settings/appearance', heading: 'Оформление' },
+  { path: '/settings/time-zone', heading: 'Часовой пояс' },
   { path: '/settings/reference-data', heading: 'Справочники' },
   { path: '/settings/exchange-rates', heading: 'Курсы валют' },
   { path: '/settings/audit', heading: 'Аудит — история изменений' },

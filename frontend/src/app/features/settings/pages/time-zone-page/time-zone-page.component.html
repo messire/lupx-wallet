@@ -1,0 +1,46 @@
+<div class="page">
+  <div class="page-heading">
+    <h1>Часовой пояс</h1>
+  </div>
+
+  @if (loadError(); as message) {
+    <app-error-state [message]="message" (retry)="load()" />
+  } @else {
+    <section class="time-zone" aria-labelledby="time-zone-heading">
+      <div class="section-heading">
+        <h2 id="time-zone-heading">Текущий часовой пояс</h2>
+        @if (isDefault()) {
+          <app-badge tone="warning" data-time-zone-default>{{ storedZone() }} — установлен по умолчанию</app-badge>
+        }
+      </div>
+
+      <p class="time-zone__today" data-business-date>
+        Сегодня: <strong>{{ todayText() }}</strong>
+      </p>
+
+      <div class="time-zone__form">
+        <app-field class="time-zone__field" label="Часовой пояс" [error]="saveError()">
+          <app-currency-select
+            [formControl]="zone"
+            [currencies]="options()"
+            placeholder="— выберите часовой пояс —"
+            emptyListText="Список часовых поясов пуст"
+            ariaLabel="Часовой пояс"
+            data-time-zone-select
+          />
+        </app-field>
+
+        <div class="form-actions">
+          <app-button variant="primary" [disabled]="!canSave()" [loading]="saving()" loadingText="Сохранение…" (click)="save()" data-time-zone-save>
+            Сохранить
+          </app-button>
+          @if (suggestedZone(); as browserZone) {
+            <app-button variant="secondary" [disabled]="saving()" (click)="useBrowserZone()" data-time-zone-browser>
+              Использовать {{ browserZone }}
+            </app-button>
+          }
+        </div>
+      </div>
+    </section>
+  }
+</div>

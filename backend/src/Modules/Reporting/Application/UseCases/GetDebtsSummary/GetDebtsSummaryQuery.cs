@@ -33,7 +33,8 @@ public sealed class GetDebtsSummaryQueryHandler(
     IWalletTotalsSource walletTotalsSource,
     IDebtObligationsLookup debtObligationsLookup,
     IExchangeRateLookup exchangeRateLookup,
-    ICurrencyLookup currencyLookup) : IRequestHandler<GetDebtsSummaryQuery, DebtsSummaryReportDto?>
+    ICurrencyLookup currencyLookup,
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<GetDebtsSummaryQuery, DebtsSummaryReportDto?>
 {
     public async Task<DebtsSummaryReportDto?> Handle(GetDebtsSummaryQuery request, CancellationToken cancellationToken)
     {
@@ -54,7 +55,7 @@ public sealed class GetDebtsSummaryQueryHandler(
                 await converter.ConvertAsync(o.RemainingAmount, o.CurrencyId, cancellationToken)));
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
         return new DebtsSummaryReportDto(
             primary.DisplayCurrencyId.Value,
             loans.Sum(l => l.ConvertedAmount ?? 0m),

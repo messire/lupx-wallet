@@ -2,7 +2,7 @@
  * Spending plans (issue #67, ADR-0019): the plan parameters of the Planning module and the pacing read model of
  * Reporting. Contract — docs/api/openapi.yaml («Планы расходов»), docs/PROGRESS.md «ПЛАН: issue #67».
  *
- * Money is a decimal string without rounding (ADR-0005), dates are `yyyy-MM-dd` (UTC calendar days, ADR-0019 §2).
+ * Money is a decimal string without rounding (ADR-0005), dates are `yyyy-MM-dd` (calendar days; «today» is the business date, ADR-0020 §1).
  * The client computes nothing financial: every limit, deviation and remainder comes from the server, the UI formats it.
  */
 

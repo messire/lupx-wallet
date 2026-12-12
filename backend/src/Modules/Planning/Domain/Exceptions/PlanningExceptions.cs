@@ -51,7 +51,7 @@ public sealed class PlannedExecutionWalletRequiredException()
 public sealed class PlannedExecutionDateOutOfRangeException(DateOnly date, DateOnly accountingStartDate, DateOnly today)
     : PlanningDomainException(
         $"Дата операции ({date:yyyy-MM-dd}) должна быть не раньше даты начала учёта счёта ({accountingStartDate:yyyy-MM-dd}) " +
-        $"и не позже сегодняшнего дня ({today:yyyy-MM-dd} UTC).");
+        $"и не позже сегодняшнего дня ({today:yyyy-MM-dd}).");
 
 public sealed class PlannedOccurrenceRangeInvalidException(string message) : PlanningDomainException(message);
 

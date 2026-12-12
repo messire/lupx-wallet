@@ -102,3 +102,10 @@ public sealed class OperationTypeMergeTargetNotFoundException(Guid targetId)
 {
     public Guid TargetId { get; } = targetId;
 }
+
+/// <summary>ADR-0020 §1: the time zone must be a known IANA id (e.g. Europe/Belgrade).</summary>
+public sealed class InvalidTimeZoneIdException(string? timeZoneId)
+    : ReferenceDataDomainException($"Неизвестный часовой пояс «{timeZoneId}». Укажите идентификатор IANA, например Europe/Belgrade.")
+{
+    public string? TimeZoneId { get; } = timeZoneId;
+}

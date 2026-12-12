@@ -87,6 +87,7 @@ describe('CorsairShellLayoutComponent (shell.layout)', () => {
     currentThemeLabel: 'Corsair',
     openMenu: null,
     collapsed: false,
+    today: '2026-11-30',
   };
 
   it('keeps the menu contract and shows the ship names of the sections', () => {

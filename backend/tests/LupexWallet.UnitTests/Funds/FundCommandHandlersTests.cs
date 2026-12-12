@@ -36,7 +36,7 @@ public sealed class FundCommandHandlersTests
 
     private static FundLinkValidator NoLinks() => new(Substitute.For<IDebtObligationsLookup>());
 
-    private static PaymentFactsReader NoFacts() => new(Substitute.For<LupexWallet.Operations.Application.IOperationFactsLookup>());
+    private static PaymentFactsReader NoFacts() => new(Substitute.For<LupexWallet.Operations.Application.IOperationFactsLookup>(), TestBusinessDate.Utc);
 
     // ---- Create / Update / Delete / Close ----
 
@@ -46,7 +46,7 @@ public sealed class FundCommandHandlersTests
         var repository = RepositoryReturning(null);
         var currencyLookup = Substitute.For<ICurrencyLookup>();
         var handler = new CreateFundCommandHandler(
-            repository, Substitute.For<IFundsUnitOfWork>(), currencyLookup, NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates()));
+            repository, Substitute.For<IFundsUnitOfWork>(), currencyLookup, NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
 
         var act = () => handler.Handle(new CreateFundCommand("Фонд", 10m, Guid.NewGuid(), null, null, null), CancellationToken.None);
 
@@ -61,7 +61,7 @@ public sealed class FundCommandHandlersTests
         var unitOfWork = Substitute.For<IFundsUnitOfWork>();
         var currencyLookup = Substitute.For<ICurrencyLookup>();
         currencyLookup.GetAsync(Usd, Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(Usd, "USD"));
-        var handler = new CreateFundCommandHandler(repository, unitOfWork, currencyLookup, NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates()));
+        var handler = new CreateFundCommandHandler(repository, unitOfWork, currencyLookup, NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
 
         var dto = await handler.Handle(new CreateFundCommand("Фонд", 200m, Usd.Value, null, null, null), CancellationToken.None);
 
@@ -77,7 +77,7 @@ public sealed class FundCommandHandlersTests
     {
         var repository = RepositoryReturning(null);
         var handler = new UpdateFundCommandHandler(
-            repository, Substitute.For<IFundsUnitOfWork>(), Substitute.For<ICurrencyLookup>(), NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates()));
+            repository, Substitute.For<IFundsUnitOfWork>(), Substitute.For<ICurrencyLookup>(), NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
 
         var act = () => handler.Handle(new UpdateFundCommand(Guid.NewGuid(), "x", 1m, Usd.Value, null, null, null), CancellationToken.None);
 
@@ -119,7 +119,7 @@ public sealed class FundCommandHandlersTests
         var fund = CreateFund();
         fund.Reserve(WalletA, Usd, 5m);
         var repository = RepositoryReturning(fund);
-        var handler = new CloseFundCommandHandler(repository, Substitute.For<IFundsUnitOfWork>(), new FundViewBuilder(repository, Wallets((WalletA, 0m)), NoFacts(), FundsTestDoubles.NoRates()));
+        var handler = new CloseFundCommandHandler(repository, Substitute.For<IFundsUnitOfWork>(), new FundViewBuilder(repository, Wallets((WalletA, 0m)), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
 
         var dto = await handler.Handle(new CloseFundCommand(fund.Id.Value), CancellationToken.None);
 
@@ -142,7 +142,7 @@ public sealed class FundCommandHandlersTests
         unitOfWork.When(u => u.AcquireWalletLockAsync(WalletA, Arg.Any<CancellationToken>())).Do(_ => calls.Add("lock"));
         unitOfWork.When(u => u.SaveChangesAsync(Arg.Any<CancellationToken>())).Do(_ => calls.Add("save"));
         var handler = new ReserveFundCommandHandler(
-            repository, unitOfWork, Resolver(WalletA, 100m), new ReservationPolicy(repository), new FundViewBuilder(repository, Wallets((WalletA, 100m)), NoFacts(), FundsTestDoubles.NoRates()));
+            repository, unitOfWork, Resolver(WalletA, 100m), new ReservationPolicy(repository), new FundViewBuilder(repository, Wallets((WalletA, 100m)), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
 
         var dto = await handler.Handle(new ReserveFundCommand(fund.Id.Value, WalletA.Account().Value, 40m), CancellationToken.None);
 
@@ -155,7 +155,7 @@ public sealed class FundCommandHandlersTests
     {
         var repository = RepositoryReturning(null);
         var handler = new ReserveFundCommandHandler(
-            repository, Substitute.For<IFundsUnitOfWork>(), Resolver(WalletA, 100m), new ReservationPolicy(repository), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates()));
+            repository, Substitute.For<IFundsUnitOfWork>(), Resolver(WalletA, 100m), new ReservationPolicy(repository), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
 
         var act = () => handler.Handle(new ReserveFundCommand(Guid.NewGuid(), WalletA.Account().Value, 1m), CancellationToken.None);
 
@@ -169,7 +169,7 @@ public sealed class FundCommandHandlersTests
         fund.Reserve(WalletA, Usd, 40m);
         var repository = RepositoryReturning(fund);
         var unitOfWork = Substitute.For<IFundsUnitOfWork>();
-        var handler = new ReleaseFundCommandHandler(repository, unitOfWork, Resolver(WalletA, 100m), new FundViewBuilder(repository, Wallets((WalletA, 100m)), NoFacts(), FundsTestDoubles.NoRates()));
+        var handler = new ReleaseFundCommandHandler(repository, unitOfWork, Resolver(WalletA, 100m), new FundViewBuilder(repository, Wallets((WalletA, 100m)), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
 
         var dto = await handler.Handle(new ReleaseFundCommand(fund.Id.Value, WalletA.Account().Value, 15m), CancellationToken.None);
 
@@ -278,7 +278,7 @@ public sealed class FundCommandHandlersTests
         repository.ReturnsReserved(
             new AccountReservation(WalletA, WalletA.Account(), Usd, 400m),
             new AccountReservation(WalletB, WalletB.Account(), Usd, 200m));
-        var builder = new FundViewBuilder(repository, Wallets((WalletA, 250m), (WalletB, 1000m)), NoFacts(), FundsTestDoubles.NoRates());
+        var builder = new FundViewBuilder(repository, Wallets((WalletA, 250m), (WalletB, 1000m)), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc);
 
         var dto = await builder.BuildAsync(fund, CancellationToken.None);
 
@@ -298,7 +298,7 @@ public sealed class FundCommandHandlersTests
     {
         var repository = Substitute.For<IFundRepository>();
         repository.ReturnsReserved(new AccountReservation(WalletA, WalletA.Account(), Usd, 400m));
-        var builder = new FundViewBuilder(repository, Wallets((WalletA, 250m), (WalletB, 1000m)), NoFacts(), FundsTestDoubles.NoRates());
+        var builder = new FundViewBuilder(repository, Wallets((WalletA, 250m), (WalletB, 1000m)), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc);
 
         var summaries = await builder.BuildWalletSummariesAsync(CancellationToken.None);
 

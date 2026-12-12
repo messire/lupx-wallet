@@ -75,14 +75,14 @@ public sealed class RecordFundSpendingCommandHandlerTests
 
     private RecordFundSpendingCommandHandler Handler()
     {
-        var reader = new PaymentFactsReader(_facts);
+        var reader = new PaymentFactsReader(_facts, TestBusinessDate.Utc);
         return new RecordFundSpendingCommandHandler(
             _funds,
             _unitOfWork,
             reader,
-            new FundSpendingRecorder(_types, _currencies, _wallets, _recorder),
-            new CurrentRateConverter(_rates),
-            new FundViewBuilder(_funds, _walletTotals, reader, _rates));
+            new FundSpendingRecorder(_types, _currencies, _wallets, _recorder, TestBusinessDate.Utc),
+            new CurrentRateConverter(_rates, TestBusinessDate.Utc),
+            new FundViewBuilder(_funds, _walletTotals, reader, _rates, TestBusinessDate.Utc));
     }
 
     private RecordFundSpendingCommand Command(decimal amount, DateOnly? date = null, OperationTypeId? type = null) =>
@@ -223,7 +223,7 @@ public sealed class RecordFundSpendingCommandHandlerTests
         var fact = _knownFacts[operationId];
         _knownFacts[operationId] = fact with { Amount = 40m, CurrencyId = Usd };
 
-        var view = await new FundViewBuilder(_funds, _walletTotals, new PaymentFactsReader(_facts), _rates).BuildAsync(_fund, CancellationToken.None);
+        var view = await new FundViewBuilder(_funds, _walletTotals, new PaymentFactsReader(_facts, TestBusinessDate.Utc), _rates, TestBusinessDate.Utc).BuildAsync(_fund, CancellationToken.None);
 
         view.SpentAmount.Should().Be(40m);
         view.Spendings.Single().Amount.Should().Be(40m, "the amount is read from the transaction, not copied at linking");
@@ -238,7 +238,7 @@ public sealed class RecordFundSpendingCommandHandlerTests
         var operationId = new OperationId(dto.Spendings.Single().OperationId);
         _knownFacts[operationId] = _knownFacts[operationId] with { Kind = OperationKind.DeltaAdjustment, Amount = -30m };
 
-        var view = await new FundViewBuilder(_funds, _walletTotals, new PaymentFactsReader(_facts), _rates).BuildAsync(_fund, CancellationToken.None);
+        var view = await new FundViewBuilder(_funds, _walletTotals, new PaymentFactsReader(_facts, TestBusinessDate.Utc), _rates, TestBusinessDate.Utc).BuildAsync(_fund, CancellationToken.None);
 
         view.SpentAmount.Should().Be(0m);
         view.Spendings.Single().IsCounted.Should().BeFalse();

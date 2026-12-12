@@ -42,7 +42,8 @@ public sealed class GetTotalAmountQueryHandler(
     IWalletBalanceOnDateLookup balanceOnDateLookup,
     IExchangeRateLookup exchangeRateLookup,
     ICurrencyLookup currencyLookup,
-    IFundReservationsLookup fundReservationsLookup) : IRequestHandler<GetTotalAmountQuery, TotalAmountDto?>
+    IFundReservationsLookup fundReservationsLookup,
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<GetTotalAmountQuery, TotalAmountDto?>
 {
     public async Task<TotalAmountDto?> Handle(GetTotalAmountQuery request, CancellationToken cancellationToken)
     {
@@ -137,7 +138,7 @@ public sealed class GetTotalAmountQueryHandler(
             }
         }
 
-        var ratesAsOfDate = earliestAppliedRateDate ?? request.Date ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var ratesAsOfDate = earliestAppliedRateDate ?? request.Date ?? (await businessDateProvider.GetAsync(cancellationToken)).Today;
         var excludedWallets = exclusions.FullyExcludedWallets(includedWallets);
 
         if (request.Date is not null)

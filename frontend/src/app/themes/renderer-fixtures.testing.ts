@@ -39,7 +39,7 @@ const failed = { status: 'error' as const, error: 'Нет связи с серв
 
 // `activePath` (the current section) is set as the shell owner fills it; the assertion keeps the fixture valid
 // whether or not the contract version at hand declares it.
-const shell = {
+export const shellLayoutVm = {
   mainNav: [
     { path: '/dashboard', label: 'Обзор', icon: 'dashboard' },
     { path: '/wallets', label: 'Кошельки', icon: 'wallet' },
@@ -70,6 +70,7 @@ const shell = {
   currentThemeLabel: 'Indigo Glass',
   openMenu: null,
   collapsed: false,
+  today: '2026-11-30',
 } as ShellLayoutViewModel;
 
 const position: DashboardPositionViewModel = {
@@ -553,10 +554,10 @@ export const PLANNING_PENDING: readonly string[] = [];
 /** Fixtures by slot id: success with edge cases (negative, deficit, excluded, stale), loading, error, empty. */
 export const SLOT_FIXTURES: Readonly<Record<string, readonly SlotFixture[]>> = {
   'shell.layout': [
-    { state: 'closed', vm: shell, intents: ['toggle-menu'] },
-    { state: 'add menu open', vm: { ...shell, openMenu: 'add' }, intents: ['add'] },
-    { state: 'more menu open', vm: { ...shell, openMenu: 'more' }, intents: ['logout'] },
-    { state: 'theme menu open', vm: { ...shell, openMenu: 'theme' }, intents: ['select-theme'] },
+    { state: 'closed', vm: shellLayoutVm, intents: ['toggle-menu'] },
+    { state: 'add menu open', vm: { ...shellLayoutVm, openMenu: 'add' }, intents: ['add'] },
+    { state: 'more menu open', vm: { ...shellLayoutVm, openMenu: 'more' }, intents: ['logout'] },
+    { state: 'theme menu open', vm: { ...shellLayoutVm, openMenu: 'theme' }, intents: ['select-theme'] },
   ],
   'dashboard.position': [
     { state: 'deficit, excluded', vm: position, intents: [] },

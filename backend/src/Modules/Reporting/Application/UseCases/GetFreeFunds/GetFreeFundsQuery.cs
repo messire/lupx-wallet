@@ -50,7 +50,8 @@ public sealed class GetFreeFundsQueryHandler(
     IWalletTotalsSource walletTotalsSource,
     IFundReservationsLookup fundReservationsLookup,
     IExchangeRateLookup exchangeRateLookup,
-    ICurrencyLookup currencyLookup) : IRequestHandler<GetFreeFundsQuery, FreeFundsDto?>
+    ICurrencyLookup currencyLookup,
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<GetFreeFundsQuery, FreeFundsDto?>
 {
     public async Task<FreeFundsDto?> Handle(GetFreeFundsQuery request, CancellationToken cancellationToken)
     {
@@ -123,7 +124,7 @@ public sealed class GetFreeFundsQueryHandler(
                 accounts, excludedAccountIds));
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
         return new FreeFundsDto(
             primary.DisplayCurrencyId.Value,
             summary.Actual,

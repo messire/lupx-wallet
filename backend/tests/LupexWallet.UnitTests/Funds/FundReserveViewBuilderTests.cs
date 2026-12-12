@@ -26,7 +26,7 @@ public sealed class FundReserveViewBuilderTests
     private static readonly DateOnly Date = new(2026, 11, 1);
 
     private static FundReserveViewBuilder Builder(IOperationFactsLookup facts) =>
-        new(new PaymentFactsReader(facts), FundsTestDoubles.Rates((Eur, Usd, 1.1m)));
+        new(new PaymentFactsReader(facts, TestBusinessDate.Utc), FundsTestDoubles.Rates((Eur, Usd, 1.1m)), TestBusinessDate.Utc);
 
     private static IOperationFactsLookup Facts(params OperationFact[] facts)
     {

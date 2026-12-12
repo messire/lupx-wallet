@@ -67,7 +67,7 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
     // ---- CreateOperation ----
 
     private CreateOperationCommandHandler CreateCreateHandler() =>
-        new(_operationRepository, _unitOfWork, _operationTypeLookup, _gateway, _reconciler, Resolver(_gateway), Planner());
+        new(_operationRepository, _unitOfWork, _operationTypeLookup, _gateway, _reconciler, Resolver(_gateway), Planner(), TestBusinessDate.Utc);
 
     [Fact]
     public async Task CreateOperation_AppliesItsEffectPlusTheCorrectionsChangeAsOneDelta()
@@ -114,7 +114,7 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
     // ---- UpdateOperation ----
 
     private UpdateOperationCommandHandler CreateUpdateHandler() =>
-        new(_operationRepository, _unitOfWork, _operationTypeLookup, _gateway, _reconciler, Resolver(_gateway), Planner());
+        new(_operationRepository, _unitOfWork, _operationTypeLookup, _gateway, _reconciler, Resolver(_gateway), Planner(), TestBusinessDate.Utc);
 
     [Fact]
     public async Task UpdateOperation_SameWallet_AppliesIncrementalDeltaPlusCorrectionsChange()
@@ -398,7 +398,7 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
 
         await new CreateTransferCommandHandler(
                 _operationRepository, _unitOfWork, _gateway, _reconciler, Resolver(_gateway),
-                Substitute.For<LupexWallet.ExchangeRates.Application.IExchangeRateLookup>())
+                Substitute.For<LupexWallet.ExchangeRates.Application.IExchangeRateLookup>(), TestBusinessDate.Utc)
             .Handle(new CreateTransferCommand(AccountOf(source).Value, target.Value, 60m, Today), CancellationToken.None);
 
         await AssertAppliedAsync(source, -50m);  // -60 + 10

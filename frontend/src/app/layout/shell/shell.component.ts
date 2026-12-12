@@ -6,6 +6,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { AmbientComponent } from '../../core/theme/ambient.component';
 import { ThemeSlotComponent } from '../../core/theme/theme-slot.component';
 import { ThemeService } from '../../core/theme/theme.service';
+import { BusinessDateService } from '../../data-access/settings/business-date.service';
 import { ShellLayoutComponent } from './shell-layout/shell-layout.component';
 import { AddAction, NavItem, ShellLayoutIntent, ShellLayoutViewModel, ShellMenu } from './view-models/shell-layout.view-model';
 
@@ -58,6 +59,7 @@ export class ShellComponent {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
   private readonly themeService = inject(ThemeService);
+  private readonly businessDate = inject(BusinessDateService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly defaultLayout = ShellLayoutComponent;
@@ -106,6 +108,7 @@ export class ShellComponent {
     currentThemeLabel: this.themeLabel(),
     openMenu: this.openMenu(),
     collapsed: this.collapsed(),
+    today: this.businessDate.today(),
   }));
 
   onLayoutAction(intent: ShellLayoutIntent): void {

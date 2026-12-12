@@ -62,8 +62,6 @@ public static class DebtsDtoMapper
             loan.CancelledAt, loan.CreatedAt, loan.UpdatedAt);
     }
 
-    public static DateOnly Today() => DateOnly.FromDateTime(DateTime.UtcNow);
-
     private static LoanScheduleItemDto ToItem(LoanScheduleItemState state) =>
         new(state.DueDate, state.Amount, state.PaidAmount, state.OutstandingAmount, state.Status.ToString());
 

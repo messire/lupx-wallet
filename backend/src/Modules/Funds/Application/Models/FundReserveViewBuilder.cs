@@ -1,3 +1,4 @@
+using LupexWallet.SharedKernel;
 using LupexWallet.Debts.Application;
 using LupexWallet.ExchangeRates.Application;
 using LupexWallet.Funds.Domain;
@@ -9,7 +10,7 @@ namespace LupexWallet.Funds.Application;
 /// and one rate lookup per currency pair (<see cref="CurrentRateConverter"/>), the remaining amount computed exactly as
 /// in <see cref="FundViewBuilder"/> (<see cref="FundSpendingValuation"/>, <see cref="Fund.Remaining"/>).
 /// </summary>
-public sealed class FundReserveViewBuilder(PaymentFactsReader factsReader, IExchangeRateLookup exchangeRateLookup)
+public sealed class FundReserveViewBuilder(PaymentFactsReader factsReader, IExchangeRateLookup exchangeRateLookup, IBusinessDateProvider businessDateProvider)
 {
     public async Task<IReadOnlyList<FundReserveView>> BuildAsync(IReadOnlyList<Fund> funds, CancellationToken cancellationToken)
     {
@@ -19,7 +20,7 @@ public sealed class FundReserveViewBuilder(PaymentFactsReader factsReader, IExch
         }
 
         var facts = await factsReader.ReadAsync(funds.SelectMany(f => f.Spendings.Select(s => s.OperationId)), cancellationToken);
-        var converter = new CurrentRateConverter(exchangeRateLookup);
+        var converter = new CurrentRateConverter(exchangeRateLookup, businessDateProvider);
 
         var result = new List<FundReserveView>(funds.Count);
         foreach (var fund in funds.OrderBy(f => f.CreatedAt))

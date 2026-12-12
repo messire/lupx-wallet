@@ -89,7 +89,13 @@ of about a minute between them.
   the page `<h1>` (a theme renderer may add a suffix), no horizontal overflow; shell navigation (desktop links, the mobile
   bottom bar and «Ещё»); a theme switch from the menu keeps the URL with its query; a theme switch with the «Новая
   операция» form open keeps it modal with its draft and the query; no console errors. Read-only, one `login()` per worker;
-  about 10 s per theme.
+  about 10 s per theme. «Настройки → Часовой пояс» (`/settings/time-zone`) is one of the routes.
+- `business-date.spec.ts` — the business date (ADR-0020 §1, R0 #84), browser zone emulated as `Europe/Belgrade`:
+  «Настройки → Часовой пояс» shows the stored zone and «Сегодня: дд.мм.гггг» of that zone (and «UTC — установлен по
+  умолчанию» while the database still has the migration default), opening the page saves nothing, a zone picked in the
+  list (`Asia/Tokyo`) is saved with «Сохранить» and survives a reload, «Использовать Europe/Belgrade» saves the browser
+  zone by an explicit click; `GET /settings` agrees. Changes the shared singleton setting and restores the original zone
+  in `finally` (the `timeZoneIsDefault` flag stays `false` afterwards — it cannot be reset through the API). One `login()`.
 - `responsive-visual.spec.ts` — not a pass/fail suite; captures the Wallets
   screen at 360/768/1440px and at 200% zoom with a long Russian wallet name
   and a large amount, for manual visual review (screenshots saved under

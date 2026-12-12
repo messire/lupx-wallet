@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayMonth, dayOfMonth, isoDateParts, localIsoDate, longDate, monthShort, weekdayShort } from './ru-date';
+import { dayMonth, dayOfMonth, isoDateParts, longDate, monthShort, weekdayShort } from './ru-date';
 
 describe('ru-date', () => {
   it('parses only ISO dates', () => {
@@ -26,9 +26,5 @@ describe('ru-date', () => {
   it('weekday of the date in UTC (no time-zone drift)', () => {
     expect(weekdayShort('2026-11-30')).toBe('пн');
     expect(weekdayShort('2026-12-06')).toBe('вс');
-  });
-
-  it('local ISO date of a Date', () => {
-    expect(localIsoDate(new Date(2026, 0, 9))).toBe('2026-01-09');
   });
 });

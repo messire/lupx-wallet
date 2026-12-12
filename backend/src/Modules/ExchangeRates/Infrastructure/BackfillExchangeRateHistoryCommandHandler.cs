@@ -38,7 +38,8 @@ public sealed class BackfillExchangeRateHistoryCommandHandler(
     ICurrencyLookup currencyLookup,
     IDomainEventDispatcher eventDispatcher,
     IOptions<ExchangeRateHistoryOptions> options,
-    ILogger<BackfillExchangeRateHistoryCommandHandler> logger)
+    ILogger<BackfillExchangeRateHistoryCommandHandler> logger,
+    IBusinessDateProvider businessDateProvider)
     : IRequestHandler<BackfillExchangeRateHistoryCommand, BackfillResult>
 {
     private const int LeftMarginDays = 7;
@@ -60,7 +61,8 @@ public sealed class BackfillExchangeRateHistoryCommandHandler(
             return BackfillResult.Empty;
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        // ADR-0020 §1: the right edge of the needed history is the business date (the provider simply has no later rates).
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
         var requiredFrom = Earlier(currencySet.EarliestAccountingStartDate ?? today, today).AddDays(-LeftMarginDays);
         var chunkDays = options.Value.HistoryChunkDays;
 

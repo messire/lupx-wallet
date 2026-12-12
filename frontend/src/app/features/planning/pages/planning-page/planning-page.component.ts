@@ -26,7 +26,8 @@ import { Money, amountValidator, formatMoney, isZeroAmount, positiveAmountValida
 import { PLANNING_TERMS, planningScopeText } from '../../view-models/planning-overview.view-model';
 import { fieldError } from '@shared/forms/field-error';
 import { appendPage } from '@shared/pagination/cursor-page';
-import { formatDateText, formatMonthLabel, monthRange, todayIsoDate, todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
+import { formatDateText, formatMonthLabel, monthRange, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { BusinessDateService } from '../../../../data-access/settings/business-date.service';
 import { CalendarAmounts, calendarDayAmounts, calendarPeriodTotals } from '../../calendar-read-model';
 import { PlanningStateService } from '../../state/planning-state.service';
 import { parsePlanningQuery } from '../../state/planning-query';
@@ -139,6 +140,7 @@ export class PlanningComponent implements OnInit {
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly operationTypesStore = inject(OperationTypesStore);
+  private readonly businessDate = inject(BusinessDateService);
   private readonly formBuilder = inject(FormBuilder);
   private readonly debtsService = inject(DebtsApiService);
   private readonly route = inject(ActivatedRoute);
@@ -208,7 +210,8 @@ export class PlanningComponent implements OnInit {
 
   // calendar view
   readonly view = signal<CalendarView>(prefersList() ? 'list' : 'month');
-  readonly today = signal(todayIsoDate());
+  /** The business date (ADR-0020 §1): rolls over at midnight of the user's zone while the page is open. */
+  readonly today = this.businessDate.today;
   readonly selectedDate = signal<string | null>(todayIsoDate());
   /** Day that holds the grid's Tab stop after arrow-key moves (null — follow the selected day). */
   readonly focusedDate = signal<string | null>(null);
@@ -373,7 +376,7 @@ export class PlanningComponent implements OnInit {
   private readonly dayLongPress = new LongPress((x, y) => this.onDayLongPress(x, y));
 
   openDayContextMenu(date: string, request: ContextMenuRequest): void {
-    this.dayContextMenu.set({ date, title: describeDate(date), entries: dayContextMenuEntries(date, todayUtcIsoDate()), request });
+    this.dayContextMenu.set({ date, title: describeDate(date), entries: dayContextMenuEntries(date, this.today()), request });
   }
 
   /** The day's `contextmenu` (forwarded by every calendar renderer): the menu instead of the system one, not during a drag. */
@@ -607,12 +610,11 @@ export class PlanningComponent implements OnInit {
   }
 
   currentMonth(): void {
-    this.today.set(todayIsoDate());
     this.goToMonth(this.today().slice(0, 7));
   }
 
   isCurrentMonth(): boolean {
-    return this.month() === todayIsoDate().slice(0, 7);
+    return this.month() === this.today().slice(0, 7);
   }
 
   /** Opens the month through the shared state (URL); the same month is reloaded in place. */

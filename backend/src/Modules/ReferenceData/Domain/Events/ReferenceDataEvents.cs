@@ -34,3 +34,6 @@ public sealed record OperationTypeMerged(
     int MovedOperations,
     int MovedPlans,
     int MovedChildren) : DomainEvent;
+
+/// <summary>ADR-0020 §1: the user settings (time zone) changed (audit action "Updated").</summary>
+public sealed record UserSettingsUpdated(Guid UserSettingsId) : DomainEvent;

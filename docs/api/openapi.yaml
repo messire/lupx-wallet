@@ -6,6 +6,8 @@ info:
     REST API однопользовательского приложения учета личных финансов.
     Технические идентификаторы — на английском, см. docs/architecture/ddd-model.md
     для доменной модели и docs/database/schema.md для схемы БД.
+    «Сегодня» во всех правилах дат — бизнес-дата: календарная дата текущего момента в часовом поясе
+    пользователя (GET /settings, ADR-0020 §1); по умолчанию UTC. Метки времени (createdAt, occurredAt и т.п.) — UTC.
   license:
     name: Proprietary — внутренний проект, не публикуется
 servers:
@@ -56,6 +58,10 @@ tags:
     description: Общая сумма по всем кошелькам — текущая и историческая.
   - name: Audit
     description: Неизменяемый журнал изменений финансовых данных.
+  - name: Settings
+    description: >
+      Настройки пользователя (ADR-0020 §1): часовой пояс IANA, в котором считается бизнес-дата
+      («сегодня») всего приложения.
   - name: Planning
     description: >
       Плановые операции — разовые и повторяющиеся будущие доходы и расходы, их вычисляемые
@@ -1649,13 +1655,13 @@ paths:
         (матрица), детализация позиций, резервы и планы резервирования фондов (ADR-0017 §14),
         бюджеты и оценка расходов по ним, распределённая по дням (ADR-0017 §13), сверка остатков,
         полнота каждой метрики, исключения с исходными суммами, применённые курсы. Одна дата
-        asOf (сегодня UTC) и один согласованный снимок данных на запрос (ADR-0017 §9).
+        asOf (бизнес-дата, ADR-0020 §1) и один согласованный снимок данных на запрос (ADR-0017 §9).
         Режима расчёта нет — прогноз один. Суммы — строки (ADR-0005).
       parameters:
         - name: from
           in: query
           description: >
-            Первый день периода (включительно). По умолчанию — первый день текущего месяца (UTC).
+            Первый день периода (включительно). По умолчанию — первый день текущего месяца (по бизнес-дате).
             Задаётся вместе с to.
           schema: { type: string, format: date }
         - name: to
@@ -1714,7 +1720,7 @@ paths:
       description: >
         Read model планов расходов, считается при запросе и не хранится (ADR-0019 §1, §6). Все неудалённые
         планы: сначала Active, затем Future, затем Completed; внутри группы — по endDate. Одна дата asOf
-        (сегодня UTC) и один согласованный снимок; журнал операций читается один раз за объединённый период.
+        (бизнес-дата) и один согласованный снимок; журнал операций читается один раз за объединённый период.
         Список и виджет Обзора. Суммы — строки decimal без округления (ADR-0005).
       responses:
         "200":
@@ -1775,6 +1781,47 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ---------- Audit ----------
+  /settings:
+    get:
+      tags: [Settings]
+      summary: Настройки пользователя
+      operationId: getUserSettings
+      description: >
+        Одна запись (ADR-0020 §1). До явного выбора — UTC с timeZoneIsDefault = true (значение миграции).
+        businessDate — «сегодня» в этом поясе на момент запроса.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    patch:
+      tags: [Settings]
+      summary: Изменить настройки (часовой пояс)
+      operationId: updateUserSettings
+      description: >
+        Явный выбор часового пояса IANA (UTC тоже выбор: timeZoneIsDefault становится false). Сохранённые
+        даты (операции, планы, слепки) и история не меняются; повторные слепки не создаются. Изменение
+        пишется в аудит (entityType UserSettings, action Updated). Отсутствующее или null поле не меняется.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserSettingsUpdateRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserSettings" }
+        "400":
+          description: Неизвестный часовой пояс (не IANA, например идентификатор Windows).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /audit-entries:
     get:
       tags: [Audit]
@@ -1943,7 +1990,7 @@ paths:
       summary: Создать план расходов
       operationId: createSpendingPlan
       description: >
-        Даты задаются обе (границы включительно) или ни одной — тогда startDate = сегодня (UTC), endDate —
+        Даты задаются обе (границы включительно) или ни одной — тогда startDate = сегодня (бизнес-дата), endDate —
         последний день текущего месяца; вычисленные границы сохраняются. Период не длиннее 366 дней.
         Пустой walletIds — все кошельки; пустой operationTypeIds — все расходы (выбранный тип учитывается
         вместе с потомками по текущему дереву). Типы — только расходные и активные; кошельки — существующие.
@@ -2034,7 +2081,7 @@ paths:
       summary: Завершить план расходов досрочно
       operationId: finishSpendingPlan
       description: >
-        finishedOn = сегодня (UTC). Сумма, endDate и дневной лимит сохраняются; учитываются факты по
+        finishedOn = сегодня (бизнес-дата). Сумма, endDate и дневной лимит сохраняются; учитываются факты по
         finishedOn включительно, дни после него не выводятся. Завершить можно только активный план.
       responses:
         "200":
@@ -3504,6 +3551,20 @@ components:
       type: string
       description: Поведение типа операции — вид транзакции, которую создаёт тип (ADR-0014 §2).
       enum: [Income, Expense, DeltaAdjustment]
+    UserSettings:
+      type: object
+      description: Настройки пользователя (ADR-0020 §1), одна запись.
+      required: [timeZoneId, timeZoneIsDefault, businessDate, updatedAt]
+      properties:
+        timeZoneId: { type: string, example: "Europe/Belgrade", description: Идентификатор часового пояса IANA. }
+        timeZoneIsDefault: { type: boolean, description: "true — пояс задан миграцией (UTC), пользователь его не выбирал." }
+        businessDate: { type: string, format: date, description: Сегодня в этом поясе на момент запроса. }
+        updatedAt: { type: string, format: date-time }
+    UserSettingsUpdateRequest:
+      type: object
+      properties:
+        timeZoneId: { type: [string, "null"], example: "Europe/Belgrade", description: Идентификатор часового пояса IANA. }
+
     OperationBehaviorKind:
       type: object
       description: Элемент вычисляемого списка видов поведения типа операции.
@@ -4871,7 +4932,7 @@ components:
       description: GET /reporting/financial-plan — read model FinancialPlanProjection (ADR-0017).
       required: [asOf, from, to, timeframe, currencyId, scope, position, totals, months, scheduled, actual, forecast, reserves, budgets, reconciliation, exclusions, latestRatesAsOfDate, rateSource, rates, assumptions, typeBranches]
       properties:
-        asOf: { type: string, format: date, description: "Сегодня UTC — одна дата на весь расчёт." }
+        asOf: { type: string, format: date, description: "Бизнес-дата (сегодня в часовом поясе пользователя, ADR-0020 §1) — одна дата на весь расчёт." }
         from: { type: string, format: date }
         to: { type: string, format: date }
         timeframe: { type: string, enum: [Past, Current, Future] }
@@ -5053,7 +5114,7 @@ components:
           allOf:
             - $ref: "#/components/schemas/Money"
         status: { type: string, enum: [Expected, PartiallyExecuted, Executed, Skipped] }
-        isOverdue: { type: boolean, description: "effectiveDate раньше сегодняшнего дня (UTC), а наступление еще ожидается." }
+        isOverdue: { type: boolean, description: "effectiveDate раньше сегодняшнего дня (бизнес-дата), а наступление еще ожидается." }
         isMoved: { type: boolean }
         isAmountChanged: { type: boolean }
         executions: { type: array, items: { $ref: "#/components/schemas/PlannedOccurrenceExecution" } }
@@ -5147,7 +5208,7 @@ components:
           type: string
           enum: [Paid, Partial, Overdue, Expected]
           description: >
-            Paid — покрыт полностью; Overdue — дата < сегодня (UTC), покрыт не полностью;
+            Paid — покрыт полностью; Overdue — дата < сегодня (бизнес-дата), покрыт не полностью;
             Partial — покрыт частично, дата ≥ сегодня; Expected — не покрыт, дата ≥ сегодня.
     Loan:
       type: object

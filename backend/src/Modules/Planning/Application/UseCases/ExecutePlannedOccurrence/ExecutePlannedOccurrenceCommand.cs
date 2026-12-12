@@ -70,7 +70,7 @@ public sealed class ExecutePlannedOccurrenceCommandHandler(
         }
 
         var operationDate = request.OperationDate ?? current.EffectiveDate;
-        var today = PlannedOccurrenceReader.Today;
+        var today = await reader.TodayAsync(cancellationToken);
         // Same bounds as Operations' OperationDateValidator, on the account of the plan currency. Without such an account
         // it is created with the wallet's date (К1) and Operations checks the date itself.
         if (accounts.FirstOrDefault(a => a.CurrencyId == plan.CurrencyId) is { } account

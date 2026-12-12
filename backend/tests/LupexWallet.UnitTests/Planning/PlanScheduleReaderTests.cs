@@ -34,7 +34,7 @@ public sealed class PlanScheduleReaderTests
                 .ToList());
     }
 
-    private PlanScheduleReader Reader => new(new PlannedOccurrenceReader(_facts));
+    private PlanScheduleReader Reader => new(new PlannedOccurrenceReader(_facts, TestBusinessDate.Utc));
 
     private Task<IReadOnlyList<PlanScheduleItem>> ScheduleAsync(
         DateOnly from, DateOnly to, DateOnly? asOf = null, params PlannedTransaction[] plans) =>
@@ -206,7 +206,7 @@ public sealed class PlanScheduleReaderTests
         plan.SkipOccurrence(Current(plan, D(2026, 11, 10)));
         plan.Finish();
 
-        var occurrences = await new PlannedOccurrenceReader(_facts)
+        var occurrences = await new PlannedOccurrenceReader(_facts, TestBusinessDate.Utc)
             .ProjectAsync([plan], D(2026, 11, 1), D(2026, 11, 30), CancellationToken.None);
 
         occurrences.Should().BeEmpty("прежнее поведение GET /planned-occurrences и ListExpectedAsync не меняется");

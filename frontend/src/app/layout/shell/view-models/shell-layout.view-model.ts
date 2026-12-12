@@ -67,6 +67,8 @@ export interface ShellLayoutViewModel {
   readonly openMenu: ShellMenu | null;
   /** Sidebar collapsed to a rail (stored per device). */
   readonly collapsed: boolean;
+  /** The business date «today» (`yyyy-MM-dd`, ADR-0020 §1) for layouts that show the date; rolls over at midnight. */
+  readonly today: string;
 }
 
 export type ShellLayoutIntent =

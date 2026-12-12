@@ -1,20 +1,17 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { shellLayoutVm } from '../../renderer-fixtures.testing';
 import { CyberpunkShellLayoutComponent } from './cyberpunk-shell-layout.component';
 
 describe('CyberpunkShellLayoutComponent — date of the path bar', () => {
-  afterEach(() => vi.useRealTimers());
-
-  it('re-reads today when the tab becomes visible again (no stale date after midnight, review MINOR-5)', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 11, 6, 23, 59));
+  it('shows the business date of the view model and follows it (rollover at the zone midnight, ADR-0020 §1)', () => {
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
-    const layout = TestBed.createComponent(CyberpunkShellLayoutComponent).componentInstance;
-    expect(layout.today()).toBe('6 декабря 2026');
+    const fixture = TestBed.createComponent(CyberpunkShellLayoutComponent);
+    fixture.componentRef.setInput('vm', { ...shellLayoutVm, today: '2026-12-06' });
+    expect(fixture.componentInstance.today()).toBe('6 декабря 2026');
 
-    vi.setSystemTime(new Date(2026, 11, 7, 8, 0));
-    document.dispatchEvent(new Event('visibilitychange'));
-    expect(layout.today()).toBe('7 декабря 2026');
+    fixture.componentRef.setInput('vm', { ...shellLayoutVm, today: '2026-12-07' });
+    expect(fixture.componentInstance.today()).toBe('7 декабря 2026');
   });
 });

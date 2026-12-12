@@ -9,7 +9,7 @@ namespace LupexWallet.Funds.Application;
 /// currency included (ExchangeRates, ADR-0013 §6). One lookup per currency pair per request. A missing rate is never
 /// replaced by 1:1 (ADR-0004 §9): the amount is left out and its currency reported. Not thread-safe — one per request.
 /// </summary>
-public sealed class CurrentRateConverter(IExchangeRateLookup exchangeRateLookup)
+public sealed class CurrentRateConverter(IExchangeRateLookup exchangeRateLookup, IBusinessDateProvider businessDateProvider)
 {
     private readonly Dictionary<(CurrencyId From, CurrencyId To), (decimal Rate, DateOnly Date)?> _rates = [];
 
@@ -18,7 +18,7 @@ public sealed class CurrentRateConverter(IExchangeRateLookup exchangeRateLookup)
     {
         if (from == to)
         {
-            return (1m, DateOnly.FromDateTime(DateTime.UtcNow));
+            return (1m, (await businessDateProvider.GetAsync(cancellationToken)).Today);
         }
 
         if (!_rates.TryGetValue((from, to), out var rate))

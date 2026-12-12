@@ -44,7 +44,8 @@ public sealed class GetCashFlowForecastQueryHandler(
     IPlannedOccurrencesSource plannedOccurrencesSource,
     IDebtObligationsLookup debtObligationsLookup,
     IExchangeRateLookup exchangeRateLookup,
-    ICurrencyLookup currencyLookup) : IRequestHandler<GetCashFlowForecastQuery, CashFlowForecastDto?>
+    ICurrencyLookup currencyLookup,
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<GetCashFlowForecastQuery, CashFlowForecastDto?>
 {
     public async Task<CashFlowForecastDto?> Handle(GetCashFlowForecastQuery request, CancellationToken cancellationToken)
     {
@@ -55,7 +56,7 @@ public sealed class GetCashFlowForecastQueryHandler(
             return null;
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
         var to = today.AddMonths(request.Months);
         var converter = new LatestRateConverter(exchangeRateLookup, currencyLookup, primary.DisplayCurrencyId);
 

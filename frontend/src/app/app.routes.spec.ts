@@ -3,10 +3,14 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { of } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { of, throwError } from 'rxjs';
 import { routes } from './app.routes';
 import { ProdCopyApiService } from './data-access/maintenance/prod-copy-api.service';
+import { BusinessDateService } from './data-access/settings/business-date.service';
+import { provideSettingsApiStub } from './data-access/settings/business-date.testing';
+import { SettingsApiService } from './data-access/settings/settings-api.service';
+import { setBusinessTimeZone } from '@shared/ui/date-input/calendar-date';
 
 /** Old v0.4 paths keep working (docs/design/v2/07, acceptance A02): redirect + query params preserved. */
 describe('app routes — v0.4 compatibility', () => {
@@ -15,7 +19,7 @@ describe('app routes — v0.4 compatibility', () => {
     localStorage.setItem('lupexwallet.auth.token', 'test-token');
     localStorage.setItem('lupexwallet.auth.expiresAt', new Date(Date.now() + 3_600_000).toISOString());
     TestBed.configureTestingModule({
-      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting(), provideSettingsApiStub()],
     });
   });
 
@@ -36,6 +40,7 @@ describe('app routes — v0.4 compatibility', () => {
     ['/exchange-rates', '/settings/exchange-rates'],
     ['/reference-data', '/settings/reference-data'],
     ['/settings', '/settings/appearance'],
+    ['/settings/time-zone', '/settings/time-zone'],
     ['/audit?entityType=Wallet&entityId=42', '/settings/audit?entityType=Wallet&entityId=42'],
     ['/wallets', '/wallets'],
     ['/operations?create=none', '/operations?create=none'],
@@ -68,7 +73,7 @@ describe('app routes — «Планирование» (ADR-0017 §11)', () => {
     localStorage.setItem('lupexwallet.auth.token', 'test-token');
     localStorage.setItem('lupexwallet.auth.expiresAt', new Date(Date.now() + 3_600_000).toISOString());
     TestBed.configureTestingModule({
-      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting(), provideSettingsApiStub()],
     });
   });
 
@@ -133,6 +138,7 @@ describe('app routes — «Стенд»', () => {
         provideRouter(routes),
         provideHttpClient(),
         provideHttpClientTesting(),
+        provideSettingsApiStub(),
         { provide: ProdCopyApiService, useValue: { isAvailable: () => of(available) } },
       ],
     });
@@ -166,5 +172,44 @@ describe('app routes — «Планы расходов»', () => {
     const paths = (planning.children ?? []).map((route) => route.path);
     expect(paths).toContain('spending');
     expect(paths).toContain('spending/:id');
+  });
+});
+
+/** The business date (ADR-0020 §1): the settings are loaded before the first authenticated page; «Часовой пояс» tab. */
+describe('app routes — business date and «Часовой пояс»', () => {
+  function setUp(settingsApi: Partial<SettingsApiService>): void {
+    localStorage.clear();
+    localStorage.setItem('lupexwallet.auth.token', 'test-token');
+    localStorage.setItem('lupexwallet.auth.expiresAt', new Date(Date.now() + 3_600_000).toISOString());
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting(), { provide: SettingsApiService, useValue: settingsApi }],
+    });
+  }
+
+  afterEach(() => setBusinessTimeZone('UTC'));
+
+  it('«Часовой пояс» is its own settings tab right after «Оформление»', () => {
+    const settings = routes.flatMap((route) => route.children ?? []).find((route) => route.path === 'settings')!;
+    const tabs = settings.data?.['tabs'] as { path: string; label: string }[];
+    expect(tabs.slice(0, 2)).toEqual([
+      { path: 'appearance', label: 'Оформление' },
+      { path: 'time-zone', label: 'Часовой пояс' },
+    ]);
+  });
+
+  it('loads the user zone before the page is created', async () => {
+    setUp({ getSettings: () => of({ timeZoneId: 'Europe/Belgrade', timeZoneIsDefault: false, businessDate: '2026-12-13', updatedAt: '' }) });
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/settings/appearance');
+    expect(TestBed.inject(BusinessDateService).timeZoneId()).toBe('Europe/Belgrade');
+  });
+
+  it('a failed settings request does not block the app: the business date stays UTC', async () => {
+    setUp({ getSettings: () => throwError(() => new Error('offline')) });
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/settings/appearance');
+    expect(TestBed.inject(Router).url).toBe('/settings/appearance');
+    expect(TestBed.inject(BusinessDateService).timeZoneId()).toBe('UTC');
   });
 });

@@ -90,7 +90,7 @@ public sealed class FundSpendingOperationTypeNotExpenseException()
 public sealed class FundSpendingDateOutOfRangeException(DateOnly date, DateOnly accountingStartDate, DateOnly today)
     : FundValidationException(
         $"Дата расхода ({date:yyyy-MM-dd}) должна быть не раньше даты начала учета счёта " +
-        $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd} UTC).");
+        $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd}).");
 
 public sealed class FundSpendingExceedsRemainingException(decimal remaining)
     : FundConflictException(

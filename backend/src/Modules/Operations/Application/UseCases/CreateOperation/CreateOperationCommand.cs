@@ -28,7 +28,8 @@ public sealed class CreateOperationCommandHandler(
     IWalletBalanceGateway walletBalanceGateway,
     IAccountCorrectionsReconciler correctionsReconciler,
     OperationAccountResolver accountResolver,
-    ExpenseSplitPlanner splitPlanner) : IRequestHandler<CreateOperationCommand, OperationDto>
+    ExpenseSplitPlanner splitPlanner,
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<CreateOperationCommand, OperationDto>
 {
     public async Task<OperationDto> Handle(CreateOperationCommand request, CancellationToken cancellationToken)
     {
@@ -46,7 +47,7 @@ public sealed class CreateOperationCommandHandler(
         OperationSpillRules.EnsurePartsAllowed(kind, request.Parts);
 
         var (account, accounts) = await accountResolver.PrepareAsync(walletId, walletAccounts, currencyId, cancellationToken);
-        OperationDateValidator.EnsureInRange(request.OperationDate, account.AccountingStartDate);
+        OperationDateValidator.EnsureInRange(request.OperationDate, account.AccountingStartDate, (await businessDateProvider.GetAsync(cancellationToken)).Today);
 
         var id = OperationId.New();
         var amount = new Money(request.Amount, currencyId);

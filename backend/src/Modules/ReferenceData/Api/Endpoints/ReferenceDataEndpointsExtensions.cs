@@ -22,6 +22,7 @@ public static class ReferenceDataEndpointsExtensions
         MapOperationTypes(app);
         MapCurrencies(app);
         MapOperationBehaviorKinds(app);
+        MapUserSettings(app);
         return app;
     }
 
@@ -365,6 +366,31 @@ public static class ReferenceDataEndpointsExtensions
             return Results.Ok(kinds.Select(k => new OperationBehaviorKindResponse(k.Code.ToString(), k.Name)));
         }).WithTags("OperationBehaviorKinds").WithName("listOperationBehaviorKinds");
     }
+
+    // ADR-0020 §1: user settings (IANA time zone of the business date).
+    private static void MapUserSettings(IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/settings").WithTags("Settings");
+
+        group.MapGet("/", async (ISender sender, CancellationToken ct) =>
+            Results.Ok(ToResponse(await sender.Send(new GetUserSettingsQuery(), ct))))
+            .WithName("getUserSettings");
+
+        group.MapPatch("/", async ([FromBody] UserSettingsUpdateRequest request, ISender sender, CancellationToken ct) =>
+        {
+            try
+            {
+                return Results.Ok(ToResponse(await sender.Send(new UpdateUserSettingsCommand(request.TimeZoneId), ct)));
+            }
+            catch (ReferenceDataDomainException ex)
+            {
+                return ValidationProblem(ex);
+            }
+        }).WithName("updateUserSettings");
+    }
+
+    private static UserSettingsResponse ToResponse(UserSettingsDto dto) =>
+        new(dto.TimeZoneId, dto.TimeZoneIsDefault, dto.BusinessDate, dto.UpdatedAt);
 
     private static IResult ValidationProblem(ReferenceDataDomainException ex) => Results.Problem(
         statusCode: StatusCodes.Status400BadRequest,

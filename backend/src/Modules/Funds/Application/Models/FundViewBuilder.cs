@@ -17,7 +17,8 @@ public sealed class FundViewBuilder(
     IFundRepository repository,
     IWalletTotalsSource walletTotalsSource,
     PaymentFactsReader factsReader,
-    IExchangeRateLookup exchangeRateLookup)
+    IExchangeRateLookup exchangeRateLookup,
+    IBusinessDateProvider businessDateProvider)
 {
     public async Task<FundDto> BuildAsync(Fund fund, CancellationToken cancellationToken) =>
         (await BuildAsync([fund], cancellationToken))[0];
@@ -31,7 +32,7 @@ public sealed class FundViewBuilder(
 
         var deficits = await GetAccountDeficitsAsync(cancellationToken);
         var facts = await factsReader.ReadAsync(funds.SelectMany(f => f.Spendings.Select(s => s.OperationId)), cancellationToken);
-        var converter = new CurrentRateConverter(exchangeRateLookup);
+        var converter = new CurrentRateConverter(exchangeRateLookup, businessDateProvider);
 
         var result = new List<FundDto>(funds.Count);
         foreach (var fund in funds)
@@ -47,7 +48,7 @@ public sealed class FundViewBuilder(
     {
         var wallets = await walletTotalsSource.GetAllWithAccountsAsync(cancellationToken);
         var reserved = await GetReservedAsync(cancellationToken);
-        var converter = new CurrentRateConverter(exchangeRateLookup);
+        var converter = new CurrentRateConverter(exchangeRateLookup, businessDateProvider);
 
         var result = new List<WalletReservationDto>(wallets.Count);
         foreach (var wallet in wallets)
@@ -68,7 +69,7 @@ public sealed class FundViewBuilder(
         }
 
         var reserved = await repository.GetReservedOnAccountsAsync(wallet.Accounts.Select(a => a.AccountId).ToList(), cancellationToken);
-        return await ToSummaryAsync(wallet, reserved, new CurrentRateConverter(exchangeRateLookup), cancellationToken);
+        return await ToSummaryAsync(wallet, reserved, new CurrentRateConverter(exchangeRateLookup, businessDateProvider), cancellationToken);
     }
 
     /// <summary>
@@ -78,13 +79,13 @@ public sealed class FundViewBuilder(
     public async Task<decimal> CountedSpentAsync(
         Fund fund, PaymentFacts facts, CancellationToken cancellationToken, OperationId? except = null) =>
         await FundSpendingValuation.CountedSpentAsync(
-            fund, facts, new CurrentRateConverter(exchangeRateLookup).Into(fund.CurrencyId), cancellationToken, except);
+            fund, facts, new CurrentRateConverter(exchangeRateLookup, businessDateProvider).Into(fund.CurrencyId), cancellationToken, except);
 
     /// <summary>One spending as it is now, with its value in the fund currency at the current rate; null without its transaction.</summary>
     public Task<FundSpendingValue?> ValueSpendingAsync(
         Fund fund, FundSpending spending, PaymentFacts facts, CancellationToken cancellationToken) =>
         FundSpendingValuation.ValueAsync(
-            fund, spending, facts, new CurrentRateConverter(exchangeRateLookup).Into(fund.CurrencyId), cancellationToken);
+            fund, spending, facts, new CurrentRateConverter(exchangeRateLookup, businessDateProvider).Into(fund.CurrencyId), cancellationToken);
 
     private static async Task<WalletReservationDto> ToSummaryAsync(
         WalletAccountsTotalInfo wallet,

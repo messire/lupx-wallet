@@ -35,7 +35,7 @@ public sealed class BalanceRecalculationServiceTests
             .Returns(new List<DailyOperationsDelta>());
     }
 
-    private BalanceRecalculationService CreateService() => new(_repository, _unitOfWork, _walletGateway, _operationsLookup);
+    private BalanceRecalculationService CreateService() => new(_repository, _unitOfWork, _walletGateway, _operationsLookup, TestBusinessDate.Utc);
 
     private AccountBalanceInfo Arrange(AccountBalanceInfo account)
     {

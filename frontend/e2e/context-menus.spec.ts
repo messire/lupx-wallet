@@ -51,7 +51,7 @@ test('wallet: «История» opens the operations filtered by the wallet; th
   await expect(page).toHaveURL(/\/operations\?walletId=/);
 });
 
-test('wallet: the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»', async ({ page }) => {
+test('wallet: the same menu on the wallet detail header', async ({ page }) => {
   const name = `E2E деталь ${Date.now()}`;
   const walletId = await createWallet(page, { name });
 
@@ -65,15 +65,7 @@ test('wallet: the same menu on the wallet detail header and on a row of the Dash
   await expect(page.getByRole('dialog', { name: `Новый счёт в «${name}»` })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await page.goto('/dashboard');
-  const row = page.locator('[data-wallet-id]').filter({ visible: true }).first();
-  await expect(row).toBeVisible();
-  await row.click({ button: 'right' });
-  const dashboardMenu = page.getByRole('menu');
-  // The primary wallet's «Архивировать» also shows why it is disabled: compare the labels.
-  await expect(dashboardMenu.locator('.app-context-menu__label')).toHaveText(['Добавить трату', 'Добавить доход', 'Изменить остаток', 'Добавить счёт', 'История', 'Архивировать']);
-  await dashboardMenu.getByRole('menuitem', { name: 'История' }).click();
-  await expect(page).toHaveURL(/\/operations\?walletId=/);
+  // Since R2 (ADR-0020 §3) the main page has no wallet list: the wallet menu lives on «Кошельки» only.
 });
 
 test('calendar: right click on a past day opens the expense form on that date; a future day is not allowed', async ({ page }) => {

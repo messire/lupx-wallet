@@ -2,160 +2,54 @@
   <header class="dashboard__header">
     <h1 class="dashboard__title">Обзор</h1>
     <p class="dashboard__date">{{ todayLabel }}</p>
-    <!-- D02 without warnings: a quiet status next to the date instead of a large empty card (UI v2.1). -->
-    @switch (facade.risksStatus()) {
-      @case ('loading') {
-        <p class="dashboard__status" role="status">Проверяем данные…</p>
-      }
-      @case ('complete') {
-        @if (facade.risks().length === 0) {
-          <p class="dashboard__status dashboard__status--ok"><span class="status-dot" aria-hidden="true"></span>Предупреждений нет</p>
-        }
-      }
-    }
   </header>
 
-  <div class="dash-grid" [class.dash-grid--risks]="showRisks()" [class.dash-grid--no-primary]="noPrimary()" [class.dash-grid--spending]="showSpending()">
-    <!-- D01: financial position; without a primary wallet — the only onboarding message of the page. -->
+  <div class="dash-grid" [class.dash-grid--no-primary]="noPrimary()">
+    <!-- Total and free balance; without a primary wallet — the only onboarding message of the page. -->
     <app-financial-summary class="dash-cell dash-cell--hero" />
 
-    <!-- D02: warnings — only when there is something to say (a warning or an incomplete check). -->
-    @if (showRisks()) {
-      <div class="dash-cell dash-cell--risk">
-        <lw-theme-slot name="dashboard.alerts" [fallback]="alertsRenderer" [vm]="alertsVm()" />
-      </div>
-    }
-
-    <!-- D03: loans (debts are funds since ADR-0010 В13 — they are in D08) -->
-    @let debts = facade.debts.value();
-    @let forecast = facade.forecast.value();
+    <!-- Daily limit, spending today / week / month, «Свободно на конец месяца», «Доступно до конца месяца» (ADR-0020 §3). -->
     @if (!noPrimary()) {
-    <app-card class="dash-cell dash-cell--loans">
-      <section class="metric" aria-labelledby="dash-loans-title">
-        <span class="metric__icon"><app-icon name="card" [size]="20" /></span>
-        <div class="metric__body">
-          <h2 class="metric-label" id="dash-loans-title">Остаток кредитов</h2>
-          @switch (debts.status) {
-            @case ('loading') {
-              <app-loading-state label="Загрузка кредитов…"><app-skeleton width="60%" height="24px" /></app-loading-state>
-            }
-            @case ('error') {
-              @if (!debts.data) {
-                <app-error-state [message]="debts.error ?? ''" (retry)="facade.debts.load()" />
-              }
-            }
-          }
-          @if (debts.data; as data) {
-            <p class="metric-value">{{ money(data.totalLoanRemainingAmount) }}</p>
-            <p class="muted small">{{ count(data.loanCount, ['активный кредит', 'активных кредита', 'активных кредитов']) }}</p>
-            @if (data.missingRates.length > 0) {
-              <app-badge tone="warning">Сумма неполная</app-badge>
-            }
-            @if (debts.stale) {
-              <app-dashboard-stale-note [failed]="debts.status === 'error'" (retry)="facade.debts.load()" />
-            }
-          }
-        </div>
-        <a class="metric__link" routerLink="/obligations/loans" aria-label="Открыть кредиты"><app-icon name="chevron" [size]="20" /></a>
-      </section>
-    </app-card>
-
-    <app-card class="dash-cell dash-cell--minimum">
-      <section class="metric" aria-labelledby="dash-min-title">
-        <span class="metric__icon"><app-icon name="chart" [size]="20" /></span>
-        <div class="metric__body">
-          <h2 class="metric-label" id="dash-min-title">Минимум по прогнозу</h2>
-          @switch (forecast.status) {
-            @case ('loading') {
-              <app-loading-state label="Загрузка прогноза…"><app-skeleton width="60%" height="24px" /></app-loading-state>
-            }
-            @case ('empty') {
-              <p class="muted small">Прогноз пока не построен</p>
-            }
-            @case ('error') {
-              @if (!forecast.data) {
-                <app-error-state [message]="forecast.error ?? ''" (retry)="facade.forecast.load()" />
-              }
-            }
-          }
-          @if (forecastVm().forecast; as data) {
-            <p class="metric-value" [class.amount--negative]="data.minNegative">{{ data.minText }}</p>
-            <p class="muted small">
-              @if (data.minDateText) {
-                {{ data.minDateText }} ·
-              }
-              @if (data.firstNegativeDateText) {
-                кассовый разрыв с {{ data.firstNegativeDateText }}
-              } @else {
-                остаток не уходит в минус
-              }
-            </p>
-            @if (data.incomplete) {
-              <app-badge tone="warning">Сумма неполная</app-badge>
-            }
-          }
-        </div>
-        <a class="metric__link" routerLink="/planning" aria-label="Открыть прогноз"><app-icon name="chevron" [size]="20" /></a>
-      </section>
-    </app-card>
-
-    }
-
-    <!-- Spending plan (#67): loading / error / an active plan; left out once loaded without active plans. -->
-    @if (showSpending()) {
-      <div class="dash-cell dash-cell--spending">
-        <lw-theme-slot name="dashboard.spending" [fallback]="spendingRenderer" [vm]="spendingVm()" (action)="onSpendingAction($event)" />
+      <div class="dash-cell dash-cell--daily">
+        <lw-theme-slot name="dashboard.daily" [fallback]="dailyRenderer" [vm]="dailyVm()" (action)="onDailyAction($event)" />
       </div>
     }
 
-    <!-- D05: forecast chart -->
-    @if (!noPrimary()) {
-      <div class="dash-cell dash-cell--forecast">
-        <lw-theme-slot name="dashboard.forecast" [fallback]="forecastRenderer" [vm]="forecastVm()" (action)="onForecastAction($event)" />
+    <!-- Quick expense / income: today, in the wallet's display currency. -->
+    @if (quickWallets().length > 0) {
+      <div class="dash-cell dash-cell--quick">
+        <app-dashboard-quick-entry
+          [wallets]="quickWallets()"
+          [today]="facade.today"
+          [isSubmitting]="isSubmitting()"
+          [errorMessage]="submitError()"
+          [savedCount]="savedCount()"
+          (save)="createOperation($event)"
+        />
       </div>
     }
 
-    <!-- D04: upcoming payments -->
-    @if (!noPrimary()) {
-      <div class="dash-cell dash-cell--payments" [class.dash-cell--fit]="facade.upcoming.value().status === 'empty'">
-        <lw-theme-slot name="dashboard.payments" [fallback]="paymentsRenderer" [vm]="paymentsVm()" (action)="onPaymentsAction($event)" />
-      </div>
-    }
-
-    <!-- D06: wallets. Without a primary wallet the summary has no per-wallet amounts: the active wallets are listed
-         with their own balances (independent data), or the block is left out when there are none. -->
-    @if (!noPrimary() || facade.wallets().length > 0) {
-      <div class="dash-cell dash-cell--wallets" [class.dash-cell--fit]="walletsFit()">
-        <lw-theme-slot name="dashboard.wallets" [fallback]="walletsRenderer" [vm]="walletsVm()" (action)="onWalletsAction($event)" />
-      </div>
-    }
-    <!-- Wallet context menu of D06 (issue #65 §2): right click, long press, ContextMenu key / Shift+F10 on a row. -->
-    @if (walletContextMenu(); as menu) {
-      <app-context-menu
-        [attr.data-wallet-context-menu]="menu.walletId"
-        [entries]="menu.entries"
-        [x]="menu.request.x"
-        [y]="menu.request.y"
-        [returnFocus]="menu.request.returnFocus"
-        [label]="'Действия с кошельком «' + menu.name + '»'"
-        (selected)="onWalletContextSelect(menu.walletId, $event)"
-        (closed)="walletContextMenu.set(null)"
-      />
-    }
-
-    <!-- D07: budget of the current month -->
-    <div class="dash-cell dash-cell--budget" [class.dash-cell--fit]="facade.budget.value().status === 'empty'">
-      <lw-theme-slot name="dashboard.budget" [fallback]="budgetRenderer" [vm]="budgetVm()" (action)="onBudgetAction($event)" />
-    </div>
-
-    <!-- D08: funds -->
-    <div class="dash-cell dash-cell--funds" [class.dash-cell--fit]="facade.funds.value().status === 'empty'">
-      <lw-theme-slot name="dashboard.funds" [fallback]="fundsRenderer" [vm]="fundsVm()" (action)="onFundsAction($event)" />
-    </div>
-
-    <!-- D09: recent operations -->
+    <!-- Compact journal. -->
     <div class="dash-cell dash-cell--recent" [class.dash-cell--fit]="facade.recent.value().status === 'empty'">
       <lw-theme-slot name="dashboard.recent" [fallback]="recentRenderer" [vm]="recentVm()" (action)="onRecentAction($event)" />
     </div>
+
+    <!-- The former blocks of «Обзор» live in their sections (ADR-0020 §3, §6). -->
+    <nav class="dash-cell dash-cell--links" aria-label="Разделы">
+      <ul class="dash-links">
+        @for (link of sectionLinks; track link.path) {
+          <li>
+            <a class="dash-links__item" [routerLink]="link.path" [attr.data-link]="link.id">
+              <app-icon [name]="link.icon" [size]="16" />
+              <span>{{ link.label }}</span>
+            </a>
+          </li>
+        }
+      </ul>
+    </nav>
   </div>
+
+  @if (successMessage(); as message) {
+    <p class="visually-hidden" role="status">{{ message }}</p>
+  }
 </div>

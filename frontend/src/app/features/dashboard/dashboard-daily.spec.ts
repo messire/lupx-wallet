@@ -1,0 +1,63 @@
+import { DailyFinance } from '../../data-access/reporting/daily-finance.models';
+import { BlockState } from './dashboard.models';
+import { buildDashboardDailyViewModel } from './dashboard-daily';
+import { dailyFinanceFixture, usd } from './dashboard.testing';
+
+const money = (value: { amount: string }) => `${value.amount} USD`;
+const success = (data: DailyFinance): BlockState<DailyFinance> => ({ status: 'success', data, error: null, stale: false });
+const limit = (overrides: Partial<DailyFinance['dailyLimit']>) => ({ ...dailyFinanceFixture().dailyLimit, ...overrides });
+
+describe('buildDashboardDailyViewModel', () => {
+  it('passes the server amounts through as text without computing anything', () => {
+    const metrics = buildDashboardDailyViewModel(success(dailyFinanceFixture()), money).metrics!;
+    expect(metrics.limit.text).toBe('80 USD');
+    expect(metrics.today.text).toBe('100.00 USD');
+    expect(metrics.week.text).toBe('250.00 USD');
+    expect(metrics.month.text).toBe('900.00 USD');
+    expect(metrics.freeEnd.text).toBe('1200.00 USD');
+    expect(metrics.available.text).toBe('1600.00 USD');
+    expect(metrics.limit.caption).toBe('20 дн. · до 31 декабря');
+    expect(metrics.weekCaption).toBe('с 7 декабря');
+    expect(metrics.monthEndCaption).toBe('на 31 декабря');
+    expect(metrics.limit.deficitText).toBeNull();
+    expect(metrics.reasons).toEqual([]);
+  });
+
+  it.each([
+    [limit({ limitingFactor: 'FreeNow', limitingDate: null }), '20 дн. · по свободному остатку'],
+    [limit({ limitingFactor: 'AssignedBudget', limitingDate: null }), '20 дн. · по плану'],
+    [limit({ limitingFactor: 'Trajectory', limitingDate: '2026-12-20' }), '20 дн. · ограничение 20 декабря'],
+    [limit({ amount: null, limitingFactor: null, limitingDate: null }), '20 дн. · данные неполные'],
+  ])('names what bounds the limit (%#)', (dailyLimit, caption) => {
+    const vm = buildDashboardDailyViewModel(success(dailyFinanceFixture({ dailyLimit })), money);
+    expect(vm.metrics!.limit.caption).toBe(caption);
+  });
+
+  it('marks an unavailable limit, a negative month end and collects distinct reasons of partial values', () => {
+    const partial = { status: 'Partial' as const, reasons: ['Счета без курса не учтены'] };
+    const vm = buildDashboardDailyViewModel(
+      success(
+        dailyFinanceFixture({
+          freeEnd: usd('-50.00'),
+          freeEndCoverage: partial,
+          spending: { ...dailyFinanceFixture().spending, coverage: { status: 'Partial', reasons: ['Расходы без курса не учтены: 1'] } },
+          dailyLimit: limit({ amount: null, coverage: partial, deficit: usd('50.00') }),
+        }),
+      ),
+      money,
+    );
+    const metrics = vm.metrics!;
+    expect(metrics.limit.text).toBe('—');
+    expect(metrics.limit.unavailable).toBe(true);
+    expect(metrics.limit.deficitText).toBe('50.00 USD');
+    expect(metrics.freeEnd.negative).toBe(true);
+    expect(metrics.freeEnd.partial).toBe(true);
+    expect(metrics.today.partial).toBe(true);
+    expect(metrics.reasons).toEqual(['Расходы без курса не учтены: 1', 'Счета без курса не учтены']);
+  });
+
+  it('has no metrics while loading or without a primary wallet', () => {
+    expect(buildDashboardDailyViewModel({ status: 'loading', data: null, error: null, stale: false }, money).metrics).toBeNull();
+    expect(buildDashboardDailyViewModel({ status: 'no-primary', data: null, error: null, stale: false }, money).metrics).toBeNull();
+  });
+});

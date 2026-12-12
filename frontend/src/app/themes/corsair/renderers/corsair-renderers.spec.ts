@@ -143,7 +143,7 @@ describe('CorsairPositionComponent (dashboard.position)', () => {
   it('shows the server amounts with the real terms and keeps the block title id', () => {
     const { el } = render(CorsairPositionComponent, base);
     expect(el.textContent).toContain('7 645');
-    expect(el.textContent).toContain('Фактический баланс');
+    expect(el.textContent).toContain('Общий баланс');
     expect(el.textContent).toContain('12 845.30 USD');
     expect(el.textContent).toContain('5 200.00 USD');
     expect(el.querySelector('#dash-hero-title')?.textContent).toContain('Финансовое положение');

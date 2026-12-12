@@ -57,8 +57,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
             <div>
               <p class="onb__title">{{ view.noWallets ? 'Создайте первый кошелёк' : 'Назначьте основной кошелёк' }}</p>
               <p class="onb__text">
-                Сводка, ближайшие платежи, кредиты и прогноз считаются в валюте основного кошелька и появятся здесь после
-                его назначения.
+                Показатели считаются в валюте основного кошелька.
               </p>
             </div>
             <a class="rpg-btn rpg-btn--gold" [routerLink]="view.links.wallets">
@@ -77,7 +76,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
       }
 
       @if (data) {
-        <p class="treasury__lbl">Фактический баланс · всего на счетах</p>
+        <p class="treasury__lbl">Общий баланс</p>
         <p class="treasury__total rpg-num" [class.is-neg]="data.composition.kind === 'negative'">{{ data.actualText }}</p>
 
         @switch (data.composition.kind) {

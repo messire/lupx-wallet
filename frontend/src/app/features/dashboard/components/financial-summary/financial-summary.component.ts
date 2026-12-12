@@ -2,16 +2,16 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
 import { formatAmount } from '@shared/money/money';
 import { DashboardFacade } from '../../dashboard.facade';
-import { buildComposition, formatDayMonth, isNegative, partiallyExcludedAccounts } from '../../dashboard.models';
+import { buildComposition, formatDayMonth, isNegative } from '../../dashboard.models';
 import { DashboardPositionIntent, DashboardPositionViewModel } from '../../view-models/dashboard-position.view-model';
 import { FinancialPositionComponent } from '../financial-position/financial-position.component';
 
 /**
- * D01 "Финансовое положение" (02-dashboard.md) — owner of slot `dashboard.position` (ADR-0015 §4): reads the page's
- * {@link DashboardFacade} and turns `FreeFunds` (as the server returned them) into a display view model; the
- * presentation is the active theme's renderer or {@link FinancialPositionComponent}. The composition bar is drawn
- * only when it is meaningful ({@link buildComposition}); a deficit becomes text. No primary wallet (404) is an
- * onboarding state, missing FX lists the excluded wallets.
+ * Balances of the main page (ADR-0020 §3, R2) — owner of slot `dashboard.position` (ADR-0015 §4): reads the page's
+ * {@link DashboardFacade} and turns GET /reporting/daily-finance (as the server returned it) into the display view model of
+ * the slot. Free funds (the hero) and the reserves are the operational scope SpendableIncluded; «Общий баланс» (`actualText`)
+ * is the IncludedInTotal total. The composition bar is drawn only when it is meaningful ({@link buildComposition}); a deficit
+ * becomes text. No primary wallet (404) is an onboarding state; partial sums list their reasons.
  */
 @Component({
   selector: 'app-financial-summary',
@@ -32,33 +32,36 @@ export class FinancialSummaryComponent {
   readonly defaultRenderer = FinancialPositionComponent;
 
   readonly vm = computed<DashboardPositionViewModel>(() => {
-    const state = this.facade.freeFunds.value();
-    const funds = state.data;
+    const state = this.facade.daily.value();
+    const daily = state.data;
     let amounts: DashboardPositionViewModel['amounts'] = null;
-    if (funds) {
+    if (daily) {
+      const { balances } = daily;
       const money = (value: { amount: string; currencyId: string; currencyCode?: string }) => this.facade.formatMoneyText(value);
-      const code = funds.freeAmount.currencyCode ?? this.facade.currencyCode(funds.freeAmount.currencyId);
-      const [integer, fraction] = formatAmount(funds.freeAmount.amount, code).split('.');
+      const code = balances.free.currencyCode ?? this.facade.currencyCode(balances.free.currencyId);
+      const [integer, fraction] = formatAmount(balances.free.amount, code).split('.');
       amounts = {
         currencyCode: code,
         free: { integer, fraction: fraction !== undefined ? `.${fraction}` : '', code },
-        freeText: money(funds.freeAmount),
-        freeNegative: isNegative(funds.freeAmount.amount),
-        actualText: money(funds.actualAmount),
-        reservedText: money(funds.reservedAmount),
-        deficitText: money(funds.deficitAmount),
-        composition: buildComposition(funds),
-        // Wholly excluded wallets, then accounts without a rate of the wallets that still count (ADR-0012).
+        freeText: money(balances.free),
+        freeNegative: isNegative(balances.free.amount),
+        actualText: money(balances.total),
+        reservedText: money(balances.reserved),
+        deficitText: money(balances.deficit),
+        // The bar splits the operational cash (SpendableIncluded) into free and reserved; the total is shown as text.
+        composition: buildComposition({
+          actualAmount: balances.cash,
+          reservedAmount: balances.reserved,
+          freeAmount: balances.free,
+          deficitAmount: balances.deficit,
+        }),
+        // Partial sums: the metric and the server's reason (accounts or fund allocations without a rate).
         excluded: [
-          ...funds.excludedWallets.map((wallet) => ({ id: wallet.walletId, name: this.facade.walletName(wallet.walletId), reason: wallet.reason })),
-          ...partiallyExcludedAccounts(funds).map((account) => ({
-            id: account.accountId,
-            name: `${this.facade.walletName(account.walletId)} · счёт ${this.facade.currencyCode(account.currencyId)}`.trim(),
-            reason: account.reason,
-          })),
+          ...balances.totalCoverage.reasons.map((reason, index) => ({ id: `total-${index}`, name: 'Общий баланс', reason })),
+          ...balances.freeCoverage.reasons.map((reason, index) => ({ id: `free-${index}`, name: 'Свободно', reason })),
         ],
-        ratesAsOf: formatDayMonth(funds.ratesAsOfDate),
-        rateSource: funds.rateSource,
+        ratesAsOf: formatDayMonth(daily.ratesAsOfDate),
+        rateSource: daily.rateSource,
       };
     }
     return {
@@ -73,7 +76,7 @@ export class FinancialSummaryComponent {
 
   onAction(intent: DashboardPositionIntent): void {
     if (intent.type === 'retry') {
-      this.facade.freeFunds.load();
+      this.facade.daily.load();
     }
   }
 }

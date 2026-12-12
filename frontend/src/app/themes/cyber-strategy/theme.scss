@@ -720,42 +720,9 @@ $t: ":root[data-theme='cyber-strategy']";
   #{$t} .dash-grid {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     grid-template-areas:
-      'hero hero hero hero hero hero hero hero loans loans min min'
-      'wal wal wal wal wal wal wal wal bud bud bud bud'
-      'wal wal wal wal wal wal wal wal pay pay pay pay'
-      'chart chart chart chart chart chart chart chart chart chart chart chart'
-      'fund fund fund fund fund fund rec rec rec rec rec rec';
-  }
-
-  #{$t} .dash-grid--risks {
-    grid-template-areas:
-      'hero hero hero hero hero hero hero hero loans loans min min'
-      'wal wal wal wal wal wal wal wal bud bud bud bud'
-      'wal wal wal wal wal wal wal wal pay pay pay pay'
-      'chart chart chart chart chart chart chart chart chart chart chart chart'
-      'fund fund fund fund rec rec rec rec risk risk risk risk';
-  }
-
-  /* An active spending plan (#67, slot `dashboard.spending`): the theme's own area `spend` — without it the card
-     would fall outside the explicit grid. `:where()` keeps the specificity below `--no-primary` (declared after). */
-  #{$t} .dash-grid--spending {
-    grid-template-areas:
-      'hero hero hero hero hero hero hero hero loans loans min min'
-      'wal wal wal wal wal wal wal wal spend spend spend spend'
-      'wal wal wal wal wal wal wal wal bud bud bud bud'
-      'wal wal wal wal wal wal wal wal pay pay pay pay'
-      'chart chart chart chart chart chart chart chart chart chart chart chart'
-      'fund fund fund fund fund fund rec rec rec rec rec rec';
-  }
-
-  #{$t} .dash-grid--spending:where(.dash-grid--risks) {
-    grid-template-areas:
-      'hero hero hero hero hero hero hero hero loans loans min min'
-      'wal wal wal wal wal wal wal wal spend spend spend spend'
-      'wal wal wal wal wal wal wal wal bud bud bud bud'
-      'wal wal wal wal wal wal wal wal pay pay pay pay'
-      'chart chart chart chart chart chart chart chart chart chart chart chart'
-      'fund fund fund fund rec rec rec rec risk risk risk risk';
+      'hero hero hero hero hero hero hero daily daily daily daily daily'
+      'quick quick quick quick rec rec rec rec rec rec rec rec'
+      'links links links links links links links links links links links links';
   }
 
   #{$t} .dash-grid--no-primary {
@@ -835,7 +802,6 @@ $t: ":root[data-theme='cyber-strategy']";
     clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
   }
 }
-
 
 @keyframes cs-slide {
   from {

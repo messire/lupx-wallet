@@ -68,8 +68,7 @@ import { InkSegment } from '../ui/ink';
             <div class="onboarding">
               <p class="onboarding__title rn-serif">{{ view.noWallets ? 'Создайте первый кошелёк' : 'Назначьте основной кошелёк' }}</p>
               <p class="rn-muted">
-                Сводка, ближайшие платежи, кредиты и прогноз считаются в валюте основного кошелька и появятся здесь после
-                его назначения.
+                Показатели считаются в валюте основного кошелька.
               </p>
               <a class="rn-btn rn-btn--ink" [routerLink]="view.links.wallets">
                 {{ view.noWallets ? 'Создать кошелёк' : 'Перейти к кошелькам' }}
@@ -92,7 +91,7 @@ import { InkSegment } from '../ui/ink';
               <span class="hero__code">{{ data.free.code }}</span>
             }
           </p>
-          <p class="hero__note">Фактический баланс минус резервы · курсы на {{ data.ratesAsOf }} · {{ data.rateSource }}</p>
+          <p class="hero__note">Без резервов · курсы на {{ data.ratesAsOf }} · {{ data.rateSource }}</p>
 
           <dl class="ledger">
             <div class="ledger__row">
@@ -104,7 +103,7 @@ import { InkSegment } from '../ui/ink';
               <dd class="rn-amt">{{ data.reservedText }}</dd>
             </div>
             <div class="ledger__row">
-              <dt><span class="rn-key hatch"></span>Фактический баланс</dt>
+              <dt><span class="rn-key hatch"></span>Общий баланс</dt>
               <dd class="rn-amt">{{ data.actualText }}</dd>
             </div>
           </dl>

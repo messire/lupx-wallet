@@ -1,36 +1,18 @@
 import { OperationTypesStore } from '../../data-access/reference-data/operation-types.store';
-import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
-import { EMPTY, Observable, catchError, expand, map, of, reduce, shareReplay, switchMap } from 'rxjs';
-import { Budget, BudgetExecution } from '../../data-access/budgeting/budgeting-api.models';
-import { BudgetingApiService } from '../../data-access/budgeting/budgeting-api.service';
-import { FundPage } from '../../data-access/funds/funds-api.models';
-import { FundsApiService } from '../../data-access/funds/funds-api.service';
-import { Operation } from '../../data-access/operations/operations-api.models';
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { EMPTY, Observable, catchError, expand, of, reduce, switchMap, tap } from 'rxjs';
+import { CreateOperationRequest, Operation } from '../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../data-access/operations/operations-api.service';
 import { Currency, OperationType } from '../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../data-access/reference-data/reference-data-api.service';
-import { FinancialPlan } from '../../data-access/reporting/financial-plan.models';
-import {
-  DebtsSummaryReport,
-  FreeFunds,
-  UpcomingPayments,
-} from '../../data-access/reporting/reporting-api.models';
+import { DailyFinance } from '../../data-access/reporting/daily-finance.models';
 import { ReportingApiService } from '../../data-access/reporting/reporting-api.service';
-import { SpendingPlansReport } from '../../data-access/spending-plans/spending-plans-api.models';
-import { SpendingPlansApiService } from '../../data-access/spending-plans/spending-plans-api.service';
-import { Wallet, WalletPage } from '../../data-access/wallets/wallets-api.models';
+import { Wallet } from '../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../data-access/wallets/wallets-api.service';
 import { formatMoney } from '@shared/money/money';
 import { addDays, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { DashboardQuery } from './dashboard-query';
-import { RiskItem, buildRisks, selectRecentOperations } from './dashboard.models';
-
-/** D07: the budgets of the current month and the execution of the one shown. */
-export interface BudgetOverview {
-  budgets: Budget[];
-  selected: Budget;
-  execution: BudgetExecution;
-}
+import { selectRecentOperations } from './dashboard.models';
 
 /** D09: newest active operations and the look-back window they were searched in. */
 export interface RecentOperations {
@@ -48,68 +30,35 @@ const PAGE_LIMIT = 100;
 const MAX_PAGES_PER_WINDOW = 10;
 
 /**
- * Read facade of the dashboard (06-frontend-and-api.md "Data fetching"). Every source is loaded in parallel and
- * keeps its own state and retry — there is no shared forkJoin that fails the whole page. Per-wallet amounts come
- * from `FreeFunds.wallets` (no N+1 balance requests). Reference data (wallet names, currency codes, operation types)
- * is a best-effort lookup: when it fails, blocks still show exact amounts with generic labels.
+ * Read facade of the main page (ADR-0020 §3, R2; 06-frontend-and-api.md "Data fetching"). The metrics come from one
+ * server read model (GET /reporting/daily-finance); the compact journal and the lookups load in parallel and keep their own
+ * state and retry. After a write of the page (quick entry) the metrics and the journal are read again — the page never
+ * adjusts an amount itself (ADR-0011 p.9). Reference data (wallet names, currency codes, operation types) is a best-effort
+ * lookup: when it fails, blocks still show exact amounts with generic labels.
  */
 @Injectable()
 export class DashboardFacade {
   private readonly reporting = inject(ReportingApiService);
   private readonly walletsApi = inject(WalletsApiService);
-  private readonly budgetingApi = inject(BudgetingApiService);
-  private readonly fundsApi = inject(FundsApiService);
   private readonly operationsApi = inject(OperationsApiService);
   private readonly referenceData = inject(ReferenceDataApiService);
   private readonly operationTypesStore = inject(OperationTypesStore);
-  private readonly spendingPlansApi = inject(SpendingPlansApiService);
 
+  /** Business date (ADR-0020 §1) of the page. */
   readonly today = todayIsoDate();
-  readonly currentMonth = this.today.slice(0, 7);
 
   // --- Lookups (best effort) ---
-  private walletsLookup$: Observable<WalletPage | null> = of(null);
   readonly wallets = signal<Wallet[]>([]);
-  /** False when the active wallets list could not be loaded (D06 then shows every FreeFunds wallet). */
+  /** False until the active wallets list is loaded (or when it failed). */
   readonly walletsLoaded = signal(false);
   readonly currencies = signal<Currency[]>([]);
   readonly operationTypes = signal<OperationType[]>([]);
 
-  /** Explicit budget choice of the user (D07 currency switch); null — the primary currency's budget. */
-  private readonly preferredBudgetId = signal<string | null>(null);
-
   // --- Blocks ---
-  readonly freeFunds = new DashboardQuery<FreeFunds>(() => this.reporting.getFreeFunds(), {
-    errorText: 'Не удалось загрузить сводку.',
+  /** Balances, spending, month-end amounts and the daily limit; 404 — no primary wallet (setup, not zeros). */
+  readonly daily = new DashboardQuery<DailyFinance>(() => this.reporting.getDailyFinance(), {
+    errorText: 'Не удалось загрузить показатели.',
     notFoundMeansNoPrimary: true,
-  });
-
-  readonly upcoming = new DashboardQuery<UpcomingPayments>(() => this.reporting.getUpcomingPayments(30), {
-    errorText: 'Не удалось загрузить ближайшие платежи.',
-    isEmpty: (data) => data.items.length === 0,
-    notFoundMeansNoPrimary: true,
-  });
-
-  readonly debts = new DashboardQuery<DebtsSummaryReport>(() => this.reporting.getDebtsSummary(), {
-    errorText: 'Не удалось загрузить кредиты.',
-    notFoundMeansNoPrimary: true,
-  });
-
-  /** D05: the financial plan of the current month with the server defaults (ADR-0017 §10, Q4). */
-  readonly forecast = new DashboardQuery<FinancialPlan>(() => this.reporting.getFinancialPlan(), {
-    errorText: 'Не удалось загрузить прогноз.',
-    isEmpty: (plan) => plan.forecast.days.length === 0,
-    notFoundMeansNoPrimary: true,
-  });
-
-  readonly budget = new DashboardQuery<BudgetOverview | null>(() => this.loadBudget(), {
-    errorText: 'Не удалось загрузить бюджет месяца.',
-    isEmpty: (data) => data === null,
-  });
-
-  readonly funds = new DashboardQuery<FundPage>(() => this.fundsApi.list({ limit: 3 }), {
-    errorText: 'Не удалось загрузить фонды.',
-    isEmpty: (page) => page.data.length === 0,
   });
 
   readonly recent = new DashboardQuery<RecentOperations>(() => this.loadRecentOperations(), {
@@ -117,38 +66,7 @@ export class DashboardFacade {
     isEmpty: (data) => data.operations.length === 0,
   });
 
-  /** Spending plans (#67): the widget shows an active one; without active plans it is left out. */
-  readonly spendingPlans = new DashboardQuery<SpendingPlansReport>(() => this.spendingPlansApi.getReport(), {
-    errorText: 'Не удалось загрузить планы расходов.',
-    isEmpty: (report) => !report.items.some((item) => item.plan.status === 'Active'),
-  });
-
-  private readonly queries = [this.freeFunds, this.upcoming, this.debts, this.forecast, this.budget, this.funds, this.recent, this.spendingPlans];
-
-  /** D02: warnings from whichever reporting sources have answered. */
-  readonly risks = computed<RiskItem[]>(() =>
-    buildRisks(
-      {
-        freeFunds: this.freeFunds.value().data,
-        upcoming: this.upcoming.value().data,
-        debts: this.debts.value().data,
-        forecast: this.forecast.value().data,
-      },
-      { money: (value) => this.formatMoneyText(value), currencyCode: (id) => this.currencyCode(id) },
-    ),
-  );
-
-  /** D02 is final only when every reporting source has settled; an error means the list may be incomplete. */
-  readonly risksStatus = computed<'loading' | 'complete' | 'partial' | 'no-primary'>(() => {
-    const states = [this.freeFunds, this.upcoming, this.debts, this.forecast].map((query) => query.value().status);
-    if (states.includes('no-primary')) {
-      return 'no-primary';
-    }
-    if (states.includes('loading')) {
-      return 'loading';
-    }
-    return states.includes('error') ? 'partial' : 'complete';
-  });
+  private readonly queries = [this.daily, this.recent];
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.queries.forEach((query) => query.destroy()));
@@ -156,18 +74,19 @@ export class DashboardFacade {
 
   /** Starts every source in parallel. */
   loadAll(): void {
-    this.walletsLookup$ = this.walletsApi.list({ limit: PAGE_LIMIT }).pipe(
-      catchError(() => of(null)),
-      shareReplay(1),
-    );
     this.loadLookups();
     this.queries.forEach((query) => query.load());
   }
 
-  /** D07: show the budget of another currency of the same month. */
-  selectBudget(budgetId: string): void {
-    this.preferredBudgetId.set(budgetId);
-    this.budget.load();
+  /** Re-reads what an operation changes: the server metrics and the journal (wallet balances in the lookup too). */
+  refreshAfterWrite(): void {
+    this.queries.forEach((query) => query.load());
+    this.loadWallets();
+  }
+
+  /** Quick entry: creates the operation, then refreshes the page data. */
+  createOperation(request: CreateOperationRequest): Observable<Operation> {
+    return this.operationsApi.create(request).pipe(tap(() => this.refreshAfterWrite()));
   }
 
   currencyCode(currencyId: string | null | undefined): string {
@@ -191,10 +110,7 @@ export class DashboardFacade {
   }
 
   private loadLookups(): void {
-    this.walletsLookup$.subscribe((page) => {
-      this.wallets.set(page?.data ?? []);
-      this.walletsLoaded.set(page !== null);
-    });
+    this.loadWallets();
     this.referenceData
       .listCurrencies({ limit: PAGE_LIMIT })
       .pipe(catchError(() => EMPTY))
@@ -205,29 +121,14 @@ export class DashboardFacade {
       .subscribe((page) => this.operationTypes.set(page.data));
   }
 
-  /**
-   * Budgets of the current month; the shown one is the user's choice, else the primary wallet currency's budget
-   * (the summary currency, 02-dashboard.md), else the first. Budgets of different currencies are never summed.
-   */
-  private loadBudget(): Observable<BudgetOverview | null> {
-    return this.budgetingApi.listBudgets({ month: this.currentMonth, limit: PAGE_LIMIT }).pipe(
-      switchMap((page) => {
-        const budgets = page.data;
-        if (budgets.length === 0) {
-          return of(null);
-        }
-        return this.walletsLookup$.pipe(
-          switchMap((walletsPage) => {
-            const primaryCurrencyId = walletsPage?.data.find((wallet) => wallet.isPrimary)?.displayCurrencyId;
-            const selected =
-              budgets.find((budget) => budget.id === this.preferredBudgetId()) ??
-              budgets.find((budget) => budget.currencyId === primaryCurrencyId) ??
-              budgets[0];
-            return this.budgetingApi.getExecution(selected.id).pipe(map((execution) => ({ budgets, selected, execution })));
-          }),
-        );
-      }),
-    );
+  private loadWallets(): void {
+    this.walletsApi
+      .list({ limit: PAGE_LIMIT })
+      .pipe(catchError(() => of(null)))
+      .subscribe((page) => {
+        this.wallets.set(page?.data ?? []);
+        this.walletsLoaded.set(page !== null);
+      });
   }
 
   /**

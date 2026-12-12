@@ -4626,7 +4626,7 @@ components:
         траектории (обязательные движения, взносы и необходимые бюджеты; обязательства до доходов, затем конец дня; без
         discretionary-бюджетов), k(d) — дней от asOf до d включительно, B — назначенный повседневный лимит активного плана
         (появится в R4; до этого отсутствует и не ограничивает). Сегодняшние траты уже в балансе и повторно не вычитаются.
-      required: [asOf, monthEnd, daysLeft, currencyId, scope, balances, spending, freeEnd, freeEndCoverage, availableToMonthEnd, availableCoverage, dailyLimit]
+      required: [asOf, monthEnd, daysLeft, currencyId, scope, balances, spending, freeEnd, freeEndCoverage, availableToMonthEnd, availableCoverage, dailyLimit, ratesAsOfDate, rateSource]
       properties:
         asOf: { type: string, format: date, description: "Бизнес-дата расчёта." }
         monthEnd: { type: string, format: date, description: "Последний день месяца asOf." }
@@ -4648,6 +4648,8 @@ components:
             без B — max(0, closing free обязательной траектории). Отдельная метрика, не freeEnd.
         availableCoverage: { $ref: "#/components/schemas/DailyFinanceCoverage" }
         dailyLimit: { $ref: "#/components/schemas/DailyFinanceDailyLimit" }
+        ratesAsOfDate: { type: string, format: date, description: "Дата новейшего применённого курса (не позже asOf; без курсов — asOf)." }
+        rateSource: { type: string, example: Frankfurter }
     DailyFinanceCoverage:
       type: object
       required: [status, reasons]

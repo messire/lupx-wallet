@@ -44,7 +44,9 @@ public sealed record DailyFinanceResponse(
     DailyFinanceCoverageResponse FreeEndCoverage,
     MoneyResponse AvailableToMonthEnd,
     DailyFinanceCoverageResponse AvailableCoverage,
-    DailyLimitResponse DailyLimit);
+    DailyLimitResponse DailyLimit,
+    DateOnly RatesAsOfDate,
+    string RateSource);
 
 /// <summary>Отображение <see cref="DailyFinanceResult"/> в контракт DailyFinance: перечисления — именами, суммы — строками.</summary>
 internal static class DailyFinanceResponseMapper
@@ -79,6 +81,8 @@ internal static class DailyFinanceResponseMapper
                 C(limit.Coverage),
                 limit.LimitingFactor?.ToString(),
                 limit.LimitingDate,
-                M(limit.Deficit)));
+                M(limit.Deficit)),
+            result.RatesAsOfDate,
+            result.RateSource);
     }
 }

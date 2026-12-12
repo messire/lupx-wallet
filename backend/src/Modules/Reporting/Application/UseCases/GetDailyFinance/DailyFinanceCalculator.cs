@@ -91,7 +91,13 @@ public sealed record DailyFinanceResult(
     DailyFinanceCoverage FreeEndCoverage,
     decimal AvailableToMonthEnd,
     DailyFinanceCoverage AvailableCoverage,
-    DailyLimitResult DailyLimit);
+    DailyLimitResult DailyLimit)
+{
+    /// <summary>The newest rate date applied by the projection (Latest basis: not after asOf) and its source.</summary>
+    public DateOnly RatesAsOfDate { get; init; }
+
+    public string RateSource { get; init; } = "";
+}
 
 /// <summary>
 /// The daily-finance read model of the main page (ADR-0020 §3, R2) over the shared projection — no second formula of balances
@@ -147,7 +153,11 @@ public static class DailyFinanceCalculator
             freeCoverage,
             Math.Max(0m, mandatoryEnd),
             freeCoverage,
-            limit);
+            limit)
+        {
+            RatesAsOfDate = projection.Plan.LatestRatesAsOfDate,
+            RateSource = projection.Plan.RateSource,
+        };
     }
 
     /// <summary>Monday of the ISO week of <paramref name="date"/>.</summary>

@@ -55,7 +55,7 @@ backend/src/
     Operations/        (Operation + Posting — одна транзакция с проводками, ADR-0014; ExpenseSplitPlanner) — те же 4 слоя
     BalanceHistory/    (BalanceSnapshot по счёту, BalanceRecalculationService, фоновая задача снепшота) — те же 4 слоя
     ExchangeRates/      (ExchangeRateQuote, HistoricalExchangeRate, HistoricalRateCoverage, клиент Frankfurter, фоновая задача) — те же 4 слоя. Три обязанности: обновление курсов к основной валюте, обновление списка доступных валют (хранит его ReferenceData), дозагрузка истории курсов (ADR-0004)
-    Reporting/          (Total Amount / Historical Total Amount) — только Application + Api + тонкая Infrastructure для read-запросов через схемы
+    Reporting/          (Total Amount / Historical Total Amount, свободные средства, прогнозы, финансовый план, планы расходов; общие примитивы проекции — Application/Projection, ADR-0021) — только Application + Api + тонкая Infrastructure для read-запросов через схемы
     Audit/              (AuditEntry — журнальная запись, не агрегат (ADR-0014 §9), обработчики событий всех модулей) — те же 4 слоя, но Domain предельно простой
 
   Host/

@@ -58,6 +58,9 @@ internal sealed class FinancialPlanContract
     /// <summary>R4: GET /reporting/financial-plans/{id}/rolling-forecast against the SavedFinancialPlanExpansion schema.</summary>
     public void ValidateSavedPlanExpansion(JsonElement model) => ValidateRef("SavedFinancialPlanExpansion", model, "$");
 
+    /// <summary>R5: GET /reporting/financial-plans/{id}/matrix against the SavedFinancialPlanMatrix schema.</summary>
+    public void ValidateSavedPlanMatrix(JsonElement model) => ValidateRef("SavedFinancialPlanMatrix", model, "$");
+
     // ---- Валидация ----
 
     private void ValidateRef(string name, JsonElement value, string where)

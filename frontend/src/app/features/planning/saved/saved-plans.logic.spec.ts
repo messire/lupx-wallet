@@ -1,5 +1,22 @@
 import { SavedPlanEntry } from '../../../data-access/financial-plans/financial-plans-api.models';
-import { monthLabel, periodFromMonths, periodLabel, savedPlanActions, templateWrite, withEveryday, withoutEntry } from './saved-plans.logic';
+import {
+  monthExcluded,
+  monthLabel,
+  monthOverrideKeys,
+  periodFromMonths,
+  periodLabel,
+  savedPlanActions,
+  templateWrite,
+  withEveryday,
+  withEverydayAmount,
+  withLink,
+  withMonthAmount,
+  withMonthEveryday,
+  withMonthExcluded,
+  withMonthLink,
+  withoutEntry,
+  withoutMonthOverride,
+} from './saved-plans.logic';
 
 const everyday: SavedPlanEntry = { kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '600', operationTypeIds: ['t-1'], excluded: false };
 const link: SavedPlanEntry = { kind: 'PlannedTransaction', sourceId: 'p-1', name: null, amount: null, operationTypeIds: [], excluded: false };
@@ -37,5 +54,40 @@ describe('saved plans logic', () => {
     expect(savedPlanActions('Draft')).toEqual({ activate: true, archive: false, approve: true, remove: true, edit: true });
     expect(savedPlanActions('Active')).toEqual({ activate: false, archive: true, approve: true, remove: false, edit: true });
     expect(savedPlanActions('Archived')).toEqual({ activate: false, archive: false, approve: false, remove: true, edit: false });
+  });
+
+  it('links an existing source once and edits an everyday amount in the template', () => {
+    expect(withLink([everyday], 'Loan', 'l-1')).toEqual([
+      { kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '600', operationTypeIds: ['t-1'] },
+      { kind: 'Loan', sourceId: 'l-1' },
+    ]);
+    expect(withLink([everyday, link], 'PlannedTransaction', 'p-1')).toHaveLength(2);
+    expect(withEverydayAmount([everyday, link], 'e-1', ' 750 ')[0]).toEqual(
+      { kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '750', operationTypeIds: ['t-1'] },
+    );
+  });
+
+  it('writes the overrides of one month without touching the others', () => {
+    const plan = {
+      overrides: [
+        { month: '2027-02', closed: false, hasOverride: true, entries: [{ ...link, excluded: true }] },
+        { month: '2027-03', closed: false, hasOverride: true, entries: [{ ...everyday, amount: '900' }] },
+      ],
+    };
+    expect(withMonthExcluded(plan, '2027-03', 'Loan', 'l-1')).toEqual([
+      { kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '900', operationTypeIds: ['t-1'] },
+      { kind: 'Loan', sourceId: 'l-1', excluded: true },
+    ]);
+    expect(withMonthAmount(plan, '2027-02', everyday, '300')).toEqual([
+      { kind: 'PlannedTransaction', sourceId: 'p-1', excluded: true },
+      { kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '300', operationTypeIds: ['t-1'] },
+    ]);
+    expect(withMonthLink(plan, '2027-04', 'PlannedTransaction', 'p-9')).toEqual([{ kind: 'PlannedTransaction', sourceId: 'p-9' }]);
+    expect(withMonthEveryday(plan, '2027-04', { name: ' Одежда ', amount: '400', operationTypeIds: ['t-2'] })).toEqual([
+      { kind: 'Everyday', name: 'Одежда', amount: '400', operationTypeIds: ['t-2'] },
+    ]);
+    expect(withoutMonthOverride(plan, '2027-02', 'PlannedTransaction', 'p-1')).toEqual([]);
+    expect([...monthOverrideKeys(plan, '2027-03')]).toEqual(['Everyday:e-1']);
+    expect(monthExcluded(plan, '2027-02').map((entry) => entry.sourceId)).toEqual(['p-1']);
   });
 });

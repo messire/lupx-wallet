@@ -63,4 +63,13 @@ describe('FinancialPlansApiService', () => {
     service.getRollingForecast('fp-1').subscribe();
     expect(httpMock.expectOne(`${base}/reporting/financial-plans/fp-1/rolling-forecast`).request.method).toBe('GET');
   });
+
+  it('reads the matrix with an optional baseline revision', () => {
+    service.getMatrix('fp-1').subscribe();
+    const latest = httpMock.expectOne((r) => r.url === `${base}/reporting/financial-plans/fp-1/matrix`);
+    expect(latest.request.params.has('revision')).toBe(false);
+    service.getMatrix('fp-1', 2).subscribe();
+    const second = httpMock.expectOne((r) => r.url === `${base}/reporting/financial-plans/fp-1/matrix`);
+    expect(second.request.params.get('revision')).toBe('2');
+  });
 });

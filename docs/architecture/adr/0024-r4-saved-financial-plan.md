@@ -2,7 +2,7 @@
 
 ## Статус
 
-**Принято и реализовано — 2026-12-13, до релиза** (R4, [issue #80](https://github.com/messire/lupx-wallet/issues/80)). Реализует [ADR-0020](./0020-integrated-financial-planning.md) §5 (сохраняемый план) и B дневного лимита §3 поверх проекции [ADR-0021](./0021-reporting-shared-projection-primitives.md), связей и лимитов [ADR-0022](./0022-r1b-explicit-links-and-budget-choice.md) и взносов [ADR-0023](./0023-r3-fund-strategies-and-contribution-execution.md). Заменяет [ADR-0017](./0017-financial-plan-projection.md) §1 в части запрета сохраняемого агрегата (read model `GET /reporting/financial-plan` остаётся read-only и без изменений по умолчанию). Редактор месяцев, матрица и сверка план/факт — R5 (#81). Итог этапа и самостоятельно принятые уточнения — [PROGRESS.md](../../PROGRESS.md), «R4 (#80): итог».
+**Принято и реализовано — 2026-12-13, до релиза** (R4, [issue #80](https://github.com/messire/lupx-wallet/issues/80)). Реализует [ADR-0020](./0020-integrated-financial-planning.md) §5 (сохраняемый план) и B дневного лимита §3 поверх проекции [ADR-0021](./0021-reporting-shared-projection-primitives.md), связей и лимитов [ADR-0022](./0022-r1b-explicit-links-and-budget-choice.md) и взносов [ADR-0023](./0023-r3-fund-strategies-and-contribution-execution.md). Заменяет [ADR-0017](./0017-financial-plan-projection.md) §1 в части запрета сохраняемого агрегата (read model `GET /reporting/financial-plan` остаётся read-only и без изменений по умолчанию). Редактор месяцев, матрица и сверка план/факт — R5 (#81), **сделан 2026-12-13** — [ADR-0025](./0025-r5-financial-plan-matrix.md). Итог этапа и самостоятельно принятые уточнения — [PROGRESS.md](../../PROGRESS.md), «R4 (#80): итог».
 
 ## Контекст
 

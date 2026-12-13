@@ -1,8 +1,11 @@
 import {
   SavedPlan,
   SavedPlanEntry,
+  SavedPlanEntryKind,
   SavedPlanEntryWrite,
   SavedPlanItemStatus,
+  SavedPlanMatrixDetailType,
+  SavedPlanMatrixItemStatus,
   SavedPlanScope,
   SavedPlanStatus,
 } from '../../../data-access/financial-plans/financial-plans-api.models';
@@ -32,6 +35,32 @@ export const SAVED_PLAN_ITEM_STATUS_LABELS: Record<SavedPlanItemStatus, string> 
   Conflict: 'Пересечение с бюджетом',
   NotForecast: 'Не прогнозируется',
 };
+
+/** R5: statuses of a matrix item (the working-plan ones plus «only in the baseline»). */
+export const SAVED_PLAN_MATRIX_STATUS_LABELS: Record<SavedPlanMatrixItemStatus, string> = {
+  ...SAVED_PLAN_ITEM_STATUS_LABELS,
+  NotInPlan: 'Только в ревизии',
+};
+
+export const SAVED_PLAN_ENTRY_KIND_LABELS: Record<SavedPlanEntryKind, string> = {
+  PlannedTransaction: 'Плановая операция',
+  Loan: 'Кредит',
+  Fund: 'Фонд',
+  BudgetCategory: 'Категория бюджета',
+  Everyday: 'Повседневное назначение',
+};
+
+export const SAVED_PLAN_DETAIL_LABELS: Record<SavedPlanMatrixDetailType, string> = {
+  Scheduled: 'По плану',
+  Execution: 'Исполнено',
+  Forecast: 'Ожидается',
+  Limit: 'Лимит',
+  Planned: 'Плановые расходы',
+  Estimate: 'Оценка остатка',
+};
+
+/** The kinds a source can be linked by (Everyday has its own form). */
+export const SAVED_PLAN_LINK_KINDS: readonly SavedPlanEntryKind[] = ['PlannedTransaction', 'Loan', 'Fund', 'BudgetCategory'];
 
 const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 
@@ -101,4 +130,101 @@ export function savedPlanActions(status: SavedPlanStatus): { activate: boolean; 
     remove: status !== 'Active',
     edit: status !== 'Archived',
   };
+}
+
+// ---- R5 (issue #81): the editor of the template and of the month overrides (write models only, no amounts computed) ----
+
+/** One entry as a write model (an everyday assignment keeps its key, name, amount and types; a link — only its source). */
+export function entryWrite(entry: SavedPlanEntry): SavedPlanEntryWrite {
+  if (entry.excluded) {
+    return { kind: entry.kind, sourceId: entry.sourceId, excluded: true };
+  }
+  return entry.kind === 'Everyday'
+    ? { kind: entry.kind, sourceId: entry.sourceId, name: entry.name, amount: entry.amount, operationTypeIds: [...entry.operationTypeIds] }
+    : { kind: entry.kind, sourceId: entry.sourceId };
+}
+
+/** The template with a link to an existing source (no duplicate: the server rejects a source given twice). */
+export function withLink(template: readonly SavedPlanEntry[], kind: SavedPlanEntryKind, sourceId: string): SavedPlanEntryWrite[] {
+  const entries = templateWrite(template);
+  return entries.some((entry) => entry.kind === kind && entry.sourceId === sourceId) ? entries : [...entries, { kind, sourceId }];
+}
+
+/** The template with a new amount of the everyday assignment `sourceId` (the user's input, as typed). */
+export function withEverydayAmount(template: readonly SavedPlanEntry[], sourceId: string, amount: string): SavedPlanEntryWrite[] {
+  return templateWrite(template).map((entry) => (entry.kind === 'Everyday' && entry.sourceId === sourceId ? { ...entry, amount: amount.trim() } : entry));
+}
+
+/** The stored override entries of `month` (yyyy-MM) of the plan as write models. */
+export function monthOverrideWrite(plan: Pick<SavedPlan, 'overrides'>, month: string): SavedPlanEntryWrite[] {
+  return (plan.overrides.find((o) => o.month.slice(0, 7) === month)?.entries ?? []).map(entryWrite);
+}
+
+function withoutKey(entries: SavedPlanEntryWrite[], kind: SavedPlanEntryKind, sourceId: string): SavedPlanEntryWrite[] {
+  return entries.filter((entry) => !(entry.kind === kind && entry.sourceId === sourceId));
+}
+
+/** The month without the source `kind + sourceId` (an excluded entry of the override). */
+export function withMonthExcluded(plan: Pick<SavedPlan, 'overrides'>, month: string, kind: SavedPlanEntryKind, sourceId: string): SavedPlanEntryWrite[] {
+  return [...withoutKey(monthOverrideWrite(plan, month), kind, sourceId), { kind, sourceId, excluded: true }];
+}
+
+/** The month with another amount of an everyday assignment (same key, name and types — only this month). */
+export function withMonthAmount(plan: Pick<SavedPlan, 'overrides'>, month: string, entry: SavedPlanEntry, amount: string): SavedPlanEntryWrite[] {
+  return [
+    ...withoutKey(monthOverrideWrite(plan, month), entry.kind, entry.sourceId),
+    { kind: 'Everyday', sourceId: entry.sourceId, name: entry.name, amount: amount.trim(), operationTypeIds: [...entry.operationTypeIds] },
+  ];
+}
+
+/** The month with a link to a source only in this month (a one-off payment, a goal payment). */
+export function withMonthLink(plan: Pick<SavedPlan, 'overrides'>, month: string, kind: SavedPlanEntryKind, sourceId: string): SavedPlanEntryWrite[] {
+  return [...withoutKey(monthOverrideWrite(plan, month), kind, sourceId), { kind, sourceId }];
+}
+
+/** The month with a new everyday assignment of its own (no key — the server gives one). */
+export function withMonthEveryday(
+  plan: Pick<SavedPlan, 'overrides'>,
+  month: string,
+  assignment: { name: string; amount: string; operationTypeIds: readonly string[] },
+): SavedPlanEntryWrite[] {
+  return [
+    ...monthOverrideWrite(plan, month),
+    { kind: 'Everyday', name: assignment.name.trim(), amount: assignment.amount.trim(), operationTypeIds: [...assignment.operationTypeIds] },
+  ];
+}
+
+/** The month back to the template for one source (its override entry removed). */
+export function withoutMonthOverride(plan: Pick<SavedPlan, 'overrides'>, month: string, kind: SavedPlanEntryKind, sourceId: string): SavedPlanEntryWrite[] {
+  return withoutKey(monthOverrideWrite(plan, month), kind, sourceId);
+}
+
+/** Overridden sources of a month (yyyy-MM): changed, excluded or added only in it. */
+export function monthOverrideKeys(plan: Pick<SavedPlan, 'overrides'>, month: string): Set<string> {
+  return new Set((plan.overrides.find((o) => o.month.slice(0, 7) === month)?.entries ?? []).map((entry) => `${entry.kind}:${entry.sourceId}`));
+}
+
+/** Sources excluded in a month (they are not among the resolved entries). */
+export function monthExcluded(plan: Pick<SavedPlan, 'overrides'>, month: string): SavedPlanEntry[] {
+  return (plan.overrides.find((o) => o.month.slice(0, 7) === month)?.entries ?? []).filter((entry) => entry.excluded);
+}
+
+/** An existing source the user can link (R5 editor): its id and display name. */
+export interface SavedPlanSourceOption {
+  id: string;
+  name: string;
+}
+
+export type SavedPlanLinkKind = 'PlannedTransaction' | 'Loan' | 'Fund' | 'BudgetCategory';
+
+export type SavedPlanSources = Record<SavedPlanLinkKind, readonly SavedPlanSourceOption[]>;
+
+export const EMPTY_SAVED_PLAN_SOURCES: SavedPlanSources = { PlannedTransaction: [], Loan: [], Fund: [], BudgetCategory: [] };
+
+/** The display name of an entry: an everyday assignment — its own; a link — the current source name, or «недоступен». */
+export function entryName(entry: Pick<SavedPlanEntry, 'kind' | 'sourceId' | 'name'>, sources: SavedPlanSources): string {
+  if (entry.kind === 'Everyday') {
+    return entry.name ?? '';
+  }
+  return sources[entry.kind].find((option) => option.id === entry.sourceId)?.name ?? 'Источник недоступен';
 }

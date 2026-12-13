@@ -17,7 +17,17 @@ public interface IFundReservePlansSource
     /// schedule id. A fixed number of queries.
     /// </summary>
     Task<IReadOnlyList<FundReserveOccurrence>> ListReserveOccurrencesAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// R5 (ADR-0020 §5–6): the executed contributions (fact of the plan/fact matrix) of every fund, closed ones included, whose
+    /// occurrence date is in [<paramref name="from"/>, <paramref name="to"/>]: one row per execution record with a positive
+    /// executed amount, in the account currency. One query.
+    /// </summary>
+    Task<IReadOnlyList<FundContributionFact>> ListContributionFactsAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken);
 }
+
+/// <summary>An executed contribution: the fund, the occurrence date (key), the account and its currency, the executed amount.</summary>
+public sealed record FundContributionFact(FundId FundId, DateOnly OriginalDate, AccountId AccountId, CurrencyId CurrencyId, decimal ExecutedAmount);
 
 /// <param name="ReservePlanId">Schedule id of the occurrence key: the reserve plan, or the fund itself for a strategy.</param>
 /// <param name="AccountId">

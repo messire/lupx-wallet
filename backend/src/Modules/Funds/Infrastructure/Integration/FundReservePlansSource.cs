@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using LupexWallet.Funds.Application;
 using LupexWallet.Funds.Domain;
 using LupexWallet.SharedKernel;
@@ -11,8 +12,24 @@ namespace LupexWallet.Funds.Infrastructure;
 /// through <see cref="FundScheduleBuilder"/> (its wallets/facts/rates reads only for automatic strategies).
 /// </summary>
 public sealed class FundReservePlansSource(
-    IFundRepository repository, IWalletDirectory walletDirectory, FundScheduleBuilder scheduleBuilder) : IFundReservePlansSource
+    IFundRepository repository, IWalletDirectory walletDirectory, FundScheduleBuilder scheduleBuilder, FundsDbContext dbContext)
+    : IFundReservePlansSource
 {
+    public async Task<IReadOnlyList<FundContributionFact>> ListContributionFactsAsync(
+        DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    {
+        if (from > to)
+        {
+            return [];
+        }
+
+        var rows = await dbContext.FundContributionExecutions.AsNoTracking()
+            .Where(e => e.OriginalDate >= from && e.OriginalDate <= to && e.ExecutedAmount > 0m)
+            .OrderBy(e => e.OriginalDate)
+            .ToListAsync(cancellationToken);
+        return rows.Select(e => new FundContributionFact(e.FundId, e.OriginalDate, e.AccountId, e.CurrencyId, e.ExecutedAmount)).ToList();
+    }
+
     public async Task<IReadOnlyList<FundReserveOccurrence>> ListReserveOccurrencesAsync(
         DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {

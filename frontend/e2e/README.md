@@ -66,10 +66,20 @@ of about a minute between them.
   the end. One `login()`.
 - `financial-plan.spec.ts` — R4 (issue #80, ADR-0020 §5, ADR-0024): the saved financial plan on the real API. Creates a
   plan for the business date's month in the daily-limit currency through «Новый план», adds an everyday assignment on a
-  test expense type, activates it — another active plan (an existing one or a seeded «… старый») is replaced only after
+  test expense type (in the «Редактор» tab since R5), activates it — another active plan (an existing one or a seeded «… старый») is replaced only after
   «Заменить активный план?»; the main page shows the plan line (`data-metric="assigned-budget"`) with the server's status
   and links to the plan; «Утвердить» lists revision 1; then the plan page and the list in every theme at 1440 and 390 px
   without horizontal overflow. Archives and deletes the plans of this test at the start and the end. One `login()`.
+- `financial-plan-cabinet.spec.ts` — R5 (issue #81, ADR-0020 §5–§6, ADR-0025): the annual cabinet of a saved plan. Through
+  the API a one-off planned income of 6000 on the 5th of the next month and a plan of the business date's month and the next
+  one in the daily-limit currency; in «Редактор» links the income to the template, adds an everyday assignment of 4600 (next
+  month: 1400 unallocated by `GET …/matrix`), overrides next month's assignment to 5000 (1000) and returns it with «Как в
+  шаблоне»; «Матрица» cells (unallocated, free) equal the API, the drill-down lists the income's scheduled date; after
+  activation the reconciliation block is `Comparable` with «Совпадает» and equals `GET /reporting/daily-finance` (freeEnd,
+  availableToMonthEnd); «Утвердить» adds the baseline column; the matrix with the drill-down and the editor in every theme
+  at 1440 and 390 px without horizontal overflow; «В архив» returns daily-finance and the default `GET
+  /reporting/financial-plan` to the numbers before the plan (checked when no other plan was active). Removes its plans and
+  the planned income at the end. Needs a primary wallet. One `login()`.
 - `planning.spec.ts` — «Планирование» (ADR-0017 §11, §13, P4): a USD wallet of 1000, through the API a planned income
   300 and a planned expense 100 today and a budget limit 500 on the expense's category; every page narrowed to the
   wallet (`scope=Wallets`) and USD. Обзор — «Запланировано» 300/100, «Осталось» доходов/расходов, «На конец периода»

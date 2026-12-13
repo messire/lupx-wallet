@@ -1,66 +1,78 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { NgTemplateOutlet } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { EMPTY, Observable, catchError } from 'rxjs';
+import { EMPTY, Observable, catchError, forkJoin, map, of } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import {
   SavedPlan,
   SavedPlanEntryWrite,
-  SavedPlanExpansion,
   SavedPlanItemStatus,
+  SavedPlanMatrix,
   SavedPlanRevision,
 } from '../../../../data-access/financial-plans/financial-plans-api.models';
 import { FinancialPlansApiService } from '../../../../data-access/financial-plans/financial-plans-api.service';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
-import { amountValidator, formatAmount, parseAmountInput, positiveAmountValidator } from '@shared/money/money';
+import { PlanningApiService } from '../../../../data-access/planning/planning-api.service';
+import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
+import { FundsApiService } from '../../../../data-access/funds/funds-api.service';
+import { BudgetingApiService } from '../../../../data-access/budgeting/budgeting-api.service';
+import { formatAmount } from '@shared/money/money';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
-import { FieldComponent } from '@shared/ui/field/field.component';
-import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
+import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
+import { SavedPlanMatrixComponent } from '../../components/saved-plan-matrix/saved-plan-matrix.component';
+import { SavedPlanEditorComponent, SavedPlanMonthWrite } from '../../components/saved-plan-editor/saved-plan-editor.component';
 import {
+  EMPTY_SAVED_PLAN_SOURCES,
   SAVED_PLAN_ITEM_STATUS_LABELS,
   SAVED_PLAN_SCOPE_LABELS,
   SAVED_PLAN_STATUS_LABELS,
+  SavedPlanSources,
   monthLabel,
   periodLabel,
   savedPlanActions,
-  withEveryday,
-  withoutEntry,
 } from '../../saved/saved-plans.logic';
 
 type Confirm = { kind: 'replace'; activeName: string } | { kind: 'archive' } | { kind: 'delete' };
 
+type CabinetTab = 'matrix' | 'editor' | 'revisions';
+
+const CABINET_TABS: readonly TabDefinition[] = [
+  { id: 'matrix', label: 'Матрица' },
+  { id: 'editor', label: 'Редактор' },
+  { id: 'revisions', label: 'Ревизии' },
+];
+
 /**
- * A saved financial plan (`/planning/saved/:id`, issue #80, ADR-0020 §5): parameters, lifecycle (activate with an explicit
- * replacement of the active plan, archive, approve, delete), everyday assignments of the working template, the rolling
- * forecast by month and the approved revisions. The full editor of months and links is R5 (#81).
+ * The cabinet of a saved financial plan (`/planning/saved/:id`, issues #80/#81, ADR-0020 §5–6): parameters and lifecycle
+ * (activate with an explicit replacement of the active plan, approve, archive, delete), and three views — «Матрица» (plan/fact
+ * matrix of every month with the baseline revision, drill-down and the reconciliation with the main page), «Редактор» (the month
+ * template and the overrides of a month, links to existing sources) and «Ревизии» (the approved revisions). Every amount comes
+ * from the API (ADR-0011 p.9).
  */
 @Component({
   selector: 'app-saved-plan-detail-page',
   standalone: true,
   imports: [
-    NgTemplateOutlet,
-    ReactiveFormsModule,
     RouterLink,
     BadgeComponent,
     ButtonComponent,
     DialogComponent,
     EmptyStateComponent,
     ErrorStateComponent,
-    FieldComponent,
-    FieldControlDirective,
     IconComponent,
     LoadingStateComponent,
     SkeletonComponent,
+    TabsComponent,
+    SavedPlanMatrixComponent,
+    SavedPlanEditorComponent,
   ],
   templateUrl: './saved-plan-detail-page.component.html',
   styleUrl: './saved-plan-detail-page.component.scss',
@@ -69,14 +81,19 @@ type Confirm = { kind: 'replace'; activeName: string } | { kind: 'archive' } | {
 export class SavedPlanDetailPageComponent implements OnInit {
   private readonly api = inject(FinancialPlansApiService);
   private readonly referenceData = inject(ReferenceDataApiService);
+  private readonly planning = inject(PlanningApiService);
+  private readonly debts = inject(DebtsApiService);
+  private readonly funds = inject(FundsApiService);
+  private readonly budgeting = inject(BudgetingApiService);
   private readonly router = inject(Router);
-  private readonly formBuilder = inject(FormBuilder);
-
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
 
+  readonly tabs = CABINET_TABS;
+
   /** Route param `:id`. */
   readonly id = signal('');
+  readonly activeTab = signal<CabinetTab>('matrix');
 
   readonly statusLabels = SAVED_PLAN_STATUS_LABELS;
   readonly scopeLabels = SAVED_PLAN_SCOPE_LABELS;
@@ -85,45 +102,43 @@ export class SavedPlanDetailPageComponent implements OnInit {
 
   readonly plan = signal<SavedPlan | null>(null);
   readonly loadError = signal<string | null>(null);
-  readonly forecast = signal<SavedPlanExpansion | null>(null);
-  readonly forecastError = signal<string | null>(null);
+  readonly matrix = signal<SavedPlanMatrix | null>(null);
+  readonly matrixError = signal<string | null>(null);
+  readonly baselineRevision = signal<number | null>(null);
   readonly revision = signal<SavedPlanRevision | null>(null);
   readonly currencies = signal<readonly Currency[]>([]);
   readonly expenseTypes = signal<readonly OperationType[]>([]);
+  readonly sources = signal<SavedPlanSources>(EMPTY_SAVED_PLAN_SOURCES);
 
   readonly busy = signal(false);
   readonly actionError = signal<string | null>(null);
+  readonly editorError = signal<string | null>(null);
+  readonly editorSaved = signal(0);
   readonly confirm = signal<Confirm | null>(null);
-  readonly assignmentOpen = signal(false);
-  readonly selectedTypes = signal<readonly string[]>([]);
 
   readonly actions = computed(() => savedPlanActions(this.plan()?.status ?? 'Archived'));
   readonly period = computed(() => {
     const plan = this.plan();
     return plan ? periodLabel(plan) : '';
   });
-  readonly everyday = computed(() => (this.plan()?.template ?? []).filter((entry) => entry.kind === 'Everyday'));
-  readonly links = computed(() => (this.plan()?.template ?? []).filter((entry) => entry.kind !== 'Everyday'));
-
-  readonly assignmentForm = this.formBuilder.nonNullable.group({
-    name: ['', [Validators.required, Validators.maxLength(200)]],
-    amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
-  });
+  readonly planCurrencyCode = computed(() => this.currencyCode(this.plan()?.currencyId ?? ''));
 
   ngOnInit(): void {
     this.referenceData
       .listCurrencies({ limit: 100 })
       .pipe(catchError(() => EMPTY))
       .subscribe((page) => this.currencies.set(page.data));
-    this.referenceData
-      .listOperationTypes({ behaviorKind: 'Expense', limit: 100 })
-      .pipe(catchError(() => EMPTY))
-      .subscribe((page) => this.expenseTypes.set(page.data.filter((type) => type.isActive)));
+    this.loadSources();
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((query) => {
+      const tab = query.get('tab');
+      this.activeTab.set(tab === 'editor' || tab === 'revisions' ? tab : 'matrix');
+    });
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       this.id.set(params.get('id') ?? '');
       this.plan.set(null);
-      this.forecast.set(null);
+      this.matrix.set(null);
       this.revision.set(null);
+      this.baselineRevision.set(null);
       this.load();
     });
   }
@@ -136,20 +151,39 @@ export class SavedPlanDetailPageComponent implements OnInit {
     });
   }
 
+  loadMatrix(): void {
+    this.matrixError.set(null);
+    this.api.getMatrix(this.id(), this.baselineRevision()).subscribe({
+      next: (matrix) => this.matrix.set(matrix),
+      error: (error: unknown) => this.matrixError.set(extractErrorMessage(error, 'Не удалось рассчитать матрицу плана.')),
+    });
+  }
+
+  selectTab(id: string): void {
+    this.activeTab.set(id as CabinetTab);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tab: id === 'matrix' ? null : id },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
+  chooseBaseline(number: number | null): void {
+    this.baselineRevision.set(number);
+    this.loadMatrix();
+  }
+
   currencyCode(currencyId: string): string {
     return this.currencies().find((currency) => currency.id === currencyId)?.code ?? '';
   }
 
   money(amount: string | null): string {
-    return amount === null ? '—' : formatAmount(amount, this.currencyCode(this.plan()?.currencyId ?? ''));
+    return amount === null ? '—' : formatAmount(amount, this.planCurrencyCode());
   }
 
   itemStatus(status: SavedPlanItemStatus): string {
     return this.itemStatusLabels[status] ?? status;
-  }
-
-  typeNames(ids: readonly string[]): string {
-    return ids.map((id) => this.expenseTypes().find((type) => type.id === id)?.name ?? 'Тип удалён').join(', ');
   }
 
   // ---- Lifecycle ----
@@ -185,6 +219,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
       next: (revision) => {
         this.busy.set(false);
         this.revision.set(revision);
+        this.baselineRevision.set(null);
         this.load();
       },
       error: (error: unknown) => {
@@ -228,43 +263,23 @@ export class SavedPlanDetailPageComponent implements OnInit {
     }
   }
 
-  // ---- Everyday assignments of the template ----
+  // ---- Editor ----
 
-  openAssignment(): void {
-    this.assignmentForm.reset({ name: '', amount: '' });
-    this.selectedTypes.set([]);
-    this.actionError.set(null);
-    this.assignmentOpen.set(true);
-  }
-
-  closeAssignment(): void {
-    if (!this.busy()) {
-      this.assignmentOpen.set(false);
-    }
-  }
-
-  toggleType(id: string, checked: boolean): void {
-    this.selectedTypes.update((ids) => (checked ? [...ids.filter((other) => other !== id), id] : ids.filter((other) => other !== id)));
-  }
-
-  addAssignment(): void {
-    const plan = this.plan();
-    const value = this.assignmentForm.getRawValue();
-    if (!plan || this.assignmentForm.invalid || this.selectedTypes().length === 0) {
-      this.assignmentForm.markAllAsTouched();
-      this.actionError.set('Укажите название, сумму и хотя бы один тип расхода.');
-      return;
-    }
-    const amount = parseAmountInput(value.amount) ?? value.amount;
-    this.saveTemplate(withEveryday(plan.template, { name: value.name, amount, operationTypeIds: this.selectedTypes() }), true);
-  }
-
-  removeEntry(sourceId: string): void {
+  saveTemplate(entries: SavedPlanEntryWrite[]): void {
     const plan = this.plan();
     if (plan) {
-      this.saveTemplate(withoutEntry(plan.template, sourceId), false);
+      this.save(this.api.setTemplate(plan.id, plan.version, entries));
     }
   }
+
+  saveMonth(write: SavedPlanMonthWrite): void {
+    const plan = this.plan();
+    if (plan) {
+      this.save(this.api.setMonth(plan.id, write.month, plan.version, write.entries));
+    }
+  }
+
+  // ---- Revisions ----
 
   dismissRevision(): void {
     this.revision.set(null);
@@ -281,24 +296,18 @@ export class SavedPlanDetailPageComponent implements OnInit {
     });
   }
 
-  private saveTemplate(entries: SavedPlanEntryWrite[], closeDialog: boolean): void {
-    const plan = this.plan();
-    if (!plan) {
-      return;
-    }
+  private save(command: Observable<SavedPlan>): void {
     this.busy.set(true);
-    this.actionError.set(null);
-    this.api.setTemplate(plan.id, plan.version, entries).subscribe({
+    this.editorError.set(null);
+    command.subscribe({
       next: (updated) => {
         this.busy.set(false);
-        if (closeDialog) {
-          this.assignmentOpen.set(false);
-        }
+        this.editorSaved.update((count) => count + 1);
         this.show(updated);
       },
       error: (error: unknown) => {
         this.busy.set(false);
-        this.actionError.set(extractErrorMessage(error, 'Не удалось сохранить назначения.'));
+        this.editorError.set(extractErrorMessage(error, 'Не удалось сохранить план.'));
       },
     });
   }
@@ -321,10 +330,33 @@ export class SavedPlanDetailPageComponent implements OnInit {
 
   private show(plan: SavedPlan): void {
     this.plan.set(plan);
-    this.forecastError.set(null);
-    this.api.getRollingForecast(plan.id).subscribe({
-      next: (forecast) => this.forecast.set(forecast),
-      error: (error: unknown) => this.forecastError.set(extractErrorMessage(error, 'Не удалось рассчитать прогноз плана.')),
+    this.loadMatrix();
+  }
+
+  /** The existing sources the editor links: active planned transactions, loans, funds and expense categories. */
+  private loadSources(): void {
+    const types$ = this.referenceData.listOperationTypes({ limit: 100 }).pipe(
+      map((page) => page.data),
+      catchError(() => of([] as OperationType[])),
+    );
+    forkJoin({
+      types: types$,
+      plans: this.planning.list({ status: 'Active', limit: 100 }).pipe(map((page) => page.data), catchError(() => of([]))),
+      loans: this.debts.listLoans({ limit: 100 }).pipe(map((page) => page.data), catchError(() => of([]))),
+      funds: this.funds.list({ limit: 100 }).pipe(map((page) => page.data), catchError(() => of([]))),
+      categories: this.budgeting.listCategories({ limit: 100 }).pipe(map((page) => page.data), catchError(() => of([]))),
+    }).subscribe(({ types, plans, loans, funds, categories }) => {
+      this.expenseTypes.set(types.filter((type) => type.isActive && type.behaviorKind === 'Expense'));
+      const typeName = (id: string): string => types.find((type) => type.id === id)?.name ?? 'Плановая операция';
+      this.sources.set({
+        PlannedTransaction: plans.map((plan) => ({
+          id: plan.id,
+          name: `${plan.description?.trim() || typeName(plan.operationTypeId)} · ${formatAmount(plan.amount.amount, this.currencyCode(plan.amount.currencyId))} ${this.currencyCode(plan.amount.currencyId)}`.trim(),
+        })),
+        Loan: loans.filter((loan) => loan.status !== 'Cancelled').map((loan) => ({ id: loan.id, name: loan.name })),
+        Fund: funds.map((fund) => ({ id: fund.id, name: fund.name })),
+        BudgetCategory: categories.filter((category) => category.isActive).map((category) => ({ id: category.id, name: category.name })),
+      });
     });
   }
 }

@@ -239,6 +239,37 @@ public sealed class FundStrategiesApiTests(ApiTestFixture fixture) : Integration
     }
 
     [Fact]
+    public async Task Occurrence_executed_under_an_earlier_revision_is_not_executed_again_after_a_schedule_change()
+    {
+        var wallet = await ArrangeAsync(5000m);
+        var fund = await CreateFundAsync(FundBody(wallet, 1000m, "Manual"));
+        var fundId = fund.GetProperty("id").GetGuid();
+        var created = await Client.PostAsJsonAsync($"/api/v1/funds/{fundId}/reserve-plans",
+            new { AccountId = wallet.Id, Amount = "100", Frequency = "Monthly", StartDate = Today });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var planId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var first = (await ContributionsAsync(fundId)).First(i => i.GetProperty("originalDate").GetString() == "2027-01-15");
+        await ExecuteAsync(fundId, first, 100m);
+
+        // The frequency changes on the same day (Monthly → Once): the new revision also has January 15.
+        var updated = await Client.PatchAsJsonAsync($"/api/v1/funds/{fundId}/reserve-plans/{planId}",
+            new { AccountId = wallet.Id, Amount = "100", Frequency = "Once", StartDate = Today });
+        updated.StatusCode.Should().Be(HttpStatusCode.OK, await updated.Content.ReadAsStringAsync());
+
+        var again = await PostAsync(fundId, "execute", new
+        {
+            ScheduleId = planId,
+            Revision = first.GetProperty("revision").GetInt32() + 1,
+            OriginalDate = "2027-01-15",
+            ExecutedAmount = "100",
+        });
+        again.StatusCode.Should().BeOneOf(HttpStatusCode.Conflict, HttpStatusCode.NotFound);
+        (await ExecutionsAsync(fundId)).Should().ContainSingle("the January 15 contribution is recorded once");
+        Amount((await FundAsync(fundId)).GetProperty("reserved")).Should().Be(100m);
+    }
+
+    [Fact]
     public async Task Validation_of_planning_fields_returns_400()
     {
         var wallet = await ArrangeAsync(1000m);

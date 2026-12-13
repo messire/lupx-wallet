@@ -71,6 +71,13 @@ public sealed class FundContributionResolver(FundScheduleBuilder scheduleBuilder
                 throw new FundContributionNotFoundException();
             }
 
+            // The date may already be recorded under an earlier revision (the start or frequency changed after the
+            // execution): the schedule suppresses it, so it is not executed again (review of PR #89).
+            if (fund.ContributionExecutions.Any(e => e.Key.ScheduleId == key.ScheduleId && e.Key.OriginalDate == key.OriginalDate))
+            {
+                throw new FundContributionNotExecutableException("Взнос на эту дату уже записан по прежней редакции плана.");
+            }
+
             var needsReconciliation = plan.ReconcileOnTrackingStart && key.OriginalDate == plan.TrackingStart;
             return new FundContributionTarget(
                 FundContributionScheduleKind.ReservePlan, plan.AccountId, plan.CurrencyId, plan.Amount, needsReconciliation);

@@ -779,7 +779,10 @@ public static class FinancialPlanCalculator
 
             var funds = input.FundList.ToDictionary(f => f.FundId);
             var leftToSetAside = new Dictionary<FundId, decimal>();
-            var coveredOnAccount = new Dictionary<AccountId, decimal>();
+            // Covered reserves by account and date: a reserve takes money from its date on, so an earlier occurrence (a
+            // Surplus one, planned after the obligations) sees only the reserves dated up to its own date and may not take
+            // money a later covered reserve still needs (review of PR #89).
+            var coveredOnAccount = new List<(AccountId AccountId, DateOnly Date, decimal Amount)>();
             var accountOf = _accounts.Values
                 .GroupBy(a => (a.WalletId, a.CurrencyId))
                 .ToDictionary(g => g.Key, g => g.First().AccountId);
@@ -865,16 +868,23 @@ public static class FinancialPlanCalculator
                     }
                     else
                     {
-                        var free = account.CurrentBalance
-                                   - input.FundAllocations.Where(a => a.AccountId == account.AccountId).Sum(a => a.Amount)
-                                   + accountMovements.Where(m => m.AccountId == account.AccountId && m.Date <= o.Date).Sum(m => m.Signed)
-                                   - coveredOnAccount.GetValueOrDefault(account.AccountId);
+                        var accountBase = account.CurrentBalance
+                                          - input.FundAllocations.Where(a => a.AccountId == account.AccountId).Sum(a => a.Amount);
+                        decimal FreeAt(DateOnly day) =>
+                            accountBase
+                            + accountMovements.Where(m => m.AccountId == account.AccountId && m.Date <= day).Sum(m => m.Signed)
+                            - coveredOnAccount.Where(c => c.AccountId == account.AccountId && c.Date <= day).Sum(c => c.Amount);
+                        var free = coveredOnAccount
+                            .Where(c => c.AccountId == account.AccountId && c.Date > o.Date)
+                            .Select(c => c.Date)
+                            .Distinct()
+                            .Aggregate(FreeAt(o.Date), (min, day) => Math.Min(min, FreeAt(day)));
                         covered = Math.Min(effective, Math.Max(0m, free));
                         shortfall = effective - covered;
                         status = shortfall == 0m
                             ? effective < amount ? PlanPlannedReserveStatus.TargetReached : PlanPlannedReserveStatus.Covered
                             : covered == 0m ? PlanPlannedReserveStatus.NotCovered : PlanPlannedReserveStatus.PartiallyCovered;
-                        coveredOnAccount[account.AccountId] = coveredOnAccount.GetValueOrDefault(account.AccountId) + covered;
+                        coveredOnAccount.Add((account.AccountId, o.Date, covered));
                         if (fund is not null && cap is { } capInAccount && covered > 0m)
                         {
                             // Covered up to the cap — nothing is left (no rounding residue of the conversion back).

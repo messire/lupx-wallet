@@ -28,6 +28,10 @@ public sealed class FinancialPlanFundStrategiesTests
         new(PlannedTransactionId.New(), date, date, OperationTypeId.New(), PlanDirection.Expense, Usd, Main, false,
             PlanItemStatus.Expected, amount, 0m, amount, 0m, 0m, []);
 
+    private static PlanOccurrenceInput Income(DateOnly date, decimal amount) =>
+        new(PlannedTransactionId.New(), date, date, OperationTypeId.New(), PlanDirection.Income, Usd, Main, false,
+            PlanItemStatus.Expected, amount, 0m, amount, 0m, 0m, []);
+
     private static PlanReserveOccurrenceInput Surplus(PlanFundInput fund, DateOnly date, int priority = 0) =>
         new(fund.FundId.Value, fund.FundId, Cash, Main, Usd, date, null, new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero))
         {
@@ -132,6 +136,23 @@ public sealed class FinancialPlanFundStrategiesTests
 
         Of(result, fixedFund).CoveredInAccountCurrency.Should().Be(150m);
         Of(result, surplusFund).Required.Should().Be(150m);
+    }
+
+    [Fact]
+    public void Surplus_does_not_count_a_later_reserve_that_a_later_income_pays_for()
+    {
+        // Ревью PR #89: сегодня свободно 100, Surplus 20.12; доход 100 23.12 оплачивает Fixed 100 25.12 —
+        // к 20.12 этот резерв ещё не взят, а после 25.12 свободно 0 ≥ 0, поэтому Surplus получает все 100.
+        var fixedFund = Fund("Фикс", 1000m);
+        var surplusFund = Fund("Остаток", 1000m);
+
+        var result = Calculate(
+            100m, [fixedFund, surplusFund], [Surplus(surplusFund, D(12, 20)), Fixed(fixedFund, D(12, 25), 100m, Cash)],
+            occurrences: [Income(D(12, 23), 100m)]);
+
+        Of(result, fixedFund).CoveredInAccountCurrency.Should().Be(100m);
+        Of(result, surplusFund).Required.Should().Be(100m);
+        result.Totals.Balances.MinFree.Amount.Should().Be(0m);
     }
 
     [Fact]

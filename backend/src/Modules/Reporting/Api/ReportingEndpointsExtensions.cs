@@ -113,7 +113,7 @@ public static class ReportingEndpointsExtensions
                 if (scope is not null && !(Enum.TryParse(scope, ignoreCase: false, out scopeKind) && Enum.IsDefined(scopeKind)
                                            && !int.TryParse(scope, out _)))
                 {
-                    return Validation("Параметр scope — IncludedInTotal, AllWallets или Wallets.");
+                    return Validation("Параметр scope — IncludedInTotal, SpendableIncluded, AllWallets или Wallets.");
                 }
 
                 var wallets = new List<Guid>();

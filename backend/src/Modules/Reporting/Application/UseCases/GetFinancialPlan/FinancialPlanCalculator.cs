@@ -10,9 +10,12 @@ namespace LupexWallet.Reporting.Application;
 /// <para>
 /// Schedule, loan and execution rules are the owners' (Planning, Debts): the calculator takes assigned /
 /// executed / remaining / cancelled / overpaid / overLimit as given, checks their identities, values them and
-/// adds them up. The cash trajectory reuses the rules of <see cref="CashFlowForecastCalculator"/>: asOf is
-/// always a point, minimum over day-end balances, an overdue item is moved to asOf exactly once — overdue of any age,
-/// without an overdue window (decision of 2026-12-06: the whole unexecuted overdue is carried to asOf once).
+/// adds them up. Shared primitives of Reporting (ADR-0020 §2, R1a): scope (<see cref="PlanScopeInput"/>,
+/// <see cref="ReportingScopePolicy"/>), facts (<see cref="FactPolicy"/>: one OperationId, classification by Kind), overdue
+/// (<see cref="OverduePolicy"/>: only the remaining part, carried to asOf exactly once — overdue of any age, without an
+/// overdue window, decision of 2026-12-06), position (<see cref="PositionPolicy"/>) and the cash/reserved/free trajectory
+/// (<see cref="ProjectionTrajectory"/>: asOf is always a point, minimum over day-end balances) — the same ones the
+/// cash-flow forecast, free funds and the total amount use.
 /// </para>
 /// </summary>
 public static class FinancialPlanCalculator
@@ -69,7 +72,7 @@ public static class FinancialPlanCalculator
 
     /// <summary>The scope of past dates is built from the current "included in total" flags (FinancialPlanScope.usesCurrentInclusionFlags).</summary>
     public static bool UsesCurrentInclusionFlags(FinancialPlanInput input) =>
-        input.Scope.Kind == PlanScopeKind.IncludedInTotal && input.From < input.AsOf;
+        (input.Scope.Kind is PlanScopeKind.IncludedInTotal or PlanScopeKind.SpendableIncluded) && input.From < input.AsOf;
 
     private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
 
@@ -86,7 +89,7 @@ public static class FinancialPlanCalculator
         private readonly PlanScopeInput _scope = input.Scope;
         private readonly Dictionary<AccountId, PlanAccountInput> _accounts = input.Accounts.ToDictionary(a => a.AccountId);
         private readonly List<PlanAccountInput> _scopeAccounts =
-            input.Accounts.Where(a => input.Scope.WalletIds.Contains(a.WalletId)).ToList();
+            input.Accounts.Where(a => input.Scope.ContainsAccount(a.WalletId, a.AccountId)).ToList();
 
         private readonly List<PlanScheduleItemResult> _items = [];
         private readonly List<PlanUndatedLoanObligation> _undated = [];
@@ -111,7 +114,7 @@ public static class FinancialPlanCalculator
             BuildMovements();
             BuildBudgetEstimates();
             BuildPlannedReserves();
-            BuildPrefixSums();
+            BuildTrajectory();
             CollectGlobalForecastReasons();
 
             var timeframe = TimeframeOf(input.From, input.To, _asOf);
@@ -125,6 +128,7 @@ public static class FinancialPlanCalculator
                         .Concat(BudgetRows(s.From, s.To))
                         .ToList()))
                 .ToList();
+            ProjectionTrajectory? timeframeTrajectory = input.To < _asOf ? null : _trajectory;
             var reconciliation = timeframe == PlanTimeframe.Future ? null : Reconcile(input.From, Min(input.To, _asOf)).Result;
 
             var scheduledItems = _items.Where(i => InPeriod(i.EffectiveDate) || i.SourceType == PlanScheduleSourceType.LoanUnscheduled).ToList();
@@ -157,7 +161,11 @@ public static class FinancialPlanCalculator
                 valuation.LatestRatesAsOfDate,
                 PlanRateTable.Source,
                 valuation.AppliedRates,
-                Assumptions(scheduled));
+                Assumptions(scheduled))
+            {
+                Trajectory = timeframeTrajectory,
+                TrajectoryCoverage = timeframeTrajectory is null ? [] : TrajectoryCoverage(input.To),
+            };
         }
 
         private bool InPeriod(DateOnly? date) => date is { } d && d >= input.From && d <= input.To;
@@ -166,35 +174,33 @@ public static class FinancialPlanCalculator
 
         private void BuildPosition()
         {
-            foreach (var account in _scopeAccounts)
+            var position = PositionPolicy.Calculate(
+                _scopeAccounts.Select(a => new PositionAccount(
+                    a.WalletId, a.AccountId, a.CurrencyId, a.CurrentBalance,
+                    input.FundAllocations.Where(f => f.AccountId == a.AccountId).Sum(f => f.Amount))),
+                currencyId => valuation.TryRate(currencyId, PlanRateBasis.Latest, null, out var rate, out _) ? rate : null);
+            foreach (var account in position.Excluded)
             {
-                if (!valuation.TryRate(account.CurrencyId, PlanRateBasis.Latest, null, out var rate, out _))
-                {
-                    valuation.Exclude(
-                        PlanItemRef.Account(account.WalletId, account.AccountId), account.CurrentBalance, account.CurrencyId,
-                        PlanRateBasis.Latest, null, PlanMetric.CashBalance, PlanMetric.ReservedBalance, PlanMetric.FreeBalance);
-                    _positionPartial = true;
-                    continue;
-                }
-
-                _cashNow += account.CurrentBalance * rate;
-                _reservedNow += input.FundAllocations.Where(f => f.AccountId == account.AccountId).Sum(f => f.Amount) * rate;
+                valuation.Exclude(
+                    PlanItemRef.Account(account.WalletId, account.AccountId), account.Balance, account.CurrencyId,
+                    PlanRateBasis.Latest, null, PlanMetric.CashBalance, PlanMetric.ReservedBalance, PlanMetric.FreeBalance);
             }
+
+            _positionPartial = position.IsPartial;
+            _cashNow = position.Cash;
+            _reservedNow = position.Reserved;
         }
 
         // ---- Schedule (ADR-0017 §5, «Расписание») ----
 
-        private PlanScopeMembership MembershipOf(WalletId? walletId) =>
-            walletId is not { } w
-                ? _scope.UnassignedInScope ? PlanScopeMembership.InScope : PlanScopeMembership.Unassigned
-                : _scope.WalletIds.Contains(w) ? PlanScopeMembership.InScope : PlanScopeMembership.OutsideScope;
+        private PlanScopeMembership MembershipOf(WalletId? walletId) => _scope.MembershipOf(walletId);
 
         private void BuildSchedule()
         {
-            var seen = new HashSet<(PlannedTransactionId, DateOnly)>();
+            var seen = new HashSet<MovementIdentity>();
             foreach (var o in input.Occurrences)
             {
-                if (!seen.Add((o.PlannedTransactionId, o.OccurrenceDate)))
+                if (!seen.Add(MovementIdentity.Occurrence(o.PlannedTransactionId, o.OccurrenceDate)))
                 {
                     continue;
                 }
@@ -208,10 +214,10 @@ public static class FinancialPlanCalculator
                 }
 
                 var membership = MembershipOf(o.WalletId);
-                var isOverdue = o.Remaining > 0m && o.EffectiveDate < _asOf;
-                // Overdue of any age is carried to asOf once (no overdue window, decision of 2026-12-06).
-                DateOnly? projection = o.Remaining > 0m && membership == PlanScopeMembership.InScope
-                    ? Max(o.EffectiveDate, _asOf)
+                var isOverdue = OverduePolicy.IsOverdue(o.EffectiveDate, o.Remaining, _asOf);
+                // Overdue of any age is carried to asOf once (no overdue window, decision of 2026-12-06); only the remaining part.
+                var projection = membership == PlanScopeMembership.InScope
+                    ? OverduePolicy.ProjectionDate(o.EffectiveDate, o.Remaining, _asOf)
                     : null;
                 var item = PlanItemRef.Occurrence(o.PlannedTransactionId, o.OccurrenceDate, o.WalletId);
                 ExcludeIfNoRate(item, o.PlannedAmount, o.Remaining, o.CurrencyId, o.EffectiveDate, projection);
@@ -264,8 +270,8 @@ public static class FinancialPlanCalculator
                             $"Loan {loan.LoanId.Value} item {i.Position} breaks the schedule identities (ADR-0017 §6).", nameof(input));
                     }
 
-                    var isOverdue = i.Remaining > 0m && i.DueDate < _asOf;
-                    DateOnly? projection = i.Remaining > 0m && membership == PlanScopeMembership.InScope ? Max(i.DueDate, _asOf) : null;
+                    var isOverdue = OverduePolicy.IsOverdue(i.DueDate, i.Remaining, _asOf);
+                    var projection = membership == PlanScopeMembership.InScope ? OverduePolicy.ProjectionDate(i.DueDate, i.Remaining, _asOf) : null;
                     ExcludeIfNoRate(PlanItemRef.LoanItem(loan.LoanId, i.Position), i.OriginalAmount, i.Remaining, loan.CurrencyId, i.DueDate, projection);
 
                     _items.Add(new PlanScheduleItemResult(
@@ -382,19 +388,18 @@ public static class FinancialPlanCalculator
 
         // ---- Actual cash flow (ADR-0017 §5, «Факт») ----
 
-        private bool OperationInScope(PlanLedgerOperationInput op) =>
-            op.Postings.Count > 0 && _scope.WalletIds.Contains(op.Postings[0].WalletId);
+        private readonly IReadOnlyList<NormalizedFact> _facts = FactPolicy.Normalize(input.Ledger);
+
+        private bool OperationInScope(PlanLedgerOperationInput op) => FactPolicy.InScope(op, _scope);
+
+        private bool PostingInScope(PlanPostingInput posting) => _scope.ContainsAccount(posting.WalletId, posting.AccountId);
 
         private void BuildActual()
         {
-            var to = Min(input.To, _asOf);
-            foreach (var op in input.Ledger
-                .Where(o => o.Kind is PlanLedgerKind.Income or PlanLedgerKind.Expense)
-                .Where(o => o.OperationDate >= input.From && o.OperationDate <= to)
-                .Where(OperationInScope)
-                .DistinctBy(o => o.OperationId))
+            foreach (var fact in FactPolicy.CashFlow(_facts, input.From, Min(input.To, _asOf), _scope))
             {
-                var walletId = op.Postings[0].WalletId;
+                var op = fact.Operation;
+                var walletId = fact.WalletId!.Value;
                 var latest = valuation.Value(op.Amount, op.CurrencyId, PlanRateBasis.Latest, null);
                 var historical = valuation.Value(op.Amount, op.CurrencyId, PlanRateBasis.Historical, op.OperationDate);
                 if (latest.ConvertedAmount is null)
@@ -411,7 +416,7 @@ public static class FinancialPlanCalculator
 
                 _actual.Add(new PlanActualItem(
                     op.OperationId,
-                    op.Kind == PlanLedgerKind.Income ? PlanDirection.Income : PlanDirection.Expense,
+                    fact.Class == MovementClass.Income ? PlanDirection.Income : PlanDirection.Expense,
                     op.OperationTypeId,
                     op.OperationDate,
                     walletId,
@@ -452,7 +457,7 @@ public static class FinancialPlanCalculator
                                                    && i.SourceType != PlanScheduleSourceType.LoanUnscheduled
                                                    && i.Remaining.Amount > 0m && i.IsValued))
             {
-                var date = Max(item.EffectiveDate!.Value, _asOf);
+                var date = OverduePolicy.Carry(item.EffectiveDate!.Value, _asOf);
                 if (date <= input.To)
                 {
                     _unassignedMovements.Add(Movement(item, date, PlanScopeMembership.Unassigned, PlanReserveReleaseStatus.NotLinked));
@@ -498,54 +503,20 @@ public static class FinancialPlanCalculator
         }
 
         /// <summary>Projected cash at the end of <paramref name="date"/> (date ≥ asOf − 1): cashNow plus movements up to the date.</summary>
-        private decimal ProjectedClose(DateOnly date) => _cashNow + _cashPrefix.UpTo(date);
+        private decimal ProjectedClose(DateOnly date) => _trajectory.CashAt(date);
 
-        // Накопленные по датам изменения cash и reserved траектории: считаются один раз после построения движений,
-        // долей бюджетов и плановых резервов, точка траектории — двоичный поиск, а не проход по всем движениям
-        // (ревью #58, N4: было O(точки × движения)).
-        private PrefixSums _cashPrefix = PrefixSums.Empty;
-        private PrefixSums _reservedPrefix = PrefixSums.Empty;
+        // The shared cash/reserved/free trajectory (ADR-0020 §2): built once after the movements, budget shares and planned
+        // reserves; a point is a binary search, not a pass over all movements (review #58, N4).
+        private ProjectionTrajectory _trajectory = ProjectionTrajectory.Build(input.AsOf, 0m, 0m, []);
 
-        private void BuildPrefixSums()
-        {
-            _cashPrefix = PrefixSums.Of(
-                _movements.Select(m => (m.ProjectionDate, m.SignedConverted))
-                    .Concat(_budgetOutflows.Select(b => (b.Date, -b.Converted))));
-            _reservedPrefix = PrefixSums.Of(ValuedPlannedReserves().Select(p => (p.Date, p.Reserved!.Value)));
-        }
-
-        /// <summary>Сумма изменений с датой не позже заданной: отсортированные даты и накопленные итоги.</summary>
-        private sealed class PrefixSums(DateOnly[] dates, decimal[] totals)
-        {
-            public static readonly PrefixSums Empty = new([], []);
-
-            public static PrefixSums Of(IEnumerable<(DateOnly Date, decimal Amount)> changes)
-            {
-                var byDate = changes.GroupBy(c => c.Date).OrderBy(g => g.Key).ToList();
-                var dates = new DateOnly[byDate.Count];
-                var totals = new decimal[byDate.Count];
-                var running = 0m;
-                for (var i = 0; i < byDate.Count; i++)
-                {
-                    running += byDate[i].Sum(c => c.Amount);
-                    dates[i] = byDate[i].Key;
-                    totals[i] = running;
-                }
-
-                return new PrefixSums(dates, totals);
-            }
-
-            public decimal UpTo(DateOnly date)
-            {
-                var index = Array.BinarySearch(dates, date);
-                if (index < 0)
-                {
-                    index = ~index - 1;
-                }
-
-                return index < 0 ? 0m : totals[index];
-            }
-        }
+        private void BuildTrajectory() =>
+            _trajectory = ProjectionTrajectory.Build(
+                _asOf,
+                _cashNow,
+                _reservedNow,
+                _movements.Select(m => new TrajectoryChange(m.ProjectionDate, m.SignedConverted))
+                    .Concat(_budgetOutflows.Select(b => new TrajectoryChange(b.Date, -b.Converted)))
+                    .Concat(ValuedPlannedReserves().Select(p => new TrajectoryChange(p.Date, 0m, p.Reserved!.Value))));
 
         private PlanForecast BuildForecast()
         {
@@ -554,31 +525,21 @@ public static class FinancialPlanCalculator
                 return new PlanForecast(null, [], []);
             }
 
-            var dates = _movements.Select(m => m.ProjectionDate)
-                .Concat(_budgetOutflows.Select(b => b.Date))
-                .Concat(ValuedPlannedReserves().Select(p => p.Date))
-                .Append(_asOf)
-                .Where(d => d <= input.To)
-                .Distinct()
-                .Order();
-            var days = new List<PlanForecastDay>();
-            var cash = _cashNow;
-            var reserved = _reservedNow;
-            // Группировка по дате один раз (ревью #58, N4), а не проход по всем движениям для каждого дня.
+            // Points and balances come from the shared trajectory; the day breakdown (inflow, outflow, budget share, planned
+            // reserve) is grouped by date once (review #58, N4).
             var movementsByDate = _movements.ToLookup(m => m.ProjectionDate);
             var budgetsByDate = _budgetOutflows.ToLookup(b => b.Date);
             var reservesByDate = ValuedPlannedReserves().ToLookup(p => p.Date);
-            foreach (var date in dates)
+            var days = new List<PlanForecastDay>();
+            foreach (var point in _trajectory.Points(input.To))
             {
-                var day = movementsByDate[date].ToList();
+                var day = movementsByDate[point.Date].ToList();
                 var inflow = day.Where(m => m.Direction == PlanDirection.Income).Sum(m => m.Amount.ConvertedAmount!.Value);
                 var outflow = day.Where(m => m.Direction == PlanDirection.Expense).Sum(m => m.Amount.ConvertedAmount!.Value);
-                var budgetOutflow = budgetsByDate[date].Sum(b => b.Converted);
-                var plannedReserve = reservesByDate[date].Sum(p => p.Reserved!.Value);
-                cash += inflow - outflow - budgetOutflow;
-                reserved += plannedReserve;
-                var free = cash - reserved;
-                days.Add(new PlanForecastDay(date, inflow, outflow, budgetOutflow, plannedReserve, cash, reserved, free, cash < 0m, free < 0m));
+                var budgetOutflow = budgetsByDate[point.Date].Sum(b => b.Converted);
+                var plannedReserve = reservesByDate[point.Date].Sum(p => p.Reserved!.Value);
+                days.Add(new PlanForecastDay(
+                    point.Date, inflow, outflow, budgetOutflow, plannedReserve, point.Cash, point.Reserved, point.Free, point.Cash < 0m, point.Free < 0m));
             }
 
             var movements = _movements.Concat(_unassignedMovements).OrderBy(m => m.ProjectionDate).ThenBy(m => m.ScopeMembership).ToList();
@@ -695,7 +656,7 @@ public static class FinancialPlanCalculator
         private IEnumerable<PlanPlannedReserve> ValuedPlannedReserves() => _plannedReserves.Where(p => p.Reserved is not null);
 
         /// <summary>Projected reserved at the end of <paramref name="date"/> (date ≥ asOf − 1): reservedNow plus the covered planned reserves up to the date.</summary>
-        private decimal ProjectedReserved(DateOnly date) => _reservedNow + _reservedPrefix.UpTo(date);
+        private decimal ProjectedReserved(DateOnly date) => _trajectory.ReservedAt(date);
 
         /// <summary>
         /// Occurrences of the reserve plans dated within [asOf, To] on the accounts of the scope, in the order of the port
@@ -738,7 +699,7 @@ public static class FinancialPlanCalculator
                          .ThenBy(o => o.ReservePlanId))
             {
                 var known = _accounts.TryGetValue(o.AccountId, out var account);
-                if (known ? !_scope.WalletIds.Contains(account!.WalletId) : !_scope.UnassignedInScope)
+                if (known ? !_scope.ContainsAccount(account!.WalletId, account.AccountId) : !_scope.UnassignedInScope)
                 {
                     continue;
                 }
@@ -859,12 +820,12 @@ public static class FinancialPlanCalculator
         private void BuildBudgetEstimates()
         {
             var expected = input.Occurrences.Concat(input.BudgetTailOccurrenceList)
-                .DistinctBy(o => (o.PlannedTransactionId, o.OccurrenceDate))
+                .DistinctBy(o => MovementIdentity.Occurrence(o.PlannedTransactionId, o.OccurrenceDate))
                 .Where(o => o.Direction == PlanDirection.Expense && o.Remaining > 0m && !o.PlanFinished)
                 // Вычитаются только планы, входящие в прогноз той же области: план кошелька вне области в прогноз не
                 // попадает, поэтому оценку по бюджету он не уменьшает (ревью #58, R3; ADR-0017 §13).
                 .Where(o => MembershipOf(o.WalletId) == PlanScopeMembership.InScope)
-                .Select(o => (Occurrence: o, Projection: Max(o.EffectiveDate, _asOf)))
+                .Select(o => (Occurrence: o, Projection: OverduePolicy.Carry(o.EffectiveDate, _asOf)))
                 .ToList();
 
             foreach (var budget in input.BudgetList.OrderBy(b => b.Month))
@@ -1171,6 +1132,38 @@ public static class FinancialPlanCalculator
             || _items.Any(i => !i.IsValued && i.ProjectionDate is { } p && p >= _asOf && p <= to)
             || BudgetForecastReasons(_asOf, to).Any();
 
+        /// <summary>
+        /// Coverage of the trajectory itself over [asOf, to] (cash and free), without the period-start limits of the totals
+        /// (no reserve history): partial only when an amount of the position or of the forecast is missing.
+        /// </summary>
+        private IReadOnlyList<PlanMetricCoverage> TrajectoryCoverage(DateOnly to)
+        {
+            var cash = new List<string>();
+            if (_positionPartial)
+            {
+                cash.Add("Счета без курса не учтены");
+            }
+
+            if (TrajectoryIncomplete(to))
+            {
+                cash.Add("Прогноз остатка неполный");
+            }
+
+            var free = new List<string>(cash);
+            if (valuation.Exclusions.Any(e => e.Item.SourceType == PlanExclusionSource.FundAllocation))
+            {
+                free.Add("Аллокации фондов без курса не учтены");
+            }
+
+            var unvalued = _plannedReserves.Count(p => p.Reserved is null && p.Date <= to);
+            if (unvalued > 0)
+            {
+                free.Add($"Плановые резервы без курса: {unvalued}");
+            }
+
+            return [Coverage(PlanMetric.CashBalance, cash), Coverage(PlanMetric.FreeBalance, free)];
+        }
+
         private static PlanMetricCoverage Coverage(PlanMetric metric, IReadOnlyList<string> reasons) =>
             new(metric, reasons.Count > 0 ? PlanCoverageStatus.Partial : PlanCoverageStatus.Complete, reasons);
 
@@ -1274,53 +1267,18 @@ public static class FinancialPlanCalculator
         }
 
         /// <summary>
-        /// Minimum over the day-end balances of [from, to] (from ≥ asOf): the first day of the range (the carried
-        /// balance) and every date with movements, budget shares or covered planned reserves. Reserved grows only by the
-        /// covered planned reserves (no modelled release, ADR-0017 §7), so the minimum of free has its own date.
+        /// Minimum over the day-end balances of [from, to] (from ≥ asOf) by the shared trajectory: the first day of the range
+        /// (the carried balance) and every date with movements, budget shares or covered planned reserves. Reserved grows only
+        /// by the covered planned reserves (no modelled release, ADR-0017 §7), so the minimum of free has its own date.
         /// </summary>
         private (PlanDatedAmount MinCash, PlanDatedAmount MinFree, DateOnly? FirstNegativeCash, DateOnly? FirstNegativeFree) Minimum(DateOnly from, DateOnly to)
         {
-            var points = _movements.Select(m => m.ProjectionDate)
-                .Concat(_budgetOutflows.Select(b => b.Date))
-                .Concat(ValuedPlannedReserves().Select(p => p.Date))
-                .Where(d => d > from && d <= to)
-                .Prepend(from)
-                .Distinct()
-                .Order();
-            decimal? minCash = null;
-            DateOnly? minCashDate = null;
-            decimal? minFree = null;
-            DateOnly? minFreeDate = null;
-            DateOnly? firstNegativeCash = null;
-            DateOnly? firstNegativeFree = null;
-            foreach (var date in points)
+            if (_trajectory.Minimum(from, to) is not { } m)
             {
-                var cash = ProjectedClose(date);
-                var free = cash - ProjectedReserved(date);
-                if (minCash is null || cash < minCash)
-                {
-                    minCash = cash;
-                    minCashDate = date;
-                }
-
-                if (minFree is null || free < minFree)
-                {
-                    minFree = free;
-                    minFreeDate = date;
-                }
-
-                if (cash < 0m)
-                {
-                    firstNegativeCash ??= date;
-                }
-
-                if (free < 0m)
-                {
-                    firstNegativeFree ??= date;
-                }
+                return (new PlanDatedAmount(null, null), new PlanDatedAmount(null, null), null, null);
             }
 
-            return (new PlanDatedAmount(minCash, minCashDate), new PlanDatedAmount(minFree, minFreeDate), firstNegativeCash, firstNegativeFree);
+            return (new PlanDatedAmount(m.Cash, m.CashDate), new PlanDatedAmount(m.Free, m.FreeDate), m.FirstNegativeCash, m.FirstNegativeFree);
         }
 
         private decimal Closing(PlanAccountInput account, DateOnly date)
@@ -1378,9 +1336,9 @@ public static class FinancialPlanCalculator
             }
 
             var excluded = false;
-            var operations = input.Ledger
-                .Where(o => o.OperationDate >= from && o.OperationDate <= to)
-                .DistinctBy(o => o.OperationId)
+            var operations = _facts
+                .Where(f => f.Date >= from && f.Date <= to)
+                .Select(f => f.Operation)
                 .ToList();
             var opening = from.AddDays(-1);
 
@@ -1442,12 +1400,22 @@ public static class FinancialPlanCalculator
 
             foreach (var op in operations)
             {
-                switch (op.Kind)
+                switch (MovementClassifier.Of(op.Kind))
                 {
-                    case PlanLedgerKind.Income or PlanLedgerKind.Expense:
+                    case MovementClass.Income or MovementClass.Expense:
                     {
                         if (!OperationInScope(op))
                         {
+                            // The primary posting is outside the scope (e.g. its account was archived), so the fact is not
+                            // counted, but its spill postings on included accounts still moved their balances: they go to
+                            // the posting difference line, otherwise the account loop below would leave them unexplained
+                            // and the bridge open + income − expense + lines ≠ close (review of PR #86).
+                            var spill = ValuedPostings(op);
+                            if (spill != 0m)
+                            {
+                                lines[PlanReconciliationKind.PostingValuationDifference].Add(spill, op.OperationId);
+                            }
+
                             break;
                         }
 
@@ -1456,7 +1424,7 @@ public static class FinancialPlanCalculator
                         if (valuation.TryRate(op.CurrencyId, PlanRateBasis.Historical, op.OperationDate, out var rate, out _))
                         {
                             var valued = op.Amount * rate;
-                            if (op.Kind == PlanLedgerKind.Income)
+                            if (MovementClassifier.Of(op.Kind) == MovementClass.Income)
                             {
                                 income += valued;
                                 signed = valued;
@@ -1480,23 +1448,23 @@ public static class FinancialPlanCalculator
                         break;
                     }
 
-                    case PlanLedgerKind.Transfer:
+                    case MovementClass.Transfer:
                     {
-                        if (!op.Postings.Any(p => _scope.WalletIds.Contains(p.WalletId)))
+                        if (!op.Postings.Any(PostingInScope))
                         {
                             break;
                         }
 
-                        var kind = op.Postings.All(p => _scope.WalletIds.Contains(p.WalletId))
+                        var kind = op.Postings.All(PostingInScope)
                             ? PlanReconciliationKind.TransferConversionDifference
                             : PlanReconciliationKind.TransfersAcrossScope;
                         lines[kind].Add(ValuedPostings(op), op.OperationId);
                         break;
                     }
 
-                    case PlanLedgerKind.DeltaAdjustment or PlanLedgerKind.StatedBalanceCorrection:
+                    case MovementClass.Correction:
                     {
-                        if (!op.Postings.Any(p => _scope.WalletIds.Contains(p.WalletId)))
+                        if (!op.Postings.Any(PostingInScope))
                         {
                             break;
                         }
@@ -1614,7 +1582,9 @@ public static class FinancialPlanCalculator
 
             if (UsesCurrentInclusionFlags(input))
             {
-                result.Add("Прошлое — по текущим признакам «в общей сумме»");
+                result.Add(_scope.Kind == PlanScopeKind.SpendableIncluded
+                    ? "Прошлое — по текущим признакам «в общей сумме» и архивации"
+                    : "Прошлое — по текущим признакам «в общей сумме»");
             }
 
             return result;

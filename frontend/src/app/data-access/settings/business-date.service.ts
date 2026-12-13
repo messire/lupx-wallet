@@ -20,7 +20,7 @@ const MAX_CHECK_INTERVAL_MS = 3_600_000;
  * the user in «Настройки → Часовой пояс»; the browser zone is only suggested there, never applied automatically.
  *
  * `today` rolls over at midnight of the zone (a timer to the next zone midnight, re-checked at least hourly and when the
- * tab becomes visible), so a page left open across midnight sees the new date. The zone is also handed to the plain
+ * tab becomes visible; on becoming visible the settings are also re-read, so a zone changed elsewhere is picked up), so a page left open across midnight sees the new date. The zone is also handed to the plain
  * helper `todayIsoDate()` (shared/ui/date-input/calendar-date), which forms and validators read at the moment of use.
  */
 @Injectable({ providedIn: 'root' })
@@ -46,6 +46,7 @@ export class BusinessDateService {
     const onVisibility = (): void => {
       if (this.document.visibilityState === 'visible') {
         this.tick();
+        this.revalidate();
       }
     };
     this.document.addEventListener('visibilitychange', onVisibility);
@@ -75,6 +76,27 @@ export class BusinessDateService {
       this.inFlight = request;
     }
     return this.inFlight;
+  }
+
+  /**
+   * Re-reads the saved settings when the tab becomes visible again: the zone may have been changed in another tab or on
+   * another device, and the server reads the saved zone on every call. Only after the first load; errors are ignored
+   * (the next activation retries), concurrent calls share one request.
+   */
+  private revalidate(): void {
+    if (this.settingsState() === null || this.inFlight) {
+      return;
+    }
+    const request = this.api.getSettings().pipe(
+      finalize(() => {
+        if (this.inFlight === request) {
+          this.inFlight = null;
+        }
+      }),
+      shareReplay({ bufferSize: 1, refCount: false }),
+    );
+    this.inFlight = request;
+    request.subscribe({ next: (settings) => this.apply(settings), error: () => undefined });
   }
 
   /** Saves the user's choice of zone (PATCH /settings); 400 ProblemDetails for an unknown zone reaches the caller. */

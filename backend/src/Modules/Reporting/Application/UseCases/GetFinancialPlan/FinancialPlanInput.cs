@@ -9,28 +9,12 @@ public enum PlanDirection
     Expense,
 }
 
-/// <summary>Wallet scope of the cash trajectory (ADR-0017 §3).</summary>
-public enum PlanScopeKind
-{
-    IncludedInTotal,
-    AllWallets,
-    Wallets,
-}
-
 /// <summary>Position of a period relative to asOf (ADR-0017 §2).</summary>
 public enum PlanTimeframe
 {
     Past,
     Current,
     Future,
-}
-
-/// <summary>Membership of a scheduled item in the scope (FinancialPlanScheduleItem.scopeMembership).</summary>
-public enum PlanScopeMembership
-{
-    InScope,
-    OutsideScope,
-    Unassigned,
 }
 
 /// <summary>Source of a scheduled item (FinancialPlanScheduleItem.sourceType).</summary>
@@ -64,16 +48,6 @@ public enum PlanLedgerKind
     Transfer,
     DeltaAdjustment,
     StatedBalanceCorrection,
-}
-
-/// <summary>
-/// Wallet scope resolved by the handler: <paramref name="WalletIds"/> are the wallets of the cash trajectory,
-/// <paramref name="OutsideWalletIds"/> the other known wallets (their plans form the outsideScope subtotal).
-/// </summary>
-public sealed record PlanScopeInput(PlanScopeKind Kind, IReadOnlySet<WalletId> WalletIds, IReadOnlySet<WalletId> OutsideWalletIds)
-{
-    /// <summary>Plans without a wallet and loan payments enter the trajectory only outside the Wallets scope (ADR-0017 §3).</summary>
-    public bool UnassignedInScope => Kind != PlanScopeKind.Wallets;
 }
 
 /// <summary>A linked execution of a scheduled item (FinancialPlanExecution).</summary>

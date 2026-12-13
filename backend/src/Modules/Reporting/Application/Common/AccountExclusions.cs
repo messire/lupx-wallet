@@ -23,7 +23,10 @@ public sealed class AccountExclusions
     public IReadOnlyList<ExcludedAccountDto> Accounts => _accounts;
 
     public void Add(WalletId walletId, AccountTotalInfo account, string reason) =>
-        _accounts.Add(new ExcludedAccountDto(walletId.Value, account.AccountId.Value, account.CurrencyId.Value, reason));
+        Add(walletId, account.AccountId, account.CurrencyId, reason);
+
+    public void Add(WalletId walletId, AccountId accountId, CurrencyId currencyId, string reason) =>
+        _accounts.Add(new ExcludedAccountDto(walletId.Value, accountId.Value, currencyId.Value, reason));
 
     public bool Contains(AccountId accountId) => _accounts.Any(a => a.AccountId == accountId.Value);
 

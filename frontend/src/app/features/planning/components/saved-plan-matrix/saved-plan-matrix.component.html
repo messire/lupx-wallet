@@ -210,7 +210,7 @@
               <button type="button" class="item-toggle" [attr.aria-expanded]="openItems().has(itemKey(item))" (click)="toggleItem(item)">
                 {{ item.name || kindLabels[item.kind] }}
               </button>
-              <span class="cell-sub">{{ kindLabels[item.kind] }}{{ item.direction === 'Income' ? ' · доход' : '' }}</span>
+              <span class="cell-sub">{{ kindLabels[item.kind] }}{{ item.direction === 'Income' ? ' · доход' : '' }}{{ item.direction === 'Unknown' ? ' · направление неизвестно' : '' }}@if (includedInName(month, item); as limit) {<span data-included-in> · в лимите «{{ limit }}»</span>}</span>
               @if (openItems().has(itemKey(item))) {
                 <ul class="details" data-details>
                   @for (detail of item.details; track $index) {

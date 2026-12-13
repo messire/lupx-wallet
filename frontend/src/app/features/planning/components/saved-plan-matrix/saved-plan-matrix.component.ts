@@ -85,6 +85,16 @@ export class SavedPlanMatrixComponent {
     });
   }
 
+  /** The name of the limit an item is inside of (release blocker #98); null — on its own. */
+  includedInName(month: SavedPlanMatrixMonth, item: SavedPlanMatrixItem): string | null {
+    const ref = item.includedIn;
+    if (!ref) {
+      return null;
+    }
+    const limit = month.items.find((other) => other.kind === ref.kind && other.sourceId === ref.sourceId);
+    return limit ? limit.name || this.kindLabels[limit.kind] : this.kindLabels[ref.kind];
+  }
+
   chooseRevision(value: string): void {
     this.revisionChange.emit(value === '' ? null : Number(value));
   }

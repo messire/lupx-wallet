@@ -502,7 +502,13 @@ export async function setStatedBalance(
   await expect(dialog).toBeVisible();
   await chooseOption(dialog, 'walletId', options.walletName);
   await dateField(dialog, 'date').fill(options.date);
+  // The lookup for the wallet and date puts an already stated balance into the empty amount field: wait for its
+  // answer first, otherwise it can land between the focus and the typing of fill() and give «350320» instead of «320».
+  await expect(
+    dialog.locator('.balance-lookup').getByText(/^(По операциям на конец дня|Не удалось получить баланс)/),
+  ).toBeVisible();
   await dialog.locator('input[formcontrolname="amount"]').fill(options.amount);
+  await expect(dialog.locator('input[formcontrolname="amount"]')).toHaveValue(options.amount);
 
   const [response] = await Promise.all([
     page.waitForResponse(

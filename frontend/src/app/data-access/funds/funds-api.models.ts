@@ -142,7 +142,7 @@ export interface FundContributionRequest {
   executedAmount?: string;
 }
 
-export type FundContributionExecutionStatus = 'Planned' | 'PartiallyExecuted' | 'Executed' | 'RemainderCancelled';
+export type FundContributionExecutionStatus = 'Planned' | 'NeedsReconciliation' | 'PartiallyExecuted' | 'Executed' | 'RemainderCancelled';
 
 /** A recorded execution of an occurrence; never deleted (history). Amounts in the account currency. */
 export interface FundContributionExecution {
@@ -159,6 +159,8 @@ export interface FundContributionExecution {
   outstandingAmount: Money;
   status: FundContributionExecutionStatus;
   isReconciliation: boolean;
+  /** Part of executedAmount bound to the initial reserve by a reconciliation (no allocation behind it); 0 — not a reconciliation. */
+  reconciledAmount: Money;
   createdAt: string;
   updatedAt: string;
 }

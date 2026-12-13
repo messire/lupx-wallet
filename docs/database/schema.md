@@ -757,10 +757,12 @@ CREATE TABLE funds.fund_allocations (
     account_id  uuid        NOT NULL,                -- этап 2: счёт, с которого зарезервировано (wallets.accounts.id, без FK)
     currency_id uuid        NOT NULL,                -- этап 2: валюта счёта = валюта amount
     amount      numeric     NOT NULL,                -- в валюте счёта (ADR-0012 М3)
+    initial_amount numeric  NOT NULL DEFAULT 0,      -- #97: резерв на дату перехода R3 (начальный факт сверки), не меняется
     created_at  timestamptz NOT NULL,
     updated_at  timestamptz NOT NULL,
     CONSTRAINT pk_fund_allocations PRIMARY KEY (fund_id, account_id),  -- issue #46: естественный ключ, заменил PK по id и ux_fund_allocations_fund_account
-    CONSTRAINT ck_fund_allocations_amount_non_negative CHECK (amount >= 0)
+    CONSTRAINT ck_fund_allocations_amount_non_negative CHECK (amount >= 0),
+    CONSTRAINT ck_fund_allocations_initial_amount_non_negative CHECK (initial_amount >= 0)  -- #97
 );
 CREATE INDEX ix_fund_allocations_account ON funds.fund_allocations (account_id);
 CREATE INDEX ix_fund_allocations_wallet ON funds.fund_allocations (wallet_id);
@@ -835,13 +837,17 @@ CREATE TABLE funds.fund_contribution_executions (
     planned_amount      numeric,                       -- сумма наступления при первом исполнении; NULL — Surplus
     executed_amount     numeric     NOT NULL,          -- итог исполненного (0 — исполнение отменено)
     is_reconciliation   boolean     NOT NULL,          -- сверка legacy-взноса: резерв уже был, аллокация не создавалась
+    reconciled_amount   numeric     NOT NULL DEFAULT 0, -- #97: часть executed_amount, привязанная сверкой к начальному резерву
+    awaits_reconciliation boolean   NOT NULL DEFAULT false, -- #97: несверенный взнос дня перехода, сохранённый под прежним ключом
     remainder_cancelled boolean     NOT NULL,          -- недоисполненный остаток отменён явно
     created_at          timestamptz NOT NULL,
     updated_at          timestamptz NOT NULL,
     CONSTRAINT ck_fund_contribution_executions_kind CHECK (schedule_kind IN ('ReservePlan', 'Strategy')),
     CONSTRAINT ck_fund_contribution_executions_revision CHECK (revision >= 1),
     CONSTRAINT ck_fund_contribution_executions_executed CHECK (executed_amount >= 0),
-    CONSTRAINT ck_fund_contribution_executions_planned CHECK (planned_amount IS NULL OR (planned_amount > 0 AND executed_amount <= planned_amount))
+    CONSTRAINT ck_fund_contribution_executions_planned CHECK (planned_amount IS NULL OR (planned_amount > 0 AND executed_amount <= planned_amount)),
+    CONSTRAINT ck_fund_contribution_executions_reconciled CHECK (reconciled_amount >= 0 AND reconciled_amount <= executed_amount AND (is_reconciliation OR reconciled_amount = 0)),  -- #97
+    CONSTRAINT ck_fund_contribution_executions_awaits_reconciliation CHECK (NOT awaits_reconciliation OR (is_reconciliation AND executed_amount = 0 AND reconciled_amount = 0))  -- #97
 );
 CREATE UNIQUE INDEX ux_fund_contribution_executions_key
     ON funds.fund_contribution_executions (fund_id, schedule_id, revision, original_date);
@@ -854,6 +860,7 @@ CREATE UNIQUE INDEX ux_fund_contribution_executions_key
 - **Снятие резерва платежом (В9), `fund_linked_releases`.** Расход фонда (`POST /funds/{id}/spendings`, в той же команде) снимает резерв самого фонда, платёж по кредиту (событие `LoanPaymentRecorded`) — активных фондов, связанных с этим кредитом; с этапа 2 — на каждом счёте, затронутом операцией (счёт C и счета частей списания), на сумму части в валюте счёта — не больше аллокации, старые фонды первыми; снятое записывается строкой на (фонд, операция, счёт). Мягкое удаление операции (`OperationDeleted`) возвращает снятое в активные фонды (старые первыми) в пределах свободных средств счёта после удаления; `amount` уменьшается на возвращённое, невозвращённое остаётся снятым. Восстановление операции (`OperationRestored`) снимает резерв заново, как новый платёж на текущую сумму транзакции (с issue #46 — и для платежа по кредиту: сумма из факта в валюте кредита, а не сохранённая копия), но не больше остатка до цели/остатка кредита, и увеличивает `amount` той же строки. Закрытые фонды не участвуют. Таблица — дочерняя сущность агрегата `Fund` (тот же токен `updated_at`). Изменение суммы операции-платежа (`OperationUpdated`) снятый резерв не пересчитывает.
 - **Планы резервирования (ADR-0017 §14), `fund_reserve_plans`.** Дочерняя сущность агрегата `Fund` (тот же токен `updated_at` фонда). План резерв не создаёт и аллокации не меняет — он учитывается только в прогнозе `GET /reporting/financial-plan`. Наступления не хранятся: `Once` — в `start_date`, `Monthly` — каждый месяц в число `start_date` (в коротком месяце — последний день) до `end_date` включительно. `currency_id` — валюта счёта на момент сохранения (валюта счёта неизменна, ADR-0014 §7): сумма плана остаётся показуемой и после удаления счёта (тогда `walletId` в API — `null`). Закрытие фонда планы не удаляет, удаление фонда удаляет их каскадом. Миграция только добавляет таблицу (backward-compatible).
 - **Стратегии и взносы (R3, ADR-0023).** Миграция `20261212234258_FundStrategiesAndContributions` — только добавление: колонки фонда и плана с умолчаниями (существующие фонды — `Manual`, приоритет 0), таблица `fund_contribution_executions`, CHECK и уникальный индекс ключа наступления. Существующим планам резервирования миграция ставит `tracking_start = effective_from` = бизнес-дата миграции (пояс из `reference_data.user_settings`, если таблица есть, иначе UTC) и `reconcile_on_tracking_start = true`: старые связи «резерв ↔ наступление» не угадываются, наступление в `tracking_start` ждёт сверки пользователем. Исполнение меняет аллокацию на разницу итоговой суммы в той же транзакции фонда (токен `updated_at` фонда); одновременная вставка того же ключа ловится индексом `ux_fund_contribution_executions_key` (`409`). Записи исполнений не удаляются при расходах, снятии резерва и смене расписания; удаляются только каскадом с фондом.
+- **Атрибуция сверки (release blocker #97, ADR-0023 §6).** Миграция `20261213133132_ReconciliationAttribution` — только добавление: `fund_allocations.initial_amount` (резерв на счёте на дату перехода; для фондов с legacy-планами — `amount` минус `executed_amount − reconciled_amount` исполнений этого счёта, иначе 0) и `fund_contribution_executions.reconciled_amount` (у существующих сверок = `executed_amount`), CHECK-ограничения. Сверка не может поднять свою часть выше `initial_amount` минус части других сверок фонда на этом счёте. Строки и ID не удаляются и не переименовываются. Миграция `20261213140350_ReconciliationObligation` — только добавление: `fund_contribution_executions.awaits_reconciliation` (существующие строки — `false`) и CHECK. Строка с `awaits_reconciliation = true` создаётся, когда план с несверенным взносом дня перехода получает новую ревизию, дату окончания раньше перехода или фонд переходит на автоматическую стратегию: взнос сохраняется под прежним ключом и ждёт сверки (ADR-0023 §6, решение владельца 2026-12-13); первая сверка снимает пометку.
 - **Конкурентный доступ.** Создание и увеличение резерва выполняются под тем же advisory lock кошелька, что и команды Operations/Wallets (`pg_advisory_xact_lock(hashtextextended(wallet_id, 0))`), поэтому два резерва на один кошелек не могут оба пройти проверку свободных средств. Параллельное изменение одного фонда отсекается проверкой `updated_at` (EF Core concurrency token) → `409`.
 
 ## Схема `debts`

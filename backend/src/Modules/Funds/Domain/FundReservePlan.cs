@@ -65,6 +65,10 @@ public sealed class FundReservePlan
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    /// <summary>A legacy plan whose template has an occurrence on <see cref="TrackingStart"/> — the cutoff to reconcile.</summary>
+    public bool HasReconciliationCutoff =>
+        ReconcileOnTrackingStart && OccurrencesBetween(TrackingStart, TrackingStart).Any();
+
     public FundReservePlanValues Values => new(AccountId, CurrencyId, Amount, Frequency, StartDate, EndDate);
 
     private FundReservePlan()
@@ -90,7 +94,7 @@ public sealed class FundReservePlan
     internal void Apply(FundReservePlanValues values, DateTimeOffset now, DateOnly today, bool isNew = false)
     {
         Validate(values.Amount, values.Frequency, values.StartDate, values.EndDate);
-        if (!isNew && (values.StartDate != StartDate || values.Frequency != Frequency))
+        if (!isNew && IsNewRevision(values))
         {
             Revision++;
             EffectiveFrom = today > TrackingStart ? today : TrackingStart;
@@ -104,6 +108,18 @@ public sealed class FundReservePlan
         EndDate = values.EndDate;
         UpdatedAt = now;
     }
+
+    /// <summary>The values change the start date or the frequency — a new revision of the schedule.</summary>
+    public bool IsNewRevision(FundReservePlanValues values) => values.StartDate != StartDate || values.Frequency != Frequency;
+
+    /// <summary>
+    /// Release blocker #97: the values would replace the revision of the cutoff occurrence or drop it from the template
+    /// (an end date before it) — its key (id, revision, tracking start) would no longer be produced.
+    /// </summary>
+    public bool WouldMoveReconciliationCutoff(FundReservePlanValues values) =>
+        HasReconciliationCutoff
+        && (IsNewRevision(values)
+            || !FundReservePlanSchedule.Occurrences(values.Frequency, values.StartDate, values.EndDate, TrackingStart, TrackingStart).Any());
 
     /// <summary>Occurrence dates within [<paramref name="from"/>, <paramref name="to"/>], ascending.</summary>
     public IEnumerable<DateOnly> OccurrencesBetween(DateOnly from, DateOnly to) =>

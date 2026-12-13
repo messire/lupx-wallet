@@ -178,6 +178,10 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("currency_id");
 
+                    b.Property<decimal>("InitialAmount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("initial_amount");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -198,6 +202,8 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.ToTable("fund_allocations", "funds", t =>
                         {
                             t.HasCheckConstraint("ck_fund_allocations_amount_non_negative", "amount >= 0");
+
+                            t.HasCheckConstraint("ck_fund_allocations_initial_amount_non_negative", "initial_amount >= 0");
                         });
                 });
 
@@ -210,6 +216,12 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.Property<Guid>("AccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
+
+                    b.Property<bool>("AwaitsReconciliation")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("awaits_reconciliation");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -238,6 +250,10 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.Property<decimal?>("PlannedAmount")
                         .HasColumnType("numeric")
                         .HasColumnName("planned_amount");
+
+                    b.Property<decimal>("ReconciledAmount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("reconciled_amount");
 
                     b.Property<bool>("RemainderCancelled")
                         .HasColumnType("boolean")
@@ -270,11 +286,15 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
                     b.ToTable("fund_contribution_executions", "funds", t =>
                         {
+                            t.HasCheckConstraint("ck_fund_contribution_executions_awaits_reconciliation", "NOT awaits_reconciliation OR (is_reconciliation AND executed_amount = 0 AND reconciled_amount = 0)");
+
                             t.HasCheckConstraint("ck_fund_contribution_executions_executed", "executed_amount >= 0");
 
                             t.HasCheckConstraint("ck_fund_contribution_executions_kind", "schedule_kind IN ('ReservePlan', 'Strategy')");
 
                             t.HasCheckConstraint("ck_fund_contribution_executions_planned", "planned_amount IS NULL OR (planned_amount > 0 AND executed_amount <= planned_amount)");
+
+                            t.HasCheckConstraint("ck_fund_contribution_executions_reconciled", "reconciled_amount >= 0 AND reconciled_amount <= executed_amount AND (is_reconciliation OR reconciled_amount = 0)");
 
                             t.HasCheckConstraint("ck_fund_contribution_executions_revision", "revision >= 1");
                         });

@@ -245,6 +245,7 @@ public static class FundsEndpointsExtensions
         Money(dto.OutstandingAmount, dto.CurrencyId),
         dto.Status.ToString(),
         dto.IsReconciliation,
+        Money(dto.ReconciledAmount, dto.CurrencyId),
         dto.CreatedAt,
         dto.UpdatedAt);
 

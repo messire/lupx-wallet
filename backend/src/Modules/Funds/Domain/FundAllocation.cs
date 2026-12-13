@@ -21,6 +21,14 @@ public sealed class FundAllocation
     public CurrencyId CurrencyId { get; private set; }
 
     public decimal Amount { get; private set; }
+
+    /// <summary>
+    /// Release blocker #97 (ADR-0023 §2): the reserve on the account at the R3 tracking start of the legacy reserve plans
+    /// (business date of the migration) — the initial fact a reconciliation attributes (account currency). Set once by
+    /// the migration; 0 for an allocation created later. Never changed by reserves, releases or spendings after the cutoff.
+    /// </summary>
+    public decimal InitialAmount { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 

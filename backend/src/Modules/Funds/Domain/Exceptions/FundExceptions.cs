@@ -148,9 +148,13 @@ public sealed class FundContributionExceedsPlannedException(decimal planned)
     : FundValidationException(
         $"Исполненная сумма больше суммы взноса ({planned.ToString(System.Globalization.CultureInfo.InvariantCulture)}).");
 
-public sealed class FundContributionExceedsReserveException(decimal allocated)
+public sealed class FundContributionExceedsReserveException(decimal available)
     : FundConflictException(
-        $"Сверка не может привязать больше, чем зарезервировано на счёте: {allocated.ToString(System.Globalization.CultureInfo.InvariantCulture)}.");
+        $"Сверка не может привязать больше несверенного начального резерва счёта: {available.ToString(System.Globalization.CultureInfo.InvariantCulture)}.");
+
+public sealed class FundContributionBelowReconciledException(decimal reconciled)
+    : FundConflictException(
+        $"Исполнение не может снять сверенную часть взноса ({reconciled.ToString(System.Globalization.CultureInfo.InvariantCulture)}) — исправьте сверку.");
 
 public sealed class FundContributionRemainderCancelledException()
     : FundConflictException("Остаток взноса отменён — сначала верните его.");

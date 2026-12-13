@@ -33,6 +33,9 @@ test('#99: главная и «Финансовый план» — один scop
   const currencies = await apiRequest<{ data: { id: string; code: string }[] }>(page, 'GET', '/currencies?limit=100');
   const code = currencies.body!.data.find((currency) => currency.id === currencyId)!.code;
   const stamp = Date.now();
+  // Other scenarios leave their own wallets in the shared DB (some outside SpendableIncluded): the legacy scope is compared
+  // with its own value before the archived wallet appears, not with the main page.
+  const legacyBefore = (await apiRequest<PlanDto>(page, 'GET', `/reporting/financial-plan?currencyId=${currencyId}`)).body!;
 
   const walletType = await apiRequest<{ id: string }>(page, 'POST', '/wallet-types', { name: `E2E #99 тип ${stamp}` });
   const created = await apiRequest<{ id: string }>(page, 'POST', '/wallets', {
@@ -54,7 +57,7 @@ test('#99: главная и «Финансовый план» — один scop
     const legacy = (await apiRequest<PlanDto>(page, 'GET', `/reporting/financial-plan?currencyId=${currencyId}`)).body!;
     expect(legacy.scope.kind).toBe('IncludedInTotal');
     expect(Number(spendable.totals.balances.freeEnd!.amount)).toBe(Number(daily.freeEnd.amount));
-    expect(Number(legacy.totals.balances.freeEnd!.amount) - Number(daily.freeEnd.amount)).toBeCloseTo(ARCHIVED_BALANCE, 6);
+    expect(Number(legacy.totals.balances.freeEnd!.amount) - Number(legacyBefore.totals.balances.freeEnd!.amount)).toBeCloseTo(ARCHIVED_BALANCE, 6);
 
     // ---- UI: «Финансовый план» asks for SpendableIncluded and gets the main page freeEnd ----
     const planResponse = page.waitForResponse((response) => response.url().includes('/reporting/financial-plan?'));

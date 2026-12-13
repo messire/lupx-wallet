@@ -305,6 +305,25 @@ public sealed class GetFinancialPlanQueryHandler(
         var rates = await PlanRateTable.LoadAsync(
             exchangeRateLookup, currencyLookup, currencyId, asOf, latestCurrencies, historicalDates, cancellationToken);
 
+        // Owner's decision 2026-12-13 (option A): a Surplus contribution keeps money for the payments up to the end of the applied
+        // saved plan, not only up to To — the amounts come from the projection of [asOf, end of the plan] (the matrix period), so
+        // the main page and the matrix agree. Only with a Surplus occurrence and a plan ending after To (one more projection).
+        if (assignmentPlan is { } applied && applied.To > to && to >= asOf && input.ReserveOccurrenceList.Any(o => o.IsSurplus))
+        {
+            var horizonFrom = asOf > applied.To.AddDays(1 - GetFinancialPlanQuery.MaxPeriodDays) ? asOf : applied.To.AddDays(1 - GetFinancialPlanQuery.MaxPeriodDays);
+            var horizon = await Handle(request with { From = horizonFrom, To = applied.To }, cancellationToken);
+            if (horizon.View is { } horizonView)
+            {
+                input = input with
+                {
+                    SurplusAmounts = horizonView.Plan.Reserves.PlannedReserves
+                        .Where(p => p.Strategy == "Surplus")
+                        .GroupBy(p => (p.ReservePlanId, p.Date))
+                        .ToDictionary(g => g.Key, g => new SurplusWindowAmount(g.First().Required, g.First().CoveredInAccountCurrency)),
+                };
+            }
+        }
+
         var plan = FinancialPlanCalculator.Calculate(input, rates);
         // ADR-0018 §2: the same actual facts grouped by the branches of the current type tree. One more read, always —
         // the number of queries does not depend on the data (FinancialPlanApiTests.SqlCommandCount_*).

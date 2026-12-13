@@ -328,7 +328,22 @@ public sealed record FinancialPlanInput(
     /// scope of the request, or the plan being expanded); null — no plan, everything as before R4.
     /// </summary>
     public PlanAssignmentPlanInput? AssignmentPlan { get; init; }
+
+    /// <summary>
+    /// Owner's decision 2026-12-13 (R5 open question, option A): the amounts of the Surplus contributions (account currency,
+    /// key — reserve plan and date) already calculated with the payments up to the end of the applied saved plan, when that end
+    /// is later than <see cref="To"/>; such an occurrence takes this amount instead of the free money of the shorter window, so
+    /// the main page (month) and the plan matrix (whole plan) plan and cover the same. Null or no key — the window ends at To.
+    /// </summary>
+    public IReadOnlyDictionary<(Guid ReservePlanId, DateOnly Date), SurplusWindowAmount>? SurplusAmounts { get; init; }
 }
+
+/// <summary>
+/// A Surplus occurrence of the longer projection (up to the end of the saved plan), account currency: the requested amount and
+/// the part its account covered there — the account keeps money for its later mandatory reserves of that longer window too.
+/// Null — unknown (no rate).
+/// </summary>
+public sealed record SurplusWindowAmount(decimal? Required, decimal? Covered);
 
 /// <summary>Kind of a plan assignment in the projection (R4): an own everyday limit or the link to a budget category limit.</summary>
 public enum PlanAssignmentKind

@@ -829,17 +829,27 @@ public static class FinancialPlanCalculator
                 {
                     var known = o.AccountId is { } id && _accounts.ContainsKey(id);
                     decimal? requested = null;
-                    if (known && ToBudgetCurrency(available, valuation.TargetCurrencyId, o.CurrencyId) is { } inAccount)
+                    decimal? coveredCap = null;
+                    if (known && input.SurplusAmounts is { } horizon && horizon.TryGetValue((o.ReservePlanId, o.Date), out var fixedAmount))
+                    {
+                        // Option A: the amount of the window up to the end of the saved plan (never more than this window allows), and
+                        // no more covered than there — the account also keeps money for its mandatory reserves after To.
+                        requested = fixedAmount.Required is { } amount && ToBudgetCurrency(available, valuation.TargetCurrencyId, o.CurrencyId) is { } windowMax
+                            ? Math.Min(amount, windowMax)
+                            : null;
+                        coveredCap = fixedAmount.Covered;
+                    }
+                    else if (known && ToBudgetCurrency(available, valuation.TargetCurrencyId, o.CurrencyId) is { } inAccount)
                     {
                         requested = Math.Min(inAccount, LeftToSetAside(o, funds, leftToSetAside) ?? inAccount);
                     }
 
-                    var planned = Plan(o, requested, surplus: true);
+                    var planned = Plan(o, requested, surplus: true, coveredCap);
                     available = Math.Max(0m, available - (planned?.Reserved ?? 0m));
                 }
             }
 
-            PlanPlannedReserve? Plan(PlanReserveOccurrenceInput o, decimal? requested, bool surplus = false)
+            PlanPlannedReserve? Plan(PlanReserveOccurrenceInput o, decimal? requested, bool surplus = false, decimal? coveredCap = null)
             {
                 PlanAccountInput? account = null;
                 var known = o.AccountId is { } accountId && _accounts.TryGetValue(accountId, out account);
@@ -884,7 +894,7 @@ public static class FinancialPlanCalculator
                             .Select(c => c.Date)
                             .Distinct()
                             .Aggregate(FreeAt(o.Date), (min, day) => Math.Min(min, FreeAt(day)));
-                        covered = Math.Min(effective, Math.Max(0m, free));
+                        covered = Math.Min(Math.Min(effective, Math.Max(0m, free)), coveredCap ?? decimal.MaxValue);
                         shortfall = effective - covered;
                         status = shortfall == 0m
                             ? effective < amount ? PlanPlannedReserveStatus.TargetReached : PlanPlannedReserveStatus.Covered

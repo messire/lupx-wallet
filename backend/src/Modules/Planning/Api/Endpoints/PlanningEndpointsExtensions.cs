@@ -319,7 +319,8 @@ public static class PlanningEndpointsExtensions
         view.Months.Select(m => new FinancialPlanExpandedMonthResponse(
             $"{m.Month:yyyy-MM}", m.Closed, Amount(m.Income), Amount(m.Assigned), Amount(m.Unallocated),
             m.Items.Select(i => new FinancialPlanExpandedItemResponse(
-                i.Kind.ToString(), i.SourceId, i.Name, i.Direction, Amount(i.Amount), i.Status, i.Reason)).ToList())).ToList());
+                i.Kind.ToString(), i.SourceId, i.Name, i.Direction, Amount(i.Amount), i.Status, i.Reason,
+                i.IncludedIn is { } inside ? new FinancialPlanExpandedItemRefResponse(inside.Kind.ToString(), inside.SourceId) : null)).ToList())).ToList());
 
     private static SavedFinancialPlanRevisionResponse ToResponse(SavedFinancialPlanRevisionDto dto) => new(
         dto.FinancialPlanId, dto.Number, dto.ApprovedAt, dto.AsOf,

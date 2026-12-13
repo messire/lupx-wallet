@@ -180,6 +180,9 @@ public static class FinancialPlanCalculator
                 Assignments = input.AssignmentPlan is { } applied
                     ? new PlanAssignments(applied.PlanId, applied.Name, applied.CurrencyId, applied.From, applied.To, _assignments)
                     : null,
+                LoanExpenseTypes = input.Loans
+                    .Where(l => l.ExpenseOperationTypeId is not null)
+                    .ToDictionary(l => l.LoanId, l => l.ExpenseOperationTypeId!.Value),
             };
         }
 
@@ -1323,9 +1326,15 @@ public static class FinancialPlanCalculator
                 {
                     if (item.Kind == PlanAssignmentKind.BudgetCategory)
                     {
-                        _assignments.Add(BudgetLink(item, monthStart, closed, states, plan.CurrencyId));
+                        // #98: the category types — what the matrix attributes to the link (its scheduled expenses are inside it).
+                        var category = states.FirstOrDefault(e => e.Category.ExpenseCategoryId.Value == item.SourceId)?.Category;
+                        _assignments.Add(BudgetLink(item, monthStart, closed, states, plan.CurrencyId) with
+                        {
+                            OperationTypeIds = category?.OperationTypeIds ?? [],
+                        });
                         continue;
                     }
+
 
                     var limit = item.Amount ?? 0m;
                     var types = item.OperationTypeIds.ToHashSet();
@@ -1429,6 +1438,17 @@ public static class FinancialPlanCalculator
 
                     _assignments.Add(new PlanAssignmentResult(
                         monthStart, item.Kind, item.SourceId, item.Name, limit, actual, planned, estimate, inForecast, PlanAssignmentStatus.Ok, null));
+                }
+            }
+
+            // #98: the types of an everyday assignment — what the matrix attributes to it (its scheduled expenses are inside it).
+            for (var i = 0; i < _assignments.Count; i++)
+            {
+                var a = _assignments[i];
+                if (a.Kind == PlanAssignmentKind.Everyday)
+                {
+                    var types = plan.Months.First(m => m.Month == a.Month).Items.First(x => x.Kind == a.Kind && x.SourceId == a.SourceId).OperationTypeIds;
+                    _assignments[i] = a with { OperationTypeIds = types };
                 }
             }
 

@@ -94,4 +94,42 @@ describe('SavedPlanMatrixComponent', () => {
     select.dispatchEvent(new Event('change'));
     expect(chosen).toEqual([1, null]);
   });
+
+  it('names the limit an item is inside of and an unknown direction (release blocker #98)', () => {
+    const matrix = matrixFixture();
+    const january = matrix.months[1];
+    january.items = [
+      ...january.items.map((item) => ({ ...item, includedIn: { kind: 'Everyday' as const, sourceId: 'e-1' } })),
+      {
+        kind: 'Everyday',
+        sourceId: 'e-1',
+        name: 'Еда',
+        direction: 'Limit',
+        amounts: { baseline: null, planned: '2000', actual: '0', remaining: '2000', forecast: '2000', deviation: null },
+        status: 'Ok',
+        reason: null,
+        details: [],
+        includedIn: null,
+      },
+      {
+        kind: 'PlannedTransaction',
+        sourceId: 'p-x',
+        name: 'Плановая операция',
+        direction: 'Unknown',
+        amounts: { baseline: null, planned: null, actual: '0', remaining: null, forecast: '0', deviation: null },
+        status: 'Unavailable',
+        reason: 'Плановая операция удалена',
+        details: [],
+      },
+    ];
+    fixture.componentRef.setInput('matrix', matrix);
+    fixture.detectChanges();
+    const toggle = [...element().querySelectorAll<HTMLButtonElement>('tr[data-month="2027-01"] button')].find((b) => b.textContent?.includes('Подробнее'))!;
+    toggle.click();
+    fixture.detectChanges();
+    const drilldown = element().querySelector('[data-drilldown]')!;
+    expect(drilldown.querySelector('tr[data-item="p-1"] [data-included-in]')!.textContent).toContain('в лимите «Еда»');
+    expect(drilldown.querySelector('tr[data-item="e-1"] [data-included-in]')).toBeNull();
+    expect(drilldown.querySelector('tr[data-item="p-x"]')!.textContent).toContain('направление неизвестно');
+  });
 });

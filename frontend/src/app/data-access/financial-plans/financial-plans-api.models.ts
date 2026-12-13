@@ -78,7 +78,14 @@ export interface SavedPlanUpdateRequest {
   scope?: SavedPlanScope | null;
 }
 
-export type SavedPlanItemDirection = 'Income' | 'Expense' | 'Reserve' | 'Limit';
+/** Unknown (release blocker #98): a deleted planned transaction — neither income nor an assignment. */
+export type SavedPlanItemDirection = 'Income' | 'Expense' | 'Reserve' | 'Limit' | 'Unknown';
+
+/** Release blocker #98: the limit of the month an item is inside of (its amount is part of the limit's, not added to the month). */
+export interface SavedPlanItemRef {
+  kind: 'Everyday' | 'BudgetCategory';
+  sourceId: string;
+}
 export type SavedPlanItemStatus = 'Ok' | 'Unavailable' | 'RateMissing' | 'OutsideScope' | 'NoBudget' | 'Conflict' | 'NotForecast';
 
 export interface SavedPlanExpansionItem {
@@ -89,6 +96,7 @@ export interface SavedPlanExpansionItem {
   amount: string | null;
   status: SavedPlanItemStatus;
   reason: string | null;
+  includedIn?: SavedPlanItemRef | null;
 }
 
 export interface SavedPlanExpansionMonth {
@@ -172,6 +180,8 @@ export interface SavedPlanMatrixItem {
   status: SavedPlanMatrixItemStatus;
   reason: string | null;
   details: SavedPlanMatrixDetail[];
+  /** Inside this limit of the month: shown, but not added to the month sums (release blocker #98). */
+  includedIn?: SavedPlanItemRef | null;
 }
 
 export interface SavedPlanMatrixCoverage {

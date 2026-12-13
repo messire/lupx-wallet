@@ -56,6 +56,32 @@ describe('buildDashboardDailyViewModel', () => {
     expect(metrics.reasons).toEqual(['Расходы без курса не учтены: 1', 'Счета без курса не учтены']);
   });
 
+  it('#99: unknown B — «Доступно до конца месяца» is «—» and partial, never the mandatory free as exact; freeEnd stays', () => {
+    const partial = { status: 'Partial' as const, reasons: ['«Еда»: Нет курса для части сумм'] };
+    const vm = buildDashboardDailyViewModel(
+      success(
+        dailyFinanceFixture({
+          availableToMonthEnd: null,
+          availableCoverage: partial,
+          dailyLimit: limit({ amount: null, coverage: partial }),
+        }),
+      ),
+      money,
+    );
+    const metrics = vm.metrics!;
+    expect(metrics.available.text).toBe('—');
+    expect(metrics.available.partial).toBe(true);
+    expect(metrics.available.negative).toBe(false);
+    expect(metrics.freeEnd.text).toBe('1200.00 USD');
+    expect(metrics.reasons).toEqual(['«Еда»: Нет курса для части сумм']);
+  });
+
+  it('#99: B = 0 is shown as an exact 0, not as unknown', () => {
+    const vm = buildDashboardDailyViewModel(success(dailyFinanceFixture({ availableToMonthEnd: usd('0') })), money);
+    expect(vm.metrics!.available.text).toBe('0 USD');
+    expect(vm.metrics!.available.partial).toBe(false);
+  });
+
   it('shows no plan line without an active saved plan (the limit as before R4)', () => {
     expect(buildDashboardDailyViewModel(success(dailyFinanceFixture()), money).metrics!.plan).toBeNull();
   });

@@ -33,8 +33,8 @@ public sealed class FinancialPlanAssignmentsTests
     private static PlanLedgerOperationInput Expense(DateOnly date, decimal amount, OperationTypeId? type = null) =>
         new(OperationId.New(), PlanLedgerKind.Expense, date, Usd, amount, type ?? Food, [new PlanPostingInput(Cash, Main, Usd, -amount)]);
 
-    private static PlanOccurrenceInput Planned(DateOnly date, decimal amount, OperationTypeId? type = null) =>
-        new(PlannedTransactionId.New(), date, date, type ?? Food, PlanDirection.Expense, Usd, Main, false, PlanItemStatus.Expected,
+    private static PlanOccurrenceInput Planned(DateOnly date, decimal amount, OperationTypeId? type = null, CurrencyId? currency = null) =>
+        new(PlannedTransactionId.New(), date, date, type ?? Food, PlanDirection.Expense, currency ?? Usd, Main, false, PlanItemStatus.Expected,
             amount, 0m, amount, 0m, 0m, []);
 
     private static PlanBudgetInput Budget(decimal limit, decimal actual = 0m) =>
@@ -57,7 +57,8 @@ public sealed class FinancialPlanAssignmentsTests
         decimal balance = 1600m,
         IEnumerable<PlanLedgerOperationInput>? ledger = null,
         IEnumerable<PlanOccurrenceInput>? occurrences = null,
-        IEnumerable<PlanBudgetInput>? budgets = null)
+        IEnumerable<PlanBudgetInput>? budgets = null,
+        Func<FinancialPlanResult, FinancialPlanResult>? transform = null)
     {
         var from = D(12, 1);
         var to = D(12, 31);
@@ -72,6 +73,7 @@ public sealed class FinancialPlanAssignmentsTests
         };
         var rates = new PlanRateTable.Builder(Usd, AsOf).WithLatest(Eur, 1.1m, AsOf).WithCode(NoRate, "XTS").Build();
         var result = FinancialPlanCalculator.Calculate(input, rates);
+        result = transform?.Invoke(result) ?? result;
         var projection = FinancialProjectionService.Project(
             new FinancialPlanView(result, ReportingScopePolicy.Resolve(PlanScopeKind.SpendableIncluded, Wallets()), true));
         var assigned = GetDailyFinanceQueryHandler.AssignedBudget(projection);
@@ -203,6 +205,82 @@ public sealed class FinancialPlanAssignmentsTests
         plan.Assignments!.Items.Single(i => i.Month == D(12, 1)).Status.Should().Be(PlanAssignmentStatus.RateMissing);
         daily.DailyLimit.Amount.Should().BeNull();
         daily.FreeEndCoverage.Status.Should().Be(PlanCoverageStatus.Partial);
+    }
+
+    // ---- Release blocker #99: unknown B is not absent B ----
+
+    [Fact]
+    public void Unknown_B_makes_the_rest_for_life_unknown_instead_of_the_mandatory_free_1000()
+    {
+        // Matching plan (month, SpendableIncluded, USD), a planned expense of its type without a rate: B is unknown; the
+        // mandatory free at the end of the month is 1000 (the unvalued payment is not in the trajectory).
+        var (daily, _) = Calculate(SavedPlan(items: Everyday(600m)), balance: 1000m, occurrences: [Planned(D(12, 20), 50m, currency: NoRate)]);
+
+        daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.Applied);
+        daily.AssignedBudget.Blocking.Should().BeTrue();
+        ((decimal?)daily.AvailableToMonthEnd).Should().BeNull();
+        daily.AvailableCoverage.Status.Should().Be(PlanCoverageStatus.Partial);
+        daily.AvailableCoverage.Reasons.Should().Contain(r => r.Contains("Еда"));
+        daily.DailyLimit.Amount.Should().BeNull();
+        // freeEnd is separate: the closing free of the projection with its own coverage.
+        daily.FreeEnd.Should().Be(1000m);
+        daily.FreeEndCoverage.Status.Should().Be(PlanCoverageStatus.Partial);
+    }
+
+    [Fact]
+    public void Unknown_budget_link_B_is_unknown_even_when_free_coverage_is_complete()
+    {
+        // A budget link whose budget has no rate: B is unknown whatever the coverage of the free trajectory.
+        var noRateBudget = new PlanBudgetInput(
+            BudgetId.New(), D(12, 1), NoRate, [new PlanBudgetCategoryInput(FoodCategory, "Продукты", 600m, 0m, [Food])], 0m, 0);
+        var (daily, _) = Calculate(SavedPlan(items: BudgetLink()), balance: 1000m, budgets: [noRateBudget]);
+
+        daily.AssignedBudget.Blocking.Should().BeTrue();
+        ((decimal?)daily.AvailableToMonthEnd).Should().BeNull();
+        daily.AvailableCoverage.Status.Should().Be(PlanCoverageStatus.Partial);
+        daily.AvailableCoverage.Reasons.Should().Contain(r => r.Contains("Продукты"));
+        daily.DailyLimit.Amount.Should().BeNull();
+    }
+
+    [Fact]
+    public void Absent_B_leaves_the_rest_for_life_at_the_mandatory_free_1000_complete()
+    {
+        var (daily, _) = Calculate(null, balance: 1000m);
+
+        daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.NoActivePlan);
+        daily.AvailableToMonthEnd.Should().Be(1000m);
+        daily.AvailableCoverage.Status.Should().Be(PlanCoverageStatus.Complete);
+        daily.FreeEnd.Should().Be(1000m);
+        daily.DailyLimit.Amount.Should().Be(50m);
+    }
+
+    [Fact]
+    public void B_zero_is_a_known_bound_the_rest_for_life_and_the_limit_are_0_exactly()
+    {
+        // Everyday 600 already spent (600 of its type in the balance 1000): B = 0, not absent.
+        var (daily, _) = Calculate(SavedPlan(items: Everyday(600m)), balance: 1000m, ledger: [Expense(D(12, 5), 600m)]);
+
+        daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.Applied);
+        daily.AssignedBudget.Amount.Should().Be(0m);
+        daily.AvailableToMonthEnd.Should().Be(0m);
+        daily.AvailableCoverage.Status.Should().Be(PlanCoverageStatus.Complete);
+        daily.DailyLimit.Amount.Should().Be(0m);
+        daily.DailyLimit.LimitingFactor.Should().Be(DailyLimitFactor.AssignedBudget);
+        daily.FreeEnd.Should().Be(1000m);
+    }
+
+    [Fact]
+    public void Plan_of_another_scope_is_absent_B_shown_as_a_mismatch_not_unknown()
+    {
+        // As GetFinancialPlanQuery does for an active plan of another scope: the plan is not applied, the reason is kept.
+        var (daily, _) = Calculate(null, balance: 1000m,
+            transform: r => r with { PlanNotApplied = new PlanNotApplied(PlanId, "План", "Область плана другая") });
+
+        daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.ScopeMismatch);
+        daily.AssignedBudget.Amount.Should().BeNull();
+        daily.AvailableToMonthEnd.Should().Be(1000m);
+        daily.AvailableCoverage.Status.Should().Be(PlanCoverageStatus.Complete);
+        daily.DailyLimit.Amount.Should().Be(50m);
     }
 
     [Fact]

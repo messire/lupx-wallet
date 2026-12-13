@@ -72,8 +72,11 @@ export interface DailyFinance {
   /** «Свободно на конец месяца». */
   freeEnd: Money;
   freeEndCoverage: DailyFinanceCoverage;
-  /** «Доступно до конца месяца» (остаток для жизни). */
-  availableToMonthEnd: Money;
+  /**
+   * «Доступно до конца месяца» (остаток для жизни); null — B of the active plan applies but is unknown (no rate): the value
+   * is unknown, `availableCoverage` is Partial (release blocker #99).
+   */
+  availableToMonthEnd: Money | null;
   availableCoverage: DailyFinanceCoverage;
   dailyLimit: DailyFinanceDailyLimit;
   /** Newest applied rate date (not after asOf) and its source. */

@@ -1236,13 +1236,6 @@ public static class FinancialPlanCalculator
                     }
 
                     var limit = item.Amount ?? 0m;
-                    if (closed)
-                    {
-                        _assignments.Add(new PlanAssignmentResult(
-                            monthStart, item.Kind, item.SourceId, item.Name, limit, null, null, null, false, PlanAssignmentStatus.Closed, null));
-                        continue;
-                    }
-
                     var types = item.OperationTypeIds.ToHashSet();
                     var rateMissing = false;
                     var actual = 0m;
@@ -1260,6 +1253,15 @@ public static class FinancialPlanCalculator
                                 rateMissing = true;
                             }
                         }
+                    }
+
+                    if (closed)
+                    {
+                        // R5: a closed month keeps its limit and shows its fact (plan/fact matrix); no estimate, nothing in the forecast.
+                        _assignments.Add(new PlanAssignmentResult(
+                            monthStart, item.Kind, item.SourceId, item.Name, limit, rateMissing ? null : actual, null, null, false,
+                            PlanAssignmentStatus.Closed, rateMissing ? "Нет курса для части сумм" : null));
+                        continue;
                     }
 
                     var planned = 0m;
@@ -1381,7 +1383,10 @@ public static class FinancialPlanCalculator
 
             if (closed)
             {
-                return new PlanAssignmentResult(monthStart, item.Kind, item.SourceId, name, limit, null, null, null, false, PlanAssignmentStatus.Closed, null);
+                // R5: the fact of the closed month in the plan currency (null without a rate); no estimate.
+                return new PlanAssignmentResult(
+                    monthStart, item.Kind, item.SourceId, name, limit, ToBudgetCurrency(state.Category.Actual, currency, planCurrency), null, null,
+                    false, PlanAssignmentStatus.Closed, null);
             }
 
             if (state.PlannedRateMissing || state.EstimateRateMissing)

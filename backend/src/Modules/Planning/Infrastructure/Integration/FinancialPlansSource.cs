@@ -15,4 +15,27 @@ public sealed class FinancialPlansSource(IFinancialPlanRepository repository, Fi
         await repository.GetAsync(new FinancialPlanId(id), cancellationToken) is { } plan
             ? await references.DefinitionAsync(plan, withSources: true, cancellationToken)
             : null;
+
+    public async Task<FinancialPlanBaselineView?> GetRevisionAsync(Guid id, int? number, CancellationToken cancellationToken)
+    {
+        var planId = new FinancialPlanId(id);
+        if (number is not { } wanted)
+        {
+            if (await repository.GetAsync(planId, cancellationToken) is not { LatestRevision: > 0 } plan)
+            {
+                return null;
+            }
+
+            wanted = plan.LatestRevision;
+        }
+
+        var revision = await repository.GetRevisionAsync(planId, wanted, cancellationToken);
+        if (revision is null)
+        {
+            return null;
+        }
+
+        var dto = SavedFinancialPlanRevisionDto.FromDomain(revision);
+        return new FinancialPlanBaselineView(dto.Number, dto.ApprovedAt, dto.AsOf, dto.Expansion);
+    }
 }

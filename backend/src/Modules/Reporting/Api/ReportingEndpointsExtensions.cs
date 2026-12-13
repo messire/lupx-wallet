@@ -157,6 +157,44 @@ public static class ReportingEndpointsExtensions
             })
             .WithName("getFinancialPlanRollingForecast");
 
+        // ADR-0020 §5–6 (R5): the plan/fact matrix of a saved plan — every month with baseline, plan, fact, forecast, carried
+        // balances, cash gap and drill-down; `revision` — the approved revision used as the baseline (default the latest).
+        group.MapGet("/financial-plans/{id:guid}/matrix", async (
+                Guid id, ISender sender, CancellationToken cancellationToken, [FromQuery] string? revision = null) =>
+            {
+                int? number = null;
+                if (revision is not null)
+                {
+                    if (!int.TryParse(revision, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) || parsed < 1)
+                    {
+                        return Validation("Параметр revision — номер утверждённой ревизии (целое ≥ 1).");
+                    }
+
+                    number = parsed;
+                }
+
+                var result = await sender.Send(new GetFinancialPlanMatrixQuery(id, number), cancellationToken);
+                if (result.PlanNotFound)
+                {
+                    return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found", detail: "Финансовый план не найден.");
+                }
+
+                if (result.RevisionNotFound)
+                {
+                    return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found", detail: "Ревизия плана не найдена.");
+                }
+
+                if (result.PrimaryWalletMissing)
+                {
+                    return NoPrimaryWallet();
+                }
+
+                return result.Matrix is { } matrix
+                    ? Results.Ok(FinancialPlanMatrixResponseMapper.ToResponse(matrix))
+                    : Validation(result.Error ?? "Матрица недоступна.");
+            })
+            .WithName("getFinancialPlanMatrix");
+
         // ADR-0020 §4 (R3): the open fund contributions with the needed and the really covered amount (one calculator).
         group.MapGet("/fund-contributions", async (
                 ISender sender,

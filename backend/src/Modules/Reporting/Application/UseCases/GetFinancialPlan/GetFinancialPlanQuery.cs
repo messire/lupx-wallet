@@ -322,7 +322,7 @@ public sealed class GetFinancialPlanQueryHandler(
             or (FinancialPlanScopeKind.IncludedInTotal, PlanScopeKind.IncludedInTotal);
 
     /// <summary>The assignments of a plan (everyday limits and budget category links); the other entries are references only.</summary>
-    private static PlanAssignmentPlanInput ToAssignmentPlan(FinancialPlanDefinitionView plan) =>
+    public static PlanAssignmentPlanInput ToAssignmentPlan(FinancialPlanDefinitionView plan) =>
         new(plan.Id, plan.Name, plan.CurrencyId, plan.From, plan.To, plan.Months.Select(m => new PlanAssignmentMonthInput(
             m.Month,
             m.Entries

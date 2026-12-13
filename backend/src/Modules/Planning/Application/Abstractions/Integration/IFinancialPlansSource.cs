@@ -61,7 +61,19 @@ public interface IFinancialPlansSource
 
     /// <summary>A non-deleted plan with the current names and availability of its sources, or null.</summary>
     Task<FinancialPlanDefinitionView?> GetWithSourcesAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// R5 (ADR-0020 §5–6): the frozen baseline of an approved revision of the plan — <paramref name="number"/>, or the latest
+    /// one when null; null when the plan has no such revision (or was never approved).
+    /// </summary>
+    Task<FinancialPlanBaselineView?> GetRevisionAsync(Guid id, int? number, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// R5: an approved revision as the baseline of the plan/fact matrix — its number, approval time, the business date of the
+/// valuation and the expansion stored at approval (never recalculated).
+/// </summary>
+public sealed record FinancialPlanBaselineView(int Number, DateTimeOffset ApprovedAt, DateOnly AsOf, FinancialPlanExpansionView Expansion);
 
 /// <summary>An expanded item of a month: the amount in the plan currency (null — no rate or the source is unavailable).</summary>
 /// <param name="Direction">Income, Expense, Reserve (fund contributions) or Limit (everyday and budget limits).</param>

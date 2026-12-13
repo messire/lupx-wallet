@@ -590,6 +590,49 @@ CREATE INDEX ix_spending_plans_operation_types ON planning.spending_plans USING 
 
 Дневные итоги не хранятся — считаются Reporting при чтении. Области — массивы `uuid[]` в порядке выбора без повторов: читаются вместе с планом; слияние типов переводит ссылки одним `UPDATE` (`array_replace` с удалением дублей) в транзакции слияния. Команды над планом блокируют его строку (`SELECT … FOR UPDATE`).
 
+**Сохранённые финансовые планы** (R4, [ADR-0024](../architecture/adr/0024-r4-saved-financial-plan.md); миграция `20261213005301_FinancialPlans`, только добавление двух таблиц):
+
+```sql
+CREATE TABLE planning.financial_plans (
+    id               uuid          PRIMARY KEY,
+    name             varchar(200)  NOT NULL,
+    period_from      date          NOT NULL,             -- первое число первого месяца
+    period_to        date          NOT NULL,             -- последний день последнего месяца
+    currency_id      uuid          NOT NULL,             -- reference_data.currencies.id, без FK
+    scope            varchar(32)   NOT NULL,             -- SpendableIncluded | IncludedInTotal
+    status           varchar(16)   NOT NULL,             -- Draft | Active | Archived
+    version          integer       NOT NULL,             -- токен оптимистичной конкурентности (EF concurrency token)
+    latest_revision  integer       NOT NULL,
+    activated_at     timestamptz   NULL,
+    archived_at      timestamptz   NULL,
+    created_at       timestamptz   NOT NULL,
+    updated_at       timestamptz   NOT NULL,
+    deleted_at       timestamptz   NULL,                 -- мягкое удаление
+    template         jsonb         NOT NULL,             -- версии записей шаблона: [{effectiveFrom, kind, sourceId, name?, amount?, operationTypeIds?}]
+    overrides        jsonb         NOT NULL,             -- переопределения: [{month, kind, sourceId, …, excluded}]
+    CONSTRAINT ck_financial_plans_period  CHECK (period_from <= period_to AND extract(day from period_from) = 1 AND period_to - period_from < 366),
+    CONSTRAINT ck_financial_plans_scope   CHECK (scope IN ('SpendableIncluded', 'IncludedInTotal')),
+    CONSTRAINT ck_financial_plans_status  CHECK (status IN ('Draft', 'Active', 'Archived')),
+    CONSTRAINT ck_financial_plans_version CHECK (version >= 1 AND latest_revision >= 0)
+);
+-- Один активный план: страховка к advisory lock команды activate.
+CREATE UNIQUE INDEX ux_financial_plans_single_active ON planning.financial_plans (status)
+    WHERE status = 'Active' AND deleted_at IS NULL;
+
+CREATE TABLE planning.financial_plan_revisions (
+    id                 uuid         PRIMARY KEY,
+    financial_plan_id  uuid         NOT NULL REFERENCES planning.financial_plans (id) ON DELETE RESTRICT,
+    number             integer      NOT NULL CHECK (number >= 1),
+    as_of              date         NOT NULL,
+    approved_at        timestamptz  NOT NULL,
+    parameters         jsonb        NOT NULL,           -- параметры и записи месяцев на момент утверждения
+    expansion          jsonb        NOT NULL            -- развёртка по месяцам с датой/курсом/coverage
+);
+CREATE UNIQUE INDEX ux_financial_plan_revisions_number ON planning.financial_plan_revisions (financial_plan_id, number);
+```
+
+Ссылки записей (плановые операции, кредиты, фонды, категории, типы операций) — id без FK, в `jsonb`: удалённый источник остаётся в плане и показывается недоступным. Ревизии только вставляются. Команды берут строку плана `FOR UPDATE`; активация — ещё и `pg_advisory_xact_lock` с фиксированным ключом; нарушение индекса единственности или устаревшая версия — `409`.
+
 **Удаление.** План без исполнений удаляется физически вместе с `occurrence_overrides` и `planned_amount_changes` (каскад); план с исполнениями только переводится в `Finished` (ADR-0010, §8). Удаление кошелька обнуляет `wallet_id` у его планов. Тип операции и валюта плана (любого статуса) считаются использованными (ADR-0002, §4).
 
 ## Схема `budgeting`
@@ -952,7 +995,7 @@ CREATE INDEX ix_loan_payments_loan ON debts.loan_payments (loan_id);
 | `balance_history` | BalanceHistory | `balance_snapshots` |
 | `exchange_rates` | ExchangeRates | `latest_exchange_rates`, `historical_exchange_rates`, `historical_rate_coverage` |
 | `audit` | Audit | `audit_entries` |
-| `planning` | Planning | `planned_transactions`, `occurrence_overrides`, `occurrence_executions` |
+| `planning` | Planning | `planned_transactions`, `occurrence_overrides`, `occurrence_executions`, `spending_plans`, `financial_plans`, `financial_plan_revisions` (R4) |
 | `budgeting` | Budgeting | `expense_categories`, `expense_category_operation_types`, `budgets`, `budget_category_limits`, `budget_month_selections` |
 | `funds` | Funds | `funds`, `fund_allocations`, `fund_spendings`, `fund_linked_releases`, `fund_reserve_plans` |
 | `debts` | Debts | `creditors`, `loans`, `loan_schedule_items`, `loan_payments`; устаревшие без маппинга — `debts`, `debt_repayments` (В13) |

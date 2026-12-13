@@ -43,6 +43,24 @@ export interface DailyFinanceDailyLimit {
   deficit: Money;
 }
 
+/** R4: why B of the active saved plan bounds the limit or not (ADR-0020 §3/§5). */
+export type DailyAssignedBudgetStatus =
+  | 'Applied'
+  | 'NoActivePlan'
+  | 'MonthNotCovered'
+  | 'ScopeMismatch'
+  | 'CurrencyMismatch'
+  | 'NoAssignments';
+
+export interface DailyFinanceAssignedBudget {
+  status: DailyAssignedBudgetStatus;
+  planId: string | null;
+  planName: string | null;
+  /** B — the remaining assigned everyday limit of the month; null — not applied or without a rate. */
+  amount: Money | null;
+  reasons: string[];
+}
+
 export interface DailyFinance {
   asOf: string;
   monthEnd: string;
@@ -61,4 +79,6 @@ export interface DailyFinance {
   /** Newest applied rate date (not after asOf) and its source. */
   ratesAsOfDate: string;
   rateSource: string;
+  /** R4: B of the active saved plan. */
+  assignedBudget: DailyFinanceAssignedBudget;
 }

@@ -49,6 +49,15 @@ internal sealed class FinancialPlanContract
     /// <summary>R3: an element of GET /funds/contribution-executions against the FundContributionExecution schema.</summary>
     public void ValidateFundContributionExecution(JsonElement model) => ValidateRef("FundContributionExecution", model, "$");
 
+    /// <summary>R4: a saved financial plan (GET/POST/PATCH/PUT /financial-plans…) against the SavedFinancialPlan schema.</summary>
+    public void ValidateSavedPlan(JsonElement model) => ValidateRef("SavedFinancialPlan", model, "$");
+
+    /// <summary>R4: an approved revision against the SavedFinancialPlanRevision schema.</summary>
+    public void ValidateSavedPlanRevision(JsonElement model) => ValidateRef("SavedFinancialPlanRevision", model, "$");
+
+    /// <summary>R4: GET /reporting/financial-plans/{id}/rolling-forecast against the SavedFinancialPlanExpansion schema.</summary>
+    public void ValidateSavedPlanExpansion(JsonElement model) => ValidateRef("SavedFinancialPlanExpansion", model, "$");
+
     // ---- Валидация ----
 
     private void ValidateRef(string name, JsonElement value, string where)
@@ -217,7 +226,7 @@ internal sealed class FinancialPlanContract
                 continue;
             }
 
-            if (!inSchemas || !(lines[i].StartsWith("    FinancialPlan", StringComparison.Ordinal) || lines[i].StartsWith("    DailyFinance", StringComparison.Ordinal) || lines[i].StartsWith("    FundContribution", StringComparison.Ordinal)) || !lines[i].EndsWith(':'))
+            if (!inSchemas || !(lines[i].StartsWith("    FinancialPlan", StringComparison.Ordinal) || lines[i].StartsWith("    DailyFinance", StringComparison.Ordinal) || lines[i].StartsWith("    FundContribution", StringComparison.Ordinal) || lines[i].StartsWith("    SavedFinancialPlan", StringComparison.Ordinal)) || !lines[i].EndsWith(':'))
             {
                 continue;
             }

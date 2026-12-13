@@ -35,6 +35,11 @@ public static class PlanningModuleExtensions
         services.AddScoped<SpendingPlanReferences>();
         services.AddScoped<ISpendingPlansSource, SpendingPlansSource>();
 
+        // R4 (ADR-0020 §5): saved financial plans, reference checks and the read port for Reporting.
+        services.AddScoped<IFinancialPlanRepository, FinancialPlanRepository>();
+        services.AddScoped<FinancialPlanReferences>();
+        services.AddScoped<IFinancialPlansSource, FinancialPlansSource>();
+
         // ADR-0010 §7: read-only port for Reporting.
         services.AddScoped<IPlannedOccurrencesSource, PlannedOccurrencesSource>();
 

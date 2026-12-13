@@ -36,6 +36,7 @@ const ROUTES: readonly { path: string; heading: string }[] = [
   { path: '/operations/transfers', heading: 'Переводы' },
   { path: '/planning', heading: 'Планирование' },
   { path: '/planning/plan', heading: 'Финансовый план' },
+  { path: '/planning/saved', heading: 'Сохранённые планы' },
   { path: '/planning/calendar', heading: 'Календарь' },
   { path: '/planning/plans', heading: 'Планы' },
   { path: '/planning/budgets', heading: 'Бюджеты' },

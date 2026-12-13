@@ -72,3 +72,21 @@ public sealed record SpendingPlanUpdated(SpendingPlanId SpendingPlanId) : Domain
 public sealed record SpendingPlanFinished(SpendingPlanId SpendingPlanId) : DomainEvent;
 
 public sealed record SpendingPlanDeleted(SpendingPlanId SpendingPlanId) : DomainEvent;
+
+// ---- FinancialPlan (ADR-0020 §5, R4): audit uses the ChangeTracker diff of the plan row (template/overrides are jsonb columns) ----
+
+public sealed record FinancialPlanCreated(FinancialPlanId FinancialPlanId) : DomainEvent;
+
+public sealed record FinancialPlanUpdated(FinancialPlanId FinancialPlanId) : DomainEvent;
+
+public sealed record FinancialPlanTemplateChanged(FinancialPlanId FinancialPlanId, DateOnly EffectiveFrom) : DomainEvent;
+
+public sealed record FinancialPlanMonthChanged(FinancialPlanId FinancialPlanId, DateOnly Month) : DomainEvent;
+
+public sealed record FinancialPlanActivated(FinancialPlanId FinancialPlanId) : DomainEvent;
+
+public sealed record FinancialPlanArchived(FinancialPlanId FinancialPlanId) : DomainEvent;
+
+public sealed record FinancialPlanApproved(FinancialPlanId FinancialPlanId, int Revision) : DomainEvent;
+
+public sealed record FinancialPlanDeleted(FinancialPlanId FinancialPlanId) : DomainEvent;

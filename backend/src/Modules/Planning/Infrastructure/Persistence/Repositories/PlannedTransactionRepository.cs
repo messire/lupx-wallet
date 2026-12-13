@@ -79,5 +79,22 @@ public sealed class PlanningUnitOfWork(PlanningDbContext dbContext) : IPlanningU
     public Task AcquireWalletLockAsync(WalletId walletId, CancellationToken cancellationToken) =>
         LupexWallet.BuildingBlocks.Infrastructure.WalletAdvisoryLock.AcquireAsync(dbContext.Database, walletId, cancellationToken);
 
-    public Task SaveChangesAsync(CancellationToken cancellationToken) => dbContext.SaveChangesAsync(cancellationToken);
+    public async Task SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            // R4: the version token of a financial plan changed between the read and the write.
+            throw new FinancialPlanModifiedConcurrentlyException(ex);
+        }
+        catch (DbUpdateException ex) when (
+            ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: FinancialPlanConfiguration.SingleActiveIndex })
+        {
+            // R4: two plans activated at once — at most one Active.
+            throw new FinancialPlanModifiedConcurrentlyException(ex);
+        }
+    }
 }

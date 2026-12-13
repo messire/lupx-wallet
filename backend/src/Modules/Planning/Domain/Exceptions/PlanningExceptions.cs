@@ -166,3 +166,50 @@ public sealed class SpendingPlanFinishedException()
 
 public sealed class SpendingPlanNotActiveException()
     : PlanningConflictException("Завершить досрочно можно только активный план расходов.");
+
+// ---- FinancialPlan (ADR-0020 §5, R4) ----
+
+public sealed class FinancialPlanNotFoundException() : PlanningNotFoundException("Финансовый план не найден.");
+
+public sealed class FinancialPlanRevisionNotFoundException() : PlanningNotFoundException("Ревизия плана не найдена.");
+
+/// <summary>400: the period is not 1–12 full calendar months, longer than 366 days or beyond the horizon.</summary>
+public sealed class FinancialPlanPeriodInvalidException(string message) : PlanningDomainException(message);
+
+/// <summary>400: an entry of the template or of a month is invalid.</summary>
+public sealed class FinancialPlanEntryInvalidException(string message) : PlanningDomainException(message);
+
+/// <summary>400: two assignments of one month overlap by operation type (ADR-0020 §5).</summary>
+public sealed class FinancialPlanAssignmentsOverlapException(string message) : PlanningDomainException(message);
+
+/// <summary>409: the command was based on another version of the plan.</summary>
+public sealed class FinancialPlanVersionConflictException(int currentVersion)
+    : PlanningConflictException($"План изменён другим запросом (текущая версия {currentVersion}) — обновите данные и повторите.")
+{
+    public int CurrentVersion { get; } = currentVersion;
+}
+
+/// <summary>409: the plan was changed concurrently (database token or unique active plan).</summary>
+public sealed class FinancialPlanModifiedConcurrentlyException(Exception inner)
+    : PlanningConflictException("План изменён одновременно другим запросом — обновите данные и повторите.")
+{
+    public Exception Inner { get; } = inner;
+}
+
+/// <summary>409: another plan is active and the replacement was not confirmed.</summary>
+public sealed class FinancialPlanActiveExistsException(Guid activePlanId, string activePlanName)
+    : PlanningConflictException($"Уже активен план «{activePlanName}». Подтвердите замену — он будет переведён в архив.")
+{
+    public Guid ActivePlanId { get; } = activePlanId;
+}
+
+/// <summary>409: a lifecycle transition is not allowed in the current status.</summary>
+public sealed class FinancialPlanStatusConflictException(string message) : PlanningConflictException(message);
+
+/// <summary>409: the period, currency or scope change only in a draft.</summary>
+public sealed class FinancialPlanNotDraftException()
+    : PlanningConflictException("Период, валюта и область меняются только у черновика.");
+
+/// <summary>409: a closed month (its last day before today) keeps its assignments.</summary>
+public sealed class FinancialPlanMonthClosedException()
+    : PlanningConflictException("Закрытый месяц плана не изменяется.");

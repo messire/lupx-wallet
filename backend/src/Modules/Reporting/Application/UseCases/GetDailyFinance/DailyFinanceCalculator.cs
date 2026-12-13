@@ -41,6 +41,42 @@ public sealed record DailyFinanceInput(FinancialProjection Projection, IReadOnly
     /// Null — no such plan: B is absent and does not constrain (always null before R4).
     /// </summary>
     public decimal? AssignedDailyBudget { get; init; }
+
+    /// <summary>R4: whether B applies and why not (shown on the main page); null — as <see cref="DailyAssignedBudget.None"/>.</summary>
+    public DailyAssignedBudget? AssignedBudget { get; init; }
+}
+
+/// <summary>Why B (the assigned everyday limit of the active plan) applies to the daily limit or not (R4, ADR-0020 §3).</summary>
+public enum DailyAssignedBudgetStatus
+{
+    /// <summary>B applies: the active plan covers the month, its scope is SpendableIncluded and its currency is the calculation currency.</summary>
+    Applied,
+
+    /// <summary>No active plan: B is absent (the behaviour before R4).</summary>
+    NoActivePlan,
+
+    /// <summary>The active plan does not cover the month of asOf.</summary>
+    MonthNotCovered,
+
+    /// <summary>The scope of the active plan is not SpendableIncluded.</summary>
+    ScopeMismatch,
+
+    /// <summary>The currency of the active plan is not the calculation currency of the main page.</summary>
+    CurrencyMismatch,
+
+    /// <summary>The active plan has no everyday assignment or budget link in the month: nothing bounds the everyday spending.</summary>
+    NoAssignments,
+}
+
+/// <summary>
+/// B of the daily limit (R4): status, the plan, the amount (remaining assigned everyday limit of the month of asOf, in the
+/// calculation currency; null when it does not apply or is unknown) and the reasons of a partial value.
+/// <see cref="Blocking"/> — B applies but is unknown (no rate): the daily limit is null.
+/// </summary>
+public sealed record DailyAssignedBudget(
+    DailyAssignedBudgetStatus Status, Guid? PlanId, string? PlanName, decimal? Amount, IReadOnlyList<string> Reasons, bool Blocking = false)
+{
+    public static readonly DailyAssignedBudget None = new(DailyAssignedBudgetStatus.NoActivePlan, null, null, null, []);
 }
 
 /// <summary>Which bound of the daily limit is the lowest (ADR-0020 §3).</summary>
@@ -97,6 +133,9 @@ public sealed record DailyFinanceResult(
     public DateOnly RatesAsOfDate { get; init; }
 
     public string RateSource { get; init; } = "";
+
+    /// <summary>R4: B of the active plan — applied or why not.</summary>
+    public DailyAssignedBudget AssignedBudget { get; init; } = DailyAssignedBudget.None;
 }
 
 /// <summary>
@@ -157,6 +196,7 @@ public static class DailyFinanceCalculator
         {
             RatesAsOfDate = projection.Plan.LatestRatesAsOfDate,
             RateSource = projection.Plan.RateSource,
+            AssignedBudget = input.AssignedBudget ?? DailyAssignedBudget.None,
         };
     }
 
@@ -252,6 +292,12 @@ public static class DailyFinanceCalculator
         if (significant.Count > 0)
         {
             return new DailyLimitResult(null, freeCoverage, null, null, deficit);
+        }
+
+        // R4: B applies but is unknown (an amount without a rate) — no limit rather than a limit without B.
+        if (input.AssignedBudget is { Blocking: true } blocking)
+        {
+            return new DailyLimitResult(null, DailyFinanceCoverage.Of(freeCoverage.Reasons.Concat(blocking.Reasons)), null, null, deficit);
         }
 
         var amount = Math.Max(0m, Math.Round(bound!.Value, LimitDecimals, MidpointRounding.ToZero));

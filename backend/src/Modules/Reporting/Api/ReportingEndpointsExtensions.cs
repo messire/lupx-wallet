@@ -147,6 +147,16 @@ public static class ReportingEndpointsExtensions
             })
             .WithName("getDailyFinance");
 
+        // ADR-0020 §5 (R4): the rolling forecast of a saved plan — its entries expanded by month on the current data.
+        group.MapGet("/financial-plans/{id:guid}/rolling-forecast", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
+            {
+                var view = await sender.Send(new GetFinancialPlanRollingForecastQuery(id), cancellationToken);
+                return view is null
+                    ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found", detail: "Финансовый план не найден.")
+                    : Results.Ok(FinancialPlanRollingResponseMapper.ToResponse(view));
+            })
+            .WithName("getFinancialPlanRollingForecast");
+
         // ADR-0020 §4 (R3): the open fund contributions with the needed and the really covered amount (one calculator).
         group.MapGet("/fund-contributions", async (
                 ISender sender,

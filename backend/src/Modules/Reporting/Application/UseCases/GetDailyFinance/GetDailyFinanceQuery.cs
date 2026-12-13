@@ -54,8 +54,71 @@ public sealed class GetDailyFinanceQueryHandler(IFinancialProjectionService proj
         }
 
         var totalReasons = total.ExcludedAccounts.Count > 0 ? new[] { "Счета без курса не учтены" } : [];
+        var assigned = AssignedBudget(projection);
         var result = DailyFinanceCalculator.Calculate(
-            new DailyFinanceInput(projection, facts, new DailyFinanceTotalBalance(total.ActualAmount, totalReasons)));
+            new DailyFinanceInput(projection, facts, new DailyFinanceTotalBalance(total.ActualAmount, totalReasons))
+            {
+                AssignedDailyBudget = assigned.Status == DailyAssignedBudgetStatus.Applied && !assigned.Blocking ? assigned.Amount : null,
+                AssignedBudget = assigned,
+            });
         return new DailyFinanceQueryResult(result, false);
+    }
+
+    /// <summary>
+    /// B (R4, ADR-0020 §3): the remaining assigned everyday limit of the active plan for the month of asOf — the sum of the
+    /// residual estimates of its everyday assignments and budget links of the month (each max(0, limit − actual − planned); the
+    /// actual includes today, so today's spending is not subtracted again). Only when the plan covers the month, its scope is
+    /// SpendableIncluded (the projection applied it) and its currency is the calculation currency; otherwise B is absent and
+    /// the reason is shown. An overlapping or missing budget link adds nothing and is named; an amount without a rate makes B
+    /// unknown (the limit is null).
+    /// </summary>
+    public static DailyAssignedBudget AssignedBudget(FinancialProjection projection)
+    {
+        var plan = projection.Plan;
+        if (plan.PlanNotApplied is { } notApplied)
+        {
+            return new DailyAssignedBudget(DailyAssignedBudgetStatus.ScopeMismatch, notApplied.PlanId, notApplied.PlanName, null, [notApplied.Reason]);
+        }
+
+        if (plan.Assignments is not { } assignments)
+        {
+            return DailyAssignedBudget.None;
+        }
+
+        var month = new DateOnly(projection.AsOf.Year, projection.AsOf.Month, 1);
+        if (projection.AsOf < assignments.From || projection.AsOf > assignments.To)
+        {
+            return new DailyAssignedBudget(
+                DailyAssignedBudgetStatus.MonthNotCovered, assignments.PlanId, assignments.PlanName, null, ["План не охватывает текущий месяц"]);
+        }
+
+        if (assignments.CurrencyId != projection.CurrencyId)
+        {
+            return new DailyAssignedBudget(
+                DailyAssignedBudgetStatus.CurrencyMismatch, assignments.PlanId, assignments.PlanName, null, ["Валюта плана другая"]);
+        }
+
+        var items = assignments.Items.Where(i => i.Month == month).ToList();
+        if (items.Count == 0)
+        {
+            return new DailyAssignedBudget(DailyAssignedBudgetStatus.NoAssignments, assignments.PlanId, assignments.PlanName, null, []);
+        }
+
+        var reasons = items.Where(i => i.Status is PlanAssignmentStatus.Conflict or PlanAssignmentStatus.NoBudget or PlanAssignmentStatus.RateMissing)
+            .Select(i => $"«{i.Name}»: {i.Reason}")
+            .ToList();
+        // What bounds the everyday spending: valued assignments, and everyday ones overlapping a budget (their own assigned limit
+        // still stands; only the forecast takes the budget). A budget link without a limit in the month bounds nothing.
+        var bounding = items.Where(i => i.Status == PlanAssignmentStatus.RateMissing
+                                        || (i.Status is PlanAssignmentStatus.Ok or PlanAssignmentStatus.Conflict && i.Estimate is not null))
+            .ToList();
+        if (bounding.Count == 0)
+        {
+            return new DailyAssignedBudget(DailyAssignedBudgetStatus.NoAssignments, assignments.PlanId, assignments.PlanName, null, reasons);
+        }
+
+        var blocking = bounding.Any(i => i.Status == PlanAssignmentStatus.RateMissing);
+        var amount = blocking ? (decimal?)null : bounding.Sum(i => i.Estimate!.Value);
+        return new DailyAssignedBudget(DailyAssignedBudgetStatus.Applied, assignments.PlanId, assignments.PlanName, amount, reasons, blocking);
     }
 }

@@ -106,6 +106,7 @@ public static class FinancialPlanCalculator
         private readonly List<PlanBudgetOutflow> _budgetOutflows = [];
         private readonly List<BudgetEstimateState> _budgetEstimates = [];
         private readonly List<PlanPlannedReserve> _plannedReserves = [];
+        private readonly List<PlanAssignmentResult> _assignments = [];
         // R1b (ADR-0020 §2): explicit Pending plan ↔ loan pairs and the budget months with an unmapped loan payment.
         private readonly List<(PlannedTransactionId PlanId, LoanId LoanId, string LoanName)> _pendingPairs = [];
         private readonly List<(DateOnly MonthStart, string LoanName)> _unmappedLoanMonths = [];
@@ -123,6 +124,7 @@ public static class FinancialPlanCalculator
             BuildActual();
             BuildMovements();
             BuildBudgetEstimates();
+            BuildAssignments();
             BuildPlannedReserves();
             BuildTrajectory();
             CollectGlobalForecastReasons();
@@ -175,6 +177,9 @@ public static class FinancialPlanCalculator
             {
                 Trajectory = timeframeTrajectory,
                 TrajectoryCoverage = timeframeTrajectory is null ? [] : TrajectoryCoverage(input.To),
+                Assignments = input.AssignmentPlan is { } applied
+                    ? new PlanAssignments(applied.PlanId, applied.Name, applied.CurrencyId, applied.From, applied.To, _assignments)
+                    : null,
             };
         }
 
@@ -1004,7 +1009,8 @@ public static class FinancialPlanCalculator
         // ---- Budgets in the forecast (ADR-0017 §13, rule of the owner) ----
 
         /// <summary>A daily share of a budget estimate, valued in the calculation currency (Latest).</summary>
-        private sealed record PlanBudgetOutflow(DateOnly Date, BudgetId BudgetId, ExpenseCategoryId ExpenseCategoryId, decimal Converted, bool Necessary = false);
+        private sealed record PlanBudgetOutflow(
+            DateOnly Date, BudgetId BudgetId, ExpenseCategoryId ExpenseCategoryId, decimal Converted, bool Necessary = false, Guid? AssignmentId = null);
 
         /// <summary>The estimate of one limit (budget, category) with the flags of its completeness.</summary>
         private sealed record BudgetEstimateState(
@@ -1180,6 +1186,216 @@ public static class FinancialPlanCalculator
             }
 
             _budgetOutflows.Sort((x, y) => x.Date.CompareTo(y.Date));
+        }
+
+        // ---- Assignments of the saved plan (ADR-0020 §5, R4) ----
+
+        /// <summary>
+        /// For every month of the applied plan up to the month of To: an everyday assignment — limit (plan currency),
+        /// actual expenses of its types in the scope from the 1st to min(asOf, month end) by Latest rates, still expected planned
+        /// expenses and loan payments of its types (as for a budget, ADR-0017 §13), residual estimate
+        /// max(0, limit − actual − planned) spread evenly from max(asOf, 1st) to the month end as a discretionary outflow (not in
+        /// the mandatory trajectory — B bounds the daily limit instead, no double deduction). A budget category link only reads
+        /// the category's values from the chosen budgets of the month: the budget estimate is already in the forecast, nothing
+        /// is added (one limit once). An everyday assignment overlapping a category of a chosen budget of the month is not in
+        /// the forecast (Conflict). A closed month has only its limit.
+        /// </summary>
+        private void BuildAssignments()
+        {
+            if (input.AssignmentPlan is not { } plan)
+            {
+                return;
+            }
+
+            var lastMonth = new DateOnly(input.To.Year, input.To.Month, 1);
+            var expected = input.Occurrences.Concat(input.BudgetTailOccurrenceList)
+                .DistinctBy(o => MovementIdentity.Occurrence(o.PlannedTransactionId, o.OccurrenceDate))
+                .Where(o => o.Direction == PlanDirection.Expense && o.Remaining > 0m && !o.PlanFinished && !o.RepresentsLoan)
+                .Where(o => MembershipOf(o.WalletId) == PlanScopeMembership.InScope)
+                .Select(o => (Occurrence: o, Projection: OverduePolicy.Carry(o.EffectiveDate, _asOf)))
+                .ToList();
+            var loanTypes = input.Loans.ToDictionary(l => l.LoanId);
+            var loanPayments = _items
+                .Where(i => i.SourceType == PlanScheduleSourceType.LoanScheduleItem && i.ScopeMembership == PlanScopeMembership.InScope
+                            && i.Remaining.Amount > 0m && i.EffectiveDate is not null)
+                .Select(i => (Item: i, Loan: loanTypes[i.LoanId!.Value], Projection: OverduePolicy.Carry(i.EffectiveDate!.Value, _asOf)))
+                .ToList();
+
+            foreach (var month in plan.Months.Where(m => m.Month <= lastMonth).OrderBy(m => m.Month))
+            {
+                var monthStart = month.Month;
+                var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+                var closed = monthEnd < _asOf;
+                var states = _budgetEstimates.Where(e => e.MonthStart == monthStart && e.IsSelected).ToList();
+                foreach (var item in month.Items)
+                {
+                    if (item.Kind == PlanAssignmentKind.BudgetCategory)
+                    {
+                        _assignments.Add(BudgetLink(item, monthStart, closed, states, plan.CurrencyId));
+                        continue;
+                    }
+
+                    var limit = item.Amount ?? 0m;
+                    if (closed)
+                    {
+                        _assignments.Add(new PlanAssignmentResult(
+                            monthStart, item.Kind, item.SourceId, item.Name, limit, null, null, null, false, PlanAssignmentStatus.Closed, null));
+                        continue;
+                    }
+
+                    var types = item.OperationTypeIds.ToHashSet();
+                    var rateMissing = false;
+                    var actual = 0m;
+                    if (monthStart <= _asOf)
+                    {
+                        foreach (var fact in FactPolicy.CashFlow(_facts, monthStart, Min(monthEnd, _asOf), _scope)
+                                     .Where(f => f.Class == MovementClass.Expense && f.Operation.OperationTypeId is { } t && types.Contains(t)))
+                        {
+                            if (ToBudgetCurrency(fact.Operation.Amount, fact.Operation.CurrencyId, plan.CurrencyId) is { } converted)
+                            {
+                                actual += converted;
+                            }
+                            else
+                            {
+                                rateMissing = true;
+                            }
+                        }
+                    }
+
+                    var planned = 0m;
+                    foreach (var (o, _) in expected.Where(x => x.Projection >= monthStart && x.Projection <= monthEnd
+                                                               && types.Contains(x.Occurrence.OperationTypeId)))
+                    {
+                        if (ToBudgetCurrency(o.Remaining, o.CurrencyId, plan.CurrencyId) is { } converted)
+                        {
+                            planned += converted;
+                        }
+                        else
+                        {
+                            rateMissing = true;
+                        }
+                    }
+
+                    foreach (var (payment, _, _) in loanPayments.Where(x => x.Projection >= monthStart && x.Projection <= monthEnd
+                                                                            && x.Loan.ExpenseOperationTypeId is { } t && types.Contains(t)))
+                    {
+                        if (ToBudgetCurrency(payment.Remaining.Amount, payment.CurrencyId, plan.CurrencyId) is { } converted)
+                        {
+                            planned += converted;
+                        }
+                        else
+                        {
+                            rateMissing = true;
+                        }
+                    }
+
+                    if (rateMissing)
+                    {
+                        AddGlobalReason($"Назначение «{item.Name}» без курса — не в прогнозе");
+                        _assignments.Add(new PlanAssignmentResult(
+                            monthStart, item.Kind, item.SourceId, item.Name, limit, null, null, null, false, PlanAssignmentStatus.RateMissing,
+                            "Нет курса для части сумм"));
+                        continue;
+                    }
+
+                    var estimate = Math.Max(0m, limit - actual - planned);
+                    var overlap = states.FirstOrDefault(e => !e.IsConflict && e.Category.OperationTypeIds.Any(types.Contains));
+                    if (overlap is not null)
+                    {
+                        _assignments.Add(new PlanAssignmentResult(
+                            monthStart, item.Kind, item.SourceId, item.Name, limit, actual, planned, estimate, false, PlanAssignmentStatus.Conflict,
+                            $"Пересекается с бюджетом категории «{overlap.Category.Name}» — свяжите назначение с бюджетом"));
+                        continue;
+                    }
+
+                    var inForecast = _scope.UnassignedInScope && estimate > 0m;
+                    if (inForecast)
+                    {
+                        if (valuation.TryRate(plan.CurrencyId, PlanRateBasis.Latest, null, out var rate, out _))
+                        {
+                            var from = monthStart > _asOf ? monthStart : _asOf;
+                            var days = monthEnd.DayNumber - from.DayNumber + 1;
+                            var share = Math.Round(estimate / days, ShareDecimals, MidpointRounding.ToZero);
+                            for (var i = 0; i < days; i++)
+                            {
+                                var amount = i == days - 1 ? estimate - share * (days - 1) : share;
+                                _budgetOutflows.Add(new PlanBudgetOutflow(
+                                    from.AddDays(i), default, default, amount * rate, false, item.SourceId));
+                            }
+                        }
+                        else
+                        {
+                            AddGlobalReason($"Назначение «{item.Name}» без курса — не в прогнозе");
+                            _assignments.Add(new PlanAssignmentResult(
+                                monthStart, item.Kind, item.SourceId, item.Name, limit, actual, planned, estimate, false,
+                                PlanAssignmentStatus.RateMissing, "Нет курса валюты плана"));
+                            continue;
+                        }
+                    }
+
+                    _assignments.Add(new PlanAssignmentResult(
+                        monthStart, item.Kind, item.SourceId, item.Name, limit, actual, planned, estimate, inForecast, PlanAssignmentStatus.Ok, null));
+                }
+            }
+
+            _budgetOutflows.Sort((x, y) => x.Date.CompareTo(y.Date));
+        }
+
+        private void AddGlobalReason(string reason)
+        {
+            if (!_globalForecastReasons.Contains(reason))
+            {
+                _globalForecastReasons.Add(reason);
+            }
+        }
+
+        /// <summary>A budget category link of a month: the values of the category in the chosen budgets, in the plan currency.</summary>
+        private PlanAssignmentResult BudgetLink(
+            PlanAssignmentInput item, DateOnly monthStart, bool closed, IReadOnlyList<BudgetEstimateState> states, CurrencyId planCurrency)
+        {
+            var categoryStates = states.Where(e => e.Category.ExpenseCategoryId.Value == item.SourceId).ToList();
+            if (categoryStates.Count == 0)
+            {
+                return new PlanAssignmentResult(
+                    monthStart, item.Kind, item.SourceId, item.Name, null, null, null, null, false, PlanAssignmentStatus.NoBudget,
+                    "В бюджетах месяца нет лимита этой категории");
+            }
+
+            var state = categoryStates[0];
+            var name = state.Category.Name;
+            if (state.IsConflict)
+            {
+                return new PlanAssignmentResult(
+                    monthStart, item.Kind, item.SourceId, name, null, null, null, null, false, PlanAssignmentStatus.Conflict,
+                    "Категорию ограничивают два бюджета месяца — выберите один");
+            }
+
+            var currency = state.Budget.CurrencyId;
+            var limit = ToBudgetCurrency(state.Category.Limit, currency, planCurrency);
+            if (limit is null)
+            {
+                return new PlanAssignmentResult(
+                    monthStart, item.Kind, item.SourceId, name, null, null, null, null, false, PlanAssignmentStatus.RateMissing,
+                    "Нет курса валюты бюджета");
+            }
+
+            if (closed)
+            {
+                return new PlanAssignmentResult(monthStart, item.Kind, item.SourceId, name, limit, null, null, null, false, PlanAssignmentStatus.Closed, null);
+            }
+
+            if (state.PlannedRateMissing || state.EstimateRateMissing)
+            {
+                return new PlanAssignmentResult(
+                    monthStart, item.Kind, item.SourceId, name, limit, null, null, null, false, PlanAssignmentStatus.RateMissing,
+                    "Нет курса для части сумм бюджета");
+            }
+
+            var actual = ToBudgetCurrency(state.Category.Actual, currency, planCurrency);
+            var planned = state.Planned is { } p ? ToBudgetCurrency(p, currency, planCurrency) : null;
+            var estimate = state.Estimate is { } e ? ToBudgetCurrency(e, currency, planCurrency) : null;
+            return new PlanAssignmentResult(
+                monthStart, item.Kind, item.SourceId, name, limit, actual, planned, estimate, state.InForecast, PlanAssignmentStatus.Ok, null);
         }
 
         /// <summary>An amount in another currency in the budget currency through the Latest rates; null without a rate (never 1:1).</summary>

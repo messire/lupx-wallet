@@ -55,6 +55,16 @@
         </div>
       </dl>
 
+      @if (data.plan; as plan) {
+        <a class="daily__plan" data-metric="assigned-budget" [routerLink]="plan.link" [class.daily__plan--mismatch]="plan.mismatch">
+          <span class="daily__plan-title">{{ plan.title }}</span>
+          @if (plan.mismatch) {
+            <app-badge tone="warning">Не применяется</app-badge>
+          }
+          <span class="muted small">{{ plan.text }}</span>
+        </a>
+      }
+
       @if (data.reasons.length > 0) {
         <div class="daily__partial" role="note">
           <app-badge tone="warning">Неполно</app-badge>

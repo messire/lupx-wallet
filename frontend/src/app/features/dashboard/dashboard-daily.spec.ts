@@ -56,6 +56,28 @@ describe('buildDashboardDailyViewModel', () => {
     expect(metrics.reasons).toEqual(['Расходы без курса не учтены: 1', 'Счета без курса не учтены']);
   });
 
+  it('shows no plan line without an active saved plan (the limit as before R4)', () => {
+    expect(buildDashboardDailyViewModel(success(dailyFinanceFixture()), money).metrics!.plan).toBeNull();
+  });
+
+  it('shows B of the active plan and links to the plan', () => {
+    const assignedBudget = { status: 'Applied' as const, planId: 'fp-1', planName: 'Год', amount: usd('600'), reasons: [] };
+    const plan = buildDashboardDailyViewModel(success(dailyFinanceFixture({ assignedBudget })), money).metrics!.plan!;
+    expect(plan).toEqual({ title: 'План «Год»', text: 'Остаток назначенного 600 USD', applied: true, mismatch: false, link: '/planning/saved/fp-1' });
+  });
+
+  it('makes a scope or currency mismatch visible with the server reason', () => {
+    const assignedBudget = { status: 'ScopeMismatch' as const, planId: 'fp-1', planName: 'Год', amount: null, reasons: ['Область плана — весь баланс'] };
+    const plan = buildDashboardDailyViewModel(success(dailyFinanceFixture({ assignedBudget })), money).metrics!.plan!;
+    expect(plan.mismatch).toBe(true);
+    expect(plan.applied).toBe(false);
+    expect(plan.text).toBe('Область плана — весь баланс');
+
+    const covered = { status: 'MonthNotCovered' as const, planId: 'fp-1', planName: 'Год', amount: null, reasons: [] };
+    const notCovered = buildDashboardDailyViewModel(success(dailyFinanceFixture({ assignedBudget: covered })), money).metrics!.plan!;
+    expect(notCovered).toEqual(expect.objectContaining({ mismatch: false, applied: false, text: 'План не охватывает текущий месяц' }));
+  });
+
   it('has no metrics while loading or without a primary wallet', () => {
     expect(buildDashboardDailyViewModel({ status: 'loading', data: null, error: null, stale: false }, money).metrics).toBeNull();
     expect(buildDashboardDailyViewModel({ status: 'no-primary', data: null, error: null, stale: false }, money).metrics).toBeNull();

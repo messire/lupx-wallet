@@ -525,4 +525,59 @@ public sealed record FinancialPlanResult(
 
     /// <summary>Coverage of <see cref="Trajectory"/> over [asOf, To] (CashBalance, FreeBalance); empty without a trajectory.</summary>
     public IReadOnlyList<PlanMetricCoverage> TrajectoryCoverage { get; init; } = [];
+
+    /// <summary>R4 (ADR-0020 §5): the assignments of the applied saved plan; null — no plan applied.</summary>
+    public PlanAssignments? Assignments { get; init; }
+
+    /// <summary>R4: why the active plan is not applied to this projection (another scope); null — applied or no active plan.</summary>
+    public PlanNotApplied? PlanNotApplied { get; init; }
 }
+
+/// <summary>State of an assignment of a month in the projection (R4).</summary>
+public enum PlanAssignmentStatus
+{
+    /// <summary>Valued: a current or future month with its residual estimate.</summary>
+    Ok,
+
+    /// <summary>A closed month (its last day before asOf): only the assigned limit, no estimate.</summary>
+    Closed,
+
+    /// <summary>A budget category link without a limit of that category in the chosen budgets of the month.</summary>
+    NoBudget,
+
+    /// <summary>
+    /// An everyday assignment whose types overlap a category limited by a chosen budget of the month, or a linked category
+    /// limited by two chosen budgets: not in the forecast (one limit once).
+    /// </summary>
+    Conflict,
+
+    /// <summary>No rate between the plan currency and the currency of an amount: the estimate is unknown (not 0).</summary>
+    RateMissing,
+}
+
+/// <summary>
+/// An assignment of a month (R4) in the plan currency: the assigned limit, the actual expenses of its types in the scope (Latest
+/// rates), the still expected planned expenses and loan payments of its types, and the residual estimate
+/// max(0, limit − actual − planned) — for a budget link, the values of the budget category converted to the plan currency.
+/// <paramref name="InForecast"/> — its daily shares are part of the forecast (an everyday estimate; a budget link is already
+/// in the forecast through the budget and adds nothing).
+/// </summary>
+public sealed record PlanAssignmentResult(
+    DateOnly Month,
+    PlanAssignmentKind Kind,
+    Guid SourceId,
+    string Name,
+    decimal? Limit,
+    decimal? Actual,
+    decimal? Planned,
+    decimal? Estimate,
+    bool InForecast,
+    PlanAssignmentStatus Status,
+    string? Reason);
+
+/// <summary>The assignments block of an applied saved plan (R4): amounts in the plan currency.</summary>
+public sealed record PlanAssignments(
+    Guid PlanId, string PlanName, CurrencyId CurrencyId, DateOnly From, DateOnly To, IReadOnlyList<PlanAssignmentResult> Items);
+
+/// <summary>R4: the active plan exists but is not applied to this projection (its scope is another one).</summary>
+public sealed record PlanNotApplied(Guid PlanId, string PlanName, string Reason);

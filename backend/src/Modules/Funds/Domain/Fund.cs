@@ -166,12 +166,12 @@ public sealed class Fund : AggregateRoot<FundId>
             throw new FundCurrencyChangeNotAllowedException();
         }
 
-        // An automatic strategy suspends the manual plans — an unsettled cutoff would silently leave the schedule (#97).
+        // An automatic strategy suspends the manual plans — an unreconciled cutoff stays as an obligation under its key (#97).
         if (Strategy == FundStrategy.Manual && values.IsAutomatic)
         {
             foreach (var plan in ReservePlans)
             {
-                EnsureReconciliationSettled(plan);
+                KeepReconciliationObligation(plan);
             }
         }
 
@@ -298,6 +298,12 @@ public sealed class Fund : AggregateRoot<FundId>
             throw new FundContributionRemainderCancelledException();
         }
 
+        // A kept cutoff obligation (#97) is reconciled first, like the cutoff occurrence itself.
+        if (record.AwaitsReconciliation)
+        {
+            throw new FundContributionNotExecutableException("Взнос на дату перехода требует сверки — подтвердите, что уже отложено.");
+        }
+
         // The reconciled part has no allocation of its own behind it: an execution can undo only what it reserved.
         if (executedTotal < record.ReconciledAmount)
         {
@@ -345,7 +351,8 @@ public sealed class Fund : AggregateRoot<FundId>
     /// allocation change. Bound — the initial reserve not attributed yet (release blocker #97): the reserve on the account
     /// at the cutoff minus what other reconciliations of this fund on the account already took; reserves, releases and
     /// spendings after the cutoff change nothing. A part executed by a new reserve on top of the reconciliation is kept
-    /// (executed = reconciled + that part, not more than planned). The same total again changes nothing.
+    /// (executed = reconciled + that part, not more than planned). The same total again changes nothing; the first answer for
+    /// a kept cutoff obligation (#97, 0 included) removes its «needs reconciliation» mark.
     /// </summary>
     public void ReconcileContribution(FundContributionExecution record, decimal reconciledTotal)
     {
@@ -372,7 +379,7 @@ public sealed class Fund : AggregateRoot<FundId>
             throw new FundContributionExceedsPlannedException(planned);
         }
 
-        if (reconciledTotal == record.ReconciledAmount)
+        if (reconciledTotal == record.ReconciledAmount && !record.AwaitsReconciliation)
         {
             return;
         }
@@ -408,31 +415,29 @@ public sealed class Fund : AggregateRoot<FundId>
     }
 
     /// <summary>
-    /// The cutoff occurrence of a legacy plan that is not settled (release blocker #97): not reconciled yet (no record), or
-    /// reconciled with a remainder still expected (neither executed nor explicitly cancelled). Null — settled or no cutoff.
+    /// Release blocker #97 (ADR-0023 §6, the owner's decision of 2026-12-13): before a change that would no longer produce
+    /// the cutoff key of a legacy plan (a new revision, an end date before it, an automatic strategy), the unreconciled cutoff
+    /// occurrence is kept as a record under its original key (plan id, current revision, tracking start) with the plan's
+    /// account and amount, marked <see cref="FundContributionExecution.AwaitsReconciliation"/>. A cutoff that already has a
+    /// record keeps it as is (reconciled in full or in part, its remainder executed or cancelled). The commands find such a
+    /// record by its key, so the old key stays reconcilable without opening other keys of earlier revisions.
     /// </summary>
-    public (DateOnly Date, FundContributionExecution? Record)? UnsettledReconciliation(FundReservePlan plan)
+    private void KeepReconciliationObligation(FundReservePlan plan)
     {
         if (!plan.HasReconciliationCutoff)
         {
-            return null;
+            return;
         }
 
-        var record = _contributionExecutions.FirstOrDefault(e => e.ScheduleId == plan.Id.Value && e.OriginalDate == plan.TrackingStart);
-        return record is null || record.Outstanding > 0m ? (plan.TrackingStart, record) : null;
-    }
-
-    /// <summary>
-    /// ADR-0023 §6 (default variant until the owner's answer): a change that would no longer produce the unsettled cutoff
-    /// key of the plan is rejected (409) instead of losing it. The alternative — keeping the old obligation as
-    /// NeedsReconciliation under its key — would replace only this check.
-    /// </summary>
-    private void EnsureReconciliationSettled(FundReservePlan plan)
-    {
-        if (UnsettledReconciliation(plan) is { } unsettled)
+        var key = new FundContributionKey(plan.Id.Value, plan.Revision, plan.TrackingStart);
+        if (_contributionExecutions.Any(e => e.ScheduleId == key.ScheduleId && e.OriginalDate == key.OriginalDate))
         {
-            throw new FundReconciliationPendingException(unsettled.Date, unsettled.Record is not null);
+            return;
         }
+
+        _contributionExecutions.Add(FundContributionExecution.Create(
+            Id, key, FundContributionScheduleKind.ReservePlan, plan.AccountId, plan.CurrencyId, plan.Amount,
+            isReconciliation: true, DateTimeOffset.UtcNow, awaitsReconciliation: true));
     }
 
     /// <summary>Explicit cancel of what is left of a partly executed (or undone/reconciled) occurrence.</summary>
@@ -662,7 +667,7 @@ public sealed class Fund : AggregateRoot<FundId>
 
         if (plan.WouldMoveReconciliationCutoff(values))
         {
-            EnsureReconciliationSettled(plan);
+            KeepReconciliationObligation(plan);
         }
 
         var old = plan.Values;

@@ -156,18 +156,6 @@ public sealed class FundContributionBelowReconciledException(decimal reconciled)
     : FundConflictException(
         $"Исполнение не может снять сверенную часть взноса ({reconciled.ToString(System.Globalization.CultureInfo.InvariantCulture)}) — исправьте сверку.");
 
-/// <summary>
-/// Release blocker #97 (ADR-0023 §6, default variant): a change that would replace the schedule revision of a reserve plan
-/// (or suspend the manual plans) while the cutoff occurrence of a legacy plan is not settled.
-/// </summary>
-public sealed class FundReconciliationPendingException(DateOnly date, bool started)
-    : FundConflictException(started
-        ? $"Сначала исполните или отмените остаток взноса от {date:dd.MM.yyyy}."
-        : $"Сначала сверьте взнос от {date:dd.MM.yyyy}.")
-{
-    public DateOnly Date { get; } = date;
-}
-
 public sealed class FundContributionRemainderCancelledException()
     : FundConflictException("Остаток взноса отменён — сначала верните его.");
 

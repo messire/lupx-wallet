@@ -217,6 +217,12 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
 
+                    b.Property<bool>("AwaitsReconciliation")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("awaits_reconciliation");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -280,6 +286,8 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
                     b.ToTable("fund_contribution_executions", "funds", t =>
                         {
+                            t.HasCheckConstraint("ck_fund_contribution_executions_awaits_reconciliation", "NOT awaits_reconciliation OR (is_reconciliation AND executed_amount = 0 AND reconciled_amount = 0)");
+
                             t.HasCheckConstraint("ck_fund_contribution_executions_executed", "executed_amount >= 0");
 
                             t.HasCheckConstraint("ck_fund_contribution_executions_kind", "schedule_kind IN ('ReservePlan', 'Strategy')");

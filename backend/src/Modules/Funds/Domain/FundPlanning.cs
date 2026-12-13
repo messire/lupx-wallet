@@ -121,6 +121,14 @@ public sealed class FundContributionExecution
     /// <summary>Created by a reconciliation of a legacy occurrence (the reserve already existed).</summary>
     public bool IsReconciliation { get; private set; }
 
+    /// <summary>
+    /// Release blocker #97 (ADR-0023 §6, the owner's decision of 2026-12-13): the unreconciled cutoff occurrence of a legacy
+    /// plan kept under its original key when the plan's revision changed, its template dropped the date or the fund switched
+    /// to an automatic strategy. It needs the reconciliation (<see cref="FundContributionStatus.NeedsReconciliation"/>)
+    /// until the user reconciles it (any amount, 0 included); the remainder may also be cancelled. Never set again.
+    /// </summary>
+    public bool AwaitsReconciliation { get; private set; }
+
     public bool RemainderCancelled { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -135,6 +143,7 @@ public sealed class FundContributionExecution
     {
         { PlannedAmount: null } => ExecutedAmount > 0m ? FundContributionStatus.Executed : FundContributionStatus.Planned,
         { RemainderCancelled: true } => FundContributionStatus.RemainderCancelled,
+        { AwaitsReconciliation: true } => FundContributionStatus.NeedsReconciliation,
         _ when ExecutedAmount >= PlannedAmount => FundContributionStatus.Executed,
         _ when ExecutedAmount > 0m => FundContributionStatus.PartiallyExecuted,
         _ => FundContributionStatus.Planned,
@@ -153,7 +162,8 @@ public sealed class FundContributionExecution
         CurrencyId currencyId,
         decimal? plannedAmount,
         bool isReconciliation,
-        DateTimeOffset now) => new()
+        DateTimeOffset now,
+        bool awaitsReconciliation = false) => new()
     {
         Id = FundContributionExecutionId.New(),
         FundId = fundId,
@@ -166,6 +176,7 @@ public sealed class FundContributionExecution
         PlannedAmount = plannedAmount,
         ExecutedAmount = 0m,
         IsReconciliation = isReconciliation,
+        AwaitsReconciliation = awaitsReconciliation,
         CreatedAt = now,
         UpdatedAt = now,
     };
@@ -178,6 +189,7 @@ public sealed class FundContributionExecution
 
     internal void SetReconciled(decimal reconciled, decimal executed, DateTimeOffset now)
     {
+        AwaitsReconciliation = false;
         ReconciledAmount = reconciled;
         ExecutedAmount = executed;
         UpdatedAt = now;
@@ -228,8 +240,8 @@ public sealed record FundStrategyContext(decimal? LeftToProvide, AccountId? Acco
 /// Pure rule of the fund's reserve schedule (ADR-0020 §2, §4; R3). Produces the occurrences still expected on or after the
 /// business date <c>asOf</c>, up to <c>to</c>:
 /// <list type="bullet">
-/// <item>open execution records (partly executed, undone or reconciled as not executed, remainder not cancelled) — their
-/// remainder, on max(original date, asOf);</item>
+/// <item>open execution records (partly executed, undone or reconciled as not executed, remainder not cancelled; a kept
+/// unreconciled cutoff of a legacy plan — ADR-0023 §6) — their remainder, on max(original date, asOf);</item>
 /// <item>a manual fund: occurrences of the current revision of each reserve plan from max(effectiveFrom, asOf); the
 /// occurrence on the tracking start of a legacy plan needs a reconciliation until it has a record;</item>
 /// <item>an automatic fund: monthly on the contribution day (clamped to the month's end) from max(effectiveFrom, asOf);
@@ -317,8 +329,8 @@ public static class FundContributionSchedule
         foreach (var plan in fund.ReservePlans)
         {
             var key = plan.Id.Value;
-            // The cutoff of a legacy plan: its key (id, revision, tracking start) cannot move while it is not
-            // reconciled — such a change of the plan is rejected (Fund.UpdateReservePlan, ADR-0023 §6).
+            // The cutoff of a legacy plan while its key is the current one. A change that would move or drop the key keeps
+            // the occurrence as a record under the old key first (Fund.KeepReconciliationObligation, ADR-0023 §6).
             var reconcile = plan.HasReconciliationCutoff && !recorded.Contains((key, plan.TrackingStart));
             if (reconcile && plan.TrackingStart < asOf && asOf <= to)
             {

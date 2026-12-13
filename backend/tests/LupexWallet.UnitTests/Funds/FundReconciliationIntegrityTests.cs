@@ -8,8 +8,9 @@ namespace LupexWallet.UnitTests.Funds;
 /// <summary>
 /// Release blocker #97 (ADR-0020 §2, §4; ADR-0023 §2–§3): сверка legacy-планов привязывает только ещё не атрибутированный
 /// начальный резерв счёта (резерв на дату перехода минус уже сверенное другими планами того же фонда на этом счёте), не
-/// создаёт аллокацию, повторяема; исходный ключ сверки (cutoff) не исчезает при смене начала/частоты плана или стратегии —
-/// такая смена отклоняется до сверки (вариант по умолчанию, ADR-0023 §6).
+/// создаёт аллокацию, повторяема; исходный ключ сверки (cutoff) не исчезает при смене начала/частоты/даты окончания плана
+/// или стратегии фонда — смена проходит, а несверенный взнос остаётся «требует сверки» по прежнему ключу (решение
+/// владельца 2026-12-13, ADR-0023 §6) до сверки, исполнения остатка или отмены.
 /// </summary>
 public sealed class FundReconciliationIntegrityTests
 {
@@ -166,62 +167,158 @@ public sealed class FundReconciliationIntegrityTests
         fund.AllocatedOn(Account).Should().Be(100m);
     }
 
-    // ---- The cutoff key survives (default: the change is rejected until the reconciliation) ----
+    // ---- The cutoff key survives: the change is allowed, the old obligation is kept (ADR-0023 §6, owner 2026-12-13) ----
+
+    private static FundContributionKey CutoffKey(FundReservePlan plan) => new(plan.Id.Value, 1, Cutoff);
+
+    private static IReadOnlyList<FundScheduledContribution> Schedule(Fund fund, FundStrategyContext? strategy = null) =>
+        FundContributionSchedule.Build(fund, D(2026, 12, 16), D(2026, 12, 31), strategy).Contributions;
 
     [Fact]
-    public void Cutoff_not_reconciled_a_change_of_the_start_or_frequency_is_rejected_with_the_date()
+    public void Cutoff_not_reconciled_a_change_of_the_start_on_the_16th_keeps_the_15th_under_revision_1_and_it_is_reconciled_by_the_old_key()
     {
         var fund = LegacyFund(100m);
         var plan = LegacyPlan(fund, 100m);
 
-        ((Action)(() => fund.UpdateReservePlan(plan.Id, PlanValues(100m, D(2026, 11, 16)), D(2026, 12, 16))))
-            .Should().Throw<FundConflictException>().WithMessage("Сначала сверьте взнос от 15.12.2026*");
-        ((Action)(() => fund.UpdateReservePlan(plan.Id, PlanValues(100m, D(2026, 11, 15), FundReservePlanFrequency.Once), D(2026, 12, 16))))
-            .Should().Throw<FundConflictException>();
-        ((Action)(() => fund.UpdateReservePlan(plan.Id, PlanValues(100m, D(2026, 11, 15), end: D(2026, 12, 1)), D(2026, 12, 16))))
-            .Should().Throw<FundConflictException>("the end date would drop the cutoff occurrence");
+        fund.UpdateReservePlan(plan.Id, PlanValues(100m, D(2026, 11, 16)), D(2026, 12, 16));
 
-        plan.Revision.Should().Be(1);
-        fund.UpdateReservePlan(plan.Id, PlanValues(120m, D(2026, 11, 15)), D(2026, 12, 16)); // the amount is not a new revision
-        FundContributionSchedule.Build(fund, D(2026, 12, 16), D(2026, 12, 31)).Contributions
-            .Should().ContainSingle(c => c.Key == new FundContributionKey(plan.Id.Value, 1, Cutoff)
-                                         && c.Status == FundContributionStatus.NeedsReconciliation);
+        plan.Revision.Should().Be(2);
+        var kept = Schedule(fund).Should().ContainSingle(c => c.Key.OriginalDate == Cutoff).Subject;
+        (kept.Key, kept.Status, kept.OutstandingAmount, kept.ProjectionDate)
+            .Should().Be((CutoffKey(plan), FundContributionStatus.NeedsReconciliation, 100m, D(2026, 12, 16)));
+        Schedule(fund).Should().Contain(c => c.Key == new FundContributionKey(plan.Id.Value, 2, D(2026, 12, 16))
+                                             && c.Status == FundContributionStatus.Planned);
+
+        var record = fund.FindContributionExecution(CutoffKey(plan))!;
+        record.Status.Should().Be(FundContributionStatus.NeedsReconciliation);
+        fund.ReconcileContribution(record, 100m);
+
+        (record.Key, record.ExecutedAmount, record.Status).Should().Be((CutoffKey(plan), 100m, FundContributionStatus.Executed));
+        Schedule(fund).Should().NotContain(c => c.Key.OriginalDate == Cutoff);
+        Schedule(fund).Should().OnlyContain(c => c.Status != FundContributionStatus.NeedsReconciliation);
+        fund.AllocatedOn(Account).Should().Be(100m, "a reconciliation creates no allocation");
     }
 
     [Fact]
-    public void Cutoff_not_reconciled_switching_the_fund_to_an_automatic_strategy_is_rejected()
+    public void Kept_obligation_reconciled_in_part_then_the_remainder_executed_the_mark_is_removed_only_by_the_reconciliation()
     {
         var fund = LegacyFund(100m);
-        LegacyPlan(fund, 100m);
+        var plan = LegacyPlan(fund, 100m);
+        fund.UpdateReservePlan(plan.Id, PlanValues(100m, D(2026, 11, 16)), D(2026, 12, 16));
+        var record = fund.FindContributionExecution(CutoffKey(plan))!;
 
-        ((Action)(() => fund.Update(
-                "Цель", 1000m, Usd, null, null, null,
-                new FundPlanningValues(null, 0, FundStrategy.Fixed, Wallet, Usd, 16, 50m, null), D(2026, 12, 16))))
-            .Should().Throw<FundConflictException>().WithMessage("Сначала сверьте взнос от 15.12.2026*");
-        fund.Strategy.Should().Be(FundStrategy.Manual);
+        ((Action)(() => Execute(fund, record, 100m))).Should().Throw<FundContributionNotExecutableException>()
+            .WithMessage("*сверки*");
+        fund.AllocatedOn(Account).Should().Be(100m);
+
+        fund.ReconcileContribution(record, 60m);
+        (record.Status, record.Outstanding).Should().Be((FundContributionStatus.PartiallyExecuted, 40m));
+        Schedule(fund).Should().ContainSingle(c => c.Key == CutoffKey(plan)).Which.Status
+            .Should().Be(FundContributionStatus.PartiallyExecuted);
+
+        Execute(fund, record, 100m);
+        (record.Status, record.ReconciledAmount).Should().Be((FundContributionStatus.Executed, 60m));
+        fund.AllocatedOn(Account).Should().Be(140m, "only the remainder 40 is a new reserve");
     }
 
     [Fact]
-    public void Partially_reconciled_cutoff_blocks_until_the_remainder_is_cancelled_then_the_old_key_is_kept()
+    public void Kept_obligation_reconciled_as_not_executed_becomes_a_planned_remainder()
+    {
+        var fund = LegacyFund(100m);
+        var plan = LegacyPlan(fund, 100m);
+        fund.UpdateReservePlan(plan.Id, PlanValues(100m, D(2026, 11, 16)), D(2026, 12, 16));
+        var record = fund.FindContributionExecution(CutoffKey(plan))!;
+        fund.ClearDomainEvents();
+
+        fund.ReconcileContribution(record, 0m);
+
+        (record.Status, record.Outstanding).Should().Be((FundContributionStatus.Planned, 100m));
+        fund.DomainEvents.OfType<FundContributionChanged>().Should().ContainSingle()
+            .Which.Change.Should().Be(FundContributionChange.Reconciled);
+        fund.ReconcileContribution(record, 0m);
+        fund.DomainEvents.OfType<FundContributionChanged>().Should().ContainSingle("the same answer again changes nothing");
+    }
+
+    [Fact]
+    public void Kept_obligation_cancelled_leaves_the_schedule_and_a_restored_one_needs_the_reconciliation_again()
+    {
+        var fund = LegacyFund(100m);
+        var plan = LegacyPlan(fund, 100m);
+        fund.UpdateReservePlan(plan.Id, PlanValues(100m, D(2026, 11, 16)), D(2026, 12, 16));
+
+        fund.CancelContributionRemainder(CutoffKey(plan));
+        fund.FindContributionExecution(CutoffKey(plan))!.Status.Should().Be(FundContributionStatus.RemainderCancelled);
+        Schedule(fund).Should().NotContain(c => c.Key.OriginalDate == Cutoff);
+
+        fund.RestoreContributionRemainder(CutoffKey(plan));
+        Schedule(fund).Should().ContainSingle(c => c.Key == CutoffKey(plan)).Which.Status
+            .Should().Be(FundContributionStatus.NeedsReconciliation);
+    }
+
+    [Fact]
+    public void Frequency_change_and_an_end_date_before_the_cutoff_keep_the_obligation_too_and_a_later_revision_adds_nothing()
+    {
+        var fund = LegacyFund(100m);
+        var once = LegacyPlan(fund, 100m);
+        var ended = LegacyPlan(fund, 50m);
+
+        fund.UpdateReservePlan(once.Id, PlanValues(100m, D(2026, 12, 20), FundReservePlanFrequency.Once), D(2026, 12, 16));
+        fund.UpdateReservePlan(ended.Id, PlanValues(50m, D(2026, 11, 15), end: D(2026, 12, 1)), D(2026, 12, 16));
+        fund.UpdateReservePlan(once.Id, PlanValues(100m, D(2026, 12, 21), FundReservePlanFrequency.Once), D(2026, 12, 17));
+
+        once.Revision.Should().Be(3);
+        ended.Revision.Should().Be(1, "an end date is not a new revision");
+        fund.ContributionExecutions.Should().HaveCount(2);
+        Schedule(fund).Where(c => c.Status == FundContributionStatus.NeedsReconciliation)
+            .Select(c => (c.Key, c.OutstandingAmount))
+            .Should().BeEquivalentTo(new[] { (CutoffKey(once), (decimal?)100m), (CutoffKey(ended), (decimal?)50m) });
+    }
+
+    [Fact]
+    public void Amount_change_is_not_a_new_revision_the_cutoff_stays_a_regular_occurrence_without_a_record()
+    {
+        var fund = LegacyFund(100m);
+        var plan = LegacyPlan(fund, 100m);
+
+        fund.UpdateReservePlan(plan.Id, PlanValues(120m, D(2026, 11, 15)), D(2026, 12, 16));
+
+        plan.Revision.Should().Be(1);
+        fund.ContributionExecutions.Should().BeEmpty();
+        Schedule(fund).Should().ContainSingle(c => c.Key == CutoffKey(plan) && c.Status == FundContributionStatus.NeedsReconciliation
+                                                   && c.OutstandingAmount == 120m);
+    }
+
+    [Fact]
+    public void Switching_to_an_automatic_strategy_keeps_the_unreconciled_cutoff_and_it_is_reconciled_by_its_key()
+    {
+        var fund = LegacyFund(100m);
+        var plan = LegacyPlan(fund, 100m);
+
+        fund.Update(
+            "Цель", 1000m, Usd, null, null, null,
+            new FundPlanningValues(null, 0, FundStrategy.Fixed, Wallet, Usd, 16, 50m, null), D(2026, 12, 16));
+
+        fund.Strategy.Should().Be(FundStrategy.Fixed);
+        Schedule(fund, new FundStrategyContext(900m, Account)).Should().ContainSingle(c => c.Key == CutoffKey(plan))
+            .Which.Status.Should().Be(FundContributionStatus.NeedsReconciliation);
+
+        fund.ReconcileContribution(fund.FindContributionExecution(CutoffKey(plan))!, 100m);
+        Schedule(fund, new FundStrategyContext(900m, Account)).Should().NotContain(c => c.Key == CutoffKey(plan));
+    }
+
+    [Fact]
+    public void Partially_reconciled_cutoff_allows_the_change_and_keeps_its_record_and_remainder()
     {
         var fund = LegacyFund(100m);
         var plan = LegacyPlan(fund, 100m);
         var record = Reconcile(fund, plan, 60m);
 
-        ((Action)(() => fund.UpdateReservePlan(plan.Id, PlanValues(100m, D(2026, 11, 16)), D(2026, 12, 16))))
-            .Should().Throw<FundConflictException>().WithMessage("*15.12.2026*");
-
-        fund.CancelContributionRemainder(record.Key);
         fund.UpdateReservePlan(plan.Id, PlanValues(100m, D(2026, 11, 16)), D(2026, 12, 16));
 
         plan.Revision.Should().Be(2);
-        fund.FindContributionExecution(new FundContributionKey(plan.Id.Value, 1, Cutoff)).Should().BeSameAs(record);
-        (record.ExecutedAmount, record.Status).Should().Be((60m, FundContributionStatus.RemainderCancelled));
-
-        // A restored remainder of the old revision is expected again under its original key.
-        fund.RestoreContributionRemainder(record.Key);
-        FundContributionSchedule.Build(fund, D(2026, 12, 16), D(2026, 12, 31)).Contributions
-            .Should().ContainSingle(c => c.Key == record.Key && c.OutstandingAmount == 40m);
+        fund.ContributionExecutions.Should().ContainSingle().Which.Should().BeSameAs(record);
+        Schedule(fund).Should().ContainSingle(c => c.Key == CutoffKey(plan)).Which
+            .Should().Match<FundScheduledContribution>(c => c.Status == FundContributionStatus.PartiallyExecuted && c.OutstandingAmount == 40m);
     }
 
     [Fact]

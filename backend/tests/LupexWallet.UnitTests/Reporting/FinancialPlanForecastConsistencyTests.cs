@@ -191,6 +191,28 @@ public sealed class FinancialPlanForecastConsistencyTests
     }
 
     [Fact]
+    public void Long_chain_of_reserves_and_linked_payments_is_resolved_to_the_end()
+    {
+        // PR #101 review: cash 100; five reserves of 100 (13, 15, 17, 19, 21.12), each paid from the fund the next day and
+        // refilled by an income of 100 the same day. Every release frees the money of the next reserve: all five are covered,
+        // not only the first four (a fixed cap of passes left the fifth uncovered).
+        var fund = Fund("Цепочка");
+        var reserveDays = new[] { 13, 15, 17, 19, 21 };
+
+        var result = Calculate(
+            accounts: [Account(100m)],
+            funds: [fund],
+            reserves: reserveDays.Select(d => Reserve(fund, D(12, d), 100m)).ToList(),
+            occurrences: reserveDays.SelectMany(d => new[] { Expense(D(12, d + 1), 100m, fund: fund.FundId), Income(D(12, d + 1), 100m) })
+                .ToList());
+
+        result.Reserves.PlannedReserves.Select(p => p.CoveredInAccountCurrency).Should().AllBeEquivalentTo(100m);
+        result.Forecast.Movements.Where(m => m.Direction == PlanDirection.Expense).Select(m => m.ReleasedConverted)
+            .Should().AllBeEquivalentTo(100m);
+        Day(result, D(12, 22)).Should().Match<PlanForecastDay>(d => d.CashClose == 100m && d.ReservedClose == 0m && d.FreeClose == 100m);
+    }
+
+    [Fact]
     public void Payment_before_the_reserve_date_does_not_release_the_later_reserve()
     {
         var fund = Fund("Отпуск");

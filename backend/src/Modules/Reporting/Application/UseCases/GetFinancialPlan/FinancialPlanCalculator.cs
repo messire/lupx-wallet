@@ -584,8 +584,13 @@ public static class FinancialPlanCalculator
         /// <summary>Total released by the last <see cref="ApplyReleases"/> (calculation currency).</summary>
         private decimal _releasedTotal = -1m;
 
-        /// <summary>How many times the planned reserves are recalculated with the releases they allow (#95); stops earlier once stable.</summary>
-        private const int MaxReleaseIterations = 4;
+        /// <summary>
+        /// How many times the planned reserves are recalculated with the releases they allow (#95); stops earlier once stable.
+        /// Each pass carries the chain reserve → release → next reserve at least one event further in date order, so the number of
+        /// planned reserves plus linked payments (+1 for the check pass) always reaches the end of the chain (review of PR #101: a
+        /// fixed cap of 4 left a fifth chained reserve uncovered).
+        /// </summary>
+        private int MaxReleaseIterations => _plannedReserves.Count + _releaseRequests.Count + 1;
 
         /// <summary>
         /// #95 (replaces the «current allocations only» limit of ADR-0022 §3): releases of the fund-linked payments simulated

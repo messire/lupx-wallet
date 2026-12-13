@@ -71,10 +71,10 @@
     @if (revisions().length > 0) {
       <label class="baseline">
         <span class="baseline__label">Сравнить с</span>
-        <select class="baseline__select" data-baseline-select [value]="revision() ?? ''" (change)="chooseRevision($any($event.target).value)">
-          <option value="">Последней ревизией</option>
+        <select class="baseline__select" data-baseline-select (change)="chooseRevision($any($event.target).value)">
+          <option value="" [selected]="revision() === null">Последней ревизией</option>
           @for (header of revisions(); track header.number) {
-            <option [value]="header.number">Ревизией {{ header.number }}</option>
+            <option [value]="header.number" [selected]="revision() === header.number">Ревизией {{ header.number }}</option>
           }
         </select>
       </label>

@@ -122,4 +122,28 @@ describe('BusinessDateService (ADR-0020 §1)', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     expect(service.today()).toBe('2026-12-13');
   });
+  it('re-reads the settings when the tab becomes visible: a zone changed in another tab is picked up', () => {
+    vi.setSystemTime(new Date('2026-12-13T00:30:00Z'));
+    const service = TestBed.inject(BusinessDateService);
+    service.load().subscribe();
+    http.expectOne(url).flush(settings('UTC'));
+    expect(service.today()).toBe('2026-12-13');
+
+    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    http.expectOne(url).flush(settings('America/New_York'));
+
+    expect(service.timeZoneId()).toBe('America/New_York');
+    expect(service.today()).toBe('2026-12-12');
+    expect(todayIsoDate()).toBe('2026-12-12');
+  });
+
+  it('a failed re-read keeps the loaded zone', () => {
+    const service = TestBed.inject(BusinessDateService);
+    service.load().subscribe();
+    http.expectOne(url).flush(settings('Europe/Belgrade'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    http.expectOne(url).flush(null, { status: 500, statusText: 'Server Error' });
+    expect(service.timeZoneId()).toBe('Europe/Belgrade');
+  });
 });

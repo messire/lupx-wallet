@@ -28,6 +28,7 @@ const OPERATIONS_TABS: SectionTab[] = [
 const PLANNING_TABS: SectionTab[] = [
   { path: '', label: 'Обзор' },
   { path: 'plan', label: 'Финансовый план' },
+  { path: 'saved', label: 'Сохранённые планы' },
   { path: 'calendar', label: 'Календарь' },
   { path: 'plans', label: 'Планы' },
   { path: 'spending', label: 'Планы расходов' },
@@ -201,6 +202,21 @@ export const routes: Routes = [
             title: planningViewTitle,
             loadComponent: () =>
               import('./features/planning/pages/planning-page/planning-page.component').then((m) => m.PlanningComponent),
+          },
+          {
+            // Saved financial plans (#80, ADR-0020 §5): the list and one plan; the full editor is R5 (#81).
+            path: 'saved',
+            title: 'Сохранённые планы · LupexWallet',
+            loadComponent: () =>
+              import('./features/planning/pages/saved-plans-page/saved-plans-page.component').then((m) => m.SavedPlansPageComponent),
+          },
+          {
+            path: 'saved/:id',
+            title: 'Сохранённый план · LupexWallet',
+            loadComponent: () =>
+              import('./features/planning/pages/saved-plan-detail-page/saved-plan-detail-page.component').then(
+                (m) => m.SavedPlanDetailPageComponent,
+              ),
           },
           {
             // Spending plans (#67, ADR-0019 §11): the list and the detail of a plan.

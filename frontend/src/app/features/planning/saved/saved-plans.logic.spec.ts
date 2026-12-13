@@ -1,0 +1,41 @@
+import { SavedPlanEntry } from '../../../data-access/financial-plans/financial-plans-api.models';
+import { monthLabel, periodFromMonths, periodLabel, savedPlanActions, templateWrite, withEveryday, withoutEntry } from './saved-plans.logic';
+
+const everyday: SavedPlanEntry = { kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '600', operationTypeIds: ['t-1'], excluded: false };
+const link: SavedPlanEntry = { kind: 'PlannedTransaction', sourceId: 'p-1', name: null, amount: null, operationTypeIds: [], excluded: false };
+
+describe('saved plans logic', () => {
+  it('builds the period from two months, including a leap February', () => {
+    expect(periodFromMonths('2028-01', '2028-12')).toEqual({ from: '2028-01-01', to: '2028-12-31' });
+    expect(periodFromMonths('2028-02', '2028-02')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
+    expect(periodFromMonths('2027-02', '2027-02')).toEqual({ from: '2027-02-01', to: '2027-02-28' });
+    expect(periodFromMonths('2028-02', '2029-01')).toEqual({ from: '2028-02-01', to: '2029-01-31' });
+    expect(periodFromMonths('2027-13', '2027-12')).toBeNull();
+    expect(periodFromMonths('', '2027-12')).toBeNull();
+  });
+
+  it('labels months and periods', () => {
+    expect(monthLabel('2027-01')).toBe('январь 2027');
+    expect(periodLabel({ from: '2027-01-01', to: '2027-12-31' })).toBe('январь – декабрь 2027');
+    expect(periodLabel({ from: '2028-02-01', to: '2029-01-31' })).toBe('февраль 2028 – январь 2029');
+    expect(periodLabel({ from: '2028-02-01', to: '2028-02-29' })).toBe('февраль 2028');
+  });
+
+  it('keeps the keys of the template entries and adds a new assignment without one', () => {
+    expect(templateWrite([everyday, link])).toEqual([
+      { kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '600', operationTypeIds: ['t-1'] },
+      { kind: 'PlannedTransaction', sourceId: 'p-1' },
+    ]);
+    expect(withEveryday([link], { name: ' Кафе ', amount: '200 ', operationTypeIds: ['t-2'] })).toEqual([
+      { kind: 'PlannedTransaction', sourceId: 'p-1' },
+      { kind: 'Everyday', name: 'Кафе', amount: '200', operationTypeIds: ['t-2'] },
+    ]);
+    expect(withoutEntry([everyday, link], 'e-1')).toEqual([{ kind: 'PlannedTransaction', sourceId: 'p-1' }]);
+  });
+
+  it('offers the commands of each status', () => {
+    expect(savedPlanActions('Draft')).toEqual({ activate: true, archive: false, approve: true, remove: true, edit: true });
+    expect(savedPlanActions('Active')).toEqual({ activate: false, archive: true, approve: true, remove: false, edit: true });
+    expect(savedPlanActions('Archived')).toEqual({ activate: false, archive: false, approve: false, remove: true, edit: false });
+  });
+});

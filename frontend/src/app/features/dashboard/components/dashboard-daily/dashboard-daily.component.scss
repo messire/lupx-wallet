@@ -51,6 +51,29 @@
   grid-column: span 3;
 }
 
+.daily__plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--lw-space-2);
+  min-width: 0;
+  padding: var(--lw-space-2) var(--lw-space-3);
+  border: 1px solid var(--lw-divider);
+  border-radius: var(--lw-radius-control);
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.daily__plan--mismatch {
+  border-color: var(--lw-warning);
+}
+
+.daily__plan-title {
+  font-size: var(--lw-type-small);
+  font-weight: 600;
+}
+
 .daily__partial {
   display: flex;
   flex-wrap: wrap;

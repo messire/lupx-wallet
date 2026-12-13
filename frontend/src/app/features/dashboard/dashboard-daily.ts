@@ -1,7 +1,7 @@
 import { DailyFinance, DailyFinanceCoverage } from '../../data-access/reporting/daily-finance.models';
 import { Money } from '@shared/money/money';
 import { BlockState, formatDayMonth, isNegative, isPositive } from './dashboard.models';
-import { DashboardDailyAmount, DashboardDailyViewModel } from './view-models/dashboard-daily.view-model';
+import { DashboardDailyAmount, DashboardDailyPlan, DashboardDailyViewModel } from './view-models/dashboard-daily.view-model';
 
 /** Formats an amount with its currency (the facade's formatter). */
 export type MoneyText = (value: Money) => string;
@@ -53,7 +53,31 @@ function metrics(data: DailyFinance, money: MoneyText): DashboardDailyViewModel[
     available: amount(data.availableToMonthEnd, data.availableCoverage),
     monthEndCaption: `на ${formatDayMonth(data.monthEnd)}`,
     reasons: [...new Set(reasons)],
+    plan: plan(data, money),
   };
+}
+
+/** R4: the active saved plan line — B, or the server's reason why it does not bound the limit. */
+function plan(data: DailyFinance, money: MoneyText): DashboardDailyPlan | null {
+  const b = data.assignedBudget;
+  if (b.status === 'NoActivePlan') {
+    return null;
+  }
+  const title = b.planName ? `План «${b.planName}»` : 'Активный план';
+  const link = b.planId ? `/planning/saved/${b.planId}` : '/planning/saved';
+  const mismatch = b.status === 'ScopeMismatch' || b.status === 'CurrencyMismatch';
+  if (b.status === 'Applied') {
+    const text = b.amount ? `Остаток назначенного ${money(b.amount)}` : 'Остаток назначенного неизвестен — нет курса';
+    return { title, text, applied: true, mismatch: false, link };
+  }
+  const fallback: Record<string, string> = {
+    MonthNotCovered: 'План не охватывает текущий месяц',
+    ScopeMismatch: 'Область плана не совпадает с областью лимита',
+    CurrencyMismatch: 'Валюта плана другая',
+    NoAssignments: 'В этом месяце нет повседневных назначений',
+  };
+  const text = b.reasons.length > 0 ? b.reasons.join(' · ') : fallback[b.status];
+  return { title, text, applied: false, mismatch, link };
 }
 
 /** «20 дн. · до 31 декабря»: the days left (server's N) and the bound that limits L. */

@@ -36,6 +36,21 @@ export interface DashboardDailyMetrics {
   readonly monthEndCaption: string;
   /** Distinct reasons of every partial value. */
   readonly reasons: readonly string[];
+  /** R4: B of the active saved plan; null — no active plan (the limit as before R4). */
+  readonly plan: DashboardDailyPlan | null;
+}
+
+/** R4: the active saved plan and its effect on the limit (ADR-0020 §3/§5). */
+export interface DashboardDailyPlan {
+  /** «План «Год 2027»». */
+  readonly title: string;
+  /** «Остаток назначенного 600 $» when B applies, otherwise why it does not («Область плана — весь баланс»). */
+  readonly text: string;
+  /** B bounds the limit. */
+  readonly applied: boolean;
+  /** The plan does not apply because of a mismatch the user should see (scope, currency). */
+  readonly mismatch: boolean;
+  readonly link: string;
 }
 
 export interface DashboardDailyViewModel extends DashboardBlockViewModel {

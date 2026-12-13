@@ -99,13 +99,18 @@
                   <td data-label="Статус">
                     {{ statusLabels[execution.status] }}
                     @if (execution.isReconciliation) {
-                      <span class="metadata">· сверка</span>
+                      <span class="metadata" data-testid="execution-reconciled">· сверено {{ money(execution.reconciledAmount) }}</span>
                     }
                   </td>
                   <td class="actions">
                     <span class="contributions-actions">
-                      @if (!execution.isReconciliation && execution.status !== 'RemainderCancelled') {
-                        <app-button variant="secondary" [disabled]="isSubmitting()" (click)="openChange(execution)">Изменить</app-button>
+                      @if (execution.status !== 'RemainderCancelled') {
+                        @if (execution.isReconciliation) {
+                          <app-button variant="secondary" [disabled]="isSubmitting()" (click)="openReconcileChange(execution)">Сверить</app-button>
+                        }
+                        @if (!execution.isReconciliation || hasReservedPart(execution)) {
+                          <app-button variant="secondary" [disabled]="isSubmitting()" (click)="openChange(execution)">Изменить</app-button>
+                        }
                       }
                       @if (execution.status === 'PartiallyExecuted') {
                         <app-button variant="secondary" [disabled]="isSubmitting()" (click)="cancelRemainder(execution)">Отменить остаток</app-button>

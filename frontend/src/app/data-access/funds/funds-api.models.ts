@@ -159,6 +159,8 @@ export interface FundContributionExecution {
   outstandingAmount: Money;
   status: FundContributionExecutionStatus;
   isReconciliation: boolean;
+  /** Part of executedAmount bound to the initial reserve by a reconciliation (no allocation behind it); 0 — not a reconciliation. */
+  reconciledAmount: Money;
   createdAt: string;
   updatedAt: string;
 }

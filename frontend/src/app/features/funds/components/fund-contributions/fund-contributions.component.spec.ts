@@ -47,6 +47,7 @@ function execution(overrides: Partial<FundContributionExecution> = {}): FundCont
     outstandingAmount: money('200'),
     status: 'PartiallyExecuted',
     isReconciliation: false,
+    reconciledAmount: money('0'),
     createdAt: '2027-01-15T10:00:00Z',
     updatedAt: '2027-01-15T10:00:00Z',
     ...overrides,
@@ -122,6 +123,33 @@ describe('FundContributionsComponent', () => {
     component.form.setValue({ total: '300' });
     component.submit();
     httpMock.expectOne(`${api}/funds/f-1/contributions/reconcile`).flush(execution({ isReconciliation: true, status: 'Executed' }));
+    flush([]);
+  });
+
+  it('shows the reconciled part of a record and corrects it within what the new reserve leaves of the plan', () => {
+    const record = execution({
+      scheduleKind: 'ReservePlan',
+      plannedAmount: money('100'),
+      executedAmount: money('90'),
+      reconciledAmount: money('50'),
+      outstandingAmount: money('10'),
+      isReconciliation: true,
+    });
+    flush([], [record]);
+    const row: HTMLElement = fixture.nativeElement.querySelector('[data-testid="contribution-execution-row"]');
+    expect(row.querySelector('[data-testid="execution-reconciled"]')?.textContent).toContain('50');
+    expect(row.textContent).toContain('Сверить');
+    expect(row.textContent).toContain('Изменить');
+
+    component.openReconcileChange(component.history()[0]);
+    expect(component.form.getRawValue().total).toBe('50');
+    component.form.setValue({ total: '61' });
+    expect(component.totalError()).toContain('Не больше');
+    component.form.setValue({ total: '60' });
+    component.submit();
+    const request = httpMock.expectOne(`${api}/funds/f-1/contributions/reconcile`);
+    expect(request.request.body).toEqual({ scheduleId: 'f-1', revision: 1, originalDate: '2027-01-15', executedAmount: '60' });
+    request.flush({ ...record, executedAmount: money('100'), reconciledAmount: money('60'), outstandingAmount: money('0'), status: 'Executed' });
     flush([]);
   });
 

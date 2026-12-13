@@ -19,6 +19,7 @@ namespace LupexWallet.IntegrationTests.Funds;
 public sealed class ReconciliationAttributionMigrationTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
     private const string Previous = "20261212234258_FundStrategiesAndContributions";
+    private const string BeforeR3 = "20261206192340_AddFundReservePlans";
     private static readonly DateTimeOffset T0 = new(2026, 12, 13, 9, 0, 0, TimeSpan.Zero);
 
     private async Task MigrateFundsAsync(string? target = null)
@@ -100,5 +101,64 @@ public sealed class ReconciliationAttributionMigrationTests(ApiTestFixture fixtu
             .Should().Be(30m);
         (await ScalarAsync(connection, "SELECT reconciled_amount FROM funds.fund_contribution_executions WHERE id = @id", ("id", execution)))
             .Should().Be(0m);
+    }
+
+    /// <summary>
+    /// Release blocker #103: production goes from a schema before R3 straight to the latest one — R3
+    /// (FundStrategiesAndContributions) and the fixing migrations of #97 run in one go, with no reserve, release or execution
+    /// in between. Then the initial reserve is exactly the allocation on the cutoff, on every account of a fund with legacy
+    /// plans; nothing is approximated (no execution exists yet to subtract).
+    /// </summary>
+    [Fact]
+    public async Task R3_and_the_fixing_migrations_in_one_go_set_the_initial_reserve_exactly_to_the_allocation_at_the_cutoff()
+    {
+        await AuthenticateAsync();
+        var legacyFund = Guid.NewGuid();
+        var planlessFund = Guid.NewGuid();
+        var currency = Guid.NewGuid();
+        var otherCurrency = Guid.NewGuid();
+        var wallet = Guid.NewGuid();
+        var account = Guid.NewGuid();
+        var otherAccount = Guid.NewGuid();
+        var plan = Guid.NewGuid();
+        await using var connection = await Fixture.OpenConnectionAsync();
+
+        await MigrateFundsAsync(BeforeR3);
+        try
+        {
+            await ExecAsync(connection,
+                """
+                INSERT INTO funds.funds (id, name, target_amount, currency_id, status, created_at, updated_at)
+                VALUES (@legacy, 'Отпуск', 1000, @currency, 'Active', @t, @t), (@planless, 'Без плана', 1000, @currency, 'Active', @t, @t);
+                INSERT INTO funds.fund_allocations (fund_id, wallet_id, account_id, currency_id, amount, created_at, updated_at)
+                VALUES (@legacy, @wallet, @account, @currency, 150.25, @t, @t),
+                       (@legacy, @wallet, @other_account, @other_currency, 70, @t, @t),
+                       (@planless, @wallet, @account, @currency, 80, @t, @t);
+                INSERT INTO funds.fund_reserve_plans (id, fund_id, account_id, currency_id, amount, frequency, start_date, created_at, updated_at)
+                VALUES (@plan, @legacy, @account, @currency, 100, 'Monthly', '2026-11-13', @t, @t);
+                """,
+                ("legacy", legacyFund), ("planless", planlessFund), ("currency", currency), ("other_currency", otherCurrency),
+                ("wallet", wallet), ("account", account), ("other_account", otherAccount), ("plan", plan), ("t", T0));
+        }
+        finally
+        {
+            await MigrateFundsAsync();
+        }
+
+        (await ScalarAsync(connection, "SELECT initial_amount FROM funds.fund_allocations WHERE fund_id = @f AND account_id = @a",
+                ("f", legacyFund), ("a", account)))
+            .Should().Be(150.25m, "the allocation at the cutoff, exactly");
+        (await ScalarAsync(connection, "SELECT initial_amount FROM funds.fund_allocations WHERE fund_id = @f AND account_id = @a",
+                ("f", legacyFund), ("a", otherAccount)))
+            .Should().Be(70m, "every account of the fund keeps its own initial fact");
+        (await ScalarAsync(connection, "SELECT initial_amount FROM funds.fund_allocations WHERE fund_id = @f", ("f", planlessFund)))
+            .Should().Be(0m, "a fund without legacy plans has nothing to reconcile");
+        (await ScalarAsync(connection, "SELECT reconcile_on_tracking_start FROM funds.fund_reserve_plans WHERE id = @p", ("p", plan)))
+            .Should().Be(true);
+        (await ScalarAsync(connection, "SELECT count(*) FROM funds.fund_contribution_executions WHERE fund_id = @f", ("f", legacyFund)))
+            .Should().Be(0L, "no execution exists before the release — nothing is subtracted");
+        (await ScalarAsync(connection, "SELECT amount FROM funds.fund_allocations WHERE fund_id = @f AND account_id = @a",
+                ("f", legacyFund), ("a", account)))
+            .Should().Be(150.25m, "allocations are not changed");
     }
 }

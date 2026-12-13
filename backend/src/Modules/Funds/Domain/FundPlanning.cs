@@ -123,8 +123,9 @@ public sealed class FundContributionExecution
 
     /// <summary>
     /// Release blocker #97 (ADR-0023 §6, the owner's decision of 2026-12-13): the unreconciled cutoff occurrence of a legacy
-    /// plan kept under its original key when the plan's revision changed, its template dropped the date or the fund switched
-    /// to an automatic strategy. It needs the reconciliation (<see cref="FundContributionStatus.NeedsReconciliation"/>)
+    /// plan kept under its original key, with the plan's amount, account and currency before the change, when the plan's
+    /// revision, amount, account or currency changed, its template dropped the date, the plan was deleted (#103) or the fund
+    /// switched to an automatic strategy. It needs the reconciliation (<see cref="FundContributionStatus.NeedsReconciliation"/>)
     /// until the user reconciles it (any amount, 0 included); the remainder may also be cancelled. Never set again.
     /// </summary>
     public bool AwaitsReconciliation { get; private set; }
@@ -329,8 +330,9 @@ public static class FundContributionSchedule
         foreach (var plan in fund.ReservePlans)
         {
             var key = plan.Id.Value;
-            // The cutoff of a legacy plan while its key is the current one. A change that would move or drop the key keeps
-            // the occurrence as a record under the old key first (Fund.KeepReconciliationObligation, ADR-0023 §6).
+            // The cutoff of a legacy plan while its key and values are the current ones. A change that would move or drop
+            // the key or change its amount/account (and a deletion of the plan) keeps the occurrence as a record under the old
+            // key first (Fund.KeepReconciliationObligation, ADR-0023 §6).
             var reconcile = plan.HasReconciliationCutoff && !recorded.Contains((key, plan.TrackingStart));
             if (reconcile && plan.TrackingStart < asOf && asOf <= to)
             {

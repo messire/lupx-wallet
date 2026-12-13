@@ -63,7 +63,10 @@ of about a minute between them.
   shows the strategy, «Покрыто» and the nearest contribution; the «Взносы» tab (`?tab=contributions`) lists 150 / 150 /
   100, executes 100 of the first (the reserve becomes 100), cancels the remainder (two rows left) and restores it; then
   every theme of the registry shows the tab at 390 px without horizontal overflow. No rates needed. Closes the fund at
-  the end. One `login()`.
+  the end. One `login()`. Release blockers #97/#103 add stubbed scenarios (the legacy cutoff exists only after the
+  migration): the server's 409 and a partial reconciliation; a cutoff kept under revision 1 reconciled from the history;
+  a cutoff of a deleted plan with its original amount and account (a real wallet, for its name) cancelled, restored and
+  reconciled by its original key.
 - `financial-plan.spec.ts` — R4 (issue #80, ADR-0020 §5, ADR-0024): the saved financial plan on the real API. Creates a
   plan for the business date's month in the daily-limit currency through «Новый план», adds an everyday assignment on a
   test expense type (in the «Редактор» tab since R5), activates it — another active plan (an existing one or a seeded «… старый») is replaced only after

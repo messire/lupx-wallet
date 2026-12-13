@@ -415,12 +415,14 @@ public sealed class Fund : AggregateRoot<FundId>
     }
 
     /// <summary>
-    /// Release blocker #97 (ADR-0023 §6, the owner's decision of 2026-12-13): before a change that would no longer produce
-    /// the cutoff key of a legacy plan (a new revision, an end date before it, an automatic strategy), the unreconciled cutoff
-    /// occurrence is kept as a record under its original key (plan id, current revision, tracking start) with the plan's
-    /// account and amount, marked <see cref="FundContributionExecution.AwaitsReconciliation"/>. A cutoff that already has a
-    /// record keeps it as is (reconciled in full or in part, its remainder executed or cancelled). The commands find such a
-    /// record by its key, so the old key stays reconcilable without opening other keys of earlier revisions.
+    /// Release blockers #97, #103 (ADR-0023 §6, the owner's decision of 2026-12-13): before a change that would no longer
+    /// produce the cutoff key of a legacy plan (a new revision, an end date before it, an automatic strategy, the deletion of
+    /// the plan) or would change its amount, account or currency, the unreconciled cutoff occurrence is kept as a record
+    /// under its original key (plan id, current revision, tracking start) with the plan's account, currency and amount before
+    /// the change, marked <see cref="FundContributionExecution.AwaitsReconciliation"/>. A cutoff that already has a record
+    /// keeps it as is (reconciled in full or in part, its remainder executed or cancelled), so repeated changes add nothing.
+    /// The commands find such a record by its key, with or without the plan, so the old key stays reconcilable without
+    /// opening other keys of earlier revisions.
     /// </summary>
     private void KeepReconciliationObligation(FundReservePlan plan)
     {
@@ -679,11 +681,16 @@ public sealed class Fund : AggregateRoot<FundId>
         return plan;
     }
 
-    /// <summary>Deletes the reserve plan physically (ADR-0017 §14); allowed in a closed fund too.</summary>
+    /// <summary>
+    /// Deletes the reserve plan physically (ADR-0017 §14); allowed in a closed fund too. Only the future schedule ends: an
+    /// unreconciled cutoff occurrence is kept first as a record under its original key with the plan's amount and account
+    /// (release blocker #103, ADR-0023 §6) — the deletion is not a cancel of that obligation.
+    /// </summary>
     public void RemoveReservePlan(FundReservePlanId id)
     {
         var plan = FindReservePlan(id) ?? throw new FundReservePlanNotFoundException();
 
+        KeepReconciliationObligation(plan);
         _reservePlans.Remove(plan);
         UpdatedAt = DateTimeOffset.UtcNow;
 

@@ -201,4 +201,41 @@ describe('FundContributionsComponent', () => {
     cancel.flush({ ...kept, status: 'RemainderCancelled' });
     flush([], []);
   });
+
+  it('a cutoff kept after its plan changed or was deleted (#103) shows its original amount and account and is resolved by its key', () => {
+    fixture.componentRef.setInput('wallets', [
+      { id: 'w-a', name: 'Счёт A', accounts: [{ id: 'a-1', currencyId: 'c-rub' }] },
+      { id: 'w-b', name: 'Счёт B', accounts: [{ id: 'b-1', currencyId: 'c-eur' }] },
+    ] as never);
+    const kept = execution({
+      scheduleId: 'deleted-plan',
+      scheduleKind: 'ReservePlan',
+      originalDate: '2026-12-15',
+      accountId: 'a-1',
+      plannedAmount: money('100'),
+      executedAmount: money('0'),
+      outstandingAmount: money('100'),
+      status: 'NeedsReconciliation',
+      isReconciliation: true,
+    });
+    flush(
+      [item({ scheduleId: 'deleted-plan', scheduleKind: 'ReservePlan', strategy: 'Manual', originalDate: '2026-12-15', date: '2027-01-15', accountId: 'a-1', required: money('100'), needsReconciliation: true, occurrenceStatus: 'NeedsReconciliation' })],
+      [kept],
+    );
+    const row: HTMLElement = fixture.nativeElement.querySelector('[data-testid="contribution-execution-row"]');
+    expect(row.querySelector('[data-testid="execution-account"]')?.textContent).toContain('Счёт A');
+    expect(row.querySelector('[data-testid="execution-planned"]')?.textContent).toContain('100');
+    expect(row.textContent).toContain('Отменить остаток');
+
+    component.openExecute(component.items()[0], 'reconcile');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="contribution-dialog-details"]').textContent).toContain('Счёт A · RUB');
+    component.form.setValue({ total: '100' });
+    component.submit();
+    const request = httpMock.expectOne(`${api}/funds/f-1/contributions/reconcile`);
+    expect(request.request.body).toEqual({ scheduleId: 'deleted-plan', revision: 1, originalDate: '2026-12-15', executedAmount: '100' });
+    request.flush({ ...kept, status: 'Executed', executedAmount: money('100'), reconciledAmount: money('100'), outstandingAmount: money('0') });
+    flush([], [{ ...kept, status: 'Executed', executedAmount: money('100'), reconciledAmount: money('100'), outstandingAmount: money('0') }]);
+    expect(fixture.nativeElement.querySelector('[data-testid="execution-planned"]').textContent).toContain('100');
+  });
 });

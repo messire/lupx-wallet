@@ -838,7 +838,7 @@ CREATE TABLE funds.fund_contribution_executions (
     executed_amount     numeric     NOT NULL,          -- итог исполненного (0 — исполнение отменено)
     is_reconciliation   boolean     NOT NULL,          -- сверка legacy-взноса: резерв уже был, аллокация не создавалась
     reconciled_amount   numeric     NOT NULL DEFAULT 0, -- #97: часть executed_amount, привязанная сверкой к начальному резерву
-    awaits_reconciliation boolean   NOT NULL DEFAULT false, -- #97: несверенный взнос дня перехода, сохранённый под прежним ключом
+    awaits_reconciliation boolean   NOT NULL DEFAULT false, -- #97/#103: несверенный взнос дня перехода, сохранённый под исходным ключом с исходными суммой/счётом/валютой (смена ревизии, суммы, счёта, удаление плана)
     remainder_cancelled boolean     NOT NULL,          -- недоисполненный остаток отменён явно
     created_at          timestamptz NOT NULL,
     updated_at          timestamptz NOT NULL,

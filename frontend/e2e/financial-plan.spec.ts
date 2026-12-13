@@ -5,7 +5,7 @@ import { test, expect, login, apiRequest, chooseOption, ensureOperationType } fr
 
 /**
  * Сохранённый финансовый план (ADR-0020 §5, R4, issue #80) on the real API: create a plan on «Планирование → Сохранённые
- * планы», add an everyday assignment, activate it (replacing another active plan only after a confirmation), see its B
+ * планы», add an everyday assignment in the «Редактор» tab (R5), activate it (replacing another active plan only after a confirmation), see its B
  * on the main page's daily limit, approve a revision; the plan page in every theme at 1440 and 390 px without horizontal
  * overflow. The plan is archived and deleted at the end, so the shared database keeps no active plan of this test.
  */
@@ -113,16 +113,19 @@ test('Сохранённый план: создание, назначение, �
     await expect(page.locator('[data-plan-status]')).toHaveText('Черновик');
 
     // ---- Everyday assignment ----
-    await page.locator('#main-content').getByRole('button', { name: 'Добавить назначение' }).click();
+    await page.getByRole('tab', { name: 'Редактор' }).click();
+    await page.locator('[data-editor-template]').getByRole('button', { name: 'Назначение' }).click();
     const assignment = page.getByRole('dialog', { name: 'Повседневное назначение' });
     await assignment.locator('input[formcontrolname="name"]').fill('Еда');
     await assignment.locator('input[formcontrolname="amount"]').fill('300');
     await assignment.getByLabel(typeName).check();
     await assignment.getByRole('button', { name: 'Сохранить' }).click();
     await expect(assignment).toBeHidden();
-    await expect(page.locator('tr[data-assignment]')).toHaveCount(1);
-    await expect(page.locator('tr[data-assignment]')).toContainText(typeName);
-    await expect(page.locator(`tr[data-month="${month}"]`)).toBeVisible();
+    const entry = page.locator('[data-template-entry][data-kind="Everyday"]');
+    await expect(entry).toHaveCount(1);
+    await expect(entry).toContainText(typeName);
+    await page.getByRole('tab', { name: 'Матрица' }).click();
+    await expect(page.locator(`tr[data-month="${month}"]`).first()).toBeVisible();
 
     // ---- Activate: the active plan is replaced only after the confirmation ----
     await page.getByRole('button', { name: 'Активировать' }).click();
@@ -147,6 +150,7 @@ test('Сохранённый план: создание, назначение, �
 
     // ---- Approve: the revision is listed and shown ----
     await page.getByRole('button', { name: 'Утвердить' }).click();
+    await page.getByRole('tab', { name: 'Ревизии' }).click();
     await expect(page.locator('[data-revision]')).toContainText('Ревизия 1');
     await expect(page.getByRole('button', { name: 'Ревизия 1' })).toBeVisible();
 

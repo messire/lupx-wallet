@@ -2821,6 +2821,13 @@ paths:
         больше остатка допустима, наступление считается исполненным. Описание плана в операцию
         не переносится (у операции нет описания). Параллельные команды по одному плану
         выполняются по очереди (блокировка строки плана).
+        План, связанный с фондом (fundId, R1b), исполняется как трата фонда (release blocker #96, ADR-0020 §2, §4) —
+        тот же сценарий, что POST /funds/{id}/spendings, в той же транзакции: одна операция, она же — трата фонда
+        (spent растёт на сумму в валюте фонда по manualRate или текущему курсу), резерв фонда освобождается на каждом
+        счёте, которого коснулась операция (включая счета добирания), не больше её части и аллокации; free поэтому
+        не уменьшается дважды. Сумма в валюте фонда не может превышать его остаток (target − spent), фонд должен быть
+        активен — иначе 409 fund-conflict и ничего не создаётся; снимите связь с фондом, чтобы исполнить обычным
+        расходом. Удаление, восстановление и правка такой операции меняют резерв и spent по правилам Funds.
       requestBody:
         required: false
         content:
@@ -2835,7 +2842,8 @@ paths:
         "400":
           description: >
             Нет кошелька ни в плане, ни в запросе; кошелек не найден; части недопустимы или нужен
-            курс (operation-validation-error: invalid-parts, rate-required); дата
+            курс (operation-validation-error: invalid-parts, rate-required); для плана с фондом — нет курса валюты
+            плана к валюте фонда без manualRate (rate-required), manualRate не больше нуля; дата
             операции вне допустимого диапазона (в том числе будущая фактическая дата по умолчанию);
             сумма не положительна; тип операции деактивирован.
           content:
@@ -2848,7 +2856,8 @@ paths:
             сброшен параллельно (удален, пока исполнение ждало блокировки) —
             повторите запрос; план подтверждён как представление графика кредита
             (loanLinkState = Confirmed, R1b) — исполняется только платежом по кредиту
-            (POST /loans/{id}/payments). Ошибка создания операции — с type Operations (operation-conflict;
+            (POST /loans/{id}/payments); план связан с фондом, а фонд закрыт, цель уже покрыта или сумма больше
+            остатка фонда (fund-conflict). Ошибка создания операции — с type Operations (operation-conflict;
             400 — operation-validation-error), api-design.md, «Ошибки вложенных команд».
           content:
             application/problem+json:
@@ -6041,6 +6050,12 @@ components:
           type: [string, "null"]
           enum: [Pending, Confirmed, Rejected, Independent, null]
           description: Состояние связи плана с кредитом (R1b); Confirmed — наступление исполняется только платежом по кредиту.
+        fundId:
+          type: [string, "null"]
+          format: uuid
+          description: >
+            Фонд, оплату цели которого представляет план (R1b). Исполнение такого наступления — трата фонда
+            (release blocker #96): одна операция, spent фонда растёт, резерв освобождается по правилам Funds.
     PlannedOccurrenceList:
       type: object
       required: [from, to, data]
@@ -6058,6 +6073,12 @@ components:
           type: [array, "null"]
           description: Только для расхода — явные части с других счетов, как в OperationCreateRequest.
           items: { $ref: "#/components/schemas/OperationPartRequest" }
+        manualRate:
+          type: [string, "null"]
+          format: decimal
+          description: >
+            Только для плана, связанного с фондом другой валюты (#96, ADR-0012 М8): единиц валюты фонда за единицу
+            валюты плана; null — текущий курс. В остальных случаях игнорируется. Не больше нуля — 400.
     PlannedOccurrenceExecutionResult:
       type: object
       required: [occurrence, operationId]

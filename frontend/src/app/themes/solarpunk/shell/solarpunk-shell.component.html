@@ -2,7 +2,7 @@
 <div class="sp-shell" [class.is-collapsed]="view.collapsed">
   <!-- Desktop vine (≥1100px) / rail (768–1099px or collapsed). -->
   <aside class="sp-side" aria-label="Навигация">
-    <a class="sp-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+    <a class="sp-brand" routerLink="/dashboard" aria-label="LupexWallet — на главную">
       <span class="sp-brand__mark" aria-hidden="true">
         <svg viewBox="0 0 40 40" width="40" height="40">
           <circle cx="20" cy="20" r="19" fill="#fdf0c8" />
@@ -19,26 +19,31 @@
     </a>
 
     <nav class="sp-stem" aria-label="Разделы приложения">
-      <ul>
-        @for (item of view.mainNav; track item.path) {
-          <li>
-            <a class="sp-node" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="item.label">
-              <span class="sp-node__bud"><sp-icon [name]="icon(item.path)" [size]="20" /></span>
-              <span class="sp-node__txt">
-                <span class="sp-node__label">{{ item.label }}</span>
-                <span class="sp-node__deco" aria-hidden="true">{{ deco(item.path) }}</span>
-              </span>
-            </a>
-          </li>
-        }
-      </ul>
+      @for (group of view.navGroups; track group.id) {
+        <p class="lw-nav-group__label" [id]="'nav-group-' + group.id">{{ group.label }}</p>
+        <ul [attr.aria-labelledby]="'nav-group-' + group.id">
+          @for (item of group.items; track item.path) {
+            <li>
+              <a class="sp-node" [routerLink]="item.path" [class.is-active]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null" [attr.title]="item.label">
+                <span class="sp-node__bud"><sp-icon [name]="icon(item.path)" [size]="20" /></span>
+                <span class="sp-node__txt">
+                  <span class="sp-node__label">{{ item.label }}</span>
+                  <span class="sp-node__short" aria-hidden="true">{{ item.shortLabel ?? item.label }}</span>
+                  <span class="sp-node__deco" aria-hidden="true">{{ deco(item.path) }}</span>
+                </span>
+              </a>
+            </li>
+          }
+        </ul>
+      }
     </nav>
 
     <div class="sp-side__foot">
-      <a class="sp-node" [routerLink]="view.settingsNav.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="view.settingsNav.label">
+      <a class="sp-node" [routerLink]="view.settingsNav.path" [class.is-active]="view.activePath === view.settingsNav.path" [attr.aria-current]="view.activePath === view.settingsNav.path ? 'page' : null" [attr.title]="view.settingsNav.label">
         <span class="sp-node__bud"><sp-icon [name]="icon(view.settingsNav.path)" [size]="20" /></span>
         <span class="sp-node__txt">
           <span class="sp-node__label">{{ view.settingsNav.label }}</span>
+          <span class="sp-node__short" aria-hidden="true">{{ view.settingsNav.label }}</span>
           <span class="sp-node__deco" aria-hidden="true">{{ deco(view.settingsNav.path) }}</span>
         </span>
       </a>
@@ -62,7 +67,7 @@
 
   <div class="sp-work" [style.--lw-shell-actions-measured]="actionsWidth() + 'px'">
     <header class="sp-top">
-      <a class="sp-top__brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <a class="sp-top__brand" routerLink="/dashboard" aria-label="LupexWallet — на главную">
         <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
           <circle cx="20" cy="20" r="19" fill="#fdf0c8" />
           <circle cx="27" cy="12" r="5" fill="#f2b431" />
@@ -155,7 +160,7 @@
   <!-- Mobile: a floating leaf pod (<768px). -->
   <nav class="sp-pod" aria-label="Разделы приложения">
     @for (item of view.bottomNav; track item.path) {
-      <a class="sp-pod__i" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+      <a class="sp-pod__i" [routerLink]="item.path" [class.is-active]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null">
         <sp-icon [name]="icon(item.path)" [size]="22" />
         <span>{{ item.shortLabel ?? item.label }}</span>
       </a>
@@ -181,7 +186,7 @@
           <ul class="sp-more">
             @for (item of view.moreNav; track item.path) {
               <li>
-                <a class="sp-more__a" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+                <a class="sp-more__a" [routerLink]="item.path" [class.is-active]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null" (click)="emit({ type: 'close-menus' })">
                   <span class="sp-more__bud"><sp-icon [name]="icon(item.path)" [size]="22" /></span>
                   <span class="sp-more__t">
                     <b>{{ item.label }}</b>

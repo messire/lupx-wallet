@@ -1,7 +1,7 @@
 @let view = vm();
 <div class="cs-shell">
   <header class="cs-cmd">
-    <a class="cs-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+    <a class="cs-brand" routerLink="/dashboard" aria-label="LupexWallet — на главную">
       <svg class="cs-emblem" width="34" height="34" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
         <polygon points="20,1.5 36.02,10.75 36.02,29.25 20,38.5 3.98,29.25 3.98,10.75" fill="#0d1d23" stroke="#f6a935" stroke-width="1.6" />
         <polygon points="20,8 30.39,14 30.39,26 20,32 9.61,26 9.61,14" fill="none" stroke="#35e0c8" stroke-width="1" stroke-dasharray="2 2.4" />
@@ -105,12 +105,22 @@
 
   <!-- Sector strip (≥768px). -->
   <nav class="cs-sectors" aria-label="Разделы приложения">
-    @for (sector of sectors(); track sector.item.path) {
-      <a class="cs-sector" [routerLink]="sector.item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="sector.item.label">
-        <span class="cs-sector__code" aria-hidden="true">{{ sector.number }} · {{ sector.code }}</span>
-        <span class="cs-sector__label"><cs-icon [name]="sector.icon" [size]="16" />{{ sector.item.label }}</span>
-      </a>
+    @for (group of groups(); track group.id) {
+      <div class="lw-nav-group cs-sectors__group" role="group" [attr.aria-label]="group.label">
+        @for (sector of group.sectors; track sector.item.path) {
+          <ng-container [ngTemplateOutlet]="sectorLink" [ngTemplateOutletContext]="{ $implicit: sector }" />
+        }
+      </div>
     }
+    @if (settingsSector(); as sector) {
+      <ng-container [ngTemplateOutlet]="sectorLink" [ngTemplateOutletContext]="{ $implicit: sector }" />
+    }
+    <ng-template #sectorLink let-sector>
+      <a class="cs-sector" [routerLink]="sector.item.path" [class.is-active]="view.activePath === sector.item.path" [attr.aria-current]="view.activePath === sector.item.path ? 'page' : null" [attr.title]="sector.item.label">
+        <span class="cs-sector__code" aria-hidden="true">{{ sector.number }} · {{ sector.code }}</span>
+        <span class="cs-sector__label"><cs-icon [name]="sector.icon" [size]="16" /><span class="cs-sector__full">{{ sector.item.label }}</span><span class="cs-sector__short" aria-hidden="true">{{ sector.item.shortLabel ?? sector.item.label }}</span></span>
+      </a>
+    </ng-template>
   </nav>
 
   <!-- The page area (ShellComponent's <main> with the router outlet) is projected here and moved, not recreated. -->
@@ -121,7 +131,7 @@
   <!-- Mobile bottom bar (<768px): 4 sectors + «Ещё». -->
   <nav class="cs-bottom" aria-label="Разделы приложения">
     @for (entry of bottom(); track entry.item.path) {
-      <a class="cs-bottom__item" [routerLink]="entry.item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+      <a class="cs-bottom__item" [routerLink]="entry.item.path" [class.is-active]="view.activePath === entry.item.path" [attr.aria-current]="view.activePath === entry.item.path ? 'page' : null">
         <cs-icon [name]="entry.icon" [size]="22" />
         <span>{{ entry.item.shortLabel ?? entry.item.label }}</span>
       </a>
@@ -144,7 +154,7 @@
         <div id="more-menu" class="cs-menu cs-menu--sheet" role="group" aria-label="Другие разделы">
           <p class="cs-menu__code" aria-hidden="true"><b>Ещё</b> · остальные сектора</p>
           @for (entry of more(); track entry.item.path) {
-            <a class="cs-menu__item" [routerLink]="entry.item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+            <a class="cs-menu__item" [routerLink]="entry.item.path" [class.is-active]="view.activePath === entry.item.path" [attr.aria-current]="view.activePath === entry.item.path ? 'page' : null" (click)="emit({ type: 'close-menus' })">
               <span class="cs-menu__hex" aria-hidden="true"><cs-icon [name]="entry.icon" [size]="16" /></span>
               <span class="cs-menu__text">
                 <span>{{ entry.item.label }}</span>

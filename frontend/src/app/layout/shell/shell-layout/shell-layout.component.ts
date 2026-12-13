@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { observeWidth } from '../../../core/theme/observe-width';
 import { ShellLayoutIntent, ShellLayoutViewModel } from '../view-models/shell-layout.view-model';
@@ -16,7 +16,7 @@ import { ShellLayoutIntent, ShellLayoutViewModel } from '../view-models/shell-la
 @Component({
   selector: 'app-shell-layout',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive, IconComponent],
+  imports: [RouterLink, IconComponent],
   templateUrl: './shell-layout.component.html',
   styleUrl: './shell-layout.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

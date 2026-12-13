@@ -89,7 +89,30 @@
 
 .shell-nav {
   display: grid;
+  gap: var(--lw-space-3);
+}
+
+/* Groups of sections (ADR-0020 §6): a small caption over each; on the rail only a divider remains. */
+.nav-group {
+  display: grid;
   gap: var(--lw-space-1);
+}
+
+.nav-group__label {
+  padding: 0 var(--lw-space-3);
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-badge);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The short label is for the rail only. */
+.nav-item__short {
+  display: none;
 }
 
 .nav-item {
@@ -131,10 +154,11 @@
   }
 }
 
+/* Long section names (ADR-0020 §6, «Бюджеты и планы расходов») wrap to a second line instead of being cut. */
 .nav-item__label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .shell-sidebar__bottom {
@@ -169,6 +193,15 @@
   .nav-item {
     justify-content: center;
     padding-inline: 0;
+  }
+
+  .nav-group__label {
+    display: none;
+  }
+
+  .nav-group + .nav-group {
+    padding-top: var(--lw-space-2);
+    border-top: 1px solid var(--lw-divider);
   }
 }
 
@@ -396,8 +429,24 @@
     }
 
     .nav-item__label {
+      display: none;
+    }
+
+    .nav-item__short {
       display: block;
       max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .nav-group__label {
+      display: none;
+    }
+
+    .nav-group + .nav-group {
+      padding-top: var(--lw-space-2);
+      border-top: 1px solid var(--lw-divider);
     }
 
     .nav-item.is-active {

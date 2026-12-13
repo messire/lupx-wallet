@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { AddAction, NavItem, ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/view-models/shell-layout.view-model';
 import { NoirIconComponent, noirIconFor } from '../ui/noir-icon.component';
 import { dayOfMonth, monthShort } from '@shared/format/ru-date';
@@ -10,8 +10,8 @@ const ALIASES: Readonly<Record<string, string>> = {
   '/wallets': 'досье',
   '/operations': 'журнал дела',
   '/planning': 'ежедневник',
-  '/obligations': 'обязательства',
-  '/funds': 'дела в работе',
+  '/planning/budgets': 'смета',
+  '/funds': 'дела и обязательства',
   '/analytics': 'экспертиза',
   '/settings': 'кабинет',
 };
@@ -29,7 +29,7 @@ const ALIASES: Readonly<Record<string, string>> = {
 @Component({
   selector: 'nr-shell-layout',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive, NoirIconComponent],
+  imports: [RouterLink, NoirIconComponent],
   templateUrl: './noir-shell.component.html',
   styleUrl: './noir-shell.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

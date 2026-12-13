@@ -134,9 +134,8 @@
     display: block;
     font-size: 15px;
     font-weight: 700;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
   }
 
   small {
@@ -215,6 +214,10 @@
   .rpg-nav__item {
     justify-content: center;
     padding-inline: 0;
+  }
+
+  .lw-nav-group__label {
+    display: none;
   }
 
   .rpg-side__tools {

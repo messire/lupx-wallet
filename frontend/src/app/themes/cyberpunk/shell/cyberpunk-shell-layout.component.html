@@ -2,7 +2,7 @@
 <div class="cp-shell" [class.is-collapsed]="view.collapsed">
   <!-- Rail (≥768px): numbered sections; collapsed / tablet — numbers and icons only. -->
   <aside class="cp-rail" aria-label="Навигация">
-    <a class="cp-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+    <a class="cp-brand" routerLink="/dashboard" aria-label="LupexWallet — на главную">
       <svg class="cp-logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
         <path d="M3 3h10v3H6v20h7v3H3zM29 3H19v3h7v20h-7v3h10z" />
         <path d="M12 12h8v8h-8z" />
@@ -14,17 +14,22 @@
     </a>
 
     <nav class="cp-nav" aria-label="Разделы приложения">
-      @for (item of view.mainNav; track item.path; let i = $index) {
-        <a class="cp-nv" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="item.label">
-          <span class="cp-nv__n" aria-hidden="true">{{ num(i) }}</span>
-          <app-icon [name]="item.icon" [size]="18" />
-          <span class="cp-nv__l">{{ item.label }}</span>
-        </a>
+      @for (group of view.navGroups; track group.id) {
+        <div class="lw-nav-group" role="group" [attr.aria-labelledby]="'nav-group-' + group.id">
+          <span class="lw-nav-group__label" [id]="'nav-group-' + group.id">{{ group.label }}</span>
+          @for (item of group.items; track item.path) {
+            <a class="cp-nv" [routerLink]="item.path" [class.is-active]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null" [attr.title]="item.label">
+              <span class="cp-nv__n" aria-hidden="true">{{ num(view.mainNav.indexOf(item)) }}</span>
+              <app-icon [name]="item.icon" [size]="18" />
+              <span class="cp-nv__l">{{ item.label }}</span>
+            </a>
+          }
+        </div>
       }
     </nav>
 
     <div class="cp-rail__bottom">
-      <a class="cp-nv" [routerLink]="view.settingsNav.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="view.settingsNav.label">
+      <a class="cp-nv" [routerLink]="view.settingsNav.path" [class.is-active]="view.activePath === view.settingsNav.path" [attr.aria-current]="view.activePath === view.settingsNav.path ? 'page' : null" [attr.title]="view.settingsNav.label">
         <span class="cp-nv__n" aria-hidden="true">{{ num(view.mainNav.length) }}</span>
         <app-icon [name]="view.settingsNav.icon" [size]="18" />
         <span class="cp-nv__l">{{ view.settingsNav.label }}</span>
@@ -50,7 +55,7 @@
 
   <div class="cp-ws">
     <header class="cp-top">
-      <a class="cp-top-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <a class="cp-top-brand" routerLink="/dashboard" aria-label="LupexWallet — на главную">
         <svg class="cp-logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
           <path d="M3 3h10v3H6v20h7v3H3zM29 3H19v3h7v20h-7v3h10z" />
           <path d="M12 12h8v8h-8z" />
@@ -61,9 +66,9 @@
       <nav class="cp-path" aria-label="Текущий раздел">
         <span class="cp-path__p" aria-hidden="true">LPX://</span>
         @for (item of view.mainNav; track item.path) {
-          <a class="cp-path__s" [routerLink]="item.path" routerLinkActive="is-on" ariaCurrentWhenActive="page">{{ item.label }}</a>
+          <a class="cp-path__s" [routerLink]="item.path" [class.is-on]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null">{{ item.label }}</a>
         }
-        <a class="cp-path__s" [routerLink]="view.settingsNav.path" routerLinkActive="is-on" ariaCurrentWhenActive="page">{{ view.settingsNav.label }}</a>
+        <a class="cp-path__s" [routerLink]="view.settingsNav.path" [class.is-on]="view.activePath === view.settingsNav.path" [attr.aria-current]="view.activePath === view.settingsNav.path ? 'page' : null">{{ view.settingsNav.label }}</a>
         <span class="cp-caret" aria-hidden="true"></span>
       </nav>
 
@@ -146,7 +151,7 @@
   <!-- Mobile dock (<768px): four sections + «Ещё». -->
   <nav class="cp-dock" aria-label="Разделы приложения">
     @for (item of view.bottomNav; track item.path) {
-      <a class="cp-dock__i" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+      <a class="cp-dock__i" [routerLink]="item.path" [class.is-active]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null">
         <app-icon [name]="item.icon" [size]="22" />
         <span>{{ item.shortLabel ?? item.label }}</span>
       </a>
@@ -170,7 +175,7 @@
           <p class="cp-menu__code" aria-hidden="true">MORE // {{ num(view.moreNav.length - 1) }}</p>
           <p class="cp-menu__title" aria-hidden="true">Ещё разделы</p>
           @for (item of view.moreNav; track item.path) {
-            <a class="cp-mi" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+            <a class="cp-mi" [routerLink]="item.path" [class.is-active]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null" (click)="emit({ type: 'close-menus' })">
               <span class="cp-mi__icon"><app-icon [name]="item.icon" [size]="18" /></span>
               <span class="cp-mi__text"><span>{{ item.label }}</span></span>
               <app-icon class="cp-mi__chev" name="chevron" [size]="16" />

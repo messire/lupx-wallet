@@ -289,6 +289,31 @@
   white-space: nowrap;
 }
 
+.cs-sector__short {
+  display: none;
+}
+
+/* Groups (ADR-0020 §6): an amber seam between them; the group name is the accessible name of the group. */
+.cs-sectors__group + .cs-sectors__group > .cs-sector:first-child {
+  border-left: 2px solid rgba(246, 169, 53, .45);
+}
+
+/* Eight sectors in one strip: below 1680 px the long names give way to the short ones (full name — title). */
+@media (max-width: 1679px) {
+  .cs-sector__full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .cs-sector__short {
+    display: inline;
+  }
+}
+
 /* ---------------------------------------------------------------- page */
 .cs-content {
   flex: 1;

@@ -14,15 +14,34 @@ import { ThemePreview } from '../../../core/theme/theme-definition';
  * - every menu container carries `data-menu-root` (a click outside closes the menus) and every menu trigger
  *   `data-menu-trigger="<ShellMenu>"` (focus returns there on Escape); menus are rendered only while
  *   `vm.openMenu` names them; ids `theme-menu`, `add-menu`, `more-menu` keep the `aria-controls` links;
- * - links use `routerLink` with the paths given here; no data access, no services besides the router directives.
+ * - links use `routerLink` with the paths given here; the active item is `vm.activePath` (`aria-current="page"`), not
+ *   `routerLinkActive`; no data access, no services besides the router directives.
  */
 
+/** Navigation groups (ADR-0020 §6): Повседневное, Управление, Стратегия; «Настройки» is `settingsNav` alone. */
+export type NavGroupId = 'daily' | 'manage' | 'strategy';
+
 export interface NavItem {
+  /** Link of the item; also its identity (`activePath`). */
   readonly path: string;
   readonly label: string;
   /** Shorter label for compact navigation (mobile bottom bar), if different. */
   readonly shortLabel?: string;
   readonly icon: IconName;
+  /** Group of a main section (absent for settings). */
+  readonly group?: NavGroupId;
+  /**
+   * URL prefixes that belong to the item besides `path` (a section may join pages with other paths, ADR-0020 §6:
+   * «Цели и обязательства» = `/funds` + `/obligations`). The longest matching prefix of all items wins.
+   */
+  readonly match?: readonly string[];
+}
+
+/** A titled group of main sections, in order. */
+export interface NavGroup {
+  readonly id: NavGroupId;
+  readonly label: string;
+  readonly items: readonly NavItem[];
 }
 
 /** An entry of the global «Добавить» menu: opens the create form of `path` through `?create=<create>`. */
@@ -48,6 +67,8 @@ export interface ShellThemeOption {
 export interface ShellLayoutViewModel {
   /** Main sections in order. */
   readonly mainNav: readonly NavItem[];
+  /** The same main sections by group (ADR-0020 §6), for layouts with a sidebar/drawer/menu; compact bars stay flat. */
+  readonly navGroups: readonly NavGroup[];
   readonly settingsNav: NavItem;
   /** Sections of a compact (mobile) bar; the others are in `moreNav` («Ещё»), settings included. */
   readonly bottomNav: readonly NavItem[];
@@ -55,9 +76,10 @@ export interface ShellLayoutViewModel {
   /** «Ещё» holds the current section. */
   readonly moreActive: boolean;
   /**
-   * Path of the current section (a `mainNav` path or `settingsNav.path`), or null outside them. For layouts that show
-   * the current section as text, not as an active link (review UI v3, MINOR-8: no hidden links just for
-   * `routerLinkActive`).
+   * Path of the current section (a `mainNav` path or `settingsNav.path`), or null outside them. The single source of
+   * the active item: exactly one item is active for any URL (`/planning/budgets` is «Бюджеты и планы расходов», not
+   * also «Финансовый план»), so layouts mark items with `activePath === item.path`, not with `routerLinkActive`; also
+   * for layouts that show the current section as text (review UI v3, MINOR-8).
    */
   readonly activePath: string | null;
   readonly addActions: readonly AddAction[];

@@ -25,9 +25,7 @@ public sealed record FinancialPlanMatrixQueryResult(FinancialPlanMatrix? Matrix,
 /// </summary>
 public sealed class GetFinancialPlanMatrixQueryHandler(
     IFinancialPlansSource plans,
-    IFundReservePlansSource fundPlans,
-    IExchangeRateLookup rates,
-    IWalletScopeSource walletScopeSource,
+    SavedPlanFundFacts fundFactsReader,
     IBusinessDateProvider businessDate,
     ISender sender) : IRequestHandler<GetFinancialPlanMatrixQuery, FinancialPlanMatrixQueryResult>
 {
@@ -54,41 +52,13 @@ public sealed class GetFinancialPlanMatrixQueryHandler(
                 null, false, false, projection.ValidationError ?? "Прогноз недоступен", projection.PrimaryWalletMissing);
         }
 
-        var factsTo = plan.To < asOf ? plan.To : asOf;
-        var fundFacts = new List<MatrixFundFact>();
         // Funds of the working plan and of the baseline: a fund only in the approved revision keeps its row (NotInPlan) with its
         // fact (review of PR #91).
-        var fundIds = plan.Months.SelectMany(m => m.Entries).Where(e => e.Kind == FinancialPlanEntryKind.Fund).Select(e => e.SourceId)
-            .Concat(baseline?.Expansion.Months.SelectMany(m => m.Items).Where(i => i.Kind == FinancialPlanEntryKind.Fund).Select(i => i.SourceId) ?? [])
-            .ToHashSet();
-        if (fundIds.Count > 0)
-        {
-            // The same scope as the projection: a contribution executed on an account outside it is not the plan's fact, as the
-            // planned contributions of such accounts are not in the plan (review of PR #91).
-            var wallets = await walletScopeSource.GetWalletsWithAccountsAsync(cancellationToken);
-            var projectionScope = ReportingScopePolicy.Resolve(
-                scope,
-                wallets.Select(w => new ScopeWallet(w.WalletId, w.IncludeInTotal, w.IsArchived, w.Accounts.Select(a => new ScopeAccount(a.AccountId, a.IsArchived)).ToList())));
-            var walletOf = wallets.SelectMany(w => w.Accounts.Select(a => (a.AccountId, w.WalletId))).ToDictionary(x => x.AccountId, x => x.WalletId);
-            var currencyRates = new Dictionary<CurrencyId, decimal?>();
-            foreach (var fact in await fundPlans.ListContributionFactsAsync(plan.From, factsTo, cancellationToken))
-            {
-                if (!fundIds.Contains(fact.FundId.Value)
-                    || !walletOf.TryGetValue(fact.AccountId, out var walletId)
-                    || !projectionScope.ContainsAccount(walletId, fact.AccountId))
-                {
-                    continue;
-                }
-
-                if (!currencyRates.TryGetValue(fact.CurrencyId, out var rate))
-                {
-                    rate = await rates.GetRateAsync(fact.CurrencyId, plan.CurrencyId, cancellationToken);
-                    currencyRates[fact.CurrencyId] = rate;
-                }
-
-                fundFacts.Add(new MatrixFundFact(fact.FundId.Value, fact.OriginalDate, rate is { } r ? fact.ExecutedAmount * r : null));
-            }
-        }
+        var fundFacts = await fundFactsReader.ListAsync(
+            plan,
+            baseline?.Expansion.Months.SelectMany(m => m.Items).Where(i => i.Kind == FinancialPlanEntryKind.Fund).Select(i => i.SourceId) ?? [],
+            asOf,
+            cancellationToken);
 
         MatrixDailyInput? daily = null;
         if (asOf >= plan.From && asOf <= plan.To)

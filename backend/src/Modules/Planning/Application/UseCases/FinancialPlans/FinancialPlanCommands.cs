@@ -200,6 +200,8 @@ public sealed class FinancialPlanReferences(
     {
         var months = plan.ResolveAll();
         var sources = new Dictionary<(FinancialPlanItemKind, Guid), (string Name, string? Unavailable)>();
+        // Release blocker #98: the direction of a planned transaction, read from the source (a deleted one has none).
+        var directions = new Dictionary<Guid, string>();
         if (withSources)
         {
             IReadOnlyList<ExpenseCategoryMembership>? categories = null;
@@ -207,7 +209,7 @@ public sealed class FinancialPlanReferences(
             {
                 sources[entry.Key] = entry.Kind switch
                 {
-                    FinancialPlanItemKind.PlannedTransaction => await PlannedAsync(entry.SourceId, cancellationToken),
+                    FinancialPlanItemKind.PlannedTransaction => await PlannedAsync(entry.SourceId, directions, cancellationToken),
                     FinancialPlanItemKind.Loan => await loanLookup.GetAsync(new LoanId(entry.SourceId), cancellationToken) is { } loan
                         ? (loan.Name, loan.IsCancelled ? "Кредит отменён" : null)
                         : ("Кредит", "Кредит удалён"),
@@ -233,17 +235,20 @@ public sealed class FinancialPlanReferences(
                     (FinancialPlanEntryKind)(int)e.Kind, e.SourceId, hasSource ? source.Name : e.Name, e.Amount, e.Types)
                 {
                     UnavailableReason = hasSource ? source.Unavailable : null,
+                    Direction = e.Kind == FinancialPlanItemKind.PlannedTransaction ? directions.GetValueOrDefault(e.SourceId) : null,
                 };
             }).ToList())).ToList());
     }
 
-    private async Task<(string, string?)> PlannedAsync(Guid id, CancellationToken cancellationToken)
+    private async Task<(string, string?)> PlannedAsync(Guid id, Dictionary<Guid, string> directions, CancellationToken cancellationToken)
     {
         var plan = await plannedTransactions.GetByIdAsync(new PlannedTransactionId(id), cancellationToken);
         if (plan is null)
         {
             return ("Плановая операция", "Плановая операция удалена");
         }
+
+        directions[id] = plan.Direction == PlannedDirection.Income ? "Income" : "Expense";
 
         var name = plan.Description;
         if (string.IsNullOrWhiteSpace(name))

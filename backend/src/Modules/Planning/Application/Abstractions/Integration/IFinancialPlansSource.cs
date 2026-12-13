@@ -32,6 +32,12 @@ public sealed record FinancialPlanEntryView(
     IReadOnlyList<Guid> OperationTypeIds)
 {
     public string? UnavailableReason { get; init; }
+
+    /// <summary>
+    /// Release blocker #98: the direction of a planned transaction (<c>Income</c>/<c>Expense</c>) read from its source; null — not
+    /// read (no sources) or the source is deleted: the consumer must not assume an expense.
+    /// </summary>
+    public string? Direction { get; init; }
 }
 
 /// <summary>A month of the plan (first day) with its entries in force (template version, then the override).</summary>
@@ -76,7 +82,10 @@ public interface IFinancialPlansSource
 public sealed record FinancialPlanBaselineView(int Number, DateTimeOffset ApprovedAt, DateOnly AsOf, FinancialPlanExpansionView Expansion);
 
 /// <summary>An expanded item of a month: the amount in the plan currency (null — no rate or the source is unavailable).</summary>
-/// <param name="Direction">Income, Expense, Reserve (fund contributions) or Limit (everyday and budget limits).</param>
+/// <param name="Direction">
+/// Income, Expense, Reserve (fund contributions), Limit (everyday and budget limits) or Unknown (release blocker #98: a deleted
+/// planned transaction whose direction cannot be read — neither income nor an assignment).
+/// </param>
 /// <param name="Status">Ok, Unavailable, RateMissing, OutsideScope, NoBudget, Conflict.</param>
 public sealed record FinancialPlanExpandedItem(
     FinancialPlanEntryKind Kind,
@@ -85,7 +94,18 @@ public sealed record FinancialPlanExpandedItem(
     string Direction,
     decimal? Amount,
     string Status,
-    string? Reason);
+    string? Reason)
+{
+    /// <summary>
+    /// Release blocker #98: the limit (everyday assignment or budget category link of the same month) whose operation types
+    /// include this planned transaction or loan payment — the item is inside that cap: its amount is already part of the
+    /// limit's amount and does not add to the month's assigned. Null — on its own (also in revisions approved before #98).
+    /// </summary>
+    public FinancialPlanItemRef? IncludedIn { get; init; }
+}
+
+/// <summary>A reference to an entry of a month: its kind and source id.</summary>
+public sealed record FinancialPlanItemRef(FinancialPlanEntryKind Kind, Guid SourceId);
 
 /// <summary>
 /// An expanded month: the items, the expected resources (Income), the assignments (Expense + Reserve + Limit) and the

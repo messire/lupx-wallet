@@ -531,6 +531,12 @@ public sealed record FinancialPlanResult(
 
     /// <summary>R4: why the active plan is not applied to this projection (another scope); null — applied or no active plan.</summary>
     public PlanNotApplied? PlanNotApplied { get; init; }
+
+    /// <summary>
+    /// Release blocker #98: the expense type of each loan mapped to one (R1b) — its payments count against the limits of that
+    /// type (the saved plan expansion and matrix). Not part of the API.
+    /// </summary>
+    public IReadOnlyDictionary<LoanId, OperationTypeId> LoanExpenseTypes { get; init; } = new Dictionary<LoanId, OperationTypeId>();
 }
 
 /// <summary>State of an assignment of a month in the projection (R4).</summary>
@@ -573,7 +579,14 @@ public sealed record PlanAssignmentResult(
     decimal? Estimate,
     bool InForecast,
     PlanAssignmentStatus Status,
-    string? Reason);
+    string? Reason)
+{
+    /// <summary>
+    /// Release blocker #98: the operation types of the limit (of the everyday assignment, or of the budget category of a link;
+    /// empty when the month has no such category) — what the plan/fact matrix attributes to it. Not part of the API.
+    /// </summary>
+    public IReadOnlyList<OperationTypeId> OperationTypeIds { get; init; } = [];
+}
 
 /// <summary>The assignments block of an applied saved plan (R4): amounts in the plan currency.</summary>
 public sealed record PlanAssignments(

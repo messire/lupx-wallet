@@ -6,7 +6,15 @@ namespace LupexWallet.Reporting.Api;
 // DTO по контракту docs/api/openapi.yaml (схема FinancialPlanExpansion, ADR-0020 §5, R4): та же форма, что у ревизии плана.
 
 public sealed record FinancialPlanExpansionItemResponse(
-    string Kind, Guid SourceId, string Name, string Direction, string? Amount, string Status, string? Reason);
+    string Kind, Guid SourceId, string Name, string Direction, string? Amount, string Status, string? Reason,
+    FinancialPlanItemRefResponse? IncludedIn);
+
+/// <summary>Release blocker #98: the limit of the month an item is inside of (its amount is part of the limit's).</summary>
+public sealed record FinancialPlanItemRefResponse(string Kind, Guid SourceId)
+{
+    public static FinancialPlanItemRefResponse? Of(FinancialPlanItemRef? reference) =>
+        reference is null ? null : new(reference.Kind.ToString(), reference.SourceId);
+}
 
 public sealed record FinancialPlanExpansionMonthResponse(
     string Month, bool Closed, string? Income, string? Assigned, string? Unallocated, IReadOnlyList<FinancialPlanExpansionItemResponse> Items);
@@ -31,5 +39,6 @@ internal static class FinancialPlanRollingResponseMapper
         view.Months.Select(m => new FinancialPlanExpansionMonthResponse(
             $"{m.Month:yyyy-MM}", m.Closed, Amount(m.Income), Amount(m.Assigned), Amount(m.Unallocated),
             m.Items.Select(i => new FinancialPlanExpansionItemResponse(
-                i.Kind.ToString(), i.SourceId, i.Name, i.Direction, Amount(i.Amount), i.Status, i.Reason)).ToList())).ToList());
+                i.Kind.ToString(), i.SourceId, i.Name, i.Direction, Amount(i.Amount), i.Status, i.Reason,
+                FinancialPlanItemRefResponse.Of(i.IncludedIn))).ToList())).ToList());
 }

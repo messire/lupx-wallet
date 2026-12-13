@@ -132,12 +132,18 @@
         </app-field>
         <app-field label="Источник" [required]="true">
           <select appFieldControl data-link-source formControlName="sourceId">
-            <option value="">— выберите —</option>
+            <option value="">{{ sourcesState() === 'loading' ? 'Загрузка…' : '— выберите —' }}</option>
             @for (option of linkOptions(); track option.id) {
               <option [value]="option.id">{{ option.name }}</option>
             }
           </select>
         </app-field>
+        @if (sourcesState() === 'error') {
+          <div class="sources-error" role="alert" data-sources-error>
+            <span class="form-error">Не удалось загрузить источники</span>
+            <app-button type="button" variant="secondary" (click)="retrySources.emit()">Повторить</app-button>
+          </div>
+        }
         @if (localError() || error()) {
           <p class="form-error" role="alert">{{ localError() || error() }}</p>
         }
@@ -166,9 +172,19 @@
               <span>{{ type.name }}</span>
             </label>
           } @empty {
-            <p class="muted small">Нет активных типов расходов</p>
+            @if (sourcesState() === 'ready') {
+              <p class="muted small">Нет активных типов расходов</p>
+            } @else if (sourcesState() === 'loading') {
+              <p class="muted small">Загрузка…</p>
+            }
           }
         </fieldset>
+        @if (sourcesState() === 'error') {
+          <div class="sources-error" role="alert" data-sources-error>
+            <span class="form-error">Не удалось загрузить типы расходов</span>
+            <app-button type="button" variant="secondary" (click)="retrySources.emit()">Повторить</app-button>
+          </div>
+        }
         @if (localError() || error()) {
           <p class="form-error" role="alert">{{ localError() || error() }}</p>
         }

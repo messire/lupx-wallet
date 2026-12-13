@@ -319,9 +319,10 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
     {
         // Решение владельца 2026-12-13 (вариант A): сегодня 12.12, на счёте 10 000 и просроченная зарплата 6 000 (05.12, переносится
         // на сегодня) — свободно 16 000; взнос «из свободного остатка» 15-го; 05.01 зарплата 6 000, 10.01 аренда 1 500 и ремонт 9 000.
-        // Активный план декабрь–январь. Окно декабрьского взноса — до 14.01 (следующий взнос 15.01): минимум свободных 10.01 =
-        // 16 000 + 6 000 − 10 500 = 11 500. Главная (период — декабрь) откладывает столько же, сколько матрица (период — весь план),
-        // а не 16 000 по окну до 31.12.
+        // Активный план декабрь–январь. Release blocker #95: взнос не нарушает обязательства ни в один день горизонта (до конца
+        // плана, а не до следующего взноса 15.01): 10.01 свободно 16 000 + 6 000 − 10 500 = 11 500, 20.01 коммуналка 1 100 →
+        // 10 400. Главная (период — декабрь) откладывает столько же, сколько матрица (период — весь план), а не 16 000 по окну
+        // до 31.12 и не 11 500 (иначе 20.01 свободно ушло бы в −1 100).
         var setup = await ArrangeAsync();
         await PlannedAsync(setup.ClothesType, setup.Usd, new DateOnly(2027, 1, 10), 9000m, monthly: false);
         var fund = (await ReadAsync(await Client.PostAsJsonAsync("/api/v1/funds", new
@@ -348,9 +349,9 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         (await DecemberSurplusAsync()).Should().Be(16000m, "без активного плана окно взноса — до конца периода (31.12)");
 
         await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/activate", new { Version = Version(plan) }));
-        (await DecemberSurplusAsync()).Should().Be(11500m);
+        (await DecemberSurplusAsync()).Should().Be(10400m);
         var matrixFund = Item(Month(await MatrixAsync(Id(plan)), "2026-12"), fund).GetProperty("amounts");
-        Amount(matrixFund.GetProperty("forecast")).Should().Be(11500m, "главная и матрица откладывают одно и то же");
+        Amount(matrixFund.GetProperty("forecast")).Should().Be(10400m, "главная и матрица откладывают одно и то же");
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 import { HttpParams } from '@angular/common/http';
+import { EMPTY, Observable, expand, reduce } from 'rxjs';
 
 /**
  * Cursor pagination (docs/api/openapi.yaml, CursorPageMeta schema) — the shared
@@ -48,4 +49,16 @@ export function appendPage<T>(existingItems: T[], page: CursorPage<T>): LoadMore
     nextCursor: page.pagination.nextCursor,
     hasMore: page.pagination.hasMore,
   };
+}
+
+/**
+ * Every item of a cursor-paginated list: reads page after page (`fetch(null)` first, then the `nextCursor` of the previous
+ * page) and emits once, after the last one. A failed page fails the whole read — a partial list is never passed off as
+ * complete.
+ */
+export function readAllPages<T>(fetch: (cursor: string | null) => Observable<CursorPage<T>>): Observable<T[]> {
+  return fetch(null).pipe(
+    expand((page) => (page.pagination.hasMore && page.pagination.nextCursor ? fetch(page.pagination.nextCursor) : EMPTY)),
+    reduce((all: T[], page) => [...all, ...page.data], []),
+  );
 }

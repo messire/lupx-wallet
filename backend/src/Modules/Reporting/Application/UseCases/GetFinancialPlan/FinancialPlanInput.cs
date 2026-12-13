@@ -103,8 +103,8 @@ public sealed record PlanOccurrenceInput(
     /// <summary>R1b: the plan is a payment of this fund goal; its forecast payment releases the fund reserve on the plan account.</summary>
     public FundId? FundId { get; init; }
 
-    /// <summary>Confirmed: the plan represents the loan schedule and is not a flow of its own.</summary>
-    public bool RepresentsLoan => LinkedLoanId is not null && LoanLinkState == PlanLoanLinkState.Confirmed;
+    /// <summary>Confirmed: the plan represents the loan schedule and is not a flow of its own (shared <see cref="LoanLinkAttribution"/>).</summary>
+    public bool RepresentsLoan => LoanLinkAttribution.RoleOf(LinkedLoanId, LoanLinkState) == LoanLinkRole.RepresentsLoan;
 }
 
 /// <summary>

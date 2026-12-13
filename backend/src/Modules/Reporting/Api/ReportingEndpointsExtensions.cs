@@ -375,7 +375,10 @@ public static class ReportingEndpointsExtensions
             i.Kind, i.Date, i.IsOverdue, Money(i.Amount, i.CurrencyId), Money(i.ConvertedAmount, dto.CurrencyId),
             i.PlannedTransactionId, i.OccurrenceDate, i.OperationTypeId, i.WalletId, i.LoanId, i.LoanName,
             i.CreditorId, i.CreditorName, i.ScheduleItemStatus))
-            .ToList());
+            .ToList(),
+        Coverage(dto.Coverage));
+
+    private static ReportCoverageResponse Coverage(ReportCoverageDto coverage) => new(coverage.Status.ToString(), coverage.Reasons);
 
     private static DebtsSummaryReportResponse ToResponse(DebtsSummaryReportDto dto)
     {
@@ -416,5 +419,6 @@ public static class ReportingEndpointsExtensions
         Rates(dto.Rates),
         dto.Assumptions,
         Excluded(dto.ExcludedWallets),
-        Missing(dto.MissingRates));
+        Missing(dto.MissingRates),
+        Coverage(dto.Coverage));
 }

@@ -10,6 +10,7 @@ import { matrixFixture, savedPlanFixture } from '../../saved/saved-plans.testing
 import { SavedPlanDetailPageComponent } from './saved-plan-detail-page.component';
 
 const api = environment.apiBaseUrl;
+const baselineOf = (number: number) => ({ number, approvedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12', ratesAsOfDate: '2026-12-12' });
 const page = <T>(data: T[]) => ({ data, pagination: { nextCursor: null, hasMore: false } });
 
 describe('SavedPlanDetailPageComponent', () => {
@@ -34,7 +35,7 @@ describe('SavedPlanDetailPageComponent', () => {
 
   function flushPlan(plan: SavedPlan): void {
     take('/financial-plans/fp-1').flush(plan);
-    take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture());
+    take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture({ baseline: plan.latestRevision > 0 ? baselineOf(plan.latestRevision) : null }));
     fixture.detectChanges();
   }
 
@@ -59,7 +60,7 @@ describe('SavedPlanDetailPageComponent', () => {
     fixture = TestBed.createComponent(SavedPlanDetailPageComponent);
     fixture.detectChanges();
     take('/currencies').flush(page([{ id: 'c-usd', code: 'USD', name: 'US Dollar' }]));
-    take('/operation-types').flush(page([{ id: 't-food', name: 'Продукты', behaviorKind: 'Expense', isActive: true }]));
+    take('/operation-types/tree').flush({ data: [{ id: 't-food', name: 'Продукты', behaviorKind: 'Expense', isActive: true }] });
     take('/planned-transactions').flush(page([
       { id: 'p-1', operationTypeId: 't-rent', direction: 'Expense', amount: { amount: '1500', currencyId: 'c-usd' }, description: 'Аренда', startDate: '2027-01-10', status: 'Active', hasExecutions: false, createdAt: '', updatedAt: '' },
     ]));
@@ -142,14 +143,14 @@ describe('SavedPlanDetailPageComponent', () => {
     button('Активировать').click();
     take('/financial-plans').flush([savedPlanFixture()]);
     take('/financial-plans/fp-1/activate', 'POST').flush(savedPlanFixture({ status: 'Active', version: 4, latestRevision: 2, revisions }));
-    take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture());
+    take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture({ baseline: baselineOf(2) }));
     fixture.detectChanges();
     const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>('[data-baseline-select]')!;
     select.value = '1';
     select.dispatchEvent(new Event('change'));
     const request = httpMock.expectOne((r) => r.url === `${api}/reporting/financial-plans/fp-1/matrix`);
     expect(request.request.params.get('revision')).toBe('1');
-    request.flush(matrixFixture());
+    request.flush(matrixFixture({ baseline: baselineOf(1) }));
   });
 
   it('approves and shows the new revision', () => {

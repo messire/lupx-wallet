@@ -127,6 +127,14 @@ export interface UpcomingPayments {
   rates: AppliedRate[];
   missingRates: MissingRate[];
   items: UpcomingPayment[];
+  /** #95: Partial when a Pending plan ↔ loan pair both have an item (a possible duplicate). */
+  coverage?: ReportCoverage;
+}
+
+/** Completeness of a legacy report (cash-flow forecast, upcoming payments), #95. */
+export interface ReportCoverage {
+  status: 'Complete' | 'Partial';
+  reasons: string[];
 }
 
 export interface ObligationRemaining {
@@ -207,4 +215,6 @@ export interface CashFlowForecast {
   assumptions: string[];
   excludedWallets: ExcludedWallet[];
   missingRates: MissingRate[];
+  /** #95: Partial when a Pending plan ↔ loan pair both take part in the forecast (a possible duplicate). */
+  coverage?: ReportCoverage;
 }

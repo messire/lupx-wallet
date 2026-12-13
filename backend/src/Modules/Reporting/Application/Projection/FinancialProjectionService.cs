@@ -105,29 +105,27 @@ public sealed class FinancialProjectionService(ISender sender, IBusinessDateProv
             ?? throw new ArgumentException("The plan has no trajectory (the period ends before asOf).", nameof(view));
         var breakdown = plan.Forecast.Days.ToDictionary(d => d.Date);
         var days = new List<ProjectionDay>();
-        var previousFree = trajectory.FreeAt(plan.AsOf.AddDays(-1));
         var discretionarySoFar = 0m;
         foreach (var point in trajectory.Daily(plan.AsOf, plan.To))
         {
             breakdown.TryGetValue(point.Date, out var day);
             var inflow = day?.Inflow ?? 0m;
             var outflow = (day?.Outflow ?? 0m) + (day?.BudgetOutflow ?? 0m);
-            var reserving = day?.PlannedReserve ?? 0m;
             var released = day?.ReserveRelease ?? 0m;
             var discretionary = (day?.BudgetOutflow ?? 0m) - (day?.NecessaryBudgetOutflow ?? 0m);
             discretionarySoFar += discretionary;
-            // Obligations and reserves of the day before its incomes: the lowest free of the day. A payment that releases its
-            // reserve costs free only its uncovered part (ADR-0020 §2).
-            var beforeIncome = previousFree - outflow - reserving + released;
-            days.Add(new ProjectionDay(point.Date, inflow, outflow, point.Cash, point.Reserved, point.Free, Math.Min(beforeIncome, point.Free))
+            // Obligations and reserves of the day before its incomes: the lowest free of the day — the shared checkpoint of the
+            // trajectory (ProjectionTrajectory.IntradayMinFreeAt, also used by the Surplus contributions, #95). A payment that
+            // releases its reserve costs free only its uncovered part (ADR-0020 §2).
+            var intradayMin = trajectory.IntradayMinFreeAt(point.Date);
+            days.Add(new ProjectionDay(point.Date, inflow, outflow, point.Cash, point.Reserved, point.Free, intradayMin)
             {
                 ReserveRelease = released,
                 DiscretionaryBudgetOutflow = discretionary,
                 MandatoryFree = point.Free + discretionarySoFar,
                 // min(a, b) + c = min(a + c, b + c): the discretionary estimates of the day are no outflow of the mandatory day.
-                MandatoryIntradayMinFree = Math.Min(beforeIncome, point.Free) + discretionarySoFar,
+                MandatoryIntradayMinFree = intradayMin + discretionarySoFar,
             });
-            previousFree = point.Free;
         }
 
         var coverage = plan.TrajectoryCoverage;

@@ -105,4 +105,45 @@ describe('SavedPlanEditorComponent', () => {
     fixture.detectChanges();
     expect([...element().querySelectorAll('button')].map((b) => b.textContent?.trim())).not.toContain('Убрать');
   });
+
+  it('a source missing while the sources load or after a failure is unknown, not «недоступен» (#100)', () => {
+    fixture.componentRef.setInput('sources', { PlannedTransaction: [], Loan: [], Fund: [], BudgetCategory: [] });
+    fixture.componentRef.setInput('sourcesState', 'loading');
+    fixture.detectChanges();
+    const row = () => element().querySelector('[data-template-entry][data-source="p-1"]')!.textContent ?? '';
+    expect(row()).toContain('Загрузка…');
+    fixture.componentRef.setInput('sourcesState', 'error');
+    fixture.detectChanges();
+    expect(row()).toContain('Название не загружено');
+    fixture.componentRef.setInput('sourcesState', 'ready');
+    fixture.detectChanges();
+    expect(row()).toContain('Источник недоступен');
+  });
+
+  it('shows a failed load in the link and everyday dialogs with a retry that keeps the choice (#100)', () => {
+    let retries = 0;
+    fixture.componentInstance.retrySources.subscribe(() => retries++);
+    fixture.componentRef.setInput('sourcesState', 'error');
+    fixture.componentRef.setInput('expenseTypes', []);
+    fixture.detectChanges();
+    button('Назначение').click();
+    fixture.detectChanges();
+    expect(element().querySelector('app-dialog [data-sources-error]')).not.toBeNull();
+    expect(element().textContent).not.toContain('Нет активных типов расходов');
+    button('Отмена').click();
+    fixture.detectChanges();
+
+    button('Источник').click();
+    fixture.detectChanges();
+    const source = element().querySelector<HTMLSelectElement>('[data-link-source]')!;
+    source.value = 'p-2';
+    source.dispatchEvent(new Event('change'));
+    button('Повторить', element().querySelector('app-dialog')!).click();
+    expect(retries).toBe(1);
+    expect(templates).toEqual([]);
+    fixture.componentRef.setInput('sourcesState', 'ready');
+    fixture.detectChanges();
+    expect(element().querySelector('[data-sources-error]')).toBeNull();
+    expect(element().querySelector<HTMLSelectElement>('[data-link-source]')!.value).toBe('p-2');
+  });
 });

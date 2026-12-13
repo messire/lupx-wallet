@@ -100,7 +100,7 @@ export function matrixFixture(overrides: Partial<SavedPlanMatrix> = {}): SavedPl
     status: 'Active',
     asOf: '2026-12-12',
     from: '2026-12-01',
-    to: '2027-01-31',
+    to: '2027-11-30',
     currencyId: 'c-usd',
     scope: 'SpendableIncluded',
     ratesAsOfDate: '2026-12-12',

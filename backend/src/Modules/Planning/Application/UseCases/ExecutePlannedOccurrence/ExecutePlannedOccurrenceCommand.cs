@@ -1,3 +1,4 @@
+using LupexWallet.Funds.Application;
 using LupexWallet.Operations.Application;
 using LupexWallet.Planning.Domain;
 using LupexWallet.SharedKernel;
@@ -12,6 +13,10 @@ namespace LupexWallet.Planning.Application;
 /// Stage 2 (ADR-0012 «Последствия», §2): the wallet may be of any currency — the operation is recorded in the plan
 /// currency on the wallet's account of that currency (created when missing, К1); an expense is spilled over the other
 /// accounts as POST /operations does, or by the explicit <see cref="Parts"/>.
+/// Release blocker #96 (ADR-0020 §2, §4): an occurrence of a plan linked to a fund (<c>FundId</c>) is a spending of that
+/// fund — the operation is recorded by Funds' <see cref="IFundPaymentRecorder"/> (the workflow of POST /funds/{id}/spendings:
+/// spent ↑, the fund reserve released on every account the operation touched, Funds' checks), still one operation in the
+/// same transaction. A plan without a fund link is executed as before.
 /// </summary>
 public sealed record ExecutePlannedOccurrenceCommand(
     Guid PlannedTransactionId,
@@ -22,6 +27,12 @@ public sealed record ExecutePlannedOccurrenceCommand(
 {
     /// <summary>Explicit spill parts from other accounts (expense only, ADR-0012 М7); null — the server computes them.</summary>
     public IReadOnlyList<OperationPartInput>? Parts { get; init; }
+
+    /// <summary>
+    /// Only for a plan linked to a fund in another currency (ADR-0012 М8): units of the fund currency per one unit of the plan
+    /// currency; null — the current rate. Ignored otherwise.
+    /// </summary>
+    public decimal? ManualRate { get; init; }
 }
 
 public sealed class ExecutePlannedOccurrenceCommandHandler(
@@ -29,7 +40,8 @@ public sealed class ExecutePlannedOccurrenceCommandHandler(
     IPlanningUnitOfWork unitOfWork,
     PlannedOccurrenceReader reader,
     PlannedTransactionReferences references,
-    IOperationRecorder operationRecorder) : IRequestHandler<ExecutePlannedOccurrenceCommand, PlannedOccurrenceExecutionResultDto>
+    IOperationRecorder operationRecorder,
+    IFundPaymentRecorder fundPaymentRecorder) : IRequestHandler<ExecutePlannedOccurrenceCommand, PlannedOccurrenceExecutionResultDto>
 {
     public async Task<PlannedOccurrenceExecutionResultDto> Handle(ExecutePlannedOccurrenceCommand request, CancellationToken cancellationToken)
     {
@@ -79,9 +91,20 @@ public sealed class ExecutePlannedOccurrenceCommandHandler(
             throw new PlannedExecutionDateOutOfRangeException(operationDate, account.AccountingStartDate, today);
         }
 
-        var recorded = await operationRecorder.RecordAsync(
-            new OperationRecordRequest(walletId, plan.OperationTypeId, plan.CurrencyId, amount, operationDate, request.Parts),
-            cancellationToken);
+        if (request.ManualRate is { } manualRate && manualRate <= 0m)
+        {
+            throw new PlanningRequestInvalidException("Курс к валюте фонда должен быть больше нуля.");
+        }
+
+        // A fund payment goes through the fund's spending workflow (#96): one operation, spent ↑ and the reserve released.
+        var recorded = plan.FundId is { } fundId
+            ? await fundPaymentRecorder.RecordAsync(
+                new FundPaymentRequest(
+                    fundId, walletId, plan.OperationTypeId, plan.CurrencyId, amount, operationDate, request.ManualRate, request.Parts),
+                cancellationToken)
+            : await operationRecorder.RecordAsync(
+                new OperationRecordRequest(walletId, plan.OperationTypeId, plan.CurrencyId, amount, operationDate, request.Parts),
+                cancellationToken);
         plan.RecordExecution(current, recorded.OperationId, recorded.Amount);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

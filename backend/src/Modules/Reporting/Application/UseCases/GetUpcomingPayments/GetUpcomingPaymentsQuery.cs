@@ -50,7 +50,14 @@ public sealed record UpcomingPaymentsDto(
     string RateSource,
     IReadOnlyList<AppliedRateDto> Rates,
     IReadOnlyList<MissingRateDto> MissingRates,
-    IReadOnlyList<UpcomingPaymentDto> Items);
+    IReadOnlyList<UpcomingPaymentDto> Items)
+{
+    /// <summary>
+    /// Release blocker #95 (ADR-0020 §2): Partial when a Pending plan ↔ loan pair both have an item in the list (a possible
+    /// duplicate, both items stay); otherwise Complete.
+    /// </summary>
+    public ReportCoverageDto Coverage { get; init; } = ReportCoverageDto.Complete;
+}
 
 /// <summary>GET /reporting/upcoming-payments?days=N (default 30). Null — no primary wallet yet.</summary>
 public sealed record GetUpcomingPaymentsQuery(int Days = GetUpcomingPaymentsQuery.DefaultDays)
@@ -91,7 +98,10 @@ public sealed class GetUpcomingPaymentsQueryHandler(
         var schedule = await debtObligationsLookup.ListUnpaidScheduleItemsAsync(to, cancellationToken);
 
         var items = new List<UpcomingPaymentDto>();
-        foreach (var occurrence in planned.Where(o => o.SignedAmount < 0m))
+        // The shared plan ↔ loan attribution (ADR-0020 §2, #95): a plan Confirmed as the loan schedule is listed once — as the
+        // loan payment; Pending keeps both items and the list is partial.
+        foreach (var occurrence in planned.Where(o => o.SignedAmount < 0m
+                                                      && LoanLinkAttribution.RoleOf(o.LoanId, o.LoanLinkState) != LoanLinkRole.RepresentsLoan))
         {
             var amount = -occurrence.SignedAmount;
             items.Add(new UpcomingPaymentDto(
@@ -110,6 +120,16 @@ public sealed class GetUpcomingPaymentsQueryHandler(
         }
 
         var ordered = items.OrderBy(i => i.Date).ThenBy(i => i.Kind).ToList();
+        var loanNames = schedule.GroupBy(i => i.LoanId).ToDictionary(g => g.Key, g => g.First().LoanName);
+        var coverage = ReportCoverageDto.Of(LoanLinkAttribution.PossibleDuplicateReasons(
+            GetCashFlowForecastQueryHandler.PendingPairs(planned.Where(o => o.SignedAmount < 0m), loanNames),
+            ordered
+                .Select(i => i.LoanId is { } loanId
+                    ? AttributedMovement.Loan(new LoanId(loanId), i.Date)
+                    : AttributedMovement.Plan(new PlannedTransactionId(i.PlannedTransactionId!.Value), i.Date))
+                .ToList(),
+            DateOnly.MinValue,
+            to));
         return new UpcomingPaymentsDto(
             today,
             to,
@@ -120,6 +140,9 @@ public sealed class GetUpcomingPaymentsQueryHandler(
             LatestRateConverter.Source,
             converter.AppliedRates,
             await converter.MissingRatesAsync(cancellationToken),
-            ordered);
+            ordered)
+        {
+            Coverage = coverage,
+        };
     }
 }

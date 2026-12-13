@@ -23,7 +23,12 @@ public sealed class PlannedOccurrencesSource(IPlannedTransactionRepository repos
                 x.Plan.CurrencyId,
                 x.Plan.WalletId,
                 x.Plan.Direction == PlannedDirection.Income ? x.Occurrence.ExpectedAmount : -x.Occurrence.ExpectedAmount,
-                x.Occurrence.IsOverdue))
+                x.Occurrence.IsOverdue)
+            {
+                // #95: the explicit plan ↔ loan link travels with the occurrence; the attribution itself is Reporting's.
+                LoanId = x.Plan.LoanId,
+                LoanLinkState = x.Plan.LoanLinkState is { } state ? (PlanScheduleLoanLinkState)(int)state : null,
+            })
             .ToList();
     }
 }

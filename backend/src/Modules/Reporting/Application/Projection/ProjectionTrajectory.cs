@@ -1,7 +1,11 @@
 namespace LupexWallet.Reporting.Application;
 
-/// <summary>A dated change of the projected cash and reserved, already valued in the calculation currency.</summary>
-public readonly record struct TrajectoryChange(DateOnly Date, decimal Cash, decimal Reserved = 0m);
+/// <summary>
+/// A dated change of the projected cash and reserved, already valued in the calculation currency.
+/// <paramref name="AfterObligations"/> — an income: within its day it arrives after the obligations (payments, budget shares,
+/// reserves and releases), so it does not lift the intraday checkpoint (ADR-0020 §3, R2; Surplus — #95).
+/// </summary>
+public readonly record struct TrajectoryChange(DateOnly Date, decimal Cash, decimal Reserved = 0m, bool AfterObligations = false);
 
 /// <summary>
 /// A point of the trajectory: the changes of the day and the balances at its end. <see cref="Free"/> = cash − reserved
@@ -29,6 +33,7 @@ public sealed class ProjectionTrajectory
     private readonly decimal[] _reserved;
     private readonly decimal[] _cashChange;
     private readonly decimal[] _reservedChange;
+    private readonly decimal[] _obligationFreeChange;
 
     private ProjectionTrajectory(DateOnly asOf, decimal cashNow, decimal reservedNow, IEnumerable<TrajectoryChange> changes)
     {
@@ -41,6 +46,7 @@ public sealed class ProjectionTrajectory
         _reserved = new decimal[byDate.Count];
         _cashChange = new decimal[byDate.Count];
         _reservedChange = new decimal[byDate.Count];
+        _obligationFreeChange = new decimal[byDate.Count];
         decimal cashRunning = 0m, reservedRunning = 0m;
         for (var i = 0; i < byDate.Count; i++)
         {
@@ -51,6 +57,7 @@ public sealed class ProjectionTrajectory
             _dates[i] = byDate[i].Key;
             _cashChange[i] = cash;
             _reservedChange[i] = reserved;
+            _obligationFreeChange[i] = byDate[i].Where(c => !c.AfterObligations).Sum(c => c.Cash - c.Reserved);
             _cash[i] = cashRunning;
             _reserved[i] = reservedRunning;
         }
@@ -73,6 +80,43 @@ public sealed class ProjectionTrajectory
 
     /// <summary>Free at the end of <paramref name="date"/> = cash − reserved.</summary>
     public decimal FreeAt(DateOnly date) => CashAt(date) - ReservedAt(date);
+
+    /// <summary>
+    /// The lowest free of <paramref name="date"/> (date ≥ asOf): the obligation checkpoint — free at the end of the day before
+    /// plus the changes of the day except the incomes (<see cref="TrajectoryChange.AfterObligations"/>) — and the end of the day,
+    /// whichever is lower (ADR-0020 §3 control points). The single rule of the daily limit F(d) (R2) and of the Surplus
+    /// contributions (#95).
+    /// </summary>
+    public decimal IntradayMinFreeAt(DateOnly date)
+    {
+        var index = Array.BinarySearch(_dates, date);
+        var close = FreeAt(date);
+        return index < 0 ? close : Math.Min(FreeAt(date.AddDays(-1)) + _obligationFreeChange[index], close);
+    }
+
+    /// <summary>
+    /// The lowest <see cref="IntradayMinFreeAt"/> of [from, to] (from ≥ asOf) and its first date; null when the range is empty.
+    /// Between the dates with changes free is constant, so the first day and the dates with changes are enough.
+    /// </summary>
+    public (decimal Free, DateOnly Date)? IntradayMinimumFree(DateOnly from, DateOnly to)
+    {
+        if (from > to)
+        {
+            return null;
+        }
+
+        var min = (Free: IntradayMinFreeAt(from), Date: from);
+        foreach (var date in _dates.Where(d => d > from && d <= to))
+        {
+            var free = IntradayMinFreeAt(date);
+            if (free < min.Free)
+            {
+                min = (free, date);
+            }
+        }
+
+        return min;
+    }
 
     /// <summary>The points of [asOf, to]: asOf (always) and every date with changes.</summary>
     public IReadOnlyList<TrajectoryPoint> Points(DateOnly to) =>

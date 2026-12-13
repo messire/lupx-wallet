@@ -26,4 +26,14 @@ public sealed record ExpectedPlannedOccurrence(
     CurrencyId CurrencyId,
     WalletId? WalletId,
     decimal SignedAmount,
-    bool IsOverdue);
+    bool IsOverdue)
+{
+    /// <summary>
+    /// Release blocker #95 (ADR-0020 §2, ADR-0022): explicitly linked loan; null — no link. Reporting applies the shared
+    /// attribution (Confirmed — the plan represents the loan schedule, Pending — a possible duplicate) to the legacy reports.
+    /// </summary>
+    public LoanId? LoanId { get; init; }
+
+    /// <summary>#95: state of the loan link; null — no link (an independent flow).</summary>
+    public PlanScheduleLoanLinkState? LoanLinkState { get; init; }
+}

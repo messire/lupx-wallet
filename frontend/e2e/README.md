@@ -64,6 +64,12 @@ of about a minute between them.
   100, executes 100 of the first (the reserve becomes 100), cancels the remainder (two rows left) and restores it; then
   every theme of the registry shows the tab at 390 px without horizontal overflow. No rates needed. Closes the fund at
   the end. One `login()`.
+- `financial-plan.spec.ts` — R4 (issue #80, ADR-0020 §5, ADR-0024): the saved financial plan on the real API. Creates a
+  plan for the business date's month in the daily-limit currency through «Новый план», adds an everyday assignment on a
+  test expense type, activates it — another active plan (an existing one or a seeded «… старый») is replaced only after
+  «Заменить активный план?»; the main page shows the plan line (`data-metric="assigned-budget"`) with the server's status
+  and links to the plan; «Утвердить» lists revision 1; then the plan page and the list in every theme at 1440 and 390 px
+  without horizontal overflow. Archives and deletes the plans of this test at the start and the end. One `login()`.
 - `planning.spec.ts` — «Планирование» (ADR-0017 §11, §13, P4): a USD wallet of 1000, through the API a planned income
   300 and a planned expense 100 today and a budget limit 500 on the expense's category; every page narrowed to the
   wallet (`scope=Wallets`) and USD. Обзор — «Запланировано» 300/100, «Осталось» доходов/расходов, «На конец периода»

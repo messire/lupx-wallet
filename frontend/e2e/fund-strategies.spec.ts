@@ -207,3 +207,53 @@ test('Сверка взноса на дату перехода: 409 сервер
   const history = page.getByTestId('contribution-execution-row').filter({ hasText: 'E2E сверка' });
   await expect(history.getByTestId('execution-reconciled')).toContainText('60');
 });
+
+/**
+ * Release blocker #97 (ADR-0023 §6, the owner's decision of 2026-12-13): the start of a legacy plan changed before its cutoff
+ * occurrence was reconciled — the occurrence stays «требует сверки» under revision 1 (stubbed: the state is made only by the
+ * migration) and is reconciled from the history by its original key; the mark disappears after the reconciliation.
+ */
+test('Сверка взноса дня перехода, сохранённого по прежней ревизии плана', async ({ page }) => {
+  const money = (amount: string) => ({ amount, currencyId: 'c-e2e', currencyCode: 'EUR' });
+  const key = { scheduleId: 'p-e2e-kept', revision: 1, originalDate: '2026-12-15' };
+  let request: Record<string, unknown> | null = null;
+
+  const record = () => ({
+    id: 'e-e2e-kept',
+    fundId: 'f-e2e-kept',
+    ...key,
+    scheduleKind: 'ReservePlan',
+    accountId: 'a-e2e',
+    plannedAmount: money('100'),
+    executedAmount: money(request ? '100' : '0'),
+    outstandingAmount: money(request ? '0' : '100'),
+    status: request ? 'Executed' : 'NeedsReconciliation',
+    isReconciliation: true,
+    reconciledAmount: money(request ? '100' : '0'),
+    createdAt: '2026-12-16T10:00:00Z',
+    updatedAt: '2026-12-16T10:00:00Z',
+  });
+
+  await page.route('**/api/v1/reporting/fund-contributions**', (route) =>
+    route.fulfill({ json: { asOf: '2026-12-16', to: '2027-02-28', items: [], coverage: { metric: 'FreeBalance', status: 'Complete', reasons: [] } } }),
+  );
+  await page.route('**/api/v1/funds/contribution-executions**', (route) => route.fulfill({ json: [record()] }));
+  await page.route('**/api/v1/funds/*/contributions/reconcile', async (route) => {
+    request = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ json: record() });
+  });
+
+  await page.goto('/funds?tab=contributions');
+  const history = page.getByTestId('contribution-execution-row').filter({ hasText: '15.12.2026' });
+  await expect(history).toContainText('требует сверки');
+  await history.getByRole('button', { name: 'Сверить' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Сверить взнос' });
+  await dialog.locator('input[formcontrolname="total"]').fill('100');
+  await dialog.getByRole('button', { name: 'Сверить', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  expect(request).toEqual({ ...key, executedAmount: '100' });
+  await expect(history).not.toContainText('требует сверки');
+  await expect(history).toContainText('исполнен');
+});

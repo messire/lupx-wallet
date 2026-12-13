@@ -142,7 +142,7 @@ export interface FundContributionRequest {
   executedAmount?: string;
 }
 
-export type FundContributionExecutionStatus = 'Planned' | 'PartiallyExecuted' | 'Executed' | 'RemainderCancelled';
+export type FundContributionExecutionStatus = 'Planned' | 'NeedsReconciliation' | 'PartiallyExecuted' | 'Executed' | 'RemainderCancelled';
 
 /** A recorded execution of an occurrence; never deleted (history). Amounts in the account currency. */
 export interface FundContributionExecution {

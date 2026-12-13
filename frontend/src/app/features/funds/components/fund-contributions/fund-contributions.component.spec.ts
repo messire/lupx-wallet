@@ -166,4 +166,39 @@ describe('FundContributionsComponent', () => {
     flush([], [execution()]);
     expect(changed).toEqual(['f-1', 'f-1']);
   });
+
+  it('a legacy occurrence kept under its old revision (#97) is reconciled or cancelled from the history by its original key', () => {
+    const kept = execution({
+      scheduleId: 'p-1',
+      scheduleKind: 'ReservePlan',
+      revision: 1,
+      originalDate: '2026-12-15',
+      plannedAmount: money('100'),
+      executedAmount: money('0'),
+      outstandingAmount: money('100'),
+      status: 'NeedsReconciliation',
+      isReconciliation: true,
+    });
+    flush([], [kept]);
+    const row: HTMLElement = fixture.nativeElement.querySelector('[data-testid="contribution-execution-row"]');
+    expect(row.textContent).toContain('требует сверки');
+    expect(row.textContent).toContain('Сверить');
+    expect(row.textContent).toContain('Отменить остаток');
+    expect(row.textContent).not.toContain('Изменить');
+
+    component.openReconcileChange(component.history()[0]);
+    component.form.setValue({ total: '60' });
+    component.submit();
+    const request = httpMock.expectOne(`${api}/funds/f-1/contributions/reconcile`);
+    expect(request.request.body).toEqual({ scheduleId: 'p-1', revision: 1, originalDate: '2026-12-15', executedAmount: '60' });
+    request.flush({ ...kept, status: 'PartiallyExecuted', executedAmount: money('60'), reconciledAmount: money('60'), outstandingAmount: money('40') });
+    flush([], [{ ...kept, status: 'PartiallyExecuted', executedAmount: money('60'), reconciledAmount: money('60'), outstandingAmount: money('40') }]);
+    expect(fixture.nativeElement.querySelector('[data-testid="contribution-execution-row"]').textContent).not.toContain('требует сверки');
+
+    component.cancelRemainder(component.history()[0]);
+    const cancel = httpMock.expectOne(`${api}/funds/f-1/contributions/cancel-remainder`);
+    expect(cancel.request.body).toEqual({ scheduleId: 'p-1', revision: 1, originalDate: '2026-12-15' });
+    cancel.flush({ ...kept, status: 'RemainderCancelled' });
+    flush([], []);
+  });
 });

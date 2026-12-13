@@ -112,9 +112,24 @@ of about a minute between them.
   390 px screen without page overflow; the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»); the calendar day menu (a past day → «Добавить трату» opens the form on that date,
   a future day — items disabled with «Нельзя добавить операцию на будущую дату»); the «Анимации» switch (Вкл. by default,
   Выкл. survives a reload and a theme change, no ambient layer).
+- `navigation.spec.ts` — R6 (issue #82, ADR-0020 §6): the sidebar groups «Повседневное», «Управление», «Стратегия» (role
+  `group` with the group name) and «Настройки»; exactly one current item on every URL (`/planning/budgets` is «Бюджеты и
+  планы расходов», not «Финансовый план»); the tabs of «Бюджеты и планы расходов» and «Цели и обязательства» over the old
+  URLs; back/forward between the two sections that share `/planning` and a reload keep the page and the current item; old
+  URLs with query and `:id` deep links (`/budgets`, `/debts?debtId`, `/loans`, `/forecast?months`, `/planning?planId`,
+  `/free-funds`, …) land on the same pages; the audit «Открыть запись» of a fund opens `/funds?fundId=`; at 390 px the bottom
+  bar (Главная, Операции, Кошельки, План) and «Ещё» reach the grouped sections without horizontal overflow. Creates and closes
+  one USD fund. One `login()`.
+- `full-scenario.spec.ts` — R6 end-to-end scenario (ADR-0020 §8): a new USD wallet made primary for the test; income 2000
+  (API) → expense 40 from the main page's quick form (no plan) → the main page shows `GET /reporting/daily-finance` (daily
+  limit, spending, month end, available) → goal and debt funds with reserves 300 and 100 (free −400, money unchanged) → a
+  planned rent 200 today (month end −200) and an active 12-month financial plan whose matrix reconciles with the main page
+  («Совпадает») → executing the rent: spent today +200, month end unchanged (no double counting) → deleting the operation
+  returns every number. Each step is checked as a delta to the previous one. Restores the previous primary wallet and
+  removes its data at the end; fails early if another plan is active. USD only, no exchange rates. One `login()`.
 - `themes.spec.ts` — UI v3 themes (ADR-0015): one test per theme of `src/app/themes/themes.json` (unreleased ones through
-  `lw.theme.preview = '1'`). Every main route (Обзор, Свободные средства, Кошельки, Операции, Переводы, Календарь и планы,
-  Бюджеты, Кредиты, Кредиторы, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,
+  `lw.theme.preview = '1'`). Every main route (Главная, Свободные средства, Кошельки, Операции, Переводы, Финансовый план с вкладками,
+  Бюджеты, Планы расходов, Кредиты, Кредиторы, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,
   the page `<h1>` (a theme renderer may add a suffix), no horizontal overflow; shell navigation (desktop links, the mobile
   bottom bar and «Ещё»); a theme switch from the menu keeps the URL with its query; a theme switch with the «Новая
   операция» form open keeps it modal with its draft and the query; no console errors. Read-only, one `login()` per worker;

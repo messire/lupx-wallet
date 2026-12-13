@@ -73,7 +73,7 @@ test('Главная: показатели с сервера, быстрый р�
   try {
     const before = await dailyFinance(page);
     await page.goto('/dashboard');
-    await expect(page.getByRole('heading', { level: 1, name: 'Обзор' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Главная' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Дневной лимит' })).toBeVisible();
     await expect(page.locator('[data-metric="free-end"]')).toContainText('Свободно на конец месяца');
     await expect(page.locator('[data-metric="available"]')).toContainText('Доступно до конца месяца');

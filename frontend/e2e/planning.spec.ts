@@ -178,10 +178,12 @@ test('Планирование: Обзор, матрица, календарь, 
     // Leftover budgets of other currencies in the shared database: open the USD budget of this test explicitly.
     await expect(page.locator('app-budgets-list').first()).toBeVisible();
     const budgetCurrency = page.locator('app-field', { hasText: 'Валюта бюджета' }).getByRole('combobox');
+    const row = page.locator('app-budgets-list tr', { hasText: categoryName });
+    // The currency selector appears once the month's budgets are loaded; wait for it or for the USD row itself.
+    await expect(row.or(budgetCurrency).first()).toBeVisible();
     if ((await budgetCurrency.count()) > 0 && ((await budgetCurrency.textContent()) ?? '').trim() !== 'USD') {
       await chooseOption(budgetCurrency, 'USD');
     }
-    const row = page.locator('app-budgets-list tr', { hasText: categoryName });
     const pace = row.locator('[data-remaining-per-day]');
     await expect(pace).toContainText('осталось');
     const text = ((await pace.textContent()) ?? '').replace(/\s+/g, ' ').trim();

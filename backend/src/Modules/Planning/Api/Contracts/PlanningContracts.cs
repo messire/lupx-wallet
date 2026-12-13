@@ -67,7 +67,8 @@ public sealed record PlannedOccurrenceResponse(
     bool IsMoved,
     bool IsAmountChanged,
     IReadOnlyList<PlannedOccurrenceExecutionResponse> Executions,
-    string? LoanLinkState);
+    string? LoanLinkState,
+    Guid? FundId = null);
 
 public sealed record PlannedOccurrenceListResponse(DateOnly From, DateOnly To, IReadOnlyList<PlannedOccurrenceResponse> Data);
 
@@ -82,7 +83,7 @@ public sealed record PlannedOccurrenceAmountRequest(decimal? Amount, bool? Apply
 /// <summary>All fields optional: the plan wallet, the remaining amount and the effective date are used by default.</summary>
 /// <summary>Parts — explicit spill parts from other accounts (expense only, ADR-0012 М7), as in OperationCreateRequest.</summary>
 public sealed record PlannedOccurrenceExecuteRequest(
-    Guid? WalletId, decimal? Amount, DateOnly? OperationDate, IReadOnlyList<OperationPartRequest>? Parts = null);
+    Guid? WalletId, decimal? Amount, DateOnly? OperationDate, IReadOnlyList<OperationPartRequest>? Parts = null, decimal? ManualRate = null);
 
 /// <summary>OperationPartRequest of openapi.yaml: Amount in the account currency, CoveredAmount in the operation currency.</summary>
 public sealed record OperationPartRequest(Guid? AccountId, decimal? Amount, decimal? CoveredAmount);

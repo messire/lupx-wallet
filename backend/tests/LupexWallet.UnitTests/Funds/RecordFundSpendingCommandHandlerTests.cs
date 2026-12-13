@@ -77,11 +77,12 @@ public sealed class RecordFundSpendingCommandHandlerTests
     {
         var reader = new PaymentFactsReader(_facts, TestBusinessDate.Utc);
         return new RecordFundSpendingCommandHandler(
-            _funds,
-            _unitOfWork,
-            reader,
-            new FundSpendingRecorder(_types, _currencies, _wallets, _recorder, TestBusinessDate.Utc),
-            new CurrentRateConverter(_rates, TestBusinessDate.Utc),
+            new FundSpendingWorkflow(
+                _funds,
+                _unitOfWork,
+                reader,
+                new FundSpendingRecorder(_types, _currencies, _wallets, _recorder, TestBusinessDate.Utc),
+                new CurrentRateConverter(_rates, TestBusinessDate.Utc)),
             new FundViewBuilder(_funds, _walletTotals, reader, _rates, TestBusinessDate.Utc));
     }
 

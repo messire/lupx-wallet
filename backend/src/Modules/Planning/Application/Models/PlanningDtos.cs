@@ -82,6 +82,9 @@ public sealed record PlannedOccurrenceDto(
     /// <summary>R1b: the plan's loan link state — Confirmed blocks a separate execution.</summary>
     public LoanLinkState? LoanLinkState { get; init; }
 
+    /// <summary>The fund the plan pays (R1b); its execution is a spending of the fund (release blocker #96).</summary>
+    public Guid? FundId { get; init; }
+
     public static PlannedOccurrenceDto From(PlannedTransaction plan, PlannedOccurrence occurrence) => new(
         plan.Id.Value,
         occurrence.OccurrenceDate,
@@ -103,6 +106,7 @@ public sealed record PlannedOccurrenceDto(
             .ToList())
     {
         LoanLinkState = plan.LoanLinkState,
+        FundId = plan.FundId?.Value,
     };
 }
 

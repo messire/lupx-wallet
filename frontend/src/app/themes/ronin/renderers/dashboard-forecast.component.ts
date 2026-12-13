@@ -22,7 +22,7 @@ import { RoninInkChartComponent } from '../ui/ink-chart.component';
       <div class="rn-sheet__head">
         <h2 class="rn-sheet__title" id="dash-forecast-title">Прогноз баланса</h2>
         <span class="rn-sheet__alias">до конца месяца</span>
-        <a class="rn-sheet__link" [routerLink]="view.links.forecast">Планирование</a>
+        <a class="rn-sheet__link" [routerLink]="view.links.forecast">Финансовый план</a>
       </div>
       @if (view.stale) {
         <p class="rn-stale" role="status">

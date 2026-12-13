@@ -65,7 +65,7 @@ describe('planning renderers: read-model fields (P3.8)', () => {
     it(`${theme} · overview shows the cards, the chart and the warnings as given`, async () => {
       const { el } = await render(theme, 'planning.overview', OVERVIEW_FIXTURE);
       const text = el.textContent ?? '';
-      expect(el.querySelector('h1')?.textContent).toContain('Планирование');
+      expect(el.querySelector('h1')?.textContent).toContain('Финансовый план');
       for (const card of OVERVIEW_FIXTURE.cards) {
         expect(el.querySelector(`[data-card="${card.id}"]`), card.id).not.toBeNull();
         for (const line of [...card.values, ...card.details]) {

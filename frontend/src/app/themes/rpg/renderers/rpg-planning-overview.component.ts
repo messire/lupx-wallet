@@ -59,7 +59,7 @@ function trail(chart: PlanningOverviewChart) {
     <header class="screen-header">
       <div class="screen-header__text">
         <span class="rpg-lore" aria-hidden="true">Летопись казны</span>
-        <h1 class="screen-header__title">Планирование</h1>
+        <h1 class="screen-header__title">Финансовый план</h1>
       </div>
     </header>
 
@@ -250,7 +250,7 @@ function trail(chart: PlanningOverviewChart) {
               <h2 id="rpg-ov-trail">Деньги по дням</h2>
             </div>
             <a class="rpg-link" [routerLink]="view.links.calendar.path" [queryParams]="view.links.calendar.query">Календарь</a>
-            <a class="rpg-link" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Финансовый план</a>
+            <a class="rpg-link" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Матрица</a>
           </div>
           @if (view.chart; as chart) {
             @if (geometry(); as g) {

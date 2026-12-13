@@ -82,7 +82,7 @@ describe('app routes — «Планирование» (ADR-0017 §11)', () => {
     ['Обзор — вход в «Планирование»', '/planning', '/planning'],
     ['Обзор с общими параметрами', '/planning?month=2026-12&currencyId=c-1&scope=Wallets&walletIds=w-1&walletIds=w-2', '/planning?month=2026-12&currencyId=c-1&scope=Wallets&walletIds=w-1&walletIds=w-2'],
     ['Календарь', '/planning/calendar?month=2026-12&scope=AllWallets', '/planning/calendar?month=2026-12&scope=AllWallets'],
-    ['Финансовый план', '/planning/plan?month=2026-12&horizon=6', '/planning/plan?month=2026-12&horizon=6'],
+    ['Матрица', '/planning/plan?month=2026-12&horizon=6', '/planning/plan?month=2026-12&horizon=6'],
     ['Планы', '/planning/plans', '/planning/plans'],
     ['Планы расходов (#67)', '/planning/spending', '/planning/spending'],
     ['план расходов (#67)', '/planning/spending/sp-1', '/planning/spending/sp-1'],
@@ -159,19 +159,101 @@ describe('app routes — «Стенд»', () => {
   });
 });
 
-/** «Планы расходов» is its own tab of «Планирование» (#67, ADR-0019 §11), with the list and the detail of a plan. */
+/** «Планы расходов» is a tab of «Бюджеты и планы расходов» (#67, ADR-0019 §11, ADR-0020 §6), list and detail. */
 describe('app routes — «Планы расходов»', () => {
-  const planning = routes.flatMap((route) => route.children ?? []).find((route) => route.path === 'planning')!;
+  const shellChildren = routes.flatMap((route) => route.children ?? []);
+  const budgets = shellChildren.find((route) => route.data?.['title'] === 'Бюджеты и планы расходов')!;
 
-  it('is a tab of «Планирование» between «Планы» and «Бюджеты»', () => {
-    const tabs = (planning.data?.['tabs'] as { path: string; label: string }[]).map((tab) => tab.label);
-    expect(tabs.slice(tabs.indexOf('Планы'), tabs.indexOf('Бюджеты') + 1)).toEqual(['Планы', 'Планы расходов', 'Бюджеты']);
+  it('is a tab of «Бюджеты и планы расходов» after «Бюджеты»', () => {
+    const tabs = (budgets.data?.['tabs'] as { path: string; label: string }[]).map((tab) => tab.label);
+    expect(tabs).toEqual(['Бюджеты', 'Планы расходов']);
   });
 
   it('routes the list and the detail', () => {
-    const paths = (planning.children ?? []).map((route) => route.path);
+    const paths = (budgets.children ?? []).map((route) => route.path);
     expect(paths).toContain('spending');
     expect(paths).toContain('spending/:id');
+  });
+});
+
+/**
+ * ADR-0020 §6 (R6): the navigation is grouped, every URL stays. The section of a URL is the route that renders its
+ * tabs (`data.title`); old links, query params and `:id` deep links open the same page as before.
+ */
+describe('app routes — sections of ADR-0020 §6, old URLs kept', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('lupexwallet.auth.token', 'test-token');
+    localStorage.setItem('lupexwallet.auth.expiresAt', new Date(Date.now() + 3_600_000).toISOString());
+    TestBed.configureTestingModule({
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting(), provideSettingsApiStub()],
+    });
+  });
+
+  /** `data.title` of the deepest route that has tabs — the section the page is shown in. */
+  function sectionTitle(): string | undefined {
+    let route = TestBed.inject(Router).routerState.snapshot.root;
+    let title: string | undefined;
+    while (route) {
+      if (route.data['tabs']) {
+        title = route.data['title'];
+      }
+      route = route.firstChild!;
+    }
+    return title;
+  }
+
+  const cases: [string, string, string][] = [
+    ['/funds', '/funds', 'Цели и обязательства'],
+    ['/funds?fundId=f-1&tab=contributions', '/funds?fundId=f-1&tab=contributions', 'Цели и обязательства'],
+    ['/debts?debtId=d-1', '/funds?fundId=d-1&from=debt', 'Цели и обязательства'],
+    ['/obligations', '/obligations/loans', 'Цели и обязательства'],
+    ['/obligations/loans?loanId=l-1&action=pay', '/obligations/loans?loanId=l-1&action=pay', 'Цели и обязательства'],
+    ['/loans?creditorId=c-1', '/obligations/loans?creditorId=c-1', 'Цели и обязательства'],
+    ['/obligations/creditors', '/obligations/creditors', 'Цели и обязательства'],
+    ['/planning/budgets?month=2026-12', '/planning/budgets?month=2026-12', 'Бюджеты и планы расходов'],
+    ['/budgets', '/planning/budgets', 'Бюджеты и планы расходов'],
+    ['/planning/spending', '/planning/spending', 'Бюджеты и планы расходов'],
+    ['/planning/spending/sp-1', '/planning/spending/sp-1', 'Бюджеты и планы расходов'],
+    ['/planning', '/planning', 'Финансовый план'],
+    ['/planning?planId=p-1', '/planning/plans?planId=p-1', 'Финансовый план'],
+    ['/planning/plan?month=2026-12&horizon=6', '/planning/plan?month=2026-12&horizon=6', 'Финансовый план'],
+    ['/planning/saved/fp-1?tab=editor', '/planning/saved/fp-1?tab=editor', 'Финансовый план'],
+    ['/planning/calendar?month=2026-12', '/planning/calendar?month=2026-12', 'Финансовый план'],
+    ['/forecast?months=6', '/planning?period=6', 'Финансовый план'],
+    ['/audit?entityType=Fund&entityId=f-1', '/settings/audit?entityType=Fund&entityId=f-1', 'Настройки'],
+  ];
+
+  for (const [from, to, section] of cases) {
+    it(`${from} → ${to} in «${section}»`, async () => {
+      const harness = await RouterTestingHarness.create();
+      await harness.navigateByUrl(from);
+      expect(TestBed.inject(Router).url).toBe(to);
+      expect(sectionTitle()).toBe(section);
+    });
+  }
+
+  it('«Фонды», «Кредиты», «Кредиторы» are the same tabs of /funds and /obligations', () => {
+    const shellChildren = routes.flatMap((route) => route.children ?? []);
+    const funds = shellChildren.find((route) => route.path === 'funds')!;
+    const obligations = shellChildren.find((route) => route.path === 'obligations')!;
+    expect(funds.data?.['tabs']).toEqual([
+      { path: '/funds', label: 'Фонды' },
+      { path: '/obligations/loans', label: 'Кредиты' },
+      { path: '/obligations/creditors', label: 'Кредиторы' },
+    ]);
+    expect(obligations.data?.['tabs']).toBe(funds.data?.['tabs']);
+  });
+
+  it('«Финансовый план» has the Обзор, the matrix, saved plans, the calendar and regular plans — not budgets', () => {
+    const planning = routes.flatMap((route) => route.children ?? []).find((route) => route.data?.['title'] === 'Финансовый план')!;
+    expect((planning.data?.['tabs'] as { label: string }[]).map((tab) => tab.label)).toEqual([
+      'Обзор',
+      'Матрица',
+      'Сохранённые планы',
+      'Календарь',
+      'Планы',
+    ]);
   });
 });
 

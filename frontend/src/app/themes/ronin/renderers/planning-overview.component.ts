@@ -61,7 +61,7 @@ function inkLines(chart: PlanningOverviewChart) {
     @let view = vm();
     <header class="screen-header">
       <div class="screen-header__text">
-        <h1 class="screen-header__title">Планирование</h1>
+        <h1 class="screen-header__title">Финансовый план</h1>
       </div>
     </header>
 
@@ -249,7 +249,7 @@ function inkLines(chart: PlanningOverviewChart) {
             <h2 class="rn-sheet__title" id="rn-ov-ink">Деньги по дням</h2>
             <span class="links">
               <a class="rn-sheet__link" [routerLink]="view.links.calendar.path" [queryParams]="view.links.calendar.query">Календарь</a>
-              <a class="rn-sheet__link" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Финансовый план</a>
+              <a class="rn-sheet__link" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Матрица</a>
             </span>
           </div>
           @if (view.chart; as chart) {

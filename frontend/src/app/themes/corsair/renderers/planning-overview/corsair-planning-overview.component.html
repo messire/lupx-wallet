@@ -1,5 +1,5 @@
 <header class="screen-header">
-  <h1 class="screen-header__title">Планирование</h1>
+  <h1 class="screen-header__title">Финансовый план</h1>
 </header>
 
 <section class="cs-paper helm" aria-label="Параметры обзора">
@@ -195,7 +195,7 @@
         </div>
         <span class="course__links">
           <a class="cs-link" [routerLink]="vm().links.calendar.path" [queryParams]="vm().links.calendar.query">Календарь</a>
-          <a class="cs-link" [routerLink]="vm().links.matrix.path" [queryParams]="vm().links.matrix.query">Финансовый план</a>
+          <a class="cs-link" [routerLink]="vm().links.matrix.path" [queryParams]="vm().links.matrix.query">Матрица</a>
         </span>
       </header>
       @if (course(); as c) {

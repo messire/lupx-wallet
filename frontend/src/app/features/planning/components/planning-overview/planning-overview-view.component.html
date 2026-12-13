@@ -1,6 +1,6 @@
 <header class="screen-header">
   <div class="screen-header__text">
-    <h1 class="screen-header__title">Планирование</h1>
+    <h1 class="screen-header__title">Финансовый план</h1>
   </div>
 </header>
 
@@ -189,7 +189,7 @@
         <h2 class="panel__title" id="overview-chart-title">Деньги по дням</h2>
         <div class="panel__actions">
           <a class="text-link" [routerLink]="vm().links.calendar.path" [queryParams]="vm().links.calendar.query">Календарь</a>
-          <a class="text-link" [routerLink]="vm().links.matrix.path" [queryParams]="vm().links.matrix.query">Финансовый план</a>
+          <a class="text-link" [routerLink]="vm().links.matrix.path" [queryParams]="vm().links.matrix.query">Матрица</a>
         </div>
       </div>
       @if (vm().chart; as chart) {

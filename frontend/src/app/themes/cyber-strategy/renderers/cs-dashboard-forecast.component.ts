@@ -26,7 +26,7 @@ const TONE_LABEL = { income: 'плановый доход', expense: 'плано
       <header class="cs-ph">
         <span class="cs-tag" aria-hidden="true">T-03</span>
         <h2 id="dash-forecast-title">Прогноз баланса <small>Карта времени · до конца месяца</small></h2>
-        <a class="cs-link" [routerLink]="view.links.forecast">Планирование <cs-icon name="chevron" [size]="14" /></a>
+        <a class="cs-link" [routerLink]="view.links.forecast">Финансовый план <cs-icon name="chevron" [size]="14" /></a>
       </header>
       <div class="cs-pb">
         @if (view.stale) {

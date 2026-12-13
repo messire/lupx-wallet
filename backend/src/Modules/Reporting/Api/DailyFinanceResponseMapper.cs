@@ -46,7 +46,11 @@ public sealed record DailyFinanceResponse(
     DailyFinanceCoverageResponse AvailableCoverage,
     DailyLimitResponse DailyLimit,
     DateOnly RatesAsOfDate,
-    string RateSource);
+    string RateSource,
+    DailyAssignedBudgetResponse AssignedBudget);
+
+/// <summary>R4: B of the active plan — status, plan, amount (null — not applied or unknown) and reasons.</summary>
+public sealed record DailyAssignedBudgetResponse(string Status, Guid? PlanId, string? PlanName, MoneyResponse? Amount, IReadOnlyList<string> Reasons);
 
 /// <summary>Отображение <see cref="DailyFinanceResult"/> в контракт DailyFinance: перечисления — именами, суммы — строками.</summary>
 internal static class DailyFinanceResponseMapper
@@ -83,6 +87,12 @@ internal static class DailyFinanceResponseMapper
                 limit.LimitingDate,
                 M(limit.Deficit)),
             result.RatesAsOfDate,
-            result.RateSource);
+            result.RateSource,
+            new DailyAssignedBudgetResponse(
+                result.AssignedBudget.Status.ToString(),
+                result.AssignedBudget.PlanId,
+                result.AssignedBudget.PlanName,
+                result.AssignedBudget.Amount is { } b ? M(b) : null,
+                result.AssignedBudget.Reasons));
     }
 }

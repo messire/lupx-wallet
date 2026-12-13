@@ -125,3 +125,86 @@ public sealed record SpendingPlanResponse(
     string Status,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
+
+// ---- Saved financial plans (ADR-0020 §5, R4; openapi SavedFinancialPlan*) ----
+
+/// <summary>An entry of the template or of a month (request and response): amount — decimal string.</summary>
+public sealed record SavedFinancialPlanEntryContract(
+    string? Kind,
+    Guid? SourceId,
+    string? Name,
+    decimal? Amount,
+    IReadOnlyList<Guid>? OperationTypeIds,
+    bool? Excluded);
+
+public sealed record SavedFinancialPlanEntryResponse(
+    string Kind,
+    Guid SourceId,
+    string? Name,
+    string? Amount,
+    IReadOnlyList<Guid> OperationTypeIds,
+    bool Excluded);
+
+/// <summary>POST /financial-plans.</summary>
+public sealed record SavedFinancialPlanCreateRequest(string? Name, DateOnly? From, DateOnly? To, Guid? CurrencyId, string? Scope);
+
+/// <summary>PATCH /financial-plans/{id}: version is required; a missing field is unchanged.</summary>
+public sealed record SavedFinancialPlanUpdateRequest(int? Version, string? Name, DateOnly? From, DateOnly? To, Guid? CurrencyId, string? Scope);
+
+/// <summary>PUT /financial-plans/{id}/template and /months/{month}.</summary>
+public sealed record SavedFinancialPlanEntriesRequest(int? Version, IReadOnlyList<SavedFinancialPlanEntryContract>? Entries);
+
+/// <summary>POST /financial-plans/{id}/activate | archive | approve.</summary>
+public sealed record SavedFinancialPlanCommandRequest(int? Version, bool? ReplaceActive);
+
+public sealed record SavedFinancialPlanMonthResponse(string Month, bool Closed, bool HasOverride, IReadOnlyList<SavedFinancialPlanEntryResponse> Entries);
+
+public sealed record SavedFinancialPlanRevisionHeaderResponse(int Number, DateTimeOffset ApprovedAt, DateOnly AsOf);
+
+public sealed record SavedFinancialPlanResponse(
+    Guid Id,
+    string Name,
+    DateOnly From,
+    DateOnly To,
+    Guid CurrencyId,
+    string Scope,
+    string Status,
+    int Version,
+    int LatestRevision,
+    DateTimeOffset? ActivatedAt,
+    DateTimeOffset? ArchivedAt,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    string EditFrom,
+    IReadOnlyList<SavedFinancialPlanEntryResponse> Template,
+    IReadOnlyList<SavedFinancialPlanMonthResponse> Overrides,
+    IReadOnlyList<SavedFinancialPlanMonthResponse> Months,
+    IReadOnlyList<SavedFinancialPlanRevisionHeaderResponse> Revisions);
+
+public sealed record FinancialPlanExpandedItemResponse(
+    string Kind, Guid SourceId, string Name, string Direction, string? Amount, string Status, string? Reason);
+
+public sealed record FinancialPlanExpandedMonthResponse(
+    string Month, bool Closed, string? Income, string? Assigned, string? Unallocated, IReadOnlyList<FinancialPlanExpandedItemResponse> Items);
+
+public sealed record FinancialPlanExpansionResponse(
+    DateOnly AsOf,
+    Guid CurrencyId,
+    DateOnly RatesAsOfDate,
+    string RateSource,
+    FinancialPlanExpansionCoverageResponse Coverage,
+    IReadOnlyList<FinancialPlanExpandedMonthResponse> Months);
+
+public sealed record FinancialPlanExpansionCoverageResponse(string Status, IReadOnlyList<string> Reasons);
+
+public sealed record SavedFinancialPlanRevisionParametersResponse(
+    string Name, DateOnly From, DateOnly To, Guid CurrencyId, string Scope, string Status, int Version,
+    IReadOnlyList<SavedFinancialPlanMonthResponse> Months);
+
+public sealed record SavedFinancialPlanRevisionResponse(
+    Guid FinancialPlanId,
+    int Number,
+    DateTimeOffset ApprovedAt,
+    DateOnly AsOf,
+    SavedFinancialPlanRevisionParametersResponse Parameters,
+    FinancialPlanExpansionResponse Expansion);

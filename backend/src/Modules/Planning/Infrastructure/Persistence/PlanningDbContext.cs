@@ -12,6 +12,10 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
 
     public DbSet<SpendingPlan> SpendingPlans => Set<SpendingPlan>();
 
+    public DbSet<FinancialPlan> FinancialPlans => Set<FinancialPlan>();
+
+    public DbSet<FinancialPlanRevision> FinancialPlanRevisions => Set<FinancialPlanRevision>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -20,5 +24,7 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
         modelBuilder.ApplyConfiguration(new OccurrenceExecutionConfiguration());
         modelBuilder.ApplyConfiguration(new PlannedAmountChangeConfiguration());
         modelBuilder.ApplyConfiguration(new SpendingPlanConfiguration());
+        modelBuilder.ApplyConfiguration(new FinancialPlanConfiguration());
+        modelBuilder.ApplyConfiguration(new FinancialPlanRevisionConfiguration());
     }
 }

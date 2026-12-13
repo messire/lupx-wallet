@@ -322,4 +322,31 @@ public sealed record FinancialPlanInput(
     /// already made is in the current allocations.
     /// </summary>
     public IReadOnlyList<PlanReserveOccurrenceInput> ReserveOccurrenceList => ReserveOccurrences ?? [];
+
+    /// <summary>
+    /// R4 (ADR-0020 §5): the assignments of the saved plan applied to this projection (the active plan whose scope is the
+    /// scope of the request, or the plan being expanded); null — no plan, everything as before R4.
+    /// </summary>
+    public PlanAssignmentPlanInput? AssignmentPlan { get; init; }
 }
+
+/// <summary>Kind of a plan assignment in the projection (R4): an own everyday limit or the link to a budget category limit.</summary>
+public enum PlanAssignmentKind
+{
+    Everyday,
+    BudgetCategory,
+}
+
+/// <summary>
+/// An assignment of a month (R4): an everyday limit with its own amount (plan currency) and explicit expense types, or a link to
+/// the limit of an expense category of the month's chosen budgets (the limit stays in Budgeting, never copied).
+/// </summary>
+public sealed record PlanAssignmentInput(
+    PlanAssignmentKind Kind, Guid SourceId, string Name, decimal? Amount, IReadOnlyList<OperationTypeId> OperationTypeIds);
+
+/// <param name="Month">First day of the month.</param>
+public sealed record PlanAssignmentMonthInput(DateOnly Month, IReadOnlyList<PlanAssignmentInput> Items);
+
+/// <summary>The saved plan whose assignments take part in the projection (R4).</summary>
+public sealed record PlanAssignmentPlanInput(
+    Guid PlanId, string Name, CurrencyId CurrencyId, DateOnly From, DateOnly To, IReadOnlyList<PlanAssignmentMonthInput> Months);

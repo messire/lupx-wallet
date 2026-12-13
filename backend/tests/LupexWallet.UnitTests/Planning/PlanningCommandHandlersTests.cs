@@ -1,4 +1,5 @@
 using FluentAssertions;
+using LupexWallet.Funds.Application;
 using LupexWallet.Operations.Application;
 using LupexWallet.Planning.Application;
 using LupexWallet.Planning.Domain;
@@ -23,6 +24,7 @@ public sealed class PlanningCommandHandlersTests
     private readonly IWalletBalanceGateway _wallets = Substitute.For<IWalletBalanceGateway>();
     private readonly IOperationFactsLookup _facts = Substitute.For<IOperationFactsLookup>();
     private readonly IOperationRecorder _recorder = Substitute.For<IOperationRecorder>();
+    private readonly IFundPaymentRecorder _fundPayments = Substitute.For<IFundPaymentRecorder>();
     private readonly Dictionary<OperationId, OperationFact> _recordedFacts = [];
 
     public PlanningCommandHandlersTests()
@@ -69,7 +71,7 @@ public sealed class PlanningCommandHandlersTests
     }
 
     private ExecutePlannedOccurrenceCommandHandler ExecuteHandler() =>
-        new(_repository, _unitOfWork, new PlannedOccurrenceReader(_facts, TestBusinessDate.Utc), References, _recorder);
+        new(_repository, _unitOfWork, new PlannedOccurrenceReader(_facts, TestBusinessDate.Utc), References, _recorder, _fundPayments);
 
     private void RecorderReturns(WalletId walletId, decimal amount, DateOnly date, OperationId operationId)
     {
@@ -237,6 +239,45 @@ public sealed class PlanningCommandHandlersTests
         var second = await ExecuteHandler().Handle(
             new ExecutePlannedOccurrenceCommand(plan.Id.Value, date, null, null, null), CancellationToken.None);
         second.Occurrence.Status.Should().Be(PlannedOccurrenceStatus.Executed);
+    }
+
+    [Fact]
+    public async Task Execute_OfAPlanLinkedToAFund_IsAFundSpending_NotAPlainOperation()
+    {
+        // Release blocker #96: one operation through Funds' spending workflow (spent ↑, the reserve released).
+        var walletId = Wallet(Currency);
+        var plan = StoredPlan(OperationType(OperationKind.Expense), Today, walletId, amount: 400m);
+        var fundId = FundId.New();
+        plan.SetFundLink(fundId);
+        var operationId = OperationId.New();
+        IReadOnlyList<PostingFact> postings = [new PostingFact(AccountId.OfMigratedWallet(walletId), walletId, Currency, -400m, PostingRole.Main)];
+        _fundPayments.RecordAsync(Arg.Any<FundPaymentRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            _recordedFacts[operationId] = new OperationFact(operationId, OperationKind.Expense, null, 400m, Currency, Today, false, postings);
+            return new RecordedOperation(operationId, OperationKind.Expense, 400m, Currency, Today, postings);
+        });
+
+        var result = await ExecuteHandler().Handle(
+            new ExecutePlannedOccurrenceCommand(plan.Id.Value, Today, null, null, null) { ManualRate = 0.5m }, CancellationToken.None);
+
+        result.OperationId.Should().Be(operationId.Value);
+        result.Occurrence.Status.Should().Be(PlannedOccurrenceStatus.Executed);
+        result.Occurrence.FundId.Should().Be(fundId.Value);
+        await _fundPayments.Received(1).RecordAsync(
+            new FundPaymentRequest(fundId, walletId, plan.OperationTypeId, Currency, 400m, Today, 0.5m, null), Arg.Any<CancellationToken>());
+        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Execute_WithoutAFundLink_NeverCallsFunds()
+    {
+        var walletId = Wallet(Currency);
+        var plan = StoredPlan(OperationType(OperationKind.Expense), Today, walletId, amount: 100m);
+        RecorderReturns(walletId, 100m, Today, OperationId.New());
+
+        await ExecuteHandler().Handle(new ExecutePlannedOccurrenceCommand(plan.Id.Value, Today, null, null, null), CancellationToken.None);
+
+        await _fundPayments.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
     }
 
     [Fact]

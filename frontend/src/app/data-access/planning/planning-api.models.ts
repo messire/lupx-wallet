@@ -126,6 +126,8 @@ export interface PlannedOccurrence {
   executions: PlannedOccurrenceExecution[];
   /** R1b: the state of the plan's loan link; Confirmed — executed only by a loan payment. */
   loanLinkState?: LoanLinkState | null;
+  /** R1b: the fund the plan pays; its execution is a spending of the fund (release blocker #96). */
+  fundId?: string | null;
 }
 
 /** Not paginated; the period is at most 731 days. */
@@ -146,6 +148,8 @@ export interface PlannedOccurrenceExecuteRequest {
   operationDate?: string | null;
   /** Only for an expense; null/absent — the server splits by itself. */
   parts?: OperationPartRequest[] | null;
+  /** Only for a plan linked to a fund in another currency: fund currency units per plan currency unit; absent — current rate. */
+  manualRate?: string | null;
 }
 
 export interface PlannedOccurrenceExecutionResult {

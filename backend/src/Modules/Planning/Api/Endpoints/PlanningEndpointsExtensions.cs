@@ -154,6 +154,7 @@ public static class PlanningEndpointsExtensions
                     Parts = request?.Parts?
                         .Select(p => new OperationPartInput(new AccountId(p.AccountId!.Value), p.Amount!.Value, p.CoveredAmount!.Value))
                         .ToList(),
+                    ManualRate = request?.ManualRate,
                 },
                 ct);
             return Results.Created(
@@ -381,5 +382,5 @@ public static class PlanningEndpointsExtensions
         dto.Status.ToString(), dto.IsOverdue, dto.IsMoved, dto.IsAmountChanged,
         dto.Executions.Select(e => new PlannedOccurrenceExecutionResponse(
             e.OperationId, Money(e.Amount, dto.CurrencyId), e.IsOperationDeleted, e.ExecutedAt)).ToList(),
-        dto.LoanLinkState?.ToString());
+        dto.LoanLinkState?.ToString(), dto.FundId);
 }

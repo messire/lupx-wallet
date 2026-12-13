@@ -16,6 +16,7 @@ import {
   SAVED_PLAN_LINK_KINDS,
   SavedPlanLinkKind,
   SavedPlanSources,
+  SavedPlanSourcesState,
   entryName,
   monthExcluded,
   monthLabel,
@@ -64,6 +65,8 @@ export class SavedPlanEditorComponent {
 
   readonly plan = input.required<SavedPlan>();
   readonly sources = input<SavedPlanSources>(EMPTY_SAVED_PLAN_SOURCES);
+  /** Whether the sources and the expense types are read to the end; `error` — a failed load (retry — `retrySources`). */
+  readonly sourcesState = input<SavedPlanSourcesState>('ready');
   readonly expenseTypes = input<readonly OperationType[]>([]);
   readonly currencyCode = input<string>('');
   readonly editable = input<boolean>(true);
@@ -75,6 +78,8 @@ export class SavedPlanEditorComponent {
 
   readonly templateChange = output<SavedPlanEntryWrite[]>();
   readonly monthChange = output<SavedPlanMonthWrite>();
+  /** Asks the page to read the sources again; the choices in an open dialog stay as they are. */
+  readonly retrySources = output<void>();
 
   readonly kindLabels = SAVED_PLAN_ENTRY_KIND_LABELS;
   readonly linkKinds = SAVED_PLAN_LINK_KINDS;
@@ -125,7 +130,7 @@ export class SavedPlanEditorComponent {
   }
 
   name(entry: SavedPlanEntry): string {
-    return entryName(entry, this.sources());
+    return entryName(entry, this.sources(), this.sourcesState());
   }
 
   money(amount: string | null): string {

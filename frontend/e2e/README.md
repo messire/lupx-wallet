@@ -80,6 +80,12 @@ of about a minute between them.
   at 1440 and 390 px without horizontal overflow; «В архив» returns daily-finance and the default `GET
   /reporting/financial-plan` to the numbers before the plan (checked when no other plan was active). Removes its plans and
   the planned income at the end. Needs a primary wallet. One `login()`.
+- `financial-plan-switching.spec.ts` — release blocker #100: the cabinet of a saved plan follows the route. Two plans A and B
+  through the API; on back to A / forward to B the GET of A is held back 2.5 s (`page.route`), B answers first — only B is
+  shown and «Утвердить» posts to B; the baseline `?revision=1` survives a reload; 105 expense categories are all offered in
+  «Источник» (more than a page of 100), the linked 105th keeps its name after a reload; a 503 of the categories shows
+  `[data-sources-error]` with «Повторить» (not «Источник недоступен»), the retry restores the name; the editor and the source
+  dialog in every theme at 1440 and 390 px without horizontal overflow. Plans and categories are removed at the end.
 - `planning.spec.ts` — «Планирование» (ADR-0017 §11, §13, P4): a USD wallet of 1000, through the API a planned income
   300 and a planned expense 100 today and a budget limit 500 on the expense's category; every page narrowed to the
   wallet (`scope=Wallets`) and USD. Обзор — «Запланировано» 300/100, «Осталось» доходов/расходов, «На конец периода»

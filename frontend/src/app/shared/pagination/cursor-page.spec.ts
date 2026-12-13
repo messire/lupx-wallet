@@ -1,5 +1,6 @@
 import { HttpParams } from '@angular/common/http';
-import { appendPage, CursorPage, toCursorParams } from './cursor-page';
+import { of, throwError } from 'rxjs';
+import { appendPage, CursorPage, readAllPages, toCursorParams } from './cursor-page';
 
 describe('toCursorParams', () => {
   it('adds nothing when no cursor or limit are provided', () => {
@@ -93,5 +94,33 @@ describe('appendPage', () => {
     const result = appendPage([], page);
 
     expect(result.items).toEqual([1, 2]);
+  });
+});
+
+describe('readAllPages', () => {
+  it('reads every page by the next cursor and emits all items once', () => {
+    const pages: Record<string, CursorPage<number>> = {
+      first: { data: [1, 2], pagination: { nextCursor: 'c2', hasMore: true } },
+      c2: { data: [3], pagination: { nextCursor: 'c3', hasMore: true } },
+      c3: { data: [4], pagination: { nextCursor: null, hasMore: false } },
+    };
+    const cursors: (string | null)[] = [];
+    const results: number[][] = [];
+    readAllPages((cursor) => {
+      cursors.push(cursor);
+      return of(pages[cursor ?? 'first']);
+    }).subscribe((items) => results.push(items));
+    expect(cursors).toEqual([null, 'c2', 'c3']);
+    expect(results).toEqual([[1, 2, 3, 4]]);
+  });
+
+  it('fails as a whole when a page fails (no partial list)', () => {
+    const results: number[][] = [];
+    let failed = false;
+    readAllPages((cursor) =>
+      cursor === null ? of({ data: [1], pagination: { nextCursor: 'c2', hasMore: true } }) : throwError(() => new Error('boom')),
+    ).subscribe({ next: (items) => results.push(items), error: () => (failed = true) });
+    expect(results).toEqual([]);
+    expect(failed).toBe(true);
   });
 });

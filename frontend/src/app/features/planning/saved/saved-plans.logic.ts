@@ -221,10 +221,25 @@ export type SavedPlanSources = Record<SavedPlanLinkKind, readonly SavedPlanSourc
 
 export const EMPTY_SAVED_PLAN_SOURCES: SavedPlanSources = { PlannedTransaction: [], Loan: [], Fund: [], BudgetCategory: [] };
 
-/** The display name of an entry: an everyday assignment — its own; a link — the current source name, or «недоступен». */
-export function entryName(entry: Pick<SavedPlanEntry, 'kind' | 'sourceId' | 'name'>, sources: SavedPlanSources): string {
+/** Whether the lists of the sources are read to the end (`ready`), still loading or failed (release blocker #100). */
+export type SavedPlanSourcesState = 'loading' | 'ready' | 'error';
+
+/**
+ * The display name of an entry: an everyday assignment — its own; a link — the current source name. «Источник недоступен» only
+ * when every source is read and this one is not among them; while loading or after a failed load the source is unknown, not
+ * unavailable.
+ */
+export function entryName(
+  entry: Pick<SavedPlanEntry, 'kind' | 'sourceId' | 'name'>,
+  sources: SavedPlanSources,
+  state: SavedPlanSourcesState = 'ready',
+): string {
   if (entry.kind === 'Everyday') {
     return entry.name ?? '';
   }
-  return sources[entry.kind].find((option) => option.id === entry.sourceId)?.name ?? 'Источник недоступен';
+  const found = sources[entry.kind].find((option) => option.id === entry.sourceId)?.name;
+  if (found !== undefined) {
+    return found;
+  }
+  return state === 'ready' ? 'Источник недоступен' : state === 'loading' ? 'Загрузка…' : 'Название не загружено';
 }

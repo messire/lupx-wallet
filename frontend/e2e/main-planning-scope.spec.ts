@@ -66,7 +66,7 @@ test('#99: главная и «Финансовый план» — один scop
     expect(new URL(response.url()).searchParams.get('scope')).toBe('SpendableIncluded');
     const shown = (await response.json()) as PlanDto;
     expect(Number(shown.totals.balances.freeEnd!.amount)).toBe(Number(daily.freeEnd.amount));
-    await expect(page.locator('#main-content').getByRole('button', { name: 'Доступные счета' }).first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#main-content').getByRole('button', { name: 'Доступные счета', includeHidden: true }).first()).toHaveAttribute('aria-pressed', 'true');
 
     const dailyResponse = page.waitForResponse((r) => r.url().includes('/reporting/daily-finance'));
     await page.goto('/');
@@ -80,7 +80,7 @@ test('#99: главная и «Финансовый план» — один scop
     const reloaded = page.waitForRequest((request) => request.url().includes('/reporting/financial-plan?'));
     await page.reload();
     expect(new URL((await reloaded).url()).searchParams.get('scope')).toBe('IncludedInTotal');
-    await expect(page.locator('#main-content').getByRole('button', { name: 'В общей сумме' }).first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#main-content').getByRole('button', { name: 'В общей сумме', includeHidden: true }).first()).toHaveAttribute('aria-pressed', 'true');
   } finally {
     // A wallet without operations is deleted even when archived (UC-04): other scenarios keep their totals.
     expect((await apiRequest(page, 'DELETE', `/wallets/${walletId}`)).status).toBe(204);

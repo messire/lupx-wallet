@@ -1729,9 +1729,11 @@ paths:
       description: >
         Та же развёртка, что сохраняется в ревизии при утверждении, но на текущих данных и бизнес-дате: одна проекция
         периода плана в его валюте и области с назначениями этого плана. Плановая операция и кредит — плановые суммы
-        наступлений месяца в области (по эффективной дате); фонд — плановые взносы месяца с сегодняшнего дня (закрытый
-        месяц — NotForecast); BudgetCategory — лимит категории в выбранных бюджетах месяца (не копия); Everyday — сумма
-        назначения. Недоступный источник — Unavailable с причиной, сумма null (без подстановки). Нет курса — RateMissing,
+        наступлений месяца в области (по эффективной дате); фонд — исполненные взносы за наступления месяца плюс ещё
+        ожидаемые в нём (release blocker #98; раньше — только ожидаемые, закрытый месяц — NotForecast); BudgetCategory —
+        лимит категории в выбранных бюджетах месяца (не копия); Everyday — сумма назначения. Плановая операция или кредит,
+        тип которых входит в лимит того же месяца, — внутри лимита (includedIn): лимит назначен на max(лимит, плановые
+        внутри него), позиция в assigned не прибавляется (#98). Направление удалённой плановой операции — Unknown. Недоступный источник — Unavailable с причиной, сумма null (без подстановки). Нет курса — RateMissing,
         итоги месяца null. Income — ожидаемые доходы, assigned — расходы + взносы + лимиты, unallocated = income − assigned
         (может быть отрицательным; не cash/free).
       responses:
@@ -6994,15 +6996,33 @@ components:
         items: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanExpansionItem" } }
     SavedFinancialPlanExpansionItem:
       type: object
-      required: [kind, sourceId, name, direction, amount, status, reason]
+      description: >
+        Позиция месяца. direction Unknown (release blocker #98) — направление плановой операции не прочитать (источник удалён):
+        не доход и не назначение, не считается расходом по умолчанию. NotForecast — только в ревизиях, утверждённых до #98
+        (взносы закрытого месяца); теперь взнос фонда = исполнено за наступления месяца + ещё ожидается в нём.
+      required: [kind, sourceId, name, direction, amount, status, reason, includedIn]
       properties:
         kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
         sourceId: { type: string, format: uuid }
         name: { type: string }
-        direction: { type: string, enum: [Income, Expense, Reserve, Limit] }
-        amount: { type: [string, "null"] }
+        direction: { type: string, enum: [Income, Expense, Reserve, Limit, Unknown] }
+        amount: { type: [string, "null"], description: "У лимита (Limit) — max(лимит, плановые суммы позиций внутри него)." }
         status: { type: string, enum: [Ok, Unavailable, RateMissing, OutsideScope, NoBudget, Conflict, NotForecast] }
         reason: { type: [string, "null"] }
+        includedIn:
+          description: >
+            Release blocker #98: лимит месяца (Everyday или BudgetCategory), в типы операций которого входит эта плановая операция
+            или платёж кредита (по типу расхода кредита). Её сумма уже часть суммы лимита и не прибавляется к assigned месяца.
+            null — позиция сама по себе (и во всех ревизиях, утверждённых до #98).
+          oneOf:
+            - $ref: "#/components/schemas/SavedFinancialPlanItemRef"
+            - type: "null"
+    SavedFinancialPlanItemRef:
+      type: object
+      required: [kind, sourceId]
+      properties:
+        kind: { type: string, enum: [Everyday, BudgetCategory] }
+        sourceId: { type: string, format: uuid }
     SavedFinancialPlanMatrix:
       type: object
       description: Матрица план/факт сохранённого плана (R5). Суммы — decimal-строки в валюте плана; null — неизвестно.
@@ -7089,16 +7109,28 @@ components:
         items: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixItem" } }
     SavedFinancialPlanMatrixItem:
       type: object
-      required: [kind, sourceId, name, direction, amounts, status, reason, details]
+      description: >
+        Строка месяца (release blocker #98 — каждая сумма и каждый OperationId в итогах один раз). Позиция с includedIn
+        показывает свои суммы, но в итоги месяца не входит: они часть строки лимита. Лимит: planned — max(лимит, плановые
+        внутри него); actual — операции его типов, кроме привязанных к плановым операциям/кредитам месяца вне лимита, плюс
+        операции позиций внутри него другого типа; forecast — actual + ещё ожидаемые плановые расходы его типов + остаточная
+        оценка. Фонд: planned = исполнено за наступления месяца + ещё ожидается (исполнение не освобождает назначение). Unknown
+        у рабочей позиции заменяется направлением ревизии, если она есть.
+      required: [kind, sourceId, name, direction, amounts, status, reason, details, includedIn]
       properties:
         kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
         sourceId: { type: string, format: uuid }
         name: { type: string }
-        direction: { type: string, enum: [Income, Expense, Reserve, Limit] }
+        direction: { type: string, enum: [Income, Expense, Reserve, Limit, Unknown] }
         amounts: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts" }
         status: { type: string, enum: [Ok, Unavailable, RateMissing, OutsideScope, NoBudget, Conflict, NotForecast, NotInPlan] }
         reason: { type: [string, "null"] }
         details: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixDetail" } }
+        includedIn:
+          description: "Лимит месяца, внутри которого позиция (см. SavedFinancialPlanExpansionItem.includedIn); null — сама по себе."
+          oneOf:
+            - $ref: "#/components/schemas/SavedFinancialPlanItemRef"
+            - type: "null"
     SavedFinancialPlanMatrixDetail:
       type: object
       required: [type, date, amount, status, operationId]

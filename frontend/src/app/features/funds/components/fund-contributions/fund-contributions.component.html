@@ -82,6 +82,7 @@
                 <th>Фонд</th>
                 <th class="date-col">Дата</th>
                 <th>Счёт</th>
+                <th class="amount-col">План</th>
                 <th class="amount-col">Исполнено</th>
                 <th class="amount-col">Остаток</th>
                 <th>Статус</th>
@@ -93,7 +94,8 @@
                 <tr data-testid="contribution-execution-row">
                   <td class="cell-main">{{ fundName(execution.fundId) }}</td>
                   <td class="date-col" data-label="Дата">{{ formatDate(execution.originalDate) }}</td>
-                  <td data-label="Счёт">{{ accountLabel(execution.accountId) }}</td>
+                  <td data-label="Счёт" data-testid="execution-account">{{ accountLabel(execution.accountId) }}</td>
+                  <td class="amount-col money" data-label="План" data-testid="execution-planned">{{ money(execution.plannedAmount) }}</td>
                   <td class="amount-col money" data-label="Исполнено">{{ money(execution.executedAmount) }}</td>
                   <td class="amount-col money" data-label="Остаток">{{ money(execution.outstandingAmount) }}</td>
                   <td data-label="Статус">
@@ -139,8 +141,8 @@
 >
   @if (executeState(); as state) {
     <form class="entity-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-      <p class="metadata">
-        {{ state.fundName }} · {{ formatDate(state.key.originalDate) }}
+      <p class="metadata" data-testid="contribution-dialog-details">
+        {{ state.fundName }} · {{ formatDate(state.key.originalDate) }} · {{ accountLabel(state.accountId) }}
         @if (state.planned) {
           · план {{ money(state.planned) }}
         }

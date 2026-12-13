@@ -59,6 +59,8 @@ interface ExecuteState {
   fundId: string;
   fundName: string;
   key: FundContributionRequest;
+  /** The occurrence's own account (a kept cutoff — its original account, #103), null — none. */
+  accountId: string | null;
   currencyId: string;
   /** Upper bound shown next to the field (planned amount), null — Surplus. */
   planned: Money | null;
@@ -69,7 +71,9 @@ interface ExecuteState {
  * Tab «Взносы» of the funds page (R3, ADR-0020 §4): open contributions of the shared projection
  * (GET /reporting/fund-contributions) with their real coverage, execution of an occurrence (the TOTAL executed amount,
  * partial included), reconciliation of a legacy plan's occurrence, and the history of executions
- * (GET /funds/contribution-executions) with change, explicit cancel and restore of a partial remainder.
+ * (GET /funds/contribution-executions) with change, explicit cancel and restore of a partial remainder. A record shows its own
+ * planned amount and account — for a cutoff kept after its plan was changed or deleted (#103) these are the original ones,
+ * and it is resolved by its key whether the plan still exists or not.
  */
 @Component({
   selector: 'app-fund-contributions',
@@ -166,6 +170,7 @@ export class FundContributionsComponent {
       fundId: item.fundId,
       fundName: item.fundName,
       key: { scheduleId: item.scheduleId, revision: item.revision, originalDate: item.originalDate },
+      accountId: item.accountId,
       currencyId,
       planned,
       executed: item.executed,
@@ -178,6 +183,7 @@ export class FundContributionsComponent {
       fundId: execution.fundId,
       fundName: this.fundName(execution.fundId),
       key: this.keyOf(execution),
+      accountId: execution.accountId,
       currencyId: execution.executedAmount.currencyId,
       planned: execution.plannedAmount,
       executed: execution.executedAmount,
@@ -196,6 +202,7 @@ export class FundContributionsComponent {
       fundId: execution.fundId,
       fundName: this.fundName(execution.fundId),
       key: this.keyOf(execution),
+      accountId: execution.accountId,
       currencyId,
       planned: execution.plannedAmount ? { amount: subtractAmounts(execution.plannedAmount.amount, reservedPart), currencyId } : null,
       executed: execution.reconciledAmount,

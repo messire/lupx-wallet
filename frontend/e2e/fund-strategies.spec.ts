@@ -257,3 +257,103 @@ test('Сверка взноса дня перехода, сохранённог�
   await expect(history).not.toContainText('требует сверки');
   await expect(history).toContainText('исполнен');
 });
+
+/**
+ * Release blocker #103 (ADR-0023 §6): the legacy plan was deleted (or its amount/account changed) before its cutoff was
+ * reconciled — the cutoff stays as a record with its original amount and account (stubbed: the legacy state is made only
+ * by the migration; the account is a real wallet so that its name is shown). The tab shows the original amount and account,
+ * cancels and restores the remainder and reconciles it by its original key without any plan.
+ */
+test('Взнос дня перехода удалённого плана: исходные сумма и счёт, отмена, возврат и сверка по исходному ключу', async ({ page }) => {
+  const stamp = Date.now();
+  const walletName = `E2E счёт A ${stamp}`;
+  await page.goto('/wallets');
+  const accountId = await createWallet(page, { name: walletName });
+  expect(accountId).toBeTruthy();
+
+  const money = (amount: string) => ({ amount, currencyId: 'c-e2e', currencyCode: 'EUR' });
+  const key = { scheduleId: 'p-e2e-deleted', revision: 1, originalDate: '2026-12-15' };
+  let status: 'NeedsReconciliation' | 'RemainderCancelled' | 'Executed' = 'NeedsReconciliation';
+  const requests: { action: string; body: Record<string, unknown> }[] = [];
+
+  const record = () => ({
+    id: 'e-e2e-deleted',
+    fundId: 'f-e2e-deleted',
+    ...key,
+    scheduleKind: 'ReservePlan',
+    accountId,
+    plannedAmount: money('100'),
+    executedAmount: money(status === 'Executed' ? '100' : '0'),
+    outstandingAmount: money(status === 'NeedsReconciliation' ? '100' : '0'),
+    status,
+    isReconciliation: true,
+    reconciledAmount: money(status === 'Executed' ? '100' : '0'),
+    createdAt: '2026-12-16T10:00:00Z',
+    updatedAt: '2026-12-16T10:00:00Z',
+  });
+  const item = () => ({
+    fundId: 'f-e2e-deleted',
+    fundName: 'E2E удалённый план',
+    ...key,
+    scheduleKind: 'ReservePlan',
+    date: '2026-12-16',
+    strategy: 'Manual',
+    priority: 0,
+    accountId,
+    walletId: accountId,
+    required: money('100'),
+    executed: money('0'),
+    covered: money('100'),
+    shortfall: money('0'),
+    coverage: 'Covered',
+    occurrenceStatus: 'NeedsReconciliation',
+    needsReconciliation: true,
+  });
+
+  await page.route('**/api/v1/reporting/fund-contributions**', (route) =>
+    route.fulfill({
+      json: {
+        asOf: '2026-12-16',
+        to: '2027-02-28',
+        items: status === 'NeedsReconciliation' ? [item()] : [],
+        coverage: { metric: 'FreeBalance', status: status === 'NeedsReconciliation' ? 'Partial' : 'Complete', reasons: status === 'NeedsReconciliation' ? ['Взнос требует сверки'] : [] },
+      },
+    }),
+  );
+  await page.route('**/api/v1/funds/contribution-executions**', (route) => route.fulfill({ json: [record()] }));
+  await page.route(/\/api\/v1\/funds\/[^/]+\/contributions\/(reconcile|cancel-remainder|restore-remainder)$/, async (route) => {
+    const action = new URL(route.request().url()).pathname.split('/').pop()!;
+    requests.push({ action, body: route.request().postDataJSON() as Record<string, unknown> });
+    status = action === 'cancel-remainder' ? 'RemainderCancelled' : action === 'restore-remainder' ? 'NeedsReconciliation' : 'Executed';
+    await route.fulfill({ json: record() });
+  });
+
+  await page.goto('/funds?tab=contributions');
+  const row = page.getByTestId('contribution-row').filter({ hasText: 'E2E удалённый план' });
+  await expect(row).toContainText(walletName);
+  await expect(row).toContainText('100');
+  await expect(row).toContainText('требует сверки');
+  const history = page.getByTestId('contribution-execution-row').filter({ hasText: '15.12.2026' });
+  await expect(history.getByTestId('execution-account')).toContainText(walletName);
+  await expect(history.getByTestId('execution-planned')).toContainText('100');
+
+  await history.getByRole('button', { name: 'Отменить остаток' }).click();
+  await expect(history).toContainText('остаток отменён');
+  await expect(row).toHaveCount(0);
+  await history.getByRole('button', { name: 'Вернуть остаток' }).click();
+  await expect(history).toContainText('требует сверки');
+
+  await row.getByRole('button', { name: 'Сверить' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Сверить взнос' });
+  await expect(dialog.getByTestId('contribution-dialog-details')).toContainText(walletName);
+  await dialog.locator('input[formcontrolname="total"]').fill('100');
+  await dialog.getByRole('button', { name: 'Сверить', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  expect(requests.map((r) => r.action)).toEqual(['cancel-remainder', 'restore-remainder', 'reconcile']);
+  for (const request of requests) {
+    expect(request.body).toMatchObject(key);
+  }
+  await expect(history).toContainText('исполнен');
+  await expect(history).not.toContainText('требует сверки');
+});

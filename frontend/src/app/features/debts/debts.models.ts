@@ -1,4 +1,4 @@
-import { todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
+import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { LoanScheduleItemStatus, ObligationStatus, Payment } from '../../data-access/debts/debts-api.models';
 import { BadgeTone } from '@shared/ui/badge/badge.component';
 
@@ -84,9 +84,13 @@ export interface ObligationFormValue {
   currencyId: string;
   amount: string;
   startDate: string;
+  /** R1b: '' — not set. */
+  defaultWalletId: string;
+  /** R1b: '' — not set. */
+  expenseOperationTypeId: string;
 }
 
-/** The server's «today» (UTC), see `todayUtcIsoDate`. */
+/** The business date «today» (ADR-0020 §1), see `todayIsoDate`. */
 export function todayIso(): string {
-  return todayUtcIsoDate();
+  return todayIsoDate();
 }

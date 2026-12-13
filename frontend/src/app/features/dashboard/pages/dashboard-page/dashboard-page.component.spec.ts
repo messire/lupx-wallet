@@ -1,25 +1,27 @@
 import { provideHttpClient } from '@angular/common/http';
-import { SpendingPlansReport } from '../../../../data-access/spending-plans/spending-plans-api.models';
-import { DASHBOARD_SPENDING_PLAN_KEY } from '../../dashboard-spending';
-import { spendingSummaryFixture as spendingSummary } from '../../dashboard.testing';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { vi } from 'vitest';
+import { provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
-import { FreeFunds } from '../../../../data-access/reporting/reporting-api.models';
+import { DailyFinance } from '../../../../data-access/reporting/daily-finance.models';
 import { RECENT_WINDOWS_DAYS } from '../../dashboard.facade';
-import {
-  debtsFixture,
-  emptyPage,
-  executionFixture,
-  financialPlanFixture,
-  freeFundsFixture,
-  upcomingFixture,
-  usd,
-} from '../../dashboard.testing';
-import { DashboardComponent } from './dashboard-page.component';
+import { dailyFinanceFixture, emptyPage, operationFixture, usd } from '../../dashboard.testing';
+import { BusinessDateService } from '../../../../data-access/settings/business-date.service';
+import { setBusinessTimeZone } from '@shared/ui/date-input/calendar-date';
+import { DASHBOARD_SECTION_LINKS, DashboardComponent, FOREGROUND_REFRESH_MIN_AGE_MS } from './dashboard-page.component';
 
 const api = environment.apiBaseUrl;
+const page = <T>(data: T[]) => ({ data, pagination: { nextCursor: null, hasMore: false } });
+const primaryWallet = {
+  id: 'w-1',
+  name: 'Основной',
+  displayCurrencyId: 'c-usd',
+  isPrimary: true,
+  isArchived: false,
+  currentBalance: { amount: '1234.56', currencyId: 'c-usd' },
+};
+const partial = (reasons: string[]) => ({ status: 'Partial' as const, reasons });
 
 describe('DashboardComponent', () => {
   let httpMock: HttpTestingController;
@@ -35,321 +37,363 @@ describe('DashboardComponent', () => {
   afterEach(() => httpMock.verify());
 
   function take(path: string): TestRequest {
-    return httpMock.expectOne((request) => request.url === `${api}${path}`);
+    return httpMock.expectOne((request) => request.url === `${api}${path}` && request.method === 'GET');
   }
 
   interface Answers {
-    freeFunds?: FreeFunds | 'not-found';
-    budget?: ReturnType<typeof executionFixture> | null;
-    forecast?: ReturnType<typeof financialPlanFixture>;
-    funds?: unknown[];
-    spending?: SpendingPlansReport | 'error' | 'pending';
+    daily?: DailyFinance | 'not-found' | 'error';
+    wallets?: unknown[];
+  }
+
+  function flushRecent(): void {
+    for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
+      take('/operations').flush(emptyPage);
+    }
   }
 
   function render(answers: Answers = {}) {
     const fixture = TestBed.createComponent(DashboardComponent);
     fixture.detectChanges();
-    const free = take('/reporting/free-funds');
-    if (answers.freeFunds === 'not-found') {
-      free.flush(null, { status: 404, statusText: 'Not Found' });
-      take('/reporting/upcoming-payments').flush(null, { status: 404, statusText: 'Not Found' });
-      take('/reporting/debts-summary').flush(null, { status: 404, statusText: 'Not Found' });
-      take('/reporting/financial-plan').flush(null, { status: 404, statusText: 'Not Found' });
+    const daily = take('/reporting/daily-finance');
+    if (answers.daily === 'not-found') {
+      daily.flush(null, { status: 404, statusText: 'Not Found' });
+    } else if (answers.daily === 'error') {
+      daily.flush({ title: 'Сбой', detail: 'Отчёт недоступен' }, { status: 500, statusText: 'Server Error' });
     } else {
-      free.flush(answers.freeFunds ?? freeFundsFixture());
-      take('/reporting/upcoming-payments').flush(upcomingFixture());
-      take('/reporting/debts-summary').flush(debtsFixture());
-      take('/reporting/financial-plan').flush(answers.forecast ?? financialPlanFixture());
+      daily.flush(answers.daily ?? dailyFinanceFixture());
     }
-    take('/wallets').flush({ data: [{ id: 'w-1', name: 'Основной', displayCurrencyId: 'c-usd', isPrimary: true, currentBalance: { amount: '1234.56', currencyId: 'c-usd' } }], pagination: { nextCursor: null, hasMore: false } });
-    take('/currencies').flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }], pagination: { nextCursor: null, hasMore: false } });
-    take('/operation-types/tree').flush({ data: [{ id: 'ot-rent', name: 'Аренда', behaviorKind: 'Expense', isActive: true }], pagination: { nextCursor: null, hasMore: false } });
-    if (answers.budget) {
-      take('/budgets').flush({
-        data: [{ id: 'b-usd', month: '2026-11', currencyId: 'c-usd', limits: [], createdAt: '', updatedAt: '' }],
-        pagination: { nextCursor: null, hasMore: false },
-      });
-      take('/budgets/b-usd/execution').flush(answers.budget);
-    } else {
-      take('/budgets').flush(emptyPage);
-    }
-    take('/funds').flush(answers.funds ? { data: answers.funds, pagination: { nextCursor: null, hasMore: false } } : emptyPage);
-    const spending = take('/reporting/spending-plans');
-    if (answers.spending === 'error') {
-      spending.flush({ title: 'Сбой' }, { status: 500, statusText: 'Server Error' });
-    } else if (answers.spending !== 'pending') {
-      spending.flush(answers.spending ?? { asOf: '2026-12-07', items: [] });
-    }
-    for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
-      take('/operations').flush(emptyPage);
-    }
+    take('/wallets').flush(page(answers.wallets ?? [primaryWallet]));
+    take('/currencies').flush(page([{ id: 'c-usd', code: 'USD', name: 'US Dollar' }]));
+    take('/operation-types/tree').flush(
+      page([
+        { id: 'ot-food', name: 'Еда', behaviorKind: 'Expense', isActive: true, parentId: null },
+        { id: 'ot-salary', name: 'Зарплата', behaviorKind: 'Income', isActive: true, parentId: null },
+      ]),
+    );
+    flushRecent();
     fixture.detectChanges();
     const element = fixture.nativeElement as HTMLElement;
-    return { fixture, element, text: (element.textContent ?? '').replace(/\s+/g, ' ') };
+    const metric = (name: string) => (element.querySelector(`[data-metric="${name}"]`)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    return { fixture, element, metric, text: (element.textContent ?? '').replace(/\s+/g, ' ') };
   }
 
-  it('shows the page heading, the free funds summary with its composition bar and the upcoming payments', () => {
-    const { element, text } = render();
-    expect(element.querySelector('h1')?.textContent).toBe('Обзор');
-    expect(text).toContain('3 250');
-    expect(text).toContain('8 450.00 USD');
-    expect(text).toContain('5 200.00 USD');
-    expect(element.querySelector('.composition__bar')).not.toBeNull();
-    expect(text).toContain('Аренда');
-    expect(text).toContain('3 000.00 USD');
-    expect(text).toContain('1 активный кредит');
-    // Debts are funds since ADR-0010 В13: no separate debts total on the Dashboard.
-    expect(element.querySelector('.dash-cell--debts')).toBeNull();
-    expect(text).not.toContain('Остаток долгов');
-    expect(element.querySelector('a[href="/dashboard/liquidity"]')).not.toBeNull();
-    expect(element.querySelector('a[href="/obligations/loans"]')).not.toBeNull();
-    expect(element.querySelector('app-forecast-step-chart svg')).not.toBeNull();
+  it('shows the minimal set of ADR-0020 §3: total and free balance, spending, month-end amounts and the daily limit', () => {
+    const { element, metric, text } = render();
+    expect(element.querySelector('h1')?.textContent).toBe('Главная');
+    // Balances: free (hero) and the total.
+    expect(text).toContain('Свободные средства');
+    expect(text).toMatch(/1\s600/);
+    expect(text).toMatch(/Общий баланс\s*1\s750\.00 USD/);
+    // Daily metrics are the server's values as text.
+    expect(metric('daily-limit')).toContain('80');
+    expect(metric('daily-limit')).toContain('20 дн.');
+    expect(metric('spent-today')).toMatch(/100\.00 USD/);
+    expect(metric('spent-week')).toMatch(/250\.00 USD/);
+    expect(metric('spent-month')).toMatch(/900\.00 USD/);
+    expect(metric('free-end')).toContain('Свободно на конец месяца');
+    expect(metric('free-end')).toMatch(/1\s200\.00 USD/);
+    expect(metric('available')).toContain('Доступно до конца месяца');
+    expect(metric('available')).toMatch(/1\s600\.00 USD/);
+    expect(element.querySelector('[data-metric="deficit"]')).toBeNull();
+    expect(text).not.toContain('Неполно');
   });
 
-  it('shows the forecast to the end of the current month from the financial plan: money, free balance, minimum and the gap', () => {
-    const { element, text } = render({ forecast: financialPlanFixture({ freeEnd: usd('2900') }) });
-    const forecast = element.querySelector('app-dashboard-forecast') as HTMLElement;
-    expect(forecast.textContent).toMatch(/3\s385/);
-    expect(forecast.textContent).toMatch(/Свободно\s*2\s900/);
-    expect(forecast.textContent).toContain('-615');
-    expect(forecast.textContent).toContain('кассовый разрыв с 27 декабря');
-    expect(forecast.querySelector('a[href="/planning"]')).not.toBeNull();
-    expect(text).toContain('Минимум по прогнозу');
-  });
-
-  it('shows a short incomplete mark when the forecast coverage is partial', () => {
-    const plan = financialPlanFixture();
-    plan.totals.coverage = plan.totals.coverage.map((entry) => (entry.metric === 'Forecast' ? { ...entry, status: 'Partial' as const } : entry));
-    const { element } = render({ forecast: plan });
-    expect(element.querySelector('app-dashboard-forecast')?.textContent).toContain('Неполно');
-  });
-
-  it('shows a fund as «отложено · ещё отложить» next to the coverage percent; spent and what is left only once spent', () => {
-    const m = (amount: string) => ({ amount, currencyId: 'c-usd' });
-    const base = {
-      currencyId: 'c-usd', targetAmount: m('3000.00'), creditorName: null, startDate: null, deficit: m('0'), linkedLoanId: null,
-      status: 'Active', hasAllocationHistory: true, allocations: [], createdAt: '', updatedAt: '',
-    };
-    const { text } = render({
-      funds: [
-        { ...base, id: 'f-1', name: 'Отпуск', reserved: m('1800.00'), spent: m('0'), remaining: m('3000.00'), toReserve: m('1200.00'), progress: '0.6', isReached: false, hasSpendings: false, spendings: [] },
-        { ...base, id: 'f-2', name: 'Долг Ивану', reserved: m('100.00'), spent: m('500.00'), remaining: m('2500.00'), toReserve: m('2400.00'), progress: '0.2', isReached: false, hasSpendings: true, spendings: [] },
-      ],
-    });
-    expect(text).toContain('отложено 1 800.00 USD · ещё отложить 1 200.00 USD');
-    expect(text).toContain('покрыто 60%');
-    expect(text).not.toContain('осталось до цели 3 000.00 USD');
-    expect(text).toContain('потрачено 500.00 USD · осталось до цели 2 500.00 USD');
-  });
-
-  it('renders a deficit as text instead of the composition bar', () => {
-    const { element, text } = render({
-      freeFunds: freeFundsFixture({ actualAmount: usd('1000.00'), reservedAmount: usd('1500.00'), freeAmount: usd('-500.00'), deficitAmount: usd('500.00') }),
-    });
-    expect(element.querySelector('.composition__bar')).toBeNull();
-    expect(text).toContain('Дефицит обеспечения: 500.00 USD');
-    expect(text).toContain('Дефицит обеспечения резервов');
-  });
-
-  it('marks the summary as incomplete and lists excluded wallets when a rate is missing', () => {
-    const { text } = render({
-      freeFunds: freeFundsFixture({ excludedWallets: [{ walletId: 'w-1', reason: 'Нет курса EUR → USD' }] }),
-    });
-    expect(text).toContain('Сумма неполная');
-    expect(text).toContain('Основной — Нет курса EUR → USD');
-  });
-
-  it('lists an account without a rate of a wallet that still counts (ADR-0012)', () => {
-    const base = freeFundsFixture();
-    const { text } = render({
-      freeFunds: freeFundsFixture({
-        excludedAccounts: [{ walletId: 'w-1', accountId: 'acc-xyz', currencyId: 'c-xyz', reason: 'Нет курса XYZ → USD' }],
-        wallets: [{ ...base.wallets[0], excludedAccountIds: ['acc-xyz'] }],
-      }),
-    });
-    expect(text).toContain('Сумма неполная');
-    expect(text).toContain('Нет курса XYZ → USD');
-    expect(text).toContain('счёт без курса не учтён');
-  });
-
-  it('shows the onboarding state without a primary wallet instead of zeros', () => {
-    const { element, text } = render({ freeFunds: 'not-found' });
-    expect(text).toContain('Назначьте основной кошелёк');
-    expect(element.querySelector('a[href="/wallets"]')).not.toBeNull();
-    expect(text).not.toContain('0.00');
-    expect(element.querySelector('app-error-state')).toBeNull();
-  });
-
-  it('without a primary wallet shows one onboarding message, leaves out the dependent blocks and keeps the wallets list (UI v2.1)', () => {
-    const { element, text } = render({ freeFunds: 'not-found' });
-    for (const cell of ['risk', 'loans', 'minimum', 'forecast', 'payments']) {
+  it('leaves the former blocks to their sections: no spending plan widget, no forecast chart, no budget or funds — links instead', () => {
+    const { element } = render();
+    for (const cell of ['spending', 'forecast', 'budget', 'funds', 'wallets', 'risk', 'payments']) {
       expect(element.querySelector(`.dash-cell--${cell}`), cell).toBeNull();
     }
-    expect(text).not.toContain('Нужен основной кошелёк');
-    expect(element.querySelector('.dash-cell--wallets')?.textContent).toMatch(/1\s234\.56 USD/);
-    expect(element.querySelector('.dash-cell--budget')).not.toBeNull();
-    expect(element.querySelector('.dash-cell--recent')).not.toBeNull();
+    expect(element.querySelector('app-forecast-step-chart')).toBeNull();
+    const links = [...element.querySelectorAll<HTMLAnchorElement>('.dash-cell--links a[data-link]')];
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(DASHBOARD_SECTION_LINKS.map((link) => link.path));
+    expect(element.querySelector('a[href="/planning/spending"]')).not.toBeNull();
+    expect(element.querySelector('a[href="/dashboard/liquidity"]')).not.toBeNull();
   });
 
-  it('shows warnings as a compact block when there are any (UI v2.1)', () => {
-    const { element, text } = render();
-    expect(element.querySelector('.dash-cell--risk')).not.toBeNull();
-    expect(text).not.toContain('Предупреждений нет');
-  });
-
-  it('shows «no warnings» as a quiet header status instead of an empty card (UI v2.1)', () => {
-    const { element, text } = render({
-      forecast: financialPlanFixture({ firstNegativeCashDate: null }),
+  it('shows the deficit of the mandatory trajectory next to a zero limit and names the limiting day', () => {
+    const base = dailyFinanceFixture();
+    const { metric } = render({
+      daily: dailyFinanceFixture({
+        dailyLimit: { amount: usd('0'), coverage: base.dailyLimit.coverage, limitingFactor: 'Trajectory', limitingDate: '2026-12-20', deficit: usd('200.00') },
+      }),
     });
-    expect(element.querySelector('.dash-cell--risk')).toBeNull();
-    expect(element.querySelector('.dashboard__status')?.textContent).toContain('Предупреждений нет');
-    expect(text).toContain('Обзор');
+    expect(metric('daily-limit')).toContain('ограничение 20 декабря');
+    expect(metric('deficit')).toMatch(/Дефицит 200\.00 USD/);
   });
 
-  it('clamps the budget bar at 100 % but keeps the exact percent and the overspend', () => {
-    const { element, text } = render({
-      budget: executionFixture({ limit: '4000', budgetedActual: '4800', remaining: '-800', actual: '4900' }, { unbudgeted: { actual: '100' } }),
+  it('shows «—» and the reasons when the limit cannot be computed (no rate)', () => {
+    const base = dailyFinanceFixture();
+    const { metric, text } = render({
+      daily: dailyFinanceFixture({
+        balances: { ...base.balances, freeCoverage: partial(['Счета без курса не учтены']) },
+        dailyLimit: { amount: null, coverage: partial(['Счета без курса не учтены']), limitingFactor: null, limitingDate: null, deficit: usd('0') },
+      }),
     });
-    const bar = element.querySelector('.dash-cell--budget [role="progressbar"]');
-    expect(bar?.getAttribute('aria-valuenow')).toBe('100');
-    expect(bar?.getAttribute('aria-valuetext')).toContain('120%');
-    expect(text).toContain('120% лимита');
-    expect(text).toContain('перерасход -800 USD');
-    expect(text).toMatch(/Вне бюджета\s*100 USD/);
+    expect(metric('daily-limit')).toContain('—');
+    expect(metric('daily-limit')).toContain('данные неполные');
+    expect(text).toContain('Неполно');
+    expect(text).toContain('Счета без курса не учтены');
   });
 
-  it('does not divide by a zero budget limit', () => {
-    const { element, text } = render({ budget: executionFixture({ limit: '0', budgetedActual: '0', remaining: '0', actual: '50' }, { unbudgeted: { actual: '50' } }) });
-    expect(element.querySelector('.dash-cell--budget [role="progressbar"]')).toBeNull();
-    expect(text).toContain('Лимиты не заданы');
-    expect(text).toMatch(/Вне бюджета\s*50 USD/);
+  it('without a primary wallet shows one onboarding message and no daily block, not zeros', () => {
+    const { element, text } = render({ daily: 'not-found' });
+    expect(text).toContain('Назначьте основной кошелёк');
+    expect(element.querySelector('a[href="/wallets"]')).not.toBeNull();
+    expect(element.querySelector('.dash-cell--daily')).toBeNull();
+    expect(element.querySelector('app-error-state')).toBeNull();
+    expect(text).not.toContain('0.00');
   });
 
-  it('handles the block slot intents: the budget currency switch and a retry after an error', () => {
-    const fixture = TestBed.createComponent(DashboardComponent);
-    fixture.detectChanges();
-    take('/reporting/free-funds').flush(freeFundsFixture());
-    take('/reporting/upcoming-payments').flush(upcomingFixture());
-    take('/reporting/debts-summary').flush(debtsFixture());
-    take('/reporting/financial-plan').flush(financialPlanFixture());
-    take('/wallets').flush({ data: [{ id: 'w-1', name: 'Основной', displayCurrencyId: 'c-usd', isPrimary: true, currentBalance: { amount: '1234.56', currencyId: 'c-usd' } }], pagination: { nextCursor: null, hasMore: false } });
-    take('/currencies').flush({ data: [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }, { id: 'c-eur', code: 'EUR', name: 'Euro' }], pagination: { nextCursor: null, hasMore: false } });
-    take('/operation-types/tree').flush(emptyPage);
-    const budgets = {
-      data: [
-        { id: 'b-usd', month: '2026-11', currencyId: 'c-usd', limits: [], createdAt: '', updatedAt: '' },
-        { id: 'b-eur', month: '2026-11', currencyId: 'c-eur', limits: [], createdAt: '', updatedAt: '' },
-      ],
-      pagination: { nextCursor: null, hasMore: false },
-    };
-    take('/budgets').flush(budgets);
-    take('/budgets/b-usd/execution').flush(executionFixture({ limit: '4000', budgetedActual: '1000', remaining: '3000', actual: '1000' }));
-    take('/funds').flush(null, { status: 500, statusText: 'Server Error' });
-    take('/reporting/spending-plans').flush({ asOf: '2026-12-07', items: [] });
-    for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
-      take('/operations').flush(emptyPage);
-    }
-    fixture.detectChanges();
-    const element = fixture.nativeElement as HTMLElement;
-
-    const eur = [...element.querySelectorAll<HTMLButtonElement>('.dash-cell--budget .segmented__item')].find((button) => button.textContent?.trim() === 'EUR');
-    expect(eur).toBeDefined();
-    eur!.click();
-    take('/budgets').flush(budgets);
-    take('/budgets/b-eur/execution').flush(executionFixture({ limit: '100', budgetedActual: '10', remaining: '90', actual: '10' }));
-
-    const retry = element.querySelector<HTMLButtonElement>('.dash-cell--funds app-error-state button');
+  it('shows an error with a retry that reads the metrics again', () => {
+    const { element, fixture } = render({ daily: 'error' });
+    const retry = element.querySelector<HTMLButtonElement>('.dash-cell--daily app-error-state button');
     expect(retry).not.toBeNull();
     retry!.click();
-    take('/funds').flush(emptyPage);
+    take('/reporting/daily-finance').flush(dailyFinanceFixture());
     fixture.detectChanges();
-    expect(element.querySelector('.dash-cell--funds')?.textContent).toContain('Активных фондов нет');
+    expect(element.querySelector('[data-metric="daily-limit"]')?.textContent).toContain('80');
   });
 
-  describe('spending plan widget (#67)', () => {
-    const report = (items: SpendingPlansReport['items']): SpendingPlansReport => ({ asOf: '2026-12-07', items });
+  describe('new business date and foreground (release blocker #99, fake clock)', () => {
+    let visibility: DocumentVisibilityState = 'visible';
 
-    afterEach(() => localStorage.removeItem(DASHBOARD_SPENDING_PLAN_KEY));
-
-    it('is left out without active plans', () => {
-      const { element } = render({ spending: report([spendingSummary({ id: 'done', status: 'Completed' })]) });
-      expect(element.querySelector('.dash-cell--spending')).toBeNull();
-      expect(element.querySelector('.dash-grid--spending')).toBeNull();
+    beforeEach(() => {
+      vi.useFakeTimers();
+      visibility = 'visible';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
     });
 
-    it('shows the card while loading instead of leaving it out', () => {
-      const { element } = render({ spending: 'pending' });
-      expect(element.querySelector('.dash-cell--spending app-loading-state')).not.toBeNull();
-      expect(element.querySelector('.dash-grid--spending')).not.toBeNull();
+    afterEach(() => {
+      delete (document as { visibilityState?: unknown }).visibilityState;
+      vi.useRealTimers();
+      setBusinessTimeZone('UTC');
     });
 
-    it('shows a loading failure with «Повторить» instead of leaving the card out', () => {
-      const { element } = render({ spending: 'error' });
-      const cell = element.querySelector('.dash-cell--spending')!;
-      expect(cell.querySelector('app-error-state')).not.toBeNull();
-      expect(cell.textContent).toContain('Повторить');
-    });
-
-    it('shows the first active plan in the server order: remainder, today\'s average limit, signed deviation and a link to the detail', () => {
-      const { element } = render({
-        spending: report([
-          spendingSummary({ id: 'early', name: 'Неделя', endDate: '2026-12-31' }, { remaining: '-15', deviationToDate: '-15' }),
-          spendingSummary({ id: 'late', name: 'Отпуск', endDate: '2026-12-10' }),
-        ]),
-      });
-      const cell = element.querySelector('.dash-cell--spending')!;
-      const text = (cell.textContent ?? '').replace(/\s+/g, ' ');
-      expect(text).toContain('Неделя');
-      expect(text).toContain('в среднем на день, включая сегодня');
-      expect(text).toContain('\u221215 USD');
-      expect(text).toContain('перерасход');
-      expect(cell.querySelector('a[href="/planning/spending/early"]')).not.toBeNull();
-      expect(cell.querySelectorAll('.segmented__item')).toHaveLength(2);
-    });
-
-    it('remembers the chosen plan', () => {
-      const { element, fixture } = render({
-        spending: report([spendingSummary({ id: 'a', name: 'Первый', endDate: '2026-12-10' }), spendingSummary({ id: 'b', name: 'Второй', endDate: '2026-12-20' })]),
-      });
-      const second = [...element.querySelectorAll<HTMLButtonElement>('.dash-cell--spending .segmented__item')].find((button) => button.textContent?.includes('Второй'))!;
-      second.click();
-      fixture.detectChanges();
-      expect(localStorage.getItem(DASHBOARD_SPENDING_PLAN_KEY)).toBe('b');
-      expect(element.querySelector('.dash-cell--spending a[href="/planning/spending/b"]')).not.toBeNull();
-    });
-  });
-
-  describe('wallet context menu of «Кошельки» (issue #65 §2)', () => {
-    function openMenu(element: HTMLElement, fixture: ReturnType<typeof render>['fixture']): HTMLElement {
-      const row = element.querySelector<HTMLElement>('app-dashboard-wallets [data-wallet-id="w-1"]')!;
-      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 15, clientY: 20 });
-      (row.firstElementChild ?? row).dispatchEvent(event);
-      expect(event.defaultPrevented).toBe(true);
-      fixture.detectChanges();
-      return element.querySelector<HTMLElement>('app-context-menu[data-wallet-context-menu="w-1"]')!;
+    /** The user's zone from the server settings, as after login. */
+    function zone(timeZoneId: string): void {
+      TestBed.inject(BusinessDateService).load().subscribe();
+      httpMock
+        .expectOne(`${api}/settings`)
+        .flush({ timeZoneId, timeZoneIsDefault: false, businessDate: '2026-12-31', updatedAt: '2026-12-01T00:00:00Z' });
     }
-    const item = (menu: HTMLElement, label: string) =>
-      Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((el) => el.querySelector('.app-context-menu__label')?.textContent?.trim() === label)!;
 
-    it('right click on a wallet row opens the same six actions; the primary wallet cannot be archived', () => {
-      const { fixture, element } = render();
-      const menu = openMenu(element, fixture);
-      expect(menu).not.toBeNull();
-      const labels = Array.from(menu.querySelectorAll('[role="menuitem"] .app-context-menu__label')).map((el) => el.textContent?.trim());
-      expect(labels).toEqual(['Добавить трату', 'Добавить доход', 'Изменить остаток', 'Добавить счёт', 'История', 'Архивировать']);
-      expect(item(menu, 'Архивировать').getAttribute('aria-disabled')).toBe('true');
+    function setVisibility(state: DocumentVisibilityState): void {
+      visibility = state;
+      document.dispatchEvent(new Event('visibilitychange'));
+      // BusinessDateService re-reads the saved zone on the foreground: the same zone.
+      httpMock.match(`${api}/settings`).forEach((request) =>
+        request.flush({ timeZoneId: 'Europe/Belgrade', timeZoneIsDefault: false, businessDate: '2027-01-01', updatedAt: '2026-12-01T00:00:00Z' }),
+      );
+    }
+
+    const dailyRequests = () => httpMock.match((request) => request.url === `${api}/reporting/daily-finance`);
+    const header = (element: HTMLElement) => element.querySelector('.dashboard__date')?.textContent ?? '';
+
+    const newYear = dailyFinanceFixture({
+      asOf: '2027-01-01',
+      monthEnd: '2027-01-31',
+      daysLeft: 31,
+      spending: { ...dailyFinanceFixture().spending, weekStart: '2026-12-28', monthStart: '2027-01-01' },
+    });
+    const lastDay = dailyFinanceFixture({
+      asOf: '2026-12-31',
+      monthEnd: '2026-12-31',
+      daysLeft: 1,
+      spending: { ...dailyFinanceFixture().spending, weekStart: '2026-12-28', monthStart: '2026-12-01' },
     });
 
-    it.each([
-      ['Добавить доход', ['/operations'], { create: 'operation', kind: 'Income', walletId: 'w-1' }],
-      ['История', ['/operations'], { walletId: 'w-1' }],
-      ['Добавить счёт', ['/wallets'], { walletAction: 'add-account', walletId: 'w-1' }],
-    ])('«%s» leads to the existing form / command with this wallet', (label, path, queryParams) => {
-      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
-      const { fixture, element } = render();
-      item(openMenu(element, fixture), label).click();
+    it('reads the metrics again at midnight of the zone (month, year, ISO week end) and the header follows the server asOf', () => {
+      vi.setSystemTime(new Date('2026-12-31T22:58:00Z')); // 23:58 in Belgrade
+      zone('Europe/Belgrade');
+      const { element, fixture } = render({ daily: lastDay });
+      expect(header(element)).toContain('31 декабря 2026');
+
+      vi.advanceTimersByTime(60_000);
       fixture.detectChanges();
-      expect(navigate).toHaveBeenCalledWith(path, { queryParams });
+      expect(dailyRequests()).toHaveLength(0);
+
+      vi.advanceTimersByTime(60_000 + 10); // 00:00 in Belgrade, 23:00Z
+      fixture.detectChanges();
+      const [request] = dailyRequests();
+      expect(request).toBeDefined();
+      flushRecent();
+      fixture.detectChanges();
+      expect(header(element)).toContain('31 декабря 2026'); // the shown metrics are still of the 31st
+
+      request.flush(newYear);
+      fixture.detectChanges();
+      expect(header(element)).toContain('1 января 2027');
+      expect(element.textContent).toContain('с 28 декабря');
+      expect(dailyRequests()).toHaveLength(0);
     });
+
+    it('rolls over on the DST night (Belgrade, 2026-10-25: midnight is 22:00Z), once', () => {
+      vi.setSystemTime(new Date('2026-10-24T21:30:00Z'));
+      zone('Europe/Belgrade');
+      const { element, fixture } = render({ daily: dailyFinanceFixture({ asOf: '2026-10-24', monthEnd: '2026-10-31', daysLeft: 8 }) });
+      expect(header(element)).toContain('24 октября 2026');
+
+      vi.advanceTimersByTime(30 * 60_000 + 10);
+      fixture.detectChanges();
+      const requests = dailyRequests();
+      expect(requests).toHaveLength(1);
+      requests[0].flush(dailyFinanceFixture({ asOf: '2026-10-25', monthEnd: '2026-10-31', daysLeft: 7 }));
+      flushRecent();
+      fixture.detectChanges();
+      expect(header(element)).toContain('25 октября 2026');
+
+      vi.advanceTimersByTime(23 * 3_600_000);
+      fixture.detectChanges();
+      expect(dailyRequests()).toHaveLength(0); // 25 October has 25 hours in Belgrade: still the same day
+    });
+
+    it('a rollover in a hidden tab waits for the foreground: one read, not two', () => {
+      vi.setSystemTime(new Date('2026-12-31T22:58:00Z'));
+      zone('Europe/Belgrade');
+      const { element, fixture } = render({ daily: lastDay });
+
+      setVisibility('hidden');
+      vi.advanceTimersByTime(5 * 60_000);
+      fixture.detectChanges();
+      expect(dailyRequests()).toHaveLength(0);
+
+      setVisibility('visible');
+      fixture.detectChanges();
+      const requests = dailyRequests();
+      expect(requests).toHaveLength(1);
+      requests[0].flush(newYear);
+      flushRecent();
+      fixture.detectChanges();
+      expect(header(element)).toContain('1 января 2027');
+    });
+
+    it('back in the foreground on the same date reads again only when the last read is old enough', () => {
+      vi.setSystemTime(new Date('2026-12-12T10:00:00Z'));
+      zone('Europe/Belgrade');
+      const { fixture } = render();
+
+      setVisibility('hidden');
+      vi.advanceTimersByTime(10_000);
+      setVisibility('visible');
+      fixture.detectChanges();
+      expect(dailyRequests()).toHaveLength(0);
+
+      setVisibility('hidden');
+      vi.advanceTimersByTime(FOREGROUND_REFRESH_MIN_AGE_MS);
+      setVisibility('visible');
+      fixture.detectChanges();
+      const requests = dailyRequests();
+      expect(requests).toHaveLength(1);
+      requests[0].flush(dailyFinanceFixture());
+      flushRecent();
+    });
+
+    it('a late answer of a cancelled read never replaces the new date', () => {
+      vi.setSystemTime(new Date('2026-12-31T22:58:00Z'));
+      zone('Europe/Belgrade');
+      const { element, fixture } = render({ daily: lastDay });
+
+      setVisibility('hidden');
+      vi.advanceTimersByTime(FOREGROUND_REFRESH_MIN_AGE_MS);
+      setVisibility('visible'); // 22:59Z: the same date, an old read — read again
+      fixture.detectChanges();
+      const [stale] = dailyRequests();
+      const staleRecent = httpMock.match((request) => request.url === `${api}/operations`);
+
+      vi.advanceTimersByTime(60_000 + 10); // midnight in Belgrade while the read is in flight
+      fixture.detectChanges();
+      expect(stale.cancelled).toBe(true);
+      expect(staleRecent.every((request) => request.cancelled)).toBe(true);
+      const [fresh] = dailyRequests();
+      fresh.flush(newYear);
+      flushRecent();
+      fixture.detectChanges();
+      expect(header(element)).toContain('1 января 2027');
+    });
+  });
+
+  it('quick entry left open across midnight books on the new business date', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-12T23:59:30Z'));
+      const { element, fixture } = render();
+      const quick = element.querySelector('.dash-cell--quick') as HTMLElement;
+      const amount = quick.querySelector<HTMLInputElement>('input[name="quick-amount"]')!;
+      amount.value = '5';
+      amount.dispatchEvent(new Event('input'));
+      const component = fixture.debugElement.query((node) => node.name === 'app-dashboard-quick-entry').componentInstance;
+      component.form.controls.operationTypeId.setValue('ot-food');
+      fixture.detectChanges();
+
+      vi.setSystemTime(new Date('2026-12-13T00:00:30Z'));
+      quick.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+
+      const post = httpMock.expectOne((request) => request.url === `${api}/operations` && request.method === 'POST');
+      expect(post.request.body.operationDate).toBe('2026-12-13');
+      post.flush(operationFixture('new'));
+      take('/reporting/daily-finance').flush(dailyFinanceFixture());
+      take('/wallets').flush(page([primaryWallet]));
+      flushRecent();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('quick entry books an expense today in the primary wallet currency, then refreshes the metrics from the server', () => {
+    const { element, fixture } = render();
+    const quick = element.querySelector('.dash-cell--quick') as HTMLElement;
+    expect(quick.textContent).toContain('Быстрая запись');
+    const fullForm = [...quick.querySelectorAll('a')].find((link) => link.textContent?.includes('Полная форма'));
+    expect(fullForm?.getAttribute('href')).toContain('create=operation');
+    expect(fullForm?.getAttribute('href')).toContain('kind=Expense');
+
+    const amount = quick.querySelector<HTMLInputElement>('input[name="quick-amount"]')!;
+    amount.value = '5';
+    amount.dispatchEvent(new Event('input'));
+    const component = fixture.debugElement.query((node) => node.name === 'app-dashboard-quick-entry').componentInstance;
+    component.form.controls.operationTypeId.setValue('ot-food');
+    fixture.detectChanges();
+    quick.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+
+    const post = httpMock.expectOne((request) => request.url === `${api}/operations` && request.method === 'POST');
+    expect(post.request.body).toEqual({
+      walletId: 'w-1',
+      operationTypeId: 'ot-food',
+      amount: '5',
+      operationDate: fixture.componentInstance['facade'].today,
+      currencyId: 'c-usd',
+    });
+    post.flush(operationFixture('new'));
+
+    const base = dailyFinanceFixture();
+    take('/reporting/daily-finance').flush(dailyFinanceFixture({ dailyLimit: { ...base.dailyLimit, amount: usd('75') } }));
+    take('/wallets').flush(page([primaryWallet]));
+    flushRecent();
+    fixture.detectChanges();
+    expect(element.querySelector('[data-metric="daily-limit"]')?.textContent).toContain('75');
+    expect(amount.value).toBe('');
+    expect(element.querySelector('[role="status"]')?.textContent).toContain('Операция добавлена');
+  });
+
+  it('keeps the quick form filled and shows the server error when the write fails', () => {
+    const { element, fixture } = render();
+    const quick = element.querySelector('.dash-cell--quick') as HTMLElement;
+    const amount = quick.querySelector<HTMLInputElement>('input[name="quick-amount"]')!;
+    amount.value = '5';
+    amount.dispatchEvent(new Event('input'));
+    fixture.debugElement.query((node) => node.name === 'app-dashboard-quick-entry').componentInstance.form.controls.operationTypeId.setValue('ot-food');
+    quick.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+    httpMock
+      .expectOne((request) => request.url === `${api}/operations` && request.method === 'POST')
+      .flush({ title: 'Ошибка', detail: 'Кошелёк в архиве' }, { status: 422, statusText: 'Unprocessable' });
+    fixture.detectChanges();
+    expect(quick.querySelector('[role="alert"]')?.textContent).toContain('Кошелёк в архиве');
+    expect(amount.value).toBe('5');
+  });
+
+  it('does not offer the quick form without active wallets', () => {
+    const { element } = render({ daily: 'not-found', wallets: [] });
+    expect(element.querySelector('.dash-cell--quick')).toBeNull();
+    expect(element.textContent).toContain('Создайте первый кошелёк');
   });
 });

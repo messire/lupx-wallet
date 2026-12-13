@@ -4,8 +4,12 @@
 
 import { Money } from '../../shared/money/money';
 
-/** Wallet scope of the cash trajectory (ADR-0017 §3). */
-export type FinancialPlanScopeKind = 'IncludedInTotal' | 'AllWallets' | 'Wallets';
+/**
+ * Wallet scope of the cash trajectory (ADR-0017 §3, ADR-0020 §3): `SpendableIncluded` — non-archived accounts of
+ * non-archived wallets «в общей сумме» (the scope of the main page, the UI default); `IncludedInTotal` — legacy, the API
+ * default without the param.
+ */
+export type FinancialPlanScopeKind = 'SpendableIncluded' | 'IncludedInTotal' | 'AllWallets' | 'Wallets';
 export type FinancialPlanTimeframe = 'Past' | 'Current' | 'Future';
 export type FinancialPlanDirection = 'Income' | 'Expense';
 export type FinancialPlanRateBasis = 'Identity' | 'Latest' | 'Historical';
@@ -327,19 +331,38 @@ export interface FinancialPlanUncertainRelease {
   potentialRelease: Money;
 }
 
-export type FinancialPlanPlannedReserveStatus = 'Covered' | 'PartiallyCovered' | 'NotCovered' | 'TargetReached' | 'AccountUnavailable';
+export type FinancialPlanPlannedReserveStatus =
+  | 'Covered'
+  | 'PartiallyCovered'
+  | 'NotCovered'
+  | 'TargetReached'
+  | 'AccountUnavailable'
+  | 'NoSurplus';
+
+/** R3: the fund's strategy (ADR-0020 §4). */
+export type FundStrategyName = 'Manual' | 'Fixed' | 'Deadline' | 'Surplus';
+
+/** R3: state of an open occurrence. */
+export type FundOccurrenceStatus = 'Planned' | 'NeedsReconciliation' | 'PartiallyExecuted';
 
 export interface FinancialPlanPlannedReserve {
+  /** Schedule id of the occurrence key: a reserve plan or the fund itself (strategy). */
   reservePlanId: string;
   fundId: string;
   fundName: string;
-  accountId: string;
+  /** null — the strategy's wallet has no active account of that currency. */
+  accountId: string | null;
   walletId: string | null;
   date: string;
   amount: FinancialPlanAmount;
   reserved: Money | null;
   shortfall: Money | null;
   status: FinancialPlanPlannedReserveStatus;
+  revision: number;
+  originalDate: string;
+  strategy: FundStrategyName;
+  priority: number;
+  occurrenceStatus: FundOccurrenceStatus;
 }
 
 export interface FinancialPlanReserves {

@@ -1,0 +1,53 @@
+<app-card>
+  <section class="block quick" aria-labelledby="dash-quick-title">
+    <div class="block__head">
+      <h2 class="block__title" id="dash-quick-title">Быстрая запись</h2>
+      <a class="link" routerLink="/operations" [queryParams]="createLink()">Полная форма</a>
+    </div>
+    <form class="quick__form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <div class="quick__kinds" role="group" aria-label="Вид операции">
+        @for (option of kinds; track option.value) {
+          <button
+            type="button"
+            class="quick__kind"
+            [attr.aria-pressed]="kind() === option.value"
+            [attr.data-kind]="option.value"
+            [disabled]="isSubmitting()"
+            (click)="selectKind(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        }
+      </div>
+
+      <app-field label="Сумма" [error]="amountError()" [required]="true">
+        <div class="input-suffix">
+          <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" name="quick-amount" />
+          @if (currencyCode()) {
+            <span class="input-suffix__code">{{ currencyCode() }}</span>
+          }
+        </div>
+      </app-field>
+
+      <app-field label="Тип" [error]="typeError()" [required]="true">
+        <app-operation-type-picker formControlName="operationTypeId" [directions]="[kind()]" [ariaLabel]="kind() === 'Income' ? 'Тип дохода' : 'Тип расхода'" />
+      </app-field>
+
+      <app-field label="Кошелёк" [error]="walletError()" [required]="true">
+        <app-select formControlName="walletId" placeholder="— выберите кошелёк —">
+          @for (wallet of wallets(); track wallet.id) {
+            <app-select-option [value]="wallet.id" [label]="wallet.name" />
+          }
+        </app-select>
+      </app-field>
+
+      @if (errorMessage(); as error) {
+        <p class="form-error" role="alert">{{ error }}</p>
+      }
+
+      <app-button type="submit" variant="primary" [loading]="isSubmitting()" loadingText="Сохраняем…" [fullWidth]="true">
+        {{ kind() === 'Income' ? 'Добавить доход' : 'Добавить расход' }}
+      </app-button>
+    </form>
+  </section>
+</app-card>

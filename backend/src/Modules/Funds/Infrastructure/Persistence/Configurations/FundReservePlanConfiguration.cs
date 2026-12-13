@@ -47,6 +47,11 @@ public sealed class FundReservePlanConfiguration : IEntityTypeConfiguration<Fund
         builder.Property(p => p.Frequency).HasColumnName("frequency").HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(p => p.StartDate).HasColumnName("start_date").IsRequired();
         builder.Property(p => p.EndDate).HasColumnName("end_date");
+        // R3: revision, its first date and the tracking cutoff (backfilled by the migration for the existing plans).
+        builder.Property(p => p.Revision).HasColumnName("revision").HasDefaultValue(1).HasSentinel(0).IsRequired();
+        builder.Property(p => p.EffectiveFrom).HasColumnName("effective_from").IsRequired();
+        builder.Property(p => p.TrackingStart).HasColumnName("tracking_start").IsRequired();
+        builder.Property(p => p.ReconcileOnTrackingStart).HasColumnName("reconcile_on_tracking_start").HasDefaultValue(false).IsRequired();
         builder.Property(p => p.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(p => p.UpdatedAt).HasColumnName("updated_at").IsRequired();
 

@@ -36,7 +36,14 @@ public sealed record LoanDto(
     IReadOnlyList<PaymentDto> Payments,
     DateTimeOffset? CancelledAt,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt)
+{
+    /// <summary>R1b (ADR-0020 §2): wallet of the future payments; null — unknown.</summary>
+    public Guid? DefaultWalletId { get; init; }
+
+    /// <summary>R1b (ADR-0020 §2): expense type of the payments for budgets; null — not mapped.</summary>
+    public Guid? ExpenseOperationTypeId { get; init; }
+}
 
 public sealed record LoanPageDto(IReadOnlyList<LoanDto> Data, string? NextCursor, bool HasMore);
 
@@ -59,10 +66,12 @@ public static class DebtsDtoMapper
                 .OfType<PaymentDto>()
                 .OrderBy(x => x.PaymentDate).ThenBy(x => x.CreatedAt)
                 .ToList(),
-            loan.CancelledAt, loan.CreatedAt, loan.UpdatedAt);
+            loan.CancelledAt, loan.CreatedAt, loan.UpdatedAt)
+        {
+            DefaultWalletId = loan.DefaultWalletId?.Value,
+            ExpenseOperationTypeId = loan.ExpenseOperationTypeId?.Value,
+        };
     }
-
-    public static DateOnly Today() => DateOnly.FromDateTime(DateTime.UtcNow);
 
     private static LoanScheduleItemDto ToItem(LoanScheduleItemState state) =>
         new(state.DueDate, state.Amount, state.PaidAmount, state.OutstandingAmount, state.Status.ToString());

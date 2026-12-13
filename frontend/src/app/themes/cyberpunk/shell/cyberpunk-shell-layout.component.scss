@@ -150,9 +150,9 @@
 }
 
 .cp-nv__l {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding-block: 4px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .cp-rail__bottom {
@@ -211,7 +211,8 @@
 
   .cp-brand__text,
   .cp-nv__l,
-  .cp-sys {
+  .cp-sys,
+  .lw-nav-group__label {
     display: none;
   }
 

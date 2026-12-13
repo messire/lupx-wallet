@@ -1,0 +1,192 @@
+<div class="page">
+  <a class="back-link" routerLink="/planning/saved"><app-icon name="chevron-left" [size]="16" /> Сохранённые планы</a>
+
+  @if (loadError(); as error) {
+    <app-error-state [message]="error" (retry)="load()" />
+  } @else if (plan(); as current) {
+    <header class="screen-header">
+      <div class="screen-header__text">
+        <h1 class="screen-header__title">{{ current.name }}</h1>
+      </div>
+      <div class="screen-header__actions">
+        @if (actions().activate) {
+          <app-button variant="primary" [disabled]="locked()" (click)="activate()">Активировать</app-button>
+        }
+        @if (actions().approve) {
+          <app-button variant="secondary" [disabled]="locked()" (click)="approve()">Утвердить</app-button>
+        }
+        @if (actions().archive) {
+          <app-button variant="secondary" [disabled]="locked()" (click)="ask('archive')">В архив</app-button>
+        }
+        @if (actions().remove) {
+          <app-button variant="danger" [disabled]="locked()" (click)="ask('delete')">Удалить</app-button>
+        }
+      </div>
+    </header>
+
+    @if (sourcesState() === 'error') {
+      <div class="notice notice--danger" role="alert" data-sources-error>
+        <span>Не удалось загрузить справочники</span>
+        <app-button variant="secondary" (click)="retryLookups()">Повторить</app-button>
+      </div>
+    }
+
+    @if (actionError() && confirm() === null) {
+      <p class="notice notice--danger" role="alert">{{ actionError() }}</p>
+    }
+
+    <section class="panel" aria-labelledby="plan-params-title">
+      <div class="panel__head">
+        <h2 class="panel__title" id="plan-params-title">Параметры</h2>
+        <app-badge [tone]="current.status === 'Active' ? 'success' : 'neutral'" data-plan-status>{{ statusLabels[current.status] }}</app-badge>
+      </div>
+      <dl class="params">
+        <div><dt>Период</dt><dd>{{ period() }}</dd></div>
+        <div><dt>Валюта</dt><dd>{{ planCurrencyCode() || '—' }}</dd></div>
+        <div><dt>Область</dt><dd>{{ scopeLabels[current.scope] }}</dd></div>
+        <div><dt>Правки шаблона с</dt><dd>{{ monthLabel(current.editFrom) }}</dd></div>
+        <div><dt>Утверждено ревизий</dt><dd>{{ current.latestRevision }}</dd></div>
+      </dl>
+    </section>
+
+    <app-tabs #tabsRef [tabs]="tabs" [selectedId]="activeTab()" ariaLabel="Разделы плана" (selectedIdChange)="selectTab($event)" />
+
+    <div
+      class="tab-panel"
+      [id]="tabsRef.panelElementId('matrix')"
+      role="tabpanel"
+      [attr.aria-labelledby]="tabsRef.tabElementId('matrix')"
+      [hidden]="activeTab() !== 'matrix'"
+    >
+      @if (matrixError(); as error) {
+        <app-error-state [message]="error" (retry)="loadMatrix()" />
+      } @else if (matrix(); as model) {
+        <app-saved-plan-matrix
+          [matrix]="model"
+          [currencyCode]="planCurrencyCode()"
+          [revisions]="current.revisions"
+          [revision]="baselineRevision()"
+          (revisionChange)="chooseBaseline($event)"
+        />
+      } @else {
+        <app-loading-state label="Расчёт матрицы…"><app-skeleton height="240px" /></app-loading-state>
+      }
+    </div>
+
+    <div
+      class="tab-panel"
+      [id]="tabsRef.panelElementId('editor')"
+      role="tabpanel"
+      [attr.aria-labelledby]="tabsRef.tabElementId('editor')"
+      [hidden]="activeTab() !== 'editor'"
+    >
+      @if (activeTab() === 'editor') {
+        <app-saved-plan-editor
+          [plan]="current"
+          [sources]="sources()"
+          [sourcesState]="sourcesState()"
+          [expenseTypes]="expenseTypes()"
+          [currencyCode]="planCurrencyCode()"
+          [editable]="actions().edit"
+          [busy]="locked()"
+          [error]="editorError()"
+          [saved]="editorSaved()"
+          (templateChange)="saveTemplate($event)"
+          (monthChange)="saveMonth($event)"
+          (retrySources)="retryLookups()"
+        />
+      }
+    </div>
+
+    <div
+      class="tab-panel"
+      [id]="tabsRef.panelElementId('revisions')"
+      role="tabpanel"
+      [attr.aria-labelledby]="tabsRef.tabElementId('revisions')"
+      [hidden]="activeTab() !== 'revisions'"
+    >
+      <section class="panel" aria-labelledby="plan-revisions-title">
+        <div class="panel__head">
+          <h2 class="panel__title" id="plan-revisions-title">Ревизии</h2>
+        </div>
+        @if (current.revisions.length === 0) {
+          <app-empty-state title="План не утверждался" [compact]="true" />
+        } @else {
+          <ul class="revisions">
+            @for (header of current.revisions; track header.number) {
+              <li>
+                <button type="button" class="revision-link" [class.revision-link--current]="revision()?.number === header.number" (click)="openRevision(header.number)">
+                  Ревизия {{ header.number }}
+                </button>
+                <span class="muted small">на {{ header.asOf }}</span>
+              </li>
+            }
+          </ul>
+        }
+        @if (revision(); as selected) {
+          <div class="revision" data-revision>
+            <div class="panel__head">
+              <h3 class="panel__title">Ревизия {{ selected.number }} · на {{ selected.asOf }}</h3>
+              <app-button variant="ghost" (click)="dismissRevision()">Скрыть</app-button>
+            </div>
+            <table class="app-table data-table" aria-labelledby="plan-revisions-title">
+              <thead>
+                <tr><th>Месяц</th><th class="amount-col">Доходы</th><th class="amount-col">Назначено</th><th class="amount-col">Нераспределено</th><th>Отметки</th></tr>
+              </thead>
+              <tbody>
+                @for (month of selected.expansion.months; track month.month) {
+                  <tr [attr.data-month]="month.month">
+                    <td class="cell-main">{{ monthLabel(month.month) }}@if (month.closed) {<span class="cell-note muted"> · закрыт</span>}</td>
+                    <td class="amount-col" data-label="Доходы">{{ money(month.income) }}</td>
+                    <td class="amount-col" data-label="Назначено">{{ money(month.assigned) }}</td>
+                    <td class="amount-col" data-label="Нераспределено" [class.amount--negative]="month.unallocated?.startsWith('-')">{{ money(month.unallocated) }}</td>
+                    <td data-label="Отметки">
+                      @for (item of month.items; track item.kind + item.sourceId) {
+                        @if (item.status !== 'Ok') {
+                          <span class="mark" [attr.title]="item.reason">{{ item.name }}: {{ itemStatus(item.status) }}</span>
+                        }
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    </div>
+  } @else {
+    <app-loading-state label="Загрузка плана…">
+      <app-skeleton width="40%" height="32px" />
+      <app-skeleton height="120px" />
+    </app-loading-state>
+  }
+
+  <app-dialog
+    [open]="confirm() !== null"
+    [titleText]="confirm()?.kind === 'replace' ? 'Заменить активный план?' : confirm()?.kind === 'archive' ? 'Перенести в архив?' : 'Удалить план?'"
+    size="sm"
+    (closed)="closeConfirm()"
+  >
+    @switch (confirm()?.kind) {
+      @case ('replace') {
+        <p>План «{{ $any(confirm()).activeName }}» уйдёт в архив</p>
+      }
+      @case ('archive') {
+        <p>Архивный план не влияет на прогноз и дневной лимит</p>
+      }
+      @case ('delete') {
+        <p>План «{{ plan()?.name }}» будет удалён, ревизии сохранятся</p>
+      }
+    }
+    @if (actionError() && confirm() !== null) {
+      <p class="form-error" role="alert">{{ actionError() }}</p>
+    }
+    <div dialogActions>
+      <app-button variant="secondary" [disabled]="busy()" (click)="closeConfirm()">Отмена</app-button>
+      <app-button [variant]="confirm()?.kind === 'delete' ? 'danger' : 'primary'" [disabled]="!ready()" [loading]="busy()" loadingText="Сохранение…" (click)="confirmAction()">
+        {{ confirm()?.kind === 'replace' ? 'Заменить' : confirm()?.kind === 'archive' ? 'В архив' : 'Удалить' }}
+      </app-button>
+    </div>
+  </app-dialog>
+</div>

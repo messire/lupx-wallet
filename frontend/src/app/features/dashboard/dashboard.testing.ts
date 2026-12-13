@@ -1,5 +1,6 @@
 // Test fixtures for the dashboard specs (shaped like the API, values chosen per case — not demo data in runtime).
 
+import { DailyFinance } from '../../data-access/reporting/daily-finance.models';
 import { SpendingPlanSummary } from '../../data-access/spending-plans/spending-plans-api.models';
 import { BudgetExecution } from '../../data-access/budgeting/budgeting-api.models';
 import { Operation } from '../../data-access/operations/operations-api.models';
@@ -177,5 +178,37 @@ export function spendingSummaryFixture(
     coverage: 'Complete',
     scope: { wallets: [], operationTypes: [] },
     ...values,
+  };
+}
+
+const complete = { status: 'Complete' as const, reasons: [] as string[] };
+
+/** GET /reporting/daily-finance (R2): free 1600 USD, 20 days, nothing planned → the limit 80. */
+export function dailyFinanceFixture(overrides: Partial<DailyFinance> = {}): DailyFinance {
+  return {
+    asOf: '2026-12-12',
+    monthEnd: '2026-12-31',
+    daysLeft: 20,
+    currencyId: 'c-usd',
+    scope: 'SpendableIncluded',
+    balances: {
+      total: usd('1750.00'),
+      totalCoverage: complete,
+      cash: usd('1700.00'),
+      reserved: usd('100.00'),
+      free: usd('1600.00'),
+      deficit: usd('0'),
+      freeCoverage: complete,
+    },
+    spending: { weekStart: '2026-12-07', monthStart: '2026-12-01', today: usd('100.00'), week: usd('250.00'), month: usd('900.00'), coverage: complete },
+    freeEnd: usd('1200.00'),
+    freeEndCoverage: complete,
+    availableToMonthEnd: usd('1600.00'),
+    availableCoverage: complete,
+    dailyLimit: { amount: usd('80'), coverage: complete, limitingFactor: 'Trajectory', limitingDate: '2026-12-31', deficit: usd('0') },
+    ratesAsOfDate: '2026-12-12',
+    rateSource: 'Frankfurter',
+    assignedBudget: { status: 'NoActivePlan', planId: null, planName: null, amount: null, reasons: [] },
+    ...overrides,
   };
 }

@@ -36,11 +36,11 @@ public sealed record GetSpendingPlansSummaryQuery : IRequest<SpendingPlanListVie
 public sealed record GetSpendingPlanPacingQuery(Guid Id) : IRequest<SpendingPlanDetailView?>, ISnapshotQuery<SpendingPlanDetailView?>;
 
 /// <summary>
-/// Adapter of the owners' ports to <see cref="SpendingPlanPacingCalculator"/>: asOf is read once from the clock (UTC), the
+/// Adapter of the owners' ports to <see cref="SpendingPlanPacingCalculator"/>: asOf is read once from the business-date port (ADR-0020 §1), the
 /// ports are read strictly one after another (one snapshot, one connection).
 /// </summary>
 public sealed class SpendingPlanPacingReader(
-    TimeProvider timeProvider,
+    IBusinessDateProvider businessDateProvider,
     ISpendingPlansSource plansSource,
     IWalletScopeSource walletScopeSource,
     IOperationLedgerLookup ledgerLookup,
@@ -48,7 +48,8 @@ public sealed class SpendingPlanPacingReader(
     IExchangeRateLookup exchangeRateLookup,
     ICurrencyLookup currencyLookup)
 {
-    public DateOnly Today() => DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+    /// <summary>asOf of the spending-plan reports: the business date (ADR-0020 §1).</summary>
+    public async Task<DateOnly> TodayAsync(CancellationToken cancellationToken) => (await businessDateProvider.GetAsync(cancellationToken)).Today;
 
     public async Task<IReadOnlyList<SpendingPlanPacingView>> ReadAsync(
         IReadOnlyList<SpendingPlanParameters> plans, DateOnly asOf, CancellationToken cancellationToken)
@@ -130,7 +131,7 @@ public sealed class GetSpendingPlansSummaryQueryHandler(SpendingPlanPacingReader
 {
     public async Task<SpendingPlanListView> Handle(GetSpendingPlansSummaryQuery request, CancellationToken cancellationToken)
     {
-        var asOf = reader.Today();
+        var asOf = await reader.TodayAsync(cancellationToken);
         var plans = await reader.ListPlansAsync(cancellationToken);
         var items = await reader.ReadAsync(plans, asOf, cancellationToken);
         return new SpendingPlanListView(
@@ -154,7 +155,7 @@ public sealed class GetSpendingPlanPacingQueryHandler(SpendingPlanPacingReader r
 {
     public async Task<SpendingPlanDetailView?> Handle(GetSpendingPlanPacingQuery request, CancellationToken cancellationToken)
     {
-        var asOf = reader.Today();
+        var asOf = await reader.TodayAsync(cancellationToken);
         var plan = await reader.GetPlanAsync(request.Id, cancellationToken);
         if (plan is null)
         {
@@ -183,7 +184,7 @@ public sealed record SpendingPlanAvailableAmountDto(
 public sealed record SpendingPlanAvailableAmountResult(SpendingPlanAvailableAmountDto? Value, string? ValidationError);
 
 public sealed class GetSpendingPlanAvailableAmountQueryHandler(
-    TimeProvider timeProvider,
+    IBusinessDateProvider businessDateProvider,
     IWalletTotalsSource walletTotalsSource,
     IFundReservationsLookup fundReservationsLookup,
     IExchangeRateLookup exchangeRateLookup,
@@ -230,7 +231,7 @@ public sealed class GetSpendingPlanAvailableAmountQueryHandler(
             amount += free * rate.Value;
         }
 
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
         return new SpendingPlanAvailableAmountResult(
             new SpendingPlanAvailableAmountDto(request.CurrencyId, amount, excluded.Count > 0, excluded, converter.RatesAsOfDate(today)),
             null);

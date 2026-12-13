@@ -29,6 +29,10 @@ public static class LoanScheduleViewBuilder
             loan.Id.Value, loan.Name, loan.CreditorId.Value, creditorName, loan.CurrencyId, loan.AmountToRepay.Amount,
             loan.Status(countedPaid).ToString(), countedPaid, payments, items,
             projection.UnscheduledAmount, projection.UnscheduledPaid, projection.UnscheduledRemaining,
-            projection.UnscheduledCancelled, projection.OverpaidAmount);
+            projection.UnscheduledCancelled, projection.OverpaidAmount)
+        {
+            DefaultWalletId = loan.DefaultWalletId,
+            ExpenseOperationTypeId = loan.ExpenseOperationTypeId,
+        };
     }
 }

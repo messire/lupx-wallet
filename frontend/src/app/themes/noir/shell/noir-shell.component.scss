@@ -164,13 +164,18 @@
   min-width: 0;
 }
 
-.drawer__label {
+.drawer__label,
+.drawer__short {
   display: block;
   font: 500 14.5px/1.1 var(--nr-font-label);
   letter-spacing: 0.03em;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.drawer__short {
+  display: none;
+  white-space: nowrap;
 }
 
 .drawer__alias {
@@ -223,7 +228,8 @@
   .brand__text,
   .rail__cap,
   .drawer__text,
-  .rail__collapse-text {
+  .rail__collapse-text,
+  .lw-nav-group__label {
     display: none;
   }
 
@@ -524,7 +530,8 @@
   .rail__cap,
   .drawer__alias,
   .rail__collapse,
-  .casebar__alias {
+  .casebar__alias,
+  .lw-nav-group__label {
     display: none;
   }
 
@@ -541,7 +548,15 @@
     display: none;
   }
 
+  /* The rail shows the short name; the full one stays the accessible name. */
   .drawer__label {
+    position: absolute;
+    width: 1px;
+    clip-path: inset(50%);
+  }
+
+  .drawer__short {
+    display: block;
     max-width: 62px;
     font-size: 10.5px;
   }

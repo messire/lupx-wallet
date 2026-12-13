@@ -14,7 +14,11 @@ import {
   PlannedOccurrenceExecuteRequest,
   PlannedTransaction,
   PlannedTransactionWriteRequest,
+  PlannedLoanLinkRequest,
 } from '../../../../data-access/planning/planning-api.models';
+import { Fund } from '../../../../data-access/funds/funds-api.models';
+import { FundsApiService } from '../../../../data-access/funds/funds-api.service';
+import { PlanLinksComponent } from '../../components/plan-links/plan-links.component';
 import { PlanningApiService } from '../../../../data-access/planning/planning-api.service';
 import { UpcomingPayment } from '../../../../data-access/reporting/reporting-api.models';
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
@@ -26,7 +30,8 @@ import { Money, amountValidator, formatMoney, isZeroAmount, positiveAmountValida
 import { PLANNING_TERMS, planningScopeText } from '../../view-models/planning-overview.view-model';
 import { fieldError } from '@shared/forms/field-error';
 import { appendPage } from '@shared/pagination/cursor-page';
-import { formatDateText, formatMonthLabel, monthRange, todayIsoDate, todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
+import { formatDateText, formatMonthLabel, monthRange, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { BusinessDateService } from '../../../../data-access/settings/business-date.service';
 import { CalendarAmounts, calendarDayAmounts, calendarPeriodTotals } from '../../calendar-read-model';
 import { PlanningStateService } from '../../state/planning-state.service';
 import { parsePlanningQuery } from '../../state/planning-query';
@@ -42,6 +47,7 @@ import {
   groupEventsByDate,
   isExecutable,
   isLoanItemOpen,
+  isPaidByLoan,
   occurrenceDisplayStatus,
   recurrenceLabel,
 } from '../../planning.models';
@@ -109,6 +115,7 @@ const NARROW_QUERY = '(max-width: 767px)';
     RouterLink,
     OccurrenceExecuteFormComponent,
     PlanFormComponent,
+    PlanLinksComponent,
     BadgeComponent,
     ButtonComponent,
     CheckboxComponent,
@@ -139,8 +146,10 @@ export class PlanningComponent implements OnInit {
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly operationTypesStore = inject(OperationTypesStore);
+  private readonly businessDate = inject(BusinessDateService);
   private readonly formBuilder = inject(FormBuilder);
   private readonly debtsService = inject(DebtsApiService);
+  private readonly fundsService = inject(FundsApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly recentTypes = inject(RecentOperationTypes);
@@ -168,6 +177,7 @@ export class PlanningComponent implements OnInit {
   protected readonly statusTones = OCCURRENCE_STATUS_TONES;
   protected readonly displayStatus = occurrenceDisplayStatus;
   protected readonly isExecutable = isExecutable;
+  protected readonly isPaidByLoan = isPaidByLoan;
   protected readonly recurrenceLabel = recurrenceLabel;
   protected readonly formatDateText = formatDateText;
   protected readonly formatMonthLabel = formatMonthLabel;
@@ -208,7 +218,8 @@ export class PlanningComponent implements OnInit {
 
   // calendar view
   readonly view = signal<CalendarView>(prefersList() ? 'list' : 'month');
-  readonly today = signal(todayIsoDate());
+  /** The business date (ADR-0020 §1): rolls over at midnight of the user's zone while the page is open. */
+  readonly today = this.businessDate.today;
   readonly selectedDate = signal<string | null>(todayIsoDate());
   /** Day that holds the grid's Tab stop after arrow-key moves (null — follow the selected day). */
   readonly focusedDate = signal<string | null>(null);
@@ -224,6 +235,11 @@ export class PlanningComponent implements OnInit {
   readonly detailError = signal<string | null>(null);
   /** The in-flight detail request: opening another plan or closing the detail cancels it. */
   private detailRequest?: Subscription;
+  /** R1b: funds for the «payment of a goal» link of the plan detail (loaded with the first detail). */
+  readonly funds = signal<Fund[]>([]);
+  private fundsLoaded = false;
+  readonly linkSubmitting = signal(false);
+  readonly linkError = signal<string | null>(null);
 
   // plans
   readonly plans = signal<PlannedTransaction[]>([]);
@@ -319,6 +335,11 @@ export class PlanningComponent implements OnInit {
 
   /** Any not archived wallet (ADR-0012: the operation is in the plan currency on the wallet's account of it, К1). */
   readonly executeWallets = computed<PlanWalletOption[]>(() => (this.executeOccurrence() ? this.walletOptions() : []));
+  /** #96: the fund a fund-linked occurrence is paid from (its execution is a spending of the fund). */
+  readonly executeFund = computed<Fund | null>(() => {
+    const fundId = this.executeOccurrence()?.fundId;
+    return fundId ? (this.funds().find((fund) => fund.id === fundId) ?? null) : null;
+  });
 
   readonly walletOptions = computed<PlanWalletOption[]>(() =>
     this.wallets()
@@ -373,7 +394,7 @@ export class PlanningComponent implements OnInit {
   private readonly dayLongPress = new LongPress((x, y) => this.onDayLongPress(x, y));
 
   openDayContextMenu(date: string, request: ContextMenuRequest): void {
-    this.dayContextMenu.set({ date, title: describeDate(date), entries: dayContextMenuEntries(date, todayUtcIsoDate()), request });
+    this.dayContextMenu.set({ date, title: describeDate(date), entries: dayContextMenuEntries(date, this.today()), request });
   }
 
   /** The day's `contextmenu` (forwarded by every calendar renderer): the menu instead of the system one, not during a drag. */
@@ -607,12 +628,11 @@ export class PlanningComponent implements OnInit {
   }
 
   currentMonth(): void {
-    this.today.set(todayIsoDate());
     this.goToMonth(this.today().slice(0, 7));
   }
 
   isCurrentMonth(): boolean {
-    return this.month() === todayIsoDate().slice(0, 7);
+    return this.month() === this.today().slice(0, 7);
   }
 
   /** Opens the month through the shared state (URL); the same month is reloaded in place. */
@@ -687,6 +707,9 @@ export class PlanningComponent implements OnInit {
     }
     this.submitError.set(null);
     if (next.action === 'execute') {
+      if (next.occurrence.fundId) {
+        this.loadFunds();
+      }
       this.executeOccurrence.set(next.occurrence);
     } else if (next.action === 'move') {
       this.moveForm.reset({ date: next.occurrence.effectiveDate });
@@ -1144,7 +1167,72 @@ export class PlanningComponent implements OnInit {
       this.detailOccurrences.set([]);
     }
     this.detailPlan.set(plan);
+    this.linkError.set(null);
+    this.loadFunds();
     this.loadPlanDetail();
+  }
+
+  /** R1b: active funds for the plan links (every page; a failure only leaves the fund list empty). */
+  private loadFunds(): void {
+    if (this.fundsLoaded) {
+      return;
+    }
+    this.fundsLoaded = true;
+    const page$ = (cursor?: string) => this.fundsService.list({ limit: 100, cursor });
+    page$()
+      .pipe(
+        expand((page) => (page.pagination.hasMore && page.pagination.nextCursor ? page$(page.pagination.nextCursor) : EMPTY)),
+        take(20),
+        reduce((all, page) => [...all, ...page.data], [] as Fund[]),
+      )
+      .subscribe({
+        next: (funds) => this.funds.set(funds),
+        error: () => {
+          this.fundsLoaded = false;
+          this.funds.set([]);
+        },
+      });
+  }
+
+  /** R1b: saves/removes a link of the open plan; the detail, the plans and the calendar show the result. */
+  private changeLink(request$: Observable<PlannedTransaction>, fallback: string, message: string): void {
+    if (this.linkSubmitting()) {
+      return;
+    }
+    this.linkSubmitting.set(true);
+    this.linkError.set(null);
+    request$.subscribe({
+      next: (plan) => {
+        this.linkSubmitting.set(false);
+        if (this.detailPlan()?.id === plan.id) {
+          this.detailPlan.set(plan);
+        }
+        this.plans.update((list) => list.map((item) => (item.id === plan.id ? plan : item)));
+        this.successMessage.set(message);
+        this.loadOccurrences();
+        this.loadPlanDetail();
+      },
+      error: (error: unknown) => {
+        this.linkSubmitting.set(false);
+        this.linkError.set(extractErrorMessage(error, fallback));
+      },
+    });
+  }
+
+  saveLoanLink(plan: PlannedTransaction, request: PlannedLoanLinkRequest): void {
+    this.changeLink(this.planningService.setLoanLink(plan.id, request), 'Не удалось сохранить связь с кредитом.', 'Связь с кредитом сохранена');
+  }
+
+  removeLoanLink(plan: PlannedTransaction): void {
+    this.changeLink(this.planningService.removeLoanLink(plan.id), 'Не удалось убрать связь с кредитом.', 'Связь с кредитом убрана');
+  }
+
+  saveFundLink(plan: PlannedTransaction, fundId: string): void {
+    this.changeLink(this.planningService.setFundLink(plan.id, { fundId }), 'Не удалось сохранить связь с целью.', 'Связь с целью сохранена');
+  }
+
+  removeFundLink(plan: PlannedTransaction): void {
+    this.changeLink(this.planningService.removeFundLink(plan.id), 'Не удалось убрать связь с целью.', 'Связь с целью убрана');
   }
 
   closePlanDetail(): void {

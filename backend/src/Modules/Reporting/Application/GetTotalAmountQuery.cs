@@ -42,7 +42,8 @@ public sealed class GetTotalAmountQueryHandler(
     IWalletBalanceOnDateLookup balanceOnDateLookup,
     IExchangeRateLookup exchangeRateLookup,
     ICurrencyLookup currencyLookup,
-    IFundReservationsLookup fundReservationsLookup) : IRequestHandler<GetTotalAmountQuery, TotalAmountDto?>
+    IFundReservationsLookup fundReservationsLookup,
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<GetTotalAmountQuery, TotalAmountDto?>
 {
     public async Task<TotalAmountDto?> Handle(GetTotalAmountQuery request, CancellationToken cancellationToken)
     {
@@ -55,8 +56,6 @@ public sealed class GetTotalAmountQueryHandler(
 
         // Primary currency = display currency of the primary wallet (ADR-0012 §4, question 10).
         var targetCurrencyId = primary.DisplayCurrencyId;
-        var total = 0m;
-        var reservedTotal = 0m;
         var exclusions = new AccountExclusions();
 
         // Reserves exist only now (no history): a historical total is the actual balance only.
@@ -66,22 +65,14 @@ public sealed class GetTotalAmountQueryHandler(
                 .ToDictionary(g => g.Key, g => g.Sum(r => r.Reserved))
             : [];
 
-        // One rate per currency per request (several accounts may share a currency).
-        var rates = new Dictionary<CurrencyId, (decimal Rate, DateOnly Date)?>();
-
-        // Несколько разных фактических дат курса возможны только при нескольких разных
-        // не-основных валютах (GetHistoricalRateAsync возвращает ближайший более ранний курс,
-        // если на запрошенную дату курса нет) — ratesAsOfDate в ответе один на весь
-        // расчет (openapi.yaml: TotalAmount.ratesAsOfDate — одиночное поле), поэтому берем
-        // самую раннюю из фактически примененных дат (наиболее консервативная оценка
-        // "насколько устарели данные", а не самую позднюю, которая скрыла бы устаревший курс).
-        DateOnly? earliestAppliedRateDate = null;
-
-        var includedWallets = wallets.Where(w => w.IncludeInTotal).ToList();
+        // Legacy scope (ADR-0020 §3: kept exactly): every account of the "include in total" wallets, archived accounts and
+        // wallets included (К8, Q16). Shared policies: scope and position (cash/reserved/free).
+        var scope = ReportingScopePolicy.Resolve(PlanScopeKind.IncludedInTotal, wallets.Select(GetFreeFundsQueryHandler.ToScopeWallet));
+        var includedWallets = wallets.Where(w => scope.WalletIds.Contains(w.WalletId)).ToList();
+        var positions = new List<PositionAccount>();
         foreach (var wallet in includedWallets)
         {
-            // Archived accounts still count (К8): balance and history are kept.
-            foreach (var account in wallet.Accounts)
+            foreach (var account in wallet.Accounts.Where(a => scope.ContainsAccount(wallet.WalletId, a.AccountId)))
             {
                 decimal accountAmount;
                 if (request.Date is { } date)
@@ -103,52 +94,49 @@ public sealed class GetTotalAmountQueryHandler(
                     accountAmount = account.CurrentBalance;
                 }
 
-                if (account.CurrencyId == targetCurrencyId)
-                {
-                    // Счет уже в основной валюте — без похода в ExchangeRates, курс 1:1.
-                    total += accountAmount;
-                    reservedTotal += reservedByAccount.GetValueOrDefault(account.AccountId);
-                    continue;
-                }
-
-                if (!rates.TryGetValue(account.CurrencyId, out var rate))
-                {
-                    // Cross rates for pairs without a direct quote are resolved by ExchangeRates (ADR-0013 §6).
-                    // Current total: the actual date of the latest known rate, as free-funds and the forecast report it
-                    // (LatestRateConverter): total-amount.amount = free-funds.freeAmount, so the dates match too
-                    // (ADR-0010 §7; review v0.4.0, R9). A failed refresh shows the stale date, not today.
-                    rate = request.Date is { } historicalDate
-                        ? await exchangeRateLookup.GetHistoricalRateAsync(account.CurrencyId, targetCurrencyId, historicalDate, cancellationToken)
-                        : await exchangeRateLookup.GetLatestRateWithDateAsync(account.CurrencyId, targetCurrencyId, cancellationToken);
-                    rates[account.CurrencyId] = rate;
-                }
-
-                if (rate is not { } applied)
-                {
-                    exclusions.Add(wallet.WalletId, account, await NoRateReasonAsync(account.CurrencyId, request.Date, cancellationToken));
-                    continue;
-                }
-
-                total += accountAmount * applied.Rate;
-                reservedTotal += reservedByAccount.GetValueOrDefault(account.AccountId) * applied.Rate;
-                earliestAppliedRateDate = earliestAppliedRateDate is null || applied.Date < earliestAppliedRateDate
-                    ? applied.Date
-                    : earliestAppliedRateDate;
+                positions.Add(new PositionAccount(
+                    wallet.WalletId, account.AccountId, account.CurrencyId, accountAmount, reservedByAccount.GetValueOrDefault(account.AccountId)));
             }
         }
 
-        var ratesAsOfDate = earliestAppliedRateDate ?? request.Date ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        // One rate per currency per request (several accounts may share a currency); an account already in the primary
+        // currency needs no rate (1:1). Cross rates for pairs without a direct quote are resolved by ExchangeRates (ADR-0013 §6).
+        // Current total: the actual date of the latest known rate, as free-funds and the forecast report it
+        // (LatestRateConverter): total-amount.amount = free-funds.freeAmount, so the dates match too
+        // (ADR-0010 §7; review v0.4.0, R9). A failed refresh shows the stale date, not today.
+        var rates = new Dictionary<CurrencyId, (decimal Rate, DateOnly Date)?>();
+        foreach (var currencyId in positions.Select(p => p.CurrencyId).Where(c => c != targetCurrencyId).Distinct())
+        {
+            rates[currencyId] = request.Date is { } historicalDate
+                ? await exchangeRateLookup.GetHistoricalRateAsync(currencyId, targetCurrencyId, historicalDate, cancellationToken)
+                : await exchangeRateLookup.GetLatestRateWithDateAsync(currencyId, targetCurrencyId, cancellationToken);
+        }
+
+        var position = PositionPolicy.Calculate(positions, c => c == targetCurrencyId ? 1m : rates[c]?.Rate);
+        foreach (var account in position.Excluded)
+        {
+            exclusions.Add(account.WalletId, account.AccountId, account.CurrencyId, await NoRateReasonAsync(account.CurrencyId, request.Date, cancellationToken));
+        }
+
+        // Несколько разных фактических дат курса возможны только при нескольких разных
+        // не-основных валютах (GetHistoricalRateAsync возвращает ближайший более ранний курс,
+        // если на запрошенную дату курса нет) — ratesAsOfDate в ответе один на весь
+        // расчет (openapi.yaml: TotalAmount.ratesAsOfDate — одиночное поле), поэтому берем
+        // самую раннюю из фактически примененных дат (наиболее консервативная оценка
+        // "насколько устарели данные", а не самую позднюю, которая скрыла бы устаревший курс).
+        DateOnly? earliestAppliedRateDate = rates.Values.Where(r => r is not null).Select(r => (DateOnly?)r!.Value.Date).DefaultIfEmpty(null).Min();
+        var ratesAsOfDate = earliestAppliedRateDate ?? request.Date ?? (await businessDateProvider.GetAsync(cancellationToken)).Today;
         var excludedWallets = exclusions.FullyExcludedWallets(includedWallets);
 
         if (request.Date is not null)
         {
             return new TotalAmountDto(
-                request.Date, total, targetCurrencyId.Value, ratesAsOfDate, excludedWallets, exclusions.Accounts, total, null, null);
+                request.Date, position.Cash, targetCurrencyId.Value, ratesAsOfDate, excludedWallets, exclusions.Accounts, position.Cash, null, null);
         }
 
-        var free = total - reservedTotal;
         return new TotalAmountDto(
-            null, free, targetCurrencyId.Value, ratesAsOfDate, excludedWallets, exclusions.Accounts, total, reservedTotal, free);
+            null, position.Free, targetCurrencyId.Value, ratesAsOfDate, excludedWallets, exclusions.Accounts,
+            position.Cash, position.Reserved, position.Free);
     }
 
     private async Task<string> NoRateReasonAsync(CurrencyId currencyId, DateOnly? date, CancellationToken cancellationToken)

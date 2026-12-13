@@ -13,6 +13,7 @@ import { OperationAccountOption } from '../../operations.models';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
+import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
 
 /** Value emitted by {@link StatedBalanceFormComponent}: the balance at the end of `date`. */
 export interface StatedBalanceFormValue {
@@ -334,6 +335,6 @@ export class StatedBalanceFormComponent {
   }
 
   private todayIso(): string {
-    return new Date().toISOString().slice(0, 10);
+    return todayIsoDate();
   }
 }

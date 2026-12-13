@@ -149,6 +149,39 @@ namespace LupexWallet.ReferenceData.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LupexWallet.ReferenceData.Domain.UserSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsTimeZoneDefault")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_time_zone_default");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("time_zone_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_user_settings");
+
+                    b.ToTable("user_settings", "reference_data", t =>
+                        {
+                            t.HasCheckConstraint("ck_user_settings_singleton", "id = '00000000-0000-0000-0000-000000000001'");
+                        });
+                });
+
             modelBuilder.Entity("LupexWallet.ReferenceData.Domain.WalletType", b =>
                 {
                     b.Property<Guid>("Id")

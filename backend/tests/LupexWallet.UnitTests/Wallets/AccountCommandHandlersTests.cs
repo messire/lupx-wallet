@@ -76,7 +76,7 @@ public sealed class AccountCommandHandlersTests
     public async Task AddAccount_NewCurrency_LocksWalletAddsAccountAndSaves()
     {
         var wallet = CreateWallet();
-        var handler = new AddAccountCommandHandler(RepositoryReturning(wallet), _unitOfWork, ActivationReturning(Usd));
+        var handler = new AddAccountCommandHandler(RepositoryReturning(wallet), _unitOfWork, ActivationReturning(Usd), TestBusinessDate.Utc);
 
         var dto = await handler.Handle(new AddAccountCommand(wallet.Id.Value, "USD", 30m, new DateOnly(2026, 5, 1)), CancellationToken.None);
 
@@ -98,7 +98,7 @@ public sealed class AccountCommandHandlersTests
     public async Task AddAccount_NoStartDate_DefaultsToToday()
     {
         var wallet = CreateWallet();
-        var handler = new AddAccountCommandHandler(RepositoryReturning(wallet), _unitOfWork, ActivationReturning(Usd));
+        var handler = new AddAccountCommandHandler(RepositoryReturning(wallet), _unitOfWork, ActivationReturning(Usd), TestBusinessDate.Utc);
 
         var dto = await handler.Handle(new AddAccountCommand(wallet.Id.Value, "USD", 0m, null), CancellationToken.None);
 
@@ -109,7 +109,7 @@ public sealed class AccountCommandHandlersTests
     public async Task AddAccount_UnknownCurrency_ThrowsCurrencyReferenceNotFound()
     {
         var wallet = CreateWallet();
-        var handler = new AddAccountCommandHandler(RepositoryReturning(wallet), _unitOfWork, ActivationReturning(null));
+        var handler = new AddAccountCommandHandler(RepositoryReturning(wallet), _unitOfWork, ActivationReturning(null), TestBusinessDate.Utc);
 
         var act = () => handler.Handle(new AddAccountCommand(wallet.Id.Value, "ZZZ", 0m, null), CancellationToken.None);
 
@@ -121,7 +121,7 @@ public sealed class AccountCommandHandlersTests
     public async Task AddAccount_ExistingCurrency_ThrowsAccountCurrencyExists()
     {
         var wallet = CreateWallet();
-        var handler = new AddAccountCommandHandler(RepositoryReturning(wallet), _unitOfWork, ActivationReturning(Eur));
+        var handler = new AddAccountCommandHandler(RepositoryReturning(wallet), _unitOfWork, ActivationReturning(Eur), TestBusinessDate.Utc);
 
         var act = () => handler.Handle(new AddAccountCommand(wallet.Id.Value, "EUR", 0m, null), CancellationToken.None);
 
@@ -131,7 +131,7 @@ public sealed class AccountCommandHandlersTests
     [Fact]
     public async Task AddAccount_UnknownWallet_ThrowsWalletNotFound()
     {
-        var handler = new AddAccountCommandHandler(RepositoryReturning(null), _unitOfWork, ActivationReturning(Usd));
+        var handler = new AddAccountCommandHandler(RepositoryReturning(null), _unitOfWork, ActivationReturning(Usd), TestBusinessDate.Utc);
 
         var act = () => handler.Handle(new AddAccountCommand(Guid.NewGuid(), "USD", 0m, null), CancellationToken.None);
 

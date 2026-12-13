@@ -53,8 +53,7 @@ import { SpVistaComponent } from '../ui/sp-vista.component';
               <div>
                 <p class="onboard__title">{{ view.noWallets ? 'Создайте первый кошелёк' : 'Назначьте основной кошелёк' }}</p>
                 <p class="sp-muted sp-small">
-                  Сводка, ближайшие платежи, кредиты и прогноз считаются в валюте основного кошелька и появятся здесь после
-                  его назначения.
+                  Показатели считаются в валюте основного кошелька.
                 </p>
               </div>
               <a class="sp-btn is-primary" [routerLink]="view.links.wallets">
@@ -109,7 +108,7 @@ import { SpVistaComponent } from '../ui/sp-vista.component';
 
           <dl class="legend">
             <div>
-              <dt>Фактический баланс</dt>
+              <dt>Общий баланс</dt>
               <dd class="sp-num">{{ data.actualText }}</dd>
             </div>
             <div>

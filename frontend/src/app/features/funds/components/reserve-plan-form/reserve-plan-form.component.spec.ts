@@ -79,6 +79,9 @@ describe('ReservePlanFormComponent', () => {
       endDate: null,
       createdAt: '',
       updatedAt: '',
+      revision: 1,
+      effectiveFrom: '2027-02-01',
+      trackingStart: '2027-02-01',
     });
     expect(component.form.getRawValue()).toEqual({ accountId: 'a-usd', amount: '20.00', frequency: 'Monthly', startDate: '2027-02-01', endDate: '' });
     expect(fixture.nativeElement.textContent).toContain('Сохранить');

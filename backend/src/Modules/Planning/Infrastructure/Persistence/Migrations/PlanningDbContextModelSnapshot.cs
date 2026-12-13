@@ -23,6 +23,146 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("LupexWallet.Planning.Domain.FinancialPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActivatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("activated_at");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CurrencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("currency_id");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<int>("LatestRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("latest_revision");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("OverridesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("overrides");
+
+                    b.Property<DateOnly>("PeriodFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("period_from");
+
+                    b.Property<DateOnly>("PeriodTo")
+                        .HasColumnType("date")
+                        .HasColumnName("period_to");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("scope");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("TemplateJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("template");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_financial_plans");
+
+                    b.HasIndex("Status")
+                        .IsUnique()
+                        .HasDatabaseName("ux_financial_plans_single_active")
+                        .HasFilter("status = 'Active' AND deleted_at IS NULL");
+
+                    b.ToTable("financial_plans", "planning", t =>
+                        {
+                            t.HasCheckConstraint("ck_financial_plans_period", "period_from <= period_to AND extract(day from period_from) = 1 AND period_to - period_from < 366");
+
+                            t.HasCheckConstraint("ck_financial_plans_scope", "scope IN ('SpendableIncluded', 'IncludedInTotal')");
+
+                            t.HasCheckConstraint("ck_financial_plans_status", "status IN ('Draft', 'Active', 'Archived')");
+
+                            t.HasCheckConstraint("ck_financial_plans_version", "version >= 1 AND latest_revision >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("LupexWallet.Planning.Domain.FinancialPlanRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<DateOnly>("AsOf")
+                        .HasColumnType("date")
+                        .HasColumnName("as_of");
+
+                    b.Property<string>("ExpansionJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("expansion");
+
+                    b.Property<Guid>("FinancialPlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("financial_plan_id");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<string>("ParametersJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("parameters");
+
+                    b.HasKey("Id")
+                        .HasName("pk_financial_plan_revisions");
+
+                    b.HasIndex("FinancialPlanId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ux_financial_plan_revisions_number");
+
+                    b.ToTable("financial_plan_revisions", "planning", t =>
+                        {
+                            t.HasCheckConstraint("ck_financial_plan_revisions_number", "number >= 1");
+                        });
+                });
+
             modelBuilder.Entity("LupexWallet.Planning.Domain.OccurrenceExecution", b =>
                 {
                     b.Property<Guid>("Id")
@@ -145,6 +285,19 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("finished_at");
 
+                    b.Property<Guid?>("FundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fund_id");
+
+                    b.Property<Guid?>("LoanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("loan_id");
+
+                    b.Property<string>("LoanLinkState")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("loan_link_state");
+
                     b.Property<Guid>("OperationTypeId")
                         .HasColumnType("uuid")
                         .HasColumnName("operation_type_id");
@@ -194,6 +347,14 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                     b.HasIndex("CurrencyId")
                         .HasDatabaseName("ix_planned_transactions_currency");
 
+                    b.HasIndex("FundId")
+                        .HasDatabaseName("ix_planned_transactions_fund")
+                        .HasFilter("fund_id IS NOT NULL");
+
+                    b.HasIndex("LoanId")
+                        .HasDatabaseName("ix_planned_transactions_loan")
+                        .HasFilter("loan_id IS NOT NULL");
+
                     b.HasIndex("OperationTypeId")
                         .HasDatabaseName("ix_planned_transactions_operation_type");
 
@@ -207,6 +368,8 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                     b.ToTable("planned_transactions", "planning", t =>
                         {
                             t.HasCheckConstraint("ck_planned_transactions_amount_positive", "amount > 0");
+
+                            t.HasCheckConstraint("ck_planned_transactions_loan_link_complete", "(loan_id IS NULL) = (loan_link_state IS NULL)");
 
                             t.HasCheckConstraint("ck_planned_transactions_recurrence_complete", "(recurrence_frequency IS NULL) = (recurrence_interval IS NULL)");
 
@@ -291,6 +454,16 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_spending_plans_period", "start_date <= end_date AND end_date - start_date < 366");
                         });
+                });
+
+            modelBuilder.Entity("LupexWallet.Planning.Domain.FinancialPlanRevision", b =>
+                {
+                    b.HasOne("LupexWallet.Planning.Domain.FinancialPlan", null)
+                        .WithMany()
+                        .HasForeignKey("FinancialPlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_financial_plan_revisions_financial_plans_financial_plan_id");
                 });
 
             modelBuilder.Entity("LupexWallet.Planning.Domain.OccurrenceExecution", b =>

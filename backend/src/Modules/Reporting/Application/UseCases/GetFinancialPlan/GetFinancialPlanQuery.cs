@@ -32,6 +32,12 @@ public sealed record GetFinancialPlanQuery(
 
     /// <summary>openapi: walletIds maxItems.</summary>
     public const int MaxWalletIds = 100;
+
+    /// <summary>
+    /// R4 (ADR-0020 §5): the saved plan to apply instead of the active one (the expansion of a plan or of a revision); null —
+    /// the active plan, applied only when its scope is the scope of the request.
+    /// </summary>
+    public FinancialPlanDefinitionView? SavedPlan { get; init; }
 }
 
 /// <summary>A calculated plan with the resolved scope (FinancialPlan.scope).</summary>
@@ -49,12 +55,12 @@ public sealed record FinancialPlanQueryResult(FinancialPlanView? View, string? V
 
 /// <summary>
 /// Adapter of the owners' ports to the pure <see cref="FinancialPlanCalculator"/>: asOf is read once from
-/// <see cref="TimeProvider"/> (UTC), every port is read once, strictly one after another — the snapshot of the request
+/// <see cref="IBusinessDateProvider"/> (business date, ADR-0020 §1), every port is read once, strictly one after another — the snapshot of the request
 /// is one connection and one transaction, so nothing is read in parallel (ADR-0017 §9). The number of queries does not
 /// depend on the number of plans, loans or operations (batched ports, one rate read per currency).
 /// </summary>
 public sealed class GetFinancialPlanQueryHandler(
-    TimeProvider timeProvider,
+    IBusinessDateProvider businessDateProvider,
     IWalletScopeSource walletScopeSource,
     IPlanScheduleSource planScheduleSource,
     ILoanScheduleSource loanScheduleSource,
@@ -65,11 +71,12 @@ public sealed class GetFinancialPlanQueryHandler(
     IBudgetAnalyticsSource budgetAnalyticsSource,
     IExchangeRateLookup exchangeRateLookup,
     ICurrencyLookup currencyLookup,
-    IOperationTypeTreeLookup operationTypeTree) : IRequestHandler<GetFinancialPlanQuery, FinancialPlanQueryResult>
+    IOperationTypeTreeLookup operationTypeTree,
+    IFinancialPlansSource financialPlansSource) : IRequestHandler<GetFinancialPlanQuery, FinancialPlanQueryResult>
 {
     public async Task<FinancialPlanQueryResult> Handle(GetFinancialPlanQuery request, CancellationToken cancellationToken)
     {
-        var asOf = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        var asOf = (await businessDateProvider.GetAsync(cancellationToken)).Today;
 
         // ---- Parameters that do not need data ----
         if (request.From.HasValue != request.To.HasValue)
@@ -136,27 +143,40 @@ public sealed class GetFinancialPlanQueryHandler(
             return FinancialPlanQueryResult.Invalid($"Неизвестный кошелёк: {string.Join(", ", unknown.Distinct())}.");
         }
 
+        // The single scope rule of Reporting (ADR-0020 §3): legacy scopes as before, SpendableIncluded without archived wallets
+        // and accounts.
         var chosen = request.WalletIds.Select(id => new WalletId(id)).ToHashSet();
-        var inScope = wallets
-            .Where(w => request.Scope switch
-            {
-                PlanScopeKind.IncludedInTotal => w.IncludeInTotal,
-                PlanScopeKind.AllWallets => true,
-                _ => chosen.Contains(w.WalletId),
-            })
-            .Select(w => w.WalletId)
-            .ToHashSet();
-        var scope = new PlanScopeInput(request.Scope, inScope, known.Where(w => !inScope.Contains(w)).ToHashSet());
+        var scope = ReportingScopePolicy.Resolve(
+            request.Scope,
+            wallets.Select(w => new ScopeWallet(w.WalletId, w.IncludeInTotal, w.IsArchived, w.Accounts.Select(a => new ScopeAccount(a.AccountId, a.IsArchived)).ToList())),
+            chosen);
 
         // ---- Owners' data, strictly sequential (one snapshot, one connection) ----
+        // R4 (ADR-0020 §5): the saved plan whose assignments take part — the requested one, or the active plan of the same scope.
+        var savedPlan = request.SavedPlan ?? await financialPlansSource.GetActiveAsync(cancellationToken);
+        PlanNotApplied? notApplied = null;
+        if (request.SavedPlan is null && savedPlan is not null && !SameScope(savedPlan.Scope, request.Scope))
+        {
+            notApplied = new PlanNotApplied(savedPlan.Id, savedPlan.Name, savedPlan.Scope == FinancialPlanScopeKind.IncludedInTotal
+                ? "Область плана — все кошельки «в общей сумме», а не доступные средства"
+                : "Область плана — доступные средства, а не все кошельки «в общей сумме»");
+            savedPlan = null;
+        }
+
+        var assignmentPlan = savedPlan is null ? null : ToAssignmentPlan(savedPlan);
+
         var schedule = await planScheduleSource.ListScheduleAsync(from, to, asOf, cancellationToken);
         // Every still expected occurrence before the period — overdue of any age and, for a future period, the months
         // between asOf and From — is part of the trajectory (no overdue window, decision of 2026-12-06).
         var outstanding = await planScheduleSource.ListOutstandingBeforeAsync(from, asOf, cancellationToken);
         var loans = await loanScheduleSource.ListLoanSchedulesAsync(asOf, cancellationToken);
         var actualTo = to < asOf ? to : asOf;
-        var ledger = from <= asOf
-            ? await operationLedgerLookup.ListLedgerAsync(from, actualTo, cancellationToken)
+        // R4: the actual of the everyday assignments of the month of asOf needs the facts from its 1st day (outside the period
+        // they are not part of the period's actual — every period figure filters by From).
+        var monthOfAsOf = new DateOnly(asOf.Year, asOf.Month, 1);
+        var ledgerFrom = assignmentPlan is not null && to >= asOf && monthOfAsOf < from ? monthOfAsOf : from;
+        var ledger = ledgerFrom <= asOf
+            ? await operationLedgerLookup.ListLedgerAsync(ledgerFrom, actualTo, cancellationToken)
             : [];
         var funds = await fundReservesSource.ListActiveFundReservesAsync(cancellationToken);
         // Reserve plans (ADR-0017 §14): occurrences from asOf — a future period starts from the reserve of the trajectory
@@ -172,8 +192,16 @@ public sealed class GetFinancialPlanQueryHandler(
         var memberships = budgetExecutions.Count == 0
             ? []
             : await budgetAnalyticsSource.ListCategoryMembershipAsync(cancellationToken);
+        // R1b (ADR-0020 §2): the budget choice of the months is the owner's (Budgeting) — read only when there are budgets.
+        var selections = budgetExecutions.Count == 0
+            ? []
+            : await budgetAnalyticsSource.ListMonthSelectionsAsync(from < asOf ? from : asOf, to, cancellationToken);
         var toMonthEnd = new DateOnly(to.Year, to.Month, 1).AddMonths(1).AddDays(-1);
-        var budgetTail = budgetExecutions.Count > 0 && to < toMonthEnd && toMonthEnd >= asOf
+        // The expected expenses of the whole month of To are needed by the budgets and, R4, by the everyday assignments of the
+        // active plan (their residual is limit − actual − planned of the month), budgets or not (review of PR #90).
+        var monthTailNeeded = budgetExecutions.Count > 0
+                              || assignmentPlan?.Months.Any(m => m.Items.Any(i => i.Kind == PlanAssignmentKind.Everyday)) == true;
+        var budgetTail = monthTailNeeded && to < toMonthEnd && toMonthEnd >= asOf
             ? await planScheduleSource.ListScheduleAsync(to.AddDays(1), toMonthEnd, asOf, cancellationToken)
             : [];
 
@@ -182,7 +210,7 @@ public sealed class GetFinancialPlanQueryHandler(
                 a.AccountId, w.WalletId, a.CurrencyId, a.CurrentBalance, a.InitialBalance, a.AccountingStartDate,
                 a.IsArchived || w.IsArchived)))
             .ToList();
-        var scopeAccounts = accounts.Where(a => inScope.Contains(a.WalletId)).ToList();
+        var scopeAccounts = accounts.Where(a => scope.ContainsAccount(a.WalletId, a.AccountId)).ToList();
         var closingDates = FinancialPlanCalculator.RequiredClosingDates(from, to, asOf);
         var closings = scopeAccounts.Count == 0 || closingDates.Count == 0
             ? []
@@ -226,7 +254,27 @@ public sealed class GetFinancialPlanQueryHandler(
                 f.FundId, f.Name, f.CurrencyId, f.TargetAmount, f.RemainingToTarget,
                 f.LinkedLoanId is { } linked ? new LoanId(linked) : null, f.CreatedAt)).ToList(),
             reserveOccurrences.Select(o => new PlanReserveOccurrenceInput(
-                o.ReservePlanId, o.FundId, o.AccountId, o.WalletId, o.AccountCurrencyId, o.Date, o.Amount, o.PlanCreatedAt)).ToList());
+                o.ReservePlanId, o.FundId, o.AccountId, o.WalletId, o.AccountCurrencyId, o.Date, o.Amount, o.PlanCreatedAt)
+            {
+                Revision = o.Revision,
+                OriginalDate = o.OriginalDate,
+                IsStrategy = o.IsStrategy,
+                Strategy = o.Strategy,
+                Priority = o.Priority,
+                IsSurplus = o.IsSurplus,
+                NeedsReconciliation = o.NeedsReconciliation,
+                ExecutedAmount = o.ExecutedAmount,
+                Status = o.Status,
+            }).ToList(),
+            selections.Select(r => new PlanBudgetSelectionInput(
+                r.Month,
+                r.IsExplicit,
+                r.EffectiveBudgetIds.ToList(),
+                r.ConflictCategoryIds.ToList(),
+                r.MissingBudgetIds.ToList())).ToList())
+        {
+            AssignmentPlan = assignmentPlan,
+        };
 
         // ---- Rates: one Latest read per currency, one batched history read per currency ----
         var latestCurrencies = scopeAccounts.Select(a => a.CurrencyId)
@@ -238,6 +286,7 @@ public sealed class GetFinancialPlanQueryHandler(
             .Concat(input.FundList.Select(f => f.CurrencyId))
             .Concat(input.ReserveOccurrenceList.Select(o => o.CurrencyId))
             .Concat(accounts.Where(a => input.FundAllocations.Any(f => f.AccountId == a.AccountId)).Select(a => a.CurrencyId))
+            .Concat(assignmentPlan is null ? [] : [assignmentPlan.CurrencyId])
             .Distinct()
             .ToList();
         var historicalDates = new List<(CurrencyId, DateOnly)>();
@@ -256,13 +305,54 @@ public sealed class GetFinancialPlanQueryHandler(
         var rates = await PlanRateTable.LoadAsync(
             exchangeRateLookup, currencyLookup, currencyId, asOf, latestCurrencies, historicalDates, cancellationToken);
 
+        // Owner's decision 2026-12-13 (option A): a Surplus contribution keeps money for the payments up to the end of the applied
+        // saved plan, not only up to To — the amounts come from the projection of [asOf, end of the plan] (the matrix period), so
+        // the main page and the matrix agree. Only with a Surplus occurrence and a plan ending after To (one more projection).
+        if (assignmentPlan is { } applied && applied.To > to && to >= asOf && input.ReserveOccurrenceList.Any(o => o.IsSurplus))
+        {
+            var horizonFrom = asOf > applied.To.AddDays(1 - GetFinancialPlanQuery.MaxPeriodDays) ? asOf : applied.To.AddDays(1 - GetFinancialPlanQuery.MaxPeriodDays);
+            var horizon = await Handle(request with { From = horizonFrom, To = applied.To }, cancellationToken);
+            if (horizon.View is { } horizonView)
+            {
+                input = input with
+                {
+                    SurplusAmounts = horizonView.Plan.Reserves.PlannedReserves
+                        .Where(p => p.Strategy == "Surplus")
+                        .GroupBy(p => (p.ReservePlanId, p.Date))
+                        .ToDictionary(g => g.Key, g => new SurplusWindowAmount(g.First().Required, g.First().CoveredInAccountCurrency)),
+                };
+            }
+        }
+
         var plan = FinancialPlanCalculator.Calculate(input, rates);
         // ADR-0018 §2: the same actual facts grouped by the branches of the current type tree. One more read, always —
         // the number of queries does not depend on the data (FinancialPlanApiTests.SqlCommandCount_*).
-        plan = plan with { TypeBranches = FinancialPlanTypeBranches.Build(plan.Actual, await operationTypeTree.ListAsync(cancellationToken)) };
+        plan = plan with
+        {
+            TypeBranches = FinancialPlanTypeBranches.Build(plan.Actual, await operationTypeTree.ListAsync(cancellationToken)),
+            PlanNotApplied = notApplied,
+        };
 
         return FinancialPlanQueryResult.Ok(new FinancialPlanView(plan, scope, FinancialPlanCalculator.UsesCurrentInclusionFlags(input)));
     }
+
+    private static bool SameScope(FinancialPlanScopeKind plan, PlanScopeKind request) =>
+        (plan, request) is (FinancialPlanScopeKind.SpendableIncluded, PlanScopeKind.SpendableIncluded)
+            or (FinancialPlanScopeKind.IncludedInTotal, PlanScopeKind.IncludedInTotal);
+
+    /// <summary>The assignments of a plan (everyday limits and budget category links); the other entries are references only.</summary>
+    public static PlanAssignmentPlanInput ToAssignmentPlan(FinancialPlanDefinitionView plan) =>
+        new(plan.Id, plan.Name, plan.CurrencyId, plan.From, plan.To, plan.Months.Select(m => new PlanAssignmentMonthInput(
+            m.Month,
+            m.Entries
+                .Where(e => e.Kind is FinancialPlanEntryKind.Everyday or FinancialPlanEntryKind.BudgetCategory)
+                .Select(e => new PlanAssignmentInput(
+                    e.Kind == FinancialPlanEntryKind.Everyday ? PlanAssignmentKind.Everyday : PlanAssignmentKind.BudgetCategory,
+                    e.SourceId,
+                    e.Name ?? string.Empty,
+                    e.Amount,
+                    e.OperationTypeIds.Select(t => new OperationTypeId(t)).ToList()))
+                .ToList())).ToList());
 
     private static PlanOccurrenceInput ToOccurrence(PlanScheduleItem o, IReadOnlyDictionary<OperationId, OperationFact> ledger) =>
         new(
@@ -290,17 +380,26 @@ public sealed class GetFinancialPlanQueryHandler(
             o.Executions.Select(e => new PlanExecutionInput(
                 e.OperationId, ledger.TryGetValue(e.OperationId, out var fact) ? fact.OperationDate : null, e.Amount, e.IsCounted)).ToList(),
             o.IsMoved,
-            o.IsAmountChanged);
+            o.IsAmountChanged)
+        {
+            LinkedLoanId = o.LoanId,
+            LoanLinkState = o.LoanLinkState is { } state ? (PlanLoanLinkState)(int)state : null,
+            FundId = o.FundId,
+        };
 
     private static PlanBudgetInput ToBudget(BudgetMonthExecution budget, IReadOnlyList<ExpenseCategoryMembership> memberships)
     {
-        var types = memberships.ToDictionary(m => m.ExpenseCategoryId.Value, m => m.OperationTypeIds);
+        var categories = memberships.ToDictionary(m => m.ExpenseCategoryId.Value);
         return new PlanBudgetInput(
             budget.BudgetId,
             budget.Month,
             budget.CurrencyId,
             budget.Execution.Categories.Select(c => new PlanBudgetCategoryInput(
-                new ExpenseCategoryId(c.ExpenseCategoryId), c.Name, c.Limit, c.Actual, types.GetValueOrDefault(c.ExpenseCategoryId, []))).ToList(),
+                new ExpenseCategoryId(c.ExpenseCategoryId), c.Name, c.Limit, c.Actual,
+                categories.TryGetValue(c.ExpenseCategoryId, out var m) ? m.OperationTypeIds : [])
+            {
+                IsNecessary = m?.IsNecessary ?? false,
+            }).ToList(),
             budget.Execution.UnbudgetedActual,
             budget.Execution.ExcludedOperations.Count);
     }
@@ -325,7 +424,11 @@ public sealed class GetFinancialPlanQueryHandler(
             loan.UnscheduledPaid,
             loan.UnscheduledRemaining,
             loan.UnscheduledCancelled,
-            loan.OverpaidAmount);
+            loan.OverpaidAmount)
+        {
+            DefaultWalletId = loan.DefaultWalletId,
+            ExpenseOperationTypeId = loan.ExpenseOperationTypeId,
+        };
 
     private static PlanLedgerOperationInput ToLedger(
         OperationFact fact,

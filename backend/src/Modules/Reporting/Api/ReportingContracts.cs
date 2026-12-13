@@ -74,7 +74,11 @@ public sealed record UpcomingPaymentsResponse(
     string RateSource,
     IReadOnlyList<AppliedRateResponse> Rates,
     IReadOnlyList<MissingRateResponse> MissingRates,
-    IReadOnlyList<UpcomingPaymentResponse> Items);
+    IReadOnlyList<UpcomingPaymentResponse> Items,
+    ReportCoverageResponse Coverage);
+
+/// <summary>#95: completeness of a legacy report — Complete or Partial with short reasons (a possible loan duplicate).</summary>
+public sealed record ReportCoverageResponse(string Status, IReadOnlyList<string> Reasons);
 
 public sealed record ObligationRemainingResponse(
     Guid Id, string Name, Guid CreditorId, string CreditorName, MoneyResponse RemainingAmount, MoneyResponse? ConvertedAmount);
@@ -122,7 +126,8 @@ public sealed record CashFlowForecastResponse(
     IReadOnlyList<AppliedRateResponse> Rates,
     IReadOnlyList<string> Assumptions,
     IReadOnlyList<ExcludedWalletResponse> ExcludedWallets,
-    IReadOnlyList<MissingRateResponse> MissingRates);
+    IReadOnlyList<MissingRateResponse> MissingRates,
+    ReportCoverageResponse Coverage);
 
 // ---- GET /reporting/financial-plan (issue #58, ADR-0017; схемы FinancialPlan* в openapi.yaml) ----
 // Перечисления — строки (имена членов), деньги — Money со строковой суммой (ADR-0005).
@@ -304,7 +309,8 @@ public sealed record FinancialPlanForecastDayResponse(
     MoneyResponse ReservedClose,
     MoneyResponse FreeClose,
     bool IsCashNegative,
-    bool IsFreeNegative);
+    bool IsFreeNegative,
+    MoneyResponse ReserveRelease);
 
 /// <summary>Без окна просрочки (решение 2026-12-06): вся неисполненная просрочка области — на asOf один раз.</summary>
 public sealed record FinancialPlanForecastResponse(
@@ -329,13 +335,25 @@ public sealed record FinancialPlanPlannedReserveResponse(
     Guid ReservePlanId,
     Guid FundId,
     string FundName,
-    Guid AccountId,
+    Guid? AccountId,
     Guid? WalletId,
     DateOnly Date,
     FinancialPlanAmountResponse Amount,
     MoneyResponse? Reserved,
     MoneyResponse? Shortfall,
-    string Status);
+    string Status)
+{
+    /// <summary>R3 (ADR-0020 §4): occurrence key (reservePlanId — schedule id), strategy, priority, execution state.</summary>
+    public int Revision { get; init; } = 1;
+
+    public DateOnly OriginalDate { get; init; }
+
+    public string Strategy { get; init; } = "Manual";
+
+    public int Priority { get; init; }
+
+    public string OccurrenceStatus { get; init; } = "Planned";
+}
 
 /// <summary>Блок резервов (ADR-0017 §7) с наступлениями планов резервирования (§14).</summary>
 public sealed record FinancialPlanReservesResponse(
@@ -361,16 +379,24 @@ public sealed record FinancialPlanBudgetCategoryResponse(
     bool EstimateInForecast,
     MoneyResponse RemainingToSpend,
     MoneyResponse? RemainingPerDay,
-    int? RemainingDays);
+    int? RemainingDays,
+    bool Necessary,
+    bool IsConflict);
 
 public sealed record FinancialPlanBudgetResponse(
     Guid BudgetId,
     Guid CurrencyId,
     IReadOnlyList<FinancialPlanBudgetCategoryResponse> Categories,
     MoneyResponse UnbudgetedActual,
-    int ExcludedOperationCount);
+    int ExcludedOperationCount,
+    bool IsSelected);
 
-public sealed record FinancialPlanBudgetMonthResponse(string Month, IReadOnlyList<FinancialPlanBudgetResponse> Budgets);
+/// <summary>R1b (ADR-0020 §8): выбор бюджетов месяца — явный ли он и есть ли пересечение категорий.</summary>
+public sealed record FinancialPlanBudgetMonthSelectionResponse(
+    bool IsExplicit, bool IsConflict, IReadOnlyList<Guid> ConflictCategoryIds, IReadOnlyList<Guid> MissingBudgetIds);
+
+public sealed record FinancialPlanBudgetMonthResponse(
+    string Month, IReadOnlyList<FinancialPlanBudgetResponse> Budgets, FinancialPlanBudgetMonthSelectionResponse Selection);
 
 public sealed record FinancialPlanBudgetsResponse(IReadOnlyList<FinancialPlanBudgetMonthResponse> Months);
 
@@ -498,3 +524,31 @@ public sealed record SpendingPlanPacingResponse(
 
 public sealed record SpendingPlanAvailableAmountResponse(
     Guid CurrencyId, string Amount, string Coverage, IReadOnlyList<Guid> ExcludedAccountIds, DateOnly RatesAsOfDate);
+
+/// <summary>FundContribution — open contribution of a fund (R3, ADR-0020 §4); amounts in the account currency.</summary>
+public sealed record FundContributionResponse(
+    Guid FundId,
+    string FundName,
+    Guid ScheduleId,
+    string ScheduleKind,
+    int Revision,
+    DateOnly OriginalDate,
+    DateOnly Date,
+    string Strategy,
+    int Priority,
+    Guid? AccountId,
+    Guid? WalletId,
+    MoneyResponse? Required,
+    MoneyResponse Executed,
+    MoneyResponse? Covered,
+    MoneyResponse? Shortfall,
+    string Coverage,
+    string OccurrenceStatus,
+    bool NeedsReconciliation);
+
+/// <summary>FundContributions — GET /reporting/fund-contributions.</summary>
+public sealed record FundContributionsResponse(
+    DateOnly AsOf,
+    DateOnly To,
+    IReadOnlyList<FundContributionResponse> Items,
+    FinancialPlanMetricCoverageResponse Coverage);

@@ -41,8 +41,8 @@ public sealed class FundMultiCurrencyViewTests
         IFundRepository repository, IWalletTotalsSource wallets, IOperationFactsLookup? facts = null) =>
         new(repository,
             wallets,
-            new PaymentFactsReader(facts ?? Substitute.For<IOperationFactsLookup>()),
-            FundsTestDoubles.Rates((Eur, Usd, 1.1m)));
+            new PaymentFactsReader(facts ?? Substitute.For<IOperationFactsLookup>(), TestBusinessDate.Utc),
+            FundsTestDoubles.Rates((Eur, Usd, 1.1m)), TestBusinessDate.Utc);
 
     private static IFundRepository Reserved(params AccountReservation[] reservations)
     {

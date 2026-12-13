@@ -76,6 +76,17 @@ describe('CorsairShellLayoutComponent (shell.layout)', () => {
       { path: '/wallets', label: 'Кошельки', icon: 'wallet' },
       { path: '/funds', label: 'Фонды', icon: 'fund' },
     ],
+    navGroups: [
+      {
+        id: 'daily',
+        label: 'Повседневное',
+        items: [
+          { path: '/dashboard', label: 'Обзор', icon: 'dashboard' },
+          { path: '/wallets', label: 'Кошельки', icon: 'wallet' },
+        ],
+      },
+      { id: 'manage', label: 'Управление', items: [{ path: '/funds', label: 'Фонды', icon: 'fund' }] },
+    ],
     settingsNav: { path: '/settings', label: 'Настройки', icon: 'settings' },
     bottomNav: [{ path: '/dashboard', label: 'Обзор', icon: 'dashboard' }],
     moreNav: [{ path: '/funds', label: 'Фонды', icon: 'fund' }],
@@ -87,6 +98,7 @@ describe('CorsairShellLayoutComponent (shell.layout)', () => {
     currentThemeLabel: 'Corsair',
     openMenu: null,
     collapsed: false,
+    today: '2026-11-30',
   };
 
   it('keeps the menu contract and shows the ship names of the sections', () => {
@@ -142,7 +154,7 @@ describe('CorsairPositionComponent (dashboard.position)', () => {
   it('shows the server amounts with the real terms and keeps the block title id', () => {
     const { el } = render(CorsairPositionComponent, base);
     expect(el.textContent).toContain('7 645');
-    expect(el.textContent).toContain('Фактический баланс');
+    expect(el.textContent).toContain('Общий баланс');
     expect(el.textContent).toContain('12 845.30 USD');
     expect(el.textContent).toContain('5 200.00 USD');
     expect(el.querySelector('#dash-hero-title')?.textContent).toContain('Финансовое положение');

@@ -10,21 +10,23 @@ export function hexPoints(cx: number, cy: number, r: number): string {
 
 /**
  * Decorative sector codes of the navigation (themes/cyber-strategy.md: «Сектор 01…08» next to the plain section
- * name — never instead of it). Keyed by the first path segment of a section.
+ * name — never instead of it). Keyed by the section path without the leading slash, else by its first segment
+ * (`planning/budgets` is its own sector, ADR-0020 §6).
  */
 const SECTORS: Readonly<Record<string, { readonly code: string; readonly icon: CsIconName }>> = {
   dashboard: { code: 'Штаб', icon: 'hq' },
   wallets: { code: 'Узлы', icon: 'nodes' },
   operations: { code: 'Журнал', icon: 'log' },
-  planning: { code: 'Карта времени', icon: 'calendar' },
-  obligations: { code: 'Обязательства', icon: 'bank' },
   funds: { code: 'Проекты', icon: 'project' },
+  'planning/budgets': { code: 'Снабжение', icon: 'bank' },
+  planning: { code: 'Карта времени', icon: 'calendar' },
   analytics: { code: 'Архив', icon: 'chart' },
   settings: { code: 'Конфигурация', icon: 'gear' },
 };
 
 export function sectorOf(path: string): { readonly code: string; readonly icon: CsIconName } {
-  return SECTORS[path.replace(/^\//, '').split('/')[0]] ?? { code: 'Сектор', icon: 'hq' };
+  const key = path.replace(/^\//, '');
+  return SECTORS[key] ?? SECTORS[key.split('/')[0]] ?? { code: 'Сектор', icon: 'hq' };
 }
 
 /** «01», «02»… */

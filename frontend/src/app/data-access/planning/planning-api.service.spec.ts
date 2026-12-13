@@ -76,4 +76,23 @@ describe('PlanningApiService', () => {
     expect(req.request.body).toEqual(body);
     req.flush({});
   });
+
+  it('links: PUT/DELETE loan-link and fund-link (R1b)', () => {
+    service.setLoanLink('p-1', { loanId: 'l-1', state: 'Confirmed' }).subscribe();
+    const loanPut = httpMock.expectOne(`${base}/planned-transactions/p-1/loan-link`);
+    expect(loanPut.request.method).toBe('PUT');
+    expect(loanPut.request.body).toEqual({ loanId: 'l-1', state: 'Confirmed' });
+    loanPut.flush({});
+
+    service.removeLoanLink('p-1').subscribe();
+    expect(httpMock.expectOne(`${base}/planned-transactions/p-1/loan-link`).request.method).toBe('DELETE');
+
+    service.setFundLink('p-1', { fundId: 'f-1' }).subscribe();
+    const fundPut = httpMock.expectOne(`${base}/planned-transactions/p-1/fund-link`);
+    expect(fundPut.request.body).toEqual({ fundId: 'f-1' });
+    fundPut.flush({});
+
+    service.removeFundLink('p-1').subscribe();
+    expect(httpMock.expectOne(`${base}/planned-transactions/p-1/fund-link`).request.method).toBe('DELETE');
+  });
 });

@@ -173,7 +173,15 @@ export class LoansComponent implements OnInit {
   readonly formInitial = computed<ObligationFormValue | null>(() => {
     const loan = this.formState()?.loan;
     return loan
-      ? { creditorId: loan.creditorId, name: loan.name, currencyId: loan.currencyId, amount: loan.amountToRepay.amount, startDate: loan.startDate }
+      ? {
+          creditorId: loan.creditorId,
+          name: loan.name,
+          currencyId: loan.currencyId,
+          amount: loan.amountToRepay.amount,
+          startDate: loan.startDate,
+          defaultWalletId: loan.defaultWalletId ?? '',
+          expenseOperationTypeId: loan.expenseOperationTypeId ?? '',
+        }
       : null;
   });
 
@@ -370,6 +378,8 @@ export class LoansComponent implements OnInit {
           name: value.name,
           amountToRepay: value.amount,
           startDate: value.startDate,
+          defaultWalletId: value.defaultWalletId || null,
+          expenseOperationTypeId: value.expenseOperationTypeId || null,
         })
       : this.debtsService.createLoan({
           creditorId: value.creditorId,
@@ -377,6 +387,8 @@ export class LoansComponent implements OnInit {
           currencyId: value.currencyId,
           amountToRepay: value.amount,
           startDate: value.startDate,
+          defaultWalletId: value.defaultWalletId || null,
+          expenseOperationTypeId: value.expenseOperationTypeId || null,
         });
     this.submit(request$, 'Не удалось сохранить кредит.', (loan) => {
       this.formState.set(null);

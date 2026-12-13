@@ -8,6 +8,7 @@ import { FinancialPlan, FinancialPlanParams, FinancialPlanScopeKind } from '../.
 import { ReportingApiService } from '../../../data-access/reporting/reporting-api.service';
 import { shiftMonth, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import {
+  DEFAULT_PLANNING_SCOPE,
   PlanningHorizon,
   PlanningOverviewPeriod,
   PlanningQuery,
@@ -143,7 +144,7 @@ export class PlanningStateService {
   /** `Wallets` needs at least one wallet; without it the default scope applies. */
   setScope(scope: FinancialPlanScopeKind, walletIds: readonly string[] = []): void {
     const wallets = scope === 'Wallets' ? [...new Set(walletIds)] : [];
-    this.update(wallets.length === 0 && scope === 'Wallets' ? { scope: 'IncludedInTotal', walletIds: [] } : { scope, walletIds: wallets });
+    this.update(wallets.length === 0 && scope === 'Wallets' ? { scope: DEFAULT_PLANNING_SCOPE, walletIds: [] } : { scope, walletIds: wallets });
   }
 
   private update(change: Partial<PlanningQuery>): void {

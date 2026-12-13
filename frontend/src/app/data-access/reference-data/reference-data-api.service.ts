@@ -2,7 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { toCursorParams } from '../../shared/pagination/cursor-page';
+import { CursorPageOptions, toCursorParams } from '../../shared/pagination/cursor-page';
 import {
   AvailableCurrency,
   Currency,
@@ -127,7 +127,7 @@ export class ReferenceDataApiService {
   }
 
   /** Active currencies only (the API has no inactive state for currencies). */
-  listCurrencies(options: { limit?: number } = {}): Observable<CurrencyPage> {
+  listCurrencies(options: CursorPageOptions = {}): Observable<CurrencyPage> {
     return this.http.get<CurrencyPage>(`${environment.apiBaseUrl}/currencies`, { params: toCursorParams(options) });
   }
 

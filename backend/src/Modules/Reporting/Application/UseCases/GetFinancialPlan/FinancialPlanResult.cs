@@ -168,7 +168,14 @@ public sealed record PlanMonthRow(
 public sealed record PlanMonth(string Month, DateOnly From, DateOnly To, PlanTimeframe Timeframe, PlanTotals Totals, IReadOnlyList<PlanMonthRow> Rows);
 
 /// <summary>Position on asOf (FinancialPlanPosition): current balances of the scope by Latest rates.</summary>
-public sealed record PlanPosition(DateOnly Date, decimal Cash, decimal Reserved, decimal Free);
+public sealed record PlanPosition(DateOnly Date, decimal Cash, decimal Reserved, decimal Free)
+{
+    /// <summary>
+    /// R2: Σ account deficits of the scope (a reserve above the account balance, ADR-0012 М3) — the main page shows it; not part of
+    /// the financial-plan response.
+    /// </summary>
+    public decimal Deficit { get; init; }
+}
 
 public sealed record PlanExecutionResult(OperationId OperationId, DateOnly? OperationDate, PlanAmount Amount, bool IsCounted);
 
@@ -277,9 +284,21 @@ public sealed record PlanForecastMovement(
     PlanAmount Amount,
     PlanReserveReleaseStatus ReserveRelease)
 {
+    /// <summary>
+    /// R1b (ADR-0020 §2): releases of a payment with a known account (status Released): per fund, on the payment account, in
+    /// the account currency (valued in the calculation currency). Empty otherwise.
+    /// </summary>
+    public IReadOnlyList<PlanMovementRelease> Releases { get; init; } = [];
+
+    /// <summary>Released reserve in the calculation currency (reserved ↓, free ↑ by it on the projection date).</summary>
+    public decimal ReleasedConverted => Releases.Sum(r => r.Amount.ConvertedAmount ?? 0m);
+
     /// <summary>Signed converted amount: positive inflow, negative outflow.</summary>
     public decimal SignedConverted => Direction == PlanDirection.Income ? Amount.ConvertedAmount!.Value : -Amount.ConvertedAmount!.Value;
 }
+
+/// <summary>A release of a fund reserve by a forecast payment on its known account (FinancialPlanForecastMovement.reserveRelease.releases[]).</summary>
+public sealed record PlanMovementRelease(FundId FundId, AccountId AccountId, PlanAmount Amount);
 
 /// <summary>A day of the trajectory with the balances at the end of the day (FinancialPlanForecastDay).</summary>
 /// <param name="BudgetOutflow">Daily share of the budget estimates (ADR-0017 §13): lowers cash and free.</param>
@@ -294,7 +313,14 @@ public sealed record PlanForecastDay(
     decimal ReservedClose,
     decimal FreeClose,
     bool IsCashNegative,
-    bool IsFreeNegative);
+    bool IsFreeNegative)
+{
+    /// <summary>R1b (ADR-0020 §2): reserves released by the payments of the day (reserved ↓, free ↑; cash unchanged).</summary>
+    public decimal ReserveRelease { get; init; }
+
+    /// <summary>R1b: the part of <see cref="PlanForecastDay.BudgetOutflow"/> of necessary categories (mandatory trajectory).</summary>
+    public decimal NecessaryBudgetOutflow { get; init; }
+}
 
 /// <summary>
 /// The cash trajectory from asOf to To (FinancialPlanForecast); empty for a past period. There is no overdue window:
@@ -345,7 +371,14 @@ public sealed record PlanBudgetCategoryResult(
     bool EstimateInForecast,
     decimal RemainingToSpend,
     decimal? RemainingPerDay,
-    int? RemainingDays);
+    int? RemainingDays)
+{
+    /// <summary>R1b (ADR-0020 §2): necessary category — the estimate is in the mandatory trajectory.</summary>
+    public bool Necessary { get; init; }
+
+    /// <summary>R1b: the category is limited by two or more chosen budgets of the month — not summed, not in the forecast.</summary>
+    public bool IsConflict { get; init; }
+}
 
 /// <summary>A budget of a month of the period (FinancialPlanBudgets.months[].budgets[]).</summary>
 public sealed record PlanBudgetResult(
@@ -353,10 +386,22 @@ public sealed record PlanBudgetResult(
     CurrencyId CurrencyId,
     IReadOnlyList<PlanBudgetCategoryResult> Categories,
     decimal UnbudgetedActual,
-    int ExcludedOperationCount);
+    int ExcludedOperationCount)
+{
+    /// <summary>R1b (ADR-0020 §2): the budget is in the month's choice (automatic — every budget).</summary>
+    public bool IsSelected { get; init; } = true;
+}
+
+/// <summary>The budget choice of a month in the budgets block (R1b).</summary>
+public sealed record PlanBudgetMonthSelection(
+    bool IsExplicit, bool IsConflict, IReadOnlyList<ExpenseCategoryId> ConflictCategoryIds, IReadOnlyList<BudgetId> MissingBudgetIds);
 
 /// <summary>Budgets of a calendar month of the period, "yyyy-MM".</summary>
-public sealed record PlanBudgetMonth(string Month, IReadOnlyList<PlanBudgetResult> Budgets);
+public sealed record PlanBudgetMonth(string Month, IReadOnlyList<PlanBudgetResult> Budgets)
+{
+    /// <summary>R1b (ADR-0020 §2): how the budgets of the month are chosen.</summary>
+    public PlanBudgetMonthSelection Selection { get; init; } = new(false, false, [], []);
+}
 
 /// <summary>A fund of the reserves block (FinancialPlanReserves.funds[]).</summary>
 /// <param name="Reserved">All allocations of the fund (any wallet), in the fund currency (an allocation on an account of another
@@ -387,6 +432,9 @@ public enum PlanPlannedReserveStatus
     NotCovered,
     TargetReached,
     AccountUnavailable,
+
+    /// <summary>R3: a Surplus occurrence with nothing free after the obligations and the necessary budgets (amount 0).</summary>
+    NoSurplus,
 }
 
 /// <summary>
@@ -398,14 +446,41 @@ public sealed record PlanPlannedReserve(
     Guid ReservePlanId,
     FundId FundId,
     string FundName,
-    AccountId AccountId,
+    AccountId? AccountId,
     WalletId? WalletId,
     CurrencyId CurrencyId,
     DateOnly Date,
     PlanAmount Amount,
     decimal? Reserved,
     decimal? Shortfall,
-    PlanPlannedReserveStatus Status);
+    PlanPlannedReserveStatus Status)
+{
+    // ---- R3 (ADR-0020 §4): the occurrence key, its strategy and execution state, the amounts in the account currency ----
+
+    public int Revision { get; init; } = 1;
+
+    public DateOnly OriginalDate { get; init; }
+
+    public bool IsStrategy { get; init; }
+
+    public string Strategy { get; init; } = "Manual";
+
+    public int Priority { get; init; }
+
+    public string OccurrenceStatus { get; init; } = "Planned";
+
+    public bool NeedsReconciliation { get; init; }
+
+    public decimal ExecutedAmount { get; init; }
+
+    /// <summary>The needed amount (account currency); for Surplus — what the free money allows; null — unknown (no rate).</summary>
+    public decimal? Required { get; init; }
+
+    /// <summary>The part covered by the account's free money (account currency); null — unknown.</summary>
+    public decimal? CoveredInAccountCurrency { get; init; }
+
+    public decimal? ShortfallInAccountCurrency { get; init; }
+}
 
 /// <summary>Reserves block (FinancialPlanReserves).</summary>
 public sealed record PlanReserves(
@@ -441,4 +516,81 @@ public sealed record FinancialPlanResult(
 {
     /// <summary>ADR-0018 §2: actual of the period by the branches of the type tree, filled by the query handler.</summary>
     public IReadOnlyList<PlanTypeBranch> TypeBranches { get; init; } = [];
+
+    /// <summary>
+    /// The shared cash/reserved/free trajectory of the scope from asOf (ADR-0020 §2); not part of the API response. Consumers
+    /// of the projection (<see cref="IFinancialProjectionService"/>, R1b/R2) read balances of any day from it.
+    /// </summary>
+    public ProjectionTrajectory? Trajectory { get; init; }
+
+    /// <summary>Coverage of <see cref="Trajectory"/> over [asOf, To] (CashBalance, FreeBalance); empty without a trajectory.</summary>
+    public IReadOnlyList<PlanMetricCoverage> TrajectoryCoverage { get; init; } = [];
+
+    /// <summary>R4 (ADR-0020 §5): the assignments of the applied saved plan; null — no plan applied.</summary>
+    public PlanAssignments? Assignments { get; init; }
+
+    /// <summary>R4: why the active plan is not applied to this projection (another scope); null — applied or no active plan.</summary>
+    public PlanNotApplied? PlanNotApplied { get; init; }
+
+    /// <summary>
+    /// Release blocker #98: the expense type of each loan mapped to one (R1b) — its payments count against the limits of that
+    /// type (the saved plan expansion and matrix). Not part of the API.
+    /// </summary>
+    public IReadOnlyDictionary<LoanId, OperationTypeId> LoanExpenseTypes { get; init; } = new Dictionary<LoanId, OperationTypeId>();
 }
+
+/// <summary>State of an assignment of a month in the projection (R4).</summary>
+public enum PlanAssignmentStatus
+{
+    /// <summary>Valued: a current or future month with its residual estimate.</summary>
+    Ok,
+
+    /// <summary>A closed month (its last day before asOf): only the assigned limit, no estimate.</summary>
+    Closed,
+
+    /// <summary>A budget category link without a limit of that category in the chosen budgets of the month.</summary>
+    NoBudget,
+
+    /// <summary>
+    /// An everyday assignment whose types overlap a category limited by a chosen budget of the month, or a linked category
+    /// limited by two chosen budgets: not in the forecast (one limit once).
+    /// </summary>
+    Conflict,
+
+    /// <summary>No rate between the plan currency and the currency of an amount: the estimate is unknown (not 0).</summary>
+    RateMissing,
+}
+
+/// <summary>
+/// An assignment of a month (R4) in the plan currency: the assigned limit, the actual expenses of its types in the scope (Latest
+/// rates), the still expected planned expenses and loan payments of its types, and the residual estimate
+/// max(0, limit − actual − planned) — for a budget link, the values of the budget category converted to the plan currency.
+/// <paramref name="InForecast"/> — its daily shares are part of the forecast (an everyday estimate; a budget link is already
+/// in the forecast through the budget and adds nothing).
+/// </summary>
+public sealed record PlanAssignmentResult(
+    DateOnly Month,
+    PlanAssignmentKind Kind,
+    Guid SourceId,
+    string Name,
+    decimal? Limit,
+    decimal? Actual,
+    decimal? Planned,
+    decimal? Estimate,
+    bool InForecast,
+    PlanAssignmentStatus Status,
+    string? Reason)
+{
+    /// <summary>
+    /// Release blocker #98: the operation types of the limit (of the everyday assignment, or of the budget category of a link;
+    /// empty when the month has no such category) — what the plan/fact matrix attributes to it. Not part of the API.
+    /// </summary>
+    public IReadOnlyList<OperationTypeId> OperationTypeIds { get; init; } = [];
+}
+
+/// <summary>The assignments block of an applied saved plan (R4): amounts in the plan currency.</summary>
+public sealed record PlanAssignments(
+    Guid PlanId, string PlanName, CurrencyId CurrencyId, DateOnly From, DateOnly To, IReadOnlyList<PlanAssignmentResult> Items);
+
+/// <summary>R4: the active plan exists but is not applied to this projection (its scope is another one).</summary>
+public sealed record PlanNotApplied(Guid PlanId, string PlanName, string Reason);

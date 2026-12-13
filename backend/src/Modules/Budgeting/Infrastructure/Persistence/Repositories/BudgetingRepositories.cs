@@ -104,3 +104,22 @@ public sealed class BudgetRepository(BudgetingDbContext dbContext) : IBudgetRepo
             .OrderBy(x => x.Month).ThenBy(x => x.CreatedAt)
             .ToListAsync(cancellationToken);
 }
+
+/// <summary>budgeting.budget_month_selections (ADR-0020 §2, R1b).</summary>
+public sealed class BudgetMonthSelectionRepository(BudgetingDbContext dbContext) : IBudgetMonthSelectionRepository
+{
+    public void Add(BudgetMonthSelection selection) => dbContext.BudgetMonthSelections.Add(selection);
+
+    public void Remove(BudgetMonthSelection selection) => dbContext.BudgetMonthSelections.Remove(selection);
+
+    public Task<BudgetMonthSelection?> GetForUpdateAsync(DateOnly month, CancellationToken cancellationToken) =>
+        dbContext.BudgetMonthSelections
+            .FromSqlInterpolated($"SELECT * FROM budgeting.budget_month_selections WHERE month = {month} FOR UPDATE")
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<BudgetMonthSelection>> ListByMonthRangeAsync(DateOnly fromMonth, DateOnly toMonth, CancellationToken cancellationToken) =>
+        await dbContext.BudgetMonthSelections.AsNoTracking()
+            .Where(x => x.Month >= fromMonth && x.Month <= toMonth)
+            .OrderBy(x => x.Month)
+            .ToListAsync(cancellationToken);
+}

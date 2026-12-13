@@ -104,3 +104,10 @@ public sealed class OperationTypeMergedAuditHandler(AuditRecorder recorder, Disp
         return recorder.RecordAsync("OperationType", e.SourceId.Value, "Merged", changes, cancellationToken);
     }
 }
+
+/// <summary>ADR-0020 §1: change of the user settings (time zone), diff of the singleton row.</summary>
+public sealed class UserSettingsUpdatedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<UserSettingsUpdated>>
+{
+    public Task Handle(DomainEventNotification<UserSettingsUpdated> notification, CancellationToken cancellationToken) =>
+        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "UserSettings", notification.DomainEvent.UserSettingsId, "Updated", cancellationToken);
+}

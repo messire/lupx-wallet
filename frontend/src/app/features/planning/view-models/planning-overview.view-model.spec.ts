@@ -115,6 +115,11 @@ describe('planning overview view model (ADR-0017 §5, §11)', () => {
         reserved: { amount: '50', currencyId: FIXTURE_EUR },
         shortfall: { amount: '250', currencyId: FIXTURE_EUR },
         status: 'PartiallyCovered',
+        revision: 1,
+        originalDate: '2026-12-10',
+        strategy: 'Manual',
+        priority: 0,
+        occurrenceStatus: 'Planned',
       },
     ];
     const reserves = card(buildPlanningOverviewViewModel(source({ plan })).cards, 'reserves');
@@ -161,6 +166,14 @@ describe('planning overview view model (ADR-0017 §5, §11)', () => {
     expect(vm.panel.currencies.find((currency) => currency.selected)?.label).toBe('USD');
     expect(vm.links.matrix).toEqual({ path: '/planning/plan', query: { month: '2027-01', scope: 'Wallets', walletIds: [FIXTURE_WALLET] } });
     expect(buildPlanningOverviewViewModel(source()).panel.scopeText).toBe('Кошельки «в общей сумме»');
+  });
+
+  it('scope selector offers SpendableIncluded first and marks it as the UI default (ADR-0020 §3)', () => {
+    const vm = buildPlanningOverviewViewModel(source({ scope: 'SpendableIncluded' }));
+    expect(vm.panel.scopes.map((option) => option.value)).toEqual(['SpendableIncluded', 'IncludedInTotal', 'AllWallets', 'Wallets']);
+    expect(vm.panel.scopes.find((option) => option.selected)?.value).toBe('SpendableIncluded');
+    expect(vm.panel.scopes[0].label).toBe('Доступные счета');
+    expect(vm.panel.scopeText).toBe('Доступные счета');
   });
 
   it('formatting helpers never compute: sign from the string, periods from dates', () => {

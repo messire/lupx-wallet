@@ -42,9 +42,17 @@ public static class FundsEndpointsExtensions
                         return Validation("Укажите целевую сумму фонда.");
                     }
 
+                    if (ToPlanning(request.TargetDate, request.Priority, request.Strategy, request.Contribution) is not { } planning)
+                    {
+                        return StrategyInvalid(request.Strategy);
+                    }
+
                     var dto = await sender.Send(
                         new CreateFundCommand(
-                            request.Name ?? string.Empty, target, request.CurrencyId, request.CreditorName, request.StartDate, request.LinkedLoanId),
+                            request.Name ?? string.Empty, target, request.CurrencyId, request.CreditorName, request.StartDate, request.LinkedLoanId)
+                        {
+                            Planning = planning,
+                        },
                         ct);
                     var response = ToResponse(dto);
                     return Results.Created($"/api/v1/funds/{response.Id}", response);
@@ -80,10 +88,18 @@ public static class FundsEndpointsExtensions
                         return Validation("Укажите целевую сумму фонда.");
                     }
 
+                    if (ToPlanning(request.TargetDate, request.Priority, request.Strategy, request.Contribution) is not { } planning)
+                    {
+                        return StrategyInvalid(request.Strategy);
+                    }
+
                     var dto = await sender.Send(
                         new UpdateFundCommand(
                             fundId, request.Name ?? string.Empty, target, request.CurrencyId, request.CreditorName, request.StartDate,
-                            request.LinkedLoanId),
+                            request.LinkedLoanId)
+                        {
+                            Planning = planning,
+                        },
                         ct);
                     return Results.Ok(ToResponse(dto));
                 }))
@@ -147,8 +163,91 @@ public static class FundsEndpointsExtensions
             .WithName("recordFundSpending");
 
         MapReservePlans(group);
+        MapContributions(group);
         return app;
     }
+
+    /// <summary>Execution of the schedule occurrences (ADR-0020 §4, R3; openapi.yaml, /funds/{fundId}/contributions/*).</summary>
+    private static void MapContributions(RouteGroupBuilder group)
+    {
+        group.MapGet("/contribution-executions", async (ISender sender, CancellationToken ct, [FromQuery] Guid? fundId = null) =>
+            {
+                var items = await sender.Send(new ListFundContributionExecutionsQuery(fundId), ct);
+                return items is null ? Results.NotFound() : Results.Ok(items.Select(ToResponse).ToList());
+            })
+            .WithName("listFundContributionExecutions");
+
+        group.MapPost("/{fundId:guid}/contributions/execute", (Guid fundId, [FromBody] FundContributionRequest request, ISender sender, CancellationToken ct) =>
+                ExecuteAsync(async () => ToKey(request) is not { } key || request.ExecutedAmount is not { } amount
+                    ? Validation("Обязательные поля: scheduleId, revision, originalDate, executedAmount.")
+                    : Results.Ok(ToResponse(await sender.Send(new ExecuteFundContributionCommand(fundId, key, amount), ct)))))
+            .WithName("executeFundContribution");
+
+        group.MapPost("/{fundId:guid}/contributions/reconcile", (Guid fundId, [FromBody] FundContributionRequest request, ISender sender, CancellationToken ct) =>
+                ExecuteAsync(async () => ToKey(request) is not { } key || request.ExecutedAmount is not { } amount
+                    ? Validation("Обязательные поля: scheduleId, revision, originalDate, executedAmount.")
+                    : Results.Ok(ToResponse(await sender.Send(new ReconcileFundContributionCommand(fundId, key, amount), ct)))))
+            .WithName("reconcileFundContribution");
+
+        group.MapPost("/{fundId:guid}/contributions/cancel-remainder", (Guid fundId, [FromBody] FundContributionRequest request, ISender sender, CancellationToken ct) =>
+                ExecuteAsync(async () => ToKey(request) is not { } key
+                    ? Validation("Обязательные поля: scheduleId, revision, originalDate.")
+                    : Results.Ok(ToResponse(await sender.Send(new CancelFundContributionRemainderCommand(fundId, key), ct)))))
+            .WithName("cancelFundContributionRemainder");
+
+        group.MapPost("/{fundId:guid}/contributions/restore-remainder", (Guid fundId, [FromBody] FundContributionRequest request, ISender sender, CancellationToken ct) =>
+                ExecuteAsync(async () => ToKey(request) is not { } key
+                    ? Validation("Обязательные поля: scheduleId, revision, originalDate.")
+                    : Results.Ok(ToResponse(await sender.Send(new RestoreFundContributionRemainderCommand(fundId, key), ct)))))
+            .WithName("restoreFundContributionRemainder");
+    }
+
+    private static FundContributionKeyInput? ToKey(FundContributionRequest request) =>
+        request is { ScheduleId: { } scheduleId, Revision: { } revision, OriginalDate: { } date }
+            ? new FundContributionKeyInput(scheduleId, revision, date)
+            : null;
+
+    /// <summary>R3 fields of a fund request; null — an unknown strategy name (400). Missing fields — defaults (Manual, 0).</summary>
+    private static FundPlanningValues? ToPlanning(
+        DateOnly? targetDate, int? priority, string? strategy, FundContributionSettingsRequest? contribution)
+    {
+        FundStrategy parsed = FundStrategy.Manual;
+        if (!string.IsNullOrWhiteSpace(strategy)
+            && !(char.IsLetter(strategy.Trim()[0]) && Enum.TryParse(strategy.Trim(), ignoreCase: true, out parsed) && Enum.IsDefined(parsed)))
+        {
+            return null;
+        }
+
+        return new FundPlanningValues(
+            targetDate,
+            priority ?? 0,
+            parsed,
+            contribution?.WalletId is { } walletId ? new WalletId(walletId) : null,
+            contribution?.CurrencyId is { } currencyId ? new CurrencyId(currencyId) : null,
+            contribution?.Day,
+            contribution?.Amount,
+            contribution?.StartDate);
+    }
+
+    private static IResult StrategyInvalid(string? value) =>
+        Validation($"Недопустимое значение strategy: '{value}' (ожидается Manual, Fixed, Deadline или Surplus).");
+
+    private static FundContributionExecutionResponse ToResponse(FundContributionExecutionDto dto) => new(
+        dto.Id,
+        dto.FundId,
+        dto.ScheduleId,
+        dto.ScheduleKind.ToString(),
+        dto.Revision,
+        dto.OriginalDate,
+        dto.AccountId,
+        dto.PlannedAmount is { } planned ? Money(planned, dto.CurrencyId) : null,
+        Money(dto.ExecutedAmount, dto.CurrencyId),
+        Money(dto.OutstandingAmount, dto.CurrencyId),
+        dto.Status.ToString(),
+        dto.IsReconciliation,
+        Money(dto.ReconciledAmount, dto.CurrencyId),
+        dto.CreatedAt,
+        dto.UpdatedAt);
 
     /// <summary>Reserve plans of a fund (ADR-0017 §14; openapi.yaml, /funds/{fundId}/reserve-plans).</summary>
     private static void MapReservePlans(RouteGroupBuilder group)
@@ -231,7 +330,12 @@ public static class FundsEndpointsExtensions
         dto.StartDate,
         dto.EndDate,
         dto.CreatedAt,
-        dto.UpdatedAt);
+        dto.UpdatedAt)
+    {
+        Revision = dto.Revision,
+        EffectiveFrom = dto.EffectiveFrom,
+        TrackingStart = dto.TrackingStart,
+    };
 
     /// <summary>Single mapping of Funds domain errors to ProblemDetails.</summary>
     private static async Task<IResult> ExecuteAsync(Func<Task<IResult>> action)
@@ -240,7 +344,7 @@ public static class FundsEndpointsExtensions
         {
             return await action();
         }
-        catch (Exception ex) when (ex is FundNotFoundException or FundReservePlanNotFoundException)
+        catch (Exception ex) when (ex is FundNotFoundException or FundReservePlanNotFoundException or FundContributionNotFoundException)
         {
             return Results.NotFound();
         }
@@ -297,7 +401,24 @@ public static class FundsEndpointsExtensions
         dto.MissingRateCurrencyIds,
         dto.CreatedAt,
         dto.UpdatedAt,
-        dto.ClosedAt);
+        dto.ClosedAt)
+    {
+        Covered = Money(dto.CoveredAmount, dto.CurrencyId),
+        TargetDate = dto.TargetDate,
+        Priority = dto.Priority,
+        Strategy = dto.Strategy.ToString(),
+        Contribution = dto.Contribution is { } c
+            ? new FundContributionSettingsResponse(
+                c.WalletId, c.CurrencyId, c.AccountId, c.Day, c.Amount is { } amount ? Money(amount, c.CurrencyId) : null, c.StartDate,
+                c.Revision, c.EffectiveFrom)
+            : null,
+        NextContribution = dto.NextContribution is { } n
+            ? new FundNextContributionResponse(
+                n.ScheduleId, n.ScheduleKind.ToString(), n.Revision, n.OriginalDate, n.Date,
+                n.Amount is { } next ? Money(next, n.CurrencyId) : null, n.Status.ToString())
+            : null,
+        ScheduleDeficit = dto.ScheduleDeficit is { } deficit && dto.Contribution is { } settings ? Money(deficit, settings.CurrencyId) : null,
+    };
 
     private static WalletReservationResponse ToResponse(WalletReservationDto dto) => new(
         dto.WalletId,

@@ -3,7 +3,8 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { amountValidator, positiveAmountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { Creditor } from '../../../../data-access/debts/debts-api.models';
-import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
+import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
+import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { ObligationFormValue, todayIso } from '../../debts.models';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
@@ -29,6 +30,10 @@ export class ObligationFormComponent implements OnInit {
 
   readonly creditors = input.required<Creditor[]>();
   readonly currencies = input.required<Currency[]>();
+  /** R1b: wallets for the default payment wallet (not archived, plus the current one). */
+  readonly wallets = input<Wallet[]>([]);
+  /** R1b: active expense types for the budget mapping (plus the current one). */
+  readonly expenseTypes = input<OperationType[]>([]);
   /** Values of the edited record; `null` — create. */
   readonly initial = input<ObligationFormValue | null>(null);
   readonly isSubmitting = input(false);
@@ -46,12 +51,24 @@ export class ObligationFormComponent implements OnInit {
     return this.creditors().filter((creditor) => creditor.isActive || creditor.id === currentId);
   });
 
+  readonly walletOptions = computed(() => {
+    const currentId = this.initial()?.defaultWalletId;
+    return this.wallets().filter((wallet) => !wallet.isArchived || wallet.id === currentId);
+  });
+
+  readonly expenseTypeOptions = computed(() => {
+    const currentId = this.initial()?.expenseOperationTypeId;
+    return this.expenseTypes().filter((type) => (type.isActive && type.behaviorKind === 'Expense') || type.id === currentId);
+  });
+
   readonly form = this.formBuilder.nonNullable.group({
     creditorId: ['', Validators.required],
     name: ['', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(200)]],
     currencyId: ['', Validators.required],
     amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
     startDate: [todayIso(), Validators.required],
+    defaultWalletId: [''],
+    expenseOperationTypeId: [''],
   });
 
   constructor() {

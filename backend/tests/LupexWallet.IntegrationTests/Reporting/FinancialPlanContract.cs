@@ -30,7 +30,7 @@ internal sealed class FinancialPlanContract
     public IReadOnlyCollection<string> AllPaths()
     {
         var paths = new HashSet<string>();
-        foreach (var (name, schema) in _schemas)
+        foreach (var (name, schema) in _schemas.Where(s => s.Key.StartsWith("FinancialPlan", StringComparison.Ordinal)))
         {
             CollectPaths(name, schema, paths);
         }
@@ -39,6 +39,27 @@ internal sealed class FinancialPlanContract
     }
 
     public void Validate(JsonElement plan) => ValidateRef("FinancialPlan", plan, "$");
+
+    /// <summary>R2: GET /reporting/daily-finance against the DailyFinance* schemas of the same file.</summary>
+    public void ValidateDailyFinance(JsonElement model) => ValidateRef("DailyFinance", model, "$");
+
+    /// <summary>R3: GET /reporting/fund-contributions against the FundContributions schema.</summary>
+    public void ValidateFundContributions(JsonElement model) => ValidateRef("FundContributions", model, "$");
+
+    /// <summary>R3: an element of GET /funds/contribution-executions against the FundContributionExecution schema.</summary>
+    public void ValidateFundContributionExecution(JsonElement model) => ValidateRef("FundContributionExecution", model, "$");
+
+    /// <summary>R4: a saved financial plan (GET/POST/PATCH/PUT /financial-plans…) against the SavedFinancialPlan schema.</summary>
+    public void ValidateSavedPlan(JsonElement model) => ValidateRef("SavedFinancialPlan", model, "$");
+
+    /// <summary>R4: an approved revision against the SavedFinancialPlanRevision schema.</summary>
+    public void ValidateSavedPlanRevision(JsonElement model) => ValidateRef("SavedFinancialPlanRevision", model, "$");
+
+    /// <summary>R4: GET /reporting/financial-plans/{id}/rolling-forecast against the SavedFinancialPlanExpansion schema.</summary>
+    public void ValidateSavedPlanExpansion(JsonElement model) => ValidateRef("SavedFinancialPlanExpansion", model, "$");
+
+    /// <summary>R5: GET /reporting/financial-plans/{id}/matrix against the SavedFinancialPlanMatrix schema.</summary>
+    public void ValidateSavedPlanMatrix(JsonElement model) => ValidateRef("SavedFinancialPlanMatrix", model, "$");
 
     // ---- Валидация ----
 
@@ -208,7 +229,7 @@ internal sealed class FinancialPlanContract
                 continue;
             }
 
-            if (!inSchemas || !lines[i].StartsWith("    FinancialPlan", StringComparison.Ordinal) || !lines[i].EndsWith(':'))
+            if (!inSchemas || !(lines[i].StartsWith("    FinancialPlan", StringComparison.Ordinal) || lines[i].StartsWith("    DailyFinance", StringComparison.Ordinal) || lines[i].StartsWith("    FundContribution", StringComparison.Ordinal) || lines[i].StartsWith("    SavedFinancialPlan", StringComparison.Ordinal)) || !lines[i].EndsWith(':'))
             {
                 continue;
             }

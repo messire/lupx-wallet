@@ -26,15 +26,6 @@ public sealed record SpendingPlanDto(
         plan.WalletIds.ToList(), plan.OperationTypeIds.ToList(), plan.StatusAsOf(asOf), plan.CreatedAt, plan.UpdatedAt);
 }
 
-/// <summary>«Today» of the spending-plan commands: the UTC date of the application clock (ADR-0019 §2).</summary>
-public static class SpendingPlanClock
-{
-    public static DateOnly Today(TimeProvider timeProvider) => Today(timeProvider.GetUtcNow());
-
-    /// <summary>The UTC date of an instant read once per command: asOf and the CreatedAt/UpdatedAt stamps share one clock read.</summary>
-    public static DateOnly Today(DateTimeOffset now) => DateOnly.FromDateTime(now.UtcDateTime);
-}
-
 /// <summary>
 /// Validates the references of a spending plan through other modules' ports (ADR-0019 §3, §5, §9): the currency is active
 /// (unless unchanged); a newly added wallet exists (a deleted wallet already in the plan may stay); an operation type exists
@@ -117,12 +108,14 @@ public sealed class CreateSpendingPlanCommandHandler(
     ISpendingPlanRepository repository,
     IPlanningUnitOfWork unitOfWork,
     SpendingPlanReferences references,
-    TimeProvider timeProvider) : IRequestHandler<CreateSpendingPlanCommand, SpendingPlanDto>
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<CreateSpendingPlanCommand, SpendingPlanDto>
 {
     public async Task<SpendingPlanDto> Handle(CreateSpendingPlanCommand request, CancellationToken cancellationToken)
     {
-        var now = timeProvider.GetUtcNow();
-        var asOf = SpendingPlanClock.Today(now);
+        // ADR-0020 §1: asOf is the business date; asOf and the CreatedAt/UpdatedAt stamps share one clock read.
+        var clock = await businessDateProvider.GetAsync(cancellationToken);
+        var now = clock.UtcNow;
+        var asOf = clock.Today;
         var (start, end) = SpendingPlan.ResolvePeriod(request.StartDate, request.EndDate, asOf);
         var currencyId = new CurrencyId(request.CurrencyId);
 
@@ -159,12 +152,14 @@ public sealed class UpdateSpendingPlanCommandHandler(
     ISpendingPlanRepository repository,
     IPlanningUnitOfWork unitOfWork,
     SpendingPlanReferences references,
-    TimeProvider timeProvider) : IRequestHandler<UpdateSpendingPlanCommand, SpendingPlanDto>
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<UpdateSpendingPlanCommand, SpendingPlanDto>
 {
     public async Task<SpendingPlanDto> Handle(UpdateSpendingPlanCommand request, CancellationToken cancellationToken)
     {
-        var now = timeProvider.GetUtcNow();
-        var asOf = SpendingPlanClock.Today(now);
+        // ADR-0020 §1: asOf is the business date; asOf and the CreatedAt/UpdatedAt stamps share one clock read.
+        var clock = await businessDateProvider.GetAsync(cancellationToken);
+        var now = clock.UtcNow;
+        var asOf = clock.Today;
         var plan = await repository.GetForUpdateAsync(new SpendingPlanId(request.Id), cancellationToken)
             ?? throw new SpendingPlanNotFoundException();
 
@@ -206,13 +201,15 @@ public sealed class UpdateSpendingPlanCommandHandler(
 public sealed record FinishSpendingPlanCommand(Guid Id) : IRequest<SpendingPlanDto>, ICommand<SpendingPlanDto>;
 
 public sealed class FinishSpendingPlanCommandHandler(
-    ISpendingPlanRepository repository, IPlanningUnitOfWork unitOfWork, TimeProvider timeProvider)
+    ISpendingPlanRepository repository, IPlanningUnitOfWork unitOfWork, IBusinessDateProvider businessDateProvider)
     : IRequestHandler<FinishSpendingPlanCommand, SpendingPlanDto>
 {
     public async Task<SpendingPlanDto> Handle(FinishSpendingPlanCommand request, CancellationToken cancellationToken)
     {
-        var now = timeProvider.GetUtcNow();
-        var asOf = SpendingPlanClock.Today(now);
+        // ADR-0020 §1: asOf is the business date; asOf and the CreatedAt/UpdatedAt stamps share one clock read.
+        var clock = await businessDateProvider.GetAsync(cancellationToken);
+        var now = clock.UtcNow;
+        var asOf = clock.Today;
         var plan = await repository.GetForUpdateAsync(new SpendingPlanId(request.Id), cancellationToken)
             ?? throw new SpendingPlanNotFoundException();
         plan.Finish(asOf, now);
@@ -243,24 +240,24 @@ public sealed class DeleteSpendingPlanCommandHandler(
 
 public sealed record GetSpendingPlanQuery(Guid Id) : IRequest<SpendingPlanDto?>, IQuery<SpendingPlanDto?>;
 
-public sealed class GetSpendingPlanQueryHandler(ISpendingPlanRepository repository, TimeProvider timeProvider)
+public sealed class GetSpendingPlanQueryHandler(ISpendingPlanRepository repository, IBusinessDateProvider businessDateProvider)
     : IRequestHandler<GetSpendingPlanQuery, SpendingPlanDto?>
 {
     public async Task<SpendingPlanDto?> Handle(GetSpendingPlanQuery request, CancellationToken cancellationToken)
     {
         var plan = await repository.GetAsync(new SpendingPlanId(request.Id), cancellationToken);
-        return plan is null ? null : SpendingPlanDto.FromDomain(plan, SpendingPlanClock.Today(timeProvider));
+        return plan is null ? null : SpendingPlanDto.FromDomain(plan, (await businessDateProvider.GetAsync(cancellationToken)).Today);
     }
 }
 
 public sealed record ListSpendingPlansQuery : IRequest<IReadOnlyList<SpendingPlanDto>>, IQuery<IReadOnlyList<SpendingPlanDto>>;
 
-public sealed class ListSpendingPlansQueryHandler(ISpendingPlanRepository repository, TimeProvider timeProvider)
+public sealed class ListSpendingPlansQueryHandler(ISpendingPlanRepository repository, IBusinessDateProvider businessDateProvider)
     : IRequestHandler<ListSpendingPlansQuery, IReadOnlyList<SpendingPlanDto>>
 {
     public async Task<IReadOnlyList<SpendingPlanDto>> Handle(ListSpendingPlansQuery request, CancellationToken cancellationToken)
     {
-        var asOf = SpendingPlanClock.Today(timeProvider);
+        var asOf = (await businessDateProvider.GetAsync(cancellationToken)).Today;
         return (await repository.ListAsync(cancellationToken)).Select(p => SpendingPlanDto.FromDomain(p, asOf)).ToList();
     }
 }

@@ -109,7 +109,9 @@
       @if (isPlanActive(occurrence.plannedTransactionId)) {
         <div class="row-actions-list">
           @if (isExecutable(occurrence)) {
-            <app-button variant="primary" [fullWidth]="true" (click)="chooseOccurrenceAction('execute', occurrence)">Исполнить…</app-button>
+            <app-button variant="primary" [fullWidth]="true" (click)="chooseOccurrenceAction('execute', occurrence)">{{ occurrence.fundId ? 'Оплатить из фонда…' : 'Исполнить…' }}</app-button>
+          } @else if (isPaidByLoan(occurrence) && occurrence.status !== 'Executed' && occurrence.status !== 'Skipped') {
+            <p class="metadata" data-testid="paid-by-loan">Исполняется платежом по кредиту</p>
           }
           @if (occurrence.status !== 'Executed') {
             <app-button variant="secondary" [fullWidth]="true" (click)="toggleSkip(occurrence)">
@@ -141,13 +143,15 @@
   </app-dialog>
 
   <!-- Исполнение -->
-  <app-dialog [open]="executeOccurrence() !== null" titleText="Новая операция по плану" size="md" (dismissRequested)="onDismissRequested($event)" (closed)="closeExecute()">
+  <app-dialog [open]="executeOccurrence() !== null" [titleText]="executeOccurrence()?.fundId ? 'Трата фонда по плану' : 'Новая операция по плану'" size="md" (dismissRequested)="onDismissRequested($event)" (closed)="closeExecute()">
     @if (executeOccurrence(); as occurrence) {
       <app-occurrence-execute-form
         [occurrence]="occurrence"
         [wallets]="executeWallets()"
         [currencies]="currencies()"
         [currencyCode]="currencyCode(occurrence.plannedAmount.currencyId)"
+        [fund]="executeFund()"
+        [fundCurrencyCode]="executeFund() ? currencyCode(executeFund()!.currencyId) : ''"
         [isSubmitting]="isSubmitting()"
         [errorMessage]="submitError()"
         (save)="saveExecute($event)"
@@ -228,6 +232,20 @@
           <app-badge [tone]="plan.status === 'Active' ? 'accent' : 'neutral'">{{ plan.status === 'Active' ? 'Активен' : 'Завершён' }}</app-badge>
         </dd>
       </dl>
+
+      @if (plan.direction === 'Expense' && plan.status === 'Active') {
+        <app-plan-links
+          [plan]="plan"
+          [loans]="loans()"
+          [funds]="funds()"
+          [isSubmitting]="linkSubmitting()"
+          [errorMessage]="linkError()"
+          (loanLinkSave)="saveLoanLink(plan, $event)"
+          (loanLinkRemove)="removeLoanLink(plan)"
+          (fundLinkSave)="saveFundLink(plan, $event)"
+          (fundLinkRemove)="removeFundLink(plan)"
+        />
+      }
 
       @if (detailLoading()) {
         <app-loading-state label="Загрузка наступлений…">

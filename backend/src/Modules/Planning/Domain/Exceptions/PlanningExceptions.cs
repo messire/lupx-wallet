@@ -51,9 +51,22 @@ public sealed class PlannedExecutionWalletRequiredException()
 public sealed class PlannedExecutionDateOutOfRangeException(DateOnly date, DateOnly accountingStartDate, DateOnly today)
     : PlanningDomainException(
         $"Дата операции ({date:yyyy-MM-dd}) должна быть не раньше даты начала учёта счёта ({accountingStartDate:yyyy-MM-dd}) " +
-        $"и не позже сегодняшнего дня ({today:yyyy-MM-dd} UTC).");
+        $"и не позже сегодняшнего дня ({today:yyyy-MM-dd}).");
 
 public sealed class PlannedOccurrenceRangeInvalidException(string message) : PlanningDomainException(message);
+
+public sealed class PlannedLoanNotFoundException() : PlanningDomainException("Кредит не найден.");
+
+public sealed class PlannedFundNotFoundException() : PlanningDomainException("Фонд не найден.");
+
+public sealed class PlannedLinkRequiresExpenseException()
+    : PlanningDomainException("Связать с кредитом или фондом можно только плановый расход.");
+
+public sealed class PlannedLoanLinkCurrencyMismatchException()
+    : PlanningDomainException("Подтвердить связь можно только для плана в валюте кредита.");
+
+public sealed class PlannedFundLinkedToLoanException()
+    : PlanningDomainException("Фонд связан с кредитом — его платежи идут по графику кредита, свяжите план с кредитом.");
 
 /// <summary>A request field is missing or has an unknown value (e.g. an enum name).</summary>
 public sealed class PlanningRequestInvalidException(string message) : PlanningDomainException(message);
@@ -87,6 +100,23 @@ public sealed class PlannedOccurrenceNotSkippedException()
     : PlanningConflictException("Наступление не пропущено — отменять нечего.");
 
 /// <summary>The plan's default wallet changed while the execution waited for its lock (review v0.4.0, R7).</summary>
+/// <summary>ADR-0020 §2 (R1b): a plan confirmed as the loan schedule is executed only by the loan payment form.</summary>
+public sealed class PlannedLinkedToLoanExecutionException()
+    : PlanningConflictException("План подтверждён как платёж по кредиту — внесите платёж в форме кредита.");
+
+/// <summary>ADR-0020 §2 (R1b): Confirmed is refused while separate executions exist; the history is not changed.</summary>
+public sealed class PlannedLoanLinkIncompatibleExecutionsException(int count)
+    : PlanningConflictException(
+        $"У плана есть исполнения, не являющиеся платежами по кредиту ({count}). " +
+        "Оставьте связь «Возможный дубль» или «Независимо», либо завершите план и создайте новый — история исполнений не меняется.");
+
+public sealed class PlannedLoanCancelledException() : PlanningConflictException("Кредит отменён — связать с ним план нельзя.");
+
+public sealed class PlannedFundClosedException() : PlanningConflictException("Фонд закрыт — связать с ним план нельзя.");
+
+/// <summary>A plan is either a loan payment (Pending/Confirmed) or a fund payment, not both.</summary>
+public sealed class PlannedLinkConflictException(string message) : PlanningConflictException(message);
+
 public sealed class PlannedTransactionModifiedConcurrentlyException()
     : PlanningConflictException("Плановая операция изменена параллельно — обновите данные и повторите.");
 
@@ -136,3 +166,50 @@ public sealed class SpendingPlanFinishedException()
 
 public sealed class SpendingPlanNotActiveException()
     : PlanningConflictException("Завершить досрочно можно только активный план расходов.");
+
+// ---- FinancialPlan (ADR-0020 §5, R4) ----
+
+public sealed class FinancialPlanNotFoundException() : PlanningNotFoundException("Финансовый план не найден.");
+
+public sealed class FinancialPlanRevisionNotFoundException() : PlanningNotFoundException("Ревизия плана не найдена.");
+
+/// <summary>400: the period is not 1–12 full calendar months, longer than 366 days or beyond the horizon.</summary>
+public sealed class FinancialPlanPeriodInvalidException(string message) : PlanningDomainException(message);
+
+/// <summary>400: an entry of the template or of a month is invalid.</summary>
+public sealed class FinancialPlanEntryInvalidException(string message) : PlanningDomainException(message);
+
+/// <summary>400: two assignments of one month overlap by operation type (ADR-0020 §5).</summary>
+public sealed class FinancialPlanAssignmentsOverlapException(string message) : PlanningDomainException(message);
+
+/// <summary>409: the command was based on another version of the plan.</summary>
+public sealed class FinancialPlanVersionConflictException(int currentVersion)
+    : PlanningConflictException($"План изменён другим запросом (текущая версия {currentVersion}) — обновите данные и повторите.")
+{
+    public int CurrentVersion { get; } = currentVersion;
+}
+
+/// <summary>409: the plan was changed concurrently (database token or unique active plan).</summary>
+public sealed class FinancialPlanModifiedConcurrentlyException(Exception inner)
+    : PlanningConflictException("План изменён одновременно другим запросом — обновите данные и повторите.")
+{
+    public Exception Inner { get; } = inner;
+}
+
+/// <summary>409: another plan is active and the replacement was not confirmed.</summary>
+public sealed class FinancialPlanActiveExistsException(Guid activePlanId, string activePlanName)
+    : PlanningConflictException($"Уже активен план «{activePlanName}». Подтвердите замену — он будет переведён в архив.")
+{
+    public Guid ActivePlanId { get; } = activePlanId;
+}
+
+/// <summary>409: a lifecycle transition is not allowed in the current status.</summary>
+public sealed class FinancialPlanStatusConflictException(string message) : PlanningConflictException(message);
+
+/// <summary>409: the period, currency or scope change only in a draft.</summary>
+public sealed class FinancialPlanNotDraftException()
+    : PlanningConflictException("Период, валюта и область меняются только у черновика.");
+
+/// <summary>409: a closed month (its last day before today) keeps its assignments.</summary>
+public sealed class FinancialPlanMonthClosedException()
+    : PlanningConflictException("Закрытый месяц плана не изменяется.");

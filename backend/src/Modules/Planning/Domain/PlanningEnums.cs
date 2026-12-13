@@ -41,3 +41,22 @@ public enum SpendingPlanStatus
     Active,
     Completed,
 }
+
+/// <summary>
+/// State of an explicit link between a planned expense and a loan (ADR-0020 §2, R1b). Only the user sets it; a link is never
+/// created or guessed by name, amount or date. No link and <see cref="Independent"/> — two independent flows.
+/// </summary>
+public enum LoanLinkState
+{
+    /// <summary>Possible duplicate marked by the user: both flows stay, the affected metric is partial in the scope/period where both take part.</summary>
+    Pending,
+
+    /// <summary>The plan represents the loan schedule: only the loan flow counts; a separate execution of the plan is blocked.</summary>
+    Confirmed,
+
+    /// <summary>Not a duplicate: two independent flows.</summary>
+    Rejected,
+
+    /// <summary>Independent of the loan: two independent flows.</summary>
+    Independent,
+}

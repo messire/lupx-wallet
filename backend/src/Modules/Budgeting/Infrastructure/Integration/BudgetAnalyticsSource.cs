@@ -16,6 +16,7 @@ namespace LupexWallet.Budgeting.Infrastructure;
 /// </summary>
 public sealed class BudgetAnalyticsSource(
     IBudgetRepository budgetRepository,
+    IBudgetMonthSelectionRepository selectionRepository,
     IExpenseCategoryRepository categoryRepository,
     IOperationFactsLookup operationFacts,
     IExchangeRateLookup exchangeRateLookup,
@@ -102,6 +103,35 @@ public sealed class BudgetAnalyticsSource(
     public async Task<IReadOnlyList<ExpenseCategoryMembership>> ListCategoryMembershipAsync(CancellationToken cancellationToken) =>
         (await categoryRepository.GetAllAsync(cancellationToken))
         .OrderBy(c => c.Name, StringComparer.CurrentCulture)
-        .Select(c => new ExpenseCategoryMembership(c.Id, c.Name, c.IsActive, c.OperationTypeIds.OrderBy(t => t.Value).ToList()))
+        .Select(c => new ExpenseCategoryMembership(c.Id, c.Name, c.IsActive, c.OperationTypeIds.OrderBy(t => t.Value).ToList())
+        {
+            IsNecessary = c.IsNecessary,
+        })
         .ToList();
+
+    public async Task<IReadOnlyList<BudgetMonthSelectionView>> ListMonthSelectionsAsync(
+        DateOnly fromMonth, DateOnly toMonth, CancellationToken cancellationToken)
+    {
+        var first = new DateOnly(fromMonth.Year, fromMonth.Month, 1);
+        var last = new DateOnly(toMonth.Year, toMonth.Month, 1);
+        if (first > last)
+        {
+            return [];
+        }
+
+        // Always two queries, whatever the data (the number of queries of the financial plan does not depend on it).
+        var budgets = (await budgetRepository.ListByMonthRangeAsync(first, last, cancellationToken)).ToLookup(b => b.Month);
+        var selections = (await selectionRepository.ListByMonthRangeAsync(first, last, cancellationToken)).ToDictionary(s => s.Month);
+        return budgets.Select(g => g.Key)
+            .Concat(selections.Keys)
+            .Distinct()
+            .Order()
+            .Select(month => BudgetSelectionPolicy.Resolve(
+                month,
+                budgets[month].Select(BudgetSelectionReader.ToCandidate).ToList(),
+                selections.TryGetValue(month, out var selection) ? selection.BudgetIds : null))
+            .Select(r => new BudgetMonthSelectionView(
+                r.Month, r.Mode == BudgetSelectionMode.Explicit, r.EffectiveBudgetIds, r.ConflictCategoryIds, r.MissingBudgetIds))
+            .ToList();
+    }
 }

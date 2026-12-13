@@ -108,7 +108,7 @@ public sealed class PlanningReportsTests
 
     // ---- GetCashFlowForecastQuery ----
 
-    private GetCashFlowForecastQueryHandler ForecastHandler() => new(_wallets, _planned, _debts, _rates, _currencies);
+    private GetCashFlowForecastQueryHandler ForecastHandler() => new(_wallets, _planned, _debts, _rates, _currencies, TestBusinessDate.Utc);
 
     [Fact]
     public async Task Forecast_StartIsIncludedWalletsConvertedByLatestRate()
@@ -170,7 +170,7 @@ public sealed class PlanningReportsTests
             new AccountReservation(UsdWallet, AccountId.OfMigratedWallet(UsdWallet), Usd, 40m),
         ]);
 
-        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
+        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies, TestBusinessDate.Utc)
             .Handle(new GetFreeFundsQuery(), CancellationToken.None);
 
         var main = result!.Wallets.Single(w => w.WalletId == Main.Value);
@@ -187,7 +187,7 @@ public sealed class PlanningReportsTests
     [Fact]
     public async Task FreeFunds_MigratedWallet_HasOneAccountRowInDisplayCurrency()
     {
-        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
+        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies, TestBusinessDate.Utc)
             .Handle(new GetFreeFundsQuery(), CancellationToken.None);
 
         var usd = result!.Wallets.Single(w => w.WalletId == UsdWallet.Value);
@@ -211,7 +211,7 @@ public sealed class PlanningReportsTests
             new AccountReservation(Main, usdAccount.AccountId, Usd, 100m),
         ]);
 
-        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
+        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies, TestBusinessDate.Utc)
             .Handle(new GetFreeFundsQuery(), CancellationToken.None);
 
         var main = result!.Wallets.Single();
@@ -236,7 +236,7 @@ public sealed class PlanningReportsTests
         _rates.GetLatestRateWithDateAsync(Eur, Usd, Arg.Any<CancellationToken>())
             .Returns(((decimal Rate, DateOnly RatesAsOfDate)?)(2m, RateDate));
 
-        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
+        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies, TestBusinessDate.Utc)
             .Handle(new GetFreeFundsQuery(), CancellationToken.None);
 
         var wallet = result!.Wallets.Single(w => w.WalletId == UsdWallet.Value);
@@ -253,7 +253,7 @@ public sealed class PlanningReportsTests
         var xyz = Account(Xyz, 7m);
         SetupWallets(Wallet(Main, Eur, includeInTotal: true, isPrimary: true, Account(Eur, 100m), xyz));
 
-        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
+        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies, TestBusinessDate.Utc)
             .Handle(new GetFreeFundsQuery(), CancellationToken.None);
 
         var main = result!.Wallets.Single();
@@ -273,7 +273,7 @@ public sealed class PlanningReportsTests
             SingleAccountWallet(Main, Eur, 100m, includeInTotal: true, isPrimary: true),
             SingleAccountWallet(UsdWallet, Xyz, 7m, includeInTotal: true, isPrimary: false));
 
-        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies)
+        var result = await new GetFreeFundsQueryHandler(_wallets, _reservations, _rates, _currencies, TestBusinessDate.Utc)
             .Handle(new GetFreeFundsQuery(), CancellationToken.None);
 
         result!.ExcludedWallets.Should().ContainSingle(w => w.WalletId == UsdWallet.Value && w.Reason == "Курс валюты XYZ недоступен.");
@@ -334,9 +334,9 @@ public sealed class PlanningReportsTests
             .Returns(((decimal Rate, DateOnly RatesAsOfDate)?)(2m, RateDate));
 
         var forecast = await ForecastHandler().Handle(new GetCashFlowForecastQuery(1), CancellationToken.None);
-        var upcoming = await new GetUpcomingPaymentsQueryHandler(_wallets, _planned, _debts, _rates, _currencies)
+        var upcoming = await new GetUpcomingPaymentsQueryHandler(_wallets, _planned, _debts, _rates, _currencies, TestBusinessDate.Utc)
             .Handle(new GetUpcomingPaymentsQuery(), CancellationToken.None);
-        var debts = await new GetDebtsSummaryQueryHandler(_wallets, _debts, _rates, _currencies)
+        var debts = await new GetDebtsSummaryQueryHandler(_wallets, _debts, _rates, _currencies, TestBusinessDate.Utc)
             .Handle(new GetDebtsSummaryQuery(), CancellationToken.None);
 
         forecast!.CurrencyId.Should().Be(Usd.Value);
@@ -358,7 +358,7 @@ public sealed class PlanningReportsTests
         ]);
         _debts.ListUnpaidScheduleItemsAsync(Today.AddDays(30), Arg.Any<CancellationToken>()).Returns([LoanItem(Today.AddDays(10), 100m)]);
 
-        var result = await new GetUpcomingPaymentsQueryHandler(_wallets, _planned, _debts, _rates, _currencies)
+        var result = await new GetUpcomingPaymentsQueryHandler(_wallets, _planned, _debts, _rates, _currencies, TestBusinessDate.Utc)
             .Handle(new GetUpcomingPaymentsQuery(), CancellationToken.None);
 
         result!.Items.Select(i => i.Kind).Should().Equal(MovementKinds.PlannedExpense, MovementKinds.PlannedExpense, MovementKinds.LoanPayment);
@@ -384,7 +384,7 @@ public sealed class PlanningReportsTests
             new OpenObligation(Guid.NewGuid(), "Рассрочка", Guid.NewGuid(), "Магазин", Xyz, 7m),
         ]);
 
-        var result = await new GetDebtsSummaryQueryHandler(_wallets, _debts, _rates, _currencies)
+        var result = await new GetDebtsSummaryQueryHandler(_wallets, _debts, _rates, _currencies, TestBusinessDate.Utc)
             .Handle(new GetDebtsSummaryQuery(), CancellationToken.None);
 
         result!.TotalLoanRemainingAmount.Should().Be(1025m);

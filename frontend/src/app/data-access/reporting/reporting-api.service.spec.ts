@@ -41,6 +41,14 @@ describe('ReportingApiService', () => {
     httpMock.match(() => true).forEach((req) => req.flush({}));
   });
 
+  it('getDailyFinance reads the main page model without parameters (R2)', () => {
+    service.getDailyFinance().subscribe();
+    const request = httpMock.expectOne(`${base}/daily-finance`);
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.keys()).toEqual([]);
+    request.flush({});
+  });
+
   it('getUpcomingPayments passes days (30 by default)', () => {
     service.getUpcomingPayments().subscribe();
     const byDefault = httpMock.expectOne((req) => req.url === `${base}/upcoming-payments`);

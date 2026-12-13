@@ -33,7 +33,16 @@ public sealed record PlannedTransactionResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? FinishedAt,
-    IReadOnlyList<PlannedAmountChangeResponse> AmountChanges);
+    IReadOnlyList<PlannedAmountChangeResponse> AmountChanges,
+    Guid? LoanId,
+    string? LoanLinkState,
+    Guid? FundId);
+
+/// <summary>PUT /planned-transactions/{id}/loan-link (ADR-0020 §2, R1b).</summary>
+public sealed record PlannedLoanLinkRequest(Guid? LoanId, string? State);
+
+/// <summary>PUT /planned-transactions/{id}/fund-link (ADR-0020 §2, R1b).</summary>
+public sealed record PlannedFundLinkRequest(Guid? FundId);
 
 /// <summary>Plan amount from a date on (ADR-0010 §6, В12).</summary>
 public sealed record PlannedAmountChangeResponse(DateOnly EffectiveFrom, MoneyResponse Amount);
@@ -57,7 +66,9 @@ public sealed record PlannedOccurrenceResponse(
     bool IsOverdue,
     bool IsMoved,
     bool IsAmountChanged,
-    IReadOnlyList<PlannedOccurrenceExecutionResponse> Executions);
+    IReadOnlyList<PlannedOccurrenceExecutionResponse> Executions,
+    string? LoanLinkState,
+    Guid? FundId = null);
 
 public sealed record PlannedOccurrenceListResponse(DateOnly From, DateOnly To, IReadOnlyList<PlannedOccurrenceResponse> Data);
 
@@ -72,7 +83,7 @@ public sealed record PlannedOccurrenceAmountRequest(decimal? Amount, bool? Apply
 /// <summary>All fields optional: the plan wallet, the remaining amount and the effective date are used by default.</summary>
 /// <summary>Parts — explicit spill parts from other accounts (expense only, ADR-0012 М7), as in OperationCreateRequest.</summary>
 public sealed record PlannedOccurrenceExecuteRequest(
-    Guid? WalletId, decimal? Amount, DateOnly? OperationDate, IReadOnlyList<OperationPartRequest>? Parts = null);
+    Guid? WalletId, decimal? Amount, DateOnly? OperationDate, IReadOnlyList<OperationPartRequest>? Parts = null, decimal? ManualRate = null);
 
 /// <summary>OperationPartRequest of openapi.yaml: Amount in the account currency, CoveredAmount in the operation currency.</summary>
 public sealed record OperationPartRequest(Guid? AccountId, decimal? Amount, decimal? CoveredAmount);
@@ -115,3 +126,90 @@ public sealed record SpendingPlanResponse(
     string Status,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
+
+// ---- Saved financial plans (ADR-0020 §5, R4; openapi SavedFinancialPlan*) ----
+
+/// <summary>An entry of the template or of a month (request and response): amount — decimal string.</summary>
+public sealed record SavedFinancialPlanEntryContract(
+    string? Kind,
+    Guid? SourceId,
+    string? Name,
+    decimal? Amount,
+    IReadOnlyList<Guid>? OperationTypeIds,
+    bool? Excluded);
+
+public sealed record SavedFinancialPlanEntryResponse(
+    string Kind,
+    Guid SourceId,
+    string? Name,
+    string? Amount,
+    IReadOnlyList<Guid> OperationTypeIds,
+    bool Excluded);
+
+/// <summary>POST /financial-plans.</summary>
+public sealed record SavedFinancialPlanCreateRequest(string? Name, DateOnly? From, DateOnly? To, Guid? CurrencyId, string? Scope);
+
+/// <summary>PATCH /financial-plans/{id}: version is required; a missing field is unchanged.</summary>
+public sealed record SavedFinancialPlanUpdateRequest(int? Version, string? Name, DateOnly? From, DateOnly? To, Guid? CurrencyId, string? Scope);
+
+/// <summary>PUT /financial-plans/{id}/template and /months/{month}.</summary>
+public sealed record SavedFinancialPlanEntriesRequest(int? Version, IReadOnlyList<SavedFinancialPlanEntryContract>? Entries);
+
+/// <summary>POST /financial-plans/{id}/activate | archive | approve.</summary>
+public sealed record SavedFinancialPlanCommandRequest(int? Version, bool? ReplaceActive);
+
+public sealed record SavedFinancialPlanMonthResponse(string Month, bool Closed, bool HasOverride, IReadOnlyList<SavedFinancialPlanEntryResponse> Entries);
+
+public sealed record SavedFinancialPlanRevisionHeaderResponse(int Number, DateTimeOffset ApprovedAt, DateOnly AsOf);
+
+public sealed record SavedFinancialPlanResponse(
+    Guid Id,
+    string Name,
+    DateOnly From,
+    DateOnly To,
+    Guid CurrencyId,
+    string Scope,
+    string Status,
+    int Version,
+    int LatestRevision,
+    DateTimeOffset? ActivatedAt,
+    DateTimeOffset? ArchivedAt,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    string EditFrom,
+    IReadOnlyList<SavedFinancialPlanEntryResponse> Template,
+    IReadOnlyList<SavedFinancialPlanMonthResponse> Overrides,
+    IReadOnlyList<SavedFinancialPlanMonthResponse> Months,
+    IReadOnlyList<SavedFinancialPlanRevisionHeaderResponse> Revisions);
+
+public sealed record FinancialPlanExpandedItemResponse(
+    string Kind, Guid SourceId, string Name, string Direction, string? Amount, string Status, string? Reason,
+    FinancialPlanExpandedItemRefResponse? IncludedIn);
+
+/// <summary>Release blocker #98: the limit of the month an item is inside of; null in revisions approved before #98.</summary>
+public sealed record FinancialPlanExpandedItemRefResponse(string Kind, Guid SourceId);
+
+public sealed record FinancialPlanExpandedMonthResponse(
+    string Month, bool Closed, string? Income, string? Assigned, string? Unallocated, IReadOnlyList<FinancialPlanExpandedItemResponse> Items);
+
+public sealed record FinancialPlanExpansionResponse(
+    DateOnly AsOf,
+    Guid CurrencyId,
+    DateOnly RatesAsOfDate,
+    string RateSource,
+    FinancialPlanExpansionCoverageResponse Coverage,
+    IReadOnlyList<FinancialPlanExpandedMonthResponse> Months);
+
+public sealed record FinancialPlanExpansionCoverageResponse(string Status, IReadOnlyList<string> Reasons);
+
+public sealed record SavedFinancialPlanRevisionParametersResponse(
+    string Name, DateOnly From, DateOnly To, Guid CurrencyId, string Scope, string Status, int Version,
+    IReadOnlyList<SavedFinancialPlanMonthResponse> Months);
+
+public sealed record SavedFinancialPlanRevisionResponse(
+    Guid FinancialPlanId,
+    int Number,
+    DateTimeOffset ApprovedAt,
+    DateOnly AsOf,
+    SavedFinancialPlanRevisionParametersResponse Parameters,
+    FinancialPlanExpansionResponse Expansion);

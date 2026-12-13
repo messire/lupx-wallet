@@ -2,6 +2,7 @@
 // no amounts computed here — balances, reserves and free funds come from the server as they are.
 
 import { IconName } from '@shared/ui/icon/icon.component';
+import { addDays, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { Account, Wallet } from '../../data-access/wallets/wallets-api.models';
 
 /**
@@ -126,11 +127,9 @@ export function orderWallets(wallets: readonly Wallet[]): Wallet[] {
   return [...wallets.filter((wallet) => wallet.isPrimary), ...wallets.filter((wallet) => !wallet.isPrimary)];
 }
 
-/** yyyy-MM-dd of today (UTC, as elsewhere in the app) and of `days` before it — query bounds only. */
+/** yyyy-MM-dd of the business date «today» (ADR-0020 §1) and of `days` before it — query bounds only. */
 export function isoDate(daysBack = 0): string {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() - daysBack);
-  return date.toISOString().slice(0, 10);
+  return addDays(todayIsoDate(), -daysBack);
 }
 
 // ---- Context menu of a wallet (issue #65 §2): the one builder lives in shared (the Dashboard uses it too) ----

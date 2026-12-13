@@ -20,7 +20,7 @@ import { RpgStepChartComponent } from '../ui/rpg-step-chart.component';
           <span class="rpg-lore" aria-hidden="true">Оракул · до конца месяца</span>
           <h2 id="dash-forecast-title">Прогноз баланса</h2>
         </div>
-        <a class="rpg-link" [routerLink]="view.links.forecast">Планирование <rpg-icon name="chevron" [size]="16" /></a>
+        <a class="rpg-link" [routerLink]="view.links.forecast">Финансовый план <rpg-icon name="chevron" [size]="16" /></a>
       </div>
 
       @if (view.stale) {

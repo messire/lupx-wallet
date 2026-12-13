@@ -1,0 +1,144 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using LupexWallet.IntegrationTests.Debts;
+using LupexWallet.IntegrationTests.Funds;
+using LupexWallet.IntegrationTests.Infrastructure;
+using Xunit;
+
+namespace LupexWallet.IntegrationTests.Reporting;
+
+/// <summary>
+/// Release blocker #95 (ADR-0020 §2–§4, ADR-0022) through the real API with a fixed business date (UTC 2027-01-15): one
+/// plan ↔ loan attribution in every forecast and list (financial plan, daily finance, legacy cash-flow forecast and upcoming
+/// payments) and the chronological release of a future reserve by a later linked payment, the same in the financial plan and
+/// on the main page.
+/// </summary>
+public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
+{
+    private static readonly DateOnly AccountingStart = new(2026, 1, 1);
+    private static readonly DateOnly Today = new(2027, 1, 15);
+
+    private static decimal Amount(JsonElement money) => decimal.Parse(money.GetProperty("amount").GetString()!, CultureInfo.InvariantCulture);
+
+    private async Task<WalletResponse> ArrangeAsync(decimal balance)
+    {
+        Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(Today.ToDateTime(new TimeOnly(10, 0)), TimeSpan.Zero));
+        await AuthenticateAsync();
+        return await Client.CreateWalletAsync(balance, AccountingStart, "Основной");
+    }
+
+    private async Task<JsonElement> GetAsync(string url)
+    {
+        var response = await Client.GetAsync(url);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private async Task<Guid> CreatePlanAsync(Guid currencyId, Guid walletId, DateOnly date, decimal amount)
+    {
+        var typeId = await Client.CreateOperationTypeIdAsync("Expense", $"План-{Guid.NewGuid():N}");
+        var response = await Client.PostAsJsonAsync("/api/v1/planned-transactions", new
+        {
+            OperationTypeId = typeId,
+            Amount = amount.ToString(CultureInfo.InvariantCulture),
+            CurrencyId = currencyId,
+            WalletId = walletId,
+            StartDate = date,
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
+    private async Task LinkLoanAsync(Guid planId, Guid loanId, string state)
+    {
+        var response = await Client.PutAsJsonAsync($"/api/v1/planned-transactions/{planId}/loan-link", new { LoanId = loanId, State = state });
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
+    private static decimal ForecastExpense(JsonElement plan) =>
+        Amount(plan.GetProperty("totals").GetProperty("forecast").GetProperty("expense"));
+
+    [Fact]
+    public async Task Loan_1000_and_its_confirmed_duplicate_1000_are_one_payment_in_every_forecast_and_pending_is_partial()
+    {
+        var wallet = await ArrangeAsync(5000m);
+        var creditor = await Client.CreateCreditorAsync();
+        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m);
+        (await Client.PutAsJsonAsync($"/api/v1/loans/{loan.Id}/schedule", new { Items = new[] { new { DueDate = Today.AddDays(5), Amount = 1000m } } }))
+            .EnsureSuccessStatusCode();
+        var planId = await CreatePlanAsync(wallet.CurrencyId, wallet.Id, Today.AddDays(5), 1000m);
+        await LinkLoanAsync(planId, loan.Id, "Confirmed");
+
+        var plan = await GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded");
+        var daily = await GetAsync("/api/v1/reporting/daily-finance");
+        var forecast = await GetAsync("/api/v1/reporting/cash-flow-forecast?months=1");
+        var upcoming = await GetAsync("/api/v1/reporting/upcoming-payments");
+
+        ForecastExpense(plan).Should().Be(1000m);
+        Amount(daily.GetProperty("freeEnd")).Should().Be(4000m);
+        Amount(forecast.GetProperty("endBalance")).Should().Be(4000m);
+        forecast.GetProperty("coverage").GetProperty("status").GetString().Should().Be("Complete");
+        forecast.GetProperty("days").EnumerateArray().SelectMany(d => d.GetProperty("movements").EnumerateArray())
+            .Should().ContainSingle().Which.GetProperty("kind").GetString().Should().Be("LoanPayment");
+        upcoming.GetProperty("items").EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("kind").GetString().Should().Be("LoanPayment");
+        Amount(upcoming.GetProperty("totalAmount")).Should().Be(1000m);
+        upcoming.GetProperty("coverage").GetProperty("status").GetString().Should().Be("Complete");
+
+        await LinkLoanAsync(planId, loan.Id, "Pending");
+
+        var pendingForecast = await GetAsync("/api/v1/reporting/cash-flow-forecast?months=1");
+        var pendingUpcoming = await GetAsync("/api/v1/reporting/upcoming-payments");
+        var pendingDaily = await GetAsync("/api/v1/reporting/daily-finance");
+        Amount(pendingForecast.GetProperty("endBalance")).Should().Be(3000m, "Pending keeps both flows");
+        pendingForecast.GetProperty("coverage").GetProperty("status").GetString().Should().Be("Partial");
+        pendingForecast.GetProperty("coverage").GetProperty("reasons").EnumerateArray().Select(r => r.GetString())
+            .Should().Equal("Возможный дубль кредита «Кредит»");
+        Amount(pendingUpcoming.GetProperty("totalAmount")).Should().Be(2000m);
+        pendingUpcoming.GetProperty("coverage").GetProperty("status").GetString().Should().Be("Partial");
+        pendingDaily.GetProperty("dailyLimit").GetProperty("amount").ValueKind.Should().Be(JsonValueKind.Null);
+
+        await LinkLoanAsync(planId, loan.Id, "Rejected");
+
+        var rejected = await GetAsync("/api/v1/reporting/cash-flow-forecast?months=1");
+        Amount(rejected.GetProperty("endBalance")).Should().Be(3000m);
+        rejected.GetProperty("coverage").GetProperty("status").GetString().Should().Be("Complete");
+        ForecastExpense(await GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded")).Should().Be(2000m);
+    }
+
+    [Fact]
+    public async Task Future_reserve_400_is_released_by_the_later_linked_payment_in_the_plan_and_on_the_main_page()
+    {
+        // Cash 1000, Fixed 400 on the 16th (target 400), payment of the goal 400 on the 20th → cash 600, reserved 0, free 600.
+        var wallet = await ArrangeAsync(1000m);
+        var fundResponse = await Client.PostAsJsonAsync("/api/v1/funds", new
+        {
+            Name = "Отпуск",
+            TargetAmount = "400",
+            CurrencyId = wallet.CurrencyId,
+            Priority = 0,
+            Strategy = "Fixed",
+            Contribution = new { WalletId = wallet.Id, CurrencyId = wallet.CurrencyId, Day = 16, Amount = "400" },
+        });
+        fundResponse.StatusCode.Should().Be(HttpStatusCode.Created, await fundResponse.Content.ReadAsStringAsync());
+        var fundId = (await fundResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var planId = await CreatePlanAsync(wallet.CurrencyId, wallet.Id, Today.AddDays(5), 400m);
+        (await Client.PutAsJsonAsync($"/api/v1/planned-transactions/{planId}/fund-link", new { FundId = fundId })).EnsureSuccessStatusCode();
+
+        var plan = await GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded");
+        var daily = await GetAsync("/api/v1/reporting/daily-finance");
+
+        var balances = plan.GetProperty("totals").GetProperty("balances");
+        (Amount(balances.GetProperty("cashEnd")), Amount(balances.GetProperty("reservedEnd")), Amount(balances.GetProperty("freeEnd")))
+            .Should().Be((600m, 0m, 600m));
+        var reserveDay = plan.GetProperty("forecast").GetProperty("days").EnumerateArray().Single(d => d.GetProperty("date").GetString() == "2027-01-16");
+        Amount(reserveDay.GetProperty("cashClose")).Should().Be(1000m, "a reserve is not an expense");
+        Amount(reserveDay.GetProperty("reservedClose")).Should().Be(400m);
+        Amount(daily.GetProperty("freeEnd")).Should().Be(600m);
+        Amount(daily.GetProperty("balances").GetProperty("reserved")).Should().Be(0m, "the real allocations are not changed");
+        Amount((await GetAsync($"/api/v1/funds/{fundId}")).GetProperty("reserved")).Should().Be(0m);
+    }
+}

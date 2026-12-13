@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/view-models/shell-layout.view-model';
 import { CsIconComponent, CsIconName } from '../ui/cs-icon.component';
@@ -11,8 +11,8 @@ const SECTION_DECOR: Readonly<Record<string, { readonly deco: string; readonly i
   '/wallets': { deco: 'Сундуки казны', icon: 'chest' },
   '/operations': { deco: 'Судовой журнал', icon: 'log' },
   '/planning': { deco: 'Лоция', icon: 'calendar' },
-  '/obligations': { deco: 'Долговые расписки', icon: 'anchor' },
-  '/funds': { deco: 'Карта кладов', icon: 'xmap' },
+  '/planning/budgets': { deco: 'Судовая смета', icon: 'scroll' },
+  '/funds': { deco: 'Карта кладов и расписки', icon: 'xmap' },
   '/analytics': { deco: 'Морская карта', icon: 'spyglass' },
   '/settings': { deco: 'Такелаж', icon: 'wheel' },
 };
@@ -30,7 +30,7 @@ const SECTION_DECOR: Readonly<Record<string, { readonly deco: string; readonly i
 @Component({
   selector: 'crs-shell-layout',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive, IconComponent, CsIconComponent],
+  imports: [RouterLink, IconComponent, CsIconComponent],
   templateUrl: './corsair-shell-layout.component.html',
   styleUrl: './corsair-shell-layout.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

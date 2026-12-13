@@ -20,7 +20,7 @@ public sealed class OperationDateValidatorTests
         var accountingStartDate = Today;
         var operationDate = accountingStartDate.AddDays(-1);
 
-        var act = () => OperationDateValidator.EnsureInRange(operationDate, accountingStartDate);
+        var act = () => OperationDateValidator.EnsureInRange(operationDate, accountingStartDate, TestBusinessDate.UtcToday);
 
         act.Should().Throw<OperationDateOutOfRangeException>();
     }
@@ -30,7 +30,7 @@ public sealed class OperationDateValidatorTests
     {
         var operationDate = Today.AddDays(1);
 
-        var act = () => OperationDateValidator.EnsureInRange(operationDate, Today.AddDays(-30));
+        var act = () => OperationDateValidator.EnsureInRange(operationDate, Today.AddDays(-30), TestBusinessDate.UtcToday);
 
         act.Should().Throw<OperationDateOutOfRangeException>();
     }
@@ -40,7 +40,7 @@ public sealed class OperationDateValidatorTests
     {
         var accountingStartDate = Today.AddDays(-10);
 
-        var act = () => OperationDateValidator.EnsureInRange(accountingStartDate, accountingStartDate);
+        var act = () => OperationDateValidator.EnsureInRange(accountingStartDate, accountingStartDate, TestBusinessDate.UtcToday);
 
         act.Should().NotThrow();
     }
@@ -48,7 +48,7 @@ public sealed class OperationDateValidatorTests
     [Fact]
     public void EnsureInRange_DateEqualsToday_DoesNotThrow()
     {
-        var act = () => OperationDateValidator.EnsureInRange(Today, Today.AddDays(-10));
+        var act = () => OperationDateValidator.EnsureInRange(Today, Today.AddDays(-10), TestBusinessDate.UtcToday);
 
         act.Should().NotThrow();
     }
@@ -56,7 +56,7 @@ public sealed class OperationDateValidatorTests
     [Fact]
     public void EnsureStatedBalanceDateInRange_DateBeforeAccountingStartDate_ThrowsMessageAboutTheBalanceDate()
     {
-        var act = () => OperationDateValidator.EnsureStatedBalanceDateInRange(Today.AddDays(-6), Today.AddDays(-5));
+        var act = () => OperationDateValidator.EnsureStatedBalanceDateInRange(Today.AddDays(-6), Today.AddDays(-5), TestBusinessDate.UtcToday);
 
         var exception = act.Should().Throw<StatedBalanceDateOutOfRangeException>().Which;
         exception.Message.Should().Contain("Дата баланса").And.NotContain("Дата операции");
@@ -65,7 +65,7 @@ public sealed class OperationDateValidatorTests
     [Fact]
     public void EnsureStatedBalanceDateInRange_DateAfterToday_Throws()
     {
-        var act = () => OperationDateValidator.EnsureStatedBalanceDateInRange(Today.AddDays(1), Today.AddDays(-30));
+        var act = () => OperationDateValidator.EnsureStatedBalanceDateInRange(Today.AddDays(1), Today.AddDays(-30), TestBusinessDate.UtcToday);
 
         act.Should().Throw<StatedBalanceDateOutOfRangeException>();
     }
@@ -75,7 +75,7 @@ public sealed class OperationDateValidatorTests
     {
         var start = Today.AddDays(-10);
 
-        OperationDateValidator.EnsureStatedBalanceDateInRange(start, start);
-        OperationDateValidator.EnsureStatedBalanceDateInRange(Today, start);
+        OperationDateValidator.EnsureStatedBalanceDateInRange(start, start, TestBusinessDate.UtcToday);
+        OperationDateValidator.EnsureStatedBalanceDateInRange(Today, start, TestBusinessDate.UtcToday);
     }
 }

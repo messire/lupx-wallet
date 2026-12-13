@@ -35,7 +35,20 @@ public sealed class PaymentOperationTypeNotExpenseException()
 public sealed class PaymentDateOutOfRangeException(DateOnly date, DateOnly accountingStartDate, DateOnly today)
     : DebtsValidationException(
         $"Дата платежа ({date:yyyy-MM-dd}) должна быть не раньше даты начала учета счёта " +
-        $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd} UTC).");
+        $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd}).");
+
+public sealed class LoanDefaultWalletNotFoundException() : DebtsValidationException("Кошелёк платежей по умолчанию не найден.");
+
+public sealed class LoanDefaultWalletArchivedException()
+    : DebtsValidationException("Кошелёк платежей по умолчанию в архиве — выберите другой кошелёк.");
+
+public sealed class LoanExpenseTypeNotFoundException() : DebtsValidationException("Тип расхода кредита не найден.");
+
+public sealed class LoanExpenseTypeInactiveException()
+    : DebtsValidationException("Тип расхода кредита деактивирован — выберите активный тип.");
+
+public sealed class LoanExpenseTypeNotExpenseException()
+    : DebtsValidationException("Тип расхода кредита должен иметь поведение «Расход».");
 
 public sealed class LoanScheduleItemAmountMustBePositiveException()
     : DebtsValidationException("Сумма каждого платежа графика должна быть больше нуля.");

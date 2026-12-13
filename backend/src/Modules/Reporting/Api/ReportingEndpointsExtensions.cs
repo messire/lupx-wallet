@@ -113,7 +113,7 @@ public static class ReportingEndpointsExtensions
                 if (scope is not null && !(Enum.TryParse(scope, ignoreCase: false, out scopeKind) && Enum.IsDefined(scopeKind)
                                            && !int.TryParse(scope, out _)))
                 {
-                    return Validation("Параметр scope — IncludedInTotal, AllWallets или Wallets.");
+                    return Validation("Параметр scope — IncludedInTotal, SpendableIncluded, AllWallets или Wallets.");
                 }
 
                 var wallets = new List<Guid>();
@@ -137,6 +137,80 @@ public static class ReportingEndpointsExtensions
                 return result.View is { } view ? Results.Ok(FinancialPlanResponseMapper.ToResponse(view)) : NoPrimaryWallet();
             })
             .WithName("getFinancialPlan");
+
+        // ADR-0020 §3 (R2): the main page — balances, spending, «Свободно/Доступно до конца месяца» and the daily limit over the
+        // shared projection (SpendableIncluded, display currency of the primary wallet, business date). No parameters.
+        group.MapGet("/daily-finance", async (ISender sender, CancellationToken cancellationToken) =>
+            {
+                var result = await sender.Send(new GetDailyFinanceQuery(), cancellationToken);
+                return result.Result is { } model ? Results.Ok(DailyFinanceResponseMapper.ToResponse(model)) : NoPrimaryWallet();
+            })
+            .WithName("getDailyFinance");
+
+        // ADR-0020 §5 (R4): the rolling forecast of a saved plan — its entries expanded by month on the current data.
+        group.MapGet("/financial-plans/{id:guid}/rolling-forecast", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
+            {
+                var view = await sender.Send(new GetFinancialPlanRollingForecastQuery(id), cancellationToken);
+                return view is null
+                    ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found", detail: "Финансовый план не найден.")
+                    : Results.Ok(FinancialPlanRollingResponseMapper.ToResponse(view));
+            })
+            .WithName("getFinancialPlanRollingForecast");
+
+        // ADR-0020 §5–6 (R5): the plan/fact matrix of a saved plan — every month with baseline, plan, fact, forecast, carried
+        // balances, cash gap and drill-down; `revision` — the approved revision used as the baseline (default the latest).
+        group.MapGet("/financial-plans/{id:guid}/matrix", async (
+                Guid id, ISender sender, CancellationToken cancellationToken, [FromQuery] string? revision = null) =>
+            {
+                int? number = null;
+                if (revision is not null)
+                {
+                    if (!int.TryParse(revision, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) || parsed < 1)
+                    {
+                        return Validation("Параметр revision — номер утверждённой ревизии (целое ≥ 1).");
+                    }
+
+                    number = parsed;
+                }
+
+                var result = await sender.Send(new GetFinancialPlanMatrixQuery(id, number), cancellationToken);
+                if (result.PlanNotFound)
+                {
+                    return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found", detail: "Финансовый план не найден.");
+                }
+
+                if (result.RevisionNotFound)
+                {
+                    return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found", detail: "Ревизия плана не найдена.");
+                }
+
+                if (result.PrimaryWalletMissing)
+                {
+                    return NoPrimaryWallet();
+                }
+
+                return result.Matrix is { } matrix
+                    ? Results.Ok(FinancialPlanMatrixResponseMapper.ToResponse(matrix))
+                    : Validation(result.Error ?? "Матрица недоступна.");
+            })
+            .WithName("getFinancialPlanMatrix");
+
+        // ADR-0020 §4 (R3): the open fund contributions with the needed and the really covered amount (one calculator).
+        group.MapGet("/fund-contributions", async (
+                ISender sender,
+                CancellationToken cancellationToken,
+                [FromQuery] Guid? fundId = null,
+                [FromQuery] DateOnly? to = null) =>
+            {
+                var result = await sender.Send(new GetFundContributionsQuery(fundId, to), cancellationToken);
+                if (result.PrimaryWalletMissing)
+                {
+                    return NoPrimaryWallet();
+                }
+
+                return result.Result is { } model ? Results.Ok(ToResponse(model)) : Validation(result.ValidationError!);
+            })
+            .WithName("getFundContributions");
 
         // ADR-0019 §6–§7, §10: read model of the spending plans (the plans themselves — Planning, /spending-plans).
         group.MapGet("/spending-plans", async (ISender sender, CancellationToken cancellationToken) =>
@@ -203,6 +277,36 @@ public static class ReportingEndpointsExtensions
 
     // 404 «нет основного кошелька» — с телом application/problem+json, как объявлено в openapi (ответ NotFound),
     // а не пустым ответом (ревью #58, N1).
+    private static FundContributionsResponse ToResponse(FundContributionsResult model)
+    {
+        static MoneyResponse M(decimal amount, Guid currencyId) => new(amount.ToString(System.Globalization.CultureInfo.InvariantCulture), currencyId);
+        static MoneyResponse? N(decimal? amount, Guid currencyId) => amount is { } a ? M(a, currencyId) : null;
+        return new FundContributionsResponse(
+            model.AsOf,
+            model.To,
+            model.Items.Select(i => new FundContributionResponse(
+                i.FundId.Value,
+                i.FundName,
+                i.ScheduleId,
+                i.IsStrategy ? "Strategy" : "ReservePlan",
+                i.Revision,
+                i.OriginalDate,
+                i.Date,
+                i.Strategy,
+                i.Priority,
+                i.AccountId?.Value,
+                i.WalletId?.Value,
+                N(i.Required, i.CurrencyId.Value),
+                M(i.Executed, i.CurrencyId.Value),
+                N(i.Covered, i.CurrencyId.Value),
+                N(i.Shortfall, i.CurrencyId.Value),
+                i.Coverage.ToString(),
+                i.OccurrenceStatus,
+                i.NeedsReconciliation)).ToList(),
+            new FinancialPlanMetricCoverageResponse(
+                model.Coverage.Metric.ToString(), model.Coverage.Status.ToString(), model.Coverage.Reasons));
+    }
+
     private static IResult NoPrimaryWallet() => Results.Problem(
         statusCode: StatusCodes.Status404NotFound, title: "Primary wallet not found", detail: "Основной кошелёк не найден.");
 
@@ -271,7 +375,10 @@ public static class ReportingEndpointsExtensions
             i.Kind, i.Date, i.IsOverdue, Money(i.Amount, i.CurrencyId), Money(i.ConvertedAmount, dto.CurrencyId),
             i.PlannedTransactionId, i.OccurrenceDate, i.OperationTypeId, i.WalletId, i.LoanId, i.LoanName,
             i.CreditorId, i.CreditorName, i.ScheduleItemStatus))
-            .ToList());
+            .ToList(),
+        Coverage(dto.Coverage));
+
+    private static ReportCoverageResponse Coverage(ReportCoverageDto coverage) => new(coverage.Status.ToString(), coverage.Reasons);
 
     private static DebtsSummaryReportResponse ToResponse(DebtsSummaryReportDto dto)
     {
@@ -312,5 +419,6 @@ public static class ReportingEndpointsExtensions
         Rates(dto.Rates),
         dto.Assumptions,
         Excluded(dto.ExcludedWallets),
-        Missing(dto.MissingRates));
+        Missing(dto.MissingRates),
+        Coverage(dto.Coverage));
 }

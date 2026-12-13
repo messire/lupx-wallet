@@ -23,7 +23,7 @@ test('a form login opens the Dashboard; the root path and old paths with query p
   await page.getByRole('button', { name: 'Войти' }).click();
 
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Обзор' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Главная' })).toBeVisible();
 
   // Direct route reload keeps the page; the root path goes to the Dashboard.
   await page.reload();

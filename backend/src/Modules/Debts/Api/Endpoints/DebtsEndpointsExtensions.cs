@@ -73,7 +73,13 @@ public static class DebtsEndpointsExtensions
                 return MissingFields("creditorId, name, currencyId, amountToRepay, startDate");
             }
 
-            var dto = await sender.Send(new CreateLoanCommand(creditorId, request.Name ?? string.Empty, currencyId, amount, startDate), ct);
+            var dto = await sender.Send(
+                new CreateLoanCommand(creditorId, request.Name ?? string.Empty, currencyId, amount, startDate)
+                {
+                    DefaultWalletId = request.DefaultWalletId,
+                    ExpenseOperationTypeId = request.ExpenseOperationTypeId,
+                },
+                ct);
             return Results.Created($"/api/v1/loans/{dto.Id}", ToResponse(dto));
         })).WithName("createLoan");
 
@@ -88,7 +94,13 @@ public static class DebtsEndpointsExtensions
                 return MissingFields("creditorId, name, amountToRepay, startDate");
             }
 
-            var dto = await sender.Send(new UpdateLoanCommand(id, creditorId, request.Name ?? string.Empty, amount, startDate), ct);
+            var dto = await sender.Send(
+                new UpdateLoanCommand(id, creditorId, request.Name ?? string.Empty, amount, startDate)
+                {
+                    DefaultWalletId = request.DefaultWalletId,
+                    ExpenseOperationTypeId = request.ExpenseOperationTypeId,
+                },
+                ct);
             return Results.Ok(ToResponse(dto));
         }, $"/api/v1/loans/{id}")).WithName("updateLoan");
 
@@ -186,5 +198,5 @@ public static class DebtsEndpointsExtensions
         dto.StartDate, dto.Status, dto.NextPayment is { } next ? ToResponse(next, dto.CurrencyId) : null,
         dto.Schedule.Select(x => ToResponse(x, dto.CurrencyId)).ToList(),
         dto.Payments.Select(x => ToResponse(x, dto.CurrencyId)).ToList(),
-        dto.CancelledAt, dto.CreatedAt, dto.UpdatedAt);
+        dto.CancelledAt, dto.CreatedAt, dto.UpdatedAt, dto.DefaultWalletId, dto.ExpenseOperationTypeId);
 }

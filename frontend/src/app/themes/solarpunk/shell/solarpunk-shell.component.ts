@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/view-models/shell-layout.view-model';
 import { SpIconComponent, SpIconName } from '../ui/sp-icon.component';
 import { observeWidth } from '../../../core/theme/observe-width';
@@ -10,7 +10,7 @@ const DECO: Record<string, string> = {
   '/wallets': 'Грядки',
   '/operations': 'Полевой журнал',
   '/planning': 'Сезонный календарь',
-  '/obligations': 'Опоры',
+  '/planning/budgets': 'Запасы',
   '/funds': 'Ростки',
   '/analytics': 'Ландшафт',
   '/settings': 'Мастерская',
@@ -21,7 +21,7 @@ const ICONS: Record<string, SpIconName> = {
   '/wallets': 'wallet',
   '/operations': 'list',
   '/planning': 'calendar',
-  '/obligations': 'bank',
+  '/planning/budgets': 'bank',
   '/funds': 'sprout',
   '/analytics': 'chart',
   '/settings': 'gear',
@@ -42,7 +42,7 @@ const ADD_ICONS: Record<string, SpIconName> = { operation: 'up', transfer: 'tran
 @Component({
   selector: 'sp-shell-layout',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive, SpIconComponent],
+  imports: [RouterLink, SpIconComponent],
   templateUrl: './solarpunk-shell.component.html',
   styleUrl: './solarpunk-shell.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

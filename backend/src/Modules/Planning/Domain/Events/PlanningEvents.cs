@@ -21,6 +21,12 @@ public sealed record PlannedTransactionUpdated(PlannedTransactionId PlannedTrans
 /// <summary>Values of an occurrence override at the moment it was removed.</summary>
 public sealed record OccurrenceOverrideSnapshot(DateOnly OccurrenceDate, bool IsSkipped, DateOnly? MovedToDate, decimal? Amount);
 
+/// <summary>The explicit loan link (loan id and state) changed (ADR-0020 §2, R1b); the values are in the root diff.</summary>
+public sealed record PlannedTransactionLoanLinkChanged(PlannedTransactionId PlannedTransactionId) : DomainEvent;
+
+/// <summary>The explicit fund link (the plan is a payment of the fund goal) changed (ADR-0020 §2, R1b).</summary>
+public sealed record PlannedTransactionFundLinkChanged(PlannedTransactionId PlannedTransactionId) : DomainEvent;
+
 public sealed record PlannedTransactionFinished(PlannedTransactionId PlannedTransactionId) : DomainEvent;
 
 public sealed record PlannedTransactionDeleted(PlannedTransactionId PlannedTransactionId) : DomainEvent;
@@ -66,3 +72,21 @@ public sealed record SpendingPlanUpdated(SpendingPlanId SpendingPlanId) : Domain
 public sealed record SpendingPlanFinished(SpendingPlanId SpendingPlanId) : DomainEvent;
 
 public sealed record SpendingPlanDeleted(SpendingPlanId SpendingPlanId) : DomainEvent;
+
+// ---- FinancialPlan (ADR-0020 §5, R4): audit uses the ChangeTracker diff of the plan row (template/overrides are jsonb columns) ----
+
+public sealed record FinancialPlanCreated(FinancialPlanId FinancialPlanId) : DomainEvent;
+
+public sealed record FinancialPlanUpdated(FinancialPlanId FinancialPlanId) : DomainEvent;
+
+public sealed record FinancialPlanTemplateChanged(FinancialPlanId FinancialPlanId, DateOnly EffectiveFrom) : DomainEvent;
+
+public sealed record FinancialPlanMonthChanged(FinancialPlanId FinancialPlanId, DateOnly Month) : DomainEvent;
+
+public sealed record FinancialPlanActivated(FinancialPlanId FinancialPlanId) : DomainEvent;
+
+public sealed record FinancialPlanArchived(FinancialPlanId FinancialPlanId) : DomainEvent;
+
+public sealed record FinancialPlanApproved(FinancialPlanId FinancialPlanId, int Revision) : DomainEvent;
+
+public sealed record FinancialPlanDeleted(FinancialPlanId FinancialPlanId) : DomainEvent;

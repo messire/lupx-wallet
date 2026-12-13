@@ -95,7 +95,7 @@ public sealed record PlanItemRef(
     public static PlanItemRef BudgetEstimate(BudgetId budgetId, ExpenseCategoryId categoryId) =>
         new(PlanExclusionSource.BudgetEstimate, BudgetId: budgetId, ExpenseCategoryId: categoryId);
 
-    public static PlanItemRef FundReservePlan(Guid reservePlanId, FundId fundId, WalletId? walletId, AccountId accountId, DateOnly date) =>
+    public static PlanItemRef FundReservePlan(Guid reservePlanId, FundId fundId, WalletId? walletId, AccountId? accountId, DateOnly date) =>
         new(PlanExclusionSource.FundReservePlan, WalletId: walletId, AccountId: accountId, OccurrenceDate: date, FundId: fundId,
             ReservePlanId: reservePlanId);
 

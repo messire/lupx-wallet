@@ -47,9 +47,9 @@ public sealed class RecordLoanPaymentCommandHandlerTests
 
     private RecordLoanPaymentCommandHandler Handler()
     {
-        var reader = new PaymentFactsReader(_facts);
+        var reader = new PaymentFactsReader(_facts, TestBusinessDate.Utc);
         return new RecordLoanPaymentCommandHandler(
-            _loans, Substitute.For<IDebtsUnitOfWork>(), reader, new ExpensePaymentRecorder(_types, _wallets, _recorder));
+            _loans, Substitute.For<IDebtsUnitOfWork>(), reader, new ExpensePaymentRecorder(_types, _wallets, _recorder, TestBusinessDate.Utc));
     }
 
     [Fact]

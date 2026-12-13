@@ -41,7 +41,7 @@ public sealed class PlannedOccurrenceReaderTests
     }
 
     private Task<PlannedOccurrence> ProjectAsync(PlannedTransaction plan, DateOnly date) =>
-        new PlannedOccurrenceReader(_facts).ProjectOneAsync(plan, date, CancellationToken.None);
+        new PlannedOccurrenceReader(_facts, TestBusinessDate.Utc).ProjectOneAsync(plan, date, CancellationToken.None);
 
     [Fact]
     public async Task ExpenseInPlanCurrency_FulfilsPlannedExpense()

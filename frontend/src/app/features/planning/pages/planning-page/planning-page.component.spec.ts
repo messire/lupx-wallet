@@ -1,3 +1,4 @@
+import { Fund } from '../../../../data-access/funds/funds-api.models';
 import { PlannedOccurrence } from '../../../../data-access/planning/planning-api.models';
 import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -524,7 +525,7 @@ describe('PlanningComponent calendar from the financial plan read model', () => 
     expect(dayVm(fixture, '2026-12-05').amounts).toBeNull();
     expect(dayVm(fixture, '2026-12-17').ariaLabel).toContain('ожидается −300 USD');
     expect(vm.totals).toEqual([
-      { currencyId: FIXTURE_USD, currencyCode: 'USD', label: 'Осталось', scopeText: 'Кошельки «в общей сумме»', incomeText: '+4 000 USD', expenseText: '−1 815 USD', subsetLabel: null, incomplete: false },
+      { currencyId: FIXTURE_USD, currencyCode: 'USD', label: 'Осталось', scopeText: 'Доступные счета', incomeText: '+4 000 USD', expenseText: '−1 815 USD', subsetLabel: null, incomplete: false },
     ]);
     const cell = (fixture.nativeElement as HTMLElement).querySelector('button.day[data-date="2026-12-27"] .day__sums');
     expect(cell?.textContent).toContain('−715 USD');
@@ -591,6 +592,18 @@ describe('PlanningComponent calendar from the financial plan read model', () => 
     expect(text).toContain('Новая операция по плану');
     expect(text).toContain('Создать операцию');
     expect(text).not.toContain('Будет создана');
+  });
+
+  it('the execute dialog of a fund-linked occurrence is a spending of the fund (#96)', async () => {
+    const fixture = await openDecember();
+    fixture.componentInstance.funds.set([{ id: 'f-1', name: 'Отпуск', currencyId: (december as PlannedOccurrence).plannedAmount.currencyId } as Fund]);
+    fixture.componentInstance.executeOccurrence.set({ ...(december as PlannedOccurrence), fundId: 'f-1' });
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Трата фонда по плану');
+    expect(text).toContain('Трата фонда «Отпуск»');
+    expect(text).toContain('Оплатить из фонда');
+    expect(text).not.toContain('Создать операцию');
   });
 
   it('the plans tab marks one-off and recurring plans and filters by kind without losing one-off plans', async () => {

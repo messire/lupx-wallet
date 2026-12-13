@@ -44,7 +44,7 @@ public sealed class GetTotalAmountQueryHandlerTests
     }
 
     private GetTotalAmountQueryHandler CreateHandler() =>
-        new(_walletTotalsSource, _balanceOnDateLookup, _exchangeRateLookup, _currencyLookup, _reservations);
+        new(_walletTotalsSource, _balanceOnDateLookup, _exchangeRateLookup, _currencyLookup, _reservations, TestBusinessDate.Utc);
 
     private void SetupWallets(params WalletAccountsTotalInfo[] wallets) =>
         _walletTotalsSource.GetAllWithAccountsAsync(Arg.Any<CancellationToken>()).Returns(wallets);

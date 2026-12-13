@@ -36,8 +36,7 @@
         <div>
           <p class="onboarding__title">{{ view.noWallets ? 'Создайте первый кошелёк' : 'Назначьте основной кошелёк' }}</p>
           <p class="cs-muted cs-small">
-            Сводка, ближайшие платежи, кредиты и прогноз считаются в валюте основного кошелька и появятся здесь после его
-            назначения.
+            Показатели считаются в валюте основного кошелька.
           </p>
           <a class="cs-link" [routerLink]="view.links.wallets">
             {{ view.noWallets ? 'Создать кошелёк' : 'Перейти к кошелькам' }}<crs-icon name="chevron" [size]="16" />
@@ -56,7 +55,7 @@
     <div class="t-total">
       <span class="t-label">Свободные средства</span>
       <strong class="num big" [class.neg]="data.freeNegative">{{ data.free.integer }}{{ data.free.fraction }}@if (data.free.code) { {{ data.free.code }}}</strong>
-      <span class="cs-muted cs-small">Фактический баланс минус резервы</span>
+      <span class="cs-muted cs-small">Без резервов</span>
     </div>
 
     @switch (data.composition.kind) {
@@ -85,7 +84,7 @@
 
     <dl class="ledger">
       <div>
-        <dt><crs-icon name="chest" [size]="16" />Фактический баланс</dt>
+        <dt><crs-icon name="chest" [size]="16" />Общий баланс</dt>
         <dd class="num">{{ data.actualText }}</dd>
       </div>
       <div>

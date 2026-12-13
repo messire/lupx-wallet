@@ -28,6 +28,13 @@ export interface Recurrence {
 export type PlanDirection = 'Income' | 'Expense';
 export type PlanStatus = 'Active' | 'Finished';
 
+/**
+ * R1b (ADR-0020 §2): the explicit link of a planned expense to a loan. Pending — a possible duplicate (the forecast of
+ * the affected period is partial); Confirmed — the plan is a view of the loan schedule (one flow, executed only by a loan
+ * payment); Rejected / Independent — two independent flows.
+ */
+export type LoanLinkState = 'Pending' | 'Confirmed' | 'Rejected' | 'Independent';
+
 export interface PlannedTransaction {
   id: string;
   operationTypeId: string;
@@ -50,6 +57,20 @@ export interface PlannedTransaction {
   finishedAt?: string | null;
   /** Amount from a date on (ADR-0010 §6, В12), ordered by date. */
   amountChanges?: PlannedAmountChange[];
+  /** R1b: the linked loan; null — no link (independent flows). */
+  loanId?: string | null;
+  loanLinkState?: LoanLinkState | null;
+  /** R1b: the fund goal the plan pays — its forecast payment releases the fund reserve on the plan account. */
+  fundId?: string | null;
+}
+
+export interface PlannedLoanLinkRequest {
+  loanId: string;
+  state: LoanLinkState;
+}
+
+export interface PlannedFundLinkRequest {
+  fundId: string;
 }
 
 /** Plan amount for occurrences on or after `effectiveFrom` (until the next change). */
@@ -98,11 +119,15 @@ export interface PlannedOccurrence {
   /** plannedAmount − executedAmount; 0 for skipped, executed and finished-plan occurrences. */
   expectedAmount: Money;
   status: OccurrenceStatus;
-  /** effectiveDate is before today (UTC) and the occurrence is still expected. */
+  /** effectiveDate is before the business date «today» (ADR-0020 §1) and the occurrence is still expected. */
   isOverdue: boolean;
   isMoved: boolean;
   isAmountChanged: boolean;
   executions: PlannedOccurrenceExecution[];
+  /** R1b: the state of the plan's loan link; Confirmed — executed only by a loan payment. */
+  loanLinkState?: LoanLinkState | null;
+  /** R1b: the fund the plan pays; its execution is a spending of the fund (release blocker #96). */
+  fundId?: string | null;
 }
 
 /** Not paginated; the period is at most 731 days. */
@@ -123,6 +148,8 @@ export interface PlannedOccurrenceExecuteRequest {
   operationDate?: string | null;
   /** Only for an expense; null/absent — the server splits by itself. */
   parts?: OperationPartRequest[] | null;
+  /** Only for a plan linked to a fund in another currency: fund currency units per plan currency unit; absent — current rate. */
+  manualRate?: string | null;
 }
 
 export interface PlannedOccurrenceExecutionResult {

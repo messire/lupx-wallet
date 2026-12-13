@@ -19,6 +19,7 @@ public static class BudgetingEndpointsExtensions
     {
         MapExpenseCategories(app);
         MapBudgets(app);
+        MapBudgetSelections(app);
         return app;
     }
 
@@ -43,13 +44,15 @@ public static class BudgetingEndpointsExtensions
 
         group.MapPost("/", (ExpenseCategoryCreateRequest request, ISender sender, CancellationToken ct) => Execute(async () =>
         {
-            var dto = await sender.Send(new CreateExpenseCategoryCommand(request.Name, request.OperationTypeIds ?? []), ct);
+            var dto = await sender.Send(
+                new CreateExpenseCategoryCommand(request.Name, request.OperationTypeIds ?? []) { IsNecessary = request.IsNecessary ?? false }, ct);
             return Results.Created($"/api/v1/expense-categories/{dto.Id}", ToResponse(dto));
         })).WithName("createExpenseCategory");
 
         group.MapPatch("/{id:guid}", (Guid id, ExpenseCategoryUpdateRequest request, ISender sender, CancellationToken ct) => Execute(async () =>
         {
-            var dto = await sender.Send(new UpdateExpenseCategoryCommand(id, request.Name, request.OperationTypeIds), ct);
+            var dto = await sender.Send(
+                new UpdateExpenseCategoryCommand(id, request.Name, request.OperationTypeIds) { IsNecessary = request.IsNecessary }, ct);
             return Results.Ok(ToResponse(dto));
         })).WithName("updateExpenseCategory");
 
@@ -116,6 +119,38 @@ public static class BudgetingEndpointsExtensions
         }).WithName("getBudgetExecution");
     }
 
+    /// <summary>R1b (ADR-0020 §2): the explicit budget choice of a month for the forecast.</summary>
+    private static void MapBudgetSelections(IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/budget-selections").WithTags("Budgets");
+
+        group.MapGet("/{month}", (string month, ISender sender, CancellationToken ct) => Execute(async () =>
+            Results.Ok(ToResponse(await sender.Send(new GetBudgetMonthSelectionQuery(month), ct)))))
+            .WithName("getBudgetMonthSelection");
+
+        group.MapPut("/{month}", (string month, BudgetMonthSelectionRequest request, ISender sender, CancellationToken ct) => Execute(async () =>
+        {
+            if (request.BudgetIds is not { } ids)
+            {
+                throw new BudgetingValidationException("Заполните обязательное поле: budgetIds (пустой список — автоматический выбор).");
+            }
+
+            return Results.Ok(ToResponse(await sender.Send(new SetBudgetMonthSelectionCommand(month, ids), ct)));
+        })).WithName("setBudgetMonthSelection");
+    }
+
+    private static BudgetMonthSelectionResponse ToResponse(BudgetMonthSelectionDto dto) => new(
+        dto.Id,
+        dto.Month,
+        dto.Mode.ToString(),
+        dto.Status.ToString(),
+        dto.SelectedBudgetIds,
+        dto.EffectiveBudgetIds,
+        dto.ConflictCategoryIds,
+        dto.MissingBudgetIds,
+        dto.Budgets.Select(b => new BudgetSelectionBudgetResponse(b.BudgetId, b.CurrencyId, b.ExpenseCategoryIds, b.IsEffective)).ToList(),
+        dto.UpdatedAt);
+
     private static async Task<IResult> Execute(Func<Task<IResult>> action)
     {
         try
@@ -146,7 +181,7 @@ public static class BudgetingEndpointsExtensions
 
     private static string Format(decimal value) => value.ToString(CultureInfo.InvariantCulture);
 
-    private static ExpenseCategoryResponse ToResponse(ExpenseCategoryDto dto) => new(dto.Id, dto.Name, dto.IsActive, dto.OperationTypeIds);
+    private static ExpenseCategoryResponse ToResponse(ExpenseCategoryDto dto) => new(dto.Id, dto.Name, dto.IsActive, dto.OperationTypeIds, dto.IsNecessary);
 
     private static BudgetResponse ToResponse(BudgetDto dto) => new(
         dto.Id, dto.Month, dto.CurrencyId,

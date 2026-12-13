@@ -78,6 +78,14 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("currency_id");
 
+                    b.Property<Guid?>("DefaultWalletId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("default_wallet_id");
+
+                    b.Property<Guid?>("ExpenseOperationTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("expense_operation_type_id");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)

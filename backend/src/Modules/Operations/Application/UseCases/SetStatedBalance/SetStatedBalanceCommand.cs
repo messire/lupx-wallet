@@ -21,7 +21,8 @@ public sealed class SetStatedBalanceCommandHandler(
     IOperationRepository repository,
     IOperationsUnitOfWork unitOfWork,
     IWalletBalanceGateway walletBalanceGateway,
-    IAccountCorrectionsReconciler correctionsReconciler) : IRequestHandler<SetStatedBalanceCommand, SetStatedBalanceResult>
+    IAccountCorrectionsReconciler correctionsReconciler,
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<SetStatedBalanceCommand, SetStatedBalanceResult>
 {
     public async Task<SetStatedBalanceResult> Handle(SetStatedBalanceCommand request, CancellationToken cancellationToken)
     {
@@ -30,7 +31,7 @@ public sealed class SetStatedBalanceCommandHandler(
 
         var account = await ResolveAccountAsync(walletId, request.AccountId, cancellationToken);
 
-        OperationDateValidator.EnsureStatedBalanceDateInRange(request.Date, account.AccountingStartDate);
+        OperationDateValidator.EnsureStatedBalanceDateInRange(request.Date, account.AccountingStartDate, (await businessDateProvider.GetAsync(cancellationToken)).Today);
 
         var statedBalance = new Money(request.Amount, account.CurrencyId);
         var correction = await repository.GetCorrectionAsync(account.Id, request.Date, cancellationToken);

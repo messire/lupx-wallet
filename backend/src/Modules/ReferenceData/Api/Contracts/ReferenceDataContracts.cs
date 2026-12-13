@@ -51,3 +51,7 @@ public sealed record CurrencyPageResponse(IReadOnlyList<CurrencyResponse> Data, 
 
 /// <summary>Element of the computed list GET /operation-behavior-kinds (ADR-0014 §2).</summary>
 public sealed record OperationBehaviorKindResponse(string Code, string Name);
+
+// ADR-0020 §1: user settings.
+public sealed record UserSettingsResponse(string TimeZoneId, bool TimeZoneIsDefault, DateOnly BusinessDate, DateTimeOffset UpdatedAt);
+public sealed record UserSettingsUpdateRequest(string? TimeZoneId);

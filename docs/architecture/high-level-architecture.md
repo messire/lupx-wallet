@@ -55,7 +55,7 @@ backend/src/
     Operations/        (Operation + Posting — одна транзакция с проводками, ADR-0014; ExpenseSplitPlanner) — те же 4 слоя
     BalanceHistory/    (BalanceSnapshot по счёту, BalanceRecalculationService, фоновая задача снепшота) — те же 4 слоя
     ExchangeRates/      (ExchangeRateQuote, HistoricalExchangeRate, HistoricalRateCoverage, клиент Frankfurter, фоновая задача) — те же 4 слоя. Три обязанности: обновление курсов к основной валюте, обновление списка доступных валют (хранит его ReferenceData), дозагрузка истории курсов (ADR-0004)
-    Reporting/          (Total Amount / Historical Total Amount) — только Application + Api + тонкая Infrastructure для read-запросов через схемы
+    Reporting/          (Total Amount / Historical Total Amount, свободные средства, прогнозы, финансовый план, планы расходов; общие примитивы проекции — Application/Projection, ADR-0021) — только Application + Api + тонкая Infrastructure для read-запросов через схемы
     Audit/              (AuditEntry — журнальная запись, не агрегат (ADR-0014 §9), обработчики событий всех модулей) — те же 4 слоя, но Domain предельно простой
 
   Host/
@@ -112,7 +112,9 @@ frontend/
 
 **Порт планов расходов (issue #67, [ADR-0019](./adr/0019-spending-plans.md) §1).** Способ 3, только чтение: `ISpendingPlansSource` (владелец Planning, реализация `Planning.Infrastructure.SpendingPlansSource`) отдаёт параметры неудалённых планов расходов (`ListAsync`, `GetAsync`) — одним запросом. Потребитель — Reporting (`GET /reporting/spending-plans*`): калькулятор `SpendingPlanPacingCalculator` берёт факты из `IOperationLedgerLookup`, дерево типов — из `IOperationTypeTreeLookup` (с #67 узел несёт и `Name` — для пути в области плана), курсы — `PlanRateTable`/`IExchangeRateLookup`, кошельки — `IWalletScopeSource`; доступный остаток — `IWalletTotalsSource` + `IFundReservationsLookup`. Planning учитывает планы расходов в `PlanningReferenceItemUsageProbe` (валюта, типы фильтра) и в `IOperationTypePlansPort.ReassignAsync` (перенос фильтров при слиянии типов).
 
-**Согласованное чтение и часы (ADR-0017 §2, §9).** Запрос с маркером `ISnapshotQuery<T>` (SharedKernel) выполняется `SnapshotQueryBehavior` (BuildingBlocks.Infrastructure) в одной транзакции `REPEATABLE READ`: чтения всех модулей идут последовательно через одно соединение PostgreSQL и видят один снимок. «Сегодня» для такого запроса берётся один раз из `TimeProvider` (в Host — `TimeProvider.System`, в интеграционных тестах подменяется). Прежние обработчики своё `DateTime.UtcNow` сохраняют.
+**Согласованное чтение и часы (ADR-0017 §2, §9).** Запрос с маркером `ISnapshotQuery<T>` (SharedKernel) выполняется `SnapshotQueryBehavior` (BuildingBlocks.Infrastructure) в одной транзакции `REPEATABLE READ`: чтения всех модулей идут последовательно через одно соединение PostgreSQL и видят один снимок. «Сегодня» для такого запроса берётся один раз из порта бизнес-даты.
+
+**Бизнес-дата ([ADR-0020](./adr/0020-integrated-financial-planning.md) §1, R0 #84).** Все финансовые «сегодня» (проверка дат операций, расписания, бюджеты, планы расходов, отчёты, даты внутри фоновых задач) берутся из `IBusinessDateProvider` (SharedKernel): календарная дата момента `TimeProvider` в часовом поясе IANA из настроек пользователя. Реализация — Host (`BusinessDateProvider`, scoped): пояс читается через порт ReferenceData `IUserTimeZoneSource`, а не из её таблиц; пояс, неизвестный платформе, — UTC с предупреждением в логе. `TimeProvider.System` — singleton Host, в интеграционных тестах подменяется. Метки времени (`CreatedAt`, аудит) и физическое расписание фоновых задач (12:00 UTC) остаются UTC; курсы хранят даты поставщика.
 
 Подробно, с критерием выбора между портом и событием — [ADR-0001](./adr/0001-modular-monolith.md), §2–§3.
 

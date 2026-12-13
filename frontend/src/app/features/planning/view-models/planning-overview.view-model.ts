@@ -228,7 +228,9 @@ export const PLANNING_OVERVIEW_PERIODS: readonly { value: PlanningOverviewPeriod
   { value: 12, label: monthsLabel(12) },
 ];
 
+/** Order of the selector: the UI default first. `SpendableIncluded` — the same label as the saved plans. */
 export const PLANNING_SCOPE_LABELS: Readonly<Record<FinancialPlanScopeKind, string>> = {
+  SpendableIncluded: 'Доступные счета',
   IncludedInTotal: 'В общей сумме',
   AllWallets: 'Все кошельки',
   Wallets: 'Выбранные',
@@ -264,6 +266,7 @@ export const PLANNED_RESERVE_STATUS_LABELS: Readonly<Record<FinancialPlanPlanned
   NotCovered: 'не покрыто',
   TargetReached: 'цель достигнута',
   AccountUnavailable: 'счёт недоступен',
+  NoSurplus: 'нет свободного остатка',
 };
 
 const UNAVAILABLE = PLANNING_TERMS.unavailable;
@@ -386,6 +389,9 @@ export function planningScopeText(
   walletIds: readonly string[],
   wallets: readonly { id: string; name: string }[],
 ): string {
+  if (scope === 'SpendableIncluded') {
+    return PLANNING_SCOPE_LABELS.SpendableIncluded;
+  }
   if (scope === 'AllWallets') {
     return 'Все кошельки';
   }
@@ -560,7 +566,7 @@ function buildCards(plan: FinancialPlan, codeOf: CurrencyCodeOf, links: { matrix
       ],
       plan.reserves.plannedReserves.map((reserve) =>
         line(
-          `reserve-${reserve.reservePlanId}-${reserve.date}`,
+          `reserve-${reserve.reservePlanId}-${reserve.revision}-${reserve.originalDate}`,
           `${reserve.fundName} · ${formatDateText(reserve.date)}`,
           `${money(reserve.amount.amount)} · ${PLANNED_RESERVE_STATUS_LABELS[reserve.status]}${
             reserve.shortfall && !isZeroAmount(reserve.shortfall.amount) ? ` · ${PLANNING_TERMS.shortfall.toLowerCase()} ${money(reserve.shortfall)}` : ''

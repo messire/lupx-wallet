@@ -22,6 +22,19 @@ public sealed class Loan : AggregateRoot<LoanId>
     public CurrencyId CurrencyId { get; private set; }
     public DateOnly StartDate { get; private set; }
     public DateTimeOffset? CancelledAt { get; private set; }
+
+    /// <summary>
+    /// Wallet the future payments are expected from (ADR-0020 §2, R1b); null — unknown. With the loan currency it names the
+    /// account of a forecast payment (pair WalletId + CurrencyId, no stored AccountId). The real payment may use any wallet.
+    /// </summary>
+    public WalletId? DefaultWalletId { get; private set; }
+
+    /// <summary>
+    /// Expense operation type the loan payments count against in budgets (ADR-0020 §2, R1b); null — not mapped, the budget
+    /// coverage of a month with a forecast payment is partial.
+    /// </summary>
+    public OperationTypeId? ExpenseOperationTypeId { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
@@ -41,7 +54,14 @@ public sealed class Loan : AggregateRoot<LoanId>
         // EF Core only.
     }
 
-    public static Loan Create(LoanId id, CreditorId creditorId, string name, Money amountToRepay, DateOnly startDate)
+    public static Loan Create(
+        LoanId id,
+        CreditorId creditorId,
+        string name,
+        Money amountToRepay,
+        DateOnly startDate,
+        WalletId? defaultWalletId = null,
+        OperationTypeId? expenseOperationTypeId = null)
     {
         EnsurePositive(amountToRepay.Amount);
         var now = DateTimeOffset.UtcNow;
@@ -53,6 +73,8 @@ public sealed class Loan : AggregateRoot<LoanId>
             CurrencyId = amountToRepay.CurrencyId,
             _amountToRepay = amountToRepay.Amount,
             StartDate = startDate,
+            DefaultWalletId = defaultWalletId,
+            ExpenseOperationTypeId = expenseOperationTypeId,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -62,7 +84,13 @@ public sealed class Loan : AggregateRoot<LoanId>
     }
 
     /// <summary>Changing terms (#8). Currency is fixed at creation.</summary>
-    public void Update(CreditorId creditorId, string name, decimal amountToRepay, DateOnly startDate)
+    public void Update(
+        CreditorId creditorId,
+        string name,
+        decimal amountToRepay,
+        DateOnly startDate,
+        WalletId? defaultWalletId = null,
+        OperationTypeId? expenseOperationTypeId = null)
     {
         EnsureActive();
         EnsurePositive(amountToRepay);
@@ -71,6 +99,8 @@ public sealed class Loan : AggregateRoot<LoanId>
         Name = Creditor.RequireName(name);
         _amountToRepay = amountToRepay;
         StartDate = startDate;
+        DefaultWalletId = defaultWalletId;
+        ExpenseOperationTypeId = expenseOperationTypeId;
         UpdatedAt = DateTimeOffset.UtcNow;
         Raise(new LoanUpdated(Id));
     }
@@ -154,6 +184,19 @@ public sealed class Loan : AggregateRoot<LoanId>
         {
             throw new PaymentExceedsRemainingException(remaining);
         }
+    }
+
+    /// <summary>Drops the default wallet (it was deleted); allowed for a cancelled loan too.</summary>
+    public void UnlinkDefaultWallet()
+    {
+        if (DefaultWalletId is null)
+        {
+            return;
+        }
+
+        DefaultWalletId = null;
+        UpdatedAt = DateTimeOffset.UtcNow;
+        Raise(new LoanUpdated(Id));
     }
 
     public void Cancel()

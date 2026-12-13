@@ -2,7 +2,7 @@
 <div class="crs-ship" [class.is-collapsed]="view.collapsed">
   <!-- Mast (≥768 px): leather sidebar; a rail at 768–1099 px or when collapsed. -->
   <aside class="crs-mast" aria-label="Навигация">
-    <a class="crs-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+    <a class="crs-brand" routerLink="/dashboard" aria-label="LupexWallet — на главную">
       <span class="crs-rose"><crs-icon name="compass" [size]="30" /></span>
       <span class="crs-brand__text">
         <b>Lupex<i>Wallet</i></b>
@@ -11,22 +11,27 @@
     </a>
 
     <nav class="crs-nav" aria-label="Разделы приложения">
-      @for (item of view.mainNav; track item.path) {
-        <a class="crs-ni" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="item.label">
-          <crs-icon [name]="icon(item.path)" [size]="22" />
-          <span class="crs-ni__l">
-            <b>{{ item.label }}</b>
-            <span class="crs-ni__s" aria-hidden="true">{{ item.shortLabel ?? item.label }}</span>
-            @if (deco(item.path); as d) {
-              <small aria-hidden="true">{{ d }}</small>
-            }
-          </span>
-        </a>
+      @for (group of view.navGroups; track group.id) {
+        <div class="lw-nav-group" role="group" [attr.aria-labelledby]="'nav-group-' + group.id">
+          <span class="lw-nav-group__label" [id]="'nav-group-' + group.id">{{ group.label }}</span>
+          @for (item of group.items; track item.path) {
+            <a class="crs-ni" [routerLink]="item.path" [class.is-active]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null" [attr.title]="item.label">
+              <crs-icon [name]="icon(item.path)" [size]="22" />
+              <span class="crs-ni__l">
+                <b>{{ item.label }}</b>
+                <span class="crs-ni__s" aria-hidden="true">{{ item.shortLabel ?? item.label }}</span>
+                @if (deco(item.path); as d) {
+                  <small aria-hidden="true">{{ d }}</small>
+                }
+              </span>
+            </a>
+          }
+        </div>
       }
     </nav>
 
     <div class="crs-mast__foot">
-      <a class="crs-ni" [routerLink]="view.settingsNav.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="view.settingsNav.label">
+      <a class="crs-ni" [routerLink]="view.settingsNav.path" [class.is-active]="view.activePath === view.settingsNav.path" [attr.aria-current]="view.activePath === view.settingsNav.path ? 'page' : null" [attr.title]="view.settingsNav.label">
         <crs-icon [name]="icon(view.settingsNav.path)" [size]="22" />
         <span class="crs-ni__l">
           <b>{{ view.settingsNav.label }}</b>
@@ -50,7 +55,7 @@
 
   <div class="crs-deck" [style.--lw-shell-actions-measured]="actionsWidth() + 'px'">
     <header class="crs-top">
-      <a class="crs-top__brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <a class="crs-top__brand" routerLink="/dashboard" aria-label="LupexWallet — на главную">
         <crs-icon name="compass" [size]="26" />
       </a>
       <span class="crs-top__name" aria-hidden="true">Lupex<i>Wallet</i></span>
@@ -136,7 +141,7 @@
   <!-- Mobile leather bar (<768 px): four sections + «Ещё». -->
   <nav class="crs-bottom" aria-label="Разделы приложения">
     @for (item of view.bottomNav; track item.path) {
-      <a class="crs-bn" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+      <a class="crs-bn" [routerLink]="item.path" [class.is-active]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null">
         <crs-icon [name]="icon(item.path)" [size]="22" />
         <span>{{ item.shortLabel ?? item.label }}</span>
       </a>
@@ -165,7 +170,7 @@
           <ul class="crs-more__grid">
             @for (item of view.moreNav; track item.path) {
               <li>
-                <a [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+                <a [routerLink]="item.path" [class.is-active]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null" (click)="emit({ type: 'close-menus' })">
                   <crs-icon [name]="icon(item.path)" [size]="26" />
                   <b>{{ item.label }}</b>
                   <small aria-hidden="true">{{ deco(item.path) }}</small>

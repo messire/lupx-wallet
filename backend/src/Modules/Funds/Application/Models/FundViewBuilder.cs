@@ -17,8 +17,14 @@ public sealed class FundViewBuilder(
     IFundRepository repository,
     IWalletTotalsSource walletTotalsSource,
     PaymentFactsReader factsReader,
-    IExchangeRateLookup exchangeRateLookup)
+    IExchangeRateLookup exchangeRateLookup,
+    IBusinessDateProvider businessDateProvider)
 {
+    private readonly FundScheduleBuilder scheduleBuilder = new(factsReader, exchangeRateLookup, businessDateProvider, walletTotalsSource);
+
+    /// <summary>How far ahead the nearest contribution of a fund is looked for (R3).</summary>
+    public const int NextContributionHorizonDays = 366;
+
     public async Task<FundDto> BuildAsync(Fund fund, CancellationToken cancellationToken) =>
         (await BuildAsync([fund], cancellationToken))[0];
 
@@ -31,15 +37,52 @@ public sealed class FundViewBuilder(
 
         var deficits = await GetAccountDeficitsAsync(cancellationToken);
         var facts = await factsReader.ReadAsync(funds.SelectMany(f => f.Spendings.Select(s => s.OperationId)), cancellationToken);
-        var converter = new CurrentRateConverter(exchangeRateLookup);
+        var converter = new CurrentRateConverter(exchangeRateLookup, businessDateProvider);
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
+        var schedules = await scheduleBuilder.BuildAsync(funds, today, today.AddDays(NextContributionHorizonDays), cancellationToken);
+        var strategyAccounts = new Dictionary<FundId, AccountId?>();
+        foreach (var fund in funds.Where(f => f.Strategy != FundStrategy.Manual))
+        {
+            strategyAccounts[fund.Id] = await scheduleBuilder.ResolveStrategyAccountAsync(fund, cancellationToken);
+        }
 
         var result = new List<FundDto>(funds.Count);
         foreach (var fund in funds)
         {
-            result.Add(await ToDtoAsync(fund, deficits, facts, converter, cancellationToken));
+            var dto = await ToDtoAsync(fund, deficits, facts, converter, cancellationToken);
+            result.Add(WithPlanning(dto, fund, schedules[fund.Id], strategyAccounts.GetValueOrDefault(fund.Id)));
         }
 
         return result;
+    }
+
+    private static FundDto WithPlanning(FundDto dto, Fund fund, FundScheduleResult schedule, AccountId? strategyAccount)
+    {
+        var next = schedule.Contributions.FirstOrDefault();
+        return dto with
+        {
+            CoveredAmount = Math.Min(dto.TargetAmount, dto.SpentAmount + dto.ReservedAmount),
+            TargetDate = fund.TargetDate,
+            Priority = fund.Priority,
+            Strategy = fund.Strategy,
+            Contribution = fund.Strategy == FundStrategy.Manual
+                ? null
+                : new FundContributionSettingsDto(
+                    fund.ContributionWalletId!.Value.Value,
+                    fund.ContributionCurrencyId!.Value.Value,
+                    strategyAccount?.Value,
+                    fund.ContributionDay!.Value,
+                    fund.ContributionAmount,
+                    fund.ContributionStartDate,
+                    fund.ScheduleRevision,
+                    fund.ScheduleEffectiveFrom!.Value),
+            NextContribution = next is null
+                ? null
+                : new FundNextContributionDto(
+                    next.Key.ScheduleId, next.Kind, next.Key.Revision, next.Key.OriginalDate, next.ProjectionDate,
+                    next.CurrencyId.Value, next.OutstandingAmount, next.Status),
+            ScheduleDeficit = schedule.DeadlineDeficit,
+        };
     }
 
     /// <summary>All wallets, including archived (their reserve is always 0, archiving requires releasing it).</summary>
@@ -47,7 +90,7 @@ public sealed class FundViewBuilder(
     {
         var wallets = await walletTotalsSource.GetAllWithAccountsAsync(cancellationToken);
         var reserved = await GetReservedAsync(cancellationToken);
-        var converter = new CurrentRateConverter(exchangeRateLookup);
+        var converter = new CurrentRateConverter(exchangeRateLookup, businessDateProvider);
 
         var result = new List<WalletReservationDto>(wallets.Count);
         foreach (var wallet in wallets)
@@ -68,7 +111,7 @@ public sealed class FundViewBuilder(
         }
 
         var reserved = await repository.GetReservedOnAccountsAsync(wallet.Accounts.Select(a => a.AccountId).ToList(), cancellationToken);
-        return await ToSummaryAsync(wallet, reserved, new CurrentRateConverter(exchangeRateLookup), cancellationToken);
+        return await ToSummaryAsync(wallet, reserved, new CurrentRateConverter(exchangeRateLookup, businessDateProvider), cancellationToken);
     }
 
     /// <summary>
@@ -78,13 +121,13 @@ public sealed class FundViewBuilder(
     public async Task<decimal> CountedSpentAsync(
         Fund fund, PaymentFacts facts, CancellationToken cancellationToken, OperationId? except = null) =>
         await FundSpendingValuation.CountedSpentAsync(
-            fund, facts, new CurrentRateConverter(exchangeRateLookup).Into(fund.CurrencyId), cancellationToken, except);
+            fund, facts, new CurrentRateConverter(exchangeRateLookup, businessDateProvider).Into(fund.CurrencyId), cancellationToken, except);
 
     /// <summary>One spending as it is now, with its value in the fund currency at the current rate; null without its transaction.</summary>
     public Task<FundSpendingValue?> ValueSpendingAsync(
         Fund fund, FundSpending spending, PaymentFacts facts, CancellationToken cancellationToken) =>
         FundSpendingValuation.ValueAsync(
-            fund, spending, facts, new CurrentRateConverter(exchangeRateLookup).Into(fund.CurrencyId), cancellationToken);
+            fund, spending, facts, new CurrentRateConverter(exchangeRateLookup, businessDateProvider).Into(fund.CurrencyId), cancellationToken);
 
     private static async Task<WalletReservationDto> ToSummaryAsync(
         WalletAccountsTotalInfo wallet,

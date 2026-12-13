@@ -1,0 +1,53 @@
+<div class="entity-form plan-links" [formGroup]="form" data-testid="plan-links">
+  <h3 class="dialog-section-title">Связи</h3>
+
+  <app-field label="Кредит">
+    <app-select formControlName="loanId" data-testid="plan-link-loan">
+      <app-select-option value="" label="— не связан —" />
+      @for (loan of loanOptions(); track loan.id) {
+        <app-select-option [value]="loan.id" [label]="loanLabel(loan)" />
+      }
+    </app-select>
+  </app-field>
+
+  @if (form.controls.loanId.value) {
+    <app-field label="Состояние связи">
+      <app-select formControlName="state" data-testid="plan-link-state">
+        @for (state of states; track state) {
+          <app-select-option [value]="state" [label]="stateLabels[state]" />
+        }
+      </app-select>
+    </app-field>
+  }
+
+  <div class="form-actions">
+    <app-button type="button" variant="secondary" [disabled]="!form.controls.loanId.value" [loading]="isSubmitting()" (click)="saveLoanLink()">
+      Сохранить связь с кредитом
+    </app-button>
+    @if (plan().loanId) {
+      <app-button type="button" variant="ghost" [disabled]="isSubmitting()" (click)="loanLinkRemove.emit()">Убрать связь</app-button>
+    }
+  </div>
+
+  <app-field label="Платёж по цели">
+    <app-select formControlName="fundId" data-testid="plan-link-fund">
+      <app-select-option value="" label="— не связан —" />
+      @for (fund of fundOptions(); track fund.id) {
+        <app-select-option [value]="fund.id" [label]="fundLabel(fund)" />
+      }
+    </app-select>
+  </app-field>
+
+  <div class="form-actions">
+    <app-button type="button" variant="secondary" [disabled]="!form.controls.fundId.value" [loading]="isSubmitting()" (click)="saveFundLink()">
+      Сохранить связь с целью
+    </app-button>
+    @if (plan().fundId) {
+      <app-button type="button" variant="ghost" [disabled]="isSubmitting()" (click)="fundLinkRemove.emit()">Убрать связь</app-button>
+    }
+  </div>
+
+  @if (errorMessage()) {
+    <p class="form-error" role="alert">{{ errorMessage() }}</p>
+  }
+</div>

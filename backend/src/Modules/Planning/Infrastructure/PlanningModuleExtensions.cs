@@ -35,6 +35,11 @@ public static class PlanningModuleExtensions
         services.AddScoped<SpendingPlanReferences>();
         services.AddScoped<ISpendingPlansSource, SpendingPlansSource>();
 
+        // R4 (ADR-0020 §5): saved financial plans, reference checks and the read port for Reporting.
+        services.AddScoped<IFinancialPlanRepository, FinancialPlanRepository>();
+        services.AddScoped<FinancialPlanReferences>();
+        services.AddScoped<IFinancialPlansSource, FinancialPlansSource>();
+
         // ADR-0010 §7: read-only port for Reporting.
         services.AddScoped<IPlannedOccurrencesSource, PlannedOccurrencesSource>();
 
@@ -49,6 +54,9 @@ public static class PlanningModuleExtensions
 
         // Registered manually: MediatR scans only *.Application assemblies in Program.cs.
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletDeleted>>, PlanningWalletDeletedHandler>();
+        // R1b (ADR-0020 §2): a deleted loan or fund is unlinked from the plans.
+        services.AddScoped<INotificationHandler<DomainEventNotification<Debts.Domain.LoanDeleted>>, PlanningLoanDeletedHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<Funds.Domain.FundDeleted>>, PlanningFundDeletedHandler>();
 
         // Stage 2 (ADR-0012 «Последствия»): a plan may reference a wallet of any currency. An account currency is
         // immutable (ADR-0014 §7: Wallet.ChangeCurrency and WalletCurrencyChanged are removed), so there is no

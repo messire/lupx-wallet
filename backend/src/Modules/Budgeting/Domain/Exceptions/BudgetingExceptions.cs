@@ -51,3 +51,15 @@ public sealed class BudgetAlreadyExistsException(string month, string currencyCo
 
 public sealed class BudgetLimitInvalidException()
     : BudgetingValidationException("Лимит должен быть числом не меньше нуля.");
+
+public sealed class BudgetSelectionEmptyException()
+    : BudgetingValidationException("Выберите хотя бы один бюджет месяца.");
+
+public sealed class BudgetSelectionTooLargeException(int max)
+    : BudgetingValidationException($"Можно выбрать не больше {max} бюджетов.");
+
+public sealed class BudgetSelectionUnknownBudgetException(Guid id, string month)
+    : BudgetingValidationException($"Бюджет {id} не найден среди бюджетов месяца {month}.");
+
+public sealed class BudgetSelectionOverlapException(string categories)
+    : BudgetingValidationException($"Выбранные бюджеты пересекаются по категориям: {categories}. Выберите непересекающийся набор.");

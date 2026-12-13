@@ -57,11 +57,11 @@ describe('PlanningOverviewComponent (slot planning.overview)', () => {
     expect(text(card(root, 'planned'))).toContain('4 000 USD');
     expect(text(card(root, 'planned'))).toContain('1 815 USD');
     expect(text(card(root, 'planned'))).toContain('+2 185 USD');
-    expect(root.querySelector('h1')?.textContent).toContain('Планирование');
+    expect(root.querySelector('h1')?.textContent).toContain('Финансовый план');
     // UX-05: the end of the period follows «Запланировано».
     expect([...root.querySelectorAll('[data-card]')].map((element) => element.getAttribute('data-card')).slice(0, 2)).toEqual(['planned', 'end']);
     expect(text(card(root, 'gap'))).toContain('с 27.12.2026');
-    expect(text(root)).toContain('Кошельки «в общей сумме»');
+    expect(text(root)).toContain('Доступные счета');
     expect(root.querySelector('app-plan-trajectory-chart svg[role="img"]')?.getAttribute('aria-label')).toContain('Кассовый разрыв с 27.12.2026');
     expect(root.querySelector('a[href^="/planning/plan"]')).not.toBeNull();
   });

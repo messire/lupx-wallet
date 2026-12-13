@@ -106,6 +106,19 @@ CREATE TABLE reference_data.available_currencies (
     name          varchar(200) NOT NULL,   -- английское название из сервиса
     refreshed_at  timestamptz  NOT NULL    -- момент последнего обновления списка, затронувшего строку
 );
+
+-- Настройки пользователя (ADR-0020 §1, R0 #84, миграция 20261212203628_UserSettings, только добавление).
+-- Ровно одна строка с фиксированным ключом. time_zone_id — часовой пояс IANA бизнес-даты («сегодня» всего
+-- приложения). Миграция вставляет 'UTC' с is_time_zone_default = true (прежнее поведение, UI показывает, что пояс не
+-- выбран); любой явный выбор, включая UTC, ставит false. Смена пояса не меняет сохранённые даты и историю.
+CREATE TABLE reference_data.user_settings (
+    id                    uuid        PRIMARY KEY,
+    time_zone_id          varchar(64) NOT NULL,
+    is_time_zone_default  boolean     NOT NULL,
+    created_at            timestamptz NOT NULL,
+    updated_at            timestamptz NOT NULL,
+    CONSTRAINT ck_user_settings_singleton CHECK (id = '00000000-0000-0000-0000-000000000001')
+);
 ```
 
 ## Схема `wallets`
@@ -495,7 +508,11 @@ CREATE TABLE planning.planned_transactions (
     status                varchar(16)  NOT NULL,  -- 'Active' | 'Finished'
     created_at            timestamptz  NOT NULL,
     updated_at            timestamptz  NOT NULL,
-    finished_at           timestamptz
+    finished_at           timestamptz,
+    loan_id               uuid,                   -- R1b: debts.loans.id, без FK; явная связь с кредитом
+    loan_link_state       varchar(16),            -- R1b: 'Pending' | 'Confirmed' | 'Rejected' | 'Independent'; задан вместе с loan_id
+    fund_id               uuid                    -- R1b: funds.funds.id, без FK; платёж по цели (освобождает резерв фонда)
+    -- ck_planned_transactions_loan_link_complete: (loan_id IS NULL) = (loan_link_state IS NULL).
     -- ck_planned_transactions_recurrence_*: частота и интервал задаются вместе; until и count
     -- взаимоисключающие и без частоты не задаются; interval и count >= 1;
     -- day_of_month задаётся только при частоте 'Monthly', от 1 до 31.
@@ -504,6 +521,8 @@ CREATE INDEX ix_planned_transactions_created        ON planning.planned_transact
 CREATE INDEX ix_planned_transactions_wallet         ON planning.planned_transactions (wallet_id) WHERE wallet_id IS NOT NULL;
 CREATE INDEX ix_planned_transactions_operation_type ON planning.planned_transactions (operation_type_id);
 CREATE INDEX ix_planned_transactions_currency       ON planning.planned_transactions (currency_id);
+CREATE INDEX ix_planned_transactions_loan           ON planning.planned_transactions (loan_id) WHERE loan_id IS NOT NULL;  -- R1b
+CREATE INDEX ix_planned_transactions_fund           ON planning.planned_transactions (fund_id) WHERE fund_id IS NOT NULL;  -- R1b
 
 -- Отклонения наступления (OccurrenceOverride): одна строка на исходную дату наступления.
 CREATE TABLE planning.occurrence_overrides (
@@ -537,6 +556,8 @@ CREATE INDEX ix_occurrence_executions_occurrence ON planning.occurrence_executio
 CREATE UNIQUE INDEX ux_occurrence_executions_operation ON planning.occurrence_executions (operation_id);
 ```
 
+**Связи R1b (ADR-0022).** Миграция `20261212214000_PlannedTransactionLinks` — только добавление nullable-колонок, фильтрованных индексов и CHECK; существующие планы остаются без связей (независимые потоки). `loan_id`/`fund_id` — ссылки на другие схемы без FK: удаление кредита или фонда снимает связь подпиской Planning (аудит `LoanLinkChanged`/`FundLinkChanged`).
+
 **Наступления не хранятся.** Они вычисляются из `start_date` и `recurrence_*` при каждом запросе; хранятся только отклонения и исполнения. Строка `occurrence_overrides` без отклонений (не пропущено, не перенесено, сумма плана) удаляется. Сумма наступления: `occurrence_overrides.amount`, иначе `amount` последней строки `planned_amount_changes` с `effective_from` не позже исходной даты, иначе `planned_transactions.amount`. При изменении расписания отклонения дат, которых в нем больше нет, удаляются; исполненные наступления обязаны остаться в расписании.
 
 **Исполненная сумма не хранится** (issue #46, ADR-0014; миграция `20261204180000_ExecutionAmountFromFacts`). Исполненная сумма — всегда текущая сумма транзакции через `IOperationFactsLookup`; засчитывается, только если транзакция не удалена, её вид совпадает с направлением плана (`Expense`/`Income`) и валюта — валюте плана. Иначе исполнение даёт 0 и показывается как `isOperationDeleted = true`. Удаление, восстановление и редактирование операции исполнения отражаются без подписки на события и без изменения строк `planning`. Колонка `amount` стала NULL-допустимой (CHECK `ck_occurrence_executions_amount_positive` снят) и остаётся только для данных до 0.9.0; удаление — contract-миграцией (вопрос 1). `Down` восстанавливает сумму из `operations.transactions` (затем из `operations.operations`) и падает, если взять её неоткуда. PK (`id`) не менялся: `operation_id` и так уникален.
@@ -569,6 +590,49 @@ CREATE INDEX ix_spending_plans_operation_types ON planning.spending_plans USING 
 
 Дневные итоги не хранятся — считаются Reporting при чтении. Области — массивы `uuid[]` в порядке выбора без повторов: читаются вместе с планом; слияние типов переводит ссылки одним `UPDATE` (`array_replace` с удалением дублей) в транзакции слияния. Команды над планом блокируют его строку (`SELECT … FOR UPDATE`).
 
+**Сохранённые финансовые планы** (R4, [ADR-0024](../architecture/adr/0024-r4-saved-financial-plan.md); миграция `20261213005301_FinancialPlans`, только добавление двух таблиц):
+
+```sql
+CREATE TABLE planning.financial_plans (
+    id               uuid          PRIMARY KEY,
+    name             varchar(200)  NOT NULL,
+    period_from      date          NOT NULL,             -- первое число первого месяца
+    period_to        date          NOT NULL,             -- последний день последнего месяца
+    currency_id      uuid          NOT NULL,             -- reference_data.currencies.id, без FK
+    scope            varchar(32)   NOT NULL,             -- SpendableIncluded | IncludedInTotal
+    status           varchar(16)   NOT NULL,             -- Draft | Active | Archived
+    version          integer       NOT NULL,             -- токен оптимистичной конкурентности (EF concurrency token)
+    latest_revision  integer       NOT NULL,
+    activated_at     timestamptz   NULL,
+    archived_at      timestamptz   NULL,
+    created_at       timestamptz   NOT NULL,
+    updated_at       timestamptz   NOT NULL,
+    deleted_at       timestamptz   NULL,                 -- мягкое удаление
+    template         jsonb         NOT NULL,             -- версии записей шаблона: [{effectiveFrom, kind, sourceId, name?, amount?, operationTypeIds?}]
+    overrides        jsonb         NOT NULL,             -- переопределения: [{month, kind, sourceId, …, excluded}]
+    CONSTRAINT ck_financial_plans_period  CHECK (period_from <= period_to AND extract(day from period_from) = 1 AND period_to - period_from < 366),
+    CONSTRAINT ck_financial_plans_scope   CHECK (scope IN ('SpendableIncluded', 'IncludedInTotal')),
+    CONSTRAINT ck_financial_plans_status  CHECK (status IN ('Draft', 'Active', 'Archived')),
+    CONSTRAINT ck_financial_plans_version CHECK (version >= 1 AND latest_revision >= 0)
+);
+-- Один активный план: страховка к advisory lock команды activate.
+CREATE UNIQUE INDEX ux_financial_plans_single_active ON planning.financial_plans (status)
+    WHERE status = 'Active' AND deleted_at IS NULL;
+
+CREATE TABLE planning.financial_plan_revisions (
+    id                 uuid         PRIMARY KEY,
+    financial_plan_id  uuid         NOT NULL REFERENCES planning.financial_plans (id) ON DELETE RESTRICT,
+    number             integer      NOT NULL CHECK (number >= 1),
+    as_of              date         NOT NULL,
+    approved_at        timestamptz  NOT NULL,
+    parameters         jsonb        NOT NULL,           -- параметры и записи месяцев на момент утверждения
+    expansion          jsonb        NOT NULL            -- развёртка по месяцам с датой/курсом/coverage
+);
+CREATE UNIQUE INDEX ux_financial_plan_revisions_number ON planning.financial_plan_revisions (financial_plan_id, number);
+```
+
+Ссылки записей (плановые операции, кредиты, фонды, категории, типы операций) — id без FK, в `jsonb`: удалённый источник остаётся в плане и показывается недоступным. Ревизии только вставляются. Команды берут строку плана `FOR UPDATE`; активация — ещё и `pg_advisory_xact_lock` с фиксированным ключом; нарушение индекса единственности или устаревшая версия — `409`.
+
 **Удаление.** План без исполнений удаляется физически вместе с `occurrence_overrides` и `planned_amount_changes` (каскад); план с исполнениями только переводится в `Finished` (ADR-0010, §8). Удаление кошелька обнуляет `wallet_id` у его планов. Тип операции и валюта плана (любого статуса) считаются использованными (ADR-0002, §4).
 
 ## Схема `budgeting`
@@ -583,6 +647,7 @@ CREATE TABLE budgeting.expense_categories (
     id          uuid         PRIMARY KEY,
     name        varchar(200) NOT NULL,
     is_active   boolean      NOT NULL,
+    is_necessary boolean     NOT NULL DEFAULT false,   -- R1b: обязательная категория (лимит — в обязательной траектории)
     created_at  timestamptz  NOT NULL,
     updated_at  timestamptz  NOT NULL
 );
@@ -617,7 +682,20 @@ CREATE TABLE budgeting.budget_category_limits (
     PRIMARY KEY (budget_id, expense_category_id)
 );
 CREATE INDEX ix_budget_category_limits_category ON budgeting.budget_category_limits (expense_category_id);
+
+-- R1b (ADR-0020 §2, ADR-0022): явный выбор бюджетов месяца; один глобальный набор на месяц.
+CREATE TABLE budgeting.budget_month_selections (
+    id          uuid        PRIMARY KEY,   -- детерминирован от месяца (одна запись аудита на месяц)
+    month       date        NOT NULL,
+    budget_ids  uuid[]      NOT NULL,      -- budgeting.budgets.id без FK: удалённый бюджет остаётся в наборе (предупреждение)
+    created_at  timestamptz NOT NULL,
+    updated_at  timestamptz NOT NULL,
+    CONSTRAINT ck_budget_month_selections_first_day CHECK (date_part('day', month) = 1)
+);
+CREATE UNIQUE INDEX ux_budget_month_selections_month ON budgeting.budget_month_selections (month);
 ```
+
+- Миграция `20261212214409_BudgetSelectionsAndNecessary` (R1b) — только добавление: колонка `is_necessary` (существующие категории — `false`) и таблица `budget_month_selections` (пустая; нет строки — автоматический режим «все бюджеты месяца»). Пустой набор не хранится: строка удаляется.
 
 - Исполнение бюджета не хранится: считается при запросе из операций (`IOperationFactsLookup`) и исторических курсов (`IExchangeRateLookup`).
 - Тип операции, входящий в категорию (активную или нет), и валюта бюджета считаются «используемыми» для правил удаления ReferenceData (`BudgetingReferenceItemUsageProbe`).
@@ -643,9 +721,30 @@ CREATE TABLE funds.funds (
     created_at      timestamptz  NOT NULL,
     updated_at      timestamptz  NOT NULL,           -- токен оптимистичной блокировки агрегата
     closed_at       timestamptz,
+    -- R3 (ADR-0023, миграция 20261212234258_FundStrategiesAndContributions): срок, приоритет, стратегия и расписание взносов.
+    target_date               date,                         -- дата обеспечения цели (не дата платежа)
+    priority                  integer     NOT NULL DEFAULT 0, -- 0..100, больше — раньше
+    strategy                  varchar(16) NOT NULL DEFAULT 'Manual',  -- 'Manual' | 'Fixed' | 'Deadline' | 'Surplus'
+    contribution_wallet_id    uuid,                         -- счёт взносов: кошелёк (без FK) ...
+    contribution_currency_id  uuid,                         -- ... и валюта счёта; id счёта не хранится
+    contribution_day          integer,                      -- 1..31, в коротком месяце — последний день
+    contribution_amount       numeric,                      -- только Fixed, в валюте счёта
+    contribution_start_date   date,                         -- начало, как задано пользователем
+    schedule_revision         integer     NOT NULL DEFAULT 1,
+    schedule_effective_from   date,                         -- первая дата текущей ревизии автоматического расписания
     CONSTRAINT ck_funds_target_positive CHECK (target_amount > 0),
     CONSTRAINT ck_funds_status          CHECK (status IN ('Active', 'Closed')),
-    CONSTRAINT ck_funds_closed_at       CHECK ((status = 'Closed') = (closed_at IS NOT NULL))
+    CONSTRAINT ck_funds_closed_at       CHECK ((status = 'Closed') = (closed_at IS NOT NULL)),
+    CONSTRAINT ck_funds_strategy        CHECK (strategy IN ('Manual', 'Fixed', 'Deadline', 'Surplus')),
+    CONSTRAINT ck_funds_priority        CHECK (priority BETWEEN 0 AND 100),
+    CONSTRAINT ck_funds_deadline_target_date CHECK (strategy <> 'Deadline' OR target_date IS NOT NULL),
+    CONSTRAINT ck_funds_contribution_schedule CHECK (
+        (strategy = 'Manual' AND contribution_wallet_id IS NULL AND contribution_currency_id IS NULL AND contribution_day IS NULL
+            AND schedule_effective_from IS NULL)
+        OR (strategy <> 'Manual' AND contribution_wallet_id IS NOT NULL AND contribution_currency_id IS NOT NULL
+            AND contribution_day BETWEEN 1 AND 31 AND schedule_effective_from IS NOT NULL)),
+    CONSTRAINT ck_funds_contribution_amount CHECK (
+        (strategy = 'Fixed' AND contribution_amount > 0) OR (strategy <> 'Fixed' AND contribution_amount IS NULL))
 );
 CREATE INDEX ix_funds_created_at  ON funds.funds (created_at);
 CREATE INDEX ix_funds_currency    ON funds.funds (currency_id);
@@ -658,10 +757,12 @@ CREATE TABLE funds.fund_allocations (
     account_id  uuid        NOT NULL,                -- этап 2: счёт, с которого зарезервировано (wallets.accounts.id, без FK)
     currency_id uuid        NOT NULL,                -- этап 2: валюта счёта = валюта amount
     amount      numeric     NOT NULL,                -- в валюте счёта (ADR-0012 М3)
+    initial_amount numeric  NOT NULL DEFAULT 0,      -- #97: резерв на дату перехода R3 (начальный факт сверки), не меняется
     created_at  timestamptz NOT NULL,
     updated_at  timestamptz NOT NULL,
     CONSTRAINT pk_fund_allocations PRIMARY KEY (fund_id, account_id),  -- issue #46: естественный ключ, заменил PK по id и ux_fund_allocations_fund_account
-    CONSTRAINT ck_fund_allocations_amount_non_negative CHECK (amount >= 0)
+    CONSTRAINT ck_fund_allocations_amount_non_negative CHECK (amount >= 0),
+    CONSTRAINT ck_fund_allocations_initial_amount_non_negative CHECK (initial_amount >= 0)  -- #97
 );
 CREATE INDEX ix_fund_allocations_account ON funds.fund_allocations (account_id);
 CREATE INDEX ix_fund_allocations_wallet ON funds.fund_allocations (wallet_id);
@@ -713,11 +814,43 @@ CREATE TABLE funds.fund_reserve_plans (
     end_date      date        NULL,                  -- только для Monthly; NULL — бессрочно
     created_at    timestamptz NOT NULL,
     updated_at    timestamptz NOT NULL,
+    revision                    integer NOT NULL DEFAULT 1,      -- R3: ревизия расписания (смена start_date/frequency)
+    effective_from              date,                            -- R3: первая дата текущей ревизии
+    tracking_start              date,                            -- R3: раньше не планируется (без ретроактивных взносов)
+    reconcile_on_tracking_start boolean NOT NULL DEFAULT false,  -- R3: legacy-план — наступление в tracking_start требует сверки
     CONSTRAINT ck_fund_reserve_plans_amount_positive CHECK (amount > 0),
     CONSTRAINT ck_fund_reserve_plans_frequency CHECK (frequency IN ('Once', 'Monthly')),
     CONSTRAINT ck_fund_reserve_plans_end_date CHECK (end_date IS NULL OR (frequency = 'Monthly' AND end_date >= start_date))
 );
 CREATE INDEX ix_fund_reserve_plans_fund ON funds.fund_reserve_plans (fund_id);
+
+-- R3 (ADR-0023): исполнение наступления взноса — одна запись на ключ, не удаляется (история).
+CREATE TABLE funds.fund_contribution_executions (
+    id                  uuid        PRIMARY KEY,
+    fund_id             uuid        NOT NULL REFERENCES funds.funds (id) ON DELETE CASCADE,
+    schedule_id         uuid        NOT NULL,          -- id плана резервирования или фонда (стратегия)
+    schedule_kind       varchar(16) NOT NULL,          -- 'ReservePlan' | 'Strategy'
+    revision            integer     NOT NULL,
+    original_date       date        NOT NULL,          -- исходная дата наступления (ключ)
+    account_id          uuid        NOT NULL,          -- счёт исполнения (без FK)
+    currency_id         uuid        NOT NULL,          -- валюта счёта = валюта сумм
+    planned_amount      numeric,                       -- сумма наступления при первом исполнении; NULL — Surplus
+    executed_amount     numeric     NOT NULL,          -- итог исполненного (0 — исполнение отменено)
+    is_reconciliation   boolean     NOT NULL,          -- сверка legacy-взноса: резерв уже был, аллокация не создавалась
+    reconciled_amount   numeric     NOT NULL DEFAULT 0, -- #97: часть executed_amount, привязанная сверкой к начальному резерву
+    awaits_reconciliation boolean   NOT NULL DEFAULT false, -- #97/#103: несверенный взнос дня перехода, сохранённый под исходным ключом с исходными суммой/счётом/валютой (смена ревизии, суммы, счёта, удаление плана)
+    remainder_cancelled boolean     NOT NULL,          -- недоисполненный остаток отменён явно
+    created_at          timestamptz NOT NULL,
+    updated_at          timestamptz NOT NULL,
+    CONSTRAINT ck_fund_contribution_executions_kind CHECK (schedule_kind IN ('ReservePlan', 'Strategy')),
+    CONSTRAINT ck_fund_contribution_executions_revision CHECK (revision >= 1),
+    CONSTRAINT ck_fund_contribution_executions_executed CHECK (executed_amount >= 0),
+    CONSTRAINT ck_fund_contribution_executions_planned CHECK (planned_amount IS NULL OR (planned_amount > 0 AND executed_amount <= planned_amount)),
+    CONSTRAINT ck_fund_contribution_executions_reconciled CHECK (reconciled_amount >= 0 AND reconciled_amount <= executed_amount AND (is_reconciliation OR reconciled_amount = 0)),  -- #97
+    CONSTRAINT ck_fund_contribution_executions_awaits_reconciliation CHECK (NOT awaits_reconciliation OR (is_reconciliation AND executed_amount = 0 AND reconciled_amount = 0))  -- #97
+);
+CREATE UNIQUE INDEX ux_fund_contribution_executions_key
+    ON funds.fund_contribution_executions (fund_id, schedule_id, revision, original_date);
 ```
 
 - **Одна аллокация на пару (фонд, счёт)** (до этапа 2 — на пару (фонд, кошелек)). Повторный резерв увеличивает `amount`, снятие — уменьшает. Снятая до нуля аллокация не удаляется: это история резервов, из-за которой фонд нельзя удалить физически (только закрыть, ADR-0010 §8). Закрытие фонда обнуляет все его аллокации.
@@ -726,6 +859,8 @@ CREATE INDEX ix_fund_reserve_plans_fund ON funds.fund_reserve_plans (fund_id);
 - **Расходы фонда (В13), `fund_spendings`.** Строка — только связь фонда с транзакцией и ручной курс. Учтён ли расход, решается при чтении по фактам транзакции (`IOperationFactsLookup`, удалённые включены): транзакция не удалена и имеет вид `Expense` (с issue #46 — по виду, а не по знаку суммы; с этапа 2 — в любой валюте). Сумма, кошелёк, счёт и дата берутся из транзакции в текущем виде — копий нет (issue #46). В валюту фонда — по `manual_rate`, пока валюта операции равна `manual_rate_currency_id`; иначе по текущему курсу (М8). Связь без транзакции (недостижимо при целостных данных, проверка V7 `issue46-verify.sql`) не показывается и не учитывается. `spent`, `remaining`, `toReserve`, `isReached` не хранятся. Фонд с расходами (включая расходы удалённых операций) не удаляется и не меняет валюту.
 - **Снятие резерва платежом (В9), `fund_linked_releases`.** Расход фонда (`POST /funds/{id}/spendings`, в той же команде) снимает резерв самого фонда, платёж по кредиту (событие `LoanPaymentRecorded`) — активных фондов, связанных с этим кредитом; с этапа 2 — на каждом счёте, затронутом операцией (счёт C и счета частей списания), на сумму части в валюте счёта — не больше аллокации, старые фонды первыми; снятое записывается строкой на (фонд, операция, счёт). Мягкое удаление операции (`OperationDeleted`) возвращает снятое в активные фонды (старые первыми) в пределах свободных средств счёта после удаления; `amount` уменьшается на возвращённое, невозвращённое остаётся снятым. Восстановление операции (`OperationRestored`) снимает резерв заново, как новый платёж на текущую сумму транзакции (с issue #46 — и для платежа по кредиту: сумма из факта в валюте кредита, а не сохранённая копия), но не больше остатка до цели/остатка кредита, и увеличивает `amount` той же строки. Закрытые фонды не участвуют. Таблица — дочерняя сущность агрегата `Fund` (тот же токен `updated_at`). Изменение суммы операции-платежа (`OperationUpdated`) снятый резерв не пересчитывает.
 - **Планы резервирования (ADR-0017 §14), `fund_reserve_plans`.** Дочерняя сущность агрегата `Fund` (тот же токен `updated_at` фонда). План резерв не создаёт и аллокации не меняет — он учитывается только в прогнозе `GET /reporting/financial-plan`. Наступления не хранятся: `Once` — в `start_date`, `Monthly` — каждый месяц в число `start_date` (в коротком месяце — последний день) до `end_date` включительно. `currency_id` — валюта счёта на момент сохранения (валюта счёта неизменна, ADR-0014 §7): сумма плана остаётся показуемой и после удаления счёта (тогда `walletId` в API — `null`). Закрытие фонда планы не удаляет, удаление фонда удаляет их каскадом. Миграция только добавляет таблицу (backward-compatible).
+- **Стратегии и взносы (R3, ADR-0023).** Миграция `20261212234258_FundStrategiesAndContributions` — только добавление: колонки фонда и плана с умолчаниями (существующие фонды — `Manual`, приоритет 0), таблица `fund_contribution_executions`, CHECK и уникальный индекс ключа наступления. Существующим планам резервирования миграция ставит `tracking_start = effective_from` = бизнес-дата миграции (пояс из `reference_data.user_settings`, если таблица есть, иначе UTC) и `reconcile_on_tracking_start = true`: старые связи «резерв ↔ наступление» не угадываются, наступление в `tracking_start` ждёт сверки пользователем. Исполнение меняет аллокацию на разницу итоговой суммы в той же транзакции фонда (токен `updated_at` фонда); одновременная вставка того же ключа ловится индексом `ux_fund_contribution_executions_key` (`409`). Записи исполнений не удаляются при расходах, снятии резерва и смене расписания; удаляются только каскадом с фондом.
+- **Атрибуция сверки (release blocker #97, ADR-0023 §6).** Миграция `20261213133132_ReconciliationAttribution` — только добавление: `fund_allocations.initial_amount` (резерв на счёте на дату перехода; для фондов с legacy-планами — `amount` минус `executed_amount − reconciled_amount` исполнений этого счёта, иначе 0) и `fund_contribution_executions.reconciled_amount` (у существующих сверок = `executed_amount`), CHECK-ограничения. Сверка не может поднять свою часть выше `initial_amount` минус части других сверок фонда на этом счёте. Строки и ID не удаляются и не переименовываются. Миграция `20261213140350_ReconciliationObligation` — только добавление: `fund_contribution_executions.awaits_reconciliation` (существующие строки — `false`) и CHECK. Строка с `awaits_reconciliation = true` создаётся, когда план с несверенным взносом дня перехода получает новую ревизию, дату окончания раньше перехода или фонд переходит на автоматическую стратегию: взнос сохраняется под прежним ключом и ждёт сверки (ADR-0023 §6, решение владельца 2026-12-13); первая сверка снимает пометку.
 - **Конкурентный доступ.** Создание и увеличение резерва выполняются под тем же advisory lock кошелька, что и команды Operations/Wallets (`pg_advisory_xact_lock(hashtextextended(wallet_id, 0))`), поэтому два резерва на один кошелек не могут оба пройти проверку свободных средств. Параллельное изменение одного фонда отсекается проверкой `updated_at` (EF Core concurrency token) → `409`.
 
 ## Схема `debts`
@@ -782,7 +917,9 @@ CREATE TABLE debts.loans (
     start_date       date         NOT NULL,
     cancelled_at     timestamptz  NULL,
     created_at       timestamptz  NOT NULL,
-    updated_at       timestamptz  NOT NULL
+    updated_at       timestamptz  NOT NULL,
+    default_wallet_id          uuid NULL,  -- R1b: wallets.wallets.id, без FK; кошелёк платежей (сбрасывается при удалении кошелька)
+    expense_operation_type_id  uuid NULL   -- R1b: reference_data.operation_types.id, без FK; тип расхода платежей (тип «используется»)
 );
 CREATE INDEX ix_loans_creditor    ON debts.loans (creditor_id);
 CREATE INDEX ix_loans_currency    ON debts.loans (currency_id);
@@ -859,14 +996,14 @@ CREATE INDEX ix_loan_payments_loan ON debts.loan_payments (loan_id);
 
 | Схема | Модуль | Таблицы |
 |---|---|---|
-| `reference_data` | ReferenceData | `wallet_types`, `operation_types`, `currencies`, `available_currencies`; устаревшая без маппинга — `operation_behavior_kinds` (issue #46) |
+| `reference_data` | ReferenceData | `wallet_types`, `operation_types`, `currencies`, `available_currencies`, `user_settings` (ADR-0020 §1); устаревшая без маппинга — `operation_behavior_kinds` (issue #46) |
 | `wallets` | Wallets | `wallets`, `accounts` (этап 2) |
 | `operations` | Operations | `transactions`, `postings` (issue #46); устаревшие без маппинга — `operations`, `transfers`, `operation_spill_parts` |
 | `balance_history` | BalanceHistory | `balance_snapshots` |
 | `exchange_rates` | ExchangeRates | `latest_exchange_rates`, `historical_exchange_rates`, `historical_rate_coverage` |
 | `audit` | Audit | `audit_entries` |
-| `planning` | Planning | `planned_transactions`, `occurrence_overrides`, `occurrence_executions` |
-| `budgeting` | Budgeting | `expense_categories`, `expense_category_operation_types`, `budgets`, `budget_category_limits` |
+| `planning` | Planning | `planned_transactions`, `occurrence_overrides`, `occurrence_executions`, `spending_plans`, `financial_plans`, `financial_plan_revisions` (R4) |
+| `budgeting` | Budgeting | `expense_categories`, `expense_category_operation_types`, `budgets`, `budget_category_limits`, `budget_month_selections` |
 | `funds` | Funds | `funds`, `fund_allocations`, `fund_spendings`, `fund_linked_releases`, `fund_reserve_plans` |
 | `debts` | Debts | `creditors`, `loans`, `loan_schedule_items`, `loan_payments`; устаревшие без маппинга — `debts`, `debt_repayments` (В13) |
 

@@ -1,5 +1,5 @@
 import { Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core';
-import { todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
+import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { finalize, Observable, Subscription } from 'rxjs';
@@ -1503,7 +1503,7 @@ export class WalletsComponent implements OnInit {
   }
 
   private today(): string {
-    return todayUtcIsoDate();
+    return todayIsoDate();
   }
 
   onWalletsListAction(intent: WalletsListIntent): void {

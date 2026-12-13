@@ -42,6 +42,10 @@ public static class ReferenceDataModuleExtensions
         // Wallet type resolution for the Wallets create/update commands.
         services.AddScoped<IWalletTypeLookup, WalletTypeLookup>();
 
+        // ADR-0020 §1: user settings and the zone port for the Host business-date provider.
+        services.AddScoped<IUserSettingsRepository, UserSettingsRepository>();
+        services.AddScoped<IUserTimeZoneSource, UserTimeZoneSource>();
+
         return services;
     }
 }

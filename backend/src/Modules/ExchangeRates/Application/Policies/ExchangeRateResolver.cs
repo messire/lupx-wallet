@@ -20,13 +20,14 @@ public sealed record ResolvedExchangeRate(decimal Rate, DateOnly RatesAsOfDate, 
 public sealed class ExchangeRateResolver(
     ILatestExchangeRateRepository latestRepository,
     IHistoricalExchangeRateRepository historicalRepository,
-    IWalletCurrencySet walletCurrencySet)
+    IWalletCurrencySet walletCurrencySet,
+    IBusinessDateProvider businessDateProvider)
 {
     public async Task<ResolvedExchangeRate?> GetLatestAsync(CurrencyId from, CurrencyId to, CancellationToken cancellationToken)
     {
         if (from == to)
         {
-            return new ResolvedExchangeRate(1m, Today(), IsCross: false);
+            return new ResolvedExchangeRate(1m, (await businessDateProvider.GetAsync(cancellationToken)).Today, IsCross: false);
         }
 
         if (await walletCurrencySet.GetPrimaryCurrencyIdAsync(cancellationToken) is not { } primary)
@@ -159,8 +160,7 @@ public sealed class ExchangeRateResolver(
             : null;
     }
 
-    private static DateOnly Today() => DateOnly.FromDateTime(DateTime.UtcNow);
-
+    // Rates keep the dates of the provider (ADR-0020 §1): the UTC date of the fetch, not the business date.
     private static DateOnly DateOf(DateTimeOffset fetchedAt) => DateOnly.FromDateTime(fetchedAt.UtcDateTime);
 
     private static DateOnly Min(DateOnly a, DateOnly b) => a < b ? a : b;

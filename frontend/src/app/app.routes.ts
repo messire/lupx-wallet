@@ -3,16 +3,21 @@ import { CanActivateFn, CanMatchFn, RedirectCommand, RedirectFunction, ResolveFn
 import { map } from 'rxjs';
 import { ProdCopyApiService } from './data-access/maintenance/prod-copy-api.service';
 import { authGuard } from './core/auth/auth.guard';
+import { businessDateResolver } from './data-access/settings/business-date.resolver';
 import { SectionTab } from './layout/section-layout/section-layout.component';
 
 /**
  * The single file with the application's routes — all feature lazy routes are declared here,
  * so UI work on a specific feature only touches its own `features/<name>/` folder.
  *
- * UI v2 (docs/design/v2/01-product-and-navigation.md): eight navigation sections; pages that
+ * UI v2 (docs/design/v2/01-product-and-navigation.md): navigation sections; pages that
  * belong together are tabs of one section (SectionLayoutComponent, tabs from `data.tabs`).
  * Old v0.4 paths redirect to the new ones; a string `redirectTo` keeps query params
  * (e.g. `/audit?entityType=…&entityId=…`), which app.routes.spec.ts checks.
+ *
+ * ADR-0020 §6 (R6): the sections are grouped in the navigation, the URLs stay. «Цели и обязательства» joins `/funds`
+ * and `/obligations/*`, «Бюджеты и планы расходов» — `/planning/budgets` and `/planning/spending/*`: their tabs are
+ * absolute paths shared by both routes, so every old link, query and `:id` deep link opens as before.
  */
 
 const loadSection = () =>
@@ -23,14 +28,22 @@ const OPERATIONS_TABS: SectionTab[] = [
   { path: 'transfers', label: 'Переводы' },
 ];
 
-/** «Планирование» as one workspace (ADR-0017 §11): Обзор is the entry tab. */
+/**
+ * «Финансовый план» (ADR-0020 §6, ADR-0017 §11): обзор, матрица, сохранённые планы, календарь и регулярные планы;
+ * Обзор is the entry tab. Budgets and spending plans live under the same `/planning` URLs but are their own section.
+ */
 const PLANNING_TABS: SectionTab[] = [
   { path: '', label: 'Обзор' },
-  { path: 'plan', label: 'Финансовый план' },
+  { path: 'plan', label: 'Матрица' },
+  { path: 'saved', label: 'Сохранённые планы' },
   { path: 'calendar', label: 'Календарь' },
   { path: 'plans', label: 'Планы' },
-  { path: 'spending', label: 'Планы расходов' },
-  { path: 'budgets', label: 'Бюджеты' },
+];
+
+/** «Бюджеты и планы расходов» (ADR-0020 §6, group «Управление»): the old `/planning/…` URLs as absolute tabs. */
+const BUDGETS_TABS: SectionTab[] = [
+  { path: '/planning/budgets', label: 'Бюджеты' },
+  { path: '/planning/spending', label: 'Планы расходов' },
 ];
 
 /** Query params shared by every «Планирование» tab (ADR-0017 §11): tab links carry them over. */
@@ -72,9 +85,23 @@ const planningViewMatcher: UrlMatcher = (segments) =>
 const planningViewTitle: ResolveFn<string> = (route) =>
   route.paramMap.get('view') === 'plans' ? 'Планы · LupexWallet' : 'Календарь · LupexWallet';
 
-const OBLIGATIONS_TABS: SectionTab[] = [
-  { path: 'loans', label: 'Кредиты' },
-  { path: 'creditors', label: 'Кредиторы' },
+/**
+ * «Бюджеты и планы расходов» keeps the old URLs `/planning/budgets` and `/planning/spending[/:id]`: the section route
+ * consumes `planning` only in front of its own pages (its children match the rest).
+ */
+const budgetsSectionMatcher: UrlMatcher = (segments) =>
+  segments.length >= 2 && segments[0].path === 'planning' && (segments[1].path === 'budgets' || segments[1].path === 'spending')
+    ? { consumed: segments.slice(0, 1) }
+    : null;
+
+/**
+ * «Цели и обязательства» (ADR-0020 §6, group «Управление»): funds (goals and debts) and loans with creditors — one
+ * section in the navigation, separate modules in the domain. Absolute tabs, shared by `/funds` and `/obligations`.
+ */
+const GOALS_TABS: SectionTab[] = [
+  { path: '/funds', label: 'Фонды' },
+  { path: '/obligations/loans', label: 'Кредиты' },
+  { path: '/obligations/creditors', label: 'Кредиторы' },
 ];
 
 /**
@@ -103,6 +130,7 @@ const ANALYTICS_TABS: SectionTab[] = [
 
 const SETTINGS_TABS: SectionTab[] = [
   { path: 'appearance', label: 'Оформление' },
+  { path: 'time-zone', label: 'Часовой пояс' },
   { path: 'reference-data', label: 'Справочники' },
   { path: 'exchange-rates', label: 'Курсы валют' },
   { path: 'audit', label: 'Аудит' },
@@ -118,14 +146,16 @@ export const routes: Routes = [
   {
     path: '',
     canActivate: [authGuard],
+    // The business date (ADR-0020 §1): the user's time zone is known before any page computes «today».
+    resolve: { businessDate: businessDateResolver },
     loadComponent: () => import('./layout/shell/shell.component').then((m) => m.ShellComponent),
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
 
-      // --- Обзор ---
+      // --- Главная (ADR-0020 §6, group «Повседневное») ---
       {
         path: 'dashboard',
-        title: 'Обзор · LupexWallet',
+        title: 'Главная · LupexWallet',
         loadComponent: () =>
           import('./features/dashboard/pages/dashboard-page/dashboard-page.component').then((m) => m.DashboardComponent),
       },
@@ -170,34 +200,13 @@ export const routes: Routes = [
         ],
       },
 
-      // --- Планирование (ADR-0017 §11): Обзор, Финансовый план, Календарь и Планы (#9, #13), Планы расходов (#67), Бюджеты (#11) ---
+      // --- Бюджеты и планы расходов (ADR-0020 §6): Бюджеты (#11), Планы расходов (#67). The same `/planning` prefix as
+      // «Финансовый план»; the matcher takes only its own pages, other `/planning/…` URLs go to the next config. ---
       {
-        path: 'planning',
-        title: 'Планирование · LupexWallet',
+        matcher: budgetsSectionMatcher,
         loadComponent: loadSection,
-        data: { title: 'Планирование', tabs: PLANNING_TABS, sharedQueryParams: PLANNING_SHARED_QUERY_PARAMS },
+        data: { title: 'Бюджеты и планы расходов', tabs: BUDGETS_TABS },
         children: [
-          {
-            path: '',
-            pathMatch: 'full',
-            canMatch: [redirectPlanIdToPlans],
-            loadComponent: () =>
-              import('./features/planning/pages/overview-page/overview-page.component').then(
-                (m) => m.PlanningOverviewComponent,
-              ),
-          },
-          {
-            path: 'plan',
-            title: 'Финансовый план · LupexWallet',
-            loadComponent: () =>
-              import('./features/planning/pages/matrix-page/matrix-page.component').then((m) => m.PlanningMatrixComponent),
-          },
-          {
-            matcher: planningViewMatcher,
-            title: planningViewTitle,
-            loadComponent: () =>
-              import('./features/planning/pages/planning-page/planning-page.component').then((m) => m.PlanningComponent),
-          },
           {
             // Spending plans (#67, ADR-0019 §11): the list and the detail of a plan.
             path: 'spending',
@@ -224,12 +233,59 @@ export const routes: Routes = [
         ],
       },
 
-      // --- Кредиты: loans and the creditor dictionary (#8, ADR-0010 §3). Debts are funds since ADR-0010 В13. ---
+      // --- Финансовый план (ADR-0020 §6, ADR-0017 §11): Обзор, Матрица, Сохранённые планы, Календарь и Планы (#9, #13) ---
+      {
+        path: 'planning',
+        title: 'Финансовый план · LupexWallet',
+        loadComponent: loadSection,
+        data: { title: 'Финансовый план', tabs: PLANNING_TABS, sharedQueryParams: PLANNING_SHARED_QUERY_PARAMS },
+        children: [
+          {
+            path: '',
+            pathMatch: 'full',
+            canMatch: [redirectPlanIdToPlans],
+            loadComponent: () =>
+              import('./features/planning/pages/overview-page/overview-page.component').then(
+                (m) => m.PlanningOverviewComponent,
+              ),
+          },
+          {
+            path: 'plan',
+            title: 'Матрица · LupexWallet',
+            loadComponent: () =>
+              import('./features/planning/pages/matrix-page/matrix-page.component').then((m) => m.PlanningMatrixComponent),
+          },
+          {
+            matcher: planningViewMatcher,
+            title: planningViewTitle,
+            loadComponent: () =>
+              import('./features/planning/pages/planning-page/planning-page.component').then((m) => m.PlanningComponent),
+          },
+          {
+            // Saved financial plans (#80, ADR-0020 §5): the list and one plan; the full editor is R5 (#81).
+            path: 'saved',
+            title: 'Сохранённые планы · LupexWallet',
+            loadComponent: () =>
+              import('./features/planning/pages/saved-plans-page/saved-plans-page.component').then((m) => m.SavedPlansPageComponent),
+          },
+          {
+            path: 'saved/:id',
+            title: 'Сохранённый план · LupexWallet',
+            loadComponent: () =>
+              import('./features/planning/pages/saved-plan-detail-page/saved-plan-detail-page.component').then(
+                (m) => m.SavedPlanDetailPageComponent,
+              ),
+          },
+        ],
+      },
+
+      // --- Цели и обязательства (ADR-0020 §6): loans and the creditor dictionary (#8, ADR-0010 §3) with «Фонды» as a
+      // tab. Debts are funds since ADR-0010 В13. ---
       {
         path: 'obligations',
         title: 'Кредиты · LupexWallet',
         loadComponent: loadSection,
-        data: { title: 'Кредиты', tabs: OBLIGATIONS_TABS },
+        data: { title: 'Цели и обязательства', tabs: GOALS_TABS },
         children: [
           { path: '', pathMatch: 'full', redirectTo: 'loans' },
           { path: 'debts', redirectTo: redirectDebtsToFunds },
@@ -247,11 +303,20 @@ export const routes: Routes = [
         ],
       },
 
-      // --- Фонды (#7, ADR-0010 §4): goals and debts — money reserved from wallets and spent against the goal (В13) ---
+      // --- Цели и обязательства → Фонды (#7, ADR-0010 §4): goals and debts — money reserved from wallets and spent
+      // against the goal (В13); the same tabs as `/obligations` ---
       {
         path: 'funds',
         title: 'Фонды · LupexWallet',
-        loadComponent: () => import('./features/funds/pages/funds-page/funds-page.component').then((m) => m.FundsComponent),
+        loadComponent: loadSection,
+        data: { title: 'Цели и обязательства', tabs: GOALS_TABS },
+        children: [
+          {
+            path: '',
+            pathMatch: 'full',
+            loadComponent: () => import('./features/funds/pages/funds-page/funds-page.component').then((m) => m.FundsComponent),
+          },
+        ],
       },
 
       // --- Аналитика: balance history (UC-18, UC-20, UC-23), total on a date (UC-19, UC-21); прогноз — в «Планировании» ---
@@ -294,6 +359,14 @@ export const routes: Routes = [
             loadComponent: () =>
               import('./features/settings/pages/appearance-page/appearance-page.component').then(
                 (m) => m.AppearanceComponent,
+              ),
+          },
+          {
+            path: 'time-zone',
+            title: 'Часовой пояс · LupexWallet',
+            loadComponent: () =>
+              import('./features/settings/pages/time-zone-page/time-zone-page.component').then(
+                (m) => m.TimeZonePageComponent,
               ),
           },
           {

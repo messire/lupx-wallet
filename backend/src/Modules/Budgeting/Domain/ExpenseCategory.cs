@@ -25,6 +25,14 @@ public sealed class ExpenseCategory : AggregateRoot<ExpenseCategoryId>
 
     public string Name { get; private set; } = null!;
     public bool IsActive { get; private set; }
+
+    /// <summary>
+    /// The category is a necessary expense (ADR-0020 §2, §4, R1b): the residual estimate of its limits joins the mandatory
+    /// trajectory of the forecast; otherwise (default) the limits are discretionary and only in the ordinary expense forecast.
+    /// Applies to every month — a budget references the category, the flag is not copied into budgets.
+    /// </summary>
+    public bool IsNecessary { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
@@ -42,7 +50,8 @@ public sealed class ExpenseCategory : AggregateRoot<ExpenseCategoryId>
         // EF Core only.
     }
 
-    public static ExpenseCategory Create(ExpenseCategoryId id, string name, IEnumerable<OperationTypeId> operationTypeIds)
+    public static ExpenseCategory Create(
+        ExpenseCategoryId id, string name, IEnumerable<OperationTypeId> operationTypeIds, bool isNecessary = false)
     {
         var now = DateTimeOffset.UtcNow;
         var category = new ExpenseCategory
@@ -50,6 +59,7 @@ public sealed class ExpenseCategory : AggregateRoot<ExpenseCategoryId>
             Id = id,
             Name = NormalizeName(name),
             IsActive = true,
+            IsNecessary = isNecessary,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -63,9 +73,15 @@ public sealed class ExpenseCategory : AggregateRoot<ExpenseCategoryId>
         return category;
     }
 
-    /// <summary>Renames and/or replaces the member set; null leaves the part unchanged. No-op raises nothing.</summary>
-    public void Update(string? name, IEnumerable<OperationTypeId>? operationTypeIds)
+    /// <summary>Renames, replaces the member set and/or changes the necessary flag; null leaves the part unchanged. No-op raises nothing.</summary>
+    public void Update(string? name, IEnumerable<OperationTypeId>? operationTypeIds, bool? isNecessary = null)
     {
+        var necessaryChanged = isNecessary is { } necessary && necessary != IsNecessary;
+        if (necessaryChanged)
+        {
+            IsNecessary = isNecessary!.Value;
+        }
+
         var nameChanged = false;
         if (name is not null)
         {
@@ -94,7 +110,7 @@ public sealed class ExpenseCategory : AggregateRoot<ExpenseCategoryId>
             }
         }
 
-        if (!nameChanged && oldIds is null)
+        if (!nameChanged && oldIds is null && !necessaryChanged)
         {
             return;
         }

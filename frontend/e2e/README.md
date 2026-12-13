@@ -58,6 +58,41 @@ of about a minute between them.
   «Осталось» on the card is 350 and the server's `spent`/`remaining`/`reserved` and the wallet reservation (released
   from 200 to 50); the expense is listed in the fund detail. Closes the fund at the end so the wallet teardown can
   archive the wallet. One `login()`.
+- `fund-strategies.spec.ts` — R3 (issue #79, ADR-0020 §4, ADR-0023): an EUR wallet of 5000, a fund 400 with the
+  «Фиксированный взнос» strategy of 150 on that account on the business date's day (created through the form); the detail
+  shows the strategy, «Покрыто» and the nearest contribution; the «Взносы» tab (`?tab=contributions`) lists 150 / 150 /
+  100, executes 100 of the first (the reserve becomes 100), cancels the remainder (two rows left) and restores it; then
+  every theme of the registry shows the tab at 390 px without horizontal overflow. No rates needed. Closes the fund at
+  the end. One `login()`. Release blockers #97/#103 add stubbed scenarios (the legacy cutoff exists only after the
+  migration): the server's 409 and a partial reconciliation; a cutoff kept under revision 1 reconciled from the history;
+  a cutoff of a deleted plan with its original amount and account (a real wallet, for its name) cancelled, restored and
+  reconciled by its original key.
+- `financial-plan.spec.ts` — R4 (issue #80, ADR-0020 §5, ADR-0024): the saved financial plan on the real API. Creates a
+  plan for the business date's month in the daily-limit currency through «Новый план», adds an everyday assignment on a
+  test expense type (in the «Редактор» tab since R5), activates it — another active plan (an existing one or a seeded «… старый») is replaced only after
+  «Заменить активный план?»; the main page shows the plan line (`data-metric="assigned-budget"`) with the server's status
+  and links to the plan; «Утвердить» lists revision 1; then the plan page and the list in every theme at 1440 and 390 px
+  without horizontal overflow. Archives and deletes the plans of this test at the start and the end. One `login()`.
+- `financial-plan-cabinet.spec.ts` — R5 (issue #81, ADR-0020 §5–§6, ADR-0025): the annual cabinet of a saved plan. Through
+  the API a one-off planned income of 6000 on the 5th of the next month and a plan of the business date's month and the next
+  one in the daily-limit currency; in «Редактор» links the income to the template, adds an everyday assignment of 4600 (next
+  month: 1400 unallocated by `GET …/matrix`), overrides next month's assignment to 5000 (1000) and returns it with «Как в
+  шаблоне»; «Матрица» cells (unallocated, free) equal the API, the drill-down lists the income's scheduled date; after
+  activation the reconciliation block is `Comparable` with «Совпадает» and equals `GET /reporting/daily-finance` (freeEnd,
+  availableToMonthEnd); «Утвердить» adds the baseline column; the matrix with the drill-down and the editor in every theme
+  at 1440 and 390 px without horizontal overflow; «В архив» returns daily-finance and the default `GET
+  /reporting/financial-plan` to the numbers before the plan (checked when no other plan was active). Removes its plans and
+  the planned income at the end. Needs a primary wallet. One `login()`.
+- `main-planning-scope.spec.ts` — release blocker #99: with an archived wallet «в общей сумме» (700, deleted at the end),
+  `daily-finance.freeEnd` equals `financial-plan?scope=SpendableIncluded`, the legacy request without `scope` is
+  IncludedInTotal (+700); `/planning` asks for `scope=SpendableIncluded` («Доступные счета» pressed) and shows the main
+  page freeEnd; `/planning?scope=IncludedInTotal` keeps the scope after a reload.
+- `financial-plan-switching.spec.ts` — release blocker #100: the cabinet of a saved plan follows the route. Two plans A and B
+  through the API; on back to A / forward to B the GET of A is held back 2.5 s (`page.route`), B answers first — only B is
+  shown and «Утвердить» posts to B; the baseline `?revision=1` survives a reload; 105 expense categories are all offered in
+  «Источник» (more than a page of 100), the linked 105th keeps its name after a reload; a 503 of the categories shows
+  `[data-sources-error]` with «Повторить» (not «Источник недоступен»), the retry restores the name; the editor and the source
+  dialog in every theme at 1440 and 390 px without horizontal overflow. Plans and categories are removed at the end.
 - `planning.spec.ts` — «Планирование» (ADR-0017 §11, §13, P4): a USD wallet of 1000, through the API a planned income
   300 and a planned expense 100 today and a budget limit 500 on the expense's category; every page narrowed to the
   wallet (`scope=Wallets`) and USD. Обзор — «Запланировано» 300/100, «Осталось» доходов/расходов, «На конец периода»
@@ -78,18 +113,46 @@ of about a minute between them.
   through the form (start five days ago, the wallet checked), expenses 30, 65, 45, 60, 20 on the first five days through the
   API; the detail shows the ADR oracle (spent 220, remaining 780, daily limit 50, dynamic 52, 52 a day on average from today,
   deviation +30) and 20 table rows; the plan is in the list and the Обзор widget; deleted with confirmation. One `login()`.
+- `plan-links.spec.ts` — R1b (issue #83, ADR-0020 §2/§8): through the API a wallet in an active currency (EUR is
+  activated on an empty stand — it must be in the available list), an expense type, a creditor and a loan; the plan detail
+  («Связи») links a monthly planned expense to the loan as «Это платёж кредита» (the server then refuses the plan's own
+  execution, 409); the loan form («Изменить условия») sets «Кошелёк платежей» and «Тип расхода»; the category editor marks
+  a category «Обязательная категория» (badge in the list); at 390 px «Бюджеты в прогнозе» of the current month shows the
+  overlap of the EUR and USD budgets, an explicit choice is saved and reset back to all budgets (limits removed at the end).
+  One `login()` per test.
 - `context-menus.spec.ts` — issue #65: the wallet context menu (right click → the six actions in order with a separator,
   Escape, «Добавить доход» opens the form with the wallet, «История» opens `/operations?walletId=`, the menu stays inside a
   390 px screen without page overflow; the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»); the calendar day menu (a past day → «Добавить трату» opens the form on that date,
   a future day — items disabled with «Нельзя добавить операцию на будущую дату»); the «Анимации» switch (Вкл. by default,
   Выкл. survives a reload and a theme change, no ambient layer).
+- `navigation.spec.ts` — R6 (issue #82, ADR-0020 §6): the sidebar groups «Повседневное», «Управление», «Стратегия» (role
+  `group` with the group name) and «Настройки»; exactly one current item on every URL (`/planning/budgets` is «Бюджеты и
+  планы расходов», not «Финансовый план»); the tabs of «Бюджеты и планы расходов» and «Цели и обязательства» over the old
+  URLs; back/forward between the two sections that share `/planning` and a reload keep the page and the current item; old
+  URLs with query and `:id` deep links (`/budgets`, `/debts?debtId`, `/loans`, `/forecast?months`, `/planning?planId`,
+  `/free-funds`, …) land on the same pages; the audit «Открыть запись» of a fund opens `/funds?fundId=`; at 390 px the bottom
+  bar (Главная, Операции, Кошельки, План) and «Ещё» reach the grouped sections without horizontal overflow. Creates and closes
+  one USD fund. One `login()`.
+- `full-scenario.spec.ts` — R6 end-to-end scenario (ADR-0020 §8): a new USD wallet made primary for the test; income 2000
+  (API) → expense 40 from the main page's quick form (no plan) → the main page shows `GET /reporting/daily-finance` (daily
+  limit, spending, month end, available) → goal and debt funds with reserves 300 and 100 (free −400, money unchanged) → a
+  planned rent 200 today (month end −200) and an active 12-month financial plan whose matrix reconciles with the main page
+  («Совпадает») → executing the rent: spent today +200, month end unchanged (no double counting) → deleting the operation
+  returns every number. Each step is checked as a delta to the previous one. Restores the previous primary wallet and
+  removes its data at the end; fails early if another plan is active. USD only, no exchange rates. One `login()`.
 - `themes.spec.ts` — UI v3 themes (ADR-0015): one test per theme of `src/app/themes/themes.json` (unreleased ones through
-  `lw.theme.preview = '1'`). Every main route (Обзор, Свободные средства, Кошельки, Операции, Переводы, Календарь и планы,
-  Бюджеты, Кредиты, Кредиторы, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,
+  `lw.theme.preview = '1'`). Every main route (Главная, Свободные средства, Кошельки, Операции, Переводы, Финансовый план с вкладками,
+  Бюджеты, Планы расходов, Кредиты, Кредиторы, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,
   the page `<h1>` (a theme renderer may add a suffix), no horizontal overflow; shell navigation (desktop links, the mobile
   bottom bar and «Ещё»); a theme switch from the menu keeps the URL with its query; a theme switch with the «Новая
   операция» form open keeps it modal with its draft and the query; no console errors. Read-only, one `login()` per worker;
-  about 10 s per theme.
+  about 10 s per theme. «Настройки → Часовой пояс» (`/settings/time-zone`) is one of the routes.
+- `business-date.spec.ts` — the business date (ADR-0020 §1, R0 #84), browser zone emulated as `Europe/Belgrade`:
+  «Настройки → Часовой пояс» shows the stored zone and «Сегодня: дд.мм.гггг» of that zone (and «UTC — установлен по
+  умолчанию» while the database still has the migration default), opening the page saves nothing, a zone picked in the
+  list (`Asia/Tokyo`) is saved with «Сохранить» and survives a reload, «Использовать Europe/Belgrade» saves the browser
+  zone by an explicit click; `GET /settings` agrees. Changes the shared singleton setting and restores the original zone
+  in `finally` (the `timeZoneIsDefault` flag stays `false` afterwards — it cannot be reset through the API). One `login()`.
 - `responsive-visual.spec.ts` — not a pass/fail suite; captures the Wallets
   screen at 360/768/1440px and at 200% zoom with a long Russian wallet name
   and a large amount, for manual visual review (screenshots saved under

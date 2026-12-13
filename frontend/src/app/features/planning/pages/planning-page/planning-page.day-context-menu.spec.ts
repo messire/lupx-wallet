@@ -4,7 +4,8 @@ import { Router, provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { environment } from '../../../../../environments/environment';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
-import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { setBusinessTimeZone, todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { BusinessDateService } from '../../../../data-access/settings/business-date.service';
 import { useTimeZone } from '@shared/testing/time-zone.testing';
 import { FUTURE_DAY_REASON, dayContextMenuEntries, dayContextRoute } from '../../day-context-menu';
 import { PlanningComponent } from './planning-page.component';
@@ -115,7 +116,7 @@ describe('PlanningComponent — day context menu', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('the «future» limit is the server UTC day: at 05:30 in UTC+9 the local today (D+1) is still a future day', async () => {
+  it('the «future» limit is the business date (UTC by default), not the browser day: at 05:30 in a UTC+9 browser D+1 is still future', async () => {
     const restoreTz = useTimeZone('Asia/Tokyo');
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-07T20:30:00Z'));
@@ -129,6 +130,25 @@ describe('PlanningComponent — day context menu', () => {
       expect(items(fixture).some((item) => item.getAttribute('aria-disabled') === 'true')).toBe(false);
     } finally {
       restoreTz();
+    }
+  });
+
+  it('the «future» limit follows the user zone of the settings (ADR-0020 §1): Asia/Tokyo at 20:30Z — D+1 is today', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T20:30:00Z'));
+    const businessDate = TestBed.inject(BusinessDateService);
+    businessDate.updateTimeZone('Asia/Tokyo').subscribe();
+    httpMock.expectOne(`${api}/settings`).flush({ timeZoneId: 'Asia/Tokyo', timeZoneIsDefault: false, businessDate: '2026-12-08', updatedAt: '2026-12-07T20:30:00Z' });
+    try {
+      const fixture = await render('2026-12');
+      rightClick(fixture, '2026-12-08');
+      expect(items(fixture).some((item) => item.getAttribute('aria-disabled') === 'true')).toBe(false);
+      fixture.componentInstance.dayContextMenu.set(null);
+      fixture.detectChanges();
+      rightClick(fixture, '2026-12-09');
+      expect(items(fixture).every((item) => item.getAttribute('aria-disabled') === 'true')).toBe(true);
+    } finally {
+      setBusinessTimeZone('UTC');
     }
   });
 

@@ -7,8 +7,14 @@ namespace LupexWallet.Budgeting.Application;
 
 public sealed record ExpenseCategoryDto(Guid Id, string Name, bool IsActive, IReadOnlyList<Guid> OperationTypeIds)
 {
+    /// <summary>R1b (ADR-0020 §2): necessary category.</summary>
+    public bool IsNecessary { get; init; }
+
     public static ExpenseCategoryDto FromDomain(ExpenseCategory entity) =>
-        new(entity.Id.Value, entity.Name, entity.IsActive, entity.OperationTypeIds.Select(x => x.Value).ToList());
+        new(entity.Id.Value, entity.Name, entity.IsActive, entity.OperationTypeIds.Select(x => x.Value).ToList())
+        {
+            IsNecessary = entity.IsNecessary,
+        };
 }
 
 public sealed record ExpenseCategoryPageDto(IReadOnlyList<ExpenseCategoryDto> Data, string? NextCursor, bool HasMore);
@@ -56,7 +62,11 @@ public sealed class ExpenseCategoryMembershipPolicy(IOperationTypeLookup operati
 
 // ---- Create ----
 public sealed record CreateExpenseCategoryCommand(string Name, IReadOnlyList<Guid> OperationTypeIds)
-    : IRequest<ExpenseCategoryDto>, ICommand<ExpenseCategoryDto>;
+    : IRequest<ExpenseCategoryDto>, ICommand<ExpenseCategoryDto>
+{
+    /// <summary>R1b: necessary category; default false (discretionary).</summary>
+    public bool IsNecessary { get; init; }
+}
 
 public sealed class CreateExpenseCategoryCommandHandler(
     IExpenseCategoryRepository repository,
@@ -66,7 +76,7 @@ public sealed class CreateExpenseCategoryCommandHandler(
     public async Task<ExpenseCategoryDto> Handle(CreateExpenseCategoryCommand request, CancellationToken cancellationToken)
     {
         var typeIds = await membershipPolicy.ValidateAsync(null, request.OperationTypeIds ?? [], cancellationToken);
-        var category = ExpenseCategory.Create(ExpenseCategoryId.New(), request.Name, typeIds);
+        var category = ExpenseCategory.Create(ExpenseCategoryId.New(), request.Name, typeIds, request.IsNecessary);
 
         if (await repository.ActiveNameExistsAsync(category.Name, null, cancellationToken))
         {
@@ -81,7 +91,11 @@ public sealed class CreateExpenseCategoryCommandHandler(
 
 // ---- Update (rename and/or change member types) ----
 public sealed record UpdateExpenseCategoryCommand(Guid Id, string? Name, IReadOnlyList<Guid>? OperationTypeIds)
-    : IRequest<ExpenseCategoryDto>, ICommand<ExpenseCategoryDto>;
+    : IRequest<ExpenseCategoryDto>, ICommand<ExpenseCategoryDto>
+{
+    /// <summary>R1b: null leaves the necessary flag unchanged.</summary>
+    public bool? IsNecessary { get; init; }
+}
 
 public sealed class UpdateExpenseCategoryCommandHandler(
     IExpenseCategoryRepository repository,
@@ -99,7 +113,7 @@ public sealed class UpdateExpenseCategoryCommandHandler(
             typeIds = await membershipPolicy.ValidateAsync(category, request.OperationTypeIds, cancellationToken);
         }
 
-        category.Update(request.Name, typeIds);
+        category.Update(request.Name, typeIds, request.IsNecessary);
 
         if (category.IsActive && await repository.ActiveNameExistsAsync(category.Name, category.Id, cancellationToken))
         {

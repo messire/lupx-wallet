@@ -56,7 +56,7 @@ public sealed class CrossRateTests
     private void History(CurrencyId from, DateOnly date, decimal rate) =>
         _history.Add(HistoricalExchangeRate.Create(from, Eur, date, new ExchangeRateValue(rate), Day1));
 
-    private ExchangeRateResolver Resolver() => new(_latest, _historical, _currencySet);
+    private ExchangeRateResolver Resolver() => new(_latest, _historical, _currencySet, TestBusinessDate.Utc);
 
     [Fact]
     public async Task Latest_DirectQuote_IsNotCross()
@@ -147,7 +147,7 @@ public sealed class CrossRateTests
     {
         Quote(Usd, 0.9m, Day2);
         Quote(Gbp, 1.2m, Day1);
-        var lookup = new ExchangeRateLookup(_latest, _historical, _currencySet);
+        var lookup = new ExchangeRateLookup(_latest, _historical, _currencySet, TestBusinessDate.Utc);
 
         (await lookup.GetRateAsync(Usd, Gbp, CancellationToken.None)).Should().Be(0.75m);
         (await lookup.GetLatestRateWithDateAsync(Usd, Gbp, CancellationToken.None))
@@ -159,7 +159,7 @@ public sealed class CrossRateTests
     {
         Quote(Usd, 0.9m, Day2);
         Quote(Gbp, 1.2m, Day1);
-        var handler = new GetExchangeRateQueryHandler(_latest, _historical, _currencySet);
+        var handler = new GetExchangeRateQueryHandler(_latest, _historical, _currencySet, TestBusinessDate.Utc);
 
         var pair = await handler.Handle(new GetExchangeRateQuery(Usd.Value, Gbp.Value), CancellationToken.None);
         var missing = await handler.Handle(new GetExchangeRateQuery(Usd.Value, Jpy.Value), CancellationToken.None);
@@ -173,7 +173,7 @@ public sealed class CrossRateTests
     {
         Quote(Usd, 0.9m, Day2);
         Quote(Gbp, 1.2m, Day1);
-        var converter = new AccountBalanceConverter(new ExchangeRateLookup(_latest, _historical, _currencySet));
+        var converter = new AccountBalanceConverter(new ExchangeRateLookup(_latest, _historical, _currencySet, TestBusinessDate.Utc));
         var eurAccount = AccountId.New();
         var gbpAccount = AccountId.New();
         var jpyAccount = AccountId.New();
@@ -197,7 +197,7 @@ public sealed class CrossRateTests
     [Fact]
     public async Task Converter_AllInTargetCurrency_NeedsNoRateAndHasNoDate()
     {
-        var converter = new AccountBalanceConverter(new ExchangeRateLookup(_latest, _historical, _currencySet));
+        var converter = new AccountBalanceConverter(new ExchangeRateLookup(_latest, _historical, _currencySet, TestBusinessDate.Utc));
 
         var result = await converter.ConvertLatestAsync([new AccountAmount(AccountId.New(), Eur, 42m)], Eur, CancellationToken.None);
 

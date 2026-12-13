@@ -39,6 +39,7 @@ public static class FundsModuleExtensions
         services.AddScoped<FundViewBuilder>();
         services.AddScoped<FundLinkValidator>();
         services.AddScoped<FundSpendingRecorder>();
+        services.AddScoped<FundSpendingWorkflow>();
 
         // Operation facts behind spendings (a deleted operation stops counting); the same reader Debts uses for loans.
         services.TryAddScoped<PaymentFactsReader>();
@@ -52,6 +53,15 @@ public static class FundsModuleExtensions
         services.AddScoped<FundReservePlanInputResolver>();
         services.AddScoped<FundReservePlanViewBuilder>();
         services.AddScoped<IFundReservePlansSource, FundReservePlansSource>();
+
+        // ADR-0020 §4 (R3): strategies, the schedule rule and the execution of its occurrences.
+        services.AddScoped<FundScheduleBuilder>();
+        services.AddScoped<FundPlanningValidator>();
+        services.AddScoped<FundContributionResolver>();
+
+        // ADR-0020 §2 (R1b): fund facts for the explicit link of a planned payment (Planning).
+        services.AddScoped<IFundLinkLookup, FundLinkLookup>();
+        services.AddScoped<IFundPaymentRecorder, FundPaymentRecorder>();
 
         // ADR-0010 §4, B9: a linked loan payment releases the reserve (a spending of the fund releases it in its command);
         // deleting/restoring the expense of either undoes/redoes it.

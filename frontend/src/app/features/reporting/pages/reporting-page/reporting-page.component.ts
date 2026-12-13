@@ -11,7 +11,7 @@ import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.s
 import { isNegativeAmount, partiallyExcludedAccounts } from '../../reporting.models';
 import { ExcludedAccount, TotalAmount } from '../../../../data-access/reporting/reporting-api.models';
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
-import { formatDateText } from '@shared/ui/date-input/calendar-date';
+import { formatDateText, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
 import { TotalViewComponent } from '../../components/total-view/total-view.component';
 import {
@@ -246,6 +246,6 @@ export class ReportingComponent implements OnInit {
   }
 
   private today(): string {
-    return new Date().toISOString().slice(0, 10);
+    return todayIsoDate();
   }
 }

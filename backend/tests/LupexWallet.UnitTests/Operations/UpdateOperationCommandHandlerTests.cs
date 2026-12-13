@@ -31,7 +31,7 @@ public sealed class UpdateOperationCommandHandlerTests
 
     private UpdateOperationCommandHandler CreateHandler() =>
         new(_operationRepository, _unitOfWork, _operationTypeLookup, _gateway, _correctionsReconciler,
-            Resolver(_gateway), Planner(rates: _rates));
+            Resolver(_gateway), Planner(rates: _rates), TestBusinessDate.Utc);
 
     private static Money Money(decimal amount, CurrencyId? currency = null) => new(amount, currency ?? WalletCurrency);
 

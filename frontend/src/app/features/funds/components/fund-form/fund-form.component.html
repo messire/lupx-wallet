@@ -43,6 +43,51 @@
     </app-select>
   </app-field>
 
+  <app-field label="Срок" hint="Необязательно" [error]="targetDateError()">
+    <app-date-input formControlName="targetDate" />
+  </app-field>
+
+  <app-field label="Стратегия взносов">
+    <app-select formControlName="strategy">
+      @for (option of strategies; track option.value) {
+        <app-select-option [value]="option.value" [label]="option.label" />
+      }
+    </app-select>
+  </app-field>
+
+  @if (isAutomatic()) {
+    <app-field label="Счёт взносов" [required]="true" [error]="accountError()">
+      <app-select formControlName="account" placeholder="— выберите счёт —" emptyText="Нет доступных счетов">
+        @for (option of accountOptions(); track accountKey(option.walletId, option.currencyId)) {
+          <app-select-option [value]="accountKey(option.walletId, option.currencyId)" [label]="option.label" />
+        }
+      </app-select>
+    </app-field>
+
+    <app-field label="День месяца" [required]="true" [error]="dayError()">
+      <input appFieldControl type="text" inputmode="numeric" placeholder="1–31" formControlName="day" />
+    </app-field>
+
+    @if (strategy() === 'Fixed') {
+      <app-field label="Сумма взноса" [required]="true" [error]="amountError()">
+        <div class="input-suffix">
+          <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
+          @if (contributionCurrencyCode(); as code) {
+            <span class="input-suffix__code">{{ code }}</span>
+          }
+        </div>
+      </app-field>
+    }
+
+    <app-field label="Начало взносов" hint="Необязательно">
+      <app-date-input formControlName="contributionStartDate" />
+    </app-field>
+  }
+
+  <app-field label="Приоритет" hint="0–100, больше — раньше" [error]="priorityError()">
+    <input appFieldControl type="text" inputmode="numeric" formControlName="priority" />
+  </app-field>
+
   @if (errorMessage()) {
     <p class="form-error" role="alert">{{ errorMessage() }}</p>
   }

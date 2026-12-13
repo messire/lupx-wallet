@@ -46,6 +46,7 @@ public static class AuditModuleExtensions
         // Planning (ADR-0010 §6, §8)
         PlanningAuditHandlers.Register(services);
         SpendingPlanAuditHandlers.Register(services);
+        FinancialPlanAuditHandlers.Register(services);
 
         return services;
     }
@@ -70,6 +71,7 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletTypeCreated>>, WalletTypeCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletTypeDeactivated>>, WalletTypeDeactivatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletTypeDeleted>>, WalletTypeDeletedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<UserSettingsUpdated>>, UserSettingsUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeCreated>>, OperationTypeCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeDeactivated>>, OperationTypeDeactivatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeDeleted>>, OperationTypeDeletedAuditHandler>();
@@ -127,5 +129,6 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<FundReservePlanCreated>>, FundReservePlanCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundReservePlanUpdated>>, FundReservePlanUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundReservePlanDeleted>>, FundReservePlanDeletedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<FundContributionChanged>>, FundContributionChangedAuditHandler>();
     }
 }

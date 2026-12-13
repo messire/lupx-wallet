@@ -17,7 +17,9 @@ namespace LupexWallet.BalanceHistory.Application;
 /// 2./3. Scheduled pass at startup and daily at 12:00 UTC — fromDate = the account's AccountingStartDate
 ///    (the whole history is checked: missing snapshots are created, wrong ones corrected; issue #46, П46.12).
 ///
-/// Recalculates the range [max(fromDate, account.AccountingStartDate) .. today] inclusive
+/// Recalculates the range [max(fromDate, account.AccountingStartDate) .. today] inclusive, where today is the business
+/// date (ADR-0020 §1, user's time zone; the job launch time stays 12:00 UTC). Existing snapshots keep their dates: a
+/// change of the zone neither moves nor duplicates them (idempotency by AccountId + DateOnly)
 /// (decided, Q4 — recalculating a single date only is not allowed). The balance on date D is
 /// the account's InitialBalance plus the sum of the account's daily deltas with date ≤ D
 /// (IWalletOperationsLookup.GetDailyAccountDeltasUpToAsync: the signed amounts of the postings on
@@ -34,7 +36,8 @@ public sealed class BalanceRecalculationService(
     IBalanceSnapshotRepository repository,
     IBalanceHistoryUnitOfWork unitOfWork,
     IWalletBalanceGateway walletGateway,
-    IWalletOperationsLookup operationsLookup)
+    IWalletOperationsLookup operationsLookup,
+    IBusinessDateProvider businessDateProvider)
 {
     public async Task RecalculateAccountFromAsync(AccountId accountId, DateOnly fromDate, CancellationToken cancellationToken)
     {
@@ -60,7 +63,7 @@ public sealed class BalanceRecalculationService(
             return;
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
         var effectiveFrom = fromDate < account.AccountingStartDate ? account.AccountingStartDate : fromDate;
         if (effectiveFrom > today)
         {

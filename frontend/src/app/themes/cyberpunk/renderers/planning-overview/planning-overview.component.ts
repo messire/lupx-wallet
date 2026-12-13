@@ -60,7 +60,7 @@ function projection(chart: PlanningOverviewChart) {
     @let view = vm();
     <header class="screen-header">
       <div class="screen-header__text">
-        <h1 class="screen-header__title"><span class="cp-tag" aria-hidden="true">Пульт плана</span> Планирование</h1>
+        <h1 class="screen-header__title"><span class="cp-tag" aria-hidden="true">Пульт плана</span> Финансовый план</h1>
       </div>
     </header>
 
@@ -245,7 +245,7 @@ function projection(chart: PlanningOverviewChart) {
             <h2 class="cp-pn-t" id="cp-ov-proj"><span class="cp-tag" aria-hidden="true">Проекция</span>Деньги по дням</h2>
             <span class="proj__links">
               <a class="cp-lnk" [routerLink]="view.links.calendar.path" [queryParams]="view.links.calendar.query">Календарь</a>
-              <a class="cp-lnk" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Финансовый план</a>
+              <a class="cp-lnk" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Матрица</a>
             </span>
           </header>
           <div class="cp-pn-b">

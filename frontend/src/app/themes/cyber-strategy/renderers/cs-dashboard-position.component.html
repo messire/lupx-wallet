@@ -38,8 +38,7 @@
         <div class="onboard__body">
           <p class="onboard__title">{{ view.noWallets ? 'Создайте первый кошелёк' : 'Назначьте основной кошелёк' }}</p>
           <p class="onboard__text">
-            Сводка, ближайшие платежи, кредиты и прогноз считаются в валюте основного кошелька и появятся здесь после его
-            назначения.
+            Показатели считаются в валюте основного кошелька.
           </p>
         </div>
         <a class="onboard__cta" [routerLink]="view.links.wallets">
@@ -73,14 +72,14 @@
               <i>{{ data.free.code }}</i>
             }
           </p>
-          <p class="rc__hint">Фактический баланс минус резервы</p>
+          <p class="rc__hint">Без резервов</p>
         </div>
       </div>
       <div class="rc rc--total">
         <span class="rc__glyph" aria-hidden="true"></span>
         <div class="rc__body">
           <p class="rc__code" aria-hidden="true">Капитал</p>
-          <p class="rc__k">Фактический баланс</p>
+          <p class="rc__k">Общий баланс</p>
           <p class="rc__v num">{{ data.actualText }}</p>
         </div>
       </div>

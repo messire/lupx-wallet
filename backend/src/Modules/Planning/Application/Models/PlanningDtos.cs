@@ -21,6 +21,15 @@ public sealed record PlannedTransactionDto(
     DateTimeOffset? FinishedAt,
     IReadOnlyList<PlannedAmountChangeDto> AmountChanges)
 {
+    /// <summary>R1b (ADR-0020 §2): explicitly linked loan; null — no link.</summary>
+    public Guid? LoanId { get; init; }
+
+    /// <summary>R1b: state of the loan link; null — no link.</summary>
+    public LoanLinkState? LoanLinkState { get; init; }
+
+    /// <summary>R1b: the plan is a payment of this fund goal; null — not linked.</summary>
+    public Guid? FundId { get; init; }
+
     public static PlannedTransactionDto FromDomain(PlannedTransaction plan) => new(
         plan.Id.Value,
         plan.OperationTypeId.Value,
@@ -36,7 +45,12 @@ public sealed record PlannedTransactionDto(
         plan.CreatedAt,
         plan.UpdatedAt,
         plan.FinishedAt,
-        plan.AmountChanges.OrderBy(c => c.EffectiveFrom).Select(c => new PlannedAmountChangeDto(c.EffectiveFrom, c.Amount)).ToList());
+        plan.AmountChanges.OrderBy(c => c.EffectiveFrom).Select(c => new PlannedAmountChangeDto(c.EffectiveFrom, c.Amount)).ToList())
+    {
+        LoanId = plan.LoanId?.Value,
+        LoanLinkState = plan.LoanLinkState,
+        FundId = plan.FundId?.Value,
+    };
 }
 
 /// <summary>Plan amount from a date on (ADR-0010 §6, В12).</summary>
@@ -65,6 +79,12 @@ public sealed record PlannedOccurrenceDto(
     bool IsAmountChanged,
     IReadOnlyList<PlannedOccurrenceExecutionDto> Executions)
 {
+    /// <summary>R1b: the plan's loan link state — Confirmed blocks a separate execution.</summary>
+    public LoanLinkState? LoanLinkState { get; init; }
+
+    /// <summary>The fund the plan pays (R1b); its execution is a spending of the fund (release blocker #96).</summary>
+    public Guid? FundId { get; init; }
+
     public static PlannedOccurrenceDto From(PlannedTransaction plan, PlannedOccurrence occurrence) => new(
         plan.Id.Value,
         occurrence.OccurrenceDate,
@@ -83,7 +103,11 @@ public sealed record PlannedOccurrenceDto(
         occurrence.IsAmountChanged,
         occurrence.Executions
             .Select(e => new PlannedOccurrenceExecutionDto(e.OperationId.Value, e.Amount, e.IsOperationDeleted, e.ExecutedAt))
-            .ToList());
+            .ToList())
+    {
+        LoanLinkState = plan.LoanLinkState,
+        FundId = plan.FundId?.Value,
+    };
 }
 
 public sealed record PlannedOccurrenceListDto(DateOnly From, DateOnly To, IReadOnlyList<PlannedOccurrenceDto> Data);

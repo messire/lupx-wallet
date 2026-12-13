@@ -55,14 +55,37 @@ function numberIn(text: string | null): number {
   return match ? Number(match[0].replace(',', '.')) : NaN;
 }
 
+/** The UI shows 2 decimals; a converted server amount may have more (3230.375 is shown as 3230.38). */
 async function expectAmount(locator: Locator, amount: number): Promise<void> {
-  await expect.poll(async () => numberIn(await locator.textContent())).toBeCloseTo(amount, 2);
+  await expect.poll(async () => Math.abs(numberIn(await locator.textContent()) - amount)).toBeLessThanOrEqual(0.0051);
 }
 
 async function daily(page: Page): Promise<DailyFinanceDto> {
   const result = await apiRequest<DailyFinanceDto>(page, 'GET', '/reporting/daily-finance');
   expect(result.status).toBe(200);
   return result.body!;
+}
+
+/**
+ * Waits until GET /reporting/daily-finance stops changing. Creating a wallet and making it primary request a rate refresh
+ * in the background (PrimaryWalletChangedHandler); where the stand reaches the rates service, the wallets of other
+ * scenarios in other currencies get their rates a few seconds later and every total jumps — the deltas of the steps must
+ * start after that.
+ */
+async function settledDaily(page: Page): Promise<DailyFinanceDto> {
+  const key = (d: DailyFinanceDto) => JSON.stringify([d.balances, d.spending, d.freeEnd, d.availableToMonthEnd, d.dailyLimit]);
+  let last = await daily(page);
+  let stableSince = Date.now();
+  const deadline = Date.now() + 90_000;
+  while (Date.now() - stableSince < 6_000 && Date.now() < deadline) {
+    await page.waitForTimeout(1_000);
+    const next = await daily(page);
+    if (key(next) !== key(last)) {
+      stableSince = Date.now();
+    }
+    last = next;
+  }
+  return last;
 }
 
 /** The main page shows the server metrics (R2): spending, month end, available and the daily limit. */
@@ -140,7 +163,7 @@ test('доход → расход → дневной лимит → цель/д�
     expect((await apiRequest(page, 'POST', `/wallets/${walletId}/set-primary`)).status).toBeLessThan(300);
     const wallet = (await apiRequest<WalletDto>(page, 'GET', `/wallets/${walletId}`)).body!;
     const accountId = wallet.accounts.find((a) => a.currencyId === usd)!.id;
-    const d0 = await daily(page);
+    const d0 = await settledDaily(page);
     expect(d0.currencyId).toBe(usd);
 
     // ---- 1. Доход 2000 сегодня: деньги и свободные +2000, траты те же ----

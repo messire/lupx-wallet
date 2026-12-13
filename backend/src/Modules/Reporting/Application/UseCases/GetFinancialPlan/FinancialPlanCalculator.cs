@@ -829,7 +829,14 @@ public static class FinancialPlanCalculator
                 {
                     var known = o.AccountId is { } id && _accounts.ContainsKey(id);
                     decimal? requested = null;
-                    if (known && ToBudgetCurrency(available, valuation.TargetCurrencyId, o.CurrencyId) is { } inAccount)
+                    if (known && input.SurplusAmounts is { } horizon && horizon.TryGetValue((o.ReservePlanId, o.Date), out var fixedAmount))
+                    {
+                        // Option A: the amount of the window up to the end of the saved plan (never more than this window allows).
+                        requested = fixedAmount is { } amount && ToBudgetCurrency(available, valuation.TargetCurrencyId, o.CurrencyId) is { } windowMax
+                            ? Math.Min(amount, windowMax)
+                            : null;
+                    }
+                    else if (known && ToBudgetCurrency(available, valuation.TargetCurrencyId, o.CurrencyId) is { } inAccount)
                     {
                         requested = Math.Min(inAccount, LeftToSetAside(o, funds, leftToSetAside) ?? inAccount);
                     }

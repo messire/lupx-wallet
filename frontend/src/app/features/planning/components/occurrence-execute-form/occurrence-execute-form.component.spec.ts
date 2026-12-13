@@ -126,4 +126,55 @@ describe('OccurrenceExecuteFormComponent', () => {
     fixture.detectChanges();
     expect(preview().operationDate()).toBe('2026-11-05');
   });
+
+  describe('a plan linked to a fund (release blocker #96)', () => {
+    function createFundPayment(fund: { name: string; currencyId: string } | null): void {
+      fixture = TestBed.createComponent(OccurrenceExecuteFormComponent);
+      component = fixture.componentInstance;
+      fixture.componentRef.setInput('occurrence', { ...occurrence(), fundId: 'f-1' });
+      fixture.componentRef.setInput('wallets', wallets);
+      fixture.componentRef.setInput('currencyCode', 'EUR');
+      fixture.componentRef.setInput('fund', fund);
+      fixture.componentRef.setInput('fundCurrencyCode', fund?.currencyId === USD ? 'USD' : 'EUR');
+      emitted = undefined;
+      component.save.subscribe((value) => (emitted = value));
+      fixture.detectChanges();
+    }
+
+    const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    it('names the fund and pays from it; no rate field in the fund currency', () => {
+      createFundPayment({ name: 'Отпуск', currencyId: EUR });
+      expect(text()).toContain('Трата фонда «Отпуск»');
+      expect(text()).toContain('Оплатить из фонда');
+      expect(text()).not.toContain('Создать операцию');
+      expect(component.needsFundRate()).toBe(false);
+      component.form.controls.manualRate.setValue('0.5');
+      component.submit();
+      expect(emitted).toEqual({ walletId: 'w-usd', amount: '100', operationDate: '2026-11-10' });
+    });
+
+    it('takes an optional rate to the fund currency when it differs from the plan currency', () => {
+      createFundPayment({ name: 'Машина', currencyId: USD });
+      expect(text()).toContain('Курс вручную: USD за 1 EUR');
+      component.submit();
+      expect(emitted?.manualRate).toBeUndefined();
+
+      component.form.controls.manualRate.setValue('0');
+      emitted = undefined;
+      component.submit();
+      expect(emitted).toBeUndefined();
+      expect(component.manualRateError()).toBe('Курс должен быть больше нуля');
+
+      component.form.controls.manualRate.setValue('1.08');
+      component.submit();
+      expect((emitted as PlannedOccurrenceExecuteRequest | undefined)?.manualRate).toBe('1.08');
+    });
+
+    it('a plan without a fund link keeps the plain execution', () => {
+      create();
+      expect(text()).not.toContain('Трата фонда');
+      expect(text()).toContain('Создать операцию');
+    });
+  });
 });

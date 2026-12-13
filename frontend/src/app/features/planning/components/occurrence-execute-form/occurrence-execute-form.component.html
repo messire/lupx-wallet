@@ -1,4 +1,8 @@
 <form class="entity-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  @if (isFundPayment()) {
+    <p class="metadata" data-testid="execute-fund">Трата фонда{{ fund() ? ' «' + fund()!.name + '»' : '' }}</p>
+  }
+
   <app-field
     label="Кошелёк"
     [required]="true"
@@ -36,6 +40,12 @@
     />
   }
 
+  @if (needsFundRate()) {
+    <app-field [label]="'Курс вручную: ' + fundCurrencyCode() + ' за 1 ' + currencyCode()" [error]="manualRateError()">
+      <input appFieldControl type="text" inputmode="decimal" placeholder="по текущему курсу" formControlName="manualRate" />
+    </app-field>
+  }
+
   <app-field label="Дата операции" [required]="true" [error]="dateError()">
     <app-date-input formControlName="operationDate" [min]="minDate()" [max]="maxDate" />
   </app-field>
@@ -45,7 +55,7 @@
   }
 
   <div class="form-actions">
-    <app-button type="submit" variant="primary" [loading]="isSubmitting()" loadingText="Сохранение…">Создать операцию</app-button>
+    <app-button type="submit" variant="primary" [loading]="isSubmitting()" loadingText="Сохранение…">{{ isFundPayment() ? 'Оплатить из фонда' : 'Создать операцию' }}</app-button>
     <app-button type="button" variant="secondary" (click)="cancel.emit()">Отмена</app-button>
   </div>
 </form>

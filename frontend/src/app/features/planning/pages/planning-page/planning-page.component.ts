@@ -335,6 +335,11 @@ export class PlanningComponent implements OnInit {
 
   /** Any not archived wallet (ADR-0012: the operation is in the plan currency on the wallet's account of it, К1). */
   readonly executeWallets = computed<PlanWalletOption[]>(() => (this.executeOccurrence() ? this.walletOptions() : []));
+  /** #96: the fund a fund-linked occurrence is paid from (its execution is a spending of the fund). */
+  readonly executeFund = computed<Fund | null>(() => {
+    const fundId = this.executeOccurrence()?.fundId;
+    return fundId ? (this.funds().find((fund) => fund.id === fundId) ?? null) : null;
+  });
 
   readonly walletOptions = computed<PlanWalletOption[]>(() =>
     this.wallets()
@@ -702,6 +707,9 @@ export class PlanningComponent implements OnInit {
     }
     this.submitError.set(null);
     if (next.action === 'execute') {
+      if (next.occurrence.fundId) {
+        this.loadFunds();
+      }
       this.executeOccurrence.set(next.occurrence);
     } else if (next.action === 'move') {
       this.moveForm.reset({ date: next.occurrence.effectiveDate });

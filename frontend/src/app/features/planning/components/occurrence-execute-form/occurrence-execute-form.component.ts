@@ -25,6 +25,10 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
  * Stage 2 (ADR-0012): any wallet — the operation is in the plan currency on the wallet's account of it (a missing one is
  * created, К1); an expense takes the rest from the other accounts, previewed below the amount, and a corrected part
  * rate (М7) is sent as `parts`.
+ *
+ * Release blocker #96: an occurrence of a plan linked to a fund is a spending of that fund — the server releases its
+ * reserve and counts it as spent. The form names the fund and, when the plan currency differs from the fund's, takes an
+ * optional rate to the fund currency (empty — the current rate).
  */
 @Component({
   selector: 'app-occurrence-execute-form',
@@ -54,6 +58,9 @@ export class OccurrenceExecuteFormComponent implements OnInit {
   readonly currencies = input<Currency[]>([]);
   readonly isSubmitting = input(false);
   readonly errorMessage = input<string | null>(null);
+  /** The linked fund (release blocker #96); null while the funds are loading or without a link. */
+  readonly fund = input<{ name: string; currencyId: string } | null>(null);
+  readonly fundCurrencyCode = input('');
 
   readonly save = output<PlannedOccurrenceExecuteRequest>();
   readonly cancel = output<void>();
@@ -71,6 +78,13 @@ export class OccurrenceExecuteFormComponent implements OnInit {
   readonly selectedWallet = computed(() => this.wallets().find((wallet) => wallet.id === this.walletId()));
   readonly planCurrencyId = computed(() => this.occurrence().plannedAmount.currencyId);
   readonly isExpense = computed(() => this.occurrence().direction === 'Expense');
+  /** The plan pays a fund goal: the execution is a spending of the fund. */
+  readonly isFundPayment = computed(() => !!this.occurrence().fundId);
+  /** A rate to the fund currency can be given only when the plan currency differs from it. */
+  readonly needsFundRate = computed(() => {
+    const fund = this.fund();
+    return this.isFundPayment() && !!fund && fund.currencyId !== this.planCurrencyId();
+  });
   /** The account of the plan currency, else the wallet's date (a new account gets it, К4). */
   readonly minDate = computed(() => {
     const wallet = this.selectedWallet();
@@ -96,6 +110,7 @@ export class OccurrenceExecuteFormComponent implements OnInit {
     walletId: ['', Validators.required],
     amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
     operationDate: ['', Validators.required],
+    manualRate: ['', [amountValidator, positiveAmountValidator]],
   });
 
   constructor() {
@@ -124,6 +139,7 @@ export class OccurrenceExecuteFormComponent implements OnInit {
       walletId: planWallet?.id ?? (wallets.length === 1 ? wallets[0].id : ''),
       amount: occurrence.expectedAmount.amount,
       operationDate: occurrence.effectiveDate > this.maxDate ? this.maxDate : occurrence.effectiveDate,
+      manualRate: '',
     });
   }
 
@@ -152,11 +168,13 @@ export class OccurrenceExecuteFormComponent implements OnInit {
     }
     const value = this.form.getRawValue();
     const parts = this.isExpense() ? this.parts() : null;
+    const manualRate = this.needsFundRate() ? value.manualRate.trim() : '';
     this.save.emit({
       walletId: value.walletId,
       amount: value.amount.trim(),
       operationDate: value.operationDate,
       ...(parts ? { parts } : {}),
+      ...(manualRate ? { manualRate } : {}),
     });
   }
 
@@ -188,6 +206,13 @@ export class OccurrenceExecuteFormComponent implements OnInit {
       required: 'Укажите сумму',
       amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
       positiveAmount: 'Сумма должна быть больше нуля',
+    });
+  }
+
+  manualRateError(): string | null {
+    return fieldError(this.form.controls.manualRate, {
+      amount: 'Курс — число с точкой в качестве разделителя (например, 0.92)',
+      positiveAmount: 'Курс должен быть больше нуля',
     });
   }
 

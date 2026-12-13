@@ -1,3 +1,4 @@
+import { Fund } from '../../../../data-access/funds/funds-api.models';
 import { PlannedOccurrence } from '../../../../data-access/planning/planning-api.models';
 import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -591,6 +592,18 @@ describe('PlanningComponent calendar from the financial plan read model', () => 
     expect(text).toContain('Новая операция по плану');
     expect(text).toContain('Создать операцию');
     expect(text).not.toContain('Будет создана');
+  });
+
+  it('the execute dialog of a fund-linked occurrence is a spending of the fund (#96)', async () => {
+    const fixture = await openDecember();
+    fixture.componentInstance.funds.set([{ id: 'f-1', name: 'Отпуск', currencyId: (december as PlannedOccurrence).plannedAmount.currencyId } as Fund]);
+    fixture.componentInstance.executeOccurrence.set({ ...(december as PlannedOccurrence), fundId: 'f-1' });
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Трата фонда по плану');
+    expect(text).toContain('Трата фонда «Отпуск»');
+    expect(text).toContain('Оплатить из фонда');
+    expect(text).not.toContain('Создать операцию');
   });
 
   it('the plans tab marks one-off and recurring plans and filters by kind without losing one-off plans', async () => {

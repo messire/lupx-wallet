@@ -13,9 +13,10 @@ namespace LupexWallet.ExchangeRates.Infrastructure;
 public sealed class ExchangeRateLookup(
     ILatestExchangeRateRepository latestRepository,
     IHistoricalExchangeRateRepository historicalRepository,
-    IWalletCurrencySet walletCurrencySet) : IExchangeRateLookup
+    IWalletCurrencySet walletCurrencySet,
+    IBusinessDateProvider businessDateProvider) : IExchangeRateLookup
 {
-    private readonly ExchangeRateResolver _resolver = new(latestRepository, historicalRepository, walletCurrencySet);
+    private readonly ExchangeRateResolver _resolver = new(latestRepository, historicalRepository, walletCurrencySet, businessDateProvider);
 
     public async Task<decimal?> GetRateAsync(CurrencyId from, CurrencyId to, CancellationToken cancellationToken) =>
         (await _resolver.GetLatestAsync(from, to, cancellationToken))?.Rate;

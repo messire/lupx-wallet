@@ -57,8 +57,3 @@ export function weekdayShort(iso: string): string {
   const parts = isoDateParts(iso);
   return parts ? WEEKDAYS_SHORT[new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()] : '';
 }
-
-/** ISO date of a local `Date` (today of the device for decorative stamps). */
-export function localIsoDate(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}

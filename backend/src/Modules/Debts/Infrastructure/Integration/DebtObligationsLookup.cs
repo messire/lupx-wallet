@@ -61,7 +61,7 @@ public sealed class DebtObligationsLookup(DebtsDbContext dbContext, PaymentFacts
     {
         var (loans, facts) = await LoadOpenAsync(cancellationToken);
         var creditorNames = await CreditorNamesAsync(loans.Select(l => l.CreditorId), cancellationToken);
-        var today = DebtsDtoMapper.Today();
+        var today = await factsReader.TodayAsync(cancellationToken);
 
         var result = new List<UnpaidLoanScheduleItem>();
         foreach (var loan in loans)

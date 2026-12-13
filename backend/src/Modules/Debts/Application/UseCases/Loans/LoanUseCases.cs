@@ -10,7 +10,8 @@ public sealed record CreateLoanCommand(Guid CreditorId, string Name, Guid Curren
     : IRequest<LoanDto>, ICommand<LoanDto>;
 
 public sealed class CreateLoanCommandHandler(
-    ILoanRepository repository, IDebtsUnitOfWork unitOfWork, DebtsReferenceValidator references)
+    ILoanRepository repository, IDebtsUnitOfWork unitOfWork, DebtsReferenceValidator references,
+    IBusinessDateProvider businessDateProvider)
     : IRequestHandler<CreateLoanCommand, LoanDto>
 {
     public async Task<LoanDto> Handle(CreateLoanCommand request, CancellationToken cancellationToken)
@@ -23,7 +24,7 @@ public sealed class CreateLoanCommandHandler(
         var loan = Loan.Create(LoanId.New(), creditorId, request.Name, new Money(request.AmountToRepay, currencyId), request.StartDate);
         repository.Add(loan);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return DebtsDtoMapper.ToDto(loan, PaymentFacts.Empty, DebtsDtoMapper.Today());
+        return DebtsDtoMapper.ToDto(loan, PaymentFacts.Empty, (await businessDateProvider.GetAsync(cancellationToken)).Today);
     }
 }
 
@@ -174,7 +175,7 @@ public sealed class ListLoansQueryHandler(ILoanRepository repository, PaymentFac
             CreatedAtCursor.TryDecode(request.Cursor), CreatedAtCursor.ClampLimit(request.Limit), cancellationToken);
 
         var facts = await factsReader.ReadAsync(page.Items.SelectMany(l => l.Payments.Select(p => p.OperationId)), cancellationToken);
-        var today = DebtsDtoMapper.Today();
+        var today = await factsReader.TodayAsync(cancellationToken);
         var nextCursor = page.HasMore && page.Items.Count > 0 ? CreatedAtCursor.Encode(page.Items[^1].CreatedAt) : null;
         return new LoanPageDto(page.Items.Select(l => DebtsDtoMapper.ToDto(l, facts, today)).ToList(), nextCursor, page.HasMore);
     }
@@ -189,6 +190,6 @@ internal static class LoanCommands
     public static async Task<LoanDto> ToDtoAsync(Loan loan, PaymentFactsReader factsReader, CancellationToken cancellationToken)
     {
         var facts = await factsReader.ReadAsync(loan.Payments.Select(x => x.OperationId), cancellationToken);
-        return DebtsDtoMapper.ToDto(loan, facts, DebtsDtoMapper.Today());
+        return DebtsDtoMapper.ToDto(loan, facts, await factsReader.TodayAsync(cancellationToken));
     }
 }

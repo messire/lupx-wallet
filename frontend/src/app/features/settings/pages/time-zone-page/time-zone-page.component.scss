@@ -1,0 +1,23 @@
+/* Tokens only: every theme restyles `.page`, `.section-heading`, fields and buttons through its own tokens/rules. */
+.time-zone__today {
+  margin: 0 0 var(--lw-space-3);
+  color: var(--lw-text-muted);
+
+  strong {
+    color: var(--lw-text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.time-zone__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-3);
+  max-width: 480px;
+}
+
+.time-zone__field {
+  display: block;
+  width: 100%;
+}

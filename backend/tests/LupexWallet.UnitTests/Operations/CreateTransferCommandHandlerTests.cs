@@ -27,7 +27,7 @@ public sealed class CreateTransferCommandHandlerTests
     private readonly IExchangeRateLookup _rates = Substitute.For<IExchangeRateLookup>();
 
     private CreateTransferCommandHandler CreateHandler() =>
-        new(_operationRepository, _unitOfWork, _gateway, _correctionsReconciler, Resolver(_gateway), _rates);
+        new(_operationRepository, _unitOfWork, _gateway, _correctionsReconciler, Resolver(_gateway), _rates, TestBusinessDate.Utc);
 
     /// <summary>The source is the single account of a migrated wallet (id = wallet id), the target — a wallet.</summary>
     private static CreateTransferCommand WalletToWallet(

@@ -29,7 +29,7 @@ public sealed class ExchangeRateLookupTests
     public ExchangeRateLookupTests() =>
         _currencySet.GetPrimaryCurrencyIdAsync(Arg.Any<CancellationToken>()).Returns(Eur);
 
-    private ExchangeRateLookup CreateLookup() => new(_latest, _historical, _currencySet);
+    private ExchangeRateLookup CreateLookup() => new(_latest, _historical, _currencySet, TestBusinessDate.Utc);
 
     [Fact]
     public async Task GetHistoricalRate_SameCurrency_ReturnsOneForTheRequestedDateWithoutReadingStorage()
@@ -91,8 +91,8 @@ public sealed class ExchangeRateLookupTests
         var parameterTypes = typeof(ExchangeRateLookup).GetConstructors().Single().GetParameters().Select(p => p.ParameterType).ToList();
 
         parameterTypes.Should().BeEquivalentTo(
-            [typeof(ILatestExchangeRateRepository), typeof(IHistoricalExchangeRateRepository), typeof(IWalletCurrencySet)],
-            "the primary currency (for cross rates) is read from Wallets, never from the rate service");
+            [typeof(ILatestExchangeRateRepository), typeof(IHistoricalExchangeRateRepository), typeof(IWalletCurrencySet), typeof(IBusinessDateProvider)],
+            "the primary currency (for cross rates) is read from Wallets and today from the business-date port (ADR-0020 §1), never from the rate service");
     }
 }
 

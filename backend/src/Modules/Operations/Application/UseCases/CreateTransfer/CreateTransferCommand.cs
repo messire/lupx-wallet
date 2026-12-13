@@ -28,7 +28,8 @@ public sealed class CreateTransferCommandHandler(
     IWalletBalanceGateway walletBalanceGateway,
     IAccountCorrectionsReconciler correctionsReconciler,
     OperationAccountResolver accountResolver,
-    IExchangeRateLookup exchangeRateLookup) : IRequestHandler<CreateTransferCommand, TransferDto>
+    IExchangeRateLookup exchangeRateLookup,
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<CreateTransferCommand, TransferDto>
 {
     /// <summary>Relative tolerance under which a client target amount equals the one at the current rate.</summary>
     private const decimal SameRateTolerance = 0.000000001m;
@@ -69,7 +70,7 @@ public sealed class CreateTransferCommandHandler(
         var effectiveAccountingStartDate = source.AccountingStartDate > target.AccountingStartDate
             ? source.AccountingStartDate
             : target.AccountingStartDate;
-        OperationDateValidator.EnsureInRange(request.TransferDate, effectiveAccountingStartDate);
+        OperationDateValidator.EnsureInRange(request.TransferDate, effectiveAccountingStartDate, (await businessDateProvider.GetAsync(cancellationToken)).Today);
 
         var (targetAmount, isManualRate) = await TargetAmountAsync(request, source, target, cancellationToken);
 

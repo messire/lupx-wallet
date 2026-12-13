@@ -69,7 +69,7 @@ public sealed class PlanningCommandHandlersTests
     }
 
     private ExecutePlannedOccurrenceCommandHandler ExecuteHandler() =>
-        new(_repository, _unitOfWork, new PlannedOccurrenceReader(_facts), References, _recorder);
+        new(_repository, _unitOfWork, new PlannedOccurrenceReader(_facts, TestBusinessDate.Utc), References, _recorder);
 
     private void RecorderReturns(WalletId walletId, decimal amount, DateOnly date, OperationId operationId)
     {
@@ -327,7 +327,7 @@ public sealed class PlanningCommandHandlersTests
     [Fact]
     public async Task OccurrenceRange_Invalid_Throws()
     {
-        var handler = new ListPlannedOccurrencesQueryHandler(_repository, new PlannedOccurrenceReader(_facts));
+        var handler = new ListPlannedOccurrencesQueryHandler(_repository, new PlannedOccurrenceReader(_facts, TestBusinessDate.Utc));
 
         await FluentActions.Awaiting(() => handler.Handle(new ListPlannedOccurrencesQuery(Today, Today.AddDays(-1), null), CancellationToken.None))
             .Should().ThrowAsync<PlannedOccurrenceRangeInvalidException>();

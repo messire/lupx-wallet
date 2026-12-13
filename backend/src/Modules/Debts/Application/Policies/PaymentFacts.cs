@@ -74,8 +74,12 @@ public sealed record AccountShare(AccountId AccountId, decimal Amount)
     }
 }
 
-public sealed class PaymentFactsReader(IOperationFactsLookup lookup)
+public sealed class PaymentFactsReader(IOperationFactsLookup lookup, IBusinessDateProvider businessDateProvider)
 {
+    /// <summary>The business date (ADR-0020 §1): «overdue» schedule items are those before today in the user's zone.</summary>
+    public async Task<DateOnly> TodayAsync(CancellationToken cancellationToken) =>
+        (await businessDateProvider.GetAsync(cancellationToken)).Today;
+
     public async Task<PaymentFacts> ReadAsync(IEnumerable<OperationId> operationIds, CancellationToken cancellationToken)
     {
         var ids = operationIds.Distinct().ToList();

@@ -93,6 +93,8 @@ builder.Services.AddMediatR(cfg =>
 });
 // ADR-0017 §2: единые часы приложения; в интеграционных тестах подменяются (LupexWalletApiFactory).
 builder.Services.AddSingleton(TimeProvider.System);
+// ADR-0020 §1: единая бизнес-дата (зона из настроек ReferenceData + TimeProvider) для всех модулей и фоновых задач.
+builder.Services.AddScoped<LupexWallet.SharedKernel.IBusinessDateProvider, LupexWallet.Api.BusinessDate.BusinessDateProvider>();
 builder.Services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
 // ADR-0006: кто выполняет текущую цепочку обработки (User/System) — читают обработчики
 // Audit.Infrastructure и фоновые сервисы BalanceHistory/ExchangeRates.

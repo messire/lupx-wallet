@@ -30,7 +30,8 @@ public sealed class UpdateOperationCommandHandler(
     IWalletBalanceGateway walletBalanceGateway,
     IAccountCorrectionsReconciler correctionsReconciler,
     OperationAccountResolver accountResolver,
-    ExpenseSplitPlanner splitPlanner) : IRequestHandler<UpdateOperationCommand, OperationDto>
+    ExpenseSplitPlanner splitPlanner,
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<UpdateOperationCommand, OperationDto>
 {
     public async Task<OperationDto> Handle(UpdateOperationCommand request, CancellationToken cancellationToken)
     {
@@ -73,7 +74,7 @@ public sealed class UpdateOperationCommandHandler(
             (account, accounts) = await accountResolver.PrepareAsync(newWalletId, walletAccounts, currencyId, cancellationToken);
         }
 
-        OperationDateValidator.EnsureInRange(request.OperationDate, account.AccountingStartDate);
+        OperationDateValidator.EnsureInRange(request.OperationDate, account.AccountingStartDate, (await businessDateProvider.GetAsync(cancellationToken)).Today);
 
         var splitInputsChanged = moved
             || account.Id != operation.AccountId

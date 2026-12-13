@@ -35,7 +35,7 @@ public sealed class CreateOperationCommandHandlerTests
 
     private CreateOperationCommandHandler CreateHandler() =>
         new(_operationRepository, _unitOfWork, _operationTypeLookup, _gateway, _correctionsReconciler,
-            Resolver(_gateway, _currencies), Planner(_reserves, _rates));
+            Resolver(_gateway, _currencies), Planner(_reserves, _rates), TestBusinessDate.Utc);
 
     private static OperationTypeLookupResult ActiveType(string behaviorCode) =>
         new(OperationTypeId.New(), "Тип", behaviorCode == "Adjustment" ? OperationKind.DeltaAdjustment : Enum.Parse<OperationKind>(behaviorCode),

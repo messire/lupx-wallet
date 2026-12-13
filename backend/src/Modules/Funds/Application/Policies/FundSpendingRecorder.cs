@@ -18,7 +18,8 @@ public sealed class FundSpendingRecorder(
     IOperationTypeLookup operationTypeLookup,
     ICurrencyLookup currencyLookup,
     IWalletBalanceGateway walletBalanceGateway,
-    IOperationRecorder operationRecorder)
+    IOperationRecorder operationRecorder,
+    IBusinessDateProvider businessDateProvider)
 {
     /// <param name="currencyId">The spending currency; a currency other than the fund's must be active.</param>
     public async Task ValidateAsync(
@@ -58,7 +59,7 @@ public sealed class FundSpendingRecorder(
         // account it is created with the wallet's date (К1) and Operations checks the date itself.
         if (account is not null)
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
             if (spendingDate < account.AccountingStartDate || spendingDate > today)
             {
                 throw new FundSpendingDateOutOfRangeException(spendingDate, account.AccountingStartDate, today);

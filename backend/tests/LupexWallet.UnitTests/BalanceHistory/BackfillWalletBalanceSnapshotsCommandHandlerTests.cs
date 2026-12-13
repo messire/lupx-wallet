@@ -35,7 +35,7 @@ public sealed class BackfillWalletBalanceSnapshotsCommandHandlerTests
             .Returns(new List<DailyOperationsDelta>());
     }
 
-    private BalanceRecalculationService Recalculation() => new(_repository, _unitOfWork, _walletGateway, _operationsLookup);
+    private BalanceRecalculationService Recalculation() => new(_repository, _unitOfWork, _walletGateway, _operationsLookup, TestBusinessDate.Utc);
 
     private AccountBalanceInfo Arrange(AccountBalanceInfo account)
     {

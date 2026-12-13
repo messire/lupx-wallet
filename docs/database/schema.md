@@ -106,6 +106,19 @@ CREATE TABLE reference_data.available_currencies (
     name          varchar(200) NOT NULL,   -- английское название из сервиса
     refreshed_at  timestamptz  NOT NULL    -- момент последнего обновления списка, затронувшего строку
 );
+
+-- Настройки пользователя (ADR-0020 §1, R0 #84, миграция 20261212203628_UserSettings, только добавление).
+-- Ровно одна строка с фиксированным ключом. time_zone_id — часовой пояс IANA бизнес-даты («сегодня» всего
+-- приложения). Миграция вставляет 'UTC' с is_time_zone_default = true (прежнее поведение, UI показывает, что пояс не
+-- выбран); любой явный выбор, включая UTC, ставит false. Смена пояса не меняет сохранённые даты и историю.
+CREATE TABLE reference_data.user_settings (
+    id                    uuid        PRIMARY KEY,
+    time_zone_id          varchar(64) NOT NULL,
+    is_time_zone_default  boolean     NOT NULL,
+    created_at            timestamptz NOT NULL,
+    updated_at            timestamptz NOT NULL,
+    CONSTRAINT ck_user_settings_singleton CHECK (id = '00000000-0000-0000-0000-000000000001')
+);
 ```
 
 ## Схема `wallets`
@@ -859,7 +872,7 @@ CREATE INDEX ix_loan_payments_loan ON debts.loan_payments (loan_id);
 
 | Схема | Модуль | Таблицы |
 |---|---|---|
-| `reference_data` | ReferenceData | `wallet_types`, `operation_types`, `currencies`, `available_currencies`; устаревшая без маппинга — `operation_behavior_kinds` (issue #46) |
+| `reference_data` | ReferenceData | `wallet_types`, `operation_types`, `currencies`, `available_currencies`, `user_settings` (ADR-0020 §1); устаревшая без маппинга — `operation_behavior_kinds` (issue #46) |
 | `wallets` | Wallets | `wallets`, `accounts` (этап 2) |
 | `operations` | Operations | `transactions`, `postings` (issue #46); устаревшие без маппинга — `operations`, `transfers`, `operation_spill_parts` |
 | `balance_history` | BalanceHistory | `balance_snapshots` |

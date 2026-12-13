@@ -1,20 +1,18 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { shellLayoutVm } from '../../renderer-fixtures.testing';
 import { NoirShellLayoutComponent } from './noir-shell.component';
 
 describe('NoirShellLayoutComponent — date stamp', () => {
-  afterEach(() => vi.useRealTimers());
-
-  it('re-reads today when the tab becomes visible again (no stale stamp after midnight, review MINOR-5)', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 11, 31, 23, 59));
+  it('shows the business date of the view model and follows it (rollover at the zone midnight, ADR-0020 §1)', () => {
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
-    const layout = TestBed.createComponent(NoirShellLayoutComponent).componentInstance as unknown as { stamp(): string };
+    const fixture = TestBed.createComponent(NoirShellLayoutComponent);
+    fixture.componentRef.setInput('vm', { ...shellLayoutVm, today: '2026-12-31' });
+    const layout = fixture.componentInstance as unknown as { stamp(): string };
     expect(layout.stamp()).toBe('31 ДЕК 2026');
 
-    vi.setSystemTime(new Date(2027, 0, 1, 8, 0));
-    document.dispatchEvent(new Event('visibilitychange'));
+    fixture.componentRef.setInput('vm', { ...shellLayoutVm, today: '2027-01-01' });
     expect(layout.stamp()).toBe('1 ЯНВ 2027');
   });
 });

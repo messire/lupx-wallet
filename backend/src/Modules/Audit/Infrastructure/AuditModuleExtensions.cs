@@ -70,6 +70,7 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletTypeCreated>>, WalletTypeCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletTypeDeactivated>>, WalletTypeDeactivatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletTypeDeleted>>, WalletTypeDeletedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<UserSettingsUpdated>>, UserSettingsUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeCreated>>, OperationTypeCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeDeactivated>>, OperationTypeDeactivatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<OperationTypeDeleted>>, OperationTypeDeletedAuditHandler>();

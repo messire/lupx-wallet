@@ -1,6 +1,7 @@
 /**
  * Calendar-date helpers for `app-date-input`. A date is the API string `yyyy-MM-dd` (openapi `format: date`);
- * arithmetic goes through UTC so that the user's time zone and DST never shift a day.
+ * arithmetic goes through UTC so that the browser's time zone and DST never shift a day. «Today» is the business date
+ * in the user's time zone from the server settings (ADR-0020 §1), see {@link todayIsoDate}.
  */
 
 export const MONTH_NAMES = [
@@ -123,23 +124,81 @@ export function weekdayIndex(isoDate: string): number {
   return (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7;
 }
 
-/**
- * Today in the user's local calendar (the same day the native date input offered). For display and navigation only
- * (highlighting «today», the current month); never use it as the «not later than today» limit of an actual
- * operation/transfer/spending — that limit is {@link todayUtcIsoDate}, the same day the server validates against.
- */
-export function todayIsoDate(): string {
-  const now = new Date();
-  return toIsoDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
+/** The zone of the business date until the user's settings are loaded: the server default after migration (ADR-0020 §1). */
+export const DEFAULT_BUSINESS_TIME_ZONE = 'UTC';
+
+let businessTimeZone = DEFAULT_BUSINESS_TIME_ZONE;
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function dateFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = dateFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    dateFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+/** `true` when the runtime knows `timeZone` as an IANA zone id (or `UTC`). */
+export function isKnownTimeZone(timeZone: string): boolean {
+  try {
+    dateFormatter(timeZone);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
- * Today in UTC (`yyyy-MM-dd`) — the server's «today» for the rule «an actual operation is not later than today»
- * (`OperationDateValidator`, `DateTime.UtcNow`). Every client-side «future date» check and every default date of a form
- * that the server checks this way uses this one helper (review #65 R1), so the client never offers a day the server rejects.
+ * The zone of the business date (ADR-0020 §1): the user's IANA time zone from the server settings. Set only by
+ * `BusinessDateService` (data-access/settings) when the settings are loaded or changed; an unknown id is ignored.
  */
-export function todayUtcIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
+export function setBusinessTimeZone(timeZone: string): void {
+  businessTimeZone = isKnownTimeZone(timeZone) ? timeZone : DEFAULT_BUSINESS_TIME_ZONE;
+}
+
+export function getBusinessTimeZone(): string {
+  return businessTimeZone;
+}
+
+/** The calendar day (`yyyy-MM-dd`) of an instant in `timeZone`. */
+export function isoDateInTimeZone(instant: number | Date, timeZone: string): string {
+  const parts = dateFormatter(timeZone).formatToParts(instant);
+  const part = (type: Intl.DateTimeFormatPartTypes): number => Number(parts.find((p) => p.type === type)?.value);
+  return toIsoDate(part('year'), part('month'), part('day'));
+}
+
+/**
+ * The business date «today» (ADR-0020 §1): the current day in the user's time zone from the server settings (UTC until
+ * they are loaded) — not the browser's local day and not the UTC day. The one client «today»: default dates of forms,
+ * every «not later than today» limit (the server validates against the same business date), the highlighted day of
+ * calendars and the current month of the screens. Read it at the moment of use; the reactive copy that rolls over at
+ * midnight of the zone is `BusinessDateService.today`.
+ */
+export function todayIsoDate(now: number | Date = Date.now()): string {
+  return isoDateInTimeZone(now, businessTimeZone);
+}
+
+/**
+ * Milliseconds from `now` to the first instant whose day in `timeZone` differs from the day of `now` — the next
+ * midnight of the zone, DST shifts included (found by bisection over the next 27 hours, no offset arithmetic).
+ */
+export function msUntilNextDayInTimeZone(now: number, timeZone: string): number {
+  const today = isoDateInTimeZone(now, timeZone);
+  let low = now;
+  let high = now + 27 * 3_600_000;
+  if (isoDateInTimeZone(high, timeZone) === today) {
+    return high - now;
+  }
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (isoDateInTimeZone(middle, timeZone) === today) {
+      low = middle;
+    } else {
+      high = middle;
+    }
+  }
+  return high - now;
 }
 
 /**

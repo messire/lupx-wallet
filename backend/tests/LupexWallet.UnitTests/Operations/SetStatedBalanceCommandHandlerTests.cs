@@ -23,7 +23,7 @@ public sealed class SetStatedBalanceCommandHandlerTests
     private readonly List<string> _calls = [];
 
     private SetStatedBalanceCommandHandler CreateHandler(IAccountCorrectionsReconciler? reconciler = null) =>
-        new(_journal.Repository, _unitOfWork, _journal.Gateway, reconciler ?? _reconciler);
+        new(_journal.Repository, _unitOfWork, _journal.Gateway, reconciler ?? _reconciler, TestBusinessDate.Utc);
 
     private SetStatedBalanceCommand Command(DateOnly date, decimal amount) => new(_walletId.Value, AccountOf(_walletId).Value, date, amount);
 

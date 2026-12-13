@@ -9,13 +9,15 @@ namespace LupexWallet.Planning.Application;
 /// Operations' IOperationFactsLookup (soft-deleted included). Deriving executed amounts on read keeps
 /// deletion, restoration and edits of the operation in effect without event syncing (ADR-0010 §6).
 /// </summary>
-public sealed class PlannedOccurrenceReader(IOperationFactsLookup operationFactsLookup)
+public sealed class PlannedOccurrenceReader(IOperationFactsLookup operationFactsLookup, IBusinessDateProvider businessDateProvider)
 {
-    public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    /// <summary>The business date (ADR-0020 §1): «overdue» means before today in the user's time zone.</summary>
+    public async Task<DateOnly> TodayAsync(CancellationToken cancellationToken) =>
+        (await businessDateProvider.GetAsync(cancellationToken)).Today;
 
-    public Task<IReadOnlyList<(PlannedTransaction Plan, PlannedOccurrence Occurrence)>> ProjectAsync(
+    public async Task<IReadOnlyList<(PlannedTransaction Plan, PlannedOccurrence Occurrence)>> ProjectAsync(
         IReadOnlyCollection<PlannedTransaction> plans, DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
-        ProjectAsync(plans, from, to, Today, keepSkippedOfFinishedPlans: false, cancellationToken);
+        await ProjectAsync(plans, from, to, await TodayAsync(cancellationToken), keepSkippedOfFinishedPlans: false, cancellationToken);
 
     /// <summary>
     /// The same projection with «today» passed in (issue #58, ADR-0017 §2): overdue occurrences are those before
@@ -48,7 +50,7 @@ public sealed class PlannedOccurrenceReader(IOperationFactsLookup operationFacts
         }
 
         var facts = await LoadFactsAsync([plan], cancellationToken);
-        return OccurrenceProjector.ProjectOne(plan, occurrenceDate, Today, facts);
+        return OccurrenceProjector.ProjectOne(plan, occurrenceDate, await TodayAsync(cancellationToken), facts);
     }
 
     private async Task<IReadOnlyDictionary<OperationId, ExecutionOperationFact>> LoadFactsAsync(

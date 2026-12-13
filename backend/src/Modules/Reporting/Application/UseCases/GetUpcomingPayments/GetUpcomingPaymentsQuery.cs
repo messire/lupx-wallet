@@ -71,7 +71,8 @@ public sealed class GetUpcomingPaymentsQueryHandler(
     IPlannedOccurrencesSource plannedOccurrencesSource,
     IDebtObligationsLookup debtObligationsLookup,
     IExchangeRateLookup exchangeRateLookup,
-    ICurrencyLookup currencyLookup) : IRequestHandler<GetUpcomingPaymentsQuery, UpcomingPaymentsDto?>
+    ICurrencyLookup currencyLookup,
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<GetUpcomingPaymentsQuery, UpcomingPaymentsDto?>
 {
     public async Task<UpcomingPaymentsDto?> Handle(GetUpcomingPaymentsQuery request, CancellationToken cancellationToken)
     {
@@ -81,7 +82,7 @@ public sealed class GetUpcomingPaymentsQueryHandler(
             return null;
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
         var to = today.AddDays(request.Days);
         var converter = new LatestRateConverter(exchangeRateLookup, currencyLookup, primary.DisplayCurrencyId);
 

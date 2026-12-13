@@ -98,7 +98,7 @@ export interface PlannedOccurrence {
   /** plannedAmount − executedAmount; 0 for skipped, executed and finished-plan occurrences. */
   expectedAmount: Money;
   status: OccurrenceStatus;
-  /** effectiveDate is before today (UTC) and the occurrence is still expected. */
+  /** effectiveDate is before the business date «today» (ADR-0020 §1) and the occurrence is still expected. */
   isOverdue: boolean;
   isMoved: boolean;
   isAmountChanged: boolean;

@@ -49,12 +49,12 @@ public sealed record FinancialPlanQueryResult(FinancialPlanView? View, string? V
 
 /// <summary>
 /// Adapter of the owners' ports to the pure <see cref="FinancialPlanCalculator"/>: asOf is read once from
-/// <see cref="TimeProvider"/> (UTC), every port is read once, strictly one after another — the snapshot of the request
+/// <see cref="IBusinessDateProvider"/> (business date, ADR-0020 §1), every port is read once, strictly one after another — the snapshot of the request
 /// is one connection and one transaction, so nothing is read in parallel (ADR-0017 §9). The number of queries does not
 /// depend on the number of plans, loans or operations (batched ports, one rate read per currency).
 /// </summary>
 public sealed class GetFinancialPlanQueryHandler(
-    TimeProvider timeProvider,
+    IBusinessDateProvider businessDateProvider,
     IWalletScopeSource walletScopeSource,
     IPlanScheduleSource planScheduleSource,
     ILoanScheduleSource loanScheduleSource,
@@ -69,7 +69,7 @@ public sealed class GetFinancialPlanQueryHandler(
 {
     public async Task<FinancialPlanQueryResult> Handle(GetFinancialPlanQuery request, CancellationToken cancellationToken)
     {
-        var asOf = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        var asOf = (await businessDateProvider.GetAsync(cancellationToken)).Today;
 
         // ---- Parameters that do not need data ----
         if (request.From.HasValue != request.To.HasValue)

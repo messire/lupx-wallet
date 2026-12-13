@@ -63,7 +63,7 @@ public sealed class BackfillExchangeRateHistoryCommandHandlerTests
 
     private BackfillExchangeRateHistoryCommandHandler CreateHandler(int chunkDays = ExchangeRateHistoryOptions.DefaultChunkDays) => new(
         _history, _coverageRepository, _unitOfWork, _client, _walletCurrencySet, _currencyLookup, _eventDispatcher,
-        Options.Create(new ExchangeRateHistoryOptions { HistoryChunkDays = chunkDays }), NullLogger<BackfillExchangeRateHistoryCommandHandler>.Instance);
+        Options.Create(new ExchangeRateHistoryOptions { HistoryChunkDays = chunkDays }), NullLogger<BackfillExchangeRateHistoryCommandHandler>.Instance, TestBusinessDate.Utc);
 
     private static string CodeOf(CurrencyId id) => id == Eur ? "EUR" : id == Usd ? "USD" : id == Gbp ? "GBP" : "XXX";
 

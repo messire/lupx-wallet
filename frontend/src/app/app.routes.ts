@@ -3,6 +3,7 @@ import { CanActivateFn, CanMatchFn, RedirectCommand, RedirectFunction, ResolveFn
 import { map } from 'rxjs';
 import { ProdCopyApiService } from './data-access/maintenance/prod-copy-api.service';
 import { authGuard } from './core/auth/auth.guard';
+import { businessDateResolver } from './data-access/settings/business-date.resolver';
 import { SectionTab } from './layout/section-layout/section-layout.component';
 
 /**
@@ -103,6 +104,7 @@ const ANALYTICS_TABS: SectionTab[] = [
 
 const SETTINGS_TABS: SectionTab[] = [
   { path: 'appearance', label: 'Оформление' },
+  { path: 'time-zone', label: 'Часовой пояс' },
   { path: 'reference-data', label: 'Справочники' },
   { path: 'exchange-rates', label: 'Курсы валют' },
   { path: 'audit', label: 'Аудит' },
@@ -118,6 +120,8 @@ export const routes: Routes = [
   {
     path: '',
     canActivate: [authGuard],
+    // The business date (ADR-0020 §1): the user's time zone is known before any page computes «today».
+    resolve: { businessDate: businessDateResolver },
     loadComponent: () => import('./layout/shell/shell.component').then((m) => m.ShellComponent),
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
@@ -294,6 +298,14 @@ export const routes: Routes = [
             loadComponent: () =>
               import('./features/settings/pages/appearance-page/appearance-page.component').then(
                 (m) => m.AppearanceComponent,
+              ),
+          },
+          {
+            path: 'time-zone',
+            title: 'Часовой пояс · LupexWallet',
+            loadComponent: () =>
+              import('./features/settings/pages/time-zone-page/time-zone-page.component').then(
+                (m) => m.TimeZonePageComponent,
               ),
           },
           {

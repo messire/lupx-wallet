@@ -70,9 +70,9 @@ public sealed class BalanceHistoryQueriesTests
     private WalletDisplayBalanceCalculator DisplayCalculator() => new(BalanceCalculator(), _rates);
 
     private GetWalletBalanceQueryHandler BalanceHandler() =>
-        new(_walletGateway, _walletTotals, BalanceCalculator(), DisplayCalculator());
+        new(_walletGateway, _walletTotals, BalanceCalculator(), DisplayCalculator(), TestBusinessDate.Utc);
 
-    private ListWalletDisplayBalanceHistoryQueryHandler DisplayHandler() => new(_walletGateway, _walletTotals, DisplayCalculator());
+    private ListWalletDisplayBalanceHistoryQueryHandler DisplayHandler() => new(_walletGateway, _walletTotals, DisplayCalculator(), TestBusinessDate.Utc);
 
     // ---- GET /wallets/{id}/balance ----
 

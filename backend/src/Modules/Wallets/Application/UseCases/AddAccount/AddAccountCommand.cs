@@ -8,7 +8,7 @@ namespace LupexWallet.Wallets.Application;
 /// <summary>
 /// POST /wallets/{walletId}/accounts (ADR-0012 §1, М1, М12; К4). The currency is given by code, like on
 /// wallet creation: an available inactive currency becomes active in this command's transaction (ADR-0004 §7).
-/// The accounting start date defaults to today (UTC).
+/// The accounting start date defaults to today (the business date, ADR-0020 §1).
 /// </summary>
 public sealed record AddAccountCommand(
     Guid WalletId,
@@ -19,7 +19,8 @@ public sealed record AddAccountCommand(
 public sealed class AddAccountCommandHandler(
     IWalletRepository repository,
     IWalletsUnitOfWork unitOfWork,
-    ICurrencyActivation currencyActivation) : IRequestHandler<AddAccountCommand, AccountDto>
+    ICurrencyActivation currencyActivation,
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<AddAccountCommand, AccountDto>
 {
     public async Task<AccountDto> Handle(AddAccountCommand request, CancellationToken cancellationToken)
     {
@@ -37,7 +38,7 @@ public sealed class AddAccountCommandHandler(
         var account = wallet.AddAccount(
             AccountId.New(),
             new Money(request.InitialBalanceAmount, currency.Id),
-            request.AccountingStartDate ?? DateOnly.FromDateTime(DateTime.UtcNow));
+            request.AccountingStartDate ?? (await businessDateProvider.GetAsync(cancellationToken)).Today);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

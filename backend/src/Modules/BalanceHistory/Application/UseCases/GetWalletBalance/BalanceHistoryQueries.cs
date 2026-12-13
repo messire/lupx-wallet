@@ -17,12 +17,13 @@ public sealed class GetWalletBalanceQueryHandler(
     IWalletBalanceGateway walletGateway,
     IWalletTotalsSource walletTotals,
     AccountBalanceOnDateCalculator balanceCalculator,
-    WalletDisplayBalanceCalculator displayCalculator) : IRequestHandler<GetWalletBalanceQuery, BalanceSnapshotDto?>
+    WalletDisplayBalanceCalculator displayCalculator,
+    IBusinessDateProvider businessDateProvider) : IRequestHandler<GetWalletBalanceQuery, BalanceSnapshotDto?>
 {
     public async Task<BalanceSnapshotDto?> Handle(GetWalletBalanceQuery request, CancellationToken cancellationToken)
     {
         var walletId = new WalletId(request.WalletId);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
 
         if (request.AccountId is { } rawAccountId)
         {
@@ -129,7 +130,8 @@ public sealed record ListWalletDisplayBalanceHistoryQuery(Guid WalletId, DateOnl
 public sealed class ListWalletDisplayBalanceHistoryQueryHandler(
     IWalletBalanceGateway walletGateway,
     IWalletTotalsSource walletTotals,
-    WalletDisplayBalanceCalculator displayCalculator)
+    WalletDisplayBalanceCalculator displayCalculator,
+    IBusinessDateProvider businessDateProvider)
     : IRequestHandler<ListWalletDisplayBalanceHistoryQuery, WalletDisplayBalancePointPageDto?>
 {
     public async Task<WalletDisplayBalancePointPageDto?> Handle(
@@ -149,7 +151,7 @@ public sealed class ListWalletDisplayBalanceHistoryQueryHandler(
             return empty;
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
         var earliestStart = accounts.Min(a => a.AccountingStartDate);
 
         var start = request.From < earliestStart ? earliestStart : request.From;

@@ -152,7 +152,7 @@ public sealed class WalletReferenceNotFoundException(Guid walletId)
 }
 
 /// <summary>
-/// Operation/transfer date must be within [Account.AccountingStartDate .. today] (UTC; the account's own date since
+/// Operation/transfer date must be within [Account.AccountingStartDate .. today] (business date, ADR-0020 §1; the account's own date since
 /// stage 2, К4) — the
 /// same bounds that already govern balance history materialization (Q13: "balance before
 /// accounting_start_date is zero, snapshots are not materialized"; today is the upper bound
@@ -164,10 +164,10 @@ public sealed class WalletReferenceNotFoundException(Guid walletId)
 public sealed class OperationDateOutOfRangeException(DateOnly operationDate, DateOnly accountingStartDate, DateOnly today)
     : OperationsDomainException(
         $"Дата операции ({operationDate:yyyy-MM-dd}) должна быть не раньше даты начала учета счёта " +
-        $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd} UTC).");
+        $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd}).");
 
 /// <summary>Same bounds as <see cref="OperationDateOutOfRangeException"/>, worded for the date of a stated balance.</summary>
 public sealed class StatedBalanceDateOutOfRangeException(DateOnly date, DateOnly accountingStartDate, DateOnly today)
     : OperationsDomainException(
         $"Дата баланса ({date:yyyy-MM-dd}) должна быть не раньше даты начала учета счёта " +
-        $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd} UTC).");
+        $"({accountingStartDate:yyyy-MM-dd}) и не позже сегодняшнего дня ({today:yyyy-MM-dd}).");

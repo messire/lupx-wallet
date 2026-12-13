@@ -16,7 +16,8 @@ namespace LupexWallet.Debts.Application;
 public sealed class ExpensePaymentRecorder(
     IOperationTypeLookup operationTypeLookup,
     IWalletBalanceGateway walletBalanceGateway,
-    IOperationRecorder operationRecorder)
+    IOperationRecorder operationRecorder,
+    IBusinessDateProvider businessDateProvider)
 {
     public async Task ValidateAsync(
         WalletId walletId, CurrencyId currencyId, OperationTypeId operationTypeId, DateOnly paymentDate, CancellationToken cancellationToken)
@@ -43,7 +44,7 @@ public sealed class ExpensePaymentRecorder(
         // account it is created with the wallet's date (К1) and Operations checks the date itself.
         if (accounts.FirstOrDefault(a => a.CurrencyId == currencyId) is { } account)
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
             if (paymentDate < account.AccountingStartDate || paymentDate > today)
             {
                 throw new PaymentDateOutOfRangeException(paymentDate, account.AccountingStartDate, today);

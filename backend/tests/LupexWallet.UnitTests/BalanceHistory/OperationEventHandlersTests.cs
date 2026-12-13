@@ -49,7 +49,7 @@ public sealed class OperationEventHandlersTests
         return account;
     }
 
-    private BalanceRecalculationService Recalculation() => new(_repository, _unitOfWork, _walletGateway, _operationsLookup);
+    private BalanceRecalculationService Recalculation() => new(_repository, _unitOfWork, _walletGateway, _operationsLookup, TestBusinessDate.Utc);
 
     private Task RecalculatedFrom(AccountBalanceInfo account, DateOnly from) =>
         _repository.Received(1).GetRangeAsync(account.Id, from, Today, Arg.Any<CancellationToken>());

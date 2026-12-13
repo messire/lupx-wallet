@@ -14,7 +14,7 @@ import { Currency, OperationType } from '../../../../data-access/reference-data/
 import { ExchangeRatePair } from '../../../../data-access/exchange-rates/exchange-rates-api.models';
 import { OperationPartRequest } from '../../../../data-access/operations/operations-api.models';
 import { SpendingWalletOption, missingAccountHint } from '../../funds.models';
-import { formatDateText, todayUtcIsoDate } from '@shared/ui/date-input/calendar-date';
+import { formatDateText, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
@@ -103,7 +103,7 @@ export class SpendingFormComponent implements OnInit {
   readonly amount = signal('');
   private readonly manualRate = signal('');
   /** The expense date, for the split preview (accounts whose accounting starts later are not proposed). */
-  readonly spendingDate = signal(todayUtcIsoDate());
+  readonly spendingDate = signal(todayIsoDate());
   /** Explicit parts from the split preview; null — the server splits by itself. */
   private readonly parts = signal<OperationPartRequest[] | null>(null);
   /** False while a rate in the split preview is invalid or a required rate is missing (UC-12, М7). */
@@ -111,7 +111,7 @@ export class SpendingFormComponent implements OnInit {
   /** The form tried to save: the preview shows a missing required rate as an error. */
   readonly submitAttempted = signal(false);
 
-  readonly maxDate = todayUtcIsoDate();
+  readonly maxDate = todayIsoDate();
   readonly selectedWallet = computed(() => this.wallets().find((wallet) => wallet.id === this.walletId()));
   readonly expenseCurrencyId = computed(() => this.currencyId() || this.fundCurrencyId());
   /** The account the expense lands on, else the wallet's date (a new account gets it, К4). */
@@ -182,7 +182,7 @@ export class SpendingFormComponent implements OnInit {
     currencyId: [''],
     amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
     manualRate: ['', [optionalPositiveRateValidator]],
-    spendingDate: [todayUtcIsoDate(), Validators.required],
+    spendingDate: [todayIsoDate(), Validators.required],
   });
 
   constructor() {

@@ -2,6 +2,7 @@ using LupexWallet.ExchangeRates.Application;
 using LupexWallet.Funds.Application;
 using LupexWallet.Planning.Application;
 using LupexWallet.SharedKernel;
+using LupexWallet.Wallets.Application;
 using MediatR;
 
 namespace LupexWallet.Reporting.Application;
@@ -26,6 +27,7 @@ public sealed class GetFinancialPlanMatrixQueryHandler(
     IFinancialPlansSource plans,
     IFundReservePlansSource fundPlans,
     IExchangeRateLookup rates,
+    IWalletScopeSource walletScopeSource,
     IBusinessDateProvider businessDate,
     ISender sender) : IRequestHandler<GetFinancialPlanMatrixQuery, FinancialPlanMatrixQueryResult>
 {
@@ -54,13 +56,26 @@ public sealed class GetFinancialPlanMatrixQueryHandler(
 
         var factsTo = plan.To < asOf ? plan.To : asOf;
         var fundFacts = new List<MatrixFundFact>();
-        var fundIds = plan.Months.SelectMany(m => m.Entries).Where(e => e.Kind == FinancialPlanEntryKind.Fund).Select(e => e.SourceId).ToHashSet();
+        // Funds of the working plan and of the baseline: a fund only in the approved revision keeps its row (NotInPlan) with its
+        // fact (review of PR #91).
+        var fundIds = plan.Months.SelectMany(m => m.Entries).Where(e => e.Kind == FinancialPlanEntryKind.Fund).Select(e => e.SourceId)
+            .Concat(baseline?.Expansion.Months.SelectMany(m => m.Items).Where(i => i.Kind == FinancialPlanEntryKind.Fund).Select(i => i.SourceId) ?? [])
+            .ToHashSet();
         if (fundIds.Count > 0)
         {
+            // The same scope as the projection: a contribution executed on an account outside it is not the plan's fact, as the
+            // planned contributions of such accounts are not in the plan (review of PR #91).
+            var wallets = await walletScopeSource.GetWalletsWithAccountsAsync(cancellationToken);
+            var projectionScope = ReportingScopePolicy.Resolve(
+                scope,
+                wallets.Select(w => new ScopeWallet(w.WalletId, w.IncludeInTotal, w.IsArchived, w.Accounts.Select(a => new ScopeAccount(a.AccountId, a.IsArchived)).ToList())));
+            var walletOf = wallets.SelectMany(w => w.Accounts.Select(a => (a.AccountId, w.WalletId))).ToDictionary(x => x.AccountId, x => x.WalletId);
             var currencyRates = new Dictionary<CurrencyId, decimal?>();
             foreach (var fact in await fundPlans.ListContributionFactsAsync(plan.From, factsTo, cancellationToken))
             {
-                if (!fundIds.Contains(fact.FundId.Value))
+                if (!fundIds.Contains(fact.FundId.Value)
+                    || !walletOf.TryGetValue(fact.AccountId, out var walletId)
+                    || !projectionScope.ContainsAccount(walletId, fact.AccountId))
                 {
                     continue;
                 }

@@ -317,6 +317,20 @@ public sealed class FinancialPlanMatrixTests
     }
 
     [Fact]
+    public void Closed_month_with_an_unconvertible_fund_fact_has_unknown_assigned_actual_and_forecast()
+    {
+        // Ревью PR #91: взнос декабря без курса (сумма неизвестна) у закрытого месяца — статус фонда NotForecast, а не RateMissing;
+        // «Назначено: факт / прогноз» декабря и периода — неизвестно, а не сумма остальных позиций.
+        var matrix = Matrix(new Scenario { AsOf = D(1, 12) }, fundFacts: [new MatrixFundFact(Vacation.Value, D(12, 15), null)]);
+
+        var december = Month(matrix, 12);
+        december.Items.Single(i => i.SourceId == Vacation.Value).Status.Should().Be("NotForecast");
+        (december.Assigned.Actual, december.Assigned.Forecast).Should().Be(((decimal?)null, (decimal?)null));
+        (matrix.Totals.Assigned.Actual, matrix.Totals.Assigned.Forecast).Should().Be(((decimal?)null, (decimal?)null));
+        december.Income.Actual.Should().Be(6000m, "known amounts of other groups stay known");
+    }
+
+    [Fact]
     public void Cash_gap_shows_the_first_negative_day_and_the_deficit_of_its_month()
     {
         var matrix = Matrix(new Scenario { Big = 30000m });

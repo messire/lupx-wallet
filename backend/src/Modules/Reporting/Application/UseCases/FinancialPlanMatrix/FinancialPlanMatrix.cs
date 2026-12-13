@@ -187,29 +187,42 @@ public static class FinancialPlanMatrixBuilder
             var closed = month.Closed;
             var baselineMonth = baseline?.Expansion.Months.FirstOrDefault(m => m.Month == month.Month);
             var items = new List<MatrixItem>();
+            // Items whose amounts are absent on purpose (a source not assigned in this month): they add nothing to the sums,
+            // while any other unknown measured amount makes the sum unknown (review of PR #91).
+            var absent = new HashSet<MatrixItem>(ReferenceEqualityComparer.Instance);
             foreach (var item in month.Items)
             {
                 var baselineItem = baselineMonth?.Items.FirstOrDefault(b => b.Kind == item.Kind && b.SourceId == item.SourceId);
-                var (actual, expected, details) = Measure(item.Kind, item.SourceId, month.Month, monthEnd, closed, result, assignments, fundFacts);
+                var (actual, expected, details, notAssigned) = Measure(item.Kind, item.SourceId, month.Month, monthEnd, closed, result, assignments, fundFacts);
                 var forecast = closed ? actual : actual is { } a && expected is { } e ? a + e : null;
-                items.Add(new MatrixItem(
+                var matrixItem = new MatrixItem(
                     item.Kind, item.SourceId, item.Name, item.Direction,
                     MatrixAmounts.Of(baselineItem?.Amount, item.Amount, actual, forecast),
-                    item.Status, item.Reason, details));
+                    item.Status, item.Reason, details);
+                items.Add(matrixItem);
+                if (notAssigned)
+                {
+                    absent.Add(matrixItem);
+                }
             }
 
             // Sources only in the baseline (removed or excluded later) stay visible: the baseline is never rewritten.
             foreach (var removed in baselineMonth?.Items.Where(b => month.Items.All(i => i.Kind != b.Kind || i.SourceId != b.SourceId)) ?? [])
             {
-                var (actual, expected, details) = Measure(removed.Kind, removed.SourceId, month.Month, monthEnd, closed, result, assignments, fundFacts);
-                items.Add(new MatrixItem(
+                var (actual, expected, details, notAssigned) = Measure(removed.Kind, removed.SourceId, month.Month, monthEnd, closed, result, assignments, fundFacts);
+                var matrixItem = new MatrixItem(
                     removed.Kind, removed.SourceId, removed.Name, removed.Direction,
                     MatrixAmounts.Of(removed.Amount, null, actual, closed ? actual : actual is { } a && expected is { } e ? a + e : null),
-                    "NotInPlan", "Нет в рабочем плане месяца", details));
+                    "NotInPlan", "Нет в рабочем плане месяца", details);
+                items.Add(matrixItem);
+                if (notAssigned)
+                {
+                    absent.Add(matrixItem);
+                }
             }
 
             var projected = result.Months.FirstOrDefault(m => m.From <= month.Month && m.To >= month.Month);
-            months.Add(BuildMonth(month, closed, projected, items, baselineMonth));
+            months.Add(BuildMonth(month, closed, projected, items, baselineMonth, absent));
         }
 
         foreach (var reason in months.SelectMany(m => m.CoverageReasons))
@@ -237,7 +250,7 @@ public static class FinancialPlanMatrixBuilder
     /// (projection date in the month; an overdue rest is carried to asOf once). Fund: its executed contributions (occurrence date)
     /// and planned contributions. Everyday / budget link: the fact of its types and its residual estimate.
     /// </summary>
-    private static (decimal? Actual, decimal? Expected, IReadOnlyList<MatrixDetail> Details) Measure(
+    private static (decimal? Actual, decimal? Expected, IReadOnlyList<MatrixDetail> Details, bool NotAssigned) Measure(
         FinancialPlanEntryKind kind,
         Guid sourceId,
         DateOnly monthStart,
@@ -286,7 +299,7 @@ public static class FinancialPlanMatrixBuilder
                     }
                 }
 
-                return (actual, expected, details);
+                return (actual, expected, details, false);
             }
 
             case FinancialPlanEntryKind.Fund:
@@ -308,7 +321,7 @@ public static class FinancialPlanMatrixBuilder
                     }
                 }
 
-                return (actual, expected, details);
+                return (actual, expected, details, false);
             }
 
             default:
@@ -316,7 +329,7 @@ public static class FinancialPlanMatrixBuilder
                 var assignment = assignments.FirstOrDefault(a => a.Month == monthStart && a.SourceId == sourceId);
                 if (assignment is null)
                 {
-                    return (null, null, details);
+                    return (null, null, details, true);
                 }
 
                 details.Add(new MatrixDetail("Limit", null, assignment.Limit, assignment.Status.ToString(), null));
@@ -332,11 +345,11 @@ public static class FinancialPlanMatrixBuilder
 
                 return assignment.Status switch
                 {
-                    PlanAssignmentStatus.NoBudget => (0m, 0m, details),
-                    PlanAssignmentStatus.RateMissing => (assignment.Actual, null, details),
+                    PlanAssignmentStatus.NoBudget => (0m, 0m, details, false),
+                    PlanAssignmentStatus.RateMissing => (assignment.Actual, null, details, false),
                     // What is still expected of a limit: the planned expenses of its types (already in their own items, so only the
                     // part above them counts) — the residual estimate.
-                    _ => (assignment.Actual, closed ? 0m : assignment.Estimate ?? 0m, details),
+                    _ => (assignment.Actual, closed ? 0m : assignment.Estimate ?? 0m, details, false),
                 };
             }
         }
@@ -347,19 +360,22 @@ public static class FinancialPlanMatrixBuilder
         bool closed,
         PlanMonth? projected,
         IReadOnlyList<MatrixItem> items,
-        FinancialPlanExpandedMonth? baselineMonth)
+        FinancialPlanExpandedMonth? baselineMonth,
+        IReadOnlySet<MatrixItem> absent)
     {
         decimal? Sum(IEnumerable<MatrixItem> source, Func<MatrixAmounts, decimal?> pick)
         {
             decimal total = 0m;
             foreach (var item in source)
             {
-                // Unavailable / outside the scope / without a budget contribute nothing; an unknown amount makes the sum unknown.
+                // Unavailable / outside the scope / without a budget / in conflict / not assigned in the month contribute nothing;
+                // any other unknown amount (no rate — whatever the status of the working plan, e.g. a closed month or a fund
+                // that is not forecast) makes the sum unknown.
                 if (pick(item.Amounts) is { } value)
                 {
                     total += value;
                 }
-                else if (item.Status == "RateMissing")
+                else if (!absent.Contains(item) && item.Status is not ("Unavailable" or "OutsideScope" or "NoBudget" or "Conflict"))
                 {
                     return null;
                 }

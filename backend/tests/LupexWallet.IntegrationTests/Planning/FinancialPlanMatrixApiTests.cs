@@ -254,6 +254,67 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
     }
 
     [Fact]
+    public async Task Fund_only_in_the_baseline_keeps_its_fact_and_a_contribution_outside_the_scope_is_not_a_fact()
+    {
+        // Ревью PR #91: «Отпуск» (взнос 100 сегодня с основного кошелька) утверждён в ревизии и потом убран из плана — строка
+        // «Только в ревизии» сохраняет факт 100; «Машина» (взнос 50 с кошелька не «в общей сумме») — вне области плана, факт 0.
+        var setup = await ArrangeAsync();
+        var side = await Client.CreateWalletAsync(1000m, AccountingStart, "Копилка", currencyId: setup.Usd);
+        (await Client.PatchAsJsonAsync($"/api/v1/wallets/{side.Id}", new
+        {
+            Name = side.Name, side.WalletTypeId, PurposeDescription = (string?)null, IncludeInTotal = false,
+            DisplayOrder = 5, Color = (string?)null, Icon = (string?)null,
+        })).EnsureSuccessStatusCode();
+
+        async Task<Guid> FundAsync(string name, Guid walletId, decimal amount)
+        {
+            var response = await Client.PostAsJsonAsync("/api/v1/funds", new
+            {
+                Name = name, TargetAmount = "1000", CurrencyId = setup.Usd, Priority = 0, Strategy = "Fixed",
+                Contribution = new { WalletId = walletId, CurrencyId = setup.Usd, Day = 12, Amount = amount.ToString(CultureInfo.InvariantCulture) },
+            });
+            return (await ReadAsync(response, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        }
+
+        var vacation = await FundAsync("Отпуск", setup.WalletId, 100m);
+        var car = await FundAsync("Машина", side.Id, 50m);
+        var due = (await ReadAsync(await Client.GetAsync("/api/v1/reporting/fund-contributions"), HttpStatusCode.OK))
+            .GetProperty("items").EnumerateArray().Where(i => i.GetProperty("date").GetString() == "2026-12-12").ToList();
+        foreach (var (fundId, amount) in new[] { (vacation, 100m), (car, 50m) })
+        {
+            var item = due.Single(i => i.GetProperty("fundId").GetGuid() == fundId);
+            (await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/funds/{fundId}/contributions/execute", new
+            {
+                ScheduleId = item.GetProperty("scheduleId").GetGuid(),
+                Revision = item.GetProperty("revision").GetInt32(),
+                OriginalDate = item.GetProperty("originalDate").GetString(),
+                ExecutedAmount = amount.ToString(CultureInfo.InvariantCulture),
+            }), HttpStatusCode.OK)).ValueKind.Should().Be(JsonValueKind.Object);
+        }
+
+        var plan = await PlanAsync(await Client.PostAsJsonAsync("/api/v1/financial-plans", new
+        {
+            Name = "Квартал", From = new DateOnly(2026, 12, 1), To = new DateOnly(2027, 2, 28), CurrencyId = setup.Usd, Scope = "SpendableIncluded",
+        }), HttpStatusCode.Created);
+        plan = await PlanAsync(await Client.PutAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/template", new
+        {
+            Version = Version(plan), Entries = new[] { Link("PlannedTransaction", setup.Salary), Link("Fund", vacation), Link("Fund", car) },
+        }));
+        await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/approve", new { Version = Version(plan) }), HttpStatusCode.Created);
+        plan = await PlanAsync(await Client.GetAsync($"/api/v1/financial-plans/{Id(plan)}"));
+        plan = await PlanAsync(await Client.PutAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/template", new
+        {
+            Version = Version(plan), Entries = new[] { Link("PlannedTransaction", setup.Salary), Link("Fund", car) },
+        }));
+
+        var december = Month(await MatrixAsync(Id(plan)), "2026-12");
+        var removed = Item(december, vacation);
+        removed.GetProperty("status").GetString().Should().Be("NotInPlan");
+        Amount(removed.GetProperty("amounts").GetProperty("actual")).Should().Be(100m);
+        Amount(Item(december, car).GetProperty("amounts").GetProperty("actual")).Should().Be(0m);
+    }
+
+    [Fact]
     public async Task Cash_gap_and_an_income_without_a_rate_are_shown_explicitly()
     {
         var setup = await ArrangeAsync();

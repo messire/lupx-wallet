@@ -275,6 +275,26 @@ public sealed class ReportingProjectionPrimitivesTests
         Calculate(Input([onArchived, onActive], PlanScopeKind.SpendableIncluded)).Totals.Actual.Expense.Should().Be(10m);
     }
 
+    [Fact]
+    public void SpendableIncluded_reconciles_a_spill_posting_on_an_active_account_of_an_expense_whose_primary_is_archived()
+    {
+        // Expense 100: 60 from the archived account (primary posting), 40 spilled to the active one. The fact is out of the
+        // scope, but the active account really lost 40, and the bridge must still close without an unexplained line.
+        var expense = Op(PlanLedgerKind.Expense, D(12, 2), 100m,
+            postings: [Posting(MainArchived, Main, -60m), Posting(MainActive, Main, -40m)]);
+        var input = Input([expense], PlanScopeKind.SpendableIncluded);
+        var closings = input.ClosingBalances.ToDictionary(
+            kv => kv.Key,
+            kv => kv.Key.AccountId == MainActive && kv.Key.Date >= D(12, 2) ? kv.Value - 40m : kv.Value);
+
+        var reconciliation = Calculate(input with { ClosingBalances = closings }).Reconciliation!;
+
+        reconciliation.Expense.Should().Be(0m);
+        reconciliation.Lines.Should().NotContain(l => l.Kind == PlanReconciliationKind.Unexplained);
+        (reconciliation.Opening + reconciliation.Income - reconciliation.Expense + reconciliation.Lines.Sum(l => l.Amount))
+            .Should().Be(reconciliation.Closing);
+    }
+
     // ---- Trajectory: cash / reserved / free ----
 
     [Fact]

@@ -1406,6 +1406,16 @@ public static class FinancialPlanCalculator
                     {
                         if (!OperationInScope(op))
                         {
+                            // The primary posting is outside the scope (e.g. its account was archived), so the fact is not
+                            // counted, but its spill postings on included accounts still moved their balances: they go to
+                            // the posting difference line, otherwise the account loop below would leave them unexplained
+                            // and the bridge open + income − expense + lines ≠ close (review of PR #86).
+                            var spill = ValuedPostings(op);
+                            if (spill != 0m)
+                            {
+                                lines[PlanReconciliationKind.PostingValuationDifference].Add(spill, op.OperationId);
+                            }
+
                             break;
                         }
 

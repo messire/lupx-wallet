@@ -364,6 +364,18 @@ public sealed class FinancialPlanMatrixTests
     }
 
     [Fact]
+    public void Future_payment_without_a_rate_has_an_unknown_forecast_not_zero()
+    {
+        // Review of PR #106: the January salary in EUR without a rate is not in the forecast movements; its forecast and the
+        // month's income forecast are unknown, not 0.
+        var matrix = Matrix(new Scenario { SalaryCurrency = Eur });
+
+        var january = Month(matrix, 1);
+        january.Items.Single(i => i.SourceId == SalaryPlan.Value).Amounts.Forecast.Should().BeNull();
+        january.Income.Forecast.Should().BeNull();
+    }
+
+    [Fact]
     public void Source_removed_after_the_approval_stays_in_the_baseline_as_not_in_plan()
     {
         var withCoat = new Scenario { Coat = true };

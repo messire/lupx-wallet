@@ -332,6 +332,17 @@ public static class FinancialPlanMatrixBuilder
                         details.Add(new MatrixDetail("Forecast", movement.ProjectionDate, movement.Amount.ConvertedAmount, movement.IsOverdue ? "Overdue" : null, null));
                         expected = expected is { } sum && movement.Amount.ConvertedAmount is { } value ? sum + value : null;
                     }
+
+                    // Review of PR #106: a payment without a rate is left out of the forecast movements, so it would add 0 —
+                    // what is still expected of it in this month is unknown, not free.
+                    if (result.Scheduled.Items.Any(i =>
+                            i.SourceType == (loan ? PlanScheduleSourceType.LoanScheduleItem : PlanScheduleSourceType.PlannedOccurrence)
+                            && Matches(i.PlannedTransactionId, i.LoanId) && InMonth(i.ProjectionDate)
+                            && i.ScopeMembership == PlanScopeMembership.InScope
+                            && !i.IsValued && i.Remaining.Amount > 0m))
+                    {
+                        expected = null;
+                    }
                 }
 
                 return (actual, expected, details, false);

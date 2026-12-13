@@ -228,7 +228,9 @@ export const PLANNING_OVERVIEW_PERIODS: readonly { value: PlanningOverviewPeriod
   { value: 12, label: monthsLabel(12) },
 ];
 
+/** Order of the selector: the UI default first. `SpendableIncluded` — the same label as the saved plans. */
 export const PLANNING_SCOPE_LABELS: Readonly<Record<FinancialPlanScopeKind, string>> = {
+  SpendableIncluded: 'Доступные счета',
   IncludedInTotal: 'В общей сумме',
   AllWallets: 'Все кошельки',
   Wallets: 'Выбранные',
@@ -387,6 +389,9 @@ export function planningScopeText(
   walletIds: readonly string[],
   wallets: readonly { id: string; name: string }[],
 ): string {
+  if (scope === 'SpendableIncluded') {
+    return PLANNING_SCOPE_LABELS.SpendableIncluded;
+  }
   if (scope === 'AllWallets') {
     return 'Все кошельки';
   }

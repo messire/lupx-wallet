@@ -301,4 +301,18 @@ public sealed class FinancialPlanTests
         act.Should().Throw<FinancialPlanNotDraftException>();
         plan.Name.Should().Be("Ещё");
     }
+
+    [Fact]
+    public void Extending_a_future_draft_backward_keeps_its_template()
+    {
+        // Review of PR #106: a February–June draft with an assignment, moved to January–June in December, kept nothing — the
+        // template was read at January, before any version of it took effect.
+        var plan = Create(D(2027, 2, 1), D(2027, 6, 30));
+        plan.SetTemplate([Everyday(Food, 600m, Food)], AsOf, Now);
+
+        plan.ChangeParameters(null, D(2027, 1, 1), D(2027, 6, 30), Usd, FinancialPlanScope.SpendableIncluded, AsOf, Now);
+
+        plan.WorkingTemplate(AsOf).Should().ContainSingle(e => e.SourceId == Food && e.Amount == 600m);
+        plan.ResolveAll().Should().HaveCount(6).And.OnlyContain(m => m.Entries.Any(e => e.SourceId == Food && e.Amount == 600m));
+    }
 }

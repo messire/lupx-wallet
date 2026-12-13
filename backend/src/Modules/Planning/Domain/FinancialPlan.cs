@@ -250,8 +250,10 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
         if (from != PeriodFrom || to != PeriodTo)
         {
             // A draft only: the working template stays in force from the first editable month of the new period; overrides
-            // outside the new period are dropped.
-            var working = WorkingTemplateAt(MaxMonth(from, MonthStart(asOf)));
+            // outside the new period are dropped. It is read within the old period (review of PR #106: a period moved
+            // earlier than the old start read the template before any version took effect and erased it).
+            var readAt = MaxMonth(MaxMonth(from, MonthStart(asOf)), PeriodFrom);
+            var working = WorkingTemplateAt(readAt > PeriodTo ? MonthStart(PeriodTo) : readAt);
             PeriodFrom = from;
             PeriodTo = to;
             var editFrom = EditFrom(asOf);

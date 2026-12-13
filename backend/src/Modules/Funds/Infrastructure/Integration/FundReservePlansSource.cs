@@ -54,6 +54,7 @@ public sealed class FundReservePlansSource(
             .OrderBy(o => o.Date)
             .ThenByDescending(o => o.Priority)
             .ThenBy(o => o.FundId.Value)
+            .ThenBy(o => o.PlanCreatedAt)
             .ThenBy(o => o.ReservePlanId)
             .ToList();
     }

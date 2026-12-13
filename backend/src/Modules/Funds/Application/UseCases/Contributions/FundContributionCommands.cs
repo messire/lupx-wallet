@@ -20,7 +20,8 @@ public sealed record ExecuteFundContributionCommand(Guid FundId, FundContributio
 
 /// <summary>
 /// POST /funds/{fundId}/contributions/reconcile (R3, ADR-0020 §2): the occurrence of a legacy plan on the release date —
-/// how much of it the existing reserve already covers (0 — not executed). No allocation change.
+/// how much of it the initial reserve of the account (at the cutoff, not yet attributed by other reconciliations — #97)
+/// already covers (0 — not executed). No allocation change.
 /// </summary>
 public sealed record ReconcileFundContributionCommand(Guid FundId, FundContributionKeyInput Key, decimal ExecutedAmount)
     : IRequest<FundContributionExecutionDto>, ICommand<FundContributionExecutionDto>;
@@ -283,6 +284,7 @@ public sealed record FundContributionExecutionDto(
     decimal OutstandingAmount,
     FundContributionStatus Status,
     bool IsReconciliation,
+    decimal ReconciledAmount,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
@@ -300,6 +302,7 @@ public sealed record FundContributionExecutionDto(
         e.Outstanding,
         e.Status,
         e.IsReconciliation,
+        e.ReconciledAmount,
         e.CreatedAt,
         e.UpdatedAt);
 }

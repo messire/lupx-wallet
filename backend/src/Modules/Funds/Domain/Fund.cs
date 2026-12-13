@@ -166,6 +166,15 @@ public sealed class Fund : AggregateRoot<FundId>
             throw new FundCurrencyChangeNotAllowedException();
         }
 
+        // An automatic strategy suspends the manual plans — an unsettled cutoff would silently leave the schedule (#97).
+        if (Strategy == FundStrategy.Manual && values.IsAutomatic)
+        {
+            foreach (var plan in ReservePlans)
+            {
+                EnsureReconciliationSettled(plan);
+            }
+        }
+
         Name = name.Trim();
         TargetAmount = targetAmount;
         CurrencyId = currencyId;
@@ -289,6 +298,12 @@ public sealed class Fund : AggregateRoot<FundId>
             throw new FundContributionRemainderCancelledException();
         }
 
+        // The reconciled part has no allocation of its own behind it: an execution can undo only what it reserved.
+        if (executedTotal < record.ReconciledAmount)
+        {
+            throw new FundContributionBelowReconciledException(record.ReconciledAmount);
+        }
+
         return executedTotal - record.ExecutedAmount;
     }
 
@@ -325,11 +340,14 @@ public sealed class Fund : AggregateRoot<FundId>
     }
 
     /// <summary>
-    /// Reconciliation of a legacy occurrence on the release date (ADR-0020 §2): the already executed part is bound to the
-    /// existing reserve of the account — no allocation change, not more than the planned amount and the current allocation.
-    /// 0 — not executed (the occurrence stays expected).
+    /// Reconciliation of a legacy occurrence on the release date (ADR-0020 §2, ADR-0023 §3): sets how much of the occurrence
+    /// the initial reserve of the account already covers (<paramref name="reconciledTotal"/>; 0 — not executed). No
+    /// allocation change. Bound — the initial reserve not attributed yet (release blocker #97): the reserve on the account
+    /// at the cutoff minus what other reconciliations of this fund on the account already took; reserves, releases and
+    /// spendings after the cutoff change nothing. A part executed by a new reserve on top of the reconciliation is kept
+    /// (executed = reconciled + that part, not more than planned). The same total again changes nothing.
     /// </summary>
-    public void ReconcileContribution(FundContributionExecution record, decimal executedTotal)
+    public void ReconcileContribution(FundContributionExecution record, decimal reconciledTotal)
     {
         EnsureActive();
         if (!record.IsReconciliation)
@@ -337,18 +355,84 @@ public sealed class Fund : AggregateRoot<FundId>
             throw new FundContributionNotReconcilableException();
         }
 
-        _ = ContributionDelta(record, executedTotal);
-        var allocated = AllocatedOn(record.AccountId);
-        if (executedTotal > allocated)
+        if (reconciledTotal < 0m)
         {
-            throw new FundContributionExceedsReserveException(allocated);
+            throw new FundContributionAmountInvalidException();
+        }
+
+        if (record.RemainderCancelled)
+        {
+            throw new FundContributionRemainderCancelledException();
+        }
+
+        var reservedPart = record.ExecutedAmount - record.ReconciledAmount;
+        var executedTotal = reconciledTotal + reservedPart;
+        if (record.PlannedAmount is { } planned && executedTotal > planned)
+        {
+            throw new FundContributionExceedsPlannedException(planned);
+        }
+
+        if (reconciledTotal == record.ReconciledAmount)
+        {
+            return;
+        }
+
+        // A decrease always fits; an increase only into the initial reserve nobody has taken yet.
+        if (reconciledTotal > record.ReconciledAmount)
+        {
+            var available = UnattributedInitialReserveOn(record.AccountId, record);
+            if (reconciledTotal > available)
+            {
+                throw new FundContributionExceedsReserveException(available);
+            }
         }
 
         var old = record.ExecutedAmount;
         var now = DateTimeOffset.UtcNow;
-        record.SetExecuted(executedTotal, now);
+        record.SetReconciled(reconciledTotal, executedTotal, now);
         UpdatedAt = now;
         Raise(new FundContributionChanged(Id, record.Id, record.Key, FundContributionChange.Reconciled, old, executedTotal, record.PlannedAmount));
+    }
+
+    /// <summary>
+    /// The initial reserve on the account (at the cutoff) not yet attributed by the reconciliations of this fund other than
+    /// <paramref name="except"/>; never below 0.
+    /// </summary>
+    public decimal UnattributedInitialReserveOn(AccountId accountId, FundContributionExecution? except = null)
+    {
+        var initial = FindAllocation(accountId)?.InitialAmount ?? 0m;
+        var taken = _contributionExecutions
+            .Where(e => e.IsReconciliation && e.AccountId == accountId && !ReferenceEquals(e, except))
+            .Sum(e => e.ReconciledAmount);
+        return Math.Max(0m, initial - taken);
+    }
+
+    /// <summary>
+    /// The cutoff occurrence of a legacy plan that is not settled (release blocker #97): not reconciled yet (no record), or
+    /// reconciled with a remainder still expected (neither executed nor explicitly cancelled). Null — settled or no cutoff.
+    /// </summary>
+    public (DateOnly Date, FundContributionExecution? Record)? UnsettledReconciliation(FundReservePlan plan)
+    {
+        if (!plan.HasReconciliationCutoff)
+        {
+            return null;
+        }
+
+        var record = _contributionExecutions.FirstOrDefault(e => e.ScheduleId == plan.Id.Value && e.OriginalDate == plan.TrackingStart);
+        return record is null || record.Outstanding > 0m ? (plan.TrackingStart, record) : null;
+    }
+
+    /// <summary>
+    /// ADR-0023 §6 (default variant until the owner's answer): a change that would no longer produce the unsettled cutoff
+    /// key of the plan is rejected (409) instead of losing it. The alternative — keeping the old obligation as
+    /// NeedsReconciliation under its key — would replace only this check.
+    /// </summary>
+    private void EnsureReconciliationSettled(FundReservePlan plan)
+    {
+        if (UnsettledReconciliation(plan) is { } unsettled)
+        {
+            throw new FundReconciliationPendingException(unsettled.Date, unsettled.Record is not null);
+        }
     }
 
     /// <summary>Explicit cancel of what is left of a partly executed (or undone/reconciled) occurrence.</summary>
@@ -575,6 +659,11 @@ public sealed class Fund : AggregateRoot<FundId>
     {
         var plan = FindReservePlan(id) ?? throw new FundReservePlanNotFoundException();
         EnsureActive();
+
+        if (plan.WouldMoveReconciliationCutoff(values))
+        {
+            EnsureReconciliationSettled(plan);
+        }
 
         var old = plan.Values;
         var now = DateTimeOffset.UtcNow;

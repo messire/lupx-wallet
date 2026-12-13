@@ -3522,7 +3522,9 @@ paths:
         "409":
           description: >
             Фонд закрыт; смена валюты фонда, по которому уже были резервы (даже снятые) или
-            есть расходы (hasSpendings); новая связь с отменённым кредитом; параллельное изменение фонда.
+            есть расходы (hasSpendings); новая связь с отменённым кредитом; параллельное изменение фонда;
+            переход с Manual на автоматическую стратегию, пока взнос legacy-плана на дату перехода не сверен
+            или его остаток не исполнен/не отменён (release blocker #97, ADR-0023 §6; detail «Сначала сверьте взнос от ДД.ММ.ГГГГ.»).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -3779,7 +3781,11 @@ paths:
               schema: { $ref: "#/components/schemas/Problem" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Фонд закрыт; кошелёк или счёт архивный; параллельное изменение фонда.
+          description: >
+            Фонд закрыт; кошелёк или счёт архивный; параллельное изменение фонда; смена даты начала или частоты
+            (новая ревизия) либо дата окончания раньше даты перехода, пока взнос legacy-плана на дату перехода не сверен
+            или его остаток не исполнен/не отменён — исходный ключ сверки не теряется (release blocker #97, ADR-0023 §6;
+            detail «Сначала сверьте взнос от ДД.ММ.ГГГГ.» или «Сначала исполните или отмените остаток взноса от ДД.ММ.ГГГГ.»).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -3824,7 +3830,8 @@ paths:
         резерв в пределах свободных денег счёта (аудит Reserved с ReserveReason=Contribution), меньше или 0 —
         снятие (ReleaseReason=ContributionUndone). Тот же итог повторно — без изменений (повтор запроса не удваивает).
         Наступление — существующая запись или наступление текущей ревизии: ручного плана с датой в [effectiveFrom, сегодня],
-        стратегии — только сегодня. Взнос, требующий сверки, исполняется через reconcile. Аудит —
+        стратегии — только сегодня. Взнос, требующий сверки, исполняется через reconcile; остаток частично сверенного
+        взноса исполняется здесь новым резервом, но итог не может быть меньше сверенной части (reconciledAmount, 409). Аудит —
         ContributionExecuted, поля Contribution[scheduleId/revision/date].*.
       requestBody:
         required: true
@@ -3845,7 +3852,8 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: >
-            Фонд закрыт; взнос ещё не наступил, требует сверки, его остаток отменён или счёт недоступен (fund-conflict);
+            Фонд закрыт; взнос ещё не наступил, требует сверки, его остаток отменён, счёт недоступен или итог меньше
+            сверенной части (fund-conflict);
             не хватает свободных денег счёта (fund-insufficient-free-funds); параллельное исполнение (fund-conflict).
           content:
             application/problem+json:
@@ -3860,9 +3868,12 @@ paths:
       operationId: reconcileFundContribution
       description: >
         Только для наступления плана, существовавшего до R3, в дату перехода (trackingStart). executedAmount — сколько уже
-        отложено существующим резервом (не больше суммы наступления и текущей аллокации фонда на счёте), 0 — не исполнено.
-        Аллокация не меняется, фиктивной операции нет. Остаток прогнозируется до исполнения или явной отмены. Аудит —
-        ContributionReconciled.
+        отложено начальным резервом (сверенная часть, reconciledAmount; 0 — не исполнено). Увеличение — не больше несверенного
+        начального резерва счёта: резерв фонда на счёте на дату перехода минус то, что уже сверено другими взносами этого фонда
+        на этом счёте (release blocker #97); резервы, снятия и расходы после перехода его не меняют. Часть, исполненная поверх
+        сверки новым резервом, сохраняется (executedAmount записи = сверенное + исполненное, не больше суммы наступления).
+        Аллокация не меняется, фиктивной операции нет. Тот же итог повторно — без изменений. Остаток прогнозируется до
+        исполнения или явной отмены. Аудит — ContributionReconciled.
       requestBody:
         required: true
         content:
@@ -3881,7 +3892,9 @@ paths:
               schema: { $ref: "#/components/schemas/Problem" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Наступление не требует сверки; сумма больше резерва фонда на счёте; фонд закрыт (fund-conflict).
+          description: >
+            Наступление не требует сверки; сумма больше несверенного начального резерва счёта; остаток отменён; фонд закрыт;
+            параллельное изменение фонда — например, одновременная сверка другого плана того же фонда (fund-conflict).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -6544,7 +6557,7 @@ components:
     FundContributionExecution:
       type: object
       description: Запись исполнения наступления (R3); не удаляется — история. Суммы в валюте счёта.
-      required: [id, fundId, scheduleId, scheduleKind, revision, originalDate, accountId, plannedAmount, executedAmount, outstandingAmount, status, isReconciliation, createdAt, updatedAt]
+      required: [id, fundId, scheduleId, scheduleKind, revision, originalDate, accountId, plannedAmount, executedAmount, outstandingAmount, status, isReconciliation, reconciledAmount, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         fundId: { type: string, format: uuid }
@@ -6558,6 +6571,7 @@ components:
         outstandingAmount: { $ref: "#/components/schemas/Money", description: "Ещё ожидается (0 — исполнено, остаток отменён или Surplus)." }
         status: { type: string, enum: [Planned, PartiallyExecuted, Executed, RemainderCancelled] }
         isReconciliation: { type: boolean, description: "Создана сверкой legacy-взноса (резерв уже был, новая аллокация не создавалась)." }
+        reconciledAmount: { $ref: "#/components/schemas/Money", description: "Часть executedAmount, привязанная сверкой к начальному резерву (без аллокации); остальное — новый резерв исполнения. 0 — не сверка (release blocker #97)." }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     FundContribution:

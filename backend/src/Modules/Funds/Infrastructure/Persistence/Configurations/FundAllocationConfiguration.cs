@@ -19,7 +19,10 @@ public sealed class FundAllocationConfiguration : IEntityTypeConfiguration<FundA
     public void Configure(EntityTypeBuilder<FundAllocation> builder)
     {
         builder.ToTable("fund_allocations", table =>
-            table.HasCheckConstraint("ck_fund_allocations_amount_non_negative", "amount >= 0"));
+        {
+            table.HasCheckConstraint("ck_fund_allocations_amount_non_negative", "amount >= 0");
+            table.HasCheckConstraint("ck_fund_allocations_initial_amount_non_negative", "initial_amount >= 0");
+        });
 
         builder.HasKey(a => new { a.FundId, a.AccountId }).HasName(PrimaryKeyName);
 
@@ -44,6 +47,8 @@ public sealed class FundAllocationConfiguration : IEntityTypeConfiguration<FundA
             .IsRequired();
 
         builder.Property(a => a.Amount).HasColumnName("amount").HasColumnType("numeric").IsRequired();
+        // Release blocker #97: the reserve at the R3 cutoff, set by the migration (0 for later allocations).
+        builder.Property(a => a.InitialAmount).HasColumnName("initial_amount").HasColumnType("numeric").IsRequired();
         builder.Property(a => a.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(a => a.UpdatedAt).HasColumnName("updated_at").IsRequired();
 

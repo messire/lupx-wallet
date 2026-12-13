@@ -22,6 +22,9 @@ public sealed class FundContributionExecutionConfiguration : IEntityTypeConfigur
             table.HasCheckConstraint(
                 "ck_fund_contribution_executions_planned",
                 "planned_amount IS NULL OR (planned_amount > 0 AND executed_amount <= planned_amount)");
+            table.HasCheckConstraint(
+                "ck_fund_contribution_executions_reconciled",
+                "reconciled_amount >= 0 AND reconciled_amount <= executed_amount AND (is_reconciliation OR reconciled_amount = 0)");
         });
 
         builder.HasKey(e => e.Id);
@@ -52,6 +55,8 @@ public sealed class FundContributionExecutionConfiguration : IEntityTypeConfigur
 
         builder.Property(e => e.PlannedAmount).HasColumnName("planned_amount").HasColumnType("numeric");
         builder.Property(e => e.ExecutedAmount).HasColumnName("executed_amount").HasColumnType("numeric").IsRequired();
+        // Release blocker #97: the part of executed_amount bound to the initial reserve by a reconciliation.
+        builder.Property(e => e.ReconciledAmount).HasColumnName("reconciled_amount").HasColumnType("numeric").IsRequired();
         builder.Property(e => e.IsReconciliation).HasColumnName("is_reconciliation").IsRequired();
         builder.Property(e => e.RemainderCancelled).HasColumnName("remainder_cancelled").IsRequired();
         builder.Property(e => e.CreatedAt).HasColumnName("created_at").IsRequired();

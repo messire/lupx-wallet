@@ -112,6 +112,12 @@ public sealed class FundContributionExecution
     public decimal? PlannedAmount { get; private set; }
     public decimal ExecutedAmount { get; private set; }
 
+    /// <summary>
+    /// Release blocker #97: the part of <see cref="ExecutedAmount"/> bound to the initial reserve by a reconciliation (no
+    /// allocation behind it); the rest was reserved by executions. 0 for a record that is not a reconciliation.
+    /// </summary>
+    public decimal ReconciledAmount { get; private set; }
+
     /// <summary>Created by a reconciliation of a legacy occurrence (the reserve already existed).</summary>
     public bool IsReconciliation { get; private set; }
 
@@ -167,6 +173,13 @@ public sealed class FundContributionExecution
     internal void SetExecuted(decimal amount, DateTimeOffset now)
     {
         ExecutedAmount = amount;
+        UpdatedAt = now;
+    }
+
+    internal void SetReconciled(decimal reconciled, decimal executed, DateTimeOffset now)
+    {
+        ReconciledAmount = reconciled;
+        ExecutedAmount = executed;
         UpdatedAt = now;
     }
 
@@ -304,9 +317,9 @@ public static class FundContributionSchedule
         foreach (var plan in fund.ReservePlans)
         {
             var key = plan.Id.Value;
-            var reconcile = plan.ReconcileOnTrackingStart
-                            && plan.OccurrencesBetween(plan.TrackingStart, plan.TrackingStart).Any()
-                            && !recorded.Contains((key, plan.TrackingStart));
+            // The cutoff of a legacy plan: its key (id, revision, tracking start) cannot move while it is not
+            // reconciled — such a change of the plan is rejected (Fund.UpdateReservePlan, ADR-0023 §6).
+            var reconcile = plan.HasReconciliationCutoff && !recorded.Contains((key, plan.TrackingStart));
             if (reconcile && plan.TrackingStart < asOf && asOf <= to)
             {
                 result.Add(Planned(fund, plan, plan.TrackingStart, asOf, FundContributionStatus.NeedsReconciliation));

@@ -342,6 +342,8 @@ public sealed class FundContributionScheduleTests
     {
         var fund = CreateFund();
         fund.Reserve(Wallet, Account, Usd, 100m);
+        // The migration remembers the reserve on the cutoff as the initial fact (#97).
+        typeof(FundAllocation).GetProperty(nameof(FundAllocation.InitialAmount))!.SetValue(fund.Allocations.Single(), 100m);
         var plan = Legacy(fund.AddReservePlan(FundReservePlanId.New(), PlanValues(300m, D(2026, 11, 12)), AsOf), AsOf);
         var key = new FundContributionKey(plan.Id.Value, 1, AsOf);
         var record = fund.StartContributionExecution(key, FundContributionScheduleKind.ReservePlan, Account, Usd, 300m, true);

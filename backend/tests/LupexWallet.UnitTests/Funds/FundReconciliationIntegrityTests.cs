@@ -274,18 +274,153 @@ public sealed class FundReconciliationIntegrityTests
             .Should().BeEquivalentTo(new[] { (CutoffKey(once), (decimal?)100m), (CutoffKey(ended), (decimal?)50m) });
     }
 
+    // ---- Release blocker #103: amount, account, currency and deletion keep the original cutoff too ----
+
+    private static readonly CurrencyId Eur = new(Guid.NewGuid());
+    private static readonly AccountId AccountB = AccountId.New();
+
+    private static IReadOnlyList<FundScheduledContribution> ScheduleTo(Fund fund, DateOnly to) =>
+        FundContributionSchedule.Build(fund, D(2026, 12, 16), to).Contributions;
+
     [Fact]
-    public void Amount_change_is_not_a_new_revision_the_cutoff_stays_a_regular_occurrence_without_a_record()
+    public void Cutoff_15th_100_on_A_amount_changed_to_200_on_the_16th_keeps_100_on_A_and_the_future_uses_200_without_a_new_revision()
     {
         var fund = LegacyFund(100m);
         var plan = LegacyPlan(fund, 100m);
 
-        fund.UpdateReservePlan(plan.Id, PlanValues(120m, D(2026, 11, 15)), D(2026, 12, 16));
+        fund.UpdateReservePlan(plan.Id, PlanValues(200m, D(2026, 11, 15)), D(2026, 12, 16));
 
-        plan.Revision.Should().Be(1);
+        plan.Revision.Should().Be(1, "an amount is not a new revision");
+        var record = fund.ContributionExecutions.Should().ContainSingle().Subject;
+        (record.Key, record.PlannedAmount, record.AccountId, record.CurrencyId, record.Status)
+            .Should().Be((CutoffKey(plan), (decimal?)100m, Account, Usd, FundContributionStatus.NeedsReconciliation));
+
+        var schedule = ScheduleTo(fund, D(2027, 1, 31));
+        schedule.Should().ContainSingle(c => c.Key.OriginalDate == Cutoff).Which
+            .Should().Match<FundScheduledContribution>(c => c.Key == CutoffKey(plan) && c.OutstandingAmount == 100m
+                                                           && c.AccountId == Account && c.Status == FundContributionStatus.NeedsReconciliation);
+        schedule.Should().ContainSingle(c => c.Key == new FundContributionKey(plan.Id.Value, 1, D(2027, 1, 15))).Which
+            .Should().Match<FundScheduledContribution>(c => c.OutstandingAmount == 200m && c.Status == FundContributionStatus.Planned);
+
+        fund.ReconcileContribution(record, 100m);
+        (record.Status, record.ExecutedAmount).Should().Be((FundContributionStatus.Executed, 100m));
+        fund.AllocatedOn(Account).Should().Be(100m);
+    }
+
+    [Fact]
+    public void Account_and_currency_changed_to_B_keep_the_cutoff_on_A_and_its_reconciliation_is_bound_by_the_initial_reserve_of_A()
+    {
+        var fund = LegacyFund(100m);
+        var plan = LegacyPlan(fund, 100m);
+
+        fund.UpdateReservePlan(plan.Id, new FundReservePlanValues(AccountB, Eur, 100m, FundReservePlanFrequency.Monthly, D(2026, 11, 15), null), D(2026, 12, 16));
+
+        var record = fund.FindContributionExecution(CutoffKey(plan))!;
+        (record.AccountId, record.CurrencyId, record.PlannedAmount).Should().Be((Account, Usd, (decimal?)100m));
+        var schedule = ScheduleTo(fund, D(2027, 1, 31));
+        schedule.Single(c => c.Key.OriginalDate == Cutoff).Should()
+            .Match<FundScheduledContribution>(c => c.AccountId == Account && c.CurrencyId == Usd && c.Status == FundContributionStatus.NeedsReconciliation);
+        schedule.Single(c => c.Key.OriginalDate == D(2027, 1, 15)).Should()
+            .Match<FundScheduledContribution>(c => c.AccountId == AccountB && c.CurrencyId == Eur);
+
+        fund.ReconcileContribution(record, 100m);
+        record.ReconciledAmount.Should().Be(100m, "the initial reserve of A covers it, B has none");
+    }
+
+    [Fact]
+    public void Repeated_changes_keep_one_record_with_the_original_values()
+    {
+        var fund = LegacyFund(100m);
+        var plan = LegacyPlan(fund, 100m);
+
+        fund.UpdateReservePlan(plan.Id, PlanValues(200m, D(2026, 11, 15)), D(2026, 12, 16));
+        fund.UpdateReservePlan(plan.Id, PlanValues(300m, D(2026, 11, 15)), D(2026, 12, 16));
+        fund.UpdateReservePlan(plan.Id, new FundReservePlanValues(AccountB, Eur, 50m, FundReservePlanFrequency.Monthly, D(2026, 11, 16), null), D(2026, 12, 17));
+        fund.RemoveReservePlan(plan.Id);
+
+        fund.ContributionExecutions.Should().ContainSingle().Which.Should()
+            .Match<FundContributionExecution>(r => r.Key == CutoffKey(plan) && r.PlannedAmount == 100m && r.AccountId == Account
+                                                  && r.Status == FundContributionStatus.NeedsReconciliation);
+    }
+
+    [Fact]
+    public void A_change_that_keeps_amount_account_and_key_creates_no_record()
+    {
+        var fund = LegacyFund(100m);
+        var plan = LegacyPlan(fund, 100m);
+
+        fund.UpdateReservePlan(plan.Id, PlanValues(100m, D(2026, 11, 15), end: D(2027, 6, 30)), D(2026, 12, 16));
+
         fund.ContributionExecutions.Should().BeEmpty();
-        Schedule(fund).Should().ContainSingle(c => c.Key == CutoffKey(plan) && c.Status == FundContributionStatus.NeedsReconciliation
-                                                   && c.OutstandingAmount == 120m);
+        Schedule(fund).Should().ContainSingle(c => c.Key == CutoffKey(plan) && c.Status == FundContributionStatus.NeedsReconciliation);
+    }
+
+    [Fact]
+    public void Deleting_the_plan_keeps_the_unreconciled_cutoff_and_drops_the_future_schedule()
+    {
+        var fund = LegacyFund(100m);
+        var plan = LegacyPlan(fund, 100m);
+
+        fund.RemoveReservePlan(plan.Id);
+
+        fund.ReservePlans.Should().BeEmpty();
+        var schedule = ScheduleTo(fund, D(2027, 3, 31));
+        schedule.Should().ContainSingle().Which.Should()
+            .Match<FundScheduledContribution>(c => c.Key == CutoffKey(plan) && c.OutstandingAmount == 100m && c.AccountId == Account
+                                                  && c.Status == FundContributionStatus.NeedsReconciliation);
+    }
+
+    [Fact]
+    public void Deleted_plan_its_cutoff_is_cancelled_restored_and_reconciled_by_the_original_key()
+    {
+        var fund = LegacyFund(100m);
+        var plan = LegacyPlan(fund, 100m);
+        fund.RemoveReservePlan(plan.Id);
+
+        fund.CancelContributionRemainder(CutoffKey(plan));
+        ScheduleTo(fund, D(2027, 3, 31)).Should().BeEmpty();
+        fund.RestoreContributionRemainder(CutoffKey(plan));
+        ScheduleTo(fund, D(2027, 3, 31)).Should().ContainSingle().Which.Status.Should().Be(FundContributionStatus.NeedsReconciliation);
+
+        var record = fund.FindContributionExecution(CutoffKey(plan))!;
+        fund.ReconcileContribution(record, 60m);
+        (record.Status, record.Outstanding).Should().Be((FundContributionStatus.PartiallyExecuted, 40m));
+        Execute(fund, record, 100m);
+        fund.AllocatedOn(Account).Should().Be(140m);
+        ScheduleTo(fund, D(2027, 3, 31)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Reconciled_cutoffs_keep_their_records_unchanged_on_an_amount_change_and_on_deletion()
+    {
+        var fund = LegacyFund(200m);
+        var full = LegacyPlan(fund, 100m);
+        var partial = LegacyPlan(fund, 100m);
+        var fullRecord = Reconcile(fund, full, 100m);
+        var partialRecord = Reconcile(fund, partial, 30m);
+
+        fund.UpdateReservePlan(full.Id, PlanValues(500m, D(2026, 11, 15)), D(2026, 12, 16));
+        fund.RemoveReservePlan(partial.Id);
+
+        fund.ContributionExecutions.Should().HaveCount(2);
+        (fullRecord.PlannedAmount, fullRecord.ExecutedAmount, fullRecord.Status).Should().Be(((decimal?)100m, 100m, FundContributionStatus.Executed));
+        (partialRecord.PlannedAmount, partialRecord.Outstanding, partialRecord.Status)
+            .Should().Be(((decimal?)100m, 70m, FundContributionStatus.PartiallyExecuted));
+        ScheduleTo(fund, D(2026, 12, 31)).Should().ContainSingle(c => c.Key == CutoffKey(partial) && c.OutstandingAmount == 70m);
+    }
+
+    [Fact]
+    public void Deleting_a_plan_of_a_closed_fund_keeps_the_cutoff_in_the_history_and_the_commands_stay_closed()
+    {
+        var fund = LegacyFund(100m);
+        var plan = LegacyPlan(fund, 100m);
+        fund.Close();
+
+        fund.RemoveReservePlan(plan.Id);
+
+        fund.ContributionExecutions.Should().ContainSingle(r => r.Key == CutoffKey(plan) && r.PlannedAmount == 100m);
+        ((Action)(() => fund.CancelContributionRemainder(CutoffKey(plan)))).Should().Throw<FundClosedException>();
+        ((Action)(() => fund.ReconcileContribution(fund.FindContributionExecution(CutoffKey(plan))!, 0m))).Should().Throw<FundClosedException>();
     }
 
     [Fact]

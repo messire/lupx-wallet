@@ -323,4 +323,141 @@ public sealed class FundReconciliationIntegrityApiTests(ApiTestFixture fixture) 
             .Should().Be(partly.GetProperty("id").GetGuid());
         (await ReservedAsync(legacy.FundId)).Should().Be(100m);
     }
+
+    // ---- Release blocker #103: amount, account/currency and deletion keep the original cutoff ----
+
+    private Task<HttpResponseMessage> PatchPlanValuesAsync(Guid fundId, Guid planId, Guid accountId, string amount, string start = "2026-11-15") =>
+        Client.PatchAsJsonAsync($"/api/v1/funds/{fundId}/reserve-plans/{planId}",
+            new { AccountId = accountId, Amount = amount, Frequency = "Monthly", StartDate = start });
+
+    private async Task<List<JsonElement>> ContributionsToAsync(Guid fundId, string to)
+    {
+        var body = await Client.GetFromJsonAsync<JsonElement>($"/api/v1/reporting/fund-contributions?fundId={fundId}&to={to}");
+        FinancialPlanContract.Create().ValidateFundContributions(body);
+        return body.GetProperty("items").EnumerateArray().ToList();
+    }
+
+    private static List<JsonElement> PlanItems(IEnumerable<JsonElement> items, Guid planId) =>
+        items.Where(i => i.GetProperty("scheduleId").GetGuid() == planId).ToList();
+
+    [Fact]
+    public async Task Cutoff_15th_100_on_A_amount_changed_to_200_on_the_16th_keeps_100_on_A_and_January_is_200()
+    {
+        var legacy = await ArrangeLegacyAsync();
+
+        var changed = await ExpectOkAsync(PatchPlanValuesAsync(legacy.FundId, legacy.FirstPlanId, legacy.Wallet.Id, "200"));
+        (await changed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("revision").GetInt32().Should().Be(1);
+        await ExpectOkAsync(PatchPlanValuesAsync(legacy.FundId, legacy.FirstPlanId, legacy.Wallet.Id, "250"));
+
+        var items = PlanItems(await ContributionsToAsync(legacy.FundId, "2027-01-31"), legacy.FirstPlanId);
+        var cutoff = items.Should().ContainSingle(i => i.GetProperty("originalDate").GetString() == "2026-12-15").Subject;
+        (cutoff.GetProperty("revision").GetInt32(), cutoff.GetProperty("needsReconciliation").GetBoolean(),
+                Amount(cutoff.GetProperty("required")), cutoff.GetProperty("accountId").GetGuid())
+            .Should().Be((1, true, 100m, legacy.Wallet.Id));
+        Amount(items.Single(i => i.GetProperty("originalDate").GetString() == "2027-01-15").GetProperty("required")).Should().Be(250m);
+
+        var record = (await ExecutionsAsync(legacy.FundId)).Should().ContainSingle("repeated changes add no record").Subject;
+        (Amount(record.GetProperty("plannedAmount")), record.GetProperty("accountId").GetGuid(), record.GetProperty("status").GetString())
+            .Should().Be((100m, legacy.Wallet.Id, "NeedsReconciliation"));
+
+        var reconciled = await ReconcileAsync(legacy.FundId, legacy.FirstPlanId, 100m);
+        (reconciled.GetProperty("id").GetGuid(), reconciled.GetProperty("status").GetString())
+            .Should().Be((record.GetProperty("id").GetGuid(), "Executed"));
+        (await ReservedAsync(legacy.FundId)).Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task Account_changed_to_B_of_another_currency_keeps_the_cutoff_on_A_in_its_currency()
+    {
+        var legacy = await ArrangeLegacyAsync();
+        var walletB = await Client.CreateWalletAsync(5000m, AccountingStart, "Второй");
+        walletB.CurrencyId.Should().NotBe(legacy.Wallet.CurrencyId);
+
+        await ExpectOkAsync(PatchPlanValuesAsync(legacy.FundId, legacy.FirstPlanId, walletB.Id, "100"));
+
+        var items = PlanItems(await ContributionsToAsync(legacy.FundId, "2027-01-31"), legacy.FirstPlanId);
+        var cutoff = items.Single(i => i.GetProperty("originalDate").GetString() == "2026-12-15");
+        (cutoff.GetProperty("accountId").GetGuid(), cutoff.GetProperty("required").GetProperty("currencyId").GetGuid(), cutoff.GetProperty("needsReconciliation").GetBoolean())
+            .Should().Be((legacy.Wallet.Id, legacy.Wallet.CurrencyId, true));
+        var january = items.Single(i => i.GetProperty("originalDate").GetString() == "2027-01-15");
+        (january.GetProperty("accountId").GetGuid(), january.GetProperty("required").GetProperty("currencyId").GetGuid())
+            .Should().Be((walletB.Id, walletB.CurrencyId));
+
+        var record = (await ExecutionsAsync(legacy.FundId)).Should().ContainSingle().Subject;
+        (record.GetProperty("accountId").GetGuid(), record.GetProperty("plannedAmount").GetProperty("currencyId").GetGuid())
+            .Should().Be((legacy.Wallet.Id, legacy.Wallet.CurrencyId));
+        Amount((await ReconcileAsync(legacy.FundId, legacy.FirstPlanId, 100m)).GetProperty("reconciledAmount")).Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task Deleted_plan_keeps_the_unreconciled_cutoff_reconcilable_cancellable_and_restorable_by_the_original_key()
+    {
+        var legacy = await ArrangeLegacyAsync();
+
+        var deleted = await Client.DeleteAsync($"/api/v1/funds/{legacy.FundId}/reserve-plans/{legacy.FirstPlanId}");
+        deleted.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var items = PlanItems(await ContributionsToAsync(legacy.FundId, "2027-03-31"), legacy.FirstPlanId);
+        var cutoff = items.Should().ContainSingle("the future schedule ends with the plan").Subject;
+        (cutoff.GetProperty("originalDate").GetString(), cutoff.GetProperty("revision").GetInt32(),
+                cutoff.GetProperty("needsReconciliation").GetBoolean(), Amount(cutoff.GetProperty("required")))
+            .Should().Be(("2026-12-15", 1, true, 100m));
+        var coverage = (await Client.GetFromJsonAsync<JsonElement>($"/api/v1/reporting/fund-contributions?fundId={legacy.FundId}&to=2026-12-31"))
+            .GetProperty("coverage");
+        coverage.GetProperty("status").GetString().Should().Be("Partial", "an unreconciled cutoff keeps the affected metrics partial");
+
+        var cancelled = await ExpectOkAsync(PostAsync(legacy.FundId, "cancel-remainder", Key(legacy.FirstPlanId, 0m)));
+        (await cancelled.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString().Should().Be("RemainderCancelled");
+        PlanItems(await ContributionsToAsync(legacy.FundId, "2027-03-31"), legacy.FirstPlanId).Should().BeEmpty();
+
+        var restored = await ExpectOkAsync(PostAsync(legacy.FundId, "restore-remainder", Key(legacy.FirstPlanId, 0m)));
+        (await restored.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString().Should().Be("NeedsReconciliation");
+
+        var partial = await ReconcileAsync(legacy.FundId, legacy.FirstPlanId, 60m);
+        (partial.GetProperty("status").GetString(), Amount(partial.GetProperty("outstandingAmount"))).Should().Be(("PartiallyExecuted", 40m));
+        await ExpectOkAsync(PostAsync(legacy.FundId, "execute", Key(legacy.FirstPlanId, 100m)));
+        (await ReservedAsync(legacy.FundId)).Should().Be(140m, "only the remainder 40 is a new reserve");
+
+        (await ExecutionsAsync(legacy.FundId)).Should().ContainSingle().Which.GetProperty("id").GetGuid()
+            .Should().Be(partial.GetProperty("id").GetGuid());
+        var again = await Client.DeleteAsync($"/api/v1/funds/{legacy.FundId}/reserve-plans/{legacy.FirstPlanId}");
+        again.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Change_then_deletion_keep_one_record_and_reconciled_records_are_not_rewritten()
+    {
+        var legacy = await ArrangeLegacyAsync(200m);
+        var reconciled = await ReconcileAsync(legacy.FundId, legacy.SecondPlanId, 30m);
+
+        await ExpectOkAsync(PatchPlanValuesAsync(legacy.FundId, legacy.FirstPlanId, legacy.Wallet.Id, "200"));
+        await ExpectOkAsync(PatchPlanValuesAsync(legacy.FundId, legacy.SecondPlanId, legacy.Wallet.Id, "500"));
+        (await Client.DeleteAsync($"/api/v1/funds/{legacy.FundId}/reserve-plans/{legacy.FirstPlanId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Client.DeleteAsync($"/api/v1/funds/{legacy.FundId}/reserve-plans/{legacy.SecondPlanId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var executions = await ExecutionsAsync(legacy.FundId);
+        executions.Should().HaveCount(2);
+        var first = executions.Single(e => e.GetProperty("scheduleId").GetGuid() == legacy.FirstPlanId);
+        (Amount(first.GetProperty("plannedAmount")), first.GetProperty("status").GetString()).Should().Be((100m, "NeedsReconciliation"));
+        var second = executions.Single(e => e.GetProperty("scheduleId").GetGuid() == legacy.SecondPlanId);
+        (second.GetProperty("id").GetGuid(), Amount(second.GetProperty("plannedAmount")), Amount(second.GetProperty("outstandingAmount")))
+            .Should().Be((reconciled.GetProperty("id").GetGuid(), 100m, 70m));
+        second.GetProperty("updatedAt").GetDateTimeOffset().Should()
+            .BeCloseTo(reconciled.GetProperty("updatedAt").GetDateTimeOffset(), TimeSpan.FromMilliseconds(1), "the record is not rewritten");
+        (await ReservedAsync(legacy.FundId)).Should().Be(200m);
+    }
+
+    [Fact]
+    public async Task Closed_fund_deletion_of_the_plan_keeps_the_cutoff_and_the_commands_answer_409()
+    {
+        var legacy = await ArrangeLegacyAsync();
+        (await Client.PostAsJsonAsync($"/api/v1/funds/{legacy.FundId}/close", new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await Client.DeleteAsync($"/api/v1/funds/{legacy.FundId}/reserve-plans/{legacy.FirstPlanId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await ExecutionsAsync(legacy.FundId)).Should().ContainSingle(e => e.GetProperty("scheduleId").GetGuid() == legacy.FirstPlanId
+                                                                          && Amount(e.GetProperty("plannedAmount")) == 100m);
+        (await PostAsync(legacy.FundId, "reconcile", Key(legacy.FirstPlanId, 100m))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await PostAsync(legacy.FundId, "cancel-remainder", Key(legacy.FirstPlanId, 0m))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
 }

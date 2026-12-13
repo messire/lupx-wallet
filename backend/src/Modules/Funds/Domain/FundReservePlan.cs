@@ -113,12 +113,17 @@ public sealed class FundReservePlan
     public bool IsNewRevision(FundReservePlanValues values) => values.StartDate != StartDate || values.Frequency != Frequency;
 
     /// <summary>
-    /// Release blocker #97: the values would replace the revision of the cutoff occurrence or drop it from the template
-    /// (an end date before it) — its key (id, revision, tracking start) would no longer be produced.
+    /// Release blockers #97, #103 (ADR-0023 §6): the values would change the unreconciled cutoff occurrence — replace its
+    /// revision or drop it from the template (an end date before it), so its key (id, revision, tracking start) would no
+    /// longer be produced, or change its amount, account or currency, which the occurrence would otherwise take
+    /// retroactively from the template.
     /// </summary>
     public bool WouldMoveReconciliationCutoff(FundReservePlanValues values) =>
         HasReconciliationCutoff
         && (IsNewRevision(values)
+            || values.Amount != Amount
+            || values.AccountId != AccountId
+            || values.CurrencyId != CurrencyId
             || !FundReservePlanSchedule.Occurrences(values.Frequency, values.StartDate, values.EndDate, TrackingStart, TrackingStart).Any());
 
     /// <summary>Occurrence dates within [<paramref name="from"/>, <paramref name="to"/>], ascending.</summary>

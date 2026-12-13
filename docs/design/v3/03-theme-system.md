@@ -131,7 +131,7 @@
 | `liquidity.wallets` | `reporting/components/liquidity-wallets` | `LiquidityWalletsViewModel` | нет | `.wallet-link`, `.account-row` |
 | `liquidity.payments` | `reporting/components/liquidity-payments` | `LiquidityPaymentsViewModel` / `…Intent` | `days`, `retry` | `.upcoming-item`, select «Горизонт ближайших платежей» |
 | `wallets.detail` | `wallets/components/wallet-detail-view` | `WalletDetailViewModel` / `WalletDetailIntent` | `retry`, `command`, `account`, `dismiss-notice` | `.account-list .account[data-account-id]`, `.detail__cta`, `.history-table tbody` |
-| `funds.detail` | `funds/components/fund-detail` | `FundDetailViewModel` / `FundDetailIntent` | `edit`, `release`, `spend`, `reserve`, `more`, `dismiss` | кнопки подвала диалога — в странице (из `vm.actions`); renderer заменяет тело |
+| `funds.detail` | `funds/components/fund-detail` | `FundDetailViewModel` / `FundDetailIntent` | `edit`, `release`, `spend`, `reserve`, `more`, `dismiss` | кнопки подвала диалога — в странице (из `vm.actions`); renderer заменяет тело; R3: `vm.planning` (покрыто, срок, стратегия, ближайший взнос) — рендерер темы показывает его, вкладка «Взносы» — общий компонент без слота |
 | `loans.list` | `debts/components/loans-list` | `LoansListViewModel` / `…Intent` | `details`, `pay`, `more`, `retry`, `load-more` | `.title-button`, «Внести платёж: <name>» |
 | `creditors.list` | `debts/components/creditors-list` | `CreditorsListViewModel` / `…Intent` | `rename`, `deactivate`, `delete`, `retry` | ссылка `/obligations/loans?creditorId=` |
 

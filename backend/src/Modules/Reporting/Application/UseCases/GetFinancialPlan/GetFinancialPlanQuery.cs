@@ -319,7 +319,7 @@ public sealed class GetFinancialPlanQueryHandler(
                     SurplusAmounts = horizonView.Plan.Reserves.PlannedReserves
                         .Where(p => p.Strategy == "Surplus")
                         .GroupBy(p => (p.ReservePlanId, p.Date))
-                        .ToDictionary(g => g.Key, g => g.First().Required),
+                        .ToDictionary(g => g.Key, g => new SurplusWindowAmount(g.First().Required, g.First().CoveredInAccountCurrency)),
                 };
             }
         }

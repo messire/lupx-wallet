@@ -354,6 +354,44 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
     }
 
     [Fact]
+    public async Task Surplus_contribution_on_the_main_page_keeps_the_account_money_for_mandatory_contributions_up_to_the_end_of_the_plan()
+    {
+        // Вариант A и ограничение счёта: на втором кошельке 20 000 (общий свободный остаток большой), но взнос «из свободного
+        // остатка» идёт со счёта основного кошелька, с которого 20-го каждого месяца уходит обязательный взнос 7 000. Январский
+        // обязательный взнос — за пределами декабря, но в окне плана: главная должна оставить на счёте деньги и под него, как матрица.
+        var setup = await ArrangeAsync();
+        await Client.CreateWalletAsync(20000m, AccountingStart, "Второй", currencyId: setup.Usd);
+        var fixedFund = (await ReadAsync(await Client.PostAsJsonAsync("/api/v1/funds", new
+        {
+            Name = "Машина", TargetAmount = "100000", CurrencyId = setup.Usd, Priority = 0, Strategy = "Fixed",
+            Contribution = new { WalletId = setup.WalletId, CurrencyId = setup.Usd, Day = 20, Amount = "7000" },
+        }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var fund = (await ReadAsync(await Client.PostAsJsonAsync("/api/v1/funds", new
+        {
+            Name = "Отпуск", TargetAmount = "100000", CurrencyId = setup.Usd, Priority = 1, Strategy = "Surplus",
+            Contribution = new { WalletId = setup.WalletId, CurrencyId = setup.Usd, Day = 15 },
+        }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var plan = await PlanAsync(await Client.PostAsJsonAsync("/api/v1/financial-plans", new
+        {
+            Name = "Зима", From = new DateOnly(2026, 12, 1), To = new DateOnly(2027, 1, 31), CurrencyId = setup.Usd, Scope = "SpendableIncluded",
+        }), HttpStatusCode.Created);
+        plan = await PlanAsync(await Client.PutAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/template", new
+        {
+            Version = Version(plan),
+            Entries = new[] { Link("PlannedTransaction", setup.Salary), Link("PlannedTransaction", setup.Rent), Link("Fund", fixedFund), Link("Fund", fund) },
+        }));
+        plan = await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/activate", new { Version = Version(plan) }));
+
+        var month = await ReadAsync(await Client.GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded"), HttpStatusCode.OK);
+        var december = month.GetProperty("reserves").GetProperty("plannedReserves").EnumerateArray()
+            .Single(r => r.GetProperty("fundId").GetGuid() == fund && r.GetProperty("date").GetString() == "2026-12-15");
+        var matrixFund = Item(Month(await MatrixAsync(Id(plan)), "2026-12"), fund).GetProperty("amounts");
+        Amount(december.GetProperty("amount").GetProperty("convertedAmount")).Should().Be(Amount(matrixFund.GetProperty("forecast")), "главная и матрица планируют одно и то же");
+        Amount(december.GetProperty("reserved")).Should().Be(8000m,
+            "на счёте 16 000; 20.12 −7 000, 05.01 зарплата +6 000, 20.01 −7 000 — минимум 8 000; без январского взноса было бы 9 000");
+    }
+
+    [Fact]
     public async Task Cash_gap_and_an_income_without_a_rate_are_shown_explicitly()
     {
         var setup = await ArrangeAsync();

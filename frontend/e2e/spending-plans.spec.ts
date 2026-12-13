@@ -5,7 +5,7 @@ import type { Locator, Page } from '@playwright/test';
  * «Планы расходов» on the real API (issue #67, ADR-0019): a USD wallet, a plan of 1000 USD for 20 days created through
  * the form (start five days ago), expenses 30, 65, 45, 60, 20 on the first five days through the API. The detail shows
  * the ADR oracle: spent 220, remaining 780, deviation +30, dynamic limit 52 at the end of yesterday, 52 a day on average
- * from today, 20 rows in the table. The plan appears in the list and in the Обзор widget; deleted at the end.
+ * from today, 20 rows in the table. The plan appears in the list; the main page links to the section (the widget is replaced, ADR-0020 §3); deleted at the end.
  */
 
 interface IdDto {
@@ -35,7 +35,7 @@ test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
-test('Планы расходов: создание через форму, оракул ADR-0019 в детали, список, виджет Обзора, удаление', async ({ page }) => {
+test('Планы расходов: создание через форму, оракул ADR-0019 в детали, список, ссылка с главной, удаление', async ({ page }) => {
   const stamp = Date.now();
   const walletName = `E2E план расходов ${stamp}`;
   const planName = `E2E темп ${stamp}`;
@@ -106,8 +106,10 @@ test('Планы расходов: создание через форму, ор�
     // ---- List and Обзор widget ----
     await page.goto('/planning/spending');
     await expect(page.getByText(planName)).toBeVisible();
+    // ADR-0019 §11 widget is replaced (ADR-0020 §3, R2): the main page links to the section instead.
     await page.goto('/dashboard');
-    await expect(page.locator('app-dashboard-spending, [data-slot="dashboard.spending"]').first()).toBeVisible();
+    await expect(page.locator('a[data-link="spending"][href="/planning/spending"]')).toBeVisible();
+    await expect(page.locator('app-dashboard-spending, [data-slot="dashboard.spending"]')).toHaveCount(0);
 
     // ---- Delete with confirmation ----
     await page.goto(`/planning/spending/${planId}`);

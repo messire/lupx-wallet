@@ -1,0 +1,74 @@
+@use '../../dashboard-block';
+
+// Only --lw-* tokens (ADR-0015 §2): the themes dress the card through their tokens and `.app-card` rules.
+
+.daily__limit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.daily__limit-value {
+  margin: 0;
+  font-size: var(--lw-type-display, 32px);
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.daily__limit-value--muted {
+  color: var(--lw-text-muted);
+}
+
+.daily__deficit {
+  margin: 0;
+  color: var(--lw-negative);
+  font-size: var(--lw-type-small);
+  font-weight: 600;
+}
+
+.daily__grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--lw-space-3);
+  margin: 0;
+}
+
+.daily__cell {
+  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+
+  dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.daily__cell--wide {
+  grid-column: span 3;
+}
+
+.daily__partial {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2);
+}
+
+@container dashboard (max-width: 479px) {
+  .daily__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .daily__cell,
+  .daily__cell--wide {
+    grid-column: span 1;
+  }
+
+  .daily__cell[data-metric='spent-today'] {
+    grid-column: 1 / -1;
+  }
+}

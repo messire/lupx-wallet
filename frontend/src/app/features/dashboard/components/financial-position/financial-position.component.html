@@ -36,10 +36,7 @@
                 } @else {
                   <p class="onboarding__title">Назначьте основной кошелёк</p>
                 }
-                <p class="onboarding__text">
-                  Сводка, ближайшие платежи, кредиты и прогноз считаются в валюте основного кошелька и появятся
-                  здесь после его назначения.
-                </p>
+                <p class="onboarding__text">Показатели считаются в валюте основного кошелька.</p>
               </div>
               <a class="onboarding__cta" [routerLink]="view.links.wallets">
                 {{ view.noWallets ? 'Создать кошелёк' : 'Перейти к кошелькам' }}
@@ -65,11 +62,11 @@
                   }
                 </p>
               }
-              <p class="muted">Фактический баланс минус резервы</p>
+              <p class="muted">Без резервов</p>
             </div>
             <dl class="hero__side">
               <div>
-                <dt class="metric-label">Фактический баланс</dt>
+                <dt class="metric-label">Общий баланс</dt>
                 <dd class="metric-value">{{ data.actualText }}</dd>
               </div>
               <div>

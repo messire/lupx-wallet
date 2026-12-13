@@ -45,8 +45,7 @@
         </svg>
         <p class="nr-title">{{ view.noWallets ? 'Создайте первый кошелёк' : 'Назначьте основной кошелёк' }}</p>
         <p class="nr-small nr-muted">
-          Сводка, ближайшие платежи, кредиты и прогноз считаются в валюте основного кошелька и появятся здесь после его
-          назначения.
+          Показатели считаются в валюте основного кошелька.
         </p>
         <a class="nr-btn nr-btn--ink nr-btn--sm" [routerLink]="view.links.wallets">
           {{ view.noWallets ? 'Создать кошелёк' : 'Перейти к кошелькам' }}
@@ -67,7 +66,7 @@
   @if (data) {
     <div class="report">
       <div class="report__total">
-        <span class="nr-label">Фактический баланс · всего на счетах</span>
+        <span class="nr-label">Общий баланс</span>
         <p class="nr-big" [class.nr-neg]="data.actualText.startsWith('-') || data.actualText.startsWith('−')">
           <nr-amount [text]="data.actualText" />
         </p>

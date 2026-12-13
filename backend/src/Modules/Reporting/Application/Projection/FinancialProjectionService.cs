@@ -32,6 +32,13 @@ public sealed record ProjectionDay(
     /// from asOf (necessary budget estimates, obligations, incomes, planned reserves and releases stay).
     /// </summary>
     public decimal MandatoryFree { get; init; }
+
+    /// <summary>
+    /// R2 (ADR-0020 §3): the lowest free of the day on the mandatory trajectory — obligations, necessary budget estimates,
+    /// planned reserves (less the releases) before the incomes of the day, not above <see cref="MandatoryFree"/>. It is
+    /// <see cref="IntradayMinFree"/> without the discretionary budget estimates from asOf up to this day. F(d) of the daily limit.
+    /// </summary>
+    public decimal MandatoryIntradayMinFree { get; init; }
 }
 
 /// <summary>
@@ -117,6 +124,8 @@ public sealed class FinancialProjectionService(ISender sender, IBusinessDateProv
                 ReserveRelease = released,
                 DiscretionaryBudgetOutflow = discretionary,
                 MandatoryFree = point.Free + discretionarySoFar,
+                // min(a, b) + c = min(a + c, b + c): the discretionary estimates of the day are no outflow of the mandatory day.
+                MandatoryIntradayMinFree = Math.Min(beforeIncome, point.Free) + discretionarySoFar,
             });
             previousFree = point.Free;
         }

@@ -11,6 +11,7 @@ import {
   UpcomingPayments,
 } from './reporting-api.models';
 import { FinancialPlan, FinancialPlanParams } from './financial-plan.models';
+import { DailyFinance } from './daily-finance.models';
 
 /**
  * HTTP client of the Reporting module (docs/api/openapi.yaml, tag Reporting; ADR-0010 §7). Every report is computed
@@ -30,6 +31,11 @@ export class ReportingApiService {
       params = params.set('date', date);
     }
     return this.http.get<TotalAmount>(`${this.baseUrl}/total-amount`, { params });
+  }
+
+  /** The main page (ADR-0020 §3, R2): balances, spending, month-end amounts and the daily limit; 404 without a primary wallet. */
+  getDailyFinance(): Observable<DailyFinance> {
+    return this.http.get<DailyFinance>(`${this.baseUrl}/daily-finance`);
   }
 
   getFreeFunds(): Observable<FreeFunds> {

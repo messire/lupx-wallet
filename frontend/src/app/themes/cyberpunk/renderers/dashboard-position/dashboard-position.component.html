@@ -31,8 +31,7 @@
           <p class="cp-code">SETUP // 00</p>
           <p class="onboarding__title">{{ view.noWallets ? 'Создайте первый кошелёк' : 'Назначьте основной кошелёк' }}</p>
           <p class="onboarding__text">
-            Сводка, ближайшие платежи, кредиты и прогноз считаются в валюте основного кошелька и появятся здесь после
-            его назначения.
+            Показатели считаются в валюте основного кошелька.
           </p>
           <a class="cp-btn cp-btn--primary" [routerLink]="view.links.wallets">
             {{ view.noWallets ? 'Создать кошелёк' : 'Перейти к кошелькам' }}
@@ -94,7 +93,7 @@
         </div>
         <dl class="cp-readouts reg__side">
           <div>
-            <dt>Фактический баланс</dt>
+            <dt>Общий баланс</dt>
             <dd class="cp-m">{{ data.actualText }}</dd>
             <dd class="reg__sub">всего на счетах</dd>
           </div>

@@ -21,6 +21,12 @@ namespace LupexWallet.Reporting.Application;
 public static class FinancialPlanCalculator
 {
     /// <summary>
+    /// Coverage reason of a fund-linked forecast payment without a known account (ADR-0020 §2): its reserve is not released, so
+    /// free is a conservative lower bound — the only partial reason that keeps the daily limit a value (R2, ADR-0020 §3).
+    /// </summary>
+    public const string UnknownReleaseReason = "Счёт платежа не задан — резерв не освобождён";
+
+    /// <summary>
     /// Days whose account closings the calculator reads (besides asOf): the day before every month start not
     /// after asOf, and the last day of every month part not after asOf.
     /// </summary>
@@ -105,6 +111,7 @@ public static class FinancialPlanCalculator
         private readonly List<(DateOnly MonthStart, string LoanName)> _unmappedLoanMonths = [];
         private decimal _cashNow;
         private decimal _reservedNow;
+        private decimal _deficitNow;
         private bool _positionPartial;
         private bool _reserveNotReleased;
 
@@ -150,7 +157,7 @@ public static class FinancialPlanCalculator
                 timeframe,
                 valuation.TargetCurrencyId,
                 _scope.Kind,
-                new PlanPosition(_asOf, _cashNow, _reservedNow, _cashNow - _reservedNow),
+                new PlanPosition(_asOf, _cashNow, _reservedNow, _cashNow - _reservedNow) { Deficit = _deficitNow },
                 totals,
                 months,
                 scheduled,
@@ -192,6 +199,7 @@ public static class FinancialPlanCalculator
             _positionPartial = position.IsPartial;
             _cashNow = position.Cash;
             _reservedNow = position.Reserved;
+            _deficitNow = position.Deficit;
         }
 
         // ---- Schedule (ADR-0017 §5, «Расписание») ----
@@ -1231,7 +1239,11 @@ public static class FinancialPlanCalculator
         private bool UnknownReleaseUpTo(DateOnly to) =>
             _movements.Any(m => m.ReserveRelease == PlanReserveReleaseStatus.UnknownSource && m.ProjectionDate <= to);
 
-        private const string UnknownReleaseText = "Счёт платежа не задан — резерв не освобождён";
+        /// <summary>
+        /// Reason of a free coverage that is only a conservative lower bound (a reserve not released, ADR-0020 §2); the daily
+        /// limit (R2) stays a value with it, unlike the other reasons.
+        /// </summary>
+        public const string UnknownReleaseText = FinancialPlanCalculator.UnknownReleaseReason;
 
         // ---- Totals of a segment (the period or a month) ----
 

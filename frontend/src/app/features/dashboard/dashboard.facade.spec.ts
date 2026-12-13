@@ -3,15 +3,7 @@ import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@a
 import { TestBed } from '@angular/core/testing';
 import { environment } from '../../../environments/environment';
 import { DashboardFacade, RECENT_WINDOWS_DAYS } from './dashboard.facade';
-import {
-  debtsFixture,
-  emptyPage,
-  executionFixture,
-  financialPlanFixture,
-  freeFundsFixture,
-  operationFixture,
-  upcomingFixture,
-} from './dashboard.testing';
+import { dailyFinanceFixture, emptyPage, operationFixture, usd } from './dashboard.testing';
 
 const api = environment.apiBaseUrl;
 const notFound = { status: 404, statusText: 'Not Found' };
@@ -35,130 +27,96 @@ describe('DashboardFacade', () => {
     return httpMock.expectOne((request) => request.url === `${api}${path}`);
   }
 
-  /** Answers the lookups and the non-reporting sources with empty data. */
-  function flushSecondarySources(options: { wallets?: unknown } = {}): void {
-    take('/wallets').flush(options.wallets ?? emptyPage);
+  function flushLookups(): void {
+    take('/wallets').flush(emptyPage);
     take('/currencies').flush(emptyPage);
     take('/operation-types/tree').flush(emptyPage);
-    take('/budgets').flush(emptyPage);
-    take('/funds').flush(emptyPage);
-    take('/reporting/spending-plans').flush({ asOf: '2026-12-07', items: [] });
+  }
+
+  function flushRecent(): void {
     for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
       take('/operations').flush(emptyPage);
     }
   }
 
-  it('starts every source in parallel and keeps the blocks independent when one fails', () => {
+  it('reads the metrics from one server read model and loads no other report (ADR-0020 §3)', () => {
     facade.loadAll();
-    const free = take('/reporting/free-funds');
-    const upcoming = take('/reporting/upcoming-payments');
-    const debts = take('/reporting/debts-summary');
-    const forecast = take('/reporting/financial-plan');
-    expect(upcoming.request.params.get('days')).toBe('30');
-    expect(forecast.request.params.keys()).toEqual([]);
+    const daily = take('/reporting/daily-finance');
+    expect(daily.request.params.keys()).toEqual([]);
+    daily.flush(dailyFinanceFixture());
+    flushLookups();
+    flushRecent();
 
-    debts.flush({ title: 'Ошибка', detail: 'Отчёт недоступен' }, serverError);
-    free.flush(freeFundsFixture());
-    upcoming.flush(upcomingFixture());
-    forecast.flush(financialPlanFixture());
-    flushSecondarySources();
-
-    expect(facade.debts.value()).toMatchObject({ status: 'error', error: 'Отчёт недоступен', data: null });
-    expect(facade.freeFunds.value().status).toBe('success');
-    expect(facade.upcoming.value().status).toBe('success');
-    expect(facade.forecast.value().status).toBe('success');
-    expect(facade.risksStatus()).toBe('partial');
-
-    // A local retry reloads only that block.
-    facade.debts.load();
-    expect(facade.debts.value().status).toBe('loading');
-    take('/reporting/debts-summary').flush(debtsFixture());
-    expect(facade.debts.value().status).toBe('success');
-    expect(facade.freeFunds.value().data?.freeAmount.amount).toBe('3250.00');
+    expect(facade.daily.value().status).toBe('success');
+    expect(facade.daily.value().data?.dailyLimit.amount?.amount).toBe('80');
+    httpMock.expectNone((request) => request.url.includes('/reporting/free-funds'));
+    httpMock.expectNone((request) => request.url.includes('/reporting/spending-plans'));
+    httpMock.expectNone((request) => request.url.includes('/budgets'));
   });
 
-  it('turns a reporting 404 into the no-primary state, not an error and not zeros', () => {
+  it('turns a 404 into the no-primary state, not an error and not zeros', () => {
     facade.loadAll();
-    take('/reporting/free-funds').flush(null, notFound);
-    take('/reporting/upcoming-payments').flush(null, notFound);
-    take('/reporting/debts-summary').flush(null, notFound);
-    take('/reporting/financial-plan').flush(null, notFound);
-    flushSecondarySources();
+    take('/reporting/daily-finance').flush(null, notFound);
+    flushLookups();
+    flushRecent();
 
-    expect(facade.freeFunds.value()).toEqual({ status: 'no-primary', data: null, error: null, stale: false });
-    expect(facade.forecast.value().status).toBe('no-primary');
-    expect(facade.risksStatus()).toBe('no-primary');
+    expect(facade.daily.value()).toEqual({ status: 'no-primary', data: null, error: null, stale: false });
     expect(facade.recent.value().status).toBe('empty');
-    expect(facade.funds.value().status).toBe('empty');
-    expect(facade.budget.value().status).toBe('empty');
   });
 
   it('keeps the previous answer and marks it stale when a refresh fails', () => {
     facade.loadAll();
-    take('/reporting/free-funds').flush(freeFundsFixture());
-    take('/reporting/upcoming-payments').flush(upcomingFixture());
-    take('/reporting/debts-summary').flush(debtsFixture());
-    take('/reporting/financial-plan').flush(financialPlanFixture());
-    flushSecondarySources();
+    take('/reporting/daily-finance').flush(dailyFinanceFixture());
+    flushLookups();
+    flushRecent();
 
-    facade.freeFunds.load();
-    expect(facade.freeFunds.value()).toMatchObject({ status: 'success', stale: true });
-    take('/reporting/free-funds').flush(null, serverError);
-    expect(facade.freeFunds.value()).toMatchObject({ status: 'error', stale: true });
-    expect(facade.freeFunds.value().data?.freeAmount.amount).toBe('3250.00');
+    facade.daily.load();
+    expect(facade.daily.value()).toMatchObject({ status: 'success', stale: true });
+    take('/reporting/daily-finance').flush(null, serverError);
+    expect(facade.daily.value()).toMatchObject({ status: 'error', stale: true });
+    expect(facade.daily.value().data?.balances.free.amount).toBe('1600.00');
   });
 
-  it('shows the budget of the primary wallet currency and switches to another currency on request', () => {
+  it('after a quick entry re-reads the metrics, the journal and the wallets instead of adjusting an amount itself', () => {
     facade.loadAll();
-    take('/reporting/free-funds').flush(freeFundsFixture());
-    take('/reporting/upcoming-payments').flush(upcomingFixture());
-    take('/reporting/debts-summary').flush(debtsFixture());
-    take('/reporting/financial-plan').flush(financialPlanFixture());
-    take('/currencies').flush(emptyPage);
-    take('/operation-types/tree').flush(emptyPage);
-    take('/funds').flush(emptyPage);
-    take('/reporting/spending-plans').flush({ asOf: '2026-12-07', items: [] });
-    for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
-      take('/operations').flush(emptyPage);
-    }
+    take('/reporting/daily-finance').flush(dailyFinanceFixture());
+    flushLookups();
+    flushRecent();
 
-    const budgets = take('/budgets');
-    expect(budgets.request.params.get('month')).toBe(facade.currentMonth);
-    budgets.flush({
-      data: [
-        { id: 'b-eur', month: facade.currentMonth, currencyId: 'c-eur', limits: [], createdAt: '', updatedAt: '' },
-        { id: 'b-usd', month: facade.currentMonth, currencyId: 'c-usd', limits: [], createdAt: '', updatedAt: '' },
-      ],
-      pagination: { nextCursor: null, hasMore: false },
-    });
-    take('/wallets').flush({ data: [{ id: 'w-1', displayCurrencyId: 'c-usd', isPrimary: true }], pagination: { nextCursor: null, hasMore: false } });
-    take('/budgets/b-usd/execution').flush(executionFixture({ limit: '4000', budgetedActual: '2140', remaining: '1860', actual: '2140' }));
-    expect(facade.budget.value().data?.selected.id).toBe('b-usd');
+    const request = { walletId: 'w-1', operationTypeId: 'ot-food', amount: '5', operationDate: facade.today, currencyId: 'c-usd' };
+    let saved = false;
+    facade.createOperation(request).subscribe(() => (saved = true));
+    const post = take('/operations');
+    expect(post.request.method).toBe('POST');
+    expect(post.request.body).toEqual(request);
+    post.flush(operationFixture('new'));
+    expect(saved).toBe(true);
 
-    facade.selectBudget('b-eur');
-    take('/budgets').flush({
-      data: [
-        { id: 'b-eur', month: facade.currentMonth, currencyId: 'c-eur', limits: [], createdAt: '', updatedAt: '' },
-        { id: 'b-usd', month: facade.currentMonth, currencyId: 'c-usd', limits: [], createdAt: '', updatedAt: '' },
-      ],
-      pagination: { nextCursor: null, hasMore: false },
+    take('/reporting/daily-finance').flush(dailyFinanceFixture({ dailyLimit: { ...dailyFinanceFixture().dailyLimit, amount: usd('75') } }));
+    take('/wallets').flush(emptyPage);
+    flushRecent();
+    expect(facade.daily.value().data?.dailyLimit.amount?.amount).toBe('75');
+  });
+
+  it('does not refresh after a failed write', () => {
+    facade.loadAll();
+    take('/reporting/daily-finance').flush(dailyFinanceFixture());
+    flushLookups();
+    flushRecent();
+
+    let failed = false;
+    facade.createOperation({ walletId: 'w-1', operationTypeId: 'ot', amount: '5', operationDate: facade.today, currencyId: 'c-usd' }).subscribe({
+      error: () => (failed = true),
     });
-    take('/budgets/b-eur/execution').flush(executionFixture({ limit: '0', budgetedActual: '0', remaining: '0', actual: '0' }, { budgetId: 'b-eur', currencyId: 'c-eur' }));
-    expect(facade.budget.value().data?.selected.id).toBe('b-eur');
+    take('/operations').flush({ title: 'Ошибка' }, { status: 422, statusText: 'Unprocessable' });
+    expect(failed).toBe(true);
+    httpMock.expectNone(`${api}/reporting/daily-finance`);
   });
 
   it('finds the newest operations by widening the date window and reads every page of it', () => {
     facade.loadAll();
-    take('/reporting/free-funds').flush(freeFundsFixture());
-    take('/reporting/upcoming-payments').flush(upcomingFixture());
-    take('/reporting/debts-summary').flush(debtsFixture());
-    take('/reporting/financial-plan').flush(financialPlanFixture());
-    take('/wallets').flush(emptyPage);
-    take('/currencies').flush(emptyPage);
-    take('/operation-types/tree').flush(emptyPage);
-    take('/budgets').flush(emptyPage);
-    take('/funds').flush(emptyPage);
-    take('/reporting/spending-plans').flush({ asOf: '2026-12-07', items: [] });
+    take('/reporting/daily-finance').flush(dailyFinanceFixture());
+    flushLookups();
 
     // First window: only two operations — not enough, the window widens.
     const first = take('/operations');

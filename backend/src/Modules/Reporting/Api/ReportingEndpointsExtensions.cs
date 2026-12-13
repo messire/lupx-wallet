@@ -138,6 +138,15 @@ public static class ReportingEndpointsExtensions
             })
             .WithName("getFinancialPlan");
 
+        // ADR-0020 §3 (R2): the main page — balances, spending, «Свободно/Доступно до конца месяца» and the daily limit over the
+        // shared projection (SpendableIncluded, display currency of the primary wallet, business date). No parameters.
+        group.MapGet("/daily-finance", async (ISender sender, CancellationToken cancellationToken) =>
+            {
+                var result = await sender.Send(new GetDailyFinanceQuery(), cancellationToken);
+                return result.Result is { } model ? Results.Ok(DailyFinanceResponseMapper.ToResponse(model)) : NoPrimaryWallet();
+            })
+            .WithName("getDailyFinance");
+
         // ADR-0019 §6–§7, §10: read model of the spending plans (the plans themselves — Planning, /spending-plans).
         group.MapGet("/spending-plans", async (ISender sender, CancellationToken cancellationToken) =>
                 Results.Ok(SpendingPlanResponseMapper.ToResponse(await sender.Send(new GetSpendingPlansSummaryQuery(), cancellationToken))))

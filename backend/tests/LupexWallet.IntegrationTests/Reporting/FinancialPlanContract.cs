@@ -30,7 +30,7 @@ internal sealed class FinancialPlanContract
     public IReadOnlyCollection<string> AllPaths()
     {
         var paths = new HashSet<string>();
-        foreach (var (name, schema) in _schemas)
+        foreach (var (name, schema) in _schemas.Where(s => s.Key.StartsWith("FinancialPlan", StringComparison.Ordinal)))
         {
             CollectPaths(name, schema, paths);
         }
@@ -39,6 +39,9 @@ internal sealed class FinancialPlanContract
     }
 
     public void Validate(JsonElement plan) => ValidateRef("FinancialPlan", plan, "$");
+
+    /// <summary>R2: GET /reporting/daily-finance against the DailyFinance* schemas of the same file.</summary>
+    public void ValidateDailyFinance(JsonElement model) => ValidateRef("DailyFinance", model, "$");
 
     // ---- Валидация ----
 
@@ -208,7 +211,7 @@ internal sealed class FinancialPlanContract
                 continue;
             }
 
-            if (!inSchemas || !lines[i].StartsWith("    FinancialPlan", StringComparison.Ordinal) || !lines[i].EndsWith(':'))
+            if (!inSchemas || !(lines[i].StartsWith("    FinancialPlan", StringComparison.Ordinal) || lines[i].StartsWith("    DailyFinance", StringComparison.Ordinal)) || !lines[i].EndsWith(':'))
             {
                 continue;
             }

@@ -1714,6 +1714,33 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
 
+  /reporting/daily-finance:
+    get:
+      tags: [Reporting]
+      summary: Ежедневные финансы главной — балансы, траты, остатки до конца месяца, дневной лимит (issue #78, ADR-0020 §3)
+      operationId: getDailyFinance
+      description: >
+        Read model главной (R2), считается при запросе поверх общей проекции Reporting (ADR-0021/0022) — без второй формулы.
+        Валюта — валюта отображения основного кошелька, asOf — бизнес-дата (ADR-0020 §1), область свободных средств и
+        траекторий — SpendableIncluded (неархивные счета неархивных кошельков «в общей сумме»; зарезервированное исключено),
+        общий баланс — IncludedInTotal (как actualAmount у GET /reporting/total-amount). Траты — операции Kind=Expense
+        (включая платежи по кредитам и расходы фондов; не резервы, переводы и корректировки) по историческому курсу даты
+        операции, одна операция один раз, по счёту первой проводки в SpendableIncluded. freeEnd совпадает с
+        totals.balances.freeEnd GET /reporting/financial-plan?scope=SpendableIncluded (период по умолчанию). Один
+        согласованный снимок данных на запрос. Параметров нет. Суммы — строки (ADR-0005).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DailyFinance" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Нет основного кошелька — нужна настройка (валюта главной не определена); нули не возвращаются.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
   /reporting/spending-plans:
     get:
       tags: [Reporting]
@@ -1723,7 +1750,7 @@ paths:
         Read model планов расходов, считается при запросе и не хранится (ADR-0019 §1, §6). Все неудалённые
         планы: сначала Active, затем Future, затем Completed; внутри группы — по endDate. Одна дата asOf
         (бизнес-дата) и один согласованный снимок; журнал операций читается один раз за объединённый период.
-        Список и виджет Обзора. Суммы — строки decimal без округления (ADR-0005).
+        Список «Планы расходов» (виджет главной с R2 заменён ссылкой, ADR-0020 §3). Суммы — строки decimal без округления (ADR-0005).
       responses:
         "200":
           description: OK
@@ -4591,6 +4618,88 @@ components:
       properties:
         amount: { $ref: "#/components/schemas/NullableMoney" }
         date: { type: [string, "null"], format: date }
+    DailyFinance:
+      type: object
+      description: >
+        Главная (ADR-0020 §3). N = daysLeft — дней от asOf до monthEnd включительно. Дневной лимит L = max(0, min(F(d)/k(d)
+        по каждому дню d ∈ [asOf, monthEnd], B/N, свободно сейчас)), где F(d) — минимум свободного остатка дня на обязательной
+        траектории (обязательные движения, взносы и необходимые бюджеты; обязательства до доходов, затем конец дня; без
+        discretionary-бюджетов), k(d) — дней от asOf до d включительно, B — назначенный повседневный лимит активного плана
+        (появится в R4; до этого отсутствует и не ограничивает). Сегодняшние траты уже в балансе и повторно не вычитаются.
+      required: [asOf, monthEnd, daysLeft, currencyId, scope, balances, spending, freeEnd, freeEndCoverage, availableToMonthEnd, availableCoverage, dailyLimit, ratesAsOfDate, rateSource]
+      properties:
+        asOf: { type: string, format: date, description: "Бизнес-дата расчёта." }
+        monthEnd: { type: string, format: date, description: "Последний день месяца asOf." }
+        daysLeft: { type: integer, description: "N — дней до конца месяца включительно (в последний день месяца — 1)." }
+        currencyId: { type: string, format: uuid, description: "Валюта отображения основного кошелька." }
+        scope: { type: string, enum: [SpendableIncluded], description: "Область свободных средств, трат и траекторий." }
+        balances: { $ref: "#/components/schemas/DailyFinanceBalances" }
+        spending: { $ref: "#/components/schemas/DailyFinanceSpending" }
+        freeEnd:
+          $ref: "#/components/schemas/Money"
+          description: >
+            «Свободно на конец месяца» — closing free общей проекции на monthEnd со всеми принятыми прогнозными расходами
+            (включая оценку бюджетов); равен freeEnd финансового плана при той же области, asOf и валюте.
+        freeEndCoverage: { $ref: "#/components/schemas/DailyFinanceCoverage" }
+        availableToMonthEnd:
+          $ref: "#/components/schemas/Money"
+          description: >
+            «Доступно до конца месяца» (остаток для жизни) — max(0, min(closing free обязательной траектории на monthEnd, B)),
+            без B — max(0, closing free обязательной траектории). Отдельная метрика, не freeEnd.
+        availableCoverage: { $ref: "#/components/schemas/DailyFinanceCoverage" }
+        dailyLimit: { $ref: "#/components/schemas/DailyFinanceDailyLimit" }
+        ratesAsOfDate: { type: string, format: date, description: "Дата новейшего применённого курса (не позже asOf; без курсов — asOf)." }
+        rateSource: { type: string, example: Frankfurter }
+    DailyFinanceCoverage:
+      type: object
+      required: [status, reasons]
+      properties:
+        status: { type: string, enum: [Complete, Partial], description: "Partial — часть сумм не учтена (причины в reasons)." }
+        reasons: { type: array, items: { type: string }, description: "Короткие подписи причин для UI." }
+    DailyFinanceBalances:
+      type: object
+      required: [total, totalCoverage, cash, reserved, free, deficit, freeCoverage]
+      properties:
+        total:
+          $ref: "#/components/schemas/Money"
+          description: Общий баланс — фактические балансы счетов кошельков «в общей сумме» (IncludedInTotal, = total-amount → actualAmount).
+        totalCoverage: { $ref: "#/components/schemas/DailyFinanceCoverage" }
+        cash: { $ref: "#/components/schemas/Money", description: "Фактический баланс SpendableIncluded." }
+        reserved: { $ref: "#/components/schemas/Money", description: "Резервы фондов на счетах SpendableIncluded." }
+        free: { $ref: "#/components/schemas/Money", description: "Свободный баланс = cash − reserved (SpendableIncluded)." }
+        deficit: { $ref: "#/components/schemas/Money", description: "Дефицит обеспечения резервов — сумма превышений резерва над балансом счёта." }
+        freeCoverage: { $ref: "#/components/schemas/DailyFinanceCoverage" }
+    DailyFinanceSpending:
+      type: object
+      description: Траты Kind=Expense по историческому курсу; операция без курса не учитывается (coverage Partial), не 0.
+      required: [weekStart, monthStart, today, week, month, coverage]
+      properties:
+        weekStart: { type: string, format: date, description: "Понедельник ISO-недели asOf (может быть в прошлом месяце или году)." }
+        monthStart: { type: string, format: date }
+        today: { $ref: "#/components/schemas/Money" }
+        week: { $ref: "#/components/schemas/Money", description: "С понедельника по сегодня включительно." }
+        month: { $ref: "#/components/schemas/Money", description: "С 1-го числа по сегодня включительно." }
+        coverage: { $ref: "#/components/schemas/DailyFinanceCoverage" }
+    DailyFinanceDailyLimit:
+      type: object
+      required: [amount, coverage, limitingFactor, limitingDate, deficit]
+      properties:
+        amount:
+          $ref: "#/components/schemas/NullableMoney"
+          description: >
+            L, округлён вниз до 8 знаков. null — существенная неполнота проекции (сумма без курса, возможный дубль кредита,
+            пересечение бюджетов и т. п.); при единственной причине «резерв не освобождён» — значение (консервативная оценка) с Partial.
+        coverage: { $ref: "#/components/schemas/DailyFinanceCoverage" }
+        limitingFactor:
+          type: [string, "null"]
+          enum: [Trajectory, FreeNow, AssignedBudget, null]
+          description: >
+            Какая граница минимальна: Trajectory — день limitingDate обязательной траектории (конец месяца, день перед
+            доходом, обязательство); FreeNow — свободно сейчас; AssignedBudget — B/N (R4). null, когда amount = null.
+        limitingDate: { type: [string, "null"], format: date }
+        deficit:
+          $ref: "#/components/schemas/Money"
+          description: "Насколько минимальная точка обязательной траектории (или свободно сейчас) ниже нуля; тогда amount = 0."
     FinancialPlanMetricCoverage:
       type: object
       required: [metric, status, reasons]

@@ -479,6 +479,36 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
     }
 
     [Fact]
+    public async Task Everyday_assignment_without_budgets_reads_the_planned_expenses_after_To_in_the_same_month()
+    {
+        // Ревью PR #90: назначение «Еда» 600, плановая трата еды 200 на 28.12; период до 20.12 — остаток назначения 400, а не 600
+        // (20 в день с 12.12 по 31.12), как и при периоде до конца месяца.
+        Today(2026, 12, 12);
+        await AuthenticateAsync();
+        var usd = (await Client.CreateCurrencyAsync("USD")).Id;
+        await Client.CreateWalletAsync(1600m, AccountingStart, "Основной", currencyId: usd);
+        var food = await Client.CreateOperationTypeIdAsync("Expense", "Продукты");
+        await CreatePlannedAsync(food, usd, new DateOnly(2026, 12, 28), 200m);
+        var plan = await CreateAsync("Декабрь", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), usd);
+        plan = await TemplateAsync(plan, Everyday(600m, "Еда", food));
+        await ActivateAsync(plan);
+
+        async Task<decimal> CashCloseOn20(string to)
+        {
+            var body = await ReadAsync(
+                await Client.GetAsync($"/api/v1/reporting/financial-plan?from=2026-12-01&to={to}&currencyId={usd}&scope=SpendableIncluded"), HttpStatusCode.OK);
+            var day = body.GetProperty("forecast").GetProperty("days").EnumerateArray()
+                .Single(d => d.GetProperty("date").GetString() == "2026-12-20");
+            return Amount(day.GetProperty("cashClose"));
+        }
+
+        var shortPeriod = await CashCloseOn20("2026-12-20");
+        var wholeMonth = await CashCloseOn20("2026-12-31");
+        shortPeriod.Should().Be(wholeMonth, "the residual of the month does not depend on the end of the period");
+        shortPeriod.Should().Be(1600m - 20m * 9, "400 / 20 days from 12.12 = 20 a day, 9 days 12.12–20.12");
+    }
+
+    [Fact]
     public async Task Budget_link_bounds_the_daily_limit_without_doubling_the_forecast_and_a_next_month_plan_does_not_apply()
     {
         Today(2026, 12, 12);

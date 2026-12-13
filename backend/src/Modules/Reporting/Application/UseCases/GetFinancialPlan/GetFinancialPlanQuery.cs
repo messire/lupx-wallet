@@ -197,7 +197,11 @@ public sealed class GetFinancialPlanQueryHandler(
             ? []
             : await budgetAnalyticsSource.ListMonthSelectionsAsync(from < asOf ? from : asOf, to, cancellationToken);
         var toMonthEnd = new DateOnly(to.Year, to.Month, 1).AddMonths(1).AddDays(-1);
-        var budgetTail = budgetExecutions.Count > 0 && to < toMonthEnd && toMonthEnd >= asOf
+        // The expected expenses of the whole month of To are needed by the budgets and, R4, by the everyday assignments of the
+        // active plan (their residual is limit − actual − planned of the month), budgets or not (review of PR #90).
+        var monthTailNeeded = budgetExecutions.Count > 0
+                              || assignmentPlan?.Months.Any(m => m.Items.Any(i => i.Kind == PlanAssignmentKind.Everyday)) == true;
+        var budgetTail = monthTailNeeded && to < toMonthEnd && toMonthEnd >= asOf
             ? await planScheduleSource.ListScheduleAsync(to.AddDays(1), toMonthEnd, asOf, cancellationToken)
             : [];
 

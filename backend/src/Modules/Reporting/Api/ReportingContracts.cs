@@ -74,7 +74,11 @@ public sealed record UpcomingPaymentsResponse(
     string RateSource,
     IReadOnlyList<AppliedRateResponse> Rates,
     IReadOnlyList<MissingRateResponse> MissingRates,
-    IReadOnlyList<UpcomingPaymentResponse> Items);
+    IReadOnlyList<UpcomingPaymentResponse> Items,
+    ReportCoverageResponse Coverage);
+
+/// <summary>#95: completeness of a legacy report — Complete or Partial with short reasons (a possible loan duplicate).</summary>
+public sealed record ReportCoverageResponse(string Status, IReadOnlyList<string> Reasons);
 
 public sealed record ObligationRemainingResponse(
     Guid Id, string Name, Guid CreditorId, string CreditorName, MoneyResponse RemainingAmount, MoneyResponse? ConvertedAmount);
@@ -122,7 +126,8 @@ public sealed record CashFlowForecastResponse(
     IReadOnlyList<AppliedRateResponse> Rates,
     IReadOnlyList<string> Assumptions,
     IReadOnlyList<ExcludedWalletResponse> ExcludedWallets,
-    IReadOnlyList<MissingRateResponse> MissingRates);
+    IReadOnlyList<MissingRateResponse> MissingRates,
+    ReportCoverageResponse Coverage);
 
 // ---- GET /reporting/financial-plan (issue #58, ADR-0017; схемы FinancialPlan* в openapi.yaml) ----
 // Перечисления — строки (имена членов), деньги — Money со строковой суммой (ADR-0005).

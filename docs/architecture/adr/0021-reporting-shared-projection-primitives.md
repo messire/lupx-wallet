@@ -23,7 +23,8 @@ ADR-0020 §2 требует общий нормализованный вход �
 
 - Числа старых эндпоинтов не изменились (все прежние unit/integration-тесты зелёные без правок). Теоретическое отличие одно: план, привязанный к кошельку, которого нет в Wallets, в старом прогнозе теперь вне области (раньше учитывался); при удалении кошелька Planning отвязывает его от планов, поэтому в реальных данных это недостижимо.
 - `SpendingPlanPacingCalculator` не переводился: по ADR-0020 §3 формулы плана расходов остаются собственными (он уже считает расход по `Kind = Expense`).
-- `upcoming-payments` и `debts-summary` проекционной математики не содержат (список позиций/остатков владельцев), не переводились.
+- `upcoming-payments` и `debts-summary` проекционной математики не содержат (список позиций/остатков владельцев), не переводились. *Уточнение release blocker [#95](https://github.com/messire/lupx-wallet/issues/95):* атрибуция «план ↔ кредит» — общая политика `LoanLinkAttribution` (рядом с примитивами, `Projection/`), её применяют финансовый план, `cash-flow-forecast` и `upcoming-payments`; у обоих legacy-ответов добавлено поле `coverage` (`Complete`/`Partial` с причинами).
+- *Release blocker #95:* `ProjectionTrajectory` знает внутридневную контрольную точку: `TrajectoryChange.AfterObligations` (доход приходит после обязательств своего дня), `IntradayMinFreeAt(d)` = min(free конца d−1 + изменения дня без доходов, free конца d), `IntradayMinimumFree(from, to)`. Её используют `IFinancialProjectionService` (F(d) дневного лимита, п. 7 — числа не изменились) и Surplus-взносы.
 
 ## Отклонённые варианты
 

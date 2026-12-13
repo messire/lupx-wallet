@@ -1567,6 +1567,9 @@ paths:
         Ожидаемые наступления плановых расходов (остаток к исполнению, с учётом пропусков и
         переносов) и неоплаченные пункты графиков кредитов с датой не позже сегодня + days,
         включая просроченные (плановые — не старше 366 дней). Список не вычитается из свободных средств.
+        Атрибуция «план ↔ кредит» общая с финансовым планом (#95, ADR-0022 §5): плановая операция, подтверждённая как
+        платёж кредита (Confirmed), не показывается — платёж один, по графику кредита; пара Pending — оба пункта и
+        coverage Partial; Rejected/Independent/без связи — независимые пункты.
       parameters:
         - name: days
           in: query
@@ -1623,6 +1626,8 @@ paths:
         движения — ожидаемые наступления плановых операций и неоплаченные платежи графиков
         кредитов; просроченные — на сегодня. Валюта расчёта — валюта основного кошелька,
         последние известные курсы; будущее изменение курсов не моделируется (см. assumptions).
+        Атрибуция «план ↔ кредит» общая с финансовым планом (#95, ADR-0022 §5): Confirmed — только платёж кредита,
+        Pending — оба движения и coverage Partial, Rejected/Independent/без связи — независимые движения.
       parameters:
         - name: months
           in: query
@@ -5088,7 +5093,7 @@ components:
         scheduleItemStatus: { type: [string, "null"], enum: [Partial, Overdue, Expected, null] }
     UpcomingPayments:
       type: object
-      required: [from, to, totalAmount, overdueAmount, ratesAsOfDate, rateSource, rates, missingRates, items]
+      required: [from, to, totalAmount, overdueAmount, ratesAsOfDate, rateSource, rates, missingRates, items, coverage]
       properties:
         from: { type: string, format: date }
         to: { type: string, format: date }
@@ -5099,6 +5104,17 @@ components:
         rates: { type: array, items: { $ref: "#/components/schemas/AppliedRate" } }
         missingRates: { type: array, items: { $ref: "#/components/schemas/MissingRate" } }
         items: { type: array, items: { $ref: "#/components/schemas/UpcomingPayment" } }
+        coverage: { $ref: "#/components/schemas/ReportCoverage" }
+    ReportCoverage:
+      type: object
+      description: >
+        Полнота legacy-отчёта (release blocker #95, ADR-0020 §2, ADR-0022 §5). Partial — в окне отчёта есть и наступление
+        плана, и платёж кредита явной пары Pending («Возможный дубль кредита «…»»): оба потока остаются. Плановая операция,
+        подтверждённая (Confirmed) как платёж кредита, не входит ни в список, ни в прогноз — только пункт графика кредита.
+      required: [status, reasons]
+      properties:
+        status: { type: string, enum: [Complete, Partial] }
+        reasons: { type: array, items: { type: string }, description: "Короткие подписи причин для UI." }
     ObligationRemaining:
       type: object
       required: [id, name, creditorId, creditorName, remainingAmount, convertedAmount]
@@ -5152,7 +5168,7 @@ components:
         to: { type: string, format: date, description: "Включительно." }
     CashFlowForecast:
       type: object
-      required: [from, to, horizonMonths, startBalance, endBalance, minBalance, minBalanceDate, firstNegativeDate, negativePeriods, days, ratesAsOfDate, rateSource, rates, assumptions, excludedWallets, missingRates]
+      required: [from, to, horizonMonths, startBalance, endBalance, minBalance, minBalanceDate, firstNegativeDate, negativePeriods, days, ratesAsOfDate, rateSource, rates, assumptions, excludedWallets, missingRates, coverage]
       properties:
         from: { type: string, format: date, description: "Сегодня." }
         to: { type: string, format: date }
@@ -5173,6 +5189,7 @@ components:
         assumptions: { type: array, items: { type: string }, description: "Явные предположения расчёта для показа в UI." }
         excludedWallets: { type: array, items: { $ref: "#/components/schemas/ExcludedWallet" } }
         missingRates: { type: array, items: { $ref: "#/components/schemas/MissingRate" } }
+        coverage: { $ref: "#/components/schemas/ReportCoverage" }
 
     # ---- Reporting: финансовый план (issue #58, ADR-0017) ----
     FinancialPlanAmount:
@@ -5598,8 +5615,10 @@ components:
                 неизвестен (у кредита нет кошелька по умолчанию, у кошелька нет счёта в валюте платежа, счёт
                 архивный или вне области): резерв не высвобождается, coverage ReservedBalance/FreeBalance —
                 Partial (R1b, ADR-0020 §2). Released — счёт известен: пара кошелёк + валюта (у кредита —
-                defaultWalletId, у плана — walletId и валюта плана); освобождение — по аллокациям фонда на этом
-                счёте, oldest-first, не больше суммы платежа (может быть 0, если там нет аллокаций).
+                defaultWalletId, у плана — walletId и валюта плана); освобождение — хронологически по фонду на этом
+                счёте (#95): реальные аллокации и покрытые плановые резервы (plannedReserves[]) с датой не позже
+                платежа, ещё не освобождённые более ранними платежами, oldest-first, не больше суммы платежа (может
+                быть 0). Фонд связан с платежом, если к дате платежа у него есть аллокация или открытый плановый резерв.
             releases:
               type: array
               description: Освобождения по фондам на счёте платежа (только при Released); reserved ↓ и free ↑ на projectionDate.
@@ -5678,7 +5697,10 @@ components:
         ADR-0020 §4). Покрыто — min(сумма, свободно на счёте на конец дня по прогнозу), но не больше остатка «отложить»
         фонда; непокрытое — дефицит (ADR-0017 §14). Исполненная часть наступления не прогнозируется; открытый остаток
         более раннего наступления — на asOf один раз. Порядок покрытия: сначала все не-Surplus наступления по дате,
-        приоритету (больше — раньше), id фонда и id расписания; затем Surplus по датам.
+        приоритету (больше — раньше), id фонда и id расписания; затем Surplus по датам: сумма — минимум свободного
+        обязательной траектории во внутридневных точках (обязательства дня до его доходов, затем конец дня) от даты
+        взноса до конца горизонта (to, при активном сохранённом плане позже to — до конца плана), по приоритету (#95).
+        Покрытая часть может быть освобождена более поздним связанным платежом фонда на том же счёте.
       required: [reservePlanId, fundId, fundName, accountId, walletId, date, amount, reserved, shortfall, status, revision, originalDate, strategy, priority, occurrenceStatus]
       properties:
         reservePlanId: { type: string, format: uuid, description: "Id расписания ключа наступления: план резервирования или сам фонд (стратегия)." }

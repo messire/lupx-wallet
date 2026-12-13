@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
 import { DailyFinance } from '../../../../data-access/reporting/daily-finance.models';
@@ -149,6 +150,33 @@ describe('DashboardComponent', () => {
     take('/reporting/daily-finance').flush(dailyFinanceFixture());
     fixture.detectChanges();
     expect(element.querySelector('[data-metric="daily-limit"]')?.textContent).toContain('80');
+  });
+
+  it('quick entry left open across midnight books on the new business date', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-12T23:59:30Z'));
+      const { element, fixture } = render();
+      const quick = element.querySelector('.dash-cell--quick') as HTMLElement;
+      const amount = quick.querySelector<HTMLInputElement>('input[name="quick-amount"]')!;
+      amount.value = '5';
+      amount.dispatchEvent(new Event('input'));
+      const component = fixture.debugElement.query((node) => node.name === 'app-dashboard-quick-entry').componentInstance;
+      component.form.controls.operationTypeId.setValue('ot-food');
+      fixture.detectChanges();
+
+      vi.setSystemTime(new Date('2026-12-13T00:00:30Z'));
+      quick.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+
+      const post = httpMock.expectOne((request) => request.url === `${api}/operations` && request.method === 'POST');
+      expect(post.request.body.operationDate).toBe('2026-12-13');
+      post.flush(operationFixture('new'));
+      take('/reporting/daily-finance').flush(dailyFinanceFixture());
+      take('/wallets').flush(page([primaryWallet]));
+      flushRecent();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('quick entry books an expense today in the primary wallet currency, then refreshes the metrics from the server', () => {

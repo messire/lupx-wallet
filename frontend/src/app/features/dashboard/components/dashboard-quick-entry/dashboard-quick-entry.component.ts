@@ -7,6 +7,7 @@ import { amountValidator, parseAmountInput, positiveAmountValidator } from '@sha
 import { OperationTypePickerComponent } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CardComponent } from '@shared/ui/card/card.component';
+import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
@@ -53,7 +54,6 @@ export class DashboardQuickEntryComponent {
 
   readonly wallets = input.required<readonly QuickEntryWallet[]>();
   /** Business date (yyyy-MM-dd) — the operation date. */
-  readonly today = input.required<string>();
   readonly isSubmitting = input(false);
   readonly errorMessage = input<string | null>(null);
   /** Increments after a saved operation: the amount is cleared, kind/wallet/type stay for the next one. */
@@ -139,7 +139,8 @@ export class DashboardQuickEntryComponent {
       walletId: wallet.id,
       operationTypeId: raw.operationTypeId,
       amount: this.form.controls.amount.value,
-      operationDate: this.today(),
+      // Read at submission: a page left open across midnight of the zone books on the new day.
+      operationDate: todayIsoDate(),
       currencyId: wallet.currencyId,
     });
   }

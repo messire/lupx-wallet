@@ -45,7 +45,10 @@ export class DashboardFacade {
   private readonly operationTypesStore = inject(OperationTypesStore);
 
   /** Business date (ADR-0020 §1) of the page. */
-  readonly today = todayIsoDate();
+  /** The business date at the moment of the call: a page left open across midnight of the zone uses the new day. */
+  get today(): string {
+    return todayIsoDate();
+  }
 
   // --- Lookups (best effort) ---
   readonly wallets = signal<Wallet[]>([]);

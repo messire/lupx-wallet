@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { NgTemplateOutlet } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { NavItem, ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/view-models/shell-layout.view-model';
 import { CsIconComponent } from '../ui/cs-icon.component';
 import { sectorNumber, sectorOf } from '../ui/cs-hex';
@@ -18,13 +19,12 @@ interface Sector {
  *
  * Presentation only: state comes in `vm`, actions go out as {@link ShellLayoutIntent}. Contract: exactly one
  * `<ng-content />`, `data-menu-root` / `data-menu-trigger`, menu ids `theme-menu`, `add-menu`, `more-menu`,
- * links through `routerLink`. The active-sector readouts are hidden links (`tabindex=-1`, `aria-hidden`) used only
- * for `routerLinkActive`, since the layout reads no router state itself.
+ * links through `routerLink`. The active sector is `vm.activePath`.
  */
 @Component({
   selector: 'cs-shell-layout',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive, CsIconComponent],
+  imports: [NgTemplateOutlet, RouterLink, CsIconComponent],
   templateUrl: './cs-shell-layout.component.html',
   styleUrl: './cs-shell-layout.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -36,6 +36,17 @@ export class CsShellLayoutComponent {
   readonly sectors = computed<readonly Sector[]>(() =>
     [...this.vm().mainNav, this.vm().settingsNav].map((item, index) => ({ item, number: sectorNumber(index), ...sectorOf(item.path) })),
   );
+
+  /** The sectors of the strip by navigation group (ADR-0020 §6); settings close the strip on their own. */
+  readonly groups = computed(() =>
+    this.vm().navGroups.map((group) => ({
+      id: group.id,
+      label: group.label,
+      sectors: this.sectors().filter((sector) => group.items.some((item) => item.path === sector.item.path)),
+    })),
+  );
+
+  readonly settingsSector = computed(() => this.sectors().find((sector) => sector.item.path === this.vm().settingsNav.path) ?? null);
 
   /** The sector of the current section, named as text in the readout (from `vm.activePath`, not hidden links). */
   readonly activeSector = computed(() => this.sectors().find((sector) => sector.item.path === this.vm().activePath) ?? null);

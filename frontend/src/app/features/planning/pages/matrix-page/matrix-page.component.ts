@@ -44,7 +44,7 @@ function allPages<T>(page$: (cursor?: string) => Observable<CursorPage<T>>): Obs
     <div class="page">
       <header class="screen-header">
         <div class="screen-header__text">
-          <h1 class="screen-header__title">Финансовый план</h1>
+          <h1 class="screen-header__title">Матрица</h1>
         </div>
       </header>
 

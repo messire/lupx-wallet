@@ -77,7 +77,7 @@ describe('DashboardComponent', () => {
 
   it('shows the minimal set of ADR-0020 §3: total and free balance, spending, month-end amounts and the daily limit', () => {
     const { element, metric, text } = render();
-    expect(element.querySelector('h1')?.textContent).toBe('Обзор');
+    expect(element.querySelector('h1')?.textContent).toBe('Главная');
     // Balances: free (hero) and the total.
     expect(text).toContain('Свободные средства');
     expect(text).toMatch(/1\s600/);

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { NavItem, ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/view-models/shell-layout.view-model';
 import { RoninSealComponent } from '../ui/seal.component';
@@ -16,7 +16,7 @@ import { RoninSealComponent } from '../ui/seal.component';
 @Component({
   selector: 'rn-shell-layout',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive, IconComponent, RoninSealComponent],
+  imports: [RouterLink, IconComponent, RoninSealComponent],
   templateUrl: './ronin-shell.component.html',
   styleUrl: './ronin-shell.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

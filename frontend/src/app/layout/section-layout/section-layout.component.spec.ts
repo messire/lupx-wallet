@@ -131,3 +131,46 @@ describe('SectionLayoutComponent — tab only on the staging stand (ADR-0016)', 
     expect(await labels()).toEqual(['Оформление', 'Аудит', 'Стенд']);
   });
 });
+
+/** ADR-0020 §6: one section over pages with different URL prefixes — tabs with absolute paths, shared by both routes. */
+describe('SectionLayoutComponent — absolute tabs', () => {
+  const GOALS: SectionTab[] = [
+    { path: '/funds', label: 'Фонды' },
+    { path: '/obligations/loans', label: 'Кредиты' },
+  ];
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: 'funds', component: SectionLayoutComponent, data: { title: 'Цели и обязательства', tabs: GOALS }, children: [{ path: '', component: StubPageComponent }] },
+          {
+            path: 'obligations',
+            component: SectionLayoutComponent,
+            data: { title: 'Цели и обязательства', tabs: GOALS },
+            children: [{ path: 'loans', component: StubPageComponent }],
+          },
+        ]),
+      ],
+    });
+  });
+
+  function tabs(harness: RouterTestingHarness): { label: string; href: string | null; current: boolean }[] {
+    return Array.from(harness.routeNativeElement!.querySelectorAll<HTMLAnchorElement>('.section-tabs__tab')).map((a) => ({
+      label: a.textContent!.trim(),
+      href: a.getAttribute('href'),
+      current: a.getAttribute('aria-current') === 'page',
+    }));
+  }
+
+  it('links every tab to its own URL and marks the current one on both routes', async () => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/funds?fundId=f-1');
+    expect(tabs(harness)).toEqual([
+      { label: 'Фонды', href: '/funds', current: true },
+      { label: 'Кредиты', href: '/obligations/loans', current: false },
+    ]);
+    await harness.navigateByUrl('/obligations/loans?loanId=l-1');
+    expect(tabs(harness).map((tab) => tab.current)).toEqual([false, true]);
+  });
+});

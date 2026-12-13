@@ -1,7 +1,7 @@
 @let view = vm();
 <header class="screen-header">
   <div class="screen-header__text">
-    <h1 class="screen-header__title">Планирование <small class="hq-tag" aria-hidden="true">Штаб планирования</small></h1>
+    <h1 class="screen-header__title">Финансовый план <small class="hq-tag" aria-hidden="true">Штаб планирования</small></h1>
   </div>
 </header>
 
@@ -188,7 +188,7 @@
         <span class="tag" aria-hidden="true">T-MAP</span>
         <h2 id="cs-ov-map">Деньги по дням</h2>
         <a class="link" [routerLink]="view.links.calendar.path" [queryParams]="view.links.calendar.query">Календарь</a>
-        <a class="link" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Финансовый план</a>
+        <a class="link" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Матрица</a>
       </header>
       <div class="pb">
         @if (view.chart; as chart) {

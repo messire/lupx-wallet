@@ -3,7 +3,7 @@
   <!-- Card index (≥768px): numbered drawers; the active one is pulled out as a paper tab. -->
   <aside class="rail" aria-label="Навигация">
     <div class="rail__in">
-      <a class="brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <a class="brand" routerLink="/dashboard" aria-label="LupexWallet — на главную">
         <svg class="brand__hat" viewBox="0 0 40 32" aria-hidden="true">
           <path d="M3 22.5c6 3.2 28 3.2 34 0-3.6-.4-6.3-1.2-7.2-2.6L27.4 8.6c-.5-2.4-3.5-3-5.2-1.3L20 9.2l-2.2-1.9c-1.7-1.7-4.7-1.1-5.2 1.3L10.2 19.9c-.9 1.4-3.6 2.2-7.2 2.6z" fill="#e8e2d4" />
           <path d="M10.6 18.2c5.8 1.7 13 1.7 18.8 0l.5 2.1c-6.1 1.8-13.7 1.8-19.8 0z" fill="#e85a4f" />
@@ -17,15 +17,21 @@
 
       <p class="rail__cap" aria-hidden="true">Картотека</p>
       <nav class="drawers" aria-label="Разделы приложения">
-        @for (item of view.mainNav; track item.path; let i = $index) {
-          <a class="drawer" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="item.label">
-            <span class="drawer__num" aria-hidden="true">{{ number(i) }}</span>
-            <nr-icon [name]="icon(item.icon)" />
-            <span class="drawer__text">
-              <span class="drawer__label">{{ item.label }}</span>
-              <span class="drawer__alias" aria-hidden="true">{{ alias(item.path) }}</span>
-            </span>
-          </a>
+        @for (group of view.navGroups; track group.id) {
+          <div class="lw-nav-group" role="group" [attr.aria-labelledby]="'nav-group-' + group.id">
+            <span class="lw-nav-group__label" [id]="'nav-group-' + group.id">{{ group.label }}</span>
+            @for (item of group.items; track item.path) {
+              <a class="drawer" [routerLink]="item.path" [class.is-active]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null" [attr.title]="item.label">
+                <span class="drawer__num" aria-hidden="true">{{ number(view.mainNav.indexOf(item)) }}</span>
+                <nr-icon [name]="icon(item.icon)" />
+                <span class="drawer__text">
+                  <span class="drawer__label">{{ item.label }}</span>
+                  <span class="drawer__short" aria-hidden="true">{{ item.shortLabel ?? item.label }}</span>
+                  <span class="drawer__alias" aria-hidden="true">{{ alias(item.path) }}</span>
+                </span>
+              </a>
+            }
+          </div>
         }
       </nav>
 
@@ -33,14 +39,15 @@
         <a
           class="drawer"
           [routerLink]="view.settingsNav.path"
-          routerLinkActive="is-active"
-          ariaCurrentWhenActive="page"
+          [class.is-active]="view.activePath === view.settingsNav.path"
+          [attr.aria-current]="view.activePath === view.settingsNav.path ? 'page' : null"
           [attr.title]="view.settingsNav.label"
         >
           <span class="drawer__num" aria-hidden="true">{{ number(view.mainNav.length) }}</span>
           <nr-icon [name]="icon(view.settingsNav.icon)" />
           <span class="drawer__text">
             <span class="drawer__label">{{ view.settingsNav.label }}</span>
+            <span class="drawer__short" aria-hidden="true">{{ view.settingsNav.label }}</span>
             <span class="drawer__alias" aria-hidden="true">{{ alias(view.settingsNav.path) }}</span>
           </span>
         </a>
@@ -62,7 +69,7 @@
   <div class="work">
     <!-- Case bar: the file number and the current section; tools on the right. -->
     <header class="casebar">
-      <a class="casebar__mbrand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <a class="casebar__mbrand" routerLink="/dashboard" aria-label="LupexWallet — на главную">
         <svg viewBox="0 0 40 32" aria-hidden="true">
           <path d="M3 22.5c6 3.2 28 3.2 34 0-3.6-.4-6.3-1.2-7.2-2.6L27.4 8.6c-.5-2.4-3.5-3-5.2-1.3L20 9.2l-2.2-1.9c-1.7-1.7-4.7-1.1-5.2 1.3L10.2 19.9c-.9 1.4-3.6 2.2-7.2 2.6z" fill="#e8e2d4" />
           <path d="M10.6 18.2c5.8 1.7 13 1.7 18.8 0l.5 2.1c-6.1 1.8-13.7 1.8-19.8 0z" fill="#e85a4f" />
@@ -71,7 +78,7 @@
       <p class="casebar__file" aria-hidden="true">
         <span class="casebar__no">Дело № LW-2611 ·</span>
         @for (item of allNav(); track item.path) {
-          <a class="casebar__section" [routerLink]="item.path" routerLinkActive="is-active" tabindex="-1" aria-hidden="true">
+          <a class="casebar__section" [routerLink]="item.path" [class.is-active]="view.activePath === item.path" tabindex="-1" aria-hidden="true">
             <em>{{ item.label }}</em> <span class="casebar__alias">· {{ alias(item.path) }}</span>
           </a>
         }
@@ -168,7 +175,7 @@
   <!-- Phones: bottom bar of 4 sections + «Ещё». -->
   <nav class="tabbar" aria-label="Разделы приложения">
     @for (item of view.bottomNav; track item.path) {
-      <a class="tabbar__item" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+      <a class="tabbar__item" [routerLink]="item.path" [class.is-active]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null">
         <nr-icon [name]="icon(item.icon)" [size]="21" />
         <span>{{ item.shortLabel ?? item.label }}</span>
       </a>
@@ -192,7 +199,7 @@
           <p class="morelist__title"><nr-icon name="list" [size]="18" /> Ещё разделы <small aria-hidden="true">Картотека</small></p>
           <div class="morelist__grid">
             @for (item of view.moreNav; track item.path) {
-              <a class="mitem" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+              <a class="mitem" [routerLink]="item.path" [class.is-active]="view.activePath === item.path" [attr.aria-current]="view.activePath === item.path ? 'page' : null" (click)="emit({ type: 'close-menus' })">
                 <span class="mitem__top"><nr-icon [name]="icon(item.icon)" [size]="18" />{{ item.label }}</span>
                 <small aria-hidden="true">{{ alias(item.path) }}</small>
               </a>

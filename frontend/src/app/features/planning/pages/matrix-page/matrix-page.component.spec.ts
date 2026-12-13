@@ -10,7 +10,7 @@ import { PlanningMatrixComponent } from './matrix-page.component';
 const api = environment.apiBaseUrl;
 const page = (data: unknown[]) => ({ data, pagination: { nextCursor: null, hasMore: false } });
 
-describe('PlanningMatrixComponent (Финансовый план)', () => {
+describe('PlanningMatrixComponent (Матрица)', () => {
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {

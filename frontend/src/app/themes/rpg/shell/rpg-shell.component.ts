@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { NavItem, ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/view-models/shell-layout.view-model';
 import { RpgIconComponent, RpgIconName } from '../ui/rpg-icon.component';
@@ -12,8 +12,8 @@ const SECTION_LORE: Readonly<Record<string, { readonly lore: string; readonly ic
   '/wallets': { lore: 'Инвентарь', icon: 'pouch' },
   '/operations': { lore: 'Летопись', icon: 'book' },
   '/planning': { lore: 'Карта дней', icon: 'scroll' },
-  '/obligations': { lore: 'Обеты', icon: 'oath' },
-  '/funds': { lore: 'Квесты', icon: 'banner' },
+  '/planning/budgets': { lore: 'Припасы', icon: 'satchel' },
+  '/funds': { lore: 'Квесты и обеты', icon: 'banner' },
   '/analytics': { lore: 'Оракул', icon: 'orb' },
   '/settings': { lore: 'Кузня', icon: 'anvil' },
 };
@@ -27,7 +27,7 @@ const SECTION_LORE: Readonly<Record<string, { readonly lore: string; readonly ic
 @Component({
   selector: 'rpg-shell',
   standalone: true,
-  imports: [NgTemplateOutlet, RouterLink, RouterLinkActive, IconComponent, RpgIconComponent],
+  imports: [NgTemplateOutlet, RouterLink, IconComponent, RpgIconComponent],
   templateUrl: './rpg-shell.component.html',
   styleUrl: './rpg-shell.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

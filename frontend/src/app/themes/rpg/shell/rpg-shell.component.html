@@ -9,7 +9,7 @@
 <div class="rpg-shell" [class.is-collapsed]="vm().collapsed">
   <!-- Journal bookmarks (≥1100 px), a rail when collapsed or 768–1099 px; hidden on phones. -->
   <aside class="rpg-side" aria-label="Навигация">
-    <a class="rpg-brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+    <a class="rpg-brand" routerLink="/dashboard" aria-label="LupexWallet — на главную">
       <span class="rpg-brand__sigil" aria-hidden="true">
         <svg width="40" height="40" viewBox="0 0 40 40">
           <path d="M20 2 36 11v18L20 38 4 29V11z" fill="#12132a" stroke="#e0b660" stroke-width="1.6" />
@@ -25,21 +25,26 @@
     </a>
 
     <nav class="rpg-nav" aria-label="Разделы приложения">
-      @for (item of vm().mainNav; track item.path) {
-        <a class="rpg-nav__item" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="item.label">
-          <span class="rpg-nav__ico"><ng-container [ngTemplateOutlet]="navIcon" [ngTemplateOutletContext]="{ $implicit: item }" /></span>
-          <span class="rpg-nav__txt">
-            <b>{{ item.label }}</b>
-            @if (lore(item); as name) {
-              <small aria-hidden="true">{{ name }}</small>
-            }
-          </span>
-        </a>
+      @for (group of vm().navGroups; track group.id) {
+        <div class="lw-nav-group" role="group" [attr.aria-labelledby]="'nav-group-' + group.id">
+          <span class="lw-nav-group__label" [id]="'nav-group-' + group.id">{{ group.label }}</span>
+          @for (item of group.items; track item.path) {
+            <a class="rpg-nav__item" [routerLink]="item.path" [class.is-active]="vm().activePath === item.path" [attr.aria-current]="vm().activePath === item.path ? 'page' : null" [attr.title]="item.label">
+              <span class="rpg-nav__ico"><ng-container [ngTemplateOutlet]="navIcon" [ngTemplateOutletContext]="{ $implicit: item }" /></span>
+              <span class="rpg-nav__txt">
+                <b>{{ item.label }}</b>
+                @if (lore(item); as name) {
+                  <small aria-hidden="true">{{ name }}</small>
+                }
+              </span>
+            </a>
+          }
+        </div>
       }
     </nav>
 
     <div class="rpg-side__foot">
-      <a class="rpg-nav__item" [routerLink]="vm().settingsNav.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.title]="vm().settingsNav.label">
+      <a class="rpg-nav__item" [routerLink]="vm().settingsNav.path" [class.is-active]="vm().activePath === vm().settingsNav.path" [attr.aria-current]="vm().activePath === vm().settingsNav.path ? 'page' : null" [attr.title]="vm().settingsNav.label">
         <span class="rpg-nav__ico"><ng-container [ngTemplateOutlet]="navIcon" [ngTemplateOutletContext]="{ $implicit: vm().settingsNav }" /></span>
         <span class="rpg-nav__txt">
           <b>{{ vm().settingsNav.label }}</b>
@@ -70,7 +75,7 @@
 
   <div class="rpg-workspace" [style.--lw-shell-actions-measured]="actionsWidth() + 'px'">
     <header class="rpg-top">
-      <a class="rpg-top__brand" routerLink="/dashboard" aria-label="LupexWallet — на обзор">
+      <a class="rpg-top__brand" routerLink="/dashboard" aria-label="LupexWallet — на главную">
         <span class="rpg-brand__sigil rpg-brand__sigil--sm" aria-hidden="true">
           <svg width="32" height="32" viewBox="0 0 40 40">
             <path d="M20 2 36 11v18L20 38 4 29V11z" fill="#12132a" stroke="#e0b660" stroke-width="1.8" />
@@ -161,7 +166,7 @@
   <!-- Phones: bottom bar of four cells + «Ещё». -->
   <nav class="rpg-bottom" aria-label="Разделы приложения">
     @for (item of vm().bottomNav; track item.path) {
-      <a class="rpg-bottom__item" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+      <a class="rpg-bottom__item" [routerLink]="item.path" [class.is-active]="vm().activePath === item.path" [attr.aria-current]="vm().activePath === item.path ? 'page' : null">
         <span class="rpg-bottom__ico"><ng-container [ngTemplateOutlet]="navIcon" [ngTemplateOutletContext]="{ $implicit: item }" /></span>
         <span>{{ item.shortLabel ?? item.label }}</span>
       </a>
@@ -187,7 +192,7 @@
             <b>Ещё</b>
           </div>
           @for (item of vm().moreNav; track item.path) {
-            <a class="rpg-menu__item rpg-menu__item--nav" [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="emit({ type: 'close-menus' })">
+            <a class="rpg-menu__item rpg-menu__item--nav" [routerLink]="item.path" [class.is-active]="vm().activePath === item.path" [attr.aria-current]="vm().activePath === item.path ? 'page' : null" (click)="emit({ type: 'close-menus' })">
               <span class="rpg-nav__ico"><ng-container [ngTemplateOutlet]="navIcon" [ngTemplateOutletContext]="{ $implicit: item }" /></span>
               <span class="rpg-menu__text">
                 <span>{{ item.label }}</span>

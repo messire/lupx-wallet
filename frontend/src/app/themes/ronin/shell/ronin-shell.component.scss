@@ -149,6 +149,27 @@
   display: none;
 }
 
+/* Groups (ADR-0020 §6): a stronger hem line between them; the group name is the accessible name of the group. */
+.noren__group + .noren__group > .noren__item:first-child {
+  border-left: 2px solid rgba(243, 238, 227, 0.28);
+}
+
+/* The band holds seven sections: below 1680 px the long names give way to the short ones (full name — title). */
+@media (max-width: 1679px) {
+  .noren__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .noren__short {
+    display: block;
+  }
+}
+
 /* ---------- tools ---------- */
 .band__tools {
   display: flex;

@@ -2,7 +2,7 @@
 <header class="screen-header ov-head">
   <div class="screen-header__text">
     <p class="ov-eyebrow" aria-hidden="true"><sp-icon name="sun" [size]="13" />Сезон сада</p>
-    <h1 class="screen-header__title">Планирование</h1>
+    <h1 class="screen-header__title">Финансовый план</h1>
   </div>
 </header>
 
@@ -192,7 +192,7 @@
         <h2 class="sp-h2" id="sp-overview-chart"><span class="sp-deco" aria-hidden="true">Луг</span>Деньги по дням</h2>
         <span class="meadow-panel__links">
           <a class="sp-link" [routerLink]="view.links.calendar.path" [queryParams]="view.links.calendar.query">Календарь</a>
-          <a class="sp-link" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Финансовый план</a>
+          <a class="sp-link" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Матрица</a>
         </span>
       </header>
       @if (view.chart; as chart) {

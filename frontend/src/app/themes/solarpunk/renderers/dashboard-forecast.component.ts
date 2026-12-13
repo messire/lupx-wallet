@@ -17,7 +17,7 @@ import { SpMeadowChartComponent } from '../ui/sp-meadow-chart.component';
     <section class="sp-card blk" aria-labelledby="dash-forecast-title">
       <header class="sp-head">
         <h2 class="sp-h2" id="dash-forecast-title"><span class="sp-deco" aria-hidden="true">Ландшафт</span>Прогноз баланса</h2>
-        <a class="sp-link" [routerLink]="view.links.forecast">Планирование <sp-icon name="chevR" [size]="16" /></a>
+        <a class="sp-link" [routerLink]="view.links.forecast">Финансовый план <sp-icon name="chevR" [size]="16" /></a>
       </header>
       @if (view.stale) {
         <p class="sp-stale" role="status">

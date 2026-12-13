@@ -8,27 +8,68 @@ import { ThemeSlotComponent } from '../../core/theme/theme-slot.component';
 import { ThemeService } from '../../core/theme/theme.service';
 import { BusinessDateService } from '../../data-access/settings/business-date.service';
 import { ShellLayoutComponent } from './shell-layout/shell-layout.component';
-import { AddAction, NavItem, ShellLayoutIntent, ShellLayoutViewModel, ShellMenu } from './view-models/shell-layout.view-model';
+import { AddAction, NavGroup, NavGroupId, NavItem, ShellLayoutIntent, ShellLayoutViewModel, ShellMenu } from './view-models/shell-layout.view-model';
 
-export type { AddAction, NavItem } from './view-models/shell-layout.view-model';
+export type { AddAction, NavGroup, NavItem } from './view-models/shell-layout.view-model';
 
 const SIDEBAR_STORAGE_KEY = 'lw.sidebar.collapsed';
 
-/** Main sections in sidebar order (docs/design/v2/01-product-and-navigation.md «Навигация»). */
+/**
+ * Main sections in order, by group (ADR-0020 §6): Повседневное (Главная, Операции, Кошельки), Управление (Цели и
+ * обязательства — фонды и кредиты; Бюджеты и планы расходов), Стратегия (Финансовый план, Аналитика). Old URLs stay:
+ * a section joins pages by `match` prefixes, not by new paths.
+ */
 export const MAIN_NAV: readonly NavItem[] = [
-  { path: '/dashboard', label: 'Обзор', icon: 'dashboard' },
-  { path: '/wallets', label: 'Кошельки', icon: 'wallet' },
-  { path: '/operations', label: 'Операции', icon: 'arrows' },
-  { path: '/planning', label: 'Планирование', shortLabel: 'Планир.', icon: 'calendar' },
-  { path: '/obligations', label: 'Кредиты', icon: 'card' },
-  { path: '/funds', label: 'Фонды', icon: 'fund' },
-  { path: '/analytics', label: 'Аналитика', icon: 'chart' },
+  { path: '/dashboard', label: 'Главная', icon: 'dashboard', group: 'daily' },
+  { path: '/operations', label: 'Операции', icon: 'arrows', group: 'daily' },
+  { path: '/wallets', label: 'Кошельки', icon: 'wallet', group: 'daily' },
+  { path: '/funds', label: 'Цели и обязательства', shortLabel: 'Цели', icon: 'fund', group: 'manage', match: ['/obligations'] },
+  {
+    path: '/planning/budgets',
+    label: 'Бюджеты и планы расходов',
+    shortLabel: 'Бюджеты',
+    icon: 'book',
+    group: 'manage',
+    match: ['/planning/spending'],
+  },
+  { path: '/planning', label: 'Финансовый план', shortLabel: 'План', icon: 'calendar', group: 'strategy' },
+  { path: '/analytics', label: 'Аналитика', icon: 'chart', group: 'strategy' },
 ];
+
+/** Group titles in order; «Настройки» is the settings item itself. */
+const NAV_GROUP_LABELS: readonly { readonly id: NavGroupId; readonly label: string }[] = [
+  { id: 'daily', label: 'Повседневное' },
+  { id: 'manage', label: 'Управление' },
+  { id: 'strategy', label: 'Стратегия' },
+];
+
+export const NAV_GROUPS: readonly NavGroup[] = NAV_GROUP_LABELS.map(({ id, label }) => ({
+  id,
+  label,
+  items: MAIN_NAV.filter((item) => item.group === id),
+}));
 
 export const SETTINGS_NAV: NavItem = { path: '/settings', label: 'Настройки', icon: 'settings' };
 
+/**
+ * The nav item of a URL path: the item with the longest matching prefix (`path` or one of `match`), so exactly one item
+ * is active — `/planning/budgets` is «Бюджеты и планы расходов», `/planning/plan` is «Финансовый план».
+ */
+export function activeNavPath(url: string, items: readonly NavItem[]): string | null {
+  const path = url.split(/[?#]/)[0];
+  let best: { readonly item: string; readonly length: number } | null = null;
+  for (const item of items) {
+    for (const prefix of [item.path, ...(item.match ?? [])]) {
+      if ((path === prefix || path.startsWith(`${prefix}/`)) && (best === null || prefix.length > best.length)) {
+        best = { item: item.path, length: prefix.length };
+      }
+    }
+  }
+  return best?.item ?? null;
+}
+
 /** Sections in the mobile bottom bar; the rest live under «Ещё». */
-const BOTTOM_NAV_PATHS = ['/dashboard', '/wallets', '/operations', '/planning'];
+const BOTTOM_NAV_PATHS = ['/dashboard', '/operations', '/wallets', '/planning'];
 
 /**
  * Global «Добавить»: opens the existing create forms through `?create=` on their pages, so the
@@ -64,6 +105,7 @@ export class ShellComponent {
 
   readonly defaultLayout = ShellLayoutComponent;
   readonly mainNav = MAIN_NAV;
+  readonly navGroups = NAV_GROUPS;
   readonly settingsNav = SETTINGS_NAV;
   readonly bottomNav = MAIN_NAV.filter((item) => BOTTOM_NAV_PATHS.includes(item.path));
   readonly moreNav = [...MAIN_NAV.filter((item) => !BOTTOM_NAV_PATHS.includes(item.path)), SETTINGS_NAV];
@@ -83,20 +125,15 @@ export class ShellComponent {
     { initialValue: this.router.url },
   );
 
-  /** «Ещё» is the active bottom tab while the user is in one of its sections. */
-  readonly moreActive = computed(() => this.moreNav.some((item) => this.url().startsWith(item.path)));
+  /** The section of the current URL (see {@link activeNavPath}): the one active nav item of every layout. */
+  readonly activePath = computed(() => activeNavPath(this.url(), [...this.mainNav, this.settingsNav]));
 
-  /** The section of the current URL (longest matching nav path), for layouts that name it as text. */
-  readonly activePath = computed(() => {
-    const path = this.url().split(/[?#]/)[0];
-    const matches = [...this.mainNav, this.settingsNav]
-      .map((item) => item.path)
-      .filter((candidate) => path === candidate || path.startsWith(`${candidate}/`));
-    return matches.sort((a, b) => b.length - a.length)[0] ?? null;
-  });
+  /** «Ещё» is the active bottom tab while the user is in one of its sections. */
+  readonly moreActive = computed(() => this.moreNav.some((item) => item.path === this.activePath()));
 
   readonly layoutVm = computed<ShellLayoutViewModel>(() => ({
     mainNav: this.mainNav,
+    navGroups: this.navGroups,
     settingsNav: this.settingsNav,
     bottomNav: this.bottomNav,
     moreNav: this.moreNav,

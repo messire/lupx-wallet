@@ -29,17 +29,18 @@ const THEMES = catalog.themes;
 
 /** Path → its `<h1>` (the section tabs' pages included). */
 const ROUTES: readonly { path: string; heading: string }[] = [
-  { path: '/dashboard', heading: 'Обзор' },
+  { path: '/dashboard', heading: 'Главная' },
   { path: '/dashboard/liquidity', heading: 'Свободные средства' },
   { path: '/wallets', heading: 'Кошельки' },
   { path: '/operations', heading: 'Операции' },
   { path: '/operations/transfers', heading: 'Переводы' },
-  { path: '/planning', heading: 'Планирование' },
-  { path: '/planning/plan', heading: 'Финансовый план' },
+  { path: '/planning', heading: 'Финансовый план' },
+  { path: '/planning/plan', heading: 'Матрица' },
   { path: '/planning/saved', heading: 'Сохранённые планы' },
   { path: '/planning/calendar', heading: 'Календарь' },
   { path: '/planning/plans', heading: 'Планы' },
   { path: '/planning/budgets', heading: 'Бюджеты' },
+  { path: '/planning/spending', heading: 'Планы расходов' },
   { path: '/obligations/loans', heading: 'Кредиты' },
   { path: '/obligations/creditors', heading: 'Кредиторы' },
   { path: '/funds', heading: 'Фонды' },
@@ -144,7 +145,7 @@ for (const [index, theme] of THEMES.entries()) {
     // Desktop navigation of the theme's layout.
     await page.setViewportSize(DESKTOP);
     await page.goto('/dashboard');
-    await expectPage(page, theme.id, 'Обзор');
+    await expectPage(page, theme.id, 'Главная');
     await clickShellLink(page, '/funds');
     await expect(page).toHaveURL(/\/funds$/);
     await expectPage(page, theme.id, 'Фонды');
@@ -155,7 +156,7 @@ for (const [index, theme] of THEMES.entries()) {
     // Mobile: the bottom bar and the «Ещё» sheet.
     await page.setViewportSize(MOBILE);
     await page.goto('/dashboard');
-    await expectPage(page, theme.id, 'Обзор');
+    await expectPage(page, theme.id, 'Главная');
     await clickShellLink(page, '/operations');
     await expect(page).toHaveURL(/\/operations$/);
     await expectPage(page, theme.id, 'Операции');

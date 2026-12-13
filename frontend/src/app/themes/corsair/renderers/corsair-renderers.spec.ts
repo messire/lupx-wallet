@@ -76,6 +76,17 @@ describe('CorsairShellLayoutComponent (shell.layout)', () => {
       { path: '/wallets', label: 'Кошельки', icon: 'wallet' },
       { path: '/funds', label: 'Фонды', icon: 'fund' },
     ],
+    navGroups: [
+      {
+        id: 'daily',
+        label: 'Повседневное',
+        items: [
+          { path: '/dashboard', label: 'Обзор', icon: 'dashboard' },
+          { path: '/wallets', label: 'Кошельки', icon: 'wallet' },
+        ],
+      },
+      { id: 'manage', label: 'Управление', items: [{ path: '/funds', label: 'Фонды', icon: 'fund' }] },
+    ],
     settingsNav: { path: '/settings', label: 'Настройки', icon: 'settings' },
     bottomNav: [{ path: '/dashboard', label: 'Обзор', icon: 'dashboard' }],
     moreNav: [{ path: '/funds', label: 'Фонды', icon: 'fund' }],

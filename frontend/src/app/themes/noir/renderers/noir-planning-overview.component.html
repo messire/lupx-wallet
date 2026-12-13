@@ -1,6 +1,6 @@
 @let view = vm();
 <header class="screen-header">
-  <h1 class="screen-header__title">Планирование <small class="screen-header__alias">· сводка по делу</small></h1>
+  <h1 class="screen-header__title">Финансовый план <small class="screen-header__alias">· сводка по делу</small></h1>
 </header>
 
 <section class="nr-sheet request" aria-label="Параметры обзора">
@@ -200,7 +200,7 @@
         </div>
         <div class="nr-meta">
           <a class="nr-link" [routerLink]="view.links.calendar.path" [queryParams]="view.links.calendar.query">Календарь</a>
-          <a class="nr-link" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Финансовый план</a>
+          <a class="nr-link" [routerLink]="view.links.matrix.path" [queryParams]="view.links.matrix.query">Матрица</a>
         </div>
       </div>
       @if (view.chart; as chart) {

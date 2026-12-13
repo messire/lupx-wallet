@@ -662,6 +662,32 @@ input[type='number'].app-field__input {
   border: 0;
 }
 
+/* Navigation groups of theme shells (ADR-0020 §6: Повседневное, Управление, Стратегия). The wrapper keeps the nav's
+   own layout (flex/grid of items); the caption is plain text on the theme tokens and is hidden on rails. */
+.lw-nav-group {
+  display: contents;
+}
+
+.lw-nav-group__label {
+  display: block;
+  margin: var(--lw-space-3) 0 2px;
+  padding: 0 var(--lw-space-2);
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-badge);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lw-nav-group:first-child > .lw-nav-group__label,
+.lw-nav-group__label:first-child {
+  margin-top: 0;
+}
+
 /* Строка действий формы («Создать»/«Отмена») — общее определение для форм в
    диалогах «+ добавить новый»; формы экранов держат такую же локальную копию. */
 .form-actions {

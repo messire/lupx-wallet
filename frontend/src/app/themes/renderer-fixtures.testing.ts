@@ -39,12 +39,16 @@ const failed = { status: 'error' as const, error: 'Нет связи с серв
 
 // `activePath` (the current section) is set as the shell owner fills it; the assertion keeps the fixture valid
 // whether or not the contract version at hand declares it.
+const navDashboard = { path: '/dashboard', label: 'Обзор', icon: 'dashboard', group: 'daily' } as const;
+const navWallets = { path: '/wallets', label: 'Кошельки', icon: 'wallet', group: 'daily' } as const;
+const navFunds = { path: '/funds', label: 'Фонды', icon: 'fund', group: 'manage', match: ['/obligations'] } as const;
+const navOperations = { path: '/operations', label: 'Операции', icon: 'arrows', group: 'daily' } as const;
+
 export const shellLayoutVm = {
-  mainNav: [
-    { path: '/dashboard', label: 'Обзор', icon: 'dashboard' },
-    { path: '/wallets', label: 'Кошельки', icon: 'wallet' },
-    { path: '/funds', label: 'Фонды', icon: 'fund' },
-    { path: '/operations', label: 'Операции', icon: 'arrows' },
+  mainNav: [navDashboard, navWallets, navFunds, navOperations],
+  navGroups: [
+    { id: 'daily', label: 'Повседневное', items: [navDashboard, navWallets, navOperations] },
+    { id: 'manage', label: 'Управление', items: [navFunds] },
   ],
   settingsNav: { path: '/settings', label: 'Настройки', icon: 'settings' },
   bottomNav: [

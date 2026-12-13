@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { longDate } from '@shared/format/ru-date';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/view-models/shell-layout.view-model';
@@ -17,7 +17,7 @@ import { ShellLayoutIntent, ShellLayoutViewModel } from '../../../layout/shell/v
 @Component({
   selector: 'lw-cyberpunk-shell-layout',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive, IconComponent],
+  imports: [RouterLink, IconComponent],
   templateUrl: './cyberpunk-shell-layout.component.html',
   styleUrl: './cyberpunk-shell-layout.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

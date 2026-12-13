@@ -7,7 +7,14 @@ namespace LupexWallet.Debts.Application;
 
 // ---- Create (B3: created on its own, no operation) ----
 public sealed record CreateLoanCommand(Guid CreditorId, string Name, Guid CurrencyId, decimal AmountToRepay, DateOnly StartDate)
-    : IRequest<LoanDto>, ICommand<LoanDto>;
+    : IRequest<LoanDto>, ICommand<LoanDto>
+{
+    /// <summary>R1b (ADR-0020 §2): wallet of the future payments; null — unknown.</summary>
+    public Guid? DefaultWalletId { get; init; }
+
+    /// <summary>R1b (ADR-0020 §2): expense type the payments count against in budgets; null — not mapped.</summary>
+    public Guid? ExpenseOperationTypeId { get; init; }
+}
 
 public sealed class CreateLoanCommandHandler(
     ILoanRepository repository, IDebtsUnitOfWork unitOfWork, DebtsReferenceValidator references,
@@ -20,8 +27,13 @@ public sealed class CreateLoanCommandHandler(
         var currencyId = new CurrencyId(request.CurrencyId);
         await references.EnsureCreditorAsync(creditorId, currentCreditorId: null, cancellationToken);
         await references.EnsureCurrencyAsync(currencyId, cancellationToken);
+        var walletId = request.DefaultWalletId is { } w ? new WalletId(w) : (WalletId?)null;
+        var expenseTypeId = request.ExpenseOperationTypeId is { } t ? new OperationTypeId(t) : (OperationTypeId?)null;
+        await references.EnsureDefaultWalletAsync(walletId, currentWalletId: null, cancellationToken);
+        await references.EnsureExpenseTypeAsync(expenseTypeId, currentOperationTypeId: null, cancellationToken);
 
-        var loan = Loan.Create(LoanId.New(), creditorId, request.Name, new Money(request.AmountToRepay, currencyId), request.StartDate);
+        var loan = Loan.Create(
+            LoanId.New(), creditorId, request.Name, new Money(request.AmountToRepay, currencyId), request.StartDate, walletId, expenseTypeId);
         repository.Add(loan);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return DebtsDtoMapper.ToDto(loan, PaymentFacts.Empty, (await businessDateProvider.GetAsync(cancellationToken)).Today);
@@ -30,7 +42,14 @@ public sealed class CreateLoanCommandHandler(
 
 // ---- Update terms ----
 public sealed record UpdateLoanCommand(Guid Id, Guid CreditorId, string Name, decimal AmountToRepay, DateOnly StartDate)
-    : IRequest<LoanDto>, ICommand<LoanDto>;
+    : IRequest<LoanDto>, ICommand<LoanDto>
+{
+    /// <summary>R1b: all fields are passed in full — null clears the default wallet.</summary>
+    public Guid? DefaultWalletId { get; init; }
+
+    /// <summary>R1b: null clears the expense type mapping.</summary>
+    public Guid? ExpenseOperationTypeId { get; init; }
+}
 
 public sealed class UpdateLoanCommandHandler(
     ILoanRepository repository, IDebtsUnitOfWork unitOfWork, DebtsReferenceValidator references, PaymentFactsReader factsReader)
@@ -41,8 +60,12 @@ public sealed class UpdateLoanCommandHandler(
         var loan = await LoanCommands.LoadAsync(repository, request.Id, cancellationToken);
         var creditorId = new CreditorId(request.CreditorId);
         await references.EnsureCreditorAsync(creditorId, loan.CreditorId, cancellationToken);
+        var walletId = request.DefaultWalletId is { } w ? new WalletId(w) : (WalletId?)null;
+        var expenseTypeId = request.ExpenseOperationTypeId is { } t ? new OperationTypeId(t) : (OperationTypeId?)null;
+        await references.EnsureDefaultWalletAsync(walletId, loan.DefaultWalletId, cancellationToken);
+        await references.EnsureExpenseTypeAsync(expenseTypeId, loan.ExpenseOperationTypeId, cancellationToken);
 
-        loan.Update(creditorId, request.Name, request.AmountToRepay, request.StartDate);
+        loan.Update(creditorId, request.Name, request.AmountToRepay, request.StartDate, walletId, expenseTypeId);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return await LoanCommands.ToDtoAsync(loan, factsReader, cancellationToken);
     }

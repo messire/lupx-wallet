@@ -53,6 +53,9 @@ public static class FundsModuleExtensions
         services.AddScoped<FundReservePlanViewBuilder>();
         services.AddScoped<IFundReservePlansSource, FundReservePlansSource>();
 
+        // ADR-0020 §2 (R1b): fund facts for the explicit link of a planned payment (Planning).
+        services.AddScoped<IFundLinkLookup, FundLinkLookup>();
+
         // ADR-0010 §4, B9: a linked loan payment releases the reserve (a spending of the fund releases it in its command);
         // deleting/restoring the expense of either undoes/redoes it.
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanPaymentRecorded>>, FundsLoanPaymentRecordedHandler>();

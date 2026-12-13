@@ -1,4 +1,4 @@
-import { test, expect, login, createWallet, apiRequest, isoDateDaysAgo, ruDate } from './fixtures';
+import { test, expect, login, createWallet, apiRequest, isoDateDaysAgo, ruDate, chooseOption } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 /**
@@ -175,6 +175,12 @@ test('Планирование: Обзор, матрица, календарь, 
 
     // ---- Бюджеты: «осталось 400 · в день 400 / days left» (limit 500, fact 100) ----
     await page.goto('/planning/budgets');
+    // Leftover budgets of other currencies in the shared database: open the USD budget of this test explicitly.
+    await expect(page.locator('app-budgets-list').first()).toBeVisible();
+    const budgetCurrency = page.locator('app-field', { hasText: 'Валюта бюджета' }).getByRole('combobox');
+    if ((await budgetCurrency.count()) > 0 && ((await budgetCurrency.textContent()) ?? '').trim() !== 'USD') {
+      await chooseOption(budgetCurrency, 'USD');
+    }
     const row = page.locator('app-budgets-list tr', { hasText: categoryName });
     const pace = row.locator('[data-remaining-per-day]');
     await expect(pace).toContainText('осталось');

@@ -18,9 +18,29 @@ public interface IBudgetAnalyticsSource
     Task<IReadOnlyList<BudgetMonthExecution>> ListMonthExecutionsAsync(
         DateOnly fromMonth, DateOnly toMonth, CancellationToken cancellationToken);
 
-    /// <summary>Все категории расходов (активные и неактивные) с их типами операций.</summary>
+    /// <summary>Все категории расходов (активные и неактивные) с их типами операций и признаком «необходимая».</summary>
     Task<IReadOnlyList<ExpenseCategoryMembership>> ListCategoryMembershipAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// R1b (ADR-0020 §2): выбор бюджетов каждого месяца [<paramref name="fromMonth"/>; <paramref name="toMonth"/>], у которого
+    /// есть бюджеты или явный выбор — по общей политике <see cref="Domain.BudgetSelectionPolicy"/>, как GET /budget-selections/{month}.
+    /// </summary>
+    Task<IReadOnlyList<BudgetMonthSelectionView>> ListMonthSelectionsAsync(
+        DateOnly fromMonth, DateOnly toMonth, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Выбор бюджетов месяца (R1b, ADR-0020 §2): используемые бюджеты, категории с пересечением (не суммируются, partial) и
+/// явно выбранные, но удалённые бюджеты (исключаются с предупреждением).
+/// </summary>
+/// <param name="Month">Первый день месяца.</param>
+/// <param name="IsExplicit">Набор выбран пользователем; иначе — все бюджеты месяца.</param>
+public sealed record BudgetMonthSelectionView(
+    DateOnly Month,
+    bool IsExplicit,
+    IReadOnlyList<BudgetId> EffectiveBudgetIds,
+    IReadOnlyList<ExpenseCategoryId> ConflictCategoryIds,
+    IReadOnlyList<BudgetId> MissingBudgetIds);
 
 /// <param name="Month">Первый день месяца бюджета.</param>
 /// <param name="Execution">Исполнение — как ответ GET /budgets/{id}/execution (лимит, факт по историческому курсу в
@@ -29,4 +49,8 @@ public sealed record BudgetMonthExecution(BudgetId BudgetId, DateOnly Month, Cur
 
 /// <summary>Категория расходов и её типы операций (ExpenseCategory → OperationTypeId).</summary>
 public sealed record ExpenseCategoryMembership(
-    ExpenseCategoryId ExpenseCategoryId, string Name, bool IsActive, IReadOnlyList<OperationTypeId> OperationTypeIds);
+    ExpenseCategoryId ExpenseCategoryId, string Name, bool IsActive, IReadOnlyList<OperationTypeId> OperationTypeIds)
+{
+    /// <summary>R1b (ADR-0020 §2): необходимая категория — остаточная оценка её лимитов входит в обязательную траекторию.</summary>
+    public bool IsNecessary { get; init; }
+}

@@ -17,6 +17,7 @@ internal static class BudgetingAudit
 {
     public const string ExpenseCategory = "ExpenseCategory";
     public const string Budget = "Budget";
+    public const string BudgetMonthSelection = "BudgetMonthSelection";
 
     public static Task RecordAsync(
         AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor, IDomainEvent domainEvent,
@@ -121,6 +122,29 @@ public sealed class BudgetDeletedAuditHandler(AuditRecorder recorder, DispatchDo
     }
 }
 
+/// <summary>
+/// R1b (ADR-0020 §2): the explicit budget choice of a month — action Created/Updated/Deleted (back to automatic), fields
+/// Month and BudgetIds (comma-separated). The uuid[] column of the ChangeTracker diff is replaced by the event's values.
+/// </summary>
+public sealed class BudgetMonthSelectionChangedAuditHandler(AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor)
+    : INotificationHandler<DomainEventNotification<BudgetMonthSelectionChanged>>
+{
+    public Task Handle(DomainEventNotification<BudgetMonthSelectionChanged> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        var action = e.OldBudgetIds is null ? "Created" : e.NewBudgetIds is null ? "Deleted" : "Updated";
+        static string? Join(IReadOnlyList<BudgetId>? ids) => ids is null ? null : string.Join(",", ids.Select(id => id.Value.ToString()));
+        var month = e.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        var changes = interceptor.TakeChanges(e.EventId)
+            .Where(c => c.FieldName is not ("BudgetIds" or "_budgetIds" or "Month"))
+            .Select(c => new AuditFieldChange(c.FieldName, c.OldValue, c.NewValue))
+            .Append(new AuditFieldChange("Month", e.OldBudgetIds is null ? null : month, e.NewBudgetIds is null ? null : month))
+            .Append(new AuditFieldChange("BudgetIds", Join(e.OldBudgetIds), Join(e.NewBudgetIds)))
+            .ToList();
+        return recorder.RecordAsync(BudgetingAudit.BudgetMonthSelection, e.SelectionId, action, changes, cancellationToken);
+    }
+}
+
 /// <summary>Registration block kept here so AuditModuleExtensions gets a single line.</summary>
 internal static class BudgetingAuditRegistration
 {
@@ -134,5 +158,6 @@ internal static class BudgetingAuditRegistration
         services.AddScoped<INotificationHandler<DomainEventNotification<BudgetCategoryLimitSet>>, BudgetCategoryLimitSetAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<BudgetCategoryLimitRemoved>>, BudgetCategoryLimitRemovedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<BudgetDeleted>>, BudgetDeletedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<BudgetMonthSelectionChanged>>, BudgetMonthSelectionChangedAuditHandler>();
     }
 }

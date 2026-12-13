@@ -76,6 +76,11 @@ public sealed class PlanScheduleReader(PlannedOccurrenceReader reader)
             occurrence.IsAmountChanged,
             occurrence.Executions
                 .Select(e => new PlanScheduleExecution(e.OperationId, e.Amount, IsCounted: !e.IsOperationDeleted))
-                .ToList());
+                .ToList())
+        {
+            LoanId = plan.LoanId,
+            LoanLinkState = plan.LoanLinkState is { } state ? (PlanScheduleLoanLinkState)(int)state : null,
+            FundId = plan.FundId,
+        };
     }
 }

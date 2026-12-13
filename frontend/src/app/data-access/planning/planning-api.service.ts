@@ -12,6 +12,8 @@ import {
   PlannedTransaction,
   PlannedTransactionPage,
   PlannedTransactionWriteRequest,
+  PlannedFundLinkRequest,
+  PlannedLoanLinkRequest,
 } from './planning-api.models';
 
 export interface OccurrenceQuery {
@@ -46,6 +48,24 @@ export class PlanningApiService {
 
   update(id: string, request: PlannedTransactionWriteRequest): Observable<PlannedTransaction> {
     return this.http.patch<PlannedTransaction>(`${this.baseUrl}/planned-transactions/${id}`, request);
+  }
+
+  /** R1b: sets the loan link with its state (409 — Confirmed with an incompatible execution, a cancelled loan or a fund link). */
+  setLoanLink(id: string, request: PlannedLoanLinkRequest): Observable<PlannedTransaction> {
+    return this.http.put<PlannedTransaction>(`${this.baseUrl}/planned-transactions/${id}/loan-link`, request);
+  }
+
+  removeLoanLink(id: string): Observable<PlannedTransaction> {
+    return this.http.delete<PlannedTransaction>(`${this.baseUrl}/planned-transactions/${id}/loan-link`);
+  }
+
+  /** R1b: the plan is a payment of the fund goal. */
+  setFundLink(id: string, request: PlannedFundLinkRequest): Observable<PlannedTransaction> {
+    return this.http.put<PlannedTransaction>(`${this.baseUrl}/planned-transactions/${id}/fund-link`, request);
+  }
+
+  removeFundLink(id: string): Observable<PlannedTransaction> {
+    return this.http.delete<PlannedTransaction>(`${this.baseUrl}/planned-transactions/${id}/fund-link`);
   }
 
   finish(id: string): Observable<PlannedTransaction> {

@@ -3,6 +3,8 @@
     <input appFieldControl type="text" formControlName="name" maxlength="200" placeholder="Например, «Продукты»" />
   </app-field>
 
+  <app-checkbox label="Обязательная категория" formControlName="isNecessary" data-testid="category-necessary" />
+
   <fieldset class="type-choices" formGroupName="types">
     <legend class="type-choices__legend">Типы расхода в категории</legend>
     <p class="metadata entity-form__intro">Расходы этих типов считаются фактом категории в бюджете. Тип может входить только в одну категорию.</p>

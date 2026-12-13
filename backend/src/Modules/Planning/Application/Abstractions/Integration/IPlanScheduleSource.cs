@@ -90,7 +90,26 @@ public sealed record PlanScheduleItem(
     bool IsOverdue,
     bool IsMoved,
     bool IsAmountChanged,
-    IReadOnlyList<PlanScheduleExecution> Executions);
+    IReadOnlyList<PlanScheduleExecution> Executions)
+{
+    /// <summary>R1b (ADR-0020 §2): explicitly linked loan; null — no link.</summary>
+    public LoanId? LoanId { get; init; }
+
+    /// <summary>R1b: state of the loan link; null — no link (an independent flow).</summary>
+    public PlanScheduleLoanLinkState? LoanLinkState { get; init; }
+
+    /// <summary>R1b: the plan is a payment of this fund goal; null — not linked.</summary>
+    public FundId? FundId { get; init; }
+}
+
+/// <summary>State of the explicit plan ↔ loan link (ADR-0020 §2, R1b), as set by the user.</summary>
+public enum PlanScheduleLoanLinkState
+{
+    Pending,
+    Confirmed,
+    Rejected,
+    Independent,
+}
 
 /// <param name="Amount">Current amount of the operation in the plan currency; 0 when it does not count.</param>
 /// <param name="IsCounted">False when the operation is soft-deleted or no longer fulfils the plan (kind or currency changed).</param>

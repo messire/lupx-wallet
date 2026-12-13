@@ -30,8 +30,8 @@ public sealed record ReserveReleaseSimulation(IReadOnlyList<ReserveReleaseOutcom
 /// than the rest of the virtual allocation of that fund on that account, so one reserve is never released twice
 /// (reserve 400, payments 300 and 300 → 300 and 100). Allocations themselves are not changed.
 /// <para>
-/// In the base mode no forecast payment has both a fund and a debited account, so the API does not use this
-/// function yet (no <c>Released</c> status); it becomes reachable with B3 or another owner decision.
+/// Since R1b (ADR-0020 §2, ADR-0022) a forecast payment has a known account when its plan or loan names a wallet
+/// that has an account in the payment currency; FinancialPlanCalculator then uses this function (status <c>Released</c>).
 /// </para>
 /// </summary>
 public static class ReserveReleaseSimulator

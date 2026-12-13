@@ -21,6 +21,12 @@ public sealed record PlannedTransactionUpdated(PlannedTransactionId PlannedTrans
 /// <summary>Values of an occurrence override at the moment it was removed.</summary>
 public sealed record OccurrenceOverrideSnapshot(DateOnly OccurrenceDate, bool IsSkipped, DateOnly? MovedToDate, decimal? Amount);
 
+/// <summary>The explicit loan link (loan id and state) changed (ADR-0020 §2, R1b); the values are in the root diff.</summary>
+public sealed record PlannedTransactionLoanLinkChanged(PlannedTransactionId PlannedTransactionId) : DomainEvent;
+
+/// <summary>The explicit fund link (the plan is a payment of the fund goal) changed (ADR-0020 §2, R1b).</summary>
+public sealed record PlannedTransactionFundLinkChanged(PlannedTransactionId PlannedTransactionId) : DomainEvent;
+
 public sealed record PlannedTransactionFinished(PlannedTransactionId PlannedTransactionId) : DomainEvent;
 
 public sealed record PlannedTransactionDeleted(PlannedTransactionId PlannedTransactionId) : DomainEvent;

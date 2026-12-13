@@ -42,7 +42,14 @@ public sealed record LoanScheduleView(
     decimal UnscheduledPaid,
     decimal UnscheduledRemaining,
     decimal UnscheduledCancelled,
-    decimal OverpaidAmount);
+    decimal OverpaidAmount)
+{
+    /// <summary>R1b (ADR-0020 §2): wallet of the future payments; with the loan currency it names their account. Null — unknown.</summary>
+    public WalletId? DefaultWalletId { get; init; }
+
+    /// <summary>R1b (ADR-0020 §2): expense operation type the payments count against in budgets; null — not mapped.</summary>
+    public OperationTypeId? ExpenseOperationTypeId { get; init; }
+}
 
 /// <summary>A payment linked to the loan.</summary>
 /// <param name="Amount">

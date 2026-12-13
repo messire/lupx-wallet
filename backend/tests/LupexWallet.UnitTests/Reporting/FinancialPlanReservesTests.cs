@@ -125,7 +125,7 @@ public sealed class FinancialPlanReservesTests
     }
 
     [Fact]
-    public void Reserve_not_released_assumption_alone_does_not_make_free_partial()
+    public void Unknown_payment_account_releases_nothing_and_makes_reserved_and_free_partial_R1b()
     {
         var loanId = LoanId.New();
         var fund = Fund("На кредит", loanId);
@@ -136,9 +136,13 @@ public sealed class FinancialPlanReservesTests
 
         result.Reserves.ReserveNotReleasedAssumption.Should().BeTrue();
         result.Reserves.UncertainReleases.Should().ContainSingle().Which.PotentialRelease.Should().Be(200m);
-        result.Totals.StatusOf(PlanMetric.FreeBalance).Should().Be(PlanCoverageStatus.Complete, "free с допущением — флаг, не Partial");
-        result.Totals.StatusOf(PlanMetric.ReservedBalance).Should().Be(PlanCoverageStatus.Complete);
-        result.Months.Single().Totals.StatusOf(PlanMetric.FreeBalance).Should().Be(PlanCoverageStatus.Complete);
+        // R1b (ADR-0020 §2): the account of the payment is unknown (the loan has no default wallet) — no release, the dependent
+        // metrics are partial; cash is not affected.
+        result.Totals.StatusOf(PlanMetric.FreeBalance).Should().Be(PlanCoverageStatus.Partial);
+        result.Totals.StatusOf(PlanMetric.ReservedBalance).Should().Be(PlanCoverageStatus.Partial);
+        result.Totals.StatusOf(PlanMetric.CashBalance).Should().Be(PlanCoverageStatus.Complete);
+        result.Months.Single().Totals.StatusOf(PlanMetric.FreeBalance).Should().Be(PlanCoverageStatus.Partial);
+        result.Totals.Balances.ReservedEnd.Should().Be(400m);
         result.Assumptions.Should().Contain(a => a.Contains("резерв не высвобожден"));
     }
 

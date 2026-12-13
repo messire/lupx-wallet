@@ -1,0 +1,28 @@
+<section class="budget-selection" [class.budget-selection--conflict]="selection().status === 'Conflict'" data-testid="budget-selection" aria-labelledby="budget-selection-title">
+  <h2 class="budget-selection__title" id="budget-selection-title">Бюджеты в прогнозе</h2>
+  <p class="budget-selection__status" role="status">{{ statusText() }}</p>
+  <ul class="budget-selection__list">
+    @for (budget of selection().budgets; track budget.budgetId) {
+      <li>
+        <label class="budget-selection__item">
+          <input
+            type="checkbox"
+            [checked]="checked().has(budget.budgetId)"
+            [disabled]="isSubmitting()"
+            (change)="toggle(budget.budgetId, $any($event.target).checked)"
+          />
+          <span>{{ budgetLabel()(budget.budgetId, budget.currencyId) }}</span>
+        </label>
+      </li>
+    }
+  </ul>
+  @if (errorMessage()) {
+    <p class="form-error" role="alert">{{ errorMessage() }}</p>
+  }
+  <div class="form-actions">
+    <app-button variant="secondary" [disabled]="checked().size === 0 || !isDirty()" [loading]="isSubmitting()" (click)="submit()">Сохранить выбор</app-button>
+    @if (selection().mode === 'Explicit') {
+      <app-button variant="ghost" [disabled]="isSubmitting()" (click)="reset()">Все бюджеты</app-button>
+    }
+  </div>
+</section>

@@ -64,6 +64,12 @@ describe('planning.models', () => {
     expect(isExecutable(occurrence({ status: 'Executed' }))).toBe(false);
     expect(isExecutable(occurrence({ status: 'Skipped' }))).toBe(false);
   });
+
+  it('a plan confirmed as a loan payment is executed only by the loan payment (R1b)', () => {
+    expect(isExecutable(occurrence({ status: 'Expected', loanLinkState: 'Confirmed' }))).toBe(false);
+    expect(isExecutable(occurrence({ status: 'Expected', loanLinkState: 'Pending' }))).toBe(true);
+    expect(isExecutable(occurrence({ status: 'Expected', loanLinkState: 'Rejected' }))).toBe(true);
+  });
 });
 
 const money = (amount: string) => ({ amount, currencyId: 'c-1' });

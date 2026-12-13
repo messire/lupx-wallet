@@ -33,6 +33,21 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
     public int? RecurrenceCount { get; private set; }
     public int? RecurrenceDayOfMonth { get; private set; }
 
+    /// <summary>Explicitly linked loan (ADR-0020 §2, R1b); with <see cref="LoanLinkState"/>. Null — no link.</summary>
+    public LoanId? LoanId { get; private set; }
+
+    /// <summary>State of the loan link, set only by the user; null when there is no link.</summary>
+    public LoanLinkState? LoanLinkState { get; private set; }
+
+    /// <summary>
+    /// The plan is a payment of this fund goal (ADR-0020 §2, R1b): a forecast payment releases the fund reserve on the account
+    /// of the plan wallet and currency. Null — not a fund payment.
+    /// </summary>
+    public FundId? FundId { get; private set; }
+
+    /// <summary>The plan represents the loan schedule (Confirmed): not a second flow, separate execution is blocked.</summary>
+    public bool RepresentsLoan => LoanLinkState == Domain.LoanLinkState.Confirmed;
+
     public PlannedTransactionStatus Status { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -115,6 +130,11 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
             }
         }
 
+        if (direction != PlannedDirection.Expense && (LoanId is not null || FundId is not null))
+        {
+            throw new PlannedLinkRequiresExpenseException();
+        }
+
         Apply(operationTypeId, direction, amount, currencyId, walletId, description, startDate, recurrence);
         var removed = _overrides.Where(o => !IsOccurrence(o.OccurrenceDate)).ToList();
         _overrides.RemoveAll(removed.Contains);
@@ -126,6 +146,85 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
                 .Select(o => new OccurrenceOverrideSnapshot(o.OccurrenceDate, o.IsSkipped, o.MovedToDate, o.Amount))
                 .ToList(),
         });
+    }
+
+    /// <summary>
+    /// Sets the explicit loan link (ADR-0020 §2, R1b). Cross-aggregate checks (the loan exists, its currency, compatible
+    /// executions for Confirmed) are done by the caller. A Pending/Confirmed link and a fund link exclude each other.
+    /// </summary>
+    public void SetLoanLink(LoanId loanId, LoanLinkState state)
+    {
+        EnsureActive();
+        if (Direction != PlannedDirection.Expense)
+        {
+            throw new PlannedLinkRequiresExpenseException();
+        }
+
+        if (FundId is not null && state is Domain.LoanLinkState.Pending or Domain.LoanLinkState.Confirmed)
+        {
+            throw new PlannedLinkConflictException("План связан с фондом — сначала уберите связь с фондом.");
+        }
+
+        if (LoanId == loanId && LoanLinkState == state)
+        {
+            return;
+        }
+
+        LoanId = loanId;
+        LoanLinkState = state;
+        Touch();
+        Raise(new PlannedTransactionLoanLinkChanged(Id));
+    }
+
+    /// <summary>Removes the loan link; the plan becomes an independent flow.</summary>
+    public void RemoveLoanLink()
+    {
+        if (LoanId is null)
+        {
+            return;
+        }
+
+        LoanId = null;
+        LoanLinkState = null;
+        Touch();
+        Raise(new PlannedTransactionLoanLinkChanged(Id));
+    }
+
+    /// <summary>Marks the plan as a payment of the fund goal (ADR-0020 §2, R1b); the fund is checked by the caller.</summary>
+    public void SetFundLink(FundId fundId)
+    {
+        EnsureActive();
+        if (Direction != PlannedDirection.Expense)
+        {
+            throw new PlannedLinkRequiresExpenseException();
+        }
+
+        if (LoanLinkState is Domain.LoanLinkState.Pending or Domain.LoanLinkState.Confirmed)
+        {
+            throw new PlannedLinkConflictException("План связан с кредитом — сначала уберите связь с кредитом или отклоните её.");
+        }
+
+        if (FundId == fundId)
+        {
+            return;
+        }
+
+        FundId = fundId;
+        Touch();
+        Raise(new PlannedTransactionFundLinkChanged(Id));
+    }
+
+    /// <summary>Removes the fund link (also when the fund was deleted; allowed for a finished plan).</summary>
+    public void RemoveFundLink()
+    {
+        if (FundId is null)
+        {
+            return;
+        }
+
+        FundId = null;
+        Touch();
+        Raise(new PlannedTransactionFundLinkChanged(Id));
     }
 
     public void Finish()
@@ -307,6 +406,11 @@ public sealed class PlannedTransaction : AggregateRoot<PlannedTransactionId>
     public void EnsureCanExecute(PlannedOccurrence current)
     {
         EnsureCanChange(current);
+        if (RepresentsLoan)
+        {
+            throw new PlannedLinkedToLoanExecutionException();
+        }
+
         switch (current.Status)
         {
             case PlannedOccurrenceStatus.Skipped:

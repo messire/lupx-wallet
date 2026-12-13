@@ -64,6 +64,30 @@ public static class PlanningEndpointsExtensions
                 return Results.Ok(ToResponse(dto));
             })).WithName("updatePlannedTransaction");
 
+        // R1b (ADR-0020 §2): explicit links of a planned expense to a loan (with its state) and to a fund goal.
+        group.MapPut("/{id:guid}/loan-link", (Guid id, [FromBody] PlannedLoanLinkRequest request, ISender sender, CancellationToken ct) =>
+            Handle(async () =>
+            {
+                var loanId = request.LoanId ?? throw new PlanningRequestInvalidException("Укажите кредит.");
+                var state = ParseName<LoanLinkState>(request.State, "state");
+                return Results.Ok(ToResponse(await sender.Send(new SetPlannedLoanLinkCommand(id, loanId, state), ct)));
+            })).WithName("setPlannedLoanLink");
+
+        group.MapDelete("/{id:guid}/loan-link", (Guid id, ISender sender, CancellationToken ct) => Handle(async () =>
+            Results.Ok(ToResponse(await sender.Send(new RemovePlannedLoanLinkCommand(id), ct)))))
+            .WithName("removePlannedLoanLink");
+
+        group.MapPut("/{id:guid}/fund-link", (Guid id, [FromBody] PlannedFundLinkRequest request, ISender sender, CancellationToken ct) =>
+            Handle(async () =>
+            {
+                var fundId = request.FundId ?? throw new PlanningRequestInvalidException("Укажите фонд.");
+                return Results.Ok(ToResponse(await sender.Send(new SetPlannedFundLinkCommand(id, fundId), ct)));
+            })).WithName("setPlannedFundLink");
+
+        group.MapDelete("/{id:guid}/fund-link", (Guid id, ISender sender, CancellationToken ct) => Handle(async () =>
+            Results.Ok(ToResponse(await sender.Send(new RemovePlannedFundLinkCommand(id), ct)))))
+            .WithName("removePlannedFundLink");
+
         group.MapPost("/{id:guid}/finish", (Guid id, ISender sender, CancellationToken ct) => Handle(async () =>
             Results.Ok(ToResponse(await sender.Send(new FinishPlannedTransactionCommand(id), ct)))))
             .WithName("finishPlannedTransaction");
@@ -219,7 +243,8 @@ public static class PlanningEndpointsExtensions
         dto.Description, dto.StartDate,
         dto.Recurrence is { } r ? new RecurrenceContract(r.Frequency.ToString(), r.Interval, r.Until, r.Count, r.DayOfMonth) : null,
         dto.Status.ToString(), dto.HasExecutions, dto.CreatedAt, dto.UpdatedAt, dto.FinishedAt,
-        dto.AmountChanges.Select(c => new PlannedAmountChangeResponse(c.EffectiveFrom, Money(c.Amount, dto.CurrencyId))).ToList());
+        dto.AmountChanges.Select(c => new PlannedAmountChangeResponse(c.EffectiveFrom, Money(c.Amount, dto.CurrencyId))).ToList(),
+        dto.LoanId, dto.LoanLinkState?.ToString(), dto.FundId);
 
     private static PlannedOccurrenceResponse ToResponse(PlannedOccurrenceDto dto) => new(
         dto.PlannedTransactionId, dto.OccurrenceDate, dto.EffectiveDate, dto.OperationTypeId, dto.Direction.ToString(),
@@ -227,5 +252,6 @@ public static class PlanningEndpointsExtensions
         Money(dto.PlannedAmount, dto.CurrencyId), Money(dto.ExecutedAmount, dto.CurrencyId), Money(dto.ExpectedAmount, dto.CurrencyId),
         dto.Status.ToString(), dto.IsOverdue, dto.IsMoved, dto.IsAmountChanged,
         dto.Executions.Select(e => new PlannedOccurrenceExecutionResponse(
-            e.OperationId, Money(e.Amount, dto.CurrencyId), e.IsOperationDeleted, e.ExecutedAt)).ToList());
+            e.OperationId, Money(e.Amount, dto.CurrencyId), e.IsOperationDeleted, e.ExecutedAt)).ToList(),
+        dto.LoanLinkState?.ToString());
 }

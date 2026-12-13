@@ -23,6 +23,8 @@ public sealed class ExpenseCategoryConfiguration : IEntityTypeConfiguration<Expe
 
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(ExpenseCategory.NameMaxLength).IsRequired();
         builder.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
+        // R1b (ADR-0020 §2): add-only, existing categories get false (discretionary).
+        builder.Property(x => x.IsNecessary).HasColumnName("is_necessary").IsRequired();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
 
@@ -110,5 +112,25 @@ public sealed class BudgetConfiguration : IEntityTypeConfiguration<Budget>
         });
 
         builder.Navigation(x => x.Limits).HasField("_limits").UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+/// <summary>budgeting.budget_month_selections (ADR-0020 §2, R1b): one row per month with the chosen budget ids (uuid[]).</summary>
+public sealed class BudgetMonthSelectionConfiguration : IEntityTypeConfiguration<BudgetMonthSelection>
+{
+    public const string MonthUniqueIndex = "ux_budget_month_selections_month";
+
+    public void Configure(EntityTypeBuilder<BudgetMonthSelection> builder)
+    {
+        builder.ToTable("budget_month_selections", t =>
+            t.HasCheckConstraint("ck_budget_month_selections_first_day", "date_part('day', month) = 1"));
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        builder.Property(x => x.Month).HasColumnName("month").IsRequired();
+        builder.Property<List<Guid>>("_budgetIds").HasColumnName("budget_ids").HasColumnType("uuid[]").IsRequired();
+        builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
+        builder.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
+        builder.Ignore(x => x.BudgetIds);
+        builder.HasIndex(x => x.Month).HasDatabaseName(MonthUniqueIndex).IsUnique();
     }
 }

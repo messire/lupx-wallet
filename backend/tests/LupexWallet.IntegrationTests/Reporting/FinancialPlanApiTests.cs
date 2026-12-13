@@ -804,13 +804,7 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
     /// Поля схем, которые при текущей модели данных не бывают непустыми (ADR-0017 §7): освобождение резерва прогнозным
     /// платежом не моделируется — у планового платежа нет фонда и счёта, у кредита нет кошелька.
     /// </summary>
-    private static readonly string[] UnreachableWithCurrentData =
-    [
-        "FinancialPlanForecastMovement.reserveRelease.releases",
-        "FinancialPlanForecastMovement.reserveRelease.releases[].fundId",
-        "FinancialPlanForecastMovement.reserveRelease.releases[].accountId",
-        "FinancialPlanForecastMovement.reserveRelease.releases[].amount",
-    ];
+    private static readonly string[] UnreachableWithCurrentData = [];
 
     [Fact]
     public async Task EveryFieldOfTheFinancialPlanSchemas_IsInTheResponse_AndEveryResponseFieldIsInTheSchemas()
@@ -865,6 +859,24 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         (await Client.SpendAsync(fund.Id, s.MainWallet, otherType, 20m, D(12, 4))).EnsureSuccessStatusCode();
         await CreateReservePlanAsync(fund.Id, s.MainWallet, 100m, D(12, 10), monthly: true);
         await CreateReservePlanAsync(fund.Id, noRateWallet, 10m, D(12, 11));
+        // R1b (ADR-0020 §2): платёж по цели — план, явно связанный с фондом, на известном счёте освобождает резерв (releases[]).
+        var goal = await Client.CreateFundAsync(s.Usd, 500m, name: "Отпуск");
+        await Client.ReserveFundAsync(goal.Id, s.MainWallet, 50m);
+        var goalPlan = await CreatePlanAsync(otherType, s.Usd, D(12, 26), 30m, s.MainWallet);
+        var goalLink = await Client.PutAsJsonAsync($"/api/v1/planned-transactions/{goalPlan}/fund-link", new { FundId = goal.Id });
+        goalLink.StatusCode.Should().Be(HttpStatusCode.OK, await goalLink.Content.ReadAsStringAsync());
+        // R1b (ADR-0020 §8): обязательная категория; декабрь — явный выбор с удалённым бюджетом; январь — пересечение без выбора.
+        (await Client.PatchAsJsonAsync($"/api/v1/expense-categories/{categoryId}", new { IsNecessary = true })).EnsureSuccessStatusCode();
+        var eurBudget = await Client.PostAsJsonAsync("/api/v1/budgets", new { Month = "2026-12", CurrencyId = s.Eur });
+        eurBudget.StatusCode.Should().Be(HttpStatusCode.Created, await eurBudget.Content.ReadAsStringAsync());
+        var eurBudgetId = (await eurBudget.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var selection = await Client.PutAsJsonAsync("/api/v1/budget-selections/2026-12", new { BudgetIds = new[] { budgetId, eurBudgetId } });
+        selection.StatusCode.Should().Be(HttpStatusCode.OK, await selection.Content.ReadAsStringAsync());
+        (await Client.DeleteAsync($"/api/v1/budgets/{eurBudgetId}")).EnsureSuccessStatusCode();
+        var januaryUsd = await Client.PostAsJsonAsync("/api/v1/budgets", new { Month = "2027-01", CurrencyId = s.Usd });
+        januaryUsd.StatusCode.Should().Be(HttpStatusCode.Created, await januaryUsd.Content.ReadAsStringAsync());
+        var januaryUsdId = (await januaryUsd.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        (await Client.PutAsJsonAsync($"/api/v1/budgets/{januaryUsdId}/limits/{categoryId}", new { Limit = "30" })).EnsureSuccessStatusCode();
 
         var december = await GetPlanAsync();
         // Ревью #58, UX-02: допущения и причины неполноты — короткие подписи без служебных ссылок.

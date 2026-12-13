@@ -304,7 +304,8 @@ public sealed record FinancialPlanForecastDayResponse(
     MoneyResponse ReservedClose,
     MoneyResponse FreeClose,
     bool IsCashNegative,
-    bool IsFreeNegative);
+    bool IsFreeNegative,
+    MoneyResponse ReserveRelease);
 
 /// <summary>Без окна просрочки (решение 2026-12-06): вся неисполненная просрочка области — на asOf один раз.</summary>
 public sealed record FinancialPlanForecastResponse(
@@ -361,16 +362,24 @@ public sealed record FinancialPlanBudgetCategoryResponse(
     bool EstimateInForecast,
     MoneyResponse RemainingToSpend,
     MoneyResponse? RemainingPerDay,
-    int? RemainingDays);
+    int? RemainingDays,
+    bool Necessary,
+    bool IsConflict);
 
 public sealed record FinancialPlanBudgetResponse(
     Guid BudgetId,
     Guid CurrencyId,
     IReadOnlyList<FinancialPlanBudgetCategoryResponse> Categories,
     MoneyResponse UnbudgetedActual,
-    int ExcludedOperationCount);
+    int ExcludedOperationCount,
+    bool IsSelected);
 
-public sealed record FinancialPlanBudgetMonthResponse(string Month, IReadOnlyList<FinancialPlanBudgetResponse> Budgets);
+/// <summary>R1b (ADR-0020 §8): выбор бюджетов месяца — явный ли он и есть ли пересечение категорий.</summary>
+public sealed record FinancialPlanBudgetMonthSelectionResponse(
+    bool IsExplicit, bool IsConflict, IReadOnlyList<Guid> ConflictCategoryIds, IReadOnlyList<Guid> MissingBudgetIds);
+
+public sealed record FinancialPlanBudgetMonthResponse(
+    string Month, IReadOnlyList<FinancialPlanBudgetResponse> Budgets, FinancialPlanBudgetMonthSelectionResponse Selection);
 
 public sealed record FinancialPlanBudgetsResponse(IReadOnlyList<FinancialPlanBudgetMonthResponse> Months);
 

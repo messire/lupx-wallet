@@ -50,6 +50,22 @@ public enum PlanLedgerKind
     StatedBalanceCorrection,
 }
 
+/// <summary>State of the explicit plan ↔ loan link (ADR-0020 §2, R1b).</summary>
+public enum PlanLoanLinkState
+{
+    /// <summary>Possible duplicate: both flows count; the affected metrics are partial where both take part.</summary>
+    Pending,
+
+    /// <summary>The plan represents the loan schedule: only the loan flow counts.</summary>
+    Confirmed,
+
+    /// <summary>Not a duplicate: independent flows.</summary>
+    Rejected,
+
+    /// <summary>Independent flows.</summary>
+    Independent,
+}
+
 /// <summary>A linked execution of a scheduled item (FinancialPlanExecution).</summary>
 public sealed record PlanExecutionInput(OperationId OperationId, DateOnly? OperationDate, decimal Amount, bool IsCounted);
 
@@ -76,7 +92,20 @@ public sealed record PlanOccurrenceInput(
     decimal Overpaid,
     IReadOnlyList<PlanExecutionInput> Executions,
     bool IsMoved = false,
-    bool IsAmountChanged = false);
+    bool IsAmountChanged = false)
+{
+    /// <summary>R1b (ADR-0020 §2): explicitly linked loan of the plan; null — no link.</summary>
+    public LoanId? LinkedLoanId { get; init; }
+
+    /// <summary>R1b: state of the loan link; null — no link (independent flows).</summary>
+    public PlanLoanLinkState? LoanLinkState { get; init; }
+
+    /// <summary>R1b: the plan is a payment of this fund goal; its forecast payment releases the fund reserve on the plan account.</summary>
+    public FundId? FundId { get; init; }
+
+    /// <summary>Confirmed: the plan represents the loan schedule and is not a flow of its own.</summary>
+    public bool RepresentsLoan => LinkedLoanId is not null && LoanLinkState == PlanLoanLinkState.Confirmed;
+}
 
 /// <summary>
 /// A loan schedule item as computed by Debts (port ILoanScheduleSource, ADR-0017 §6): <paramref name="Assigned"/>
@@ -109,7 +138,14 @@ public sealed record LoanScheduleInput(
     decimal UnscheduledPaid,
     decimal UnscheduledRemaining,
     decimal UnscheduledCancelled,
-    decimal Overpaid);
+    decimal Overpaid)
+{
+    /// <summary>R1b (ADR-0020 §2): wallet of the future payments; with the loan currency it names their account. Null — unknown.</summary>
+    public WalletId? DefaultWalletId { get; init; }
+
+    /// <summary>R1b: expense type the payments count against in budgets; null — not mapped (budget coverage partial).</summary>
+    public OperationTypeId? ExpenseOperationTypeId { get; init; }
+}
 
 /// <summary>A posting of a transaction: signed amount on one account in the account currency (ADR-0014 §1).</summary>
 public sealed record PlanPostingInput(AccountId AccountId, WalletId WalletId, CurrencyId CurrencyId, decimal Amount);
@@ -177,7 +213,11 @@ public sealed record PlanBudgetCategoryInput(
     string Name,
     decimal Limit,
     decimal Actual,
-    IReadOnlyList<OperationTypeId> OperationTypeIds);
+    IReadOnlyList<OperationTypeId> OperationTypeIds)
+{
+    /// <summary>R1b (ADR-0020 §2): the category is necessary — its residual estimate is in the mandatory trajectory.</summary>
+    public bool IsNecessary { get; init; }
+}
 
 /// <summary>A monthly budget in its own currency (port IBudgetAnalyticsSource): limits, actual, unbudgeted actual, excluded operations.</summary>
 /// <param name="Month">First day of the budget month.</param>
@@ -188,6 +228,23 @@ public sealed record PlanBudgetInput(
     IReadOnlyList<PlanBudgetCategoryInput> Categories,
     decimal UnbudgetedActual,
     int ExcludedOperationCount);
+
+/// <summary>
+/// The budget choice of a calendar month as resolved by Budgeting (ADR-0020 §2, R1b): the budgets the forecast uses, the
+/// categories limited by two or more of them (not summed, partial) and the explicitly chosen budgets that no longer exist.
+/// </summary>
+/// <param name="Month">First day of the month.</param>
+/// <param name="IsExplicit">The user chose the set explicitly (otherwise every budget of the month).</param>
+public sealed record PlanBudgetSelectionInput(
+    DateOnly Month,
+    bool IsExplicit,
+    IReadOnlyCollection<BudgetId> EffectiveBudgetIds,
+    IReadOnlyCollection<ExpenseCategoryId> ConflictCategoryIds,
+    IReadOnlyCollection<BudgetId> MissingBudgetIds)
+{
+    public bool Uses(BudgetId budgetId, ExpenseCategoryId categoryId) =>
+        EffectiveBudgetIds.Contains(budgetId) && !ConflictCategoryIds.Contains(categoryId);
+}
 
 /// <summary>Key of a day-end balance of an account (port IAccountClosingBalancesLookup).</summary>
 public readonly record struct PlanAccountDate(AccountId AccountId, DateOnly Date);
@@ -216,8 +273,15 @@ public sealed record FinancialPlanInput(
     IReadOnlyList<PlanBudgetInput>? Budgets = null,
     IReadOnlyList<PlanOccurrenceInput>? BudgetTailOccurrences = null,
     IReadOnlyList<PlanFundInput>? Funds = null,
-    IReadOnlyList<PlanReserveOccurrenceInput>? ReserveOccurrences = null)
+    IReadOnlyList<PlanReserveOccurrenceInput>? ReserveOccurrences = null,
+    IReadOnlyList<PlanBudgetSelectionInput>? BudgetSelections = null)
 {
+    /// <summary>
+    /// R1b (ADR-0020 §2): the budget choice of the months; a month without an entry uses every budget (as before R1b, for
+    /// callers that do not resolve the choice).
+    /// </summary>
+    public IReadOnlyList<PlanBudgetSelectionInput> BudgetSelectionList => BudgetSelections ?? [];
+
     /// <summary>Budgets of the months from the month of min(From, asOf) to the month of To (ADR-0017 §13).</summary>
     public IReadOnlyList<PlanBudgetInput> BudgetList => Budgets ?? [];
 

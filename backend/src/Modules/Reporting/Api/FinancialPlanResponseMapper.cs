@@ -102,10 +102,13 @@ internal static class FinancialPlanResponseMapper
                     m.SourceType.ToString(), m.Direction.ToString(), m.PlannedTransactionId?.Value, m.OccurrenceDate, m.LoanId?.Value,
                     m.Position, m.OperationTypeId?.Value, m.WalletId?.Value, m.ScopeMembership.ToString(), m.OriginalDate, m.EffectiveDate, m.ProjectionDate,
                     m.IsOverdue, A(m.Amount, m.CurrencyId.Value),
-                    new FinancialPlanReserveReleaseResponse(m.ReserveRelease.ToString(), []))).ToList(),
+                    new FinancialPlanReserveReleaseResponse(
+                        m.ReserveRelease.ToString(),
+                        m.Releases.Select(r => new FinancialPlanReserveReleaseItemResponse(
+                            r.FundId.Value, r.AccountId.Value, A(r.Amount, m.CurrencyId.Value))).ToList()))).ToList(),
                 plan.Forecast.Days.Select(d => new FinancialPlanForecastDayResponse(
                     d.Date, M(d.Inflow), M(d.Outflow), M(d.BudgetOutflow), M(d.PlannedReserve), M(d.CashClose), M(d.ReservedClose), M(d.FreeClose),
-                    d.IsCashNegative, d.IsFreeNegative)).ToList()),
+                    d.IsCashNegative, d.IsFreeNegative, M(d.ReserveRelease))).ToList()),
             new FinancialPlanReservesResponse(
                 plan.Reserves.Available,
                 plan.Reserves.Funds.Select(f => new FinancialPlanReserveFundResponse(
@@ -131,10 +134,16 @@ internal static class FinancialPlanResponseMapper
                         b.Categories.Select(c => new FinancialPlanBudgetCategoryResponse(
                             c.ExpenseCategoryId.Value, c.Name, B(c.Limit), B(c.Actual), B(c.Remaining), BN(c.RemainingPlannedExpense),
                             c.IsOverspent, c.IsPlanAboveRemaining, BN(c.Estimate), c.EstimateFrom, c.EstimateTo, c.EstimateInForecast,
-                            B(c.RemainingToSpend), BN(c.RemainingPerDay), c.RemainingDays)).ToList(),
+                            B(c.RemainingToSpend), BN(c.RemainingPerDay), c.RemainingDays, c.Necessary, c.IsConflict)).ToList(),
                         B(b.UnbudgetedActual),
-                        b.ExcludedOperationCount);
-                }).ToList())).ToList()),
+                        b.ExcludedOperationCount,
+                        b.IsSelected);
+                }).ToList(),
+                new FinancialPlanBudgetMonthSelectionResponse(
+                    month.Selection.IsExplicit,
+                    month.Selection.IsConflict,
+                    month.Selection.ConflictCategoryIds.Select(c => c.Value).ToList(),
+                    month.Selection.MissingBudgetIds.Select(x => x.Value).ToList()))).ToList()),
             plan.Reconciliation is { } r
                 ? new FinancialPlanReconciliationResponse(
                     r.From, r.To, M(r.Opening), M(r.Closing), M(r.Income), M(r.Expense),

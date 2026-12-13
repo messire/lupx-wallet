@@ -19,7 +19,20 @@ public sealed record ProjectionRequest(
 /// the day when obligations are paid before incomes arrive (<see cref="IntradayMinFree"/>, ADR-0020 §3 control points).
 /// </summary>
 public sealed record ProjectionDay(
-    DateOnly Date, decimal Inflow, decimal Outflow, decimal Cash, decimal Reserved, decimal Free, decimal IntradayMinFree);
+    DateOnly Date, decimal Inflow, decimal Outflow, decimal Cash, decimal Reserved, decimal Free, decimal IntradayMinFree)
+{
+    /// <summary>R1b (ADR-0020 §2): reserves released by the payments of the day with a known account (reserved ↓, free ↑).</summary>
+    public decimal ReserveRelease { get; init; }
+
+    /// <summary>R1b: the daily shares of the discretionary (not necessary) budget estimates in <see cref="Outflow"/>.</summary>
+    public decimal DiscretionaryBudgetOutflow { get; init; }
+
+    /// <summary>
+    /// R1b (ADR-0020 §2–§3): free at the end of the day on the mandatory trajectory — without the discretionary budget estimates
+    /// from asOf (necessary budget estimates, obligations, incomes, planned reserves and releases stay).
+    /// </summary>
+    public decimal MandatoryFree { get; init; }
+}
 
 /// <summary>
 /// The projection of one scope/currency/asOf (ADR-0020 §2): the position now, every day from asOf to <see cref="To"/>, the
@@ -86,15 +99,25 @@ public sealed class FinancialProjectionService(ISender sender, IBusinessDateProv
         var breakdown = plan.Forecast.Days.ToDictionary(d => d.Date);
         var days = new List<ProjectionDay>();
         var previousFree = trajectory.FreeAt(plan.AsOf.AddDays(-1));
+        var discretionarySoFar = 0m;
         foreach (var point in trajectory.Daily(plan.AsOf, plan.To))
         {
             breakdown.TryGetValue(point.Date, out var day);
             var inflow = day?.Inflow ?? 0m;
             var outflow = (day?.Outflow ?? 0m) + (day?.BudgetOutflow ?? 0m);
             var reserving = day?.PlannedReserve ?? 0m;
-            // Obligations and reserves of the day before its incomes: the lowest free of the day.
-            var beforeIncome = previousFree - outflow - reserving;
-            days.Add(new ProjectionDay(point.Date, inflow, outflow, point.Cash, point.Reserved, point.Free, Math.Min(beforeIncome, point.Free)));
+            var released = day?.ReserveRelease ?? 0m;
+            var discretionary = (day?.BudgetOutflow ?? 0m) - (day?.NecessaryBudgetOutflow ?? 0m);
+            discretionarySoFar += discretionary;
+            // Obligations and reserves of the day before its incomes: the lowest free of the day. A payment that releases its
+            // reserve costs free only its uncovered part (ADR-0020 §2).
+            var beforeIncome = previousFree - outflow - reserving + released;
+            days.Add(new ProjectionDay(point.Date, inflow, outflow, point.Cash, point.Reserved, point.Free, Math.Min(beforeIncome, point.Free))
+            {
+                ReserveRelease = released,
+                DiscretionaryBudgetOutflow = discretionary,
+                MandatoryFree = point.Free + discretionarySoFar,
+            });
             previousFree = point.Free;
         }
 

@@ -100,6 +100,9 @@ public static class FinancialPlanCalculator
         private readonly List<PlanBudgetOutflow> _budgetOutflows = [];
         private readonly List<BudgetEstimateState> _budgetEstimates = [];
         private readonly List<PlanPlannedReserve> _plannedReserves = [];
+        // R1b (ADR-0020 §2): explicit Pending plan ↔ loan pairs and the budget months with an unmapped loan payment.
+        private readonly List<(PlannedTransactionId PlanId, LoanId LoanId, string LoanName)> _pendingPairs = [];
+        private readonly List<(DateOnly MonthStart, string LoanName)> _unmappedLoanMonths = [];
         private decimal _cashNow;
         private decimal _reservedNow;
         private bool _positionPartial;
@@ -198,11 +201,25 @@ public static class FinancialPlanCalculator
         private void BuildSchedule()
         {
             var seen = new HashSet<MovementIdentity>();
+            var loanNames = input.Loans.ToDictionary(l => l.LoanId, l => l.Name);
             foreach (var o in input.Occurrences)
             {
                 if (!seen.Add(MovementIdentity.Occurrence(o.PlannedTransactionId, o.OccurrenceDate)))
                 {
                     continue;
+                }
+
+                // R1b (ADR-0020 §2): a plan confirmed as the loan schedule is its representation, not a second flow — only the
+                // loan counts. A Pending pair keeps both flows; the metrics where both take part are partial.
+                if (o.RepresentsLoan)
+                {
+                    continue;
+                }
+
+                if (o is { LoanLinkState: PlanLoanLinkState.Pending, LinkedLoanId: { } pendingLoan }
+                    && !_pendingPairs.Exists(p => p.PlanId == o.PlannedTransactionId && p.LoanId == pendingLoan))
+                {
+                    _pendingPairs.Add((o.PlannedTransactionId, pendingLoan, loanNames.GetValueOrDefault(pendingLoan, string.Empty)));
                 }
 
                 if (new[] { o.PlannedAmount, o.Executed, o.Remaining, o.Cancelled, o.Overpaid }.Any(v => v < 0m)
@@ -259,7 +276,9 @@ public static class FinancialPlanCalculator
         {
             foreach (var loan in input.Loans)
             {
-                var membership = MembershipOf(null);
+                // R1b (ADR-0020 §2): a loan with a default payment wallet belongs to the scope of that wallet, as a plan does;
+                // without it — as before (walletless).
+                var membership = MembershipOf(loan.DefaultWalletId);
                 foreach (var i in loan.Items)
                 {
                     if (new[] { i.OriginalAmount, i.Assigned, i.OverLimit, i.Executed, i.Remaining, i.Cancelled }.Any(v => v < 0m)
@@ -284,7 +303,7 @@ public static class FinancialPlanCalculator
                         loan.Name,
                         i.Position,
                         null,
-                        null,
+                        loan.DefaultWalletId,
                         membership,
                         i.DueDate,
                         i.DueDate,
@@ -331,7 +350,7 @@ public static class FinancialPlanCalculator
                     loan.Name,
                     null,
                     null,
-                    null,
+                    loan.DefaultWalletId,
                     membership,
                     null,
                     null,
@@ -434,21 +453,85 @@ public static class FinancialPlanCalculator
 
         private void BuildMovements()
         {
-            var linkedLoans = input.FundAllocations.Where(f => f.LinkedLoanId is not null && f.Amount > 0m)
-                .Select(f => f.LinkedLoanId!.Value)
-                .ToHashSet();
+            // R1b (ADR-0020 §2): a forecast payment linked to a fund — a plan with FundId or a payment of a loan with linked funds —
+            // releases the reserve only on its known account: the pair (wallet, currency) of the payment — the plan wallet or the
+            // loan's default wallet, and the payment currency. No account (no wallet, no such account, archived, outside the scope)
+            // — no release, no guess from the reserves or the primary wallet, no spill (UnknownSource; the dependent metrics are
+            // partial). Releases are sequential by projection date, oldest fund first, never more than the payment or the rest of
+            // the allocation of that fund on that account (ReserveReleaseSimulator over the real allocations).
+            var fundsWithReserve = input.FundAllocations.Where(f => f.Amount > 0m).Select(f => f.FundId).ToHashSet();
+            var activeFunds = input.FundList.ToDictionary(f => f.FundId);
+            var accountOf = _accounts.Values
+                .GroupBy(a => (a.WalletId, a.CurrencyId))
+                .ToDictionary(g => g.Key, g => g.First());
+            var linkedFundsOfPlan = input.Occurrences
+                .Where(o => o.FundId is not null)
+                .GroupBy(o => o.PlannedTransactionId)
+                .ToDictionary(g => g.Key, g => g.First().FundId!.Value);
 
+            var pending = new List<(PlanScheduleItemResult Item, PlanReserveReleaseStatus Status, AccountId? Account, IReadOnlyList<FundId> Funds)>();
             foreach (var item in _items.Where(i => i.ProjectionDate is { } p && p >= _asOf && p <= input.To && i.IsValued))
             {
-                var release = item.SourceType == PlanScheduleSourceType.LoanScheduleItem && linkedLoans.Contains(item.LoanId!.Value)
-                    ? PlanReserveReleaseStatus.UnknownSource
-                    : PlanReserveReleaseStatus.NotLinked;
-                if (release == PlanReserveReleaseStatus.UnknownSource)
+                IReadOnlyList<FundId> funds = item.SourceType switch
                 {
-                    _reserveNotReleased = true;
+                    PlanScheduleSourceType.PlannedOccurrence when linkedFundsOfPlan.TryGetValue(item.PlannedTransactionId!.Value, out var fundId)
+                                                                && activeFunds.ContainsKey(fundId) && fundsWithReserve.Contains(fundId) => [fundId],
+                    PlanScheduleSourceType.LoanScheduleItem => input.FundAllocations
+                        .Where(f => f.LinkedLoanId == item.LoanId && f.Amount > 0m)
+                        .Select(f => f.FundId)
+                        .Distinct()
+                        .OrderBy(f => activeFunds.TryGetValue(f, out var fund) ? fund.CreatedAt : DateTimeOffset.MaxValue)
+                        .ToList(),
+                    _ => [],
+                };
+
+                if (funds.Count == 0)
+                {
+                    pending.Add((item, PlanReserveReleaseStatus.NotLinked, null, funds));
+                    continue;
                 }
 
-                _movements.Add(Movement(item, item.ProjectionDate!.Value, PlanScopeMembership.InScope, release));
+                var account = item.WalletId is { } walletId && accountOf.TryGetValue((walletId, item.CurrencyId), out var found)
+                                                             && !found.IsArchived && _scope.ContainsAccount(found.WalletId, found.AccountId)
+                    ? found.AccountId
+                    : (AccountId?)null;
+                if (account is null)
+                {
+                    _reserveNotReleased = true;
+                    pending.Add((item, PlanReserveReleaseStatus.UnknownSource, null, funds));
+                    continue;
+                }
+
+                pending.Add((item, PlanReserveReleaseStatus.Released, account, funds));
+            }
+
+            var createdAt = input.FundList.ToDictionary(f => f.FundId, f => f.CreatedAt.UtcDateTime);
+            var releasable = pending.Select((p, index) => (p, index)).Where(x => x.p.Status == PlanReserveReleaseStatus.Released).ToList();
+            var simulation = ReserveReleaseSimulator.Simulate(
+                input.FundAllocations
+                    .Where(a => a.Amount > 0m && createdAt.ContainsKey(a.FundId))
+                    .Select(a => new ReserveAllocationState(a.FundId, a.AccountId, createdAt[a.FundId], a.Amount))
+                    .ToList(),
+                releasable.Select(x => new ReserveReleaseRequest(
+                    x.index.ToString(System.Globalization.CultureInfo.InvariantCulture), x.p.Item.ProjectionDate!.Value, x.p.Account!.Value,
+                    x.p.Item.Remaining.Amount, x.p.Funds)).ToList());
+            var outcomes = simulation.Outcomes.ToDictionary(o => o.Key);
+
+            for (var index = 0; index < pending.Count; index++)
+            {
+                var (item, status, _, _) = pending[index];
+                var movement = Movement(item, item.ProjectionDate!.Value, PlanScopeMembership.InScope, status);
+                if (outcomes.TryGetValue(index.ToString(System.Globalization.CultureInfo.InvariantCulture), out var outcome))
+                {
+                    movement = movement with
+                    {
+                        Releases = outcome.Releases
+                            .Select(r => new PlanMovementRelease(r.FundId, r.AccountId, Latest(r.Amount, item.CurrencyId)))
+                            .ToList(),
+                    };
+                }
+
+                _movements.Add(movement);
             }
 
             // scope=Wallets: walletless plans and loan payments are still expected, but they are not attributed to the
@@ -514,7 +597,7 @@ public static class FinancialPlanCalculator
                 _asOf,
                 _cashNow,
                 _reservedNow,
-                _movements.Select(m => new TrajectoryChange(m.ProjectionDate, m.SignedConverted))
+                _movements.Select(m => new TrajectoryChange(m.ProjectionDate, m.SignedConverted, -m.ReleasedConverted))
                     .Concat(_budgetOutflows.Select(b => new TrajectoryChange(b.Date, -b.Converted)))
                     .Concat(ValuedPlannedReserves().Select(p => new TrajectoryChange(p.Date, 0m, p.Reserved!.Value))));
 
@@ -539,7 +622,11 @@ public static class FinancialPlanCalculator
                 var budgetOutflow = budgetsByDate[point.Date].Sum(b => b.Converted);
                 var plannedReserve = reservesByDate[point.Date].Sum(p => p.Reserved!.Value);
                 days.Add(new PlanForecastDay(
-                    point.Date, inflow, outflow, budgetOutflow, plannedReserve, point.Cash, point.Reserved, point.Free, point.Cash < 0m, point.Free < 0m));
+                    point.Date, inflow, outflow, budgetOutflow, plannedReserve, point.Cash, point.Reserved, point.Free, point.Cash < 0m, point.Free < 0m)
+                {
+                    ReserveRelease = day.Sum(m => m.ReleasedConverted),
+                    NecessaryBudgetOutflow = budgetsByDate[point.Date].Where(b => b.Necessary).Sum(b => b.Converted),
+                });
             }
 
             var movements = _movements.Concat(_unassignedMovements).OrderBy(m => m.ProjectionDate).ThenBy(m => m.ScopeMembership).ToList();
@@ -617,7 +704,7 @@ public static class FinancialPlanCalculator
             var virtualAccount = new AccountId(Guid.Empty);
             var createdAt = input.FundList.ToDictionary(f => f.FundId, f => f.CreatedAt.UtcDateTime);
             var uncertain = _movements
-                .Where(m => m.ReserveRelease == PlanReserveReleaseStatus.UnknownSource)
+                .Where(m => m.ReserveRelease == PlanReserveReleaseStatus.UnknownSource && m.SourceType == PlanScheduleSourceType.LoanScheduleItem)
                 .Select(m => (Movement: m, FundIds: input.FundList
                     .Where(f => f.LinkedLoanId == m.LoanId)
                     .OrderBy(f => f.CreatedAt)
@@ -665,8 +752,8 @@ public static class FinancialPlanCalculator
         /// the fund currency by Latest); the uncovered part is a shortfall, not a reserve; the part above what is left to set
         /// aside is neither (TargetReached). Free on the account (account currency) = its balance on asOf − the allocations of
         /// the active funds on it + the still expected movements of the account up to the day (an occurrence of a plan with a
-        /// wallet goes to the account of the plan currency in that wallet; loan payments, walletless plans and budget estimates
-        /// belong to no account) − the planned reserves of the account covered earlier. An archived or deleted account gives a
+        /// wallet goes to the account of the plan currency in that wallet, a loan payment — to the account of the loan currency in
+        /// the loan's default wallet; loan payments without a default wallet, walletless plans and budget estimates belong to no account) − the planned reserves of the account covered earlier. An archived or deleted account gives a
         /// shortfall of the whole amount (AccountUnavailable); a deleted account belongs to no wallet and is shown only outside
         /// the Wallets scope. Without a rate the occurrence is in the exclusions and outside the trajectory.
         /// </summary>
@@ -684,12 +771,17 @@ public static class FinancialPlanCalculator
                 .GroupBy(a => (a.WalletId, a.CurrencyId))
                 .ToDictionary(g => g.Key, g => g.First().AccountId);
             var accountMovements = _items
-                .Where(i => i.SourceType == PlanScheduleSourceType.PlannedOccurrence && i.WalletId is not null && i.ProjectionDate is not null)
+                // R1b: a loan payment with the loan's default wallet is debited from that account too (its release is added below,
+                // so the payment and the release cancel out and a later reserve plan cannot reserve money already paid out).
+                .Where(i => i.SourceType is PlanScheduleSourceType.PlannedOccurrence or PlanScheduleSourceType.LoanScheduleItem
+                            && i.WalletId is not null && i.ProjectionDate is not null)
                 .Where(i => accountOf.ContainsKey((i.WalletId!.Value, i.CurrencyId)))
                 .Select(i => (
                     AccountId: accountOf[(i.WalletId!.Value, i.CurrencyId)],
                     Date: i.ProjectionDate!.Value,
                     Signed: i.Direction == PlanDirection.Income ? i.Remaining.Amount : -i.Remaining.Amount))
+                // R1b: a release on the account frees its money for the later reserve plans of the account.
+                .Concat(_movements.SelectMany(m => m.Releases.Select(r => (r.AccountId, Date: m.ProjectionDate, Signed: r.Amount.Amount))))
                 .ToList();
 
             foreach (var o in input.ReserveOccurrenceList
@@ -785,7 +877,7 @@ public static class FinancialPlanCalculator
         // ---- Budgets in the forecast (ADR-0017 §13, rule of the owner) ----
 
         /// <summary>A daily share of a budget estimate, valued in the calculation currency (Latest).</summary>
-        private sealed record PlanBudgetOutflow(DateOnly Date, BudgetId BudgetId, ExpenseCategoryId ExpenseCategoryId, decimal Converted);
+        private sealed record PlanBudgetOutflow(DateOnly Date, BudgetId BudgetId, ExpenseCategoryId ExpenseCategoryId, decimal Converted, bool Necessary = false);
 
         /// <summary>The estimate of one limit (budget, category) with the flags of its completeness.</summary>
         private sealed record BudgetEstimateState(
@@ -802,6 +894,12 @@ public static class FinancialPlanCalculator
             bool EstimateRateMissing)
         {
             public bool Overlaps(DateOnly from, DateOnly to) => MonthStart <= to && MonthEnd >= from;
+
+            /// <summary>R1b: the limit is limited by two or more chosen budgets of the month (not summed, not in the forecast).</summary>
+            public bool IsConflict { get; init; }
+
+            /// <summary>R1b: the budget is in the month's choice.</summary>
+            public bool IsSelected { get; init; } = true;
         }
 
         /// <summary>Digits of a daily share: rounded down, the remainder goes to the last day of the month (ADR-0017 §13).</summary>
@@ -822,22 +920,41 @@ public static class FinancialPlanCalculator
             var expected = input.Occurrences.Concat(input.BudgetTailOccurrenceList)
                 .DistinctBy(o => MovementIdentity.Occurrence(o.PlannedTransactionId, o.OccurrenceDate))
                 .Where(o => o.Direction == PlanDirection.Expense && o.Remaining > 0m && !o.PlanFinished)
+                // R1b: a plan confirmed as the loan schedule is not a flow of its own — the loan payment counts instead.
+                .Where(o => !o.RepresentsLoan)
                 // Вычитаются только планы, входящие в прогноз той же области: план кошелька вне области в прогноз не
                 // попадает, поэтому оценку по бюджету он не уменьшает (ревью #58, R3; ADR-0017 §13).
                 .Where(o => MembershipOf(o.WalletId) == PlanScopeMembership.InScope)
                 .Select(o => (Occurrence: o, Projection: OverduePolicy.Carry(o.EffectiveDate, _asOf)))
                 .ToList();
 
+            // R1b (ADR-0020 §2): the still expected loan payments of the scope count against the category of the loan's explicit
+            // expense type; a loan without the mapping makes the budget coverage of its months partial.
+            var loanTypes = input.Loans.ToDictionary(l => l.LoanId);
+            var loanPayments = _items
+                .Where(i => i.SourceType == PlanScheduleSourceType.LoanScheduleItem && i.ScopeMembership == PlanScopeMembership.InScope
+                            && i.Remaining.Amount > 0m && i.EffectiveDate is not null)
+                .Select(i => (Item: i, Loan: loanTypes[i.LoanId!.Value], Projection: OverduePolicy.Carry(i.EffectiveDate!.Value, _asOf)))
+                .ToList();
+            var selections = input.BudgetSelectionList.ToDictionary(s => new DateOnly(s.Month.Year, s.Month.Month, 1));
+
             foreach (var budget in input.BudgetList.OrderBy(b => b.Month))
             {
                 var monthStart = new DateOnly(budget.Month.Year, budget.Month.Month, 1);
                 var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+                selections.TryGetValue(monthStart, out var selection);
+                var budgetSelected = selection?.EffectiveBudgetIds.Contains(budget.BudgetId) ?? true;
                 foreach (var category in budget.Categories)
                 {
+                    var conflict = selection?.ConflictCategoryIds.Contains(category.ExpenseCategoryId) ?? false;
                     if (monthEnd < _asOf)
                     {
                         _budgetEstimates.Add(new BudgetEstimateState(
-                            budget, category, monthStart, monthEnd, 0m, null, null, null, false, false, false));
+                            budget, category, monthStart, monthEnd, 0m, null, null, null, false, false, false)
+                        {
+                            IsConflict = conflict,
+                            IsSelected = budgetSelected,
+                        });
                         continue;
                     }
 
@@ -859,16 +976,36 @@ public static class FinancialPlanCalculator
                             o.Remaining, o.CurrencyId, PlanRateBasis.Latest, null, PlanMetric.Budgets, PlanMetric.Forecast);
                     }
 
+                    foreach (var (item, _, _) in loanPayments.Where(x => x.Projection >= monthStart && x.Projection <= monthEnd
+                                                                         && x.Loan.ExpenseOperationTypeId is { } t && types.Contains(t)))
+                    {
+                        if (ToBudgetCurrency(item.Remaining.Amount, item.CurrencyId, budget.CurrencyId) is { } converted)
+                        {
+                            planned += converted;
+                            continue;
+                        }
+
+                        plannedMissing = true;
+                        valuation.Exclude(
+                            PlanItemRef.LoanItem(item.LoanId!.Value, item.Position!.Value), item.Remaining.Amount, item.CurrencyId,
+                            PlanRateBasis.Latest, null, PlanMetric.Budgets);
+                    }
+
                     var estimateFrom = monthStart > _asOf ? monthStart : _asOf;
                     if (plannedMissing)
                     {
                         _budgetEstimates.Add(new BudgetEstimateState(
-                            budget, category, monthStart, monthEnd, null, null, estimateFrom, monthEnd, false, true, false));
+                            budget, category, monthStart, monthEnd, null, null, estimateFrom, monthEnd, false, true, false)
+                        {
+                            IsConflict = conflict,
+                            IsSelected = budgetSelected,
+                        });
                         continue;
                     }
 
                     var estimate = Math.Max(0m, category.Limit - category.Actual - planned);
-                    var inForecast = _scope.UnassignedInScope;
+                    // R1b (ADR-0020 §2): only the chosen budgets, and a category limited by two of them is not summed.
+                    var inForecast = _scope.UnassignedInScope && budgetSelected && !conflict;
                     var estimateRateMissing = false;
                     if (inForecast && estimate > 0m)
                     {
@@ -879,7 +1016,8 @@ public static class FinancialPlanCalculator
                             for (var i = 0; i < days; i++)
                             {
                                 var amount = i == days - 1 ? estimate - share * (days - 1) : share;
-                                _budgetOutflows.Add(new PlanBudgetOutflow(estimateFrom.AddDays(i), budget.BudgetId, category.ExpenseCategoryId, amount * rate));
+                                _budgetOutflows.Add(new PlanBudgetOutflow(
+                                    estimateFrom.AddDays(i), budget.BudgetId, category.ExpenseCategoryId, amount * rate, category.IsNecessary));
                             }
                         }
                         else
@@ -893,7 +1031,24 @@ public static class FinancialPlanCalculator
                     }
 
                     _budgetEstimates.Add(new BudgetEstimateState(
-                        budget, category, monthStart, monthEnd, planned, estimate, estimateFrom, monthEnd, inForecast, false, estimateRateMissing));
+                        budget, category, monthStart, monthEnd, planned, estimate, estimateFrom, monthEnd, inForecast, false, estimateRateMissing)
+                    {
+                        IsConflict = conflict,
+                        IsSelected = budgetSelected,
+                    });
+                }
+            }
+
+            // Months (current or future) whose chosen budgets exist and that have a payment of a loan without an expense type.
+            foreach (var month in _budgetEstimates.Where(e => e.MonthEnd >= _asOf && e.IsSelected).Select(e => e.MonthStart).Distinct())
+            {
+                var monthEnd = month.AddMonths(1).AddDays(-1);
+                foreach (var name in loanPayments
+                             .Where(x => x.Loan.ExpenseOperationTypeId is null && x.Projection >= month && x.Projection <= monthEnd)
+                             .Select(x => x.Loan.Name)
+                             .Distinct())
+                {
+                    _unmappedLoanMonths.Add((month, name));
                 }
             }
 
@@ -952,13 +1107,28 @@ public static class FinancialPlanCalculator
                                         e.InForecast,
                                         remainingToSpend,
                                         remainingDays is { } d ? remainingToSpend / d : null,
-                                        remainingDays);
+                                        remainingDays)
+                                    {
+                                        Necessary = e.Category.IsNecessary,
+                                        IsConflict = e.IsConflict,
+                                    };
                                 }).ToList(),
                                 budget.UnbudgetedActual,
-                                budget.ExcludedOperationCount);
+                                budget.ExcludedOperationCount)
+                            {
+                                IsSelected = g.First().IsSelected,
+                            };
                         })
                         .ToList();
-                    return new PlanBudgetMonth($"{monthStart:yyyy-MM}", budgets);
+                    var selection = input.BudgetSelectionList.FirstOrDefault(s => new DateOnly(s.Month.Year, s.Month.Month, 1) == monthStart);
+                    return new PlanBudgetMonth($"{monthStart:yyyy-MM}", budgets)
+                    {
+                        Selection = new PlanBudgetMonthSelection(
+                            selection?.IsExplicit ?? false,
+                            selection is { ConflictCategoryIds.Count: > 0 },
+                            selection?.ConflictCategoryIds.OrderBy(c => c.Value).ToList() ?? [],
+                            selection?.MissingBudgetIds.OrderBy(b => b.Value).ToList() ?? []),
+                    };
                 })
                 .ToList();
 
@@ -1008,6 +1178,17 @@ public static class FinancialPlanCalculator
                 reasons.Add("Оценка бюджета без курса");
             }
 
+            // R1b (ADR-0020 §2): overlapping chosen budgets are not summed; a loan payment without an expense type is not counted.
+            var conflicts = states.Where(e => e.IsConflict && e.MonthEnd >= _asOf).Select(e => e.Category.ExpenseCategoryId).Distinct().Count();
+            if (conflicts > 0)
+            {
+                reasons.Add($"Бюджеты пересекаются по категориям: {conflicts}");
+            }
+
+            reasons.AddRange(_unmappedLoanMonths
+                .Where(m => m.MonthStart <= to && m.MonthStart.AddMonths(1).AddDays(-1) >= from)
+                .Select(m => $"Кредит без типа расхода: «{m.LoanName}»")
+                .Distinct());
             return reasons;
         }
 
@@ -1018,7 +1199,39 @@ public static class FinancialPlanCalculator
             {
                 yield return "Оценка бюджетов без курса";
             }
+
+            if (_budgetEstimates.Any(e => e.IsConflict && e.IsSelected && e.Overlaps(start, to)))
+            {
+                yield return "Бюджеты пересекаются — выберите набор";
+            }
         }
+
+        // ---- R1b (ADR-0020 §2): explicit links — Pending duplicates and payments whose account is unknown ----
+
+        /// <summary>
+        /// Pending plan ↔ loan pairs taking part in [from, to]: both the plan and the loan have a forecast movement there. Only
+        /// there the forecast may count one payment twice; elsewhere (and without a link) the flows are independent.
+        /// </summary>
+        private IEnumerable<string> PendingDuplicateReasons(DateOnly from, DateOnly to)
+        {
+            var start = Max(from, _asOf);
+            foreach (var (planId, loanId, loanName) in _pendingPairs)
+            {
+                var plan = _movements.Any(m => m.PlannedTransactionId == planId && m.ProjectionDate >= start && m.ProjectionDate <= to);
+                var loan = _movements.Any(m => m.SourceType == PlanScheduleSourceType.LoanScheduleItem && m.LoanId == loanId
+                                               && m.ProjectionDate >= start && m.ProjectionDate <= to);
+                if (plan && loan)
+                {
+                    yield return $"Возможный дубль кредита «{loanName}»";
+                }
+            }
+        }
+
+        /// <summary>A fund-linked forecast payment in [asOf, to] without a known account: its reserve is not released.</summary>
+        private bool UnknownReleaseUpTo(DateOnly to) =>
+            _movements.Any(m => m.ReserveRelease == PlanReserveReleaseStatus.UnknownSource && m.ProjectionDate <= to);
+
+        private const string UnknownReleaseText = "Счёт платежа не задан — резерв не освобождён";
 
         // ---- Totals of a segment (the period or a month) ----
 
@@ -1048,6 +1261,7 @@ public static class FinancialPlanCalculator
 
                 forecastReasons.AddRange(_globalForecastReasons);
                 forecastReasons.AddRange(BudgetForecastReasons(from, to));
+                forecastReasons.AddRange(PendingDuplicateReasons(from, to).Distinct());
             }
 
             coverage.Add(Coverage(PlanMetric.Forecast, forecastReasons));
@@ -1103,6 +1317,13 @@ public static class FinancialPlanCalculator
                         reservedReasons.Add($"Плановые резервы без курса: {unvalued}");
                     }
 
+                    // R1b (ADR-0020 §2): a linked payment without a known account releases nothing — only the dependent
+                    // metrics (reserved, free) are partial; cash is complete.
+                    if (UnknownReleaseUpTo(to))
+                    {
+                        reservedReasons.Add(UnknownReleaseText);
+                    }
+
                     var freeReasons = new List<string>(reservedReasons);
                     freeReasons.AddRange(cashCoverageReasons);
                     // Допущение «резерв не высвобожден» (ADR-0017 §7) само по себе не делает free неполным: суммы
@@ -1130,7 +1351,8 @@ public static class FinancialPlanCalculator
         private bool TrajectoryIncomplete(DateOnly to) =>
             _globalForecastReasons.Count > 0
             || _items.Any(i => !i.IsValued && i.ProjectionDate is { } p && p >= _asOf && p <= to)
-            || BudgetForecastReasons(_asOf, to).Any();
+            || BudgetForecastReasons(_asOf, to).Any()
+            || PendingDuplicateReasons(_asOf, to).Any();
 
         /// <summary>
         /// Coverage of the trajectory itself over [asOf, to] (cash and free), without the period-start limits of the totals
@@ -1149,7 +1371,15 @@ public static class FinancialPlanCalculator
                 cash.Add("Прогноз остатка неполный");
             }
 
+            // R1b: the reason of a Pending duplicate is named, so a consumer (the daily limit, R2) can show why it is blocked.
+            cash.AddRange(PendingDuplicateReasons(_asOf, to).Distinct());
+
             var free = new List<string>(cash);
+            if (UnknownReleaseUpTo(to))
+            {
+                free.Add(UnknownReleaseText);
+            }
+
             if (valuation.Exclusions.Any(e => e.Item.SourceType == PlanExclusionSource.FundAllocation))
             {
                 free.Add("Аллокации фондов без курса не учтены");
@@ -1268,8 +1498,9 @@ public static class FinancialPlanCalculator
 
         /// <summary>
         /// Minimum over the day-end balances of [from, to] (from ≥ asOf) by the shared trajectory: the first day of the range
-        /// (the carried balance) and every date with movements, budget shares or covered planned reserves. Reserved grows only
-        /// by the covered planned reserves (no modelled release, ADR-0017 §7), so the minimum of free has its own date.
+        /// (the carried balance) and every date with movements, budget shares or covered planned reserves. Reserved grows by the
+        /// covered planned reserves and falls by the releases of payments with a known account (R1b, ADR-0020 §2), so the
+        /// minimum of free has its own date.
         /// </summary>
         private (PlanDatedAmount MinCash, PlanDatedAmount MinFree, DateOnly? FirstNegativeCash, DateOnly? FirstNegativeFree) Minimum(DateOnly from, DateOnly to)
         {
@@ -1573,6 +1804,11 @@ public static class FinancialPlanCalculator
             if (_reserveNotReleased)
             {
                 result.Add(ReserveNotReleasedText);
+            }
+
+            if (input.BudgetSelectionList.Any(sel => sel.MissingBudgetIds.Count > 0))
+            {
+                result.Add("Выбранный бюджет удалён — исключён");
             }
 
             if (!_scope.UnassignedInScope && _budgetEstimates.Any(e => e.Estimate is > 0m))

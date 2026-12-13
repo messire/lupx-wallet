@@ -6,7 +6,8 @@ import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angu
 import { Observable, Subject, catchError, forkJoin, map, of, switchMap } from 'rxjs';
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { Budget, BudgetCategoryExecution, BudgetExecution, ExpenseCategory } from '../../../../data-access/budgeting/budgeting-api.models';
+import { Budget, BudgetCategoryExecution, BudgetExecution, BudgetMonthSelection, ExpenseCategory } from '../../../../data-access/budgeting/budgeting-api.models';
+import { BudgetSelectionComponent } from '../../components/budget-selection/budget-selection.component';
 import { BudgetingApiService } from '../../../../data-access/budgeting/budgeting-api.service';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
@@ -52,6 +53,7 @@ interface RemainingPace {
     ReactiveFormsModule,
     CategoryFormComponent,
     LimitFormComponent,
+    BudgetSelectionComponent,
     BadgeComponent,
     ButtonComponent,
     DialogComponent,
@@ -100,6 +102,17 @@ export class BudgetsComponent implements OnInit {
   /** Switches between the month's budgets in different currencies. */
   readonly budgetSwitch = new FormControl('', { nonNullable: true });
   readonly execution = signal<BudgetExecution | null>(null);
+  /** R1b: the budget choice of the month for the forecast (GET /budget-selections/{month}). */
+  readonly monthSelection = signal<BudgetMonthSelection | null>(null);
+  readonly selectionSubmitting = signal(false);
+  readonly selectionError = signal<string | null>(null);
+  /** The choice matters with two or more budgets, or when an explicit one is stored. */
+  readonly showMonthSelection = computed(() => {
+    const selection = this.monthSelection();
+    return selection !== null && selection.month === this.month() && (selection.budgets.length > 1 || selection.mode === 'Explicit');
+  });
+  readonly budgetSelectionLabel = (budgetId: string, currencyId: string): string => this.currencyCode(currencyId) || budgetId;
+  readonly categoryNameOf = (categoryId: string): string => this.categories().find((category) => category.id === categoryId)?.name ?? '—';
   /**
    * «осталось N · в день M» of the month's categories by the owner's rule (`budgets` of GET /reporting/financial-plan,
    * ADR-0017 §13): `remainingToSpend` = max(0, limit − fact) and `remainingPerDay` over the remaining days of the month,
@@ -258,6 +271,7 @@ export class BudgetsComponent implements OnInit {
         this.selectedBudgetId.set(next?.id ?? null);
         this.budgetSwitch.setValue(next?.id ?? '', { emitEvent: false });
         this.isLoading.set(false);
+        this.loadMonthSelection();
         if (next) {
           this.loadExecution();
         }
@@ -268,6 +282,47 @@ export class BudgetsComponent implements OnInit {
         }
         this.loadError.set(extractErrorMessage(error, 'Не удалось загрузить бюджеты.'));
         this.isLoading.set(false);
+      },
+    });
+  }
+
+  /** R1b: the budget choice of the shown month; a failure only hides the block. */
+  loadMonthSelection(): void {
+    const month = this.month();
+    this.selectionError.set(null);
+    this.budgetingService.getMonthSelection(month).subscribe({
+      next: (selection) => {
+        if (month === this.month()) {
+          this.monthSelection.set(selection);
+        }
+      },
+      error: () => {
+        if (month === this.month()) {
+          this.monthSelection.set(null);
+        }
+      },
+    });
+  }
+
+  saveMonthSelection(budgetIds: string[]): void {
+    const month = this.month();
+    if (this.selectionSubmitting()) {
+      return;
+    }
+    this.selectionSubmitting.set(true);
+    this.selectionError.set(null);
+    this.budgetingService.setMonthSelection(month, budgetIds).subscribe({
+      next: (selection) => {
+        this.selectionSubmitting.set(false);
+        if (month === this.month()) {
+          this.monthSelection.set(selection);
+        }
+        this.successMessage.set(budgetIds.length === 0 ? 'В прогнозе — все бюджеты месяца' : 'Выбор бюджетов сохранён');
+        this.loadRemainingPace();
+      },
+      error: (error: unknown) => {
+        this.selectionSubmitting.set(false);
+        this.selectionError.set(extractErrorMessage(error, 'Не удалось сохранить выбор бюджетов.'));
       },
     });
   }

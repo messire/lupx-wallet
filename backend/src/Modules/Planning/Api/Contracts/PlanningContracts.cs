@@ -33,7 +33,16 @@ public sealed record PlannedTransactionResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? FinishedAt,
-    IReadOnlyList<PlannedAmountChangeResponse> AmountChanges);
+    IReadOnlyList<PlannedAmountChangeResponse> AmountChanges,
+    Guid? LoanId,
+    string? LoanLinkState,
+    Guid? FundId);
+
+/// <summary>PUT /planned-transactions/{id}/loan-link (ADR-0020 §2, R1b).</summary>
+public sealed record PlannedLoanLinkRequest(Guid? LoanId, string? State);
+
+/// <summary>PUT /planned-transactions/{id}/fund-link (ADR-0020 §2, R1b).</summary>
+public sealed record PlannedFundLinkRequest(Guid? FundId);
 
 /// <summary>Plan amount from a date on (ADR-0010 §6, В12).</summary>
 public sealed record PlannedAmountChangeResponse(DateOnly EffectiveFrom, MoneyResponse Amount);
@@ -57,7 +66,8 @@ public sealed record PlannedOccurrenceResponse(
     bool IsOverdue,
     bool IsMoved,
     bool IsAmountChanged,
-    IReadOnlyList<PlannedOccurrenceExecutionResponse> Executions);
+    IReadOnlyList<PlannedOccurrenceExecutionResponse> Executions,
+    string? LoanLinkState);
 
 public sealed record PlannedOccurrenceListResponse(DateOnly From, DateOnly To, IReadOnlyList<PlannedOccurrenceResponse> Data);
 

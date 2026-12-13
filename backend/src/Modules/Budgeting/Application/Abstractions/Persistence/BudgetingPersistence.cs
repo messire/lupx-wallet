@@ -34,6 +34,19 @@ public interface IBudgetRepository
     Task<IReadOnlyList<Budget>> ListByMonthRangeAsync(DateOnly fromMonth, DateOnly toMonth, CancellationToken cancellationToken);
 }
 
+/// <summary>Explicit budget choices of months (ADR-0020 §2, R1b): at most one per month.</summary>
+public interface IBudgetMonthSelectionRepository
+{
+    void Add(BudgetMonthSelection selection);
+    void Remove(BudgetMonthSelection selection);
+
+    /// <summary>The selection of the month, locked until the transaction ends; null — automatic mode.</summary>
+    Task<BudgetMonthSelection?> GetForUpdateAsync(DateOnly month, CancellationToken cancellationToken);
+
+    /// <summary>Selections of the months [fromMonth; toMonth] (first days), read only.</summary>
+    Task<IReadOnlyList<BudgetMonthSelection>> ListByMonthRangeAsync(DateOnly fromMonth, DateOnly toMonth, CancellationToken cancellationToken);
+}
+
 public interface IBudgetingUnitOfWork
 {
     /// <summary>Translates unique-index violations into domain conflicts.</summary>

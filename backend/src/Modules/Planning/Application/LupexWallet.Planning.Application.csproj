@@ -5,6 +5,8 @@
     <ProjectReference Include="..\..\ReferenceData\Application\LupexWallet.ReferenceData.Application.csproj" />
     <ProjectReference Include="..\..\Wallets\Application\LupexWallet.Wallets.Application.csproj" />
     <ProjectReference Include="..\..\Operations\Application\LupexWallet.Operations.Application.csproj" />
+    <ProjectReference Include="..\..\Debts\Application\LupexWallet.Debts.Application.csproj" />
+    <ProjectReference Include="..\..\Funds\Application\LupexWallet.Funds.Application.csproj" />
   </ItemGroup>
 
   <ItemGroup>

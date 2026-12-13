@@ -27,3 +27,10 @@ public sealed record BudgetCategoryLimitRemoved(BudgetId BudgetId, ExpenseCatego
 public sealed record BudgetDeleted(BudgetId BudgetId, IReadOnlyList<CategoryLimitSnapshot> Limits) : DomainEvent;
 
 public sealed record CategoryLimitSnapshot(ExpenseCategoryId ExpenseCategoryId, decimal Limit);
+
+/// <summary>
+/// The explicit budget choice of a month changed (ADR-0020 §2, R1b). <paramref name="OldBudgetIds"/> null — created;
+/// <paramref name="NewBudgetIds"/> null — cleared (back to automatic).
+/// </summary>
+public sealed record BudgetMonthSelectionChanged(
+    Guid SelectionId, DateOnly Month, IReadOnlyList<BudgetId>? OldBudgetIds, IReadOnlyList<BudgetId>? NewBudgetIds) : DomainEvent;

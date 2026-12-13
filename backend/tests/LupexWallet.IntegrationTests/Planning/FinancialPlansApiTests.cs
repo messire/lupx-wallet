@@ -476,6 +476,63 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         mb.GetProperty("amount").ValueKind.Should().Be(JsonValueKind.Null);
         mb.GetProperty("reasons").GetArrayLength().Should().BeGreaterThan(0, "несовпадение области видно явно");
         mismatch.GetProperty("dailyLimit").GetProperty("limitingFactor").GetString().Should().NotBe("AssignedBudget");
+        // #99: a plan of another scope is absent B, not unknown B — the rest for life is the mandatory free 1600 − 150, exact.
+        Amount(mismatch.GetProperty("availableToMonthEnd")).Should().Be(1450m);
+        mismatch.GetProperty("availableCoverage").GetProperty("status").GetString().Should().Be("Complete");
+    }
+
+    // ---- Release blocker #99: unknown B ≠ absent B ----
+
+    [Fact]
+    public async Task Matching_plan_with_a_missing_rate_in_B_makes_the_rest_for_life_unknown_not_the_mandatory_free_1000()
+    {
+        Today(2026, 12, 12);
+        await AuthenticateAsync();
+        var usd = (await Client.CreateCurrencyAsync("USD")).Id;
+        var eur = (await Client.CreateCurrencyAsync("EUR", "Евро")).Id;
+        await Client.CreateWalletAsync(1000m, AccountingStart, "Основной", currencyId: usd);
+        var food = await Client.CreateOperationTypeIdAsync("Expense", "Продукты");
+        // A planned food expense in EUR without a rate: the assignment «Еда» of the matching USD plan cannot be valued.
+        await CreatePlannedAsync(food, eur, new DateOnly(2026, 12, 20), 50m);
+        var plan = await CreateAsync("Декабрь", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), usd);
+        plan = await TemplateAsync(plan, Everyday(600m, "Еда", food));
+        await ActivateAsync(plan);
+
+        var daily = await DailyAsync();
+
+        var b = daily.GetProperty("assignedBudget");
+        b.GetProperty("status").GetString().Should().Be("Applied");
+        b.GetProperty("amount").ValueKind.Should().Be(JsonValueKind.Null, "B неизвестен");
+        daily.GetProperty("availableToMonthEnd").ValueKind.Should().Be(JsonValueKind.Null, "не 1000 как точный остаток");
+        daily.GetProperty("availableCoverage").GetProperty("status").GetString().Should().Be("Partial");
+        daily.GetProperty("availableCoverage").GetProperty("reasons").EnumerateArray().Select(r => r.GetString())
+            .Should().Contain(r => r!.Contains("Еда"));
+        daily.GetProperty("dailyLimit").GetProperty("amount").ValueKind.Should().Be(JsonValueKind.Null);
+        Amount(daily.GetProperty("freeEnd")).Should().Be(1000m, "freeEnd — отдельная метрика проекции");
+        daily.GetProperty("freeEndCoverage").GetProperty("status").GetString().Should().Be("Partial");
+    }
+
+    [Fact]
+    public async Task B_zero_is_a_known_bound_the_rest_for_life_and_the_limit_are_exactly_0()
+    {
+        Today(2026, 12, 12);
+        await AuthenticateAsync();
+        var usd = (await Client.CreateCurrencyAsync("USD")).Id;
+        var wallet = await Client.CreateWalletAsync(1600m, AccountingStart, "Основной", currencyId: usd);
+        var food = await Client.CreateOperationTypeIdAsync("Expense", "Продукты");
+        await Client.CreateOperationReturningIdAsync(wallet.Id, food, 600m, new DateOnly(2026, 12, 5), currencyId: usd);
+        var plan = await CreateAsync("Декабрь", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), usd);
+        plan = await TemplateAsync(plan, Everyday(600m, "Еда", food));
+        await ActivateAsync(plan);
+
+        var daily = await DailyAsync();
+
+        Amount(daily.GetProperty("assignedBudget").GetProperty("amount")).Should().Be(0m);
+        Amount(daily.GetProperty("availableToMonthEnd")).Should().Be(0m);
+        daily.GetProperty("availableCoverage").GetProperty("status").GetString().Should().Be("Complete");
+        Amount(daily.GetProperty("dailyLimit").GetProperty("amount")).Should().Be(0m);
+        daily.GetProperty("dailyLimit").GetProperty("limitingFactor").GetString().Should().Be("AssignedBudget");
+        Amount(daily.GetProperty("freeEnd")).Should().Be(1000m);
     }
 
     [Fact]

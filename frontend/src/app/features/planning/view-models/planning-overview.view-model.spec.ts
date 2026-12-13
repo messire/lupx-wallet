@@ -168,6 +168,14 @@ describe('planning overview view model (ADR-0017 §5, §11)', () => {
     expect(buildPlanningOverviewViewModel(source()).panel.scopeText).toBe('Кошельки «в общей сумме»');
   });
 
+  it('scope selector offers SpendableIncluded first and marks it as the UI default (ADR-0020 §3)', () => {
+    const vm = buildPlanningOverviewViewModel(source({ scope: 'SpendableIncluded' }));
+    expect(vm.panel.scopes.map((option) => option.value)).toEqual(['SpendableIncluded', 'IncludedInTotal', 'AllWallets', 'Wallets']);
+    expect(vm.panel.scopes.find((option) => option.selected)?.value).toBe('SpendableIncluded');
+    expect(vm.panel.scopes[0].label).toBe('Доступные счета');
+    expect(vm.panel.scopeText).toBe('Доступные счета');
+  });
+
   it('formatting helpers never compute: sign from the string, periods from dates', () => {
     expect(formatSignedMoney({ amount: '-5', currencyId: FIXTURE_USD }, () => 'USD')).toBe('-5 USD');
     expect(formatSignedMoney({ amount: '0', currencyId: FIXTURE_USD }, () => 'USD')).toBe('0 USD');

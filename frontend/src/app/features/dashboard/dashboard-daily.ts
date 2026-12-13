@@ -23,10 +23,11 @@ export function buildDashboardDailyViewModel(state: BlockState<DailyFinance>, mo
 }
 
 function metrics(data: DailyFinance, money: MoneyText): DashboardDailyViewModel['metrics'] {
-  const amount = (value: Money, coverage: DailyFinanceCoverage): DashboardDailyAmount => ({
-    text: money(value),
-    negative: isNegative(value.amount),
-    partial: coverage.status === 'Partial',
+  /** null — unknown (#99): «—», marked partial; never a number in its place. */
+  const amount = (value: Money | null, coverage: DailyFinanceCoverage): DashboardDailyAmount => ({
+    text: value ? money(value) : '—',
+    negative: value ? isNegative(value.amount) : false,
+    partial: value === null || coverage.status === 'Partial',
   });
   const limit = data.dailyLimit;
   const reasons = [

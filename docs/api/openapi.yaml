@@ -5267,11 +5267,14 @@ components:
             (включая оценку бюджетов); равен freeEnd финансового плана при той же области, asOf и валюте.
         freeEndCoverage: { $ref: "#/components/schemas/DailyFinanceCoverage" }
         availableToMonthEnd:
-          $ref: "#/components/schemas/Money"
+          $ref: "#/components/schemas/NullableMoney"
           description: >
             «Доступно до конца месяца» (остаток для жизни) — max(0, min(closing free обязательной траектории на monthEnd, B)),
-            без B — max(0, closing free обязательной траектории). Отдельная метрика, не freeEnd.
-        availableCoverage: { $ref: "#/components/schemas/DailyFinanceCoverage" }
+            без B — max(0, closing free обязательной траектории). Отдельная метрика, не freeEnd. null — B применяется
+            (assignedBudget.status = Applied), но неизвестен (сумма без курса): неизвестный B не равнозначен отсутствующему,
+            closing free без B за точный остаток не выдаётся; availableCoverage = Partial с причинами B (release blocker #99).
+            freeEnd от этого не зависит.
+        availableCoverage: { $ref: "#/components/schemas/DailyFinanceCoverage", description: "Partial — неполная траектория или неизвестный B." }
         dailyLimit: { $ref: "#/components/schemas/DailyFinanceDailyLimit" }
         ratesAsOfDate: { type: string, format: date, description: "Дата новейшего применённого курса (не позже asOf; без курсов — asOf)." }
         rateSource: { type: string, example: Frankfurter }
@@ -5284,7 +5287,8 @@ components:
         кредитов этих типов) по назначениям Everyday и ссылкам на лимит категории бюджета. Применяется только если план
         активен, охватывает месяц asOf, его scope = SpendableIncluded и валюта = currencyId; иначе B отсутствует, а status
         называет причину. Назначение, пересекающееся с выбранным бюджетом, остаётся в B, но в прогноз не входит (прогноз
-        берёт бюджет); ссылка без лимита в месяце в B не входит (reasons). Сумма без курса — amount null и дневной лимит null.
+        берёт бюджет); ссылка без лимита в месяце в B не входит (reasons). Сумма без курса — amount null, дневной лимит null и
+        availableToMonthEnd null (Partial). B = 0 — известная граница: лимит и остаток для жизни ровно 0.
       required: [status, planId, planName, amount, reasons]
       properties:
         status:

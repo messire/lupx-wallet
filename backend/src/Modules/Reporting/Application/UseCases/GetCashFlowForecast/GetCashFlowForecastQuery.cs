@@ -29,7 +29,14 @@ public sealed record CashFlowForecastDto(
     IReadOnlyList<AppliedRateDto> Rates,
     IReadOnlyList<string> Assumptions,
     IReadOnlyList<ExcludedWalletDto> ExcludedWallets,
-    IReadOnlyList<MissingRateDto> MissingRates);
+    IReadOnlyList<MissingRateDto> MissingRates)
+{
+    /// <summary>
+    /// Release blocker #95 (ADR-0020 §2): Partial when a Pending plan ↔ loan pair both take part in the forecast (a possible
+    /// duplicate, both flows stay); otherwise Complete. Amounts without a rate stay in <see cref="MissingRates"/> as before.
+    /// </summary>
+    public ReportCoverageDto Coverage { get; init; } = ReportCoverageDto.Complete;
+}
 
 /// <summary>GET /reporting/cash-flow-forecast?months=1|3|6|12 (default 3). Null — no primary wallet yet.</summary>
 public sealed record GetCashFlowForecastQuery(int Months = GetCashFlowForecastQuery.DefaultMonths)
@@ -95,8 +102,10 @@ public sealed class GetCashFlowForecastQueryHandler(
         var planned = await plannedOccurrencesSource.ListExpectedAsync(
             today.AddDays(-GetUpcomingPaymentsQuery.OverdueLookbackDays), to, cancellationToken);
         var loanItems = await debtObligationsLookup.ListUnpaidScheduleItemsAsync(to, cancellationToken);
+        // The shared plan ↔ loan attribution (ADR-0020 §2, #95): a plan Confirmed as the loan schedule is not a second flow.
         var normalized = ForecastMovementPolicy.Distinct(
             planned
+                .Where(o => LoanLinkAttribution.RoleOf(o.LoanId, o.LoanLinkState) != LoanLinkRole.RepresentsLoan)
                 .Where(o => trajectoryScope.MembershipOf(o.WalletId) == PlanScopeMembership.InScope)
                 .Select(o => ForecastMovementPolicy.FromOccurrence(
                     o.PlannedTransactionId, o.OccurrenceDate, o.EffectiveDate,
@@ -128,6 +137,16 @@ public sealed class GetCashFlowForecastQueryHandler(
         }
 
         var projection = CashFlowForecastCalculator.Project(today, to, position.Cash, movements);
+        // Pending pairs: both flows stay; partial only when both the plan and the loan are movements of this forecast.
+        var coverage = ReportCoverageDto.Of(LoanLinkAttribution.PossibleDuplicateReasons(
+            PendingPairs(planned, loanNames),
+            movements
+                .Select(m => m.LoanId is { } loanId
+                    ? AttributedMovement.Loan(new LoanId(loanId), m.Date)
+                    : AttributedMovement.Plan(new PlannedTransactionId(m.PlannedTransactionId!.Value), m.Date))
+                .ToList(),
+            today,
+            to));
         var ratesAsOf = converter.RatesAsOfDate(today);
 
         return new CashFlowForecastDto(
@@ -147,8 +166,19 @@ public sealed class GetCashFlowForecastQueryHandler(
             converter.AppliedRates,
             Assumptions(ratesAsOf, converter.AppliedRates.Count > 0),
             excludedWallets,
-            await converter.MissingRatesAsync(cancellationToken));
+            await converter.MissingRatesAsync(cancellationToken))
+        {
+            Coverage = coverage,
+        };
     }
+
+    /// <summary>The Pending plan ↔ loan pairs among the expected occurrences (shared with <c>upcoming-payments</c>).</summary>
+    internal static IEnumerable<PendingLoanPair> PendingPairs(
+        IEnumerable<ExpectedPlannedOccurrence> planned, IReadOnlyDictionary<Guid, string> loanNames) =>
+        planned
+            .Where(o => LoanLinkAttribution.RoleOf(o.LoanId, o.LoanLinkState) == LoanLinkRole.PossibleDuplicate)
+            .Select(o => new PendingLoanPair(o.PlannedTransactionId, o.LoanId!.Value, loanNames.GetValueOrDefault(o.LoanId!.Value.Value, string.Empty)))
+            .Distinct();
 
     private static IReadOnlyList<string> Assumptions(DateOnly ratesAsOf, bool anyRates)
     {
@@ -157,7 +187,7 @@ public sealed class GetCashFlowForecastQueryHandler(
             "Начальный остаток — текущие фактические балансы счетов кошельков с признаком «в общей сумме» (включая архивные счета); резервы фондов деньги со счёта не выводят.",
             "Учитываются ожидаемые наступления плановых операций (с пропусками, переносами и частичным исполнением) и неоплаченные платежи по графикам кредитов.",
             $"Просроченные плановые операции (не старше {GetUpcomingPaymentsQuery.OverdueLookbackDays} дней) и платежи по кредитам учитываются на сегодня.",
-            "Плановую операцию нельзя связать с кредитом, поэтому платёж по кредиту учитывается один раз — по графику.",
+            "Плановая операция, подтверждённая как платёж кредита, учитывается один раз — по графику кредита.",
             "Плановые операции кошельков вне общей суммы не учитываются; плановые операции без кошелька учитываются.",
         };
         list.Add(anyRates

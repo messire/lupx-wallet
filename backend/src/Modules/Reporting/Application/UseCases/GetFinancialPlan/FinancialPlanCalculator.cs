@@ -108,7 +108,7 @@ public static class FinancialPlanCalculator
         private readonly List<PlanPlannedReserve> _plannedReserves = [];
         private readonly List<PlanAssignmentResult> _assignments = [];
         // R1b (ADR-0020 §2): explicit Pending plan ↔ loan pairs and the budget months with an unmapped loan payment.
-        private readonly List<(PlannedTransactionId PlanId, LoanId LoanId, string LoanName)> _pendingPairs = [];
+        private readonly List<PendingLoanPair> _pendingPairs = [];
         private readonly List<(DateOnly MonthStart, string LoanName)> _unmappedLoanMonths = [];
         private decimal _cashNow;
         private decimal _reservedNow;
@@ -229,10 +229,11 @@ public static class FinancialPlanCalculator
                     continue;
                 }
 
-                if (o is { LoanLinkState: PlanLoanLinkState.Pending, LinkedLoanId: { } pendingLoan }
+                if (LoanLinkAttribution.RoleOf(o.LinkedLoanId, o.LoanLinkState) == LoanLinkRole.PossibleDuplicate
+                    && o.LinkedLoanId is { } pendingLoan
                     && !_pendingPairs.Exists(p => p.PlanId == o.PlannedTransactionId && p.LoanId == pendingLoan))
                 {
-                    _pendingPairs.Add((o.PlannedTransactionId, pendingLoan, loanNames.GetValueOrDefault(pendingLoan, string.Empty)));
+                    _pendingPairs.Add(new PendingLoanPair(o.PlannedTransactionId, pendingLoan, loanNames.GetValueOrDefault(pendingLoan, string.Empty)));
                 }
 
                 if (new[] { o.PlannedAmount, o.Executed, o.Remaining, o.Cancelled, o.Overpaid }.Any(v => v < 0m)
@@ -1570,20 +1571,21 @@ public static class FinancialPlanCalculator
         /// Pending plan ↔ loan pairs taking part in [from, to]: both the plan and the loan have a forecast movement there. Only
         /// there the forecast may count one payment twice; elsewhere (and without a link) the flows are independent.
         /// </summary>
-        private IEnumerable<string> PendingDuplicateReasons(DateOnly from, DateOnly to)
-        {
-            var start = Max(from, _asOf);
-            foreach (var (planId, loanId, loanName) in _pendingPairs)
-            {
-                var plan = _movements.Any(m => m.PlannedTransactionId == planId && m.ProjectionDate >= start && m.ProjectionDate <= to);
-                var loan = _movements.Any(m => m.SourceType == PlanScheduleSourceType.LoanScheduleItem && m.LoanId == loanId
-                                               && m.ProjectionDate >= start && m.ProjectionDate <= to);
-                if (plan && loan)
-                {
-                    yield return $"Возможный дубль кредита «{loanName}»";
-                }
-            }
-        }
+        private IEnumerable<string> PendingDuplicateReasons(DateOnly from, DateOnly to) =>
+            _pendingPairs.Count == 0
+                ? []
+                : LoanLinkAttribution.PossibleDuplicateReasons(
+                    _pendingPairs,
+                    _attributedMovements ??= _movements
+                        .Where(m => m.SourceType is PlanScheduleSourceType.PlannedOccurrence or PlanScheduleSourceType.LoanScheduleItem)
+                        .Select(m => m.SourceType == PlanScheduleSourceType.LoanScheduleItem
+                            ? AttributedMovement.Loan(m.LoanId!.Value, m.ProjectionDate)
+                            : AttributedMovement.Plan(m.PlannedTransactionId!.Value, m.ProjectionDate))
+                        .ToList(),
+                    Max(from, _asOf),
+                    to);
+
+        private List<AttributedMovement>? _attributedMovements;
 
         /// <summary>A fund-linked forecast payment in [asOf, to] without a known account: its reserve is not released.</summary>
         private bool UnknownReleaseUpTo(DateOnly to) =>

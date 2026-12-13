@@ -1,15 +1,17 @@
 using LupexWallet.Funds.Application;
 using LupexWallet.Funds.Domain;
+using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
-using Microsoft.EntityFrameworkCore;
 
 namespace LupexWallet.Funds.Infrastructure;
 
 /// <summary>
-/// Implementation of <see cref="IFundReservePlansSource"/> (ADR-0017 §8, §14): two queries — the plans of the active funds
-/// with the fund currency, the wallets of all accounts (IWalletDirectory); occurrences by the pure rule of Funds.Domain.
+/// Implementation of <see cref="IFundReservePlansSource"/> (ADR-0017 §8, §14; ADR-0020 §4): the active funds with their
+/// plans and execution records (one repository read), the wallets of all accounts (IWalletDirectory) and the schedule rule
+/// through <see cref="FundScheduleBuilder"/> (its wallets/facts/rates reads only for automatic strategies).
 /// </summary>
-public sealed class FundReservePlansSource(FundsDbContext dbContext, IWalletDirectory walletDirectory) : IFundReservePlansSource
+public sealed class FundReservePlansSource(
+    IFundRepository repository, IWalletDirectory walletDirectory, FundScheduleBuilder scheduleBuilder) : IFundReservePlansSource
 {
     public async Task<IReadOnlyList<FundReserveOccurrence>> ListReserveOccurrencesAsync(
         DateOnly from, DateOnly to, CancellationToken cancellationToken)
@@ -19,34 +21,43 @@ public sealed class FundReservePlansSource(FundsDbContext dbContext, IWalletDire
             return [];
         }
 
-        var plans = await (
-                from plan in dbContext.FundReservePlans.AsNoTracking()
-                join fund in dbContext.Funds on plan.FundId equals fund.Id
-                where fund.Status == FundStatus.Active
-                    && plan.StartDate <= to
-                    && (plan.EndDate == null || plan.EndDate >= @from)
-                select new { Plan = plan, FundCurrencyId = fund.CurrencyId })
-            .ToListAsync(cancellationToken);
-        if (plans.Count == 0)
+        var funds = await repository.ListActiveAsync(cancellationToken);
+        if (funds.Count == 0 || funds.All(f => f.ReservePlans.Count == 0 && f.Strategy == FundStrategy.Manual && f.ContributionExecutions.Count == 0))
         {
             return [];
         }
 
+        var schedules = await scheduleBuilder.BuildAsync(funds, from, to, cancellationToken);
         var wallets = await FundReservePlanViewBuilder.WalletsByAccountAsync(walletDirectory, cancellationToken);
-        return plans
-            .SelectMany(x => x.Plan.OccurrencesBetween(from, to).Select(date => new FundReserveOccurrence(
-                x.Plan.Id.Value,
-                x.Plan.FundId,
-                x.FundCurrencyId,
-                x.Plan.AccountId,
-                wallets.TryGetValue(x.Plan.AccountId, out var walletId) ? walletId : null,
-                x.Plan.CurrencyId,
-                date,
-                x.Plan.Amount,
-                x.Plan.CreatedAt)))
+        return funds
+            .SelectMany(fund => schedules[fund.Id].Contributions.Select(c => new FundReserveOccurrence(
+                c.Key.ScheduleId,
+                fund.Id,
+                fund.CurrencyId,
+                c.AccountId,
+                c.AccountId is { } accountId && wallets.TryGetValue(accountId, out var walletId) ? walletId : c.WalletId,
+                c.CurrencyId,
+                c.ProjectionDate,
+                c.OutstandingAmount,
+                CreatedAt(fund, c))
+            {
+                Revision = c.Key.Revision,
+                OriginalDate = c.Key.OriginalDate,
+                IsStrategy = c.Kind == FundContributionScheduleKind.Strategy,
+                Strategy = fund.Strategy.ToString(),
+                Priority = fund.Priority,
+                IsSurplus = c.IsSurplus,
+                NeedsReconciliation = c.Status == FundContributionStatus.NeedsReconciliation,
+                ExecutedAmount = c.ExecutedAmount,
+                Status = c.Status.ToString(),
+            }))
             .OrderBy(o => o.Date)
-            .ThenBy(o => o.PlanCreatedAt)
+            .ThenByDescending(o => o.Priority)
+            .ThenBy(o => o.FundId.Value)
             .ThenBy(o => o.ReservePlanId)
             .ToList();
     }
+
+    private static DateTimeOffset CreatedAt(Fund fund, FundScheduledContribution contribution) =>
+        fund.ReservePlans.FirstOrDefault(p => p.Id.Value == contribution.Key.ScheduleId)?.CreatedAt ?? fund.CreatedAt;
 }

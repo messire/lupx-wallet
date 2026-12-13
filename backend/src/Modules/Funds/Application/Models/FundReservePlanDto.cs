@@ -19,7 +19,15 @@ public sealed record FundReservePlanDto(
     DateOnly StartDate,
     DateOnly? EndDate,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt)
+{
+    /// <summary>R3: revision of the schedule, its first date and the tracking cutoff (ADR-0020 §2, §4).</summary>
+    public int Revision { get; init; } = 1;
+
+    public DateOnly EffectiveFrom { get; init; }
+
+    public DateOnly TrackingStart { get; init; }
+}
 
 /// <summary>Builds <see cref="FundReservePlanDto"/>: the wallet of each account is read once for all plans (IWalletDirectory).</summary>
 public sealed class FundReservePlanViewBuilder(IWalletDirectory walletDirectory)
@@ -47,7 +55,12 @@ public sealed class FundReservePlanViewBuilder(IWalletDirectory walletDirectory)
         plan.StartDate,
         plan.EndDate,
         plan.CreatedAt,
-        plan.UpdatedAt);
+        plan.UpdatedAt)
+    {
+        Revision = plan.Revision,
+        EffectiveFrom = plan.EffectiveFrom,
+        TrackingStart = plan.TrackingStart,
+    };
 
     /// <summary>Wallet of every account (archived included); a deleted account is absent.</summary>
     public static async Task<IReadOnlyDictionary<AccountId, WalletId>> WalletsByAccountAsync(

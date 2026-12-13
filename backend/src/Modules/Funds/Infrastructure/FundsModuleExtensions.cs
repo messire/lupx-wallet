@@ -53,6 +53,11 @@ public static class FundsModuleExtensions
         services.AddScoped<FundReservePlanViewBuilder>();
         services.AddScoped<IFundReservePlansSource, FundReservePlansSource>();
 
+        // ADR-0020 §4 (R3): strategies, the schedule rule and the execution of its occurrences.
+        services.AddScoped<FundScheduleBuilder>();
+        services.AddScoped<FundPlanningValidator>();
+        services.AddScoped<FundContributionResolver>();
+
         // ADR-0020 §2 (R1b): fund facts for the explicit link of a planned payment (Planning).
         services.AddScoped<IFundLinkLookup, FundLinkLookup>();
 

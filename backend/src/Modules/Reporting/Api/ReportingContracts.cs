@@ -330,13 +330,25 @@ public sealed record FinancialPlanPlannedReserveResponse(
     Guid ReservePlanId,
     Guid FundId,
     string FundName,
-    Guid AccountId,
+    Guid? AccountId,
     Guid? WalletId,
     DateOnly Date,
     FinancialPlanAmountResponse Amount,
     MoneyResponse? Reserved,
     MoneyResponse? Shortfall,
-    string Status);
+    string Status)
+{
+    /// <summary>R3 (ADR-0020 §4): occurrence key (reservePlanId — schedule id), strategy, priority, execution state.</summary>
+    public int Revision { get; init; } = 1;
+
+    public DateOnly OriginalDate { get; init; }
+
+    public string Strategy { get; init; } = "Manual";
+
+    public int Priority { get; init; }
+
+    public string OccurrenceStatus { get; init; } = "Planned";
+}
 
 /// <summary>Блок резервов (ADR-0017 §7) с наступлениями планов резервирования (§14).</summary>
 public sealed record FinancialPlanReservesResponse(
@@ -507,3 +519,31 @@ public sealed record SpendingPlanPacingResponse(
 
 public sealed record SpendingPlanAvailableAmountResponse(
     Guid CurrencyId, string Amount, string Coverage, IReadOnlyList<Guid> ExcludedAccountIds, DateOnly RatesAsOfDate);
+
+/// <summary>FundContribution — open contribution of a fund (R3, ADR-0020 §4); amounts in the account currency.</summary>
+public sealed record FundContributionResponse(
+    Guid FundId,
+    string FundName,
+    Guid ScheduleId,
+    string ScheduleKind,
+    int Revision,
+    DateOnly OriginalDate,
+    DateOnly Date,
+    string Strategy,
+    int Priority,
+    Guid? AccountId,
+    Guid? WalletId,
+    MoneyResponse? Required,
+    MoneyResponse Executed,
+    MoneyResponse? Covered,
+    MoneyResponse? Shortfall,
+    string Coverage,
+    string OccurrenceStatus,
+    bool NeedsReconciliation);
+
+/// <summary>FundContributions — GET /reporting/fund-contributions.</summary>
+public sealed record FundContributionsResponse(
+    DateOnly AsOf,
+    DateOnly To,
+    IReadOnlyList<FundContributionResponse> Items,
+    FinancialPlanMetricCoverageResponse Coverage);

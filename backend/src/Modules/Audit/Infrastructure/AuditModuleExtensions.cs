@@ -128,5 +128,6 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<FundReservePlanCreated>>, FundReservePlanCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundReservePlanUpdated>>, FundReservePlanUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundReservePlanDeleted>>, FundReservePlanDeletedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<FundContributionChanged>>, FundContributionChangedAuditHandler>();
     }
 }

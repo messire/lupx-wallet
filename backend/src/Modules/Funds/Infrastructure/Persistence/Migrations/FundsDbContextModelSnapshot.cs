@@ -33,6 +33,26 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("closed_at");
 
+                    b.Property<decimal?>("ContributionAmount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("contribution_amount");
+
+                    b.Property<Guid?>("ContributionCurrencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contribution_currency_id");
+
+                    b.Property<int?>("ContributionDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("contribution_day");
+
+                    b.Property<DateOnly?>("ContributionStartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("contribution_start_date");
+
+                    b.Property<Guid?>("ContributionWalletId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contribution_wallet_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -56,6 +76,22 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<int>("Priority")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("priority");
+
+                    b.Property<DateOnly?>("ScheduleEffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("schedule_effective_from");
+
+                    b.Property<int>("ScheduleRevision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("schedule_revision");
+
                     b.Property<DateOnly?>("StartDate")
                         .HasColumnType("date")
                         .HasColumnName("start_date");
@@ -66,9 +102,21 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("status");
 
+                    b.Property<string>("Strategy")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Manual")
+                        .HasColumnName("strategy");
+
                     b.Property<decimal>("TargetAmount")
                         .HasColumnType("numeric")
                         .HasColumnName("target_amount");
+
+                    b.Property<DateOnly?>("TargetDate")
+                        .HasColumnType("date")
+                        .HasColumnName("target_date");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .IsConcurrencyToken()
@@ -92,7 +140,17 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_funds_closed_at", "(status = 'Closed') = (closed_at IS NOT NULL)");
 
+                            t.HasCheckConstraint("ck_funds_contribution_amount", "(strategy = 'Fixed' AND contribution_amount > 0) OR (strategy <> 'Fixed' AND contribution_amount IS NULL)");
+
+                            t.HasCheckConstraint("ck_funds_contribution_schedule", "(strategy = 'Manual' AND contribution_wallet_id IS NULL AND contribution_currency_id IS NULL AND contribution_day IS NULL AND schedule_effective_from IS NULL) OR (strategy <> 'Manual' AND contribution_wallet_id IS NOT NULL AND contribution_currency_id IS NOT NULL AND contribution_day BETWEEN 1 AND 31 AND schedule_effective_from IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_funds_deadline_target_date", "strategy <> 'Deadline' OR target_date IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_funds_priority", "priority BETWEEN 0 AND 100");
+
                             t.HasCheckConstraint("ck_funds_status", "status IN ('Active', 'Closed')");
+
+                            t.HasCheckConstraint("ck_funds_strategy", "strategy IN ('Manual', 'Fixed', 'Deadline', 'Surplus')");
 
                             t.HasCheckConstraint("ck_funds_target_positive", "target_amount > 0");
                         });
@@ -140,6 +198,85 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.ToTable("fund_allocations", "funds", t =>
                         {
                             t.HasCheckConstraint("ck_fund_allocations_amount_non_negative", "amount >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("LupexWallet.Funds.Domain.FundContributionExecution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CurrencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("currency_id");
+
+                    b.Property<decimal>("ExecutedAmount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("executed_amount");
+
+                    b.Property<Guid>("FundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fund_id");
+
+                    b.Property<bool>("IsReconciliation")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_reconciliation");
+
+                    b.Property<DateOnly>("OriginalDate")
+                        .HasColumnType("date")
+                        .HasColumnName("original_date");
+
+                    b.Property<decimal?>("PlannedAmount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("planned_amount");
+
+                    b.Property<bool>("RemainderCancelled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("remainder_cancelled");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<Guid>("ScheduleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("schedule_id");
+
+                    b.Property<string>("ScheduleKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("schedule_kind");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_fund_contribution_executions");
+
+                    b.HasIndex("FundId", "ScheduleId", "Revision", "OriginalDate")
+                        .IsUnique()
+                        .HasDatabaseName("ux_fund_contribution_executions_key");
+
+                    b.ToTable("fund_contribution_executions", "funds", t =>
+                        {
+                            t.HasCheckConstraint("ck_fund_contribution_executions_executed", "executed_amount >= 0");
+
+                            t.HasCheckConstraint("ck_fund_contribution_executions_kind", "schedule_kind IN ('ReservePlan', 'Strategy')");
+
+                            t.HasCheckConstraint("ck_fund_contribution_executions_planned", "planned_amount IS NULL OR (planned_amount > 0 AND executed_amount <= planned_amount)");
+
+                            t.HasCheckConstraint("ck_fund_contribution_executions_revision", "revision >= 1");
                         });
                 });
 
@@ -207,6 +344,10 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("currency_id");
 
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
                     b.Property<DateOnly?>("EndDate")
                         .HasColumnType("date")
                         .HasColumnName("end_date");
@@ -221,9 +362,25 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("fund_id");
 
+                    b.Property<bool>("ReconcileOnTrackingStart")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("reconcile_on_tracking_start");
+
+                    b.Property<int>("Revision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("revision");
+
                     b.Property<DateOnly>("StartDate")
                         .HasColumnType("date")
                         .HasColumnName("start_date");
+
+                    b.Property<DateOnly>("TrackingStart")
+                        .HasColumnType("date")
+                        .HasColumnName("tracking_start");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -289,6 +446,16 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasConstraintName("fk_fund_allocations_funds_fund_id");
                 });
 
+            modelBuilder.Entity("LupexWallet.Funds.Domain.FundContributionExecution", b =>
+                {
+                    b.HasOne("LupexWallet.Funds.Domain.Fund", null)
+                        .WithMany("ContributionExecutions")
+                        .HasForeignKey("FundId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_fund_contribution_executions_funds_fund_id");
+                });
+
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundLinkedRelease", b =>
                 {
                     b.HasOne("LupexWallet.Funds.Domain.Fund", null)
@@ -322,6 +489,8 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
             modelBuilder.Entity("LupexWallet.Funds.Domain.Fund", b =>
                 {
                     b.Navigation("Allocations");
+
+                    b.Navigation("ContributionExecutions");
 
                     b.Navigation("LinkedReleases");
 

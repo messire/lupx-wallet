@@ -19,6 +19,18 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
             table.HasCheckConstraint("ck_funds_target_positive", "target_amount > 0");
             table.HasCheckConstraint("ck_funds_status", "status IN ('Active', 'Closed')");
             table.HasCheckConstraint("ck_funds_closed_at", "(status = 'Closed') = (closed_at IS NOT NULL)");
+            // R3 (ADR-0020 §4): strategy, priority and the automatic schedule.
+            table.HasCheckConstraint("ck_funds_strategy", "strategy IN ('Manual', 'Fixed', 'Deadline', 'Surplus')");
+            table.HasCheckConstraint("ck_funds_priority", "priority BETWEEN 0 AND 100");
+            table.HasCheckConstraint("ck_funds_deadline_target_date", "strategy <> 'Deadline' OR target_date IS NOT NULL");
+            table.HasCheckConstraint(
+                "ck_funds_contribution_schedule",
+                "(strategy = 'Manual' AND contribution_wallet_id IS NULL AND contribution_currency_id IS NULL AND contribution_day IS NULL "
+                + "AND schedule_effective_from IS NULL) OR (strategy <> 'Manual' AND contribution_wallet_id IS NOT NULL "
+                + "AND contribution_currency_id IS NOT NULL AND contribution_day BETWEEN 1 AND 31 AND schedule_effective_from IS NOT NULL)");
+            table.HasCheckConstraint(
+                "ck_funds_contribution_amount",
+                "(strategy = 'Fixed' AND contribution_amount > 0) OR (strategy <> 'Fixed' AND contribution_amount IS NULL)");
         });
 
         builder.HasKey(f => f.Id);
@@ -45,10 +57,27 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
         builder.Property(f => f.UpdatedAt).HasColumnName("updated_at").IsRequired().IsConcurrencyToken();
         builder.Property(f => f.ClosedAt).HasColumnName("closed_at");
 
+        builder.Property(f => f.TargetDate).HasColumnName("target_date");
+        builder.Property(f => f.Priority).HasColumnName("priority").HasDefaultValue(0).IsRequired();
+        builder.Property(f => f.Strategy).HasColumnName("strategy").HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(FundStrategy.Manual).HasSentinel(FundStrategy.Manual).IsRequired();
+        builder.Property(f => f.ContributionWalletId)
+            .HasConversion(id => id == null ? (Guid?)null : id.Value.Value, value => value == null ? null : new WalletId(value.Value))
+            .HasColumnName("contribution_wallet_id");
+        builder.Property(f => f.ContributionCurrencyId)
+            .HasConversion(id => id == null ? (Guid?)null : id.Value.Value, value => value == null ? null : new CurrencyId(value.Value))
+            .HasColumnName("contribution_currency_id");
+        builder.Property(f => f.ContributionDay).HasColumnName("contribution_day");
+        builder.Property(f => f.ContributionAmount).HasColumnName("contribution_amount").HasColumnType("numeric");
+        builder.Property(f => f.ContributionStartDate).HasColumnName("contribution_start_date");
+        builder.Property(f => f.ScheduleRevision).HasColumnName("schedule_revision").HasDefaultValue(1).HasSentinel(0).IsRequired();
+        builder.Property(f => f.ScheduleEffectiveFrom).HasColumnName("schedule_effective_from");
+
         builder.Ignore(f => f.Target);
         builder.Ignore(f => f.HasAllocationHistory);
         builder.Ignore(f => f.HasSpendings);
         builder.Ignore(f => f.IsActive);
+        builder.Ignore(f => f.Planning);
 
         builder.HasMany(f => f.Allocations)
             .WithOne()
@@ -81,6 +110,15 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
             .OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(f => f.ReservePlans)
             .HasField("_reservePlans")
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // R3: execution records of the schedule occurrences, deleted with the fund.
+        builder.HasMany(f => f.ContributionExecutions)
+            .WithOne()
+            .HasForeignKey(e => e.FundId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(f => f.ContributionExecutions)
+            .HasField("_contributionExecutions")
             .UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.HasIndex(f => f.CreatedAt).HasDatabaseName("ix_funds_created_at");

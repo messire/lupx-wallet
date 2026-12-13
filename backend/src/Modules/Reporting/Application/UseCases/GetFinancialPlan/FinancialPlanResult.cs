@@ -432,6 +432,9 @@ public enum PlanPlannedReserveStatus
     NotCovered,
     TargetReached,
     AccountUnavailable,
+
+    /// <summary>R3: a Surplus occurrence with nothing free after the obligations and the necessary budgets (amount 0).</summary>
+    NoSurplus,
 }
 
 /// <summary>
@@ -443,14 +446,41 @@ public sealed record PlanPlannedReserve(
     Guid ReservePlanId,
     FundId FundId,
     string FundName,
-    AccountId AccountId,
+    AccountId? AccountId,
     WalletId? WalletId,
     CurrencyId CurrencyId,
     DateOnly Date,
     PlanAmount Amount,
     decimal? Reserved,
     decimal? Shortfall,
-    PlanPlannedReserveStatus Status);
+    PlanPlannedReserveStatus Status)
+{
+    // ---- R3 (ADR-0020 §4): the occurrence key, its strategy and execution state, the amounts in the account currency ----
+
+    public int Revision { get; init; } = 1;
+
+    public DateOnly OriginalDate { get; init; }
+
+    public bool IsStrategy { get; init; }
+
+    public string Strategy { get; init; } = "Manual";
+
+    public int Priority { get; init; }
+
+    public string OccurrenceStatus { get; init; } = "Planned";
+
+    public bool NeedsReconciliation { get; init; }
+
+    public decimal ExecutedAmount { get; init; }
+
+    /// <summary>The needed amount (account currency); for Surplus — what the free money allows; null — unknown (no rate).</summary>
+    public decimal? Required { get; init; }
+
+    /// <summary>The part covered by the account's free money (account currency); null — unknown.</summary>
+    public decimal? CoveredInAccountCurrency { get; init; }
+
+    public decimal? ShortfallInAccountCurrency { get; init; }
+}
 
 /// <summary>Reserves block (FinancialPlanReserves).</summary>
 public sealed record PlanReserves(

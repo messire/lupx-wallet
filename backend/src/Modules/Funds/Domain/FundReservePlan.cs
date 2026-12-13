@@ -44,6 +44,24 @@ public sealed class FundReservePlan
     /// <summary>Monthly only: the last date an occurrence may fall on (inclusive); null — no end.</summary>
     public DateOnly? EndDate { get; private set; }
 
+    /// <summary>R3: revision of the schedule — a new one when the start date or the frequency changes.</summary>
+    public int Revision { get; private set; } = 1;
+
+    /// <summary>R3: first date of the current revision (business date of the creation or of the change; never earlier).</summary>
+    public DateOnly EffectiveFrom { get; private set; }
+
+    /// <summary>
+    /// R3 (ADR-0020 §2): occurrences before this date are not tracked — the reserves made before are the initial fact.
+    /// A plan created before R3 — the business date of the migration; a new plan — the business date of its creation.
+    /// </summary>
+    public DateOnly TrackingStart { get; private set; }
+
+    /// <summary>
+    /// R3: a plan that existed before the migration — its occurrence on <see cref="TrackingStart"/> (the release date) needs a
+    /// reconciliation (executed in full/in part without a new reserve, or not executed).
+    /// </summary>
+    public bool ReconcileOnTrackingStart { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
@@ -54,16 +72,30 @@ public sealed class FundReservePlan
         // EF Core only.
     }
 
-    internal static FundReservePlan Create(FundReservePlanId id, FundId fundId, FundReservePlanValues values, DateTimeOffset now)
+    internal static FundReservePlan Create(
+        FundReservePlanId id, FundId fundId, FundReservePlanValues values, DateTimeOffset now, DateOnly today)
     {
-        var plan = new FundReservePlan { Id = id, FundId = fundId, CreatedAt = now };
-        plan.Apply(values, now);
+        var plan = new FundReservePlan
+        {
+            Id = id, FundId = fundId, CreatedAt = now, Revision = 1, EffectiveFrom = today, TrackingStart = today,
+        };
+        plan.Apply(values, now, today, isNew: true);
         return plan;
     }
 
-    internal void Apply(FundReservePlanValues values, DateTimeOffset now)
+    /// <summary>
+    /// Replaces the fields. A change of the start date or the frequency is a new revision from <paramref name="today"/>
+    /// (ADR-0020 §4): executed occurrences keep their keys, unexecuted future ones are replaced, past ones are not rewritten.
+    /// </summary>
+    internal void Apply(FundReservePlanValues values, DateTimeOffset now, DateOnly today, bool isNew = false)
     {
         Validate(values.Amount, values.Frequency, values.StartDate, values.EndDate);
+        if (!isNew && (values.StartDate != StartDate || values.Frequency != Frequency))
+        {
+            Revision++;
+            EffectiveFrom = today > TrackingStart ? today : TrackingStart;
+        }
+
         AccountId = values.AccountId;
         CurrencyId = values.CurrencyId;
         Amount = values.Amount;

@@ -192,18 +192,41 @@ public sealed record PlanFundInput(
 public sealed record PlanFundAllocationInput(FundId FundId, AccountId AccountId, decimal Amount, LoanId? LinkedLoanId);
 
 /// <summary>
-/// An occurrence of a reserve plan of an active fund (port IFundReservePlansSource, ADR-0017 §14): the amount is in the
-/// account currency. <paramref name="WalletId"/> is null when the account was deleted.
+/// An open occurrence of a reserve schedule of an active fund (port IFundReservePlansSource, ADR-0017 §14; ADR-0020 §4 —
+/// R3): the amount is what is still expected, in the account currency (null — a Surplus occurrence, computed here, or an
+/// automatic amount without a rate). <paramref name="AccountId"/> is null when a strategy has no usable account;
+/// <paramref name="WalletId"/> is null when the account was deleted.
 /// </summary>
 public sealed record PlanReserveOccurrenceInput(
     Guid ReservePlanId,
     FundId FundId,
-    AccountId AccountId,
+    AccountId? AccountId,
     WalletId? WalletId,
     CurrencyId CurrencyId,
     DateOnly Date,
-    decimal Amount,
-    DateTimeOffset PlanCreatedAt);
+    decimal? Amount,
+    DateTimeOffset PlanCreatedAt)
+{
+    /// <summary>R3 key: (<see cref="ReservePlanId"/>, revision, original date); original date defaults to <see cref="Date"/>.</summary>
+    public int Revision { get; init; } = 1;
+
+    public DateOnly? OriginalDate { get; init; }
+
+    public bool IsStrategy { get; init; }
+
+    public string Strategy { get; init; } = "Manual";
+
+    /// <summary>Higher first among the occurrences of a date (then the fund id, then the schedule id).</summary>
+    public int Priority { get; init; }
+
+    public bool IsSurplus { get; init; }
+
+    public bool NeedsReconciliation { get; init; }
+
+    public decimal ExecutedAmount { get; init; }
+
+    public string Status { get; init; } = "Planned";
+}
 
 /// <summary>A limit of a budget category with its actual of the whole month (port IBudgetAnalyticsSource, ADR-0017 §13).</summary>
 /// <param name="Actual">Actual of the category in the budget currency, as GET /budgets/{id}/execution (all wallets, historical rate).</param>

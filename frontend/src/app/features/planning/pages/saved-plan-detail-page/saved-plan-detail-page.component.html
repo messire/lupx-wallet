@@ -24,7 +24,7 @@
       </div>
     </header>
 
-    @if (actionError() && confirm() === null && !assignmentOpen()) {
+    @if (actionError() && confirm() === null) {
       <p class="notice notice--danger" role="alert">{{ actionError() }}</p>
     }
 
@@ -35,128 +35,123 @@
       </div>
       <dl class="params">
         <div><dt>Период</dt><dd>{{ period() }}</dd></div>
-        <div><dt>Валюта</dt><dd>{{ currencyCode(current.currencyId) || '—' }}</dd></div>
+        <div><dt>Валюта</dt><dd>{{ planCurrencyCode() || '—' }}</dd></div>
         <div><dt>Область</dt><dd>{{ scopeLabels[current.scope] }}</dd></div>
         <div><dt>Правки шаблона с</dt><dd>{{ monthLabel(current.editFrom) }}</dd></div>
         <div><dt>Утверждено ревизий</dt><dd>{{ current.latestRevision }}</dd></div>
       </dl>
     </section>
 
-    <section class="panel panel--flush" aria-labelledby="plan-everyday-title">
-      <div class="panel__head">
-        <h2 class="panel__title" id="plan-everyday-title">Повседневные назначения</h2>
-        @if (actions().edit) {
-          <app-button variant="secondary" [disabled]="busy()" (click)="openAssignment()"><app-icon name="plus" [size]="16" /> Добавить назначение</app-button>
-        }
-      </div>
-      @if (everyday().length === 0) {
-        <div class="panel__body"><app-empty-state title="Назначений нет" [compact]="true" /></div>
+    <app-tabs #tabsRef [tabs]="tabs" [selectedId]="activeTab()" ariaLabel="Разделы плана" (selectedIdChange)="selectTab($event)" />
+
+    <div
+      class="tab-panel"
+      [id]="tabsRef.panelElementId('matrix')"
+      role="tabpanel"
+      [attr.aria-labelledby]="tabsRef.tabElementId('matrix')"
+      [hidden]="activeTab() !== 'matrix'"
+    >
+      @if (matrixError(); as error) {
+        <app-error-state [message]="error" (retry)="loadMatrix()" />
+      } @else if (matrix(); as model) {
+        <app-saved-plan-matrix
+          [matrix]="model"
+          [currencyCode]="planCurrencyCode()"
+          [revisions]="current.revisions"
+          [revision]="baselineRevision()"
+          (revisionChange)="chooseBaseline($event)"
+        />
       } @else {
-        <table class="app-table data-table" aria-labelledby="plan-everyday-title">
-          <thead>
-            <tr><th>Назначение</th><th class="amount-col">В месяц</th><th>Типы расходов</th><th class="actions"><span class="visually-hidden">Действия</span></th></tr>
-          </thead>
-          <tbody>
-            @for (entry of everyday(); track entry.sourceId) {
-              <tr data-assignment>
-                <td class="cell-main">{{ entry.name }}</td>
-                <td class="amount-col" data-label="В месяц">{{ money(entry.amount) }}</td>
-                <td data-label="Типы расходов">{{ typeNames(entry.operationTypeIds) }}</td>
-                <td class="actions">
-                  @if (actions().edit) {
-                    <app-button variant="ghost" [disabled]="busy()" (click)="removeEntry(entry.sourceId)">Убрать</app-button>
-                  }
-                </td>
-              </tr>
+        <app-loading-state label="Расчёт матрицы…"><app-skeleton height="240px" /></app-loading-state>
+      }
+    </div>
+
+    <div
+      class="tab-panel"
+      [id]="tabsRef.panelElementId('editor')"
+      role="tabpanel"
+      [attr.aria-labelledby]="tabsRef.tabElementId('editor')"
+      [hidden]="activeTab() !== 'editor'"
+    >
+      @if (activeTab() === 'editor') {
+        <app-saved-plan-editor
+          [plan]="current"
+          [sources]="sources()"
+          [expenseTypes]="expenseTypes()"
+          [currencyCode]="planCurrencyCode()"
+          [editable]="actions().edit"
+          [busy]="busy()"
+          [error]="editorError()"
+          [saved]="editorSaved()"
+          (templateChange)="saveTemplate($event)"
+          (monthChange)="saveMonth($event)"
+        />
+      }
+    </div>
+
+    <div
+      class="tab-panel"
+      [id]="tabsRef.panelElementId('revisions')"
+      role="tabpanel"
+      [attr.aria-labelledby]="tabsRef.tabElementId('revisions')"
+      [hidden]="activeTab() !== 'revisions'"
+    >
+      <section class="panel" aria-labelledby="plan-revisions-title">
+        <div class="panel__head">
+          <h2 class="panel__title" id="plan-revisions-title">Ревизии</h2>
+        </div>
+        @if (current.revisions.length === 0) {
+          <app-empty-state title="План не утверждался" [compact]="true" />
+        } @else {
+          <ul class="revisions">
+            @for (header of current.revisions; track header.number) {
+              <li>
+                <button type="button" class="revision-link" [class.revision-link--current]="revision()?.number === header.number" (click)="openRevision(header.number)">
+                  Ревизия {{ header.number }}
+                </button>
+                <span class="muted small">на {{ header.asOf }}</span>
+              </li>
             }
-          </tbody>
-        </table>
-      }
-      @if (links().length > 0) {
-        <p class="panel__foot">Связанных источников: {{ links().length }}</p>
-      }
-    </section>
-
-    <section class="panel panel--flush" aria-labelledby="plan-forecast-title">
-      <div class="panel__head">
-        <h2 class="panel__title" id="plan-forecast-title">Прогноз по месяцам</h2>
-        @if (forecast()?.coverage?.status === 'Partial') {
-          <app-badge tone="warning">Неполно</app-badge>
+          </ul>
         }
-      </div>
-      @if (forecastError(); as error) {
-        <div class="panel__body"><app-error-state [message]="error" (retry)="load()" /></div>
-      } @else if (forecast(); as rolling) {
-        <ng-container *ngTemplateOutlet="monthsTable; context: { $implicit: rolling, label: 'plan-forecast-title' }" />
-        @if (rolling.coverage.reasons.length > 0) {
-          <p class="panel__foot">{{ rolling.coverage.reasons.join(' · ') }}</p>
-        }
-      } @else {
-        <div class="panel__body">
-          <app-loading-state label="Расчёт прогноза…"><app-skeleton height="56px" /></app-loading-state>
-        </div>
-      }
-    </section>
-
-    <section class="panel" aria-labelledby="plan-revisions-title">
-      <div class="panel__head">
-        <h2 class="panel__title" id="plan-revisions-title">Ревизии</h2>
-      </div>
-      @if (current.revisions.length === 0) {
-        <app-empty-state title="План не утверждался" [compact]="true" />
-      } @else {
-        <ul class="revisions">
-          @for (header of current.revisions; track header.number) {
-            <li>
-              <button type="button" class="revision-link" [class.revision-link--current]="revision()?.number === header.number" (click)="openRevision(header.number)">
-                Ревизия {{ header.number }}
-              </button>
-              <span class="muted small">на {{ header.asOf }}</span>
-            </li>
-          }
-        </ul>
-      }
-      @if (revision(); as selected) {
-        <div class="revision" data-revision>
-          <div class="panel__head">
-            <h3 class="panel__title">Ревизия {{ selected.number }} · на {{ selected.asOf }}</h3>
-            <app-button variant="ghost" (click)="dismissRevision()">Скрыть</app-button>
+        @if (revision(); as selected) {
+          <div class="revision" data-revision>
+            <div class="panel__head">
+              <h3 class="panel__title">Ревизия {{ selected.number }} · на {{ selected.asOf }}</h3>
+              <app-button variant="ghost" (click)="dismissRevision()">Скрыть</app-button>
+            </div>
+            <table class="app-table data-table" aria-labelledby="plan-revisions-title">
+              <thead>
+                <tr><th>Месяц</th><th class="amount-col">Доходы</th><th class="amount-col">Назначено</th><th class="amount-col">Нераспределено</th><th>Отметки</th></tr>
+              </thead>
+              <tbody>
+                @for (month of selected.expansion.months; track month.month) {
+                  <tr [attr.data-month]="month.month">
+                    <td class="cell-main">{{ monthLabel(month.month) }}@if (month.closed) {<span class="cell-note muted"> · закрыт</span>}</td>
+                    <td class="amount-col" data-label="Доходы">{{ money(month.income) }}</td>
+                    <td class="amount-col" data-label="Назначено">{{ money(month.assigned) }}</td>
+                    <td class="amount-col" data-label="Нераспределено" [class.amount--negative]="month.unallocated?.startsWith('-')">{{ money(month.unallocated) }}</td>
+                    <td data-label="Отметки">
+                      @for (item of month.items; track item.kind + item.sourceId) {
+                        @if (item.status !== 'Ok') {
+                          <span class="mark" [attr.title]="item.reason">{{ item.name }}: {{ itemStatus(item.status) }}</span>
+                        }
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
           </div>
-          <ng-container *ngTemplateOutlet="monthsTable; context: { $implicit: selected.expansion, label: 'plan-revisions-title' }" />
-        </div>
-      }
-    </section>
+        }
+      </section>
+    </div>
   } @else {
     <app-loading-state label="Загрузка плана…">
       <app-skeleton width="40%" height="32px" />
       <app-skeleton height="120px" />
     </app-loading-state>
   }
-
-  <ng-template #monthsTable let-expansion let-label="label">
-    <table class="app-table data-table" [attr.aria-labelledby]="label">
-      <thead>
-        <tr><th>Месяц</th><th class="amount-col">Доходы</th><th class="amount-col">Назначено</th><th class="amount-col">Нераспределено</th><th>Отметки</th></tr>
-      </thead>
-      <tbody>
-        @for (month of expansion.months; track month.month) {
-          <tr [attr.data-month]="month.month">
-            <td class="cell-main">{{ monthLabel(month.month) }}@if (month.closed) {<span class="cell-note muted"> · закрыт</span>}</td>
-            <td class="amount-col" data-label="Доходы">{{ money(month.income) }}</td>
-            <td class="amount-col" data-label="Назначено">{{ money(month.assigned) }}</td>
-            <td class="amount-col" data-label="Нераспределено" [class.amount--negative]="month.unallocated?.startsWith('-')">{{ money(month.unallocated) }}</td>
-            <td data-label="Отметки">
-              @for (item of month.items; track item.kind + item.sourceId) {
-                @if (item.status !== 'Ok') {
-                  <span class="mark" [attr.title]="item.reason">{{ item.name }}: {{ itemStatus(item.status) }}</span>
-                }
-              }
-            </td>
-          </tr>
-        }
-      </tbody>
-    </table>
-  </ng-template>
 
   <app-dialog
     [open]="confirm() !== null"
@@ -184,39 +179,5 @@
         {{ confirm()?.kind === 'replace' ? 'Заменить' : confirm()?.kind === 'archive' ? 'В архив' : 'Удалить' }}
       </app-button>
     </div>
-  </app-dialog>
-
-  <app-dialog [open]="assignmentOpen()" titleText="Повседневное назначение" size="md" (closed)="closeAssignment()">
-    @if (assignmentOpen()) {
-      <form class="entity-form" [formGroup]="assignmentForm" (ngSubmit)="addAssignment()" novalidate>
-        <app-field label="Название" [required]="true">
-          <input appFieldControl type="text" maxlength="200" formControlName="name" />
-        </app-field>
-        <app-field label="Сумма в месяц" [required]="true">
-          <div class="input-suffix">
-            <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
-            <span class="input-suffix__code">{{ currencyCode(plan()?.currencyId ?? '') }}</span>
-          </div>
-        </app-field>
-        <fieldset class="types">
-          <legend class="types__legend">Типы расходов</legend>
-          @for (type of expenseTypes(); track type.id) {
-            <label class="types__option">
-              <input type="checkbox" [checked]="selectedTypes().includes(type.id)" (change)="toggleType(type.id, $any($event.target).checked)" />
-              <span>{{ type.name }}</span>
-            </label>
-          } @empty {
-            <p class="muted small">Нет активных типов расходов</p>
-          }
-        </fieldset>
-        @if (actionError()) {
-          <p class="form-error" role="alert">{{ actionError() }}</p>
-        }
-        <div class="form-actions">
-          <app-button type="submit" variant="primary" [loading]="busy()" loadingText="Сохранение…">Сохранить</app-button>
-          <app-button type="button" variant="secondary" (click)="closeAssignment()">Отмена</app-button>
-        </div>
-      </form>
-    }
   </app-dialog>
 </div>

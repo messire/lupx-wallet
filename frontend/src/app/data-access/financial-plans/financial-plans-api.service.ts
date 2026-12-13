@@ -7,6 +7,7 @@ import {
   SavedPlanCreateRequest,
   SavedPlanEntryWrite,
   SavedPlanExpansion,
+  SavedPlanMatrix,
   SavedPlanRevision,
   SavedPlanUpdateRequest,
 } from './financial-plans-api.models';
@@ -65,6 +66,12 @@ export class FinancialPlansApiService {
 
   getRevision(id: string, number: number): Observable<SavedPlanRevision> {
     return this.http.get<SavedPlanRevision>(`${this.baseUrl}/financial-plans/${id}/revisions/${number}`);
+  }
+
+  /** R5: the plan/fact matrix; `revision` — the baseline revision (default the latest). */
+  getMatrix(id: string, revision?: number | null): Observable<SavedPlanMatrix> {
+    const params = revision ? new HttpParams().set('revision', revision) : undefined;
+    return this.http.get<SavedPlanMatrix>(`${this.baseUrl}/reporting/financial-plans/${id}/matrix`, { params });
   }
 
   getRollingForecast(id: string): Observable<SavedPlanExpansion> {

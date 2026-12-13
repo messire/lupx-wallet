@@ -1,0 +1,249 @@
+@let m = matrix();
+<section class="panel" aria-labelledby="matrix-summary-title" data-matrix-summary>
+  <div class="panel__head">
+    <h2 class="panel__title" id="matrix-summary-title">Сводка периода</h2>
+    @if (m.coverage.status !== 'Complete') {
+      <app-badge tone="warning" [attr.title]="m.coverage.reasons.join('; ')">Неполно</app-badge>
+    }
+  </div>
+  <dl class="summary">
+    <div data-total="income">
+      <dt>Доходы</dt>
+      <dd>{{ money(m.totals.income.planned) }}</dd>
+      <dd class="summary__sub">факт {{ money(m.totals.income.actual) }}</dd>
+    </div>
+    <div data-total="assigned">
+      <dt>Назначено</dt>
+      <dd>{{ money(m.totals.assigned.planned) }}</dd>
+      <dd class="summary__sub">прогноз {{ money(m.totals.assigned.forecast) }}</dd>
+    </div>
+    <div data-total="unallocated">
+      <dt>Нераспределено</dt>
+      <dd [class.amount--negative]="negative(m.totals.unallocated)">{{ money(m.totals.unallocated) }}</dd>
+      @if (hasBaseline()) {
+        <dd class="summary__sub">ревизия {{ money(m.totals.unallocatedBaseline) }}</dd>
+      }
+    </div>
+    <div data-total="closing">
+      <dt>Свободно на конец периода</dt>
+      <dd [class.amount--negative]="negative(m.totals.closing.free)">{{ money(m.totals.closing.free) }}</dd>
+      <dd class="summary__sub">деньги {{ money(m.totals.closing.cash) }} · резерв {{ money(m.totals.closing.reserved) }}</dd>
+    </div>
+    <div data-total="gap">
+      <dt>Кассовый разрыв</dt>
+      @if (m.totals.firstNegativeCashDate || m.totals.firstNegativeFreeDate) {
+        <dd class="amount--negative">с {{ m.totals.firstNegativeCashDate ?? m.totals.firstNegativeFreeDate }}</dd>
+        <dd class="summary__sub">дефицит {{ money(m.totals.deficit) }}</dd>
+      } @else {
+        <dd>нет</dd>
+      }
+    </div>
+  </dl>
+
+  @if (m.mainPage.status !== 'MonthNotCovered') {
+    <dl class="summary summary--main" data-main-page [attr.data-status]="m.mainPage.status">
+      <div>
+        <dt>Свободно на конец {{ m.mainPage.month ? monthLabel(m.mainPage.month) : 'месяца' }}</dt>
+        <dd data-metric="matrix-free-end">{{ money(m.mainPage.matrixFreeEnd) }}</dd>
+      </div>
+      <div>
+        <dt>На главной</dt>
+        <dd data-metric="main-free-end">{{ money(m.mainPage.freeEnd) }}</dd>
+        @if (m.mainPage.matches === true) {
+          <dd class="summary__sub"><app-badge tone="success">Совпадает</app-badge></dd>
+        } @else if (m.mainPage.matches === false) {
+          <dd class="summary__sub"><app-badge tone="danger">Расходится</app-badge></dd>
+        } @else if (m.mainPage.reason) {
+          <dd class="summary__sub muted">{{ m.mainPage.reason }}</dd>
+        }
+      </div>
+      <div>
+        <dt>Остаток для жизни</dt>
+        <dd data-metric="available-to-month-end">{{ money(m.mainPage.availableToMonthEnd) }}</dd>
+      </div>
+    </dl>
+  }
+</section>
+
+<section class="panel panel--flush" aria-labelledby="matrix-title">
+  <div class="panel__head">
+    <h2 class="panel__title" id="matrix-title">Матрица по месяцам</h2>
+    @if (revisions().length > 0) {
+      <label class="baseline">
+        <span class="baseline__label">Сравнить с</span>
+        <select class="baseline__select" data-baseline-select [value]="revision() ?? ''" (change)="chooseRevision($any($event.target).value)">
+          <option value="">Последней ревизией</option>
+          @for (header of revisions(); track header.number) {
+            <option [value]="header.number">Ревизией {{ header.number }}</option>
+          }
+        </select>
+      </label>
+    }
+  </div>
+  <div class="matrix-scroll">
+    <table class="app-table data-table matrix" aria-labelledby="matrix-title">
+      <thead>
+        <tr>
+          <th>Месяц</th>
+          <th class="amount-col">Доходы</th>
+          <th class="amount-col">Назначено</th>
+          <th class="amount-col">Прогноз</th>
+          @if (hasBaseline()) {
+            <th class="amount-col">Ревизия</th>
+          }
+          <th class="amount-col">Нераспределено</th>
+          <th class="amount-col">Деньги на конец</th>
+          <th class="amount-col">Резерв</th>
+          <th class="amount-col">Свободно</th>
+          <th class="amount-col">Дефицит</th>
+          <th class="actions"><span class="visually-hidden">Детализация</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (month of m.months; track month.month) {
+          <tr [attr.data-month]="month.month" [class.matrix__row--selected]="selected() === month.month" [class.matrix__row--current]="month.timeframe === 'Current'">
+            <td class="cell-main">
+              {{ monthLabel(month.month) }}
+              @if (month.closed) {
+                <span class="cell-note muted"> · закрыт</span>
+              } @else if (month.timeframe === 'Current') {
+                <span class="cell-note muted"> · текущий</span>
+              }
+              @if (month.coverage.status !== 'Complete') {
+                <app-badge tone="warning" [attr.title]="month.coverage.reasons.join('; ')">Неполно</app-badge>
+              }
+            </td>
+            <td class="amount-col" data-label="Доходы">
+              {{ money(month.income.planned) }}
+              <span class="cell-sub">факт {{ money(month.income.actual) }}</span>
+            </td>
+            <td class="amount-col" data-label="Назначено">
+              {{ money(month.assigned.planned) }}
+              <span class="cell-sub">факт {{ money(month.assigned.actual) }}</span>
+            </td>
+            <td class="amount-col" data-label="Прогноз" data-cell="forecast">{{ money(month.assigned.forecast) }}</td>
+            @if (hasBaseline()) {
+              <td class="amount-col" data-label="Ревизия" data-cell="baseline">{{ money(month.assigned.baseline) }}</td>
+            }
+            <td class="amount-col" data-label="Нераспределено" data-cell="unallocated" [class.amount--negative]="negative(month.unallocated)">
+              {{ money(month.unallocated) }}
+            </td>
+            <td class="amount-col" data-label="Деньги на конец" data-cell="cash">{{ money(month.closing.cash) }}</td>
+            <td class="amount-col" data-label="Резерв" data-cell="reserved">{{ money(month.closing.reserved) }}</td>
+            <td class="amount-col" data-label="Свободно" data-cell="free" [class.amount--negative]="negative(month.closing.free)">{{ money(month.closing.free) }}</td>
+            <td class="amount-col" data-label="Дефицит" data-cell="deficit" [class.amount--negative]="positive(month.deficit)">
+              {{ positive(month.deficit) ? money(month.deficit) : '—' }}
+            </td>
+            <td class="actions">
+              <app-button variant="ghost" [attr.aria-expanded]="selected() === month.month" (click)="toggleMonth(month)">
+                {{ selected() === month.month ? 'Скрыть' : 'Подробнее' }}
+              </app-button>
+            </td>
+          </tr>
+        }
+      </tbody>
+      <tfoot>
+        <tr data-totals>
+          <th scope="row">Итого</th>
+          <td class="amount-col" data-label="Доходы">{{ money(m.totals.income.planned) }}</td>
+          <td class="amount-col" data-label="Назначено">{{ money(m.totals.assigned.planned) }}</td>
+          <td class="amount-col" data-label="Прогноз">{{ money(m.totals.assigned.forecast) }}</td>
+          @if (hasBaseline()) {
+            <td class="amount-col" data-label="Ревизия">{{ money(m.totals.assigned.baseline) }}</td>
+          }
+          <td class="amount-col" data-label="Нераспределено" [class.amount--negative]="negative(m.totals.unallocated)">{{ money(m.totals.unallocated) }}</td>
+          <td class="amount-col" data-label="Деньги на конец">{{ money(m.totals.closing.cash) }}</td>
+          <td class="amount-col" data-label="Резерв">{{ money(m.totals.closing.reserved) }}</td>
+          <td class="amount-col" data-label="Свободно">{{ money(m.totals.closing.free) }}</td>
+          <td class="amount-col" data-label="Дефицит">{{ positive(m.totals.deficit) ? money(m.totals.deficit) : '—' }}</td>
+          <td class="actions"></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</section>
+
+@if (selectedMonth(); as month) {
+  <section class="panel panel--flush" aria-labelledby="matrix-detail-title" data-drilldown [attr.data-month]="month.month">
+    <div class="panel__head">
+      <h2 class="panel__title" id="matrix-detail-title">{{ monthLabel(month.month) }}</h2>
+      <app-button variant="ghost" (click)="toggleMonth(month)">Скрыть</app-button>
+    </div>
+    <dl class="summary summary--month">
+      <div><dt>Деньги на начало</dt><dd>{{ money(month.opening.cash) }}</dd></div>
+      <div><dt>Резерв на начало</dt><dd>{{ money(month.opening.reserved) }}</dd></div>
+      <div><dt>Свободно на начало</dt><dd>{{ money(month.opening.free) }}</dd></div>
+      <div><dt>Факт: доходы</dt><dd>{{ money(month.factIncome) }}</dd></div>
+      <div><dt>Факт: расходы</dt><dd>{{ money(month.factExpense) }}</dd></div>
+      <div><dt>Минимум свободных</dt><dd [class.amount--negative]="negative(month.minFree.amount)">{{ money(month.minFree.amount) }}@if (month.minFree.date) {<span class="summary__sub"> · {{ month.minFree.date }}</span>}</dd></div>
+      @if (month.firstNegativeCashDate) {
+        <div><dt>Деньги ниже нуля</dt><dd class="amount--negative">с {{ month.firstNegativeCashDate }}</dd></div>
+      }
+      @if (positive(month.reserveShortfall)) {
+        <div><dt>Не хватает на взносы</dt><dd class="amount--negative">{{ money(month.reserveShortfall) }}</dd></div>
+      }
+    </dl>
+    @if (month.coverage.reasons.length > 0) {
+      <p class="panel__foot notice--warning">{{ month.coverage.reasons.join(' · ') }}</p>
+    }
+    <table class="app-table data-table items" aria-labelledby="matrix-detail-title">
+      <thead>
+        <tr>
+          <th>Источник</th>
+          @if (hasBaseline()) {
+            <th class="amount-col">Ревизия</th>
+          }
+          <th class="amount-col">План</th>
+          <th class="amount-col">Факт</th>
+          <th class="amount-col">Остаток</th>
+          <th class="amount-col">Прогноз</th>
+          @if (hasBaseline()) {
+            <th class="amount-col">Отклонение</th>
+          }
+          <th>Отметка</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (item of month.items; track itemKey(item)) {
+          <tr [attr.data-item]="item.sourceId" [attr.data-kind]="item.kind">
+            <td class="cell-main">
+              <button type="button" class="item-toggle" [attr.aria-expanded]="openItems().has(itemKey(item))" (click)="toggleItem(item)">
+                {{ item.name || kindLabels[item.kind] }}
+              </button>
+              <span class="cell-sub">{{ kindLabels[item.kind] }}{{ item.direction === 'Income' ? ' · доход' : '' }}</span>
+              @if (openItems().has(itemKey(item))) {
+                <ul class="details" data-details>
+                  @for (detail of item.details; track $index) {
+                    <li>
+                      <span>{{ detailLabels[detail.type] }}@if (detail.date) { · {{ detail.date }}}</span>
+                      <span class="details__amount">{{ money(detail.amount) }}</span>
+                    </li>
+                  } @empty {
+                    <li class="muted">Движений нет</li>
+                  }
+                </ul>
+              }
+            </td>
+            @if (hasBaseline()) {
+              <td class="amount-col" data-label="Ревизия" data-cell="baseline">{{ money(item.amounts.baseline) }}</td>
+            }
+            <td class="amount-col" data-label="План" data-cell="planned">{{ money(item.amounts.planned) }}</td>
+            <td class="amount-col" data-label="Факт" data-cell="actual">{{ money(item.amounts.actual) }}</td>
+            <td class="amount-col" data-label="Остаток" data-cell="remaining" [class.amount--negative]="negative(item.amounts.remaining)">{{ money(item.amounts.remaining) }}</td>
+            <td class="amount-col" data-label="Прогноз" data-cell="forecast">{{ money(item.amounts.forecast) }}</td>
+            @if (hasBaseline()) {
+              <td class="amount-col" data-label="Отклонение" data-cell="deviation">{{ money(item.amounts.deviation) }}</td>
+            }
+            <td data-label="Отметка">
+              @if (item.status !== 'Ok') {
+                <span class="mark" [attr.title]="item.reason">{{ statusLabels[item.status] }}</span>
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr><td class="muted">В месяце нет записей плана</td></tr>
+        }
+      </tbody>
+    </table>
+  </section>
+}

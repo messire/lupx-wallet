@@ -115,6 +115,11 @@ describe('planning overview view model (ADR-0017 §5, §11)', () => {
         reserved: { amount: '50', currencyId: FIXTURE_EUR },
         shortfall: { amount: '250', currencyId: FIXTURE_EUR },
         status: 'PartiallyCovered',
+        revision: 1,
+        originalDate: '2026-12-10',
+        strategy: 'Manual',
+        priority: 0,
+        occurrenceStatus: 'Planned',
       },
     ];
     const reserves = card(buildPlanningOverviewViewModel(source({ plan })).cards, 'reserves');

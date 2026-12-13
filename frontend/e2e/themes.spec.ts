@@ -42,6 +42,7 @@ const ROUTES: readonly { path: string; heading: string }[] = [
   { path: '/obligations/loans', heading: 'Кредиты' },
   { path: '/obligations/creditors', heading: 'Кредиторы' },
   { path: '/funds', heading: 'Фонды' },
+  { path: '/funds?tab=contributions', heading: 'Фонды' },
   { path: '/analytics/balance', heading: 'История баланса' },
   { path: '/analytics/total', heading: 'Сумма на дату' },
   { path: '/settings/appearance', heading: 'Оформление' },

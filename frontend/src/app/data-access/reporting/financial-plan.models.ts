@@ -327,19 +327,38 @@ export interface FinancialPlanUncertainRelease {
   potentialRelease: Money;
 }
 
-export type FinancialPlanPlannedReserveStatus = 'Covered' | 'PartiallyCovered' | 'NotCovered' | 'TargetReached' | 'AccountUnavailable';
+export type FinancialPlanPlannedReserveStatus =
+  | 'Covered'
+  | 'PartiallyCovered'
+  | 'NotCovered'
+  | 'TargetReached'
+  | 'AccountUnavailable'
+  | 'NoSurplus';
+
+/** R3: the fund's strategy (ADR-0020 §4). */
+export type FundStrategyName = 'Manual' | 'Fixed' | 'Deadline' | 'Surplus';
+
+/** R3: state of an open occurrence. */
+export type FundOccurrenceStatus = 'Planned' | 'NeedsReconciliation' | 'PartiallyExecuted';
 
 export interface FinancialPlanPlannedReserve {
+  /** Schedule id of the occurrence key: a reserve plan or the fund itself (strategy). */
   reservePlanId: string;
   fundId: string;
   fundName: string;
-  accountId: string;
+  /** null — the strategy's wallet has no active account of that currency. */
+  accountId: string | null;
   walletId: string | null;
   date: string;
   amount: FinancialPlanAmount;
   reserved: Money | null;
   shortfall: Money | null;
   status: FinancialPlanPlannedReserveStatus;
+  revision: number;
+  originalDate: string;
+  strategy: FundStrategyName;
+  priority: number;
+  occurrenceStatus: FundOccurrenceStatus;
 }
 
 export interface FinancialPlanReserves {

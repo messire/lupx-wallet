@@ -264,6 +264,7 @@ export const PLANNED_RESERVE_STATUS_LABELS: Readonly<Record<FinancialPlanPlanned
   NotCovered: 'не покрыто',
   TargetReached: 'цель достигнута',
   AccountUnavailable: 'счёт недоступен',
+  NoSurplus: 'нет свободного остатка',
 };
 
 const UNAVAILABLE = PLANNING_TERMS.unavailable;
@@ -560,7 +561,7 @@ function buildCards(plan: FinancialPlan, codeOf: CurrencyCodeOf, links: { matrix
       ],
       plan.reserves.plannedReserves.map((reserve) =>
         line(
-          `reserve-${reserve.reservePlanId}-${reserve.date}`,
+          `reserve-${reserve.reservePlanId}-${reserve.revision}-${reserve.originalDate}`,
           `${reserve.fundName} · ${formatDateText(reserve.date)}`,
           `${money(reserve.amount.amount)} · ${PLANNED_RESERVE_STATUS_LABELS[reserve.status]}${
             reserve.shortfall && !isZeroAmount(reserve.shortfall.amount) ? ` · ${PLANNING_TERMS.shortfall.toLowerCase()} ${money(reserve.shortfall)}` : ''

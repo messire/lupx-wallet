@@ -79,6 +79,88 @@ export interface Fund {
   createdAt: string;
   updatedAt: string;
   closedAt?: string | null;
+  // ---- R3 (ADR-0020 §4, ADR-0023) ----
+  /** min(targetAmount, spent + reserved): reserved and spent stay separate amounts (reserve 400 + repaid 100 ≠ repaid 500). */
+  covered: Money;
+  /** The date the goal must be funded by (not a payment date); null — no deadline. */
+  targetDate: string | null;
+  /** 0…100, higher first among automatic contributions on the same date. */
+  priority: number;
+  strategy: FundStrategy;
+  /** Automatic schedule (Fixed/Deadline/Surplus); null for Manual. */
+  contribution: FundContributionSettings | null;
+  /** The nearest open contribution (any schedule of the fund); null — none in the next year. */
+  nextContribution: FundNextContribution | null;
+  /** Deadline: what cannot be planned before the target date (no dates left); null otherwise. */
+  scheduleDeficit: Money | null;
+}
+
+export type FundStrategy = 'Manual' | 'Fixed' | 'Deadline' | 'Surplus';
+
+export type FundContributionScheduleKind = 'ReservePlan' | 'Strategy';
+
+export interface FundContributionSettings {
+  walletId: string;
+  /** The contribution account currency. */
+  currencyId: string;
+  /** The active account of that currency in the wallet; null — none or archived. */
+  accountId: string | null;
+  /** Day of month 1…31 (the last day in a shorter month). */
+  day: number;
+  /** Fixed only — in the account currency. */
+  amount: Money | null;
+  startDate: string | null;
+  revision: number;
+  effectiveFrom: string;
+}
+
+export interface FundNextContribution {
+  scheduleId: string;
+  scheduleKind: FundContributionScheduleKind;
+  revision: number;
+  originalDate: string;
+  date: string;
+  /** In the account currency; null — Surplus (the projection decides) or no rate. */
+  amount: Money | null;
+  status: 'Planned' | 'NeedsReconciliation' | 'PartiallyExecuted';
+}
+
+export interface FundContributionSettingsRequest {
+  walletId: string;
+  currencyId: string;
+  day: number;
+  /** Fixed only, > 0, in the account currency. */
+  amount?: string | null;
+  startDate?: string | null;
+}
+
+/** The occurrence key (scheduleId, revision, originalDate) and, for execute/reconcile, the TOTAL executed amount. */
+export interface FundContributionRequest {
+  scheduleId: string;
+  revision: number;
+  originalDate: string;
+  executedAmount?: string;
+}
+
+export type FundContributionExecutionStatus = 'Planned' | 'PartiallyExecuted' | 'Executed' | 'RemainderCancelled';
+
+/** A recorded execution of an occurrence; never deleted (history). Amounts in the account currency. */
+export interface FundContributionExecution {
+  id: string;
+  fundId: string;
+  scheduleId: string;
+  scheduleKind: FundContributionScheduleKind;
+  revision: number;
+  originalDate: string;
+  accountId: string;
+  /** Fixed when first executed; null — Surplus. */
+  plannedAmount: Money | null;
+  executedAmount: Money;
+  outstandingAmount: Money;
+  status: FundContributionExecutionStatus;
+  isReconciliation: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type FundPage = CursorPage<Fund>;
@@ -91,6 +173,11 @@ export interface FundWriteRequest {
   creditorName?: string | null;
   startDate?: string | null;
   linkedLoanId?: string | null;
+  targetDate?: string | null;
+  priority?: number;
+  strategy?: FundStrategy;
+  /** Required for Fixed/Deadline/Surplus; ignored for Manual. */
+  contribution?: FundContributionSettingsRequest | null;
 }
 
 /** A reserve/release on an account of any currency (ADR-0012 М3). */
@@ -138,6 +225,12 @@ export interface FundReservePlan {
   endDate: string | null;
   createdAt: string;
   updatedAt: string;
+  /** R3: schedule revision (a new one on a start date or frequency change). */
+  revision: number;
+  /** R3: first date of the current revision. */
+  effectiveFrom: string;
+  /** R3: dates before it are not planned (no retroactive contributions). */
+  trackingStart: string;
 }
 
 /** Create and full-replace update share the shape. */

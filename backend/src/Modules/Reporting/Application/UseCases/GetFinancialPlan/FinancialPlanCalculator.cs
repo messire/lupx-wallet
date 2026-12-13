@@ -752,8 +752,8 @@ public static class FinancialPlanCalculator
         /// the fund currency by Latest); the uncovered part is a shortfall, not a reserve; the part above what is left to set
         /// aside is neither (TargetReached). Free on the account (account currency) = its balance on asOf − the allocations of
         /// the active funds on it + the still expected movements of the account up to the day (an occurrence of a plan with a
-        /// wallet goes to the account of the plan currency in that wallet; loan payments, walletless plans and budget estimates
-        /// belong to no account) − the planned reserves of the account covered earlier. An archived or deleted account gives a
+        /// wallet goes to the account of the plan currency in that wallet, a loan payment — to the account of the loan currency in
+        /// the loan's default wallet; loan payments without a default wallet, walletless plans and budget estimates belong to no account) − the planned reserves of the account covered earlier. An archived or deleted account gives a
         /// shortfall of the whole amount (AccountUnavailable); a deleted account belongs to no wallet and is shown only outside
         /// the Wallets scope. Without a rate the occurrence is in the exclusions and outside the trajectory.
         /// </summary>
@@ -771,7 +771,10 @@ public static class FinancialPlanCalculator
                 .GroupBy(a => (a.WalletId, a.CurrencyId))
                 .ToDictionary(g => g.Key, g => g.First().AccountId);
             var accountMovements = _items
-                .Where(i => i.SourceType == PlanScheduleSourceType.PlannedOccurrence && i.WalletId is not null && i.ProjectionDate is not null)
+                // R1b: a loan payment with the loan's default wallet is debited from that account too (its release is added below,
+                // so the payment and the release cancel out and a later reserve plan cannot reserve money already paid out).
+                .Where(i => i.SourceType is PlanScheduleSourceType.PlannedOccurrence or PlanScheduleSourceType.LoanScheduleItem
+                            && i.WalletId is not null && i.ProjectionDate is not null)
                 .Where(i => accountOf.ContainsKey((i.WalletId!.Value, i.CurrencyId)))
                 .Select(i => (
                     AccountId: accountOf[(i.WalletId!.Value, i.CurrencyId)],

@@ -80,6 +80,10 @@ of about a minute between them.
   at 1440 and 390 px without horizontal overflow; «В архив» returns daily-finance and the default `GET
   /reporting/financial-plan` to the numbers before the plan (checked when no other plan was active). Removes its plans and
   the planned income at the end. Needs a primary wallet. One `login()`.
+- `main-planning-scope.spec.ts` — release blocker #99: with an archived wallet «в общей сумме» (700, deleted at the end),
+  `daily-finance.freeEnd` equals `financial-plan?scope=SpendableIncluded`, the legacy request without `scope` is
+  IncludedInTotal (+700); `/planning` asks for `scope=SpendableIncluded` («Доступные счета» pressed) and shows the main
+  page freeEnd; `/planning?scope=IncludedInTotal` keeps the scope after a reload.
 - `financial-plan-switching.spec.ts` — release blocker #100: the cabinet of a saved plan follows the route. Two plans A and B
   through the API; on back to A / forward to B the GET of A is held back 2.5 s (`page.route`), B answers first — only B is
   shown and «Утвердить» posts to B; the baseline `?revision=1` survives a reload; 105 expense categories are all offered in

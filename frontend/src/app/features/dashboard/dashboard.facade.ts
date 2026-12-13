@@ -87,6 +87,14 @@ export class DashboardFacade {
     this.loadWallets();
   }
 
+  /**
+   * A new business date or the tab back in the foreground: the metrics and the journal (its windows end today) are read
+   * again; each query cancels its request in flight. The lookups do not depend on the date.
+   */
+  refreshForNewDay(): void {
+    this.queries.forEach((query) => query.load());
+  }
+
   /** Quick entry: creates the operation, then refreshes the page data. */
   createOperation(request: CreateOperationRequest): Observable<Operation> {
     return this.operationsApi.create(request).pipe(tap(() => this.refreshAfterWrite()));

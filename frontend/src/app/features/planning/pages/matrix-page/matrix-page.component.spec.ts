@@ -65,7 +65,7 @@ describe('PlanningMatrixComponent (Матрица)', () => {
     expect(rows).toContain('Зарплата 4 000');
     expect(rows).toContain('Итого расходы 1 815');
     expect(rows).toContain('Деньги на конец 3 385');
-    expect(element.textContent).toContain('Кошельки «в общей сумме»');
+    expect(element.textContent).toContain('Доступные счета');
     expect(element.querySelector('a.matrix__link[href*="loanId"]')).not.toBeNull();
   });
 

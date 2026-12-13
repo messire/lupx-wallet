@@ -309,7 +309,10 @@ public sealed class FinancialPlanMatrixTests
         food.Actual.Should().Be(300m);
         food.Forecast.Should().Be(300m);
         var fund = december.Items.Single(i => i.SourceId == Vacation.Value);
-        fund.Status.Should().Be("NotForecast");
+        // Release blocker #98: the working assignment of a fund is what was executed for the month plus what is still expected
+        // (was NotForecast / unknown before #98).
+        fund.Status.Should().Be("Ok");
+        fund.Amounts.Planned.Should().Be(1100m);
         fund.Amounts.Actual.Should().Be(1100m);
         fund.Amounts.Forecast.Should().Be(1100m);
         december.Opening.Reserved.Should().BeNull("a historical point has no reserve history");
@@ -319,12 +322,14 @@ public sealed class FinancialPlanMatrixTests
     [Fact]
     public void Closed_month_with_an_unconvertible_fund_fact_has_unknown_assigned_actual_and_forecast()
     {
-        // Ревью PR #91: взнос декабря без курса (сумма неизвестна) у закрытого месяца — статус фонда NotForecast, а не RateMissing;
-        // «Назначено: факт / прогноз» декабря и периода — неизвестно, а не сумма остальных позиций.
+        // Ревью PR #91: взнос декабря без курса (сумма неизвестна) у закрытого месяца; «Назначено: факт / прогноз» декабря и
+        // периода — неизвестно, а не сумма остальных позиций. Release blocker #98: назначение фонда = исполнено + ожидается, без
+        // курса — RateMissing (раньше NotForecast), и план месяца тоже неизвестен.
         var matrix = Matrix(new Scenario { AsOf = D(1, 12) }, fundFacts: [new MatrixFundFact(Vacation.Value, D(12, 15), null)]);
 
         var december = Month(matrix, 12);
-        december.Items.Single(i => i.SourceId == Vacation.Value).Status.Should().Be("NotForecast");
+        december.Items.Single(i => i.SourceId == Vacation.Value).Status.Should().Be("RateMissing");
+        december.Assigned.Planned.Should().BeNull();
         (december.Assigned.Actual, december.Assigned.Forecast).Should().Be(((decimal?)null, (decimal?)null));
         (matrix.Totals.Assigned.Actual, matrix.Totals.Assigned.Forecast).Should().Be(((decimal?)null, (decimal?)null));
         december.Income.Actual.Should().Be(6000m, "known amounts of other groups stay known");

@@ -42,7 +42,7 @@ public sealed record DailyFinanceResponse(
     DailyFinanceSpendingResponse Spending,
     MoneyResponse FreeEnd,
     DailyFinanceCoverageResponse FreeEndCoverage,
-    MoneyResponse AvailableToMonthEnd,
+    MoneyResponse? AvailableToMonthEnd,
     DailyFinanceCoverageResponse AvailableCoverage,
     DailyLimitResponse DailyLimit,
     DateOnly RatesAsOfDate,
@@ -78,7 +78,7 @@ internal static class DailyFinanceResponseMapper
                 spending.WeekStart, spending.MonthStart, M(spending.Today), M(spending.Week), M(spending.Month), C(spending.Coverage)),
             M(result.FreeEnd),
             C(result.FreeEndCoverage),
-            M(result.AvailableToMonthEnd),
+            result.AvailableToMonthEnd is { } available ? M(available) : null,
             C(result.AvailableCoverage),
             new DailyLimitResponse(
                 limit.Amount is { } amount ? M(amount) : null,

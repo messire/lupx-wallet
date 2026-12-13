@@ -25,6 +25,7 @@ public static class ReportingModuleExtensions
         // ADR-0020 §2 (R1a): the shared projection for R1b/R2 consumers — one calculator, one snapshot.
         services.AddScoped<LupexWallet.Reporting.Application.IFinancialProjectionService, LupexWallet.Reporting.Application.FinancialProjectionService>();
         // ADR-0020 §5 (R4): expansion of a saved plan — the rolling forecast and Planning's reverse port for the baseline.
+        services.AddScoped<LupexWallet.Reporting.Application.SavedPlanFundFacts>();
         services.AddScoped<LupexWallet.Reporting.Application.FinancialPlanExpansionService>();
         services.AddScoped<LupexWallet.Planning.Application.IFinancialPlanExpansion>(
             provider => provider.GetRequiredService<LupexWallet.Reporting.Application.FinancialPlanExpansionService>());

@@ -525,7 +525,7 @@ describe('PlanningComponent calendar from the financial plan read model', () => 
     expect(dayVm(fixture, '2026-12-05').amounts).toBeNull();
     expect(dayVm(fixture, '2026-12-17').ariaLabel).toContain('ожидается −300 USD');
     expect(vm.totals).toEqual([
-      { currencyId: FIXTURE_USD, currencyCode: 'USD', label: 'Осталось', scopeText: 'Кошельки «в общей сумме»', incomeText: '+4 000 USD', expenseText: '−1 815 USD', subsetLabel: null, incomplete: false },
+      { currencyId: FIXTURE_USD, currencyCode: 'USD', label: 'Осталось', scopeText: 'Доступные счета', incomeText: '+4 000 USD', expenseText: '−1 815 USD', subsetLabel: null, incomplete: false },
     ]);
     const cell = (fixture.nativeElement as HTMLElement).querySelector('button.day[data-date="2026-12-27"] .day__sums');
     expect(cell?.textContent).toContain('−715 USD');

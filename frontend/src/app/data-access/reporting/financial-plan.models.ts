@@ -4,8 +4,12 @@
 
 import { Money } from '../../shared/money/money';
 
-/** Wallet scope of the cash trajectory (ADR-0017 §3). */
-export type FinancialPlanScopeKind = 'IncludedInTotal' | 'AllWallets' | 'Wallets';
+/**
+ * Wallet scope of the cash trajectory (ADR-0017 §3, ADR-0020 §3): `SpendableIncluded` — non-archived accounts of
+ * non-archived wallets «в общей сумме» (the scope of the main page, the UI default); `IncludedInTotal` — legacy, the API
+ * default without the param.
+ */
+export type FinancialPlanScopeKind = 'SpendableIncluded' | 'IncludedInTotal' | 'AllWallets' | 'Wallets';
 export type FinancialPlanTimeframe = 'Past' | 'Current' | 'Future';
 export type FinancialPlanDirection = 'Income' | 'Expense';
 export type FinancialPlanRateBasis = 'Identity' | 'Latest' | 'Historical';

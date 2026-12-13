@@ -22,7 +22,8 @@ public sealed record FinancialPlanMatrixItemResponse(
     FinancialPlanMatrixAmountsResponse Amounts,
     string Status,
     string? Reason,
-    IReadOnlyList<FinancialPlanMatrixDetailResponse> Details);
+    IReadOnlyList<FinancialPlanMatrixDetailResponse> Details,
+    FinancialPlanItemRefResponse? IncludedIn);
 
 public sealed record FinancialPlanMatrixCoverageResponse(string Status, IReadOnlyList<string> Reasons);
 
@@ -115,7 +116,8 @@ internal static class FinancialPlanMatrixResponseMapper
             S(month.ReserveShortfall), new FinancialPlanMatrixCoverageResponse(month.CoverageStatus.ToString(), month.CoverageReasons),
             month.Items.Select(i => new FinancialPlanMatrixItemResponse(
                 i.Kind.ToString(), i.SourceId, i.Name, i.Direction, A(i.Amounts), i.Status, i.Reason,
-                i.Details.Select(d => new FinancialPlanMatrixDetailResponse(d.Type, d.Date, N(d.Amount), d.Status, d.OperationId)).ToList())).ToList()))
+                i.Details.Select(d => new FinancialPlanMatrixDetailResponse(d.Type, d.Date, N(d.Amount), d.Status, d.OperationId)).ToList(),
+                FinancialPlanItemRefResponse.Of(i.IncludedIn))).ToList()))
             .ToList(),
         new FinancialPlanMatrixTotalsResponse(
             A(m.Totals.Income), A(m.Totals.Assigned), N(m.Totals.UnallocatedBaseline), N(m.Totals.Unallocated),

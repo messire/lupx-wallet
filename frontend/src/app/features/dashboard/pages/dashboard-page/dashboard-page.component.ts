@@ -1,8 +1,10 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
 import { CreateOperationRequest, Operation } from '../../../../data-access/operations/operations-api.models';
+import { BusinessDateService } from '../../../../data-access/settings/business-date.service';
 import { formatAmount } from '@shared/money/money';
 import { IconComponent, IconName } from '@shared/ui/icon/icon.component';
 import { DashboardDailyComponent } from '../../components/dashboard-daily/dashboard-daily.component';
@@ -41,11 +43,23 @@ export const DASHBOARD_SECTION_LINKS: readonly DashboardSectionLink[] = [
 ];
 
 /**
+ * Back in the foreground on the same business date, the metrics are read again only when the last read is at least this
+ * old: switching tabs back and forth does not repeat the requests.
+ */
+export const FOREGROUND_REFRESH_MIN_AGE_MS = 60_000;
+
+/**
  * «Обзор» — the main page (ADR-0020 §3, R2; docs/design/v2/02-dashboard.md): total and free balance (slot
  * `dashboard.position`), the daily metrics (slot `dashboard.daily`), quick expense/income, the compact journal (slot
  * `dashboard.recent`) and the links to the sections that hold the former blocks. Every amount is a server value from
  * GET /reporting/daily-finance; the page computes no financial value (ADR-0011 p.9) and reads the metrics again after
  * every write it makes. Works without plans, goals and budgets; without a primary wallet it shows the setup message only.
+ *
+ * The page never keeps the day it was opened on (release blocker #99): when the business date rolls over (midnight of the
+ * user's zone, `BusinessDateService.today`, DST included) the metrics and the journal are read again, and so they are when
+ * the tab comes back to the foreground (a new date at once, the same date only if the last read is older than
+ * {@link FOREGROUND_REFRESH_MIN_AGE_MS}). A rollover in a hidden tab waits for the foreground: one read, not two. The header
+ * date is the server's `asOf` of the metrics it shows; a new read cancels the one in flight, so a late answer never wins.
  */
 @Component({
   selector: 'app-dashboard-page',
@@ -58,8 +72,15 @@ export const DASHBOARD_SECTION_LINKS: readonly DashboardSectionLink[] = [
 })
 export class DashboardComponent implements OnInit {
   protected readonly facade = inject(DashboardFacade);
+  private readonly businessDate = inject(BusinessDateService);
+  private readonly document = inject(DOCUMENT);
 
-  protected readonly todayLabel = formatLongDate(this.facade.today);
+  /** The business date of the last read of the metrics and the instant it was started. */
+  private loadedFor: string | null = null;
+  private loadedAt = 0;
+
+  /** The server's asOf of the shown metrics; before the first answer (or without one) — the business date. */
+  protected readonly todayLabel = computed(() => formatLongDate(this.facade.daily.value().data?.asOf ?? this.businessDate.today()));
   protected readonly sectionLinks = DASHBOARD_SECTION_LINKS;
 
   // Default renderers of the block slots.
@@ -102,7 +123,22 @@ export class DashboardComponent implements OnInit {
   readonly savedCount = signal(0);
   readonly successMessage = signal<string | null>(null);
 
+  constructor() {
+    effect(() => {
+      const today = this.businessDate.today();
+      untracked(() => this.onBusinessDate(today));
+    });
+    const onVisibility = (): void => {
+      if (this.document.visibilityState === 'visible') {
+        this.refreshIfOutdated();
+      }
+    };
+    this.document.addEventListener('visibilitychange', onVisibility);
+    inject(DestroyRef).onDestroy(() => this.document.removeEventListener('visibilitychange', onVisibility));
+  }
+
   ngOnInit(): void {
+    this.markLoaded();
     this.facade.loadAll();
   }
 
@@ -124,6 +160,34 @@ export class DashboardComponent implements OnInit {
         this.submitError.set(extractErrorMessage(error, 'Не удалось добавить операцию.'));
       },
     });
+  }
+
+  /** A new business date (rollover or a zone changed elsewhere): read again now, or on the foreground if the tab is hidden. */
+  private onBusinessDate(today: string): void {
+    if (this.loadedFor === null || this.loadedFor === today || this.document.visibilityState === 'hidden') {
+      return;
+    }
+    this.reload();
+  }
+
+  /** Foreground: a new date — read at once; the same date — only when the last read is old enough. */
+  private refreshIfOutdated(): void {
+    if (this.loadedFor === null) {
+      return;
+    }
+    if (this.loadedFor !== this.businessDate.today() || Date.now() - this.loadedAt >= FOREGROUND_REFRESH_MIN_AGE_MS) {
+      this.reload();
+    }
+  }
+
+  private reload(): void {
+    this.markLoaded();
+    this.facade.refreshForNewDay();
+  }
+
+  private markLoaded(): void {
+    this.loadedFor = this.businessDate.today();
+    this.loadedAt = Date.now();
   }
 
   onDailyAction(intent: DashboardDailyIntent): void {

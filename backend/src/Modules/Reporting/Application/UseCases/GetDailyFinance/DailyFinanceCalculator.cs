@@ -114,7 +114,10 @@ public sealed record DailyFinanceBalances(
 /// <summary>Output of <see cref="DailyFinanceCalculator"/> — the model of DailyFinance in docs/api/openapi.yaml.</summary>
 /// <param name="DaysLeft">N — days from asOf to the end of the month inclusive.</param>
 /// <param name="FreeEnd">«Свободно на конец месяца»: closing free of the shared projection at the end of the month.</param>
-/// <param name="AvailableToMonthEnd">«Доступно до конца месяца» (остаток для жизни): max(0, min(closing mandatory free, B)).</param>
+/// <param name="AvailableToMonthEnd">
+/// «Доступно до конца месяца» (остаток для жизни): max(0, min(closing mandatory free, B)); without B max(0, closing mandatory
+/// free). Null — B applies but is unknown (an amount without a rate): unknown B is not absent B (release blocker #99).
+/// </param>
 public sealed record DailyFinanceResult(
     DateOnly AsOf,
     DateOnly MonthEnd,
@@ -125,7 +128,7 @@ public sealed record DailyFinanceResult(
     DailyFinanceSpending Spending,
     decimal FreeEnd,
     DailyFinanceCoverage FreeEndCoverage,
-    decimal AvailableToMonthEnd,
+    decimal? AvailableToMonthEnd,
     DailyFinanceCoverage AvailableCoverage,
     DailyLimitResult DailyLimit)
 {
@@ -149,7 +152,8 @@ public sealed record DailyFinanceResult(
 /// not subtracted again. Rounded down to 8 decimals so that L never exceeds a bound.</item>
 /// <item>«Свободно на конец месяца» = closing free of the projection at the end of the month (all accepted forecast expenses,
 /// the same number as the financial plan of the same scope/asOf/currency); «Доступно до конца месяца» =
-/// max(0, min(closing mandatory free at the end of the month, B)) — a separate metric.</item>
+/// max(0, min(closing mandatory free at the end of the month, B)) — a separate metric; B applies but is unknown → null and
+/// partial (the closing mandatory free alone would overstate it), freeEnd is not affected.</item>
 /// <item>Significant incompleteness — any partial reason of the free trajectory except a not released reserve (that one is a
 /// conservative lower bound): L is null (a possible loan duplicate, an amount without a rate).</item>
 /// </list>
@@ -180,6 +184,12 @@ public static class DailyFinanceCalculator
         var limit = Limit(input, days, daysLeft, freeCoverage);
 
         var mandatoryEnd = input.AssignedDailyBudget is { } budget ? Math.Min(last.MandatoryFree, budget) : last.MandatoryFree;
+        // Release blocker #99: B applies but is unknown — the rest for life is unknown too, never the mandatory free alone.
+        var unknownBudget = input.AssignedBudget is { Blocking: true };
+        var available = unknownBudget ? (decimal?)null : Math.Max(0m, mandatoryEnd);
+        var availableCoverage = unknownBudget
+            ? new DailyFinanceCoverage(PlanCoverageStatus.Partial, freeCoverage.Reasons.Concat(input.AssignedBudget!.Reasons).Distinct().ToList())
+            : freeCoverage;
         return new DailyFinanceResult(
             asOf,
             monthEnd,
@@ -190,8 +200,8 @@ public static class DailyFinanceCalculator
             spending,
             last.Free,
             freeCoverage,
-            Math.Max(0m, mandatoryEnd),
-            freeCoverage,
+            available,
+            availableCoverage,
             limit)
         {
             RatesAsOfDate = projection.Plan.LatestRatesAsOfDate,

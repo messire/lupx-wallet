@@ -45,7 +45,14 @@ public sealed record MatrixItem(
     MatrixAmounts Amounts,
     string Status,
     string? Reason,
-    IReadOnlyList<MatrixDetail> Details);
+    IReadOnlyList<MatrixDetail> Details)
+{
+    /// <summary>
+    /// Release blocker #98: the limit of the month this planned transaction / loan is inside of (its operation type is one of the
+    /// limit's): the item shows its own amounts, but they are already part of the limit's row and do not add to the month sums.
+    /// </summary>
+    public FinancialPlanItemRef? IncludedIn { get; init; }
+}
 
 /// <summary>
 /// A month of the matrix. Opening/closing balances come from the shared projection (the closing of a month is the opening of
@@ -177,7 +184,7 @@ public static class FinancialPlanMatrixBuilder
         MatrixDailyInput? daily)
     {
         var asOf = result.AsOf;
-        var rolling = FinancialPlanExpansionService.Map(plan, result);
+        var rolling = FinancialPlanExpansionService.Map(plan, result, fundFacts);
         var assignments = result.Assignments?.Items ?? [];
         var months = new List<MatrixMonth>();
         var reasons = new List<string>(rolling.CoverageReasons);
@@ -186,34 +193,59 @@ public static class FinancialPlanMatrixBuilder
             var monthEnd = month.Month.AddMonths(1).AddDays(-1);
             var closed = month.Closed;
             var baselineMonth = baseline?.Expansion.Months.FirstOrDefault(m => m.Month == month.Month);
+            var caps = SavedPlanLimitAttribution.Caps(month.Month, month.Items, assignments);
+
+            // The rows of the month: the working plan, then the sources only in the baseline (removed or excluded later) — they
+            // stay visible: the baseline is never rewritten. A working row of an unknown direction (deleted source) keeps the
+            // direction of the baseline (#98: the baseline keeps its original meaning).
+            var rows = new List<(FinancialPlanExpandedItem Item, FinancialPlanExpandedItem? Baseline, bool NotInPlan, FinancialPlanItemRef? IncludedIn)>();
+            foreach (var item in month.Items)
+            {
+                var baselineItem = baselineMonth?.Items.FirstOrDefault(b => b.Kind == item.Kind && b.SourceId == item.SourceId);
+                var row = item.Direction == FinancialPlanExpansionService.UnknownDirection && baselineItem is { Direction: var known }
+                                                                                            && known != FinancialPlanExpansionService.UnknownDirection
+                    ? item with { Direction = known }
+                    : item;
+                rows.Add((row, baselineItem, false, item.IncludedIn));
+            }
+
+            foreach (var removed in baselineMonth?.Items.Where(b => month.Items.All(i => i.Kind != b.Kind || i.SourceId != b.SourceId)) ?? [])
+            {
+                // #98: a removed planned transaction / loan of a limit type stays inside the limit of the working month, so its
+                // still expected rest (in the limit's planned expenses) is not counted twice.
+                var cap = removed.Direction == "Expense" ? SavedPlanLimitAttribution.CapOf(removed.Kind, removed.SourceId, caps, result) : null;
+                rows.Add((removed, removed, true, cap));
+            }
+
+            // #98: every operation once — an operation linked to a planned transaction / loan row of the month belongs to that row;
+            // a limit counts the operations of its types except those of rows outside it, plus those of rows inside it.
+            var owners = new Dictionary<OperationId, (PlanActualItem Fact, FinancialPlanItemRef? IncludedIn)>();
+            foreach (var row in rows.Where(r => r.Item.Kind is FinancialPlanEntryKind.PlannedTransaction or FinancialPlanEntryKind.Loan))
+            {
+                var loan = row.Item.Kind == FinancialPlanEntryKind.Loan;
+                foreach (var fact in result.Actual.Where(a => (loan ? a.LoanId?.Value : a.PlannedTransactionId?.Value) == row.Item.SourceId
+                                                              && a.OperationDate >= month.Month && a.OperationDate <= monthEnd))
+                {
+                    owners.TryAdd(fact.OperationId, (fact, row.IncludedIn));
+                }
+            }
+
             var items = new List<MatrixItem>();
             // Items whose amounts are absent on purpose (a source not assigned in this month): they add nothing to the sums,
             // while any other unknown measured amount makes the sum unknown (review of PR #91).
             var absent = new HashSet<MatrixItem>(ReferenceEqualityComparer.Instance);
-            foreach (var item in month.Items)
+            foreach (var (item, baselineItem, notInPlan, includedIn) in rows)
             {
-                var baselineItem = baselineMonth?.Items.FirstOrDefault(b => b.Kind == item.Kind && b.SourceId == item.SourceId);
-                var (actual, expected, details, notAssigned) = Measure(item.Kind, item.SourceId, month.Month, monthEnd, closed, result, assignments, fundFacts);
+                var (actual, expected, details, notAssigned) = Measure(
+                    item.Kind, item.SourceId, month.Month, monthEnd, closed, result, assignments, fundFacts, owners);
                 var forecast = closed ? actual : actual is { } a && expected is { } e ? a + e : null;
                 var matrixItem = new MatrixItem(
                     item.Kind, item.SourceId, item.Name, item.Direction,
-                    MatrixAmounts.Of(baselineItem?.Amount, item.Amount, actual, forecast),
-                    item.Status, item.Reason, details);
-                items.Add(matrixItem);
-                if (notAssigned)
+                    MatrixAmounts.Of(baselineItem?.Amount, notInPlan ? null : item.Amount, actual, forecast),
+                    notInPlan ? "NotInPlan" : item.Status, notInPlan ? "Нет в рабочем плане месяца" : item.Reason, details)
                 {
-                    absent.Add(matrixItem);
-                }
-            }
-
-            // Sources only in the baseline (removed or excluded later) stay visible: the baseline is never rewritten.
-            foreach (var removed in baselineMonth?.Items.Where(b => month.Items.All(i => i.Kind != b.Kind || i.SourceId != b.SourceId)) ?? [])
-            {
-                var (actual, expected, details, notAssigned) = Measure(removed.Kind, removed.SourceId, month.Month, monthEnd, closed, result, assignments, fundFacts);
-                var matrixItem = new MatrixItem(
-                    removed.Kind, removed.SourceId, removed.Name, removed.Direction,
-                    MatrixAmounts.Of(removed.Amount, null, actual, closed ? actual : actual is { } a && expected is { } e ? a + e : null),
-                    "NotInPlan", "Нет в рабочем плане месяца", details);
+                    IncludedIn = includedIn,
+                };
                 items.Add(matrixItem);
                 if (notAssigned)
                 {
@@ -248,7 +280,9 @@ public static class FinancialPlanMatrixBuilder
     /// The fact of a source in the month and what is still expected of it (null — unknown, no rate), with the drill-down lines.
     /// Planned transaction / loan: the operations linked to it (operation date in the month) and its forecast movements of the scope
     /// (projection date in the month; an overdue rest is carried to asOf once). Fund: its executed contributions (occurrence date)
-    /// and planned contributions. Everyday / budget link: the fact of its types and its residual estimate.
+    /// and planned contributions. Everyday / budget link (#98): the fact of its types without the operations of the planned
+    /// transactions / loans outside it and with those of the ones inside it (<paramref name="owners"/>); still expected — the planned
+    /// expenses of its types and its residual estimate, i.e. the limit with what is inside it.
     /// </summary>
     private static (decimal? Actual, decimal? Expected, IReadOnlyList<MatrixDetail> Details, bool NotAssigned) Measure(
         FinancialPlanEntryKind kind,
@@ -258,7 +292,8 @@ public static class FinancialPlanMatrixBuilder
         bool closed,
         FinancialPlanResult result,
         IReadOnlyList<PlanAssignmentResult> assignments,
-        IReadOnlyList<MatrixFundFact> fundFacts)
+        IReadOnlyList<MatrixFundFact> fundFacts,
+        IReadOnlyDictionary<OperationId, (PlanActualItem Fact, FinancialPlanItemRef? IncludedIn)> owners)
     {
         bool InMonth(DateOnly? date) => date is { } d && d >= monthStart && d <= monthEnd;
         var details = new List<MatrixDetail>();
@@ -343,13 +378,30 @@ public static class FinancialPlanMatrixBuilder
                     details.Add(new MatrixDetail("Estimate", null, estimate, null, null));
                 }
 
+                // Every operation once: the operations of the rows inside this limit whose type is not one of its own are added,
+                // the operations of its types owned by rows outside it are left to those rows.
+                var self = new FinancialPlanItemRef(kind, sourceId);
+                var types = assignment.OperationTypeIds.ToHashSet();
+                decimal? actual = assignment.Actual;
+                foreach (var (fact, includedIn) in owners.Values.Where(o => o.Fact.Kind == PlanDirection.Expense))
+                {
+                    var ofType = fact.OperationTypeId is { } t && types.Contains(t);
+                    var inside = includedIn == self;
+                    if (inside == ofType)
+                    {
+                        continue;
+                    }
+
+                    actual = actual is { } sum && fact.Amount.ConvertedAmount is { } value ? inside ? sum + value : sum - value : null;
+                }
+
                 return assignment.Status switch
                 {
                     PlanAssignmentStatus.NoBudget => (0m, 0m, details, false),
-                    PlanAssignmentStatus.RateMissing => (assignment.Actual, null, details, false),
-                    // What is still expected of a limit: the planned expenses of its types (already in their own items, so only the
-                    // part above them counts) — the residual estimate.
-                    _ => (assignment.Actual, closed ? 0m : assignment.Estimate ?? 0m, details, false),
+                    PlanAssignmentStatus.RateMissing => (actual, null, details, false),
+                    // What is still expected of a limit (#98): the planned expenses of its types — the items inside it are part of
+                    // the limit and do not add to the month — and the residual estimate above them.
+                    _ => (actual, closed ? 0m : (assignment.Planned ?? 0m) + (assignment.Estimate ?? 0m), details, false),
                 };
             }
         }
@@ -366,9 +418,9 @@ public static class FinancialPlanMatrixBuilder
         decimal? Sum(IEnumerable<MatrixItem> source, Func<MatrixAmounts, decimal?> pick)
         {
             decimal total = 0m;
-            foreach (var item in source)
+            foreach (var item in source.Where(i => i.IncludedIn is null))
             {
-                // Unavailable / outside the scope / without a budget / in conflict / not assigned in the month contribute nothing;
+                // Items inside a limit (#98) are part of the limit's row. Unavailable / outside the scope / without a budget / in conflict / not assigned in the month contribute nothing;
                 // any other unknown amount (no rate — whatever the status of the working plan, e.g. a closed month or a fund
                 // that is not forecast) makes the sum unknown.
                 if (pick(item.Amounts) is { } value)
@@ -391,7 +443,7 @@ public static class FinancialPlanMatrixBuilder
         }
 
         var income = Group(items.Where(i => i.Direction == "Income"), baselineMonth?.Income, month.Income);
-        var assigned = Group(items.Where(i => i.Direction != "Income"), baselineMonth?.Assigned, month.Assigned);
+        var assigned = Group(items.Where(i => SavedPlanLimitAttribution.IsAssignment(i.Direction)), baselineMonth?.Assigned, month.Assigned);
 
         var balances = projected?.Totals.Balances;
         var reasons = new List<string>();
@@ -410,10 +462,11 @@ public static class FinancialPlanMatrixBuilder
             }
         }
 
-        foreach (var item in items.Where(i => i.Status is "RateMissing" or "Unavailable"))
+        foreach (var item in items.Where(i => i.Status is "RateMissing" or "Unavailable"
+                                              || i.Direction == FinancialPlanExpansionService.UnknownDirection))
         {
             status = PlanCoverageStatus.Partial;
-            var reason = $"«{item.Name}»: {item.Reason}";
+            var reason = $"«{item.Name}»: {(item.Direction == FinancialPlanExpansionService.UnknownDirection && item.Reason is null ? "направление неизвестно" : item.Reason)}";
             if (!reasons.Contains(reason))
             {
                 reasons.Add(reason);

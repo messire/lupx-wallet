@@ -36,13 +36,23 @@ describe('PlanningStateService', () => {
     const [req] = pending();
     expect(req.request.params.get('from')).toBe('2026-12-01');
     expect(req.request.params.get('to')).toBe('2026-12-31');
-    expect(req.request.params.has('scope')).toBe(false);
+    // UI default — SpendableIncluded (ADR-0020 §3); named explicitly, the API without the param stays IncludedInTotal.
+    expect(req.request.params.get('scope')).toBe('SpendableIncluded');
+    expect(state.scope()).toBe('SpendableIncluded');
     expect(state.loading()).toBe(true);
 
     req.flush(decemberFinancialPlan());
     expect(state.loading()).toBe(false);
     expect(state.plan()?.totals.schedule.activeIncome.amount).toBe('4000');
     expect(state.plan()?.totals.schedule.activeExpense.amount).toBe('1815');
+  });
+
+  it('a deep link with the legacy scope keeps it after refresh', async () => {
+    const state = await start('/?scope=IncludedInTotal');
+    const [req] = pending();
+    expect(req.request.params.get('scope')).toBe('IncludedInTotal');
+    expect(state.scope()).toBe('IncludedInTotal');
+    req.flush(decemberFinancialPlan());
   });
 
   it('the matrix asks for horizon months from the very first request; scope and wallets go to the request', async () => {
@@ -137,8 +147,15 @@ describe('PlanningStateService', () => {
 
     state.setScope('Wallets', []);
     await new Promise((resolve) => setTimeout(resolve));
-    expect(state.scope()).toBe('IncludedInTotal');
+    expect(state.scope()).toBe('SpendableIncluded');
     expect(router.url).not.toContain('scope=');
+    httpMock.match(() => true).forEach((req) => req.flush(decemberFinancialPlan()));
+
+    state.setScope('IncludedInTotal');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(router.url).toContain('scope=IncludedInTotal');
+    const [legacy] = pending();
+    expect(legacy.request.params.get('scope')).toBe('IncludedInTotal');
     httpMock.match(() => true).forEach((req) => req.flush(decemberFinancialPlan()));
 
     state.setMonth(state.currentMonth());

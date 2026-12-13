@@ -98,6 +98,7 @@ public sealed record FundContributionExecutionResponse(
     MoneyResponse OutstandingAmount,
     string Status,
     bool IsReconciliation,
+    MoneyResponse ReconciledAmount,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 

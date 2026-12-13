@@ -8,8 +8,13 @@ export type PlanningHorizon = (typeof PLANNING_HORIZONS)[number];
 /** Default horizon of the matrix — 3 months (ADR-0017 §11, as the old forecast). */
 export const DEFAULT_PLANNING_HORIZON: PlanningHorizon = 3;
 
-const SCOPES: readonly FinancialPlanScopeKind[] = ['IncludedInTotal', 'AllWallets', 'Wallets'];
-const DEFAULT_SCOPE: FinancialPlanScopeKind = 'IncludedInTotal';
+const SCOPES: readonly FinancialPlanScopeKind[] = ['SpendableIncluded', 'IncludedInTotal', 'AllWallets', 'Wallets'];
+/**
+ * UI default — the scope of the main page (ADR-0020 §3), so «Свободно на конец» equals the main `freeEnd`. The API
+ * default without `scope` stays IncludedInTotal (legacy), so requests always name the scope.
+ */
+export const DEFAULT_PLANNING_SCOPE: FinancialPlanScopeKind = 'SpendableIncluded';
+const DEFAULT_SCOPE = DEFAULT_PLANNING_SCOPE;
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** Periods of the Обзор: the month or 3/6/12 months from it (ADR-0017 §11, URL param `period`). */
@@ -39,7 +44,7 @@ export type PlanningView = 'overview' | 'matrix' | 'calendar';
 
 /**
  * Reads the shared params; an invalid or missing value takes its default (so an old or hand-edited link never ends in a
- * 400): month — `currentMonth`, horizon — 3, scope — IncludedInTotal. `scope=Wallets` without wallets falls back to the
+ * 400): month — `currentMonth`, horizon — 3, scope — SpendableIncluded. `scope=Wallets` without wallets falls back to the
  * default scope; wallets with another scope are dropped (the API rejects both).
  */
 export function parsePlanningQuery(params: ParamMap, currentMonth: string): PlanningQuery {
@@ -88,12 +93,15 @@ export function planningPeriod(query: PlanningQuery, view: PlanningView): { from
   return { from, to: monthRange(lastMonth).to };
 }
 
-/** GET /reporting/financial-plan params of the query; the period is always explicit, defaults are left to the server. */
+/**
+ * GET /reporting/financial-plan params of the query; the period and the scope are always explicit (the server default
+ * scope is the legacy IncludedInTotal), the currency default is left to the server.
+ */
 export function toFinancialPlanParams(query: PlanningQuery, view: PlanningView): FinancialPlanParams {
   return {
     ...planningPeriod(query, view),
     currencyId: query.currencyId ?? undefined,
-    scope: query.scope === DEFAULT_SCOPE ? undefined : query.scope,
+    scope: query.scope,
     walletIds: query.scope === 'Wallets' ? query.walletIds : undefined,
   };
 }

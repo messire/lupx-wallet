@@ -47,6 +47,7 @@ function execution(overrides: Partial<FundContributionExecution> = {}): FundCont
     outstandingAmount: money('200'),
     status: 'PartiallyExecuted',
     isReconciliation: false,
+    reconciledAmount: money('0'),
     createdAt: '2027-01-15T10:00:00Z',
     updatedAt: '2027-01-15T10:00:00Z',
     ...overrides,
@@ -125,6 +126,33 @@ describe('FundContributionsComponent', () => {
     flush([]);
   });
 
+  it('shows the reconciled part of a record and corrects it within what the new reserve leaves of the plan', () => {
+    const record = execution({
+      scheduleKind: 'ReservePlan',
+      plannedAmount: money('100'),
+      executedAmount: money('90'),
+      reconciledAmount: money('50'),
+      outstandingAmount: money('10'),
+      isReconciliation: true,
+    });
+    flush([], [record]);
+    const row: HTMLElement = fixture.nativeElement.querySelector('[data-testid="contribution-execution-row"]');
+    expect(row.querySelector('[data-testid="execution-reconciled"]')?.textContent).toContain('50');
+    expect(row.textContent).toContain('Сверить');
+    expect(row.textContent).toContain('Изменить');
+
+    component.openReconcileChange(component.history()[0]);
+    expect(component.form.getRawValue().total).toBe('50');
+    component.form.setValue({ total: '61' });
+    expect(component.totalError()).toContain('Не больше');
+    component.form.setValue({ total: '60' });
+    component.submit();
+    const request = httpMock.expectOne(`${api}/funds/f-1/contributions/reconcile`);
+    expect(request.request.body).toEqual({ scheduleId: 'f-1', revision: 1, originalDate: '2027-01-15', executedAmount: '60' });
+    request.flush({ ...record, executedAmount: money('100'), reconciledAmount: money('60'), outstandingAmount: money('0'), status: 'Executed' });
+    flush([]);
+  });
+
   it('cancels and restores the remainder of a partially executed occurrence explicitly', () => {
     flush([], [execution()]);
     const row: HTMLElement = fixture.nativeElement.querySelector('[data-testid="contribution-execution-row"]');
@@ -137,5 +165,40 @@ describe('FundContributionsComponent', () => {
     httpMock.expectOne(`${api}/funds/f-1/contributions/restore-remainder`).flush(execution());
     flush([], [execution()]);
     expect(changed).toEqual(['f-1', 'f-1']);
+  });
+
+  it('a legacy occurrence kept under its old revision (#97) is reconciled or cancelled from the history by its original key', () => {
+    const kept = execution({
+      scheduleId: 'p-1',
+      scheduleKind: 'ReservePlan',
+      revision: 1,
+      originalDate: '2026-12-15',
+      plannedAmount: money('100'),
+      executedAmount: money('0'),
+      outstandingAmount: money('100'),
+      status: 'NeedsReconciliation',
+      isReconciliation: true,
+    });
+    flush([], [kept]);
+    const row: HTMLElement = fixture.nativeElement.querySelector('[data-testid="contribution-execution-row"]');
+    expect(row.textContent).toContain('требует сверки');
+    expect(row.textContent).toContain('Сверить');
+    expect(row.textContent).toContain('Отменить остаток');
+    expect(row.textContent).not.toContain('Изменить');
+
+    component.openReconcileChange(component.history()[0]);
+    component.form.setValue({ total: '60' });
+    component.submit();
+    const request = httpMock.expectOne(`${api}/funds/f-1/contributions/reconcile`);
+    expect(request.request.body).toEqual({ scheduleId: 'p-1', revision: 1, originalDate: '2026-12-15', executedAmount: '60' });
+    request.flush({ ...kept, status: 'PartiallyExecuted', executedAmount: money('60'), reconciledAmount: money('60'), outstandingAmount: money('40') });
+    flush([], [{ ...kept, status: 'PartiallyExecuted', executedAmount: money('60'), reconciledAmount: money('60'), outstandingAmount: money('40') }]);
+    expect(fixture.nativeElement.querySelector('[data-testid="contribution-execution-row"]').textContent).not.toContain('требует сверки');
+
+    component.cancelRemainder(component.history()[0]);
+    const cancel = httpMock.expectOne(`${api}/funds/f-1/contributions/cancel-remainder`);
+    expect(cancel.request.body).toEqual({ scheduleId: 'p-1', revision: 1, originalDate: '2026-12-15' });
+    cancel.flush({ ...kept, status: 'RemainderCancelled' });
+    flush([], []);
   });
 });

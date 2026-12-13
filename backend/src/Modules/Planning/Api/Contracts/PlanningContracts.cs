@@ -183,7 +183,11 @@ public sealed record SavedFinancialPlanResponse(
     IReadOnlyList<SavedFinancialPlanRevisionHeaderResponse> Revisions);
 
 public sealed record FinancialPlanExpandedItemResponse(
-    string Kind, Guid SourceId, string Name, string Direction, string? Amount, string Status, string? Reason);
+    string Kind, Guid SourceId, string Name, string Direction, string? Amount, string Status, string? Reason,
+    FinancialPlanExpandedItemRefResponse? IncludedIn);
+
+/// <summary>Release blocker #98: the limit of the month an item is inside of; null in revisions approved before #98.</summary>
+public sealed record FinancialPlanExpandedItemRefResponse(string Kind, Guid SourceId);
 
 public sealed record FinancialPlanExpandedMonthResponse(
     string Month, bool Closed, string? Income, string? Assigned, string? Unallocated, IReadOnlyList<FinancialPlanExpandedItemResponse> Items);

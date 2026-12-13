@@ -7,7 +7,9 @@ import { environment } from '../../../../../environments/environment';
 import { DailyFinance } from '../../../../data-access/reporting/daily-finance.models';
 import { RECENT_WINDOWS_DAYS } from '../../dashboard.facade';
 import { dailyFinanceFixture, emptyPage, operationFixture, usd } from '../../dashboard.testing';
-import { DASHBOARD_SECTION_LINKS, DashboardComponent } from './dashboard-page.component';
+import { BusinessDateService } from '../../../../data-access/settings/business-date.service';
+import { setBusinessTimeZone } from '@shared/ui/date-input/calendar-date';
+import { DASHBOARD_SECTION_LINKS, DashboardComponent, FOREGROUND_REFRESH_MIN_AGE_MS } from './dashboard-page.component';
 
 const api = environment.apiBaseUrl;
 const page = <T>(data: T[]) => ({ data, pagination: { nextCursor: null, hasMore: false } });
@@ -150,6 +152,164 @@ describe('DashboardComponent', () => {
     take('/reporting/daily-finance').flush(dailyFinanceFixture());
     fixture.detectChanges();
     expect(element.querySelector('[data-metric="daily-limit"]')?.textContent).toContain('80');
+  });
+
+  describe('new business date and foreground (release blocker #99, fake clock)', () => {
+    let visibility: DocumentVisibilityState = 'visible';
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      visibility = 'visible';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+    });
+
+    afterEach(() => {
+      delete (document as { visibilityState?: unknown }).visibilityState;
+      vi.useRealTimers();
+      setBusinessTimeZone('UTC');
+    });
+
+    /** The user's zone from the server settings, as after login. */
+    function zone(timeZoneId: string): void {
+      TestBed.inject(BusinessDateService).load().subscribe();
+      httpMock
+        .expectOne(`${api}/settings`)
+        .flush({ timeZoneId, timeZoneIsDefault: false, businessDate: '2026-12-31', updatedAt: '2026-12-01T00:00:00Z' });
+    }
+
+    function setVisibility(state: DocumentVisibilityState): void {
+      visibility = state;
+      document.dispatchEvent(new Event('visibilitychange'));
+      // BusinessDateService re-reads the saved zone on the foreground: the same zone.
+      httpMock.match(`${api}/settings`).forEach((request) =>
+        request.flush({ timeZoneId: 'Europe/Belgrade', timeZoneIsDefault: false, businessDate: '2027-01-01', updatedAt: '2026-12-01T00:00:00Z' }),
+      );
+    }
+
+    const dailyRequests = () => httpMock.match((request) => request.url === `${api}/reporting/daily-finance`);
+    const header = (element: HTMLElement) => element.querySelector('.dashboard__date')?.textContent ?? '';
+
+    const newYear = dailyFinanceFixture({
+      asOf: '2027-01-01',
+      monthEnd: '2027-01-31',
+      daysLeft: 31,
+      spending: { ...dailyFinanceFixture().spending, weekStart: '2026-12-28', monthStart: '2027-01-01' },
+    });
+    const lastDay = dailyFinanceFixture({
+      asOf: '2026-12-31',
+      monthEnd: '2026-12-31',
+      daysLeft: 1,
+      spending: { ...dailyFinanceFixture().spending, weekStart: '2026-12-28', monthStart: '2026-12-01' },
+    });
+
+    it('reads the metrics again at midnight of the zone (month, year, ISO week end) and the header follows the server asOf', () => {
+      vi.setSystemTime(new Date('2026-12-31T22:58:00Z')); // 23:58 in Belgrade
+      zone('Europe/Belgrade');
+      const { element, fixture } = render({ daily: lastDay });
+      expect(header(element)).toContain('31 декабря 2026');
+
+      vi.advanceTimersByTime(60_000);
+      fixture.detectChanges();
+      expect(dailyRequests()).toHaveLength(0);
+
+      vi.advanceTimersByTime(60_000 + 10); // 00:00 in Belgrade, 23:00Z
+      fixture.detectChanges();
+      const [request] = dailyRequests();
+      expect(request).toBeDefined();
+      flushRecent();
+      fixture.detectChanges();
+      expect(header(element)).toContain('31 декабря 2026'); // the shown metrics are still of the 31st
+
+      request.flush(newYear);
+      fixture.detectChanges();
+      expect(header(element)).toContain('1 января 2027');
+      expect(element.textContent).toContain('с 28 декабря');
+      expect(dailyRequests()).toHaveLength(0);
+    });
+
+    it('rolls over on the DST night (Belgrade, 2026-10-25: midnight is 22:00Z), once', () => {
+      vi.setSystemTime(new Date('2026-10-24T21:30:00Z'));
+      zone('Europe/Belgrade');
+      const { element, fixture } = render({ daily: dailyFinanceFixture({ asOf: '2026-10-24', monthEnd: '2026-10-31', daysLeft: 8 }) });
+      expect(header(element)).toContain('24 октября 2026');
+
+      vi.advanceTimersByTime(30 * 60_000 + 10);
+      fixture.detectChanges();
+      const requests = dailyRequests();
+      expect(requests).toHaveLength(1);
+      requests[0].flush(dailyFinanceFixture({ asOf: '2026-10-25', monthEnd: '2026-10-31', daysLeft: 7 }));
+      flushRecent();
+      fixture.detectChanges();
+      expect(header(element)).toContain('25 октября 2026');
+
+      vi.advanceTimersByTime(23 * 3_600_000);
+      fixture.detectChanges();
+      expect(dailyRequests()).toHaveLength(0); // 25 October has 25 hours in Belgrade: still the same day
+    });
+
+    it('a rollover in a hidden tab waits for the foreground: one read, not two', () => {
+      vi.setSystemTime(new Date('2026-12-31T22:58:00Z'));
+      zone('Europe/Belgrade');
+      const { element, fixture } = render({ daily: lastDay });
+
+      setVisibility('hidden');
+      vi.advanceTimersByTime(5 * 60_000);
+      fixture.detectChanges();
+      expect(dailyRequests()).toHaveLength(0);
+
+      setVisibility('visible');
+      fixture.detectChanges();
+      const requests = dailyRequests();
+      expect(requests).toHaveLength(1);
+      requests[0].flush(newYear);
+      flushRecent();
+      fixture.detectChanges();
+      expect(header(element)).toContain('1 января 2027');
+    });
+
+    it('back in the foreground on the same date reads again only when the last read is old enough', () => {
+      vi.setSystemTime(new Date('2026-12-12T10:00:00Z'));
+      zone('Europe/Belgrade');
+      const { fixture } = render();
+
+      setVisibility('hidden');
+      vi.advanceTimersByTime(10_000);
+      setVisibility('visible');
+      fixture.detectChanges();
+      expect(dailyRequests()).toHaveLength(0);
+
+      setVisibility('hidden');
+      vi.advanceTimersByTime(FOREGROUND_REFRESH_MIN_AGE_MS);
+      setVisibility('visible');
+      fixture.detectChanges();
+      const requests = dailyRequests();
+      expect(requests).toHaveLength(1);
+      requests[0].flush(dailyFinanceFixture());
+      flushRecent();
+    });
+
+    it('a late answer of a cancelled read never replaces the new date', () => {
+      vi.setSystemTime(new Date('2026-12-31T22:58:00Z'));
+      zone('Europe/Belgrade');
+      const { element, fixture } = render({ daily: lastDay });
+
+      setVisibility('hidden');
+      vi.advanceTimersByTime(FOREGROUND_REFRESH_MIN_AGE_MS);
+      setVisibility('visible'); // 22:59Z: the same date, an old read — read again
+      fixture.detectChanges();
+      const [stale] = dailyRequests();
+      const staleRecent = httpMock.match((request) => request.url === `${api}/operations`);
+
+      vi.advanceTimersByTime(60_000 + 10); // midnight in Belgrade while the read is in flight
+      fixture.detectChanges();
+      expect(stale.cancelled).toBe(true);
+      expect(staleRecent.every((request) => request.cancelled)).toBe(true);
+      const [fresh] = dailyRequests();
+      fresh.flush(newYear);
+      flushRecent();
+      fixture.detectChanges();
+      expect(header(element)).toContain('1 января 2027');
+    });
   });
 
   it('quick entry left open across midnight books on the new business date', () => {

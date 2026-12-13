@@ -22,6 +22,12 @@ public sealed class FundContributionExecutionConfiguration : IEntityTypeConfigur
             table.HasCheckConstraint(
                 "ck_fund_contribution_executions_planned",
                 "planned_amount IS NULL OR (planned_amount > 0 AND executed_amount <= planned_amount)");
+            table.HasCheckConstraint(
+                "ck_fund_contribution_executions_reconciled",
+                "reconciled_amount >= 0 AND reconciled_amount <= executed_amount AND (is_reconciliation OR reconciled_amount = 0)");
+            table.HasCheckConstraint(
+                "ck_fund_contribution_executions_awaits_reconciliation",
+                "NOT awaits_reconciliation OR (is_reconciliation AND executed_amount = 0 AND reconciled_amount = 0)");
         });
 
         builder.HasKey(e => e.Id);
@@ -52,7 +58,11 @@ public sealed class FundContributionExecutionConfiguration : IEntityTypeConfigur
 
         builder.Property(e => e.PlannedAmount).HasColumnName("planned_amount").HasColumnType("numeric");
         builder.Property(e => e.ExecutedAmount).HasColumnName("executed_amount").HasColumnType("numeric").IsRequired();
+        // Release blocker #97: the part of executed_amount bound to the initial reserve by a reconciliation.
+        builder.Property(e => e.ReconciledAmount).HasColumnName("reconciled_amount").HasColumnType("numeric").IsRequired();
         builder.Property(e => e.IsReconciliation).HasColumnName("is_reconciliation").IsRequired();
+        // Release blocker #97 (ADR-0023 §6): a kept unreconciled cutoff of a legacy plan (old key), until its reconciliation.
+        builder.Property(e => e.AwaitsReconciliation).HasColumnName("awaits_reconciliation").HasDefaultValue(false).IsRequired();
         builder.Property(e => e.RemainderCancelled).HasColumnName("remainder_cancelled").IsRequired();
         builder.Property(e => e.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(e => e.UpdatedAt).HasColumnName("updated_at").IsRequired();

@@ -15,7 +15,16 @@ import { FinancialPlanPlannedReserveStatus, FundOccurrenceStatus } from '../../.
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
-import { Money, addAmounts, amountValidator, compareAmounts, formatMoney, isZeroAmount, nonNegativeAmountValidator } from '@shared/money/money';
+import {
+  Money,
+  addAmounts,
+  amountValidator,
+  compareAmounts,
+  formatMoney,
+  isZeroAmount,
+  nonNegativeAmountValidator,
+  subtractAmounts,
+} from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { ButtonComponent } from '@shared/ui/button/button.component';
@@ -173,6 +182,29 @@ export class FundContributionsComponent {
       planned: execution.plannedAmount,
       executed: execution.executedAmount,
     }, execution.executedAmount.amount);
+  }
+
+  /**
+   * Correction of a reconciliation (#97): the field is the reconciled part; its bound is what the planned amount leaves
+   * next to the part executed by a new reserve on top of it.
+   */
+  openReconcileChange(execution: FundContributionExecution): void {
+    const currencyId = execution.executedAmount.currencyId;
+    const reservedPart = subtractAmounts(execution.executedAmount.amount, execution.reconciledAmount.amount);
+    this.openDialog({
+      mode: 'reconcile',
+      fundId: execution.fundId,
+      fundName: this.fundName(execution.fundId),
+      key: this.keyOf(execution),
+      currencyId,
+      planned: execution.plannedAmount ? { amount: subtractAmounts(execution.plannedAmount.amount, reservedPart), currencyId } : null,
+      executed: execution.reconciledAmount,
+    }, execution.reconciledAmount.amount);
+  }
+
+  /** A reconciliation record with a part executed by a new reserve on top of the reconciled one. */
+  hasReservedPart(execution: FundContributionExecution): boolean {
+    return compareAmounts(execution.executedAmount.amount, execution.reconciledAmount.amount) > 0;
   }
 
   /** Suggested total: executed + what the free money covers now (never above the planned amount). */

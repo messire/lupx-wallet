@@ -85,3 +85,14 @@
     accent-color: var(--lw-accent);
   }
 }
+
+.sources-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2);
+
+  .form-error {
+    margin: 0;
+  }
+}

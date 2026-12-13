@@ -119,6 +119,7 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
             .Include(f => f.LinkedReleases)
             .Include(f => f.Spendings)
             .Include(f => f.ReservePlans)
+            .Include(f => f.ContributionExecutions)
             .AsSplitQuery();
 
     private IQueryable<FundAllocation> ActiveAllocations() =>

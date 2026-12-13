@@ -15,22 +15,37 @@ public sealed record CreateFundCommand(
     Guid CurrencyId,
     string? CreditorName,
     DateOnly? StartDate,
-    Guid? LinkedLoanId) : IRequest<FundDto>, ICommand<FundDto>;
+    Guid? LinkedLoanId) : IRequest<FundDto>, ICommand<FundDto>
+{
+    /// <summary>R3 (ADR-0020 §4): target date, priority, strategy and its schedule; null — Manual with priority 0.</summary>
+    public FundPlanningValues? Planning { get; init; }
+}
 
 public sealed class CreateFundCommandHandler(
     IFundRepository repository,
     IFundsUnitOfWork unitOfWork,
     ICurrencyLookup currencyLookup,
     FundLinkValidator linkValidator,
-    FundViewBuilder viewBuilder) : IRequestHandler<CreateFundCommand, FundDto>
+    FundViewBuilder viewBuilder,
+    FundPlanningValidator? planningValidator = null,
+    IBusinessDateProvider? businessDateProvider = null) : IRequestHandler<CreateFundCommand, FundDto>
 {
     public async Task<FundDto> Handle(CreateFundCommand request, CancellationToken cancellationToken)
     {
         var currencyId = new CurrencyId(request.CurrencyId);
         _ = await currencyLookup.GetAsync(currencyId, cancellationToken) ?? throw new FundCurrencyNotFoundException();
 
+        var planning = request.Planning ?? FundPlanningValues.Default;
+        Fund.ValidatePlanning(planning);
+        if (planningValidator is not null)
+        {
+            await planningValidator.EnsureAccountAsync(planning, cancellationToken);
+        }
+
+        var today = businessDateProvider is null ? (DateOnly?)null : (await businessDateProvider.GetAsync(cancellationToken)).Today;
         var fund = Fund.Create(
-            FundId.New(), request.Name, request.TargetAmount, currencyId, request.CreditorName, request.StartDate, request.LinkedLoanId);
+            FundId.New(), request.Name, request.TargetAmount, currencyId, request.CreditorName, request.StartDate, request.LinkedLoanId,
+            planning, today);
         await linkValidator.EnsureValidAsync(request.LinkedLoanId, currencyId, isNewLink: true, cancellationToken);
 
         repository.Add(fund);

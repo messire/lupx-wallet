@@ -31,7 +31,8 @@ import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { AllocationAccountOption, AllocationFormComponent } from '../../components/allocation-form/allocation-form.component';
-import { FundFormComponent, FundLinkOption } from '../../components/fund-form/fund-form.component';
+import { FUND_STRATEGY_LABELS, FundContributionAccountOption, FundFormComponent, FundLinkOption } from '../../components/fund-form/fund-form.component';
+import { FundContributionsComponent } from '../../components/fund-contributions/fund-contributions.component';
 import { SPENDING_FORM_DRAFT_KEY, SPENDING_FORM_DRAFT_PARAM, SpendingFormComponent } from '../../components/spending-form/spending-form.component';
 import { ReservePlanAccountOption, ReservePlanFormComponent } from '../../components/reserve-plan-form/reserve-plan-form.component';
 import { SPENDING_NOT_COUNTED_HINT, SpendingWalletOption, fundSaveErrorMessage, spendingStateLabel } from '../../funds.models';
@@ -49,11 +50,20 @@ import { MotionEventsService, isGoalReachedTransition } from '../../../../core/m
 import { FundsListComponent } from '../../components/funds-list/funds-list.component';
 import { FundCardViewModel, FundsListIntent, FundsListViewModel } from '../../view-models/funds-list.view-model';
 import { FundDetailComponent } from '../../components/fund-detail/fund-detail.component';
-import { FundDetailIntent, FundDetailReservePlansViewModel, FundDetailViewModel } from '../../view-models/funds-detail.view-model';
+import {
+  FundDetailIntent,
+  FundDetailPlanningViewModel,
+  FundDetailReservePlansViewModel,
+  FundDetailViewModel,
+} from '../../view-models/funds-detail.view-model';
 import { FORM_DRAFT_QUERY_PARAM, OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
 import { RecentOperationTypes } from '../../../../data-access/reference-data/recent-operation-types';
 
-type FundsTab = 'funds' | 'wallets';
+/** spent + reserved of the same fund currency (for a response without `covered`). */
+const addMoney = (left: Money, right: Money): Money => ({ amount: addAmounts(left.amount, right.amount), currencyId: left.currencyId });
+
+type FundsTab = 'funds' | 'contributions' | 'wallets';
+const FUNDS_TABS: readonly FundsTab[] = ['funds', 'contributions', 'wallets'];
 type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' | 'delete';
 
 /**
@@ -76,6 +86,7 @@ type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' 
     RouterLink,
     AllocationFormComponent,
     FundFormComponent,
+    FundContributionsComponent,
     SpendingFormComponent,
     ReservePlanFormComponent,
     ButtonComponent,
@@ -110,9 +121,12 @@ export class FundsComponent implements OnInit {
 
   readonly tabs: TabDefinition[] = [
     { id: 'funds', label: 'Фонды' },
+    { id: 'contributions', label: 'Взносы' },
     { id: 'wallets', label: 'Резервы по кошелькам и счетам' },
   ];
   readonly activeTab = signal<FundsTab>('funds');
+  /** Bumped after fund writes outside the «Взносы» tab — the tab reloads its projection (R3). */
+  readonly contributionsRefresh = signal(0);
 
   readonly currencies = signal<Currency[]>([]);
   readonly wallets = signal<Wallet[]>([]);
@@ -177,6 +191,22 @@ export class FundsComponent implements OnInit {
 
   readonly rowActionsFund = signal<Fund | null>(null);
   private nextRowAction: { action: RowAction; fund: Fund } | null = null;
+
+  /**
+   * R3: accounts for automatic contributions — wallet + currency pairs of not archived accounts of not archived wallets,
+   * plus the edited fund's own pair (the server answers 409 for an archived one — its text is shown).
+   */
+  readonly contributionAccounts = computed<FundContributionAccountOption[]>(() => {
+    const own = this.formState()?.fund?.contribution ?? null;
+    return this.wallets().flatMap((wallet) =>
+      wallet.accounts
+        .filter(
+          (account) =>
+            (!wallet.isArchived && !account.isArchived) || (own !== null && own.walletId === wallet.id && own.currencyId === account.currencyId),
+        )
+        .map((account) => ({ walletId: wallet.id, currencyId: account.currencyId, label: this.accountLabel(wallet.id, account.currencyId) })),
+    );
+  });
 
   /** Active loans to link with, plus the currently linked one of the edited fund. */
   readonly linkOptions = computed<FundLinkOption[]>(() => {
@@ -286,6 +316,10 @@ export class FundsComponent implements OnInit {
     // fund detail, also for a fund outside the first page. A debt merged into an existing fund kept the fund's id, so
     // an old debt link (`from=debt`) may not find it — the message then points to the list instead of «deleted».
     const query = this.route.snapshot.queryParamMap;
+    const tab = query.get('tab') as FundsTab | null;
+    if (tab && FUNDS_TABS.includes(tab)) {
+      this.activeTab.set(tab);
+    }
     this.reopenSpendingFromDraft();
     const fundId = query.get('fundId');
     if (fundId) {
@@ -423,6 +457,7 @@ export class FundsComponent implements OnInit {
         this.isSubmitting.set(false);
         onSuccess();
         this.loadReservePlans(fundId);
+        this.contributionsRefresh.update((value) => value + 1);
       },
       error: (error: unknown) => {
         this.isSubmitting.set(false);
@@ -456,6 +491,20 @@ export class FundsComponent implements OnInit {
 
   selectTab(id: string): void {
     this.activeTab.set(id as FundsTab);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tab: id === 'funds' ? null : id },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
+  /** A contribution was executed, changed or cancelled on the «Взносы» tab: reserves and free money changed. */
+  onContributionChanged(fundId: string): void {
+    this.motionEvents.publishDataChange({ kind: 'reserve', entityId: fundId });
+    this.successMessage.set('Взнос сохранён');
+    this.loadFunds();
+    this.loadReservations();
   }
 
   loadLookups(): void {
@@ -807,6 +856,7 @@ export class FundsComponent implements OnInit {
       })),
       fullyCovered: active && !this.canReserve(fund),
       reservePlans: this.reservePlansVm(active),
+      planning: this.planningVm(fund),
       actions: {
         canEdit: active,
         canRelease: active && fund.allocations.length > 0,
@@ -815,6 +865,33 @@ export class FundsComponent implements OnInit {
         loanPayment: this.loanPaymentTarget(fund),
         audit: { path: '/settings/audit', query: { entityType: 'Fund', entityId: fund.id } },
       },
+    };
+  }
+
+  /** R3: deadline, strategy and the nearest contribution as the server computed them. */
+  private planningVm(fund: Fund): FundDetailPlanningViewModel {
+    const contribution = fund.contribution;
+    const next = fund.nextContribution;
+    const nextStatus = next?.status === 'PartiallyExecuted' ? ' · исполнен частично' : next?.status === 'NeedsReconciliation' ? ' · требует сверки' : '';
+    return {
+      coveredText: this.money(fund.covered ?? addMoney(fund.spent, fund.reserved)),
+      targetDateText: fund.targetDate ? this.formatDate(fund.targetDate) : null,
+      strategyText: FUND_STRATEGY_LABELS[fund.strategy ?? 'Manual'],
+      scheduleText: contribution
+        ? [
+            `${this.accountLabel(contribution.walletId, contribution.currencyId)}${contribution.accountId ? '' : ' · счёт недоступен'}`,
+            `${contribution.day}-го числа`,
+            contribution.amount ? `по ${this.money(contribution.amount)}` : null,
+            `с ${this.formatDate(contribution.effectiveFrom)}`,
+          ]
+            .filter((part) => part !== null)
+            .join(', ')
+        : null,
+      priorityText: String(fund.priority ?? 0),
+      nextContributionText: next
+        ? `${this.formatDate(next.date)}${next.amount ? ` · ${this.money(next.amount)}` : ''}${nextStatus}`
+        : null,
+      scheduleDeficitText: fund.scheduleDeficit && !isZeroAmount(fund.scheduleDeficit.amount) ? this.money(fund.scheduleDeficit) : null,
     };
   }
 
@@ -993,6 +1070,7 @@ export class FundsComponent implements OnInit {
         onSuccess(result);
         this.loadFunds();
         this.loadReservations();
+        this.contributionsRefresh.update((value) => value + 1);
       },
       error: (error: unknown) => {
         this.isSubmitting.set(false);

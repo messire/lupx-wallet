@@ -226,7 +226,18 @@ public sealed class GetFinancialPlanQueryHandler(
                 f.FundId, f.Name, f.CurrencyId, f.TargetAmount, f.RemainingToTarget,
                 f.LinkedLoanId is { } linked ? new LoanId(linked) : null, f.CreatedAt)).ToList(),
             reserveOccurrences.Select(o => new PlanReserveOccurrenceInput(
-                o.ReservePlanId, o.FundId, o.AccountId, o.WalletId, o.AccountCurrencyId, o.Date, o.Amount, o.PlanCreatedAt)).ToList(),
+                o.ReservePlanId, o.FundId, o.AccountId, o.WalletId, o.AccountCurrencyId, o.Date, o.Amount, o.PlanCreatedAt)
+            {
+                Revision = o.Revision,
+                OriginalDate = o.OriginalDate,
+                IsStrategy = o.IsStrategy,
+                Strategy = o.Strategy,
+                Priority = o.Priority,
+                IsSurplus = o.IsSurplus,
+                NeedsReconciliation = o.NeedsReconciliation,
+                ExecutedAmount = o.ExecutedAmount,
+                Status = o.Status,
+            }).ToList(),
             selections.Select(r => new PlanBudgetSelectionInput(
                 r.Month,
                 r.IsExplicit,

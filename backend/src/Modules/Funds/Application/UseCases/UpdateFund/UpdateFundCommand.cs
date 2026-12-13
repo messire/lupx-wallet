@@ -17,14 +17,20 @@ public sealed record UpdateFundCommand(
     Guid CurrencyId,
     string? CreditorName,
     DateOnly? StartDate,
-    Guid? LinkedLoanId) : IRequest<FundDto>, ICommand<FundDto>;
+    Guid? LinkedLoanId) : IRequest<FundDto>, ICommand<FundDto>
+{
+    /// <summary>R3 (ADR-0020 §4): passed in full like the other fields; null — Manual with priority 0.</summary>
+    public FundPlanningValues? Planning { get; init; }
+}
 
 public sealed class UpdateFundCommandHandler(
     IFundRepository repository,
     IFundsUnitOfWork unitOfWork,
     ICurrencyLookup currencyLookup,
     FundLinkValidator linkValidator,
-    FundViewBuilder viewBuilder) : IRequestHandler<UpdateFundCommand, FundDto>
+    FundViewBuilder viewBuilder,
+    FundPlanningValidator? planningValidator = null,
+    IBusinessDateProvider? businessDateProvider = null) : IRequestHandler<UpdateFundCommand, FundDto>
 {
     public async Task<FundDto> Handle(UpdateFundCommand request, CancellationToken cancellationToken)
     {
@@ -39,7 +45,21 @@ public sealed class UpdateFundCommandHandler(
 
         var linkChanged = request.LinkedLoanId != fund.LinkedLoanId;
         var currencyChanged = currencyId != fund.CurrencyId;
-        fund.Update(request.Name, request.TargetAmount, currencyId, request.CreditorName, request.StartDate, request.LinkedLoanId);
+        var planning = request.Planning ?? FundPlanningValues.Default;
+        Fund.ValidatePlanning(planning);
+        if (planning.IsAutomatic
+            && (planning.ContributionWalletId != fund.ContributionWalletId || planning.ContributionCurrencyId != fund.ContributionCurrencyId
+                || fund.Strategy == FundStrategy.Manual))
+        {
+            if (planningValidator is not null)
+            {
+                await planningValidator.EnsureAccountAsync(planning, cancellationToken);
+            }
+        }
+
+        var today = businessDateProvider is null ? (DateOnly?)null : (await businessDateProvider.GetAsync(cancellationToken)).Today;
+        fund.Update(
+            request.Name, request.TargetAmount, currencyId, request.CreditorName, request.StartDate, request.LinkedLoanId, planning, today);
         if (linkChanged || currencyChanged)
         {
             await linkValidator.EnsureValidAsync(request.LinkedLoanId, currencyId, isNewLink: linkChanged, cancellationToken);

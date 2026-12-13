@@ -58,6 +58,12 @@ of about a minute between them.
   «Осталось» on the card is 350 and the server's `spent`/`remaining`/`reserved` and the wallet reservation (released
   from 200 to 50); the expense is listed in the fund detail. Closes the fund at the end so the wallet teardown can
   archive the wallet. One `login()`.
+- `fund-strategies.spec.ts` — R3 (issue #79, ADR-0020 §4, ADR-0023): an EUR wallet of 5000, a fund 400 with the
+  «Фиксированный взнос» strategy of 150 on that account on the business date's day (created through the form); the detail
+  shows the strategy, «Покрыто» and the nearest contribution; the «Взносы» tab (`?tab=contributions`) lists 150 / 150 /
+  100, executes 100 of the first (the reserve becomes 100), cancels the remainder (two rows left) and restores it; then
+  every theme of the registry shows the tab at 390 px without horizontal overflow. No rates needed. Closes the fund at
+  the end. One `login()`.
 - `planning.spec.ts` — «Планирование» (ADR-0017 §11, §13, P4): a USD wallet of 1000, through the API a planned income
   300 and a planned expense 100 today and a budget limit 500 on the expense's category; every page narrowed to the
   wallet (`scope=Wallets`) and USD. Обзор — «Запланировано» 300/100, «Осталось» доходов/расходов, «На конец периода»

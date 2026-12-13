@@ -25,14 +25,37 @@
   }
   <dt>Цель</dt>
   <dd class="money">{{ fund.targetText }}</dd>
-  <dt>Потрачено</dt>
+  <dt>Потрачено (погашено)</dt>
   <dd class="money">{{ fund.spentText }}</dd>
   <dt>Осталось до цели</dt>
   <dd class="money">{{ fund.remainingText }}</dd>
   <dt>Отложено (резерв)</dt>
   <dd class="money">{{ fund.reservedText }}</dd>
+  <dt>Покрыто</dt>
+  <dd class="money" data-testid="fund-covered">{{ fund.planning.coveredText }}</dd>
   <dt>Ещё отложить</dt>
   <dd class="money">{{ fund.toReserveText }}</dd>
+  @if (fund.planning.targetDateText) {
+    <dt>Срок</dt>
+    <dd>{{ fund.planning.targetDateText }}</dd>
+  }
+  <dt>Стратегия</dt>
+  <dd>
+    {{ fund.planning.strategyText }}
+    @if (fund.planning.scheduleText) {
+      <span class="metadata">· {{ fund.planning.scheduleText }}</span>
+    }
+  </dd>
+  <dt>Приоритет</dt>
+  <dd>{{ fund.planning.priorityText }}</dd>
+  @if (fund.planning.nextContributionText) {
+    <dt>Ближайший взнос</dt>
+    <dd class="money">{{ fund.planning.nextContributionText }}</dd>
+  }
+  @if (fund.planning.scheduleDeficitText) {
+    <dt>Не успеть к сроку</dt>
+    <dd class="money tone-negative">{{ fund.planning.scheduleDeficitText }}</dd>
+  }
   <dt>Дефицит обеспечения</dt>
   <dd class="money" [class.tone-negative]="fund.deficitText !== null">{{ fund.deficitText ?? 'нет' }}</dd>
   <dt>Кредит</dt>

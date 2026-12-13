@@ -28,6 +28,9 @@ public sealed record FundReserved(
 
     /// <summary>The deleted spending/payment operation whose released reserve came back; null for a manual reserve.</summary>
     public OperationId? OperationId { get; init; }
+
+    /// <summary>R3: the execution record of the schedule occurrence the reserve executes (reason Contribution).</summary>
+    public Guid? ContributionExecutionId { get; init; }
 }
 
 /// <summary>
@@ -71,3 +74,16 @@ public sealed record FundReservePlanUpdated(
 
 /// <summary>A reserve plan was deleted physically (ADR-0017 §14); <see cref="OldValues"/> — its last fields, for the audit.</summary>
 public sealed record FundReservePlanDeleted(FundId FundId, FundReservePlanId ReservePlanId, FundReservePlanValues OldValues) : DomainEvent;
+
+/// <summary>
+/// An execution record of a schedule occurrence changed (R3, ADR-0020 §4): executed, reconciled, remainder cancelled or
+/// restored. Amounts are in the account currency; <see cref="PlannedAmount"/> is null for a Surplus occurrence.
+/// </summary>
+public sealed record FundContributionChanged(
+    FundId FundId,
+    FundContributionExecutionId ExecutionId,
+    FundContributionKey Key,
+    FundContributionChange Change,
+    decimal OldExecutedAmount,
+    decimal NewExecutedAmount,
+    decimal? PlannedAmount) : DomainEvent;

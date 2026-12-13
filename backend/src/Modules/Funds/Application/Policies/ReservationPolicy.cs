@@ -12,7 +12,13 @@ namespace LupexWallet.Funds.Application;
 /// </summary>
 public sealed class ReservationPolicy(IFundRepository repository)
 {
-    public async Task ReserveAsync(Fund fund, AccountBalanceInfo account, decimal amount, CancellationToken cancellationToken)
+    public async Task ReserveAsync(
+        Fund fund,
+        AccountBalanceInfo account,
+        decimal amount,
+        CancellationToken cancellationToken,
+        FundReserveReason reason = FundReserveReason.Manual,
+        FundContributionExecutionId? executionId = null)
     {
         fund.EnsureCanReserve(amount);
 
@@ -33,7 +39,7 @@ public sealed class ReservationPolicy(IFundRepository repository)
             throw new FundInsufficientFreeFundsException(Math.Max(free, 0m));
         }
 
-        fund.Reserve(account.WalletId, account.Id, account.CurrencyId, amount);
+        fund.Reserve(account.WalletId, account.Id, account.CurrencyId, amount, reason, executionId);
     }
 }
 

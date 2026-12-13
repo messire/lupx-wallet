@@ -51,6 +51,24 @@
   </div>
 
   <div
+    [id]="tabsRef.panelElementId('contributions')"
+    role="tabpanel"
+    tabindex="0"
+    [attr.aria-labelledby]="tabsRef.tabElementId('contributions')"
+    [hidden]="activeTab() !== 'contributions'"
+  >
+    @if (activeTab() === 'contributions') {
+      <app-fund-contributions
+        [wallets]="wallets()"
+        [currencies]="currencies()"
+        [funds]="funds()"
+        [refreshToken]="contributionsRefresh()"
+        (changed)="onContributionChanged($event)"
+      />
+    }
+  </div>
+
+  <div
     [id]="tabsRef.panelElementId('wallets')"
     role="tabpanel"
     tabindex="0"
@@ -129,6 +147,7 @@
       <app-fund-form
         [currencies]="currencies()"
         [linkOptions]="linkOptions()"
+        [accountOptions]="contributionAccounts()"
         [fund]="state.fund"
         [isSubmitting]="isSubmitting()"
         [errorMessage]="submitError()"

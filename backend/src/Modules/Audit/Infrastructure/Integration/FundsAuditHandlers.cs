@@ -44,7 +44,8 @@ public sealed class FundReservedAuditHandler(AuditRecorder recorder, DispatchDom
         var e = notification.DomainEvent;
         return FundAllocationAudit.RecordAsync(
             recorder, interceptor, e, e.FundId.Value, "Reserved", e.AccountId.Value, e.OldAllocation, e.NewAllocation,
-            e.Reason == FundReserveReason.Manual ? null : ("ReserveReason", e.Reason.ToString()), e.OperationId?.Value, cancellationToken);
+            e.Reason == FundReserveReason.Manual ? null : ("ReserveReason", e.Reason.ToString()), e.OperationId?.Value, cancellationToken,
+            e.ContributionExecutionId);
     }
 }
 
@@ -114,7 +115,8 @@ internal static class FundAllocationAudit
         decimal newAmount,
         (string Field, string Value)? reason,
         Guid? operationId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? contributionExecutionId = null)
     {
         // The fund-row diff is shared by all events of this save; drop it so it is not kept in the scope.
         _ = interceptor.TakeChanges(domainEvent.EventId);
@@ -131,6 +133,11 @@ internal static class FundAllocationAudit
         if (operationId is { } id)
         {
             changes.Add(new AuditFieldChange("OperationId", null, id.ToString()));
+        }
+
+        if (contributionExecutionId is { } executionId)
+        {
+            changes.Add(new AuditFieldChange("ContributionExecutionId", null, executionId.ToString()));
         }
 
         return recorder.RecordAsync("Fund", fundId, action, changes, cancellationToken);
@@ -216,4 +223,45 @@ internal static class FundReservePlanAudit
             ["StartDate"] = values.StartDate.ToString("O", CultureInfo.InvariantCulture),
             ["EndDate"] = values.EndDate?.ToString("O", CultureInfo.InvariantCulture),
         };
+}
+
+/// <summary>
+/// R3 (ADR-0020 §4): an execution record of a schedule occurrence changed — one entry on the fund with the action
+/// Contribution{Executed|Reconciled|RemainderCancelled|RemainderRestored} and the fields
+/// "Contribution[scheduleId/revision/date].ExecutedAmount|PlannedAmount|ExecutionId|RemainderCancelled".
+/// </summary>
+public sealed class FundContributionChangedAuditHandler(AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor)
+    : INotificationHandler<DomainEventNotification<FundContributionChanged>>
+{
+    public Task Handle(DomainEventNotification<FundContributionChanged> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        _ = interceptor.TakeChanges(e.EventId);
+        var prefix = $"Contribution[{e.Key.ScheduleId}/{e.Key.Revision}/{e.Key.OriginalDate.ToString("O", CultureInfo.InvariantCulture)}]";
+        var changes = new List<AuditFieldChange>
+        {
+            new($"{prefix}.ExecutionId", null, e.ExecutionId.Value.ToString()),
+        };
+        if (e.OldExecutedAmount != e.NewExecutedAmount)
+        {
+            changes.Add(new AuditFieldChange($"{prefix}.ExecutedAmount", Format(e.OldExecutedAmount), Format(e.NewExecutedAmount)));
+        }
+
+        if (e.PlannedAmount is { } planned)
+        {
+            changes.Add(new AuditFieldChange($"{prefix}.PlannedAmount", null, Format(planned)));
+        }
+
+        if (e.Change is FundContributionChange.RemainderCancelled or FundContributionChange.RemainderRestored)
+        {
+            changes.Add(new AuditFieldChange(
+                $"{prefix}.RemainderCancelled",
+                (e.Change == FundContributionChange.RemainderRestored).ToString(),
+                (e.Change == FundContributionChange.RemainderCancelled).ToString()));
+        }
+
+        return recorder.RecordAsync("Fund", e.FundId.Value, "Contribution" + e.Change, changes, cancellationToken);
+    }
+
+    private static string Format(decimal value) => value.ToString(CultureInfo.InvariantCulture);
 }

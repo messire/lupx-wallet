@@ -63,6 +63,24 @@ export interface FundDetailReservePlansViewModel {
   readonly canCreate: boolean;
 }
 
+/**
+ * R3 (ADR-0020 §4): the goal's deadline, strategy and the nearest contribution, all computed by the server. `coveredText`
+ * is min(target, spent + reserved): reserved and spent stay separate rows (reserve 400 + repaid 100 ≠ repaid 500).
+ */
+export interface FundDetailPlanningViewModel {
+  readonly coveredText: string;
+  readonly targetDateText: string | null;
+  /** «Вручную» | «Фиксированный взнос» | «К сроку» | «Из свободного остатка». */
+  readonly strategyText: string;
+  /** Automatic: «Карта · RUB, 15-го числа, по 150 RUB»; « · счёт недоступен» without an active account. Manual — null. */
+  readonly scheduleText: string | null;
+  readonly priorityText: string;
+  /** «15.01.2027 · 300 RUB», «… · частично исполнен», «… · требует сверки»; null — none. */
+  readonly nextContributionText: string | null;
+  /** Deadline: amount no date is left for before the deadline; null — none. */
+  readonly scheduleDeficitText: string | null;
+}
+
 export interface FundDetailActionsViewModel {
   readonly canEdit: boolean;
   /** «Снять резерв»: the fund has reserves. */
@@ -107,6 +125,7 @@ export interface FundDetailViewModel {
   /** Active and the goal is covered by expenses and reserve — nothing more to set aside. */
   readonly fullyCovered: boolean;
   readonly reservePlans: FundDetailReservePlansViewModel;
+  readonly planning: FundDetailPlanningViewModel;
   readonly actions: FundDetailActionsViewModel;
 }
 

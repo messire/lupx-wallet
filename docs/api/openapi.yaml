@@ -1741,6 +1741,37 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
 
+  /reporting/fund-contributions:
+    get:
+      tags: [Reporting]
+      summary: Открытые взносы фондов — необходимый и реально покрываемый (issue #79, ADR-0020 §4)
+      operationId: getFundContributions
+      description: >
+        Read model R3 поверх того же калькулятора и снимка, что GET /reporting/financial-plan (from = asOf, scope =
+        AllWallets — взнос может идти на любой счёт, в том числе копилку). Открытые наступления ручных планов и
+        автоматических стратегий с asOf до to: необходимая сумма, покрываемая свободными деньгами счёта часть, нехватка,
+        уже исполненное, статус сверки. Ничего не резервирует и не списывает.
+      parameters:
+        - { name: fundId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date }, description: "По умолчанию — конец месяца через два месяца после asOf; период не длиннее 366 дней." }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundContributions" }
+        "400":
+          description: to раньше сегодняшнего или период длиннее 366 дней.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Нет основного кошелька.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
   /reporting/spending-plans:
     get:
       tags: [Reporting]
@@ -3370,6 +3401,160 @@ paths:
       responses:
         "204": { description: Удалён }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /funds/contribution-executions:
+    get:
+      tags: [Funds]
+      summary: История исполнения взносов (R3)
+      operationId: listFundContributionExecutions
+      description: Записи исполнения наступлений активных фондов или одного фонда (fundId — и закрытого), новые наступления первыми.
+      parameters:
+        - { name: fundId, in: query, required: false, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/FundContributionExecution" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /funds/{fundId}/contributions/execute:
+    parameters:
+      - $ref: "#/components/parameters/FundIdParam"
+    post:
+      tags: [Funds]
+      summary: Исполнить взнос (полностью, частично, изменить или отменить исполнение) — R3
+      operationId: executeFundContribution
+      description: >
+        Задаёт исполненную сумму наступления ИТОГО. Аллокация фонда на счёте наступления меняется на разницу: больше —
+        резерв в пределах свободных денег счёта (аудит Reserved с ReserveReason=Contribution), меньше или 0 —
+        снятие (ReleaseReason=ContributionUndone). Тот же итог повторно — без изменений (повтор запроса не удваивает).
+        Наступление — существующая запись или наступление текущей ревизии: ручного плана с датой в [effectiveFrom, сегодня],
+        стратегии — только сегодня. Взнос, требующий сверки, исполняется через reconcile. Аудит —
+        ContributionExecuted, поля Contribution[scheduleId/revision/date].*.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FundContributionRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundContributionExecution" }
+        "400":
+          description: Нет обязательного поля; сумма отрицательная, 0 для нового исполнения или больше суммы наступления (fund-validation-error).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >
+            Фонд закрыт; взнос ещё не наступил, требует сверки, его остаток отменён или счёт недоступен (fund-conflict);
+            не хватает свободных денег счёта (fund-insufficient-free-funds); параллельное исполнение (fund-conflict).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /funds/{fundId}/contributions/reconcile:
+    parameters:
+      - $ref: "#/components/parameters/FundIdParam"
+    post:
+      tags: [Funds]
+      summary: Сверить взнос на дату перехода (legacy-план) — R3
+      operationId: reconcileFundContribution
+      description: >
+        Только для наступления плана, существовавшего до R3, в дату перехода (trackingStart). executedAmount — сколько уже
+        отложено существующим резервом (не больше суммы наступления и текущей аллокации фонда на счёте), 0 — не исполнено.
+        Аллокация не меняется, фиктивной операции нет. Остаток прогнозируется до исполнения или явной отмены. Аудит —
+        ContributionReconciled.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FundContributionRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundContributionExecution" }
+        "400":
+          description: Нет обязательного поля или сумма вне 0..plannedAmount (fund-validation-error).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Наступление не требует сверки; сумма больше резерва фонда на счёте; фонд закрыт (fund-conflict).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /funds/{fundId}/contributions/cancel-remainder:
+    parameters:
+      - $ref: "#/components/parameters/FundIdParam"
+    post:
+      tags: [Funds]
+      summary: Отменить остаток частично исполненного взноса — R3
+      operationId: cancelFundContributionRemainder
+      description: Остаток больше не ожидается; исполненная часть и резерв не меняются. Аудит — ContributionRemainderCancelled.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FundContributionRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundContributionExecution" }
+        "400":
+          description: Нет обязательного поля (fund-validation-error).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Остатка нет; фонд закрыт (fund-conflict).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /funds/{fundId}/contributions/restore-remainder:
+    parameters:
+      - $ref: "#/components/parameters/FundIdParam"
+    post:
+      tags: [Funds]
+      summary: Вернуть отменённый остаток взноса — R3
+      operationId: restoreFundContributionRemainder
+      description: Остаток снова ожидается. Аудит — ContributionRemainderRestored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FundContributionRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundContributionExecution" }
+        "400":
+          description: Нет обязательного поля (fund-validation-error).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Остаток не отменён; фонд закрыт (fund-conflict).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 
   /funds/wallet-reservations:
     get:
@@ -5073,25 +5258,37 @@ components:
     FinancialPlanPlannedReserve:
       type: object
       description: >
-        Наступление плана резервирования. Покрыто — min(сумма, свободно на счёте на конец дня по прогнозу),
-        но не больше остатка «отложить» фонда; непокрытое — дефицит (ADR-0017 §14).
-      required: [reservePlanId, fundId, fundName, accountId, walletId, date, amount, reserved, shortfall, status]
+        Открытое наступление расписания взносов фонда — ручного плана резервирования или автоматической стратегии (R3,
+        ADR-0020 §4). Покрыто — min(сумма, свободно на счёте на конец дня по прогнозу), но не больше остатка «отложить»
+        фонда; непокрытое — дефицит (ADR-0017 §14). Исполненная часть наступления не прогнозируется; открытый остаток
+        более раннего наступления — на asOf один раз. Порядок покрытия: сначала все не-Surplus наступления по дате,
+        приоритету (больше — раньше), id фонда и id расписания; затем Surplus по датам.
+      required: [reservePlanId, fundId, fundName, accountId, walletId, date, amount, reserved, shortfall, status, revision, originalDate, strategy, priority, occurrenceStatus]
       properties:
-        reservePlanId: { type: string, format: uuid }
+        reservePlanId: { type: string, format: uuid, description: "Id расписания ключа наступления: план резервирования или сам фонд (стратегия)." }
         fundId: { type: string, format: uuid }
         fundName: { type: string }
-        accountId: { type: string, format: uuid }
+        accountId: { type: [string, "null"], format: uuid, description: "Счёт; null — у кошелька стратегии нет активного счёта этой валюты." }
         walletId: { type: [string, "null"], format: uuid }
-        date: { type: string, format: date }
-        amount: { $ref: "#/components/schemas/FinancialPlanAmount", description: "Сумма плана в валюте счёта и её оценка Latest." }
+        date: { type: string, format: date, description: "Дата в прогнозе: исходная дата или asOf для открытого остатка более раннего наступления." }
+        amount: { $ref: "#/components/schemas/FinancialPlanAmount", description: "Ожидаемая сумма в валюте счёта и её оценка Latest; для Surplus — что позволяют свободные деньги; 0 — сумма неизвестна (нет курса)." }
         reserved: { $ref: "#/components/schemas/NullableMoney", description: "Покрытая часть, в валюте расчёта; null без курса." }
         shortfall: { $ref: "#/components/schemas/NullableMoney", description: "Дефицит: не хватает свободных денег на счёте или счёт недоступен; в валюте расчёта." }
         status:
           type: string
-          enum: [Covered, PartiallyCovered, NotCovered, TargetReached, AccountUnavailable]
+          enum: [Covered, PartiallyCovered, NotCovered, TargetReached, AccountUnavailable, NoSurplus]
           description: >
             TargetReached — фонду уже нечего откладывать, непокрытое дефицитом не считается;
-            AccountUnavailable — счёт удалён или архивный, вся сумма — дефицит.
+            AccountUnavailable — счёт удалён, архивный или не найден, вся сумма — дефицит (резервы и free — Partial);
+            NoSurplus — Surplus: после обязательств и необходимых бюджетов свободных денег нет, взнос 0.
+        revision: { type: integer, minimum: 1, description: "Ревизия расписания (ключ наступления)." }
+        originalDate: { type: string, format: date, description: "Исходная дата наступления (ключ)." }
+        strategy: { type: string, enum: [Manual, Fixed, Deadline, Surplus] }
+        priority: { type: integer, minimum: 0, maximum: 100 }
+        occurrenceStatus:
+          type: string
+          enum: [Planned, NeedsReconciliation, PartiallyExecuted]
+          description: NeedsReconciliation — взнос legacy-плана на дату перехода, не сверен (метрики резерва и free — Partial).
     FinancialPlanBudgetCategory:
       type: object
       required: [expenseCategoryId, name, limit, actual, remaining, remainingPlannedExpense, isOverspent, isPlanAboveRemaining, estimate, estimateFrom, estimateTo, estimateInForecast, remainingToSpend, remainingPerDay, remainingDays, necessary, isConflict]
@@ -5785,12 +5982,44 @@ components:
       required:
         [id, name, currencyId, targetAmount, reserved, spent, progress, remaining, toReserve, deficit,
          isReached, creditorName, startDate, linkedLoanId, status, hasAllocationHistory, hasSpendings,
-         allocations, spendings, ratesAsOfDate, missingRateCurrencyIds, createdAt, updatedAt, closedAt]
+         allocations, spendings, ratesAsOfDate, missingRateCurrencyIds, createdAt, updatedAt, closedAt,
+         covered, targetDate, priority, strategy, contribution, nextContribution, scheduleDeficit]
       properties:
         id: { type: string, format: uuid, readOnly: true }
         name: { type: string, maxLength: 200 }
         currencyId: { type: string, format: uuid }
         targetAmount: { $ref: "#/components/schemas/Money" }
+        covered:
+          $ref: "#/components/schemas/Money"
+          description: >
+            R3: покрыто = min(targetAmount, spent + reserved). Зарезервированное (reserved) и потраченное/погашенное (spent)
+            остаются раздельными суммами: резерв 400 и погашено 100 — не «погашено 500».
+        targetDate:
+          type: [string, "null"]
+          format: date
+          description: "R3: срок — дата обеспечения цели финансированием (не дата платежа; платёж — отдельный явный план)."
+        priority: { type: integer, minimum: 0, maximum: 100, description: "R3: порядок автоматических взносов — больше раньше, затем id фонда. По умолчанию 0." }
+        strategy:
+          type: string
+          enum: [Manual, Fixed, Deadline, Surplus]
+          description: >
+            R3: Manual — ручные планы резервирования; Fixed — сумма каждый месяц; Deadline — остаток к сроку поровну по датам
+            взносов; Surplus — свободное после обязательств и необходимых бюджетов, по приоритету.
+        contribution:
+          oneOf:
+            - $ref: "#/components/schemas/FundContributionSettings"
+            - type: "null"
+          description: Автоматическое расписание; null у Manual.
+        nextContribution:
+          oneOf:
+            - $ref: "#/components/schemas/FundNextContribution"
+            - type: "null"
+          description: Ближайший открытый взнос (сегодня или позже, горизонт 366 дней); сумма — необходимая, не покрываемая.
+        scheduleDeficit:
+          $ref: "#/components/schemas/NullableMoney"
+          description: >
+            Deadline: часть «осталось обеспечить», которую не может принять ни одна дата взноса до срока (дат нет), в валюте
+            счёта стратегии; null — не Deadline.
         reserved:
           $ref: "#/components/schemas/Money"
           description: Сумма аллокаций фонда в валюте фонда (convertedAmount аллокаций).
@@ -5806,10 +6035,10 @@ components:
           example: "0.5"
         remaining:
           $ref: "#/components/schemas/Money"
-          description: Остаток до цели (остаток долга), max(targetAmount − spent, 0).
+          description: Осталось выполнить (остаток долга), max(targetAmount − spent, 0).
         toReserve:
           $ref: "#/components/schemas/Money"
-          description: Сколько ещё отложить, max(remaining − reserved, 0).
+          description: Осталось обеспечить — сколько ещё отложить, max(remaining − reserved, 0).
         deficit:
           $ref: "#/components/schemas/Money"
           description: Сумма дефицитов обеспечения по аллокациям фонда (0 у закрытого фонда).
@@ -5850,6 +6079,104 @@ components:
         createdAt: { type: string, format: date-time, readOnly: true }
         updatedAt: { type: string, format: date-time, readOnly: true }
         closedAt: { type: [string, "null"], format: date-time, readOnly: true }
+    FundContributionSettings:
+      type: object
+      description: Автоматическое расписание взносов фонда (R3). Счёт — пара кошелёк + валюта (id счёта не хранится).
+      required: [walletId, currencyId, accountId, day, amount, startDate, revision, effectiveFrom]
+      properties:
+        walletId: { type: string, format: uuid }
+        currencyId: { type: string, format: uuid, description: "Валюта счёта взносов." }
+        accountId: { type: [string, "null"], format: uuid, description: "Активный счёт этой валюты в кошельке; null — нет или архивный." }
+        day: { type: integer, minimum: 1, maximum: 31, description: "День месяца; в коротком месяце — последний день." }
+        amount: { $ref: "#/components/schemas/NullableMoney", description: "Только Fixed — сумма взноса в валюте счёта." }
+        startDate: { type: [string, "null"], format: date, description: "Начало, как задано пользователем." }
+        revision: { type: integer, minimum: 1, description: "Ревизия: новая при смене стратегии, счёта, дня или начала." }
+        effectiveFrom: { type: string, format: date, description: "Первая дата текущей ревизии: max(бизнес-дата изменения, начало)." }
+    FundNextContribution:
+      type: object
+      required: [scheduleId, scheduleKind, revision, originalDate, date, amount, status]
+      properties:
+        scheduleId: { type: string, format: uuid }
+        scheduleKind: { type: string, enum: [ReservePlan, Strategy] }
+        revision: { type: integer, minimum: 1 }
+        originalDate: { type: string, format: date }
+        date: { type: string, format: date }
+        amount: { $ref: "#/components/schemas/NullableMoney", description: "В валюте счёта; null — Surplus (считает проекция) или нет курса." }
+        status: { type: string, enum: [Planned, NeedsReconciliation, PartiallyExecuted] }
+    FundContributionSettingsRequest:
+      type: object
+      description: Обязательно для Fixed/Deadline/Surplus (walletId, currencyId, day; amount — только Fixed); у Manual игнорируется.
+      properties:
+        walletId: { type: [string, "null"], format: uuid }
+        currencyId: { type: [string, "null"], format: uuid }
+        day: { type: [integer, "null"], minimum: 1, maximum: 31 }
+        amount: { type: [string, "null"], format: decimal, description: "Fixed: > 0, в валюте счёта." }
+        startDate: { type: [string, "null"], format: date, description: "Не раньше сегодняшнего фактически: расписание начинается с max(сегодня, startDate)." }
+    FundContributionRequest:
+      type: object
+      required: [scheduleId, revision, originalDate]
+      properties:
+        scheduleId: { type: string, format: uuid, description: "Id плана резервирования или фонда (стратегия)." }
+        revision: { type: integer, minimum: 1 }
+        originalDate: { type: string, format: date }
+        executedAmount:
+          type: string
+          format: decimal
+          description: >
+            execute/reconcile: исполненная сумма наступления ИТОГО (не прибавка), в валюте счёта; 0..plannedAmount.
+            Повтор с той же суммой ничего не меняет.
+    FundContributionExecution:
+      type: object
+      description: Запись исполнения наступления (R3); не удаляется — история. Суммы в валюте счёта.
+      required: [id, fundId, scheduleId, scheduleKind, revision, originalDate, accountId, plannedAmount, executedAmount, outstandingAmount, status, isReconciliation, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        fundId: { type: string, format: uuid }
+        scheduleId: { type: string, format: uuid }
+        scheduleKind: { type: string, enum: [ReservePlan, Strategy] }
+        revision: { type: integer, minimum: 1 }
+        originalDate: { type: string, format: date }
+        accountId: { type: string, format: uuid }
+        plannedAmount: { $ref: "#/components/schemas/NullableMoney", description: "Сумма наступления, зафиксированная при первом исполнении; null — Surplus." }
+        executedAmount: { $ref: "#/components/schemas/Money" }
+        outstandingAmount: { $ref: "#/components/schemas/Money", description: "Ещё ожидается (0 — исполнено, остаток отменён или Surplus)." }
+        status: { type: string, enum: [Planned, PartiallyExecuted, Executed, RemainderCancelled] }
+        isReconciliation: { type: boolean, description: "Создана сверкой legacy-взноса (резерв уже был, новая аллокация не создавалась)." }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    FundContribution:
+      type: object
+      description: Открытый взнос фонда в проекции (R3). Суммы в валюте счёта.
+      required: [fundId, fundName, scheduleId, scheduleKind, revision, originalDate, date, strategy, priority, accountId, walletId, required, executed, covered, shortfall, coverage, occurrenceStatus, needsReconciliation]
+      properties:
+        fundId: { type: string, format: uuid }
+        fundName: { type: string }
+        scheduleId: { type: string, format: uuid }
+        scheduleKind: { type: string, enum: [ReservePlan, Strategy] }
+        revision: { type: integer, minimum: 1 }
+        originalDate: { type: string, format: date }
+        date: { type: string, format: date }
+        strategy: { type: string, enum: [Manual, Fixed, Deadline, Surplus] }
+        priority: { type: integer }
+        accountId: { type: [string, "null"], format: uuid }
+        walletId: { type: [string, "null"], format: uuid }
+        required: { $ref: "#/components/schemas/NullableMoney", description: "Необходимый взнос (Surplus — что позволяют свободные деньги); null — нет курса." }
+        executed: { $ref: "#/components/schemas/Money", description: "Уже исполненная часть наступления." }
+        covered: { $ref: "#/components/schemas/NullableMoney", description: "Реально покрываемая свободными деньгами счёта часть." }
+        shortfall: { $ref: "#/components/schemas/NullableMoney", description: "Нехватка; фактические деньги не меняет." }
+        coverage: { type: string, enum: [Covered, PartiallyCovered, NotCovered, TargetReached, AccountUnavailable, NoSurplus] }
+        occurrenceStatus: { type: string, enum: [Planned, NeedsReconciliation, PartiallyExecuted] }
+        needsReconciliation: { type: boolean }
+    FundContributions:
+      type: object
+      required: [asOf, to, items, coverage]
+      properties:
+        asOf: { type: string, format: date }
+        to: { type: string, format: date }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/FundContribution" }
+        coverage: { $ref: "#/components/schemas/FinancialPlanMetricCoverage", description: "Полнота free траектории: Partial при несверенном взносе, недоступном счёте или без курса." }
     FundAllocation:
       type: object
       required: [walletId, accountId, amount, convertedAmount, deficit]
@@ -5920,10 +6247,19 @@ components:
         creditorName: { type: [string, "null"], maxLength: 200, description: "Пробелы по краям обрезаются; пустая строка — null." }
         startDate: { type: [string, "null"], format: date }
         linkedLoanId: { type: [string, "null"], format: uuid }
+        targetDate: { type: [string, "null"], format: date, description: "R3: срок обеспечения; обязателен для Deadline." }
+        priority: { type: [integer, "null"], minimum: 0, maximum: 100, description: "R3: по умолчанию 0." }
+        strategy: { type: [string, "null"], enum: [Manual, Fixed, Deadline, Surplus, null], description: "R3: по умолчанию Manual." }
+        contribution:
+          oneOf:
+            - $ref: "#/components/schemas/FundContributionSettingsRequest"
+            - type: "null"
     FundUpdateRequest:
       type: object
       required: [name, targetAmount, currencyId]
-      description: Все поля передаются целиком; пропущенные creditorName, startDate и связь с кредитом снимаются.
+      description: >
+        Все поля передаются целиком; пропущенные creditorName, startDate и связь с кредитом снимаются; пропущенные поля R3 —
+        срок снимается, приоритет 0, стратегия Manual.
       properties:
         name: { type: string, maxLength: 200 }
         targetAmount: { type: string, format: decimal }
@@ -5931,6 +6267,13 @@ components:
         creditorName: { type: [string, "null"], maxLength: 200 }
         startDate: { type: [string, "null"], format: date }
         linkedLoanId: { type: [string, "null"], format: uuid }
+        targetDate: { type: [string, "null"], format: date, description: "R3: срок обеспечения; обязателен для Deadline." }
+        priority: { type: [integer, "null"], minimum: 0, maximum: 100, description: "R3: по умолчанию 0." }
+        strategy: { type: [string, "null"], enum: [Manual, Fixed, Deadline, Surplus, null], description: "R3: по умолчанию Manual." }
+        contribution:
+          oneOf:
+            - $ref: "#/components/schemas/FundContributionSettingsRequest"
+            - type: "null"
     FundAllocationRequest:
       type: object
       required: [accountId, amount]
@@ -5943,7 +6286,7 @@ components:
         План резервирования — плановое пополнение фонда со счёта (ADR-0017 §14). Резерв не создаёт;
         в прогнозе наступление увеличивает reserved и уменьшает free на дату, cash не меняет;
         если свободных денег на счёте по прогнозу не хватает — непокрытое показывается дефицитом.
-      required: [id, fundId, accountId, walletId, amount, frequency, startDate, endDate, createdAt, updatedAt]
+      required: [id, fundId, accountId, walletId, amount, frequency, startDate, endDate, createdAt, updatedAt, revision, effectiveFrom, trackingStart]
       properties:
         id: { type: string, format: uuid }
         fundId: { type: string, format: uuid }
@@ -5955,6 +6298,14 @@ components:
         endDate: { type: [string, "null"], format: date, description: "Только для Monthly: последнее возможное наступление включительно; null — бессрочно." }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        revision: { type: integer, minimum: 1, description: "R3: ревизия расписания — новая при смене даты начала или периодичности." }
+        effectiveFrom: { type: string, format: date, description: "R3: первая дата текущей ревизии (бизнес-дата изменения)." }
+        trackingStart:
+          type: string
+          format: date
+          description: >
+            R3: наступления раньше не отслеживаются (резервы до неё — начальный факт). План до R3 — бизнес-дата миграции
+            (взнос в эту дату требует сверки); новый план — бизнес-дата создания.
     FundReservePlanRequest:
       type: object
       required: [accountId, amount, frequency, startDate]

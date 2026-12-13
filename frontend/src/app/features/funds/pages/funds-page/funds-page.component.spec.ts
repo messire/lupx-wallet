@@ -36,6 +36,13 @@ function fund(overrides: Partial<Fund>): Fund {
     missingRateCurrencyIds: [],
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
+    covered: money('250.50'),
+    targetDate: null,
+    priority: 0,
+    strategy: 'Manual',
+    contribution: null,
+    nextContribution: null,
+    scheduleDeficit: null,
     ...overrides,
   };
 }
@@ -537,5 +544,61 @@ describe('FundsComponent', () => {
       component.onFundDetailAction({ type: 'plan-edit', planId: 'rp-1' });
       expect(component.reservePlanForm()).toBeNull();
     });
+  });
+
+  it('R3: the detail shows reserved, spent and covered separately, the strategy and the nearest contribution', () => {
+    const fixture = setup();
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
+    const component = fixture.componentInstance;
+    component.openDetails(
+      fund({
+        reserved: money('400'),
+        spent: money('100'),
+        covered: money('500'),
+        targetDate: '2027-02-28',
+        priority: 10,
+        strategy: 'Deadline',
+        contribution: {
+          walletId: 'w-1',
+          currencyId: 'c-rub',
+          accountId: null,
+          day: 15,
+          amount: null,
+          startDate: null,
+          revision: 2,
+          effectiveFrom: '2027-01-15',
+        },
+        nextContribution: {
+          scheduleId: 'f-1',
+          scheduleKind: 'Strategy',
+          revision: 2,
+          originalDate: '2027-01-15',
+          date: '2027-01-15',
+          amount: money('300'),
+          status: 'PartiallyExecuted',
+        },
+        scheduleDeficit: money('0'),
+      }),
+    );
+    const planning = component.fundDetailVm()!.planning;
+    expect(component.fundDetailVm()!.reservedText).toContain('400');
+    expect(component.fundDetailVm()!.spentText).toContain('100');
+    expect(planning.coveredText).toContain('500');
+    expect(planning.strategyText).toBe('К сроку');
+    expect(planning.targetDateText).toBe('28.02.2027');
+    expect(planning.scheduleText).toContain('счёт недоступен');
+    expect(planning.scheduleText).toContain('15-го числа');
+    expect(planning.nextContributionText).toContain('исполнен частично');
+    expect(planning.scheduleDeficitText).toBeNull();
+    expect(planning.priorityText).toBe('10');
+  });
+
+  it('R3: ?tab=contributions opens the «Взносы» tab', () => {
+    const fixture = setup({ tab: 'contributions' });
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
+    expect(fixture.componentInstance.activeTab()).toBe('contributions');
+    fixture.detectChanges();
+    httpMock.expectOne((req) => req.url === `${api}/reporting/fund-contributions`);
+    httpMock.expectOne((req) => req.url === `${api}/funds/contribution-executions`);
   });
 });

@@ -54,7 +54,10 @@ public sealed class FundReservePlanInputResolver(FundAccountResolver accountReso
 }
 
 public sealed class CreateFundReservePlanCommandHandler(
-    IFundRepository repository, IFundsUnitOfWork unitOfWork, FundReservePlanInputResolver inputResolver)
+    IFundRepository repository,
+    IFundsUnitOfWork unitOfWork,
+    FundReservePlanInputResolver inputResolver,
+    IBusinessDateProvider businessDateProvider)
     : IRequestHandler<CreateFundReservePlanCommand, FundReservePlanDto>
 {
     public async Task<FundReservePlanDto> Handle(CreateFundReservePlanCommand request, CancellationToken cancellationToken)
@@ -63,7 +66,8 @@ public sealed class CreateFundReservePlanCommandHandler(
             ?? throw new FundNotFoundException();
 
         var (values, walletId) = await inputResolver.ResolveAsync(fund, request.Input, cancellationToken);
-        var plan = fund.AddReservePlan(FundReservePlanId.New(), values);
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
+        var plan = fund.AddReservePlan(FundReservePlanId.New(), values, today);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return FundReservePlanViewBuilder.Build(plan, walletId);
@@ -71,7 +75,10 @@ public sealed class CreateFundReservePlanCommandHandler(
 }
 
 public sealed class UpdateFundReservePlanCommandHandler(
-    IFundRepository repository, IFundsUnitOfWork unitOfWork, FundReservePlanInputResolver inputResolver)
+    IFundRepository repository,
+    IFundsUnitOfWork unitOfWork,
+    FundReservePlanInputResolver inputResolver,
+    IBusinessDateProvider businessDateProvider)
     : IRequestHandler<UpdateFundReservePlanCommand, FundReservePlanDto>
 {
     public async Task<FundReservePlanDto> Handle(UpdateFundReservePlanCommand request, CancellationToken cancellationToken)
@@ -82,7 +89,8 @@ public sealed class UpdateFundReservePlanCommandHandler(
         _ = fund.FindReservePlan(planId) ?? throw new FundReservePlanNotFoundException();
 
         var (values, walletId) = await inputResolver.ResolveAsync(fund, request.Input, cancellationToken);
-        var plan = fund.UpdateReservePlan(planId, values);
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
+        var plan = fund.UpdateReservePlan(planId, values, today);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return FundReservePlanViewBuilder.Build(plan, walletId);

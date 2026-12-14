@@ -40,7 +40,8 @@ const ICON_PATHS = {
   rates: '<path d="M4 7h11M4 7l3-3M4 7l3 3M20 17H9m11 0-3-3m3 3-3 3"/>',
   book: '<path d="M4 4h10a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4z"/><path d="M8 8h6M8 12h6"/>',
   audit: '<path d="M9 4h6l1 2h3v14H5V6h3z"/><path d="M9 12l2 2 4-4"/>',
-  // Category icons of operation types (ADR-0018 §3, OPERATION_TYPE_ICONS).
+  // The 23 first-version category icons of operation types (ADR-0018 §3) — drawn for the catalog keys of the same
+  // name by OperationTypeIconComponent (shared/operation-types/icon-catalog), keep them unchanged.
   food: '<path d="M7 3v8a2 2 0 0 0 2 2v8M11 3v8M7 7h4M17 3c-2 2-2 6 0 8v10"/>',
   cart: '<path d="M3 4h2l2 11h11l2-8H6"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>',
   home: '<path d="M3 11 12 4l9 7M5 10v10h14V10M10 20v-6h4v6"/>',

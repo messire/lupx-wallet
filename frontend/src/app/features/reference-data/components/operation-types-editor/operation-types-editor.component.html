@@ -105,7 +105,7 @@
             <span class="ote__chevron-space" aria-hidden="true"></span>
           }
           @if (iconOf(row.type); as icon) {
-            <app-icon class="ote__icon" [name]="icon" [size]="16" [style.color]="row.type.color ?? null" />
+            <app-operation-type-icon class="ote__icon" [icon]="icon" [size]="16" [style.color]="row.type.color ?? null" />
           } @else if (row.type.color) {
             <span class="ote__dot" [style.background]="row.type.color" aria-hidden="true"></span>
           }
@@ -200,31 +200,7 @@
         }
         <fieldset class="ote__icons">
           <legend>Иконка</legend>
-          <div class="ote__icon-grid">
-            <button
-              type="button"
-              class="ote__icon-option"
-              [class.is-active]="!detailsForm.controls.icon.value"
-              [attr.aria-pressed]="!detailsForm.controls.icon.value"
-              aria-label="Без иконки"
-              (click)="detailsForm.controls.icon.setValue('')"
-            >
-              —
-            </button>
-            @for (icon of icons; track icon.name) {
-              <button
-                type="button"
-                class="ote__icon-option"
-                [class.is-active]="detailsForm.controls.icon.value === icon.name"
-                [attr.aria-pressed]="detailsForm.controls.icon.value === icon.name"
-                [attr.aria-label]="icon.label"
-                [title]="icon.label"
-                (click)="chooseIcon(icon.name)"
-              >
-                <app-icon [name]="icon.name" [size]="20" />
-              </button>
-            }
-          </div>
+          <app-operation-type-icon-picker formControlName="icon" ariaLabel="Иконка" [color]="detailsForm.controls.color.value || null" />
         </fieldset>
         <app-field label="Цвет" [error]="colorError()">
           <app-color-input formControlName="color" ariaLabel="Цвет" />

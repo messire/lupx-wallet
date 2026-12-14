@@ -35,7 +35,9 @@ import {
 } from '../../../../data-access/reference-data/operation-type-tree';
 import { OperationTypeCreateDialogComponent, CreatedOperationType } from '@shared/operation-types/operation-type-create-dialog/operation-type-create-dialog.component';
 import { OperationTypePickerComponent } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
-import { OPERATION_TYPE_ICONS, OperationTypeIconName, isOperationTypeIconName } from '@shared/operation-types/operation-type-icons';
+import { OperationTypeIconName, isOperationTypeIconName } from '@shared/operation-types/operation-type-icons';
+import { OperationTypeIconComponent } from '@shared/operation-types/operation-type-icon/operation-type-icon.component';
+import { OperationTypeIconPickerComponent } from '@shared/operation-types/operation-type-icon-picker/operation-type-icon-picker.component';
 import { OperationTypesEditorKind, safeReturnUrl } from '@shared/operation-types/operation-types-editor-link';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { ColorInputComponent } from '@shared/ui/color-input/color-input.component';
@@ -110,6 +112,8 @@ const COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/;
     TabsComponent,
     OperationTypeCreateDialogComponent,
     OperationTypePickerComponent,
+    OperationTypeIconComponent,
+    OperationTypeIconPickerComponent,
   ],
   templateUrl: './operation-types-editor.component.html',
   styleUrl: './operation-types-editor.component.scss',
@@ -131,7 +135,6 @@ export class OperationTypesEditorComponent {
     { id: 'Income', label: 'Доходы' },
     { id: 'DeltaAdjustment', label: 'Ручные корректировки' },
   ];
-  protected readonly icons = OPERATION_TYPE_ICONS;
 
   readonly kind = signal<OperationTypesEditorKind>('Expense');
   readonly selectedId = signal<string | null>(null);
@@ -545,14 +548,10 @@ export class OperationTypesEditorComponent {
     this.detailsForm.reset({
       name: node.name,
       parentId: node.parentId ?? '',
-      icon: isOperationTypeIconName(node.icon) ? node.icon : '',
+      // An unknown stored key stays as is: an unrelated edit must not clear it (issue #108).
+      icon: node.icon ?? '',
       color: node.color ?? '',
     });
-  }
-
-  chooseIcon(icon: string): void {
-    this.detailsForm.controls.icon.setValue(this.detailsForm.controls.icon.value === icon ? '' : icon);
-    this.detailsForm.markAsDirty();
   }
 
   nameError(): string | null {

@@ -18,7 +18,7 @@
   >
     @if (selectedType(); as type) {
       @if (iconOf(type); as icon) {
-        <app-icon class="otp__icon" [name]="icon" [size]="16" [style.color]="type.color ?? null" />
+        <app-operation-type-icon class="otp__icon" [icon]="icon" [size]="16" [style.color]="type.color ?? null" />
       } @else if (type.color) {
         <span class="otp__dot" [style.background]="type.color" aria-hidden="true"></span>
       }
@@ -114,7 +114,7 @@
                 }
               }
               @if (iconOf(item.type); as icon) {
-                <app-icon class="otp__icon" [name]="icon" [size]="16" [style.color]="item.type.color ?? null" />
+                <app-operation-type-icon class="otp__icon" [icon]="icon" [size]="16" [style.color]="item.type.color ?? null" />
               } @else if (item.type.color) {
                 <span class="otp__dot" [style.background]="item.type.color" aria-hidden="true"></span>
               }

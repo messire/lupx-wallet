@@ -15,8 +15,8 @@ const tree = [
   typeNode('food', 'Еда', { sortOrder: 0 }),
   typeNode('sweet', 'Сладкое', { parentId: 'food', sortOrder: 0 }),
   typeNode('tea', 'К чаю', { parentId: 'sweet', sortOrder: 0 }),
-  typeNode('veg', 'Овощи', { parentId: 'food', sortOrder: 1 }),
-  typeNode('car', 'Авто', { sortOrder: 1 }),
+  typeNode('veg', 'Овощи', { parentId: 'food', sortOrder: 1, icon: 'zz-from-the-future' }),
+  typeNode('car', 'Авто', { sortOrder: 1, icon: 'car', color: '#00AA00' }),
   typeNode('gone', 'Архивный', { sortOrder: 2, isActive: false }),
   typeNode('salary', 'Зарплата', { behaviorKind: 'Income' }),
 ];
@@ -285,6 +285,51 @@ describe('OperationTypesEditorComponent (ADR-0018 §3, issue #65 §6)', () => {
     const request = httpMock.expectOne(`${api}/operation-types/sweet`);
     expect(request.request.body).toEqual({ parentId: null });
     request.flush(typeNode('sweet', 'Сладкое'));
+  });
+
+  it('the icon of a row comes from the catalog; the picker choice is saved in the PATCH, «Отменить» drops it (issue #108)', async () => {
+    await setup({ tab: 'operation-types', type: 'car' });
+    flushUsage();
+    expect(row('car').querySelector('app-operation-type-icon.ote__icon svg')).not.toBeNull();
+    const trigger = () => root().querySelector('.oip__trigger') as HTMLButtonElement;
+    expect(trigger().textContent).toContain('Автомобиль');
+
+    trigger().click();
+    fixture.detectChanges();
+    const search = root().querySelector('.oip__search') as HTMLInputElement;
+    search.value = 'такси';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (root().querySelector('.oip__option[aria-label="Такси"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(trigger().textContent).toContain('Такси');
+
+    component.resetDetails(component.selected()!);
+    fixture.detectChanges();
+    expect(component.detailsForm.controls.icon.value).toBe('car');
+    expect(trigger().textContent).toContain('Автомобиль');
+    httpMock.expectNone(`${api}/operation-types/car`);
+
+    trigger().click();
+    fixture.detectChanges();
+    (root().querySelector('.oip__none') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    component.saveDetails();
+    const request = httpMock.expectOne(`${api}/operation-types/car`);
+    expect(request.request.body).toEqual({ icon: null });
+    request.flush(typeNode('car', 'Авто'));
+  });
+
+  it('an unknown stored icon key is kept by an unrelated edit and shown without an icon (issue #108)', async () => {
+    await setup({ tab: 'operation-types', type: 'veg' });
+    flushUsage();
+    expect(row('veg').querySelector('.ote__icon')).toBeNull();
+    expect(root().querySelector('.oip__trigger')?.textContent).toContain('Неизвестная иконка');
+    component.detailsForm.patchValue({ name: 'Овощи и зелень' });
+    component.saveDetails();
+    const request = httpMock.expectOne(`${api}/operation-types/veg`);
+    expect(request.request.body).toEqual({ name: 'Овощи и зелень' });
+    request.flush(typeNode('veg', 'Овощи и зелень', { parentId: 'food', icon: 'zz-from-the-future' }));
   });
 
   it('the restore dialog names the archived ancestors restored with the node (review M8)', async () => {

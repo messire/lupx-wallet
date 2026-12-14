@@ -28,6 +28,7 @@ import { AnchoredPanelDirective } from '@shared/ui/popover/anchored-panel.direct
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { OperationTypeIconName, isOperationTypeIconName } from '../operation-type-icons';
+import { OperationTypeIconComponent } from '../operation-type-icon/operation-type-icon.component';
 import {
   CreatedOperationType,
   OperationTypeCreateDialogComponent,
@@ -82,7 +83,7 @@ export const DIRECTION_LABELS: Record<OperationTypePickerDirection, string> = {
 @Component({
   selector: 'app-operation-type-picker',
   standalone: true,
-  imports: [AnchoredPanelDirective, IconComponent, OperationTypeCreateDialogComponent],
+  imports: [AnchoredPanelDirective, IconComponent, OperationTypeCreateDialogComponent, OperationTypeIconComponent],
   templateUrl: './operation-type-picker.component.html',
   styleUrl: './operation-type-picker.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

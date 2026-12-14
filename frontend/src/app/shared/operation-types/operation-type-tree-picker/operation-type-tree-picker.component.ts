@@ -2,6 +2,8 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -94,6 +96,7 @@ export class OperationTypeTreePickerComponent {
   protected readonly store = inject(OperationTypesStore);
   private readonly recent = inject(RecentOperationTypes);
   private readonly sortPreference = inject(OperationTypeSortPreference);
+  private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly triggerRef = viewChild.required<ElementRef<HTMLButtonElement>>('trigger');
   private readonly searchRef = viewChild<ElementRef<HTMLInputElement>>('search');
@@ -292,7 +295,8 @@ export class OperationTypeTreePickerComponent {
       items.find((item) => item.kind === 'node' && item.type.id === selected) ??
       (selected === null ? items.find((item) => item.kind === 'clear') : undefined);
     this.highlightedKey.set(selectedItem?.key ?? items[0]?.key ?? null);
-    queueMicrotask(() => this.searchRef()?.nativeElement.focus());
+    // After the panel is rendered: a microtask ran before the @if block existed, so focus stayed on the trigger.
+    afterNextRender(() => this.searchRef()?.nativeElement.focus(), { injector: this.injector });
   }
 
   close(refocus: boolean): void {
@@ -329,6 +333,12 @@ export class OperationTypeTreePickerComponent {
   }
 
   onTriggerKeydown(event: KeyboardEvent): void {
+    if (this.isOpen() && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation(); // closes the panel, not the surrounding dialog
+      this.close(true);
+      return;
+    }
     if (!this.isOpen() && (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
       this.open();

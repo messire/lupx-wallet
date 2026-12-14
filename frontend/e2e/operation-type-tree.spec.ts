@@ -281,11 +281,14 @@ test('editor: «По алфавиту / Ручная» — alphabetical by defau
   await editor(page).locator('input.ote__search').fill(prefix);
   await expect(sortSwitch.getByRole('button', { name: 'По алфавиту' })).toHaveAttribute('aria-pressed', 'true');
   await expect(names).toHaveText([first.name, second.name]);
+  // Drag is off while searching in any mode, so it is checked on the unfiltered tree.
+  await editor(page).locator('input.ote__search').fill('');
   await expect(editor(page).locator(`[data-type-id="${first.id}"]`)).toHaveAttribute('draggable', 'false');
 
   await sortSwitch.getByRole('button', { name: 'Ручная' }).click();
-  await expect(names).toHaveText([second.name, first.name]);
   await expect(editor(page).locator(`[data-type-id="${first.id}"]`)).toHaveAttribute('draggable', 'true');
+  await editor(page).locator('input.ote__search').fill(prefix);
+  await expect(names).toHaveText([second.name, first.name]);
 
   await page.reload();
   await editor(page).locator('input.ote__search').fill(prefix);
@@ -339,6 +342,7 @@ test('parent fields: one tree in the create dialog, the card and «Переме�
   await page.keyboard.press('Escape');
   await expect(create).toBeVisible(); // Escape closes the panel, not the dialog
   await create.getByRole('button', { name: 'Отмена' }).click();
+  await expect(create).toBeHidden();
 
   // The card of «другой»: search finds the deep node in a collapsed branch with its full path; saved by «Сохранить».
   await findNode(page, other.name, other.name);

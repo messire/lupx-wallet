@@ -135,6 +135,7 @@ test('icon picker: keyboard choice on a phone', async ({ page }) => {
   await expect(iconTrigger(page)).toBeVisible();
 
   await iconTrigger(page).click();
+  await expect(iconPicker(page).getByRole('searchbox').or(iconPicker(page).locator('input.oip__search'))).toBeFocused();
   await page.keyboard.type('такси');
   await page.keyboard.press('ArrowDown');
   await expect(iconPicker(page).getByRole('option', { name: 'Такси', exact: true })).toBeFocused();

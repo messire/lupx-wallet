@@ -420,4 +420,75 @@ describe('OperationTypesEditorComponent (ADR-0018 §3, issue #65 §6)', () => {
       component.menu.set(null);
     });
   });
+
+  describe('parent fields — the shared tree (issue #109)', () => {
+    const labelsIn = (scope: Element) => Array.from(scope.querySelectorAll('[role="treeitem"]')).map((item) => item.getAttribute('aria-label'));
+    const itemIn = (scope: Element, label: string) =>
+      Array.from(scope.querySelectorAll('[role="treeitem"]')).find((item) => item.getAttribute('aria-label') === label) as HTMLElement;
+
+    it('the card: the parent tree without the node and its branch, the root always available; saved only by «Сохранить»', async () => {
+      await setup({ tab: 'operation-types', type: 'sweet' });
+      flushUsage();
+      const picker = root().querySelector('.ote__form app-operation-type-parent-picker') as HTMLElement;
+      const trigger = picker.querySelector('.otp__trigger') as HTMLButtonElement;
+      expect(trigger.textContent?.trim()).toBe('Еда');
+      trigger.click();
+      fixture.detectChanges();
+      expect(labelsIn(picker)).toEqual(['Без родителя (корень)', 'Еда', 'Авто']);
+      (itemIn(picker, 'Еда').querySelector('.otp__chevron') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      // «Сладкое» (the node itself) and its «К чаю» are not offered; no archived nodes.
+      expect(labelsIn(picker)).toEqual(['Без родителя (корень)', 'Еда', 'Овощи', 'Авто']);
+      itemIn(picker, 'Овощи').click();
+      fixture.detectChanges();
+      httpMock.expectNone(`${api}/operation-types/sweet`);
+      expect(component.detailsForm.controls.parentId.value).toBe('veg');
+      component.saveDetails();
+      const request = httpMock.expectOne(`${api}/operation-types/sweet`);
+      expect(request.request.body).toEqual({ parentId: 'veg' });
+      request.flush(typeNode('sweet', 'Сладкое', { parentId: 'veg' }));
+    });
+
+    it('«Переместить»: the parent is chosen in the tree; search finds a collapsed node; the root is a choice', async () => {
+      await setup();
+      component.runAction('move', tree[4]);
+      fixture.detectChanges();
+      flushUsage();
+      const dialog = root().querySelector('dialog[open]') as HTMLElement;
+      const picker = dialog.querySelector('app-operation-type-parent-picker') as HTMLElement;
+      expect(picker.querySelector('.otp__trigger')?.textContent?.trim()).toBe('Без родителя (корень)');
+      (picker.querySelector('.otp__trigger') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(labelsIn(picker)).toEqual(['Без родителя (корень)', 'Еда']);
+      const search = picker.querySelector('.otp__search') as HTMLInputElement;
+      search.value = 'чаю';
+      search.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(labelsIn(picker)).toEqual(['Без родителя (корень)', 'Еда / Сладкое / К чаю']);
+      itemIn(picker, 'Еда / Сладкое / К чаю').click();
+      fixture.detectChanges();
+      expect(component.moveParentId()).toBe('tea');
+      component.confirmMove();
+      const request = httpMock.expectOne(`${api}/operation-types/car/move`);
+      expect(request.request.body).toEqual({ parentId: 'tea', index: 0 });
+      request.flush(typeNode('car', 'Авто', { parentId: 'tea' }));
+    });
+
+    it('a manual adjustment type has no parent field; the create dialog uses the tree, without a nested create dialog', async () => {
+      await setup({ kind: 'DeltaAdjustment' });
+      component.startCreate(null);
+      fixture.detectChanges();
+      fixture.detectChanges();
+      expect(root().querySelector('app-operation-type-create-dialog app-operation-type-parent-picker')).toBeNull();
+      component.isCreating.set(false);
+      fixture.detectChanges();
+      component.selectKind('Expense');
+      component.startCreate('sweet');
+      fixture.detectChanges();
+      fixture.detectChanges();
+      const picker = root().querySelector('app-operation-type-create-dialog app-operation-type-parent-picker') as HTMLElement;
+      expect(picker.querySelector('.otp__trigger')?.textContent?.trim()).toBe('Еда / Сладкое');
+      expect(picker.querySelector('app-operation-type-create-dialog')).toBeNull();
+    });
+  });
 });

@@ -1,5 +1,6 @@
-// Tree selector of an operation type (ADR-0018 §3). The trigger reuses the app-select look; the panel reuses
-// .app-anchored-panel (global, themed). Only --lw-* tokens.
+// Tree selector core of an operation type and of a parent (ADR-0018 §3, #109). The trigger reuses the app-select look;
+// the panel reuses .app-anchored-panel (global, themed). Only --lw-* tokens. Deep paths never scroll horizontally:
+// labels are ellipsized (full text in `title`), the indent is capped.
 
 :host {
   display: block;
@@ -39,6 +40,7 @@
 }
 
 .otp__panel {
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: var(--lw-space-1);
@@ -77,6 +79,7 @@
   padding: 0;
   list-style: none;
   overflow-y: auto;
+  overflow-x: hidden;
   min-height: 0;
 }
 
@@ -93,7 +96,7 @@
   align-items: center;
   gap: var(--lw-space-2);
   min-height: 36px;
-  padding: var(--lw-space-1) var(--lw-space-3) var(--lw-space-1) calc(var(--lw-space-2) + var(--otp-level, 0) * 18px);
+  padding: var(--lw-space-1) var(--lw-space-3) var(--lw-space-1) calc(var(--lw-space-2) + min(var(--otp-level, 0) * 18px, 40%));
   border-radius: calc(var(--lw-radius-sm) - 2px);
   color: var(--lw-text);
   font-size: var(--lw-type-small);

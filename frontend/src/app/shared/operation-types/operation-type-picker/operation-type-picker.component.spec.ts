@@ -219,4 +219,22 @@ describe('OperationTypePickerComponent (ADR-0018 §3)', () => {
     fixture.detectChanges();
     expect(labels().slice(2)).toEqual(['Авто', 'Еда', 'Сладкое', 'К чаю', 'Мороженое']);
   });
+
+  it('quick create (issue #109): the parent is chosen in the shared tree, the dialog is not nested; a disabled control does not open', () => {
+    open();
+    (root().querySelector('.otp__item--create') as HTMLElement).click();
+    fixture.detectChanges();
+    httpMock.match(`${environment.apiBaseUrl}/operation-behavior-kinds`).forEach((req) => req.flush([]));
+    fixture.detectChanges();
+    expect(root().querySelectorAll('app-operation-type-create-dialog')).toHaveLength(1);
+    const parent = root().querySelector('app-operation-type-create-dialog app-operation-type-parent-picker') as HTMLElement;
+    expect(parent.querySelector('.otp__trigger')?.textContent?.trim()).toBe('Без родителя (корень)');
+    picker().onCreateDismissed();
+    fixture.detectChanges();
+
+    fixture.componentInstance.control.disable();
+    fixture.detectChanges();
+    const trigger = root().querySelector('.otp__trigger') as HTMLButtonElement;
+    expect(trigger.disabled).toBe(true);
+  });
 });

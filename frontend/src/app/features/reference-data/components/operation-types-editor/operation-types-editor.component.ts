@@ -37,6 +37,7 @@ import {
 } from '../../../../data-access/reference-data/operation-type-tree';
 import { OperationTypeCreateDialogComponent, CreatedOperationType } from '@shared/operation-types/operation-type-create-dialog/operation-type-create-dialog.component';
 import { OperationTypePickerComponent } from '@shared/operation-types/operation-type-picker/operation-type-picker.component';
+import { OperationTypeParentPickerComponent } from '@shared/operation-types/operation-type-parent-picker/operation-type-parent-picker.component';
 import { OPERATION_TYPE_ICONS, OperationTypeIconName, isOperationTypeIconName } from '@shared/operation-types/operation-type-icons';
 import { OperationTypesEditorKind, safeReturnUrl } from '@shared/operation-types/operation-types-editor-link';
 import { ButtonComponent } from '@shared/ui/button/button.component';
@@ -58,7 +59,6 @@ import {
   isNoopMove,
   moveRequestForDrop,
   operationTypeMenuEntries,
-  parentCandidates,
   siblingsForMove,
 } from './operation-types-editor.logic';
 
@@ -112,6 +112,7 @@ const COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/;
     TabsComponent,
     OperationTypeCreateDialogComponent,
     OperationTypePickerComponent,
+    OperationTypeParentPickerComponent,
   ],
   templateUrl: './operation-types-editor.component.html',
   styleUrl: './operation-types-editor.component.scss',
@@ -258,9 +259,9 @@ export class OperationTypesEditorComponent {
   });
   readonly isTree = computed(() => this.kind() !== 'DeltaAdjustment');
 
-  readonly parentOptions = computed(() => this.parentOptionsOf(this.selected()));
-
-  readonly moveParentOptions = computed(() => this.parentOptionsOf(this.moveNode()));
+  /** The tree of the parent fields (card, «Переместить»): Expense/Income; null — a manual adjustment, no parent. */
+  readonly treeBehaviorOf = (node: OperationType): 'Expense' | 'Income' | null =>
+    node.behaviorKind === 'Expense' || node.behaviorKind === 'Income' ? node.behaviorKind : null;
 
   /**
    * «Переместить» in the alphabetical mode chooses only the parent: the position among the siblings is the name, and
@@ -957,16 +958,6 @@ export class OperationTypesEditorComponent {
     } catch {
       // Storage unavailable — the state lives for the session.
     }
-  }
-
-  /** Valid new parents in the tree order of the shared sort mode (one ordering for the tree and its selectors). */
-  private parentOptionsOf(node: OperationType | null): { id: string; label: string }[] {
-    if (!node) return [];
-    const index = this.index();
-    const candidates = new Set(parentCandidates(index, node).map((candidate) => candidate.id));
-    return flattenOperationTypeTree(index, node.behaviorKind, new Set(index.byId.keys()), () => true, this.sortMode())
-      .filter((row) => candidates.has(row.type.id))
-      .map((row) => ({ id: row.type.id, label: operationTypePath(index, row.type.id) }));
   }
 
   private focusRow(node: OperationType | undefined): void {

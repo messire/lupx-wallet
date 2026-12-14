@@ -210,14 +210,9 @@
         <app-field label="Название" [required]="true" [error]="nameError()">
           <input appFieldControl type="text" formControlName="name" maxlength="200" />
         </app-field>
-        @if (isTree() && node.isActive) {
+        @if (node.isActive && treeBehaviorOf(node); as behavior) {
           <app-field label="Родитель">
-            <app-select formControlName="parentId" placeholder="— корень —">
-              <app-select-option value="" label="— корень —" />
-              @for (option of parentOptions(); track option.id) {
-                <app-select-option [value]="option.id" [label]="option.label" />
-              }
-            </app-select>
+            <app-operation-type-parent-picker formControlName="parentId" [behavior]="behavior" [excludeBranchOf]="node.id" />
           </app-field>
         }
         <fieldset class="ote__icons">
@@ -301,14 +296,14 @@
   @if (moveNode(); as node) {
     <p class="metadata">{{ store.path(node.id) }}</p>
     <div class="ote__dialog-fields">
-      @if (node.behaviorKind !== 'DeltaAdjustment') {
+      @if (treeBehaviorOf(node); as behavior) {
         <app-field label="Родитель">
-          <app-select ariaLabel="Родитель" [ngModel]="moveParentId()" (ngModelChange)="setMoveParent($event)" placeholder="— корень —">
-            <app-select-option value="" label="— корень —" />
-            @for (option of moveParentOptions(); track option.id) {
-              <app-select-option [value]="option.id" [label]="option.label" />
-            }
-          </app-select>
+          <app-operation-type-parent-picker
+            [behavior]="behavior"
+            [excludeBranchOf]="node.id"
+            [ngModel]="moveParentId()"
+            (ngModelChange)="setMoveParent($event)"
+          />
         </app-field>
       }
       @if (manualOrder()) {

@@ -89,16 +89,6 @@ export function isNoopMove(index: OperationTypeIndex, node: OperationType, reque
   return all.findIndex((sibling) => sibling.id === node.id) === request.index;
 }
 
-/** Valid new parents of a node for the «Переместить» dialog: active nodes of its direction outside its branch. */
-export function parentCandidates(index: OperationTypeIndex, node: OperationType): OperationType[] {
-  if (node.behaviorKind === 'DeltaAdjustment') {
-    return [];
-  }
-  return [...index.byId.values()].filter(
-    (candidate) => candidate.behaviorKind === node.behaviorKind && candidate.isActive && !isSelfOrDescendant(index, node.id, candidate.id),
-  );
-}
-
 /** Ids of the context menu items. */
 export type OperationTypeMenuAction = 'add-child' | 'rename' | 'move' | 'merge' | 'history' | 'archive' | 'restore';
 

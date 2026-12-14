@@ -6,7 +6,6 @@ import {
   isNoopMove,
   moveRequestForDrop,
   operationTypeMenuEntries,
-  parentCandidates,
   siblingsForMove,
 } from './operation-types-editor.logic';
 
@@ -81,11 +80,6 @@ describe('moveRequestForDrop (server index rule: siblings without the node, acti
   it('counts all siblings for an archived node', () => {
     expect(siblingsForMove(index, node('old'), 'food').map((type) => type.id)).toEqual(['veg', 'sweet', 'fruit']);
     expect(siblingsForMove(index, node('veg'), 'food').map((type) => type.id)).toEqual(['sweet', 'fruit']);
-  });
-
-  it('offers as new parents only active nodes of the direction outside the branch', () => {
-    expect(parentCandidates(index, node('sweet')).map((type) => type.id).sort()).toEqual(['car', 'food', 'fruit', 'veg']);
-    expect(parentCandidates(index, node('adj'))).toEqual([]);
   });
 });
 

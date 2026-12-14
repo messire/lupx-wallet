@@ -84,22 +84,47 @@ describe('OperationTypeCreateDialogComponent', () => {
     httpMock.expectNone(`${environment.apiBaseUrl}/operation-types`);
   });
 
-  it('offers active parents of the chosen behavior with full paths and sends parentId (ADR-0018)', () => {
+  const parentTrigger = () => root().querySelector('app-operation-type-parent-picker .otp__trigger') as HTMLButtonElement;
+  const treeLabels = () =>
+    Array.from(root().querySelectorAll('app-operation-type-parent-picker [role="treeitem"]')).map((item) => item.getAttribute('aria-label'));
+  const treeItem = (label: string) =>
+    Array.from(root().querySelectorAll('app-operation-type-parent-picker [role="treeitem"]')).find(
+      (item) => item.getAttribute('aria-label') === label,
+    ) as HTMLElement;
+
+  it('chooses the parent in the tree of active types of the chosen behavior and sends parentId (ADR-0018, issue #109)', () => {
     const name = root().querySelector('input[formcontrolname="name"]') as HTMLInputElement;
     name.value = 'К чаю';
     name.dispatchEvent(new Event('input'));
+    expect(root().querySelector('app-operation-type-parent-picker')).toBeNull();
     chooseSelectValue(root(), 'behaviorKind', 'Expense', () => fixture.detectChanges());
-    expect(selectOptionTexts(root(), 'parentId', () => fixture.detectChanges())).toEqual([
-      '— без родителя (корень) —',
-      'Еда',
-      'Еда / Сладкое',
-    ]);
-    chooseSelectValue(root(), 'parentId', 'sweet', () => fixture.detectChanges());
+    expect(parentTrigger().textContent?.trim()).toBe('Без родителя (корень)');
+    parentTrigger().click();
+    fixture.detectChanges();
+    // Collapsed roots; the archived «Старое» and the income «Зарплата» are not offered; no «Добавить новую».
+    expect(treeLabels()).toEqual(['Без родителя (корень)', 'Еда']);
+    (treeItem('Еда').querySelector('.otp__chevron') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    treeItem('Сладкое').click();
+    fixture.detectChanges();
+    expect(parentTrigger().textContent?.trim()).toBe('Еда / Сладкое');
     (root().querySelector('button[type="submit"]') as HTMLButtonElement).click();
     const req = httpMock.expectOne(`${environment.apiBaseUrl}/operation-types`);
     expect(req.request.body).toEqual({ name: 'К чаю', behaviorKind: 'Expense', parentId: 'sweet' });
     req.flush(typeNode('tea', 'К чаю', { parentId: 'sweet' }));
     expect(created.map((item) => item.operationType.id)).toEqual(['tea']);
+  });
+
+  it('a behavior change drops a parent of the other behavior; a manual adjustment has no parent field', () => {
+    chooseSelectValue(root(), 'behaviorKind', 'Expense', () => fixture.detectChanges());
+    fixture.componentInstance.form.controls.parentId.setValue('food');
+    fixture.detectChanges();
+    expect(parentTrigger().textContent?.trim()).toBe('Еда');
+    chooseSelectValue(root(), 'behaviorKind', 'Income', () => fixture.detectChanges());
+    expect(fixture.componentInstance.form.controls.parentId.value).toBe('');
+    expect(parentTrigger().textContent?.trim()).toBe('Без родителя (корень)');
+    chooseSelectValue(root(), 'behaviorKind', 'DeltaAdjustment', () => fixture.detectChanges());
+    expect(root().querySelector('app-operation-type-parent-picker')).toBeNull();
   });
 
   it('keeps the dialog open with the server message on an error (the caller draft is not touched)', () => {
@@ -137,6 +162,7 @@ describe('OperationTypeCreateDialogComponent with a preset direction', () => {
     const element = fixture.nativeElement as HTMLElement;
     expect(element.querySelector('app-select[formcontrolname="behaviorKind"]')).toBeNull();
     expect(fixture.componentInstance.form.getRawValue()).toEqual({ name: 'Фрукты', behaviorKind: 'Expense', parentId: 'food' });
+    expect(element.querySelector('app-operation-type-parent-picker .otp__trigger')?.textContent?.trim()).toBe('Еда');
     httpMock.verify();
     fixture.destroy();
     restore();

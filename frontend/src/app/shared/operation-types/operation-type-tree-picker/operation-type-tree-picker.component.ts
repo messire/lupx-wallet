@@ -28,6 +28,7 @@ import { AnchoredPanelDirective } from '@shared/ui/popover/anchored-panel.direct
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { OperationTypeIconName, isOperationTypeIconName } from '../operation-type-icons';
+import { OperationTypeIconComponent } from '../operation-type-icon/operation-type-icon.component';
 
 let nextId = 0;
 
@@ -83,7 +84,7 @@ export interface OperationTypeCreateRequest {
 @Component({
   selector: 'app-operation-type-tree-picker',
   standalone: true,
-  imports: [AnchoredPanelDirective, IconComponent],
+  imports: [AnchoredPanelDirective, IconComponent, OperationTypeIconComponent],
   templateUrl: './operation-type-tree-picker.component.html',
   styleUrl: './operation-type-tree-picker.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

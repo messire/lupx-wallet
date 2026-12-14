@@ -387,31 +387,6 @@
   }
 }
 
-.ote__icon-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--lw-space-1);
-}
-
-.ote__icon-option {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--lw-border);
-  border-radius: var(--lw-radius-sm);
-  background: transparent;
-  color: var(--lw-text);
-  cursor: pointer;
-
-  &.is-active {
-    border-color: var(--lw-accent);
-    background: var(--lw-accent-soft);
-    color: var(--lw-accent);
-  }
-}
-
 .ote__list,
 .ote__reasons {
   margin: 0;

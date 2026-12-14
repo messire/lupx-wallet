@@ -33,6 +33,7 @@ import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.componen
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 
@@ -85,7 +86,7 @@ interface ExecuteState {
     EmptyStateComponent,
     ErrorStateComponent,
     FieldComponent,
-    FieldControlDirective,
+    FieldControlDirective, AmountInputDirective,
     LoadingStateComponent,
     SkeletonComponent,
   ],
@@ -247,7 +248,7 @@ export class FundContributionsComponent {
     }
     return fieldError(control, {
       required: 'Укажите сумму',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
       negativeAmount: 'Сумма не может быть отрицательной',
     });
   }

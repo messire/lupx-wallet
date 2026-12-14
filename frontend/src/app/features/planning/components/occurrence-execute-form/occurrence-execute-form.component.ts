@@ -13,6 +13,7 @@ import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
@@ -39,7 +40,7 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
     DateInputComponent,
     ExpenseSplitPreviewComponent,
     FieldComponent,
-    FieldControlDirective,
+    FieldControlDirective, AmountInputDirective,
     SelectComponent,
     SelectOptionDirective,
   ],
@@ -204,14 +205,14 @@ export class OccurrenceExecuteFormComponent implements OnInit {
   amountError(): string | null {
     return fieldError(this.form.controls.amount, {
       required: 'Укажите сумму',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
       positiveAmount: 'Сумма должна быть больше нуля',
     });
   }
 
   manualRateError(): string | null {
     return fieldError(this.form.controls.manualRate, {
-      amount: 'Курс — число с точкой в качестве разделителя (например, 0.92)',
+      amount: 'Курс — число, например 0.92',
       positiveAmount: 'Курс должен быть больше нуля',
     });
   }

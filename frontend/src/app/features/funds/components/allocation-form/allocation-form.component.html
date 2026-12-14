@@ -17,7 +17,7 @@
 
   <app-field label="Сумма" [required]="true" [error]="amountError()" [hint]="conversionText()">
     <div class="input-suffix">
-      <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
+      <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
       @if (amountCurrencyCode()) {
         <span class="input-suffix__code">{{ amountCurrencyCode() }}</span>
       }

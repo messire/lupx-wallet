@@ -40,6 +40,7 @@ import {
 } from '../../view-models/operations-journal.view-model';
 import { OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
 import { RecentOperationTypes } from '../../../../data-access/reference-data/recent-operation-types';
+import { LastOperationDate } from '../../last-operation-date';
 
 /**
  * UC-11 (income), UC-12 (expense), UC-13 (edit), UC-14 (delete), UC-15 (list),
@@ -97,6 +98,7 @@ export class OperationsComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly recentTypes = inject(RecentOperationTypes);
+  private readonly lastOperationDate = inject(LastOperationDate);
   private readonly editorReturn = inject(OperationTypesEditorReturn);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -647,6 +649,10 @@ export class OperationsComponent implements OnInit {
     request$.subscribe({
       next: (saved) => {
         // ADR-0015 §5: a confirmed write of the user — the only source of a data animation.
+        if (!editing) {
+          // The next new operation opens with this date for an hour (UC-11/UC-12: a history of past-day expenses).
+          this.lastOperationDate.remember(saved?.operationDate ?? (request as CreateOperationRequest).operationDate);
+        }
         if (saved) {
           // «Недавние» of the type selector: the type of a saved operation, not of a mere choice (issue #65 §5).
           this.recentTypes.recordUsed(saved.operationTypeId);

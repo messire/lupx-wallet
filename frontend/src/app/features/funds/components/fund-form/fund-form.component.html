@@ -19,7 +19,7 @@
 
   <app-field label="Целевая сумма" [required]="true" [error]="targetError()">
     <div class="input-suffix">
-      <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="targetAmount" />
+      <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="targetAmount" />
       @if (currencyCode(); as code) {
         <span class="input-suffix__code">{{ code }}</span>
       }
@@ -71,7 +71,7 @@
     @if (strategy() === 'Fixed') {
       <app-field label="Сумма взноса" [required]="true" [error]="amountError()">
         <div class="input-suffix">
-          <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
+          <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
           @if (contributionCurrencyCode(); as code) {
             <span class="input-suffix__code">{{ code }}</span>
           }

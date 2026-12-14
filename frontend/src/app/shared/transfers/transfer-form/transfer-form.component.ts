@@ -12,6 +12,7 @@ import { ExchangeRatesApiService } from '../../../data-access/exchange-rates/exc
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
@@ -134,7 +135,7 @@ const transferRouteValidator: ValidatorFn = (control): ValidationErrors | null =
     ReactiveFormsModule,
     ButtonComponent,
     FieldComponent,
-    FieldControlDirective,
+    FieldControlDirective, AmountInputDirective,
   ],
   templateUrl: './transfer-form.component.html',
   styleUrl: './transfer-form.component.scss',
@@ -577,7 +578,7 @@ export class TransferFormComponent {
   amountError(): string | null {
     return fieldError(this.form.controls.amount, {
       required: 'Укажите сумму',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
       negativeAmount: 'Сумма перевода должна быть положительной',
     });
   }
@@ -585,7 +586,7 @@ export class TransferFormComponent {
   targetAmountError(): string | null {
     return fieldError(this.form.controls.targetAmount, {
       required: this.rateState().status === 'missing' ? 'Курса для этих валют нет — укажите сумму зачисления' : 'Укажите сумму зачисления',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
       negativeAmount: 'Сумма зачисления должна быть положительной',
     });
   }

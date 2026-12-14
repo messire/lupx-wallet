@@ -1,5 +1,5 @@
 import { FinancialPlanTypeBranch } from '../../../../data-access/reporting/financial-plan.models';
-import { OperationTypeIndex, childrenOf } from '../../../../data-access/reference-data/operation-type-tree';
+import { OperationTypeIndex, OperationTypeSortMode, childrenOf } from '../../../../data-access/reference-data/operation-type-tree';
 
 /** A row of the hierarchical «by type» actual (ADR-0018 §2): the amounts are the server's, never summed here. */
 export interface TypeBranchRow {
@@ -20,19 +20,20 @@ export interface TypeBranchSection {
 }
 
 /**
- * Orders the server's `typeBranches` as a tree (manual order of the current reference; an unknown type goes last by
- * id) and keeps the rows under collapsed nodes hidden. A node whose parent is not in the list is shown as a root.
+ * Orders the server's `typeBranches` as a tree (sibling order of the current reference in the shared sort mode of issue
+ * #110, manual by default; an unknown type goes last by id) and keeps the rows under collapsed nodes hidden. A node whose parent is not in the list is shown as a root.
  */
 export function buildTypeBranchSections(
   branches: readonly FinancialPlanTypeBranch[],
   index: OperationTypeIndex,
   expanded: ReadonlySet<string>,
+  sortMode: OperationTypeSortMode = 'manual',
 ): TypeBranchSection[] {
   const byId = new Map(branches.map((branch) => [branch.operationTypeId, branch]));
   const order = (id: string): number => {
     const type = index.byId.get(id);
     if (!type) return Number.MAX_SAFE_INTEGER;
-    const siblings = childrenOf(index, type.parentId ?? null);
+    const siblings = childrenOf(index, type.parentId ?? null, { order: sortMode });
     return siblings.indexOf(type);
   };
   const childrenIn = (parentId: string | null, direction: string) =>

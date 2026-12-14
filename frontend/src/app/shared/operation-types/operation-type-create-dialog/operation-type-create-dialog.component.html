@@ -16,14 +16,9 @@
           <app-button variant="ghost" type="button" (click)="loadBehaviorKinds()">Повторить</app-button>
         }
       }
-      @if (canHaveParent()) {
+      @if (parentBehavior(); as behavior) {
         <app-field label="Родитель">
-          <app-select formControlName="parentId" placeholder="— без родителя (корень) —">
-            <app-select-option value="" label="— без родителя (корень) —" />
-            @for (option of parentOptions(); track option.id) {
-              <app-select-option [value]="option.id" [label]="option.label" />
-            }
-          </app-select>
+          <app-operation-type-parent-picker formControlName="parentId" [behavior]="behavior" />
         </app-field>
       }
       @if (error(); as message) {

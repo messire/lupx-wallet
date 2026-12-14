@@ -23,6 +23,7 @@ import { ExpenseSplitPreviewComponent } from '@shared/transfers/expense-split-pr
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
@@ -31,6 +32,7 @@ import { OperationTypePickerComponent, OperationTypePickerDirection } from '@sha
 import { OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { OperationTypeDirection } from '../../../../data-access/reference-data/operation-type-tree';
+import { LastOperationDate } from '../../last-operation-date';
 
 /** Key of the form draft saved before «Открыть справочник» (issue #65 §6), create and edit alike. */
 export const OPERATION_FORM_DRAFT_KEY = 'operation-form';
@@ -100,7 +102,7 @@ interface SplitKey {
     ReactiveFormsModule,
     ButtonComponent,
     FieldComponent,
-    FieldControlDirective,
+    FieldControlDirective, AmountInputDirective,
     SelectComponent,
     SelectOptionDirective,
     DateInputComponent,
@@ -117,6 +119,7 @@ export class OperationFormComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly typesStore = inject(OperationTypesStore);
   private readonly editorReturn = inject(OperationTypesEditorReturn);
+  private readonly lastOperationDate = inject(LastOperationDate);
 
   readonly wallets = input.required<WalletOption[]>();
   /** Only active types allowed for direct creation via /operations (behavior Income, Expense or DeltaAdjustment). */
@@ -132,7 +135,8 @@ export class OperationFormComponent {
   readonly presetKind = input<OperationFormKind | null>(null);
   /**
    * Create mode: the operation date on open (`yyyy-MM-dd`, e.g. the calendar day the form was opened from — issue #65
-   * §3); today when null. The server's rule «not later than today» is unchanged.
+   * §3). When null: the date of the operation created within the last hour ({@link LastOperationDate}, UC-11/UC-12),
+   * otherwise today. The server's rule «not later than today» is unchanged.
    */
   readonly presetDate = input<string | null>(null);
   /** Restore the draft saved before «Открыть справочник» (`?draft=operation-form` of the return URL), create or edit. */
@@ -231,7 +235,7 @@ export class OperationFormComponent {
     operationTypeId: ['', Validators.required],
     currencyId: ['', Validators.required],
     amount: ['', [Validators.required, amountValidator]],
-    operationDate: [this.today(), Validators.required],
+    operationDate: [this.lastOperationDate.recent() ?? this.today(), Validators.required],
   });
 
   // ---- Expense split preview (ADR-0012 §2, М7; UC-12) ----
@@ -496,7 +500,7 @@ export class OperationFormComponent {
   amountError(): string | null {
     return fieldError(this.form.controls.amount, {
       required: 'Укажите сумму',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
     });
   }
 

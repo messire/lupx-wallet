@@ -426,6 +426,25 @@ export async function chooseOperationType(scope: Locator, path: string, controlN
   await expect(trigger).toHaveText(path);
 }
 
+/**
+ * Chooses the parent of an operation type in the shared tree field (`app-operation-type-parent-picker`, issue #109) of
+ * `scope` — the create dialog, the editor card or «Переместить»: opens it, searches by the last name of `path` and
+ * clicks the hit with the full path. `ROOT_PARENT` chooses «Без родителя (корень)».
+ */
+export const ROOT_PARENT = 'Без родителя (корень)';
+
+export async function chooseParentType(scope: Locator, path: string): Promise<void> {
+  const picker = scope.locator('app-operation-type-parent-picker');
+  const trigger = picker.locator('button.otp__trigger');
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  if (path !== ROOT_PARENT) {
+    await picker.locator('input.otp__search').fill(path.split(' / ').at(-1)!);
+  }
+  await picker.getByRole('treeitem', { name: path, exact: true }).click();
+  await expect(trigger).toHaveText(path);
+}
+
 /** Opens the Operations screen unless it is already open (a repeated `goto` would drop the list filter). */
 async function ensureOperationsPage(page: Page): Promise<void> {
   if (new URL(page.url()).pathname !== '/operations') {
@@ -453,16 +472,23 @@ export async function selectOperationKind(dialog: Locator, kind: OperationKindLa
   await expect(segment).toHaveAttribute('aria-pressed', 'true');
 }
 
+/** localStorage key of the date of the last created operation (the form offers it for an hour, UC-11/UC-12). */
+export const LAST_OPERATION_DATE_KEY = 'lw.operations.lastDate.v1';
+
 /**
  * Creates an operation of the named type through the "Добавить операцию" dialog, dated `date` (yyyy-MM-dd;
- * defaults to today). The type must already exist (`ensureOperationType`). Returns once the dialog is closed
- * and the "Операция создана" toast is shown. Stays on the Operations screen.
+ * defaults to today — the remembered date of the previous operation is forgotten first). The type must already exist
+ * (`ensureOperationType`). Returns once the dialog is closed and the "Операция создана" toast is shown. Stays on the
+ * Operations screen.
  */
 export async function createOperation(
   page: Page,
   options: { walletName: string; typeName: string; amount: string; date?: string; kind?: OperationKindLabel },
 ): Promise<void> {
   await ensureOperationsPage(page);
+  if (!options.date) {
+    await page.evaluate((key) => localStorage.removeItem(key), LAST_OPERATION_DATE_KEY);
+  }
   await page.locator('.page-heading').getByRole('button', { name: 'Добавить операцию' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Новая операция' });

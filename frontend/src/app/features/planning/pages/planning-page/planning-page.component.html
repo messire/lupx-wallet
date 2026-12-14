@@ -188,7 +188,7 @@
       <form class="entity-form" [formGroup]="amountForm" (ngSubmit)="saveAmount()" novalidate>
         <app-field label="Сумма" [required]="true" [error]="occurrenceAmountError()">
           <div class="input-suffix">
-            <input appFieldControl type="text" inputmode="decimal" formControlName="amount" />
+            <input appFieldControl type="text" appAmountInput formControlName="amount" />
             <span class="input-suffix__code">{{ currencyCode(occurrence.plannedAmount.currencyId) }}</span>
           </div>
         </app-field>

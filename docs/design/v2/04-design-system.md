@@ -31,7 +31,7 @@
 |---|---|
 | Button/IconButton | primary, secondary, ghost, danger; disabled/loading, accessibleName |
 | Field/Select/DateInput/Checkbox/Radio | существующие CVA, label/hint/error, focus, клавиатура; inline create сохраняется |
-| Icon | единая библиотека SVG (предложение Lucide, проверить зависимость); 16/20/24px, `currentColor`, декоративные aria-hidden |
+| Icon | UI-иконки — собственный набор `app-icon`; иконки типов операций — каталог `app-operation-type-icon` (Lucide, локально, [operation-type-icons.md](../operation-type-icons.md)); 16/20/24px, `currentColor`, декоративные aria-hidden |
 | Badge | короткий текстовый статус, neutral/success/warning/danger; не украшать обычные числа |
 | PageHeader/SectionHeader | title, subtitle, contextual actions; responsive wrap |
 | Card/Surface | neutral/raised/strong/interactive; один уровень стекла, без nested blur |

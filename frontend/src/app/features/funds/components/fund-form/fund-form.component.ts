@@ -8,6 +8,7 @@ import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
@@ -62,7 +63,7 @@ const priorityValidator = (control: { value: string }) => {
 @Component({
   selector: 'app-fund-form',
   standalone: true,
-  imports: [ReactiveFormsModule, ButtonComponent, DateInputComponent, FieldComponent, FieldControlDirective, SelectComponent, SelectOptionDirective],
+  imports: [ReactiveFormsModule, ButtonComponent, DateInputComponent, FieldComponent, FieldControlDirective, AmountInputDirective, SelectComponent, SelectOptionDirective],
   templateUrl: './fund-form.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -234,7 +235,7 @@ export class FundFormComponent implements OnInit {
     if (control.value.trim() && Number(control.value) <= 0) {
       return 'Сумма должна быть больше нуля';
     }
-    return fieldError(control, { amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)' });
+    return fieldError(control, { amount: 'Сумма — число или выражение, например 1234.56 или 100+50' });
   }
 
   nameError(): string | null {
@@ -244,7 +245,7 @@ export class FundFormComponent implements OnInit {
   targetError(): string | null {
     return fieldError(this.form.controls.targetAmount, {
       required: 'Укажите целевую сумму',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
       positiveAmount: 'Сумма должна быть больше нуля',
     });
   }

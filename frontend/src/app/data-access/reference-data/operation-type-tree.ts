@@ -7,13 +7,47 @@ export const OPERATION_TYPE_PATH_SEPARATOR = ' / ';
 export type OperationTypeDirection = Extract<OperationTypeBehavior, 'Expense' | 'Income'>;
 
 /**
+ * How siblings are shown (issue #110, ADR-0018 §3): `alphabetical` — by name, a presentation mode only; `manual` — the
+ * stored order (`sortOrder`) that drag & drop and «Переместить» change. Switching never rewrites the stored order.
+ */
+export type OperationTypeSortMode = 'alphabetical' | 'manual';
+
+/** The mode of a first visit (and of a missing/broken preference). */
+export const DEFAULT_OPERATION_TYPE_SORT_MODE: OperationTypeSortMode = 'alphabetical';
+
+/** Russian, case- and accent-insensitive («е» = «ё»), numbers by value («Кафе 2» before «Кафе 10»). */
+const NAME_COLLATOR = new Intl.Collator('ru', { sensitivity: 'base', numeric: true });
+
+function compareIds(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * The one name comparator of the operation type trees (issue #110): locale-aware by name, then by id — equal names
+ * (allowed in different branches and among archived nodes) still get a stable order.
+ */
+export function compareOperationTypeNames(a: OperationType, b: OperationType): number {
+  return NAME_COLLATOR.compare(a.name, b.name) || compareIds(a.id, b.id);
+}
+
+/** The stored manual order: `sortOrder`, then the name comparator (equal sortOrder in old data stays deterministic). */
+export function compareOperationTypesManual(a: OperationType, b: OperationType): number {
+  return (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || compareOperationTypeNames(a, b);
+}
+
+/**
  * Read index of the operation type reference built from GET /operation-types/tree (ADR-0018). Pure data, no Angular:
  * the store, the selector and the editor share it, so the tree is built in one place.
  */
 export interface OperationTypeIndex {
   readonly byId: ReadonlyMap<string, OperationType>;
-  /** Children by parent id (`null` — roots), each list ordered by sortOrder, then name. All behaviors together. */
+  /**
+   * Children by parent id (`null` — roots) in the canonical manual order (sortOrder, then name). All behaviors
+   * together. The server's move index and drag & drop are computed on this order, whatever mode is shown.
+   */
   readonly children: ReadonlyMap<string | null, readonly OperationType[]>;
+  /** The same children by name (presentation order of the alphabetical mode only). */
+  readonly alphabeticalChildren: ReadonlyMap<string | null, readonly OperationType[]>;
 }
 
 export function parentIdOf(type: OperationType): string | null {
@@ -31,19 +65,25 @@ export function buildOperationTypeIndex(types: readonly OperationType[]): Operat
     list.push(type);
     children.set(key, list);
   }
-  for (const list of children.values()) {
-    list.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.name.localeCompare(b.name, 'ru'));
+  const alphabeticalChildren = new Map<string | null, OperationType[]>();
+  for (const [parent, list] of children) {
+    list.sort(compareOperationTypesManual);
+    alphabeticalChildren.set(parent, [...list].sort(compareOperationTypeNames));
   }
-  return { byId, children };
+  return { byId, children, alphabeticalChildren };
 }
 
-/** Children of `parentId` (null — roots), optionally of one behavior and only active ones. */
+/**
+ * Children of `parentId` (null — roots), optionally of one behavior and only active ones. `order` — the presentation
+ * order; without it the canonical manual order (move indexes, drag & drop).
+ */
 export function childrenOf(
   index: OperationTypeIndex,
   parentId: string | null,
-  options: { behavior?: OperationType['behaviorKind']; activeOnly?: boolean } = {},
+  options: { behavior?: OperationType['behaviorKind']; activeOnly?: boolean; order?: OperationTypeSortMode } = {},
 ): OperationType[] {
-  return (index.children.get(parentId) ?? []).filter(
+  const lists = options.order === 'alphabetical' ? index.alphabeticalChildren : index.children;
+  return (lists.get(parentId) ?? []).filter(
     (type) => (!options.behavior || type.behaviorKind === options.behavior) && (!options.activeOnly || type.isActive),
   );
 }
@@ -108,18 +148,20 @@ export interface OperationTypeTreeRow {
 }
 
 /**
- * Rows of a tree of one behavior, depth-first in manual order, children shown only under expanded nodes.
- * `includeNode` hides nodes (e.g. archived ones); a hidden node hides its branch too.
+ * Rows of a tree of one behavior, depth-first, children shown only under expanded nodes — the one tree builder of the
+ * editor, the selectors, search and the parent fields (issue #110). `order` sorts siblings only (depth and branches
+ * are kept); `manual` by default. `includeNode` hides nodes (e.g. archived ones); a hidden node hides its branch too.
  */
 export function flattenOperationTypeTree(
   index: OperationTypeIndex,
   behavior: OperationType['behaviorKind'],
   expanded: ReadonlySet<string>,
   includeNode: (type: OperationType) => boolean = () => true,
+  order: OperationTypeSortMode = 'manual',
 ): OperationTypeTreeRow[] {
   const rows: OperationTypeTreeRow[] = [];
   const visit = (parent: string | null, level: number) => {
-    const siblings = childrenOf(index, parent, { behavior }).filter(includeNode);
+    const siblings = childrenOf(index, parent, { behavior, order }).filter(includeNode);
     siblings.forEach((type, position) => {
       const hasChildren = childrenOf(index, type.id, { behavior }).some(includeNode);
       const isExpanded = hasChildren && expanded.has(type.id);
@@ -141,19 +183,20 @@ export interface OperationTypeSearchHit {
 
 /**
  * Case-insensitive search over every level of one behavior by name; each hit carries its full path. Results keep the
- * tree order, so a parent comes before its children.
+ * tree order of `order`, so a parent comes before its children.
  */
 export function searchOperationTypes(
   index: OperationTypeIndex,
   behavior: OperationType['behaviorKind'],
   query: string,
   includeNode: (type: OperationType) => boolean = () => true,
+  order: OperationTypeSortMode = 'manual',
 ): OperationTypeSearchHit[] {
   const needle = query.trim().toLocaleLowerCase('ru');
   if (!needle) {
     return [];
   }
-  const all = flattenOperationTypeTree(index, behavior, new Set(index.byId.keys()), includeNode);
+  const all = flattenOperationTypeTree(index, behavior, new Set(index.byId.keys()), includeNode, order);
   return all
     .filter((row) => row.type.name.toLocaleLowerCase('ru').includes(needle))
     .map((row) => ({ type: row.type, path: operationTypePath(index, row.type.id) }));

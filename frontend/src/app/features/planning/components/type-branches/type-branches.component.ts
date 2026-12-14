@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { FinancialPlanTypeBranch } from '../../../../data-access/reporting/financial-plan.models';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
+import { OperationTypeSortPreference } from '../../../../data-access/reference-data/operation-type-sort-preference';
 import { formatMoney } from '@shared/money/money';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { buildTypeBranchSections } from './type-branches.builder';
@@ -66,12 +67,13 @@ import { buildTypeBranchSections } from './type-branches.builder';
 })
 export class TypeBranchesComponent {
   private readonly store = inject(OperationTypesStore);
+  private readonly sortPreference = inject(OperationTypeSortPreference);
 
   readonly branches = input<readonly FinancialPlanTypeBranch[]>([]);
   readonly currencyCode = input<string | null>(null);
 
   readonly expanded = signal<ReadonlySet<string>>(new Set());
-  readonly sections = computed(() => buildTypeBranchSections(this.branches(), this.store.index(), this.expanded()));
+  readonly sections = computed(() => buildTypeBranchSections(this.branches(), this.store.index(), this.expanded(), this.sortPreference.mode()));
 
   constructor() {
     this.store.ensureLoaded();

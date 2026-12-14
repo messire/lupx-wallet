@@ -42,6 +42,7 @@ import { LongPress } from '@shared/ui/context-menu/long-press';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
@@ -112,7 +113,7 @@ interface FreeFundsState {
     CurrencySelectComponent,
     ButtonComponent,
     FieldComponent,
-    FieldControlDirective,
+    FieldControlDirective, AmountInputDirective,
     CheckboxComponent,
     DialogComponent,
     EmptyStateComponent,
@@ -849,7 +850,7 @@ export class WalletsComponent implements OnInit {
   protected accountInitialBalanceError(): string | null {
     return fieldError(this.accountForm.controls.initialBalanceAmount, {
       required: 'Укажите начальный баланс',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
     });
   }
 
@@ -1660,7 +1661,7 @@ export class WalletsComponent implements OnInit {
   protected initialBalanceError(): string | null {
     return fieldError(this.form.controls.initialBalanceAmount, {
       required: 'Укажите начальный баланс',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
     });
   }
 }

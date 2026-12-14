@@ -58,7 +58,7 @@
 
   <app-field [label]="isConversion() ? 'Сумма списания' : 'Сумма'" [error]="amountError()" [required]="true">
     <div class="input-suffix">
-      <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
+      <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
       @if (selectedSourceCurrencyCode(); as currencyCode) {
         <span class="input-suffix__code">{{ currencyCode }}</span>
       }
@@ -68,7 +68,7 @@
   @if (isConversion()) {
     <app-field label="Сумма зачисления" [error]="targetAmountError()" [hint]="ownRateText()" [required]="true">
       <div class="input-suffix">
-        <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="targetAmount" />
+        <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="targetAmount" />
         <span class="input-suffix__code">{{ selectedTargetCurrency()?.currencyCode }}</span>
       </div>
     </app-field>

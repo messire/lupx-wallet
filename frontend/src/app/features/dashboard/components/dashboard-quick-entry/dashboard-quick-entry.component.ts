@@ -9,6 +9,7 @@ import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CardComponent } from '@shared/ui/card/card.component';
 import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { SelectComponent } from '@shared/ui/select/select.component';
@@ -40,7 +41,7 @@ export type QuickEntryKind = 'Expense' | 'Income';
     ButtonComponent,
     CardComponent,
     FieldComponent,
-    FieldControlDirective,
+    FieldControlDirective, AmountInputDirective,
     SelectComponent,
     SelectOptionDirective,
     OperationTypePickerComponent,
@@ -116,7 +117,7 @@ export class DashboardQuickEntryComponent {
   amountError(): string | null {
     return fieldError(this.form.controls.amount, {
       required: 'Введите сумму',
-      amount: 'Сумма — число, например 125.50',
+      amount: 'Сумма — число или выражение, например 125.50',
       positiveAmount: 'Сумма больше нуля',
     });
   }

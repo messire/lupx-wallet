@@ -6,6 +6,7 @@ import { ExpenseCategory } from '../../../../data-access/budgeting/budgeting-api
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
@@ -22,7 +23,7 @@ export interface LimitFormValue {
 @Component({
   selector: 'app-limit-form',
   standalone: true,
-  imports: [ReactiveFormsModule, ButtonComponent, FieldComponent, FieldControlDirective, SelectComponent, SelectOptionDirective],
+  imports: [ReactiveFormsModule, ButtonComponent, FieldComponent, FieldControlDirective, AmountInputDirective, SelectComponent, SelectOptionDirective],
   template: `
     <form class="entity-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
       <app-field
@@ -41,7 +42,7 @@ export interface LimitFormValue {
 
       <app-field label="Лимит на месяц" [required]="true" [error]="limitError()">
         <div class="input-suffix">
-          <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="limit" />
+          <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="limit" />
           @if (currencyCode()) {
             <span class="input-suffix__code">{{ currencyCode() }}</span>
           }
@@ -115,7 +116,7 @@ export class LimitFormComponent implements OnInit {
   limitError(): string | null {
     return fieldError(this.form.controls.limit, {
       required: 'Укажите лимит',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
       negativeAmount: 'Лимит не может быть отрицательным',
     });
   }

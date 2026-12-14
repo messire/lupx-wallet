@@ -160,7 +160,7 @@
         </app-field>
         <app-field label="Сумма в месяц" [required]="true">
           <div class="input-suffix">
-            <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
+            <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
             <span class="input-suffix__code">{{ currencyCode() }}</span>
           </div>
         </app-field>
@@ -198,7 +198,7 @@
       <form class="entity-form" [formGroup]="amountForm" (ngSubmit)="submitAmount()" novalidate>
         <app-field label="Сумма" [required]="true">
           <div class="input-suffix">
-            <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" data-amount-input />
+            <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" data-amount-input />
             <span class="input-suffix__code">{{ currencyCode() }}</span>
           </div>
         </app-field>

@@ -63,8 +63,8 @@ describe('ReservePlanFormComponent', () => {
     expect(component.accountError()).toBe('Выберите счёт');
     expect(component.amountError()).toBe('Сумма должна быть больше нуля');
     expect(component.startDateError()).toBe('Укажите дату');
-    component.form.patchValue({ amount: '12,5' });
-    expect(component.amountError()).toContain('число с точкой');
+    component.form.patchValue({ amount: '12,5,1' });
+    expect(component.amountError()).toContain('число или выражение');
   });
 
   it('fills the edited plan and preselects the only account of a new one', () => {

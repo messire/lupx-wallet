@@ -16,6 +16,7 @@ import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
@@ -41,7 +42,7 @@ export const PAYMENT_FORM_DRAFT_KEY = 'loan-payment';
     DateInputComponent,
     ExpenseSplitPreviewComponent,
     FieldComponent,
-    FieldControlDirective,
+    FieldControlDirective, AmountInputDirective,
     SelectComponent,
     SelectOptionDirective,
   ],
@@ -241,7 +242,7 @@ export class PaymentFormComponent implements OnInit {
   amountError(): string | null {
     return fieldError(this.form.controls.amount, {
       required: 'Укажите сумму',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
       positiveAmount: 'Сумма должна быть больше нуля',
       moreThanRemaining: `Сумма не может превышать остаток (${formatAmount(this.remainingAmount(), this.currencyCode())} ${this.currencyCode()})`,
     });

@@ -39,6 +39,7 @@ of about a minute between them.
   save shows a readable error and keeps the entered data, delete-confirmation
   dialog removes the wallet, Escape dismisses the dialog without deleting and
   returns focus to the button that opened it.
+- `operations.spec.ts` — create an operation (toast, row), Escape, soft delete/restore of a past-dated operation; an amount typed as an expression or with a comma reaches `POST /operations` as its result (`(100-55)/9` → `5`, `110 + 34` → `144`, `12,5` → `12.5`), a malformed expression and a division by zero are rejected; a new operation opens with the date of the one created within the last hour (also after a reload) and with today once the remembered moment is an hour old. 6 scenarios, each logs in: run it alone, with a pause of about a minute before and after it. `createOperation` without a date forgets the remembered date first, so its operation is dated today.
 - `reference-data.spec.ts` — the currencies tab: add a currency from the available ones, then remove it
   from the active ones (with the confirmation dialog).
 - `stated-balance.spec.ts` — "Указать баланс" (ADR-0003 §6): the worked example with the correction amounts, replacing a stated
@@ -125,6 +126,11 @@ of about a minute between them.
   390 px screen without page overflow; the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»); the calendar day menu (a past day → «Добавить трату» opens the form on that date,
   a future day — items disabled with «Нельзя добавить операцию на будущую дату»); the «Анимации» switch (Вкл. by default,
   Выкл. survives a reload and a theme change, no ambient layer).
+- `operation-type-icons.spec.ts` — issue #108: the icon picker of the operation type editor. Choose «Пиво» by a Russian
+  search, save, the row and the button keep it after a reload and a theme switch, «Недавние» shows it; an English search
+  («chicken») then «Отменить» keeps the saved icon; «Без иконки» clears it; a first-version key (`food`, with a colour) and
+  an unknown key survive a rename; at 390 px a keyboard choice (type, ↓, Enter) without page overflow. Types created
+  through the API with a run suffix.
 - `navigation.spec.ts` — R6 (issue #82, ADR-0020 §6): the sidebar groups «Повседневное», «Управление», «Стратегия» (role
   `group` with the group name) and «Настройки»; exactly one current item on every URL (`/planning/budgets` is «Бюджеты и
   планы расходов», not «Финансовый план»); the tabs of «Бюджеты и планы расходов» and «Цели и обязательства» over the old

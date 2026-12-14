@@ -43,6 +43,28 @@
         <button type="button" class="text-link ote__link" (click)="expandAll()">Развернуть все</button>
         <button type="button" class="text-link ote__link" (click)="collapseAll()">Свернуть все</button>
       }
+      <div class="ote__sort" role="group" aria-label="Порядок">
+        <button
+          type="button"
+          class="ote__sort-option"
+          [class.is-active]="sortMode() === 'alphabetical'"
+          [attr.aria-pressed]="sortMode() === 'alphabetical'"
+          title="По алфавиту: перетаскивание недоступно"
+          (click)="setSortMode('alphabetical')"
+        >
+          По алфавиту
+        </button>
+        <button
+          type="button"
+          class="ote__sort-option"
+          [class.is-active]="sortMode() === 'manual'"
+          [attr.aria-pressed]="sortMode() === 'manual'"
+          title="Ручной порядок: можно перетаскивать"
+          (click)="setSortMode('manual')"
+        >
+          Ручная
+        </button>
+      </div>
       <label class="ote__archived-toggle">
         <input type="checkbox" [checked]="showArchived()" (change)="showArchived.set($any($event.target).checked)" />
         Показать архивные
@@ -76,7 +98,7 @@
           [attr.data-type-id]="row.type.id"
           [tabindex]="row.type.id === tabStopId() ? 0 : -1"
           [style.--ote-level]="row.level"
-          [draggable]="!isSearching() && renamingId() !== row.type.id"
+          [draggable]="manualOrder() && !isSearching() && renamingId() !== row.type.id"
           (click)="select(row.type)"
           (dblclick)="startRename(row.type)"
           (keydown)="onRowKeydown($event, row, i)"
@@ -105,7 +127,7 @@
             <span class="ote__chevron-space" aria-hidden="true"></span>
           }
           @if (iconOf(row.type); as icon) {
-            <app-icon class="ote__icon" [name]="icon" [size]="16" [style.color]="row.type.color ?? null" />
+            <app-operation-type-icon class="ote__icon" [icon]="icon" [size]="16" [style.color]="row.type.color ?? null" />
           } @else if (row.type.color) {
             <span class="ote__dot" [style.background]="row.type.color" aria-hidden="true"></span>
           }
@@ -188,43 +210,14 @@
         <app-field label="Название" [required]="true" [error]="nameError()">
           <input appFieldControl type="text" formControlName="name" maxlength="200" />
         </app-field>
-        @if (isTree() && node.isActive) {
+        @if (node.isActive && treeBehaviorOf(node); as behavior) {
           <app-field label="Родитель">
-            <app-select formControlName="parentId" placeholder="— корень —">
-              <app-select-option value="" label="— корень —" />
-              @for (option of parentOptions(); track option.id) {
-                <app-select-option [value]="option.id" [label]="option.label" />
-              }
-            </app-select>
+            <app-operation-type-parent-picker formControlName="parentId" [behavior]="behavior" [excludeBranchOf]="node.id" />
           </app-field>
         }
         <fieldset class="ote__icons">
           <legend>Иконка</legend>
-          <div class="ote__icon-grid">
-            <button
-              type="button"
-              class="ote__icon-option"
-              [class.is-active]="!detailsForm.controls.icon.value"
-              [attr.aria-pressed]="!detailsForm.controls.icon.value"
-              aria-label="Без иконки"
-              (click)="detailsForm.controls.icon.setValue('')"
-            >
-              —
-            </button>
-            @for (icon of icons; track icon.name) {
-              <button
-                type="button"
-                class="ote__icon-option"
-                [class.is-active]="detailsForm.controls.icon.value === icon.name"
-                [attr.aria-pressed]="detailsForm.controls.icon.value === icon.name"
-                [attr.aria-label]="icon.label"
-                [title]="icon.label"
-                (click)="chooseIcon(icon.name)"
-              >
-                <app-icon [name]="icon.name" [size]="20" />
-              </button>
-            }
-          </div>
+          <app-operation-type-icon-picker formControlName="icon" ariaLabel="Иконка" [color]="detailsForm.controls.color.value || null" />
         </fieldset>
         <app-field label="Цвет" [error]="colorError()">
           <app-color-input formControlName="color" ariaLabel="Цвет" />
@@ -279,28 +272,30 @@
   @if (moveNode(); as node) {
     <p class="metadata">{{ store.path(node.id) }}</p>
     <div class="ote__dialog-fields">
-      @if (node.behaviorKind !== 'DeltaAdjustment') {
+      @if (treeBehaviorOf(node); as behavior) {
         <app-field label="Родитель">
-          <app-select ariaLabel="Родитель" [ngModel]="moveParentId()" (ngModelChange)="setMoveParent($event)" placeholder="— корень —">
-            <app-select-option value="" label="— корень —" />
-            @for (option of moveParentOptions(); track option.id) {
-              <app-select-option [value]="option.id" [label]="option.label" />
+          <app-operation-type-parent-picker
+            [behavior]="behavior"
+            [excludeBranchOf]="node.id"
+            [ngModel]="moveParentId()"
+            (ngModelChange)="setMoveParent($event)"
+          />
+        </app-field>
+      }
+      @if (manualOrder()) {
+        <app-field label="Позиция">
+          <app-select ariaLabel="Позиция" [ngModel]="moveIndex()" (ngModelChange)="moveIndex.set($event)">
+            @for (option of movePositionOptions(); track option.value) {
+              <app-select-option [value]="option.value" [label]="option.label" />
             }
           </app-select>
         </app-field>
       }
-      <app-field label="Позиция">
-        <app-select ariaLabel="Позиция" [ngModel]="moveIndex()" (ngModelChange)="moveIndex.set($event)">
-          @for (option of movePositionOptions(); track option.value) {
-            <app-select-option [value]="option.value" [label]="option.label" />
-          }
-        </app-select>
-      </app-field>
     </div>
   }
   <div dialogActions class="ote__dialog-actions">
     <app-button variant="secondary" type="button" (click)="moveNode.set(null)">Отмена</app-button>
-    <app-button variant="primary" type="button" (click)="confirmMove()">Переместить</app-button>
+    <app-button variant="primary" type="button" [disabled]="moveUnchanged()" (click)="confirmMove()">Переместить</app-button>
   </div>
 </app-dialog>
 

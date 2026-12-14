@@ -30,7 +30,7 @@ export interface OperationType {
   parentId?: string | null;
   /** Manual order among siblings (ascending). */
   sortOrder?: number;
-  /** Key of the UI icon set (`OPERATION_TYPE_ICONS`), `^[a-z0-9-]{1,40}$`. */
+  /** Key of the operation type icon catalog (`OPERATION_TYPE_ICON_CATALOG`), `^[a-z0-9-]{1,40}$`. */
   icon?: string | null;
   /** `#RRGGBB`, stored upper-case. */
   color?: string | null;

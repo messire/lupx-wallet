@@ -39,7 +39,7 @@ of about a minute between them.
   save shows a readable error and keeps the entered data, delete-confirmation
   dialog removes the wallet, Escape dismisses the dialog without deleting and
   returns focus to the button that opened it.
-- `operations.spec.ts` — create an operation (toast, row), Escape, soft delete/restore of a past-dated operation; an amount typed as an expression or with a comma reaches `POST /operations` as its result (`(100-55)/9` → `5`, `110 + 34` → `144`, `12,5` → `12.5`), a malformed expression and a division by zero are rejected. 5 scenarios, each logs in: run it alone, with a pause of about a minute before and after it.
+- `operations.spec.ts` — create an operation (toast, row), Escape, soft delete/restore of a past-dated operation; an amount typed as an expression or with a comma reaches `POST /operations` as its result (`(100-55)/9` → `5`, `110 + 34` → `144`, `12,5` → `12.5`), a malformed expression and a division by zero are rejected; a new operation opens with the date of the one created within the last hour (also after a reload) and with today once the remembered moment is an hour old. 6 scenarios, each logs in: run it alone, with a pause of about a minute before and after it. `createOperation` without a date forgets the remembered date first, so its operation is dated today.
 - `reference-data.spec.ts` — the currencies tab: add a currency from the available ones, then remove it
   from the active ones (with the confirmation dialog).
 - `stated-balance.spec.ts` — "Указать баланс" (ADR-0003 §6): the worked example with the correction amounts, replacing a stated

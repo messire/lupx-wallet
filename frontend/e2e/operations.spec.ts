@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import {
   test,
   expect,
@@ -9,6 +10,8 @@ import {
   dateField,
   filterOperationsByWallet,
   chooseOperationType,
+  ruDate,
+  LAST_OPERATION_DATE_KEY,
 } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
@@ -156,4 +159,50 @@ test('a malformed expression or a division by zero is not saved', async ({ page 
     await expect(amount).toHaveValue(typed);
     await expect(dialog.getByText('Сумма — число или выражение, например 1234.56 или 100+50')).toBeVisible();
   }
+});
+
+test('a new operation opens with the date of the one created within the last hour', async ({ page }) => {
+  const walletName = `E2E дата операции ${Date.now()}`;
+  await createWallet(page, { name: walletName, accountingStartDate: isoDateDaysAgo(30) });
+  await ensureOperationType(page, 'E2E расход', 'Расход');
+  await page.goto('/operations');
+  await page.evaluate((key) => localStorage.removeItem(key), LAST_OPERATION_DATE_KEY);
+  const pastDay = isoDateDaysAgo(5);
+
+  // The first expense of a past day: its date is picked once.
+  const open = async () => {
+    await page.locator('.page-heading').getByRole('button', { name: 'Добавить операцию' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Новая операция' });
+    await expect(dialog).toBeVisible();
+    return dialog;
+  };
+  const create = async (dialog: Locator, amount: string) => {
+    await chooseOption(dialog, 'walletId', walletName);
+    await chooseOperationType(dialog, 'E2E расход');
+    await dialog.locator('input[formcontrolname="amount"]').fill(amount);
+    await dialog.getByRole('button', { name: 'Создать', exact: true }).click();
+    await expect(dialog).toBeHidden();
+  };
+
+  let dialog = await open();
+  await dateField(dialog, 'operationDate').fill(pastDay);
+  await create(dialog, '10');
+
+  // The next one opens with the same day, without picking it again; and so does the one after it (and after a reload).
+  dialog = await open();
+  await expect(dateField(dialog, 'operationDate')).toHaveValue(ruDate(pastDay));
+  await create(dialog, '20');
+  await page.reload();
+  dialog = await open();
+  await expect(dateField(dialog, 'operationDate')).toHaveValue(ruDate(pastDay));
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  // An hour later the form opens with today again: the remembered moment is moved back by an hour.
+  await page.evaluate((key) => {
+    const stored = JSON.parse(localStorage.getItem(key) ?? '{}') as { operationDate: string; savedAt: number };
+    localStorage.setItem(key, JSON.stringify({ ...stored, savedAt: stored.savedAt - 60 * 60 * 1000 }));
+  }, LAST_OPERATION_DATE_KEY);
+  dialog = await open();
+  await expect(dateField(dialog, 'operationDate')).toHaveValue(ruDate(isoDateDaysAgo(0)));
 });

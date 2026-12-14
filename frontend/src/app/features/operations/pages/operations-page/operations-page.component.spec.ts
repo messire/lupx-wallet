@@ -7,6 +7,7 @@ import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { chooseSelectValue, dateTextInput, selectTrigger, typeDate } from '@shared/testing/form-controls.testing';
 import { MotionEvent, MotionEventsService } from '../../../../core/motion/motion-events.service';
 import { OperationsComponent } from './operations-page.component';
+import { LastOperationDate } from '../../last-operation-date';
 
 const wallet: Wallet = {
   id: 'wallet-1',
@@ -1276,6 +1277,32 @@ describe('OperationsComponent', () => {
       expect(component.money(split.amount)).toContain('EUR');
       expect(component.partsText(split)).toBe('Списано: 100.00 EUR + 55.20 USD (курс 1.104, вручную)');
       expect(component.partsText(operation1)).toBe('');
+    });
+  });
+  describe('the date of the last created operation (UC-11, UC-12)', () => {
+    const request = { walletId: 'wallet-1', operationTypeId: 'ot-exp', amount: '12.50', operationDate: '2026-09-10' } as never;
+
+    it('is remembered after a successful create, not after a failed one or an edit', () => {
+      const fixture = createComponent([operation1]);
+      const component = fixture.componentInstance;
+      const remember = vi.spyOn(TestBed.inject(LastOperationDate), 'remember').mockImplementation(() => undefined);
+
+      component.saveOperation(request);
+      httpMock
+        .expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'POST')
+        .flush({ title: 'Validation failed', status: 422 }, { status: 422, statusText: 'Unprocessable Entity' });
+      expect(remember).not.toHaveBeenCalled();
+
+      component.saveOperation(request);
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'POST').flush({ ...operation1, operationDate: '2026-09-10' });
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'GET').flush({ data: [operation1], ...emptyPage });
+      expect(remember).toHaveBeenCalledExactlyOnceWith('2026-09-10');
+
+      component.openEditForm(operation1);
+      component.saveOperation(request);
+      httpMock.expectOne(`${environment.apiBaseUrl}/operations/op-1`).flush(operation1);
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'GET').flush({ data: [operation1], ...emptyPage });
+      expect(remember).toHaveBeenCalledTimes(1);
     });
   });
   describe('motion events (ADR-0015 §5)', () => {

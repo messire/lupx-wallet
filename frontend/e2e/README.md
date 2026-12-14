@@ -125,6 +125,11 @@ of about a minute between them.
   390 px screen without page overflow; the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»); the calendar day menu (a past day → «Добавить трату» opens the form on that date,
   a future day — items disabled with «Нельзя добавить операцию на будущую дату»); the «Анимации» switch (Вкл. by default,
   Выкл. survives a reload and a theme change, no ambient layer).
+- `operation-type-icons.spec.ts` — issue #108: the icon picker of the operation type editor. Choose «Пиво» by a Russian
+  search, save, the row and the button keep it after a reload and a theme switch, «Недавние» shows it; an English search
+  («chicken») then «Отменить» keeps the saved icon; «Без иконки» clears it; a first-version key (`food`, with a colour) and
+  an unknown key survive a rename; at 390 px a keyboard choice (type, ↓, Enter) without page overflow. Types created
+  through the API with a run suffix.
 - `navigation.spec.ts` — R6 (issue #82, ADR-0020 §6): the sidebar groups «Повседневное», «Управление», «Стратегия» (role
   `group` with the group name) and «Настройки»; exactly one current item on every URL (`/planning/budgets` is «Бюджеты и
   планы расходов», not «Финансовый план»); the tabs of «Бюджеты и планы расходов» and «Цели и обязательства» over the old

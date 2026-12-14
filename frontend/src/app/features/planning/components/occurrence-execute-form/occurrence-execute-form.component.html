@@ -18,7 +18,7 @@
 
   <app-field label="Сумма" [required]="true" [error]="amountError()" [hint]="amountNote()">
     <div class="input-suffix">
-      <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
+      <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
       @if (currencyCode()) {
         <span class="input-suffix__code">{{ currencyCode() }}</span>
       }
@@ -42,7 +42,7 @@
 
   @if (needsFundRate()) {
     <app-field [label]="'Курс вручную: ' + fundCurrencyCode() + ' за 1 ' + currencyCode()" [error]="manualRateError()">
-      <input appFieldControl type="text" inputmode="decimal" placeholder="по текущему курсу" formControlName="manualRate" />
+      <input appFieldControl type="text" appAmountInput placeholder="по текущему курсу" formControlName="manualRate" />
     </app-field>
   }
 

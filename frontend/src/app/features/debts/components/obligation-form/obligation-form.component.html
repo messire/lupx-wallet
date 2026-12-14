@@ -25,7 +25,7 @@
 
   <app-field label="Сумма к погашению" [required]="true" [error]="amountError()">
     <div class="input-suffix">
-      <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
+      <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
       @if (currencyCode(); as code) {
         <span class="input-suffix__code">{{ code }}</span>
       }

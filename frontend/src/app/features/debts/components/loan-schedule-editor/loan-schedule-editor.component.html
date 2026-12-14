@@ -28,7 +28,7 @@
         </app-field>
         <app-field label="Сумма" [error]="rowAmountError(row)" class="schedule-row__field">
           <div class="input-suffix">
-            <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
+            <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
             @if (currencyCode()) {
               <span class="input-suffix__code">{{ currencyCode() }}</span>
             }

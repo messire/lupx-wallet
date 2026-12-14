@@ -199,11 +199,11 @@ test('the "Указать баланс" dialog limits the date, rejects a malfor
   await expect(dialog.getByRole('alert')).toContainText('раньше начала учёта счёта');
   expect(putRequests).toBe(0);
 
-  // A comma as the decimal separator is rejected with the expected format spelled out.
+  // A malformed amount (an unfinished expression) is rejected with the expected format spelled out.
   await date.fill(isoDateDaysAgo(5));
-  await amount.fill('350,50');
+  await amount.fill('350+');
   await dialog.getByRole('button', { name: 'Указать баланс', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toContainText('число с точкой');
+  await expect(dialog.getByRole('alert')).toContainText('число или выражение');
   expect(putRequests).toBe(0);
 
   // Escape closes the dialog without stating anything and returns focus to the button that opened it.

@@ -8,6 +8,7 @@ import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 
 type ScheduleRow = FormGroup<{ dueDate: FormControl<string>; amount: FormControl<string> }>;
 
@@ -20,7 +21,7 @@ type ScheduleRow = FormGroup<{ dueDate: FormControl<string>; amount: FormControl
 @Component({
   selector: 'app-loan-schedule-editor',
   standalone: true,
-  imports: [ReactiveFormsModule, ButtonComponent, DateInputComponent, FieldComponent, FieldControlDirective],
+  imports: [ReactiveFormsModule, ButtonComponent, DateInputComponent, FieldComponent, FieldControlDirective, AmountInputDirective],
   templateUrl: './loan-schedule-editor.component.html',
   styleUrl: './loan-schedule-editor.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -124,7 +125,7 @@ export class LoanScheduleEditorComponent implements OnInit {
   rowAmountError(row: ScheduleRow): string | null {
     return fieldError(row.controls.amount, {
       required: 'Укажите сумму',
-      amount: 'Число с точкой (1234.56)',
+      amount: 'Число или выражение (1234.56)',
       positiveAmount: 'Больше нуля',
     });
   }

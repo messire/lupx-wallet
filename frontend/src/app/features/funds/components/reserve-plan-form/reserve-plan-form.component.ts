@@ -9,6 +9,7 @@ import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { RadioGroupComponent } from '@shared/ui/radio/radio-group.component';
 import { RadioOptionComponent } from '@shared/ui/radio/radio-option.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
@@ -41,7 +42,7 @@ function endNotBeforeStart(group: AbstractControl): ValidationErrors | null {
     ButtonComponent,
     DateInputComponent,
     FieldComponent,
-    FieldControlDirective,
+    FieldControlDirective, AmountInputDirective,
     RadioGroupComponent,
     RadioOptionComponent,
     SelectComponent,
@@ -132,7 +133,7 @@ export class ReservePlanFormComponent implements OnInit {
   amountError(): string | null {
     return fieldError(this.form.controls.amount, {
       required: 'Укажите сумму',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
       positiveAmount: 'Сумма должна быть больше нуля',
     });
   }

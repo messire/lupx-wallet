@@ -1,4 +1,15 @@
-import { test, expect, login, createWallet, ensureOperationType, isoDateDaysAgo, chooseOption, dateField, filterOperationsByWallet, chooseOperationType } from './fixtures';
+import {
+  test,
+  expect,
+  login,
+  createWallet,
+  ensureOperationType,
+  isoDateDaysAgo,
+  chooseOption,
+  dateField,
+  filterOperationsByWallet,
+  chooseOperationType,
+} from './fixtures';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -95,4 +106,54 @@ test('soft-deletes a past-dated operation: the row stays, struck through with a 
   await expect(row).toHaveCount(1);
   await expect(row).not.toHaveClass(/is-deleted/);
   await expect(row.locator('app-badge', { hasText: 'Удалена' })).toHaveCount(0);
+});
+
+test('an amount typed as an expression is saved as its result; a comma is the decimal separator', async ({ page }) => {
+  const walletName = `E2E выражение ${Date.now()}`;
+  await createWallet(page, { name: walletName });
+  await ensureOperationType(page, 'E2E расход', 'Расход');
+
+  await page.goto('/operations');
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && /\/operations$/.test(new URL(request.url()).pathname)) {
+      sent.push((request.postDataJSON() as { amount: string }).amount);
+    }
+  });
+
+  for (const [typed, shown] of [
+    ['(100-55)/9', '5'],
+    ['110 + 34', '144'],
+    ['12,5', '12,5'],
+  ]) {
+    await page.locator('.page-heading').getByRole('button', { name: 'Добавить операцию' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Новая операция' });
+    await expect(dialog).toBeVisible();
+    await chooseOption(dialog, 'walletId', walletName);
+    await chooseOperationType(dialog, 'E2E расход');
+    const amount = dialog.locator('input[formcontrolname="amount"]');
+    await amount.fill(typed);
+    // Leaving the field shows the result of an expression; a plain number stays as typed.
+    await amount.blur();
+    await expect(amount).toHaveValue(shown);
+    await dialog.getByRole('button', { name: 'Создать', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText('Операция создана').first()).toBeVisible();
+  }
+
+  expect(sent).toEqual(['5', '144', '12.5']);
+});
+
+test('a malformed expression or a division by zero is not saved', async ({ page }) => {
+  await page.goto('/operations');
+  await page.locator('.page-heading').getByRole('button', { name: 'Добавить операцию' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Новая операция' });
+  const amount = dialog.locator('input[formcontrolname="amount"]');
+
+  for (const typed of ['110 +', '5/0']) {
+    await amount.fill(typed);
+    await amount.blur();
+    await expect(amount).toHaveValue(typed);
+    await expect(dialog.getByText('Сумма — число или выражение, например 1234.56 или 100+50')).toBeVisible();
+  }
 });

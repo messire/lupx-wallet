@@ -8,7 +8,8 @@ import { currencyFractionDigits } from './currency-precision';
  * IMPORTANT: the amount must never be converted to a JS `number`, neither for
  * calculations nor for display — this can silently lose precision for amounts
  * with many decimal digits. The only operations allowed on `amount` in this file
- * are string-based: format validation, parsing user input, and display formatting.
+ * are string-based (format validation, parsing user input, display formatting) or exact
+ * `BigInt` arithmetic (the decimal sum/difference, the user's amount expressions).
  */
 export interface Money {
   amount: string;
@@ -24,17 +25,245 @@ export function isValidAmount(value: string): boolean {
   return AMOUNT_PATTERN.test(value.trim());
 }
 
+/** A plain number as typed by the user: an optional leading minus, digits, at most one `.` or `,` decimal separator. */
+const PLAIN_AMOUNT_INPUT_PATTERN = /^-?\d+([.,]\d+)?$/;
+
 /**
- * Normalizes user amount input (trims whitespace, treats a comma as the
- * decimal separator — a common typo when typing). Returns `null` if the
- * result is not a valid amount per ADR-0005.
+ * Normalizes user amount input (ADR-0005, «Ввод суммы»): a plain number keeps its digits as typed, a comma and a dot
+ * are both the decimal separator ("1,5" → "1.5"); an arithmetic expression is evaluated exactly
+ * ({@link evaluateAmountExpression}, "110 + 34" → "144"). Returns `null` if the input is neither.
  */
 export function parseAmountInput(raw: string): string | null {
-  const normalized = raw.trim().replace(',', '.');
-  return isValidAmount(normalized) ? normalized : null;
+  const trimmed = raw.trim();
+  if (PLAIN_AMOUNT_INPUT_PATTERN.test(trimmed)) {
+    return trimmed.replace(',', '.');
+  }
+  return evaluateAmountExpression(trimmed);
 }
 
-/** Reactive Forms amount validator built on {@link isValidAmount}. */
+/**
+ * True if the input is an arithmetic expression (an operator or a parenthesis besides a single leading minus), so the
+ * amount field shows its result instead of the text once the user leaves it.
+ */
+export function isAmountExpression(raw: string): boolean {
+  return /[-+*/()]/.test(raw.trim().replace(/^-/, ''));
+}
+
+/** Decimal digits kept when an expression's exact result has no finite decimal expansion (100/3 → "33.33"). */
+export const AMOUNT_EXPRESSION_FRACTION_DIGITS = 2;
+
+/**
+ * Evaluates an arithmetic expression typed into an amount field (ADR-0005, «Ввод суммы»): numbers with `.` or `,` as
+ * the decimal separator, `+ - * /`, parentheses, a unary minus, spaces anywhere between tokens. The arithmetic is exact,
+ * on `BigInt` fractions — never through `number`. A result with a finite decimal expansion is returned exactly (no
+ * trailing zeros: "1.50*2" → "3"); an infinite one is rounded half away from zero to
+ * {@link AMOUNT_EXPRESSION_FRACTION_DIGITS} digits ("100/3" → "33.33", "2/3" → "0.67"). Returns `null` for a malformed
+ * expression or a division by zero.
+ */
+export function evaluateAmountExpression(raw: string): string | null {
+  const tokens = tokenizeExpression(raw);
+  if (!tokens || tokens.length === 0) {
+    return null;
+  }
+  try {
+    const parser = new ExpressionParser(tokens);
+    const value = parser.parseExpression();
+    if (!value || !parser.atEnd()) {
+      return null;
+    }
+    return formatFraction(value);
+  } catch {
+    // A pathological nesting depth (stack overflow) is just an invalid amount.
+    return null;
+  }
+}
+
+type ExpressionToken = { kind: 'number'; value: Fraction } | { kind: 'operator'; value: '+' | '-' | '*' | '/' | '(' | ')' };
+
+/** An exact rational number: `numerator / denominator`, the denominator always positive. */
+interface Fraction {
+  numerator: bigint;
+  denominator: bigint;
+}
+
+function tokenizeExpression(raw: string): ExpressionToken[] | null {
+  const tokens: ExpressionToken[] = [];
+  const pattern = /\s*(?:(\d+(?:[.,]\d+)?)|([-+*/()]))/y;
+  const text = raw.trim();
+  let index = 0;
+  while (index < text.length) {
+    pattern.lastIndex = index;
+    const match = pattern.exec(text);
+    if (!match) {
+      return null;
+    }
+    if (match[1] !== undefined) {
+      const [integerPart, decimalPart = ''] = match[1].split(/[.,]/);
+      tokens.push({
+        kind: 'number',
+        value: { numerator: BigInt(integerPart + decimalPart), denominator: 10n ** BigInt(decimalPart.length) },
+      });
+    } else {
+      tokens.push({ kind: 'operator', value: match[2] as '+' | '-' | '*' | '/' | '(' | ')' });
+    }
+    index = pattern.lastIndex;
+  }
+  return tokens;
+}
+
+/**
+ * Recursive descent: expression := term (('+' | '-') term)*; term := factor (('*' | '/') factor)*;
+ * factor := '-'? primary; primary := number | '(' expression ')'. A unary minus is not repeated ("--5" is invalid,
+ * "5--3" is 5 − (−3), "-(-5)" is 5). Every method returns `null` on a syntax error or a division by zero.
+ */
+class ExpressionParser {
+  private position = 0;
+
+  constructor(private readonly tokens: ExpressionToken[]) {}
+
+  atEnd(): boolean {
+    return this.position === this.tokens.length;
+  }
+
+  parseExpression(): Fraction | null {
+    let left = this.parseTerm();
+    while (left && (this.peekOperator('+') || this.peekOperator('-'))) {
+      const operator = this.next().value;
+      const right = this.parseTerm();
+      left = right ? (operator === '+' ? addFractions(left, right) : addFractions(left, negateFraction(right))) : null;
+    }
+    return left;
+  }
+
+  private parseTerm(): Fraction | null {
+    let left = this.parseFactor();
+    while (left && (this.peekOperator('*') || this.peekOperator('/'))) {
+      const operator = this.next().value;
+      const right = this.parseFactor();
+      left = right ? (operator === '*' ? multiplyFractions(left, right) : divideFractions(left, right)) : null;
+    }
+    return left;
+  }
+
+  private parseFactor(): Fraction | null {
+    if (this.peekOperator('-')) {
+      this.position++;
+      const operand = this.parsePrimary();
+      return operand ? negateFraction(operand) : null;
+    }
+    return this.parsePrimary();
+  }
+
+  private parsePrimary(): Fraction | null {
+    const token = this.tokens[this.position];
+    if (!token) {
+      return null;
+    }
+    if (token.kind === 'number') {
+      this.position++;
+      return token.value;
+    }
+    if (token.value === '(') {
+      this.position++;
+      const inner = this.parseExpression();
+      if (!inner || !this.peekOperator(')')) {
+        return null;
+      }
+      this.position++;
+      return inner;
+    }
+    return null;
+  }
+
+  private peekOperator(operator: string): boolean {
+    const token = this.tokens[this.position];
+    return token?.kind === 'operator' && token.value === operator;
+  }
+
+  private next(): ExpressionToken {
+    return this.tokens[this.position++];
+  }
+}
+
+function gcd(left: bigint, right: bigint): bigint {
+  let a = left < 0n ? -left : left;
+  let b = right < 0n ? -right : right;
+  while (b !== 0n) {
+    [a, b] = [b, a % b];
+  }
+  return a;
+}
+
+function reduceFraction(numerator: bigint, denominator: bigint): Fraction {
+  const sign = denominator < 0n ? -1n : 1n;
+  const divisor = gcd(numerator, denominator) || 1n;
+  return { numerator: (sign * numerator) / divisor, denominator: (sign * denominator) / divisor };
+}
+
+function addFractions(left: Fraction, right: Fraction): Fraction {
+  return reduceFraction(left.numerator * right.denominator + right.numerator * left.denominator, left.denominator * right.denominator);
+}
+
+function negateFraction(value: Fraction): Fraction {
+  return { numerator: -value.numerator, denominator: value.denominator };
+}
+
+function multiplyFractions(left: Fraction, right: Fraction): Fraction {
+  return reduceFraction(left.numerator * right.numerator, left.denominator * right.denominator);
+}
+
+function divideFractions(left: Fraction, right: Fraction): Fraction | null {
+  if (right.numerator === 0n) {
+    return null;
+  }
+  return reduceFraction(left.numerator * right.denominator, left.denominator * right.numerator);
+}
+
+/** The decimal string of a reduced fraction: exact when finite, otherwise rounded (see {@link evaluateAmountExpression}). */
+function formatFraction(value: Fraction): string {
+  const { numerator, denominator } = reduceFraction(value.numerator, value.denominator);
+  const negative = numerator < 0n;
+  const magnitude = negative ? -numerator : numerator;
+
+  // A reduced fraction has a finite decimal expansion iff its denominator is 2^a·5^b; then it is exact at max(a, b) digits.
+  let rest = denominator;
+  let twos = 0;
+  let fives = 0;
+  while (rest % 2n === 0n) {
+    rest /= 2n;
+    twos++;
+  }
+  while (rest % 5n === 0n) {
+    rest /= 5n;
+    fives++;
+  }
+  let digits: number;
+  let units: bigint;
+  if (rest === 1n) {
+    digits = Math.max(twos, fives);
+    units = (magnitude * 10n ** BigInt(digits)) / denominator;
+  } else {
+    digits = AMOUNT_EXPRESSION_FRACTION_DIGITS;
+    const scaled = magnitude * 10n ** BigInt(digits);
+    units = scaled / denominator;
+    if ((scaled % denominator) * 2n >= denominator) {
+      units++;
+    }
+  }
+
+  let text = units.toString().padStart(digits + 1, '0');
+  if (digits > 0) {
+    text = `${text.slice(0, text.length - digits)}.${text.slice(text.length - digits)}`.replace(/\.?0+$/, '');
+  }
+  return negative && units !== 0n ? `-${text}` : text;
+}
+
+/**
+ * Reactive Forms amount validator built on {@link isValidAmount}: the control value must be an amount in the contract
+ * format. What the user types (a comma, an expression) reaches the control already normalized by
+ * `AmountInputDirective` ({@link parseAmountInput}), so a valid control always holds a contract-format amount that the
+ * rest of a form may compare and send as is.
+ */
 export const amountValidator: ValidatorFn = (control: AbstractControl): ValidationErrors | null => {
   const value = control.value;
   if (value === null || value === undefined || value === '') {

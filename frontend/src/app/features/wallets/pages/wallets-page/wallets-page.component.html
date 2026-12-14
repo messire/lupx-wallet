@@ -301,7 +301,7 @@
         </app-field>
 
         <app-field label="Начальный баланс" [required]="true" [error]="initialBalanceError()">
-          <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="initialBalanceAmount" />
+          <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="initialBalanceAmount" />
         </app-field>
 
         <app-field label="Дата начала учета" [required]="true">
@@ -479,7 +479,7 @@
         </app-field>
 
         <app-field label="Начальный баланс" [required]="true" [error]="accountInitialBalanceError()">
-          <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="initialBalanceAmount" />
+          <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="initialBalanceAmount" />
         </app-field>
 
         <app-field label="Дата начала учета" [required]="true">

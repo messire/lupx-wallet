@@ -72,6 +72,7 @@ import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
@@ -123,7 +124,7 @@ const NARROW_QUERY = '(max-width: 767px)';
     DialogComponent,
     ErrorStateComponent,
     FieldComponent,
-    FieldControlDirective,
+    FieldControlDirective, AmountInputDirective,
     IconComponent,
     LoadingStateComponent,
     MonthPickerComponent,
@@ -1017,7 +1018,7 @@ export class PlanningComponent implements OnInit {
   occurrenceAmountError(): string | null {
     return fieldError(this.amountForm.controls.amount, {
       required: 'Укажите сумму',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
       positiveAmount: 'Сумма должна быть больше нуля',
     });
   }

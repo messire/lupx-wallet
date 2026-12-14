@@ -4391,7 +4391,7 @@ components:
         isActive: { type: boolean, readOnly: true }
         parentId: { type: [string, "null"], format: uuid, description: "ADR-0018: родитель того же behaviorKind; null — корень." }
         sortOrder: { type: integer, minimum: 0, description: "Ручной порядок среди соседей (по возрастанию)." }
-        icon: { type: [string, "null"], pattern: "^[a-z0-9-]{1,40}$", description: "Ключ из набора иконок UI." }
+        icon: { type: [string, "null"], pattern: "^[a-z0-9-]{1,40}$", description: "Ключ каталога иконок типов операций (docs/design/operation-type-icons.md); сервер хранит как есть, неизвестный ключ клиент показывает без иконки." }
         color: { type: [string, "null"], pattern: "^#[0-9A-F]{6}$", description: "Цвет #RRGGBB (хранится в верхнем регистре)." }
     OperationTypeCreateRequest:
       type: object

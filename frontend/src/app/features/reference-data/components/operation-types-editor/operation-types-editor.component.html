@@ -43,6 +43,28 @@
         <button type="button" class="text-link ote__link" (click)="expandAll()">Развернуть все</button>
         <button type="button" class="text-link ote__link" (click)="collapseAll()">Свернуть все</button>
       }
+      <div class="ote__sort" role="group" aria-label="Порядок">
+        <button
+          type="button"
+          class="ote__sort-option"
+          [class.is-active]="sortMode() === 'alphabetical'"
+          [attr.aria-pressed]="sortMode() === 'alphabetical'"
+          title="По алфавиту: перетаскивание недоступно"
+          (click)="setSortMode('alphabetical')"
+        >
+          По алфавиту
+        </button>
+        <button
+          type="button"
+          class="ote__sort-option"
+          [class.is-active]="sortMode() === 'manual'"
+          [attr.aria-pressed]="sortMode() === 'manual'"
+          title="Ручной порядок: можно перетаскивать"
+          (click)="setSortMode('manual')"
+        >
+          Ручная
+        </button>
+      </div>
       <label class="ote__archived-toggle">
         <input type="checkbox" [checked]="showArchived()" (change)="showArchived.set($any($event.target).checked)" />
         Показать архивные
@@ -76,7 +98,7 @@
           [attr.data-type-id]="row.type.id"
           [tabindex]="row.type.id === tabStopId() ? 0 : -1"
           [style.--ote-level]="row.level"
-          [draggable]="!isSearching() && renamingId() !== row.type.id"
+          [draggable]="manualOrder() && !isSearching() && renamingId() !== row.type.id"
           (click)="select(row.type)"
           (dblclick)="startRename(row.type)"
           (keydown)="onRowKeydown($event, row, i)"
@@ -289,18 +311,20 @@
           </app-select>
         </app-field>
       }
-      <app-field label="Позиция">
-        <app-select ariaLabel="Позиция" [ngModel]="moveIndex()" (ngModelChange)="moveIndex.set($event)">
-          @for (option of movePositionOptions(); track option.value) {
-            <app-select-option [value]="option.value" [label]="option.label" />
-          }
-        </app-select>
-      </app-field>
+      @if (manualOrder()) {
+        <app-field label="Позиция">
+          <app-select ariaLabel="Позиция" [ngModel]="moveIndex()" (ngModelChange)="moveIndex.set($event)">
+            @for (option of movePositionOptions(); track option.value) {
+              <app-select-option [value]="option.value" [label]="option.label" />
+            }
+          </app-select>
+        </app-field>
+      }
     </div>
   }
   <div dialogActions class="ote__dialog-actions">
     <app-button variant="secondary" type="button" (click)="moveNode.set(null)">Отмена</app-button>
-    <app-button variant="primary" type="button" (click)="confirmMove()">Переместить</app-button>
+    <app-button variant="primary" type="button" [disabled]="moveUnchanged()" (click)="confirmMove()">Переместить</app-button>
   </div>
 </app-dialog>
 

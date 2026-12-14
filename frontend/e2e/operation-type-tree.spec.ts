@@ -177,7 +177,8 @@ test('editor: «Переместить» moves a whole branch to the root; ids s
   await menu.getByRole('menuitem', { name: 'Переместить' }).click();
   const dialog = page.getByRole('dialog', { name: 'Переместить' });
   await chooseOption(dialog.getByRole('combobox', { name: 'Родитель' }), '— корень —');
-  await chooseOption(dialog.getByRole('combobox', { name: 'Позиция' }), 'В конец');
+  // The alphabetical mode (default, issue #110): only the parent is chosen, the node goes to the end of the stored order.
+  await expect(dialog.getByRole('combobox', { name: 'Позиция' })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Переместить', exact: true }).click();
   await expect(dialog).toBeHidden();
 
@@ -259,4 +260,55 @@ test('editor: «История операций» — only the type or the whole
   await expect(page).toHaveURL(new RegExp(`/operations\\?.*operationTypeId=${root.id}`));
   await expect(page).not.toHaveURL(/includeTypeDescendants/);
   await expect(page.locator('tbody tr', { hasText: walletName })).toHaveCount(0);
+});
+
+test('editor: «По алфавиту / Ручная» — alphabetical by default, remembered, no writes, drag only in the manual mode', async ({ page }) => {
+  const run = Date.now();
+  const prefix = `E2E сорт ${run}`;
+  // Stored (manual) order: «Б» first, then «а» — the reverse of the names.
+  const second = await createType(page, `${prefix} Б`);
+  const first = await createType(page, `${prefix} а`);
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET' && request.url().includes('/operation-types')) writes.push(`${request.method()} ${request.url()}`);
+  });
+
+  await page.goto(EDITOR_URL);
+  const names = editor(page).locator('.ote__row .ote__name');
+  const sortSwitch = editor(page).getByRole('group', { name: 'Порядок' });
+  await editor(page).locator('input.ote__search').fill(prefix);
+  await expect(sortSwitch.getByRole('button', { name: 'По алфавиту' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(names).toHaveText([first.name, second.name]);
+  await expect(editor(page).locator(`[data-type-id="${first.id}"]`)).toHaveAttribute('draggable', 'false');
+
+  await sortSwitch.getByRole('button', { name: 'Ручная' }).click();
+  await expect(names).toHaveText([second.name, first.name]);
+  await expect(editor(page).locator(`[data-type-id="${first.id}"]`)).toHaveAttribute('draggable', 'true');
+
+  await page.reload();
+  await editor(page).locator('input.ote__search').fill(prefix);
+  await expect(editor(page).getByRole('group', { name: 'Порядок' }).getByRole('button', { name: 'Ручная' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(names).toHaveText([second.name, first.name]);
+
+  // The operation form selector follows the same order.
+  await page.goto('/operations');
+  await page.locator('.page-heading').getByRole('button', { name: 'Добавить операцию' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Новая операция' });
+  const picker = dialog.locator('app-operation-type-picker[formcontrolname="operationTypeId"]');
+  await picker.locator('button.otp__trigger').click();
+  await picker.locator('input.otp__search').fill(prefix);
+  await expect(picker.getByRole('treeitem').filter({ hasText: prefix })).toHaveText([second.name, first.name]);
+  await page.keyboard.press('Escape');
+
+  await page.goto(EDITOR_URL);
+  await editor(page).getByRole('group', { name: 'Порядок' }).getByRole('button', { name: 'По алфавиту' }).click();
+  await editor(page).locator('input.ote__search').fill(prefix);
+  await expect(names).toHaveText([first.name, second.name]);
+
+  expect(writes).toEqual([]);
+  expect((await typeById(page, second.id))?.sortOrder).toBe(second.sortOrder);
+  expect((await typeById(page, first.id))?.sortOrder).toBe(first.sortOrder);
 });

@@ -16,6 +16,7 @@ import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { OperationType } from '../../../data-access/reference-data/reference-data-api.models';
 import { OperationTypesStore } from '../../../data-access/reference-data/operation-types.store';
 import { RecentOperationTypes } from '../../../data-access/reference-data/recent-operation-types';
+import { OperationTypeSortPreference } from '../../../data-access/reference-data/operation-type-sort-preference';
 import {
   OperationTypeDirection,
   ancestorsOf,
@@ -92,6 +93,7 @@ export class OperationTypePickerComponent implements ControlValueAccessor {
   protected readonly field = inject(FieldComponent, { optional: true });
   protected readonly store = inject(OperationTypesStore);
   private readonly recent = inject(RecentOperationTypes);
+  private readonly sortPreference = inject(OperationTypeSortPreference);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly triggerRef = viewChild.required<ElementRef<HTMLButtonElement>>('trigger');
   private readonly searchRef = viewChild<ElementRef<HTMLInputElement>>('search');
@@ -155,6 +157,7 @@ export class OperationTypePickerComponent implements ControlValueAccessor {
     const direction = this.direction();
     const includeArchived = this.includeArchived();
     const excluded = this.excludeBranchOf();
+    const order = this.sortPreference.mode();
     const active = (type: OperationType) =>
       (includeArchived || type.isActive) && !(excluded && isSelfOrDescendant(index, excluded, type.id));
     const items: OperationTypePickerItem[] = [];
@@ -167,7 +170,7 @@ export class OperationTypePickerComponent implements ControlValueAccessor {
     }
     const query = this.query().trim();
     if (query) {
-      for (const hit of searchOperationTypes(index, direction, query, active)) {
+      for (const hit of searchOperationTypes(index, direction, query, active, order)) {
         items.push({ kind: 'hit', key: `hit:${hit.type.id}`, type: hit.type, label: hit.path });
       }
       return items;
@@ -179,7 +182,7 @@ export class OperationTypePickerComponent implements ControlValueAccessor {
         items.push({ kind: 'recent', key: `recent:${id}`, type, label: operationTypePath(index, id) });
       }
     }
-    for (const row of flattenOperationTypeTree(index, direction, this.expanded(), active)) {
+    for (const row of flattenOperationTypeTree(index, direction, this.expanded(), active, order)) {
       items.push({
         kind: 'node',
         key: `node:${row.type.id}`,

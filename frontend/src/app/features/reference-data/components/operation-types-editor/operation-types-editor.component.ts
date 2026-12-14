@@ -26,7 +26,9 @@ import {
 } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
+import { OperationTypeSortPreference } from '../../../../data-access/reference-data/operation-type-sort-preference';
 import {
+  OperationTypeSortMode,
   ancestorsOf,
   childrenOf,
   flattenOperationTypeTree,
@@ -118,6 +120,7 @@ const COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/;
 export class OperationTypesEditorComponent {
   private readonly api = inject(ReferenceDataApiService);
   protected readonly store = inject(OperationTypesStore);
+  private readonly sortPreference = inject(OperationTypeSortPreference);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly formBuilder = inject(FormBuilder);
@@ -134,6 +137,9 @@ export class OperationTypesEditorComponent {
   protected readonly icons = OPERATION_TYPE_ICONS;
 
   readonly kind = signal<OperationTypesEditorKind>('Expense');
+  /** «По алфавиту / Ручная» (issue #110): the shared local preference; drag & drop only in the manual mode. */
+  readonly sortMode = this.sortPreference.mode;
+  readonly manualOrder = computed(() => this.sortMode() === 'manual');
   readonly selectedId = signal<string | null>(null);
   readonly query = signal('');
   readonly showArchived = signal(false);
@@ -161,7 +167,7 @@ export class OperationTypesEditorComponent {
   readonly menu = signal<{ node: OperationType; request: ContextMenuRequest } | null>(null);
   readonly menuEntries = computed<ContextMenuEntry[]>(() => {
     const menu = this.menu();
-    return menu ? operationTypeMenuEntries(menu.node) : [];
+    return menu ? operationTypeMenuEntries(menu.node, this.sortMode()) : [];
   });
   private readonly longPress = new LongPress((x, y) => this.openMenuAt(this.longPressNode, x, y));
   private longPressNode: { node: OperationType; element: HTMLElement } | null = null;
@@ -208,9 +214,10 @@ export class OperationTypesEditorComponent {
     const index = this.index();
     const kind = this.kind();
     const include = this.includeNode();
+    const order = this.sortMode();
     const query = this.query().trim();
     if (query) {
-      return searchOperationTypes(index, kind, query, include).map((hit) => ({
+      return searchOperationTypes(index, kind, query, include, order).map((hit) => ({
         type: hit.type,
         level: 0,
         hasChildren: false,
@@ -218,7 +225,7 @@ export class OperationTypesEditorComponent {
         label: hit.path,
       }));
     }
-    return flattenOperationTypeTree(index, kind, this.expanded(), include).map((row) => ({
+    return flattenOperationTypeTree(index, kind, this.expanded(), include, order).map((row) => ({
       type: row.type,
       level: row.level,
       hasChildren: row.hasChildren,
@@ -251,21 +258,23 @@ export class OperationTypesEditorComponent {
   });
   readonly isTree = computed(() => this.kind() !== 'DeltaAdjustment');
 
-  readonly parentOptions = computed(() => {
-    const node = this.selected();
-    if (!node) return [];
-    const index = this.index();
-    return parentCandidates(index, node).map((candidate) => ({ id: candidate.id, label: operationTypePath(index, candidate.id) }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+  readonly parentOptions = computed(() => this.parentOptionsOf(this.selected()));
+
+  readonly moveParentOptions = computed(() => this.parentOptionsOf(this.moveNode()));
+
+  /**
+   * «Переместить» in the alphabetical mode chooses only the parent: the position among the siblings is the name, and
+   * the stored manual order of the new parent gets the node at its end. The same parent would only reorder the manual
+   * order (invisible in this mode) — nothing to send.
+   */
+  readonly moveUnchanged = computed(() => {
+    const node = this.moveNode();
+    return !!node && !this.manualOrder() && (this.moveParentId() || null) === (node.parentId ?? null);
   });
 
-  readonly moveParentOptions = computed(() => {
-    const node = this.moveNode();
-    if (!node) return [];
-    const index = this.index();
-    return parentCandidates(index, node).map((candidate) => ({ id: candidate.id, label: operationTypePath(index, candidate.id) }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'ru'));
-  });
+  setSortMode(mode: OperationTypeSortMode): void {
+    this.sortPreference.set(mode);
+  }
 
   /** «В начало», «После «X»» for each sibling of the chosen parent, «В конец». */
   readonly movePositionOptions = computed(() => {
@@ -686,7 +695,8 @@ export class OperationTypesEditorComponent {
     const node = this.moveNode();
     if (!node) return;
     const parentId = this.moveParentId() || null;
-    const raw = this.moveIndex();
+    if (this.moveUnchanged()) return;
+    const raw = this.manualOrder() ? this.moveIndex() : 'end';
     const index = raw === 'end' ? siblingsForMove(this.index(), node, parentId).length : Number(raw);
     this.moveNode.set(null);
     this.submitMove(node, { parentId, index });
@@ -695,7 +705,7 @@ export class OperationTypesEditorComponent {
   // ---- drag & drop ----
 
   onDragStart(event: DragEvent, node: OperationType): void {
-    if (this.isSearching() || this.renamingId()) {
+    if (!this.manualOrder() || this.isSearching() || this.renamingId()) {
       event.preventDefault();
       return;
     }
@@ -947,6 +957,16 @@ export class OperationTypesEditorComponent {
     } catch {
       // Storage unavailable — the state lives for the session.
     }
+  }
+
+  /** Valid new parents in the tree order of the shared sort mode (one ordering for the tree and its selectors). */
+  private parentOptionsOf(node: OperationType | null): { id: string; label: string }[] {
+    if (!node) return [];
+    const index = this.index();
+    const candidates = new Set(parentCandidates(index, node).map((candidate) => candidate.id));
+    return flattenOperationTypeTree(index, node.behaviorKind, new Set(index.byId.keys()), () => true, this.sortMode())
+      .filter((row) => candidates.has(row.type.id))
+      .map((row) => ({ id: row.type.id, label: operationTypePath(index, row.type.id) }));
   }
 
   private focusRow(node: OperationType | undefined): void {

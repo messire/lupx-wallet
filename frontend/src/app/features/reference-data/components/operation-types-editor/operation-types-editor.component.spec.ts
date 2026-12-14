@@ -8,6 +8,11 @@ import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { flushOperationTypeTree, typeNode } from '@shared/testing/operation-types.testing';
 import { EDITOR_EXPANDED_KEY, OperationTypesEditorComponent } from './operation-types-editor.component';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
+import {
+  OPERATION_TYPE_SORT_MODE_KEY,
+  OperationTypeSortPreference,
+} from '../../../../data-access/reference-data/operation-type-sort-preference';
+import { OperationTypeSortMode } from '../../../../data-access/reference-data/operation-type-tree';
 
 const api = environment.apiBaseUrl;
 // Example names from issue #65 — test data only.
@@ -41,8 +46,12 @@ describe('OperationTypesEditorComponent (ADR-0018 §3, issue #65 §6)', () => {
   let restoreDialog: () => void;
   let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
 
-  async function setup(query: Record<string, string> = {}): Promise<void> {
+  /** The older scenarios were written for the stored manual order; the alphabetical mode (issue #110) has its own. */
+  async function setup(query: Record<string, string> = {}, sortMode: OperationTypeSortMode | null = 'manual'): Promise<void> {
     localStorage.clear();
+    if (sortMode) {
+      localStorage.setItem(OPERATION_TYPE_SORT_MODE_KEY, sortMode);
+    }
     restoreDialog = stubNativeDialog();
     params = new BehaviorSubject(convertToParamMap(query));
     await TestBed.configureTestingModule({
@@ -338,5 +347,77 @@ describe('OperationTypesEditorComponent (ADR-0018 §3, issue #65 §6)', () => {
   it('shows «Вернуться к операции» for a safe returnTo only', async () => {
     await setup({ returnTo: '/operations?create=operation&draft=1' });
     expect(root().querySelector('.ote-return')?.textContent).toContain('Вернуться к операции');
+  });
+
+  describe('«По алфавиту / Ручная» (issue #110)', () => {
+    const sortButton = (label: string) =>
+      Array.from(root().querySelectorAll('.ote__sort-option')).find((el) => el.textContent?.trim() === label) as HTMLButtonElement;
+
+    it('is alphabetical by default; siblings only are sorted, branches stay under their parents', async () => {
+      await setup({}, null);
+      expect(sortButton('По алфавиту').getAttribute('aria-pressed')).toBe('true');
+      expect(rowNames()).toEqual(['Авто', 'Еда']);
+      component.expandAll();
+      fixture.detectChanges();
+      expect(rowNames()).toEqual(['Авто', 'Еда', 'Овощи', 'Сладкое', 'К чаю']);
+      component.query.set('о');
+      fixture.detectChanges();
+      expect(rowNames()).toEqual(['Авто', 'Еда / Овощи', 'Еда / Сладкое']);
+    });
+
+    it('switching shows the stored manual order again, is remembered and sends nothing to the server', async () => {
+      await setup({}, null);
+      sortButton('Ручная').click();
+      fixture.detectChanges();
+      expect(rowNames()).toEqual(['Еда', 'Авто']);
+      expect(localStorage.getItem(OPERATION_TYPE_SORT_MODE_KEY)).toBe('manual');
+      sortButton('По алфавиту').click();
+      fixture.detectChanges();
+      expect(rowNames()).toEqual(['Авто', 'Еда']);
+      expect(TestBed.inject(OperationTypeSortPreference).mode()).toBe('alphabetical');
+      // No PATCH/move: only the initial tree read (flushed in setup) and nothing else.
+      httpMock.expectNone((req) => req.method !== 'GET');
+    });
+
+    it('drag & drop is off in the alphabetical mode (the switch explains it) and on in the manual one', async () => {
+      await setup({}, 'alphabetical');
+      expect(row('car').getAttribute('draggable')).toBe('false');
+      expect(sortButton('По алфавиту').title).toBe('По алфавиту: перетаскивание недоступно');
+      const start = new Event('dragstart', { cancelable: true }) as DragEvent;
+      component.onDragStart(start, tree[4]);
+      expect(start.defaultPrevented).toBe(true);
+      expect(component.draggingId()).toBeNull();
+      sortButton('Ручная').click();
+      fixture.detectChanges();
+      expect(row('car').getAttribute('draggable')).toBe('true');
+    });
+
+    it('«Переместить» chooses only the parent: the node goes to the end of the stored order; the same parent sends nothing', async () => {
+      await setup({}, 'alphabetical');
+      component.runAction('move', tree[4]);
+      fixture.detectChanges();
+      expect(Array.from(root().querySelectorAll('dialog[open] app-field')).map((el) => el.textContent)).not.toContain('Позиция');
+      expect(component.moveUnchanged()).toBe(true);
+      component.confirmMove();
+      httpMock.expectNone(`${api}/operation-types/car/move`);
+      component.setMoveParent('food');
+      expect(component.moveUnchanged()).toBe(false);
+      component.confirmMove();
+      const request = httpMock.expectOne(`${api}/operation-types/car/move`);
+      // The end of the stored order of «Еда» (Сладкое, Овощи), not a position among the sorted names.
+      expect(request.request.body).toEqual({ parentId: 'food', index: 2 });
+      request.flush(typeNode('car', 'Авто', { parentId: 'food' }));
+    });
+
+    it('a manual adjustment type has nothing to move in the alphabetical mode', async () => {
+      await setup({ kind: 'DeltaAdjustment' }, 'alphabetical');
+      const adjustment = typeNode('adj', 'Корректировка', { behaviorKind: 'DeltaAdjustment' });
+      component.menu.set({ node: adjustment, request: { x: 0, y: 0, returnFocus: null } as never });
+      expect(component.menuEntries().find((entry) => 'id' in entry && entry.id === 'move')).toMatchObject({
+        disabled: true,
+        disabledReason: 'Порядок меняется в ручном режиме',
+      });
+      component.menu.set(null);
+    });
   });
 });

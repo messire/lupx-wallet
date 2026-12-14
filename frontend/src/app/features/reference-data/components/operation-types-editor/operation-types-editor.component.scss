@@ -82,6 +82,37 @@
   cursor: pointer;
 }
 
+// «По алфавиту / Ручная» (issue #110): a compact segmented switch.
+.ote__sort {
+  display: inline-flex;
+  border: 1px solid var(--lw-border);
+  border-radius: var(--lw-radius-sm);
+  overflow: hidden;
+}
+
+.ote__sort-option {
+  min-height: 28px;
+  padding: 0 var(--lw-space-2);
+  border: 0;
+  background: transparent;
+  color: var(--lw-text-muted);
+  font: inherit;
+  cursor: pointer;
+
+  & + & {
+    border-left: 1px solid var(--lw-border);
+  }
+
+  &.is-active {
+    background: var(--lw-accent-soft);
+    color: var(--lw-text);
+  }
+
+  @media (pointer: coarse) {
+    min-height: var(--lw-control-height);
+  }
+}
+
 .ote__archived-toggle,
 .ote__checkbox {
   display: inline-flex;

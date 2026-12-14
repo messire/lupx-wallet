@@ -1,6 +1,7 @@
 import { OperationType, OperationTypeMoveRequest } from '../../../../data-access/reference-data/reference-data-api.models';
 import {
   OperationTypeIndex,
+  OperationTypeSortMode,
   childrenOf,
   isSelfOrDescendant,
 } from '../../../../data-access/reference-data/operation-type-tree';
@@ -103,11 +104,13 @@ export type OperationTypeMenuAction = 'add-child' | 'rename' | 'move' | 'merge' 
 
 /**
  * Context menu of a node (issue #65 §6): «Добавить подкатегорию», «Переименовать», «Переместить», «Объединить с другой»,
- * separator, «История операций», separator, «Архивировать» (an archived node — «Восстановить»).
+ * separator, «История операций», separator, «Архивировать» (an archived node — «Восстановить»). In the alphabetical
+ * mode (issue #110) a manual adjustment type has nothing to move: no parent, and its position is the name.
  */
-export function operationTypeMenuEntries(node: OperationType): ContextMenuEntry[] {
+export function operationTypeMenuEntries(node: OperationType, sortMode: OperationTypeSortMode = 'manual'): ContextMenuEntry[] {
   const adjustment = node.behaviorKind === 'DeltaAdjustment';
   const archived = !node.isActive;
+  const nothingToMove = adjustment && sortMode === 'alphabetical';
   return [
     {
       id: 'add-child',
@@ -116,7 +119,12 @@ export function operationTypeMenuEntries(node: OperationType): ContextMenuEntry[
       disabledReason: adjustment ? 'У ручных корректировок нет подкатегорий' : archived ? 'Сначала восстановите тип' : null,
     },
     { id: 'rename', label: 'Переименовать' },
-    { id: 'move', label: 'Переместить' },
+    {
+      id: 'move',
+      label: 'Переместить',
+      disabled: nothingToMove,
+      disabledReason: nothingToMove ? 'Порядок меняется в ручном режиме' : null,
+    },
     {
       id: 'merge',
       label: 'Объединить с другой',

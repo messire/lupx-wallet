@@ -21,6 +21,7 @@ import {
 import { ReferenceDataApiService } from '../../../data-access/reference-data/reference-data-api.service';
 import { OperationTypesStore } from '../../../data-access/reference-data/operation-types.store';
 import { flattenOperationTypeTree, operationTypePath } from '../../../data-access/reference-data/operation-type-tree';
+import { OperationTypeSortPreference } from '../../../data-access/reference-data/operation-type-sort-preference';
 import { fieldError } from '@shared/forms/field-error';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
@@ -61,6 +62,7 @@ export interface CreatedOperationType {
 export class OperationTypeCreateDialogComponent {
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly store = inject(OperationTypesStore);
+  private readonly sortPreference = inject(OperationTypeSortPreference);
 
   readonly open = input(false);
   /** Behaviors the caller accepts (the plan form takes only Income/Expense); null offers every one. */
@@ -101,7 +103,7 @@ export class OperationTypeCreateDialogComponent {
     }
     const index = this.store.index();
     const all = new Set(index.byId.keys());
-    return flattenOperationTypeTree(index, kind, all, (type) => type.isActive).map((row) => ({
+    return flattenOperationTypeTree(index, kind, all, (type) => type.isActive, this.sortPreference.mode()).map((row) => ({
       id: row.type.id,
       label: operationTypePath(index, row.type.id),
     }));

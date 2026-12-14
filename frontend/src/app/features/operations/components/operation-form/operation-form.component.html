@@ -74,7 +74,7 @@
     [required]="true"
   >
     <div class="input-suffix">
-      <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
+      <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
       @if (selectedCurrencyCode(); as currencyCode) {
         <span class="input-suffix__code">{{ currencyCode }}</span>
       }

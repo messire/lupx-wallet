@@ -20,7 +20,8 @@ import {
 } from '../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../data-access/reference-data/reference-data-api.service';
 import { OperationTypesStore } from '../../../data-access/reference-data/operation-types.store';
-import { flattenOperationTypeTree, operationTypePath } from '../../../data-access/reference-data/operation-type-tree';
+import { OperationTypeDirection } from '../../../data-access/reference-data/operation-type-tree';
+import { OperationTypeParentPickerComponent } from '../operation-type-parent-picker/operation-type-parent-picker.component';
 import { fieldError } from '@shared/forms/field-error';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
@@ -39,8 +40,9 @@ export interface CreatedOperationType {
  * The one quick-create dialog of an operation type (ADR-0009 §7, ADR-0018 §3, issue #65 §1): name, behavior kind and an
  * optional parent (POST /operation-types). The list of behaviors is Income, Expense and DeltaAdjustment only
  * (ADR-0014 §2): a transfer has no operation type. A caller that knows the direction passes `presetKind` (the field
- * is then fixed) and may pass `presetParentId`; the parent is any active type of the same behavior or none (a root);
- * a DeltaAdjustment type is a root only. On success the store is refreshed and the created type emitted — the caller
+ * is then fixed) and may pass `presetParentId`; the parent is any active type of the same behavior or none (a root),
+ * chosen in the shared tree (`app-operation-type-parent-picker`, issue #109); changing the behavior drops a parent of
+ * the other one; a DeltaAdjustment type is a root only (no parent field). On success the store is refreshed and the created type emitted — the caller
  * selects it. Cancel or an error leaves the caller's form untouched.
  */
 @Component({
@@ -54,6 +56,7 @@ export interface CreatedOperationType {
     SelectComponent,
     SelectOptionDirective,
     ButtonComponent,
+    OperationTypeParentPickerComponent,
   ],
   templateUrl: './operation-type-create-dialog.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -93,21 +96,13 @@ export class OperationTypeCreateDialogComponent {
   /** The chosen behavior (signal copy of the form value, for the parent list). */
   readonly chosenKind = signal<OperationTypeBehavior | ''>('');
 
-  /** Active types of the chosen behavior with their full paths, in tree order; none for an adjustment. */
-  readonly parentOptions = computed(() => {
+  /** The tree the parent is chosen in; null — no parent field (no behavior yet, or a manual adjustment). */
+  readonly parentBehavior = computed<OperationTypeDirection | null>(() => {
     const kind = this.chosenKind();
-    if (kind !== 'Expense' && kind !== 'Income') {
-      return [];
-    }
-    const index = this.store.index();
-    const all = new Set(index.byId.keys());
-    return flattenOperationTypeTree(index, kind, all, (type) => type.isActive).map((row) => ({
-      id: row.type.id,
-      label: operationTypePath(index, row.type.id),
-    }));
+    return kind === 'Expense' || kind === 'Income' ? kind : null;
   });
 
-  readonly canHaveParent = computed(() => this.chosenKind() === 'Expense' || this.chosenKind() === 'Income');
+  readonly canHaveParent = computed(() => this.parentBehavior() !== null);
 
   constructor() {
     this.form.controls.behaviorKind.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.onKindChange());
@@ -129,8 +124,11 @@ export class OperationTypeCreateDialogComponent {
 
   onKindChange(): void {
     this.chosenKind.set(this.form.controls.behaviorKind.value);
+    // A parent of the other behavior (or none at all for an adjustment) is not valid any more.
     const parentId = this.form.controls.parentId.value;
-    if (parentId && this.store.loaded() && !this.parentOptions().some((option) => option.id === parentId)) {
+    const parent = this.store.byId(parentId);
+    const behavior = this.parentBehavior();
+    if (parentId && this.store.loaded() && !(parent && parent.isActive && parent.behaviorKind === behavior)) {
       this.form.controls.parentId.setValue('');
     }
   }

@@ -7,6 +7,7 @@ import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { chooseSelectValue, dateTextInput, selectTrigger, typeDate } from '@shared/testing/form-controls.testing';
 import { MotionEvent, MotionEventsService } from '../../../../core/motion/motion-events.service';
 import { OperationsComponent } from './operations-page.component';
+import { LastOperationDate } from '../../last-operation-date';
 
 const wallet: Wallet = {
   id: 'wallet-1',
@@ -925,7 +926,7 @@ describe('OperationsComponent', () => {
     fixture.detectChanges();
 
     if (amount) {
-      typeInto(form.querySelector('input[inputmode="decimal"]') as HTMLInputElement, amount, 'input');
+      typeInto(form.querySelector('input[appAmountInput]') as HTMLInputElement, amount, 'input');
       fixture.detectChanges();
     }
   }
@@ -969,7 +970,7 @@ describe('OperationsComponent', () => {
     expect(fixture.componentInstance.isStatedBalanceSubmitting()).toBe(true);
     const submit = root.querySelector('app-stated-balance-form button[type="submit"]') as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
-    expect((root.querySelector('app-stated-balance-form input[inputmode="decimal"]') as HTMLInputElement).disabled).toBe(true);
+    expect((root.querySelector('app-stated-balance-form input[appAmountInput]') as HTMLInputElement).disabled).toBe(true);
 
     req.flush(positiveCorrection, { status: 200, statusText: 'OK' });
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`).flush({ data: [], ...emptyPage });
@@ -1014,8 +1015,8 @@ describe('OperationsComponent', () => {
     expect(root.querySelector('app-stated-balance-form p.form-error[role="alert"]')?.textContent).toContain(
       'Запись изменена параллельно, повторите запрос.',
     );
-    expect((root.querySelector('app-stated-balance-form input[inputmode="decimal"]') as HTMLInputElement).value).toBe('350');
-    expect((root.querySelector('app-stated-balance-form input[inputmode="decimal"]') as HTMLInputElement).disabled).toBe(false);
+    expect((root.querySelector('app-stated-balance-form input[appAmountInput]') as HTMLInputElement).value).toBe('350');
+    expect((root.querySelector('app-stated-balance-form input[appAmountInput]') as HTMLInputElement).disabled).toBe(false);
     expect(component.isStatedBalanceFormOpen()).toBe(true);
     // 409: the list on screen is stale, so it is reloaded (the wallets are not).
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`).flush({ data: [operation1], ...emptyPage });
@@ -1092,7 +1093,7 @@ describe('OperationsComponent', () => {
     expect(root.querySelector('app-stated-balance-form')).toBeNull();
 
     openStatedBalanceDialog(fixture);
-    expect((root.querySelector('app-stated-balance-form input[inputmode="decimal"]') as HTMLInputElement).value).toBe('');
+    expect((root.querySelector('app-stated-balance-form input[appAmountInput]') as HTMLInputElement).value).toBe('');
     expect(root.querySelector('app-stated-balance-form p.form-error')).toBeNull();
   });
 
@@ -1186,7 +1187,7 @@ describe('OperationsComponent', () => {
     expect(live.getAttribute('aria-live')).toBe('polite');
     expect(live.textContent?.replace(/\s+/g, ' ')).toContain('По операциям на конец дня: 300.00 USD');
     expect(live.textContent).toContain('На эту дату баланс уже указан: 350.00 USD. Новое значение заменит прежнее');
-    expect((root.querySelector('app-stated-balance-form input[inputmode="decimal"]') as HTMLInputElement).value).toBe('350.00');
+    expect((root.querySelector('app-stated-balance-form input[appAmountInput]') as HTMLInputElement).value).toBe('350.00');
   });
 
   it('submits the prefilled value as it is, and replaces it with a typed one', () => {
@@ -1276,6 +1277,32 @@ describe('OperationsComponent', () => {
       expect(component.money(split.amount)).toContain('EUR');
       expect(component.partsText(split)).toBe('Списано: 100.00 EUR + 55.20 USD (курс 1.104, вручную)');
       expect(component.partsText(operation1)).toBe('');
+    });
+  });
+  describe('the date of the last created operation (UC-11, UC-12)', () => {
+    const request = { walletId: 'wallet-1', operationTypeId: 'ot-exp', amount: '12.50', operationDate: '2026-09-10' } as never;
+
+    it('is remembered after a successful create, not after a failed one or an edit', () => {
+      const fixture = createComponent([operation1]);
+      const component = fixture.componentInstance;
+      const remember = vi.spyOn(TestBed.inject(LastOperationDate), 'remember').mockImplementation(() => undefined);
+
+      component.saveOperation(request);
+      httpMock
+        .expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'POST')
+        .flush({ title: 'Validation failed', status: 422 }, { status: 422, statusText: 'Unprocessable Entity' });
+      expect(remember).not.toHaveBeenCalled();
+
+      component.saveOperation(request);
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'POST').flush({ ...operation1, operationDate: '2026-09-10' });
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'GET').flush({ data: [operation1], ...emptyPage });
+      expect(remember).toHaveBeenCalledExactlyOnceWith('2026-09-10');
+
+      component.openEditForm(operation1);
+      component.saveOperation(request);
+      httpMock.expectOne(`${environment.apiBaseUrl}/operations/op-1`).flush(operation1);
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'GET').flush({ data: [operation1], ...emptyPage });
+      expect(remember).toHaveBeenCalledTimes(1);
     });
   });
   describe('motion events (ADR-0015 §5)', () => {

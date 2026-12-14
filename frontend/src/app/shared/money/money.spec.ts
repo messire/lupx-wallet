@@ -3,8 +3,10 @@ import {
   addAmounts,
   amountValidator,
   compareAmounts,
+  evaluateAmountExpression,
   formatAmount,
   formatMoney,
+  isAmountExpression,
   isPositiveAmount,
   isValidAmount,
   isZeroAmount,
@@ -151,6 +153,118 @@ describe('parseAmountInput', () => {
 
   it('returns null when there is more than one comma/decimal separator', () => {
     expect(parseAmountInput('1,2,3')).toBeNull();
+    expect(parseAmountInput('1.2,3')).toBeNull();
+    expect(parseAmountInput('1,000.50')).toBeNull();
+  });
+
+  it('treats a comma and a dot alike', () => {
+    expect(parseAmountInput('1,5')).toBe(parseAmountInput('1.5'));
+  });
+
+  it('evaluates an arithmetic expression (ADR-0005, «Ввод суммы»)', () => {
+    expect(parseAmountInput('110 + 34')).toBe('144');
+    expect(parseAmountInput('1,5+2.5')).toBe('4');
+  });
+
+  it('keeps a plain number as typed, trailing zeros included', () => {
+    expect(parseAmountInput('100.50')).toBe('100.50');
+    expect(parseAmountInput('007')).toBe('007');
+  });
+
+  it('returns null for a malformed expression or a division by zero', () => {
+    expect(parseAmountInput('110 +')).toBeNull();
+    expect(parseAmountInput('1/0')).toBeNull();
+  });
+});
+
+describe('evaluateAmountExpression', () => {
+  const cases: [string, string][] = [
+    // The owner's examples.
+    ['110 + 34', '144'],
+    ['219 - 73', '146'],
+    ['20*5', '100'],
+    ['(100-55)/9', '5'],
+    // Decimal separators: a comma and a dot alike, mixed in one expression.
+    ['1,5+2.5', '4'],
+    ['0,1 + 0,2', '0.3'],
+    ['10,25 * 2', '20.5'],
+    // Precedence and associativity.
+    ['2+3*4', '14'],
+    ['2*3+4', '10'],
+    ['100-10-5', '85'],
+    ['100/10/5', '2'],
+    ['10-2*3+8/4', '6'],
+    // Parentheses, nested.
+    ['(2+3)*4', '20'],
+    ['((1+2)*(3+4))', '21'],
+    ['(((10)))', '10'],
+    ['2*(3+(4-1)*2)/3', '6'],
+    // A unary minus.
+    ['-5+10', '5'],
+    ['(-5+10)', '5'],
+    ['10*-2', '-20'],
+    ['5--3', '8'],
+    ['-(2+3)', '-5'],
+    ['-(-5)', '5'],
+    ['3-5', '-2'],
+    // Spaces anywhere between tokens.
+    ['  ( 100 - 55 ) / 9  ', '5'],
+    ['1 + 2 * 3', '7'],
+    // A finite decimal result is exact, without trailing zeros.
+    ['1/8', '0.125'],
+    ['1/4', '0.25'],
+    ['1,50*2', '3'],
+    ['0.001/2', '0.0005'],
+    ['1/1024', '0.0009765625'],
+    // An infinite one is rounded half away from zero to 2 digits.
+    ['100/3', '33.33'],
+    ['2/3', '0.67'],
+    ['1/6', '0.17'],
+    ['-2/3', '-0.67'],
+    ['29.99/3', '10'],
+    ['0.01/3', '0'],
+    ['-0.01/3', '0'],
+    // A plain number is a valid expression too.
+    ['42', '42'],
+    ['-42.50', '-42.5'],
+    ['0', '0'],
+    // Huge numbers stay exact (no `number`).
+    ['99999999999999999999 + 1', '100000000000000000000'],
+    ['123456789012345678.123456789 * 1000', '123456789012345678123.456789'],
+    ['0.1 + 0.2 - 0.3', '0'],
+    ['12345678901234567890 / 10', '1234567890123456789'],
+  ];
+
+  for (const [expression, result] of cases) {
+    it(`evaluates "${expression}" to ${result}`, () => {
+      expect(evaluateAmountExpression(expression)).toBe(result);
+    });
+  }
+
+  const invalid = ['', '   ', 'abc', '1/0', '5/(2-2)', '0/0', '1+', '*2', '2**3', '(1+2', '1+2)', '()', '--5', '+5', '1 2', '1 000',
+    '1,2,3', '1.', '.5', '1e3', '2^3', '5%', '1,5.5', '1/(3-3)*0', '12abc'];
+  for (const expression of invalid) {
+    it(`rejects "${expression}"`, () => {
+      expect(evaluateAmountExpression(expression)).toBeNull();
+    });
+  }
+
+  it('rejects a pathological nesting instead of throwing', () => {
+    expect(evaluateAmountExpression('('.repeat(100_000) + '1' + ')'.repeat(100_000))).toBeNull();
+  });
+});
+
+describe('isAmountExpression', () => {
+  it('is true for an operator or a parenthesis', () => {
+    for (const text of ['1+2', '5-3', '2*3', '6/2', '(5)', '-5+10', '- 5 - 1']) {
+      expect(isAmountExpression(text), text).toBe(true);
+    }
+  });
+
+  it('is false for a plain number, a single leading minus included', () => {
+    for (const text of ['', '12', '1,5', '-42.5', ' -7 ', 'abc']) {
+      expect(isAmountExpression(text), text).toBe(false);
+    }
   });
 });
 

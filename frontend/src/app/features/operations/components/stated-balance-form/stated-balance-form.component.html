@@ -44,7 +44,7 @@
 
   <app-field label="Баланс на конец дня" [hint]="amountHint" [error]="amountError()" [required]="true">
     <div class="input-suffix">
-      <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="amount" />
+      <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
       @if (selectedWalletCurrencyCode(); as currencyCode) {
         <span class="input-suffix__code">{{ currencyCode }}</span>
       }

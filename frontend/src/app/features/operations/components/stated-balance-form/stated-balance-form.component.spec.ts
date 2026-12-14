@@ -65,7 +65,7 @@ describe('StatedBalanceFormComponent', () => {
   });
 
   it('links the amount hint to the control through aria-describedby', () => {
-    const input = (fixture.nativeElement as HTMLElement).querySelector('input[inputmode="decimal"]') as HTMLInputElement;
+    const input = (fixture.nativeElement as HTMLElement).querySelector('input[appAmountInput]') as HTMLInputElement;
     const hint = (fixture.nativeElement as HTMLElement).querySelector('.app-field__hint') as HTMLElement;
 
     expect(hint.id).toBeTruthy();
@@ -89,7 +89,7 @@ describe('StatedBalanceFormComponent', () => {
 
     expect(values).toEqual([]);
     expect(component.walletError()).toBe('Выберите кошелек');
-    expect(component.amountError()).toContain('число с точкой');
+    expect(component.amountError()).toContain('число или выражение');
   });
 
   it('says so and does not offer to submit when the chosen wallet has no accounts (review S7, UX R5)', () => {
@@ -176,7 +176,7 @@ describe('StatedBalanceFormComponent', () => {
   // ---- Date range [accountingStartDate .. today] ----
 
   const root = () => fixture.nativeElement as HTMLElement;
-  const amountInput = () => root().querySelector('input[inputmode="decimal"]') as HTMLInputElement;
+  const amountInput = () => root().querySelector('input[appAmountInput]') as HTMLInputElement;
 
   /** Shifts a yyyy-MM-dd date by whole days (UTC, like the component's own "today"). */
   function shiftDate(date: string, days: number): string {
@@ -269,7 +269,22 @@ describe('StatedBalanceFormComponent', () => {
     expect(values).toEqual([{ walletId: 'wallet-1', date: '2026-09-10', amount: '350.00', accountId: 'acc-1' }]);
   });
 
-  it('rejects a comma as the decimal separator (like the other money forms) and explains the expected format', () => {
+  it('takes a typed comma as the decimal separator and a typed expression as its result (ADR-0005, «Ввод суммы»)', () => {
+    const values = emitted();
+    component.form.patchValue({ walletId: 'wallet-1', date: '2026-09-10' });
+    const input = (fixture.nativeElement as HTMLElement).querySelector('input[appAmountInput]') as HTMLInputElement;
+
+    input.value = '350,50';
+    input.dispatchEvent(new Event('input'));
+    component.submit();
+    input.value = '300 + 50,5';
+    input.dispatchEvent(new Event('input'));
+    component.submit();
+
+    expect(values.map((value) => value.amount)).toEqual(['350.50', '350.5']);
+  });
+
+  it('rejects a comma in a value set by the code: only a typed amount is normalized', () => {
     const values = emitted();
     component.form.patchValue({ walletId: 'wallet-1', date: '2026-09-10', amount: '350,50' });
 
@@ -277,7 +292,7 @@ describe('StatedBalanceFormComponent', () => {
 
     expect(values).toEqual([]);
     expect(component.form.controls.amount.hasError('amount')).toBe(true);
-    expect(component.amountError()).toBe('Баланс — число с точкой в качестве разделителя (например, 1234.56)');
+    expect(component.amountError()).toBe('Баланс — число или выражение, например 1234.56 или 100+50');
   });
 
   it('rejects malformed amounts', () => {

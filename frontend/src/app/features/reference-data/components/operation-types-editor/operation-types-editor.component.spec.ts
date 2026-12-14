@@ -8,6 +8,11 @@ import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { flushOperationTypeTree, typeNode } from '@shared/testing/operation-types.testing';
 import { EDITOR_EXPANDED_KEY, OperationTypesEditorComponent } from './operation-types-editor.component';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
+import {
+  OPERATION_TYPE_SORT_MODE_KEY,
+  OperationTypeSortPreference,
+} from '../../../../data-access/reference-data/operation-type-sort-preference';
+import { OperationTypeSortMode } from '../../../../data-access/reference-data/operation-type-tree';
 
 const api = environment.apiBaseUrl;
 // Example names from issue #65 — test data only.
@@ -15,8 +20,8 @@ const tree = [
   typeNode('food', 'Еда', { sortOrder: 0 }),
   typeNode('sweet', 'Сладкое', { parentId: 'food', sortOrder: 0 }),
   typeNode('tea', 'К чаю', { parentId: 'sweet', sortOrder: 0 }),
-  typeNode('veg', 'Овощи', { parentId: 'food', sortOrder: 1 }),
-  typeNode('car', 'Авто', { sortOrder: 1 }),
+  typeNode('veg', 'Овощи', { parentId: 'food', sortOrder: 1, icon: 'zz-from-the-future' }),
+  typeNode('car', 'Авто', { sortOrder: 1, icon: 'car', color: '#00AA00' }),
   typeNode('gone', 'Архивный', { sortOrder: 2, isActive: false }),
   typeNode('salary', 'Зарплата', { behaviorKind: 'Income' }),
 ];
@@ -41,8 +46,12 @@ describe('OperationTypesEditorComponent (ADR-0018 §3, issue #65 §6)', () => {
   let restoreDialog: () => void;
   let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
 
-  async function setup(query: Record<string, string> = {}): Promise<void> {
+  /** The older scenarios were written for the stored manual order; the alphabetical mode (issue #110) has its own. */
+  async function setup(query: Record<string, string> = {}, sortMode: OperationTypeSortMode | null = 'manual'): Promise<void> {
     localStorage.clear();
+    if (sortMode) {
+      localStorage.setItem(OPERATION_TYPE_SORT_MODE_KEY, sortMode);
+    }
     restoreDialog = stubNativeDialog();
     params = new BehaviorSubject(convertToParamMap(query));
     await TestBed.configureTestingModule({
@@ -287,6 +296,51 @@ describe('OperationTypesEditorComponent (ADR-0018 §3, issue #65 §6)', () => {
     request.flush(typeNode('sweet', 'Сладкое'));
   });
 
+  it('the icon of a row comes from the catalog; the picker choice is saved in the PATCH, «Отменить» drops it (issue #108)', async () => {
+    await setup({ tab: 'operation-types', type: 'car' });
+    flushUsage();
+    expect(row('car').querySelector('app-operation-type-icon.ote__icon svg')).not.toBeNull();
+    const trigger = () => root().querySelector('.oip__trigger') as HTMLButtonElement;
+    expect(trigger().textContent).toContain('Автомобиль');
+
+    trigger().click();
+    fixture.detectChanges();
+    const search = root().querySelector('.oip__search') as HTMLInputElement;
+    search.value = 'такси';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (root().querySelector('.oip__option[aria-label="Такси"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(trigger().textContent).toContain('Такси');
+
+    component.resetDetails(component.selected()!);
+    fixture.detectChanges();
+    expect(component.detailsForm.controls.icon.value).toBe('car');
+    expect(trigger().textContent).toContain('Автомобиль');
+    httpMock.expectNone(`${api}/operation-types/car`);
+
+    trigger().click();
+    fixture.detectChanges();
+    (root().querySelector('.oip__none') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    component.saveDetails();
+    const request = httpMock.expectOne(`${api}/operation-types/car`);
+    expect(request.request.body).toEqual({ icon: null });
+    request.flush(typeNode('car', 'Авто'));
+  });
+
+  it('an unknown stored icon key is kept by an unrelated edit and shown without an icon (issue #108)', async () => {
+    await setup({ tab: 'operation-types', type: 'veg' });
+    flushUsage();
+    expect(row('veg').querySelector('.ote__icon')).toBeNull();
+    expect(root().querySelector('.oip__trigger')?.textContent).toContain('Неизвестная иконка');
+    component.detailsForm.patchValue({ name: 'Овощи и зелень' });
+    component.saveDetails();
+    const request = httpMock.expectOne(`${api}/operation-types/veg`);
+    expect(request.request.body).toEqual({ name: 'Овощи и зелень' });
+    request.flush(typeNode('veg', 'Овощи и зелень', { parentId: 'food', icon: 'zz-from-the-future' }));
+  });
+
   it('the restore dialog names the archived ancestors restored with the node (review M8)', async () => {
     const archivedTree = [
       ...tree,
@@ -338,5 +392,148 @@ describe('OperationTypesEditorComponent (ADR-0018 §3, issue #65 §6)', () => {
   it('shows «Вернуться к операции» for a safe returnTo only', async () => {
     await setup({ returnTo: '/operations?create=operation&draft=1' });
     expect(root().querySelector('.ote-return')?.textContent).toContain('Вернуться к операции');
+  });
+
+  describe('«По алфавиту / Ручная» (issue #110)', () => {
+    const sortButton = (label: string) =>
+      Array.from(root().querySelectorAll('.ote__sort-option')).find((el) => el.textContent?.trim() === label) as HTMLButtonElement;
+
+    it('is alphabetical by default; siblings only are sorted, branches stay under their parents', async () => {
+      await setup({}, null);
+      expect(sortButton('По алфавиту').getAttribute('aria-pressed')).toBe('true');
+      expect(rowNames()).toEqual(['Авто', 'Еда']);
+      component.expandAll();
+      fixture.detectChanges();
+      expect(rowNames()).toEqual(['Авто', 'Еда', 'Овощи', 'Сладкое', 'К чаю']);
+      component.query.set('о');
+      fixture.detectChanges();
+      expect(rowNames()).toEqual(['Авто', 'Еда / Овощи', 'Еда / Сладкое']);
+    });
+
+    it('switching shows the stored manual order again, is remembered and sends nothing to the server', async () => {
+      await setup({}, null);
+      sortButton('Ручная').click();
+      fixture.detectChanges();
+      expect(rowNames()).toEqual(['Еда', 'Авто']);
+      expect(localStorage.getItem(OPERATION_TYPE_SORT_MODE_KEY)).toBe('manual');
+      sortButton('По алфавиту').click();
+      fixture.detectChanges();
+      expect(rowNames()).toEqual(['Авто', 'Еда']);
+      expect(TestBed.inject(OperationTypeSortPreference).mode()).toBe('alphabetical');
+      // No PATCH/move: only the initial tree read (flushed in setup) and nothing else.
+      httpMock.expectNone((req) => req.method !== 'GET');
+    });
+
+    it('drag & drop is off in the alphabetical mode (the switch explains it) and on in the manual one', async () => {
+      await setup({}, 'alphabetical');
+      expect(row('car').getAttribute('draggable')).toBe('false');
+      expect(sortButton('По алфавиту').title).toBe('По алфавиту: перетаскивание недоступно');
+      const start = new Event('dragstart', { cancelable: true }) as DragEvent;
+      component.onDragStart(start, tree[4]);
+      expect(start.defaultPrevented).toBe(true);
+      expect(component.draggingId()).toBeNull();
+      sortButton('Ручная').click();
+      fixture.detectChanges();
+      expect(row('car').getAttribute('draggable')).toBe('true');
+    });
+
+    it('«Переместить» chooses only the parent: the node goes to the end of the stored order; the same parent sends nothing', async () => {
+      await setup({}, 'alphabetical');
+      component.runAction('move', tree[4]);
+      fixture.detectChanges();
+      expect(Array.from(root().querySelectorAll('dialog[open] app-field')).map((el) => el.textContent)).not.toContain('Позиция');
+      expect(component.moveUnchanged()).toBe(true);
+      component.confirmMove();
+      httpMock.expectNone(`${api}/operation-types/car/move`);
+      component.setMoveParent('food');
+      expect(component.moveUnchanged()).toBe(false);
+      component.confirmMove();
+      const request = httpMock.expectOne(`${api}/operation-types/car/move`);
+      // The end of the stored order of «Еда» (Сладкое, Овощи), not a position among the sorted names.
+      expect(request.request.body).toEqual({ parentId: 'food', index: 2 });
+      request.flush(typeNode('car', 'Авто', { parentId: 'food' }));
+    });
+
+    it('a manual adjustment type has nothing to move in the alphabetical mode', async () => {
+      await setup({ kind: 'DeltaAdjustment' }, 'alphabetical');
+      const adjustment = typeNode('adj', 'Корректировка', { behaviorKind: 'DeltaAdjustment' });
+      component.menu.set({ node: adjustment, request: { x: 0, y: 0, returnFocus: null } as never });
+      expect(component.menuEntries().find((entry) => 'id' in entry && entry.id === 'move')).toMatchObject({
+        disabled: true,
+        disabledReason: 'Порядок меняется в ручном режиме',
+      });
+      component.menu.set(null);
+    });
+  });
+
+  describe('parent fields — the shared tree (issue #109)', () => {
+    const labelsIn = (scope: Element) => Array.from(scope.querySelectorAll('[role="treeitem"]')).map((item) => item.getAttribute('aria-label'));
+    const itemIn = (scope: Element, label: string) =>
+      Array.from(scope.querySelectorAll('[role="treeitem"]')).find((item) => item.getAttribute('aria-label') === label) as HTMLElement;
+
+    it('the card: the parent tree without the node and its branch, the root always available; saved only by «Сохранить»', async () => {
+      await setup({ tab: 'operation-types', type: 'sweet' });
+      flushUsage();
+      const picker = root().querySelector('.ote__form app-operation-type-parent-picker') as HTMLElement;
+      const trigger = picker.querySelector('.otp__trigger') as HTMLButtonElement;
+      expect(trigger.textContent?.trim()).toBe('Еда');
+      trigger.click();
+      fixture.detectChanges();
+      expect(labelsIn(picker)).toEqual(['Без родителя (корень)', 'Еда', 'Авто']);
+      (itemIn(picker, 'Еда').querySelector('.otp__chevron') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      // «Сладкое» (the node itself) and its «К чаю» are not offered; no archived nodes.
+      expect(labelsIn(picker)).toEqual(['Без родителя (корень)', 'Еда', 'Овощи', 'Авто']);
+      itemIn(picker, 'Овощи').click();
+      fixture.detectChanges();
+      httpMock.expectNone(`${api}/operation-types/sweet`);
+      expect(component.detailsForm.controls.parentId.value).toBe('veg');
+      component.saveDetails();
+      const request = httpMock.expectOne(`${api}/operation-types/sweet`);
+      expect(request.request.body).toEqual({ parentId: 'veg' });
+      request.flush(typeNode('sweet', 'Сладкое', { parentId: 'veg' }));
+    });
+
+    it('«Переместить»: the parent is chosen in the tree; search finds a collapsed node; the root is a choice', async () => {
+      await setup();
+      component.runAction('move', tree[4]);
+      fixture.detectChanges();
+      flushUsage();
+      const dialog = root().querySelector('dialog[open]') as HTMLElement;
+      const picker = dialog.querySelector('app-operation-type-parent-picker') as HTMLElement;
+      expect(picker.querySelector('.otp__trigger')?.textContent?.trim()).toBe('Без родителя (корень)');
+      (picker.querySelector('.otp__trigger') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(labelsIn(picker)).toEqual(['Без родителя (корень)', 'Еда']);
+      const search = picker.querySelector('.otp__search') as HTMLInputElement;
+      search.value = 'чаю';
+      search.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(labelsIn(picker)).toEqual(['Без родителя (корень)', 'Еда / Сладкое / К чаю']);
+      itemIn(picker, 'Еда / Сладкое / К чаю').click();
+      fixture.detectChanges();
+      expect(component.moveParentId()).toBe('tea');
+      component.confirmMove();
+      const request = httpMock.expectOne(`${api}/operation-types/car/move`);
+      expect(request.request.body).toEqual({ parentId: 'tea', index: 0 });
+      request.flush(typeNode('car', 'Авто', { parentId: 'tea' }));
+    });
+
+    it('a manual adjustment type has no parent field; the create dialog uses the tree, without a nested create dialog', async () => {
+      await setup({ kind: 'DeltaAdjustment' });
+      component.startCreate(null);
+      fixture.detectChanges();
+      fixture.detectChanges();
+      expect(root().querySelector('app-operation-type-create-dialog app-operation-type-parent-picker')).toBeNull();
+      component.isCreating.set(false);
+      fixture.detectChanges();
+      component.selectKind('Expense');
+      component.startCreate('sweet');
+      fixture.detectChanges();
+      fixture.detectChanges();
+      const picker = root().querySelector('app-operation-type-create-dialog app-operation-type-parent-picker') as HTMLElement;
+      expect(picker.querySelector('.otp__trigger')?.textContent?.trim()).toBe('Еда / Сладкое');
+      expect(picker.querySelector('app-operation-type-create-dialog')).toBeNull();
+    });
   });
 });

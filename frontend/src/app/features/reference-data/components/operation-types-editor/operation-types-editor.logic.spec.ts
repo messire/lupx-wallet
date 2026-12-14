@@ -6,7 +6,6 @@ import {
   isNoopMove,
   moveRequestForDrop,
   operationTypeMenuEntries,
-  parentCandidates,
   siblingsForMove,
 } from './operation-types-editor.logic';
 
@@ -82,10 +81,37 @@ describe('moveRequestForDrop (server index rule: siblings without the node, acti
     expect(siblingsForMove(index, node('old'), 'food').map((type) => type.id)).toEqual(['veg', 'sweet', 'fruit']);
     expect(siblingsForMove(index, node('veg'), 'food').map((type) => type.id)).toEqual(['sweet', 'fruit']);
   });
+});
 
-  it('offers as new parents only active nodes of the direction outside the branch', () => {
-    expect(parentCandidates(index, node('sweet')).map((type) => type.id).sort()).toEqual(['car', 'food', 'fruit', 'veg']);
-    expect(parentCandidates(index, node('adj'))).toEqual([]);
+describe('move indexes vs. the presentation order (issue #110)', () => {
+  // Stored order Яблоки, Бананы, (archived) Абрикосы, Вишня — the alphabetical presentation is Бананы, Вишня, Яблоки.
+  const fruitIndex = buildOperationTypeIndex([
+    typeNode('p', 'Фрукты', { sortOrder: 0 }),
+    typeNode('ya', 'Яблоки', { parentId: 'p', sortOrder: 0 }),
+    typeNode('ba', 'Бананы', { parentId: 'p', sortOrder: 1 }),
+    typeNode('ab', 'Абрикосы', { parentId: 'p', sortOrder: 2, isActive: false }),
+    typeNode('vi', 'Вишня', { parentId: 'p', sortOrder: 3 }),
+    typeNode('x', 'Другое', { sortOrder: 1 }),
+  ]);
+  const fruit = (id: string) => fruitIndex.byId.get(id)!;
+
+  it('drop and «Переместить» indexes count the stored order of active siblings, not the sorted names', () => {
+    expect(moveRequestForDrop(fruitIndex, fruit('x'), fruit('vi'), 'before')).toEqual({ parentId: 'p', index: 2 });
+    expect(moveRequestForDrop(fruitIndex, fruit('x'), fruit('ba'), 'after')).toEqual({ parentId: 'p', index: 2 });
+    expect(moveRequestForDrop(fruitIndex, fruit('x'), fruit('p'), 'inside')).toEqual({ parentId: 'p', index: 3 });
+    expect(siblingsForMove(fruitIndex, fruit('x'), 'p').map((type) => type.id)).toEqual(['ya', 'ba', 'vi']);
+    expect(siblingsForMove(fruitIndex, fruit('ab'), 'p').map((type) => type.id)).toEqual(['ya', 'ba', 'vi']);
+    expect(isNoopMove(fruitIndex, fruit('vi'), { parentId: 'p', index: 2 })).toBe(true);
+  });
+
+  it('«Переместить» of a manual adjustment type is unavailable in the alphabetical mode only', () => {
+    const move = (sortMode: 'manual' | 'alphabetical') =>
+      operationTypeMenuEntries(node('adj'), sortMode).find((entry) => !isContextMenuSeparator(entry) && entry.id === 'move') as {
+        disabled?: boolean;
+      };
+    expect(move('alphabetical').disabled).toBe(true);
+    expect(move('manual').disabled).toBe(false);
+    expect((operationTypeMenuEntries(node('food'), 'alphabetical')[2] as { disabled?: boolean }).disabled).toBe(false);
   });
 });
 

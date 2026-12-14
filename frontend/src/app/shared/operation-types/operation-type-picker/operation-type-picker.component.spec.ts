@@ -7,6 +7,10 @@ import { environment } from '../../../../environments/environment';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { flushOperationTypeTree, typeNode } from '@shared/testing/operation-types.testing';
 import { RecentOperationTypes } from '../../../data-access/reference-data/recent-operation-types';
+import {
+  OPERATION_TYPE_SORT_MODE_KEY,
+  OperationTypeSortPreference,
+} from '../../../data-access/reference-data/operation-type-sort-preference';
 import { OperationTypePickerComponent, OperationTypePickerDirection } from './operation-type-picker.component';
 
 // Example names from issue #65 — test data only.
@@ -38,6 +42,8 @@ describe('OperationTypePickerComponent (ADR-0018 §3)', () => {
 
   beforeEach(async () => {
     localStorage.clear();
+    // The scenarios below were written for the stored manual order; the alphabetical mode has its own (issue #110).
+    localStorage.setItem(OPERATION_TYPE_SORT_MODE_KEY, 'manual');
     restoreDialog = stubNativeDialog();
     await TestBed.configureTestingModule({
       imports: [HostComponent],
@@ -195,5 +201,40 @@ describe('OperationTypePickerComponent (ADR-0018 §3)', () => {
     expect(labels()).toEqual(['Добавить новую', 'Зарплата']);
     (root().querySelector('.otp__editor-link') as HTMLButtonElement).click();
     expect(fixture.componentInstance.editor).toEqual(['Income']);
+  });
+
+  it('the alphabetical mode (issue #110) orders the tree and the search the same way; «Добавить новую» and «Недавние» stay on top', () => {
+    TestBed.inject(OperationTypeSortPreference).set('alphabetical');
+    TestBed.inject(RecentOperationTypes).record('Expense', 'food');
+    fixture.detectChanges();
+    open();
+    expect(labels()).toEqual(['Добавить новую', 'Еда', 'Авто', 'Еда']); // recent «Еда», then the tree
+    expect(root().querySelectorAll('.otp__section')[1]?.textContent?.trim()).toBe('Все');
+    search('о');
+    expect(labels()).toEqual(['Добавить новую', 'Авто', 'Еда / Сладкое', 'Еда / Сладкое / Мороженое']);
+    search('');
+    (root().querySelectorAll('.otp__chevron')[0] as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (root().querySelectorAll('.otp__chevron')[1] as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(labels().slice(2)).toEqual(['Авто', 'Еда', 'Сладкое', 'К чаю', 'Мороженое']);
+  });
+
+  it('quick create (issue #109): the parent is chosen in the shared tree, the dialog is not nested; a disabled control does not open', () => {
+    open();
+    (root().querySelector('.otp__item--create') as HTMLElement).click();
+    fixture.detectChanges();
+    httpMock.match(`${environment.apiBaseUrl}/operation-behavior-kinds`).forEach((req) => req.flush([]));
+    fixture.detectChanges();
+    expect(root().querySelectorAll('app-operation-type-create-dialog')).toHaveLength(1);
+    const parent = root().querySelector('app-operation-type-create-dialog app-operation-type-parent-picker') as HTMLElement;
+    expect(parent.querySelector('.otp__trigger')?.textContent?.trim()).toBe('Без родителя (корень)');
+    picker().onCreateDismissed();
+    fixture.detectChanges();
+
+    fixture.componentInstance.control.disable();
+    fixture.detectChanges();
+    const trigger = root().querySelector('.otp__trigger') as HTMLButtonElement;
+    expect(trigger.disabled).toBe(true);
   });
 });

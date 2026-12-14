@@ -9,6 +9,7 @@ import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import {
   EMPTY_SAVED_PLAN_SOURCES,
@@ -55,7 +56,7 @@ export interface SavedPlanMonthWrite {
 @Component({
   selector: 'app-saved-plan-editor',
   standalone: true,
-  imports: [ReactiveFormsModule, BadgeComponent, ButtonComponent, DialogComponent, EmptyStateComponent, FieldComponent, FieldControlDirective, IconComponent],
+  imports: [ReactiveFormsModule, BadgeComponent, ButtonComponent, DialogComponent, EmptyStateComponent, FieldComponent, FieldControlDirective, AmountInputDirective, IconComponent],
   templateUrl: './saved-plan-editor.component.html',
   styleUrl: './saved-plan-editor.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

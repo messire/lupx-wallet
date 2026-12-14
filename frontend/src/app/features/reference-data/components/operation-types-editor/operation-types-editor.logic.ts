@@ -1,6 +1,7 @@
 import { OperationType, OperationTypeMoveRequest } from '../../../../data-access/reference-data/reference-data-api.models';
 import {
   OperationTypeIndex,
+  OperationTypeSortMode,
   childrenOf,
   isSelfOrDescendant,
 } from '../../../../data-access/reference-data/operation-type-tree';
@@ -88,26 +89,18 @@ export function isNoopMove(index: OperationTypeIndex, node: OperationType, reque
   return all.findIndex((sibling) => sibling.id === node.id) === request.index;
 }
 
-/** Valid new parents of a node for the «Переместить» dialog: active nodes of its direction outside its branch. */
-export function parentCandidates(index: OperationTypeIndex, node: OperationType): OperationType[] {
-  if (node.behaviorKind === 'DeltaAdjustment') {
-    return [];
-  }
-  return [...index.byId.values()].filter(
-    (candidate) => candidate.behaviorKind === node.behaviorKind && candidate.isActive && !isSelfOrDescendant(index, node.id, candidate.id),
-  );
-}
-
 /** Ids of the context menu items. */
 export type OperationTypeMenuAction = 'add-child' | 'rename' | 'move' | 'merge' | 'history' | 'archive' | 'restore';
 
 /**
  * Context menu of a node (issue #65 §6): «Добавить подкатегорию», «Переименовать», «Переместить», «Объединить с другой»,
- * separator, «История операций», separator, «Архивировать» (an archived node — «Восстановить»).
+ * separator, «История операций», separator, «Архивировать» (an archived node — «Восстановить»). In the alphabetical
+ * mode (issue #110) a manual adjustment type has nothing to move: no parent, and its position is the name.
  */
-export function operationTypeMenuEntries(node: OperationType): ContextMenuEntry[] {
+export function operationTypeMenuEntries(node: OperationType, sortMode: OperationTypeSortMode = 'manual'): ContextMenuEntry[] {
   const adjustment = node.behaviorKind === 'DeltaAdjustment';
   const archived = !node.isActive;
+  const nothingToMove = adjustment && sortMode === 'alphabetical';
   return [
     {
       id: 'add-child',
@@ -116,7 +109,12 @@ export function operationTypeMenuEntries(node: OperationType): ContextMenuEntry[
       disabledReason: adjustment ? 'У ручных корректировок нет подкатегорий' : archived ? 'Сначала восстановите тип' : null,
     },
     { id: 'rename', label: 'Переименовать' },
-    { id: 'move', label: 'Переместить' },
+    {
+      id: 'move',
+      label: 'Переместить',
+      disabled: nothingToMove,
+      disabledReason: nothingToMove ? 'Порядок меняется в ручном режиме' : null,
+    },
     {
       id: 'merge',
       label: 'Объединить с другой',

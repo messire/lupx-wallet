@@ -7,6 +7,7 @@ import { fieldError } from '@shared/forms/field-error';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { StatedBalanceLookupService } from '../../stated-balance-lookup.service';
 import { WalletOption } from '../operation-form/operation-form.component';
 import { OperationAccountOption } from '../../operations.models';
@@ -57,7 +58,7 @@ interface LookupKey {
 @Component({
   selector: 'app-stated-balance-form',
   standalone: true,
-  imports: [SelectComponent, SelectOptionDirective, DateInputComponent, ReactiveFormsModule, ButtonComponent, FieldComponent, FieldControlDirective],
+  imports: [SelectComponent, SelectOptionDirective, DateInputComponent, ReactiveFormsModule, ButtonComponent, FieldComponent, FieldControlDirective, AmountInputDirective],
   templateUrl: './stated-balance-form.component.html',
   styleUrl: './stated-balance-form.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -262,7 +263,7 @@ export class StatedBalanceFormComponent {
   amountError(): string | null {
     return fieldError(this.form.controls.amount, {
       required: 'Укажите баланс',
-      amount: 'Баланс — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Баланс — число или выражение, например 1234.56 или 100+50',
     });
   }
 

@@ -14,6 +14,7 @@ import { ExchangeRatePair } from '../../../../data-access/exchange-rates/exchang
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
@@ -49,7 +50,7 @@ type RateState =
 @Component({
   selector: 'app-allocation-form',
   standalone: true,
-  imports: [ReactiveFormsModule, ButtonComponent, FieldComponent, FieldControlDirective, SelectComponent, SelectOptionDirective],
+  imports: [ReactiveFormsModule, ButtonComponent, FieldComponent, FieldControlDirective, AmountInputDirective, SelectComponent, SelectOptionDirective],
   templateUrl: './allocation-form.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -224,7 +225,7 @@ export class AllocationFormComponent implements OnInit {
     const available = `${formatAmount(account?.available ?? '0', account?.currencyCode)} ${account?.currencyCode ?? ''}`.trim();
     return fieldError(this.form.controls.amount, {
       required: 'Укажите сумму',
-      amount: 'Сумма — число с точкой в качестве разделителя (например, 1234.56)',
+      amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
       positiveAmount: 'Сумма должна быть больше нуля',
       moreThanAvailable: this.mode() === 'reserve' ? `Не больше свободных средств счёта (${available})` : `Не больше резерва на этом счёте (${available})`,
     });

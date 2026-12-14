@@ -8,6 +8,8 @@ import {
   createOperation,
   chooseOption,
   chooseOperationType,
+  chooseParentType,
+  ROOT_PARENT,
   filterOperationsByWallet,
   operationTypeTree,
   OperationTypeDto,
@@ -120,7 +122,7 @@ test('selector: «Добавить новую» first; quick create keeps the op
 
   const create = page.getByRole('dialog', { name: 'Новый тип операции' });
   await expect(create.getByLabel('Название')).toHaveValue(childName);
-  await chooseOption(create, 'parentId', parent.name);
+  await chooseParentType(create, parent.name);
   await create.getByRole('button', { name: 'Добавить', exact: true }).click();
   await expect(create).toBeHidden();
 
@@ -176,8 +178,9 @@ test('editor: «Переместить» moves a whole branch to the root; ids s
   const menu = await openNodeMenu(page, branch.name, `${root.name} / ${branch.name}`);
   await menu.getByRole('menuitem', { name: 'Переместить' }).click();
   const dialog = page.getByRole('dialog', { name: 'Переместить' });
-  await chooseOption(dialog.getByRole('combobox', { name: 'Родитель' }), '— корень —');
-  await chooseOption(dialog.getByRole('combobox', { name: 'Позиция' }), 'В конец');
+  await chooseParentType(dialog, ROOT_PARENT);
+  // The alphabetical mode (default, issue #110): only the parent is chosen, the node goes to the end of the stored order.
+  await expect(dialog.getByRole('combobox', { name: 'Позиция' })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Переместить', exact: true }).click();
   await expect(dialog).toBeHidden();
 
@@ -259,4 +262,108 @@ test('editor: «История операций» — only the type or the whole
   await expect(page).toHaveURL(new RegExp(`/operations\\?.*operationTypeId=${root.id}`));
   await expect(page).not.toHaveURL(/includeTypeDescendants/);
   await expect(page.locator('tbody tr', { hasText: walletName })).toHaveCount(0);
+});
+
+test('editor: «По алфавиту / Ручная» — alphabetical by default, remembered, no writes, drag only in the manual mode', async ({ page }) => {
+  const run = Date.now();
+  const prefix = `E2E сорт ${run}`;
+  // Stored (manual) order: «Б» first, then «а» — the reverse of the names.
+  const second = await createType(page, `${prefix} Б`);
+  const first = await createType(page, `${prefix} а`);
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET' && request.url().includes('/operation-types')) writes.push(`${request.method()} ${request.url()}`);
+  });
+
+  await page.goto(EDITOR_URL);
+  const names = editor(page).locator('.ote__row .ote__name');
+  const sortSwitch = editor(page).getByRole('group', { name: 'Порядок' });
+  await editor(page).locator('input.ote__search').fill(prefix);
+  await expect(sortSwitch.getByRole('button', { name: 'По алфавиту' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(names).toHaveText([first.name, second.name]);
+  // Drag is off while searching in any mode, so it is checked on the unfiltered tree.
+  await editor(page).locator('input.ote__search').fill('');
+  await expect(editor(page).locator(`[data-type-id="${first.id}"]`)).toHaveAttribute('draggable', 'false');
+
+  await sortSwitch.getByRole('button', { name: 'Ручная' }).click();
+  await expect(editor(page).locator(`[data-type-id="${first.id}"]`)).toHaveAttribute('draggable', 'true');
+  await editor(page).locator('input.ote__search').fill(prefix);
+  await expect(names).toHaveText([second.name, first.name]);
+
+  await page.reload();
+  await editor(page).locator('input.ote__search').fill(prefix);
+  await expect(editor(page).getByRole('group', { name: 'Порядок' }).getByRole('button', { name: 'Ручная' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(names).toHaveText([second.name, first.name]);
+
+  // The operation form selector follows the same order.
+  await page.goto('/operations');
+  await page.locator('.page-heading').getByRole('button', { name: 'Добавить операцию' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Новая операция' });
+  const picker = dialog.locator('app-operation-type-picker[formcontrolname="operationTypeId"]');
+  await picker.locator('button.otp__trigger').click();
+  await picker.locator('input.otp__search').fill(prefix);
+  await expect(picker.getByRole('treeitem').filter({ hasText: prefix })).toHaveText([second.name, first.name]);
+  await page.keyboard.press('Escape');
+
+  await page.goto(EDITOR_URL);
+  await editor(page).getByRole('group', { name: 'Порядок' }).getByRole('button', { name: 'По алфавиту' }).click();
+  await editor(page).locator('input.ote__search').fill(prefix);
+  await expect(names).toHaveText([first.name, second.name]);
+
+  expect(writes).toEqual([]);
+  expect((await typeById(page, second.id))?.sortOrder).toBe(second.sortOrder);
+  expect((await typeById(page, first.id))?.sortOrder).toBe(first.sortOrder);
+});
+
+test('parent fields: one tree in the create dialog, the card and «Переместить» — collapsed, searchable, own branch excluded', async ({ page }) => {
+  const run = Date.now();
+  const root = await createType(page, `E2E родитель ${run}`);
+  const level2 = await createType(page, `Ур2 ${run}`, root.id);
+  const level3 = await createType(page, `Ур3 ${run}`, level2.id);
+  const level4 = await createType(page, `Ур4 ${run}`, level3.id);
+  const other = await createType(page, `E2E другой ${run}`);
+  const deepPath = [root, level2, level3, level4].map((type) => type.name).join(' / ');
+
+  // «Добавить подкатегорию» presets the parent: the field shows its full path.
+  await page.goto(EDITOR_URL);
+  let menu = await openNodeMenu(page, level4.name, deepPath);
+  await menu.getByRole('menuitem', { name: 'Добавить подкатегорию' }).click();
+  const create = page.getByRole('dialog', { name: 'Новый тип операции' });
+  const createParent = create.locator('app-operation-type-parent-picker');
+  await expect(createParent.locator('button.otp__trigger')).toHaveText(deepPath);
+  // Opening shows the chosen node with its ancestors expanded; no «Добавить новую» / «Недавние» in the parent mode.
+  await createParent.locator('button.otp__trigger').click();
+  await expect(createParent.getByRole('treeitem', { name: level4.name, exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(createParent.getByRole('treeitem', { name: ROOT_PARENT })).toBeVisible();
+  await expect(createParent.getByRole('treeitem', { name: 'Добавить новую' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(create).toBeVisible(); // Escape closes the panel, not the dialog
+  await create.getByRole('button', { name: 'Отмена' }).click();
+  await expect(create).toBeHidden();
+
+  // The card of «другой»: search finds the deep node in a collapsed branch with its full path; saved by «Сохранить».
+  await findNode(page, other.name, other.name);
+  await editor(page).getByRole('treeitem', { name: other.name, exact: true }).click();
+  const card = editor(page).locator('.ote__form');
+  await expect(card.locator('app-operation-type-parent-picker button.otp__trigger')).toHaveText(ROOT_PARENT);
+  await chooseParentType(card, deepPath);
+  expect((await typeById(page, other.id))?.parentId).toBeNull();
+  await card.getByRole('button', { name: 'Сохранить' }).click();
+  await expect.poll(async () => (await typeById(page, other.id))?.parentId).toBe(level4.id);
+
+  // «Переместить» of the root: its own branch is not offered, the root row is.
+  menu = await openNodeMenu(page, root.name, root.name);
+  await menu.getByRole('menuitem', { name: 'Переместить' }).click();
+  const move = page.getByRole('dialog', { name: 'Переместить' });
+  const moveParent = move.locator('app-operation-type-parent-picker');
+  await moveParent.locator('button.otp__trigger').click();
+  await moveParent.locator('input.otp__search').fill(String(run));
+  await expect(moveParent.getByRole('treeitem')).toHaveText([ROOT_PARENT]);
+  await page.keyboard.press('Escape');
+  await expect(move.getByRole('button', { name: 'Переместить', exact: true })).toBeDisabled();
+  await move.getByRole('button', { name: 'Отмена' }).click();
+  await expect(move).toBeHidden();
 });

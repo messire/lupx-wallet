@@ -1,0 +1,108 @@
+<button
+  #trigger
+  type="button"
+  class="oip__trigger"
+  [attr.aria-expanded]="isOpen()"
+  [attr.aria-controls]="pickerId + '-panel'"
+  [attr.aria-label]="ariaLabel() + ': ' + currentLabel()"
+  [disabled]="disabled()"
+  (click)="toggle()"
+>
+  <span class="oip__preview" [style.color]="color()">
+    @if (current(); as icon) {
+      <app-operation-type-icon [icon]="icon.id" [size]="20" />
+    } @else if (isUnknown()) {
+      <app-icon name="alert" [size]="18" />
+    } @else {
+      <span aria-hidden="true">—</span>
+    }
+  </span>
+  <span class="oip__trigger-text">{{ currentLabel() }}</span>
+  <app-icon class="oip__chevron" [class.is-open]="isOpen()" name="chevron" [size]="16" />
+</button>
+
+@if (isOpen()) {
+  <div class="oip__panel" [id]="pickerId + '-panel'" role="group" [attr.aria-label]="'Выбор: ' + ariaLabel()">
+    <input
+      #search
+      type="search"
+      class="oip__search"
+      placeholder="Поиск иконки"
+      aria-label="Поиск иконки"
+      autocomplete="off"
+      [attr.aria-controls]="pickerId + '-grid'"
+      [value]="query()"
+      (input)="onQuery($any($event.target).value)"
+      (keydown)="onSearchKeydown($event)"
+    />
+
+    @if (!query().trim()) {
+      <div class="oip__groups" role="group" aria-label="Группы иконок">
+        @for (candidate of groups; track candidate.id) {
+          <button
+            type="button"
+            class="oip__group"
+            [class.is-active]="group() === candidate.id"
+            [attr.aria-pressed]="group() === candidate.id"
+            (click)="chooseGroup(candidate.id)"
+          >
+            {{ candidate.label }}
+          </button>
+        }
+      </div>
+    }
+
+    <div
+      class="oip__grid-host"
+      [id]="pickerId + '-grid'"
+      role="listbox"
+      [attr.aria-label]="ariaLabel()"
+      (keydown)="onGridKeydown($event)"
+    >
+      <button
+        type="button"
+        role="option"
+        class="oip__none"
+        [id]="optionId(noneKey)"
+        [class.is-selected]="!value()"
+        [attr.aria-selected]="!value()"
+        [attr.tabindex]="isTabStop(noneKey) ? 0 : -1"
+        (focus)="onOptionFocus(noneKey)"
+        (click)="choose(null)"
+      >
+        <span class="oip__none-mark" aria-hidden="true">—</span>
+        Без иконки
+      </button>
+
+      @for (section of sections(); track section.id) {
+        <div class="oip__section" role="group" [attr.aria-labelledby]="pickerId + '-h-' + section.id">
+          <div class="oip__heading" [id]="pickerId + '-h-' + section.id">{{ section.label }}</div>
+          <div class="oip__grid">
+            @for (icon of section.icons; track icon.id) {
+              @let key = optionKey(section, icon);
+              <button
+                type="button"
+                role="option"
+                class="oip__option"
+                [id]="optionId(key)"
+                [class.is-selected]="value() === icon.id"
+                [attr.aria-selected]="value() === icon.id"
+                [attr.aria-label]="icon.label"
+                [title]="icon.label"
+                [attr.tabindex]="isTabStop(key) ? 0 : -1"
+                [style.color]="color()"
+                (focus)="onOptionFocus(key)"
+                (click)="choose(icon.id)"
+              >
+                <app-operation-type-icon [icon]="icon.id" [size]="20" />
+              </button>
+            }
+          </div>
+        </div>
+      }
+      @if (isEmptySearch()) {
+        <p class="oip__empty metadata">Ничего не найдено</p>
+      }
+    </div>
+  </div>
+}

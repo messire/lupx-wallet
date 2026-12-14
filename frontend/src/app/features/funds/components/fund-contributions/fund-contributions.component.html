@@ -149,7 +149,7 @@
       </p>
       <app-field [label]="state.mode === 'reconcile' ? 'Уже в резерве' : 'Исполнено всего'" [required]="true" [error]="totalError()">
         <div class="input-suffix">
-          <input appFieldControl type="text" inputmode="decimal" placeholder="0.00" formControlName="total" />
+          <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="total" />
           <span class="input-suffix__code">{{ currencyCode(state.currencyId) }}</span>
         </div>
       </app-field>

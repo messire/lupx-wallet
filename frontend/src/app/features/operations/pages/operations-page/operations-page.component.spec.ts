@@ -90,7 +90,7 @@ const transferOperation: Operation = {
     rate: '1.1',
     isManualRate: false,
     fee: null,
-    netAmount: { amount: '100.00', currencyId: 'c-eur' },
+    transferAmount: { amount: '100.00', currencyId: 'c-eur' },
     conversionRate: '1.1',
   },
 };

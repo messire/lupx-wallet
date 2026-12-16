@@ -56,7 +56,7 @@
     </app-field>
   }
 
-  <app-field [label]="isConversion() ? 'Сумма списания' : 'Сумма'" [error]="amountError()" [required]="true">
+  <app-field [label]="amountLabel()" [error]="amountError()" [required]="true">
     <div class="input-suffix">
       <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
       @if (selectedSourceCurrencyCode(); as currencyCode) {
@@ -72,7 +72,7 @@
         <app-radio-option value="Fixed" label="Сумма" />
         <app-radio-option value="Percent" label="%" />
       </app-radio-group>
-      <app-field [label]="feeMode() === 'Percent' ? 'Комиссия, % от списания' : 'Размер комиссии'" [error]="feeValueError()">
+      <app-field [label]="feeMode() === 'Percent' ? 'Комиссия, % от суммы перевода' : 'Размер комиссии'" [error]="feeValueError()">
         <div class="input-suffix">
           <input appFieldControl type="text" appAmountInput placeholder="0" formControlName="feeValue" />
           @if (feeSuffix(); as suffix) {

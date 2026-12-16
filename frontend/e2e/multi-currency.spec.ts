@@ -286,7 +286,7 @@ test('a transfer between currencies prefills the target amount by the rate and t
   expect(Number((await accountIn(page, walletId, 'USD'))!.currentBalance.amount)).toBe(11);
 });
 
-test('a conversion with a fee: the prefill comes from «К переводу», both rates are shown, the rounded prefill is not a manual rate (issue #120)', async ({ page }) => {
+test('a conversion with a fee: the fee changes only the debit, both rates are shown, the rounded prefill is not a manual rate (issue #120)', async ({ page }) => {
   const walletName = `E2E комиссия конвертации ${Date.now()}`;
   const startDate = isoDateDaysAgo(10);
   const walletId = await createWallet(page, { name: walletName, initialBalance: '100', accountingStartDate: startDate });
@@ -305,12 +305,13 @@ test('a conversion with a fee: the prefill comes from «К переводу», b
   await expect(targetAmount).not.toHaveValue('');
   const withoutFee = Number(await targetAmount.inputValue());
 
-  // A fixed fee of 1 EUR: the prefill is recomputed from 9 EUR, the summary names both rates.
+  // A fixed fee of 1 EUR on top of 10 EUR: 11 EUR are debited, the prefill (from 10 EUR) stays, the summary names both rates.
   await dialog.getByRole('checkbox', { name: 'Комиссия' }).check();
   await dialog.locator('input[formcontrolname="feeValue"]').fill('1');
-  await expect.poll(async () => Number(await targetAmount.inputValue())).toBeLessThan(withoutFee);
   const summary = dialog.locator('.transfer-fee-summary');
-  await expect(summary).toContainText(/К переводу\s*9(\.00)? EUR/);
+  await expect(summary).toContainText(/Сумма перевода\s*10(\.00)? EUR/);
+  await expect(summary).toContainText(/Спишется\s*11(\.00)? EUR/);
+  expect(Number(await targetAmount.inputValue())).toBe(withoutFee);
   await expect(summary).toContainText('Курс конвертации');
   await expect(summary).toContainText('С учётом комиссии');
   const prefilled = await targetAmount.inputValue();
@@ -324,10 +325,11 @@ test('a conversion with a fee: the prefill comes from «К переводу», b
   // The prefill (rounded to cents) is stored as sent and is not a manual rate.
   expect(created.isManualRate).toBe(false);
   expect(Number(created.targetAmount.amount)).toBe(Number(prefilled));
-  expect(Number(created.netAmount.amount)).toBe(9);
+  expect(Number(created.transferAmount.amount)).toBe(10);
+  expect(Number(created.amount.amount)).toBe(11);
   expect(Number(created.fee.amount.amount)).toBe(1);
 
-  expect(Number((await accountIn(page, walletId, 'EUR'))!.currentBalance.amount)).toBe(90);
+  expect(Number((await accountIn(page, walletId, 'EUR'))!.currentBalance.amount)).toBe(89);
   expect(Number((await accountIn(page, walletId, 'USD'))!.currentBalance.amount)).toBe(Number(prefilled));
 });
 

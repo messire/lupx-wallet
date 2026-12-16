@@ -105,7 +105,7 @@ namespace LupexWallet.Operations.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_transactions_fee_mode", "fee_mode IS NULL OR fee_mode IN ('Fixed', 'Percent')");
 
-                            t.HasCheckConstraint("ck_transactions_fee_percent", "fee_mode IS DISTINCT FROM 'Percent' OR (fee_value < 100 AND fee_amount * 100 = amount * fee_value)");
+                            t.HasCheckConstraint("ck_transactions_fee_percent", "fee_mode IS DISTINCT FROM 'Percent' OR (fee_value < 100 AND fee_amount * 100 = (amount - fee_amount) * fee_value)");
 
                             t.HasCheckConstraint("ck_transactions_fee_shape", "(fee_mode IS NULL) = (fee_value IS NULL) AND (fee_mode IS NULL) = (fee_amount IS NULL)");
 

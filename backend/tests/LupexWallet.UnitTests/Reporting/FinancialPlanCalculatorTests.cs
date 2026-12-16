@@ -516,14 +516,14 @@ public sealed class FinancialPlanCalculatorTests
         var result = Calculate(Input(
             from: D(11, 1),
             to: D(11, 30),
-            ledger: [Op(PlanLedgerKind.Transfer, D(11, 20), 100m, Posting(-100m), Posting(98m, savings))],
-            accounts: [Account(900m), Account(98m, savings)],
+            ledger: [Op(PlanLedgerKind.Transfer, D(11, 20), 102m, Posting(-102m), Posting(100m, savings))],
+            accounts: [Account(898m), Account(100m, savings)],
             closings: new Dictionary<PlanAccountDate, decimal>
             {
                 [new(Cash, D(10, 31))] = 1000m,
                 [new(savings, D(10, 31))] = 0m,
-                [new(Cash, D(11, 30))] = 900m,
-                [new(savings, D(11, 30))] = 98m,
+                [new(Cash, D(11, 30))] = 898m,
+                [new(savings, D(11, 30))] = 100m,
             }));
 
         result.Totals.Balances.CashStart.Should().Be(1000m);
@@ -544,13 +544,13 @@ public sealed class FinancialPlanCalculatorTests
         var result = Calculate(Input(
             from: D(11, 1),
             to: D(11, 30),
-            ledger: [Op(PlanLedgerKind.Transfer, D(11, 20), 100m, Posting(-100m), Posting(98m, outside, Other))],
-            accounts: [Account(900m), Account(98m, outside, Other)],
+            ledger: [Op(PlanLedgerKind.Transfer, D(11, 20), 102m, Posting(-102m), Posting(100m, outside, Other))],
+            accounts: [Account(898m), Account(100m, outside, Other)],
             closings: new Dictionary<PlanAccountDate, decimal> { [new(Cash, D(10, 31))] = 1000m }));
 
         result.Totals.Actual.ExpenseHistorical.Should().Be(0m);
-        result.Reconciliation!.Lines.Single(l => l.Kind == PlanReconciliationKind.TransfersAcrossScope).Amount.Should().Be(-100m);
-        result.Totals.Balances.CashEnd.Should().Be(900m);
+        result.Reconciliation!.Lines.Single(l => l.Kind == PlanReconciliationKind.TransfersAcrossScope).Amount.Should().Be(-102m);
+        result.Totals.Balances.CashEnd.Should().Be(898m);
     }
 
     // ---- Oracle 18: expected totals 1815 / cashEnd 4185 ----

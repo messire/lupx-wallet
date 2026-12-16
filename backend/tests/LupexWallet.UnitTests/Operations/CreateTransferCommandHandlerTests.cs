@@ -346,34 +346,35 @@ public sealed class CreateTransferCommandHandlerTests
     [Theory]
     [InlineData(TransferFeeMode.Fixed, "2")]
     [InlineData(TransferFeeMode.Percent, "2")]
-    public async Task Handle_SameCurrencyWithFee_DebitsGrossAndCreditsNet(TransferFeeMode mode, string value)
+    public async Task Handle_SameCurrencyWithFee_DebitsTransferPlusFeeAndCreditsTransfer(TransferFeeMode mode, string value)
     {
         var (source, target) = ArrangePair(Eur, Eur, rate: null);
 
         var dto = await CreateHandler().Handle(
             Transfer(source, target, 100m, fee: new TransferFeeInput(mode, decimal.Parse(value))), CancellationToken.None);
 
-        dto.Amount.Should().Be(100m);
-        dto.TargetAmount.Should().Be(98m);
+        dto.Amount.Should().Be(102m, "amount of the read model is the debit G = N + F");
+        dto.TransferAmount.Should().Be(100m);
+        dto.TargetAmount.Should().Be(100m);
         dto.FeeMode.Should().Be(mode);
         dto.FeeAmount.Should().Be(2m);
-        dto.NetAmount.Should().Be(98m);
         dto.ConversionRate.Should().Be(1m);
-        dto.Rate.Should().Be(0.98m);
+        dto.Rate.Should().Be(100m / 102m);
         dto.IsManualRate.Should().BeFalse();
-        await _gateway.Received(1).ApplyAccountDeltaAsync(source.Id, new Money(-100m, Eur), Arg.Any<CancellationToken>());
-        await _gateway.Received(1).ApplyAccountDeltaAsync(target.Id, new Money(98m, Eur), Arg.Any<CancellationToken>());
+        await _gateway.Received(1).ApplyAccountDeltaAsync(source.Id, new Money(-102m, Eur), Arg.Any<CancellationToken>());
+        await _gateway.Received(1).ApplyAccountDeltaAsync(target.Id, new Money(100m, Eur), Arg.Any<CancellationToken>());
         await _rates.DidNotReceive().GetRateAsync(Arg.Any<CurrencyId>(), Arg.Any<CurrencyId>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Handle_SameCurrency_Gross102Fee2_Credits100()
+    public async Task Handle_SameCurrency_ExplicitTargetEqualToTransferAmount_Accepted()
     {
         var (source, target) = ArrangePair(Eur, Eur, rate: null);
 
         var dto = await CreateHandler().Handle(
-            Transfer(source, target, 102m, fee: new TransferFeeInput(TransferFeeMode.Fixed, 2m)), CancellationToken.None);
+            Transfer(source, target, 100m, targetAmount: 100m, fee: new TransferFeeInput(TransferFeeMode.Fixed, 5m)), CancellationToken.None);
 
+        dto.Amount.Should().Be(105m);
         dto.TargetAmount.Should().Be(100m);
     }
 
@@ -385,36 +386,40 @@ public sealed class CreateTransferCommandHandlerTests
         var dto = await CreateHandler().Handle(
             Transfer(source, target, 100m, fee: new TransferFeeInput(TransferFeeMode.Percent, 0m)), CancellationToken.None);
 
+        dto.Amount.Should().Be(100m);
         dto.TargetAmount.Should().Be(100m);
         dto.FeeMode.Should().BeNull();
         dto.FeeAmount.Should().BeNull();
-        dto.NetAmount.Should().Be(100m);
+        dto.TransferAmount.Should().Be(100m);
     }
 
     [Fact]
-    public async Task Handle_SameCurrencyWithFee_ClientTargetNotNet_ThrowsMismatch()
+    public async Task Handle_SameCurrencyWithFee_ClientTargetNotTransferAmount_ThrowsMismatch()
     {
         var (source, target) = ArrangePair(Eur, Eur, rate: null);
 
         var act = () => CreateHandler().Handle(
-            Transfer(source, target, 100m, targetAmount: 100m, fee: new TransferFeeInput(TransferFeeMode.Fixed, 2m)), CancellationToken.None);
+            Transfer(source, target, 100m, targetAmount: 98m, fee: new TransferFeeInput(TransferFeeMode.Fixed, 2m)), CancellationToken.None);
 
         await act.Should().ThrowAsync<TransferTargetAmountMismatchException>();
         _operationRepository.DidNotReceive().Add(Arg.Any<Operation>());
     }
 
     [Fact]
-    public async Task Handle_ConversionFee2Rate11_AutoTarget_1078_NotManual()
+    public async Task Handle_ConversionFee2Rate11_AutoTarget_110_NotManual()
     {
         var (source, target) = ArrangePair(Eur, Usd, rate: 1.1m);
 
         var dto = await CreateHandler().Handle(
             Transfer(source, target, 100m, fee: new TransferFeeInput(TransferFeeMode.Fixed, 2m)), CancellationToken.None);
 
-        dto.TargetAmount.Should().Be(107.8m);
+        dto.Amount.Should().Be(102m);
+        dto.TransferAmount.Should().Be(100m);
+        dto.TargetAmount.Should().Be(110m);
         dto.ConversionRate.Should().Be(1.1m);
-        dto.Rate.Should().Be(1.078m);
+        dto.Rate.Should().Be(110m / 102m);
         dto.IsManualRate.Should().BeFalse();
+        await _gateway.Received(1).ApplyAccountDeltaAsync(source.Id, new Money(-102m, Eur), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -426,8 +431,8 @@ public sealed class CreateTransferCommandHandlerTests
             Transfer(source, target, 100m, targetAmount: 105m, fee: new TransferFeeInput(TransferFeeMode.Fixed, 2m)), CancellationToken.None);
 
         dto.TargetAmount.Should().Be(105m);
-        dto.ConversionRate.Should().Be(105m / 98m);
-        dto.Rate.Should().Be(1.05m);
+        dto.ConversionRate.Should().Be(1.05m);
+        dto.Rate.Should().Be(105m / 102m);
         dto.IsManualRate.Should().BeTrue();
     }
 
@@ -445,7 +450,7 @@ public sealed class CreateTransferCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_Percent25Of9999_KeepsExactFeeAndNet_NoRounding()
+    public async Task Handle_Percent25Of9999_KeepsExactFeeAndDebit_NoRounding()
     {
         var (source, target) = ArrangePair(Eur, Usd, rate: 1.1m);
 
@@ -453,8 +458,9 @@ public sealed class CreateTransferCommandHandlerTests
             Transfer(source, target, 99.99m, fee: new TransferFeeInput(TransferFeeMode.Percent, 2.5m)), CancellationToken.None);
 
         dto.FeeAmount.Should().Be(2.49975m);
-        dto.NetAmount.Should().Be(97.49025m);
-        dto.TargetAmount.Should().Be(107.239275m, "N × R exactly, never rounded for storage");
+        dto.Amount.Should().Be(102.48975m);
+        dto.TransferAmount.Should().Be(99.99m);
+        dto.TargetAmount.Should().Be(109.989m, "N × R exactly, never rounded for storage");
         dto.IsManualRate.Should().BeFalse();
     }
 
@@ -463,32 +469,33 @@ public sealed class CreateTransferCommandHandlerTests
     /// form's prefill) is at the rate; anything else is manual. With and without a fee; T is stored as sent.
     /// </summary>
     [Theory]
-    // USD (2): G=99.99, 2.5 % → N=97.49025, × 1.1 = 107.239275
-    [InlineData("USD", "99.99", "2.5", "1.1", "107.24", false)]
-    [InlineData("USD", "99.99", "2.5", "1.1", "107.239275", false)]
-    [InlineData("USD", "99.99", "2.5", "1.1", "107.25", true)]
-    [InlineData("USD", "99.99", "2.5", "1.1", "107.2", true)]
+    // USD (2): N=99.99 (2.5 % fee on top, T does not depend on it), × 1.1 = 109.989
+    [InlineData("USD", "99.99", "2.5", "1.1", "109.99", false)]
+    [InlineData("USD", "99.99", "2.5", "1.1", "109.989", false)]
+    [InlineData("USD", "99.99", null, "1.1", "109.99", false)]
+    [InlineData("USD", "99.99", "2.5", "1.1", "110.00", true)]
+    [InlineData("USD", "99.99", "2.5", "1.1", "109.98", true)]
     // Without a fee — the former false «manual rate» of a rounded prefill: 100 × 1.0832123 = 108.32123 → 108.32.
     [InlineData("USD", "100", null, "1.0832123", "108.32", false)]
     [InlineData("USD", "100", null, "1.0832123", "108.33", true)]
-    // JPY (0): 99.99 × 2.5 % → N=97.49025, × 161.37 = 15732.0016425 → 15732.
-    [InlineData("JPY", "99.99", "2.5", "161.37", "15732", false)]
-    [InlineData("JPY", "99.99", "2.5", "161.37", "15732.08", true)]
-    [InlineData("JPY", "99.99", "2.5", "161.37", "15733", true)]
+    // JPY (0): N=99.99 × 161.37 = 16135.3863 → 16135.
+    [InlineData("JPY", "99.99", "2.5", "161.37", "16135", false)]
+    [InlineData("JPY", "99.99", "2.5", "161.37", "16135.39", true)]
+    [InlineData("JPY", "99.99", "2.5", "161.37", "16136", true)]
     [InlineData("JPY", "100", null, "161.375", "16138", false)]
-    // KWD (3): 99.99 × 2.5 % → N=97.49025, × 0.3302 = 32.19128055 → 32.191.
-    [InlineData("KWD", "99.99", "2.5", "0.3302", "32.191", false)]
-    [InlineData("KWD", "99.99", "2.5", "0.3302", "32.19", true)]
+    // KWD (3): N=99.99 × 0.3302 = 33.016698 → 33.017.
+    [InlineData("KWD", "99.99", "2.5", "0.3302", "33.017", false)]
+    [InlineData("KWD", "99.99", "2.5", "0.3302", "33.02", true)]
     [InlineData("KWD", "100", null, "0.33025", "33.025", false)]
     public async Task Handle_ClientTargetAmount_OneRuleOfManualRate(
-        string code, string gross, string? percent, string rate, string targetAmount, bool expectedManual)
+        string code, string transferAmount, string? percent, string rate, string targetAmount, bool expectedManual)
     {
         var targetCurrency = code switch { "JPY" => Jpy, "KWD" => Kwd, _ => Usd };
         var (source, target) = ArrangePair(Eur, targetCurrency, rate: Parse(rate));
         var fee = percent is null ? null : new TransferFeeInput(TransferFeeMode.Percent, Parse(percent));
 
         var dto = await CreateHandler().Handle(
-            Transfer(source, target, Parse(gross), targetAmount: Parse(targetAmount), fee: fee), CancellationToken.None);
+            Transfer(source, target, Parse(transferAmount), targetAmount: Parse(targetAmount), fee: fee), CancellationToken.None);
 
         dto.TargetAmount.Should().Be(Parse(targetAmount), "the credited amount is stored as sent");
         dto.IsManualRate.Should().Be(expectedManual);
@@ -496,8 +503,6 @@ public sealed class CreateTransferCommandHandlerTests
 
     [Theory]
     [InlineData(TransferFeeMode.Fixed, "-1")]
-    [InlineData(TransferFeeMode.Fixed, "100")]
-    [InlineData(TransferFeeMode.Fixed, "150")]
     [InlineData(TransferFeeMode.Percent, "100")]
     [InlineData(TransferFeeMode.Percent, "150")]
     [InlineData(TransferFeeMode.Percent, "-2")]
@@ -532,15 +537,29 @@ public sealed class CreateTransferCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_NetTimesRateOverflow_ThrowsOutOfRange()
+    public async Task Handle_TransferTimesRateOverflow_ThrowsOutOfRange()
     {
         var (source, target) = ArrangePair(Eur, Usd, rate: 1000m);
 
         var act = () => CreateHandler().Handle(
-            Transfer(source, target, 79228162514264337593543950335m, fee: new TransferFeeInput(TransferFeeMode.Fixed, 1m)),
+            Transfer(source, target, 100000000000000000000000000m, fee: new TransferFeeInput(TransferFeeMode.Fixed, 1m)),
             CancellationToken.None);
 
         await act.Should().ThrowAsync<TransferAmountOutOfRangeException>();
+        _operationRepository.DidNotReceive().Add(Arg.Any<Operation>());
+    }
+
+    [Fact]
+    public async Task Handle_DebitNotRepresentable_ThrowsOutOfRange_BeforeAnythingIsTouched()
+    {
+        var (source, target) = ArrangePair(Eur, Eur, rate: null);
+
+        var act = () => CreateHandler().Handle(
+            Transfer(source, target, 79228162514264337593543950335m, fee: new TransferFeeInput(TransferFeeMode.Fixed, 0.5m)),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<TransferAmountOutOfRangeException>();
+        await _unitOfWork.DidNotReceive().AcquireWalletLocksAsync(Arg.Any<IEnumerable<WalletId>>(), Arg.Any<CancellationToken>());
         _operationRepository.DidNotReceive().Add(Arg.Any<Operation>());
     }
 

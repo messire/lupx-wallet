@@ -57,13 +57,20 @@ public static partial class ExactDecimal
     /// <paramref name="minuend"/> − <paramref name="subtrahend"/> exactly; false when the difference does not fit
     /// <see cref="decimal"/> without rounding.
     /// </summary>
-    public static bool TrySubtract(decimal minuend, decimal subtrahend, out decimal result)
+    public static bool TrySubtract(decimal minuend, decimal subtrahend, out decimal result) =>
+        TryAdd(minuend, -subtrahend, out result);
+
+    /// <summary>
+    /// <paramref name="left"/> + <paramref name="right"/> exactly (100 + 2.49975 = 102.49975); false when the sum does
+    /// not fit <see cref="decimal"/> without rounding.
+    /// </summary>
+    public static bool TryAdd(decimal left, decimal right, out decimal result)
     {
-        var (leftMantissa, leftScale) = Decompose(minuend);
-        var (rightMantissa, rightScale) = Decompose(subtrahend);
+        var (leftMantissa, leftScale) = Decompose(left);
+        var (rightMantissa, rightScale) = Decompose(right);
         var scale = Math.Max(leftScale, rightScale);
-        var difference = leftMantissa * BigInteger.Pow(10, scale - leftScale) - rightMantissa * BigInteger.Pow(10, scale - rightScale);
-        return TryCreate(difference, scale, out result);
+        var sum = leftMantissa * BigInteger.Pow(10, scale - leftScale) + rightMantissa * BigInteger.Pow(10, scale - rightScale);
+        return TryCreate(sum, scale, out result);
     }
 
     private static (BigInteger Mantissa, int Scale) Decompose(decimal value)

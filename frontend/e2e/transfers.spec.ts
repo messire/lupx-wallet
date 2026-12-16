@@ -171,7 +171,7 @@ function feeSummary(dialog: Locator): Locator {
   return dialog.locator('.transfer-fee-summary');
 }
 
-test('a same-currency transfer with a fixed fee: −100 / +98, the fee in the list, the details, «Операции» and the target wallet; delete and restore (issue #120)', async ({ page }) => {
+test('a same-currency transfer with a fixed fee: −102 / +100, the fee in the list, the details, «Операции» and the target wallet; delete and restore (issue #120)', async ({ page }) => {
   const stamp = Date.now();
   const source = `E2E комиссия источник ${stamp}`;
   const target = `E2E комиссия получатель ${stamp}`;
@@ -194,10 +194,10 @@ test('a same-currency transfer with a fixed fee: −100 / +98, the fee in the li
 
   await feeToggle.check();
   await dialog.locator('input[formcontrolname="feeValue"]').fill('2');
-  await expect(feeSummary(dialog)).toContainText('Спишется');
+  await expect(feeSummary(dialog)).toContainText(/Сумма перевода\s*100(\.00)? EUR/);
   await expect(feeSummary(dialog)).toContainText(/Комиссия\s*2(\.00)? EUR/);
-  await expect(feeSummary(dialog)).toContainText(/К переводу\s*98(\.00)? EUR/);
-  await expect(feeSummary(dialog)).toContainText(/Зачислится\s*98(\.00)? EUR/);
+  await expect(feeSummary(dialog)).toContainText(/Спишется\s*102(\.00)? EUR/);
+  await expect(feeSummary(dialog)).toContainText(/Зачислится\s*100(\.00)? EUR/);
   // One currency: no exchange rate lines.
   await expect(feeSummary(dialog)).not.toContainText('Курс конвертации');
 
@@ -209,13 +209,14 @@ test('a same-currency transfer with a fixed fee: −100 / +98, the fee in the li
   expect(request.postDataJSON().fee).toEqual({ mode: 'Fixed', value: '2' });
   expect(response.status()).toBe(201);
   const created = await response.json();
-  expect(Number(created.amount.amount)).toBe(100);
-  expect(Number(created.targetAmount.amount)).toBe(98);
+  expect(Number(created.amount.amount)).toBe(102);
+  expect(Number(created.transferAmount.amount)).toBe(100);
+  expect(Number(created.targetAmount.amount)).toBe(100);
   expect(Number(created.fee.amount.amount)).toBe(2);
   await expect(dialog).toBeHidden();
 
-  expect(await balanceOf(page, sourceId)).toBe(400);
-  expect(await balanceOf(page, targetId)).toBe(98);
+  expect(await balanceOf(page, sourceId)).toBe(398);
+  expect(await balanceOf(page, targetId)).toBe(100);
 
   // The list: one row with the fee note; the details show all amounts.
   const row = page.locator('tbody tr', { hasText: source }).filter({ hasText: target });
@@ -223,12 +224,12 @@ test('a same-currency transfer with a fixed fee: −100 / +98, the fee in the li
   await expect(row).toContainText(/Комиссия 2(\.00)? EUR/);
   await row.getByRole('button', { name: 'Действия с переводом' }).click();
   const actions = page.getByRole('dialog', { name: 'Действия с переводом' });
-  await expect(actions).toContainText('Списано');
+  await expect(actions).toContainText(/Сумма перевода\s*100(\.00)? EUR/);
   await expect(actions).toContainText('Комиссия');
-  await expect(actions).toContainText('К переводу');
-  await expect(actions).toContainText('Зачислено');
+  await expect(actions).toContainText(/Списано\s*102(\.00)? EUR/);
+  await expect(actions).toContainText(/Зачислено\s*100(\.00)? EUR/);
 
-  // Delete: both balances are back; restore: −100 / +98 once again.
+  // Delete: both balances are back; restore: −102 / +100 once again.
   await actions.getByRole('button', { name: 'Удалить перевод', exact: true }).click();
   await page.getByRole('dialog', { name: 'Удалить перевод?' }).getByRole('button', { name: 'Удалить', exact: true }).click();
   await expect(page.getByText('Перевод удалён', { exact: true })).toBeVisible();
@@ -237,8 +238,8 @@ test('a same-currency transfer with a fixed fee: −100 / +98, the fee in the li
   await row.getByRole('button', { name: 'Действия с переводом' }).click();
   await actions.getByRole('button', { name: 'Восстановить перевод', exact: true }).click();
   await expect(page.getByText('Перевод восстановлен')).toBeVisible();
-  expect(await balanceOf(page, sourceId)).toBe(400);
-  expect(await balanceOf(page, targetId)).toBe(98);
+  expect(await balanceOf(page, sourceId)).toBe(398);
+  expect(await balanceOf(page, targetId)).toBe(100);
 
   // «Операции» filtered by the target wallet: the same single transfer row with the fee note, no second row.
   await filterOperationsByWallet(page, target);
@@ -267,9 +268,9 @@ test('the fee from the wallet card menu: a percent preview with exact values, mo
   await dialog.getByRole('radio', { name: '%' }).check();
   const feeValue = dialog.locator('input[formcontrolname="feeValue"]');
   await feeValue.fill('2.5');
-  // 99.99 × 2.5 % = 2.49975 — rounded on screen, the exact value next to it; nothing is rounded for the request.
+  // 99.99 × 2.5 % = 2.49975, debit 102.48975 — rounded on screen, the exact value next to it; nothing is rounded for the request.
   await expect(feeSummary(dialog)).toContainText('точно 2.49975');
-  await expect(feeSummary(dialog)).toContainText('точно 97.49025');
+  await expect(feeSummary(dialog)).toContainText('точно 102.48975');
 
   // «Сумма / %» change clears the value (2.5 % is not 2.5 EUR).
   await dialog.getByRole('radio', { name: 'Сумма' }).check();

@@ -34,8 +34,11 @@ public sealed record OperationDto(
     /// <summary>The credit of a transfer; null for any other kind.</summary>
     public PostingDto? TransferTarget => Postings.FirstOrDefault(p => p.Role == PostingRole.TransferTarget);
 
-    /// <summary>N = Amount − fee (issue #120); Amount for a transfer without a fee and for any other kind.</summary>
-    public decimal NetAmount => Amount - (FeeAmount ?? 0m);
+    /// <summary>
+    /// N = Amount − fee: the transfer amount (issue #120; Amount is the debit G = N + F); Amount for a transfer without a
+    /// fee and for any other kind.
+    /// </summary>
+    public decimal TransferAmount => TransferFee.TransferAmountOf(Amount, FeeAmount);
 
     public static OperationDto FromDomain(Operation operation) => new(
         operation.Id.Value,

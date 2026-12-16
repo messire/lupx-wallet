@@ -435,8 +435,8 @@ public static class OperationsEndpointsExtensions
         return new OperationTransferInfoResponse(
             target.WalletId, target.AccountId, Money(target.Amount, target.CurrencyId), Format(rate), target.IsManualRate,
             FeeResponse(dto.FeeMode, dto.FeeValue, dto.FeeAmount, dto.CurrencyId),
-            Money(dto.NetAmount, dto.CurrencyId),
-            Format(TransferDto.ConversionRateOf(target.Amount, dto.NetAmount, dto.FeeAmount, rate)));
+            Money(dto.TransferAmount, dto.CurrencyId),
+            Format(TransferDto.ConversionRateOf(target.Amount, dto.TransferAmount, dto.FeeAmount, rate)));
     }
 
     private static OperationPageResponse ToResponse(OperationPageDto page) => new(
@@ -457,7 +457,7 @@ public static class OperationsEndpointsExtensions
         Money(dto.Amount, dto.CurrencyId), Money(dto.TargetAmount, dto.TargetCurrencyId), Format(dto.Rate), dto.IsManualRate,
         dto.TransferDate, dto.CreatedAt, dto.IsDeleted, dto.DeletedAt,
         FeeResponse(dto.FeeMode, dto.FeeValue, dto.FeeAmount, dto.CurrencyId),
-        Money(dto.NetAmount, dto.CurrencyId), Format(dto.ConversionRate));
+        Money(dto.TransferAmount, dto.CurrencyId), Format(dto.ConversionRate));
 
     private static TransferPageResponse ToResponse(TransferPageDto page) => new(
         page.Data.Select(ToResponse).ToList(), new CursorPageMeta(page.NextCursor, page.HasMore));

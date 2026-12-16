@@ -289,7 +289,9 @@ public sealed class AuditApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         Field(created, "FeeValue").NewValue.Should().Be("2.5");
         Field(created, "FeeAmount").NewValue.Should().Be("2.49975");
         decimal.Parse(Field(created, $"Postings[{target.Id}].Amount").NewValue!, System.Globalization.CultureInfo.InvariantCulture)
-            .Should().Be(97.49025m);
+            .Should().Be(99.99m, "the transfer amount is credited, the fee is charged on top");
+        decimal.Parse(Field(created, $"Postings[{source.Id}].Amount").NewValue!, System.Globalization.CultureInfo.InvariantCulture)
+            .Should().Be(-102.48975m);
         entries[1].Changes.Select(c => c.Field).Should().Equal("DeletedAt");
         entries[2].Changes.Select(c => c.Field).Should().Equal("DeletedAt");
     }

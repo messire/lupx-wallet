@@ -16,9 +16,10 @@ namespace LupexWallet.Operations.Domain;
 /// and 0..n Spill postings on other accounts of the wallet (ADR-0012 §2): −Main + Σ CoveredAmount = Amount;</item>
 /// <item><see cref="CreateDeltaAdjustment"/>: one Main posting = the signed Amount;</item>
 /// <item><see cref="CreateTransfer"/>: TransferSource (−Amount, source currency) and TransferTarget (&gt; 0, target
-/// currency, Rate = target / source) on two different accounts, with an optional fee F kept out of the debited amount in
-/// the source currency (issue #120, <see cref="Fee"/> — data of the transaction, not a third posting); within one
-/// currency the credited amount is the debited one less the fee (T = G − F; without a fee — equal, Q10);</item>
+/// currency, Rate = target / source) on two different accounts, with an optional fee F charged on top of the transfer
+/// amount N in the source currency (issue #120, owner's decision of 2026-12-16; <see cref="Fee"/> — data of the
+/// transaction, not a third posting): Amount = G = N + F is debited; within one currency the credited amount is N
+/// (without a fee — equal to the debited one, Q10);</item>
 /// <item><see cref="CreateStatedBalanceCorrection"/>: the balance stated by the user (<see cref="StatedBalance"/>) and
 /// one Main posting = the system-calculated Amount (ADR-0003 §6).</item>
 /// </list>
@@ -72,10 +73,11 @@ public sealed class Operation : AggregateRoot<OperationId>
         : null;
 
     /// <summary>
-    /// N = G − F: the part of a transfer's debited amount that takes part in the conversion (issue #120); equal to
-    /// <see cref="Amount"/> for a transfer without a fee and for any other kind.
+    /// N = G − F: the transfer amount the user entered — converted or, within one currency, credited (issue #120); equal
+    /// to <see cref="Amount"/> for a transfer without a fee and for any other kind. Exact: G was built as N + F
+    /// (<see cref="TransferFee.TransferAmountOf"/>).
     /// </summary>
-    public Money NetAmount => new(_amount - (FeeAmount ?? 0m), CurrencyId);
+    public Money TransferAmount => new(TransferFee.TransferAmountOf(_amount, FeeAmount), CurrencyId);
 
     /// <summary>The balance the user stated for <see cref="OperationDate"/>; set only for a correction.</summary>
     public Money? StatedBalance => _statedBalanceAmount is { } stated ? new Money(stated, CurrencyId) : null;
@@ -147,20 +149,21 @@ public sealed class Operation : AggregateRoot<OperationId>
             [new PostingSpec(PostingRole.Main, walletId, accountId, delta.CurrencyId, delta.Amount)]);
 
     /// <summary>
-    /// UC-16 (ADR-0012 §3, ADR-0014 §3): <paramref name="amount"/> debited from the source account in its currency,
-    /// <paramref name="targetAmount"/> credited to the target account in its currency. The accounts and their wallets are
-    /// resolved by the caller. No type, no spill. The optional <paramref name="fee"/> (issue #120) is kept out of
-    /// <paramref name="amount"/> in the source currency: the postings stay −G / +T, within one currency T = G − F.
+    /// UC-16 (ADR-0012 §3, ADR-0014 §3): <paramref name="transferAmount"/> (N) is transferred from the source account in
+    /// its currency, <paramref name="targetAmount"/> (T) is credited to the target account in its currency. The optional
+    /// <paramref name="fee"/> (issue #120) is charged on top of N in the source currency: the source account is debited
+    /// G = N + F (exactly, never rounded) and <see cref="Amount"/> is G; the postings are −G / +T. Within one currency
+    /// T = N. The accounts and their wallets are resolved by the caller. No type, no spill.
     /// </summary>
     /// <param name="isManualRate">The credited amount was entered by the user and differs from the current rate (М2).</param>
-    /// <param name="fee">The fee, built by <see cref="TransferFee.Create"/> for this <paramref name="amount"/>; null — none.</param>
+    /// <param name="fee">The fee, built by <see cref="TransferFee.Create"/> for this <paramref name="transferAmount"/>; null — none.</param>
     public static Operation CreateTransfer(
         OperationId id,
         WalletId sourceWalletId,
         AccountId sourceAccountId,
         WalletId targetWalletId,
         AccountId targetAccountId,
-        Money amount,
+        Money transferAmount,
         Money targetAmount,
         DateOnly transferDate,
         bool isManualRate,
@@ -171,31 +174,32 @@ public sealed class Operation : AggregateRoot<OperationId>
             throw new TransferSameAccountException();
         }
 
-        EnsurePositive(amount.Amount);
+        EnsurePositive(transferAmount.Amount);
 
         if (targetAmount.Amount <= 0)
         {
             throw new TransferTargetAmountMustBePositiveException();
         }
 
-        if (fee is not null && (fee.Amount <= 0 || fee.Amount >= amount.Amount))
+        if (fee is not null && fee.Amount <= 0)
         {
-            throw new TransferFeeInvalidException("Комиссия должна быть меньше суммы списания.");
+            throw new TransferFeeInvalidException("Комиссия должна быть больше нуля.");
         }
 
-        // Within one currency the credited amount is the debited one less the fee (issue #120; without a fee — equal, Q10).
-        var sameCurrency = amount.CurrencyId == targetAmount.CurrencyId;
-        if (sameCurrency && amount.Amount - (fee?.Amount ?? 0m) != targetAmount.Amount)
+        // Within one currency the credited amount is the transfer amount N (issue #120; without a fee — Q10).
+        var sameCurrency = transferAmount.CurrencyId == targetAmount.CurrencyId;
+        if (sameCurrency && transferAmount.Amount != targetAmount.Amount)
         {
             throw new TransferTargetAmountMismatchException();
         }
 
-        var transfer = New(id, OperationKind.Transfer, operationTypeId: null, amount, transferDate, statedBalance: null,
+        var debit = new Money(TransferFee.DebitOf(transferAmount.Amount, fee), transferAmount.CurrencyId);
+        var transfer = New(id, OperationKind.Transfer, operationTypeId: null, debit, transferDate, statedBalance: null,
         [
-            new PostingSpec(PostingRole.TransferSource, sourceWalletId, sourceAccountId, amount.CurrencyId, -amount.Amount),
+            new PostingSpec(PostingRole.TransferSource, sourceWalletId, sourceAccountId, debit.CurrencyId, -debit.Amount),
             new PostingSpec(
                 PostingRole.TransferTarget, targetWalletId, targetAccountId, targetAmount.CurrencyId, targetAmount.Amount,
-                Rate: targetAmount.Amount / amount.Amount, IsManualRate: !sameCurrency && isManualRate),
+                Rate: targetAmount.Amount / debit.Amount, IsManualRate: !sameCurrency && isManualRate),
         ]);
         transfer.FeeMode = fee?.Mode;
         transfer.FeeValue = fee?.Value;

@@ -167,7 +167,7 @@ public sealed class TransferAndAccountScenariosTests(ApiTestFixture fixture) : I
     private static decimal D(string value) => decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]
-    public async Task ConversionWithFee2_Rate11_CreditsNetAtTheRate_1078()
+    public async Task ConversionWithFee2_Rate11_CreditsTransferAmountAtTheRate_110_Debits102()
     {
         var (world, source, target) = await EurUsdAsync(1.1m);
 
@@ -175,15 +175,16 @@ public sealed class TransferAndAccountScenariosTests(ApiTestFixture fixture) : I
             await world.PostTransferAsync(source.Id, 100m, targetAccountId: target.Id, fee: new { Mode = "Fixed", Value = "2" }),
             HttpStatusCode.Created);
 
-        transfer.TargetAmount.Value.Should().Be(107.8m);
+        transfer.Amount.Value.Should().Be(102m, "amount is the debit G = N + F");
+        transfer.TargetAmount.Value.Should().Be(110m);
         transfer.ConversionRateValue.Should().Be(1.1m);
-        transfer.RateValue.Should().Be(1.078m, "the effective rate T / G, the fee included");
+        transfer.RateValue.Should().Be(110m / 102m, "the effective rate T / G, the fee included");
         transfer.IsManualRate.Should().BeFalse();
-        transfer.NetAmount!.Value.Should().Be(98m);
+        transfer.TransferAmount!.Value.Should().Be(100m);
         transfer.Fee!.Amount.Value.Should().Be(2m);
         transfer.Fee.Amount.CurrencyId.Should().Be(world.Eur);
-        (await world.GetWalletAsync(source.Id)).Balance(world.Eur).Should().Be(400m);
-        (await world.GetWalletAsync(target.Id)).Balance(world.Usd).Should().Be(107.8m);
+        (await world.GetWalletAsync(source.Id)).Balance(world.Eur).Should().Be(398m);
+        (await world.GetWalletAsync(target.Id)).Balance(world.Usd).Should().Be(110m);
     }
 
     [Fact]
@@ -196,8 +197,8 @@ public sealed class TransferAndAccountScenariosTests(ApiTestFixture fixture) : I
             HttpStatusCode.Created);
 
         transfer.TargetAmount.Value.Should().Be(105m);
-        transfer.ConversionRateValue.Should().Be(105m / 98m);
-        transfer.RateValue.Should().Be(1.05m);
+        transfer.ConversionRateValue.Should().Be(1.05m);
+        transfer.RateValue.Should().Be(105m / 102m);
         transfer.IsManualRate.Should().BeTrue();
     }
 
@@ -219,10 +220,10 @@ public sealed class TransferAndAccountScenariosTests(ApiTestFixture fixture) : I
     }
 
     [Theory]
-    [InlineData("107.24", false)]
+    [InlineData("109.99", false)]
     [InlineData(null, false)]
-    [InlineData("107.239275", false)]
-    [InlineData("107.25", true)]
+    [InlineData("109.989", false)]
+    [InlineData("110.00", true)]
     public async Task ConversionPercent25Of9999_Rate11_FormPrefillIsNotManual(string? targetAmount, bool expectedManual)
     {
         var (world, source, target) = await EurUsdAsync(1.1m);
@@ -234,8 +235,9 @@ public sealed class TransferAndAccountScenariosTests(ApiTestFixture fixture) : I
             HttpStatusCode.Created);
 
         transfer.Fee!.Amount.Amount.Should().Be("2.49975");
-        transfer.NetAmount!.Amount.Should().Be("97.49025");
-        transfer.TargetAmount.Value.Should().Be(targetAmount is null ? 107.239275m : D(targetAmount), "T is stored as sent");
+        transfer.Amount.Amount.Should().Be("102.48975");
+        transfer.TransferAmount!.Amount.Should().Be("99.99");
+        transfer.TargetAmount.Value.Should().Be(targetAmount is null ? 109.989m : D(targetAmount), "T is stored as sent");
         transfer.IsManualRate.Should().Be(expectedManual);
     }
 
@@ -267,7 +269,7 @@ public sealed class TransferAndAccountScenariosTests(ApiTestFixture fixture) : I
 
         // The USD account of the target is created inside the command, then N × R overflows: everything is rolled back.
         var response = await world.PostTransferAsync(
-            source.Id, 79228162514264337593543950335m, targetWalletId: target.Id, targetCurrencyId: world.Usd,
+            source.Id, 100000000000000000000000000m, targetWalletId: target.Id, targetCurrencyId: world.Usd,
             fee: new { Mode = "Fixed", Value = "1" });
 
         (await ProblemAsync(response, HttpStatusCode.BadRequest)).Detail.Should().Contain("диапазона");

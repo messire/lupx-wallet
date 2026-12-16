@@ -1,21 +1,21 @@
-// The optional fee of a transfer (issue #120, ADR-0012 §3): kept out of the full debit G in the source currency.
-// Fixed — the entered amount; Percent — G × p / 100 (the base is always the full debit). N = G − F takes part in the
-// conversion. Exact decimal strings only (ADR-0005): the fee and N are never rounded; only what is shown is rounded.
-// The server computes the fee itself — the client never sends F, this is the preview and the client-side check only.
+// The optional fee of a transfer (issue #120, ADR-0012 §3; owner's decision of 2026-12-16): charged on top of the
+// transfer amount N in the source currency, so the source account is debited G = N + F. Fixed — the entered amount;
+// Percent — N × p / 100. The fee and the debit are exact decimal strings (ADR-0005), never rounded; only what is shown is
+// rounded. The server computes the fee itself — the client never sends F or G, this is the preview and the client check.
 
-import { compareAmounts, formatAmount, isValidAmount, isZeroAmount, roundToCurrency, subtractAmounts } from '../money/money';
+import { addAmounts, compareAmounts, formatAmount, isValidAmount, isZeroAmount, roundToCurrency } from '../money/money';
 import { percentOfAmount } from '../money/rate-math';
 import { TransferFeeMode } from '../../data-access/transfers/transfers-api.models';
 
-export type TransferFeeError = 'invalid' | 'negative' | 'percentTooBig' | 'notLessThanAmount';
+export type TransferFeeError = 'invalid' | 'negative' | 'percentTooBig';
 
-export type TransferFeeResult = { fee: string; net: string } | { error: TransferFeeError };
+export type TransferFeeResult = { fee: string; debit: string } | { error: TransferFeeError };
 
 /**
- * The fee F and N = G − F for a debit `gross` (a valid positive amount). `null` — no fee: an empty or zero value, or the
- * debit is not a valid amount yet (nothing to compare with). The value must already be a plain decimal string.
+ * The fee F and the debit G = N + F for a transfer amount `transferAmount` (N). `null` — no fee: an empty or zero value,
+ * or N is not a valid positive amount yet (nothing to compute from). The value must already be a plain decimal string.
  */
-export function computeTransferFee(gross: string, mode: TransferFeeMode, value: string): TransferFeeResult | null {
+export function computeTransferFee(transferAmount: string, mode: TransferFeeMode, value: string): TransferFeeResult | null {
   const typed = value.trim();
   if (typed === '') {
     return null;
@@ -32,7 +32,7 @@ export function computeTransferFee(gross: string, mode: TransferFeeMode, value: 
   if (mode === 'Percent' && compareAmounts(typed, '100') >= 0) {
     return { error: 'percentTooBig' };
   }
-  const amount = gross.trim();
+  const amount = transferAmount.trim();
   if (!isValidAmount(amount) || compareAmounts(amount, '0') <= 0) {
     return null;
   }
@@ -40,10 +40,7 @@ export function computeTransferFee(gross: string, mode: TransferFeeMode, value: 
   if (fee === null) {
     return { error: 'invalid' };
   }
-  if (compareAmounts(fee, amount) >= 0) {
-    return { error: 'notLessThanAmount' };
-  }
-  return { fee, net: subtractAmounts(amount, fee) };
+  return { fee, debit: addAmounts(amount, fee) };
 }
 
 /**

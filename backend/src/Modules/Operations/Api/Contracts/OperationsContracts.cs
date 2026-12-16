@@ -34,16 +34,16 @@ public sealed record OperationResponse(
 public sealed record PostingResponse(
     string Role, Guid WalletId, Guid AccountId, MoneyResponse Amount, MoneyResponse? CoveredAmount, string? Rate, bool IsManualRate);
 
-/// <param name="Rate">Effective rate T / amount (the fee included).</param>
-/// <param name="Fee">Transfer fee (issue #120); null without one.</param>
-/// <param name="NetAmount">amount − fee: the part that takes part in the conversion.</param>
-/// <param name="ConversionRate">T / netAmount, from the stored amounts.</param>
+/// <param name="Rate">T / amount of the operation (G, the debit, the fee included) — the effective rate.</param>
+/// <param name="Fee">Transfer fee (issue #120), charged on top of the transfer amount; null without one.</param>
+/// <param name="TransferAmount">N = G − F: the amount entered as the transfer amount — converted or credited.</param>
+/// <param name="ConversionRate">T / transferAmount, from the stored amounts.</param>
 public sealed record OperationTransferInfoResponse(
     Guid TargetWalletId, Guid TargetAccountId, MoneyResponse TargetAmount, string Rate, bool IsManualRate,
-    TransferFeeResponse? Fee, MoneyResponse NetAmount, string ConversionRate);
+    TransferFeeResponse? Fee, MoneyResponse TransferAmount, string ConversionRate);
 
 /// <param name="Mode">Fixed or Percent.</param>
-/// <param name="Value">The value as entered: an amount in the source currency, or a percent of the full debit.</param>
+/// <param name="Value">The value as entered: an amount in the source currency, or a percent of the transfer amount.</param>
 /// <param name="Amount">The fee F in the source currency, exact (never rounded to the currency digits).</param>
 public sealed record TransferFeeResponse(string Mode, string Value, MoneyResponse Amount);
 
@@ -102,7 +102,7 @@ public sealed record TransferResponse(
     bool IsDeleted,
     DateTimeOffset? DeletedAt,
     TransferFeeResponse? Fee,
-    MoneyResponse NetAmount,
+    MoneyResponse TransferAmount,
     string ConversionRate);
 
 /// <summary>

@@ -32,7 +32,7 @@ const transfer: Operation = {
     { role: 'TransferSource', walletId: 'w-a', accountId: 'acc-a-eur', amount: money('-100.00', 'c-eur'), coveredAmount: null, rate: null, isManualRate: false },
     { role: 'TransferTarget', walletId: 'w-b', accountId: 'acc-b-usd', amount: money('110.00', 'c-usd'), coveredAmount: null, rate: '1.1', isManualRate: true },
   ],
-  transfer: { targetWalletId: 'w-b', targetAccountId: 'acc-b-usd', targetAmount: money('110.00', 'c-usd'), rate: '1.1', isManualRate: true, fee: null, netAmount: money('100.00', 'c-eur'), conversionRate: '1.1' },
+  transfer: { targetWalletId: 'w-b', targetAccountId: 'acc-b-usd', targetAmount: money('110.00', 'c-usd'), rate: '1.1', isManualRate: true, fee: null, transferAmount: money('100.00', 'c-eur'), conversionRate: '1.1' },
 };
 
 const lookups: TransferLabelLookups = {

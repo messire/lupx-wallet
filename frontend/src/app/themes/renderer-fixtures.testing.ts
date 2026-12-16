@@ -266,7 +266,7 @@ const transfers: TransfersListViewModel = {
   hasMore: true,
   loadingMore: false,
   rows: [
-    { id: 't-1', date: '2026-11-24', groupStart: true, sourceWalletName: 'Карта', targetWalletName: 'Наличные', amountText: '300.00 USD → 273.70 EUR', rateText: '1 USD = 0.92 EUR · с комиссией 0.912333', feeText: 'Комиссия 2.50 USD (0.8333 %)', deleted: false, actionsLabel: 'Действия с переводом Карта → Наличные' },
+    { id: 't-1', date: '2026-11-24', groupStart: true, sourceWalletName: 'Карта', targetWalletName: 'Наличные', amountText: '302.50 USD → 276.00 EUR', rateText: '1 USD = 0.92 EUR · с комиссией 0.912397', feeText: 'Комиссия 2.50 USD', deleted: false, actionsLabel: 'Действия с переводом Карта → Наличные' },
     { id: 't-2', date: '2026-11-20', groupStart: true, sourceWalletName: 'Карта', targetWalletName: 'Вклад', amountText: '50.00 USD', rateText: null, feeText: null, deleted: true, actionsLabel: 'Действия с переводом Карта → Вклад' },
   ],
 };

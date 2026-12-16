@@ -6,7 +6,8 @@ namespace LupexWallet.Operations.Infrastructure.Persistence.Migrations
 {
     /// <summary>
     /// Issue #120 (ADR-0012 §3, ADR-0014 §3): the optional transfer fee — three nullable columns of
-    /// operations.transactions (fee_mode, fee_value, fee_amount) and their CHECKs. Additive only: existing transactions
+    /// operations.transactions (fee_mode, fee_value, fee_amount) and their CHECKs; amount stays the debit G, the fee is
+    /// charged on top of the transfer amount N = amount − fee_amount (owner's decision of 2026-12-16). Additive only: existing transactions
     /// get NULL (no fee) and no row, amount, posting, rate, id or balance is touched (no UPDATE). Down fails
     /// (RAISE EXCEPTION, nothing changed) while a transfer with a fee exists, so a rollback never drops a fee silently;
     /// without one it drops the constraints and the columns. Check with backend/scripts/issue120-transfer-fee-verify.sql.
@@ -60,7 +61,7 @@ namespace LupexWallet.Operations.Infrastructure.Persistence.Migrations
                 name: "ck_transactions_fee_percent",
                 schema: "operations",
                 table: "transactions",
-                sql: "fee_mode IS DISTINCT FROM 'Percent' OR (fee_value < 100 AND fee_amount * 100 = amount * fee_value)");
+                sql: "fee_mode IS DISTINCT FROM 'Percent' OR (fee_value < 100 AND fee_amount * 100 = (amount - fee_amount) * fee_value)");
 
             migrationBuilder.AddCheckConstraint(
                 name: "ck_transactions_fee_shape",

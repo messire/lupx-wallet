@@ -541,7 +541,7 @@ describe('TransferFormComponent', () => {
     ]);
   });
 
-  it('fee: one currency, fixed 2 of 100 — «Спишется 100 / Комиссия 2 / К переводу 98 / Зачислится 98», sent as entered', () => {
+  it('fee: one currency, fixed 2 on top of 100 — «Сумма перевода 100 / Комиссия 2 / Спишется 102 / Зачислится 100», sent as entered', () => {
     const emitted: unknown[] = [];
     component.save.subscribe((value) => emitted.push(value));
     choose('wallet-cash', 'acc-cash-eur', 'wallet-card', EUR);
@@ -549,8 +549,10 @@ describe('TransferFormComponent', () => {
     component.form.controls.transferDate.setValue('2026-09-01');
     enableFee('Fixed', '2');
 
-    expect(summary()).toEqual({ 'Спишется': '100 EUR', 'Комиссия': '2 EUR', 'К переводу': '98 EUR', 'Зачислится': '98 EUR' });
-    expect((fixture.nativeElement as HTMLElement).querySelector('.transfer-fee-summary')?.textContent).toContain('К переводу');
+    expect(summary()).toEqual({ 'Сумма перевода': '100 EUR', 'Комиссия': '2 EUR', 'Спишется': '102 EUR', 'Зачислится': '100 EUR' });
+    expect(Object.keys(summary())).toEqual(['Сумма перевода', 'Комиссия', 'Спишется', 'Зачислится']);
+    expect((fixture.nativeElement as HTMLElement).querySelector('.transfer-fee-summary')?.textContent).toContain('Спишется');
+    expect(component.amountLabel()).toBe('Сумма перевода');
     expect(component.feeSuffix()).toBe('EUR');
     component.submit();
     expect(emitted).toEqual([
@@ -561,14 +563,15 @@ describe('TransferFormComponent', () => {
     ]);
   });
 
-  it('fee: 2.5 % of 99.99 is 2.49975 exactly — the exact value is shown next to the rounded one', () => {
+  it('fee: 2.5 % of 99.99 is 2.49975 exactly, the debit 102.48975 — the exact value is shown next to the rounded one', () => {
     choose('wallet-cash', 'acc-cash-eur', 'wallet-card', EUR);
     component.form.controls.amount.setValue('99.99');
     enableFee('Percent', '2.5');
 
     expect(component.feeSuffix()).toBe('%');
-    expect(summary()['Комиссия']).toBe('2.50 EUR (точно 2.49975) · 2.5 % от списания');
-    expect(summary()['К переводу']).toBe('97.49 EUR (точно 97.49025)');
+    expect(summary()['Комиссия']).toBe('2.50 EUR (точно 2.49975) · 2.5 %');
+    expect(summary()['Спишется']).toBe('102.49 EUR (точно 102.48975)');
+    expect(summary()['Зачислится']).toBe('99.99 EUR');
   });
 
   it('fee: another mode clears the value (2 EUR ≠ 2 %); turning the fee off clears it and drops it from the request', () => {
@@ -610,7 +613,7 @@ describe('TransferFormComponent', () => {
     expect('fee' in emitted[0]).toBe(false);
   });
 
-  it('fee: negative, percent of 100 or more and a fee not less than the debit are refused and not sent', () => {
+  it('fee: negative, percent of 100 or more and a malformed value are refused and not sent', () => {
     const emitted: unknown[] = [];
     component.save.subscribe((value) => emitted.push(value));
     choose('wallet-cash', 'acc-cash-eur', 'wallet-card', EUR);
@@ -618,7 +621,6 @@ describe('TransferFormComponent', () => {
     component.form.controls.transferDate.setValue('2026-09-01');
     const cases: ['Fixed' | 'Percent', string, string][] = [
       ['Fixed', '-1', 'Комиссия не может быть отрицательной'],
-      ['Fixed', '100', 'Комиссия должна быть меньше суммы списания'],
       ['Percent', '100', 'Процент должен быть меньше 100'],
       ['Fixed', 'abc', 'Комиссия — число, например 2.50'],
     ];
@@ -631,36 +633,37 @@ describe('TransferFormComponent', () => {
     }
     expect(emitted).toEqual([]);
 
-    // The error follows the debit: 100 → 150 makes a fixed 100 valid.
-    enableFee('Fixed', '100');
-    component.form.controls.amount.setValue('150');
-    fixture.detectChanges();
+    // The fee is charged on top: a fixed fee larger than the amount is valid (1 + 5 → 6 debited).
+    component.form.controls.amount.setValue('1');
+    enableFee('Fixed', '5');
     expect(component.feeValueError()).toBeNull();
     expect(component.form.invalid).toBe(false);
+    expect(summary()['Спишется']).toBe('6 EUR');
   });
 
-  it('fee: a conversion credits N at the rate (R=1.1: 100 − 2 → 107.80) and shows both rates; another fee recomputes T', () => {
+  it('fee: a conversion credits the amount at the rate (R=1.1: 100 → 110.00, 102 debited) and shows both rates; another fee changes only the debit', () => {
     getRate.mockReturnValue(of(pair(EUR, USD, '1.1')));
     choose('wallet-cash', 'acc-cash-eur', 'wallet-deposit', USD);
     component.form.controls.amount.setValue('100');
     enableFee('Fixed', '2');
 
-    expect(component.form.controls.targetAmount.value).toBe('107.80');
+    expect(component.form.controls.targetAmount.value).toBe('110.00');
     expect(summary()).toEqual({
-      'Спишется': '100 EUR',
+      'Сумма перевода': '100 EUR',
       'Комиссия': '2 EUR',
-      'К переводу': '98 EUR',
-      'Зачислится': '107.80 USD',
+      'Спишется': '102 EUR',
+      'Зачислится': '110.00 USD',
       'Курс конвертации': '1 EUR = 1.1 USD',
-      'С учётом комиссии': '1 EUR = 1.078 USD',
+      'С учётом комиссии': '1 EUR = 1.078431 USD',
     });
 
     component.form.controls.feeValue.setValue('3');
     fixture.detectChanges();
-    expect(component.form.controls.targetAmount.value).toBe('106.70');
+    expect(component.form.controls.targetAmount.value).toBe('110.00');
+    expect(summary()['Спишется']).toBe('103 EUR');
   });
 
-  it('fee: a typed target amount is kept when the fee changes; the own rate is T / N; «По курсу» recomputes from N', () => {
+  it('fee: a typed target amount is kept when the fee changes; the own rate is T / amount; «По курсу» recomputes from the amount', () => {
     const emitted: { targetAmount?: string | null; fee?: unknown }[] = [];
     component.save.subscribe((value) => emitted.push(value));
     getRate.mockReturnValue(of(pair(EUR, USD, '1.1')));
@@ -674,15 +677,15 @@ describe('TransferFormComponent', () => {
     component.form.controls.feeValue.setValue('3');
     fixture.detectChanges();
     expect(component.form.controls.targetAmount.value).toBe('105');
-    expect(component.ownRateText()).toBe('Ваш курс: 1 EUR = 1.082474 USD');
-    expect(summary()['Курс конвертации']).toBe('1 EUR = 1.082474 USD');
-    expect(summary()['С учётом комиссии']).toBe('1 EUR = 1.05 USD');
+    expect(component.ownRateText()).toBe('Ваш курс: 1 EUR = 1.05 USD');
+    expect(summary()['Курс конвертации']).toBe('1 EUR = 1.05 USD');
+    expect(summary()['С учётом комиссии']).toBe('1 EUR = 1.019417 USD');
 
     component.submit();
     expect(emitted[0]).toEqual(expect.objectContaining({ targetAmount: '105', fee: { mode: 'Fixed', value: '3' } }));
 
     component.useCurrentRate();
-    expect(component.form.controls.targetAmount.value).toBe('106.70');
+    expect(component.form.controls.targetAmount.value).toBe('110.00');
   });
 
   it('fee: without a rate the target amount is typed by hand and the fee is still sent', () => {
@@ -701,13 +704,13 @@ describe('TransferFormComponent', () => {
     expect(emitted[0]).toEqual(expect.objectContaining({ targetAmount: '105', fee: { mode: 'Fixed', value: '2' } }));
   });
 
-  it('fee: the prefill is N × R rounded to the target currency — USD 107.24, JPY 15732, KWD 32.191 (G 99.99, 2.5 %)', () => {
-    const cases: [string, string, string, string][] = [
-      [USD, 'USD', '1.1', '107.24'],
-      [JPY, 'JPY', '161.37', '15732'],
-      [KWD, 'KWD', '0.3302', '32.191'],
+  it('fee: the prefill is N × R rounded to the target currency — USD 109.99, JPY 16135, KWD 33.017 (N 99.99, 2.5 % on top)', () => {
+    const cases: [string, string, string, string, string][] = [
+      [USD, 'USD', '1.1', '109.99', '220.00'],
+      [JPY, 'JPY', '161.37', '16135', '32274'],
+      [KWD, 'KWD', '0.3302', '33.017', '66.040'],
     ];
-    for (const [currencyId, code, rate, expected] of cases) {
+    for (const [currencyId, code, rate, expected, expectedFor200] of cases) {
       create([
         ...wallets,
         { id: 'wallet-x', name: 'Другая валюта', displayCurrencyId: currencyId, displayCurrencyCode: code, accounts: [{ id: 'acc-x', currencyId, currencyCode: code, accountingStartDate: '2026-01-01', isArchived: false }] },
@@ -718,10 +721,13 @@ describe('TransferFormComponent', () => {
       enableFee('Percent', '2.5');
 
       expect(component.form.controls.targetAmount.value, code).toBe(expected);
-      // A new debit follows; a typed amount stays until «По курсу».
+      // The fee does not change T; a new amount does.
+      component.form.controls.feeValue.setValue('5');
+      fixture.detectChanges();
+      expect(component.form.controls.targetAmount.value, code).toBe(expected);
       component.form.controls.amount.setValue('200');
       fixture.detectChanges();
-      expect(component.form.controls.targetAmount.value, code).toBe(expected === '107.24' ? '214.50' : expected === '15732' ? '31467' : '64.389');
+      expect(component.form.controls.targetAmount.value, code).toBe(expectedFor200);
     }
   });
 
@@ -738,16 +744,16 @@ describe('TransferFormComponent', () => {
     fixture.detectChanges();
     choose('wallet-card', null, 'wallet-cash', EUR);
     expect(component.form.controls.feeValue.value).toBe('2');
-    expect(summary()['Комиссия']).toBe('2 EUR · 2 % от списания');
+    expect(summary()['Комиссия']).toBe('2 EUR · 2 %');
 
     // Another receiver: the fee is unchanged.
     choose('wallet-card', null, 'wallet-deposit', undefined, 'move');
     expect(component.form.controls.feeValue.value).toBe('2');
-    expect(summary()['Зачислится']).toBe('98 EUR');
+    expect(summary()['Зачислится']).toBe('100 EUR');
     component.form.controls.mode.setValue('convert');
     fixture.detectChanges();
     expect(component.form.controls.feeValue.value).toBe('2');
-    expect(component.form.controls.targetAmount.value).toBe('106.15');
+    expect(component.form.controls.targetAmount.value).toBe('108.32');
   });
 
   it('fee: a late rate of the previous pair does not reach the preview', () => {
@@ -763,7 +769,7 @@ describe('TransferFormComponent', () => {
     fixture.detectChanges();
 
     expect(component.isConversion()).toBe(false);
-    expect(summary()['Зачислится']).toBe('98 EUR');
+    expect(summary()['Зачислится']).toBe('100 EUR');
     expect(component.rateState()).toEqual({ status: 'none' });
   });
 });

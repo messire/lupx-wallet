@@ -71,7 +71,7 @@ describe('theme renderer contract', () => {
       view.detectChanges();
       const el = view.nativeElement as HTMLElement;
       const fees = Array.from(el.querySelectorAll('.transfer-fee')).map((node) => node.textContent?.trim());
-      expect(fees).toEqual(['Комиссия 2.50 USD (0.8333 %)']);
+      expect(fees).toEqual(['Комиссия 2.50 USD']);
     });
   }
 

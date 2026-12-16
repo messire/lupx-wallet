@@ -11,9 +11,11 @@ namespace LupexWallet.Operations.Application;
 /// UC-16 (docs/api/openapi.yaml: POST /transfers; ADR-0012 §3, ADR-0013 §7, ADR-0014 §3): one transaction of kind
 /// Transfer with two postings. Source: an account (required; the deprecated source wallet is removed, ADR-0014 §7).
 /// Target: an account, or a wallet + currency (default — the source currency; the account is created when missing, К7).
-/// A transfer has no operation type and no spill. An optional fee (issue #120) is kept out of <c>Amount</c> (G, the full
-/// debit) in the source currency: N = G − F takes part in the conversion.
+/// A transfer has no operation type and no spill. <c>Amount</c> is the transfer amount N — converted or, within one
+/// currency, credited; an optional fee F (issue #120, owner's decision of 2026-12-16) is charged on top of it in the
+/// source currency, so the source account is debited G = N + F.
 /// </summary>
+/// <param name="Amount">The transfer amount N in the source currency (without a fee — the debited amount, as before).</param>
 /// <param name="TargetAmount">
 /// Credited amount in the target currency; null — N at the current rate, exactly (М2); within one currency it must be N.
 /// </param>
@@ -28,7 +30,7 @@ public sealed record CreateTransferCommand(
     decimal? TargetAmount = null,
     TransferFeeInput? Fee = null) : IRequest<TransferDto>, ICommand<TransferDto>;
 
-/// <summary>The fee of a transfer as entered (issue #120): a fixed amount in the source currency or a percent of the debit.</summary>
+/// <summary>The fee of a transfer as entered (issue #120): a fixed amount in the source currency or a percent of N.</summary>
 public sealed record TransferFeeInput(TransferFeeMode Mode, decimal Value);
 
 public sealed class CreateTransferCommandHandler(
@@ -43,17 +45,15 @@ public sealed class CreateTransferCommandHandler(
 {
     public async Task<TransferDto> Handle(CreateTransferCommand request, CancellationToken cancellationToken)
     {
-        // The fee and N = G − F are checked before anything is read, locked, created or unarchived (issue #120).
+        // The fee and G = N + F are checked before anything is read, locked, created or unarchived (issue #120).
         if (request.Amount <= 0)
         {
             throw new OperationAmountMustBePositiveException();
         }
 
-        var fee = request.Fee is { } feeInput ? TransferFee.Create(feeInput.Mode, feeInput.Value, request.Amount) : null;
-        if (!ExactDecimal.TrySubtract(request.Amount, fee?.Amount ?? 0m, out var netAmount))
-        {
-            throw new TransferAmountOutOfRangeException();
-        }
+        var transferAmount = request.Amount;
+        var fee = request.Fee is { } feeInput ? TransferFee.Create(feeInput.Mode, feeInput.Value, transferAmount) : null;
+        _ = TransferFee.DebitOf(transferAmount, fee);
 
         // The wallets are found first (an account never changes its wallet), so that both locks are taken before
         // anything else is used.
@@ -91,11 +91,11 @@ public sealed class CreateTransferCommandHandler(
             : target.AccountingStartDate;
         OperationDateValidator.EnsureInRange(request.TransferDate, effectiveAccountingStartDate, (await businessDateProvider.GetAsync(cancellationToken)).Today);
 
-        var (targetAmount, isManualRate) = await TargetAmountAsync(request, netAmount, source, target, cancellationToken);
+        var (targetAmount, isManualRate) = await TargetAmountAsync(request, transferAmount, source, target, cancellationToken);
 
         var transfer = Operation.CreateTransfer(
             OperationId.New(), source.WalletId, source.Id, target.WalletId, target.Id,
-            new Money(request.Amount, source.CurrencyId), new Money(targetAmount, target.CurrencyId), request.TransferDate,
+            new Money(transferAmount, source.CurrencyId), new Money(targetAmount, target.CurrencyId), request.TransferDate,
             isManualRate, fee);
 
         // One net delta per account: the posting itself plus the change of that account's balance corrections.
@@ -146,17 +146,17 @@ public sealed class CreateTransferCommandHandler(
     }
 
     /// <summary>
-    /// One currency — N, the debited amount less the fee (without a fee — the debited amount, Q10), never a manual rate;
+    /// One currency — the transfer amount N (Q10; a fee is charged on top of it), never a manual rate;
     /// otherwise the client's amount, stored as sent (М2; manual unless <see cref="TransferRateClassifier"/> finds it at
     /// the current rate), or N at the current rate, exactly.
     /// </summary>
     private async Task<(decimal Amount, bool IsManualRate)> TargetAmountAsync(
-        CreateTransferCommand request, decimal netAmount, AccountBalanceInfo source, AccountBalanceInfo target,
+        CreateTransferCommand request, decimal transferAmount, AccountBalanceInfo source, AccountBalanceInfo target,
         CancellationToken cancellationToken)
     {
         if (source.CurrencyId == target.CurrencyId)
         {
-            return (request.TargetAmount ?? netAmount, false);
+            return (request.TargetAmount ?? transferAmount, false);
         }
 
         var rate = await exchangeRateLookup.GetRateAsync(source.CurrencyId, target.CurrencyId, cancellationToken);
@@ -168,7 +168,7 @@ public sealed class CreateTransferCommandHandler(
             }
 
             var targetCode = (await currencyLookup.GetAsync(target.CurrencyId, cancellationToken))?.Code;
-            var atRate = TransferRateClassifier.IsAtRate(targetAmount, netAmount, rate, CurrencyMinorUnits.Of(targetCode));
+            var atRate = TransferRateClassifier.IsAtRate(targetAmount, transferAmount, rate, CurrencyMinorUnits.Of(targetCode));
             return (targetAmount, !atRate);
         }
 
@@ -179,7 +179,7 @@ public sealed class CreateTransferCommandHandler(
 
         try
         {
-            return (checked(netAmount * current), false);
+            return (checked(transferAmount * current), false);
         }
         catch (OverflowException)
         {

@@ -48,7 +48,7 @@ public sealed record McOperation(
 
 public sealed record McTransfer(
     Guid Id, Guid SourceWalletId, Guid TargetWalletId, Guid SourceAccountId, Guid TargetAccountId, McMoney Amount, McMoney TargetAmount,
-    string Rate, bool IsDeleted, bool IsManualRate = false, McTransferFee? Fee = null, McMoney? NetAmount = null,
+    string Rate, bool IsDeleted, bool IsManualRate = false, McTransferFee? Fee = null, McMoney? TransferAmount = null,
     string? ConversionRate = null)
 {
     public decimal RateValue => decimal.Parse(Rate, CultureInfo.InvariantCulture);

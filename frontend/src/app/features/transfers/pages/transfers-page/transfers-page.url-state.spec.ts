@@ -20,7 +20,7 @@ const transfer = (id: string, transferDate: string): Transfer => ({
   rate: '1',
   isManualRate: false,
   fee: null,
-  netAmount: { amount: '5.00', currencyId: 'c-usd' },
+  transferAmount: { amount: '5.00', currencyId: 'c-usd' },
   conversionRate: '1',
   transferDate,
   createdAt: '',

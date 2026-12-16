@@ -6,8 +6,8 @@ import { Money } from '../../shared/money/money';
 /**
  * A transfer between two different accounts (ADR-0012 §3), of one wallet or of two: `amount` is taken from the source
  * account in its currency (G, the full debit), `targetAmount` is put on the target account in its currency (T). An
- * optional fee (issue #120) is kept out of `amount` in the source currency: `netAmount` = amount − fee takes part in the
- * conversion. The wallet ids stay for filters and links. It is the same transaction of kind Transfer as in
+ * optional fee (issue #120, owner's decision of 2026-12-16) is charged on top of the transfer amount in the source
+ * currency: `transferAmount` (N, the request's `amount`) is converted or credited, `amount` = N + fee is debited. The wallet ids stay for filters and links. It is the same transaction of kind Transfer as in
  * /operations (the id matches, ADR-0014 §3), without separate operation legs.
  */
 export interface Transfer {
@@ -16,17 +16,17 @@ export interface Transfer {
   targetWalletId: string;
   sourceAccountId: string;
   targetAccountId: string;
-  /** Taken from the source account, in its currency. */
+  /** Taken from the source account, in its currency (the debit G, the fee included). */
   amount: Money;
-  /** Put on the target account, in its currency; equals `netAmount` for one currency. */
+  /** Put on the target account, in its currency; equals `transferAmount` for one currency. */
   targetAmount: Money;
   /** Effective rate targetAmount / amount, the fee included (below 1 for one currency with a fee), decimal string (ADR-0005). */
   rate: string;
-  /** Fee in the source currency (issue #120); `null` — none. */
+  /** Fee in the source currency, charged on top of `transferAmount` (issue #120); `null` — none. */
   fee: TransferFee | null;
-  /** amount − fee: the part that takes part in the conversion; equals `amount` without a fee. */
-  netAmount: Money;
-  /** Conversion rate targetAmount / netAmount, from the stored amounts; equals `rate` without a fee. */
+  /** The transfer amount N as entered (the request's `amount`): amount − fee; equals `amount` without a fee. */
+  transferAmount: Money;
+  /** Conversion rate targetAmount / transferAmount, from the stored amounts; equals `rate` without a fee. */
   conversionRate: string;
   /** The target amount was set by the user (М2); false for transfers created before issue #46. */
   isManualRate: boolean;
@@ -40,7 +40,7 @@ export interface Transfer {
 
 export type TransferPage = CursorPage<Transfer>;
 
-/** How a fee is given: a fixed amount in the source currency, or a percent of the full debit. */
+/** How a fee is given: a fixed amount in the source currency, or a percent of the transfer amount. */
 export type TransferFeeMode = 'Fixed' | 'Percent';
 
 /** The fee of a saved transfer (issue #120): the entered value and the fee itself, exact (never rounded). */
@@ -59,15 +59,15 @@ export interface TransferFeeRequest {
 /**
  * TransferCreateRequest (openapi.yaml). The source is `sourceAccountId`. The target is `targetAccountId`, or
  * `targetWalletId` + `targetCurrencyId` — an account of that currency is created in the target wallet when it has none
- * (К7). `targetAmount` — the amount put on the target account (М2): `null`/absent means amount − fee at the current
- * rate; for one currency it must equal amount − fee. `fee` — optional (issue #120), absent means none.
+ * (К7). `targetAmount` — the amount put on the target account (М2): `null`/absent means `amount` at the current rate;
+ * for one currency it must equal `amount`. `fee` — optional (issue #120), absent means none; charged on top of `amount`.
  */
 export interface CreateTransferRequest {
   sourceAccountId: string;
   targetAccountId?: string | null;
   targetWalletId?: string | null;
   targetCurrencyId?: string | null;
-  /** Taken from the source, in its currency, > 0. */
+  /** The transfer amount N in the source currency, > 0; the source is debited N + fee. */
   amount: string;
   targetAmount?: string | null;
   transferDate: string;

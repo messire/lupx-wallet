@@ -1,5 +1,6 @@
 -- Issue #120 (ADR-0012 §3, ADR-0014 §3, docs/PROGRESS.md «Issue #120»): проверка миграции AddTransferFee (Operations) —
 -- комиссия перевода добавлена тремя nullable-колонками operations.transactions; существующие переводы не меняются.
+-- Конвенция (решение владельца 2026-12-16): amount = списание G = N + F, комиссия F — сверх суммы перевода N.
 --
 -- Когда: на копии production (ADR-0016, POST /api/v1/maintenance/prod-copy) до выкладки #120 и после миграции на той же
 -- копии; затем на production после выкладки. Скрипт работает и до, и после миграции: проверки колонок комиссии
@@ -10,10 +11,10 @@
 --
 -- Первый результат — нарушения C1–C5: ожидается 0 строк. Каждая строка: код проверки, id транзакции, описание.
 --   C1 у перевода не ровно две проводки (TransferSource < 0 и TransferTarget > 0) на разных счетах;
---   C2 сумма перевода не совпадает с проводкой источника (amount = −TransferSource);
---   C3 перевод в одной валюте: зачисление ≠ списание − комиссия (без комиссии — ≠ списанию, Q10);
+--   C2 списание (amount = G) не совпадает с проводкой источника (amount = −TransferSource);
+--   C3 перевод в одной валюте: зачисление ≠ сумме перевода N = списание − комиссия (без комиссии — ≠ списанию, Q10);
 --   C4 комиссия у транзакции не вида Transfer или неполная тройка fee_mode/fee_value/fee_amount (дублирует CHECK);
---   C5 комиссия не согласована: F ≤ 0, F ≥ G, Fixed с F ≠ value, Percent с F ≠ G × value / 100 или value ≥ 100.
+--   C5 комиссия не согласована: F ≤ 0, F ≥ G, Fixed с F ≠ value, Percent с F ≠ N × value / 100 (N = G − F) или value ≥ 100.
 -- Второй результат — сводка (не ошибки): число переводов, удалённых, с комиссией (сразу после миграции — 0), Σ amount и
 -- Σ проводок по ролям. Сравните сводку до и после миграции: числа и суммы должны совпасть (миграция не пишет данные).
 
@@ -33,7 +34,7 @@ JOIN LATERAL (
     FROM operations.postings p WHERE p.transaction_id = t.id) s ON true
 WHERE t.kind = 'Transfer' AND (s.n_source <> 1 OR s.n_target <> 1 OR s.n_accounts <> 2 OR s.n_all <> 2);
 
--- ---- C2. Сумма перевода = списание с источника ----
+-- ---- C2. amount (G) = списание с источника ----
 
 INSERT INTO issue120_verify
 SELECT 'C2', t.id, format('amount %s, проводка источника %s', t.amount, p.amount)
@@ -73,7 +74,7 @@ BEGIN
           AND (t.fee_amount <= 0 OR t.fee_amount >= t.amount OR t.fee_value <= 0
                OR t.fee_mode NOT IN ('Fixed', 'Percent')
                OR (t.fee_mode = 'Fixed' AND t.fee_amount <> t.fee_value)
-               OR (t.fee_mode = 'Percent' AND (t.fee_value >= 100 OR t.fee_amount * 100 <> t.amount * t.fee_value)));
+               OR (t.fee_mode = 'Percent' AND (t.fee_value >= 100 OR t.fee_amount * 100 <> (t.amount - t.fee_amount) * t.fee_value)));
     END IF;
 END $$;
 

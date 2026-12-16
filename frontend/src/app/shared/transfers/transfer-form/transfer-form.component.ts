@@ -303,8 +303,9 @@ export class TransferFormComponent {
   readonly rateState = signal<RateState>({ status: 'none' });
 
   /**
-   * The fee (issue #120) for the typed debit: F and N = G − F, an error, or `null` — no fee (off, empty or zero).
-   * Exact decimal strings (ADR-0005); the server computes the fee itself, this is the preview and the client check.
+   * The fee (issue #120) for the typed transfer amount N: F and the debit G = N + F, an error, or `null` — no fee (off,
+   * empty or zero). Exact decimal strings (ADR-0005); the server computes the fee itself, this is the preview and the
+   * client check. The fee never changes the credited amount — only the debit.
    */
   readonly feeResult = computed<TransferFeeResult | null>(() =>
     this.feeEnabled() ? computeTransferFee(this.amount(), this.feeMode(), this.feeValue()) : null,
@@ -316,24 +317,14 @@ export class TransferFormComponent {
     return result && 'fee' in result ? result : null;
   });
 
-  /** N: the debit less the fee — what is converted (or credited within one currency); `null` while invalid. */
-  readonly netAmount = computed<string | null>(() => {
-    const result = this.feeResult();
-    if (result && 'error' in result) {
-      return null;
-    }
-    const amount = this.amount().trim();
-    return result ? result.net : isValidAmount(amount) ? amount : null;
-  });
-
-  /** The conversion rate the entered amounts give: target amount / N (without a fee N is the debit). */
+  /** The conversion rate the entered amounts give: target amount / amount (the transfer amount N). */
   readonly effectiveRate = computed<string | null>(() => {
-    const net = this.netAmount();
+    const amount = this.amount().trim();
     const targetAmount = this.targetAmount().trim();
-    if (!this.isConversion() || !net || !isValidAmount(targetAmount)) {
+    if (!this.isConversion() || !isValidAmount(amount) || !isValidAmount(targetAmount)) {
       return null;
     }
-    return divideAmounts(targetAmount, net);
+    return divideAmounts(targetAmount, amount);
   });
 
   /**
@@ -363,7 +354,7 @@ export class TransferFormComponent {
     return null;
   };
 
-  /** The fee value against the current debit and mode (reads the control's own value: its signal is updated after). */
+  /** The fee value against the current amount and mode (reads the control's own value: its signal is updated after). */
   private readonly feeValueValidator: ValidatorFn = (control): ValidationErrors | null => {
     const result = computeTransferFee(this.amount(), this.feeMode(), String(control.value ?? ''));
     return result && 'error' in result ? { [`fee_${result.error}`]: true } : null;
@@ -448,7 +439,7 @@ export class TransferFormComponent {
       });
     });
 
-    // The fee is checked against the current debit and mode.
+    // The fee is checked against the current amount and mode.
     effect(() => {
       this.amount();
       this.feeMode();
@@ -494,15 +485,16 @@ export class TransferFormComponent {
       untracked(() => this.targetAmountEdited.set(false));
     });
 
-    // Until the user types the target amount, it follows N (the debit less the fee) at the current rate (М2, #120).
+    // Until the user types the target amount, it follows the amount at the current rate (М2); the fee (#120) is charged
+    // on top of the amount and never changes it.
     effect(() => {
       const state = this.rateState();
-      const net = this.netAmount();
+      const amount = this.amount().trim();
       const conversion = this.isConversion();
       if (!conversion || this.targetAmountEdited()) {
         return;
       }
-      const prefilled = state.status === 'ready' && net ? this.amountAtRate(net, state.pair.rate) : null;
+      const prefilled = state.status === 'ready' && isValidAmount(amount) ? this.amountAtRate(amount, state.pair.rate) : null;
       untracked(() => this.writeTargetAmount(prefilled ?? ''));
     });
 
@@ -568,13 +560,13 @@ export class TransferFormComponent {
     });
   }
 
-  /** «По курсу»: the typed target amount is replaced by N at the current rate again. */
+  /** «По курсу»: the typed target amount is replaced by the amount at the current rate again. */
   useCurrentRate(): void {
     this.targetAmountEdited.set(false);
     const state = this.rateState();
-    const net = this.netAmount();
-    if (state.status === 'ready' && net) {
-      this.writeTargetAmount(this.amountAtRate(net, state.pair.rate) ?? '');
+    const amount = this.amount().trim();
+    if (state.status === 'ready' && isValidAmount(amount)) {
+      this.writeTargetAmount(this.amountAtRate(amount, state.pair.rate) ?? '');
     }
   }
 
@@ -677,7 +669,6 @@ export class TransferFormComponent {
       fee_invalid: 'Комиссия — число, например 2.50',
       fee_negative: 'Комиссия не может быть отрицательной',
       fee_percentTooBig: 'Процент должен быть меньше 100',
-      fee_notLessThanAmount: 'Комиссия должна быть меньше суммы списания',
     });
   }
 
@@ -687,9 +678,9 @@ export class TransferFormComponent {
   }
 
   /**
-   * The summary of a transfer with a fee (issue #120): «Спишется / Комиссия / К переводу / Зачислится» and, for a
-   * conversion, both rates. Shown only for a real fee; amounts rounded to the currency for display with the exact value
-   * next to it when rounding hides digits. `null` — no fee.
+   * The summary of a transfer with a fee (issue #120): «Сумма перевода / Комиссия / Спишется / Зачислится» and, for a
+   * conversion, both rates (T / N and T / G). Shown only for a real fee; amounts rounded to the currency for display with
+   * the exact value next to it when rounding hides digits. `null` — no fee.
    */
   feeSummary(): { label: string; value: string }[] | null {
     const fee = this.fee();
@@ -699,27 +690,35 @@ export class TransferFormComponent {
     }
     const from = this.selectedSourceCurrencyCode();
     const to = this.selectedTargetCurrency()?.currencyCode ?? '';
-    const percent = this.feeMode() === 'Percent' ? ` · ${formatAmount(this.feeValue().trim())} % от списания` : '';
+    const percent = this.feeMode() === 'Percent' ? ` · ${formatAmount(this.feeValue().trim())} %` : '';
     const rows = [
-      { label: 'Спишется', value: amountWithExact(amount, from) },
+      { label: 'Сумма перевода', value: amountWithExact(amount, from) },
       { label: 'Комиссия', value: `${amountWithExact(fee.fee, from)}${percent}` },
-      { label: 'К переводу', value: amountWithExact(fee.net, from) },
+      { label: 'Спишется', value: amountWithExact(fee.debit, from) },
     ];
     if (!this.isConversion()) {
-      rows.push({ label: 'Зачислится', value: amountWithExact(fee.net, from) });
+      rows.push({ label: 'Зачислится', value: amountWithExact(amount, from) });
       return rows;
     }
     const target = this.targetAmount().trim();
     if (isValidAmount(target)) {
       rows.push({ label: 'Зачислится', value: amountWithExact(target, to) });
-      const conversion = divideAmounts(target, fee.net);
-      const effective = divideAmounts(target, amount);
+      const conversion = divideAmounts(target, amount);
+      const effective = divideAmounts(target, fee.debit);
       if (conversion && effective) {
         rows.push({ label: 'Курс конвертации', value: `1 ${from} = ${conversion} ${to}` });
         rows.push({ label: 'С учётом комиссии', value: `1 ${from} = ${effective} ${to}` });
       }
     }
     return rows;
+  }
+
+  /** «Сумма перевода» while a fee is on (the debit is the amount plus the fee), otherwise the former labels. */
+  amountLabel(): string {
+    if (this.feeEnabled()) {
+      return 'Сумма перевода';
+    }
+    return this.isConversion() ? 'Сумма списания' : 'Сумма';
   }
 
   targetAmountError(): string | null {

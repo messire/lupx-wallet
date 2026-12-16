@@ -15,7 +15,7 @@ const restored: Transfer = {
   rate: '1',
   isManualRate: false,
   fee: null,
-  netAmount: { amount: '100.00', currencyId: 'c-usd' },
+  transferAmount: { amount: '100.00', currencyId: 'c-usd' },
   conversionRate: '1',
   transferDate: '2026-09-10',
   createdAt: '2026-09-10T00:00:00Z',

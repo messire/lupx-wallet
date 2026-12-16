@@ -141,12 +141,12 @@ public sealed class TransferFeeMigrationTests(ApiTestFixture fixture) : Integrat
             "SELECT count(*) FROM operations.transactions WHERE fee_mode IS NOT NULL OR fee_value IS NOT NULL OR fee_amount IS NOT NULL"))
             .Should().Be(0);
 
-        // Read back through the API: no fee, N = amount, the stored rate and manual flag unchanged.
+        // Read back through the API: no fee, transferAmount = amount, the stored rate and manual flag unchanged.
         foreach (var transfer in new[] { sameCurrency, conversion, deleted })
         {
             var reread = await ReadAsync<McTransfer>(await Client.GetAsync($"/api/v1/transfers/{transfer.Id}"), HttpStatusCode.OK);
             reread.Fee.Should().BeNull();
-            reread.NetAmount!.Value.Should().Be(transfer.Amount.Value);
+            reread.TransferAmount!.Value.Should().Be(transfer.Amount.Value);
             reread.Rate.Should().Be(transfer.Rate);
             reread.ConversionRate.Should().Be(transfer.Rate);
             reread.IsManualRate.Should().Be(transfer.IsManualRate);
@@ -183,6 +183,20 @@ public sealed class TransferFeeMigrationTests(ApiTestFixture fixture) : Integrat
             .Should().Be("ck_transactions_fee_fixed");
         (await RefusedAsync($"UPDATE operations.transactions SET fee_mode = 'Percent', fee_value = 2, fee_amount = 2.5 WHERE id = '{sameCurrency.Id}'"))
             .Should().Be("ck_transactions_fee_percent");
+
+        // The percent is of the transfer amount N = amount − fee_amount (owner's decision of 2026-12-16): G = 102, F = 2,
+        // 2 % of N = 100 is consistent; 2 % of G is not.
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            await using var consistent = new NpgsqlCommand(
+                $"UPDATE operations.transactions SET amount = 102, fee_mode = 'Percent', fee_value = 2, fee_amount = 2 WHERE id = '{sameCurrency.Id}'",
+                connection, transaction);
+            (await consistent.ExecuteNonQueryAsync()).Should().Be(1);
+            await transaction.RollbackAsync();
+        }
+
+        (await RefusedAsync($"UPDATE operations.transactions SET amount = 100, fee_mode = 'Percent', fee_value = 2, fee_amount = 2 WHERE id = '{sameCurrency.Id}'"))
+            .Should().Be("ck_transactions_fee_percent");
     }
 
     [Fact]
@@ -210,7 +224,7 @@ public sealed class TransferFeeMigrationTests(ApiTestFixture fixture) : Integrat
         var reread = await ReadAsync<McTransfer>(await Client.GetAsync($"/api/v1/transfers/{withFee.Id}"), HttpStatusCode.OK);
         reread.Fee!.Amount.Amount.Should().Be("2.49975");
 
-        // A same-currency transfer whose credit no longer equals G − F is reported (C3).
+        // A same-currency transfer whose credit no longer equals N = G − F is reported (C3).
         await using var connection = await Fixture.OpenConnectionAsync();
         await using var command = new NpgsqlCommand(
             $"UPDATE operations.postings SET amount = amount + 1 WHERE transaction_id = '{withFee.Id}' AND role = 'TransferTarget'", connection);

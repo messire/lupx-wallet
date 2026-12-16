@@ -40,21 +40,23 @@ public sealed class TransferTargetAmountMustBePositiveException()
     : OperationsDomainException("Сумма зачисления перевода должна быть больше нуля.");
 
 /// <summary>
-/// Within one currency the credited amount equals the debited one less the fee, T = G − F (ADR-0012 §3, refined by
-/// issue #120; without a fee — the former Q10 equality); answered with 400.
+/// Within one currency the credited amount equals the transfer amount N (ADR-0012 §3, Q10; a fee of issue #120 is
+/// charged on top of N, not out of it); answered with 400.
 /// </summary>
 public sealed class TransferTargetAmountMismatchException()
-    : OperationsDomainException("Перевод в той же валюте: сумма зачисления должна быть равна сумме списания за вычетом комиссии.");
+    : OperationsDomainException("Перевод в той же валюте: сумма зачисления должна совпадать с суммой перевода.");
 
 /// <summary>
 /// type transfer-fee-invalid (issue #120): the fee of a transfer is malformed (mode without value, unknown mode, not a
-/// decimal), negative, a percent of 100 or more, not less than the debited amount or not representable exactly.
-/// Answered with 400; checked before anything is written.
+/// decimal), negative, a percent of 100 or more, or not representable exactly. Answered with 400; checked before
+/// anything is written.
 /// </summary>
 public sealed class TransferFeeInvalidException(string message)
     : OperationsDomainException(message);
 
-/// <summary>An amount of a transfer computed by the server (N = G − F, N × rate) does not fit a decimal; answered with 400.</summary>
+/// <summary>
+/// An amount of a transfer computed by the server (G = N + F, N × rate) does not fit a decimal exactly; answered with 400.
+/// </summary>
 public sealed class TransferAmountOutOfRangeException()
     : OperationsDomainException("Сумма перевода вне допустимого диапазона.");
 

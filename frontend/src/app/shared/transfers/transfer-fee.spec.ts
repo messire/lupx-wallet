@@ -2,15 +2,16 @@ import { amountWithExact, computeTransferFee, exactAmountHint } from './transfer
 
 /** Issue #120: the transfer fee — exact decimal strings, never rounded (ADR-0005). */
 describe('transfer fee', () => {
-  it('a fixed fee is the entered amount; N = G − F', () => {
-    expect(computeTransferFee('100', 'Fixed', '2')).toEqual({ fee: '2', net: '98' });
-    expect(computeTransferFee('102', 'Fixed', '2')).toEqual({ fee: '2', net: '100' });
+  it('a fixed fee is the entered amount, charged on top: G = N + F (100 + 5 = 105)', () => {
+    expect(computeTransferFee('100', 'Fixed', '5')).toEqual({ fee: '5', debit: '105' });
+    expect(computeTransferFee('100', 'Fixed', '2')).toEqual({ fee: '2', debit: '102' });
+    expect(computeTransferFee('1', 'Fixed', '5')).toEqual({ fee: '5', debit: '6' });
   });
 
-  it('a percent is of the full debit, exactly: 2.5 % of 99.99 = 2.49975, N = 97.49025', () => {
-    expect(computeTransferFee('99.99', 'Percent', '2.5')).toEqual({ fee: '2.49975', net: '97.49025' });
-    expect(computeTransferFee('100', 'Percent', '2')).toEqual({ fee: '2', net: '98' });
-    expect(computeTransferFee('0.01', 'Percent', '33.333')).toEqual({ fee: '0.0033333', net: '0.0066667' });
+  it('a percent is of the transfer amount, exactly: 2.5 % of 99.99 = 2.49975, G = 102.48975', () => {
+    expect(computeTransferFee('99.99', 'Percent', '2.5')).toEqual({ fee: '2.49975', debit: '102.48975' });
+    expect(computeTransferFee('100', 'Percent', '2')).toEqual({ fee: '2', debit: '102' });
+    expect(computeTransferFee('0.01', 'Percent', '33.333')).toEqual({ fee: '0.0033333', debit: '0.0133333' });
   });
 
   it('empty or zero is no fee', () => {
@@ -19,16 +20,14 @@ describe('transfer fee', () => {
     expect(computeTransferFee('100', 'Percent', '0.00')).toBeNull();
   });
 
-  it('refuses a negative fee, a percent of 100 or more, a fee not less than the debit and a malformed value', () => {
+  it('refuses a negative fee, a percent of 100 or more and a malformed value', () => {
     expect(computeTransferFee('100', 'Fixed', '-1')).toEqual({ error: 'negative' });
     expect(computeTransferFee('100', 'Percent', '100')).toEqual({ error: 'percentTooBig' });
     expect(computeTransferFee('100', 'Percent', '150')).toEqual({ error: 'percentTooBig' });
-    expect(computeTransferFee('100', 'Fixed', '100')).toEqual({ error: 'notLessThanAmount' });
-    expect(computeTransferFee('100', 'Fixed', '100.01')).toEqual({ error: 'notLessThanAmount' });
     expect(computeTransferFee('100', 'Fixed', '1e2')).toEqual({ error: 'invalid' });
   });
 
-  it('without a valid debit there is nothing to compare a valid fee with', () => {
+  it('without a valid transfer amount there is nothing to compute a valid fee from', () => {
     expect(computeTransferFee('', 'Fixed', '2')).toBeNull();
     expect(computeTransferFee('0', 'Percent', '2')).toBeNull();
   });

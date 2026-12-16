@@ -6,21 +6,22 @@ using Xunit;
 namespace LupexWallet.UnitTests.Operations;
 
 /// <summary>
-/// Комиссия перевода (issue #120): фиксированная сумма или процент от полного списания G, F &lt; G, без округления до
-/// разрядов валюты; точная десятичная арифметика (ADR-0005); единое правило ручного курса и таблица разрядов валют.
+/// Комиссия перевода (issue #120, решение владельца 2026-12-16): фиксированная сумма или процент от суммы перевода N,
+/// списывается сверх N (G = N + F), без округления до разрядов валюты; точная десятичная арифметика (ADR-0005); единое
+/// правило ручного курса и таблица разрядов валют.
 /// </summary>
 public sealed class TransferFeeTests
 {
     [Theory]
     [InlineData(TransferFeeMode.Fixed, "2", "100", "2")]
     [InlineData(TransferFeeMode.Percent, "2", "100", "2")]
-    [InlineData(TransferFeeMode.Fixed, "2", "102", "2")]
+    [InlineData(TransferFeeMode.Fixed, "5", "1", "5")]
     [InlineData(TransferFeeMode.Percent, "2.5", "99.99", "2.49975")]
     [InlineData(TransferFeeMode.Percent, "33.333", "0.01", "0.0033333")]
     [InlineData(TransferFeeMode.Percent, "99.99", "100", "99.99")]
-    public void Create_ComputesTheExactFee(TransferFeeMode mode, string value, string gross, string expected)
+    public void Create_ComputesTheExactFee(TransferFeeMode mode, string value, string transferAmount, string expected)
     {
-        var fee = TransferFee.Create(mode, D(value), D(gross));
+        var fee = TransferFee.Create(mode, D(value), D(transferAmount));
 
         fee.Should().NotBeNull();
         fee!.Mode.Should().Be(mode);
@@ -29,12 +30,32 @@ public sealed class TransferFeeTests
     }
 
     [Fact]
-    public void Create_Percent25Of9999_NetIs9749025()
+    public void Create_Percent25Of9999_DebitIs10248975()
     {
         var fee = TransferFee.Create(TransferFeeMode.Percent, 2.5m, 99.99m)!;
 
         fee.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture).Should().Be("2.49975");
-        (99.99m - fee.Amount).Should().Be(97.49025m);
+        TransferFee.DebitOf(99.99m, fee).ToString(System.Globalization.CultureInfo.InvariantCulture).Should().Be("102.48975");
+    }
+
+    [Theory]
+    [InlineData("102.48975", "2.49975", "99.99")]
+    [InlineData("102", "2", "100")]
+    [InlineData("100.00", null, "100.00")]
+    public void TransferAmountOf_IsTheDebitLessTheFee(string debit, string? fee, string expected) =>
+        TransferFee.TransferAmountOf(D(debit), fee is null ? null : D(fee)).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            .Should().Be(expected);
+
+    [Fact]
+    public void DebitOf_WithoutFee_IsTheTransferAmount() =>
+        TransferFee.DebitOf(100m, fee: null).Should().Be(100m);
+
+    [Fact]
+    public void DebitOf_NotRepresentable_Throws()
+    {
+        var act = () => TransferFee.DebitOf(79228162514264337593543950335m, TransferFee.Create(TransferFeeMode.Fixed, 0.5m, 1m));
+
+        act.Should().Throw<TransferAmountOutOfRangeException>();
     }
 
     [Theory]
@@ -46,14 +67,12 @@ public sealed class TransferFeeTests
     [Theory]
     [InlineData(TransferFeeMode.Fixed, "-0.01", "100")]
     [InlineData(TransferFeeMode.Percent, "-1", "100")]
-    [InlineData(TransferFeeMode.Fixed, "100", "100")]
-    [InlineData(TransferFeeMode.Fixed, "100.01", "100")]
     [InlineData(TransferFeeMode.Percent, "100", "100")]
     [InlineData(TransferFeeMode.Percent, "150", "100")]
     [InlineData(TransferFeeMode.Percent, "1", "0.0000000000000000000000000001")]
-    public void Create_Invalid_Throws(TransferFeeMode mode, string value, string gross)
+    public void Create_Invalid_Throws(TransferFeeMode mode, string value, string transferAmount)
     {
-        var act = () => TransferFee.Create(mode, D(value), D(gross));
+        var act = () => TransferFee.Create(mode, D(value), D(transferAmount));
 
         act.Should().Throw<TransferFeeInvalidException>();
     }
@@ -100,17 +119,27 @@ public sealed class TransferFeeTests
     public void TrySubtract_NotRepresentable_False() =>
         ExactDecimal.TrySubtract(79228162514264337593543950335m, 0.5m, out _).Should().BeFalse();
 
+    [Fact]
+    public void TryAdd_Exact()
+    {
+        ExactDecimal.TryAdd(100m, 2.49975m, out var sum).Should().BeTrue();
+        sum.Should().Be(102.49975m);
+        ExactDecimal.TryAdd(79228162514264337593543950335m, 0.5m, out _).Should().BeFalse();
+        ExactDecimal.TryAdd(10000000000000000000000000000m, 0.1m, out _).Should().BeFalse("decimal + would round it");
+    }
+
     // ---- TransferRateClassifier ----
 
     [Theory]
-    [InlineData("107.239275", "97.49025", "1.1", 2, true)]
-    [InlineData("107.24", "97.49025", "1.1", 2, true)]
-    [InlineData("107.24", "97.49025", "1.1", 3, false)]
-    [InlineData("107.25", "97.49025", "1.1", 2, false)]
+    [InlineData("109.989", "99.99", "1.1", 2, true)]
+    [InlineData("109.99", "99.99", "1.1", 2, true)]
+    [InlineData("109.99", "99.99", "1.1", 3, false)]
+    [InlineData("110", "99.99", "1.1", 0, true)]
+    [InlineData("110.00", "99.99", "1.1", 2, false)]
     [InlineData("108", "100", "1.08", 2, true)]
     [InlineData("108.0000000001", "100", "1.08", 2, true)]
-    public void IsAtRate_OneRule(string target, string net, string rate, int digits, bool expected) =>
-        TransferRateClassifier.IsAtRate(D(target), D(net), D(rate), digits).Should().Be(expected);
+    public void IsAtRate_OneRule(string target, string transferAmount, string rate, int digits, bool expected) =>
+        TransferRateClassifier.IsAtRate(D(target), D(transferAmount), D(rate), digits).Should().Be(expected);
 
     [Fact]
     public void IsAtRate_NoRate_False() =>

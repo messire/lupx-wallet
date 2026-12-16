@@ -64,7 +64,7 @@ const transfer1: Transfer = {
   rate: '1',
   isManualRate: false,
   fee: null,
-  netAmount: { amount: '100.00', currencyId: 'c-usd' },
+  transferAmount: { amount: '100.00', currencyId: 'c-usd' },
   conversionRate: '1',
   transferDate: '2026-09-10',
   createdAt: '2026-09-10T00:00:00Z',
@@ -716,38 +716,38 @@ describe('TransfersComponent', () => {
 
   // ---- Issue #120: the fee in the list and the details, never a row of its own ----
 
-  it('shows the fee of a one-currency transfer in its row: «100 → 98» and «Комиссия 2»; one row only', () => {
+  it('shows the fee of a one-currency transfer in its row: «102 → 100» (debited → credited) and «Комиссия 2»; one row only', () => {
     const withFee: Transfer = {
       ...transfer1,
-      amount: { amount: '100', currencyId: 'c-usd' },
-      targetAmount: { amount: '98', currencyId: 'c-usd' },
-      rate: '0.98',
+      amount: { amount: '102', currencyId: 'c-usd' },
+      targetAmount: { amount: '100', currencyId: 'c-usd' },
+      rate: '0.98039215686274509803921569',
       fee: { mode: 'Fixed', value: '2', amount: { amount: '2', currencyId: 'c-usd' } },
-      netAmount: { amount: '98', currencyId: 'c-usd' },
+      transferAmount: { amount: '100', currencyId: 'c-usd' },
       conversionRate: '1',
     };
     const fixture = createComponent([withFee]);
 
     const text = compiledText(fixture);
-    expect(text).toContain('100 USD → 98 USD');
+    expect(text).toContain('102 USD → 100 USD');
     expect(text).toContain('Комиссия 2 USD');
     expect(fixture.componentInstance.isConversion(withFee)).toBe(false);
     expect((fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr').length).toBe(1);
   });
 
-  it('details of a transfer with a fee: Списано / Комиссия / К переводу / Зачислено and both rates, exact values', () => {
+  it('details of a transfer with a fee: Сумма перевода / Комиссия / Списано / Зачислено and both rates, exact values', () => {
     const conversion: Transfer = {
       ...transfer1,
-      amount: { amount: '99.99', currencyId: 'c-eur', currencyCode: 'EUR' },
-      targetAmount: { amount: '107.24', currencyId: 'c-usd', currencyCode: 'USD' },
-      rate: '1.07250725072507250725072507',
+      amount: { amount: '102.48975', currencyId: 'c-eur', currencyCode: 'EUR' },
+      targetAmount: { amount: '109.99', currencyId: 'c-usd', currencyCode: 'USD' },
+      rate: '1.0731804887805853756107318048',
       fee: { mode: 'Percent', value: '2.5', amount: { amount: '2.49975', currencyId: 'c-eur', currencyCode: 'EUR' } },
-      netAmount: { amount: '97.49025', currencyId: 'c-eur', currencyCode: 'EUR' },
-      conversionRate: '1.1000077443641800487740769974',
+      transferAmount: { amount: '99.99', currencyId: 'c-eur', currencyCode: 'EUR' },
+      conversionRate: '1.1000100010001000100010001',
     };
     const fixture = createComponent([conversion]);
     const component = fixture.componentInstance;
-    expect(compiledText(fixture)).toContain('1 EUR = 1.100008 USD · с комиссией 1.072507');
+    expect(compiledText(fixture)).toContain('1 EUR = 1.10001 USD · с комиссией 1.07318');
     expect(compiledText(fixture)).toContain('Комиссия 2.50 EUR (2.5 %)');
 
     component.openRowActions(conversion);
@@ -755,11 +755,9 @@ describe('TransfersComponent', () => {
     const summary = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.transfer-summary dt, .transfer-summary dd'))
       .map((node) => node.textContent?.trim())
       .join(' ');
-    expect(summary).toContain('Списано 99.99 EUR');
-    expect(summary).toContain('Комиссия 2.50 EUR (точно 2.49975) · 2.5 % от списания');
-    expect(summary).toContain('К переводу 97.49 EUR (точно 97.49025)');
-    expect(summary).toContain('Зачислено 107.24 USD');
-    expect(summary).toContain('Курс конвертации 1 EUR = 1.100008 USD');
-    expect(summary).toContain('С учётом комиссии 1 EUR = 1.072507 USD');
+    expect(summary).toContain('Сумма перевода 99.99 EUR Комиссия 2.50 EUR (точно 2.49975) · 2.5 % Списано 102.49 EUR (точно 102.48975)');
+    expect(summary).toContain('Зачислено 109.99 USD');
+    expect(summary).toContain('Курс конвертации 1 EUR = 1.10001 USD');
+    expect(summary).toContain('С учётом комиссии 1 EUR = 1.07318 USD');
   });
 });

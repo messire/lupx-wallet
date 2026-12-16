@@ -194,6 +194,9 @@ CREATE TABLE operations.transactions (
                                                    -- корректировка дельтой — со знаком, корректирующая сумма — рассчитана системой, со знаком
     currency_id            uuid         NOT NULL,  -- валюта amount (для перевода — валюта источника), без FK
     stated_balance_amount  numeric,     -- заявленный баланс X (факт от пользователя); NOT NULL только у корректирующей суммы
+    fee_mode               varchar(16), -- комиссия перевода (#120): 'Fixed' | 'Percent'; NULL — без комиссии
+    fee_value              numeric,     -- введённое значение: сумма (Fixed) или процент (Percent)
+    fee_amount             numeric,     -- комиссия F в валюте источника, точно (не округляется); amount − fee_amount = к переводу
     operation_date         date         NOT NULL,
     created_at             timestamptz  NOT NULL,
     updated_at             timestamptz  NOT NULL,
@@ -203,7 +206,14 @@ CREATE TABLE operations.transactions (
     CONSTRAINT ck_transactions_stated_balance CHECK ((kind = 'StatedBalanceCorrection') = (stated_balance_amount IS NOT NULL)),
     CONSTRAINT ck_transactions_operation_type CHECK ((kind IN ('Transfer', 'StatedBalanceCorrection')) = (operation_type_id IS NULL)),
     CONSTRAINT ck_transactions_correction_not_deleted CHECK (kind <> 'StatedBalanceCorrection' OR deleted_at IS NULL),
-    CONSTRAINT ck_transactions_amount_positive CHECK (kind NOT IN ('Income', 'Expense', 'Transfer') OR amount > 0)
+    CONSTRAINT ck_transactions_amount_positive CHECK (kind NOT IN ('Income', 'Expense', 'Transfer') OR amount > 0),
+    -- комиссия перевода (#120, ADR-0014 §3): три колонки вместе, только у перевода, 0 < F < amount
+    CONSTRAINT ck_transactions_fee_shape CHECK ((fee_mode IS NULL) = (fee_value IS NULL) AND (fee_mode IS NULL) = (fee_amount IS NULL)),
+    CONSTRAINT ck_transactions_fee_transfer_only CHECK (fee_mode IS NULL OR kind = 'Transfer'),
+    CONSTRAINT ck_transactions_fee_mode CHECK (fee_mode IS NULL OR fee_mode IN ('Fixed', 'Percent')),
+    CONSTRAINT ck_transactions_fee_amount CHECK (fee_mode IS NULL OR (fee_value > 0 AND fee_amount > 0 AND fee_amount < amount)),
+    CONSTRAINT ck_transactions_fee_fixed CHECK (fee_mode IS DISTINCT FROM 'Fixed' OR fee_amount = fee_value),
+    CONSTRAINT ck_transactions_fee_percent CHECK (fee_mode IS DISTINCT FROM 'Percent' OR (fee_value < 100 AND fee_amount * 100 = amount * fee_value))
 );
 CREATE INDEX ix_transactions_date ON operations.transactions (operation_date);
 CREATE INDEX ix_transactions_operation_type ON operations.transactions (operation_type_id);
@@ -250,13 +260,15 @@ CREATE UNIQUE INDEX ux_postings_correction_account_date ON operations.postings (
 - `Expense` — одна проводка `Main` (≤ 0; 0, если всё покрыто другими счетами) и 0..n `Spill` на других счетах кошелька; −`Main` + Σ `covered_amount` = `amount`;
 - `DeltaAdjustment` — одна проводка `Main` = `amount` (знак любой); режим `Delta` не хранится — он следует из вида;
 - `StatedBalanceCorrection` — одна проводка `Main` = `amount` (рассчитана системой), `stated_balance_amount` обязателен; без типа операции; мягко не удаляется (`ck_transactions_correction_not_deleted`), физически удаляется только вместе со счётом или кошельком (каскадно с проводкой);
-- `Transfer` — ровно две проводки: `TransferSource` (−`amount`, валюта источника) и `TransferTarget` (> 0, валюта получателя, `rate`, `is_manual_rate`) на разных счетах; без типа операции.
+- `Transfer` — ровно две проводки: `TransferSource` (−`amount`, валюта источника) и `TransferTarget` (> 0, валюта получателя, `rate`, `is_manual_rate`) на разных счетах; без типа операции. С комиссией (#120) проводки те же: −`amount` (полное списание, включая комиссию) и +зачисление; при одной валюте зачисление = `amount − fee_amount` (проверяет агрегат). Комиссия — колонки `fee_*` транзакции, не проводка.
 
 **Корректирующие суммы.** Нулевая корректирующая сумма существует, но из `GET /operations` исключается; порядок списка — по дате по убыванию, внутри дня корректирующая сумма первой. При гонке двух вводов на одну дату нарушение `ux_postings_correction_account_date` (`23505`) превращается в 409, обычный путь сериализуется advisory lock кошелька. Корректирующие суммы не считаются историей кошелька и использованием справочников.
 
 **Про `amount` без CHECK на знак у корректировок.** У `DeltaAdjustment` и `StatedBalanceCorrection` сумма знаковая по смыслу; у остальных видов `ck_transactions_amount_positive` требует `amount > 0`. Знак проводок задаёт агрегат по виду, а не тип операции из другой схемы.
 
 **Миграция `20261204192349_UnifiedTransactions`** (expand + backfill, одна транзакция миграции; SQL — `OperationsUnifiedTransactionsBackfill`) создаёт `transactions` и `postings` и переносит данные с сохранением всех id (ADR-0014 §5): обычная операция и корректирующая сумма → транзакция и проводка `Main` с тем же id (вид — по `is_correction` и по поведению типа через `operation_behavior_kinds`); часть списания → проводка `Spill` с id части; перевод → транзакция с id перевода, ноги → проводки `TransferSource`/`TransferTarget` с id ног, `is_manual_rate = false` (признак раньше не хранился). Старые таблицы не меняются. `Down` удаляет новые таблицы и падает с понятной ошибкой, если новая версия уже записала транзакцию, которой нет в старых таблицах или которая новее их (откат корректен только до первой записи новой версией).
+
+**Миграция `20261216165019_AddTransferFee`** (#120, аддитивная): добавляет в `operations.transactions` три колонки `fee_mode`, `fee_value`, `fee_amount` (все `NULL` у существующих строк) и CHECK-и `ck_transactions_fee_*`. Данные не переносятся и не меняются: существующие переводы — без комиссии. `Down` удаляет колонки и CHECK-и, но сначала падает с ошибкой «AddTransferFee cannot be reverted: transfers with a fee exist», если есть перевод с комиссией (откат потерял бы данные). Проверка до и после миграции на копии прода (ADR-0016) — `backend/scripts/issue120-transfer-fee-verify.sql` (только чтение; первый результат — нарушения C1–C5, должен быть пустым; второй — сводка: переводы, суммы, число переводов с комиссией).
 
 **Окно деплоя и сверка** (чек-лист релиза 0.9.0): после остановки старого контейнера — `backend/scripts/issue46-catchup.sql` (идемпотентный догоняющий перенос правок старой версии, сделанных после миграции), затем `backend/scripts/issue46-verify.sql` (проверки V1–V10, первый результат — нарушения, ожидается 0 строк) и `backend/scripts/issue46-reconcile-account-balances.sql` (преемник `stage2-reconcile-account-balances.sql`, который читает старые таблицы и для данных после 0.9.0 не годится).
 

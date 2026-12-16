@@ -43,7 +43,8 @@
 
 ### 3. `Transfer` больше не агрегат
 
-- Перевод — транзакция вида `Transfer` с ровно двумя проводками: `TransferSource` (−`Amount`, валюта источника) и `TransferTarget` (> 0, валюта получателя, `Rate = target/source`, `IsManualRate`). Счета разные; при одной валюте суммы равны (Q10). Добирания у перевода нет.
+- Перевод — транзакция вида `Transfer` с ровно двумя проводками: `TransferSource` (−`Amount`, валюта источника) и `TransferTarget` (> 0, валюта получателя, `Rate = target/source`, `IsManualRate`). Счета разные; ~~при одной валюте суммы равны (Q10)~~ *(уточнено 2026-12-16, #120: при одной валюте |target| = |source| − комиссия)*. Добирания у перевода нет.
+- **Комиссия перевода (#120, ADR-0012 §3).** Данные транзакции, а не проводка: `fee_mode` (`Fixed`/`Percent`), `fee_value` (введённое значение), `fee_amount` (точная сумма в валюте источника) в `operations.transactions`, все три заполнены или все `NULL`, только у `Transfer` (CHECK-и `ck_transactions_fee_*`). Проводок по-прежнему две; комиссия не создаёт ни третьей проводки, ни транзакции `Expense` (§4) — уменьшение остатка на F выражено разницей −G и +T.
 - `Transfer`, `ITransferRepository`, `TransferRepository`, `TransferId`, `TransferLegMismatchException`, `OperationPartOfTransferException`, события `TransferCreated/Deleted/Restored` удаляются. Перевод не редактируется (409, как сейчас).
 - `/transfers` остаются тонкими эндпоинтами над тем же агрегатом (отдельная форма UI). `GET /operations` показывает перевод **одной строкой** «A → B» (вид `Transfer`, блок `transfer` с получателем). Это вариант A вопроса 2 (П46.7), подтверждён владельцем 2026-12-04; варианты B/C меняют только UI и фильтр списка, модель и хранение от выбора не зависят.
 

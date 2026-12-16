@@ -1304,12 +1304,18 @@ paths:
         Списание amount со счёта-источника (в его валюте) и зачисление targetAmount на
         счёт-получатель (в его валюте) — одна транзакция вида Transfer с двумя проводками
         (TransferSource, TransferTarget; ADR-0014 §3); id перевода = id транзакции. Счета — любые
-        разные, своего кошелька или другого. Одна валюта — targetAmount = amount (Q10,
-        комиссии нет); разные — по умолчанию по текущему курсу (кросс-курс через основную
-        валюту, ADR-0012 §5), клиент может прислать свою сумму зачисления (М2, тогда
-        isManualRate = true, если она отличается от суммы по текущему курсу); rate =
-        targetAmount / amount. Добирания с других счетов у перевода нет: источник может
-        уйти в минус, как раньше. Типа операции у перевода нет.
+        разные, своего кошелька или другого. Необязательная комиссия fee (#120, ADR-0012 §3) —
+        в валюте источника, внутри amount: amount (G) — полное списание, комиссия F — фиксированная
+        сумма или процент от G, F < G, не округляется; к переводу N = G − F. Одна валюта —
+        targetAmount = N (без комиссии = amount); разные — по умолчанию N × текущий курс
+        (кросс-курс через основную валюту, ADR-0012 §5) без округления, клиент может прислать
+        свою сумму зачисления (М2). isManualRate = false, если targetAmount равен N × курс или
+        этому значению, округлённому до разрядов валюты получателя (половина от нуля), иначе
+        или без курса — true. rate = targetAmount / amount (эффективный курс), conversionRate =
+        targetAmount / netAmount. Проводки прежние: −amount у источника, +targetAmount у
+        получателя; комиссия — не третья проводка, не расход и не трата категории. Добирания с
+        других счетов у перевода нет: источник может уйти в минус, как раньше. Типа операции у
+        перевода нет. Перевод не редактируется — комиссию меняют удалением и созданием заново.
 
         Получатель задаётся targetAccountId либо парой targetWalletId + targetCurrencyId:
         если у кошелька-получателя нет счёта этой валюты, он создаётся во время перевода
@@ -1331,8 +1337,12 @@ paths:
               schema: { $ref: "#/components/schemas/Transfer" }
         "400":
           description: >
-            Ошибка валидации; не задан источник или получатель; одна валюта и targetAmount ≠ amount; разные валюты, курса пары нет и targetAmount
-            не задан (type https://lupexwallet/errors/rate-required); targetAmount ≤ 0.
+            Ошибка валидации; не задан источник или получатель; одна валюта и targetAmount ≠ amount − комиссия; разные валюты, курса пары нет и targetAmount
+            не задан (type https://lupexwallet/errors/rate-required); targetAmount ≤ 0; сумма зачисления
+            по курсу вне диапазона. Неверная комиссия — type https://lupexwallet/errors/transfer-fee-invalid:
+            задан только способ или только размер, неизвестный способ, отрицательное значение,
+            процент ≥ 100, комиссия ≥ amount, значение не десятичное или не представимо без потери
+            знаков. Ошибка ничего не создаёт: ни перевода, ни счёта получателя, ни вывода из архива.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -4629,23 +4639,36 @@ components:
     OperationTransferInfo:
       type: object
       description: Сторона получателя перевода (проводка TransferTarget, ADR-0014 §3).
-      required: [targetWalletId, targetAccountId, targetAmount, rate, isManualRate]
+      required: [targetWalletId, targetAccountId, targetAmount, rate, isManualRate, fee, netAmount, conversionRate]
       properties:
         targetWalletId: { type: string, format: uuid }
         targetAccountId: { type: string, format: uuid }
         targetAmount:
           $ref: "#/components/schemas/Money"
-          description: Сумма зачисления в валюте счёта-получателя; при одной валюте = amount.
+          description: Сумма зачисления в валюте счёта-получателя; при одной валюте = amount − комиссия.
         rate:
           type: string
           format: decimal
-          description: targetAmount / amount; 1 при одной валюте.
+          description: Эффективный курс targetAmount / amount (с учётом комиссии); 1 при одной валюте без комиссии.
         isManualRate:
           type: boolean
           description: >
-            Сумма зачисления задана пользователем (ADR-0012 М2): при создании переданный
-            targetAmount отличается от суммы по текущему курсу или курса нет. При одной валюте —
-            всегда false; у переводов, созданных до issue #46, — false (признак не хранился).
+            Сумма зачисления задана пользователем (ADR-0012 М2, правило #120 — см. POST /transfers):
+            переданный targetAmount не равен netAmount × текущий курс ни точно, ни после округления
+            до разрядов валюты получателя, или курса нет. При одной валюте — всегда false; у
+            переводов, созданных до issue #46, — false (признак не хранился).
+        fee:
+          oneOf:
+            - $ref: "#/components/schemas/TransferFee"
+            - type: "null"
+          description: Комиссия перевода (#120); null — без комиссии (нулевая комиссия не хранится).
+        netAmount:
+          $ref: "#/components/schemas/Money"
+          description: К переводу — amount − комиссия, в валюте источника; без комиссии = amount.
+        conversionRate:
+          type: string
+          format: decimal
+          description: Курс конвертации targetAmount / netAmount; без комиссии = rate.
     PostingRole:
       type: string
       description: >
@@ -4830,7 +4853,7 @@ components:
       description: >
         Перевод в форме для экрана «Переводы»: та же транзакция вида Transfer, что и в
         /operations (id совпадает), без отдельных операций-ног (ADR-0014 §3).
-      required: [id, sourceWalletId, targetWalletId, sourceAccountId, targetAccountId, amount, targetAmount, rate, isManualRate, transferDate, isDeleted, deletedAt, createdAt]
+      required: [id, sourceWalletId, targetWalletId, sourceAccountId, targetAccountId, amount, targetAmount, rate, isManualRate, transferDate, isDeleted, deletedAt, createdAt, fee, netAmount, conversionRate]
       properties:
         id: { type: string, format: uuid, readOnly: true }
         sourceWalletId: { type: string, format: uuid }
@@ -4839,20 +4862,33 @@ components:
         targetAccountId: { type: string, format: uuid }
         amount:
           $ref: "#/components/schemas/Money"
-          description: Сумма списания в валюте счёта-источника.
+          description: Сумма списания в валюте счёта-источника — полная, включая комиссию.
         targetAmount:
           $ref: "#/components/schemas/Money"
-          description: Сумма зачисления в валюте счёта-получателя (ADR-0012 §3); при одной валюте = amount.
+          description: Сумма зачисления в валюте счёта-получателя (ADR-0012 §3); при одной валюте = amount − комиссия.
         rate:
           type: string
           format: decimal
-          description: targetAmount / amount; 1 при одной валюте.
+          description: Эффективный курс targetAmount / amount (с учётом комиссии); 1 при одной валюте без комиссии.
         isManualRate:
           type: boolean
           description: >
-            Сумма зачисления задана пользователем (ADR-0012 М2): при создании переданный
-            targetAmount отличается от суммы по текущему курсу или курса нет. При одной валюте —
-            всегда false; у переводов, созданных до issue #46, — false (признак не хранился).
+            Сумма зачисления задана пользователем (ADR-0012 М2, правило #120 — см. POST /transfers):
+            переданный targetAmount не равен netAmount × текущий курс ни точно, ни после округления
+            до разрядов валюты получателя, или курса нет. При одной валюте — всегда false; у
+            переводов, созданных до issue #46, — false (признак не хранился).
+        fee:
+          oneOf:
+            - $ref: "#/components/schemas/TransferFee"
+            - type: "null"
+          description: Комиссия перевода (#120); null — без комиссии (нулевая комиссия не хранится).
+        netAmount:
+          $ref: "#/components/schemas/Money"
+          description: К переводу — amount − комиссия, в валюте источника; без комиссии = amount.
+        conversionRate:
+          type: string
+          format: decimal
+          description: Курс конвертации targetAmount / netAmount; без комиссии = rate.
         transferDate: { type: string, format: date }
         isDeleted:
           type: boolean
@@ -4888,14 +4924,48 @@ components:
           type: [string, "null"]
           format: uuid
           description: Валюта зачисления при задании получателя кошельком; активная валюта.
-        amount: { type: string, format: decimal, description: "Сумма списания в валюте источника, > 0." }
+        amount: { type: string, format: decimal, description: "Сумма списания в валюте источника, > 0; включает комиссию." }
         targetAmount:
           type: [string, "null"]
           format: decimal
           description: >
-            Сумма зачисления в валюте получателя (М2). null — по текущему курсу; при одной
-            валюте, если задана, должна быть равна amount.
+            Сумма зачисления в валюте получателя (М2). null — netAmount × текущий курс; при
+            одной валюте, если задана, должна быть равна amount − комиссия.
+        fee:
+          oneOf:
+            - $ref: "#/components/schemas/TransferFeeRequest"
+            - type: "null"
+          description: Необязательная комиссия (#120); null или отсутствие — без комиссии.
         transferDate: { type: string, format: date }
+    TransferFeeMode:
+      type: string
+      description: Способ комиссии — Fixed (сумма в валюте источника) или Percent (процент от amount).
+      enum: [Fixed, Percent]
+    TransferFeeRequest:
+      type: object
+      description: >
+        Комиссия перевода (#120, ADR-0012 §3). Задаются оба поля. value — десятичная строка
+        (число JSON допускается и разбирается из исходного текста), без экспоненты, не меньше 0,
+        представимое без потери знаков. Fixed — сумма в валюте источника, меньше amount;
+        Percent — меньше 100, комиссия = amount × value / 100 без округления, меньше amount.
+        Нулевая комиссия равна отсутствию комиссии.
+      required: [mode, value]
+      properties:
+        mode: { $ref: "#/components/schemas/TransferFeeMode" }
+        value: { type: string, format: decimal }
+    TransferFee:
+      type: object
+      description: Сохранённая комиссия перевода (#120).
+      required: [mode, value, amount]
+      properties:
+        mode: { $ref: "#/components/schemas/TransferFeeMode" }
+        value:
+          type: string
+          format: decimal
+          description: Введённое значение — сумма (Fixed) или процент (Percent).
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Сумма комиссии в валюте источника, точно, без округления.
     TransferPage:
       type: object
       required: [data, pagination]
@@ -5835,6 +5905,11 @@ components:
       properties:
         kind:
           type: string
+          description: >
+            TransferConversionDifference — разница конвертации и комиссии переводов внутри области
+            (#120: комиссия уменьшает итог один раз, как часть разницы списания и зачисления);
+            TransfersAcrossScope — чистое движение переводов через границу области (с комиссией —
+            по фактическим проводкам).
           enum: [TransfersAcrossScope, TransferConversionDifference, DeltaAdjustments, StatedBalanceCorrections, OpeningBalancesOfNewAccounts, PostingValuationDifference, Revaluation, Unexplained]
         amount: { $ref: "#/components/schemas/Money", description: "Со знаком, в валюте расчёта (историческая база)." }
         operationIds: { type: array, items: { type: string, format: uuid } }

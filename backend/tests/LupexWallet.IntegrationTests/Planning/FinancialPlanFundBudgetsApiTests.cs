@@ -187,6 +187,8 @@ public sealed class FinancialPlanFundBudgetsApiTests(ApiTestFixture fixture) : I
 
         debts.StatusCode.Should().Be(HttpStatusCode.Conflict, await debts.Content.ReadAsStringAsync());
         goal.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        // Its own problem type: the client never reads it as «the plan changed» (a version conflict).
+        (await debts.Content.ReadAsStringAsync()).Should().Contain("financial-plan-fund-budget-conflict");
         (await PutTemplateAsync(other, Debts(0m, w.Usd))).StatusCode.Should().Be(HttpStatusCode.OK, "a skipped month plans nothing");
     }
 }

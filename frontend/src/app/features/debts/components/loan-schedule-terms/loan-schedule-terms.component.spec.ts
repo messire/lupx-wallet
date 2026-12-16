@@ -58,4 +58,23 @@ describe('LoanScheduleTermsComponent', () => {
     vi.advanceTimersByTime(300);
     http.expectOne((r) => r.url.endsWith('/schedule-preview')).flush({ items: [], numberOfPayments: 12, firstPaymentDate: '2027-01-31', lastPaymentDate: '2027-12-31', totalAmount: '6000' });
   });
+
+  it('shows how many past items will be executed and the remaining after creation (ADR-0026 §10); not in «fill the schedule»', () => {
+    const { fixture, group } = render();
+    group.patchValue({ monthlyPaymentAmount: '500', termMode: 'count', numberOfPayments: '12' });
+    vi.advanceTimersByTime(300);
+    const preview = {
+      items: [], numberOfPayments: 12, firstPaymentDate: '2027-01-31', lastPaymentDate: '2027-12-31', totalAmount: '6000',
+      executedCount: 3, executedAmount: '1500', remainingAmount: '4500',
+    };
+    http.expectOne((r) => r.url.endsWith('/schedule-preview')).flush(preview);
+    fixture.detectChanges();
+    const executed = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="loan-terms-executed"]')?.textContent ?? '';
+    expect(executed).toContain('Исполнено: 3');
+    expect(executed).toMatch(/4\s500/);
+
+    fixture.componentRef.setInput('forCreation', false);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="loan-terms-executed"]')).toBeNull();
+  });
 });

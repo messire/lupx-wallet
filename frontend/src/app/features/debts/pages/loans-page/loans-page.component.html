@@ -192,6 +192,10 @@
         <dd class="money">{{ money(loan.amountToRepay) }}</dd>
         <dt>Оплачено</dt>
         <dd class="money">{{ money(loan.paidAmount) }}</dd>
+        @if (loan.executedAmount && !isZeroAmount(loan.executedAmount.amount)) {
+          <dt>Исполнено</dt>
+          <dd class="money" data-testid="loan-executed-amount">{{ money(loan.executedAmount) }}</dd>
+        }
         <dt>Ближайший платёж</dt>
         <dd>
           @if (loan.nextPayment; as next) {
@@ -235,12 +239,12 @@
             </thead>
             <tbody>
               @for (item of loan.schedule; track item.position) {
-                <tr [attr.data-position]="item.position">
+                <tr [attr.data-position]="item.position" [class.row--executed]="item.isExecuted" [attr.data-executed]="item.isExecuted || null">
                   <td class="cell-main date-col">{{ formatDate(item.dueDate) }}</td>
                   <td class="amount-col money" data-label="Сумма">{{ money(item.amount) }}</td>
                   <td class="amount-col money" data-label="Оплачено">{{ money(item.paidAmount) }}</td>
                   <td class="amount-col money" data-label="Осталось">{{ money(item.outstandingAmount) }}</td>
-                  <td data-label="Статус"><app-badge [tone]="scheduleTones[item.status]">{{ scheduleLabels[item.status] }}</app-badge></td>
+                  <td data-label="Статус"><app-badge [tone]="scheduleTones[item.status]">{{ scheduleItemStatusLabel(item) }}</app-badge></td>
                   <td class="actions">
                     <app-button
                       variant="ghost"

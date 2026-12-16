@@ -87,6 +87,11 @@ export function createLoanTermsGroup(formBuilder: NonNullableFormBuilder, initia
         @if (preview(); as result) {
           К выплате: <span class="money">{{ formatAmount(result.totalAmount, currencyCode()) }} {{ currencyCode() }}</span> ·
           Платежей: {{ result.numberOfPayments }} · Последний: {{ formatDate(result.lastPaymentDate) }}
+          @if (forCreation() && result.executedCount > 0) {
+            <span data-testid="loan-terms-executed">
+              · Исполнено: {{ result.executedCount }} · Остаток: <span class="money">{{ formatAmount(result.remainingAmount, currencyCode()) }} {{ currencyCode() }}</span>
+            </span>
+          }
         } @else if (previewError(); as error) {
           <span class="form-error">{{ error }}</span>
         }
@@ -102,6 +107,8 @@ export class LoanScheduleTermsComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly group = input.required<LoanTermsGroup>();
+  /** ADR-0026 §10: a new loan — past items are stored executed (shown in the preview); false for «fill the schedule» (FIFO). */
+  readonly forCreation = input(true);
   readonly currencyCode = input('');
 
   readonly modeLabelId = `loan-terms-mode-${LoanScheduleTermsComponent.nextId++}`;

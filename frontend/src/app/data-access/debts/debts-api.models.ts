@@ -34,7 +34,7 @@ export interface Payment {
 export type LoanScheduleItemStatus = 'Paid' | 'Partial' | 'Overdue' | 'Expected';
 
 /** Why «change the payment amount» is unavailable for an item (ADR-0026 §3); null — available. */
-export type LoanScheduleAmountUnavailableReason = 'ItemPaid' | 'LoanCancelled' | 'LoanRepaid';
+export type LoanScheduleAmountUnavailableReason = 'ItemPaid' | 'ItemExecuted' | 'LoanCancelled' | 'LoanRepaid';
 
 export interface LoanScheduleItem {
   /** The item key with the loan (ADR-0026 §4): stable across amount changes and reloads; never an array index. */
@@ -46,6 +46,11 @@ export interface LoanScheduleItem {
   status: LoanScheduleItemStatus;
   canChangeAmount: boolean;
   changeAmountUnavailableReason: LoanScheduleAmountUnavailableReason | null;
+  /**
+   * ADR-0026 §10: executed — due before the business date when the loan was created; status Paid, settled without any
+   * payment or operation (paidAmount 0, nothing outstanding).
+   */
+  isExecuted: boolean;
 }
 
 /** ADR-0026 §7: a record stored before the schedule became the source of truth. */
@@ -78,6 +83,8 @@ export interface Loan {
   scheduleRevision: string;
   isLegacy: boolean;
   legacyKind: LoanLegacyKind | null;
+  /** ADR-0026 §10: Σ executed items; remaining = amountToRepay − paidAmount − executedAmount. */
+  executedAmount: Money;
 }
 
 export type LoanPage = CursorPage<Loan>;
@@ -113,6 +120,8 @@ export interface LoanSchedulePreviewItem {
   position: number;
   dueDate: string;
   amount: string;
+  /** ADR-0026 §10: due before the business date — stored executed. */
+  isExecuted: boolean;
 }
 
 /** Server preview of the schedule of new terms (POST /loans/schedule-preview). */
@@ -122,6 +131,10 @@ export interface LoanSchedulePreview {
   firstPaymentDate: string;
   lastPaymentDate: string;
   totalAmount: string;
+  /** ADR-0026 §10: items stored executed at creation, their sum and the remaining amount after creation. */
+  executedCount: number;
+  executedAmount: string;
+  remainingAmount: string;
 }
 
 /** An item of an explicit structure edit; position omitted — a new item. */
@@ -157,6 +170,8 @@ export interface LoanScheduleTotals {
   scheduledAmount: Money;
   paidAmount: Money;
   remainingAmount: Money;
+  /** ADR-0026 §10: Σ executed items. */
+  executedAmount: Money;
 }
 
 export interface LoanScheduleChangeRow {
@@ -169,6 +184,8 @@ export interface LoanScheduleChangeRow {
   paidAmount: Money;
   status: LoanScheduleItemStatus | null;
   affected: boolean;
+  /** ADR-0026 §10: executed item (kept as is). */
+  isExecuted: boolean;
 }
 
 /** Server preview of a schedule write: the same rules as the write (ADR-0026 §3). */

@@ -150,6 +150,21 @@ describe('LoansComponent cross-links', () => {
     expect(fixture.componentInstance.amountChange()?.position).toBe(2);
   });
 
+  it('executed rows are marked «Исполнен», their amount cannot be changed; the detail shows the executed sum (ADR-0026 §10)', () => {
+    const fixture = setup({});
+    const executed = { ...scheduleItem(0, '2026-10-01', false), status: 'Paid', outstandingAmount: money('0'), canChangeAmount: false, changeAmountUnavailableReason: 'ItemExecuted', isExecuted: true };
+    fixture.componentInstance.detailsLoan.set({ ...scheduled(), schedule: [executed, scheduleItem(1, '2026-12-01', false)], executedAmount: money('300') } as never);
+    fixture.detectChanges();
+    const rows = Array.from(document.querySelectorAll('tr[data-position]')) as HTMLElement[];
+    expect(rows[0].dataset['executed']).toBe('true');
+    expect(rows[0].textContent).toContain('Исполнен');
+    expect(rows[1].dataset['executed']).toBeUndefined();
+    const button = rows[0].querySelector('[data-testid="schedule-change-amount"] button') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute('aria-label')).toContain('Платёж исполнен');
+    expect(document.querySelector('[data-testid="loan-executed-amount"]')?.textContent).toContain('300');
+  });
+
   it('creating a loan sends the terms and opens no second dialog', () => {
     const fixture = setup({});
     const component = fixture.componentInstance;

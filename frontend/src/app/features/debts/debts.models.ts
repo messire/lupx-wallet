@@ -1,6 +1,7 @@
 import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import {
   LoanScheduleAmountUnavailableReason,
+  LoanScheduleItem,
   LoanScheduleItemStatus,
   LoanScheduleTerms,
   ObligationStatus,
@@ -35,6 +36,11 @@ export const SCHEDULE_STATUS_TONES: Record<LoanScheduleItemStatus, BadgeTone> = 
   Overdue: 'danger',
   Expected: 'neutral',
 };
+
+/** ADR-0026 §10: an executed item (settled at creation without payments) is shown as «Исполнен», otherwise by its status. */
+export function scheduleItemStatusLabel(item: Pick<LoanScheduleItem, 'status' | 'isExecuted'>): string {
+  return item.isExecuted ? 'Исполнен' : SCHEDULE_STATUS_LABELS[item.status];
+}
 
 /** A payment stops being counted when its operation was soft-deleted or no longer fits (Payment.isCounted). */
 export function paymentStateLabel(payment: Payment): string {
@@ -121,6 +127,7 @@ export function loanScheduleTerms(value: LoanTermsFormValue): LoanScheduleTerms 
 
 export const SCHEDULE_AMOUNT_UNAVAILABLE_LABELS: Record<LoanScheduleAmountUnavailableReason, string> = {
   ItemPaid: 'Платёж уже оплачен',
+  ItemExecuted: 'Платёж исполнен',
   LoanCancelled: 'Кредит отменён',
   LoanRepaid: 'Кредит погашен',
 };

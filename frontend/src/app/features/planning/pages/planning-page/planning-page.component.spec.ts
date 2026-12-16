@@ -115,6 +115,26 @@ describe('PlanningComponent calendar', () => {
     });
   });
 
+  it('shows an executed loan item as «Исполнен», done, without payment or amount change actions (ADR-0026 §10)', () => {
+    const fixture = TestBed.createComponent(PlanningComponent);
+    fixture.detectChanges();
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [] });
+    const base = loan('l-1');
+    const executedLoan = {
+      ...base,
+      schedule: base.schedule.map((item) => ({ ...item, status: 'Paid', canChangeAmount: false, changeAmountUnavailableReason: 'ItemExecuted', isExecuted: true })),
+    };
+    httpMock.expectOne((req) => req.url === `${api}/loans`).flush(page([executedLoan]));
+    fixture.detectChanges();
+
+    const event = fixture.componentInstance.events()[0];
+    expect(fixture.componentInstance.eventStatusLabel(event)).toBe('Исполнен');
+    expect(fixture.componentInstance.eventIsAttention(event)).toBe(false);
+    expect(fixture.componentInstance.loanAmountLink(event)).toBeNull();
+    expect(fixture.componentInstance.loanEventQuery(event)).toEqual({ loanId: 'l-1' });
+  });
+
   it('hides loan payments while one plan is selected in the filter', () => {
     const fixture = TestBed.createComponent(PlanningComponent);
     fixture.detectChanges();

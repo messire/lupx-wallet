@@ -24,6 +24,7 @@ function item(position: number, dueDate: string, amount: string, paid = '0', can
     status: paid === amount ? 'Paid' : paid === '0' ? 'Expected' : 'Partial',
     canChangeAmount: canChange,
     changeAmountUnavailableReason: canChange ? null : 'ItemPaid',
+    isExecuted: false,
   };
 }
 
@@ -41,8 +42,8 @@ function previewOf(extra: Partial<LoanScheduleChangePreview> = {}): LoanSchedule
     requiresLegacyReconciliation: false,
     affectedCount: 1,
     excludedPaidCount: 0,
-    before: { amountToRepay: money('3000'), scheduledAmount: money('3000'), paidAmount: money('1000'), remainingAmount: money('2000') },
-    after: { amountToRepay: money('2600'), scheduledAmount: money('2600'), paidAmount: money('1000'), remainingAmount: money('1600') },
+    before: { amountToRepay: money('3000'), scheduledAmount: money('3000'), paidAmount: money('1000'), remainingAmount: money('2000'), executedAmount: money('0') },
+    after: { amountToRepay: money('2600'), scheduledAmount: money('2600'), paidAmount: money('1000'), remainingAmount: money('1600'), executedAmount: money('0') },
     rows: [],
     ...extra,
   };
@@ -126,8 +127,8 @@ describe('LoanPaymentAmountDialogComponent', () => {
       legacyKind: 'Mismatch',
       requiresLegacyReconciliation: true,
       affectedCount: 2,
-      before: { amountToRepay: money('1000'), scheduledAmount: money('900'), paidAmount: money('300'), remainingAmount: money('700') },
-      after: { amountToRepay: money('700'), scheduledAmount: money('700'), paidAmount: money('300'), remainingAmount: money('400') },
+      before: { amountToRepay: money('1000'), scheduledAmount: money('900'), paidAmount: money('300'), remainingAmount: money('700'), executedAmount: money('0') },
+      after: { amountToRepay: money('700'), scheduledAmount: money('700'), paidAmount: money('300'), remainingAmount: money('400'), executedAmount: money('0') },
     }));
     component.form.controls.confirmOverwrite.setValue(true);
     expect(component.canSave()).toBe(false);

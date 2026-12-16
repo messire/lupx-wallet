@@ -38,6 +38,7 @@ import { parsePlanningQuery } from '../../state/planning-query';
 import {
   CalendarEvent,
   LOAN_ITEM_STATUS_LABELS,
+  loanItemStatusLabel,
   LOAN_ITEM_STATUS_TONES,
   OCCURRENCE_STATUS_LABELS,
   OCCURRENCE_STATUS_TONES,
@@ -1650,7 +1651,7 @@ export class PlanningComponent implements OnInit {
   }
 
   eventStatusLabel(event: CalendarEvent): string {
-    return event.kind === 'plan' ? this.statusLabels[this.displayStatus(event.occurrence)] : this.loanStatusLabels[event.item.status];
+    return event.kind === 'plan' ? this.statusLabels[this.displayStatus(event.occurrence)] : loanItemStatusLabel(event.item);
   }
 
   eventStatusTone(event: CalendarEvent) {

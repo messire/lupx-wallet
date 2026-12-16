@@ -29,7 +29,8 @@ interface LoanDto {
   paidAmount: MoneyDto;
   remainingAmount: MoneyDto;
   isLegacy: boolean;
-  schedule: Array<{ position: number; dueDate: string; amount: MoneyDto; status: string; canChangeAmount: boolean }>;
+  executedAmount?: MoneyDto;
+  schedule: Array<{ position: number; dueDate: string; amount: MoneyDto; status: string; canChangeAmount: boolean; isExecuted?: boolean }>;
 }
 
 const num = (value: MoneyDto | undefined) => Number(value?.amount);
@@ -200,4 +201,81 @@ test('кредит из ежемесячного платежа: создани�
   await page.goto(`/planning/calendar?month=${third.dueDate.slice(0, 7)}`);
   await page.getByRole('group', { name: 'Вид календаря' }).getByRole('button', { name: 'Список' }).click();
   await expect(page.locator('li', { hasText: loanName }).last()).toContainText(/800/);
+});
+
+/**
+ * ADR-0026 §10 (owner, 2026-12-16): the first payment 3 months ago, 12 × 500 → the past payments are executed at creation
+ * (no operations), the form preview says so, the schedule and the calendar mark them «Исполнен», their amount is not
+ * editable, the remaining is 6000 − executed, and the upcoming payments have no overdue item of this loan.
+ */
+test('кредит с прошлыми датами: прошлые платежи исполнены без операций', async ({ page }) => {
+  const stamp = Date.now();
+  const today = new Date().toISOString().slice(0, 10);
+  const firstDate = addMonths(today, -3);
+  // Normally 3 (a month end may clamp the first date to an earlier day — then one more): the server rule, mirrored.
+  const executedCount = Array.from({ length: 12 }, (_, i) => addMonths(firstDate, i)).filter((date) => date < today).length;
+  const remaining = 6000 - 500 * executedCount;
+
+  const currencies = await apiRequest<{ data: CurrencyDto[] } | CurrencyDto[]>(page, 'GET', '/currencies?limit=100');
+  const currencyList = Array.isArray(currencies.body) ? currencies.body : (currencies.body?.data ?? []);
+  expect(currencyList.length, 'an active currency is needed').toBeGreaterThan(0);
+  const currency = currencyList[0];
+  const creditorName = `E2E #121 банк прошлое ${stamp}`;
+  const creditor = await apiRequest<IdDto>(page, 'POST', '/creditors', { name: creditorName });
+  expect(creditor.status).toBe(201);
+
+  const loanName = `E2E #121 прошлое ${stamp}`;
+  await page.goto('/obligations/loans');
+  await page.getByRole('button', { name: 'Добавить кредит' }).click();
+  const form = page.getByRole('dialog', { name: 'Новый кредит' });
+  await chooseOption(form, 'creditorId', creditorName);
+  await form.locator('input[formcontrolname="name"]').fill(loanName);
+  await chooseOption(form, 'currencyId', `${currency.code} —`);
+  await form.getByTestId('loan-monthly-payment').fill('500');
+  await dateField(form, 'firstPaymentDate').fill(firstDate);
+  await form.getByTestId('loan-number-of-payments').fill('12');
+  await expect(form.getByTestId('loan-terms-executed')).toContainText(`Исполнено: ${executedCount}`);
+  const [createdResponse] = await Promise.all([
+    page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/v1/loans'),
+    form.getByRole('button', { name: 'Создать' }).click(),
+  ]);
+  expect(createdResponse.status()).toBe(201);
+  const loanId = ((await createdResponse.json()) as IdDto).id;
+
+  const loan = await getLoan(page, loanId);
+  expect(loan.schedule.filter((item) => item.isExecuted).length).toBe(executedCount);
+  expect(loan.schedule[executedCount].isExecuted).toBe(false);
+  expect(loan.schedule.slice(0, executedCount).every((item) => item.status === 'Paid' && !item.canChangeAmount)).toBe(true);
+  expect(num(loan.amountToRepay)).toBe(6000);
+  expect(num(loan.paidAmount)).toBe(0);
+  expect(num(loan.executedAmount)).toBe(6000 - remaining);
+  expect(num(loan.remainingAmount)).toBe(remaining);
+
+  // The schedule of the card: the executed rows are marked and their amount cannot be changed.
+  const details = page.getByRole('dialog', { name: loanName });
+  if (!(await details.isVisible())) {
+    await page.getByRole('button', { name: loanName }).first().click();
+  }
+  await expect(details).toBeVisible();
+  const executedRow = details.locator('tr[data-position="0"]');
+  await expect(executedRow).toHaveAttribute('data-executed', 'true');
+  await expect(executedRow).toContainText('Исполнен');
+  await expect(executedRow.getByTestId('schedule-change-amount').getByRole('button')).toBeDisabled();
+
+  // The calendar shows the past payment as executed, without «Изменить сумму платежа».
+  await page.goto(`/planning/calendar?month=${loan.schedule[0].dueDate.slice(0, 7)}`);
+  await page.getByRole('group', { name: 'Вид календаря' }).getByRole('button', { name: 'Список' }).click();
+  const calendarEvent = page.locator('li', { hasText: loanName }).first();
+  await expect(calendarEvent).toContainText('Исполнен');
+  await expect(calendarEvent.getByTestId('calendar-loan-change-amount')).toHaveCount(0);
+
+  // Upcoming payments: nothing overdue for this loan.
+  const upcoming = await apiRequest<{ items: Array<{ loanId?: string | null; isOverdue: boolean; date: string }> }>(
+    page,
+    'GET',
+    '/reporting/upcoming-payments?days=40',
+  );
+  expect(upcoming.status).toBe(200);
+  const loanItems = upcoming.body!.items.filter((item) => item.loanId === loanId);
+  expect(loanItems.every((item) => !item.isOverdue && item.date >= today)).toBe(true);
 });

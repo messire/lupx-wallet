@@ -1,7 +1,7 @@
 @if (step() === 'edit') {
   @if (fillMode()) {
     <section class="schedule-section" aria-label="Заполнить график">
-      <app-loan-schedule-terms [group]="termsForm" [currencyCode]="currencyCode()" />
+      <app-loan-schedule-terms [group]="termsForm" [currencyCode]="currencyCode()" [forCreation]="false" />
     </section>
   } @else {
     <section class="schedule-section" aria-label="Платежи графика">

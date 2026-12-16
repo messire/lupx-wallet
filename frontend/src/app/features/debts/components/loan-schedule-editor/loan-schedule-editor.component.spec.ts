@@ -10,16 +10,16 @@ const api = environment.apiBaseUrl;
 const money = (amount: string) => ({ amount, currencyId: 'usd', currencyCode: 'USD' });
 
 function item(position: number, dueDate: string, amount: string, paid: string, status: LoanScheduleItem['status']): LoanScheduleItem {
-  return { position, dueDate, amount: money(amount), paidAmount: money(paid), outstandingAmount: money(amount), status, canChangeAmount: status !== 'Paid', changeAmountUnavailableReason: status === 'Paid' ? 'ItemPaid' : null };
+  return { position, dueDate, amount: money(amount), paidAmount: money(paid), outstandingAmount: money(amount), status, canChangeAmount: status !== 'Paid', changeAmountUnavailableReason: status === 'Paid' ? 'ItemPaid' : null, isExecuted: false };
 }
 
-const totals = (total: string, remaining: string) => ({ amountToRepay: money(total), scheduledAmount: money(total), paidAmount: money('450'), remainingAmount: money(remaining) });
+const totals = (total: string, remaining: string) => ({ amountToRepay: money(total), scheduledAmount: money(total), paidAmount: money('450'), remainingAmount: money(remaining), executedAmount: money('0') });
 
 function preview(extra: Partial<LoanScheduleChangePreview> = {}): LoanScheduleChangePreview {
   return {
     loanId: 'l-1', kind: 'Structure', scheduleRevision: 'rev-1', isLegacy: false, legacyKind: null, requiresLegacyReconciliation: false,
     affectedCount: 1, excludedPaidCount: 0, before: totals('1300', '850'), after: totals('1100', '650'),
-    rows: [{ position: 2, oldDueDate: '2027-03-31', oldAmount: money('500'), newDueDate: '2027-04-15', newAmount: money('300'), paidAmount: money('0'), status: 'Expected', affected: true }],
+    rows: [{ position: 2, oldDueDate: '2027-03-31', oldAmount: money('500'), newDueDate: '2027-04-15', newAmount: money('300'), paidAmount: money('0'), status: 'Expected', affected: true, isExecuted: false }],
     ...extra,
   };
 }

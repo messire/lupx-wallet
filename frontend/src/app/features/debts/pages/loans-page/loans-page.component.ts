@@ -15,7 +15,7 @@ import { Currency, OperationType } from '../../../../data-access/reference-data/
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { Money, compareAmounts, formatMoney } from '@shared/money/money';
+import { Money, compareAmounts, formatMoney, isZeroAmount } from '@shared/money/money';
 import { appendPage } from '@shared/pagination/cursor-page';
 import {
   OBLIGATION_STATUS_LABELS,
@@ -25,6 +25,7 @@ import {
   SCHEDULE_AMOUNT_UNAVAILABLE_LABELS,
   SCHEDULE_STATUS_LABELS,
   SCHEDULE_STATUS_TONES,
+  scheduleItemStatusLabel,
   paymentStateLabel,
 } from '../../debts.models';
 import { meterWidth, percentOf } from '@shared/money/percent';
@@ -93,6 +94,8 @@ export class LoansComponent implements OnInit {
   protected readonly statusTones = OBLIGATION_STATUS_TONES;
   protected readonly scheduleLabels = SCHEDULE_STATUS_LABELS;
   protected readonly scheduleTones = SCHEDULE_STATUS_TONES;
+  protected readonly scheduleItemStatusLabel = scheduleItemStatusLabel;
+  protected readonly isZeroAmount = isZeroAmount;
   protected readonly amountUnavailableLabels = SCHEDULE_AMOUNT_UNAVAILABLE_LABELS;
   protected readonly paymentStateLabel = paymentStateLabel;
   protected readonly percentOf = percentOf;
@@ -505,7 +508,7 @@ export class LoansComponent implements OnInit {
         ? {
             dueDateText: this.formatDate(next.dueDate),
             outstandingText: this.money(next.outstandingAmount),
-            status: { value: next.status, label: this.scheduleLabels[next.status], tone: this.scheduleTones[next.status] },
+            status: { value: next.status, label: scheduleItemStatusLabel(next), tone: this.scheduleTones[next.status] },
             highlight: next.status === 'Overdue' || next.status === 'Partial',
           }
         : null,
@@ -515,7 +518,7 @@ export class LoansComponent implements OnInit {
         amountText: this.money(item.amount),
         paidText: this.money(item.paidAmount),
         outstandingText: this.money(item.outstandingAmount),
-        status: { value: item.status, label: this.scheduleLabels[item.status], tone: this.scheduleTones[item.status] },
+        status: { value: item.status, label: scheduleItemStatusLabel(item), tone: this.scheduleTones[item.status] },
       })),
       status: { value: loan.status, label: this.statusLabels[loan.status], tone: this.statusTones[loan.status] },
       canPay: loan.status === 'Active',

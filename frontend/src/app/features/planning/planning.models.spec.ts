@@ -6,6 +6,7 @@ import {
   groupEventsByDate,
   isExecutable,
   isLoanItemOpen,
+  loanItemStatusLabel,
   occurrenceDisplayStatus,
   nextDateOnDayOfMonth,
   recurrenceLabel,
@@ -84,6 +85,7 @@ function item(dueDate: string, status: LoanScheduleItem['status'] = 'Expected', 
     status,
     canChangeAmount: status !== 'Paid',
     changeAmountUnavailableReason: status === 'Paid' ? 'ItemPaid' : null,
+    isExecuted: false,
   };
 }
 
@@ -108,6 +110,7 @@ function loan(overrides: Partial<Loan>): Loan {
     scheduleRevision: 'rev-1',
     isLegacy: false,
     legacyKind: null,
+    executedAmount: money('0'),
     ...overrides,
   };
 }
@@ -177,5 +180,16 @@ describe('planning.models — calendar (A12)', () => {
     expect(isLoanItemOpen(item('2026-11-15', 'Paid'))).toBe(false);
     expect(isLoanItemOpen(item('2026-11-15', 'Partial'))).toBe(true);
     expect(isLoanItemOpen(item('2026-11-15', 'Overdue'))).toBe(true);
+  });
+});
+
+describe('planning.models — executed loan items (ADR-0026 §10)', () => {
+  it('an executed item is «Исполнен», closed, and still a calendar event', () => {
+    const executed = { ...item('2026-10-15', 'Paid', 0), isExecuted: true, canChangeAmount: false, changeAmountUnavailableReason: 'ItemExecuted' as const };
+    expect(loanItemStatusLabel(executed)).toBe('Исполнен');
+    expect(loanItemStatusLabel(item('2026-10-15', 'Paid', 0))).toBe('Оплачен');
+    expect(isLoanItemOpen(executed)).toBe(false);
+    const events = buildCalendarEvents([], [loan({ schedule: [executed] })], '2026-10-01', '2026-10-31');
+    expect(events.map((event) => event.key)).toEqual(['loan:l-1:0']);
   });
 });

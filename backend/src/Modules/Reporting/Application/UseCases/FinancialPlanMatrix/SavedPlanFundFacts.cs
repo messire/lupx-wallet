@@ -7,21 +7,34 @@ using LupexWallet.Wallets.Application;
 namespace LupexWallet.Reporting.Application;
 
 /// <summary>
-/// The executed fund contributions of a saved plan (R5; release blocker #98 — also the working assignment of a fund, so the
-/// rolling forecast, the approved revision and the matrix read the same facts): the funds of the plan (and of its baseline), the
-/// occurrence dates in [plan from, min(plan to, asOf)], executed on an account of the plan scope (review of PR #91), valued by
-/// the Latest rate in the plan currency (null — no rate, never 0).
+/// The fund contribution records of a saved plan (R5; release blocker #98; #115 — ADR-0025 §2): the execution records of every
+/// fund whose occurrence date is in the plan period, executed on an account of the plan scope (review of PR #91), valued by the
+/// Latest rate in the plan currency (null — no rate, never 0). The executed part is the fact (the working assignment of a fund
+/// for the rolling forecast too); the planned amount is the nominal of an executed occurrence; the records of funds outside the
+/// plan of a month are the reconciliation line «взносы вне плана».
 /// </summary>
 public sealed class SavedPlanFundFacts(IFundReservePlansSource fundPlans, IExchangeRateLookup rates, IWalletScopeSource walletScopeSource)
 {
-    public async Task<IReadOnlyList<MatrixFundFact>> ListAsync(
-        FinancialPlanDefinitionView plan, IEnumerable<Guid> extraFundIds, DateOnly asOf, CancellationToken cancellationToken)
+    /// <summary>The executed contributions of the funds of the plan up to asOf (the facts of the rolling forecast).</summary>
+    public async Task<IReadOnlyList<MatrixFundFact>> ListAsync(FinancialPlanDefinitionView plan, DateOnly asOf, CancellationToken cancellationToken)
     {
-        var fundIds = plan.Months.SelectMany(m => m.Entries).Where(e => e.Kind == FinancialPlanEntryKind.Fund).Select(e => e.SourceId)
-            .Concat(extraFundIds)
-            .ToHashSet();
-        var factsTo = plan.To < asOf ? plan.To : asOf;
-        if (fundIds.Count == 0 || factsTo < plan.From)
+        var fundIds = plan.Months.SelectMany(m => m.Entries).Where(e => e.Kind == FinancialPlanEntryKind.Fund).Select(e => e.SourceId).ToHashSet();
+        if (fundIds.Count == 0)
+        {
+            return [];
+        }
+
+        return (await ListRecordsAsync(plan, cancellationToken))
+            .Where(r => fundIds.Contains(r.FundId) && r.ExecutedAmount > 0m && r.OriginalDate <= asOf)
+            .Select(r => new MatrixFundFact(r.FundId, r.OriginalDate, r.Executed))
+            .ToList();
+    }
+
+    /// <summary>Every execution record of the plan period on an account of the plan scope, in the plan currency.</summary>
+    public async Task<IReadOnlyList<MatrixFundRecord>> ListRecordsAsync(FinancialPlanDefinitionView plan, CancellationToken cancellationToken)
+    {
+        var records = await fundPlans.ListContributionRecordsAsync(plan.From, plan.To, cancellationToken);
+        if (records.Count == 0)
         {
             return [];
         }
@@ -33,25 +46,29 @@ public sealed class SavedPlanFundFacts(IFundReservePlansSource fundPlans, IExcha
             wallets.Select(w => new ScopeWallet(w.WalletId, w.IncludeInTotal, w.IsArchived, w.Accounts.Select(a => new ScopeAccount(a.AccountId, a.IsArchived)).ToList())));
         var walletOf = wallets.SelectMany(w => w.Accounts.Select(a => (a.AccountId, w.WalletId))).ToDictionary(x => x.AccountId, x => x.WalletId);
         var currencyRates = new Dictionary<CurrencyId, decimal?>();
-        var facts = new List<MatrixFundFact>();
-        foreach (var fact in await fundPlans.ListContributionFactsAsync(plan.From, factsTo, cancellationToken))
+        var result = new List<MatrixFundRecord>();
+        foreach (var record in records)
         {
-            if (!fundIds.Contains(fact.FundId.Value)
-                || !walletOf.TryGetValue(fact.AccountId, out var walletId)
-                || !projectionScope.ContainsAccount(walletId, fact.AccountId))
+            if (!walletOf.TryGetValue(record.AccountId, out var walletId) || !projectionScope.ContainsAccount(walletId, record.AccountId))
             {
                 continue;
             }
 
-            if (!currencyRates.TryGetValue(fact.CurrencyId, out var rate))
+            if (!currencyRates.TryGetValue(record.CurrencyId, out var rate))
             {
-                rate = await rates.GetRateAsync(fact.CurrencyId, plan.CurrencyId, cancellationToken);
-                currencyRates[fact.CurrencyId] = rate;
+                rate = record.CurrencyId == plan.CurrencyId ? 1m : await rates.GetRateAsync(record.CurrencyId, plan.CurrencyId, cancellationToken);
+                currencyRates[record.CurrencyId] = rate;
             }
 
-            facts.Add(new MatrixFundFact(fact.FundId.Value, fact.OriginalDate, rate is { } r ? fact.ExecutedAmount * r : null));
+            result.Add(new MatrixFundRecord(
+                record.FundId.Value, record.ScheduleId,
+                $"{record.ScheduleId}:{record.Revision}:{record.OriginalDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}",
+                record.OriginalDate, record.CurrencyId, record.PlannedAmount, record.ExecutedAmount,
+                record.PlannedAmount is { } planned && rate is { } p ? planned * p : null,
+                rate is { } r ? record.ExecutedAmount * r : null,
+                record.RemainderCancelled));
         }
 
-        return facts;
+        return result;
     }
 }

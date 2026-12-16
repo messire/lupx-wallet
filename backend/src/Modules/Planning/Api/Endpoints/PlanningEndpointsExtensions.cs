@@ -253,21 +253,15 @@ public static class PlanningEndpointsExtensions
                 id, RequireVersion(request.Version), ParseMonth(month), ToEntries(request.Entries)), ct)))))
             .WithName("setSavedFinancialPlanMonth");
 
-        group.MapPost("/{id:guid}/activate", (Guid id, [FromBody] SavedFinancialPlanCommandRequest request, ISender sender, CancellationToken ct) =>
-            Handle(async () => Results.Ok(ToResponse(await sender.Send(new ActivateFinancialPlanCommand(
-                id, RequireVersion(request.Version), request.ReplaceActive ?? false), ct)))))
+        // #114 (ADR-0024 §2): activation and approval were removed; for one release the old paths answer 410 and change nothing.
+        group.MapPost("/{id:guid}/activate", (Guid id) => Results.Problem(PlanningProblemDetails.TryCreate(new FinancialPlanWorkflowRemovedException())!))
             .WithName("activateSavedFinancialPlan");
 
         group.MapPost("/{id:guid}/archive", (Guid id, [FromBody] SavedFinancialPlanCommandRequest request, ISender sender, CancellationToken ct) =>
             Handle(async () => Results.Ok(ToResponse(await sender.Send(new ArchiveFinancialPlanCommand(id, RequireVersion(request.Version)), ct)))))
             .WithName("archiveSavedFinancialPlan");
 
-        group.MapPost("/{id:guid}/approve", (Guid id, [FromBody] SavedFinancialPlanCommandRequest request, ISender sender, CancellationToken ct) =>
-            Handle(async () =>
-            {
-                var revision = ToResponse(await sender.Send(new ApproveFinancialPlanCommand(id, RequireVersion(request.Version)), ct));
-                return Results.Created($"/api/v1/financial-plans/{id}/revisions/{revision.Number}", revision);
-            }))
+        group.MapPost("/{id:guid}/approve", (Guid id) => Results.Problem(PlanningProblemDetails.TryCreate(new FinancialPlanWorkflowRemovedException())!))
             .WithName("approveSavedFinancialPlan");
 
         group.MapGet("/{id:guid}/revisions/{number:int}", (Guid id, int number, ISender sender, CancellationToken ct) => Handle(async () =>
@@ -304,11 +298,14 @@ public static class PlanningEndpointsExtensions
 
     private static SavedFinancialPlanResponse ToResponse(SavedFinancialPlanDto dto) => new(
         dto.Id, dto.Name, dto.From, dto.To, dto.CurrencyId, dto.Scope.ToString(), dto.Status.ToString(), dto.Version, dto.LatestRevision,
-        dto.ActivatedAt, dto.ArchivedAt, dto.CreatedAt, dto.UpdatedAt, $"{dto.EditFrom:yyyy-MM}",
+        dto.ArchivedAt, dto.CreatedAt, dto.UpdatedAt, $"{dto.EditFrom:yyyy-MM}", dto.IsEmpty, dto.ParametersEditable,
         dto.Template.Select(ToResponse).ToList(),
         dto.Overrides.Select(ToResponse).ToList(),
         dto.Months.Select(ToResponse).ToList(),
-        dto.Revisions.Select(r => new SavedFinancialPlanRevisionHeaderResponse(r.Number, r.ApprovedAt, r.AsOf)).ToList());
+        dto.History.Select(r => new SavedFinancialPlanHistoryHeaderResponse(
+            r.Number, r.Kind.ToString(), r.Action?.ToString(), r.RecordedAt, r.AsOf, r.PlanVersion)).ToList(),
+        dto.Overlaps.Select(o => new SavedFinancialPlanOverlapResponse(
+            o.PlanId, o.Name, o.From, o.To, o.Months.Select(m => $"{m:yyyy-MM}").ToList())).ToList());
 
     private static string? Amount(decimal? value) => value?.ToString(CultureInfo.InvariantCulture);
 
@@ -323,15 +320,17 @@ public static class PlanningEndpointsExtensions
                 i.IncludedIn is { } inside ? new FinancialPlanExpandedItemRefResponse(inside.Kind.ToString(), inside.SourceId) : null)).ToList())).ToList());
 
     private static SavedFinancialPlanRevisionResponse ToResponse(SavedFinancialPlanRevisionDto dto) => new(
-        dto.FinancialPlanId, dto.Number, dto.ApprovedAt, dto.AsOf,
+        dto.FinancialPlanId, dto.Number, dto.Kind.ToString(), dto.Action?.ToString(), dto.PlanVersion, dto.RecordedAt, dto.ApprovedAt, dto.AsOf,
         new SavedFinancialPlanRevisionParametersResponse(
             dto.Parameters.Name, dto.Parameters.From, dto.Parameters.To, dto.Parameters.CurrencyId.Value, dto.Parameters.Scope.ToString(),
             dto.Parameters.Status, dto.Parameters.Version,
-            dto.Parameters.Months.Select(m => new SavedFinancialPlanMonthResponse(
+            dto.Parameters.Months.Select(m => new SavedFinancialPlanRevisionMonthResponse(
                 $"{m.Month:yyyy-MM}", m.Month.AddMonths(1).AddDays(-1) < dto.AsOf, false,
-                m.Entries.Select(e => new SavedFinancialPlanEntryResponse(
-                    e.Kind.ToString(), e.SourceId, e.Name, Amount(e.Amount), e.OperationTypeIds, false)).ToList())).ToList()),
-        ToResponse(dto.Expansion));
+                m.Entries.Select(e => new SavedFinancialPlanRevisionEntryResponse(
+                    e.Kind.ToString(), e.SourceId, e.Name, Amount(e.Amount), e.OperationTypeIds, false,
+                    e.UnavailableReason, e.Direction)).ToList())).ToList()),
+        dto.Changes,
+        dto.Expansion is null ? null : ToResponse(dto.Expansion));
 
     private static SpendingPlanResponse ToResponse(SpendingPlanDto dto) => new(
         dto.Id, dto.Name, dto.CurrencyId, dto.Amount.ToString(CultureInfo.InvariantCulture), dto.StartDate, dto.EndDate,

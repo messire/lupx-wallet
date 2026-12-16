@@ -1,7 +1,12 @@
 // Mirrors docs/api/openapi.yaml (Planning: SavedFinancialPlan* schemas; Reporting: SavedFinancialPlanExpansion, ADR-0020 §5,
 // R4). Amounts are decimal strings (ADR-0005) in the plan currency; the client computes nothing from them.
 
-export type SavedPlanStatus = 'Draft' | 'Active' | 'Archived';
+/** #114: a plan is open (applies at once) or archived; there is no draft and no activation. */
+export type SavedPlanStatus = 'Open' | 'Archived';
+/** Statuses a stored snapshot may carry: approved before #114 (Draft/Active) or recorded after it. */
+export type SavedPlanSnapshotStatus = 'Draft' | 'Active' | SavedPlanStatus;
+export type SavedPlanHistoryKind = 'Approved' | 'Change';
+export type SavedPlanHistoryAction = 'Created' | 'ParametersChanged' | 'TemplateChanged' | 'MonthChanged' | 'Archived';
 export type SavedPlanScope = 'SpendableIncluded' | 'IncludedInTotal';
 export type SavedPlanEntryKind = 'PlannedTransaction' | 'Loan' | 'Fund' | 'BudgetCategory' | 'Everyday';
 
@@ -32,10 +37,23 @@ export interface SavedPlanMonth {
   entries: SavedPlanEntry[];
 }
 
-export interface SavedPlanRevisionHeader {
+/** A record of the automatic history (#114); Approved — a revision approved before #114. */
+export interface SavedPlanHistoryHeader {
   number: number;
-  approvedAt: string;
+  kind: SavedPlanHistoryKind;
+  action: SavedPlanHistoryAction | null;
+  recordedAt: string;
   asOf: string;
+  planVersion: number | null;
+}
+
+/** Another open plan of the same scope over the months of this plan (only data from before #114). */
+export interface SavedPlanOverlap {
+  planId: string;
+  name: string;
+  from: string;
+  to: string;
+  months: string[];
 }
 
 export interface SavedPlan {
@@ -48,17 +66,22 @@ export interface SavedPlan {
   status: SavedPlanStatus;
   /** Optimistic concurrency token — sent with every command. */
   version: number;
+  /** The number of the latest history record. */
   latestRevision: number;
-  activatedAt: string | null;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
   /** yyyy-MM: the month a template edit takes effect from. */
   editFrom: string;
+  isEmpty: boolean;
+  /** Period, currency and scope can still change (an empty plan without closed months and without entries in its history). */
+  parametersEditable: boolean;
   template: SavedPlanEntry[];
   overrides: SavedPlanMonth[];
   months: SavedPlanMonth[];
-  revisions: SavedPlanRevisionHeader[];
+  /** Empty in the list of plans. */
+  history: SavedPlanHistoryHeader[];
+  overlaps: SavedPlanOverlap[];
 }
 
 export interface SavedPlanCreateRequest {
@@ -118,10 +141,26 @@ export interface SavedPlanExpansion {
   months: SavedPlanExpansionMonth[];
 }
 
+/** An entry of a history record with the context of its source at the time of the record (#116). */
+export interface SavedPlanRevisionEntry extends SavedPlanEntry {
+  /** Why the source was unavailable then; null — available or not recorded. */
+  unavailableReason: string | null;
+  /** Income/Expense of a planned transaction; null — not recorded or another kind. */
+  direction: 'Income' | 'Expense' | null;
+}
+
+export interface SavedPlanRevisionMonth extends Omit<SavedPlanMonth, 'entries'> {
+  entries: SavedPlanRevisionEntry[];
+}
+
 export interface SavedPlanRevision {
   financialPlanId: string;
   number: number;
-  approvedAt: string;
+  kind: SavedPlanHistoryKind;
+  action: SavedPlanHistoryAction | null;
+  planVersion: number | null;
+  recordedAt: string;
+  approvedAt: string | null;
   asOf: string;
   parameters: {
     name: string;
@@ -129,23 +168,60 @@ export interface SavedPlanRevision {
     to: string;
     currencyId: string;
     scope: SavedPlanScope;
-    status: SavedPlanStatus;
+    status: SavedPlanSnapshotStatus;
     version: number;
-    months: SavedPlanMonth[];
+    months: SavedPlanRevisionMonth[];
   };
-  expansion: SavedPlanExpansion;
+  /** Change only: what changed in the plan itself (shape depends on the action). */
+  changes: Record<string, unknown> | null;
+  /** Approved only. */
+  expansion: SavedPlanExpansion | null;
 }
 
-// ---- R5 (issue #81): the plan/fact matrix (Reporting, SavedFinancialPlanMatrix) ----
+// ---- R5 (issue #81, #115): the plan/fact matrix against the current version (Reporting, SavedFinancialPlanMatrix) ----
 
-/** baseline — revision; planned — working plan; actual — fact; remaining = planned − actual; forecast — fact + expected; deviation = forecast − baseline. */
+/** Why a value of SavedPlanMatrixAmounts is null (ADR-0025 §1); null — the value is known. */
+export type SavedPlanMatrixReason =
+  | 'FutureMonth'
+  | 'NoPlannedAmount'
+  | 'IntentUnknown'
+  | 'RateMissing'
+  | 'SourceUnavailable'
+  | 'NoBudget'
+  | 'Conflict'
+  | 'Partial'
+  | 'Period'
+  | 'NoClosedMonths';
+
+export interface SavedPlanMatrixUnavailable {
+  planned: SavedPlanMatrixReason | null;
+  actual: SavedPlanMatrixReason | null;
+  remaining: SavedPlanMatrixReason | null;
+  deviation: SavedPlanMatrixReason | null;
+  forecast: SavedPlanMatrixReason | null;
+  forecastDeviation: SavedPlanMatrixReason | null;
+}
+
+/** planned — intent of the current version; actual — fact; remaining = planned − actual; deviation = actual − planned; forecast — fact + still expected; forecastDeviation = forecast − planned. */
 export interface SavedPlanMatrixAmounts {
-  baseline: string | null;
   planned: string | null;
   actual: string | null;
   remaining: string | null;
-  forecast: string | null;
   deviation: string | null;
+  forecast: string | null;
+  forecastDeviation: string | null;
+  unavailable: SavedPlanMatrixUnavailable;
+  /**
+   * Fact and forecast of the rows without a plan of a sum (groups, months, totals; null on an item or an off-plan line): the
+   * planned-based values are over the comparable rows only — deviation = (actual − withoutPlan.actual) − planned.
+   */
+  withoutPlan: SavedPlanMatrixWithoutPlan | null;
+}
+
+export interface SavedPlanMatrixWithoutPlan {
+  actual: string | null;
+  forecast: string | null;
+  unavailable: { actual: SavedPlanMatrixReason | null; forecast: SavedPlanMatrixReason | null };
 }
 
 export interface SavedPlanMatrixBalance {
@@ -159,7 +235,7 @@ export interface SavedPlanMatrixDatedAmount {
   date: string | null;
 }
 
-export type SavedPlanMatrixDetailType = 'Scheduled' | 'Execution' | 'Forecast' | 'Limit' | 'Planned' | 'Estimate';
+export type SavedPlanMatrixDetailType = 'Scheduled' | 'Execution' | 'Forecast' | 'Limit' | 'Planned' | 'Estimate' | 'Intent';
 
 export interface SavedPlanMatrixDetail {
   type: SavedPlanMatrixDetailType;
@@ -167,21 +243,30 @@ export interface SavedPlanMatrixDetail {
   amount: string | null;
   status: string | null;
   operationId: string | null;
+  label: string | null;
 }
 
-export type SavedPlanMatrixItemStatus = SavedPlanItemStatus | 'NotInPlan';
+export type SavedPlanMatrixItemStatus = Exclude<SavedPlanItemStatus, 'NotForecast'> | 'Excluded';
+
+export type SavedPlanMatrixGroupName = 'Income' | 'Payments' | 'Everyday' | 'Goals' | 'Unknown';
 
 export interface SavedPlanMatrixItem {
   kind: SavedPlanEntryKind;
   sourceId: string;
   name: string;
   direction: SavedPlanItemDirection;
+  group: SavedPlanMatrixGroupName;
   amounts: SavedPlanMatrixAmounts;
+  /** The effective assignment of the forecast and «Нераспределено» (not the planned amount). */
+  effectiveAssigned: string | null;
   status: SavedPlanMatrixItemStatus;
   reason: string | null;
   details: SavedPlanMatrixDetail[];
   /** Inside this limit of the month: shown, but not added to the month sums (release blocker #98). */
-  includedIn?: SavedPlanItemRef | null;
+  includedIn: SavedPlanItemRef | null;
+  hasOverride: boolean;
+  excluded: boolean;
+  closed: boolean;
 }
 
 export interface SavedPlanMatrixCoverage {
@@ -189,20 +274,44 @@ export interface SavedPlanMatrixCoverage {
   reasons: string[];
 }
 
+export interface SavedPlanMatrixGroup {
+  group: SavedPlanMatrixGroupName;
+  amounts: SavedPlanMatrixAmounts;
+  effectiveAssigned: string | null;
+}
+
+export interface SavedPlanMatrixOffPlanLine {
+  amounts: SavedPlanMatrixAmounts;
+  details: SavedPlanMatrixDetail[];
+}
+
+export interface SavedPlanMatrixReconciliation {
+  actualIncome: string | null;
+  actualExpense: string | null;
+  status: 'Complete' | 'Partial' | 'Unavailable';
+  reasons: string[];
+  reserveOutsidePlan: { amount: string | null; details: SavedPlanMatrixDetail[] };
+}
+
 export interface SavedPlanMatrixMonth {
   /** yyyy-MM. */
   month: string;
   timeframe: 'Past' | 'Current' | 'Future';
   closed: boolean;
+  actualAsOf: string | null;
   opening: SavedPlanMatrixBalance;
   closing: SavedPlanMatrixBalance;
   income: SavedPlanMatrixAmounts;
-  assigned: SavedPlanMatrixAmounts;
-  unallocatedBaseline: string | null;
-  /** Income − assigned of the working plan; not cash/free. */
+  expense: SavedPlanMatrixAmounts;
+  reserve: SavedPlanMatrixAmounts;
+  groups: SavedPlanMatrixGroup[];
+  offPlan: { income: SavedPlanMatrixOffPlanLine; expense: SavedPlanMatrixOffPlanLine };
+  effectiveAssigned: string | null;
+  /** income.planned − effectiveAssigned; not cash/free. */
   unallocated: string | null;
   factIncome: string;
   factExpense: string;
+  reconciliation: SavedPlanMatrixReconciliation;
   minCash: SavedPlanMatrixDatedAmount;
   minFree: SavedPlanMatrixDatedAmount;
   firstNegativeCashDate: string | null;
@@ -213,13 +322,27 @@ export interface SavedPlanMatrixMonth {
   items: SavedPlanMatrixItem[];
 }
 
+export interface SavedPlanMatrixClosedMonths {
+  count: number;
+  income: string | null;
+  expense: string | null;
+  reserve: string | null;
+  status: 'Complete' | 'Partial' | 'NotApplicable';
+  reasons: string[];
+  unavailable: { income: SavedPlanMatrixReason | null; expense: SavedPlanMatrixReason | null; reserve: SavedPlanMatrixReason | null };
+}
+
 export interface SavedPlanMatrixTotals {
   income: SavedPlanMatrixAmounts;
-  assigned: SavedPlanMatrixAmounts;
-  unallocatedBaseline: string | null;
+  expense: SavedPlanMatrixAmounts;
+  reserve: SavedPlanMatrixAmounts;
+  groups: SavedPlanMatrixGroup[];
+  effectiveAssigned: string | null;
   unallocated: string | null;
   factIncome: string;
   factExpense: string;
+  closedMonths: SavedPlanMatrixClosedMonths;
+  currentMonth: { month: string; actualAsOf: string } | null;
   opening: SavedPlanMatrixBalance;
   closing: SavedPlanMatrixBalance;
   minFree: SavedPlanMatrixDatedAmount;
@@ -229,7 +352,54 @@ export interface SavedPlanMatrixTotals {
   reserveShortfall: string;
 }
 
-export type SavedPlanMainPageStatus = 'Comparable' | 'MonthNotCovered' | 'NoPrimaryWallet' | 'ScopeMismatch' | 'CurrencyMismatch' | 'NotActive';
+export type SavedPlanMatrixEditActionName =
+  | 'EditEverydayAmount'
+  | 'EditOccurrenceAmount'
+  | 'EditAmountFrom'
+  | 'EditBudgetLimit'
+  | 'CreateBudgetLimit'
+  | 'OpenSource'
+  | 'None';
+
+export interface SavedPlanMatrixEditAction {
+  action: SavedPlanMatrixEditActionName;
+  reason: string | null;
+  /**
+   * The currency of the source's own amount (planned transaction, budget of the month), when known: `Edit*` only in the plan
+   * currency; another one — `OpenSource` with the reason (review S5, C3). Null — Everyday, fund, loan or unknown.
+   */
+  sourceCurrencyId?: string | null;
+}
+
+/** An editor row (#116): one per entry of the plan over the period. */
+export interface SavedPlanMatrixRow {
+  kind: SavedPlanEntryKind;
+  sourceId: string;
+  name: string;
+  group: SavedPlanMatrixGroupName;
+  direction: SavedPlanItemDirection;
+  necessary: boolean;
+  secondaryLabel: string | null;
+  unavailableReason: string | null;
+  template: { state: 'Amount' | 'BySchedule' | 'ByFreeBalance' | 'Unknown'; amount: string | null };
+  editAction: { template: SavedPlanMatrixEditAction; month: SavedPlanMatrixEditAction };
+}
+
+export interface SavedPlanMatrixApplicability {
+  /** yyyy-MM. */
+  month: string;
+  status: 'Applied' | 'Conflict' | 'Archived';
+  conflictingPlans: { planId: string; name: string }[];
+}
+
+export type SavedPlanMainPageStatus =
+  | 'Comparable'
+  | 'MonthNotCovered'
+  | 'NoPrimaryWallet'
+  | 'ScopeMismatch'
+  | 'CurrencyMismatch'
+  | 'Conflict'
+  | 'Archived';
 
 export interface SavedPlanMatrixMainPage {
   status: SavedPlanMainPageStatus;
@@ -253,9 +423,11 @@ export interface SavedPlanMatrix {
   scope: SavedPlanScope;
   ratesAsOfDate: string;
   rateSource: string;
-  baseline: { number: number; approvedAt: string; asOf: string; ratesAsOfDate: string } | null;
+  isEmpty: boolean;
   coverage: SavedPlanMatrixCoverage;
   months: SavedPlanMatrixMonth[];
   totals: SavedPlanMatrixTotals;
+  rows: SavedPlanMatrixRow[];
+  applicability: SavedPlanMatrixApplicability[];
   mainPage: SavedPlanMatrixMainPage;
 }

@@ -1,17 +1,18 @@
-import { test, expect, login, apiRequest, ensureOperationType } from './fixtures';
+import { test, expect, login, apiRequest, archiveOpenPlansOverlapping, ensureOperationType, removePlansNamed } from './fixtures';
 
 /**
  * Release blocker #98 (ADR-0020 §2, §5): a scheduled expense inside an everyday cap of the same type is part of the cap, not a
  * second assignment. Next month of the business date: a planned income 1000, a planned grocery expense 200 and an everyday
  * assignment «Еда» 500 of the grocery type → the matrix assigns 500 and leaves 500 unallocated (not 700 / 300), the rolling
- * forecast says the same, and the drill-down names the cap the grocery line is inside of. A draft plan (the main page is not
- * touched); the plan and the planned transactions are removed at the end.
+ * forecast says the same, and the drill-down names the cap the grocery line is inside of. The plan covers only next month (the
+ * main page's month is not touched; #114 — next month is freed of other open plans first); the plan and the planned
+ * transactions are removed at the end.
  */
 
 interface SavedPlanDto {
   id: string;
   name: string;
-  status: 'Draft' | 'Active' | 'Archived';
+  status: 'Open' | 'Archived';
   version: number;
 }
 
@@ -23,7 +24,7 @@ interface MatrixItemDto {
 }
 
 interface MatrixDto {
-  months: { month: string; unallocated: string | null; assigned: { planned: string | null }; items: MatrixItemDto[] }[];
+  months: { month: string; unallocated: string | null; effectiveAssigned: string | null; expense: { planned: string | null }; items: MatrixItemDto[] }[];
 }
 
 interface RollingDto {
@@ -47,15 +48,7 @@ function normalized(text: string | null): string {
 }
 
 async function removeTestPlans(page: import('@playwright/test').Page): Promise<void> {
-  const list = await apiRequest<SavedPlanDto[]>(page, 'GET', '/financial-plans');
-  for (const plan of (list.body ?? []).filter((p) => p.name.startsWith(PLAN_PREFIX))) {
-    let version = plan.version;
-    if (plan.status === 'Active') {
-      const archived = await apiRequest<SavedPlanDto>(page, 'POST', `/financial-plans/${plan.id}/archive`, { version });
-      version = archived.body!.version;
-    }
-    await apiRequest(page, 'DELETE', `/financial-plans/${plan.id}?version=${version}`);
-  }
+  await removePlansNamed(page, PLAN_PREFIX);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -75,6 +68,7 @@ test('Плановый расход внутри лимита той же кат
   const walletId = wallets.body!.data.find((w) => w.isPrimary)!.id;
   const next = monthAfter(asOf.slice(0, 7));
   const stamp = Date.now();
+  await archiveOpenPlansOverlapping(page, `${next}-01`, lastDay(next));
 
   const created: string[] = [];
   let planId: string | null = null;
@@ -119,7 +113,8 @@ test('Плановый расход внутри лимита той же кат
     const matrix = await apiRequest<MatrixDto>(page, 'GET', `/reporting/financial-plans/${planId}/matrix`);
     expect(matrix.status).toBe(200);
     const month = matrix.body!.months.find((m) => m.month === next)!;
-    expect(month.assigned.planned).toBe('500');
+    expect(month.effectiveAssigned).toBe('500');
+    expect(month.expense.planned).toBe('500');
     expect(month.unallocated).toBe('500');
     const grocery = month.items.find((i) => i.sourceId === groceryId)!;
     expect(grocery.includedIn?.kind).toBe('Everyday');
@@ -130,10 +125,9 @@ test('Плановый расход внутри лимита той же кат
     expect(rollingMonth.unallocated).toBe('500');
 
     // The matrix shows them and the drill-down names the cap.
-    await page.goto(`/planning/saved/${planId}`);
-    const row = page.locator(`tr[data-month="${next}"]`).first();
-    await expect.poll(async () => normalized(await row.locator('[data-cell="unallocated"]').textContent())).toBe('500');
-    await row.getByRole('button', { name: 'Подробнее' }).click();
+    await page.goto(`/planning/saved/${planId}?tab=plan-fact&month=${next}`);
+    const cell = page.locator(`[data-plan-fact] [data-total="unallocated"] td[data-month="${next}"]`);
+    await expect.poll(async () => normalized(await cell.textContent())).toBe('500');
     const drill = page.locator(`[data-drilldown][data-month="${next}"]`);
     await expect(drill.locator(`tr[data-item="${groceryId}"] [data-included-in]`)).toContainText('в лимите «Еда»');
   } finally {

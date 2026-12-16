@@ -47,3 +47,14 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--lw-space-3);
 }
+
+.overlap {
+  margin: 0;
+  padding-left: var(--lw-space-3);
+  color: var(--lw-danger);
+
+  a {
+    margin-left: var(--lw-space-1);
+    color: var(--lw-accent);
+  }
+}

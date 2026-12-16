@@ -1,34 +1,80 @@
 @use '../../../../shared/styles/v2-screen' as v2;
 
 @include v2.host;
-@include v2.header;
-@include v2.panels;
 @include v2.notices;
-@include v2.data-table;
 @include v2.mobile-dialogs;
+
+// #116: a dense cabinet — one compact header line, small KPIs, the matrix takes the rest (ADR-0015 tokens only).
+.page {
+  gap: var(--lw-space-2);
+}
 
 .back-link {
   display: inline-flex;
   align-items: center;
   gap: var(--lw-space-1);
-  margin-bottom: var(--lw-space-2);
   color: var(--lw-text-secondary);
   font-size: var(--lw-type-small);
   text-decoration: none;
 }
 
-.panel__body {
-  padding: var(--lw-panel-padding);
+.plan-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--lw-space-2);
+  min-width: 0;
 }
 
-.params {
+.plan-head__text {
+  min-width: 0;
+}
+
+.plan-head__title {
+  margin: 0;
+  font-size: var(--lw-type-page);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.plan-head__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-1) var(--lw-space-3);
+  margin: 2px 0 0;
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+}
+
+.plan-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-1);
+}
+
+.plan-mark {
+  margin: 0;
+  font-size: var(--lw-type-small);
+
+  a {
+    color: var(--lw-accent);
+  }
+}
+
+.kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: var(--lw-space-3);
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--lw-space-1);
   margin: 0;
 
   div {
     min-width: 0;
+    padding: var(--lw-space-1) var(--lw-space-2);
+    border: 1px solid var(--lw-surface-border);
+    border-radius: var(--lw-radius-sm);
+    background: var(--lw-surface);
   }
 
   dt {
@@ -37,63 +83,82 @@
   }
 
   dd {
-    margin: 2px 0 0;
+    margin: 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
 }
 
-.mark {
-  display: inline-block;
-  margin-right: var(--lw-space-2);
-  color: var(--lw-warning);
-  font-size: var(--lw-type-small);
-  overflow-wrap: anywhere;
-}
-
-.revisions {
+.modes {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--lw-space-2) var(--lw-space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lw-space-2);
+}
 
-  li {
-    display: flex;
-    align-items: baseline;
-    gap: var(--lw-space-2);
+.modes__tabs {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--lw-control-border);
+  border-radius: var(--lw-radius-control);
+}
+
+.modes__tab,
+.modes__history {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lw-space-1);
+  min-height: 32px;
+  padding: 0 var(--lw-space-3);
+  border: 0;
+  border-radius: var(--lw-radius-sm);
+  background: none;
+  color: var(--lw-text-secondary);
+  font: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
   }
 }
 
-.revision-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--lw-accent);
-  font: inherit;
-  cursor: pointer;
-  text-decoration: underline;
-}
-
-.revision-link--current {
+.modes__tab[aria-selected='true'],
+.modes__history[aria-pressed='true'] {
+  background: var(--lw-accent-soft);
+  color: var(--lw-text);
   font-weight: 600;
 }
 
-.revision {
-  margin-top: var(--lw-panel-inner-gap);
-  border-top: 1px solid var(--lw-divider);
-  padding-top: var(--lw-space-2);
+.modes__history {
+  font-size: var(--lw-type-small);
 }
 
-.tab-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--lw-panel-gap);
-  min-width: 0;
+.overlap {
+  margin: 0;
+  padding-left: var(--lw-space-3);
+  color: var(--lw-danger);
 
-  &[hidden] {
-    display: none;
+  a {
+    margin-left: var(--lw-space-1);
+    color: var(--lw-accent);
   }
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--lw-space-2);
+}
+
+.muted {
+  color: var(--lw-text-muted);
+}
+
+.small {
+  font-size: var(--lw-type-small);
 }
 
 .amount--negative {

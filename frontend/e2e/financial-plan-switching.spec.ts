@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Page, Route } from '@playwright/test';
-import { test, expect, login, apiRequest } from './fixtures';
+import type { Locator, Page, Route } from '@playwright/test';
+import { test, expect, login, apiRequest, archiveOpenPlansOverlapping, removePlansNamed } from './fixtures';
 
 /**
  * Release blocker #100 on the real API: the cabinet of a saved plan follows the route, not the order of the answers. Plan A's
- * GET is held back 2.5 s; back to A and forward to B — B answers first, A late: only B is shown and «Утвердить» goes to B.
- * The baseline revision lives in the URL (`?revision=1` survives a reload). More than 100 expense categories (105 created
- * here) are all offered in «Источник», the linked 105th keeps its name after a reload; a failed load of the sources is an
+ * GET is held back 2.5 s; back to A and forward to B — B answers first, A late: only B is shown and the editor's command goes
+ * to B. The tab lives in the URL (`?tab=revisions` — «История изменений» survives a reload). #114: A is the plan of the business
+ * date's month, B of the next one (one open plan per month and scope). More than 100 expense categories (105 created
+ * here) are all offered in «Связать существующую» (#116), the linked 105th keeps its name after a reload; a failed load of the sources is an
  * error with «Повторить», not «Источник недоступен». Every theme at 1440 and 390 px shows the editor without horizontal
  * overflow. The plans and the categories are removed at the end.
  */
@@ -24,7 +25,7 @@ const catalog = JSON.parse(readFileSync(path.join(__dirname, '../src/app/themes/
 interface SavedPlanDto {
   id: string;
   name: string;
-  status: 'Draft' | 'Active' | 'Archived';
+  status: 'Open' | 'Archived';
   version: number;
 }
 
@@ -33,15 +34,7 @@ const CATEGORY_PREFIX = 'E2E #100 категория';
 const CATEGORY_COUNT = 105;
 
 async function removeTestPlans(page: Page): Promise<void> {
-  const list = await apiRequest<SavedPlanDto[]>(page, 'GET', '/financial-plans');
-  for (const plan of (list.body ?? []).filter((p) => p.name.startsWith(PLAN_PREFIX))) {
-    let version = plan.version;
-    if (plan.status === 'Active') {
-      const archived = await apiRequest<SavedPlanDto>(page, 'POST', `/financial-plans/${plan.id}/archive`, { version });
-      version = archived.body?.version ?? version;
-    }
-    await apiRequest(page, 'DELETE', `/financial-plans/${plan.id}?version=${version}`);
-  }
+  await removePlansNamed(page, PLAN_PREFIX);
 }
 
 async function removeTestCategories(page: Page): Promise<void> {
@@ -79,11 +72,21 @@ function lastDay(month: string): string {
   return `${month}-${String(new Date(Date.UTC(year, number, 0)).getUTCDate()).padStart(2, '0')}`;
 }
 
+/** «+ Лимит» → «Бюджетная категория» → «Связать существующую» of the editor (#116); returns the drawer. */
+async function openCategoryLink(page: Page): Promise<Locator> {
+  await page.locator('[data-editor] [data-add="Everyday"]').first().click();
+  const dialog = page.locator('[data-entry-dialog]');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('[data-entry-kind]').selectOption('BudgetCategory');
+  await dialog.locator('[data-mode="link"]').click();
+  return dialog;
+}
+
 test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
-test('Кабинет плана #100: переключение A→B с задержкой ответа, ревизия в URL, >100 источников, ошибка загрузки, темы и 390 px', async ({ page }) => {
+test('Кабинет плана #100: переключение A→B с задержкой ответа, вкладка в URL, >100 источников, ошибка загрузки, темы и 390 px', async ({ page }) => {
   test.setTimeout(300_000);
   await removeTestPlans(page);
   await removeTestCategories(page);
@@ -92,21 +95,24 @@ test('Кабинет плана #100: переключение A→B с заде
   expect(daily.status, 'the e2e user needs a primary wallet').toBe(200);
   const { asOf, currencyId } = daily.body!;
   const month = asOf.slice(0, 7);
+  const [year, number] = month.split('-').map(Number);
+  const next = number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, '0')}`;
   const stamp = Date.now();
+  await archiveOpenPlansOverlapping(page, `${month}-01`, lastDay(next));
 
   try {
-    const create = async (suffix: string): Promise<SavedPlanDto> => {
+    const create = async (suffix: string, planMonth: string): Promise<SavedPlanDto> => {
       const created = await apiRequest<SavedPlanDto>(page, 'POST', '/financial-plans', {
         name: `${PLAN_PREFIX} ${suffix} ${stamp}`,
-        from: `${month}-01`,
-        to: lastDay(month),
+        from: `${planMonth}-01`,
+        to: lastDay(planMonth),
         currencyId,
       });
       expect(created.status, JSON.stringify(created.body)).toBe(201);
       return created.body!;
     };
-    const planA = await create('A');
-    const planB = await create('B');
+    const planA = await create('A', month);
+    const planB = await create('B', next);
 
     // ---- 105 sources: more than one page of 100 ----
     const categoryIds: string[] = [];
@@ -147,28 +153,23 @@ test('Кабинет плана #100: переключение A→B с заде
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(planB.name);
     await page.unroute(`**/api/v1/financial-plans/${planA.id}`, holdA);
 
-    const approve = page.waitForRequest((request) => request.method() === 'POST' && request.url().includes('/approve'));
-    await page.getByRole('button', { name: 'Утвердить' }).click();
-    expect((await approve).url()).toContain(`/financial-plans/${planB.id}/approve`);
-    await expect(page.locator('[data-baseline-select]')).toBeVisible();
-
-    // ---- The baseline is the URL's: a reload keeps it ----
-    await page.locator('[data-baseline-select]').selectOption('1');
-    await expect(page).toHaveURL(/revision=1/);
+    // ---- The tab is the URL's: a legacy ?tab=revisions opens the history (#116), a reload keeps it ----
+    await page.goto(`/planning/saved/${planB.id}?tab=revisions`);
+    await expect(page).toHaveURL(/tab=history/);
     await page.reload();
-    await expect(page.locator('[data-baseline-select]')).toHaveValue('1');
+    await expect(page.locator('[data-tab="history"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-history-entry="1"]')).toContainText('1 · Создан');
 
     // ---- Every one of the 105 sources is offered; the 105th, linked, keeps its name ----
     await page.goto(`/planning/saved/${planB.id}?tab=editor`);
-    const template = page.locator('[data-editor-template]');
-    await template.getByRole('button', { name: 'Источник' }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.locator('[data-link-kind]').selectOption('BudgetCategory');
-    await expect(dialog.locator('[data-link-source] option', { hasText: CATEGORY_PREFIX })).toHaveCount(CATEGORY_COUNT);
-    await dialog.locator('[data-link-source]').selectOption(categoryIds[CATEGORY_COUNT - 1]);
-    await dialog.getByRole('button', { name: 'Добавить' }).click();
+    const dialog = await openCategoryLink(page);
+    await expect(dialog.locator('[data-option]', { hasText: CATEGORY_PREFIX })).toHaveCount(CATEGORY_COUNT);
+    await dialog.locator(`[data-option="${categoryIds[CATEGORY_COUNT - 1]}"]`).click();
+    const save = page.waitForRequest((request) => request.method() === 'PUT' && request.url().includes('/template'));
+    await dialog.locator('[data-link-submit] button').click();
+    expect((await save).url()).toContain(`/financial-plans/${planB.id}/template`);
     await expect(dialog).toBeHidden();
-    const linked = page.locator(`[data-template-entry][data-source="${categoryIds[CATEGORY_COUNT - 1]}"]`);
+    const linked = page.locator(`[data-editor] [data-row][data-source="${categoryIds[CATEGORY_COUNT - 1]}"]`);
     await expect(linked).toContainText(lastName);
     await page.reload();
     await expect(linked).toContainText(lastName);
@@ -194,9 +195,8 @@ test('Кабинет плана #100: переключение A→B с заде
         await expect(page.locator('html')).toHaveAttribute('data-theme-ready', theme.id);
         await expect(linked).toContainText(lastName);
         await expectNoHorizontalOverflow(page, `editor · ${theme.id} · ${viewport.width}px`);
-        await template.getByRole('button', { name: 'Источник' }).click();
-        await page.getByRole('dialog').locator('[data-link-kind]').selectOption('BudgetCategory');
-        await expect(page.getByRole('dialog').locator('[data-link-source] option', { hasText: CATEGORY_PREFIX })).toHaveCount(CATEGORY_COUNT);
+        const themed = await openCategoryLink(page);
+        await expect(themed.locator('[data-option]', { hasText: CATEGORY_PREFIX })).toHaveCount(CATEGORY_COUNT);
         await expectNoHorizontalOverflow(page, `source dialog · ${theme.id} · ${viewport.width}px`);
       }
     }

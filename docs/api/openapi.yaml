@@ -1727,7 +1727,8 @@ paths:
       summary: Rolling forecast сохранённого плана — записи, развёрнутые по месяцам на текущих данных (issue #80)
       operationId: getFinancialPlanRollingForecast
       description: >
-        Та же развёртка, что сохраняется в ревизии при утверждении, но на текущих данных и бизнес-дате: одна проекция
+        Развёртка записей плана (та же, что была сохранена в ревизиях, утверждённых до #114) на текущих данных и бизнес-дате; план
+        применяется ко всем своим месяцам независимо от архива и пересечений (#114): одна проекция
         периода плана в его валюте и области с назначениями этого плана. Плановая операция и кредит — плановые суммы
         наступлений месяца в области (по эффективной дате); фонд — исполненные взносы за наступления месяца плюс ещё
         ожидаемые в нём (release blocker #98; раньше — только ожидаемые, закрытый месяц — NotForecast); BudgetCategory —
@@ -1750,31 +1751,37 @@ paths:
       - $ref: "#/components/parameters/IdParam"
     get:
       tags: [Reporting]
-      summary: Матрица план/факт сохранённого плана — годовой кабинет (issue #81, ADR-0020 §5–6)
+      summary: Матрица план/факт сохранённого плана против действующей версии (issue #81, #115; ADR-0025 §1–6)
       operationId: getFinancialPlanMatrix
       description: >
         Все месяцы периода плана (1–12 полных месяцев) в валюте и области плана на бизнес-дату: одна проекция периода с
-        назначениями этого плана (та же, что у rolling forecast) — без второй формулы. По месяцу: начальный и конечный
-        cash/reserved/free (конечный остаток месяца = начальный следующего; reserved отдельно; у исторической точки reserved и
-        free — null), доходы и назначения плана в разрезе baseline (утверждённая ревизия, не пересчитывается) / planned (рабочий
-        план на текущих данных) / actual (факт) / remaining (= planned − actual) / forecast (факт + ещё ожидаемое; закрытый
-        месяц — только факт) / deviation (= forecast − baseline), нераспределено baseline и рабочего плана (= доходы −
-        назначения, может быть отрицательным; не cash/free), фактические доходы и расходы области за месяц (все операции,
-        курс Latest), минимальные cash/free и первый день ниже нуля (кассовый разрыв), дефицит = max(0, −минимальный free)
-        текущего/будущего месяца, непокрытая часть плановых взносов, покрытие с причинами. Строки месяца — записи плана с
-        источником (kind + sourceId) и детализацией (Scheduled/Execution/Forecast/Limit/Planned/Estimate, у исполнений —
-        operationId); источник только из baseline — status NotInPlan. Факт плановой операции/кредита — операции, связанные с
-        ней, по дате операции; фонда — исполненные взносы по дате наступления; повседневного назначения/категории — расходы
-        её типов. Неиспользованный лимит месяца в следующий месяц не переносится. Без курса — null (не 0) и Partial.
+        назначениями этого плана (та же, что у rolling forecast) — без второй формулы. Сравнение — с действующей версией плана,
+        baseline и выбора ревизии нет (#115). По месяцу: timeframe Past/Current/Future и actualAsOf; начальный и конечный
+        cash/reserved/free (конечный = начальный следующего; у исторической точки reserved и free — null); income/expense/reserve
+        и groups[] (Income/Payments/Everyday/Goals) в разрезе planned (плановое намерение; закрытый месяц — зафиксированное
+        намерение, ADR-0024 §5) / actual (факт; текущий — на asOf; будущий — null) / remaining = planned − actual / deviation =
+        actual − planned / forecast (факт + ещё ожидаемое; закрытый — факт) / forecastDeviation = forecast − planned, с причиной
+        каждого null в unavailable; offPlan.income/expense — факт и ожидаемое, не отнесённые ни к одной строке; effectiveAssigned
+        и unallocated = income.planned − effectiveAssigned (может быть < 0; не cash/free); reconciliation — сверка факта строк с
+        полным фактом проекции и взносы фондов вне плана; минимальные cash/free, кассовый разрыв, дефицит, непокрытая часть
+        взносов, покрытие с причинами. Ячейки статей — items[] (kind + sourceId, group, amounts, effectiveAssigned, includedIn,
+        hasOverride, excluded, closed, детализация Scheduled/Execution/Forecast/Limit/Planned/Estimate/Intent с operationId).
+        Каждая операция относится ровно к одному месту: к строке плановой операции/кредита, иначе к лимиту по типу, иначе
+        «Вне плана». totals — planned/forecast периода, actual до asOf, closedMonths («Отклонение за закрытые месяцы») и
+        currentMonth. rows[] — строки редактора (#116), applicability[] — применимость месяцев (Applied/Conflict/Archived).
         mainPage — сверка «Свободно на конец месяца» текущего месяца с главной (GET /reporting/daily-finance) и «Доступно до
-        конца месяца» (остаток для жизни) главной: Comparable только при той же области (SpendableIncluded), валюте и
-        активном плане — тогда matches. Один согласованный снимок данных на запрос.
+        конца месяца» главной: Comparable только если план применим в месяце asOf (единственный открытый план области
+        SpendableIncluded, #114) и валюта совпадает — тогда matches; Conflict — в месяце asOf пересекаются открытые планы
+        (данные до #114); Archived — план в архиве. Без курса — null (не 0) и Partial. Один согласованный снимок на запрос.
       parameters:
         - name: revision
           in: query
           required: false
-          description: Номер утверждённой ревизии для baseline; по умолчанию — последняя (нет ревизий — baseline null).
-          schema: { type: integer, minimum: 1 }
+          deprecated: true
+          description: >
+            Устаревший параметр (до #115 — выбор baseline); принимается любая строка и игнорируется, ответ всегда против
+            действующей версии (ревью S3/S4, N1).
+          schema: { type: string }
       responses:
         "200":
           description: OK
@@ -1782,13 +1789,13 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SavedFinancialPlanMatrix" }
         "400":
-          description: Неверный revision или прогноз периода недоступен.
+          description: Прогноз периода недоступен.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404":
-          description: План, ревизия или основной кошелёк не найдены.
+          description: План или основной кошелёк не найдены.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -2215,10 +2222,11 @@ paths:
   /financial-plans:
     get:
       tags: [Planning]
-      summary: Сохранённые финансовые планы (issue #80, ADR-0020 §5)
+      summary: Сохранённые финансовые планы (issue #80, #114; ADR-0024)
       operationId: listSavedFinancialPlans
       description: >
-        Неудалённые планы: сначала активный, затем черновики, затем архив; внутри — по началу периода убыв. Расчётные
+        Неудалённые планы: сначала открытые (Open), затем архивные; внутри — по началу периода убыв. history в списке пуст;
+        overlaps — наследованные (до #114) пересечения открытого плана с другими открытыми планами той же области. Расчётные
         показатели не хранятся — развёртка по месяцам в GET /reporting/financial-plans/{id}/rolling-forecast.
       responses:
         "200":
@@ -2229,12 +2237,15 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [Planning]
-      summary: Создать черновик финансового плана
+      summary: Создать финансовый план (сразу действует, #114)
       operationId: createSavedFinancialPlan
       description: >
         Период — 1–12 полных календарных месяцев включительно (from — первое число, to — последний день месяца), не длиннее
         366 дней, to не позже сегодня + 731 день (ADR-0017 §2). Произвольный отрезок дат — только read model
-        GET /reporting/financial-plan. scope по умолчанию SpendableIncluded. Статус — Draft, version = 1, аудит Created.
+        GET /reporting/financial-plan. scope по умолчанию SpendableIncluded. Статус — Open (без черновика, активации и
+        утверждения): план сразу доступен для план/факт и в своих месяцах — для общего прогноза и дневного лимита. version = 1,
+        запись истории № 1 (Created), аудит Created. Один неархивный план на календарный месяц и область: пересечение хотя бы
+        одного месяца с другим открытым планом той же scope (в любой валюте) — 409 financial-plan-period-overlap.
       requestBody:
         required: true
         content:
@@ -2254,13 +2265,18 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: Период пересекается с открытым планом той же области (financial-plan-period-overlap, conflicts).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/FinancialPlanPeriodOverlapProblem" }
 
   /financial-plans/{id}:
     parameters:
       - $ref: "#/components/parameters/IdParam"
     get:
       tags: [Planning]
-      summary: Финансовый план — шаблон, переопределения месяцев, развёрнутые месяцы и ревизии
+      summary: Финансовый план — шаблон, переопределения месяцев, развёрнутые месяцы и история изменений
       operationId: getSavedFinancialPlan
       responses:
         "200":
@@ -2275,9 +2291,13 @@ paths:
       summary: Изменить параметры плана
       operationId: updateSavedFinancialPlan
       description: >
-        version обязателен (оптимистичная конкурентность: не совпал с текущим — 409). Отсутствующее поле не меняется.
-        Название меняется в любом статусе; период, валюта и область — только у черновика (иначе 409). При смене периода
-        черновика рабочий шаблон действует с первого редактируемого месяца, переопределения вне периода удаляются.
+        version обязателен (оптимистичная конкурентность: не совпал с текущим — 409 без изменений). Отсутствующее поле не
+        меняется. Название меняется в любом статусе. Период, валюта и область — только у пустого плана без закрытых месяцев
+        (parametersEditable: нет записей шаблона и месяцев, в истории нет TemplateChanged/MonthChanged и утверждённых
+        ревизий, первый месяц не закрыт), иначе 409 financial-plan-parameters-locked — версии шаблона и переопределения не
+        отбрасываются, смысл валюты введённых сумм не меняется. Новый период или область проверяются на пересечение с
+        открытыми планами той же области (409 financial-plan-period-overlap). Изменение — запись истории ParametersChanged
+        ({поле: {from, to}}); запрос без изменений — no-op (version, история и аудит не меняются).
       requestBody:
         required: true
         content:
@@ -2297,13 +2317,15 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Версия устарела; период/валюта/область не у черновика.
+          description: >
+            Версия устарела; параметры заблокированы (financial-plan-parameters-locked); пересечение периода
+            (financial-plan-period-overlap, схема FinancialPlanPeriodOverlapProblem).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
     delete:
       tags: [Planning]
-      summary: Удалить план (мягко, ADR-0002) — черновик или архивный
+      summary: Удалить план (мягко, ADR-0002) — только архивный
       operationId: deleteSavedFinancialPlan
       parameters:
         - name: version
@@ -2311,7 +2333,7 @@ paths:
           required: true
           schema: { type: integer, minimum: 1 }
       responses:
-        "204": { description: Удалён (ревизии сохраняются) }
+        "204": { description: Удалён (история сохраняется) }
         "400":
           description: Нет version.
           content:
@@ -2320,7 +2342,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Версия устарела; активный план (сначала в архив).
+          description: Версия устарела; план не в архиве (сначала перевести в архив).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -2340,7 +2362,8 @@ paths:
         не копируется. Everyday — собственное назначение: name, amount (валюта плана), operationTypeIds (только типы
         расходов). В каждом незакрытом месяце назначения Everyday не пересекаются по типам между собой и с категориями
         связанных лимитов бюджета (400). Новый источник должен существовать и быть доступен; уже входящий в план — может
-        остаться после удаления/архивации источника (показывается недоступным). Аудит TemplateChanged.
+        остаться после удаления/архивации источника (показывается недоступным). Изменение — запись истории TemplateChanged
+        (effectiveFrom и изменённые записи до/после); без изменений — no-op. Аудит TemplateChanged.
       requestBody:
         required: true
         content:
@@ -2382,7 +2405,8 @@ paths:
       description: >
         Переопределение побеждает шаблон для того же источника (kind + sourceId) только в этом месяце; excluded = true —
         источник в этом месяце не участвует. Пустой список — месяц снова по шаблону. Закрытый месяц не меняется (409).
-        Правила записей и пересечений — как у шаблона. Аудит MonthChanged.
+        Правила записей и пересечений — как у шаблона. Изменение — запись истории MonthChanged (месяц и записи до/после);
+        без изменений — no-op. Аудит MonthChanged.
       requestBody:
         required: true
         content:
@@ -2412,37 +2436,21 @@ paths:
       - $ref: "#/components/parameters/IdParam"
     post:
       tags: [Planning]
-      summary: Активировать план (один активный план одновременно)
+      summary: Отменено (#114) — 410 Gone на один релиз
       operationId: activateSavedFinancialPlan
+      deprecated: true
       description: >
-        Только черновик, период которого не закончился. Если активен другой план — 409 с его названием; с replaceActive =
-        true прежний активный план атомарно переводится в архив в той же транзакции. Активации последовательны
-        (транзакционная блокировка + уникальный индекс): из двух одновременных — максимум один Active. Активный план задаёт
-        назначения прогнозу (оценка повседневных назначений в прогнозе своей области) и B дневного лимита; фактические
-        сущности не меняются. Аудит Activated (и Archived у заменённого).
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/SavedFinancialPlanCommandRequest" }
+        Активация отменена (ADR-0024 §2): план действует сразу после создания. На один релиз путь отвечает 410
+        financial-plan-workflow-removed и ничего не меняет (защита данных от изменения состояния старым клиентом), затем
+        удаляется. Закэшированный клиент до #114 с новым API несовместим, пока не обновится service worker (ответ плана
+        без revisions).
       responses:
-        "200":
-          description: Активирован
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SavedFinancialPlan" }
-        "400":
-          description: Нет version.
+        "410":
+          description: Активация и утверждение отменены.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: Версия устарела; уже активен или в архиве; период закончился; активен другой план без replaceActive; одновременная активация.
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
 
   /financial-plans/{id}/archive:
     parameters:
@@ -2451,7 +2459,10 @@ paths:
       tags: [Planning]
       summary: Перевести план в архив
       operationId: archiveSavedFinancialPlan
-      description: Черновик или активный → Archived. Архивный план не влияет на расчёты. Аудит Archived.
+      description: >
+        Open → Archived: освобождает период, план перестаёт влиять на общий прогноз и дневной лимит; история, матрица и
+        просмотр архива доступны; факты, плановые операции, фонды, кредиты, резервы и остатки не меняются. Запись истории
+        Archived, аудит Archived.
       requestBody:
         required: true
         content:
@@ -2481,36 +2492,19 @@ paths:
       - $ref: "#/components/parameters/IdParam"
     post:
       tags: [Planning]
-      summary: Утвердить план — новая неизменяемая ревизия (baseline)
+      summary: Отменено (#114) — 410 Gone на один релиз
       operationId: approveSavedFinancialPlan
+      deprecated: true
       description: >
-        Черновик или активный план. Сохраняет ревизию number = latestRevision + 1: назначенные параметры (записи каждого
-        месяца) и развёрнутые плановые суммы по месяцам с датой, курсами и coverage на момент утверждения (та же развёртка,
-        что rolling-forecast). Первая ревизия — baseline, прежние ревизии хранятся; изменение источника или шаблона потом
-        меняет только rolling forecast, не ревизию. Аудит Approved.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/SavedFinancialPlanCommandRequest" }
+        Утверждение и ручной baseline отменены (ADR-0024 §2): история изменений ведётся автоматически. На один релиз путь
+        отвечает 410 financial-plan-workflow-removed и ничего не меняет, затем удаляется.
       responses:
-        "201":
-          description: Ревизия создана
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SavedFinancialPlanRevision" }
-        "400":
-          description: Нет version.
+        "410":
+          description: Активация и утверждение отменены.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: Версия устарела; план в архиве.
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
 
   /financial-plans/{id}/revisions/{number}:
     parameters:
@@ -2521,8 +2515,11 @@ paths:
         schema: { type: integer, minimum: 1 }
     get:
       tags: [Planning]
-      summary: Утверждённая ревизия плана (неизменяемая)
+      summary: Запись истории плана (неизменяемая)
       operationId: getSavedFinancialPlanRevision
+      description: >
+        Номер — общий счётчик истории плана: утверждённые до #114 ревизии (kind Approved, читаются как сохранены) и
+        автоматические записи (kind Change). Старые ссылки ?revision=N открывают ту же запись.
       responses:
         "200":
           description: OK
@@ -5258,7 +5255,8 @@ components:
         по каждому дню d ∈ [asOf, monthEnd], B/N, свободно сейчас)), где F(d) — минимум свободного остатка дня на обязательной
         траектории (обязательные движения, взносы и необходимые бюджеты; обязательства до доходов, затем конец дня; без
         discretionary-бюджетов и повседневных назначений плана), k(d) — дней от asOf до d включительно, B — остаточный
-        назначенный повседневный лимит активного плана (assignedBudget; R4). Без применимого B граница B/N отсутствует.
+        назначенный повседневный лимит плана, применимого в месяце asOf (assignedBudget; R4, #114). Без применимого B граница
+        B/N отсутствует.
         Сегодняшние траты уже в балансе и в остатке B и повторно не вычитаются.
       required: [asOf, monthEnd, daysLeft, currencyId, scope, balances, spending, freeEnd, freeEndCoverage, availableToMonthEnd, availableCoverage, dailyLimit, ratesAsOfDate, rateSource, assignedBudget]
       properties:
@@ -5291,22 +5289,24 @@ components:
     DailyFinanceAssignedBudget:
       type: object
       description: >
-        B дневного лимита (R4, ADR-0020 §3/§5) — остаточный назначенный повседневный лимит активного плана на месяц asOf:
-        сумма max(0, лимит − факт месяца по типам назначения (включая сегодня) − оставшиеся плановые расходы и платежи
-        кредитов этих типов) по назначениям Everyday и ссылкам на лимит категории бюджета. Применяется только если план
-        активен, охватывает месяц asOf, его scope = SpendableIncluded и валюта = currencyId; иначе B отсутствует, а status
-        называет причину. Назначение, пересекающееся с выбранным бюджетом, остаётся в B, но в прогноз не входит (прогноз
+        B дневного лимита (R4, ADR-0020 §3; #114, ADR-0024 §4) — остаточный назначенный повседневный лимит плана, применимого
+        в месяце asOf: сумма max(0, лимит − факт месяца по типам назначения (включая сегодня) − оставшиеся плановые расходы и
+        платежи кредитов этих типов) по назначениям Everyday и ссылкам на лимит категории бюджета. Применяется только если
+        месяц asOf покрыт ровно одним открытым (неархивным) планом области SpendableIncluded и его валюта = currencyId;
+        иначе B отсутствует, а status называет причину. Будущий план не влияет на лимит вне своих месяцев. Назначение, пересекающееся с выбранным бюджетом, остаётся в B, но в прогноз не входит (прогноз
         берёт бюджет); ссылка без лимита в месяце в B не входит (reasons). Сумма без курса — amount null, дневной лимит null и
         availableToMonthEnd null (Partial). B = 0 — известная граница: лимит и остаток для жизни ровно 0.
       required: [status, planId, planName, amount, reasons]
       properties:
         status:
           type: string
-          enum: [Applied, NoActivePlan, MonthNotCovered, ScopeMismatch, CurrencyMismatch, NoAssignments]
+          enum: [Applied, NoPlan, ScopeMismatch, CurrencyMismatch, NoAssignments, Conflict]
           description: >
-            Applied — B ограничивает лимит; NoActivePlan — нет активного плана (поведение до R4); MonthNotCovered — план
-            не охватывает текущий месяц; ScopeMismatch — область плана не SpendableIncluded; CurrencyMismatch — валюта
-            плана не валюта главной; NoAssignments — в месяце нет повседневных назначений и ссылок на бюджет.
+            Applied — B ограничивает лимит; NoPlan — месяц asOf не покрыт ни одним открытым планом (поведение до R4; заменяет
+            NoActivePlan и MonthNotCovered); ScopeMismatch — месяц покрыт только планом IncludedInTotal; CurrencyMismatch —
+            валюта применимого плана не валюта главной; NoAssignments — в месяце нет повседневных назначений и ссылок на
+            бюджет; Conflict — в месяце пересекаются открытые планы (наследованные данные): planId/planName — null, reasons
+            называют планы, точный лимит не выдаётся (dailyLimit и availableToMonthEnd — null, Partial).
         planId: { type: [string, "null"], format: uuid }
         planName: { type: [string, "null"] }
         amount: { $ref: "#/components/schemas/NullableMoney", description: "B; null — не применяется или неизвестна (нет курса)." }
@@ -5742,7 +5742,8 @@ components:
         более раннего наступления — на asOf один раз. Порядок покрытия: сначала все не-Surplus наступления по дате,
         приоритету (больше — раньше), id фонда и id расписания; затем Surplus по датам: сумма — минимум свободного
         обязательной траектории во внутридневных точках (обязательства дня до его доходов, затем конец дня) от даты
-        взноса до конца горизонта (to, при активном сохранённом плане позже to — до конца плана), по приоритету (#95).
+        взноса до конца горизонта (to; если сохранённый план, применимый в последнем месяце периода (#114), кончается позже
+        to — до конца этого плана; соседний план горизонт не продлевает, пересечение месяца — до to), по приоритету (#95).
         Покрытая часть может быть освобождена более поздним связанным платежом фонда на том же счёте.
       required: [reservePlanId, fundId, fundName, accountId, walletId, date, amount, reserved, shortfall, status, revision, originalDate, strategy, priority, occurrenceStatus]
       properties:
@@ -6920,20 +6921,45 @@ components:
         closed: { type: boolean, description: "Последний день месяца раньше сегодня — назначения не переписываются." }
         hasOverride: { type: boolean }
         entries: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanEntry" } }
-    SavedFinancialPlanRevisionHeader:
+    SavedFinancialPlanHistoryHeader:
       type: object
-      required: [number, approvedAt, asOf]
+      description: Заголовок записи истории (ADR-0024 §1, #114).
+      required: [number, kind, action, recordedAt, asOf, planVersion]
       properties:
         number: { type: integer, minimum: 1 }
-        approvedAt: { type: string, format: date-time }
-        asOf: { type: string, format: date }
+        kind: { type: string, enum: [Approved, Change], description: "Approved — ревизия, утверждённая до #114; Change — автоматическая запись." }
+        action: { type: [string, "null"], enum: [Created, ParametersChanged, TemplateChanged, MonthChanged, Archived, null] }
+        recordedAt: { type: string, format: date-time, description: "Время записи (у Approved — время утверждения)." }
+        asOf: { type: string, format: date, description: "Бизнес-дата записи." }
+        planVersion: { type: [integer, "null"], description: "Версия плана после изменения; null у Approved." }
+    SavedFinancialPlanOverlap:
+      type: object
+      description: Другой открытый план той же области, занимающий месяцы этого плана (только наследованные данные, ADR-0024 §6).
+      required: [planId, name, from, to, months]
+      properties:
+        planId: { type: string, format: uuid }
+        name: { type: string }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        months: { type: array, items: { type: string, example: "2027-02" } }
+    FinancialPlanPeriodOverlapProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          description: >
+            409 financial-plan-period-overlap (ADR-0024 §2): один неархивный план на календарный месяц и область; conflicts —
+            каждый конфликтующий план и месяцы пересечения.
+          required: [conflicts]
+          properties:
+            conflicts: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanOverlap" } }
     SavedFinancialPlan:
       type: object
       description: >
-        Сохранённый финансовый план (агрегат Planning, ADR-0020 §5): намерения и параметры, без рассчитанных остатков.
+        Сохранённый финансовый план (агрегат Planning, ADR-0024): намерения и параметры, без рассчитанных остатков.
         template — рабочий шаблон (действует с editFrom); overrides — переопределения по месяцам; months — записи каждого
-        месяца периода после применения шаблона и переопределений; revisions — утверждённые ревизии.
-      required: [id, name, from, to, currencyId, scope, status, version, latestRevision, activatedAt, archivedAt, createdAt, updatedAt, editFrom, template, overrides, months, revisions]
+        месяца периода после применения шаблона и переопределений; history — заголовки записей истории (автоматические
+        записи и утверждённые до #114 ревизии; в списке планов пусто); overlaps — наследованные пересечения открытого плана.
+      required: [id, name, from, to, currencyId, scope, status, version, latestRevision, archivedAt, createdAt, updatedAt, editFrom, isEmpty, parametersEditable, template, overrides, months, history, overlaps]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -6941,18 +6967,20 @@ components:
         to: { type: string, format: date, description: "Последний день последнего месяца." }
         currencyId: { type: string, format: uuid }
         scope: { type: string, enum: [SpendableIncluded, IncludedInTotal] }
-        status: { type: string, enum: [Draft, Active, Archived] }
+        status: { type: string, enum: [Open, Archived], description: "Open — обычный (неархивный) план, действует сразу; Archived — архив." }
         version: { type: integer, minimum: 1, description: "Токен оптимистичной конкурентности; передаётся в каждой команде." }
-        latestRevision: { type: integer, minimum: 0, description: "Номер последней утверждённой ревизии; 0 — не утверждался." }
-        activatedAt: { type: [string, "null"], format: date-time }
+        latestRevision: { type: integer, minimum: 0, description: "Номер последней записи истории (0 — план до #114 без утверждений)." }
         archivedAt: { type: [string, "null"], format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         editFrom: { type: string, example: "2026-12", description: "Месяц, с которого действует правка шаблона." }
+        isEmpty: { type: boolean, description: "Нет записей шаблона и переопределений." }
+        parametersEditable: { type: boolean, description: "Период, валюта и область ещё меняются (пустой план без закрытых месяцев и без истории статей)." }
         template: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanEntry" } }
         overrides: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMonth" } }
         months: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMonth" } }
-        revisions: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanRevisionHeader" }, description: "Пусто в списке планов." }
+        history: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanHistoryHeader" }, description: "Пусто в списке планов." }
+        overlaps: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanOverlap" } }
     SavedFinancialPlanCreateRequest:
       type: object
       required: [name, from, to, currencyId]
@@ -6983,18 +7011,38 @@ components:
       required: [version]
       properties:
         version: { type: integer }
-        replaceActive: { type: [boolean, "null"], description: "Только activate: подтвердить замену активного плана (он уйдёт в архив)." }
     SavedFinancialPlanRevision:
       type: object
-      description: Неизменяемая утверждённая ревизия — параметры и развёртка на момент утверждения.
-      required: [financialPlanId, number, approvedAt, asOf, parameters, expansion]
+      description: >
+        Неизменяемая запись истории (ADR-0024 §1, #114). Change — автоматическая запись успешного изменения: action,
+        planVersion, parameters — определение плана после изменения с контекстом источников (имя, доступность, направление),
+        changes — что изменилось в самом плане (параметры {поле: {from, to}}; шаблон {effectiveFrom, entries}; месяц
+        {month, entries}; entries — [{kind, sourceId, name, before, after}]; номиналы источников не копируются); expansion и
+        approvedAt — null. Approved — ревизия, утверждённая до #114: параметры и развёртка на момент утверждения, читаются
+        как сохранены; до этапа S4 (#115) матрица ещё сравнивает с последней из них, затем baseline убирается.
+      required: [financialPlanId, number, kind, action, planVersion, recordedAt, approvedAt, asOf, parameters, changes, expansion]
       properties:
         financialPlanId: { type: string, format: uuid }
         number: { type: integer, minimum: 1 }
-        approvedAt: { type: string, format: date-time }
+        kind: { type: string, enum: [Approved, Change] }
+        action: { type: [string, "null"], enum: [Created, ParametersChanged, TemplateChanged, MonthChanged, Archived, null] }
+        planVersion: { type: [integer, "null"] }
+        recordedAt: { type: string, format: date-time }
+        approvedAt: { type: [string, "null"], format: date-time }
         asOf: { type: string, format: date }
         parameters: { $ref: "#/components/schemas/SavedFinancialPlanRevisionParameters" }
-        expansion: { $ref: "#/components/schemas/SavedFinancialPlanExpansion" }
+        changes:
+          type: [object, "null"]
+          additionalProperties: true
+          description: |
+            Только Change (у Created и Approved — null). Состав зависит от action:
+            ParametersChanged — изменённые поля `{поле: {from, to}}`; TemplateChanged — `{effectiveFrom, entries}`;
+            MonthChanged — `{month, entries}`; Archived — `{status: {from, to}}`. Элемент `entries` —
+            `{kind, sourceId, name, before, after}` (before/after — `{name, amount, operationTypeIds, excluded}` или null).
+        expansion:
+          oneOf:
+            - $ref: "#/components/schemas/SavedFinancialPlanExpansion"
+            - type: "null"
     SavedFinancialPlanRevisionParameters:
       type: object
       required: [name, from, to, currencyId, scope, status, version, months]
@@ -7004,9 +7052,34 @@ components:
         to: { type: string, format: date }
         currencyId: { type: string, format: uuid }
         scope: { type: string, enum: [SpendableIncluded, IncludedInTotal] }
-        status: { type: string, enum: [Draft, Active, Archived] }
+        status: { type: string, enum: [Draft, Active, Open, Archived], description: "Как было на момент записи (Draft/Active — до #114)." }
         version: { type: integer }
-        months: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMonth" } }
+        months: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanRevisionMonth" } }
+    SavedFinancialPlanRevisionMonth:
+      type: object
+      description: Месяц записи истории — записи с контекстом источников на момент записи (#116).
+      required: [month, closed, hasOverride, entries]
+      properties:
+        month: { type: string, example: "2027-01" }
+        closed: { type: boolean }
+        hasOverride: { type: boolean }
+        entries: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanRevisionEntry" } }
+    SavedFinancialPlanRevisionEntry:
+      type: object
+      description: >
+        Запись плана в записи истории (#116): поля SavedFinancialPlanEntry плюс контекст источника, сохранённый с записью.
+        unavailableReason — почему источник был недоступен (null — доступен или не записан);
+        direction — Income/Expense плановой операции (null — не записано или другой вид).
+      required: [kind, sourceId, name, amount, operationTypeIds, excluded, unavailableReason, direction]
+      properties:
+        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
+        sourceId: { type: string, format: uuid }
+        name: { type: [string, "null"] }
+        amount: { type: [string, "null"] }
+        operationTypeIds: { type: array, items: { type: string, format: uuid } }
+        excluded: { type: boolean }
+        unavailableReason: { type: [string, "null"] }
+        direction: { type: [string, "null"], description: "Income | Expense." }
     SavedFinancialPlanExpansion:
       type: object
       description: Развёртка плана по месяцам в валюте плана (rolling forecast или содержимое ревизии).
@@ -7065,12 +7138,14 @@ components:
         sourceId: { type: string, format: uuid }
     SavedFinancialPlanMatrix:
       type: object
-      description: Матрица план/факт сохранённого плана (R5). Суммы — decimal-строки в валюте плана; null — неизвестно.
-      required: [planId, name, status, asOf, from, to, currencyId, scope, ratesAsOfDate, rateSource, baseline, coverage, months, totals, mainPage]
+      description: >
+        Матрица план/факт сохранённого плана против его действующей версии (#115, ADR-0025 §1). Суммы — decimal-строки в валюте
+        плана; null — неизвестно или неприменимо, причина — в unavailable. Baseline и выбора ревизии нет.
+      required: [planId, name, status, asOf, from, to, currencyId, scope, ratesAsOfDate, rateSource, isEmpty, coverage, months, totals, rows, applicability, mainPage]
       properties:
         planId: { type: string, format: uuid }
         name: { type: string }
-        status: { type: string, enum: [Draft, Active, Archived] }
+        status: { type: string, enum: [Open, Archived] }
         asOf: { type: string, format: date }
         from: { type: string, format: date }
         to: { type: string, format: date }
@@ -7078,39 +7153,77 @@ components:
         scope: { type: string, enum: [SpendableIncluded, IncludedInTotal] }
         ratesAsOfDate: { type: string, format: date }
         rateSource: { type: string }
-        baseline:
-          oneOf:
-            - $ref: "#/components/schemas/SavedFinancialPlanMatrixBaseline"
-            - type: "null"
+        isEmpty: { type: boolean, description: "В плане нет ни одной статьи (#116)." }
         coverage: { $ref: "#/components/schemas/SavedFinancialPlanMatrixCoverage" }
         months: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixMonth" } }
         totals: { $ref: "#/components/schemas/SavedFinancialPlanMatrixTotals" }
+        rows: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixRow" } }
+        applicability: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixApplicability" } }
         mainPage: { $ref: "#/components/schemas/SavedFinancialPlanMatrixMainPage" }
-    SavedFinancialPlanMatrixBaseline:
-      type: object
-      required: [number, approvedAt, asOf, ratesAsOfDate]
-      properties:
-        number: { type: integer }
-        approvedAt: { type: string, format: date-time }
-        asOf: { type: string, format: date }
-        ratesAsOfDate: { type: string, format: date }
     SavedFinancialPlanMatrixCoverage:
       type: object
       required: [status, reasons]
       properties:
         status: { type: string, enum: [Complete, Partial, Unavailable] }
         reasons: { type: array, items: { type: string } }
+    SavedFinancialPlanMatrixReason:
+      type: [string, "null"]
+      enum: [FutureMonth, NoPlannedAmount, IntentUnknown, RateMissing, SourceUnavailable, NoBudget, Conflict, Partial, Period, NoClosedMonths, null]
+      description: >
+        Причина null-поля (ADR-0025 §1): FutureMonth — факт/остаток/отклонение будущего месяца неприменимы по времени;
+        NoPlannedAmount — у статьи нет номинала (Surplus, Manual без плана резервирования); IntentUnknown — намерение закрытого
+        месяца не зафиксировано и не восстановимо; RateMissing; SourceUnavailable; NoBudget; Conflict; Partial — часть
+        составляющих неизвестна (в том числе «взнос до начала фиксации», «направление неизвестно», недоступный источник с фактом
+        в сумме); Period — remaining/deviation итогов периода неприменимы; NoClosedMonths — в периоде нет закрытых месяцев
+        (только closedMonths). null — значение известно.
+    SavedFinancialPlanMatrixUnavailable:
+      type: object
+      required: [planned, actual, remaining, deviation, forecast, forecastDeviation]
+      properties:
+        planned: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
+        actual: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
+        remaining: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
+        deviation: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
+        forecast: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
+        forecastDeviation: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
     SavedFinancialPlanMatrixAmounts:
       type: object
-      description: "baseline — ревизия; planned — рабочий план; actual — факт; remaining = planned − actual; forecast — факт + ожидаемое; deviation = forecast − baseline."
-      required: [baseline, planned, actual, remaining, forecast, deviation]
+      description: >
+        planned — плановое намерение действующей версии (закрытый месяц — зафиксированное намерение, ADR-0024 §5); actual — факт
+        (текущий месяц — на asOf); remaining = planned − actual; deviation = actual − planned; forecast — факт + только ещё
+        ожидаемое (закрытый месяц — факт); forecastDeviation = forecast − planned. Неизвестное — null с причиной, не 0.
+        Суммы групп, месяцев и итогов (ревью S3/S4, ADR-0025 §1): actual/forecast — всех строк; planned, remaining, deviation,
+        forecastDeviation — только сопоставимых строк (не «без плана»: NoPlannedAmount/NoBudget/Conflict, недоступный источник
+        без факта и прогноза); факт и прогноз строк без плана — withoutPlan, поэтому deviation = (actual − withoutPlan.actual) −
+        planned, forecastDeviation = (forecast − withoutPlan.forecast) − planned. Нет ни одной сопоставимой строки — planned-
+        метрики null с причиной (например NoPlannedAmount), не 0. Недоступный источник с фактом или прогнозом — planned-метрики
+        суммы null (Partial).
+      required: [planned, actual, remaining, deviation, forecast, forecastDeviation, unavailable, withoutPlan]
       properties:
-        baseline: { type: [string, "null"] }
         planned: { type: [string, "null"] }
         actual: { type: [string, "null"] }
         remaining: { type: [string, "null"] }
-        forecast: { type: [string, "null"] }
         deviation: { type: [string, "null"] }
+        forecast: { type: [string, "null"] }
+        forecastDeviation: { type: [string, "null"] }
+        unavailable: { $ref: "#/components/schemas/SavedFinancialPlanMatrixUnavailable" }
+        withoutPlan:
+          description: "Факт и прогноз строк без плана суммы (группа, месяц, итоги); у ячейки статьи и строки «Вне плана» — null."
+          oneOf:
+            - $ref: "#/components/schemas/SavedFinancialPlanMatrixWithoutPlan"
+            - type: "null"
+    SavedFinancialPlanMatrixWithoutPlan:
+      type: object
+      required: [actual, forecast, unavailable]
+      properties:
+        actual: { type: [string, "null"] }
+        forecast: { type: [string, "null"] }
+        unavailable:
+          type: object
+          required: [actual, forecast]
+          properties:
+            actual: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
+            forecast: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
     SavedFinancialPlanMatrixBalance:
       type: object
       required: [cash, reserved, free]
@@ -7124,21 +7237,69 @@ components:
       properties:
         amount: { type: [string, "null"] }
         date: { type: [string, "null"], format: date }
+    SavedFinancialPlanMatrixGroup:
+      type: object
+      description: >
+        UI-группа строк (без позиций внутри лимитов) и её эффективное назначение (#115/#116, не доменная классификация). Группы
+        Income, Payments, Everyday, Goals отдаются всегда; Unknown (строки удалённых плановых операций с неизвестным направлением,
+        #98) — только если в месяце (в итогах — хотя бы в одном месяце) такие строки есть; её planned/actual — суммы этих строк,
+        причина — «направление неизвестно» в coverage.reasons (ревью S3/S4, R6).
+      required: [group, amounts, effectiveAssigned]
+      properties:
+        group: { type: string, enum: [Income, Payments, Everyday, Goals, Unknown] }
+        amounts: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts" }
+        effectiveAssigned: { type: [string, "null"] }
+    SavedFinancialPlanMatrixOffPlanLine:
+      type: object
+      description: "«Вне плана»: planned 0, факт и ожидаемые движения, не отнесённые ни к одной строке (каждый operationId один раз)."
+      required: [amounts, details]
+      properties:
+        amounts: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts" }
+        details: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixDetail" } }
+    SavedFinancialPlanMatrixOffPlan:
+      type: object
+      required: [income, expense]
+      properties:
+        income: { $ref: "#/components/schemas/SavedFinancialPlanMatrixOffPlanLine" }
+        expense: { $ref: "#/components/schemas/SavedFinancialPlanMatrixOffPlanLine" }
+    SavedFinancialPlanMatrixReconciliation:
+      type: object
+      description: >
+        Сверка факта строк с полным фактом проекции: actualIncome (доходы + «Вне плана») против factIncome, actualExpense против
+        factExpense; Partial с причинами иначе. reserveOutsidePlan — исполненные взносы фондов, которых нет в плане месяца (только
+        сверка, не резерв плана и не «Вне плана»).
+      required: [actualIncome, actualExpense, status, reasons, reserveOutsidePlan]
+      properties:
+        actualIncome: { type: [string, "null"] }
+        actualExpense: { type: [string, "null"] }
+        status: { type: string, enum: [Complete, Partial, Unavailable] }
+        reasons: { type: array, items: { type: string } }
+        reserveOutsidePlan:
+          type: object
+          required: [amount, details]
+          properties:
+            amount: { type: [string, "null"] }
+            details: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixDetail" } }
     SavedFinancialPlanMatrixMonth:
       type: object
-      required: [month, timeframe, closed, opening, closing, income, assigned, unallocatedBaseline, unallocated, factIncome, factExpense, minCash, minFree, firstNegativeCashDate, firstNegativeFreeDate, deficit, reserveShortfall, coverage, items]
+      required: [month, timeframe, closed, actualAsOf, opening, closing, income, expense, reserve, groups, offPlan, effectiveAssigned, unallocated, factIncome, factExpense, reconciliation, minCash, minFree, firstNegativeCashDate, firstNegativeFreeDate, deficit, reserveShortfall, coverage, items]
       properties:
         month: { type: string, example: "2027-01" }
         timeframe: { type: string, enum: [Past, Current, Future] }
         closed: { type: boolean }
+        actualAsOf: { type: [string, "null"], format: date, description: "Дата факта: закрытый — последний день месяца, текущий — asOf, будущий — null." }
         opening: { $ref: "#/components/schemas/SavedFinancialPlanMatrixBalance" }
         closing: { $ref: "#/components/schemas/SavedFinancialPlanMatrixBalance" }
-        income: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts" }
-        assigned: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts" }
-        unallocatedBaseline: { type: [string, "null"] }
-        unallocated: { type: [string, "null"], description: "Доходы − назначения рабочего плана; не cash/free." }
+        income: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts", description: "Income + offPlan.income." }
+        expense: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts", description: "Payments + Everyday + offPlan.expense; planned — лимиты пользователя + платежи вне лимитов, один раз." }
+        reserve: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts", description: "Goals (без взносов вне плана)." }
+        groups: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixGroup" } }
+        offPlan: { $ref: "#/components/schemas/SavedFinancialPlanMatrixOffPlan" }
+        effectiveAssigned: { type: [string, "null"], description: "Σ effectiveAssigned строк (лимит — max(лимит, платежи внутри); фонд — исполнено + ожидается)." }
+        unallocated: { type: [string, "null"], description: "income.planned − effectiveAssigned; может быть < 0; не cash/free." }
         factIncome: { type: string }
         factExpense: { type: string }
+        reconciliation: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReconciliation" }
         minCash: { $ref: "#/components/schemas/SavedFinancialPlanMatrixDatedAmount" }
         minFree: { $ref: "#/components/schemas/SavedFinancialPlanMatrixDatedAmount" }
         firstNegativeCashDate: { type: [string, "null"], format: date }
@@ -7150,20 +7311,23 @@ components:
     SavedFinancialPlanMatrixItem:
       type: object
       description: >
-        Строка месяца (release blocker #98 — каждая сумма и каждый OperationId в итогах один раз). Позиция с includedIn
-        показывает свои суммы, но в итоги месяца не входит: они часть строки лимита. Лимит: planned — max(лимит, плановые
-        внутри него); actual — операции его типов, кроме привязанных к плановым операциям/кредитам месяца вне лимита, плюс
-        операции позиций внутри него другого типа; forecast — actual + ещё ожидаемые плановые расходы его типов + остаточная
-        оценка. Фонд: planned = исполнено за наступления месяца + ещё ожидается (исполнение не освобождает назначение). Unknown
-        у рабочей позиции заменяется направлением ревизии, если она есть.
-      required: [kind, sourceId, name, direction, amounts, status, reason, details, includedIn]
+        Ячейка статьи в месяце (#115; release blocker #98 — каждая сумма и каждый operationId один раз). Позиция с includedIn
+        показывает свои суммы, но в группы и итоги не входит. Лимит: planned — сумма пользователя (не переписывается), actual —
+        операции его типов, кроме привязанных к строкам вне лимита, плюс операции позиций внутри него; forecast —
+        max(лимит, факт + ещё ожидаемые плановые расходы его типов). Плановая операция/кредит: planned — номинал наступлений
+        месяца (пропуск — 0). Фонд: planned — номинал по ключу наступления (ADR-0024 §5). effectiveAssigned — эффективное
+        назначение для «Нераспределено» (лимит — max(лимит, платежи внутри); платёж вне лимита — planned; фонд — исполнено +
+        ожидается; доход и позиция внутри лимита — null).
+      required: [kind, sourceId, name, direction, group, amounts, effectiveAssigned, status, reason, details, includedIn, hasOverride, excluded, closed]
       properties:
         kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
         sourceId: { type: string, format: uuid }
         name: { type: string }
         direction: { type: string, enum: [Income, Expense, Reserve, Limit, Unknown] }
+        group: { type: string, enum: [Income, Payments, Everyday, Goals, Unknown] }
         amounts: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts" }
-        status: { type: string, enum: [Ok, Unavailable, RateMissing, OutsideScope, NoBudget, Conflict, NotForecast, NotInPlan] }
+        effectiveAssigned: { type: [string, "null"] }
+        status: { type: string, enum: [Ok, Unavailable, RateMissing, OutsideScope, NoBudget, Conflict, Excluded] }
         reason: { type: [string, "null"] }
         details: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixDetail" } }
         includedIn:
@@ -7171,25 +7335,63 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SavedFinancialPlanItemRef"
             - type: "null"
+        hasOverride: { type: boolean, description: "Запись месяца из переопределения (#116)." }
+        excluded: { type: boolean, description: "Статья исключена в месяце: planned 0, status Excluded, её факт — во «Вне плана»." }
+        closed: { type: boolean }
     SavedFinancialPlanMatrixDetail:
       type: object
-      required: [type, date, amount, status, operationId]
+      required: [type, date, amount, status, operationId, label]
       properties:
-        type: { type: string, enum: [Scheduled, Execution, Forecast, Limit, Planned, Estimate] }
+        type: { type: string, enum: [Scheduled, Execution, Forecast, Limit, Planned, Estimate, Intent] }
         date: { type: [string, "null"], format: date }
         amount: { type: [string, "null"] }
         status: { type: [string, "null"] }
         operationId: { type: [string, "null"], format: uuid }
+        label: { type: [string, "null"], description: "Источник строки «Вне плана» (например, исключённая статья)." }
+    SavedFinancialPlanMatrixClosedMonths:
+      type: object
+      description: >
+        «Отклонение за закрытые месяцы»: Σ deviation закрытых месяцев. Неполный закрытый месяц (сверка с фактом проекции Partial,
+        неизвестное намерение — IntentUnknown, «взнос до начала фиксации», — строка неизвестного направления с фактом или планом,
+        неизвестное отклонение) — суммы null, Partial с месяцами; причины покрытия остатков («История резервов не хранится»)
+        неполнотой не считаются. Метрика без плана во всех закрытых месяцах (например только Surplus) — null с причиной в
+        unavailable, не 0 (ревью S3/S4, C1/C2).
+      required: [count, income, expense, reserve, status, reasons, unavailable]
+      properties:
+        count: { type: integer }
+        income: { type: [string, "null"] }
+        expense: { type: [string, "null"] }
+        reserve: { type: [string, "null"] }
+        status: { type: string, enum: [Complete, Partial, NotApplicable] }
+        reasons: { type: array, items: { type: string } }
+        unavailable:
+          type: object
+          required: [income, expense, reserve]
+          properties:
+            income: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
+            expense: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
+            reserve: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
     SavedFinancialPlanMatrixTotals:
       type: object
-      required: [income, assigned, unallocatedBaseline, unallocated, factIncome, factExpense, opening, closing, minFree, firstNegativeCashDate, firstNegativeFreeDate, deficit, reserveShortfall]
+      description: >
+        Итоги периода: planned и forecast всех месяцев, forecastDeviation периода, actual — до asOf; remaining и deviation
+        периода — null (Period). Остатки начала/конца, минимум free, первые даты разрыва, дефицит, effectiveAssigned и unallocated.
+      required: [income, expense, reserve, groups, effectiveAssigned, unallocated, factIncome, factExpense, closedMonths, currentMonth, opening, closing, minFree, firstNegativeCashDate, firstNegativeFreeDate, deficit, reserveShortfall]
       properties:
         income: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts" }
-        assigned: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts" }
-        unallocatedBaseline: { type: [string, "null"] }
+        expense: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts" }
+        reserve: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts" }
+        groups: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixGroup" } }
+        effectiveAssigned: { type: [string, "null"] }
         unallocated: { type: [string, "null"] }
         factIncome: { type: string }
         factExpense: { type: string }
+        closedMonths: { $ref: "#/components/schemas/SavedFinancialPlanMatrixClosedMonths" }
+        currentMonth:
+          description: "Текущий месяц периода и дата его факта; null — asOf вне периода."
+          oneOf:
+            - $ref: "#/components/schemas/SavedFinancialPlanMatrixCurrentMonth"
+            - type: "null"
         opening: { $ref: "#/components/schemas/SavedFinancialPlanMatrixBalance" }
         closing: { $ref: "#/components/schemas/SavedFinancialPlanMatrixBalance" }
         minFree: { $ref: "#/components/schemas/SavedFinancialPlanMatrixDatedAmount" }
@@ -7197,12 +7399,78 @@ components:
         firstNegativeFreeDate: { type: [string, "null"], format: date }
         deficit: { type: [string, "null"] }
         reserveShortfall: { type: string }
+    SavedFinancialPlanMatrixCurrentMonth:
+      type: object
+      required: [month, actualAsOf]
+      properties:
+        month: { type: string, example: "2026-12" }
+        actualAsOf: { type: string, format: date }
+    SavedFinancialPlanMatrixEditAction:
+      type: object
+      description: >-
+        Поддерживаемая правка суммы (#116). Edit* связанного источника (плановая операция, лимит бюджета) выдаётся, только
+        если сумма источника в валюте плана; источник в другой валюте — OpenSource с причиной «Сумма источника в другой
+        валюте — изменить в источнике» и sourceCurrencyId (ревью S5, C3, 2026-12-16).
+      required: [action, reason, sourceCurrencyId]
+      properties:
+        action: { type: string, enum: [EditEverydayAmount, EditOccurrenceAmount, EditAmountFrom, EditBudgetLimit, CreateBudgetLimit, OpenSource, None] }
+        reason: { type: [string, "null"] }
+        sourceCurrencyId:
+          type: [string, "null"]
+          format: uuid
+          description: "Валюта собственной суммы источника, если известна (код показывается у поля суммы); null — Everyday, фонд, кредит или неизвестно."
+    SavedFinancialPlanMatrixRow:
+      type: object
+      description: "Строка редактора (#116): одна на статью плана за период; правка суммы — существующей командой (editAction)."
+      required: [kind, sourceId, name, group, direction, necessary, secondaryLabel, unavailableReason, template, editAction]
+      properties:
+        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
+        sourceId: { type: string, format: uuid }
+        name: { type: string }
+        group: { type: string, enum: [Income, Payments, Everyday, Goals, Unknown] }
+        direction: { type: string, enum: [Income, Expense, Reserve, Limit, Unknown] }
+        necessary: { type: boolean, description: "Только существующий признак: Loan и BudgetCategory с IsNecessary." }
+        secondaryLabel: { type: [string, "null"], description: "Вторая строка: фонд, связанный с кредитом, — «Погашение кредита «…»» (не накопление)." }
+        unavailableReason: { type: [string, "null"] }
+        template:
+          type: object
+          required: [state, amount]
+          properties:
+            state: { type: string, enum: [Amount, BySchedule, ByFreeBalance, Unknown] }
+            amount: { type: [string, "null"] }
+        editAction:
+          type: object
+          required: [template, month]
+          properties:
+            template: { $ref: "#/components/schemas/SavedFinancialPlanMatrixEditAction" }
+            month: { $ref: "#/components/schemas/SavedFinancialPlanMatrixEditAction" }
+    SavedFinancialPlanMatrixApplicability:
+      type: object
+      description: "Глобальная применимость месяца плана в его области (#114/#116); на план/факт самого плана не влияет."
+      required: [month, status, conflictingPlans]
+      properties:
+        month: { type: string, example: "2026-12" }
+        status: { type: string, enum: [Applied, Conflict, Archived] }
+        conflictingPlans:
+          type: array
+          items:
+            type: object
+            required: [planId, name]
+            properties:
+              planId: { type: string, format: uuid }
+              name: { type: string }
     SavedFinancialPlanMatrixMainPage:
       type: object
       description: "Сверка freeEnd текущего месяца с главной и остаток для жизни главной (ADR-0020 §3)."
       required: [status, month, matrixFreeEnd, freeEnd, availableToMonthEnd, currencyId, matches, reason]
       properties:
-        status: { type: string, enum: [Comparable, MonthNotCovered, NoPrimaryWallet, ScopeMismatch, CurrencyMismatch, NotActive] }
+        status:
+          type: string
+          enum: [Comparable, MonthNotCovered, NoPrimaryWallet, ScopeMismatch, CurrencyMismatch, Conflict, Archived]
+          description: >
+            Comparable — план применим (Applied) в месяце asOf в SpendableIncluded и в валюте главной: главная считает с ним;
+            Conflict — в месяце asOf пересекаются открытые планы области (наследованные данные до #114), главная не применяет ни один;
+            Archived — план в архиве (#114, заменяет NotActive).
         month: { type: [string, "null"], example: "2026-12" }
         matrixFreeEnd: { type: [string, "null"], description: "Конечный free текущего месяца матрицы." }
         freeEnd: { type: [string, "null"], description: "«Свободно на конец месяца» главной." }

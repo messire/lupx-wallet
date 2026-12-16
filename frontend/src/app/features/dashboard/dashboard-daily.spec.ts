@@ -99,9 +99,18 @@ describe('buildDashboardDailyViewModel', () => {
     expect(plan.applied).toBe(false);
     expect(plan.text).toBe('Область плана — весь баланс');
 
-    const covered = { status: 'MonthNotCovered' as const, planId: 'fp-1', planName: 'Год', amount: null, reasons: [] };
-    const notCovered = buildDashboardDailyViewModel(success(dailyFinanceFixture({ assignedBudget: covered })), money).metrics!.plan!;
-    expect(notCovered).toEqual(expect.objectContaining({ mismatch: false, applied: false, text: 'План не охватывает текущий месяц' }));
+    const empty = { status: 'NoAssignments' as const, planId: 'fp-1', planName: 'Год', amount: null, reasons: [] };
+    const noAssignments = buildDashboardDailyViewModel(success(dailyFinanceFixture({ assignedBudget: empty })), money).metrics!.plan!;
+    expect(noAssignments).toEqual(expect.objectContaining({ mismatch: false, applied: false, text: 'В этом месяце нет повседневных назначений' }));
+
+    // #114: no plan in the month — no line; open plans from before #114 overlap — no exact B, the server's reason is shown.
+    const none = { status: 'NoPlan' as const, planId: null, planName: null, amount: null, reasons: [] };
+    expect(buildDashboardDailyViewModel(success(dailyFinanceFixture({ assignedBudget: none })), money).metrics!.plan).toBeNull();
+    const reason = 'Пересекаются планы «Год» и «Черновик» (2026-12)';
+    const conflict = { status: 'Conflict' as const, planId: null, planName: null, amount: null, reasons: [reason] };
+    expect(buildDashboardDailyViewModel(success(dailyFinanceFixture({ assignedBudget: conflict })), money).metrics!.plan).toEqual(
+      expect.objectContaining({ title: 'Планы пересекаются', text: reason, applied: false, mismatch: true, link: '/planning/saved' }),
+    );
   });
 
   it('has no metrics while loading or without a primary wallet', () => {

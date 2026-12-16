@@ -5,14 +5,15 @@ using System.Text.Json;
 using FluentAssertions;
 using LupexWallet.IntegrationTests.Infrastructure;
 using LupexWallet.IntegrationTests.Reporting;
+using Npgsql;
 using Xunit;
 
 namespace LupexWallet.IntegrationTests.Planning;
 
 /// <summary>
-/// R5 (issue #81, ADR-0020 §5–6): the plan/fact matrix of a saved plan through the real API — a 12-month plan, carried
+/// R5 (issue #81, ADR-0020 §5–6; #115): the plan/fact matrix of a saved plan through the real API — a 12-month plan, carried
 /// balances, 6 000 income / 4 600 assigned → 1 400 unallocated (not cash), one-off and goal payments only in their months,
-/// baseline vs working plan vs fact vs forecast, revisions and errors, cash gap and FX, reconciliation of freeEnd with the main
+/// plan vs fact vs forecast against the current version (no baseline, `revision` ignored) and errors, cash gap and FX, reconciliation of freeEnd with the main
 /// page and the rest for life, archive and the return to the previous projection; every response against openapi.yaml.
 /// </summary>
 public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
@@ -125,7 +126,6 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         var plan = await CreatePlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 11, 30));
         // The salary of 5 December is executed: the fact of the month.
         (await Client.PostAsync($"/api/v1/planned-transactions/{setup.Salary}/occurrences/2026-12-05/execute", null)).EnsureSuccessStatusCode();
-        plan = await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/activate", new { Version = Version(plan) }));
 
         var matrix = await MatrixAsync(Id(plan));
 
@@ -143,7 +143,8 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
 
         var january = Month(matrix, "2027-01");
         Amount(january.GetProperty("income").GetProperty("planned")).Should().Be(6000m);
-        Amount(january.GetProperty("assigned").GetProperty("planned")).Should().Be(4600m);
+        Amount(january.GetProperty("effectiveAssigned")).Should().Be(4600m);
+        Amount(january.GetProperty("expense").GetProperty("planned")).Should().Be(4600m);
         Amount(january.GetProperty("unallocated")).Should().Be(1400m);
         // Unallocated is not cash: cash grows by 6000 − 1500 − 1100 − 2000 = 1400 here only because nothing is reserved, and the
         // closing cash itself is far from 1 400.
@@ -157,7 +158,7 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         salary.GetProperty("details").EnumerateArray().Should().Contain(d =>
             d.GetProperty("type").GetString() == "Execution" && d.GetProperty("operationId").ValueKind == JsonValueKind.String);
         Amount(december.GetProperty("factIncome")).Should().Be(6000m);
-        matrix.GetProperty("baseline").ValueKind.Should().Be(JsonValueKind.Null);
+        matrix.TryGetProperty("baseline", out _).Should().BeFalse("#115: no baseline");
 
         var daily = await DailyAsync();
         var mainPage = matrix.GetProperty("mainPage");
@@ -187,7 +188,7 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
 
         var after = await MatrixAsync(Id(plan));
 
-        decimal Assigned(JsonElement matrix, string month) => Amount(Month(matrix, month).GetProperty("assigned").GetProperty("planned"));
+        decimal Assigned(JsonElement matrix, string month) => Amount(Month(matrix, month).GetProperty("effectiveAssigned"));
         Assigned(after, "2027-01").Should().Be(Assigned(before, "2027-01")).And.Be(4600m);
         Assigned(after, "2027-02").Should().Be(Assigned(before, "2027-02") + 800m);
         Assigned(after, "2027-03").Should().Be(Assigned(before, "2027-03") + 500m);
@@ -198,14 +199,14 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
     }
 
     [Fact]
-    public async Task Baseline_working_plan_fact_and_forecast_are_distinct_revisions_are_selectable_and_errors_are_explicit()
+    public async Task Plan_fact_and_forecast_follow_the_current_version_the_revision_is_ignored_and_errors_are_explicit()
     {
         var setup = await ArrangeAsync();
         var plan = await CreatePlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 2, 28));
-        var approve = await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/approve", new { Version = Version(plan) }), HttpStatusCode.Created);
-        approve.GetProperty("number").GetInt32().Should().Be(1);
+        var before = await MatrixAsync(Id(plan));
+        Amount(Item(Month(before, "2027-01"), setup.Rent).GetProperty("amounts").GetProperty("planned")).Should().Be(1500m);
 
-        // After the approval: rent goes up to 1 700, and 300 is spent on food today.
+        // Rent goes up to 1 700 (an explicit change of the source), and 300 is spent on food today.
         var patch = await Client.PatchAsJsonAsync($"/api/v1/planned-transactions/{setup.Rent}", new
         {
             OperationTypeId = (await Client.GetFromJsonAsync<JsonElement>($"/api/v1/planned-transactions/{setup.Rent}")).GetProperty("operationTypeId").GetGuid(),
@@ -219,45 +220,45 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         spend.StatusCode.Should().Be(HttpStatusCode.Created, await spend.Content.ReadAsStringAsync());
 
         var matrix = await MatrixAsync(Id(plan));
-        matrix.GetProperty("baseline").GetProperty("number").GetInt32().Should().Be(1);
+        matrix.TryGetProperty("baseline", out _).Should().BeFalse();
         var rent = Item(Month(matrix, "2027-01"), setup.Rent).GetProperty("amounts");
-        (Amount(rent.GetProperty("baseline")), Amount(rent.GetProperty("planned")), Amount(rent.GetProperty("actual")), Amount(rent.GetProperty("forecast")),
-            Amount(rent.GetProperty("deviation"))).Should().Be((1500m, 1700m, 0m, 1700m, 200m));
-        Amount(Month(matrix, "2027-01").GetProperty("unallocatedBaseline")).Should().Be(1400m);
+        (Amount(rent.GetProperty("planned")), Nullable(rent.GetProperty("actual")), Amount(rent.GetProperty("forecast")),
+            Amount(rent.GetProperty("forecastDeviation"))).Should().Be((1700m, null, 1700m, 0m));
+        rent.GetProperty("unavailable").GetProperty("actual").GetString().Should().Be("FutureMonth");
         Amount(Month(matrix, "2027-01").GetProperty("unallocated")).Should().Be(1200m);
 
         var food = Item(Month(matrix, "2026-12"), (await PlanAsync(await Client.GetAsync($"/api/v1/financial-plans/{Id(plan)}")))
             .GetProperty("template").EnumerateArray().Single(e => e.GetProperty("kind").GetString() == "Everyday").GetProperty("sourceId").GetGuid());
         (Amount(food.GetProperty("amounts").GetProperty("planned")), Amount(food.GetProperty("amounts").GetProperty("actual")),
-            Amount(food.GetProperty("amounts").GetProperty("remaining")), Amount(food.GetProperty("amounts").GetProperty("forecast")))
-            .Should().Be((2000m, 300m, 1700m, 2000m));
+            Amount(food.GetProperty("amounts").GetProperty("remaining")), Amount(food.GetProperty("amounts").GetProperty("deviation")),
+            Amount(food.GetProperty("amounts").GetProperty("forecast")))
+            .Should().Be((2000m, 300m, 1700m, -1700m, 2000m));
 
-        // A second revision becomes the default baseline; the first stays selectable and unchanged.
-        plan = await PlanAsync(await Client.GetAsync($"/api/v1/financial-plans/{Id(plan)}"));
-        (await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/approve", new { Version = Version(plan) }), HttpStatusCode.Created))
-            .GetProperty("number").GetInt32().Should().Be(2);
-        Amount(Item(Month(await MatrixAsync(Id(plan)), "2027-01"), setup.Rent).GetProperty("amounts").GetProperty("baseline")).Should().Be(1700m);
-        Amount(Item(Month(await MatrixAsync(Id(plan), 1), "2027-01"), setup.Rent).GetProperty("amounts").GetProperty("baseline")).Should().Be(1500m);
-
-        (await Client.GetAsync($"/api/v1/reporting/financial-plans/{Id(plan)}/matrix?revision=9")).StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await Client.GetAsync($"/api/v1/reporting/financial-plans/{Id(plan)}/matrix?revision=0")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await Client.GetAsync($"/api/v1/reporting/financial-plans/{Id(plan)}/matrix?revision=x")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // `revision` (#114) is accepted for one release and ignored: the same answer against the current version.
+        (await MatrixAsync(Id(plan), 1)).GetProperty("months").GetRawText().Should().Be(matrix.GetProperty("months").GetRawText());
+        (await Client.GetAsync($"/api/v1/reporting/financial-plans/{Id(plan)}/matrix?revision=x")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await Client.GetAsync($"/api/v1/reporting/financial-plans/{Guid.NewGuid()}/matrix")).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        // Next month: December is closed — its forecast is the fact, nothing of it is rewritten.
+        // The intents of the open months are captured (ADR-0024 §5), then December closes: its forecast is the fact, nothing of
+        // it is rewritten.
+        await FinancialPlanIntentCaptureApiTests.CaptureAsync(Fixture);
         Today(2027, 1, 12);
-        var closed = Month(await MatrixAsync(Id(plan)), "2026-12");
+        var closedMatrix = await MatrixAsync(Id(plan));
+        var closed = Month(closedMatrix, "2026-12");
         closed.GetProperty("closed").GetBoolean().Should().BeTrue();
         var closedFood = closed.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("kind").GetString() == "Everyday").GetProperty("amounts");
         (Amount(closedFood.GetProperty("actual")), Amount(closedFood.GetProperty("forecast"))).Should().Be((300m, 300m));
         closed.GetProperty("deficit").ValueKind.Should().Be(JsonValueKind.Null);
+        Amount(Item(closed, setup.Salary).GetProperty("amounts").GetProperty("planned")).Should().Be(6000m, "the captured intent of the closed month");
+        closedMatrix.GetProperty("totals").GetProperty("closedMonths").GetProperty("count").GetInt32().Should().Be(1);
     }
 
     [Fact]
-    public async Task Fund_only_in_the_baseline_keeps_its_fact_and_a_contribution_outside_the_scope_is_not_a_fact()
+    public async Task Fund_removed_from_the_plan_is_outside_it_and_a_contribution_outside_the_scope_is_not_a_fact()
     {
-        // Ревью PR #91: «Отпуск» (взнос 100 сегодня с основного кошелька) утверждён в ревизии и потом убран из плана — строка
-        // «Только в ревизии» сохраняет факт 100; «Машина» (взнос 50 с кошелька не «в общей сумме») — вне области плана, факт 0.
+        // Ревью PR #91 / #115: «Отпуск» (взнос 100 сегодня с основного кошелька) убран из плана — его исполненный взнос только в
+        // сверке месяца (reserveOutsidePlan), не строка плана и не «Вне плана»; «Машина» (взнос 50 с кошелька не «в общей сумме»)
+        // — вне области плана, факт 0.
         var setup = await ArrangeAsync();
         var side = await Client.CreateWalletAsync(1000m, AccountingStart, "Копилка", currencyId: setup.Usd);
         (await Client.PatchAsJsonAsync($"/api/v1/wallets/{side.Id}", new
@@ -300,26 +301,29 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         {
             Version = Version(plan), Entries = new[] { Link("PlannedTransaction", setup.Salary), Link("Fund", vacation), Link("Fund", car) },
         }));
-        await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/approve", new { Version = Version(plan) }), HttpStatusCode.Created);
-        plan = await PlanAsync(await Client.GetAsync($"/api/v1/financial-plans/{Id(plan)}"));
+        var withVacation = Month(await MatrixAsync(Id(plan)), "2026-12");
+        Amount(Item(withVacation, vacation).GetProperty("amounts").GetProperty("actual")).Should().Be(100m);
+        Amount(Item(withVacation, vacation).GetProperty("amounts").GetProperty("planned")).Should().Be(100m);
         plan = await PlanAsync(await Client.PutAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/template", new
         {
             Version = Version(plan), Entries = new[] { Link("PlannedTransaction", setup.Salary), Link("Fund", car) },
         }));
 
         var december = Month(await MatrixAsync(Id(plan)), "2026-12");
-        var removed = Item(december, vacation);
-        removed.GetProperty("status").GetString().Should().Be("NotInPlan");
-        Amount(removed.GetProperty("amounts").GetProperty("actual")).Should().Be(100m);
+        december.GetProperty("items").EnumerateArray().Should().NotContain(i => i.GetProperty("sourceId").GetGuid() == vacation);
+        var outside = december.GetProperty("reconciliation").GetProperty("reserveOutsidePlan");
+        Amount(outside.GetProperty("amount")).Should().Be(100m);
+        Amount(december.GetProperty("reserve").GetProperty("actual")).Should().Be(0m, "a contribution outside the plan is not a reserve of the plan");
+        Amount(december.GetProperty("offPlan").GetProperty("expense").GetProperty("amounts").GetProperty("actual")).Should().Be(0m);
         Amount(Item(december, car).GetProperty("amounts").GetProperty("actual")).Should().Be(0m);
     }
 
     [Fact]
-    public async Task Surplus_contribution_on_the_main_page_keeps_money_for_payments_up_to_the_end_of_the_active_plan()
+    public async Task Surplus_contribution_on_the_main_page_keeps_money_for_payments_up_to_the_end_of_the_applicable_plan()
     {
         // Решение владельца 2026-12-13 (вариант A): сегодня 12.12, на счёте 10 000 и просроченная зарплата 6 000 (05.12, переносится
         // на сегодня) — свободно 16 000; взнос «из свободного остатка» 15-го; 05.01 зарплата 6 000, 10.01 аренда 1 500 и ремонт 9 000.
-        // Активный план декабрь–январь. Release blocker #95: взнос не нарушает обязательства ни в один день горизонта (до конца
+        // Применимый (открытый, #114) план декабрь–январь. Release blocker #95: взнос не нарушает обязательства ни в один день горизонта (до конца
         // плана, а не до следующего взноса 15.01): 10.01 свободно 16 000 + 6 000 − 10 500 = 11 500, 20.01 коммуналка 1 100 →
         // 10 400. Главная (период — декабрь) откладывает столько же, сколько матрица (период — весь план), а не 16 000 по окну
         // до 31.12 и не 11 500 (иначе 20.01 свободно ушло бы в −1 100).
@@ -346,12 +350,13 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
                 .Single(r => r.GetProperty("fundId").GetGuid() == fund && r.GetProperty("date").GetString() == "2026-12-15").GetProperty("reserved"));
         }
 
-        (await DecemberSurplusAsync()).Should().Be(16000m, "без активного плана окно взноса — до конца периода (31.12)");
-
-        await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/activate", new { Version = Version(plan) }));
+        // Открытый план действует сразу после создания (#114): горизонт — до конца плана.
         (await DecemberSurplusAsync()).Should().Be(10400m);
         var matrixFund = Item(Month(await MatrixAsync(Id(plan)), "2026-12"), fund).GetProperty("amounts");
         Amount(matrixFund.GetProperty("forecast")).Should().Be(10400m, "главная и матрица откладывают одно и то же");
+
+        await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/archive", new { Version = Version(plan) }));
+        (await DecemberSurplusAsync()).Should().Be(16000m, "без применимого плана окно взноса — до конца периода (31.12)");
     }
 
     [Fact]
@@ -381,7 +386,6 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
             Version = Version(plan),
             Entries = new[] { Link("PlannedTransaction", setup.Salary), Link("PlannedTransaction", setup.Rent), Link("Fund", fixedFund), Link("Fund", fund) },
         }));
-        plan = await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/activate", new { Version = Version(plan) }));
 
         var month = await ReadAsync(await Client.GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded"), HttpStatusCode.OK);
         var december = month.GetProperty("reserves").GetProperty("plannedReserves").EnumerateArray()
@@ -390,6 +394,115 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         Amount(december.GetProperty("amount").GetProperty("convertedAmount")).Should().Be(Amount(matrixFund.GetProperty("forecast")), "главная и матрица планируют одно и то же");
         Amount(december.GetProperty("reserved")).Should().Be(8000m,
             "на счёте 16 000; 20.12 −7 000, 05.01 зарплата +6 000, 20.01 −7 000 — минимум 8 000; без январского взноса было бы 9 000");
+    }
+
+    // ---- #114 (ADR-0024 §3): the Surplus horizon (#95) with neighbouring plans and a legacy overlap ----
+
+    /// <summary>The scenario of the Surplus test above without a plan: Surplus contribution on the 15th, free 16 000 on 12.12.</summary>
+    private async Task<(Setup Setup, Guid Fund)> ArrangeSurplusAsync()
+    {
+        var setup = await ArrangeAsync();
+        var fund = (await ReadAsync(await Client.PostAsJsonAsync("/api/v1/funds", new
+        {
+            Name = "Отпуск", TargetAmount = "100000", CurrencyId = setup.Usd, Priority = 0, Strategy = "Surplus",
+            Contribution = new { WalletId = setup.WalletId, CurrencyId = setup.Usd, Day = 15 },
+        }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        return (setup, fund);
+    }
+
+    private async Task<JsonElement> CreateLinkedPlanAsync(Setup setup, string name, DateOnly from, DateOnly to, params object[] entries)
+    {
+        var plan = await PlanAsync(await Client.PostAsJsonAsync("/api/v1/financial-plans", new
+        {
+            Name = name, From = from, To = to, CurrencyId = setup.Usd, Scope = "SpendableIncluded",
+        }), HttpStatusCode.Created);
+        return await PlanAsync(await Client.PutAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/template", new { Version = Version(plan), Entries = entries }));
+    }
+
+    private async Task<decimal> SurplusReservedAsync(Guid fund, string date, string query = "")
+    {
+        var projection = await ReadAsync(
+            await Client.GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded" + query), HttpStatusCode.OK);
+        return Amount(projection.GetProperty("reserves").GetProperty("plannedReserves").EnumerateArray()
+            .Single(r => r.GetProperty("fundId").GetGuid() == fund && r.GetProperty("date").GetString() == date).GetProperty("reserved"));
+    }
+
+    [Fact]
+    public async Task Surplus_window_of_a_december_plan_is_not_extended_by_the_neighbouring_plan_and_the_main_page_matches_its_matrix()
+    {
+        // 9 000 on 10.01 would cut the contribution to 10 400 if the window reached into January (see the test above); the
+        // December plan ends on 31.12, the neighbouring January–March plan does not extend it: 16 000, as without a plan.
+        var (setup, fund) = await ArrangeSurplusAsync();
+        await PlannedAsync(setup.ClothesType, setup.Usd, new DateOnly(2027, 1, 10), 9000m, monthly: false);
+        var december = await CreateLinkedPlanAsync(setup, "Декабрь", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31),
+            Link("PlannedTransaction", setup.Salary), Link("Fund", fund));
+        await CreateLinkedPlanAsync(setup, "Январь–март", new DateOnly(2027, 1, 1), new DateOnly(2027, 3, 31),
+            Link("PlannedTransaction", setup.Salary), Link("PlannedTransaction", setup.Rent), Link("Fund", fund));
+
+        (await SurplusReservedAsync(fund, "2026-12-15")).Should().Be(16000m, "окно взноса — до конца декабрьского плана (31.12), соседний план его не продлевает");
+        var daily = await DailyAsync();
+        daily.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoAssignments", "план декабря применён, повседневных назначений в нём нет");
+        daily.GetProperty("assignedBudget").GetProperty("planId").GetGuid().Should().Be(Id(december));
+        var mainPage = (await MatrixAsync(Id(december))).GetProperty("mainPage");
+        mainPage.GetProperty("status").GetString().Should().Be("Comparable");
+        mainPage.GetProperty("matches").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Surplus_window_ends_with_the_month_when_the_current_month_is_a_legacy_overlap()
+    {
+        // A legacy overlap of December (allowed before #114): «Зима» (December–January) and «Декабрь» inserted past the guard. The
+        // current month is a Conflict — no plan decides the horizon, the window ends on 31.12 (16 000), not on 31.01 (10 400).
+        var (setup, fund) = await ArrangeSurplusAsync();
+        await PlannedAsync(setup.ClothesType, setup.Usd, new DateOnly(2027, 1, 10), 9000m, monthly: false);
+        var winter = await CreateLinkedPlanAsync(setup, "Зима", new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31),
+            Link("PlannedTransaction", setup.Salary), Link("PlannedTransaction", setup.Rent), Link("Fund", fund));
+        (await SurplusReservedAsync(fund, "2026-12-15")).Should().Be(10400m, "до пересечения план «Зима» продлевает окно до 31.01");
+
+        await using (var connection = new NpgsqlConnection(Fixture.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand($"""
+                SET session_replication_role = replica;
+                INSERT INTO planning.financial_plans
+                    (id, name, period_from, period_to, currency_id, scope, status, version, latest_revision, created_at, updated_at, template, overrides)
+                VALUES ('{Guid.NewGuid()}', 'Декабрь', DATE '2026-12-01', DATE '2026-12-31', '{setup.Usd}', 'SpendableIncluded', 'Open', 1, 0,
+                        now(), now(), '[]', '[]');
+                SET session_replication_role = origin;
+                """, connection);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        (await SurplusReservedAsync(fund, "2026-12-15")).Should().Be(16000m, "месяц Conflict заканчивает окно на To (31.12)");
+        var daily = await DailyAsync();
+        daily.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("Conflict");
+        daily.GetProperty("dailyLimit").GetProperty("amount").ValueKind.Should().Be(JsonValueKind.Null);
+        (await MatrixAsync(Id(winter))).GetProperty("mainPage").GetProperty("status").GetString().Should().Be("Conflict");
+    }
+
+    [Fact]
+    public async Task Surplus_window_of_a_multi_month_request_follows_the_plan_of_its_last_month()
+    {
+        // Request December–January: January belongs to «Январь–март», so the window reaches 31.03 and the February expense of
+        // 9 000 limits the contributions — as in the projection up to 31.03 and in the matrix of «Январь–март».
+        var (setup, fund) = await ArrangeSurplusAsync();
+        await PlannedAsync(setup.ClothesType, setup.Usd, new DateOnly(2027, 2, 10), 9000m, monthly: false);
+        await CreateLinkedPlanAsync(setup, "Декабрь", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31),
+            Link("PlannedTransaction", setup.Salary), Link("Fund", fund));
+        var spring = await CreateLinkedPlanAsync(setup, "Январь–март", new DateOnly(2027, 1, 1), new DateOnly(2027, 3, 31),
+            Link("PlannedTransaction", setup.Salary), Link("PlannedTransaction", setup.Rent), Link("PlannedTransaction", setup.Utilities),
+            Link("Fund", fund));
+
+        const string twoMonths = "&from=2026-12-01&to=2027-01-31";
+        const string untilMarch = "&from=2026-12-01&to=2027-03-31";
+        var december = await SurplusReservedAsync(fund, "2026-12-15", twoMonths);
+        december.Should().Be(await SurplusReservedAsync(fund, "2026-12-15", untilMarch), "окно — до конца плана последнего месяца запроса (31.03)");
+        december.Should().BeLessThan(16000m, "расход 10.02 входит в окно");
+        (await SurplusReservedAsync(fund, "2026-12-15")).Should().Be(16000m, "главная (декабрь) берёт окно декабрьского плана");
+
+        var january = await SurplusReservedAsync(fund, "2027-01-15", twoMonths);
+        var matrixJanuary = Item(Month(await MatrixAsync(Id(spring)), "2027-01"), fund).GetProperty("amounts");
+        january.Should().Be(Amount(matrixJanuary.GetProperty("forecast")), "запрос и матрица «Январь–март» откладывают одно и то же");
     }
 
     [Fact]
@@ -433,14 +546,13 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         var projectionBefore = await ReadAsync(await Client.GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded"), HttpStatusCode.OK);
 
         var plan = await CreatePlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 2, 28));
-        plan = await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/activate", new { Version = Version(plan) }));
         var active = await DailyAsync();
         Amount(active.GetProperty("freeEnd")).Should().Be(Amount(withoutPlan.GetProperty("freeEnd")) - 2000m, "назначение «Еда» 2 000 — в прогнозе");
 
         plan = await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/archive", new { Version = Version(plan) }));
         var archived = await DailyAsync();
         Amount(archived.GetProperty("freeEnd")).Should().Be(Amount(withoutPlan.GetProperty("freeEnd")));
-        archived.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoActivePlan");
+        archived.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoPlan");
         var projectionAfter = await ReadAsync(await Client.GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded"), HttpStatusCode.OK);
         projectionAfter.GetProperty("totals").GetProperty("balances").GetRawText()
             .Should().Be(projectionBefore.GetProperty("totals").GetProperty("balances").GetRawText());
@@ -448,7 +560,7 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         // The archived plan keeps its own matrix; the main page is no longer comparable with it.
         var matrix = await MatrixAsync(Id(plan));
         matrix.GetProperty("status").GetString().Should().Be("Archived");
-        matrix.GetProperty("mainPage").GetProperty("status").GetString().Should().Be("NotActive");
+        matrix.GetProperty("mainPage").GetProperty("status").GetString().Should().Be("Archived");
         matrix.GetProperty("mainPage").GetProperty("matches").ValueKind.Should().Be(JsonValueKind.Null);
     }
 }

@@ -118,6 +118,12 @@ internal sealed class FinancialPlanContract
         if (schema.TryGetValue("properties", out var properties) || types.Contains("object"))
         {
             value.ValueKind.Should().Be(JsonValueKind.Object, where);
+            if (properties is null && schema.TryGetValue("additionalProperties", out var open) && open is "true" or true)
+            {
+                // A free-form object (e.g. the per-action history diff of #114): its shape depends on the action.
+                return;
+            }
+
             var declared = (Dictionary<string, object?>)(properties ?? new Dictionary<string, object?>());
             var required = schema.TryGetValue("required", out var r) ? ((List<object?>)r!).Cast<string>().ToList() : [];
             var actual = value.EnumerateObject().Select(p => p.Name).ToList();

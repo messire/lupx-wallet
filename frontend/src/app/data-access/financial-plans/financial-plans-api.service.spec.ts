@@ -49,12 +49,11 @@ describe('FinancialPlansApiService', () => {
     service.setMonth('fp-1', '2027-01', 2, []).subscribe();
     expect(httpMock.expectOne(`${base}/financial-plans/fp-1/months/2027-01`).request.body).toEqual({ version: 2, entries: [] });
 
-    service.activate('fp-1', 3, true).subscribe();
-    expect(httpMock.expectOne(`${base}/financial-plans/fp-1/activate`).request.body).toEqual({ version: 3, replaceActive: true });
+    // #114: activate and approve are gone (410 on the server) — the client has no such commands.
     service.archive('fp-1', 4).subscribe();
     expect(httpMock.expectOne(`${base}/financial-plans/fp-1/archive`).request.body).toEqual({ version: 4 });
-    service.approve('fp-1', 5).subscribe();
-    expect(httpMock.expectOne(`${base}/financial-plans/fp-1/approve`).request.method).toBe('POST');
+    expect('activate' in service).toBe(false);
+    expect('approve' in service).toBe(false);
   });
 
   it('reads revisions and the rolling forecast', () => {
@@ -64,12 +63,9 @@ describe('FinancialPlansApiService', () => {
     expect(httpMock.expectOne(`${base}/reporting/financial-plans/fp-1/rolling-forecast`).request.method).toBe('GET');
   });
 
-  it('reads the matrix with an optional baseline revision', () => {
+  it('reads the matrix against the current version without a baseline revision', () => {
     service.getMatrix('fp-1').subscribe();
-    const latest = httpMock.expectOne((r) => r.url === `${base}/reporting/financial-plans/fp-1/matrix`);
-    expect(latest.request.params.has('revision')).toBe(false);
-    service.getMatrix('fp-1', 2).subscribe();
-    const second = httpMock.expectOne((r) => r.url === `${base}/reporting/financial-plans/fp-1/matrix`);
-    expect(second.request.params.get('revision')).toBe('2');
+    const request = httpMock.expectOne((r) => r.url === `${base}/reporting/financial-plans/fp-1/matrix`);
+    expect(request.request.params.has('revision')).toBe(false);
   });
 });

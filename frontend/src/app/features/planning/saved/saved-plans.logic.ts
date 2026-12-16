@@ -3,6 +3,8 @@ import {
   SavedPlanEntry,
   SavedPlanEntryKind,
   SavedPlanEntryWrite,
+  SavedPlanHistoryAction,
+  SavedPlanHistoryHeader,
   SavedPlanItemStatus,
   SavedPlanMatrixDetailType,
   SavedPlanMatrixItemStatus,
@@ -16,8 +18,7 @@ import {
  */
 
 export const SAVED_PLAN_STATUS_LABELS: Record<SavedPlanStatus, string> = {
-  Draft: 'Черновик',
-  Active: 'Активный',
+  Open: 'Открыт',
   Archived: 'В архиве',
 };
 
@@ -36,10 +37,15 @@ export const SAVED_PLAN_ITEM_STATUS_LABELS: Record<SavedPlanItemStatus, string> 
   NotForecast: 'Не прогнозируется',
 };
 
-/** R5: statuses of a matrix item (the working-plan ones plus «only in the baseline»). */
+/** R5/#115: statuses of a matrix item (the working-plan ones plus a reference excluded in the month). */
 export const SAVED_PLAN_MATRIX_STATUS_LABELS: Record<SavedPlanMatrixItemStatus, string> = {
-  ...SAVED_PLAN_ITEM_STATUS_LABELS,
-  NotInPlan: 'Только в ревизии',
+  Ok: SAVED_PLAN_ITEM_STATUS_LABELS.Ok,
+  Unavailable: SAVED_PLAN_ITEM_STATUS_LABELS.Unavailable,
+  RateMissing: SAVED_PLAN_ITEM_STATUS_LABELS.RateMissing,
+  OutsideScope: SAVED_PLAN_ITEM_STATUS_LABELS.OutsideScope,
+  NoBudget: SAVED_PLAN_ITEM_STATUS_LABELS.NoBudget,
+  Conflict: SAVED_PLAN_ITEM_STATUS_LABELS.Conflict,
+  Excluded: 'Исключено в месяце',
 };
 
 export const SAVED_PLAN_ENTRY_KIND_LABELS: Record<SavedPlanEntryKind, string> = {
@@ -57,6 +63,7 @@ export const SAVED_PLAN_DETAIL_LABELS: Record<SavedPlanMatrixDetailType, string>
   Limit: 'Лимит',
   Planned: 'Плановые расходы',
   Estimate: 'Оценка остатка',
+  Intent: 'Зафиксированный план',
 };
 
 /** The kinds a source can be linked by (Everyday has its own form). */
@@ -121,15 +128,26 @@ export function withoutEntry(template: readonly SavedPlanEntry[], sourceId: stri
   return templateWrite(template.filter((entry) => entry.sourceId !== sourceId));
 }
 
-/** Commands a plan of this status accepts (the server checks them again). */
-export function savedPlanActions(status: SavedPlanStatus): { activate: boolean; archive: boolean; approve: boolean; remove: boolean; edit: boolean } {
+/** Commands a plan of this status accepts (the server checks them again): #114 — an open plan is archived, only an archived one is deleted. */
+export function savedPlanActions(status: SavedPlanStatus): { archive: boolean; remove: boolean; edit: boolean } {
   return {
-    activate: status === 'Draft',
-    archive: status === 'Active',
-    approve: status !== 'Archived',
-    remove: status !== 'Active',
-    edit: status !== 'Archived',
+    archive: status === 'Open',
+    remove: status === 'Archived',
+    edit: status === 'Open',
   };
+}
+
+export const SAVED_PLAN_HISTORY_ACTION_LABELS: Record<SavedPlanHistoryAction, string> = {
+  Created: 'Создан',
+  ParametersChanged: 'Параметры',
+  TemplateChanged: 'Шаблон',
+  MonthChanged: 'Месяц',
+  Archived: 'В архив',
+};
+
+/** The label of a history record: the action of a Change, «Утверждено» for a revision approved before #114. */
+export function historyLabel(header: Pick<SavedPlanHistoryHeader, 'kind' | 'action'>): string {
+  return header.kind === 'Approved' || header.action === null ? 'Утверждено' : SAVED_PLAN_HISTORY_ACTION_LABELS[header.action];
 }
 
 // ---- R5 (issue #81): the editor of the template and of the month overrides (write models only, no amounts computed) ----
@@ -213,6 +231,13 @@ export function monthExcluded(plan: Pick<SavedPlan, 'overrides'>, month: string)
 export interface SavedPlanSourceOption {
   id: string;
   name: string;
+  /** A short second line (type and amount, currency); null — none. */
+  detail?: string | null;
+  /** Income/Expense of a planned transaction (a loan — Expense, a fund — Reserve). */
+  direction?: 'Income' | 'Expense' | 'Reserve';
+  /** Why it cannot be linked (finished, cancelled, closed, archived) — still shown; null — linkable. */
+  unavailable?: string | null;
+  createdAt?: string | null;
 }
 
 export type SavedPlanLinkKind = 'PlannedTransaction' | 'Loan' | 'Fund' | 'BudgetCategory';
@@ -242,4 +267,56 @@ export function entryName(
     return found;
   }
   return state === 'ready' ? 'Источник недоступен' : state === 'loading' ? 'Загрузка…' : 'Название не загружено';
+}
+
+// ---- #116: the write of a link (create + attach, «Связать существующую») and of an everyday assignment ----
+
+/** What links a source to the plan: the template or one month; null — already linked there (a repeated link is a no-op). */
+export type AttachWrite = { scope: 'template'; entries: SavedPlanEntryWrite[] } | { scope: 'month'; month: string; entries: SavedPlanEntryWrite[] };
+
+export function attachWrite(
+  plan: Pick<SavedPlan, 'template' | 'overrides'>,
+  kind: SavedPlanEntryKind,
+  sourceId: string,
+  where: { scope: 'template' } | { scope: 'month'; month: string },
+): AttachWrite | null {
+  if (where.scope === 'template') {
+    return plan.template.some((entry) => entry.kind === kind && entry.sourceId === sourceId)
+      ? null
+      : { scope: 'template', entries: withLink(plan.template, kind, sourceId) };
+  }
+  const own = plan.overrides.find((o) => o.month.slice(0, 7) === where.month)?.entries ?? [];
+  return own.some((entry) => entry.kind === kind && entry.sourceId === sourceId && !entry.excluded)
+    ? null
+    : { scope: 'month', month: where.month, entries: withMonthLink(plan, where.month, kind, sourceId) };
+}
+
+/** The template with the everyday assignment `sourceId` changed (name, amount, the explicit set of expense types). */
+export function withEverydayChanged(
+  template: readonly SavedPlanEntry[],
+  sourceId: string,
+  assignment: { name: string; amount: string; operationTypeIds: readonly string[] },
+): SavedPlanEntryWrite[] {
+  return templateWrite(template).map((entry) =>
+    entry.kind === 'Everyday' && entry.sourceId === sourceId
+      ? { ...entry, name: assignment.name.trim(), amount: assignment.amount.trim(), operationTypeIds: [...assignment.operationTypeIds] }
+      : entry,
+  );
+}
+
+/** The month with the entry back in it (an exclusion removed) — the same as back to the template for this source. */
+export const withMonthIncluded = withoutMonthOverride;
+
+/** Whether the source is in the template (else it was added only to some months). */
+export function inTemplate(plan: Pick<SavedPlan, 'template'>, kind: SavedPlanEntryKind, sourceId: string): boolean {
+  return plan.template.some((entry) => entry.kind === kind && entry.sourceId === sourceId);
+}
+
+/** The entry of the plan (template first, else the first month with it) — the name, amount and types of an assignment. */
+export function planEntry(plan: Pick<SavedPlan, 'template' | 'months'>, kind: SavedPlanEntryKind, sourceId: string): SavedPlanEntry | null {
+  return (
+    plan.template.find((entry) => entry.kind === kind && entry.sourceId === sourceId) ??
+    plan.months.flatMap((month) => month.entries).find((entry) => entry.kind === kind && entry.sourceId === sourceId) ??
+    null
+  );
 }

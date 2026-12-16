@@ -1,215 +1,202 @@
-@let current = plan();
-@if (error() && dialog() === null) {
-  <p class="notice notice--danger" role="alert">{{ error() }}</p>
-}
-
-<section class="panel panel--flush" aria-labelledby="editor-template-title" data-editor-template>
-  <div class="panel__head">
-    <h2 class="panel__title" id="editor-template-title">Шаблон месяца</h2>
+@let m = matrix();
+<section class="grid-panel" aria-labelledby="editor-title" data-editor>
+  <div class="grid-head">
+    <h2 class="grid-head__title" id="editor-title">Статьи плана</h2>
+    <span class="save-state" role="status" aria-live="polite" [attr.data-save-state]="saveState().status">
+      @switch (saveState().status) {
+        @case ('saving') { Сохранение… }
+        @case ('saved') { Сохранено }
+        @case ('error') { <span class="save-state__error" [attr.title]="$any(saveState()).message ?? null" data-save-error>Не сохранено</span> }
+      }
+    </span>
     @if (editable()) {
-      <div class="panel__actions">
-        <app-button variant="secondary" [disabled]="busy()" (click)="openLink({ scope: 'template' })"><app-icon name="plus" [size]="16" /> Источник</app-button>
-        <app-button variant="secondary" [disabled]="busy()" (click)="openEveryday({ scope: 'template' })"><app-icon name="plus" [size]="16" /> Назначение</app-button>
+      <div class="grid-head__actions">
+        @for (g of groups; track g.group) {
+          <app-button variant="ghost" [disabled]="busy()" [attr.data-add]="g.group" (click)="add.emit(g.group)">{{ g.add }}</app-button>
+        }
+        <app-button variant="secondary" [disabled]="busy()" data-add-any (click)="add.emit(null)"><app-icon name="plus" [size]="16" /> Добавить статью</app-button>
       </div>
     }
   </div>
-  @if (current.template.length === 0) {
-    <div class="panel__body"><app-empty-state title="Шаблон пуст" [compact]="true" /></div>
-  } @else {
-    <table class="app-table data-table" aria-labelledby="editor-template-title">
-      <thead>
-        <tr><th>Запись</th><th>Вид</th><th class="amount-col">В месяц</th><th class="actions"><span class="visually-hidden">Действия</span></th></tr>
-      </thead>
-      <tbody>
-        @for (entry of current.template; track key(entry)) {
-          <tr data-template-entry [attr.data-kind]="entry.kind" [attr.data-source]="entry.sourceId">
-            <td class="cell-main">
-              {{ name(entry) }}
-              @if (entry.kind === 'Everyday') {
-                <span class="cell-sub">{{ typeNames(entry.operationTypeIds) }}</span>
-              }
-            </td>
-            <td data-label="Вид">{{ kindLabels[entry.kind] }}</td>
-            <td class="amount-col" data-label="В месяц">{{ entry.kind === 'Everyday' ? money(entry.amount) : '—' }}</td>
-            <td class="actions">
-              @if (editable()) {
-                @if (entry.kind === 'Everyday') {
-                  <app-button variant="ghost" [disabled]="busy()" (click)="openAmount({ scope: 'template' }, entry)">Сумма</app-button>
-                }
-                <app-button variant="ghost" [disabled]="busy()" (click)="removeFromTemplate(entry)">Убрать</app-button>
-              }
-            </td>
-          </tr>
-        }
-      </tbody>
-    </table>
-  }
-</section>
 
-@if (month(); as selected) {
-  <section class="panel panel--flush" aria-labelledby="editor-month-title" data-editor-month [attr.data-month]="selected.month">
-    <div class="panel__head">
-      <h2 class="panel__title" id="editor-month-title">Месяц</h2>
-      <select class="month-select" aria-label="Месяц плана" data-month-select [value]="selected.month" (change)="chooseMonth($any($event.target).value)">
-        @for (option of months(); track option.month) {
-          <option [value]="option.month" [selected]="option.month === selected.month">{{ monthLabel(option.month) }}{{ option.closed ? ' · закрыт' : '' }}</option>
-        }
-      </select>
-      @if (selected.hasOverride) {
-        <app-badge tone="accent">Изменён</app-badge>
-      }
-    </div>
-    @if (editable() && !selected.closed) {
-      <div class="panel__toolbar">
-        <app-button variant="secondary" [disabled]="busy()" (click)="openLink({ scope: 'month', month: monthKey() })"><app-icon name="plus" [size]="16" /> Источник в месяц</app-button>
-        <app-button variant="secondary" [disabled]="busy()" (click)="openEveryday({ scope: 'month', month: monthKey() })"><app-icon name="plus" [size]="16" /> Назначение в месяц</app-button>
-        @if (selected.hasOverride) {
-          <app-button variant="ghost" [disabled]="busy()" (click)="resetMonth()">Как в шаблоне</app-button>
-        }
-      </div>
-    }
-    @if (selected.entries.length === 0 && excluded().length === 0) {
-      <div class="panel__body"><app-empty-state title="В месяце нет записей" [compact]="true" /></div>
-    } @else {
-      <table class="app-table data-table" aria-labelledby="editor-month-title">
-        <thead>
-          <tr><th>Запись</th><th>Вид</th><th class="amount-col">Сумма</th><th>Отметка</th><th class="actions"><span class="visually-hidden">Действия</span></th></tr>
-        </thead>
-        <tbody>
-          @for (entry of selected.entries; track key(entry)) {
-            <tr data-month-entry [attr.data-kind]="entry.kind" [attr.data-source]="entry.sourceId">
-              <td class="cell-main">{{ name(entry) }}</td>
-              <td data-label="Вид">{{ kindLabels[entry.kind] }}</td>
-              <td class="amount-col" data-label="Сумма">{{ entry.kind === 'Everyday' ? money(entry.amount) : '—' }}</td>
-              <td data-label="Отметка">
-                @if (overrideKeys().has(key(entry))) {
-                  <app-badge tone="accent">{{ templateKeys().has(key(entry)) ? 'Изменено в месяце' : 'Только в месяце' }}</app-badge>
+  <div class="grid-scroll" role="region" aria-labelledby="editor-title" tabindex="0">
+    <table class="plan-grid">
+      <thead>
+        <tr>
+          <th scope="col" class="col-name">Статья</th>
+          <th scope="col" class="col-template amount">Шаблон</th>
+          @for (month of m.months; track month.month) {
+            <th
+              scope="col"
+              class="amount col-month"
+              [class.is-selected]="month.month === selectedMonth()"
+              [class.is-current]="month.timeframe === 'Current'"
+              [attr.data-month-head]="month.month"
+            >
+              <button type="button" class="month-btn" [attr.aria-pressed]="month.month === selectedMonth()" [attr.aria-label]="monthLabel(month.month)" (click)="selectMonth(month.month)">
+                {{ shortMonth(month.month) }}
+                @if (month.closed) {
+                  <app-icon name="lock" [size]="12" />
                 }
-              </td>
-              <td class="actions">
-                @if (editable() && !selected.closed) {
-                  @if (entry.kind === 'Everyday') {
-                    <app-button variant="ghost" [disabled]="busy()" (click)="openAmount({ scope: 'month', month: monthKey() }, entry)">Сумма</app-button>
-                  }
-                  @if (overrideKeys().has(key(entry))) {
-                    <app-button variant="ghost" [disabled]="busy()" (click)="backToTemplate(entry)">{{ templateKeys().has(key(entry)) ? 'Как в шаблоне' : 'Убрать' }}</app-button>
-                  } @else {
-                    <app-button variant="ghost" [disabled]="busy()" (click)="excludeInMonth(entry)">Исключить</app-button>
-                  }
-                }
-              </td>
-            </tr>
+              </button>
+            </th>
           }
-          @for (entry of excluded(); track key(entry)) {
-            <tr data-month-excluded [attr.data-source]="entry.sourceId" class="row--excluded">
-              <td class="cell-main">{{ name(entry) }}</td>
-              <td data-label="Вид">{{ kindLabels[entry.kind] }}</td>
-              <td class="amount-col" data-label="Сумма">—</td>
-              <td data-label="Отметка"><app-badge tone="neutral">Исключён</app-badge></td>
-              <td class="actions">
-                @if (editable() && !selected.closed) {
-                  <app-button variant="ghost" [disabled]="busy()" (click)="backToTemplate(entry)">Вернуть</app-button>
+        </tr>
+      </thead>
+
+      @for (g of groups; track g.group) {
+        @let rows = rowsOf(g.group);
+        <tbody [attr.data-group]="g.group">
+          <tr class="group-row">
+            <th scope="rowgroup" class="col-name">
+              <span class="group-row__title">{{ g.title }}</span>
+            </th>
+            <td class="col-template amount">
+              @if (editable()) {
+                <button type="button" class="add-link" [disabled]="busy()" [attr.data-group-add]="g.group" (click)="add.emit(g.group)">{{ g.add }}</button>
+              }
+            </td>
+            @for (month of m.months; track month.month) {
+              @let total = groupAmounts(month, g.group);
+              <td class="amount group-row__total" [attr.data-group-total]="month.month">
+                @if (total && rows.length > 0) {
+                  {{ total.amounts.planned === null ? '—' : money(total.amounts.planned) }}
                 }
               </td>
+            }
+          </tr>
+          @for (row of rows; track key(row)) {
+            <tr class="item-row" data-row [attr.data-kind]="row.kind" [attr.data-source]="row.sourceId">
+              <th scope="row" class="col-name">
+                <button type="button" class="row-name" [disabled]="busy()" (click)="rowEdit.emit(row)" [attr.aria-label]="'Статья ' + row.name">
+                  {{ row.name || '—' }}
+                </button>
+                <span class="row-sub" data-row-secondary>
+                  {{ secondary(row) }}
+                  @if (row.necessary) {
+                    <span class="tag">обязательный</span>
+                  }
+                  @if (row.unavailableReason) {
+                    <span class="tag tag--warning" data-row-unavailable>{{ row.unavailableReason }}</span>
+                  }
+                </span>
+              </th>
+              <td class="col-template amount" [attr.data-template-state]="row.template.state">
+                @if (canEditTemplate(row)) {
+                  <button type="button" class="cell-btn" [attr.aria-label]="cellLabel(row, null, templateText(row))" data-template-cell (click)="editCell(row, null)">
+                    <span class="cell-btn__value">{{ templateText(row) }}</span>
+                    <app-icon class="cell-btn__icon" name="pencil" [size]="12" />
+                  </button>
+                } @else {
+                  <span class="cell-static" data-template-cell>{{ templateText(row) }}</span>
+                }
+              </td>
+              @for (month of m.months; track month.month) {
+                @let cellItem = itemOf(month, row);
+                @let text = cellText(cellItem);
+                <td
+                  class="amount cell"
+                  [class.is-selected]="month.month === selectedMonth()"
+                  [class.is-override]="cellItem?.hasOverride"
+                  [class.is-excluded]="cellItem?.excluded"
+                  [class.is-closed]="month.closed"
+                  [attr.data-cell]="month.month"
+                  [attr.data-override]="cellItem?.hasOverride ? 'true' : null"
+                  [attr.data-excluded]="cellItem?.excluded ? 'true' : null"
+                >
+                  @if (month.closed || !editable()) {
+                    <span class="cell-static" [attr.aria-label]="cellLabel(row, month.month, text) + (month.closed ? ', закрыт' : '')">
+                      {{ text }}
+                      @if (cellItem?.hasOverride) {<span class="mark-override" aria-hidden="true">*</span>}
+                    </span>
+                  } @else {
+                    <button
+                      type="button"
+                      class="cell-btn"
+                      [disabled]="busy()"
+                      [attr.aria-label]="cellLabel(row, month.month, text) + (cellItem?.hasOverride ? ', изменено в месяце' : '')"
+                      (click)="editCell(row, month.month)"
+                    >
+                      <span class="cell-btn__value">{{ text || '+' }}@if (cellItem?.hasOverride) {<span class="mark-override" aria-hidden="true">*</span>}</span>
+                      <app-icon class="cell-btn__icon" name="pencil" [size]="12" />
+                    </button>
+                  }
+                  @if (over(cellItem); as effective) {
+                    <span class="cell-note" [attr.title]="'Платежи внутри лимита'" data-effective>прогноз {{ money(effective) }}</span>
+                  }
+                  @if (cellItem?.includedIn) {
+                    <span class="cell-note">в лимите</span>
+                  }
+                  @if (cellItem && cellItem.status !== 'Ok' && cellItem.status !== 'Excluded' && cellItem.reason) {
+                    <span class="cell-note cell-note--warning" [attr.title]="cellItem.reason">{{ cellItem.reason }}</span>
+                  }
+                </td>
+              }
             </tr>
           }
         </tbody>
-      </table>
-    }
-  </section>
-}
+      }
 
-<app-dialog [open]="dialog() !== null" [titleText]="dialogTitle()" size="md" (closed)="closeDialog()">
-  @switch (dialog()?.kind) {
-    @case ('link') {
-      <form class="entity-form" [formGroup]="linkForm" (ngSubmit)="submitLink()" novalidate>
-        <app-field label="Вид" [required]="true">
-          <select appFieldControl data-link-kind formControlName="kind" (change)="changeLinkKind($any($event.target).value)">
-            @for (kind of linkKinds; track kind) {
-              <option [value]="kind">{{ kindLabels[kind] }}</option>
+      @if (unknownRows().length > 0) {
+        <tbody data-group="Unknown">
+          <tr class="group-row">
+            <th scope="rowgroup" class="col-name"><span class="group-row__title">{{ groupTitles.Unknown }}</span></th>
+            <td class="col-template"></td>
+            @for (month of m.months; track month.month) {
+              <td></td>
             }
-          </select>
-        </app-field>
-        <app-field label="Источник" [required]="true">
-          <select appFieldControl data-link-source formControlName="sourceId">
-            <option value="">{{ sourcesState() === 'loading' ? 'Загрузка…' : '— выберите —' }}</option>
-            @for (option of linkOptions(); track option.id) {
-              <option [value]="option.id">{{ option.name }}</option>
-            }
-          </select>
-        </app-field>
-        @if (sourcesState() === 'error') {
-          <div class="sources-error" role="alert" data-sources-error>
-            <span class="form-error">Не удалось загрузить источники</span>
-            <app-button type="button" variant="secondary" (click)="retrySources.emit()">Повторить</app-button>
-          </div>
-        }
-        @if (localError() || error()) {
-          <p class="form-error" role="alert">{{ localError() || error() }}</p>
-        }
-        <div class="form-actions">
-          <app-button type="submit" variant="primary" [loading]="busy()" loadingText="Сохранение…">Добавить</app-button>
-          <app-button type="button" variant="secondary" (click)="closeDialog()">Отмена</app-button>
-        </div>
-      </form>
-    }
-    @case ('everyday') {
-      <form class="entity-form" [formGroup]="everydayForm" (ngSubmit)="submitEveryday()" novalidate>
-        <app-field label="Название" [required]="true">
-          <input appFieldControl type="text" maxlength="200" formControlName="name" />
-        </app-field>
-        <app-field label="Сумма в месяц" [required]="true">
-          <div class="input-suffix">
-            <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
-            <span class="input-suffix__code">{{ currencyCode() }}</span>
-          </div>
-        </app-field>
-        <fieldset class="types">
-          <legend class="types__legend">Типы расходов</legend>
-          @for (type of expenseTypes(); track type.id) {
-            <label class="types__option">
-              <input type="checkbox" [checked]="selectedTypes().includes(type.id)" (change)="toggleType(type.id, $any($event.target).checked)" />
-              <span>{{ type.name }}</span>
-            </label>
-          } @empty {
-            @if (sourcesState() === 'ready') {
-              <p class="muted small">Нет активных типов расходов</p>
-            } @else if (sourcesState() === 'loading') {
-              <p class="muted small">Загрузка…</p>
-            }
+          </tr>
+          @for (row of unknownRows(); track key(row)) {
+            <tr class="item-row" data-row [attr.data-kind]="row.kind" [attr.data-source]="row.sourceId">
+              <th scope="row" class="col-name">
+                <button type="button" class="row-name" [disabled]="busy()" (click)="rowEdit.emit(row)">{{ row.name || '—' }}</button>
+                <span class="row-sub">{{ row.unavailableReason ?? 'направление неизвестно' }}</span>
+              </th>
+              <td class="col-template amount"><span class="cell-static">{{ templateText(row) }}</span></td>
+              @for (month of m.months; track month.month) {
+                <td class="amount cell"><span class="cell-static">{{ cellText(itemOf(month, row)) }}</span></td>
+              }
+            </tr>
           }
-        </fieldset>
-        @if (sourcesState() === 'error') {
-          <div class="sources-error" role="alert" data-sources-error>
-            <span class="form-error">Не удалось загрузить типы расходов</span>
-            <app-button type="button" variant="secondary" (click)="retrySources.emit()">Повторить</app-button>
-          </div>
-        }
-        @if (localError() || error()) {
-          <p class="form-error" role="alert">{{ localError() || error() }}</p>
-        }
-        <div class="form-actions">
-          <app-button type="submit" variant="primary" [loading]="busy()" loadingText="Сохранение…">Сохранить</app-button>
-          <app-button type="button" variant="secondary" (click)="closeDialog()">Отмена</app-button>
-        </div>
-      </form>
-    }
-    @case ('amount') {
-      <form class="entity-form" [formGroup]="amountForm" (ngSubmit)="submitAmount()" novalidate>
-        <app-field label="Сумма" [required]="true">
-          <div class="input-suffix">
-            <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" data-amount-input />
-            <span class="input-suffix__code">{{ currencyCode() }}</span>
-          </div>
-        </app-field>
-        @if (localError() || error()) {
-          <p class="form-error" role="alert">{{ localError() || error() }}</p>
-        }
-        <div class="form-actions">
-          <app-button type="submit" variant="primary" [loading]="busy()" loadingText="Сохранение…">Сохранить</app-button>
-          <app-button type="button" variant="secondary" (click)="closeDialog()">Отмена</app-button>
-        </div>
-      </form>
-    }
+        </tbody>
+      }
+
+      <tbody class="totals">
+        <tr data-total="assigned">
+          <th scope="row" class="col-name">Назначено</th>
+          <td class="col-template"></td>
+          @for (month of m.months; track month.month) {
+            <td class="amount" [attr.data-month]="month.month">{{ money(month.effectiveAssigned) }}</td>
+          }
+        </tr>
+        <tr data-total="unallocated">
+          <th scope="row" class="col-name">Нераспределено</th>
+          <td class="col-template"></td>
+          @for (month of m.months; track month.month) {
+            <td class="amount" [class.amount--negative]="negative(month.unallocated)" [attr.data-month]="month.month">{{ money(month.unallocated) }}</td>
+          }
+        </tr>
+        <tr data-total="free">
+          <th scope="row" class="col-name">Прогноз свободного остатка</th>
+          <td class="col-template"></td>
+          @for (month of m.months; track month.month) {
+            <td class="amount" [class.amount--negative]="negative(month.closing.free)" [attr.data-month]="month.month">
+              {{ money(month.closing.free) }}
+              @if (month.deficit !== null && sign(month.deficit) === 1) {
+                <span class="cell-note cell-note--danger" data-deficit>дефицит {{ money(month.deficit) }}</span>
+              }
+              @if (month.coverage.status !== 'Complete') {
+                <span class="cell-note cell-note--warning" [attr.title]="month.coverage.reasons.join('; ')" data-partial>неполно</span>
+              }
+            </td>
+          }
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  @if (m.isEmpty && editable()) {
+    <div class="empty-start" data-empty-start>
+      <app-button variant="primary" [disabled]="busy()" (click)="add.emit('Income')"><app-icon name="plus" [size]="16" /> Доход</app-button>
+    </div>
   }
-</app-dialog>
+</section>

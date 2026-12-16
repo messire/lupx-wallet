@@ -8,8 +8,8 @@ namespace LupexWallet.Audit.Infrastructure;
 /// <summary>
 /// Subscribers to the FinancialPlan events of Planning (ADR-0006, ADR-0020 §5, R4). Entity type "FinancialPlan", entity id —
 /// the plan; every command is audited by the ChangeTracker diff of the plan row: the template and month overrides are jsonb
-/// columns of the row (old and new value in the diff), status, version and latest revision are columns too. A replaced active
-/// plan gets its own "Archived" entry from the same activation.
+/// columns of the row (old and new value in the diff), status, version and latest revision are columns too. #114: activation
+/// and approval were removed — no new "Activated"/"Approved" entries, the existing ones stay as history.
 /// </summary>
 public static class FinancialPlanAuditHandlers
 {
@@ -25,12 +25,8 @@ public static class FinancialPlanAuditHandlers
             p => new Handler<FinancialPlanTemplateChanged>(p.GetRequiredService<AuditRecorder>(), "TemplateChanged", e => e.FinancialPlanId.Value));
         services.AddScoped<INotificationHandler<DomainEventNotification<FinancialPlanMonthChanged>>, Handler<FinancialPlanMonthChanged>>(
             p => new Handler<FinancialPlanMonthChanged>(p.GetRequiredService<AuditRecorder>(), "MonthChanged", e => e.FinancialPlanId.Value));
-        services.AddScoped<INotificationHandler<DomainEventNotification<FinancialPlanActivated>>, Handler<FinancialPlanActivated>>(
-            p => new Handler<FinancialPlanActivated>(p.GetRequiredService<AuditRecorder>(), "Activated", e => e.FinancialPlanId.Value));
         services.AddScoped<INotificationHandler<DomainEventNotification<FinancialPlanArchived>>, Handler<FinancialPlanArchived>>(
             p => new Handler<FinancialPlanArchived>(p.GetRequiredService<AuditRecorder>(), "Archived", e => e.FinancialPlanId.Value));
-        services.AddScoped<INotificationHandler<DomainEventNotification<FinancialPlanApproved>>, Handler<FinancialPlanApproved>>(
-            p => new Handler<FinancialPlanApproved>(p.GetRequiredService<AuditRecorder>(), "Approved", e => e.FinancialPlanId.Value));
         services.AddScoped<INotificationHandler<DomainEventNotification<FinancialPlanDeleted>>, Handler<FinancialPlanDeleted>>(
             p => new Handler<FinancialPlanDeleted>(p.GetRequiredService<AuditRecorder>(), "Deleted", e => e.FinancialPlanId.Value));
     }

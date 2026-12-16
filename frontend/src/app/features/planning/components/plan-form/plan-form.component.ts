@@ -89,6 +89,10 @@ export class PlanFormComponent implements OnInit {
   readonly errorMessage = input<string | null>(null);
   /** Restore the draft saved before «Открыть справочник» (the page reopened this form from `?draft=plan-form`). */
   readonly restoreDraft = input(false);
+  /** Only this direction is offered (a group of the saved plan editor, #116); null — both. */
+  readonly direction = input<'Income' | 'Expense' | null>(null);
+  /** The currency a new plan starts with (the currency of the saved plan, #116); null — the only one, if any. */
+  readonly defaultCurrencyId = input<string | null>(null);
 
   readonly save = output<PlannedTransactionWriteRequest>();
   readonly cancel = output<void>();
@@ -96,7 +100,10 @@ export class PlanFormComponent implements OnInit {
   readonly typeCreated = output<PlanTypeOption>();
 
   /** A plan is income or expense only, so the new-type dialog offers just these two behaviors. */
-  protected readonly planDirections = ['Expense', 'Income'] as const;
+  protected readonly planDirections = computed(() => {
+    const direction = this.direction();
+    return direction ? ([direction] as const) : (['Expense', 'Income'] as const);
+  });
   /** A created type until the `types` input brings it, so the selected value has its label right away. */
   private readonly createdTypes = signal<PlanTypeOption[]>([]);
 
@@ -227,7 +234,10 @@ export class PlanFormComponent implements OnInit {
   private fillFromPlan(): void {
     const plan = this.plan();
     if (!plan) {
-      if (this.currencies().length === 1) {
+      const preferred = this.defaultCurrencyId();
+      if (preferred && this.currencies().some((currency) => currency.id === preferred)) {
+        this.form.controls.currencyId.setValue(preferred);
+      } else if (this.currencies().length === 1) {
         this.form.controls.currencyId.setValue(this.currencies()[0].id);
       }
       return;

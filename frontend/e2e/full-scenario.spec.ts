@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { test, expect, login, apiRequest, ensureCurrency, ensureOperationType, chooseOperationType } from './fixtures';
+import { test, expect, login, apiRequest, archiveOpenPlansOverlapping, ensureCurrency, ensureOperationType, chooseOperationType } from './fixtures';
 
 /**
  * Сквозной сценарий R6 (ADR-0020 §8, issue #82) on the real API, one currency (USD, no exchange rates): доход → расход
@@ -8,7 +8,7 @@ import { test, expect, login, apiRequest, ensureCurrency, ensureOperationType, c
  *
  * A new USD wallet becomes the primary one for the test (the previous primary is restored at the end). Every step is
  * compared with GET /reporting/daily-finance as a delta to the previous step (other scenarios may have left data in the
- * shared database); the main page shows the server numbers, the matrix of the active plan reconciles with the main
+ * shared database); the main page shows the server numbers, the matrix of the open plan (#114: applies at once) reconciles with the main
  * page. Executing the planned expense turns the forecast into the fact: the free balance at the month end does not
  * move (not counted twice); deleting the operation returns the plan to «ожидается» and every number to the step
  * before. The API is used where the UI is not the subject (the forms have their own scenarios).
@@ -37,7 +37,7 @@ interface WalletDto {
 
 interface SavedPlanDto {
   id: string;
-  status: 'Draft' | 'Active' | 'Archived';
+  status: 'Open' | 'Archived';
   version: number;
 }
 
@@ -141,8 +141,8 @@ test('доход → расход → дневной лимит → цель/д�
 
   const walletsBefore = await apiRequest<{ data: WalletDto[] }>(page, 'GET', '/wallets?limit=100');
   const previousPrimary = walletsBefore.body!.data.find((w) => w.isPrimary)?.id ?? null;
-  const previousActive = (await apiRequest<SavedPlanDto[]>(page, 'GET', '/financial-plans')).body!.find((p) => p.status === 'Active');
-  expect(previousActive, 'an active plan of another scenario would be archived by this one').toBeUndefined();
+  // #114: one open plan per month and scope — the 12 months of the scenario's plan are freed in the shared database first.
+  await archiveOpenPlansOverlapping(page, `${month}-01`, lastDay(addMonths(month, 11)));
 
   const walletType = await apiRequest<{ id: string }>(page, 'POST', '/wallet-types', { name: `E2E R6 тип ${stamp}` });
   const created = await apiRequest<{ id: string }>(page, 'POST', '/wallets', {
@@ -248,8 +248,7 @@ test('доход → расход → дневной лимит → цель/д�
     });
     expect(plan.status).toBe(201);
     planId = plan.body!.id;
-    const activated = await apiRequest<SavedPlanDto>(page, 'POST', `/financial-plans/${planId}/activate`, { version: plan.body!.version });
-    expect(activated.status).toBe(200);
+    expect(plan.body!.status).toBe('Open');
 
     const reconcile = async (model: DailyFinanceDto, step: string) => {
       const matrix = await apiRequest<MatrixDto>(page, 'GET', `/reporting/financial-plans/${planId}/matrix`);
@@ -260,8 +259,9 @@ test('доход → расход → дневной лимит → цель/д�
       expect(Number(matrix.body!.mainPage.matrixFreeEnd), step).toBeCloseTo(num(model.freeEnd), 2);
     };
     const d6 = await daily(page);
-    await reconcile(d6, 'active plan');
-    await page.goto(`/planning/saved/${planId}`);
+    await reconcile(d6, 'open plan');
+    // #116: the plan has no entries — it opens in the editor; the reconciliation is in «План/факт».
+    await page.goto(`/planning/saved/${planId}?tab=plan-fact`);
     await expect(page.getByRole('heading', { level: 1, name: `E2E R6 год ${stamp}` })).toBeVisible();
     await expect(page.getByText('Совпадает').first()).toBeVisible();
 
@@ -286,7 +286,7 @@ test('доход → расход → дневной лимит → цель/д�
     if (planId) {
       const current = (await apiRequest<SavedPlanDto[]>(page, 'GET', '/financial-plans')).body!.find((p) => p.id === planId);
       let version = current?.version ?? 0;
-      if (current?.status === 'Active') {
+      if (current?.status === 'Open') {
         version = (await apiRequest<SavedPlanDto>(page, 'POST', `/financial-plans/${planId}/archive`, { version })).body?.version ?? version;
       }
       await apiRequest(page, 'DELETE', `/financial-plans/${planId}?version=${version}`);

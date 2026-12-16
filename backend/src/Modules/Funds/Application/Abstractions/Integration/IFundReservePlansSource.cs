@@ -19,15 +19,45 @@ public interface IFundReservePlansSource
     Task<IReadOnlyList<FundReserveOccurrence>> ListReserveOccurrencesAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken);
 
     /// <summary>
-    /// R5 (ADR-0020 §5–6): the executed contributions (fact of the plan/fact matrix) of every fund, closed ones included, whose
-    /// occurrence date is in [<paramref name="from"/>, <paramref name="to"/>]: one row per execution record with a positive
-    /// executed amount, in the account currency. One query.
+    /// #115 (ADR-0025 §2): every execution record of every fund, closed ones included, whose occurrence date is in
+    /// [<paramref name="from"/>, <paramref name="to"/>] — executed, partly executed, reconciled as not executed (executed 0) and
+    /// with a cancelled remainder — with its key, account, currency, planned and executed amounts (account currency). Replaces
+    /// the executed-only facts of R5 (the fact is a record with a positive executed amount). One query.
     /// </summary>
-    Task<IReadOnlyList<FundContributionFact>> ListContributionFactsAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken);
+    Task<IReadOnlyList<FundContributionRecord>> ListContributionRecordsAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// #115 (ADR-0024 §3, §5): the schedule of every active fund over [<paramref name="from"/>, <paramref name="to"/>] without
+    /// amounts — its strategy, whether it has a nominal contribution amount (Fixed, Deadline, Manual with a reserve plan) and the
+    /// occurrence dates of the current schedule (strategy day from its effective start, current revision of each manual plan),
+    /// past dates included. Deterministic; reads no facts or rates.
+    /// </summary>
+    Task<IReadOnlyList<FundScheduleView>> ListSchedulesAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken);
 }
 
-/// <summary>An executed contribution: the fund, the occurrence date (key), the account and its currency, the executed amount.</summary>
-public sealed record FundContributionFact(FundId FundId, DateOnly OriginalDate, AccountId AccountId, CurrencyId CurrencyId, decimal ExecutedAmount);
+/// <summary>
+/// An execution record of a contribution occurrence (#115): the fund, the key (schedule, revision, original date), the account and
+/// its currency, the planned amount (null — Surplus), the executed amount and whether the rest was cancelled.
+/// </summary>
+public sealed record FundContributionRecord(
+    FundId FundId,
+    Guid ScheduleId,
+    int Revision,
+    DateOnly OriginalDate,
+    AccountId AccountId,
+    CurrencyId CurrencyId,
+    decimal? PlannedAmount,
+    decimal ExecutedAmount,
+    bool RemainderCancelled);
+
+/// <summary>An occurrence date of a fund schedule (key without an amount).</summary>
+public sealed record FundScheduleDate(Guid ScheduleId, int Revision, DateOnly Date);
+
+/// <summary>
+/// The schedule of an active fund (#115): strategy (Manual, Fixed, Deadline, Surplus), whether its contributions have a nominal
+/// planned amount (Surplus and Manual without a reserve plan have none) and the occurrence dates of the range.
+/// </summary>
+public sealed record FundScheduleView(FundId FundId, string Strategy, bool HasPlannedAmount, IReadOnlyList<FundScheduleDate> Dates);
 
 /// <param name="ReservePlanId">Schedule id of the occurrence key: the reserve plan, or the fund itself for a strategy.</param>
 /// <param name="AccountId">

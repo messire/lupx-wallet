@@ -1,6 +1,7 @@
 using System.Text;
 using LupexWallet.Api;
 using LupexWallet.Api.Auth;
+using LupexWallet.Api.E2E;
 using LupexWallet.Api.Maintenance;
 using LupexWallet.Audit.Api;
 using LupexWallet.Audit.Infrastructure;
@@ -31,6 +32,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// ---- Управляемые часы e2e-стенда (ADR-0020 §1, #116): только Development + E2E:ControllableClock=true; флаг в другом
+// окружении — отказ запуска (проверяется первым, до остальной конфигурации).
+var e2eClock = E2EClock.IsEnabled(builder.Configuration, builder.Environment);
 
 // ---- Auth (Host — сквозная забота, не DDD-модуль: high-level-architecture.md, §8) ----
 builder.Services
@@ -91,8 +96,9 @@ builder.Services.AddMediatR(cfg =>
     // ADR-0017 §9: запросы-маркеры ISnapshotQuery читают все модули из одного снимка RepeatableRead.
     cfg.AddOpenBehavior(typeof(SnapshotQueryBehavior<,>));
 });
-// ADR-0017 §2: единые часы приложения; в интеграционных тестах подменяются (LupexWalletApiFactory).
-builder.Services.AddSingleton(TimeProvider.System);
+// ADR-0017 §2: единые часы приложения; в интеграционных тестах подменяются (LupexWalletApiFactory); на e2e-стенде
+// (Development + E2E:ControllableClock) — ControllableTimeProvider (ADR-0020 §1).
+builder.Services.AddApplicationClock(builder.Configuration, builder.Environment);
 // ADR-0020 §1: единая бизнес-дата (зона из настроек ReferenceData + TimeProvider) для всех модулей и фоновых задач.
 builder.Services.AddScoped<LupexWallet.SharedKernel.IBusinessDateProvider, LupexWallet.Api.BusinessDate.BusinessDateProvider>();
 builder.Services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
@@ -222,6 +228,12 @@ api.MapBudgetingEndpoints();
 api.MapFundsEndpoints();
 api.MapDebtsEndpoints();
 api.MapPlanningEndpoints();
+
+// Служебный контур e2e-стенда (не часть контракта API): только при управляемых часах (ADR-0020 §1, #116).
+if (e2eClock)
+{
+    api.MapE2EClockEndpoints();
+}
 
 // ---- ADR-0016: только на staging-стенде, в проде маршрутов нет ----
 api.MapProdCopyEndpoints(app.Configuration);

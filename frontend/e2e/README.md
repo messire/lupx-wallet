@@ -29,6 +29,20 @@ pointed at a local Frankfurter-compatible stub (`ExchangeRates__FrankfurterBaseU
 endpoints `currencies` and `rates`) — the specs do not depend on the rate values. A wallet's currency is chosen by code in
 the currency combobox — there is no quick-add for currencies.
 
+### Controllable business date
+
+`setBusinessNow(page, iso)` / `resetBusinessNow(page)` in `fixtures.ts` move the business date of the stand (ADR-0020 §1, #116):
+`PUT /api/v1/e2e/clock {utcNow}` shifts the application clock of the API (time keeps flowing from there), `page.clock` shifts the
+browser, and a new login gives a token whose expiry follows the shifted clock. The endpoints exist only when the API runs in
+`Development` with `E2E__ControllableClock=true` (the CI e2e job sets it); in any other environment the flag stops the host
+at startup, without it the endpoints answer 404 and are not in OpenAPI. Run the API for the e2e suite like this:
+
+```bash
+ASPNETCORE_ENVIRONMENT=Development E2E__ControllableClock=true dotnet run --project backend/src/Host/LupexWallet.Api --urls http://localhost:5086
+```
+
+A spec that uses the clock runs serially (`test.describe.configure({ mode: 'serial' })`) and resets it in a `finally`.
+
 Login is limited to 5 requests/minute and every test logs in: run spec files one at a time with a pause
 of about a minute between them.
 
@@ -68,29 +82,52 @@ of about a minute between them.
   migration): the server's 409 and a partial reconciliation; a cutoff kept under revision 1 reconciled from the history;
   a cutoff of a deleted plan with its original amount and account (a real wallet, for its name) cancelled, restored and
   reconciled by its original key.
-- `financial-plan.spec.ts` — R4 (issue #80, ADR-0020 §5, ADR-0024): the saved financial plan on the real API. Creates a
-  plan for the business date's month in the daily-limit currency through «Новый план», adds an everyday assignment on a
-  test expense type (in the «Редактор» tab since R5), activates it — another active plan (an existing one or a seeded «… старый») is replaced only after
-  «Заменить активный план?»; the main page shows the plan line (`data-metric="assigned-budget"`) with the server's status
-  and links to the plan; «Утвердить» lists revision 1; then the plan page and the list in every theme at 1440 and 390 px
-  without horizontal overflow. Archives and deletes the plans of this test at the start and the end. One `login()`.
+- `financial-plan.spec.ts` — R4/#114 (issues #80/#114, ADR-0020 §5, ADR-0024): the saved financial plan on the real API.
+  Frees the business date's month of other open plans (`archiveOpenPlansOverlapping`), creates a plan for it in the
+  daily-limit currency through «Новый план» — it is «Открыт» at once, without «Активировать»/«Утвердить»; a second plan over
+  the same month is refused (409) with «Пересекается с планом «…»» in the dialog; adds an everyday assignment on a test
+  expense type in «Редактор»; the main page shows the plan line (`data-metric="assigned-budget"`) with the server's status
+  and links to the plan; «История изменений» lists «1 · Создан» and opens «2 · Шаблон»; then the plan page and the list in
+  every theme at 1440 and 390 px without horizontal overflow. Archives and deletes the plans of this test at the start and
+  the end. One `login()`.
 - `financial-plan-cabinet.spec.ts` — R5 (issue #81, ADR-0020 §5–§6, ADR-0025): the annual cabinet of a saved plan. Through
   the API a one-off planned income of 6000 on the 5th of the next month and a plan of the business date's month and the next
   one in the daily-limit currency; in «Редактор» links the income to the template, adds an everyday assignment of 4600 (next
   month: 1400 unallocated by `GET …/matrix`), overrides next month's assignment to 5000 (1000) and returns it with «Как в
-  шаблоне»; «Матрица» cells (unallocated, free) equal the API, the drill-down lists the income's scheduled date; after
-  activation the reconciliation block is `Comparable` with «Совпадает» and equals `GET /reporting/daily-finance` (freeEnd,
-  availableToMonthEnd); «Утвердить» adds the baseline column; the matrix with the drill-down and the editor in every theme
-  at 1440 and 390 px without horizontal overflow; «В архив» returns daily-finance and the default `GET
-  /reporting/financial-plan` to the numbers before the plan (checked when no other plan was active). Removes its plans and
-  the planned income at the end. Needs a primary wallet. One `login()`.
+  шаблоне»; «Матрица» cells (unallocated, free) equal the API, the drill-down lists the income's scheduled date; the open
+  plan applies at once (#114): the reconciliation block is `Comparable` with «Совпадает» and equals `GET
+  /reporting/daily-finance` (freeEnd, availableToMonthEnd); no «Утвердить» and no baseline select; the matrix with the
+  drill-down and the editor in every theme at 1440 and 390 px without horizontal overflow; «В архив» (mainPage `Archived`)
+  returns daily-finance and the default `GET /reporting/financial-plan` to the numbers before the plan. Frees both months
+  of other open plans first; removes its plans and the planned income at the end. Needs a primary wallet. One `login()`.
+- `financial-plan-editor.spec.ts` — issue #116 (S5, ADR-0025 §4–§5а, review S5 №1/№5/№6/№7/№13): the editor and «План/факт» of
+  a saved plan with a controllable business date (`setBusinessNow`, see «Controllable business date» above; the file runs
+  serially). а) 2026-12-20: «Новый план» 2027 opens the editor (`?tab=editor`); «+ Доход» creates the salary 5000 with the
+  planned transaction form and adds it in a second command — the add answers 409 (the header shows `error`, not «Сохранение…»),
+  then times out (`page.route`), «Повторить добавление» re-sends only the add (one `POST /planned-transactions`); rent 750, a
+  loan 500/month and a fund 1000/month are linked; «+ Лимит» Продукты 400 and Развлечения 200 → January 2850 / 2150 (KPI =
+  `GET …/matrix`); June Продукты 500 — the template column stays 400, the other 11 months 400 without `hasOverride`; a June-only
+  trip 800 → 3750 / 1250, «Вернуть к шаблону» → 3650 / 1350, «Исключить в месяце» → 3450 / 1550; a plan over March–April 2027
+  answers 409 with the name, the months and a link. б) 2027-06-15: an expense Продукты 130 through the operation form of the app
+  (dated today) and a taxi expense of a type not in the plan («Вне плана») → June «Факт на сегодня» without a baseline; July
+  (future) — deviation «—» «будущий месяц», forecast 400; May (closed) — lock and read-only cells in the editor, the fund
+  without its contribution 1000 / 0 / −1000. в) June Продукты → 450 through the cell: the deviation is recomputed (UI = API),
+  the previous history record has 400 (API and «История изменений»), a reload keeps mode, month and value. г) The answer of a
+  create is lost (`route.fetch()`, then `abort('timedout')`): the record is found in «Связать» and linked, one POST. д) Another
+  plan (2028) is opened while the add is held: it has no link, the record exists. е) A category with a June budget (through the
+  API): the June cell writes the limit of that budget (`GET /budgets/{id}`), July — «Нет бюджета месяца» and a link to
+  `/planning/budgets?month=2027-07`. ж) `?tab=matrix` → «План/факт», `?revision=N` → the history with the record N. Screenshots
+  into `E2E_SCREENSHOTS_DIR` (default `e2e/screenshots/issue116`): `<theme>_<width>_<editor|plan-fact>.png` for every theme at
+  1440 and 390 px (no page overflow); `drawer-create`, `drawer-link`, `cell` — every theme at 1440, the first two themes at 390;
+  `closed-month`, `history` — the first three themes at 1440. Removes everything it created and resets the clock.
 - `main-planning-scope.spec.ts` — release blocker #99: with an archived wallet «в общей сумме» (700, deleted at the end),
   `daily-finance.freeEnd` equals `financial-plan?scope=SpendableIncluded`, the legacy request without `scope` is
   IncludedInTotal (+700); `/planning` asks for `scope=SpendableIncluded` («Доступные счета» pressed) and shows the main
   page freeEnd; `/planning?scope=IncludedInTotal` keeps the scope after a reload.
-- `financial-plan-switching.spec.ts` — release blocker #100: the cabinet of a saved plan follows the route. Two plans A and B
-  through the API; on back to A / forward to B the GET of A is held back 2.5 s (`page.route`), B answers first — only B is
-  shown and «Утвердить» posts to B; the baseline `?revision=1` survives a reload; 105 expense categories are all offered in
+- `financial-plan-switching.spec.ts` — release blocker #100: the cabinet of a saved plan follows the route. Two plans through
+  the API — A of the business date's month, B of the next one (#114: one open plan per month and scope); on back to A /
+  forward to B the GET of A is held back 2.5 s (`page.route`), B answers first — only B is shown; `?tab=revisions`
+  («История изменений») survives a reload; the editor's template command goes to B; 105 expense categories are all offered in
   «Источник» (more than a page of 100), the linked 105th keeps its name after a reload; a 503 of the categories shows
   `[data-sources-error]` with «Повторить» (not «Источник недоступен»), the retry restores the name; the editor and the source
   dialog in every theme at 1440 and 390 px without horizontal overflow. Plans and categories are removed at the end.
@@ -142,10 +179,10 @@ of about a minute between them.
 - `full-scenario.spec.ts` — R6 end-to-end scenario (ADR-0020 §8): a new USD wallet made primary for the test; income 2000
   (API) → expense 40 from the main page's quick form (no plan) → the main page shows `GET /reporting/daily-finance` (daily
   limit, spending, month end, available) → goal and debt funds with reserves 300 and 100 (free −400, money unchanged) → a
-  planned rent 200 today (month end −200) and an active 12-month financial plan whose matrix reconciles with the main page
+  planned rent 200 today (month end −200) and an open (#114: applies at once) 12-month financial plan whose matrix reconciles with the main page
   («Совпадает») → executing the rent: spent today +200, month end unchanged (no double counting) → deleting the operation
   returns every number. Each step is checked as a delta to the previous one. Restores the previous primary wallet and
-  removes its data at the end; fails early if another plan is active. USD only, no exchange rates. One `login()`.
+  removes its data at the end; archives other open plans over its 12 months first. USD only, no exchange rates. One `login()`.
 - `themes.spec.ts` — UI v3 themes (ADR-0015): one test per theme of `src/app/themes/themes.json` (unreleased ones through
   `lw.theme.preview = '1'`). Every main route (Главная, Свободные средства, Кошельки, Операции, Переводы, Финансовый план с вкладками,
   Бюджеты, Планы расходов, Кредиты, Кредиторы, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,

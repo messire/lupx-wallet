@@ -234,85 +234,129 @@ public sealed class FinancialPlanTests
         FinancialPlan.FindOverlap(disjoint, categories).Should().BeNull();
     }
 
-    // ---- Lifecycle and concurrency ----
+    // ---- Lifecycle and concurrency (#114: Open/Archived, no activation or approval) ----
 
     [Fact]
-    public void Draft_activates_archives_and_every_change_increments_the_version()
+    public void Created_plan_is_open_at_once_archives_once_and_only_an_archived_plan_is_deleted()
     {
         var plan = Year();
         plan.Version.Should().Be(1);
-        plan.Status.Should().Be(FinancialPlanStatus.Draft);
+        plan.Status.Should().Be(FinancialPlanStatus.Open);
+        plan.OccupiesPeriod.Should().BeTrue();
+        plan.LatestRevision.Should().Be(1, "the Created record of the history has number 1");
 
-        plan.Activate(AsOf, Now);
-        plan.Status.Should().Be(FinancialPlanStatus.Active);
-        plan.Version.Should().Be(2);
-
-        var delete = () => plan.MarkAsDeleted(Now);
-        delete.Should().Throw<FinancialPlanStatusConflictException>();
+        var deleteOpen = () => plan.MarkAsDeleted(Now);
+        deleteOpen.Should().Throw<FinancialPlanStatusConflictException>().WithMessage("*архив*");
+        plan.IsDeleted.Should().BeFalse();
 
         plan.Archive(Now);
         plan.Status.Should().Be(FinancialPlanStatus.Archived);
-        plan.Version.Should().Be(3);
+        plan.OccupiesPeriod.Should().BeFalse("an archived plan frees its period");
+        plan.ArchivedAt.Should().Be(Now);
+        plan.Version.Should().Be(2);
 
-        var activate = () => plan.Activate(AsOf, Now);
+        var archiveAgain = () => plan.Archive(Now);
         var edit = () => plan.SetTemplate([], AsOf, Now);
-        var approve = () => plan.Approve(Now);
-        activate.Should().Throw<FinancialPlanStatusConflictException>();
+        archiveAgain.Should().Throw<FinancialPlanStatusConflictException>();
         edit.Should().Throw<FinancialPlanStatusConflictException>();
-        approve.Should().Throw<FinancialPlanStatusConflictException>();
+        plan.Version.Should().Be(2);
 
         plan.MarkAsDeleted(Now);
         plan.IsDeleted.Should().BeTrue();
+        plan.OccupiesPeriod.Should().BeFalse();
     }
 
     [Fact]
-    public void Stale_version_is_a_conflict()
+    public void Stale_version_is_a_conflict_and_a_no_op_keeps_the_version()
     {
         var plan = Year();
-        plan.Approve(Now);
+        plan.SetTemplate([Everyday(Food, 600m, Food)], AsOf, Now).Should().BeTrue();
 
         var act = () => plan.EnsureVersion(1);
 
         act.Should().Throw<FinancialPlanVersionConflictException>().Which.CurrentVersion.Should().Be(2);
-        plan.LatestRevision.Should().Be(1);
+        plan.SetTemplate([Everyday(Food, 600m, Food)], AsOf, Now).Should().BeFalse("the same template is a no-op");
+        plan.ChangeParameters(null, plan.PeriodFrom, plan.PeriodTo, Usd, plan.Scope, AsOf, Now, hadContent: true).Should().BeFalse();
+        plan.Version.Should().Be(2);
+        plan.DomainEvents.OfType<FinancialPlanTemplateChanged>().Should().ContainSingle();
     }
 
     [Fact]
-    public void A_plan_whose_period_ended_cannot_be_activated()
-    {
-        var plan = Create(D(2026, 12, 1), D(2026, 12, 31));
-
-        var act = () => plan.Activate(D(2027, 1, 1), Now);
-
-        act.Should().Throw<FinancialPlanStatusConflictException>();
-    }
-
-    [Fact]
-    public void Period_currency_and_scope_change_only_in_a_draft()
+    public void History_number_advances_only_when_asked_for_a_successful_change()
     {
         var plan = Year();
-        plan.ChangeParameters("Новое", D(2027, 1, 1), D(2027, 6, 30), Usd, FinancialPlanScope.IncludedInTotal, AsOf, Now);
+
+        plan.NextHistoryNumber().Should().Be(2);
+        plan.NextHistoryNumber().Should().Be(3);
+        plan.LatestRevision.Should().Be(3);
+        plan.Version.Should().Be(1, "the history counter is not the concurrency token");
+    }
+
+    [Fact]
+    public void Empty_plan_without_closed_months_corrects_period_currency_and_scope_without_a_draft_status()
+    {
+        var plan = Year();
+        plan.ParametersEditable(AsOf, hadContent: false).Should().BeTrue();
+
+        plan.ChangeParameters("Новое", D(2027, 1, 1), D(2027, 6, 30), Usd, FinancialPlanScope.IncludedInTotal, AsOf, Now, false)
+            .Should().BeTrue();
+
         plan.Months().Should().HaveCount(6);
-        plan.Activate(AsOf, Now);
+        plan.Scope.Should().Be(FinancialPlanScope.IncludedInTotal);
+        plan.Status.Should().Be(FinancialPlanStatus.Open);
+    }
 
-        var act = () => plan.ChangeParameters(null, D(2027, 1, 1), D(2027, 3, 31), Usd, FinancialPlanScope.IncludedInTotal, AsOf, Now);
-        plan.ChangeParameters("Ещё", D(2027, 1, 1), D(2027, 6, 30), Usd, FinancialPlanScope.IncludedInTotal, AsOf, Now);
+    [Fact]
+    public void Filled_plan_keeps_period_currency_scope_versions_and_overrides_and_still_renames()
+    {
+        var plan = Create(D(2027, 1, 1), D(2027, 6, 30));
+        plan.SetTemplate([Everyday(Food, 600m, Food)], AsOf, Now);
+        plan.SetMonth(D(2027, 3, 1), [Everyday(Food, 900m, Food)], AsOf, Now);
+        var template = plan.TemplateJson;
+        var overrides = plan.OverridesJson;
+        var other = CurrencyId.New();
 
-        act.Should().Throw<FinancialPlanNotDraftException>();
+        plan.ParametersEditable(AsOf, hadContent: true).Should().BeFalse();
+        var period = () => plan.ChangeParameters(null, D(2027, 2, 1), D(2027, 6, 30), Usd, plan.Scope, AsOf, Now, true);
+        var currency = () => plan.ChangeParameters(null, plan.PeriodFrom, plan.PeriodTo, other, plan.Scope, AsOf, Now, true);
+        var scope = () => plan.ChangeParameters(null, plan.PeriodFrom, plan.PeriodTo, Usd, FinancialPlanScope.IncludedInTotal, AsOf, Now, true);
+        period.Should().Throw<FinancialPlanParametersLockedException>().WithMessage("План уже заполнен*");
+        currency.Should().Throw<FinancialPlanParametersLockedException>();
+        scope.Should().Throw<FinancialPlanParametersLockedException>();
+
+        plan.TemplateJson.Should().Be(template);
+        plan.OverridesJson.Should().Be(overrides);
+        plan.CurrencyId.Should().Be(Usd);
+        plan.PeriodFrom.Should().Be(D(2027, 1, 1));
+
+        plan.ChangeParameters("Ещё", plan.PeriodFrom, plan.PeriodTo, Usd, plan.Scope, AsOf, Now, true).Should().BeTrue();
         plan.Name.Should().Be("Ещё");
     }
 
     [Fact]
-    public void Extending_a_future_draft_backward_keeps_its_template()
+    public void Plan_emptied_after_it_had_entries_and_plan_with_a_closed_first_month_are_locked()
     {
-        // Review of PR #106: a February–June draft with an assignment, moved to January–June in December, kept nothing — the
-        // template was read at January, before any version of it took effect.
-        var plan = Create(D(2027, 2, 1), D(2027, 6, 30));
-        plan.SetTemplate([Everyday(Food, 600m, Food)], AsOf, Now);
+        var emptied = Create(D(2027, 1, 1), D(2027, 6, 30));
+        emptied.IsEmpty.Should().BeTrue();
+        emptied.ParametersEditable(AsOf, hadContent: true).Should().BeFalse("its history has a template or month change");
 
-        plan.ChangeParameters(null, D(2027, 1, 1), D(2027, 6, 30), Usd, FinancialPlanScope.SpendableIncluded, AsOf, Now);
+        var past = Create(D(2026, 11, 1), D(2027, 4, 30));
+        past.ParametersEditable(AsOf, hadContent: false).Should().BeFalse("November 2026 is closed on 2026-12-13");
+        var act = () => past.ChangeParameters(null, D(2026, 12, 1), D(2027, 4, 30), Usd, past.Scope, AsOf, Now, false);
+        act.Should().Throw<FinancialPlanParametersLockedException>().WithMessage("Первый месяц плана уже закрыт*");
 
-        plan.WorkingTemplate(AsOf).Should().ContainSingle(e => e.SourceId == Food && e.Amount == 600m);
-        plan.ResolveAll().Should().HaveCount(6).And.OnlyContain(m => m.Entries.Any(e => e.SourceId == Food && e.Amount == 600m));
+        var archived = Year();
+        archived.Archive(Now);
+        archived.ParametersEditable(AsOf, false).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Overlap_months_are_inclusive_calendar_months()
+    {
+        FinancialPlanPeriods.OverlapMonths(D(2027, 1, 1), D(2027, 12, 31), D(2027, 2, 1), D(2027, 2, 28))
+            .Should().Equal(D(2027, 2, 1));
+        FinancialPlanPeriods.OverlapMonths(D(2027, 1, 1), D(2027, 1, 31), D(2027, 2, 1), D(2027, 2, 28)).Should().BeEmpty();
+        FinancialPlanPeriods.OverlapMonths(D(2027, 1, 1), D(2027, 6, 30), D(2027, 5, 1), D(2027, 9, 30))
+            .Should().Equal(D(2027, 5, 1), D(2027, 6, 1));
     }
 }

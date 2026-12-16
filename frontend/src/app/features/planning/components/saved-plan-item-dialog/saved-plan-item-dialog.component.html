@@ -1,0 +1,115 @@
+<app-dialog [open]="context() !== null" [titleText]="title()" size="md" (closed)="closed.emit()">
+  @if (context(); as c) {
+    <div class="item" data-item-dialog [attr.data-mode]="c.mode">
+      <p class="item__meta muted small">
+        {{ kindLabels[c.row.kind] }}
+        @if (c.mode === 'cell' && c.item; as item) {
+          · план {{ c.item.excluded ? 'исключено' : money(c.item.amounts.planned) }}
+          @if (c.item.hasOverride) { · <span data-item-override>изменено в месяце</span> }
+        }
+        @if (c.closed) { · <span data-item-closed>месяц закрыт</span> }
+      </p>
+
+      @if (c.mode === 'cell' && amountEditable()) {
+        <form class="entity-form" [formGroup]="amountForm" (ngSubmit)="submitAmount()" novalidate data-amount-form>
+          @if (budget(); as b) {
+            @if (b.status === 'choose') {
+              <label class="item__budget" data-budget-choice>
+                <span>Бюджет месяца</span>
+                <select aria-label="Бюджет месяца" (change)="chosenBudget.set($any($event.target).value || null)">
+                  <option value="" [selected]="chosenBudget() === null">Выберите бюджет</option>
+                  @for (option of b.budgets; track option.budgetId) {
+                    <option [value]="option.budgetId" [attr.data-budget-option]="option.budgetId">
+                      Бюджет {{ c.month ? monthLabel(c.month) : '' }} · {{ code(option.currencyId) }} · категорий {{ option.expenseCategoryIds.length }}
+                    </option>
+                  }
+                </select>
+              </label>
+            }
+          }
+          <app-field [label]="c.month ? 'Сумма в месяце' : 'Сумма в шаблоне'" [required]="true">
+            <div class="input-suffix">
+              <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" data-amount-input />
+              @if (amountCode(); as amountCurrency) {
+                <span class="input-suffix__code" data-amount-code>{{ amountCurrency }}</span>
+              }
+            </div>
+          </app-field>
+          @if (note(); as text) {
+            <p class="item__note" data-action-note>{{ text }}</p>
+          }
+          @if (localError() || error()) {
+            <p class="form-error" role="alert">{{ localError() || error() }}</p>
+          }
+          <div class="form-actions">
+            <app-button type="submit" variant="primary" [loading]="busy()" loadingText="Сохранение…">Сохранить</app-button>
+            <app-button type="button" variant="secondary" [disabled]="busy()" (click)="closed.emit()">Отмена</app-button>
+          </div>
+        </form>
+      } @else if (c.mode === 'cell') {
+        @if (budget()?.status === 'loading') {
+          <p class="item__note muted" data-budget-loading>Бюджет месяца…</p>
+        } @else if (reason(); as why) {
+          <p class="item__note" data-action-reason>{{ why }}</p>
+        }
+        @if (error()) {
+          <p class="form-error" role="alert">{{ error() }}</p>
+        }
+      }
+
+      @if (c.mode === 'row' && c.row.kind === 'Everyday' && editable() && c.inTemplate) {
+        <form class="entity-form" [formGroup]="everydayForm" (ngSubmit)="submitEveryday()" novalidate data-everyday-edit>
+          <app-field label="Название" [required]="true">
+            <input appFieldControl type="text" maxlength="200" formControlName="name" />
+          </app-field>
+          <app-field label="Сумма в шаблоне" [required]="true">
+            <div class="input-suffix">
+              <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
+              <span class="input-suffix__code">{{ currencyCode() }}</span>
+            </div>
+          </app-field>
+          <app-field label="Типы расходов" [required]="true">
+            <app-operation-type-tree-picker [directions]="['Expense']" [value]="null" (valueChange)="addType($event)" placeholder="Добавить тип" ariaLabel="Добавить тип расхода" />
+          </app-field>
+          <ul class="chips" aria-label="Выбранные типы">
+            @for (id of typeIds(); track id) {
+              <li class="chip">{{ typeName(id) }} <button type="button" class="chip__remove" [attr.aria-label]="'Убрать ' + typeName(id)" (click)="removeType(id)">×</button></li>
+            }
+          </ul>
+          @if (localError() || error()) {
+            <p class="form-error" role="alert">{{ localError() || error() }}</p>
+          }
+          <div class="form-actions">
+            <app-button type="submit" variant="primary" [loading]="busy()" loadingText="Сохранение…">Сохранить</app-button>
+          </div>
+        </form>
+      } @else if (c.mode === 'row' && error()) {
+        <p class="form-error" role="alert">{{ error() }}</p>
+      }
+
+      <div class="item__actions">
+        @if (editable() && c.mode === 'cell' && c.month && !c.closed) {
+          @if (c.item?.excluded) {
+            <app-button variant="secondary" [disabled]="busy()" data-item-include (click)="run('include')">Вернуть в месяц</app-button>
+          } @else if (c.item === null) {
+            <app-button variant="secondary" [disabled]="busy()" data-item-include (click)="run('include')">Добавить в месяц</app-button>
+          } @else {
+            @if (c.item?.hasOverride && c.inTemplate) {
+              <app-button variant="secondary" [disabled]="busy()" data-item-reset (click)="run('reset')">Вернуть к шаблону</app-button>
+            }
+            <app-button variant="secondary" [disabled]="busy()" data-item-exclude (click)="run('exclude')">Исключить в месяце</app-button>
+          }
+        }
+        @if (editable() && c.mode === 'row') {
+          <app-button variant="danger" [disabled]="busy()" data-item-remove (click)="run('remove')">Убрать из плана</app-button>
+        }
+        @if (source(); as link) {
+          <a class="item__link" [routerLink]="link.path" [queryParams]="link.query" data-source-link>Открыть источник</a>
+        }
+        @if (audit(); as link) {
+          <a class="item__link" [routerLink]="link.path" [queryParams]="link.query" data-audit-link>Журнал изменений</a>
+        }
+      </div>
+    </div>
+  }
+</app-dialog>

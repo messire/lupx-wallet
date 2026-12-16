@@ -40,28 +40,54 @@ public sealed class FinancialPlanAssignmentsTests
     private static PlanBudgetInput Budget(decimal limit, decimal actual = 0m) =>
         new(BudgetId.New(), D(12, 1), Usd, [new PlanBudgetCategoryInput(FoodCategory, "Продукты", limit, actual, [Food])], 0m, 0);
 
-    private static PlanAssignmentInput Everyday(decimal amount, params OperationTypeId[] types) =>
-        new(PlanAssignmentKind.Everyday, FoodKey, "Еда", amount, types.Length > 0 ? types : [Food]);
+    private static FinancialPlanEntryView Everyday(decimal amount, params OperationTypeId[] types) =>
+        new(FinancialPlanEntryKind.Everyday, FoodKey, "Еда", amount, (types.Length > 0 ? types : [Food]).Select(t => t.Value).ToList());
 
-    private static PlanAssignmentInput BudgetLink() => new(PlanAssignmentKind.BudgetCategory, FoodCategory.Value, "", null, []);
+    private static FinancialPlanEntryView BudgetLink() => new(FinancialPlanEntryKind.BudgetCategory, FoodCategory.Value, null, null, []);
 
-    private static PlanAssignmentPlanInput SavedPlan(CurrencyId? currency = null, DateOnly? from = null, params PlanAssignmentInput[] items)
+    /// <summary>An open saved plan of 3 months (by default December–February, SpendableIncluded, USD) with the same entries each month.</summary>
+    private static FinancialPlanDefinitionView SavedPlan(
+        CurrencyId? currency = null,
+        DateOnly? from = null,
+        FinancialPlanScopeKind scope = FinancialPlanScopeKind.SpendableIncluded,
+        Guid? id = null,
+        string name = "План",
+        int months = 3,
+        params FinancialPlanEntryView[] items)
     {
         var start = from ?? D(12, 1);
-        var months = Enumerable.Range(0, 3).Select(i => new PlanAssignmentMonthInput(start.AddMonths(i), items)).ToList();
-        return new PlanAssignmentPlanInput(PlanId, "План", currency ?? Usd, start, start.AddMonths(3).AddDays(-1), months);
+        return new FinancialPlanDefinitionView(
+            id ?? PlanId, name, start, start.AddMonths(months).AddDays(-1), currency ?? Usd, scope, "Open", 1,
+            Enumerable.Range(0, months).Select(i => new FinancialPlanMonthView(start.AddMonths(i), items)).ToList());
     }
 
     private static (DailyFinanceResult Daily, FinancialPlanResult Plan) Calculate(
-        PlanAssignmentPlanInput? plan,
+        FinancialPlanDefinitionView? plan,
         decimal balance = 1600m,
         IEnumerable<PlanLedgerOperationInput>? ledger = null,
         IEnumerable<PlanOccurrenceInput>? occurrences = null,
         IEnumerable<PlanBudgetInput>? budgets = null,
-        Func<FinancialPlanResult, FinancialPlanResult>? transform = null)
+        bool savedPlanMode = false) =>
+        CalculateOpen(plan is null ? [] : [plan], balance, ledger, occurrences, budgets, savedPlanMode);
+
+    /// <summary>
+    /// The general projection of December 2026 (SpendableIncluded) with <paramref name="open"/> as the open plans — month by month
+    /// applicability exactly as GetFinancialPlanQuery applies it (#114); <paramref name="savedPlanMode"/> — the matrix of the
+    /// single plan instead (all its months).
+    /// </summary>
+    private static (DailyFinanceResult Daily, FinancialPlanResult Plan) CalculateOpen(
+        IReadOnlyList<FinancialPlanDefinitionView> open,
+        decimal balance = 1600m,
+        IEnumerable<PlanLedgerOperationInput>? ledger = null,
+        IEnumerable<PlanOccurrenceInput>? occurrences = null,
+        IEnumerable<PlanBudgetInput>? budgets = null,
+        bool savedPlanMode = false)
     {
         var from = D(12, 1);
         var to = D(12, 31);
+        var application = savedPlanMode
+            ? GetFinancialPlanQueryHandler.ApplySavedPlan(open.Single(), from, to)
+            : GetFinancialPlanQueryHandler.ApplyOpenPlans(open, PlanScopeKind.SpendableIncluded, from, to, AsOf);
         var accounts = new[] { Account(balance) };
         var closings = FinancialPlanCalculator.RequiredClosingDates(from, to, AsOf)
             .ToDictionary(d => new PlanAccountDate(Cash, d), _ => balance);
@@ -69,11 +95,11 @@ public sealed class FinancialPlanAssignmentsTests
             AsOf, from, to, ReportingScopePolicy.Resolve(PlanScopeKind.SpendableIncluded, Wallets()), accounts, closings,
             (occurrences ?? []).ToList(), [], (ledger ?? []).ToList(), [], Budgets: (budgets ?? []).ToList())
         {
-            AssignmentPlan = plan,
+            AssignmentPlans = application.AssignmentPlans,
+            PlanConflicts = application.Conflicts,
         };
         var rates = new PlanRateTable.Builder(Usd, AsOf).WithLatest(Eur, 1.1m, AsOf).WithCode(NoRate, "XTS").Build();
-        var result = FinancialPlanCalculator.Calculate(input, rates);
-        result = transform?.Invoke(result) ?? result;
+        var result = FinancialPlanCalculator.Calculate(input, rates) with { PlanApplicability = application.Applicability };
         var projection = FinancialProjectionService.Project(
             new FinancialPlanView(result, ReportingScopePolicy.Resolve(PlanScopeKind.SpendableIncluded, Wallets()), true));
         var assigned = GetDailyFinanceQueryHandler.AssignedBudget(projection);
@@ -92,9 +118,10 @@ public sealed class FinancialPlanAssignmentsTests
         var (daily, plan) = Calculate(null);
 
         daily.DailyLimit.Amount.Should().Be(80m);
-        daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.NoActivePlan);
+        daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.NoPlan);
         daily.FreeEnd.Should().Be(1600m);
-        plan.Assignments.Should().BeNull();
+        plan.AppliedPlans.Should().BeEmpty();
+        plan.PlanApplicability.Should().ContainSingle().Which.Status.Should().Be(PlanApplicabilityStatus.NoPlan);
     }
 
     [Fact]
@@ -109,7 +136,7 @@ public sealed class FinancialPlanAssignmentsTests
         // The estimate is an accepted forecast expense (freeEnd) but no obligation: the rest for life is min(1600, B).
         daily.FreeEnd.Should().Be(1000m);
         daily.AvailableToMonthEnd.Should().Be(600m);
-        plan.Assignments!.Items.Single(i => i.Month == D(12, 1)).Estimate.Should().Be(600m);
+        plan.Assignments().Single(i => i.Month == D(12, 1)).Estimate.Should().Be(600m);
         plan.Forecast.Days.Sum(d => d.BudgetOutflow).Should().Be(600m);
     }
 
@@ -141,7 +168,7 @@ public sealed class FinancialPlanAssignmentsTests
         daily.AssignedBudget.Amount.Should().Be(400m);
         daily.DailyLimit.Amount.Should().Be(20m);
         daily.FreeEnd.Should().Be(1000m);
-        plan.Assignments!.Items.Single(i => i.Month == D(12, 1)).Planned.Should().Be(200m);
+        plan.Assignments().Single(i => i.Month == D(12, 1)).Planned.Should().Be(200m);
     }
 
     [Fact]
@@ -155,7 +182,7 @@ public sealed class FinancialPlanAssignmentsTests
         withLink.AssignedBudget.Amount.Should().Be(600m);
         withLink.DailyLimit.Amount.Should().Be(30m);
         budgetOnly.DailyLimit.Amount.Should().Be(80m);
-        var link = plan.Assignments!.Items.Single(i => i.Month == D(12, 1));
+        var link = plan.Assignments().Single(i => i.Month == D(12, 1));
         link.Name.Should().Be("Продукты");
         link.Limit.Should().Be(600m);
         link.InForecast.Should().BeTrue();
@@ -166,7 +193,7 @@ public sealed class FinancialPlanAssignmentsTests
     {
         var (daily, plan) = Calculate(SavedPlan(items: Everyday(300m)), budgets: [Budget(600m)]);
 
-        var item = plan.Assignments!.Items.Single(i => i.Month == D(12, 1));
+        var item = plan.Assignments().Single(i => i.Month == D(12, 1));
         item.Status.Should().Be(PlanAssignmentStatus.Conflict);
         item.InForecast.Should().BeFalse();
         plan.Forecast.Days.Sum(d => d.BudgetOutflow).Should().Be(600m);
@@ -180,7 +207,7 @@ public sealed class FinancialPlanAssignmentsTests
     {
         var (daily, plan) = Calculate(SavedPlan(items: BudgetLink()));
 
-        plan.Assignments!.Items.Single(i => i.Month == D(12, 1)).Status.Should().Be(PlanAssignmentStatus.NoBudget);
+        plan.Assignments().Single(i => i.Month == D(12, 1)).Status.Should().Be(PlanAssignmentStatus.NoBudget);
         daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.NoAssignments);
         daily.DailyLimit.Amount.Should().Be(80m);
     }
@@ -202,7 +229,7 @@ public sealed class FinancialPlanAssignmentsTests
     {
         var (daily, plan) = Calculate(SavedPlan(currency: NoRate, items: Everyday(100m)));
 
-        plan.Assignments!.Items.Single(i => i.Month == D(12, 1)).Status.Should().Be(PlanAssignmentStatus.RateMissing);
+        plan.Assignments().Single(i => i.Month == D(12, 1)).Status.Should().Be(PlanAssignmentStatus.RateMissing);
         daily.DailyLimit.Amount.Should().BeNull();
         daily.FreeEndCoverage.Status.Should().Be(PlanCoverageStatus.Partial);
     }
@@ -247,7 +274,7 @@ public sealed class FinancialPlanAssignmentsTests
     {
         var (daily, _) = Calculate(null, balance: 1000m);
 
-        daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.NoActivePlan);
+        daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.NoPlan);
         daily.AvailableToMonthEnd.Should().Be(1000m);
         daily.AvailableCoverage.Status.Should().Be(PlanCoverageStatus.Complete);
         daily.FreeEnd.Should().Be(1000m);
@@ -272,11 +299,13 @@ public sealed class FinancialPlanAssignmentsTests
     [Fact]
     public void Plan_of_another_scope_is_absent_B_shown_as_a_mismatch_not_unknown()
     {
-        // As GetFinancialPlanQuery does for an active plan of another scope: the plan is not applied, the reason is kept.
-        var (daily, _) = Calculate(null, balance: 1000m,
-            transform: r => r with { PlanNotApplied = new PlanNotApplied(PlanId, "План", "Область плана другая") });
+        // #114: the only open plan of the month is IncludedInTotal — not applied to SpendableIncluded, the reason is kept.
+        var (daily, plan) = Calculate(SavedPlan(scope: FinancialPlanScopeKind.IncludedInTotal, items: Everyday(600m)), balance: 1000m);
 
+        plan.AppliedPlans.Should().BeEmpty();
+        plan.Forecast.Days.Sum(d => d.BudgetOutflow).Should().Be(0m);
         daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.ScopeMismatch);
+        daily.AssignedBudget.PlanId.Should().Be(PlanId);
         daily.AssignedBudget.Amount.Should().BeNull();
         daily.AvailableToMonthEnd.Should().Be(1000m);
         daily.AvailableCoverage.Status.Should().Be(PlanCoverageStatus.Complete);
@@ -288,18 +317,18 @@ public sealed class FinancialPlanAssignmentsTests
     {
         var (daily, plan) = Calculate(SavedPlan(from: D(1, 1, 2027), items: Everyday(600m)));
 
-        daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.MonthNotCovered);
+        daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.NoPlan);
         daily.DailyLimit.Amount.Should().Be(80m);
         daily.FreeEnd.Should().Be(1600m);
-        plan.Assignments!.Items.Should().BeEmpty();
+        plan.AppliedPlans.Should().BeEmpty("a future plan does not affect the limit outside its months");
     }
 
     [Fact]
     public void Closed_month_has_only_its_limit_and_no_estimate()
     {
-        var (_, plan) = Calculate(SavedPlan(from: D(11, 1), items: Everyday(600m)));
+        var (_, plan) = Calculate(SavedPlan(from: D(11, 1), items: Everyday(600m)), savedPlanMode: true);
 
-        var november = plan.Assignments!.Items.Single(i => i.Month == D(11, 1));
+        var november = plan.Assignments().Single(i => i.Month == D(11, 1));
         november.Status.Should().Be(PlanAssignmentStatus.Closed);
         november.Limit.Should().Be(600m);
         november.Estimate.Should().BeNull();
@@ -310,7 +339,7 @@ public sealed class FinancialPlanAssignmentsTests
     {
         var (_, result) = Calculate(SavedPlan(items: Everyday(600m)));
         var definition = new FinancialPlanDefinitionView(
-            PlanId, "План", D(12, 1), D(2, 28, 2027), Usd, FinancialPlanScopeKind.SpendableIncluded, "Active", 1,
+            PlanId, "План", D(12, 1), D(2, 28, 2027), Usd, FinancialPlanScopeKind.SpendableIncluded, "Open", 1,
             [new FinancialPlanMonthView(D(12, 1), [new FinancialPlanEntryView(FinancialPlanEntryKind.Everyday, FoodKey, "Еда", 600m, [Food.Value])])]);
 
         var expansion = FinancialPlanExpansionService.Map(definition, result);
@@ -328,7 +357,7 @@ public sealed class FinancialPlanAssignmentsTests
     {
         var (_, result) = Calculate(null);
         var definition = new FinancialPlanDefinitionView(
-            PlanId, "План", D(12, 1), D(12, 31), Usd, FinancialPlanScopeKind.SpendableIncluded, "Active", 1,
+            PlanId, "План", D(12, 1), D(12, 31), Usd, FinancialPlanScopeKind.SpendableIncluded, "Open", 1,
             [new FinancialPlanMonthView(D(12, 1),
                 [new FinancialPlanEntryView(FinancialPlanEntryKind.Loan, Guid.NewGuid(), "Ипотека", null, []) { UnavailableReason = "Кредит удалён" }])]);
 
@@ -340,4 +369,12 @@ public sealed class FinancialPlanAssignmentsTests
         item.Reason.Should().Be("Кредит удалён");
         expansion.CoverageStatus.Should().Be("Partial");
     }
+}
+
+/// <summary>Reads of the applied plan block in the oracles.</summary>
+internal static class AppliedPlanReads
+{
+    /// <summary>The assignments of the single applied plan.</summary>
+    public static IReadOnlyList<PlanAssignmentResult> Assignments(this FinancialPlanResult result) =>
+        result.AppliedPlans.Should().ContainSingle().Subject.Items;
 }

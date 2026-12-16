@@ -1,0 +1,69 @@
+<section class="history" aria-labelledby="history-title" data-history>
+  <div class="history__head">
+    <h2 class="history__title" id="history-title">История изменений</h2>
+  </div>
+  @if (history().length === 0) {
+    <app-empty-state title="Истории нет" [compact]="true" />
+  } @else {
+    <div class="history__body">
+      <ol class="history__list" aria-label="Записи истории">
+        @for (header of newestFirst(); track header.number) {
+          <li [attr.data-history-kind]="header.kind">
+            <button
+              type="button"
+              class="history__link"
+              [attr.aria-current]="selected() === header.number ? 'true' : null"
+              [attr.data-history-entry]="header.number"
+              (click)="entrySelected.emit(header.number)"
+            >
+              {{ header.number }} · {{ historyLabel(header) }}
+            </button>
+            <span class="muted small">{{ header.recordedAt.slice(0, 10) }}</span>
+          </li>
+        }
+      </ol>
+      <div class="history__record">
+        @if (error(); as message) {
+          <app-error-state [message]="message" (retry)="retry.emit()" />
+        } @else if (record(); as rec) {
+          <div class="record" data-revision [attr.data-number]="rec.number">
+            <div class="record__head">
+              <h3 class="record__title">{{ rec.number }} · {{ historyLabel(rec) }}</h3>
+              <span class="muted small">{{ rec.recordedAt.slice(0, 16).replace('T', ' ') }} · на {{ rec.asOf }}@if (rec.planVersion !== null) { · версия {{ rec.planVersion }}}</span>
+              <app-button variant="ghost" (click)="entrySelected.emit(null)">Скрыть</app-button>
+            </div>
+            @if (changes().length > 0) {
+              <dl class="record__changes" data-changes>
+                @for (change of changes(); track change.field) {
+                  <div><dt>{{ change.field }}</dt><dd>{{ change.text }}</dd></div>
+                }
+              </dl>
+            }
+            <table class="record__table">
+              <thead><tr><th scope="col">Статья</th><th scope="col">Вид</th><th scope="col" class="amount">Сумма</th><th scope="col">Месяцы</th><th scope="col"><span class="visually-hidden">Аудит</span></th></tr></thead>
+              <tbody>
+                @for (source of sources(); track source.entry.kind + source.entry.sourceId) {
+                  <tr data-history-source [attr.data-kind]="source.entry.kind">
+                    <th scope="row">{{ source.entry.name || '—' }}@if (source.entry.unavailableReason) {<span class="muted small"> · {{ source.entry.unavailableReason }}</span>}</th>
+                    <td>{{ kindLabels[source.entry.kind] }}@if (source.entry.direction) {<span class="muted small" data-history-direction> · {{ source.entry.direction === 'Income' ? 'доход' : 'расход' }}</span>}</td>
+                    <td class="amount">{{ source.entry.kind === 'Everyday' ? money(source.entry.amount) : '' }}</td>
+                    <td>{{ months(source.months) }}</td>
+                    <td>
+                      @if (auditLink(source.entry.kind, source.entry.sourceId); as link) {
+                        <a [routerLink]="link.path" [queryParams]="link.query" data-audit-link>Журнал</a>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="5" class="muted">Статей нет</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else if (selected() !== null) {
+          <p class="muted small">Загрузка…</p>
+        }
+      </div>
+    </div>
+  }
+</section>

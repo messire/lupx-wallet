@@ -324,10 +324,17 @@ public sealed record FinancialPlanInput(
     public IReadOnlyList<PlanReserveOccurrenceInput> ReserveOccurrenceList => ReserveOccurrences ?? [];
 
     /// <summary>
-    /// R4 (ADR-0020 §5): the assignments of the saved plan applied to this projection (the active plan whose scope is the
-    /// scope of the request, or the plan being expanded); null — no plan, everything as before R4.
+    /// #114 (ADR-0024 §3): the saved plans applied to this projection, each with only the months it applies to (the single open
+    /// plan of the request scope covering the month, or the plan being expanded — all its months); empty — no plan, everything
+    /// as before R4. Never two plans for one month.
     /// </summary>
-    public PlanAssignmentPlanInput? AssignmentPlan { get; init; }
+    public IReadOnlyList<PlanAssignmentPlanInput> AssignmentPlans { get; init; } = [];
+
+    /// <summary>
+    /// #114: the months where open plans of the request scope overlap (legacy data): no assignment applies; the forecast, the free
+    /// balance and the trajectory that would include them are partial with the reason.
+    /// </summary>
+    public IReadOnlyList<PlanMonthApplicability> PlanConflicts { get; init; } = [];
 
     /// <summary>
     /// Owner's decision 2026-12-13 (R5 open question, option A): the amounts of the Surplus contributions (account currency,
@@ -362,6 +369,9 @@ public sealed record PlanAssignmentInput(
 /// <param name="Month">First day of the month.</param>
 public sealed record PlanAssignmentMonthInput(DateOnly Month, IReadOnlyList<PlanAssignmentInput> Items);
 
-/// <summary>The saved plan whose assignments take part in the projection (R4).</summary>
+/// <summary>
+/// A saved plan whose assignments take part in the projection (R4): <see cref="From"/>/<see cref="To"/> — its whole period,
+/// <see cref="Months"/> — only the months it applies to (#114).
+/// </summary>
 public sealed record PlanAssignmentPlanInput(
     Guid PlanId, string Name, CurrencyId CurrencyId, DateOnly From, DateOnly To, IReadOnlyList<PlanAssignmentMonthInput> Months);

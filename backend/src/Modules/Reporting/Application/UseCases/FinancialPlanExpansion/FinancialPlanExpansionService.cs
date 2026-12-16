@@ -1,3 +1,4 @@
+using LupexWallet.Funds.Application;
 using LupexWallet.Planning.Application;
 using LupexWallet.SharedKernel;
 using MediatR;
@@ -7,10 +8,12 @@ namespace LupexWallet.Reporting.Application;
 /// <summary>
 /// Expansion of a saved plan into planned amounts by month (ADR-0020 §5, R4) over the shared projection: one
 /// <see cref="GetFinancialPlanQuery"/> of the plan period, currency and scope with the plan's own assignments, then a pure
-/// mapping (<see cref="Map"/>). Implements Planning's reverse port <see cref="IFinancialPlanExpansion"/> (the baseline of an
-/// approved revision) and serves the rolling forecast of a plan. Creates nothing.
+/// mapping (<see cref="Map"/>) — the rolling forecast of a plan (effective assignments on the current data). Implements
+/// Planning's reverse port <see cref="IFinancialPlanExpansion"/>: the nominal intents of the open months for the background
+/// capture (ADR-0024 §3, §5; <see cref="Capture"/>). Creates nothing.
 /// </summary>
-public sealed class FinancialPlanExpansionService(ISender sender, IBusinessDateProvider businessDate, SavedPlanFundFacts fundFacts)
+public sealed class FinancialPlanExpansionService(
+    ISender sender, IBusinessDateProvider businessDate, SavedPlanFundFacts fundFacts, IFundReservePlansSource fundPlans)
     : IFinancialPlanExpansion
 {
     public async Task<FinancialPlanExpansionView> ExpandAsync(FinancialPlanDefinitionView plan, CancellationToken cancellationToken)
@@ -25,8 +28,151 @@ public sealed class FinancialPlanExpansionService(ISender sender, IBusinessDateP
             return new FinancialPlanExpansionView(asOf, plan.CurrencyId, asOf, "", "Unavailable", [reason], []);
         }
 
-        return Map(plan, view.Plan, await fundFacts.ListAsync(plan, [], asOf, cancellationToken));
+        return Map(plan, view.Plan, await fundFacts.ListAsync(plan, asOf, cancellationToken));
     }
+
+    public async Task<FinancialPlanIntentCapture> CaptureIntentsAsync(FinancialPlanDefinitionView plan, CancellationToken cancellationToken)
+    {
+        var asOf = (await businessDate.GetAsync(cancellationToken)).Today;
+        var scope = plan.Scope == FinancialPlanScopeKind.IncludedInTotal ? PlanScopeKind.IncludedInTotal : PlanScopeKind.SpendableIncluded;
+        var result = await sender.Send(
+            new GetFinancialPlanQuery(plan.From, plan.To, plan.CurrencyId.Value, scope, []) { SavedPlan = plan }, cancellationToken);
+        if (result.View is not { } view)
+        {
+            // Nothing is captured without the projection: the next pass or signal retries (no row is written as 0).
+            throw new InvalidOperationException(
+                $"Фиксация намерения плана {plan.Id} не выполнена: {(result.PrimaryWalletMissing ? "нет основного кошелька" : result.ValidationError ?? "прогноз недоступен")}");
+        }
+
+        var monthStart = new DateOnly(asOf.Year, asOf.Month, 1);
+        var hasFunds = plan.Months.Any(m => m.Entries.Any(e => e.Kind == FinancialPlanEntryKind.Fund));
+        var records = hasFunds ? await fundFacts.ListRecordsAsync(plan, cancellationToken) : [];
+        var schedules = hasFunds
+            ? await fundPlans.ListSchedulesAsync(monthStart > plan.From ? monthStart : plan.From, plan.To, cancellationToken)
+            : [];
+        return Capture(plan, view.Plan, records, schedules);
+    }
+
+    /// <summary>
+    /// The pure part of the capture (ADR-0024 §5): the nominal intents of every reference of the open months (last day ≥ asOf),
+    /// in the currency of the source. Planned transaction — the planned amount of each occurrence of the scope by its effective
+    /// date (key — the occurrence date; skipped — 0); loan — the amount of each schedule item by its due date; budget link — the
+    /// limit of the category in the chosen budget of the month (key yyyy-MM; no budget — no occurrence; two budgets — unknown);
+    /// fund with a nominal — its execution records of the month (the planned amount; a cancelled remainder — the executed amount),
+    /// the still expected occurrences of the projection (executed + still needed; no rate — unknown) and the schedule dates of the
+    /// month already passed without a record (unknown: they passed before the capture, ADR-0024 §5 «взнос до начала фиксации»);
+    /// Surplus / Manual without a plan — not applicable.
+    /// </summary>
+    public static FinancialPlanIntentCapture Capture(
+        FinancialPlanDefinitionView plan,
+        FinancialPlanResult result,
+        IReadOnlyList<MatrixFundRecord> records,
+        IReadOnlyList<FundScheduleView> schedules)
+    {
+        var asOf = result.AsOf;
+        var sources = new List<FinancialPlanCapturedSource>();
+        foreach (var month in plan.Months.Where(m => m.Month.AddMonths(1).AddDays(-1) >= asOf))
+        {
+            var monthEnd = month.Month.AddMonths(1).AddDays(-1);
+            bool InMonth(DateOnly? date) => date is { } d && d >= month.Month && d <= monthEnd;
+            foreach (var entry in month.Entries.Where(e => e.Kind != FinancialPlanEntryKind.Everyday).DistinctBy(e => (e.Kind, e.SourceId)))
+            {
+                var occurrences = new List<FinancialPlanCapturedOccurrence>();
+                var notApplicable = false;
+                switch (entry.Kind)
+                {
+                    case FinancialPlanEntryKind.PlannedTransaction:
+                        foreach (var item in result.Scheduled.Items.Where(i => i.SourceType == PlanScheduleSourceType.PlannedOccurrence
+                                                                               && i.PlannedTransactionId?.Value == entry.SourceId
+                                                                               && i.ScopeMembership == PlanScopeMembership.InScope
+                                                                               && InMonth(i.EffectiveDate)))
+                        {
+                            occurrences.Add(new FinancialPlanCapturedOccurrence(
+                                Key(item.OccurrenceDate ?? item.OriginalDate ?? item.EffectiveDate!.Value), item.EffectiveDate,
+                                item.Status == PlanItemStatus.Skipped ? 0m : item.Assigned.Amount, item.CurrencyId));
+                        }
+
+                        break;
+                    case FinancialPlanEntryKind.Loan:
+                        foreach (var item in result.Scheduled.Items.Where(i => i.SourceType == PlanScheduleSourceType.LoanScheduleItem
+                                                                               && i.LoanId?.Value == entry.SourceId
+                                                                               && i.ScopeMembership == PlanScopeMembership.InScope
+                                                                               && InMonth(i.EffectiveDate)))
+                        {
+                            occurrences.Add(new FinancialPlanCapturedOccurrence(
+                                Key(item.OriginalDate ?? item.EffectiveDate!.Value), item.EffectiveDate, item.Assigned.Amount, item.CurrencyId));
+                        }
+
+                        break;
+                    case FinancialPlanEntryKind.BudgetCategory:
+                    {
+                        var label = month.Month.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+                        var limits = result.Budgets.FirstOrDefault(b => b.Month == label)?.Budgets
+                            .Where(b => b.IsSelected)
+                            .SelectMany(b => b.Categories.Where(c => c.ExpenseCategoryId.Value == entry.SourceId).Select(c => (b.CurrencyId, c)))
+                            .ToList() ?? [];
+                        if (limits.Count == 1 && !limits[0].c.IsConflict)
+                        {
+                            occurrences.Add(new FinancialPlanCapturedOccurrence(label, month.Month, limits[0].c.Limit, limits[0].CurrencyId));
+                        }
+                        else if (limits.Count > 1 || limits.Any(l => l.c.IsConflict))
+                        {
+                            occurrences.Add(new FinancialPlanCapturedOccurrence(label, month.Month, null, null));
+                        }
+
+                        break;
+                    }
+
+                    case FinancialPlanEntryKind.Fund:
+                    {
+                        var schedule = schedules.FirstOrDefault(s => s.FundId.Value == entry.SourceId);
+                        if (schedule is { HasPlannedAmount: false })
+                        {
+                            notApplicable = true;
+                            break;
+                        }
+
+                        var covered = new HashSet<(Guid, DateOnly)>();
+                        foreach (var record in records.Where(r => r.FundId == entry.SourceId && InMonth(r.OriginalDate) && r.PlannedAmount is not null))
+                        {
+                            occurrences.Add(new FinancialPlanCapturedOccurrence(
+                                record.Key, record.OriginalDate, record.RemainderCancelled ? record.ExecutedAmount : record.PlannedAmount,
+                                record.CurrencyId, Executed: true));
+                            covered.Add((record.ScheduleId, record.OriginalDate));
+                        }
+
+                        foreach (var reserve in result.Reserves.PlannedReserves.Where(r => r.FundId.Value == entry.SourceId && InMonth(r.OriginalDate)))
+                        {
+                            if (!covered.Add((reserve.ReservePlanId, reserve.OriginalDate)))
+                            {
+                                continue;
+                            }
+
+                            occurrences.Add(new FinancialPlanCapturedOccurrence(
+                                $"{reserve.ReservePlanId}:{reserve.Revision}:{Key(reserve.OriginalDate)}", reserve.OriginalDate,
+                                reserve.Required is { } required ? reserve.ExecutedAmount + required : null, reserve.CurrencyId));
+                        }
+
+                        foreach (var date in schedule?.Dates.Where(d => InMonth(d.Date) && d.Date < asOf) ?? [])
+                        {
+                            if (covered.Add((date.ScheduleId, date.Date)))
+                            {
+                                occurrences.Add(new FinancialPlanCapturedOccurrence($"{date.ScheduleId}:{date.Revision}:{Key(date.Date)}", date.Date, null, null));
+                            }
+                        }
+
+                        break;
+                    }
+                }
+
+                sources.Add(new FinancialPlanCapturedSource(month.Month, entry.Kind, entry.SourceId, notApplicable, occurrences));
+            }
+        }
+
+        return new FinancialPlanIntentCapture(asOf, sources);
+    }
+
+    private static string Key(DateOnly date) => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
     /// The pure part: a calculated projection of the plan period mapped to the plan's entries by month, with the executed fund
@@ -42,7 +188,7 @@ public sealed class FinancialPlanExpansionService(ISender sender, IBusinessDateP
     {
         var asOf = result.AsOf;
         var facts = fundFacts ?? [];
-        var assignments = result.Assignments?.Items ?? [];
+        var assignments = result.AppliedPlans.FirstOrDefault(p => p.PlanId == plan.Id)?.Items ?? [];
         var directions = result.Scheduled.Items
             .Where(i => i.PlannedTransactionId is not null)
             .GroupBy(i => i.PlannedTransactionId!.Value.Value)

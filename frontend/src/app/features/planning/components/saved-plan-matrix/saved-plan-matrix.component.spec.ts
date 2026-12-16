@@ -155,6 +155,20 @@ describe('SavedPlanMatrixComponent — «План/факт» (#115/#116)', () =>
     expect(el().querySelector('[data-drilldown] [data-detail-total="expense"] [data-without-plan]')).toBeNull();
   });
 
+  it('shows no note and no scope when the rows without a plan of a sum have a zero fact and forecast', () => {
+    const zero = { actual: '0', forecast: '0.00', unavailable: { actual: null, forecast: null } };
+    const goals = { group: 'Goals' as const, amounts: amounts({ planned: '1000', actual: '0', deviation: '-1000', forecast: '0', forecastDeviation: '-1000', withoutPlan: zero }), effectiveAssigned: '1000' };
+    const base = planFact();
+    const months = base.months.map((m) => (m.month === '2026-12' ? { ...m, groups: [goals], reserve: goals.amounts } : m));
+    fixture.componentRef.setInput('matrix', { ...base, months });
+    fixture.detectChanges();
+
+    const detail = el().querySelector('[data-drilldown] [data-detail-group="Goals"]')!;
+    expect(detail.querySelector('[data-without-plan]')).toBeNull();
+    expect(detail.querySelector('[data-deviation-scope]')).toBeNull();
+    expect(el().querySelector('[data-group="Goals"] [data-group-total="2026-12"] [data-without-plan]')).toBeNull();
+  });
+
   it('shows the group «Направление неизвестно» with its rows and the reason in the grid and in the drill-down of the month', () => {
     const base = planFact();
     const unknownItem = {

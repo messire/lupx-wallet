@@ -155,7 +155,8 @@ export class SavedPlanMatrixComponent {
    */
   withoutPlanText(amounts: SavedPlanMatrixAmounts | null | undefined): string | null {
     const without = amounts?.withoutPlan;
-    if (!without) {
+    // A sum always carries `withoutPlan`; zero fact and forecast without a reason — nothing is left out of the deviation.
+    if (!without || (sign(without.actual) === 0 && sign(without.forecast) === 0)) {
       return null;
     }
     const part = (amount: string | null, reason: SavedPlanMatrixReason | null): string => (amount === null ? reasonLabel(reason) || '—' : this.money(amount));
@@ -164,7 +165,7 @@ export class SavedPlanMatrixComponent {
 
   /** The hint of a deviation of a sum with rows without a plan: it is over the rows with a plan only. */
   deviationScope(amounts: SavedPlanMatrixAmounts | null | undefined, field: string): string | null {
-    return amounts?.withoutPlan && (field === 'deviation' || field === 'forecastDeviation') ? 'по статьям с планом' : null;
+    return (field === 'deviation' || field === 'forecastDeviation') && this.withoutPlanText(amounts) !== null ? 'по статьям с планом' : null;
   }
 
   /** A deviation of the closed months (`closedMonths.income|expense|reserve`) with the meaning of its group. */

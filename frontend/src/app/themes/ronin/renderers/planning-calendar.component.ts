@@ -241,6 +241,9 @@ function sealOf(iso: string): { day: string; month: string } {
             <button type="button" class="rn-btn" [attr.aria-label]="event.actionsLabel" (click)="action.emit({ type: 'occurrence-actions', eventKey: event.key })">Действия</button>
           } @else if (event.loanLink; as link) {
             <a class="rn-sheet__link" [routerLink]="link.path" [queryParams]="link.query">{{ link.label }}</a>
+            @if (event.loanAmountLink; as amountLink) {
+              <a class="rn-sheet__link" [routerLink]="amountLink.path" [queryParams]="amountLink.query" data-testid="calendar-loan-change-amount">{{ amountLink.label }}</a>
+            }
           }
         </div>
       </li>

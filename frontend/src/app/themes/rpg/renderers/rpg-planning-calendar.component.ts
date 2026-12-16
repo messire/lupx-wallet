@@ -246,6 +246,9 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
             <button type="button" class="rpg-btn rpg-btn--sm" [attr.aria-label]="event.actionsLabel" (click)="action.emit({ type: 'occurrence-actions', eventKey: event.key })">Действия</button>
           } @else if (event.loanLink; as link) {
             <a class="rpg-link" [routerLink]="link.path" [queryParams]="link.query">{{ link.label }}</a>
+            @if (event.loanAmountLink; as amountLink) {
+              <a class="rpg-link" [routerLink]="amountLink.path" [queryParams]="amountLink.query" data-testid="calendar-loan-change-amount">{{ amountLink.label }}</a>
+            }
           }
         </div>
       </li>

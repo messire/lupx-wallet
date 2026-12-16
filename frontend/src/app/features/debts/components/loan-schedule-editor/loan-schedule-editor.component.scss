@@ -18,7 +18,6 @@
   font-weight: 500;
 }
 
-.schedule-generate,
 .schedule-row {
   display: flex;
   flex-wrap: wrap;
@@ -26,7 +25,6 @@
   gap: var(--lw-space-3);
 }
 
-.schedule-generate__field,
 .schedule-row__field {
   flex: 1 1 180px;
   min-width: 0;
@@ -43,4 +41,8 @@
 .schedule-row {
   padding-bottom: var(--lw-space-2);
   border-bottom: 1px solid var(--lw-divider);
+}
+
+.schedule-row__note {
+  flex: 0 0 auto;
 }

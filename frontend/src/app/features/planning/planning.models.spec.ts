@@ -74,8 +74,17 @@ describe('planning.models', () => {
 
 const money = (amount: string) => ({ amount, currencyId: 'c-1' });
 
-function item(dueDate: string, status: LoanScheduleItem['status'] = 'Expected'): LoanScheduleItem {
-  return { dueDate, amount: money('500'), paidAmount: money('0'), outstandingAmount: money('500'), status };
+function item(dueDate: string, status: LoanScheduleItem['status'] = 'Expected', position = 0): LoanScheduleItem {
+  return {
+    position,
+    dueDate,
+    amount: money('500'),
+    paidAmount: money('0'),
+    outstandingAmount: money('500'),
+    status,
+    canChangeAmount: status !== 'Paid',
+    changeAmountUnavailableReason: status === 'Paid' ? 'ItemPaid' : null,
+  };
 }
 
 function loan(overrides: Partial<Loan>): Loan {
@@ -91,16 +100,28 @@ function loan(overrides: Partial<Loan>): Loan {
     startDate: '2026-10-01',
     status: 'Active',
     nextPayment: null,
-    schedule: [item('2026-10-15', 'Overdue'), item('2026-11-15'), item('2026-12-15')],
+    schedule: [item('2026-10-15', 'Overdue', 0), item('2026-11-15', 'Expected', 1), item('2026-12-15', 'Expected', 2)],
     payments: [],
     cancelledAt: null,
     createdAt: '2026-10-01T00:00:00Z',
     updatedAt: '2026-10-01T00:00:00Z',
+    scheduleRevision: 'rev-1',
+    isLegacy: false,
+    legacyKind: null,
     ...overrides,
   };
 }
 
 describe('planning.models — calendar (A12)', () => {
+  it('keys a loan event by the item position, not its array index — equal dates stay distinct and stable (#121)', () => {
+    const schedule = [item('2026-11-15', 'Expected', 4), item('2026-11-15', 'Expected', 7)];
+    const events = buildCalendarEvents([], [loan({ schedule })], '2026-11-01', '2026-11-30');
+    expect(events.map((event) => event.key)).toEqual(['loan:l-1:4', 'loan:l-1:7']);
+    // Another read of the same loan (another array, a filtered window) gives the same keys.
+    const again = buildCalendarEvents([], [loan({ schedule: [item('2026-10-01', 'Paid', 3), ...schedule] })], '2026-11-01', '2026-11-30');
+    expect(again.map((event) => event.key)).toEqual(['loan:l-1:4', 'loan:l-1:7']);
+  });
+
   it('puts a moved occurrence on its effective date and keeps loan items as a separate kind', () => {
     const events = buildCalendarEvents(
       [

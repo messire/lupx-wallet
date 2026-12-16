@@ -5,13 +5,7 @@ import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Observable, forkJoin } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import {
-  Creditor,
-  Loan,
-  LoanScheduleGenerateRequest,
-  LoanScheduleItemInput,
-  PaymentCreateRequest,
-} from '../../../../data-access/debts/debts-api.models';
+import { Creditor, Loan, LoanScheduleItem, PaymentCreateRequest } from '../../../../data-access/debts/debts-api.models';
 import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
 import { DebtsSummaryReport } from '../../../../data-access/reporting/reporting-api.models';
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
@@ -28,12 +22,14 @@ import {
   OBLIGATION_STATUS_TONES,
   ObligationFormValue,
   PaymentWalletOption,
+  SCHEDULE_AMOUNT_UNAVAILABLE_LABELS,
   SCHEDULE_STATUS_LABELS,
   SCHEDULE_STATUS_TONES,
   paymentStateLabel,
 } from '../../debts.models';
 import { meterWidth, percentOf } from '@shared/money/percent';
 import { CreditorCreateDialogComponent } from '../../components/creditor-create-dialog/creditor-create-dialog.component';
+import { LoanPaymentAmountDialogComponent } from '../../components/loan-payment-amount-dialog/loan-payment-amount-dialog.component';
 import { LoanScheduleEditorComponent } from '../../components/loan-schedule-editor/loan-schedule-editor.component';
 import { ObligationFormComponent } from '../../components/obligation-form/obligation-form.component';
 import { PAYMENT_FORM_DRAFT_KEY, PaymentFormComponent } from '../../components/payment-form/payment-form.component';
@@ -54,9 +50,11 @@ import { RecentOperationTypes } from '../../../../data-access/reference-data/rec
 type RowAction = 'pay' | 'details' | 'edit' | 'schedule' | 'cancel' | 'delete';
 
 /**
- * Loans (#8, ADR-0010 §3, #13): the list with remaining amount, next payment and status; create/edit; the schedule
- * editor (manual items or "N equal monthly payments") with item statuses paid/partial/overdue/expected; a payment by a
- * regular expense from a wallet in the loan currency (В4). Interest is not modelled (В5).
+ * Loans (#8, #13, #121, ADR-0026): the list with remaining amount, next payment and status; create in one step from the
+ * monthly payment and the term (the total is the schedule sum); edit of the details; «Изменить сумму платежа» of a
+ * schedule row (also opened from the planning calendar by `?loanId=&action=change-amount&position=N`); the explicit
+ * schedule structure editor; a payment by a regular expense from a wallet in the loan currency (В4). Interest is not
+ * modelled (В5). A legacy loan (ADR-0026 §7) is shown as is until it is reconciled explicitly.
  */
 @Component({
   selector: 'app-loans',
@@ -65,6 +63,7 @@ type RowAction = 'pay' | 'details' | 'edit' | 'schedule' | 'cancel' | 'delete';
     ReactiveFormsModule,
     RouterLink,
     CreditorCreateDialogComponent,
+    LoanPaymentAmountDialogComponent,
     LoanScheduleEditorComponent,
     ObligationFormComponent,
     PaymentFormComponent,
@@ -94,6 +93,7 @@ export class LoansComponent implements OnInit {
   protected readonly statusTones = OBLIGATION_STATUS_TONES;
   protected readonly scheduleLabels = SCHEDULE_STATUS_LABELS;
   protected readonly scheduleTones = SCHEDULE_STATUS_TONES;
+  protected readonly amountUnavailableLabels = SCHEDULE_AMOUNT_UNAVAILABLE_LABELS;
   protected readonly paymentStateLabel = paymentStateLabel;
   protected readonly percentOf = percentOf;
   protected readonly meterWidth = meterWidth;
@@ -110,6 +110,8 @@ export class LoansComponent implements OnInit {
   readonly actionError = signal<string | null>(null);
 
   private readonly obligationFormRef = viewChild(ObligationFormComponent);
+  private readonly amountDialogRef = viewChild(LoanPaymentAmountDialogComponent);
+  private readonly scheduleEditorRef = viewChild(LoanScheduleEditorComponent);
 
   readonly creditors = signal<Creditor[]>([]);
   readonly currencies = signal<Currency[]>([]);
@@ -166,6 +168,8 @@ export class LoansComponent implements OnInit {
   readonly restorePaymentDraft = signal(false);
   readonly detailsLoan = signal<Loan | null>(null);
   readonly scheduleLoan = signal<Loan | null>(null);
+  /** «Изменить сумму платежа»: the loan and the item's position (ADR-0026 §4 — never a date or an index). */
+  readonly amountChange = signal<{ loan: Loan; position: number } | null>(null);
   readonly confirmState = signal<{ action: 'cancel' | 'delete'; loan: Loan } | null>(null);
   readonly isConfirming = signal(false);
   readonly confirmError = signal<string | null>(null);
@@ -177,10 +181,10 @@ export class LoansComponent implements OnInit {
           creditorId: loan.creditorId,
           name: loan.name,
           currencyId: loan.currencyId,
-          amount: loan.amountToRepay.amount,
           startDate: loan.startDate,
           defaultWalletId: loan.defaultWalletId ?? '',
           expenseOperationTypeId: loan.expenseOperationTypeId ?? '',
+          terms: null,
         }
       : null;
   });
@@ -219,7 +223,8 @@ export class LoansComponent implements OnInit {
 
   ngOnInit(): void {
     // Cross-links: `?creditorId=` filters the list; `?loanId=` opens the loan detail, with `&action=pay` its payment
-    // form (calendar «Внести платёж» — a loan payment opens the loan's form, not a plan form, 03 §3.3).
+    // form (calendar «Внести платёж» — a loan payment opens the loan's form, not a plan form, 03 §3.3), with
+    // `&action=change-amount&position=N` the «Изменить сумму платежа» dialog of that item (calendar, #121).
     const query = this.route.snapshot.queryParamMap;
     const creditorId = query.get('creditorId');
     if (creditorId) {
@@ -232,16 +237,25 @@ export class LoansComponent implements OnInit {
     if (loanId) {
       // Back from the reference editor: `&draft=loan-payment` restores the payment form's draft.
       this.restorePaymentDraft.set(this.editorReturn.isRequested(query, PAYMENT_FORM_DRAFT_KEY));
-      this.openById(loanId, query.get('action') === 'pay' ? 'pay' : 'details');
+      const action = query.get('action');
+      const position = Number(query.get('position'));
+      if (action === 'change-amount' && query.get('position') !== null && Number.isInteger(position)) {
+        this.openById(loanId, 'change-amount', position);
+      } else {
+        this.openById(loanId, action === 'pay' ? 'pay' : 'details');
+      }
     }
   }
 
-  openById(id: string, action: 'pay' | 'details'): void {
+  openById(id: string, action: 'pay' | 'details' | 'change-amount', position?: number): void {
     this.debtsService.getLoan(id).subscribe({
       next: (loan) => {
+        const item = position === undefined ? undefined : loan.schedule.find((entry) => entry.position === position);
         if (action === 'pay' && loan.status === 'Active') {
           this.submitError.set(null);
           this.paymentLoan.set(loan);
+        } else if (action === 'change-amount' && item) {
+          this.amountChange.set({ loan, position: item.position });
         } else {
           this.detailsLoan.set(loan);
         }
@@ -278,7 +292,7 @@ export class LoansComponent implements OnInit {
   private clearLinkParams(): void {
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { loanId: null, action: null, [FORM_DRAFT_QUERY_PARAM]: null },
+      queryParams: { loanId: null, action: null, position: null, [FORM_DRAFT_QUERY_PARAM]: null },
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
@@ -372,33 +386,32 @@ export class LoansComponent implements OnInit {
     if (!state || this.isSubmitting()) {
       return;
     }
+    const terms = value.terms;
     const request$ = state.loan
       ? this.debtsService.updateLoan(state.loan.id, {
           creditorId: value.creditorId,
           name: value.name,
-          amountToRepay: value.amount,
-          startDate: value.startDate,
+          startDate: value.startDate || null,
           defaultWalletId: value.defaultWalletId || null,
           expenseOperationTypeId: value.expenseOperationTypeId || null,
         })
-      : this.debtsService.createLoan({
-          creditorId: value.creditorId,
-          name: value.name,
-          currencyId: value.currencyId,
-          amountToRepay: value.amount,
-          startDate: value.startDate,
-          defaultWalletId: value.defaultWalletId || null,
-          expenseOperationTypeId: value.expenseOperationTypeId || null,
-        });
-    this.submit(request$, 'Не удалось сохранить кредит.', (loan) => {
+      : terms
+        ? this.debtsService.createLoan({
+            creditorId: value.creditorId,
+            name: value.name,
+            currencyId: value.currencyId,
+            ...terms,
+            defaultWalletId: value.defaultWalletId || null,
+            expenseOperationTypeId: value.expenseOperationTypeId || null,
+          })
+        : null;
+    if (!request$) {
+      return;
+    }
+    this.submit(request$, 'Не удалось сохранить кредит.', () => {
       this.formState.set(null);
-      if (state.loan) {
-        this.successMessage.set('Кредит сохранён');
-      } else {
-        // A new loan has no schedule yet — continue straight to the schedule editor.
-        this.successMessage.set('Кредит добавлен. Заполните график платежей');
-        this.afterClose = () => this.scheduleLoan.set(loan);
-      }
+      // A new loan is created with its schedule — no second dialog (#121).
+      this.successMessage.set(state.loan ? 'Кредит сохранён' : 'Кредит добавлен');
     });
   }
 
@@ -541,26 +554,54 @@ export class LoansComponent implements OnInit {
     }
   }
 
-  replaceSchedule(items: LoanScheduleItemInput[]): void {
-    const loan = this.scheduleLoan();
-    if (loan) {
-      this.submit(this.debtsService.replaceSchedule(loan.id, { items }), 'Не удалось сохранить график.', (updated) => {
-        this.scheduleLoan.set(null);
-        this.successMessage.set('График сохранён');
-        this.afterClose = () => this.detailsLoan.set(updated);
-      });
+  /** The structure editor wrote the schedule (preview → confirm inside the editor). */
+  onScheduleSaved(updated: Loan): void {
+    this.scheduleLoan.set(null);
+    this.successMessage.set('График сохранён');
+    this.afterClose = () => this.detailsLoan.set(updated);
+    this.loadLoans();
+    this.loadPrimarySummary();
+  }
+
+  onScheduleDismissRequested(event: Event): void {
+    if (this.scheduleEditorRef()?.busy()) {
+      event.preventDefault();
     }
   }
 
-  generateSchedule(request: LoanScheduleGenerateRequest): void {
-    const loan = this.scheduleLoan();
-    if (loan) {
-      this.submit(this.debtsService.generateSchedule(loan.id, request), 'Не удалось сгенерировать график.', (updated) => {
-        this.scheduleLoan.set(null);
-        this.successMessage.set(`График из ${request.numberOfPayments} платежей создан`);
-        this.afterClose = () => this.detailsLoan.set(updated);
-      });
+  /** «Изменить сумму платежа» of a schedule row of the loan detail. */
+  openAmountChange(loan: Loan, item: LoanScheduleItem): void {
+    if (!item.canChangeAmount) {
+      return;
     }
+    this.detailsLoan.set(null);
+    this.amountChange.set({ loan, position: item.position });
+  }
+
+  amountChangeTitle(item: LoanScheduleItem): string | null {
+    return item.changeAmountUnavailableReason ? this.amountUnavailableLabels[item.changeAmountUnavailableReason] : null;
+  }
+
+  onAmountDismissRequested(event: Event): void {
+    if (this.amountDialogRef()?.busy()) {
+      event.preventDefault();
+    }
+  }
+
+  closeAmountChange(): void {
+    if (this.amountDialogRef()?.busy()) {
+      return;
+    }
+    this.amountChange.set(null);
+    this.runAfterClose();
+  }
+
+  onAmountChanged(updated: Loan): void {
+    this.amountChange.set(null);
+    this.successMessage.set('Сумма платежа изменена');
+    this.afterClose = () => this.detailsLoan.set(updated);
+    this.loadLoans();
+    this.loadPrimarySummary();
   }
 
   closeConfirm(): void {
@@ -619,11 +660,6 @@ export class LoansComponent implements OnInit {
 
   money(value: Money): string {
     return formatMoney(value, value.currencyCode ?? this.currencyCode(value.currencyId));
-  }
-
-  /** The schedule total differs from the amount to repay — shown as a warning in the details. */
-  scheduleMismatch(loan: Loan): boolean {
-    return loan.schedule.length > 0 && compareAmounts(loan.scheduledAmount.amount, loan.amountToRepay.amount) !== 0;
   }
 
   private runAfterClose(): void {

@@ -3,46 +3,56 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { environment } from '../../../../../environments/environment';
-import { Loan } from '../../../../data-access/debts/debts-api.models';
 import { PlanSourceCreated } from '@shared/plan-sources/plan-source-create';
 import { LoanCreatePanelComponent } from './loan-create-panel.component';
 
 const api = environment.apiBaseUrl;
 
-/** Review S5 R8 (#116): the plan learns of the loan as soon as it exists, before its schedule; a failed schedule is reported. */
-describe('LoanCreatePanelComponent — the plan keeps a created loan', () => {
+/** #121 (ADR-0026 §2): one POST /loans creates the loan with its schedule — no second schedule step in the plan's dialog. */
+describe('LoanCreatePanelComponent — one-step creation', () => {
   let http: HttpTestingController;
   let panel: LoanCreatePanelComponent;
-  let records: PlanSourceCreated[];
   let created: PlanSourceCreated[];
-  let failures: string[];
+  let unknown: string[];
 
   beforeEach(() => {
     TestBed.configureTestingModule({ imports: [LoanCreatePanelComponent], providers: [provideHttpClient(), provideHttpClientTesting()] });
     http = TestBed.inject(HttpTestingController);
-    // No change detection: the lookups of the form are not needed to send the commands.
+    // No change detection: the lookups of the form are not needed to send the command.
     panel = TestBed.createComponent(LoanCreatePanelComponent).componentInstance;
-    records = [];
     created = [];
-    failures = [];
-    panel.recordCreated.subscribe((r) => records.push(r));
+    unknown = [];
     panel.created.subscribe((r) => created.push(r));
-    panel.stepFailed.subscribe((m) => failures.push(m));
+    panel.outcomeUnknown.subscribe((m) => unknown.push(m));
   });
 
   afterEach(() => http.verify());
 
-  it('reports the loan right after POST /loans, then the schedule error — the loan is not created again', () => {
-    panel.create({ creditorId: 'cr-1', name: 'Кредит', currencyId: 'c-usd', amount: '6000', startDate: '2027-01-01', defaultWalletId: '', expenseOperationTypeId: '' });
-    http.expectOne((r) => r.method === 'POST' && r.url === `${api}/loans`).flush({ id: 'l-1', name: 'Кредит', currencyId: 'c-usd' });
-    expect(records).toEqual([{ id: 'l-1', name: 'Кредит' }]);
-    expect(created).toEqual([]);
+  const value = {
+    creditorId: 'cr-1',
+    name: 'Кредит',
+    currencyId: 'c-usd',
+    startDate: '',
+    defaultWalletId: '',
+    expenseOperationTypeId: '',
+    terms: { monthlyPaymentAmount: '500', firstPaymentDate: '2027-01-31', numberOfPayments: 12 },
+  };
 
-    const loan = panel.loan() as Loan;
-    panel.generateSchedule(loan, { firstDueDate: '2027-01-20', count: 12 } as never);
-    http.expectOne((r) => r.url.startsWith(`${api}/loans/l-1/schedule`)).flush({ detail: 'Сумма графика не сходится' }, { status: 400, statusText: 'Bad Request' });
-    expect(failures).toEqual(['график не сохранён: Сумма графика не сходится']);
+  it('sends the terms in POST /loans and reports the loan as created — no schedule request follows', () => {
+    panel.create(value);
+    const request = http.expectOne((r) => r.method === 'POST' && r.url === `${api}/loans`);
+    expect(request.request.body).toMatchObject({ monthlyPaymentAmount: '500', firstPaymentDate: '2027-01-31', numberOfPayments: 12 });
+    expect(request.request.body).not.toHaveProperty('amountToRepay');
+    request.flush({ id: 'l-1', name: 'Кредит', currencyId: 'c-usd' });
+
+    expect(created).toEqual([{ id: 'l-1', name: 'Кредит' }]);
+    http.expectNone((r) => r.url.includes('/schedule'));
+  });
+
+  it('a lost answer is reported as unknown — the loan is not created again', () => {
+    panel.create(value);
+    http.expectOne((r) => r.method === 'POST' && r.url === `${api}/loans`).flush(null, { status: 504, statusText: 'Gateway Timeout' });
+    expect(unknown).toEqual(['Ответ не получен']);
     expect(created).toEqual([]);
-    http.expectNone((r) => r.method === 'POST' && r.url === `${api}/loans`);
   });
 });

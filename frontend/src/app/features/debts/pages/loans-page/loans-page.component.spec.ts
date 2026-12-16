@@ -25,6 +25,23 @@ const loan = (status: string) => ({
   cancelledAt: null,
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:00:00Z',
+  scheduleRevision: 'rev-1',
+  isLegacy: false,
+  legacyKind: null,
+});
+const scheduleItem = (position: number, dueDate: string, paid: boolean) => ({
+  position,
+  dueDate,
+  amount: money('300'),
+  paidAmount: money(paid ? '300' : '0'),
+  outstandingAmount: money(paid ? '0' : '300'),
+  status: paid ? 'Paid' : 'Expected',
+  canChangeAmount: !paid,
+  changeAmountUnavailableReason: paid ? 'ItemPaid' : null,
+});
+const scheduled = () => ({
+  ...loan('Active'),
+  schedule: [scheduleItem(0, '2026-11-01', true), scheduleItem(1, '2026-12-01', false), scheduleItem(2, '2026-12-01', false)],
 });
 
 describe('LoansComponent cross-links', () => {
@@ -102,5 +119,59 @@ describe('LoansComponent cross-links', () => {
     expect(setup({}).componentInstance.loansListVm().status).toBe('empty');
     TestBed.resetTestingModule();
     expect(setup({ creditorId: 'cr-9' }).componentInstance.loansListVm().status).toBe('empty-filtered');
+  });
+
+  it('opens «Изменить сумму платежа» of the exact item from the calendar link (?action=change-amount&position=N)', () => {
+    const fixture = setup({ loanId: 'l-1', action: 'change-amount', position: '2' });
+    httpMock.expectOne(`${api}/loans/l-1`).flush(scheduled());
+    expect(fixture.componentInstance.amountChange()).toMatchObject({ loan: { id: 'l-1' }, position: 2 });
+    expect(fixture.componentInstance.detailsLoan()).toBeNull();
+    expect(fixture.componentInstance.paymentLoan()).toBeNull();
+  });
+
+  it('an unknown position of the link opens the detail instead', () => {
+    const fixture = setup({ loanId: 'l-1', action: 'change-amount', position: '7' });
+    httpMock.expectOne(`${api}/loans/l-1`).flush(scheduled());
+    expect(fixture.componentInstance.amountChange()).toBeNull();
+    expect(fixture.componentInstance.detailsLoan()?.id).toBe('l-1');
+  });
+
+  it('the schedule rows of the detail offer «Изменить сумму» by position; a paid row is disabled with its reason', () => {
+    const fixture = setup({});
+    fixture.componentInstance.detailsLoan.set(scheduled() as never);
+    fixture.detectChanges();
+    const rows = Array.from(document.querySelectorAll('tr[data-position]')) as HTMLElement[];
+    expect(rows.map((row) => row.dataset['position'])).toEqual(['0', '1', '2']);
+    const paidButton = rows[0].querySelector('[data-testid="schedule-change-amount"] button') as HTMLButtonElement;
+    expect(paidButton.disabled).toBe(true);
+    expect(paidButton.getAttribute('aria-label')).toContain('Платёж уже оплачен');
+
+    (rows[2].querySelector('[data-testid="schedule-change-amount"] button') as HTMLButtonElement).click();
+    expect(fixture.componentInstance.amountChange()?.position).toBe(2);
+  });
+
+  it('creating a loan sends the terms and opens no second dialog', () => {
+    const fixture = setup({});
+    const component = fixture.componentInstance;
+    component.openCreateForm();
+    component.saveLoan({
+      creditorId: 'cr-1', name: 'Кредит', currencyId: 'c-rub', startDate: '', defaultWalletId: '', expenseOperationTypeId: '',
+      terms: { monthlyPaymentAmount: '500', firstPaymentDate: '2027-01-31', numberOfPayments: 12 },
+    });
+    const request = httpMock.expectOne((req) => req.method === 'POST' && req.url === `${api}/loans`);
+    expect(request.request.body).toMatchObject({ monthlyPaymentAmount: '500', numberOfPayments: 12 });
+    expect(request.request.body).not.toHaveProperty('amountToRepay');
+    request.flush({ ...loan('Active'), schedule: [scheduleItem(0, '2027-01-31', false)] });
+    component.closeForm();
+    expect(component.scheduleLoan()).toBeNull();
+    expect(component.amountChange()).toBeNull();
+  });
+
+  it('a legacy loan shows the notice with the reconciliation action instead of the old mismatch warning', () => {
+    const fixture = setup({});
+    fixture.componentInstance.detailsLoan.set({ ...scheduled(), isLegacy: true, legacyKind: 'Mismatch', amountToRepay: money('1000') } as never);
+    fixture.detectChanges();
+    const notice = document.querySelector('[data-testid="loan-legacy-notice"]') as HTMLElement;
+    expect(notice.textContent).toContain('Согласовать');
   });
 });

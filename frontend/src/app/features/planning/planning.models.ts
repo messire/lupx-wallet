@@ -220,11 +220,12 @@ export function buildCalendarEvents(
     if (loan.status === 'Cancelled') {
       continue;
     }
-    loan.schedule.forEach((item, index) => {
+    for (const item of loan.schedule) {
       if (item.dueDate >= from && item.dueDate <= to) {
-        events.push({ kind: 'loan', key: `loan:${loan.id}:${index}`, date: item.dueDate, loan, item });
+        // The item's stable position (ADR-0026 §4), not its index in the array.
+        events.push({ kind: 'loan', key: `loan:${loan.id}:${item.position}`, date: item.dueDate, loan, item });
       }
-    });
+    }
   }
   return events
     .map((event, index) => ({ event, index }))

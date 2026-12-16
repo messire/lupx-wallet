@@ -1561,6 +1561,7 @@ export class PlanningComponent implements OnInit {
         event.kind === 'loan'
           ? { label: loanQuery['action'] === 'pay' ? 'Внести платёж' : 'Открыть кредит', path: '/obligations/loans', query: loanQuery }
           : null,
+      loanAmountLink: this.loanAmountLink(event),
     };
   }
 
@@ -1666,6 +1667,18 @@ export class PlanningComponent implements OnInit {
       return {};
     }
     return event.loan.status === 'Active' && isLoanItemOpen(event.item) ? { loanId: event.loan.id, action: 'pay' } : { loanId: event.loan.id };
+  }
+
+  /** «Изменить сумму платежа» of the event's exact item (by position); the server decides availability (canChangeAmount). */
+  loanAmountLink(event: CalendarEvent): PlanningCalendarEventViewModel['loanAmountLink'] {
+    if (event.kind !== 'loan' || !event.item.canChangeAmount) {
+      return null;
+    }
+    return {
+      label: 'Изменить сумму платежа',
+      path: '/obligations/loans',
+      query: { loanId: event.loan.id, action: 'change-amount', position: String(event.item.position) },
+    };
   }
 
   dayLabel(date: string, count: number, amounts?: CalendarAmounts): string {

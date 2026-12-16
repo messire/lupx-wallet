@@ -1,55 +1,106 @@
-<section class="schedule-section" aria-labelledby="schedule-generate-title">
-  <h3 id="schedule-generate-title" class="schedule-section__title">Сгенерировать равными платежами</h3>
-  <p class="metadata">Сумма к погашению делится на N ежемесячных платежей; последний получает остаток. Текущий график будет заменён.</p>
-  <form class="schedule-generate" [formGroup]="generateForm" (ngSubmit)="submitGenerate()" novalidate>
-    <app-field label="Первый платёж" [required]="true" [error]="firstDateError()" class="schedule-generate__field">
-      <app-date-input formControlName="firstPaymentDate" />
-    </app-field>
-    <app-field label="Количество платежей" [required]="true" [error]="countError()" class="schedule-generate__field">
-      <input appFieldControl type="number" inputmode="numeric" min="1" max="600" formControlName="numberOfPayments" />
-    </app-field>
-    <app-button type="submit" variant="secondary" class="app-field-align" [loading]="isSubmitting()" loadingText="Сохранение…">Сгенерировать</app-button>
-  </form>
-</section>
-
-<section class="schedule-section" aria-labelledby="schedule-manual-title">
-  <h3 id="schedule-manual-title" class="schedule-section__title">Изменить вручную</h3>
-  <p class="metadata">Перенесите дату, измените сумму, добавьте или удалите пункт. Пункты с одной датой оплачиваются в порядке списка.</p>
-
-  @if (rows.length === 0) {
-    <p class="metadata">В графике пока нет платежей.</p>
-  }
-
-  <ol class="schedule-rows">
-    @for (row of rows.controls; track row; let index = $index) {
-      <li class="schedule-row" [formGroup]="row">
-        <app-field [label]="'Дата платежа ' + (index + 1)" [error]="rowDateError(row)" class="schedule-row__field">
-          <app-date-input formControlName="dueDate" />
-        </app-field>
-        <app-field label="Сумма" [error]="rowAmountError(row)" class="schedule-row__field">
-          <div class="input-suffix">
-            <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
-            @if (currencyCode()) {
-              <span class="input-suffix__code">{{ currencyCode() }}</span>
+@if (step() === 'edit') {
+  @if (fillMode()) {
+    <section class="schedule-section" aria-label="Заполнить график">
+      <app-loan-schedule-terms [group]="termsForm" [currencyCode]="currencyCode()" />
+    </section>
+  } @else {
+    <section class="schedule-section" aria-label="Платежи графика">
+      <ol class="schedule-rows">
+        @for (row of rows.controls; track row; let index = $index) {
+          <li class="schedule-row" [formGroup]="row" [attr.data-position]="row.controls.position.value">
+            <app-field [label]="'Дата платежа ' + (index + 1)" [error]="rowDateError(row)" class="schedule-row__field">
+              <app-date-input formControlName="dueDate" />
+            </app-field>
+            <app-field label="Сумма" [error]="rowAmountError(row)" class="schedule-row__field">
+              <div class="input-suffix">
+                <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
+                @if (currencyCode()) {
+                  <span class="input-suffix__code">{{ currencyCode() }}</span>
+                }
+              </div>
+            </app-field>
+            @if (row.controls.paid.value) {
+              <span class="metadata app-field-align schedule-row__note">Оплачен частично или полностью</span>
+            } @else {
+              <app-button variant="ghost" class="app-field-align" [ariaLabel]="'Удалить платёж ' + (index + 1)" [disabled]="busy()" (click)="removeRow(index)">
+                Удалить
+              </app-button>
             }
-          </div>
-        </app-field>
-        <app-button variant="ghost" class="app-field-align" [ariaLabel]="'Удалить платёж ' + (index + 1)" [disabled]="isSubmitting()" (click)="removeRow(index)">
-          Удалить
-        </app-button>
-      </li>
-    }
-  </ol>
-
-  <p class="metadata" aria-live="polite">{{ totalHint() }}</p>
-
-  @if (errorMessage()) {
-    <p class="form-error" role="alert">{{ errorMessage() }}</p>
+          </li>
+        }
+      </ol>
+      <div>
+        <app-button variant="secondary" [disabled]="busy()" (click)="addRow()">+ Добавить платёж</app-button>
+      </div>
+    </section>
   }
+} @else if (preview(); as result) {
+  <section class="schedule-section" aria-label="Проверка изменений" data-testid="schedule-preview">
+    <dl class="detail-list">
+      <dt>Изменится платежей</dt>
+      <dd>{{ result.affectedCount }}</dd>
+      @if (result.requiresLegacyReconciliation) {
+        <dt>Учтено платежей</dt>
+        <dd class="money">{{ money(result.before.paidAmount) }}</dd>
+      }
+      <dt>К выплате</dt>
+      <dd class="money">{{ money(result.before.amountToRepay) }} → {{ money(result.after.amountToRepay) }}</dd>
+      <dt>Остаток</dt>
+      <dd class="money">{{ money(result.before.remainingAmount) }} → {{ money(result.after.remainingAmount) }}</dd>
+    </dl>
+    @if (changedRows().length > 0) {
+      <div class="table-scroll" role="region" aria-label="Изменения графика" tabindex="0">
+        <table class="app-table data-table">
+          <thead>
+            <tr>
+              <th>Было</th>
+              <th>Станет</th>
+              <th class="amount-col">Оплачено</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of changedRows(); track row.position) {
+              <tr>
+                <td data-label="Было">
+                  @if (row.oldDueDate) {
+                    {{ formatDate(row.oldDueDate) }} · <span class="money">{{ money(row.oldAmount) }}</span>
+                  } @else {
+                    —
+                  }
+                </td>
+                <td data-label="Станет">
+                  @if (row.newDueDate) {
+                    {{ formatDate(row.newDueDate) }} · <span class="money">{{ money(row.newAmount) }}</span>
+                  } @else {
+                    —
+                  }
+                </td>
+                <td class="amount-col money" data-label="Оплачено">{{ money(row.paidAmount) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    @if (result.requiresLegacyReconciliation) {
+      <app-checkbox [formControl]="acceptLegacy" label="Сумма к погашению = сумма графика" data-testid="schedule-accept-legacy" />
+    }
+  </section>
+}
 
-  <div class="form-actions">
-    <app-button variant="secondary" [disabled]="isSubmitting()" (click)="addRow()">+ Добавить платёж</app-button>
-    <app-button variant="primary" [loading]="isSubmitting()" loadingText="Сохранение…" (click)="submitReplace()">Сохранить график</app-button>
-    <app-button variant="ghost" (click)="cancel.emit()">Отмена</app-button>
-  </div>
-</section>
+@if (conflictMessage(); as message) {
+  <p class="form-error" role="alert">{{ message }}</p>
+}
+@if (error(); as message) {
+  <p class="form-error" role="alert">{{ message }}</p>
+}
+
+<div class="form-actions">
+  @if (step() === 'edit') {
+    <app-button variant="primary" [loading]="busy()" loadingText="Расчёт…" (click)="review()" data-testid="schedule-review">Далее</app-button>
+  } @else {
+    <app-button variant="primary" [disabled]="!canConfirm()" [loading]="busy()" loadingText="Сохранение…" (click)="confirm()" data-testid="schedule-confirm">Сохранить график</app-button>
+    <app-button variant="secondary" [disabled]="busy()" (click)="back()">Назад</app-button>
+  }
+  <app-button variant="ghost" [disabled]="busy()" (click)="cancel.emit()">Отмена</app-button>
+</div>

@@ -46,11 +46,16 @@ const loan = (id: string, status = 'Active') => ({
   startDate: '2026-01-01',
   status,
   nextPayment: null,
-  schedule: [{ dueDate: day('10'), amount: money('500'), paidAmount: money('0'), outstandingAmount: money('500'), status: 'Expected' }],
+  schedule: [
+    { position: 3, dueDate: day('10'), amount: money('500'), paidAmount: money('0'), outstandingAmount: money('500'), status: 'Expected', canChangeAmount: true, changeAmountUnavailableReason: null },
+  ],
   payments: [],
   cancelledAt: null,
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:00:00Z',
+  scheduleRevision: 'rev-1',
+  isLegacy: false,
+  legacyKind: null,
 });
 
 describe('PlanningComponent calendar', () => {
@@ -101,6 +106,13 @@ describe('PlanningComponent calendar', () => {
 
     const loanEvent = component.events()[1];
     expect(component.loanEventQuery(loanEvent)).toEqual({ loanId: 'l-1', action: 'pay' });
+    // #121: «Изменить сумму платежа» of this exact item — by its position, separate from «Внести платёж».
+    expect(loanEvent.key).toBe('loan:l-1:3');
+    expect(component.loanAmountLink(loanEvent)).toEqual({
+      label: 'Изменить сумму платежа',
+      path: '/obligations/loans',
+      query: { loanId: 'l-1', action: 'change-amount', position: '3' },
+    });
   });
 
   it('hides loan payments while one plan is selected in the filter', () => {

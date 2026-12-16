@@ -377,7 +377,7 @@ export const calendarReadModel: PlanningCalendarViewModel = {
   ],
 };
 
-const calendarList: PlanningCalendarViewModel = {
+export const calendarList: PlanningCalendarViewModel = {
   ...calendarReadModel,
   view: 'list',
   dayGroups: [
@@ -386,8 +386,8 @@ const calendarList: PlanningCalendarViewModel = {
       title: '2 ноября, понедельник',
       isToday: true,
       events: [
-        { key: 'e-1', kind: 'plan', title: 'Закупка продуктов', subtitle: 'Расход · Продукты · Карта', notes: ['Перенесено с 1 ноября'], amountText: '−200.00 USD', positive: false, statusLabel: 'Просрочено', statusTone: 'danger', actionsLabel: 'Действия: Закупка продуктов', loanLink: null },
-        { key: 'l-1', kind: 'loan', title: 'Ипотека', subtitle: 'Платёж по кредиту', notes: [], amountText: '−25.00 USD', positive: false, statusLabel: 'К оплате', statusTone: 'warning', actionsLabel: null, loanLink: { label: 'К кредиту', path: '/obligations/loans', query: { loanId: 'loan-1' } } },
+        { key: 'e-1', kind: 'plan', title: 'Закупка продуктов', subtitle: 'Расход · Продукты · Карта', notes: ['Перенесено с 1 ноября'], amountText: '−200.00 USD', positive: false, statusLabel: 'Просрочено', statusTone: 'danger', actionsLabel: 'Действия: Закупка продуктов', loanLink: null, loanAmountLink: null },
+        { key: 'l-1', kind: 'loan', title: 'Ипотека', subtitle: 'Платёж по кредиту', notes: [], amountText: '−25.00 USD', positive: false, statusLabel: 'К оплате', statusTone: 'warning', actionsLabel: null, loanLink: { label: 'К кредиту', path: '/obligations/loans', query: { loanId: 'loan-1' } }, loanAmountLink: { label: 'Изменить сумму платежа', path: '/obligations/loans', query: { loanId: 'loan-1', action: 'change-amount', position: '0' } } },
       ],
     },
   ],

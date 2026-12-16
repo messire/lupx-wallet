@@ -158,10 +158,9 @@ test('кредит из ежемесячного платежа: создани�
   expect(num(loan.remainingAmount)).toBe(1200);
 
   // ---- 5. From the schedule of the card: «Изменить сумму» of the third payment only → 800 ----
+  // A saved amount change reopens the loan detail after the dialog's close animation (onAmountChanged → afterClose):
+  // wait for it instead of racing it with a click on the list row behind it.
   const details = page.getByRole('dialog', { name: loanName });
-  if (!(await details.isVisible())) {
-    await page.getByRole('button', { name: loanName }).first().click();
-  }
   await expect(details).toBeVisible();
   await details.locator('tr[data-position="2"]').getByTestId('schedule-change-amount').getByRole('button').click();
   await expect(amountDialog).toBeVisible();
@@ -253,10 +252,9 @@ test('кредит с прошлыми датами: прошлые платеж
   expect(num(loan.remainingAmount)).toBe(remaining);
 
   // The schedule of the card: the executed rows are marked and their amount cannot be changed.
+  // A saved amount change reopens the loan detail after the dialog's close animation (onAmountChanged → afterClose):
+  // wait for it instead of racing it with a click on the list row behind it.
   const details = page.getByRole('dialog', { name: loanName });
-  if (!(await details.isVisible())) {
-    await page.getByRole('button', { name: loanName }).first().click();
-  }
   await expect(details).toBeVisible();
   const executedRow = details.locator('tr[data-position="0"]');
   await expect(executedRow).toHaveAttribute('data-executed', 'true');

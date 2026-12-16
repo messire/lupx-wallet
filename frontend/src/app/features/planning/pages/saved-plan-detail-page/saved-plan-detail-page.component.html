@@ -92,6 +92,7 @@
             [editable]="actions().edit"
             [busy]="editorLocked()"
             [saveState]="saveState()"
+            [templateKeys]="templateKeys()"
             (monthSelected)="selectMonth($event)"
             (add)="openEntry($event)"
             (rowEdit)="editRow($event)"

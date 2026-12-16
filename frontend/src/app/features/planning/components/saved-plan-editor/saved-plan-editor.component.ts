@@ -61,6 +61,8 @@ export class SavedPlanEditorComponent {
   readonly editable = input<boolean>(true);
   readonly busy = input<boolean>(false);
   readonly saveState = input<SavedPlanSaveState>({ status: 'idle' });
+  /** Keys (`kind:sourceId`) of the template entries; null — unknown (every row is treated as a template row). */
+  readonly templateKeys = input<ReadonlySet<string> | null>(null);
 
   readonly monthSelected = output<string>();
   /** «+ Доход» … «+ Добавить статью» (null — no group chosen). */
@@ -128,7 +130,16 @@ export class SavedPlanEditorComponent {
   }
 
   /** The template value: an amount, «По графику», «По свободному остатку» or unknown. */
+  /** The row is an entry of the template (a month-only entry has no template amount). */
+  inTemplate(row: SavedPlanMatrixRow): boolean {
+    const keys = this.templateKeys();
+    return keys === null || keys.has(rowKey(row));
+  }
+
   templateText(row: SavedPlanMatrixRow): string {
+    if (!this.inTemplate(row)) {
+      return '—';
+    }
     switch (row.template.state) {
       case 'Amount':
         return this.money(row.template.amount);
@@ -142,7 +153,7 @@ export class SavedPlanEditorComponent {
   }
 
   canEditTemplate(row: SavedPlanMatrixRow): boolean {
-    return this.editable() && !this.busy();
+    return this.editable() && !this.busy() && this.inTemplate(row);
   }
 
   /** The text of a month cell: the planned intent, a reason instead of an unknown value, never a fake 0. */

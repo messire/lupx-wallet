@@ -200,14 +200,14 @@
           <th scope="row" class="col-name">Нераспределено</th>
           <td class="amount col-template" [class.amount--negative]="negative(m.totals.unallocated)">{{ money(m.totals.unallocated) }}</td>
           @for (month of m.months; track month.month) {
-            <td class="amount" [class.is-selected]="month.month === selectedMonth()" [class.amount--negative]="negative(month.unallocated)">{{ money(month.unallocated) }}</td>
+            <td class="amount" [class.is-selected]="month.month === selectedMonth()" [class.amount--negative]="negative(month.unallocated)" [attr.data-month]="month.month">{{ money(month.unallocated) }}</td>
           }
         </tr>
         <tr data-total="free">
           <th scope="row" class="col-name">Свободно на конец</th>
           <td class="amount col-template" [class.amount--negative]="negative(m.totals.closing.free)">{{ money(m.totals.closing.free) }}</td>
           @for (month of m.months; track month.month) {
-            <td class="amount" [class.is-selected]="month.month === selectedMonth()" [class.amount--negative]="negative(month.closing.free)">
+            <td class="amount" [class.is-selected]="month.month === selectedMonth()" [class.amount--negative]="negative(month.closing.free)" [attr.data-month]="month.month">
               {{ money(month.closing.free) }}
               @if (positive(month.deficit)) {<span class="cell-note cell-note--danger">дефицит {{ money(month.deficit) }}</span>}
             </td>

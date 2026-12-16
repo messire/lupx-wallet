@@ -218,6 +218,12 @@ export class SavedPlanDetailPageComponent implements OnInit {
   });
   readonly kpiMonth = computed(() => this.matrix()?.months.find((m) => m.month === this.month()) ?? null);
   readonly openMonths = computed(() => (this.plan()?.months ?? []).filter((m) => !m.closed).map((m) => m.month.slice(0, 7)));
+  /** Keys of the template entries: a month-only entry shows no template amount in the editor. */
+  readonly templateKeys = computed<ReadonlySet<string> | null>(() => {
+    const plan = this.plan();
+    return plan ? new Set(plan.template.map((entry) => `${entry.kind}:${entry.sourceId}`)) : null;
+  });
+
   readonly linkedKeys = computed(() => new Set((this.matrix()?.rows ?? []).map((row) => `${row.kind}:${row.sourceId}`)));
   readonly everydayTypes = computed(() => {
     const plan = this.plan();

@@ -604,3 +604,44 @@ export async function removePlansNamed(page: Page, prefix: string): Promise<void
     expect((await apiRequest(page, 'DELETE', `/financial-plans/${plan.id}?version=${version}`)).status).toBe(204);
   }
 }
+
+/**
+ * #116: adds an everyday limit to the open saved plan cabinet through «+ Лимит» of the editor — the template (open months)
+ * or one month (`month`, yyyy-MM). Chooses the expense type in the drawer's tree picker; waits for the drawer to close.
+ */
+export async function addPlanEveryday(page: Page, options: { name: string; amount: string; typeName: string; month?: string }): Promise<void> {
+  await page.locator('[data-editor] [data-add="Everyday"]').first().click();
+  const dialog = page.locator('[data-entry-dialog]');
+  await expect(dialog).toBeVisible();
+  if (options.month) {
+    await dialog.locator('[data-entry-scope]').selectOption('month');
+    await dialog.locator('[data-entry-month]').selectOption(options.month);
+  }
+  const form = dialog.locator('[data-everyday-form]');
+  await form.locator('input[formcontrolname="name"]').fill(options.name);
+  await form.locator('input[formcontrolname="amount"]').fill(options.amount);
+  const picker = form.locator('app-operation-type-tree-picker');
+  await picker.locator('button.otp__trigger').click();
+  await picker.locator('input.otp__search').fill(options.typeName);
+  await picker.getByRole('treeitem', { name: options.typeName, exact: true }).click();
+  await expect(form.locator('[data-everyday-types]')).toContainText(options.typeName);
+  await form.getByRole('button', { name: 'Добавить в план' }).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** #116: links an existing source to the template through «+ <group>» → «Связать существующую» of the editor. */
+export async function linkPlanSource(page: Page, options: { group: string; kind?: string; search: string; id: string }): Promise<void> {
+  await page.locator(`[data-editor] [data-add="${options.group}"]`).first().click();
+  const dialog = page.locator('[data-entry-dialog]');
+  await expect(dialog).toBeVisible();
+  if (options.kind) {
+    await dialog.locator('[data-entry-kind]').selectOption(options.kind);
+  }
+  await dialog.locator('[data-mode="link"]').click();
+  await dialog.locator('[data-entry-search]').fill(options.search);
+  await dialog.locator(`[data-option="${options.id}"]`).click();
+  await expect(dialog.locator(`[data-option="${options.id}"]`)).toHaveAttribute('aria-selected', 'true');
+  await dialog.locator('[data-link-submit] button').click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(`[data-editor] [data-row][data-source="${options.id}"]`)).toBeVisible();
+}

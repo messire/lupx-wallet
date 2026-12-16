@@ -260,7 +260,8 @@ test('доход → расход → дневной лимит → цель/д�
     };
     const d6 = await daily(page);
     await reconcile(d6, 'open plan');
-    await page.goto(`/planning/saved/${planId}`);
+    // #116: the plan has no entries — it opens in the editor; the reconciliation is in «План/факт».
+    await page.goto(`/planning/saved/${planId}?tab=plan-fact`);
     await expect(page.getByRole('heading', { level: 1, name: `E2E R6 год ${stamp}` })).toBeVisible();
     await expect(page.getByText('Совпадает').first()).toBeVisible();
 

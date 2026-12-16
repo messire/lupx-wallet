@@ -140,3 +140,30 @@ describe('PlanFormComponent', () => {
     expect(component.form.controls.until.hasError('beforeStart')).toBe(true);
   });
 });
+
+describe('PlanFormComponent — in the saved plan editor (#116)', () => {
+  let restoreDialog: () => void;
+
+  beforeEach(() => {
+    restoreDialog = stubNativeDialog();
+    TestBed.configureTestingModule({ imports: [PlanFormComponent], providers: [provideHttpClient(), provideHttpClientTesting()] });
+  });
+
+  afterEach(() => restoreDialog());
+
+  it('offers only the direction of the group and starts in the currency of the plan', () => {
+    const fixture = TestBed.createComponent(PlanFormComponent);
+    fixture.componentRef.setInput('types', []);
+    fixture.componentRef.setInput('currencies', [
+      { id: 'c-rub', code: 'RUB', name: 'Рубль' },
+      { id: 'c-usd', code: 'USD', name: 'Доллар' },
+    ]);
+    fixture.componentRef.setInput('wallets', []);
+    fixture.componentRef.setInput('direction', 'Income');
+    fixture.componentRef.setInput('defaultCurrencyId', 'c-usd');
+    fixture.detectChanges();
+    expect(fixture.componentInstance.form.controls.currencyId.value).toBe('c-usd');
+    expect(fixture.componentInstance['planDirections']()).toEqual(['Income']);
+    fixture.destroy();
+  });
+});

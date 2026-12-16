@@ -153,6 +153,8 @@
           </form>
         } @else if (kind() === 'PlannedTransaction') {
           <app-plan-form
+            [direction]="group() === 'Income' ? 'Income' : 'Expense'"
+            [defaultCurrencyId]="currencyId()"
             [types]="planTypes()"
             [currencies]="$any(currencies())"
             [wallets]="planWallets()"

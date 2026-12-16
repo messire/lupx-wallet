@@ -101,6 +101,15 @@ describe('SavedPlanEditorComponent (#116)', () => {
     expect(adds).toEqual(['Goals']);
   });
 
+  it('a month-only entry has no template amount and its template cell is not editable', () => {
+    fixture.componentRef.setInput('editable', true);
+    fixture.componentRef.setInput('templateKeys', new Set(['Fund:f-free', 'Loan:l-1']));
+    fixture.detectChanges();
+    const template = el().querySelector<HTMLElement>('[data-row][data-source="e-food"] [data-template-cell]')!;
+    expect(template.textContent?.trim()).toBe('—');
+    expect(template.tagName).toBe('SPAN');
+  });
+
   it('a cell shows the planned intent: a limit of 500 with 700 of payments inside stays 500, the 700 apart', () => {
     const june = cell('e-food', '2027-06');
     expect(june.querySelector('.cell-btn__value')?.textContent).toContain('500');

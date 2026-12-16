@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { test, expect, login, apiRequest, archiveOpenPlansOverlapping, chooseOption, ensureOperationType, removePlansNamed } from './fixtures';
+import { test, expect, login, addPlanEveryday, apiRequest, archiveOpenPlansOverlapping, chooseOption, ensureOperationType, removePlansNamed } from './fixtures';
 
 /**
  * Сохранённый финансовый план (ADR-0020 §5, ADR-0024, R4, issues #80/#114) on the real API: create a plan on «Планирование →
@@ -90,7 +90,8 @@ test('Сохранённый план: создание открытым, 409 п
     ]);
     expect(created.status()).toBe(201);
     planId = ((await created.json()) as SavedPlanDto).id;
-    await expect(page).toHaveURL(new RegExp(`/planning/saved/${planId}$`));
+    // #116: an empty plan opens in the editor.
+    await expect(page).toHaveURL(new RegExp(`/planning/saved/${planId}\\?tab=editor$`));
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
     await expect(page.locator('[data-plan-status]')).toHaveText('Открыт');
     await expect(page.getByRole('button', { name: 'Активировать' })).toHaveCount(0);
@@ -109,25 +110,20 @@ test('Сохранённый план: создание открытым, 409 п
       second.getByRole('button', { name: 'Создать' }).click(),
     ]);
     expect(refused.status()).toBe(409);
-    await expect(second).toContainText(`Пересекается с планом «${name}»`);
+    await expect(second.locator('[data-overlap]')).toContainText(`Пересекается с «${name}»`);
+    await expect(second.locator('[data-overlap-open]')).toHaveAttribute('href', `/planning/saved/${planId}`);
     await second.getByRole('button', { name: 'Отмена' }).click();
     await page.goto(`/planning/saved/${planId}`);
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 
-    // ---- Everyday assignment ----
-    await page.getByRole('tab', { name: 'Редактор' }).click();
-    await page.locator('[data-editor-template]').getByRole('button', { name: 'Назначение' }).click();
-    const assignment = page.getByRole('dialog', { name: 'Повседневное назначение' });
-    await assignment.locator('input[formcontrolname="name"]').fill('Еда');
-    await assignment.locator('input[formcontrolname="amount"]').fill('300');
-    await assignment.getByLabel(typeName).check();
-    await assignment.getByRole('button', { name: 'Сохранить' }).click();
-    await expect(assignment).toBeHidden();
-    const entry = page.locator('[data-template-entry][data-kind="Everyday"]');
+    // ---- Everyday limit (#116: «+ Лимит» of the editor) ----
+    await expect(page.locator('[data-tab="editor"]')).toHaveAttribute('aria-selected', 'true');
+    await addPlanEveryday(page, { name: 'Еда', amount: '300', typeName });
+    const entry = page.locator('[data-editor] [data-row][data-kind="Everyday"]');
     await expect(entry).toHaveCount(1);
-    await expect(entry).toContainText(typeName);
-    await page.getByRole('tab', { name: 'Матрица' }).click();
-    await expect(page.locator(`tr[data-month="${month}"]`).first()).toBeVisible();
+    await expect(entry).toContainText('Еда');
+    await page.getByRole('tab', { name: 'План/факт' }).click();
+    await expect(page.locator(`[data-drilldown][data-month="${month}"]`)).toBeVisible();
 
     // ---- The plan applies at once: the only open plan of the month ----
     const after = await plans(page);
@@ -143,10 +139,10 @@ test('Сохранённый план: создание открытым, 409 п
       await expect(line).toContainText('Остаток назначенного');
     }
     await line.click();
-    await expect(page).toHaveURL(new RegExp(`/planning/saved/${planId}$`));
+    await expect(page).toHaveURL(new RegExp(`/planning/saved/${planId}`));
 
     // ---- The automatic history: created, then the template ----
-    await page.getByRole('tab', { name: 'История изменений' }).click();
+    await page.locator('[data-tab="history"]').click();
     await expect(page.getByRole('button', { name: '1 · Создан' })).toBeVisible();
     await page.getByRole('button', { name: '2 · Шаблон' }).click();
     await expect(page.locator('[data-revision]')).toContainText('2 · Шаблон');
@@ -162,7 +158,7 @@ test('Сохранённый план: создание открытым, 409 п
           await expect(page.locator('html')).toHaveAttribute('data-theme-ready', theme.id);
           await expect(page.locator('#main-content').getByRole('heading', { level: 1 }).first()).toBeVisible();
           if (route !== '/planning/saved') {
-            await expect(page.locator(`tr[data-month="${month}"]`).first()).toBeVisible();
+            await expect(page.locator(`[data-drilldown][data-month="${month}"]`)).toBeVisible();
           }
           await expectNoHorizontalOverflow(page, `${route} · ${theme.id} · ${viewport.width}px`);
         }

@@ -10,15 +10,16 @@ import { matrixFixture, savedPlanFixture } from '../../saved/saved-plans.testing
 import { SavedPlanDetailPageComponent } from './saved-plan-detail-page.component';
 
 /**
- * Release blocker #100: the cabinet loads by the route (plan id, baseline revision) with the order of the HTTP answers under
- * the test's control — a stale answer is ignored or cancelled, every command is bound to the plan of the route, the baseline
- * comes from the URL, every page of the sources is read and a failed load is not an empty list.
+ * Release blocker #100: the cabinet loads by the route (plan id) with the order of the HTTP answers under the test's control —
+ * a stale answer is ignored or cancelled, every command is bound to the plan of the route, the matrix is always against the
+ * current version (#115: no baseline, a legacy `?revision` does not choose one), every page of the sources is read and a
+ * failed load is not an empty list.
  */
 
 const api = environment.apiBaseUrl;
 const page = <T>(data: T[], nextCursor: string | null = null) => ({ data, pagination: { nextCursor, hasMore: nextCursor !== null } });
 
-/** Revisions approved before #114 — the baselines of the matrix until S4. */
+/** Revisions approved before #114 — read-only history since #115 (no baseline of the matrix). */
 const revisions = [
   { number: 1, kind: 'Approved' as const, action: null, recordedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12', planVersion: null },
   { number: 2, kind: 'Approved' as const, action: null, recordedAt: '2026-12-13T10:00:00Z', asOf: '2026-12-13', planVersion: null },
@@ -26,8 +27,7 @@ const revisions = [
 const planA = (overrides: Partial<SavedPlan> = {}) => savedPlanFixture({ id: 'fp-a', name: 'План А', ...overrides });
 const planB = (overrides: Partial<SavedPlan> = {}) => savedPlanFixture({ id: 'fp-b', name: 'План Б', ...overrides });
 const matrixOf = (plan: SavedPlan, overrides: Partial<SavedPlanMatrix> = {}) =>
-  matrixFixture({ planId: plan.id, name: plan.name, from: plan.from, to: plan.to, baseline: null, ...overrides });
-const baseline = (number: number) => ({ number, approvedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12', ratesAsOfDate: '2026-12-12' });
+  matrixFixture({ planId: plan.id, name: plan.name, from: plan.from, to: plan.to, ...overrides });
 
 describe('SavedPlanDetailPageComponent — consistency with the route (#100)', () => {
   let fixture: ComponentFixture<SavedPlanDetailPageComponent>;
@@ -231,66 +231,51 @@ describe('SavedPlanDetailPageComponent — consistency with the route (#100)', (
     });
   });
 
-  describe('baseline revision', () => {
+  describe('no baseline (#115)', () => {
     const withRevisions = () => planA({ latestRevision: 2, history: revisions });
 
-    it('reads the baseline from the URL (reload keeps it)', () => {
+    it('ignores a legacy ?revision of the URL: the matrix is against the current version', () => {
       setUp('fp-a', { revision: '1' });
       take('/financial-plans/fp-a').flush(withRevisions());
       const matrix = take('/reporting/financial-plans/fp-a/matrix');
-      expect(matrix.request.params.get('revision')).toBe('1');
-      matrix.flush(matrixOf(withRevisions(), { baseline: baseline(1) }));
+      expect(matrix.request.params.has('revision')).toBe(false);
+      matrix.flush(matrixOf(withRevisions()));
+      fixture.detectChanges();
+      expect(text()).toContain('Матрица по месяцам');
     });
 
-    it('shows the baseline chosen last when the answers come in the other order', () => {
+    it('a change of ?revision does not reload the matrix', () => {
+      setUp('fp-a', { revision: '2' });
+      take('/financial-plans/fp-a').flush(withRevisions());
+      take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(withRevisions()));
+      query.next(convertToParamMap({ revision: '1' }));
+      fixture.detectChanges();
+      expect(pending('/reporting/financial-plans/fp-a/matrix')).toEqual([]);
+    });
+
+    it('reloads the matrix of the new version after a saved change and shows the latest answer only', () => {
       setUp('fp-a');
-      loadPlan(withRevisions(), matrixOf(withRevisions(), { baseline: baseline(2) }));
-      fixture.componentInstance.chooseBaseline(1);
-      const first = take('/reporting/financial-plans/fp-a/matrix');
-      expect(first.request.params.get('revision')).toBe('1');
-      fixture.componentInstance.chooseBaseline(2);
-      const second = take('/reporting/financial-plans/fp-a/matrix');
-      expect(second.request.params.get('revision')).toBe('2');
-      second.flush(matrixOf(withRevisions(), { baseline: baseline(2), totals: { ...matrixFixture().totals, unallocated: '2222' } }));
-      lateFlush(first, matrixOf(withRevisions(), { baseline: baseline(1), totals: { ...matrixFixture().totals, unallocated: '1111' } }));
-      expect(first.cancelled).toBe(true);
+      take('/financial-plans/fp-a').flush(withRevisions());
+      take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(withRevisions(), { totals: { ...matrixFixture().totals, unallocated: '1111' } }));
+      fixture.detectChanges();
+      fixture.componentInstance.saveTemplate([]);
+      take('/financial-plans/fp-a/template', 'PUT').flush({ ...withRevisions(), version: 4, latestRevision: 3 });
+      take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(withRevisions(), { totals: { ...matrixFixture().totals, unallocated: '2222' } }));
+      fixture.detectChanges();
       expect(text()).toContain('2 222');
       expect(text()).not.toContain('1 111');
     });
 
-    it('follows the URL on back/forward between baselines', () => {
-      setUp('fp-a', { revision: '2' });
-      take('/financial-plans/fp-a').flush(withRevisions());
-      take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(withRevisions(), { baseline: baseline(2) }));
-      query.next(convertToParamMap({ revision: '1' }));
-      fixture.detectChanges();
-      const back = take('/reporting/financial-plans/fp-a/matrix');
-      expect(back.request.params.get('revision')).toBe('1');
-      back.flush(matrixOf(withRevisions(), { baseline: baseline(1) }));
-    });
-
-    it('does not reset the chosen baseline after a saved change (the client does not move the baseline)', () => {
-      setUp('fp-a', { revision: '1' });
-      take('/financial-plans/fp-a').flush(withRevisions());
-      take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(withRevisions(), { baseline: baseline(1) }));
-      fixture.detectChanges();
-      fixture.componentInstance.saveTemplate([]);
-      take('/financial-plans/fp-a/template', 'PUT').flush({ ...withRevisions(), version: 4, latestRevision: 3 });
-      const matrix = take('/reporting/financial-plans/fp-a/matrix');
-      expect(matrix.request.params.get('revision')).toBe('1');
-      matrix.flush(matrixOf(withRevisions(), { baseline: baseline(1) }));
-    });
-
-    it('does not show a matrix computed for another baseline or period than the plan', () => {
+    it('does not show a matrix computed for another period than the plan', () => {
       setUp('fp-a');
       take('/financial-plans/fp-a').flush(withRevisions());
-      take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(withRevisions(), { baseline: baseline(1) }));
+      take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(withRevisions(), { to: '2027-01-31' }));
       fixture.detectChanges();
       expect(text()).not.toContain('Матрица по месяцам');
       expect(text()).toContain('Повторить');
       button('Повторить').click();
       take('/financial-plans/fp-a').flush(withRevisions());
-      take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(withRevisions(), { baseline: baseline(2), to: '2027-01-31' }));
+      take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(withRevisions(), { to: '2027-01-31' }));
       fixture.detectChanges();
       expect(text()).not.toContain('Матрица по месяцам');
     });

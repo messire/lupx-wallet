@@ -50,6 +50,21 @@ public sealed class FinancialPlanRepository(PlanningDbContext dbContext) : IFina
         dbContext.FinancialPlanRevisions.AsNoTracking()
             .FirstOrDefaultAsync(r => r.FinancialPlanId == id && r.Number == number, cancellationToken);
 
+    public async Task<IReadOnlyList<FinancialPlanIntent>> ListIntentsAsync(FinancialPlanId id, CancellationToken cancellationToken) =>
+        await dbContext.FinancialPlanIntents.AsNoTracking().Where(i => i.FinancialPlanId == id)
+            .OrderBy(i => i.Month).ThenBy(i => i.Kind).ThenBy(i => i.SourceId).ThenBy(i => i.OccurrenceKey)
+            .ToListAsync(cancellationToken);
+
+    public Task<List<FinancialPlanIntent>> ListIntentsForCaptureAsync(FinancialPlanId id, DateOnly fromMonth, CancellationToken cancellationToken) =>
+        dbContext.FinancialPlanIntents.Where(i => i.FinancialPlanId == id && i.Month >= fromMonth).ToListAsync(cancellationToken);
+
+    public void AddIntent(FinancialPlanIntent intent) => dbContext.FinancialPlanIntents.Add(intent);
+
+    public void RemoveIntent(FinancialPlanIntent intent) => dbContext.FinancialPlanIntents.Remove(intent);
+
+    public async Task<IReadOnlyList<FinancialPlan>> ListWithOpenMonthAsync(DateOnly asOf, CancellationToken cancellationToken) =>
+        await Live.AsNoTracking().Where(p => p.PeriodTo >= asOf).OrderBy(p => p.PeriodFrom).ThenBy(p => p.Id).ToListAsync(cancellationToken);
+
     public Task<bool> HadContentAsync(FinancialPlanId id, CancellationToken cancellationToken) =>
         dbContext.FinancialPlanRevisions.AnyAsync(
             r => r.FinancialPlanId == id && (r.Kind == FinancialPlanRevisionKind.Approved

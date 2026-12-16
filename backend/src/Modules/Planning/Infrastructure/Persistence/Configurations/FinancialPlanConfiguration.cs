@@ -108,3 +108,39 @@ public sealed class FinancialPlanRevisionConfiguration : IEntityTypeConfiguratio
         builder.HasIndex(x => new { x.FinancialPlanId, x.Number }).IsUnique().HasDatabaseName("ux_financial_plan_revisions_number");
     }
 }
+
+/// <summary>
+/// planning.financial_plan_intents (ADR-0024 §5, #114 for #115): captured planned intents of the months of a plan — a service table
+/// of Planning, written only by the background capture; FK Restrict to the plan (soft delete keeps them).
+/// </summary>
+public sealed class FinancialPlanIntentConfiguration : IEntityTypeConfiguration<FinancialPlanIntent>
+{
+    public void Configure(EntityTypeBuilder<FinancialPlanIntent> builder)
+    {
+        builder.ToTable("financial_plan_intents", table =>
+        {
+            table.HasCheckConstraint(
+                "ck_financial_plan_intents_state",
+                "state IN ('Known', 'Removed', 'NotApplicable', 'Captured', 'Unknown')");
+            table.HasCheckConstraint(
+                "ck_financial_plan_intents_amount",
+                "(state = 'Known' AND amount IS NOT NULL AND currency_id IS NOT NULL) OR (state <> 'Known' AND amount IS NULL)");
+        });
+        builder.HasKey(x => new { x.FinancialPlanId, x.Month, x.Kind, x.SourceId, x.OccurrenceKey });
+        builder.Property(x => x.FinancialPlanId)
+            .HasConversion(id => id.Value, value => new FinancialPlanId(value))
+            .HasColumnName("financial_plan_id");
+        builder.Property(x => x.Month).HasColumnName("month");
+        builder.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.SourceId).HasColumnName("source_id");
+        builder.Property(x => x.OccurrenceKey).HasColumnName("occurrence_key").HasMaxLength(100).IsRequired();
+        builder.Property(x => x.OccurrenceDate).HasColumnName("occurrence_date");
+        builder.Property(x => x.Amount).HasColumnName("amount").HasColumnType("numeric");
+        builder.Property(x => x.CurrencyId).HasColumnName("currency_id");
+        builder.Property(x => x.State).HasColumnName("state").HasConversion<string>().HasMaxLength(16).IsRequired();
+        builder.Property(x => x.CapturedAt).HasColumnName("captured_at").IsRequired();
+        builder.Property(x => x.CapturedAsOf).HasColumnName("captured_as_of").IsRequired();
+
+        builder.HasOne<FinancialPlan>().WithMany().HasForeignKey(x => x.FinancialPlanId).OnDelete(DeleteBehavior.Restrict);
+    }
+}

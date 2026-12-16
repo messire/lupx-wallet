@@ -122,6 +122,67 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LupexWallet.Planning.Domain.FinancialPlanIntent", b =>
+                {
+                    b.Property<Guid>("FinancialPlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("financial_plan_id");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date")
+                        .HasColumnName("month");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<string>("OccurrenceKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("occurrence_key");
+
+                    b.Property<decimal?>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<DateOnly>("CapturedAsOf")
+                        .HasColumnType("date")
+                        .HasColumnName("captured_as_of");
+
+                    b.Property<DateTimeOffset>("CapturedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("captured_at");
+
+                    b.Property<Guid?>("CurrencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("currency_id");
+
+                    b.Property<DateOnly?>("OccurrenceDate")
+                        .HasColumnType("date")
+                        .HasColumnName("occurrence_date");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.HasKey("FinancialPlanId", "Month", "Kind", "SourceId", "OccurrenceKey")
+                        .HasName("pk_financial_plan_intents");
+
+                    b.ToTable("financial_plan_intents", "planning", t =>
+                        {
+                            t.HasCheckConstraint("ck_financial_plan_intents_amount", "(state = 'Known' AND amount IS NOT NULL AND currency_id IS NOT NULL) OR (state <> 'Known' AND amount IS NULL)");
+
+                            t.HasCheckConstraint("ck_financial_plan_intents_state", "state IN ('Known', 'Removed', 'NotApplicable', 'Captured', 'Unknown')");
+                        });
+                });
+
             modelBuilder.Entity("LupexWallet.Planning.Domain.FinancialPlanRevision", b =>
                 {
                     b.Property<Guid>("Id")
@@ -482,6 +543,16 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_spending_plans_period", "start_date <= end_date AND end_date - start_date < 366");
                         });
+                });
+
+            modelBuilder.Entity("LupexWallet.Planning.Domain.FinancialPlanIntent", b =>
+                {
+                    b.HasOne("LupexWallet.Planning.Domain.FinancialPlan", null)
+                        .WithMany()
+                        .HasForeignKey("FinancialPlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_financial_plan_intents_financial_plans_financial_plan_id");
                 });
 
             modelBuilder.Entity("LupexWallet.Planning.Domain.FinancialPlanRevision", b =>

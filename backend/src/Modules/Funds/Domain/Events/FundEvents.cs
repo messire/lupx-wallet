@@ -5,7 +5,16 @@ namespace LupexWallet.Funds.Domain;
 /// <summary>Domain events of the Fund aggregate (ADR-0010 §4, §8).</summary>
 public sealed record FundCreated(FundId FundId) : DomainEvent;
 
-public sealed record FundUpdated(FundId FundId) : DomainEvent;
+public sealed record FundUpdated(FundId FundId) : DomainEvent
+{
+    /// <summary>
+    /// #115 (ADR-0023 «Последствия», ADR-0024 §5): a field of the fund's planning changed — strategy, contribution amount, target,
+    /// deadline, day, contribution account (wallet + currency) or start. An explicit change of the planned intent of its
+    /// contributions (a rename alone is not); the revision of the schedule key cannot tell it (it grows only on a strategy,
+    /// account, day or start change).
+    /// </summary>
+    public bool PlanningChanged { get; init; }
+}
 
 public sealed record FundClosed(FundId FundId) : DomainEvent;
 

@@ -645,11 +645,31 @@ CREATE TABLE planning.financial_plan_revisions (     -- #114: история и�
         OR (kind = 'Change' AND action IS NOT NULL))
 );
 CREATE UNIQUE INDEX ux_financial_plan_revisions_number ON planning.financial_plan_revisions (financial_plan_id, number);
+
+CREATE TABLE planning.financial_plan_intents (       -- #114 для #115 (S3): зафиксированное плановое намерение, ADR-0024 §5
+    financial_plan_id  uuid          NOT NULL REFERENCES planning.financial_plans (id) ON DELETE RESTRICT,
+    month              date          NOT NULL,          -- первый день месяца плана
+    kind               varchar(32)   NOT NULL,          -- PlannedTransaction | Loan | Fund | BudgetCategory
+    source_id          uuid          NOT NULL,
+    occurrence_key     varchar(100)  NOT NULL,          -- дата наступления yyyy-MM-dd; кредит — дата пункта; фонд — scheduleId:revision:yyyy-MM-dd;
+                                                        -- категория — yyyy-MM; '*' — маркер «источник месяца зафиксирован»
+    occurrence_date    date          NULL,
+    amount             numeric       NULL,              -- номинал в валюте источника (только Known)
+    currency_id        uuid          NULL,
+    state              varchar(16)   NOT NULL,          -- Known | Removed | NotApplicable | Captured (маркер) | Unknown
+    captured_at        timestamptz   NOT NULL,
+    captured_as_of     date          NOT NULL,          -- бизнес-дата фиксации
+    CONSTRAINT pk_financial_plan_intents PRIMARY KEY (financial_plan_id, month, kind, source_id, occurrence_key),
+    CONSTRAINT ck_financial_plan_intents_amount CHECK ((state = 'Known' AND amount IS NOT NULL AND currency_id IS NOT NULL) OR (state <> 'Known' AND amount IS NULL)),
+    CONSTRAINT ck_financial_plan_intents_state CHECK (state IN ('Known', 'Removed', 'NotApplicable', 'Captured', 'Unknown'))
+);
 ```
+
+**Фиксация намерения (`financial_plan_intents`, #115).** Единственный писатель — фоновый сервис Planning `FinancialPlanIntentCaptureService` (при старте, ежедневно в 12:00 UTC по всем неудалённым планам с открытым месяцем, включая архивные, и по сигналам источников после фиксации их транзакций); в транзакциях команд строки не пишутся, сбой фиксации команду не откатывает. Пишутся только открытые месяцы (последний день ≥ бизнес-даты); строки закрытого месяца не переписываются и не удаляются. Маркер `*` (`Captured`) означает «месяц источника зафиксирован»: без строк наступлений — план 0; `NotApplicable` хранится маркером (Surplus, Manual без плана). Фонд без явного сигнала изменения планирования (`FundUpdated.PlanningChanged`, план резервирования, отмена/восстановление остатка) только дополняется недостающими ключами; ссылка, убранная из открытого месяца, удаляет его строки (повторное включение — первая фиксация). `Unknown` — номинал взноса не вычислен (нет курса или дата прошла до первой фиксации без записи исполнения): читается как неизвестная часть, не 0. Backfill закрытых месяцев не выполняется. Миграция `FinancialPlanIntents` — только добавление (`CREATE TABLE IF NOT EXISTS`); `Down` удаляет таблицу лишь пустой, зафиксированные данные сохраняются.
 
 Ссылки записей (плановые операции, кредиты, фонды, категории, типы операций) — id без FK, в `jsonb`: удалённый источник остаётся в плане и показывается недоступным. Записи истории только вставляются (каждая успешная команда — в своей транзакции; no-op и отказ не пишут). Команды берут строку плана `FOR UPDATE`; создание и смена периода/scope — сначала `pg_advisory_xact_lock` периодов, затем проверка конфликтов (`409 financial-plan-period-overlap`); устаревшая версия — `409`.
 
-**Миграция #114 (`OpenFinancialPlans`).** `Up`: `legacy_status ← status`, `Draft`/`Active` → `Open` (`Archived` и мягко удалённые — как есть), новый CHECK, удаление `ux_financial_plans_single_active`, индекс, функция и триггер; колонки истории в ревизиях (существующие → `kind = 'Approved'`, `recorded_at = approved_at`), `approved_at`/`expansion` — nullable, CHECK по `kind`. Операторы данных идемпотентны (`WHERE legacy_status IS NULL`, `WHERE status IN ('Draft','Active')`, `WHERE kind IS NULL`). `Down` ничего не удаляет: записи `Change` переносятся в `planning.financial_plan_history_backup` (создаётся, только если они есть; при повторном `Up` не возвращаются), `latest_revision` ← номер последней оставшейся утверждённой ревизии (0 — нет), `status ← coalesce(legacy_status, 'Draft')` для открытых, прежние CHECK и индекс. Повторный `Up` при наличии backup-таблицы поднимает `latest_revision` до максимального номера в ней (номера истории не повторяются). Таблица фиксации намерения (`financial_plan_intents`, ADR-0024 §5) — отдельной миграцией этапа S3. Dry-run до выкладки — `backend/scripts/issue114-financial-plans-dry-run.sql` (только чтение, до и после миграции; бизнес-дата обязательна: `-v as_of=YYYY-MM-DD`).
+**Миграция #114 (`OpenFinancialPlans`).** `Up`: `legacy_status ← status`, `Draft`/`Active` → `Open` (`Archived` и мягко удалённые — как есть), новый CHECK, удаление `ux_financial_plans_single_active`, индекс, функция и триггер; колонки истории в ревизиях (существующие → `kind = 'Approved'`, `recorded_at = approved_at`), `approved_at`/`expansion` — nullable, CHECK по `kind`. Операторы данных идемпотентны (`WHERE legacy_status IS NULL`, `WHERE status IN ('Draft','Active')`, `WHERE kind IS NULL`). `Down` ничего не удаляет: записи `Change` переносятся в `planning.financial_plan_history_backup` (создаётся, только если они есть; при повторном `Up` не возвращаются), `latest_revision` ← номер последней оставшейся утверждённой ревизии (0 — нет), `status ← coalesce(legacy_status, 'Draft')` для открытых, прежние CHECK и индекс. Повторный `Up` при наличии backup-таблицы поднимает `latest_revision` до максимального номера в ней (номера истории не повторяются). Таблица фиксации намерения (`financial_plan_intents`, ADR-0024 §5) — отдельной миграцией этапа S3 (`FinancialPlanIntents`, выше). Dry-run до выкладки — `backend/scripts/issue114-financial-plans-dry-run.sql` (только чтение, до и после миграции; бизнес-дата обязательна: `-v as_of=YYYY-MM-DD`).
 
 **Удаление.** План без исполнений удаляется физически вместе с `occurrence_overrides` и `planned_amount_changes` (каскад); план с исполнениями только переводится в `Finished` (ADR-0010, §8). Удаление кошелька обнуляет `wallet_id` у его планов. Тип операции и валюта плана (любого статуса) считаются использованными (ADR-0002, §4).
 

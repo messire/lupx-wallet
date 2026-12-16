@@ -26,7 +26,7 @@ internal static class LegacyPlanApproval
         await using var scope = services.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IFinancialPlanRepository>();
         var references = scope.ServiceProvider.GetRequiredService<FinancialPlanReferences>();
-        var expansion = scope.ServiceProvider.GetRequiredService<IFinancialPlanExpansion>();
+        var expansion = scope.ServiceProvider.GetRequiredService<LupexWallet.Reporting.Application.FinancialPlanExpansionService>();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IPlanningUnitOfWork>();
 
         var plan = await repository.GetForUpdateAsync(new FinancialPlanId(planId), CancellationToken.None)

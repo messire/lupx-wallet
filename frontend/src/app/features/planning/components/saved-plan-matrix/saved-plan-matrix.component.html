@@ -14,15 +14,12 @@
     </div>
     <div data-total="assigned">
       <dt>Назначено</dt>
-      <dd>{{ money(m.totals.assigned.planned) }}</dd>
-      <dd class="summary__sub">прогноз {{ money(m.totals.assigned.forecast) }}</dd>
+      <dd>{{ money(m.totals.effectiveAssigned) }}</dd>
+      <dd class="summary__sub">расходы: прогноз {{ money(m.totals.expense.forecast) }}</dd>
     </div>
     <div data-total="unallocated">
       <dt>Нераспределено</dt>
       <dd [class.amount--negative]="negative(m.totals.unallocated)">{{ money(m.totals.unallocated) }}</dd>
-      @if (hasBaseline()) {
-        <dd class="summary__sub">ревизия {{ money(m.totals.unallocatedBaseline) }}</dd>
-      }
     </div>
     <div data-total="closing">
       <dt>Свободно на конец периода</dt>
@@ -68,17 +65,6 @@
 <section class="panel panel--flush" aria-labelledby="matrix-title">
   <div class="panel__head">
     <h2 class="panel__title" id="matrix-title">Матрица по месяцам</h2>
-    @if (revisions().length > 0) {
-      <label class="baseline">
-        <span class="baseline__label">Сравнить с</span>
-        <select class="baseline__select" data-baseline-select (change)="chooseRevision($any($event.target).value)">
-          <option value="" [selected]="revision() === null">Последней ревизией</option>
-          @for (header of revisions(); track header.number) {
-            <option [value]="header.number" [selected]="revision() === header.number">Ревизией {{ header.number }}</option>
-          }
-        </select>
-      </label>
-    }
   </div>
   <div class="matrix-scroll">
     <table class="app-table data-table matrix" aria-labelledby="matrix-title">
@@ -88,9 +74,6 @@
           <th class="amount-col">Доходы</th>
           <th class="amount-col">Назначено</th>
           <th class="amount-col">Прогноз</th>
-          @if (hasBaseline()) {
-            <th class="amount-col">Ревизия</th>
-          }
           <th class="amount-col">Нераспределено</th>
           <th class="amount-col">Деньги на конец</th>
           <th class="amount-col">Резерв</th>
@@ -118,13 +101,10 @@
               <span class="cell-sub">факт {{ money(month.income.actual) }}</span>
             </td>
             <td class="amount-col" data-label="Назначено">
-              {{ money(month.assigned.planned) }}
-              <span class="cell-sub">факт {{ money(month.assigned.actual) }}</span>
+              {{ money(month.effectiveAssigned) }}
+              <span class="cell-sub">факт расходов {{ money(month.expense.actual) }}</span>
             </td>
-            <td class="amount-col" data-label="Прогноз" data-cell="forecast">{{ money(month.assigned.forecast) }}</td>
-            @if (hasBaseline()) {
-              <td class="amount-col" data-label="Ревизия" data-cell="baseline">{{ money(month.assigned.baseline) }}</td>
-            }
+            <td class="amount-col" data-label="Прогноз" data-cell="forecast">{{ money(month.expense.forecast) }}</td>
             <td class="amount-col" data-label="Нераспределено" data-cell="unallocated" [class.amount--negative]="negative(month.unallocated)">
               {{ money(month.unallocated) }}
             </td>
@@ -146,11 +126,8 @@
         <tr data-totals>
           <th scope="row">Итого</th>
           <td class="amount-col" data-label="Доходы">{{ money(m.totals.income.planned) }}</td>
-          <td class="amount-col" data-label="Назначено">{{ money(m.totals.assigned.planned) }}</td>
-          <td class="amount-col" data-label="Прогноз">{{ money(m.totals.assigned.forecast) }}</td>
-          @if (hasBaseline()) {
-            <td class="amount-col" data-label="Ревизия">{{ money(m.totals.assigned.baseline) }}</td>
-          }
+          <td class="amount-col" data-label="Назначено">{{ money(m.totals.effectiveAssigned) }}</td>
+          <td class="amount-col" data-label="Прогноз">{{ money(m.totals.expense.forecast) }}</td>
           <td class="amount-col" data-label="Нераспределено" [class.amount--negative]="negative(m.totals.unallocated)">{{ money(m.totals.unallocated) }}</td>
           <td class="amount-col" data-label="Деньги на конец">{{ money(m.totals.closing.cash) }}</td>
           <td class="amount-col" data-label="Резерв">{{ money(m.totals.closing.reserved) }}</td>
@@ -190,16 +167,11 @@
       <thead>
         <tr>
           <th>Источник</th>
-          @if (hasBaseline()) {
-            <th class="amount-col">Ревизия</th>
-          }
           <th class="amount-col">План</th>
           <th class="amount-col">Факт</th>
           <th class="amount-col">Остаток</th>
           <th class="amount-col">Прогноз</th>
-          @if (hasBaseline()) {
-            <th class="amount-col">Отклонение</th>
-          }
+          <th class="amount-col">Отклонение</th>
           <th>Отметка</th>
         </tr>
       </thead>
@@ -224,16 +196,11 @@
                 </ul>
               }
             </td>
-            @if (hasBaseline()) {
-              <td class="amount-col" data-label="Ревизия" data-cell="baseline">{{ money(item.amounts.baseline) }}</td>
-            }
             <td class="amount-col" data-label="План" data-cell="planned">{{ money(item.amounts.planned) }}</td>
             <td class="amount-col" data-label="Факт" data-cell="actual">{{ money(item.amounts.actual) }}</td>
             <td class="amount-col" data-label="Остаток" data-cell="remaining" [class.amount--negative]="negative(item.amounts.remaining)">{{ money(item.amounts.remaining) }}</td>
             <td class="amount-col" data-label="Прогноз" data-cell="forecast">{{ money(item.amounts.forecast) }}</td>
-            @if (hasBaseline()) {
-              <td class="amount-col" data-label="Отклонение" data-cell="deviation">{{ money(item.amounts.deviation) }}</td>
-            }
+            <td class="amount-col" data-label="Отклонение" data-cell="deviation">{{ money(item.amounts.deviation) }}</td>
             <td data-label="Отметка">
               @if (item.status !== 'Ok') {
                 <span class="mark" [attr.title]="item.reason">{{ statusLabels[item.status] }}</span>

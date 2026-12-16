@@ -60,10 +60,9 @@ export class FinancialPlansApiService {
     return this.http.get<SavedPlanRevision>(`${this.baseUrl}/financial-plans/${id}/revisions/${number}`);
   }
 
-  /** R5: the plan/fact matrix; `revision` — the baseline revision (default the latest). */
-  getMatrix(id: string, revision?: number | null): Observable<SavedPlanMatrix> {
-    const params = revision ? new HttpParams().set('revision', revision) : undefined;
-    return this.http.get<SavedPlanMatrix>(`${this.baseUrl}/reporting/financial-plans/${id}/matrix`, { params });
+  /** R5/#115: the plan/fact matrix against the current version of the plan (no baseline). */
+  getMatrix(id: string): Observable<SavedPlanMatrix> {
+    return this.http.get<SavedPlanMatrix>(`${this.baseUrl}/reporting/financial-plans/${id}/matrix`);
   }
 
   getRollingForecast(id: string): Observable<SavedPlanExpansion> {

@@ -173,12 +173,22 @@ public sealed class FinancialPlanMatrixTests
         return FinancialPlanCalculator.Calculate(input, rates) with { PlanApplicability = application.Applicability };
     }
 
-    private static FinancialPlanMatrix Matrix(Scenario s, FinancialPlanBaselineView? baseline = null, MatrixDailyInput? daily = null,
-        IReadOnlyList<MatrixFundFact>? fundFacts = null, string status = "Open")
+    private static FinancialPlanMatrix Matrix(Scenario s, MatrixDailyInput? daily = null,
+        IReadOnlyList<MatrixFundRecord>? records = null, string status = "Open", IReadOnlyList<MatrixIntent>? intents = null)
     {
         var plan = Definition(s, status);
-        return FinancialPlanMatrixBuilder.Build(plan, Project(s, D(12, 1), D(3, 31), plan), baseline, fundFacts ?? [], daily);
+        return FinancialPlanMatrixBuilder.Build(plan, Project(s, D(12, 1), D(3, 31), plan), new MatrixInputs(intents ?? [], records ?? [], [], [], daily));
     }
+
+    private static MatrixFundRecord Record(DateOnly date, decimal? executed, decimal planned = 1100m) => new(
+        Vacation.Value, Guid.Parse("00000000-0000-0000-0000-0000000000f1"), $"00000000-0000-0000-0000-0000000000f1:1:{date:yyyy-MM-dd}", date, Usd,
+        planned, executed ?? 1100m, executed is null ? null : planned, executed, false);
+
+    private static MatrixIntent Captured(DateOnly month, PlannedTransactionId plan, decimal amount, DateOnly date) =>
+        new(month, FinancialPlanEntryKind.PlannedTransaction, plan.Value, $"{date:yyyy-MM-dd}", date, amount, "Known", month);
+
+    private static MatrixIntent Marker(DateOnly month, PlannedTransactionId plan) =>
+        new(month, FinancialPlanEntryKind.PlannedTransaction, plan.Value, "*", null, null, "Captured", month);
 
     private static MatrixMonth Month(FinancialPlanMatrix matrix, int month) => matrix.Months.Single(m => m.Month == D(month, 1));
 
@@ -190,7 +200,10 @@ public sealed class FinancialPlanMatrixTests
         matrix.Months.Select(m => m.Month).Should().Equal(Months);
         var january = Month(matrix, 1);
         january.Income.Planned.Should().Be(6000m);
-        january.Assigned.Planned.Should().Be(4600m);
+        // #115: the effective assignment (rent 1 500 + food 2 000 + contribution 1 100) — the planned expenses are 3 500.
+        january.EffectiveAssigned.Should().Be(4600m);
+        january.Expense.Planned.Should().Be(3500m);
+        january.Reserve.Planned.Should().Be(1100m);
         january.Unallocated.Should().Be(1400m);
         // Cash moves by 6000 − 1500 − 2000 = 2500 (the 1 100 contribution only reserves), free by 1 400: unallocated is neither.
         (january.Closing.Cash - january.Opening.Cash).Should().Be(2500m);
@@ -229,7 +242,7 @@ public sealed class FinancialPlanMatrixTests
         (january.Closing.Free - january.Opening.Free).Should().Be(6000m - 1500m - 2000m - 1100m);
         // Nothing of January's 2 000 was spent, and February has no limit: its free moves only by 6000 − 1500 − 1100.
         (february.Closing.Free - february.Opening.Free).Should().Be(3400m);
-        february.Assigned.Planned.Should().Be(2600m);
+        february.EffectiveAssigned.Should().Be(2600m);
         february.Unallocated.Should().Be(3400m);
     }
 
@@ -241,13 +254,13 @@ public sealed class FinancialPlanMatrixTests
 
         foreach (var month in new[] { 12, 1 })
         {
-            Month(changed, month).Assigned.Planned.Should().Be(Month(baseline, month).Assigned.Planned);
+            Month(changed, month).EffectiveAssigned.Should().Be(Month(baseline, month).EffectiveAssigned);
             Month(changed, month).Closing.Should().Be(Month(baseline, month).Closing);
         }
 
-        Month(changed, 2).Assigned.Planned.Should().Be(Month(baseline, 2).Assigned.Planned + 800m);
+        Month(changed, 2).EffectiveAssigned.Should().Be(Month(baseline, 2).EffectiveAssigned + 800m);
         Month(changed, 2).Unallocated.Should().Be(1400m - 800m);
-        Month(changed, 3).Assigned.Planned.Should().Be(Month(baseline, 3).Assigned.Planned + 500m);
+        Month(changed, 3).EffectiveAssigned.Should().Be(Month(baseline, 3).EffectiveAssigned + 500m);
         Month(changed, 3).Unallocated.Should().Be(1400m - 500m);
         // The goal payment releases its reserve on the known account: cash and reserved −500, free unchanged by it.
         var marchDelta = Month(changed, 3).Closing.Free - Month(changed, 3).Opening.Free;
@@ -257,37 +270,34 @@ public sealed class FinancialPlanMatrixTests
     }
 
     [Fact]
-    public void Baseline_plan_fact_and_forecast_are_distinct_and_the_baseline_is_not_rewritten()
+    public void Plan_fact_and_forecast_follow_the_current_version_without_any_baseline()
     {
-        var approved = Matrix(new Scenario());
-        var expansion = FinancialPlanExpansionService.Map(Definition(new Scenario()), Project(new Scenario(), D(12, 1), D(3, 31), Definition(new Scenario())));
-        var revision = new FinancialPlanBaselineView(1, DateTimeOffset.UnixEpoch, DefaultAsOf, expansion);
+        // #115: the rent source is 1 700 now — the plan of an open month is the current one, no approval or revision is needed.
+        var matrix = Matrix(new Scenario { RentAmount = 1700m });
 
-        // The rent source changes after the approval: 1 500 → 1 700.
-        var matrix = Matrix(new Scenario { RentAmount = 1700m }, revision);
-
-        matrix.Baseline!.Number.Should().Be(1);
         var rent = Month(matrix, 1).Items.Single(i => i.SourceId == RentPlan.Value).Amounts;
-        rent.Baseline.Should().Be(1500m);
         rent.Planned.Should().Be(1700m);
-        rent.Actual.Should().Be(0m);
+        rent.Actual.Should().BeNull("January is a future month");
+        rent.Unavailable.Actual.Should().Be(MatrixReason.FutureMonth);
+        rent.Deviation.Should().BeNull();
         rent.Forecast.Should().Be(1700m);
-        rent.Deviation.Should().Be(200m);
-        Month(matrix, 1).Assigned.Baseline.Should().Be(4600m);
-        Month(matrix, 1).Assigned.Planned.Should().Be(4800m);
-        Month(matrix, 1).UnallocatedBaseline.Should().Be(1400m);
+        rent.ForecastDeviation.Should().Be(0m);
+        Month(matrix, 1).EffectiveAssigned.Should().Be(4800m);
         Month(matrix, 1).Unallocated.Should().Be(1200m);
 
-        // December: salary and rent were executed before asOf — fact 6 000 / 1 500, nothing more expected.
+        // December (current): salary and rent were executed before asOf — fact 6 000 / 1 700, nothing more expected.
         var december = Month(matrix, 12);
+        december.Timeframe.Should().Be(PlanTimeframe.Current);
+        december.ActualAsOf.Should().Be(DefaultAsOf);
         var salary = december.Items.Single(i => i.SourceId == SalaryPlan.Value);
         salary.Amounts.Actual.Should().Be(6000m);
         salary.Amounts.Forecast.Should().Be(6000m);
+        salary.Amounts.Deviation.Should().Be(0m);
         salary.Details.Should().Contain(d => d.Type == "Execution" && d.Amount == 6000m && d.OperationId != null);
         december.Items.Single(i => i.SourceId == RentPlan.Value).Amounts.Actual.Should().Be(1700m);
         december.FactIncome.Should().Be(6000m);
-        approved.Baseline.Should().BeNull();
-        Month(approved, 1).Assigned.Baseline.Should().BeNull();
+        december.Reconciliation.Status.Should().Be(PlanCoverageStatus.Complete);
+        december.Reconciliation.ActualIncome.Should().Be(6000m);
     }
 
     [Fact]
@@ -309,7 +319,8 @@ public sealed class FinancialPlanMatrixTests
     {
         var scenario = new Scenario { AsOf = D(1, 12) };
         scenario.Extra.Add(Spent(D(12, 3), 300m, Food));
-        var matrix = Matrix(scenario, fundFacts: [new MatrixFundFact(Vacation.Value, D(12, 15), 1100m)]);
+        var matrix = Matrix(scenario, records: [Record(D(12, 15), 1100m)],
+            intents: [Marker(D(12, 1), SalaryPlan), Captured(D(12, 1), SalaryPlan, 6000m, D(12, 5))]);
 
         var december = Month(matrix, 12);
         december.Closed.Should().BeTrue();
@@ -319,12 +330,21 @@ public sealed class FinancialPlanMatrixTests
         food.Actual.Should().Be(300m);
         food.Forecast.Should().Be(300m);
         var fund = december.Items.Single(i => i.SourceId == Vacation.Value);
-        // Release blocker #98: the working assignment of a fund is what was executed for the month plus what is still expected
-        // (was NotForecast / unknown before #98).
+        // #115: a closed month without a capture of the fund reads the planned amount of its execution record (ADR-0024 §5).
         fund.Status.Should().Be("Ok");
         fund.Amounts.Planned.Should().Be(1100m);
         fund.Amounts.Actual.Should().Be(1100m);
         fund.Amounts.Forecast.Should().Be(1100m);
+        fund.EffectiveAssigned.Should().Be(1100m);
+        // The salary was captured (6 000), the rent was not: IntentUnknown with the reason, never 0 or the fact.
+        december.Items.Single(i => i.SourceId == SalaryPlan.Value).Amounts.Planned.Should().Be(6000m);
+        var rent = december.Items.Single(i => i.SourceId == RentPlan.Value).Amounts;
+        rent.Planned.Should().BeNull();
+        rent.Unavailable.Planned.Should().Be(MatrixReason.IntentUnknown);
+        rent.Actual.Should().Be(1500m);
+        december.Expense.Planned.Should().BeNull();
+        december.CoverageReasons.Should().Contain(r => r.Contains("плановое намерение не зафиксировано"));
+        matrix.Totals.ClosedMonths.Status.Should().Be("Partial");
         december.Opening.Reserved.Should().BeNull("a historical point has no reserve history");
         Month(matrix, 1).Closed.Should().BeFalse();
     }
@@ -335,13 +355,15 @@ public sealed class FinancialPlanMatrixTests
         // Ревью PR #91: взнос декабря без курса (сумма неизвестна) у закрытого месяца; «Назначено: факт / прогноз» декабря и
         // периода — неизвестно, а не сумма остальных позиций. Release blocker #98: назначение фонда = исполнено + ожидается, без
         // курса — RateMissing (раньше NotForecast), и план месяца тоже неизвестен.
-        var matrix = Matrix(new Scenario { AsOf = D(1, 12) }, fundFacts: [new MatrixFundFact(Vacation.Value, D(12, 15), null)]);
+        var matrix = Matrix(new Scenario { AsOf = D(1, 12) }, records: [Record(D(12, 15), null)]);
 
         var december = Month(matrix, 12);
-        december.Items.Single(i => i.SourceId == Vacation.Value).Status.Should().Be("RateMissing");
-        december.Assigned.Planned.Should().BeNull();
-        (december.Assigned.Actual, december.Assigned.Forecast).Should().Be(((decimal?)null, (decimal?)null));
-        (matrix.Totals.Assigned.Actual, matrix.Totals.Assigned.Forecast).Should().Be(((decimal?)null, (decimal?)null));
+        var fund = december.Items.Single(i => i.SourceId == Vacation.Value).Amounts;
+        fund.Actual.Should().BeNull();
+        fund.Unavailable.Actual.Should().Be(MatrixReason.RateMissing);
+        december.EffectiveAssigned.Should().BeNull();
+        (december.Reserve.Actual, december.Reserve.Forecast).Should().Be(((decimal?)null, (decimal?)null));
+        (matrix.Totals.Reserve.Actual, matrix.Totals.Reserve.Forecast).Should().Be(((decimal?)null, (decimal?)null));
         december.Income.Actual.Should().Be(6000m, "known amounts of other groups stay known");
     }
 
@@ -383,21 +405,6 @@ public sealed class FinancialPlanMatrixTests
         var january = Month(matrix, 1);
         january.Items.Single(i => i.SourceId == SalaryPlan.Value).Amounts.Forecast.Should().BeNull();
         january.Income.Forecast.Should().BeNull();
-    }
-
-    [Fact]
-    public void Source_removed_after_the_approval_stays_in_the_baseline_as_not_in_plan()
-    {
-        var withCoat = new Scenario { Coat = true };
-        var expansion = FinancialPlanExpansionService.Map(Definition(withCoat), Project(withCoat, D(12, 1), D(3, 31), Definition(withCoat)));
-        var matrix = Matrix(new Scenario(), new FinancialPlanBaselineView(1, DateTimeOffset.UnixEpoch, DefaultAsOf, expansion));
-
-        var coat = Month(matrix, 2).Items.Single(i => i.SourceId == CoatPlan.Value);
-        coat.Status.Should().Be("NotInPlan");
-        coat.Amounts.Baseline.Should().Be(800m);
-        coat.Amounts.Planned.Should().BeNull();
-        Month(matrix, 2).Assigned.Baseline.Should().Be(5400m);
-        Month(matrix, 2).Assigned.Planned.Should().Be(4600m);
     }
 
     [Fact]

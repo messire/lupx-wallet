@@ -42,6 +42,10 @@ public static class PlanningModuleExtensions
         services.AddScoped<FinancialPlanViews>();
         services.AddScoped<IFinancialPlansSource, FinancialPlansSource>();
 
+        // ADR-0024 §5 (#114 for #115): the capture of planned intents — post-commit signals of the sources and the only writer, a
+        // background service (startup + daily 12:00 UTC).
+        services.AddFinancialPlanIntentSignals();
+
         // ADR-0010 §7: read-only port for Reporting.
         services.AddScoped<IPlannedOccurrencesSource, PlannedOccurrencesSource>();
 

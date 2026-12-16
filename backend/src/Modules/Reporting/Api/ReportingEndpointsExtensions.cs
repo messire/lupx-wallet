@@ -157,31 +157,17 @@ public static class ReportingEndpointsExtensions
             })
             .WithName("getFinancialPlanRollingForecast");
 
-        // ADR-0020 §5–6 (R5): the plan/fact matrix of a saved plan — every month with baseline, plan, fact, forecast, carried
-        // balances, cash gap and drill-down; `revision` — the approved revision used as the baseline (default the latest).
+        // #115 (ADR-0025 §1): the plan/fact matrix of a saved plan against its current version — every month with planned
+        // (intent), actual, remaining, deviation, forecast and forecast deviation, «Вне плана», carried balances, cash gap, the
+        // editor rows and the global applicability. `revision` (#114) is accepted for one release and ignored: no baseline.
         group.MapGet("/financial-plans/{id:guid}/matrix", async (
                 Guid id, ISender sender, CancellationToken cancellationToken, [FromQuery] string? revision = null) =>
             {
-                int? number = null;
-                if (revision is not null)
-                {
-                    if (!int.TryParse(revision, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) || parsed < 1)
-                    {
-                        return Validation("Параметр revision — номер утверждённой ревизии (целое ≥ 1).");
-                    }
-
-                    number = parsed;
-                }
-
-                var result = await sender.Send(new GetFinancialPlanMatrixQuery(id, number), cancellationToken);
+                _ = revision;
+                var result = await sender.Send(new GetFinancialPlanMatrixQuery(id), cancellationToken);
                 if (result.PlanNotFound)
                 {
                     return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found", detail: "Финансовый план не найден.");
-                }
-
-                if (result.RevisionNotFound)
-                {
-                    return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found", detail: "Ревизия плана не найдена.");
                 }
 
                 if (result.PrimaryWalletMissing)

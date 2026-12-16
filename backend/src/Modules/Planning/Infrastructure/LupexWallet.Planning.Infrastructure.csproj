@@ -5,11 +5,13 @@
     <ProjectReference Include="..\..\Wallets\Domain\LupexWallet.Wallets.Domain.csproj" />
     <ProjectReference Include="..\..\Debts\Domain\LupexWallet.Debts.Domain.csproj" />
     <ProjectReference Include="..\..\Funds\Domain\LupexWallet.Funds.Domain.csproj" />
+    <ProjectReference Include="..\..\Budgeting\Domain\LupexWallet.Budgeting.Domain.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Infrastructure\LupexWallet.BuildingBlocks.Infrastructure.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="EFCore.NamingConventions" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

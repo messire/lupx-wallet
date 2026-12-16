@@ -10,12 +10,9 @@ import { matrixFixture, savedPlanFixture } from '../../saved/saved-plans.testing
 import { SavedPlanDetailPageComponent } from './saved-plan-detail-page.component';
 
 const api = environment.apiBaseUrl;
-const baselineOf = (number: number) => ({ number, approvedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12', ratesAsOfDate: '2026-12-12' });
 const page = <T>(data: T[]) => ({ data, pagination: { nextCursor: null, hasMore: false } });
 const approved = (number: number, asOf = '2026-12-12') =>
   ({ number, kind: 'Approved' as const, action: null, recordedAt: `${asOf}T10:00:00Z`, asOf, planVersion: null });
-/** The default baseline of the matrix: the latest revision approved before #114. */
-const latestApproved = (plan: SavedPlan) => Math.max(0, ...plan.history.filter((h) => h.kind === 'Approved').map((h) => h.number));
 
 describe('SavedPlanDetailPageComponent', () => {
   let fixture: ComponentFixture<SavedPlanDetailPageComponent>;
@@ -39,7 +36,7 @@ describe('SavedPlanDetailPageComponent', () => {
 
   function flushPlan(plan: SavedPlan): void {
     take('/financial-plans/fp-1').flush(plan);
-    take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture({ baseline: latestApproved(plan) > 0 ? baselineOf(latestApproved(plan)) : null }));
+    take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture());
     fixture.detectChanges();
   }
 
@@ -132,16 +129,17 @@ describe('SavedPlanDetailPageComponent', () => {
     take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture());
   });
 
-  it('reloads the matrix against the chosen baseline revision approved before #114', () => {
+  it('reads the matrix against the current version even when revisions were approved before #114 (#115)', () => {
     fixture.componentInstance.load();
-    flushPlan(savedPlanFixture({ latestRevision: 3, history: [approved(1), approved(2, '2026-12-13'), { ...approved(3), kind: 'Change', action: 'TemplateChanged', planVersion: 3 }] }));
-    const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>('[data-baseline-select]')!;
-    expect([...select.options].map((option) => option.textContent?.trim())).toEqual(['Последней ревизией', 'Ревизией 1', 'Ревизией 2']);
-    select.value = '1';
-    select.dispatchEvent(new Event('change'));
+    take('/financial-plans/fp-1').flush(
+      savedPlanFixture({ latestRevision: 3, history: [approved(1), approved(2, '2026-12-13'), { ...approved(3), kind: 'Change', action: 'TemplateChanged', planVersion: 3 }] }),
+    );
     const request = httpMock.expectOne((r) => r.url === `${api}/reporting/financial-plans/fp-1/matrix`);
-    expect(request.request.params.get('revision')).toBe('1');
-    request.flush(matrixFixture({ baseline: baselineOf(1) }));
+    expect(request.request.params.has('revision')).toBe(false);
+    request.flush(matrixFixture());
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-baseline-select]')).toBeNull();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-matrix-summary]')).not.toBeNull();
   });
 
   it('lists the automatic history and opens a change record without an expansion', () => {

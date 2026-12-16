@@ -10,7 +10,7 @@ using Xunit;
 namespace LupexWallet.IntegrationTests.Planning;
 
 /// <summary>
-/// Release blocker #98 (ADR-0020 §2, §5; ADR-0025): through the real API, the matrix, the rolling forecast and the revision of a
+/// Release blocker #98 (ADR-0020 §2, §5; ADR-0025; #115): through the real API, the matrix, the rolling forecast and the revision of a
 /// saved plan count every assignment and every operation once. Today 12.12.2026, 10 000 USD; salary 1 000 on the 5th, grocery
 /// 200 on the 10th (type «Продукты»), everyday «Еда» 500 of the same type, Fixed contribution 100 on the 12th. Every response
 /// against openapi.yaml.
@@ -123,7 +123,8 @@ public sealed class FinancialPlanMatrixAttributionApiTests(ApiTestFixture fixtur
         inside.GetProperty("kind").GetString().Should().Be("Everyday");
 
         var before = Month(await MatrixAsync(Id(plan)), "2026-12");
-        Amount(before.GetProperty("assigned").GetProperty("planned")).Should().Be(600m);
+        Amount(before.GetProperty("effectiveAssigned")).Should().Be(600m);
+        Amount(before.GetProperty("expense").GetProperty("planned")).Should().Be(500m, "the limit of the user, the grocery inside it once");
         var unallocatedBefore = Amount(before.GetProperty("unallocated"));
         unallocatedBefore.Should().Be(-600m, "no salary in December: 0 − 600");
 
@@ -141,9 +142,9 @@ public sealed class FinancialPlanMatrixAttributionApiTests(ApiTestFixture fixtur
 
         var matrix = await MatrixAsync(Id(plan));
         var december = Month(matrix, "2026-12");
-        var assigned = december.GetProperty("assigned");
-        Amount(assigned.GetProperty("planned")).Should().Be(600m);
-        Amount(assigned.GetProperty("actual")).Should().Be(300m, "grocery 200 once (not 400) + contribution 100");
+        Amount(december.GetProperty("effectiveAssigned")).Should().Be(600m);
+        Amount(december.GetProperty("expense").GetProperty("actual")).Should().Be(200m, "grocery 200 once (not 400)");
+        Amount(december.GetProperty("reserve").GetProperty("actual")).Should().Be(100m);
         Amount(december.GetProperty("unallocated")).Should().Be(unallocatedBefore, "an execution does not free an assignment");
 
         var food = EverydayItem(december).GetProperty("amounts");
@@ -159,11 +160,11 @@ public sealed class FinancialPlanMatrixAttributionApiTests(ApiTestFixture fixtur
         Amount(fund.GetProperty("actual")).Should().Be(100m);
         Amount(fund.GetProperty("remaining")).Should().Be(0m);
 
-        Amount(matrix.GetProperty("totals").GetProperty("assigned").GetProperty("planned")).Should().Be(1200m, "600 a month, no position twice");
+        Amount(matrix.GetProperty("totals").GetProperty("effectiveAssigned")).Should().Be(1200m, "600 a month, no position twice");
     }
 
     [Fact]
-    public async Task Revision_is_not_rewritten_and_a_deleted_income_keeps_its_meaning_only_in_the_baseline()
+    public async Task Approved_revision_is_not_rewritten_and_a_deleted_income_keeps_its_direction_from_the_plan_history()
     {
         var setup = await ArrangeAsync();
         var bonus = await PlannedAsync(setup.SalaryType, setup.Usd, setup.WalletId, new DateOnly(2027, 1, 15), 300m, monthly: false);
@@ -179,18 +180,21 @@ public sealed class FinancialPlanMatrixAttributionApiTests(ApiTestFixture fixtur
 
         (await Client.DeleteAsync($"/api/v1/planned-transactions/{bonus}")).EnsureSuccessStatusCode();
 
-        var rollingItem = Item(Month(await RollingAsync(Id(plan)), "2027-01"), bonus);
-        rollingItem.GetProperty("direction").GetString().Should().Be("Unknown", "a deleted source is not an expense by default");
-        rollingItem.GetProperty("status").GetString().Should().Be("Unavailable");
+        Item(Month(await RollingAsync(Id(plan)), "2027-01"), bonus).GetProperty("status").GetString().Should().Be("Unavailable");
 
-        var january = Month(await MatrixAsync(Id(plan)), "2027-01");
+        // #115 (ADR-0024 §3): the direction of the deleted source — from the history record of the template that listed it.
+        var matrix = await MatrixAsync(Id(plan));
+        matrix.TryGetProperty("baseline", out _).Should().BeFalse();
+        var january = Month(matrix, "2027-01");
         var row = Item(january, bonus);
-        row.GetProperty("direction").GetString().Should().Be("Income", "the baseline keeps the original meaning");
-        Amount(row.GetProperty("amounts").GetProperty("baseline")).Should().Be(300m);
-        Amount(january.GetProperty("income").GetProperty("baseline")).Should().Be(1300m);
-        Amount(january.GetProperty("income").GetProperty("planned")).Should().Be(1000m);
-        Amount(january.GetProperty("assigned").GetProperty("planned")).Should().Be(600m);
+        row.GetProperty("direction").GetString().Should().Be("Income", "the history keeps the original meaning, not an expense");
+        row.GetProperty("group").GetString().Should().Be("Income");
+        row.GetProperty("status").GetString().Should().Be("Unavailable");
+        row.GetProperty("amounts").GetProperty("planned").ValueKind.Should().Be(JsonValueKind.Null);
+        Amount(january.GetProperty("effectiveAssigned")).Should().Be(600m);
         january.GetProperty("coverage").GetProperty("status").GetString().Should().Be("Partial");
+        matrix.GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("sourceId").GetGuid() == bonus)
+            .GetProperty("direction").GetString().Should().Be("Income");
 
         var stored = await ReadAsync(await Client.GetAsync($"/api/v1/financial-plans/{Id(plan)}/revisions/{number}"), HttpStatusCode.OK);
         var storedJanuary = Month(stored.GetProperty("expansion"), "2027-01");

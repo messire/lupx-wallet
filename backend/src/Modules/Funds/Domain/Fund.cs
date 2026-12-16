@@ -175,6 +175,7 @@ public sealed class Fund : AggregateRoot<FundId>
             }
         }
 
+        var planningBefore = PlanningSnapshot();
         Name = name.Trim();
         TargetAmount = targetAmount;
         CurrencyId = currencyId;
@@ -184,7 +185,7 @@ public sealed class Fund : AggregateRoot<FundId>
         UpdatedAt = DateTimeOffset.UtcNow;
         ApplyPlanning(values, today ?? DateOnly.FromDateTime(UpdatedAt.UtcDateTime), isNew: false);
 
-        Raise(new FundUpdated(Id));
+        Raise(new FundUpdated(Id) { PlanningChanged = PlanningSnapshot() != planningBefore });
     }
 
     /// <summary>Allocation amount on the account, in the account currency (0 if none).</summary>
@@ -790,6 +791,11 @@ public sealed class Fund : AggregateRoot<FundId>
     /// max(<paramref name="today"/>, start): executed occurrences keep their keys, unexecuted future ones are replaced,
     /// nothing before today is produced (no retroactive contributions).
     /// </summary>
+    /// <summary>The fields of the fund's planning (#115: an explicit change of the planned intent, <see cref="FundUpdated.PlanningChanged"/>).</summary>
+    private (FundStrategy, decimal?, decimal, CurrencyId, DateOnly?, int?, WalletId?, CurrencyId?, DateOnly?) PlanningSnapshot() =>
+        (Strategy, ContributionAmount, TargetAmount, CurrencyId, TargetDate, ContributionDay, ContributionWalletId, ContributionCurrencyId,
+         ContributionStartDate);
+
     private void ApplyPlanning(FundPlanningValues values, DateOnly today, bool isNew)
     {
         var automatic = values.IsAutomatic;

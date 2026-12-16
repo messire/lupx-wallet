@@ -57,9 +57,6 @@
         <app-saved-plan-matrix
           [matrix]="model"
           [currencyCode]="planCurrencyCode()"
-          [revisions]="approvedRevisions()"
-          [revision]="baselineRevision()"
-          (revisionChange)="chooseBaseline($event)"
         />
       } @else {
         <app-loading-state label="Расчёт матрицы…"><app-skeleton height="240px" /></app-loading-state>

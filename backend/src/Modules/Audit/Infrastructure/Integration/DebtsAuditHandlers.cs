@@ -36,10 +36,18 @@ public sealed class CreditorDeletedAuditHandler(AuditRecorder recorder) : INotif
         recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Creditor", notification.DomainEvent.CreditorId.Value, "Deleted", cancellationToken);
 }
 
-public sealed class LoanCreatedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<LoanCreated>>
+/// <summary>ADR-0026 §2: the loan is created with its schedule — the audit entry carries the schedule as well.</summary>
+public sealed class LoanCreatedAuditHandler(AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor)
+    : INotificationHandler<DomainEventNotification<LoanCreated>>
 {
-    public Task Handle(DomainEventNotification<LoanCreated> notification, CancellationToken cancellationToken) =>
-        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Loan", notification.DomainEvent.LoanId.Value, "Created", cancellationToken);
+    public Task Handle(DomainEventNotification<LoanCreated> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        IReadOnlyList<AuditFieldChange> extra = e.Schedule.Count == 0
+            ? []
+            : [new AuditFieldChange("Schedule", null, DebtsAuditEnrichment.FormatSchedule(e.Schedule))];
+        return DebtsAuditEnrichment.RecordAsync(recorder, interceptor, e, "Loan", e.LoanId.Value, "Created", extra, cancellationToken);
+    }
 }
 
 public sealed class LoanUpdatedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<LoanUpdated>>

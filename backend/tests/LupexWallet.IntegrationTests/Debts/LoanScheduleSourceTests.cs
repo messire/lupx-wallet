@@ -10,7 +10,8 @@ namespace LupexWallet.IntegrationTests.Debts;
 /// <summary>
 /// Реализация порта <see cref="ILoanScheduleSource"/> на реальной БД (ADR-0017 §6, §8; issue #58, P1.2): все кредиты,
 /// включая погашенные и отменённые, полный график, ограниченный суммой кредита, оплаты по фактам операций
-/// (удалённая операция не учитывается), просрочка относительно переданного <c>asOf</c>.
+/// (удалённая операция не учитывается), просрочка относительно переданного <c>asOf</c>. ADR-0026: у кредита новой модели
+/// итог = Σ графика — нет OverLimit/Unscheduled, позиции стабильны при изменении суммы; ограничение — только у legacy.
 /// </summary>
 public sealed class LoanScheduleSourceTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
@@ -23,8 +24,7 @@ public sealed class LoanScheduleSourceTests(ApiTestFixture fixture) : Integratio
     }
 
     private async Task ReplaceScheduleAsync(Guid loanId, params (DateOnly DueDate, decimal Amount)[] items) =>
-        await (await Client.PutAsJsonAsync(
-            $"/api/v1/loans/{loanId}/schedule", new { Items = items.Select(x => new { x.DueDate, x.Amount }).ToArray() }))
+        await (await Client.PutScheduleAsync(loanId, new { Items = items.Select(x => new { x.DueDate, x.Amount }).ToArray() }))
             .ReadAsync<LoanResponse>();
 
     [Fact]
@@ -38,6 +38,7 @@ public sealed class LoanScheduleSourceTests(ApiTestFixture fixture) : Integratio
         // Кредит 1000, график 2 × 700, оплачено 700 (+ удалённая оплата 100) → ожидается 300, сверх суммы кредита 400.
         var limited = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m);
         await ReplaceScheduleAsync(limited.Id, (Today.AddMonths(-1), 700m), (Today.AddMonths(1), 700m));
+        await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, limited.Id, 1000m); // legacy record (ADR-0026 §7)
         await (await Client.PayAsync($"/api/v1/loans/{limited.Id}/payments", wallet.Id, expenseTypeId, 700m)).ReadAsync<LoanResponse>();
         var withDeleted = await (await Client.PayAsync($"/api/v1/loans/{limited.Id}/payments", wallet.Id, expenseTypeId, 100m)).ReadAsync<LoanResponse>();
         (await Client.DeleteAsync($"/api/v1/operations/{withDeleted.Payments.Last().OperationId}")).EnsureSuccessStatusCode();
@@ -45,6 +46,7 @@ public sealed class LoanScheduleSourceTests(ApiTestFixture fixture) : Integratio
         // Кредит 1000, график 700, оплачено 850 → по графику 700, без графика оплачено 150, осталось 150.
         var undated = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m);
         await ReplaceScheduleAsync(undated.Id, (Today.AddMonths(1), 700m));
+        await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, undated.Id, 1000m); // legacy record (ADR-0026 §7)
         await (await Client.PayAsync($"/api/v1/loans/{undated.Id}/payments", wallet.Id, expenseTypeId, 850m)).ReadAsync<LoanResponse>();
 
         // Погашенный кредит остаётся; отменённый ничего не ожидает, оплата остаётся.
@@ -86,7 +88,7 @@ public sealed class LoanScheduleSourceTests(ApiTestFixture fixture) : Integratio
         var c = views[cancelled.Id];
         c.Status.Should().Be("Cancelled");
         c.Items.Should().HaveCount(2, "два пункта одной даты не сливаются");
-        c.Items.Select(x => x.Position).Should().Equal(0, 1);
+        c.Items.Select(x => x.Position).Should().Equal(1, 2); // new items take positions after the replaced one (ADR-0026 §5)
         c.Items.Select(x => x.PaidAmount).Should().Equal(100m, 0m);
         c.Items.Select(x => x.CancelledAmount).Should().Equal(50m, 150m);
         c.Items.Should().OnlyContain(x => x.RemainingAmount == 0m && !x.IsOverdue);
@@ -110,5 +112,34 @@ public sealed class LoanScheduleSourceTests(ApiTestFixture fixture) : Integratio
         after.IsOverdue.Should().BeTrue();
         after.Status.Should().Be("Overdue");
         after.OriginalStatus.Should().Be("Overdue");
+    }
+
+    /// <summary>
+    /// ADR-0026 (issue #121): 12 × 500, 4 paid, «this and following» from the 5th → 300. The port gives Σ = 4400, remaining
+    /// 2400, no over-limit and no undated part; the positions are the same as before the change.
+    /// </summary>
+    [Fact]
+    public async Task ListLoanSchedules_NewModel_AfterBulkAmountChange_ConsistentTotals_StablePositions()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 10_000m);
+        var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Платёж по кредиту");
+        var creditor = await Client.CreateCreditorAsync("Банк");
+        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
+        foreach (var _ in Enumerable.Range(0, 4))
+        {
+            await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 500m)).ReadAsync<LoanResponse>();
+        }
+
+        var before = (await ListAsync(Today)).Single();
+        await (await Client.ChangeAmountAsync(loan.Id, 4, 300m, "ThisAndFollowing")).ReadAsync<LoanResponse>();
+        var view = (await ListAsync(Today)).Single();
+
+        view.AmountToRepay.Should().Be(4400m);
+        view.Items.Select(x => (x.Position, x.DueDate)).Should().Equal(before.Items.Select(x => (x.Position, x.DueDate)));
+        view.Items.Select(x => x.Amount).Should().Equal([500m, 500m, 500m, 500m, 300m, 300m, 300m, 300m, 300m, 300m, 300m, 300m]);
+        view.Items.Should().OnlyContain(x => x.OverLimitAmount == 0m && x.PayableAmount == x.Amount);
+        view.Items.Sum(x => x.RemainingAmount).Should().Be(2400m);
+        (view.UnscheduledAmount, view.UnscheduledRemaining, view.OverpaidAmount).Should().Be((0m, 0m, 0m));
     }
 }

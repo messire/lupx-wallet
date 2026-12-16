@@ -67,7 +67,7 @@ public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : Integr
         var wallet = await ArrangeAsync(5000m);
         var creditor = await Client.CreateCreditorAsync();
         var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m);
-        (await Client.PutAsJsonAsync($"/api/v1/loans/{loan.Id}/schedule", new { Items = new[] { new { DueDate = Today.AddDays(5), Amount = 1000m } } }))
+        (await Client.PutScheduleAsync(loan.Id, new { Items = new[] { new { DueDate = Today.AddDays(5), Amount = 1000m } } }))
             .EnsureSuccessStatusCode();
         var planId = await CreatePlanAsync(wallet.CurrencyId, wallet.Id, Today.AddDays(5), 1000m);
         await LinkLoanAsync(planId, loan.Id, "Confirmed");

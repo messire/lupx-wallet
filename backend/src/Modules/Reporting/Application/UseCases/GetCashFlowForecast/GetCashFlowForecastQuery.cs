@@ -111,11 +111,9 @@ public sealed class GetCashFlowForecastQueryHandler(
                     o.PlannedTransactionId, o.OccurrenceDate, o.EffectiveDate,
                     o.SignedAmount >= 0m ? PlanDirection.Income : PlanDirection.Expense,
                     Math.Abs(o.SignedAmount), o.CurrencyId, o.WalletId, today, o.IsOverdue))
-                .Concat(loanItems
-                    .GroupBy(i => (i.LoanId, i.DueDate))
-                    .SelectMany(g => g.Select((item, ordinal) => ForecastMovementPolicy.FromLoanItem(
-                        MovementIdentity.LoanDue(item.LoanId, item.DueDate, ordinal),
-                        item.DueDate, item.OutstandingAmount, item.CurrencyId, today, item.IsOverdue)))));
+                .Concat(loanItems.Select(item => ForecastMovementPolicy.FromLoanItem(
+                    MovementIdentity.LoanItem(new LoanId(item.LoanId), item.Position),
+                    item.DueDate, item.OutstandingAmount, item.CurrencyId, today, item.IsOverdue))));
         var loanNames = loanItems.GroupBy(i => i.LoanId).ToDictionary(g => g.Key, g => g.First().LoanName);
 
         var movements = new List<ForecastMovementDto>();

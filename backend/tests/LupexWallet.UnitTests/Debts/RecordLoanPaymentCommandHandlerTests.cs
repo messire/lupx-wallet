@@ -28,7 +28,7 @@ public sealed class RecordLoanPaymentCommandHandlerTests
     private readonly IOperationRecorder _recorder = Substitute.For<IOperationRecorder>();
     private readonly WalletId _walletId = WalletId.New();
     private readonly OperationTypeId _expenseType = OperationTypeId.New();
-    private readonly Loan _loan = Loan.Create(LoanId.New(), CreditorId.New(), "Автокредит", new Money(1000m, Eur), new DateOnly(2026, 1, 1));
+    private readonly Loan _loan = LoanFixtures.New(Eur, 1000m, new DateOnly(2026, 1, 1), 1, "Автокредит");
 
     public RecordLoanPaymentCommandHandlerTests()
     {
@@ -86,5 +86,25 @@ public sealed class RecordLoanPaymentCommandHandlerTests
 
         await act.Should().ThrowAsync<PaymentWalletNotFoundException>();
         await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+    }
+
+    /// <summary>
+    /// ADR-0026: the remaining amount follows the edited schedule — after «change the payment amount» (1000 → 500 + 200) a
+    /// payment above the new remaining 700 is rejected without recording an operation.
+    /// </summary>
+    [Fact]
+    public async Task AfterAmountChange_PaymentIsLimitedByTheNewScheduleTotal()
+    {
+        GivenUsdOnlyWallet();
+        var loan = LoanFixtures.New(Eur, 500m, Today.AddMonths(1), 2);
+        loan.ChangeScheduleAmount(1, 200m, LoanScheduleAmountScope.Single, 0m, Today, acceptLegacyReconciliation: false);
+        _loans.GetForUpdateAsync(loan.Id, Arg.Any<CancellationToken>()).Returns(loan);
+
+        var act = () => Handler().Handle(
+            new RecordLoanPaymentCommand(loan.Id.Value, _walletId.Value, _expenseType.Value, 701m, Today), CancellationToken.None);
+
+        await act.Should().ThrowAsync<PaymentExceedsRemainingException>();
+        await _recorder.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+        loan.AmountToRepay.Amount.Should().Be(700m);
     }
 }

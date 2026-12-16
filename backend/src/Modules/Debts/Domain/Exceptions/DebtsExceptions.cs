@@ -56,6 +56,38 @@ public sealed class LoanScheduleItemAmountMustBePositiveException()
 public sealed class LoanScheduleGenerationCountOutOfRangeException(int max)
     : DebtsValidationException($"Число платежей графика должно быть от 1 до {max}.");
 
+public sealed class LoanScheduleTermsAmbiguousException()
+    : DebtsValidationException("Укажите ровно одно: количество платежей или дату последнего платежа.");
+
+public sealed class LoanLastPaymentBeforeFirstException()
+    : DebtsValidationException("Дата последнего платежа не может быть раньше даты первого платежа.");
+
+public sealed class LoanTwoDatesInOneMonthException()
+    : DebtsValidationException("Первый и последний платежи в одном месяце — это один платёж: даты должны совпадать.");
+
+public sealed class LoanScheduleTotalOverflowException()
+    : DebtsValidationException("Сумма к выплате (платёж × количество) слишком велика.");
+
+public sealed class LoanScheduleDateOutOfRangeException()
+    : DebtsValidationException("Дата платежа графика вне допустимого диапазона.");
+
+public sealed class LoanScheduleEmptyException() : DebtsValidationException("График не может быть пустым.");
+
+public sealed class LoanScheduleUnknownPositionException()
+    : DebtsValidationException("Строка графика указана неверно: позиция не найдена или повторяется.");
+
+public sealed class LoanScheduleGenerateFromTotalRemovedException()
+    : DebtsValidationException(
+        "Генерация графика из общей суммы больше не поддерживается: укажите сумму ежемесячного платежа и срок.");
+
+public sealed class LoanAmountToRepayNotEditableException()
+    : DebtsValidationException("Сумма к выплате вычисляется из графика и не задаётся отдельно.");
+
+// ---- 404 (unknown schedule item; mapped like an unknown id) ----
+
+public sealed class LoanSchedulePositionNotFoundException(int position)
+    : KeyNotFoundException($"Платёж графика с позицией {position} не найден.");
+
 // ---- 409 ----
 
 public sealed class CreditorInUseException()
@@ -77,3 +109,30 @@ public sealed class PaymentExceedsRemainingException(decimal remaining)
     : DebtsConflictException($"Сумма платежа больше остатка ({remaining.ToString(System.Globalization.CultureInfo.InvariantCulture)}).");
 
 public sealed class NothingToRepayException() : DebtsConflictException("Остаток равен нулю — погашать нечего.");
+
+public sealed class LoanRepaidException() : DebtsConflictException("Кредит погашен — изменять его график нельзя.");
+
+public sealed class LoanScheduleItemNotOpenException()
+    : DebtsConflictException("Платёж уже оплачен — его сумму изменить нельзя.");
+
+public sealed class LoanScheduleAmountBelowPaidException(decimal paid)
+    : DebtsConflictException(
+        $"Новая сумма платежа меньше уже оплаченной части ({paid.ToString(System.Globalization.CultureInfo.InvariantCulture)}) — изменение не применено.");
+
+public sealed class LoanSchedulePaidItemProtectedException()
+    : DebtsConflictException("Оплаченные платежи графика нельзя удалять, переносить, перенумеровывать или опережать новыми строками.");
+
+public sealed class LoanScheduleOverpaymentException(decimal paid)
+    : DebtsConflictException(
+        $"Сумма графика меньше уже учтённых платежей ({paid.ToString(System.Globalization.CultureInfo.InvariantCulture)}) — измените параметры.");
+
+public sealed class LoanScheduleNotEmptyException()
+    : DebtsConflictException("График уже заполнен — меняйте суммы или строки графика.");
+
+/// <summary>A legacy loan is written only with an explicit acceptance of the new invariant (ADR-0026 §7).</summary>
+public sealed class LoanLegacyReconciliationRequiredException()
+    : DebtsConflictException("Сумма к выплате кредита не совпадает с графиком — подтвердите согласование: итог станет равен сумме графика.");
+
+/// <summary>The confirmed state (schedule, total, status, payment facts) changed since the preview (ADR-0026 §6).</summary>
+public sealed class LoanScheduleRevisionMismatchException()
+    : DebtsConflictException("График или платежи кредита изменились — обновите данные и подтвердите изменение снова.");

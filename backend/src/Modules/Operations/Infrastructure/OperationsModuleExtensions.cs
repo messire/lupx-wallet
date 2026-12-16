@@ -35,6 +35,9 @@ public static class OperationsModuleExtensions
         services.AddScoped<IOperationRecorder, OperationRecorder>();
         services.AddScoped<IOperationFactsLookup, OperationFactsLookup>();
 
+        // ADR-0026 §6: facts held unchanged until the commit of a loan schedule write (share row locks, ascending id).
+        services.AddScoped<IOperationFactLocks, OperationFactLocks>();
+
         // ADR-0017 §8: the full ledger of a date range (every kind, with postings) for the financial plan (Reporting).
         services.AddScoped<IOperationLedgerLookup, OperationLedgerLookup>();
         services.AddScoped<IAccountCorrectionsReconciler, AccountCorrectionsReconciler>();

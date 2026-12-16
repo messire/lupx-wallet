@@ -2,7 +2,7 @@ namespace LupexWallet.Debts.Domain;
 
 /// <summary>
 /// Pure schedule rules of a loan (ADR-0010 §3): payments cover the earliest unpaid items first,
-/// item statuses are derived, equal monthly payments can be generated.
+/// item statuses are derived. Generation from the terms — <see cref="LoanScheduleTerms"/> (ADR-0026 §2).
 /// </summary>
 public static class LoanScheduleCalculator
 {
@@ -25,7 +25,7 @@ public static class LoanScheduleCalculator
                 : paid > 0m ? LoanScheduleItemStatus.Partial
                 : LoanScheduleItemStatus.Expected;
 
-            result.Add(new LoanScheduleItemState(item.DueDate, item.Amount, paid, status));
+            result.Add(new LoanScheduleItemState(item.Position, item.DueDate, item.Amount, paid, status));
         }
 
         return result;
@@ -38,7 +38,8 @@ public static class LoanScheduleCalculator
     /// <summary>
     /// Full schedule of a loan for the financial plan (ADR-0017 §6, issue #58), evaluated against <paramref name="asOf"/>
     /// instead of the module's own "today". The schedule is limited by the amount to repay in the order
-    /// (DueDate, Position): <c>payable_i = min(amount_i, amountToRepay − Σ payable_&lt;i)</c>, the rest of the item is
+    /// (DueDate, Position): <c>payable_i = min(amount_i, amountToRepay − Σ payable_&lt;i)</c> (ADR-0026: for a loan that is not
+    /// legacy the amount to repay is Σ schedule, so nothing is over the limit or unscheduled), the rest of the item is
     /// over the limit (not owed, outside the identity). Counted payments cover the earliest items by their payable
     /// amounts (the same rule as <see cref="Evaluate"/>); what the schedule does not cover is an undated obligation,
     /// paid by the payments above <c>Σ payable</c>; payments above the amount to repay are an overpayment of it.
@@ -94,34 +95,6 @@ public static class LoanScheduleCalculator
             isCancelled ? 0m : unscheduledUnpaid,
             isCancelled ? unscheduledUnpaid : 0m,
             Math.Max(0m, unscheduledPaid - unscheduled));
-    }
-
-    /// <summary>
-    /// N equal monthly payments from <paramref name="firstPaymentDate"/> (day of month clamped to the
-    /// month's last day). Each payment is the total divided by N, rounded down to 2 decimals; the last
-    /// one takes the remainder so the schedule adds up to the total exactly.
-    /// </summary>
-    public static IReadOnlyList<LoanScheduleEntry> GenerateEqualMonthly(decimal total, DateOnly firstPaymentDate, int numberOfPayments)
-    {
-        if (numberOfPayments < 1 || numberOfPayments > Loan.MaxGeneratedPayments)
-        {
-            throw new LoanScheduleGenerationCountOutOfRangeException(Loan.MaxGeneratedPayments);
-        }
-
-        var regular = Math.Floor(total / numberOfPayments * 100m) / 100m;
-        if (regular <= 0m)
-        {
-            throw new LoanScheduleItemAmountMustBePositiveException();
-        }
-
-        var entries = new List<LoanScheduleEntry>(numberOfPayments);
-        for (var i = 0; i < numberOfPayments; i++)
-        {
-            var amount = i == numberOfPayments - 1 ? total - regular * (numberOfPayments - 1) : regular;
-            entries.Add(new LoanScheduleEntry(firstPaymentDate.AddMonths(i), amount));
-        }
-
-        return entries;
     }
 }
 

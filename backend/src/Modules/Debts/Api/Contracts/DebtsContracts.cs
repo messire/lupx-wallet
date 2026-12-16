@@ -27,8 +27,11 @@ public sealed record PaymentCreateRequest(
 /// <summary>OperationPartRequest of openapi.yaml: Amount in the account currency, CoveredAmount in the operation currency.</summary>
 public sealed record OperationPartRequest(Guid? AccountId, decimal? Amount, decimal? CoveredAmount);
 
+/// <param name="Position">Item key with the loan (ADR-0026 §4).</param>
+/// <param name="ChangeAmountUnavailableReason">ItemPaid | LoanCancelled | LoanRepaid; null — the amount can be changed.</param>
 public sealed record LoanScheduleItemResponse(
-    DateOnly DueDate, MoneyResponse Amount, MoneyResponse PaidAmount, MoneyResponse OutstandingAmount, string Status);
+    int Position, DateOnly DueDate, MoneyResponse Amount, MoneyResponse PaidAmount, MoneyResponse OutstandingAmount, string Status,
+    bool CanChangeAmount, string? ChangeAmountUnavailableReason);
 
 public sealed record LoanResponse(
     Guid Id, Guid CreditorId, string Name, Guid CurrencyId,
@@ -36,19 +39,56 @@ public sealed record LoanResponse(
     DateOnly StartDate, string Status, LoanScheduleItemResponse? NextPayment,
     IReadOnlyList<LoanScheduleItemResponse> Schedule, IReadOnlyList<PaymentResponse> Payments,
     DateTimeOffset? CancelledAt, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-    Guid? DefaultWalletId, Guid? ExpenseOperationTypeId);
+    Guid? DefaultWalletId, Guid? ExpenseOperationTypeId,
+    string ScheduleRevision, bool IsLegacy, string? LegacyKind);
 
-/// <summary>R1b (ADR-0020 §2): defaultWalletId and expenseOperationTypeId are optional; null/absent — not set.</summary>
+/// <summary>
+/// ADR-0026 §2: the loan is created with its schedule from the monthly payment, the first date and exactly one of
+/// numberOfPayments / lastPaymentDate. amountToRepay is not accepted (it is Σ schedule). R1b: wallet and expense type optional.
+/// </summary>
 public sealed record LoanCreateRequest(
-    Guid? CreditorId, string? Name, Guid? CurrencyId, decimal? AmountToRepay, DateOnly? StartDate,
-    Guid? DefaultWalletId = null, Guid? ExpenseOperationTypeId = null);
+    Guid? CreditorId, string? Name, Guid? CurrencyId,
+    decimal? MonthlyPaymentAmount, DateOnly? FirstPaymentDate, int? NumberOfPayments = null, DateOnly? LastPaymentDate = null,
+    Guid? DefaultWalletId = null, Guid? ExpenseOperationTypeId = null, decimal? AmountToRepay = null);
 
-/// <summary>All fields in full (PATCH convention): an absent defaultWalletId/expenseOperationTypeId clears it.</summary>
+/// <summary>Schedule terms (ADR-0026 §2): preview of a new schedule, «fill the schedule» of a legacy loan.</summary>
+public sealed record LoanScheduleTermsRequest(
+    decimal? MonthlyPaymentAmount, DateOnly? FirstPaymentDate, int? NumberOfPayments = null, DateOnly? LastPaymentDate = null);
+
+/// <summary>Details only, all fields in full (PATCH convention): an absent defaultWalletId/expenseOperationTypeId clears it; startDate absent — unchanged.</summary>
 public sealed record LoanUpdateRequest(
-    Guid? CreditorId, string? Name, decimal? AmountToRepay, DateOnly? StartDate,
-    Guid? DefaultWalletId = null, Guid? ExpenseOperationTypeId = null);
+    Guid? CreditorId, string? Name, DateOnly? StartDate = null,
+    Guid? DefaultWalletId = null, Guid? ExpenseOperationTypeId = null, decimal? AmountToRepay = null);
 public sealed record LoanPageResponse(IReadOnlyList<LoanResponse> Data, CursorPageMeta Pagination);
 
-public sealed record LoanScheduleItemRequest(DateOnly? DueDate, decimal? Amount);
-public sealed record LoanScheduleReplaceRequest(IReadOnlyList<LoanScheduleItemRequest>? Items);
-public sealed record LoanScheduleGenerateRequest(DateOnly? FirstPaymentDate, int? NumberOfPayments);
+/// <summary>Position null — a new item (ADR-0026 §5).</summary>
+public sealed record LoanScheduleItemRequest(DateOnly? DueDate, decimal? Amount, int? Position = null);
+public sealed record LoanScheduleReplaceRequest(
+    IReadOnlyList<LoanScheduleItemRequest>? Items, string? ExpectedRevision = null, bool AcceptLegacyReconciliation = false);
+
+/// <summary>«Fill the schedule» of a legacy loan with an empty schedule (ADR-0026 §7).</summary>
+public sealed record LoanScheduleGenerateRequest(
+    decimal? MonthlyPaymentAmount, DateOnly? FirstPaymentDate, int? NumberOfPayments = null, DateOnly? LastPaymentDate = null,
+    string? ExpectedRevision = null, bool AcceptLegacyReconciliation = false);
+
+/// <summary>ADR-0026 §3: scope Single | ThisAndFollowing; expectedRevision is required for the write, not for the preview.</summary>
+public sealed record LoanScheduleAmountChangeRequest(
+    decimal? Amount, string? Scope, string? ExpectedRevision = null, bool AcceptLegacyReconciliation = false);
+
+public sealed record LoanScheduleTotalsResponse(
+    MoneyResponse AmountToRepay, MoneyResponse ScheduledAmount, MoneyResponse PaidAmount, MoneyResponse RemainingAmount);
+
+public sealed record LoanScheduleChangeRowResponse(
+    int Position, DateOnly? OldDueDate, MoneyResponse? OldAmount, DateOnly? NewDueDate, MoneyResponse? NewAmount,
+    MoneyResponse PaidAmount, string? Status, bool Affected);
+
+public sealed record LoanScheduleChangePreviewResponse(
+    Guid LoanId, string Kind, string ScheduleRevision, bool IsLegacy, string? LegacyKind, bool RequiresLegacyReconciliation,
+    int AffectedCount, int ExcludedPaidCount, LoanScheduleTotalsResponse Before, LoanScheduleTotalsResponse After,
+    IReadOnlyList<LoanScheduleChangeRowResponse> Rows);
+
+public sealed record LoanSchedulePreviewItemResponse(int Position, DateOnly DueDate, string Amount);
+
+public sealed record LoanSchedulePreviewResponse(
+    IReadOnlyList<LoanSchedulePreviewItemResponse> Items, int NumberOfPayments, DateOnly FirstPaymentDate, DateOnly LastPaymentDate,
+    string TotalAmount);

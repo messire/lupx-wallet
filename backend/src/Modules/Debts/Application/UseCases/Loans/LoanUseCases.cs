@@ -5,8 +5,8 @@ using MediatR;
 
 namespace LupexWallet.Debts.Application;
 
-// ---- Create (B3: created on its own, no operation) ----
-public sealed record CreateLoanCommand(Guid CreditorId, string Name, Guid CurrencyId, decimal AmountToRepay, DateOnly StartDate)
+// ---- Create (B3: created on its own, no operation; ADR-0026 §2: with its schedule, atomically) ----
+public sealed record CreateLoanCommand(Guid CreditorId, string Name, Guid CurrencyId, LoanScheduleTerms Terms)
     : IRequest<LoanDto>, ICommand<LoanDto>
 {
     /// <summary>R1b (ADR-0020 §2): wallet of the future payments; null — unknown.</summary>
@@ -32,16 +32,29 @@ public sealed class CreateLoanCommandHandler(
         await references.EnsureDefaultWalletAsync(walletId, currentWalletId: null, cancellationToken);
         await references.EnsureExpenseTypeAsync(expenseTypeId, currentOperationTypeId: null, cancellationToken);
 
-        var loan = Loan.Create(
-            LoanId.New(), creditorId, request.Name, new Money(request.AmountToRepay, currencyId), request.StartDate, walletId, expenseTypeId);
+        var loan = Loan.Create(LoanId.New(), creditorId, request.Name, currencyId, request.Terms, walletId, expenseTypeId);
         repository.Add(loan);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return DebtsDtoMapper.ToDto(loan, PaymentFacts.Empty, (await businessDateProvider.GetAsync(cancellationToken)).Today);
     }
 }
 
-// ---- Update terms ----
-public sealed record UpdateLoanCommand(Guid Id, Guid CreditorId, string Name, decimal AmountToRepay, DateOnly StartDate)
+// ---- Preview the schedule of new terms (ADR-0026 §2: the form shows the total and the derived term before saving) ----
+public sealed record PreviewLoanScheduleTermsQuery(LoanScheduleTerms Terms) : IRequest<LoanSchedulePreviewDto>, IQuery<LoanSchedulePreviewDto>;
+
+public sealed class PreviewLoanScheduleTermsQueryHandler : IRequestHandler<PreviewLoanScheduleTermsQuery, LoanSchedulePreviewDto>
+{
+    public Task<LoanSchedulePreviewDto> Handle(PreviewLoanScheduleTermsQuery request, CancellationToken cancellationToken)
+    {
+        var entries = request.Terms.Generate();
+        return Task.FromResult(new LoanSchedulePreviewDto(
+            entries.Select(x => new LoanScheduleTermsItemDto(x.Position, x.DueDate, x.Amount)).ToList(),
+            entries.Count, entries[0].DueDate, entries[^1].DueDate, entries.Sum(x => x.Amount)));
+    }
+}
+
+// ---- Update details (ADR-0026 §2: never the schedule or the amount to repay) ----
+public sealed record UpdateLoanCommand(Guid Id, Guid CreditorId, string Name, DateOnly? StartDate)
     : IRequest<LoanDto>, ICommand<LoanDto>
 {
     /// <summary>R1b: all fields are passed in full — null clears the default wallet.</summary>
@@ -65,39 +78,7 @@ public sealed class UpdateLoanCommandHandler(
         await references.EnsureDefaultWalletAsync(walletId, loan.DefaultWalletId, cancellationToken);
         await references.EnsureExpenseTypeAsync(expenseTypeId, loan.ExpenseOperationTypeId, cancellationToken);
 
-        loan.Update(creditorId, request.Name, request.AmountToRepay, request.StartDate, walletId, expenseTypeId);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return await LoanCommands.ToDtoAsync(loan, factsReader, cancellationToken);
-    }
-}
-
-// ---- Replace the schedule (reschedule dates, change amounts) ----
-public sealed record ReplaceLoanScheduleCommand(Guid Id, IReadOnlyList<LoanScheduleEntry> Items)
-    : IRequest<LoanDto>, ICommand<LoanDto>;
-
-public sealed class ReplaceLoanScheduleCommandHandler(ILoanRepository repository, IDebtsUnitOfWork unitOfWork, PaymentFactsReader factsReader)
-    : IRequestHandler<ReplaceLoanScheduleCommand, LoanDto>
-{
-    public async Task<LoanDto> Handle(ReplaceLoanScheduleCommand request, CancellationToken cancellationToken)
-    {
-        var loan = await LoanCommands.LoadAsync(repository, request.Id, cancellationToken);
-        loan.ReplaceSchedule(request.Items);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return await LoanCommands.ToDtoAsync(loan, factsReader, cancellationToken);
-    }
-}
-
-// ---- Generate N equal monthly payments ----
-public sealed record GenerateLoanScheduleCommand(Guid Id, DateOnly FirstPaymentDate, int NumberOfPayments)
-    : IRequest<LoanDto>, ICommand<LoanDto>;
-
-public sealed class GenerateLoanScheduleCommandHandler(ILoanRepository repository, IDebtsUnitOfWork unitOfWork, PaymentFactsReader factsReader)
-    : IRequestHandler<GenerateLoanScheduleCommand, LoanDto>
-{
-    public async Task<LoanDto> Handle(GenerateLoanScheduleCommand request, CancellationToken cancellationToken)
-    {
-        var loan = await LoanCommands.LoadAsync(repository, request.Id, cancellationToken);
-        loan.GenerateSchedule(request.FirstPaymentDate, request.NumberOfPayments);
+        loan.UpdateDetails(creditorId, request.Name, request.StartDate, walletId, expenseTypeId);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return await LoanCommands.ToDtoAsync(loan, factsReader, cancellationToken);
     }

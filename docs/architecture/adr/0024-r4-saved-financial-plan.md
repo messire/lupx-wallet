@@ -2,6 +2,8 @@
 
 ## Статус
 
+> **#125–#127 (2026-12-16):** §5: кроме повседневного назначения сумму (и валюту) имеют статьи `DebtRepayment` и `GoalSaving`; в месяце не больше одной `DebtRepayment`, один Goal — один раз; межплановый `409 financial-plan-fund-budget-conflict` — [ADR-0027](./0027-fund-kinds-debt-queue-and-plan-budget-items.md).
+
 > **#121 (2026-12-16):** правка суммы пункта кредита (`LoanScheduleChanged`) меняет намерение только открытых месяцев; зафиксированные намерения закрытых месяцев и формат `occurrence_key` кредита (дата пункта) не меняются — [ADR-0026](./0026-loan-schedule-as-source-of-truth.md) §4, §8.
 
 **Принято и реализовано — 2026-12-13, до релиза** (R4, [issue #80](https://github.com/messire/lupx-wallet/issues/80)). Реализует [ADR-0020](./0020-integrated-financial-planning.md) §5 (сохраняемый план) и B дневного лимита §3 поверх проекции [ADR-0021](./0021-reporting-shared-projection-primitives.md), связей и лимитов [ADR-0022](./0022-r1b-explicit-links-and-budget-choice.md) и взносов [ADR-0023](./0023-r3-fund-strategies-and-contribution-execution.md). Заменяет [ADR-0017](./0017-financial-plan-projection.md) §1 в части запрета сохраняемого агрегата (read model `GET /reporting/financial-plan` остаётся read-only). Редактор месяцев, матрица и сверка план/факт — R5 (#81) — [ADR-0025](./0025-r5-financial-plan-matrix.md). Итог этапа и самостоятельно принятые уточнения — [PROGRESS.md](../../PROGRESS.md), «R4 (#80): итог».

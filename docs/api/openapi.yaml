@@ -2406,7 +2406,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: >
-            Версия устарела; план в архиве; все месяцы закрыты. #126/#127 (FinancialPlanFundBudgetConflict): другой открытый
+            Версия устарела; план в архиве; все месяцы закрыты. #126/#127 (тип `financial-plan-fund-budget-conflict`, не конфликт версии): другой открытый
             план (другой области) уже содержит в общем месяце DebtRepayment с суммой > 0 или GoalSaving той же цели — очередь
             не учитывается дважды.
           content:

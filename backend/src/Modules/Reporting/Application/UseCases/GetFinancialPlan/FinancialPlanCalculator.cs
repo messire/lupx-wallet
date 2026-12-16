@@ -1098,7 +1098,7 @@ public static class FinancialPlanCalculator
             return b with
             {
                 Actual = monthStart > _asOf ? 0m : actual,
-                ActualIncomplete = monthStart <= _asOf && targets.Any(f => f.ReserveJournalFrom > monthStart),
+                ActualIncomplete = monthStart <= _asOf && targets.Any(f => f.ReserveJournalFrom is { } journalFrom && journalFrom > monthStart),
             };
         }).ToList();
         private readonly Dictionary<FundId, DateOnly> _fundCoveredOn = [];

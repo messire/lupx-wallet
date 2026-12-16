@@ -15,12 +15,12 @@ public sealed class FundKindTests
         Fund.Create(FundId.New(), "Фонд", 100m, Usd, creditor, Today, loanId, today: Today, kind: kind);
 
     [Fact]
-    public void A_fund_without_a_type_is_unclassified_and_its_journal_starts_on_the_creation_date()
+    public void A_fund_without_a_type_is_unclassified_and_its_journal_is_complete_from_its_start()
     {
         var fund = Fund.Create(FundId.New(), "Старый", 100m, Usd, null, null, null, today: Today);
 
         fund.Kind.Should().Be(FundKind.Unclassified);
-        fund.ReserveJournalFrom.Should().Be(Today);
+        fund.ReserveJournalFrom.Should().BeNull("a new fund is journaled from its start");
         fund.IsQueuedDebt.Should().BeFalse();
     }
 

@@ -30,13 +30,13 @@ public sealed class FinancialPlanDebtQueueTests
         new(id is { } g ? new FundId(g) : FundId.New(), name, currency ?? Usd, remaining, remaining, null,
             new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero))
         {
-            Kind = "Debt", InDebtQueue = true, Priority = priority, TargetDate = targetDate, ReserveJournalFrom = journalFrom ?? new DateOnly(2026, 1, 1),
+            Kind = "Debt", InDebtQueue = true, Priority = priority, TargetDate = targetDate, ReserveJournalFrom = journalFrom,
         };
 
     private static PlanFundInput Goal(string name, decimal remaining) =>
         new(FundId.New(), name, Usd, remaining, remaining, null, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero))
         {
-            Kind = "Goal", ReserveJournalFrom = new DateOnly(2026, 1, 1),
+            Kind = "Goal",
         };
 
     private static PlanFundBudgetInput DebtBudget(DateOnly month, decimal amount, CurrencyId? currency = null) =>

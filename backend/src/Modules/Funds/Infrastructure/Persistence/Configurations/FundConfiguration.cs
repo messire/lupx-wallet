@@ -56,7 +56,7 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
 
         builder.Property(f => f.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16)
             .HasDefaultValue(FundKind.Unclassified).HasSentinel(FundKind.Unclassified).IsRequired();
-        builder.Property(f => f.ReserveJournalFrom).HasColumnName("reserve_journal_from").HasDefaultValueSql("CURRENT_DATE").IsRequired();
+        builder.Property(f => f.ReserveJournalFrom).HasColumnName("reserve_journal_from");
         builder.Property(f => f.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(f => f.CreatedAt).HasColumnName("created_at").IsRequired();
         // Every fund mutation (allocations included) touches UpdatedAt: optimistic check of the whole aggregate.

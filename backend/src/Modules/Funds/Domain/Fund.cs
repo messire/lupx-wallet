@@ -48,14 +48,15 @@ public sealed class Fund : AggregateRoot<FundId>
     public FundKind Kind { get; private set; }
 
     /// <summary>
+    /// #126: the first business date the reserve journal (dated contributions) is complete for this fund; null — complete from the
+    /// start (a fund created after the journal exists). A fund that existed before the migration gets the migration date: its
+    /// earlier manual reserves have no date.
+    /// </summary>
+    public DateOnly? ReserveJournalFrom { get; private set; }
+
+    /// <summary>
     /// #125: the debt queue of a financial plan (#126) takes this fund — an active Debt without a legacy loan link.
     /// </summary>
-    /// <summary>
-    /// #126: the first business date the reserve journal (dated contributions) is complete for this fund — the creation date of a
-    /// new fund, the date of the migration for a fund that existed before it (its earlier manual reserves have no date).
-    /// </summary>
-    public DateOnly ReserveJournalFrom { get; private set; }
-
     public bool IsQueuedDebt => Kind == FundKind.Debt && LinkedLoanId is null && IsActive;
 
     // ---- Planning (ADR-0020 §4, R3) ----
@@ -158,7 +159,6 @@ public sealed class Fund : AggregateRoot<FundId>
             UpdatedAt = now,
         };
 
-        fund.ReserveJournalFrom = today ?? DateOnly.FromDateTime(now.UtcDateTime);
         fund.ApplyPlanning(values, today ?? DateOnly.FromDateTime(now.UtcDateTime), isNew: true);
         fund.Raise(new FundCreated(id));
         return fund;

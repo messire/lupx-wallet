@@ -9,7 +9,7 @@ namespace LupexWallet.Funds.Infrastructure.Persistence.Migrations
     /// #125/#126 (additive): <c>funds.kind</c> — every existing fund becomes <c>Unclassified</c> (never guessed from the name, the creditor
     /// or a loan link; the user chooses Goal or Debt explicitly), CHECKs of the type and «a loan-linked fund is never a debt»;
     /// <c>funds.reserve_journal_from</c> — the date the dated reserve journal is complete from (the date of this migration for the
-    /// existing funds: their earlier manual reserves have no date); <c>funds.fund_reserve_entries</c> — the append-only journal. No
+    /// existing funds: their earlier manual reserves have no date; null for a fund created later — complete from its start); <c>funds.fund_reserve_entries</c> — the append-only journal. No
     /// existing row or value is changed. Down refuses (RAISE EXCEPTION, nothing changed) once a fund has a chosen type: rolling back
     /// would lose a user decision. The journal is dropped by Down: it is a dated copy of the reserve movements (the allocations stay),
     /// and a repeated Up starts it again from that date — the actual contributions of earlier months are then Partial, never 0.
@@ -33,8 +33,10 @@ namespace LupexWallet.Funds.Infrastructure.Persistence.Migrations
                 schema: "funds",
                 table: "funds",
                 type: "date",
-                nullable: false,
-                defaultValueSql: "CURRENT_DATE");
+                nullable: true);
+
+            // The existing funds: their earlier manual reserves have no date — the journal is complete from today on.
+            migrationBuilder.Sql("UPDATE funds.funds SET reserve_journal_from = CURRENT_DATE;");
 
             migrationBuilder.CreateTable(
                 name: "fund_reserve_entries",

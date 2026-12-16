@@ -64,8 +64,8 @@ public sealed record FundReserveView(
     /// <summary>The return date of a debt / the target date of a goal (never a payment date).</summary>
     public DateOnly? TargetDate { get; init; }
 
-    /// <summary>#126: the reserve journal of the fund is complete from this business date.</summary>
-    public DateOnly ReserveJournalFrom { get; init; }
+    /// <summary>#126: the reserve journal of the fund is complete from this business date; null — from its start.</summary>
+    public DateOnly? ReserveJournalFrom { get; init; }
 }
 
 /// <summary>A current allocation of the fund on one account (ADR-0012 М3): the amount is in the account currency.</summary>

@@ -93,11 +93,9 @@ namespace LupexWallet.Funds.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(0)
                         .HasColumnName("priority");
 
-                    b.Property<DateOnly>("ReserveJournalFrom")
-                        .ValueGeneratedOnAdd()
+                    b.Property<DateOnly?>("ReserveJournalFrom")
                         .HasColumnType("date")
-                        .HasColumnName("reserve_journal_from")
-                        .HasDefaultValueSql("CURRENT_DATE");
+                        .HasColumnName("reserve_journal_from");
 
                     b.Property<DateOnly?>("ScheduleEffectiveFrom")
                         .HasColumnType("date")

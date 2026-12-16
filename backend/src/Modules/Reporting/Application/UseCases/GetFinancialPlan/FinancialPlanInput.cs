@@ -200,8 +200,8 @@ public sealed record PlanFundInput(
     /// <summary>The return date of a debt / the target date of a goal (a limit, never a payment).</summary>
     public DateOnly? TargetDate { get; init; }
 
-    /// <summary>#126: the reserve journal of the fund is complete from this date (earlier months: actual incomplete).</summary>
-    public DateOnly ReserveJournalFrom { get; init; }
+    /// <summary>#126: the reserve journal of the fund is complete from this date (earlier months: actual incomplete); null — from its start.</summary>
+    public DateOnly? ReserveJournalFrom { get; init; }
 }
 
 /// <summary>#126/#127: the kind of a budget item of a saved plan.</summary>

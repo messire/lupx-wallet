@@ -140,16 +140,27 @@
   </app-dialog>
 
   <!-- Редактор графика -->
-  <app-dialog [open]="scheduleLoan() !== null" titleText="График платежей" size="lg" (dismissRequested)="onDismissRequested($event)" (closed)="closeSchedule()">
+  <app-dialog
+    [open]="scheduleLoan() !== null"
+    [titleText]="scheduleLoan()?.schedule?.length === 0 ? 'Заполнить график' : 'График платежей'"
+    size="lg"
+    (dismissRequested)="onScheduleDismissRequested($event)"
+    (closed)="closeSchedule()"
+  >
     @if (scheduleLoan(); as loan) {
-      <app-loan-schedule-editor
-        [loan]="loan"
-        [currencyCode]="currencyCode(loan.currencyId)"
-        [isSubmitting]="isSubmitting()"
-        [errorMessage]="submitError()"
-        (replace)="replaceSchedule($event)"
-        (generate)="generateSchedule($event)"
-        (cancel)="closeSchedule()"
+      <app-loan-schedule-editor [loan]="loan" [currencyCode]="currencyCode(loan.currencyId)" (saved)="onScheduleSaved($event)" (cancel)="closeSchedule()" />
+    }
+  </app-dialog>
+
+  <!-- Изменить сумму платежа: строка графика и событие календаря (#121) -->
+  <app-dialog [open]="amountChange() !== null" titleText="Изменить сумму платежа" size="md" (dismissRequested)="onAmountDismissRequested($event)" (closed)="closeAmountChange()">
+    @if (amountChange(); as change) {
+      <app-loan-payment-amount-dialog
+        [loan]="change.loan"
+        [position]="change.position"
+        [currencyCode]="currencyCode(change.loan.currencyId)"
+        (saved)="onAmountChanged($event)"
+        (cancel)="closeAmountChange()"
       />
     }
   </app-dialog>
@@ -164,12 +175,12 @@
         </div>
         <app-badge [tone]="statusTones[loan.status]">{{ statusLabels[loan.status] }}</app-badge>
       </div>
-      @if (percentOf(loan.paidAmount.amount, loan.amountToRepay.amount); as percent) {
+      @if (settledPercent(loan); as percent) {
         <p class="progress-line">
           <span class="meter" [class.meter--done]="loan.status === 'Repaid'" aria-hidden="true">
             <span class="meter__fill" [style.width.%]="meterWidth(percent)"></span>
           </span>
-          <span class="metadata money">Оплачено {{ percent }}%</span>
+          <span class="metadata money" data-testid="loan-settled-percent">Погашено {{ percent }}%</span>
         </p>
       }
       <dl class="detail-list">
@@ -181,6 +192,10 @@
         <dd class="money">{{ money(loan.amountToRepay) }}</dd>
         <dt>Оплачено</dt>
         <dd class="money">{{ money(loan.paidAmount) }}</dd>
+        @if (loan.executedAmount && !isZeroAmount(loan.executedAmount.amount)) {
+          <dt>Исполнено</dt>
+          <dd class="money" data-testid="loan-executed-amount">{{ money(loan.executedAmount) }}</dd>
+        }
         <dt>Ближайший платёж</dt>
         <dd>
           @if (loan.nextPayment; as next) {
@@ -192,15 +207,24 @@
       </dl>
 
       <h3 class="dialog-section-title">График</h3>
-      @if (scheduleMismatch(loan)) {
-        <div class="notice notice--warning" role="note">
+      @if (loan.isLegacy) {
+        <div class="notice notice--warning" role="note" data-testid="loan-legacy-notice">
           <app-icon class="notice__icon" name="alert" [size]="18" />
-          <p class="notice__text">Сумма графика ({{ money(loan.scheduledAmount) }}) не совпадает с суммой к погашению ({{ money(loan.amountToRepay) }}).</p>
+          <p class="notice__text">
+            @if (loan.legacyKind === 'EmptySchedule') {
+              График не заполнен
+            } @else {
+              График {{ money(loan.scheduledAmount) }} ≠ к погашению {{ money(loan.amountToRepay) }}
+            }
+          </p>
+          @if (loan.status === 'Active') {
+            <app-button variant="secondary" (click)="chooseDetailAction('schedule', loan)">
+              {{ loan.legacyKind === 'EmptySchedule' ? 'Заполнить график' : 'Согласовать' }}
+            </app-button>
+          }
         </div>
       }
-      @if (loan.schedule.length === 0) {
-        <p class="metadata">График пока не задан — откройте «Изменить график».</p>
-      } @else {
+      @if (loan.schedule.length > 0) {
         <div class="table-scroll" role="region" aria-label="График платежей" tabindex="0">
           <table class="app-table data-table">
             <thead>
@@ -210,16 +234,29 @@
                 <th class="amount-col">Оплачено</th>
                 <th class="amount-col">Осталось</th>
                 <th>Статус</th>
+                <th><span class="visually-hidden">Действия</span></th>
               </tr>
             </thead>
             <tbody>
-              @for (item of loan.schedule; track $index) {
-                <tr>
+              @for (item of loan.schedule; track item.position) {
+                <tr [attr.data-position]="item.position" [class.row--executed]="item.isExecuted" [attr.data-executed]="item.isExecuted || null">
                   <td class="cell-main date-col">{{ formatDate(item.dueDate) }}</td>
                   <td class="amount-col money" data-label="Сумма">{{ money(item.amount) }}</td>
-                  <td class="amount-col money" data-label="Оплачено">{{ money(item.paidAmount) }}</td>
+                  <td class="amount-col money" data-label="Оплачено">{{ item.isExecuted ? '—' : money(item.paidAmount) }}</td>
                   <td class="amount-col money" data-label="Осталось">{{ money(item.outstandingAmount) }}</td>
-                  <td data-label="Статус"><app-badge [tone]="scheduleTones[item.status]">{{ scheduleLabels[item.status] }}</app-badge></td>
+                  <td data-label="Статус"><app-badge [tone]="scheduleTones[item.status]">{{ scheduleItemStatusLabel(item) }}</app-badge></td>
+                  <td class="actions" [class.actions--empty]="!item.canChangeAmount">
+                    @if (item.canChangeAmount) {
+                      <app-button
+                        variant="ghost"
+                        [ariaLabel]="'Изменить сумму платежа ' + formatDate(item.dueDate)"
+                        data-testid="schedule-change-amount"
+                        (click)="openAmountChange(loan, item)"
+                      >
+                        Изменить сумму
+                      </app-button>
+                    }
+                  </td>
                 </tr>
               }
             </tbody>

@@ -38,6 +38,7 @@ import { parsePlanningQuery } from '../../state/planning-query';
 import {
   CalendarEvent,
   LOAN_ITEM_STATUS_LABELS,
+  loanItemStatusLabel,
   LOAN_ITEM_STATUS_TONES,
   OCCURRENCE_STATUS_LABELS,
   OCCURRENCE_STATUS_TONES,
@@ -1349,8 +1350,8 @@ export class PlanningComponent implements OnInit {
               currencyCode: this.currencyCode(totals.income.currencyId),
               label: PLANNING_TERMS.remaining,
               scopeText: planningScopeText(this.planningState.scope(), this.planningState.walletIds(), this.wallets()),
-              incomeText: `+${this.money(totals.income)}`,
-              expenseText: `−${this.money(totals.expense)}`,
+              incomeText: this.signed('+', totals.income),
+              expenseText: this.signed('−', totals.expense),
               subsetLabel: totals.subset ? this.filteredPlanLabel() : null,
               incomplete: totals.incomplete,
             },
@@ -1561,6 +1562,7 @@ export class PlanningComponent implements OnInit {
         event.kind === 'loan'
           ? { label: loanQuery['action'] === 'pay' ? 'Внести платёж' : 'Открыть кредит', path: '/obligations/loans', query: loanQuery }
           : null,
+      loanAmountLink: this.loanAmountLink(event),
     };
   }
 
@@ -1627,6 +1629,11 @@ export class PlanningComponent implements OnInit {
     return formatMoney(value, value.currencyCode ?? this.currencyCode(value.currencyId));
   }
 
+  /** A signed sum of the summary; zero has no sign («0 EUR», not «−0 EUR»: a month of executed loan items only, #121). */
+  private signed(sign: '+' | '−', value: Money): string {
+    return isZeroAmount(value.amount) ? this.money(value) : `${sign}${this.money(value)}`;
+  }
+
   signedMoney(occurrence: PlannedOccurrence, value: Money): string {
     return `${occurrence.direction === 'Income' ? '+' : '−'}${this.money(value)}`;
   }
@@ -1649,7 +1656,7 @@ export class PlanningComponent implements OnInit {
   }
 
   eventStatusLabel(event: CalendarEvent): string {
-    return event.kind === 'plan' ? this.statusLabels[this.displayStatus(event.occurrence)] : this.loanStatusLabels[event.item.status];
+    return event.kind === 'plan' ? this.statusLabels[this.displayStatus(event.occurrence)] : loanItemStatusLabel(event.item);
   }
 
   eventStatusTone(event: CalendarEvent) {
@@ -1668,6 +1675,18 @@ export class PlanningComponent implements OnInit {
     return event.loan.status === 'Active' && isLoanItemOpen(event.item) ? { loanId: event.loan.id, action: 'pay' } : { loanId: event.loan.id };
   }
 
+  /** «Изменить сумму платежа» of the event's exact item (by position); the server decides availability (canChangeAmount). */
+  loanAmountLink(event: CalendarEvent): PlanningCalendarEventViewModel['loanAmountLink'] {
+    if (event.kind !== 'loan' || !event.item.canChangeAmount) {
+      return null;
+    }
+    return {
+      label: 'Изменить сумму платежа',
+      path: '/obligations/loans',
+      query: { loanId: event.loan.id, action: 'change-amount', position: String(event.item.position) },
+    };
+  }
+
   dayLabel(date: string, count: number, amounts?: CalendarAmounts): string {
     const sums = this.dayAmountsVm(amounts);
     const parts = [sums?.incomeText, sums?.expenseText].filter((text): text is string => !!text);
@@ -1681,8 +1700,8 @@ export class PlanningComponent implements OnInit {
       return null;
     }
     return {
-      incomeText: amounts.income ? `+${this.money(amounts.income)}` : null,
-      expenseText: amounts.expense ? `−${this.money(amounts.expense)}` : null,
+      incomeText: amounts.income ? this.signed('+', amounts.income) : null,
+      expenseText: amounts.expense ? this.signed('−', amounts.expense) : null,
       incomplete: amounts.incomplete,
     };
   }

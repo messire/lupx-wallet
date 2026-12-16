@@ -241,6 +241,9 @@ function sealOf(iso: string): { day: string; month: string } {
             <button type="button" class="rn-btn" [attr.aria-label]="event.actionsLabel" (click)="action.emit({ type: 'occurrence-actions', eventKey: event.key })">Действия</button>
           } @else if (event.loanLink; as link) {
             <a class="rn-sheet__link" [routerLink]="link.path" [queryParams]="link.query">{{ link.label }}</a>
+            @if (event.loanAmountLink; as amountLink) {
+              <a class="rn-sheet__link" [routerLink]="amountLink.path" [queryParams]="amountLink.query" data-testid="calendar-loan-change-amount">{{ amountLink.label }}</a>
+            }
           }
         </div>
       </li>
@@ -497,7 +500,14 @@ function sealOf(iso: string): { day: string; month: string } {
     .event__actions {
       grid-column: 2 / -1;
       display: flex;
+      flex-wrap: wrap;
+      align-items: center;
       justify-content: flex-end;
+      gap: 4px 16px;
+    }
+    /* The theme link pushes itself right (margin-left: auto): two loan actions stay together on the right (#121). */
+    .event .event__actions .rn-sheet__link {
+      margin-left: 0;
     }
     .day-groups {
       display: grid;

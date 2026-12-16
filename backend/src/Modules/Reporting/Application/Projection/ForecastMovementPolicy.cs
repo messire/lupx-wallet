@@ -69,7 +69,7 @@ public static class ForecastMovementPolicy
 
     /// <summary>
     /// An unpaid loan schedule item (always an expense, no wallet); null when nothing remains. <paramref name="identity"/> is
-    /// <see cref="MovementIdentity.LoanItem"/> (or <see cref="MovementIdentity.LoanDue"/> for a port without positions).
+    /// <see cref="MovementIdentity.LoanItem"/> — loan and position (ADR-0026 §4), never an ordinal of a filtered list.
     /// </summary>
     public static ProjectedMovement? FromLoanItem(
         MovementIdentity identity, DateOnly dueDate, decimal remaining, CurrencyId currencyId, DateOnly asOf, bool? ownerOverdue = null) =>

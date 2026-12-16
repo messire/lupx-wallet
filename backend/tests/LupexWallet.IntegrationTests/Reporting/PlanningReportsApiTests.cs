@@ -231,7 +231,7 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         await PlanMonthlyExpenseAsync(eur.Id, 400m, Today.AddDays(1));
         var creditor = await Client.CreateCreditorAsync();
         var loan = await Client.CreateLoanAsync(creditor.Id, eur.Id, 300m);
-        (await Client.PutAsJsonAsync($"/api/v1/loans/{loan.Id}/schedule", new
+        (await Client.PutScheduleAsync(loan.Id, new
         {
             Items = new[]
             {
@@ -258,13 +258,13 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
     [Fact]
     public async Task UpcomingPaymentsAndForecast_ScheduleAboveAmountToRepay_SubtractOnlyTheLoanRemaining()
     {
-        // Review v0.4.0, R5: amount to repay 1000, schedule 4 × 300 = 1200, paid 900 — only 100 is still owed.
+        // Review v0.4.0, R5 (legacy only since ADR-0026): amount to repay 1000, schedule 4 × 300 = 1200, paid 900 — only 100 is still owed.
         await AuthenticateAsync();
         var eur = await Client.CreateCurrencyAsync("EUR");
         var wallet = await Client.CreateWalletAsync(2000m, currencyId: eur.Id, name: "Основной");
         var creditor = await Client.CreateCreditorAsync();
         var loan = await Client.CreateLoanAsync(creditor.Id, eur.Id, 1000m);
-        (await Client.PutAsJsonAsync($"/api/v1/loans/{loan.Id}/schedule", new
+        (await Client.PutScheduleAsync(loan.Id, new
         {
             Items = new[]
             {
@@ -274,6 +274,8 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
                 new { DueDate = Today.AddDays(10), Amount = 300m },
             },
         })).EnsureSuccessStatusCode();
+        // ADR-0026 §7: a legacy record (stored total 1000 below Σ schedule 1200) keeps the old limit until reconciled.
+        await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, loan.Id, 1000m);
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Платёж");
         (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 900m)).EnsureSuccessStatusCode();
 
@@ -323,10 +325,8 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         var start = Today.AddDays(1);
         await PlanMonthlyExpenseAsync(eur.Id, 400m, start);
         var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, eur.Id, 900m);
         var firstLoanPayment = Today.AddDays(15);
-        (await Client.PostAsJsonAsync($"/api/v1/loans/{loan.Id}/schedule/generate", new { FirstPaymentDate = firstLoanPayment, NumberOfPayments = 3 }))
-            .EnsureSuccessStatusCode();
+        var loan = await Client.CreateLoanAsync(creditor.Id, eur.Id, 300m, firstLoanPayment, numberOfPayments: 3);
 
         var forecast = await GetOkAsync<Forecast>("/api/v1/reporting/cash-flow-forecast");
 

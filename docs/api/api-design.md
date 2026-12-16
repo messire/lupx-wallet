@@ -23,7 +23,7 @@
 | `/spending-plans` | Planning | агрегат `SpendingPlan` (ADR-0019); показатели темпа — `/reporting/spending-plans` (read model) |
 | `/financial-plans` | Planning | агрегат `FinancialPlan` (сохранённый план, ADR-0020 §5, ADR-0024) и его история изменений (#114); rolling forecast — `/reporting/financial-plans/{id}/rolling-forecast` (read model) |
 | `/creditors` | Debts | справочник кредиторов модуля для кредитов (ADR-0010 §3) |
-| `/loans`, `/loans/{id}/schedule`, `/loans/{id}/payments` | Debts | агрегат `Loan` (график и платежи — его сущности) |
+| `/loans`, `/loans/{id}/schedule`, `/loans/{id}/schedule/{position}/amount`, `/loans/{id}/payments` | Debts | агрегат `Loan` (график и платежи — его сущности; пункт графика — по `position`, ADR-0026) |
 | `/funds`, `/funds/{id}/reserve`, `/funds/{id}/release`, `/funds/{id}/spendings`, `/funds/{id}/reserve-plans`, `/funds/{id}/contributions/*`, `/funds/contribution-executions` | Funds | агрегат `Fund` (аллокации, расходы, планы резервирования и записи исполнения взносов — его сущности); расход — команда, создающая операцию расхода (ADR-0010, В4, В13); взносы — R3, ADR-0023 |
 | `/auth/login` | Host (сквозная забота) | не доменный ресурс |
 
@@ -395,6 +395,21 @@ Rate limiting за пределами `/auth/login` не предусмотре�
   - платёж по фонду на известном счёте освобождает резерв (`Released`, `releases[]`, `forecast.days[].reserveRelease`); неизвестный счёт делает `ReservedBalance`/`FreeBalance` `Partial` (раньше — только флаг допущения);
   - `remainingPlannedExpense` категории включает оставшиеся платежи кредитов с этим типом расхода; кредит без типа расхода делает `Budgets` месяцев с его платежами `Partial` («Кредит без типа расхода: «…»»);
   - выбор бюджетов: `budgets.months[].selection`, `budgets[].isSelected`, `categories[].isConflict`; `categories[].necessary` — признак категории (лимит в обязательной траектории; базовый прогноз cash/free от него не меняется).
+
+## Кредит — график ожидаемых платежей (#121, ADR-0026)
+
+Правила — [ADR-0026](../architecture/adr/0026-loan-schedule-as-source-of-truth.md); здесь — контракт.
+
+- **Инвариант.** `amountToRepay = Σ schedule[].amount` у кредита новой модели; отдельно сумма не пишется ни одним маршрутом: `amountToRepay` в `POST /loans` и `PATCH /loans/{id}` → `400`.
+- **Создание.** `POST /loans` — `monthlyPaymentAmount`, `firstPaymentDate` и ровно одно из `numberOfPayments` (1…600) / `lastPaymentDate`; кредит создаётся сразу с графиком. `POST /loans/schedule-preview` — тот же расчёт без записи (`items`, `numberOfPayments`, `lastPaymentDate`, `totalAmount`, `executedCount`, `executedAmount`, `remainingAmount`).
+- **Исполненные пункты** (решение владельца 2026-12-16, ADR-0026 §10). Пункты с датой раньше бизнес-даты создания сохраняются исполненными: `LoanScheduleItem.isExecuted = true`, `status = Paid`, `paidAmount = outstandingAmount = 0`; операций не создаётся. `Loan.executedAmount` — их сумма, `remainingAmount = max(0, amountToRepay − paidAmount − executedAmount)`. Платежи FIFO идут мимо них; они не просрочены и не попадают в ближайшие платежи, прогнозы и финансовый план. `PATCH …/amount` на исполненном пункте → `409` (`ItemExecuted`); `ThisAndFollowing` и `PUT` сохраняют их как оплаченные (`excludedPaidCount`, удаление/перенос/смена суммы → `409`). Флаг — в `scheduleRevision`.
+- **Пункт графика** — `LoanScheduleItem.position` (ключ с `loanId`, не индекс), `canChangeAmount`, `changeAmountUnavailableReason` (`ItemPaid | ItemExecuted | LoanCancelled | LoanRepaid`), `isExecuted`.
+- **Изменить сумму платежа.** `PATCH /loans/{id}/schedule/{position}/amount { amount, scope: Single | ThisAndFollowing, expectedRevision, acceptLegacyReconciliation? }` → `Loan`; `POST …/amount/preview` (без `expectedRevision`) → `LoanScheduleChangePreview`. Даты, позиции и платежи не меняются; одна невалидная строка отклоняет всё (`409`); пункт с той же суммой не затрагивается, без затронутых пунктов записи нет. Σ графика, не представимая в `decimal` точно или слишком большая, — `400` на всех записях и preview (не `500`).
+- **Структура.** `PUT /loans/{id}/schedule { items[{ position?, dueDate, amount }], expectedRevision, acceptLegacyReconciliation? }`, `POST …/schedule/preview`. `position` — существующий пункт, без — новый (позиция удалённого не переиспользуется, ADR-0026 §4); защита оплаченных и исполненных пунктов — `409`.
+- **Заполнить график** (только пустой график legacy). `POST /loans/{id}/schedule/generate { условия как у создания, expectedRevision, acceptLegacyReconciliation }`, `POST …/generate/preview`. Без `monthlyPaymentAmount` → `400` (генерация из общей суммы удалена); непустой график → `409`.
+- **Версия.** `Loan.scheduleRevision` — версия графика, итога, отмены и учтённых фактов платежей (меняется и при правке/удалении/восстановлении операции платежа). Каждая запись графика требует `expectedRevision`; несовпадение → `409` `type: https://lupexwallet/errors/debts-schedule-revision-conflict`, изменений нет, клиент перечитывает кредит и подтверждает заново (без автоповтора). Preview возвращает версию, по которой посчитан, — её и передают в запись.
+- **Legacy.** `Loan.isLegacy`, `legacyKind: EmptySchedule | Mismatch` — кредит до ADR-0026, читается по прежним правилам. Первая запись графика активного legacy требует `acceptLegacyReconciliation: true`, иначе `409` `type: https://lupexwallet/errors/debts-legacy-reconciliation-required`; preview даёт `before`/`after` и `requiresLegacyReconciliation`.
+- **Совместимость.** Несовместимое изменение контракта `/loans` (minor-релиз): старые клиенты, отправляющие `amountToRepay`/`startDate` при создании или PUT без `expectedRevision`, получают `400`.
 
 ## Release blocker #95: согласование прогнозов, резервирования и Surplus
 

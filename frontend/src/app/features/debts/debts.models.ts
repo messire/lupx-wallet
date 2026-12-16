@@ -1,5 +1,12 @@
 import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
-import { LoanScheduleItemStatus, ObligationStatus, Payment } from '../../data-access/debts/debts-api.models';
+import {
+  LoanScheduleAmountUnavailableReason,
+  LoanScheduleItem,
+  LoanScheduleItemStatus,
+  LoanScheduleTerms,
+  ObligationStatus,
+  Payment,
+} from '../../data-access/debts/debts-api.models';
 import { BadgeTone } from '@shared/ui/badge/badge.component';
 
 /** Screen-state helpers of the Debts feature (loans and creditors pages) — display labels, not API models. */
@@ -29,6 +36,11 @@ export const SCHEDULE_STATUS_TONES: Record<LoanScheduleItemStatus, BadgeTone> = 
   Overdue: 'danger',
   Expected: 'neutral',
 };
+
+/** ADR-0026 §10: an executed item (settled at creation without payments) is shown as «Исполнен», otherwise by its status. */
+export function scheduleItemStatusLabel(item: Pick<LoanScheduleItem, 'status' | 'isExecuted'>): string {
+  return item.isExecuted ? 'Исполнен' : SCHEDULE_STATUS_LABELS[item.status];
+}
 
 /** A payment stops being counted when its operation was soft-deleted or no longer fits (Payment.isCounted). */
 export function paymentStateLabel(payment: Payment): string {
@@ -77,18 +89,48 @@ export function paymentAccountHint(wallet: PaymentWalletOption | undefined, curr
   return account.isArchived ? `Счёт ${currencyCode} этого кошелька в архиве — он будет возвращён из архива, платёж запишется на него` : null;
 }
 
-/** Values of the loan create-edit form; `amount` is amountToRepay. */
+/**
+ * Values of the loan create-edit form (ADR-0026): creating takes the schedule terms (the total is the sum of the
+ * schedule — never typed); editing changes details only, `terms` is null there.
+ */
 export interface ObligationFormValue {
   creditorId: string;
   name: string;
   currencyId: string;
-  amount: string;
+  /** Edit only: the loan's start date; '' on create (the server takes the first payment date). */
   startDate: string;
   /** R1b: '' — not set. */
   defaultWalletId: string;
   /** R1b: '' — not set. */
   expenseOperationTypeId: string;
+  /** Create only: the monthly payment and the term. */
+  terms: LoanScheduleTerms | null;
 }
+
+/** How the term of a new schedule is given: the number of payments or the last payment date (exactly one, ADR-0026 §2). */
+export type LoanTermMode = 'count' | 'last';
+
+export interface LoanTermsFormValue {
+  monthlyPaymentAmount: string;
+  firstPaymentDate: string;
+  termMode: LoanTermMode;
+  numberOfPayments: string;
+  lastPaymentDate: string;
+}
+
+/** The request terms of the form value: only the chosen one of numberOfPayments / lastPaymentDate is sent. */
+export function loanScheduleTerms(value: LoanTermsFormValue): LoanScheduleTerms {
+  return value.termMode === 'count'
+    ? { monthlyPaymentAmount: value.monthlyPaymentAmount.trim(), firstPaymentDate: value.firstPaymentDate, numberOfPayments: Number(value.numberOfPayments) }
+    : { monthlyPaymentAmount: value.monthlyPaymentAmount.trim(), firstPaymentDate: value.firstPaymentDate, lastPaymentDate: value.lastPaymentDate };
+}
+
+export const SCHEDULE_AMOUNT_UNAVAILABLE_LABELS: Record<LoanScheduleAmountUnavailableReason, string> = {
+  ItemPaid: 'Платёж уже оплачен',
+  ItemExecuted: 'Платёж исполнен',
+  LoanCancelled: 'Кредит отменён',
+  LoanRepaid: 'Кредит погашен',
+};
 
 /** The business date «today» (ADR-0020 §1), see `todayIsoDate`. */
 export function todayIso(): string {

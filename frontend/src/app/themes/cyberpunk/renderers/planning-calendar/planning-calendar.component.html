@@ -214,6 +214,9 @@
         <button type="button" class="cp-btn" [attr.aria-label]="event.actionsLabel" (click)="action.emit({ type: 'occurrence-actions', eventKey: event.key })">Действия</button>
       } @else if (event.loanLink; as link) {
         <a class="cp-lnk" [routerLink]="link.path" [queryParams]="link.query">{{ link.label }}</a>
+        @if (event.loanAmountLink; as amountLink) {
+          <a class="cp-lnk" [routerLink]="amountLink.path" [queryParams]="amountLink.query" data-testid="calendar-loan-change-amount">{{ amountLink.label }}</a>
+        }
       }
     </div>
   </li>

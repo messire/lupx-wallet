@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Creditor } from '../../../../data-access/debts/debts-api.models';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
@@ -18,7 +20,7 @@ const types = [
 ] as OperationType[];
 
 async function create(initial: ObligationFormValue | null) {
-  await TestBed.configureTestingModule({ imports: [ObligationFormComponent] }).compileComponents();
+  await TestBed.configureTestingModule({ imports: [ObligationFormComponent], providers: [provideHttpClient(), provideHttpClientTesting()] }).compileComponents();
   const fixture = TestBed.createComponent(ObligationFormComponent);
   fixture.componentRef.setInput('creditors', [creditor]);
   fixture.componentRef.setInput('currencies', [usd]);
@@ -40,8 +42,8 @@ describe('ObligationFormComponent — payment wallet and expense type (R1b)', ()
 
   it('keeps the current archived wallet and inactive type of an edited loan', async () => {
     const fixture = await create({
-      creditorId: 'cr-1', name: 'Ипотека', currencyId: 'usd', amount: '1000', startDate: '2026-01-01',
-      defaultWalletId: 'w-2', expenseOperationTypeId: 't-3',
+      creditorId: 'cr-1', name: 'Ипотека', currencyId: 'usd', startDate: '2026-01-01',
+      defaultWalletId: 'w-2', expenseOperationTypeId: 't-3', terms: null,
     });
     const component = fixture.componentInstance;
 
@@ -55,10 +57,57 @@ describe('ObligationFormComponent — payment wallet and expense type (R1b)', ()
     const saved: ObligationFormValue[] = [];
     component.save.subscribe((value) => saved.push(value));
 
-    component.form.patchValue({ creditorId: 'cr-1', name: 'Ипотека', currencyId: 'usd', amount: '1000', defaultWalletId: 'w-1' });
+    component.form.patchValue({ creditorId: 'cr-1', name: 'Ипотека', currencyId: 'usd', defaultWalletId: 'w-1' });
+    component.termsForm.patchValue({ monthlyPaymentAmount: '500', firstPaymentDate: '2027-01-31', numberOfPayments: '12' });
     component.submit();
 
     expect(saved[0].defaultWalletId).toBe('w-1');
     expect(saved[0].expenseOperationTypeId).toBe('');
+  });
+});
+
+describe('ObligationFormComponent — creation from the monthly payment (#121, ADR-0026 §2)', () => {
+  it('has no total field: creating sends the payment and exactly the chosen term variant', async () => {
+    const fixture = await create(null);
+    const component = fixture.componentInstance;
+    const saved: ObligationFormValue[] = [];
+    component.save.subscribe((value) => saved.push(value));
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Сумма к погашению');
+
+    component.form.patchValue({ creditorId: 'cr-1', name: 'Ипотека', currencyId: 'usd' });
+    component.termsForm.patchValue({ monthlyPaymentAmount: '500', firstPaymentDate: '2027-01-31', termMode: 'last', lastPaymentDate: '2027-04-15' });
+    component.termsForm.controls.numberOfPayments.updateValueAndValidity();
+    component.termsForm.controls.lastPaymentDate.updateValueAndValidity();
+    component.submit();
+
+    expect(saved[0].terms).toEqual({ monthlyPaymentAmount: '500', firstPaymentDate: '2027-01-31', lastPaymentDate: '2027-04-15' });
+    expect(saved[0].startDate).toBe('');
+  });
+
+  it('does not submit without the term of the chosen variant', async () => {
+    const fixture = await create(null);
+    const component = fixture.componentInstance;
+    const saved: ObligationFormValue[] = [];
+    component.save.subscribe((value) => saved.push(value));
+
+    component.form.patchValue({ creditorId: 'cr-1', name: 'Ипотека', currencyId: 'usd' });
+    component.termsForm.patchValue({ monthlyPaymentAmount: '500', numberOfPayments: '0' });
+    component.submit();
+
+    expect(saved).toEqual([]);
+  });
+
+  it('editing sends details only: no terms, the start date is kept', async () => {
+    const fixture = await create({
+      creditorId: 'cr-1', name: 'Ипотека', currencyId: 'usd', startDate: '2026-01-01',
+      defaultWalletId: '', expenseOperationTypeId: '', terms: null,
+    });
+    const component = fixture.componentInstance;
+    const saved: ObligationFormValue[] = [];
+    component.save.subscribe((value) => saved.push(value));
+
+    component.submit();
+
+    expect(saved[0]).toMatchObject({ startDate: '2026-01-01', terms: null });
   });
 });

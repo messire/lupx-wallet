@@ -112,6 +112,11 @@ export interface PlanningCalendarEventViewModel {
   readonly actionsLabel: string | null;
   /** Loan payment: link to the loan (its payment form when payable); null for a plan occurrence. */
   readonly loanLink: { readonly label: string; readonly path: string; readonly query: Readonly<Record<string, string>> } | null;
+  /**
+   * Loan payment: «Изменить сумму платежа» of this exact item (#121, ADR-0026 §3–§4) — the loans page opens the shared
+   * dialog by `loanId` + `position`; null for a plan occurrence or an item whose amount cannot be changed.
+   */
+  readonly loanAmountLink: { readonly label: string; readonly path: string; readonly query: Readonly<Record<string, string>> } | null;
 }
 
 export interface PlanningCalendarDayGroupViewModel {

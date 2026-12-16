@@ -18,7 +18,7 @@ public interface ILoanScheduleSource
 
 /// <summary>
 /// A loan with its full schedule (ADR-0017 §6, §8). Identity of every item and of the undated obligation:
-/// <c>Payable + Overpaid = Paid + Remaining + Cancelled</c> (items are never overpaid).
+/// <c>Payable + Overpaid = Paid + Executed + Remaining + Cancelled</c> (items are never overpaid; Executed — ADR-0026 §10).
 /// </summary>
 /// <param name="Status"><c>Active</c>, <c>Repaid</c> or <c>Cancelled</c> (ObligationStatus).</param>
 /// <param name="CountedPaid">Sum of the counted payments (in the loan currency).</param>
@@ -80,4 +80,14 @@ public sealed record LoanScheduleItemView(
     decimal CancelledAmount,
     string Status,
     string OriginalStatus,
-    bool IsOverdue);
+    bool IsOverdue)
+{
+    /// <summary>
+    /// ADR-0026 §10: the payable part settled without payments by an executed item (0 otherwise). Identity:
+    /// <c>Payable = Paid + Executed + Remaining + Cancelled</c>. Not a fact: no operation, nothing expected.
+    /// </summary>
+    public decimal ExecutedAmount { get; init; }
+
+    /// <summary>ADR-0026 §10: executed item (status Paid, settled at creation without payments).</summary>
+    public bool IsExecuted { get; init; }
+}

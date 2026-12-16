@@ -1,0 +1,71 @@
+<form class="entity-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  @if (item(); as row) {
+    <p class="metadata amount-change__line" data-testid="amount-change-item">
+      {{ formatDate(row.dueDate) }} · <span class="money">{{ money(row.amount) }}</span>
+      @if (!isZero(row.paidAmount.amount)) {
+        · оплачено <span class="money">{{ money(row.paidAmount) }}</span>
+      }
+    </p>
+  } @else {
+    <p class="form-error" role="alert">Платёж не найден в графике</p>
+  }
+
+  @if (unavailableReason(); as reason) {
+    <p class="form-error" role="alert" data-testid="amount-change-unavailable">{{ reason }}</p>
+  } @else if (item()) {
+    <app-field label="Новая сумма платежа" [required]="true" [error]="amountError()">
+      <div class="input-suffix">
+        <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" data-testid="amount-change-amount" />
+        @if (currencyCode()) {
+          <span class="input-suffix__code">{{ currencyCode() }}</span>
+        }
+      </div>
+    </app-field>
+
+    <span class="app-field__label" [id]="scopeLabelId">Применить к</span>
+    <app-radio-group formControlName="scope" [ariaLabelledBy]="scopeLabelId">
+      <app-radio-option value="Single" label="Только этот платёж" />
+      <app-radio-option value="ThisAndFollowing" label="Этот и все последующие" />
+    </app-radio-group>
+
+    @if (preview(); as result) {
+      <dl class="detail-list" data-testid="amount-change-preview">
+        <dt>Изменится платежей</dt>
+        <dd data-testid="amount-change-affected">{{ result.affectedCount }}</dd>
+        @if (result.excludedPaidCount > 0) {
+          <dt>Оплаченные не меняются</dt>
+          <dd data-testid="amount-change-excluded">{{ result.excludedPaidCount }}</dd>
+        }
+        @if (result.requiresLegacyReconciliation) {
+          <dt>Учтено платежей</dt>
+          <dd class="money">{{ money(result.before.paidAmount) }}</dd>
+        }
+        <dt>К выплате</dt>
+        <dd class="money" data-testid="amount-change-total">{{ money(result.before.amountToRepay) }} → {{ money(result.after.amountToRepay) }}</dd>
+        <dt>Остаток</dt>
+        <dd class="money" data-testid="amount-change-remaining">{{ money(result.before.remainingAmount) }} → {{ money(result.after.remainingAmount) }}</dd>
+      </dl>
+
+      @if (needsOverwriteConfirmation()) {
+        <app-checkbox formControlName="confirmOverwrite" [label]="'Перезаписать суммы платежей: ' + result.affectedCount" data-testid="amount-change-confirm-overwrite" />
+      }
+      @if (result.requiresLegacyReconciliation) {
+        <app-checkbox formControlName="acceptLegacy" label="Сумма к погашению = сумма графика" data-testid="amount-change-accept-legacy" />
+      }
+    } @else if (previewError(); as error) {
+      <p class="form-error" role="alert" data-testid="amount-change-preview-error">{{ error }}</p>
+    }
+  }
+
+  @if (conflictMessage(); as message) {
+    <p class="form-error" role="alert" data-testid="amount-change-conflict">{{ message }}</p>
+  }
+  @if (saveError(); as message) {
+    <p class="form-error" role="alert">{{ message }}</p>
+  }
+
+  <div class="form-actions">
+    <app-button type="submit" variant="primary" [disabled]="!canSave()" [loading]="busy()" loadingText="Сохранение…" data-testid="amount-change-save">Сохранить</app-button>
+    <app-button type="button" variant="secondary" [disabled]="busy()" (click)="cancel.emit()">Отмена</app-button>
+  </div>
+</form>

@@ -246,6 +246,9 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
             <button type="button" class="rpg-btn rpg-btn--sm" [attr.aria-label]="event.actionsLabel" (click)="action.emit({ type: 'occurrence-actions', eventKey: event.key })">Действия</button>
           } @else if (event.loanLink; as link) {
             <a class="rpg-link" [routerLink]="link.path" [queryParams]="link.query">{{ link.label }}</a>
+            @if (event.loanAmountLink; as amountLink) {
+              <a class="rpg-link" [routerLink]="amountLink.path" [queryParams]="amountLink.query" data-testid="calendar-loan-change-amount">{{ amountLink.label }}</a>
+            }
           }
         </div>
       </li>
@@ -278,6 +281,9 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
       color: var(--lw-text-muted);
     }
     .tile__v {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px 12px;
       font-size: 18px;
       font-weight: 700;
       white-space: normal;
@@ -554,7 +560,10 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
     .event__act {
       grid-area: act;
       display: flex;
+      flex-wrap: wrap;
+      align-items: center;
       justify-content: flex-end;
+      gap: 4px 16px;
     }
     .groups {
       display: grid;

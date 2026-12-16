@@ -52,7 +52,10 @@
   .event__actions {
     grid-area: actions;
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
+    gap: var(--lw-space-1) var(--lw-space-4);
   }
 
   .event--loan .event__title::before {

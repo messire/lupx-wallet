@@ -255,14 +255,10 @@ public sealed class FinancialPlanIntentCaptureApiTests(ApiTestFixture fixture) :
         var creditor = await Client.CreateCreditorAsync();
         var loan = (await ReadAsync(await Client.PostAsJsonAsync("/api/v1/loans", new
         {
-            CreditorId = creditor.Id, Name = "Рассрочка", CurrencyId = setup.Usd, AmountToRepay = "1000", StartDate = new DateOnly(2026, 11, 1),
+            CreditorId = creditor.Id, Name = "Рассрочка", CurrencyId = setup.Usd, MonthlyPaymentAmount = "100",
+            FirstPaymentDate = new DateOnly(2026, 12, 20), NumberOfPayments = 2,
             DefaultWalletId = setup.WalletId, ExpenseOperationTypeId = setup.RentType,
         }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
-        async Task ScheduleAsync(decimal december) => await ReadAsync(await Client.PutAsJsonAsync($"/api/v1/loans/{loan}/schedule", new
-        {
-            Items = new[] { new { DueDate = new DateOnly(2026, 12, 20), Amount = december }, new { DueDate = new DateOnly(2027, 1, 20), Amount = 100m } },
-        }), HttpStatusCode.OK);
-        await ScheduleAsync(100m);
         // A one-off rent payment of February only: December and January have no occurrence of it.
         var oneOff = (await ReadAsync(await Client.PostAsJsonAsync("/api/v1/planned-transactions", new
         {
@@ -272,11 +268,14 @@ public sealed class FinancialPlanIntentCaptureApiTests(ApiTestFixture fixture) :
         await CaptureAsync(Fixture);
 
         Today(2027, 1, 12);
-        await ScheduleAsync(300m);
+        // ADR-0026: «change the payment amount» of the overdue December item and of January (positions 0 and 1).
+        await ReadAsync(await Client.ChangeAmountAsync(loan, 0, 300m), HttpStatusCode.OK);
+        await ReadAsync(await Client.ChangeAmountAsync(loan, 1, 250m), HttpStatusCode.OK);
         await CaptureAsync(Fixture);
 
         var matrix = await MatrixAsync(plan);
         Amount(Cell(matrix, "2026-12", loan).GetProperty("planned")).Should().Be(100m, "the retro edit does not rewrite the closed month");
+        Amount(Cell(matrix, "2027-01", loan).GetProperty("planned")).Should().Be(250m, "the open month follows the current schedule");
         var noOccurrence = Cell(matrix, "2026-12", oneOff);
         Amount(noOccurrence.GetProperty("planned")).Should().Be(0m, "the marker without occurrences is 0, not unknown");
         noOccurrence.GetProperty("unavailable").GetProperty("planned").ValueKind.Should().Be(JsonValueKind.Null);

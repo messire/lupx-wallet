@@ -174,6 +174,8 @@
 
 ### 6. Кредиты
 
+> **Сужено [ADR-0026](./0026-loan-schedule-as-source-of-truth.md) (#121, 2026-12-16):** у кредита новой модели итог = Σ графика, поэтому `payable = amount`, `overLimit = 0`, `LoanUnscheduled` не возникает; п.1–4 и п.9 (ограничение графика независимой суммой, два набора статусов) действуют **только для legacy-кредитов** (ADR-0026 §7). П.6 уточнён: позиция пункта стабильна при правке суммы и явной правке структуры (ADR-0026 §4).
+
 Правило — в Debts (новый чистый метод `LoanScheduleCalculator`, рядом с `Evaluate`; существующие методы и `ListUnpaidScheduleItemsAsync` не меняются):
 1. Пункты в порядке `(DueDate, Position)` текущей версии графика. `payable_i = min(amount_i, AmountToRepay − Σ payable_{<i})` — это `assigned` пункта (§5); `overLimit_i = amount_i − payable_i` (не подлежит оплате, вне тождества; исходная сумма `amount_i` сохраняется как `originalAmount` для пояснения).
 2. Засчитанные оплаты (`PaymentFacts.CountedTotal`) распределяются на ранние пункты по `payable` — `executed_i = min(payable_i, оплата, оставшаяся после пунктов < i)`. Для `paid ≤ AmountToRepay` это совпадает с действующим правилом (`Evaluate` + ограничение остатком в `DebtObligationsLookup`).

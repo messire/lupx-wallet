@@ -39,7 +39,7 @@ public sealed class CreditorsApiTests(ApiTestFixture fixture) : IntegrationTestB
 
         var newLoan = await Client.PostAsJsonAsync("/api/v1/loans", new
         {
-            CreditorId = used.Id, Name = "Ещё", CurrencyId = wallet.CurrencyId, AmountToRepay = 5m, StartDate = DebtsTestHelpers.Today,
+            CreditorId = used.Id, Name = "Ещё", CurrencyId = wallet.CurrencyId, MonthlyPaymentAmount = 5m, FirstPaymentDate = DebtsTestHelpers.Today, NumberOfPayments = 1,
         });
         newLoan.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }

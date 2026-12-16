@@ -970,13 +970,14 @@ CREATE TABLE debts.loans (
     creditor_id      uuid         NOT NULL REFERENCES debts.creditors (id) ON DELETE RESTRICT,
     name             varchar(200) NOT NULL,
     currency_id      uuid         NOT NULL,  -- reference_data.currencies.id, без FK
-    amount_to_repay  numeric      NOT NULL CHECK (amount_to_repay > 0),
+    amount_to_repay  numeric      NOT NULL CHECK (amount_to_repay > 0),  -- #121: копия Σ графика, пишется только агрегатом; ≠ Σ — legacy (ADR-0026 §7)
     start_date       date         NOT NULL,
     cancelled_at     timestamptz  NULL,
     created_at       timestamptz  NOT NULL,
     updated_at       timestamptz  NOT NULL,
     default_wallet_id          uuid NULL,  -- R1b: wallets.wallets.id, без FK; кошелёк платежей (сбрасывается при удалении кошелька)
-    expense_operation_type_id  uuid NULL   -- R1b: reference_data.operation_types.id, без FK; тип расхода платежей (тип «используется»)
+    expense_operation_type_id  uuid NULL,  -- R1b: reference_data.operation_types.id, без FK; тип расхода платежей (тип «используется»)
+    next_schedule_position     integer NOT NULL DEFAULT 0  -- #121 (ADR-0026 §4, ревью N4): следующая свободная позиция графика, позиции не переиспользуются
 );
 CREATE INDEX ix_loans_creditor    ON debts.loans (creditor_id);
 CREATE INDEX ix_loans_currency    ON debts.loans (currency_id);
@@ -985,13 +986,27 @@ CREATE INDEX ix_loans_created_at  ON debts.loans (created_at);
 -- Issue #46: график — owned-коллекция значений LoanScheduleEntry без собственного id.
 CREATE TABLE debts.loan_schedule_items (
     loan_id   uuid    NOT NULL REFERENCES debts.loans (id) ON DELETE CASCADE,
-    position  integer NOT NULL,  -- порядок ввода, при равных датах
+    position  integer NOT NULL,  -- ключ пункта (ADR-0026 §4): не перенумеровывается при правке суммы и структуры; порядок при равных датах
     due_date  date    NOT NULL,
     amount    numeric NOT NULL CHECK (amount > 0),
+    is_executed boolean NOT NULL DEFAULT false,  -- ADR-0026 §10: пункт исполнен при создании кредита (дата раньше бизнес-даты создания), без платежей/операций
     id        uuid    NULL,      -- issue #46: устарела, не маппится
     CONSTRAINT pk_loan_schedule_items PRIMARY KEY (loan_id, position)  -- заменил PK по id; дубли position перенумерованы миграцией (V9)
 );
 CREATE INDEX ix_loan_schedule_items_loan_date ON debts.loan_schedule_items (loan_id, due_date);
+
+-- #121 (ADR-0026 §10, решение владельца 2026-12-16): миграция Debts 20261216174939_LoanScheduleItemExecuted — аддитивная
+-- ADD COLUMN is_executed boolean NOT NULL DEFAULT false; существующие строки получают false (данные и показатели не меняются),
+-- Down удаляет колонку. true ставится только при создании кредита; любая запись графика сохраняет пункт с флагом как есть.
+-- Остаток = max(0, amount_to_repay − учтённые платежи − Σ amount исполненных пунктов). Проверка — dry-run, результат (в).
+-- #121 (ревью N4, ADR-0026 §4): миграция Debts 20261216190536_LoanNextSchedulePosition — аддитивная
+-- ADD COLUMN debts.loans.next_schedule_position integer NOT NULL DEFAULT 0 и заполнение max(position)+1 (0 для пустого графика);
+-- данные не теряются, Down удаляет колонку. Новые пункты PUT/«Заполнить график» получают позиции с неё — позиция удалённого пункта
+-- не достаётся другому. Аудит графика: «#позиция дата:сумма[:executed]».
+-- #121 (ADR-0026 §1–§9): прочая схема не меняется. Новая модель: amount_to_repay = Σ loan_schedule_items.amount, оба пишутся
+-- в одной записи агрегата. Legacy (пустой график или Σ ≠ amount_to_repay) вычисляется при чтении, не хранится; до явного
+-- согласования пользователем читается по прежним правилам. Классификация данных — read-only backend/scripts/issue121-loans-dry-run.sql.
+-- Запись графика: SELECT … FROM debts.loans … FOR UPDATE, затем SELECT 1 FROM operations.transactions WHERE id = ANY(…) ORDER BY id FOR SHARE.
 
 CREATE TABLE debts.loan_payments (
     operation_id  uuid        NOT NULL,  -- operations.transactions.id, без FK; PK с issue #46

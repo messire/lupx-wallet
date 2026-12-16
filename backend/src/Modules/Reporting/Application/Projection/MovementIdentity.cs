@@ -33,13 +33,6 @@ public readonly record struct MovementIdentity(MovementSource Source, Guid Sourc
     public static MovementIdentity LoanItem(LoanId loanId, int position) =>
         new(MovementSource.LoanScheduleItem, loanId.Value, position.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-    /// <summary>
-    /// A loan schedule item of a port that has no positions (IDebtObligationsLookup): due date and the ordinal of the item among
-    /// the loan's unpaid items of that date.
-    /// </summary>
-    public static MovementIdentity LoanDue(Guid loanId, DateOnly dueDate, int ordinal) =>
-        new(MovementSource.LoanScheduleItem, loanId, $"{dueDate:yyyy-MM-dd}#{ordinal}");
-
     public static MovementIdentity ReservePlan(Guid reservePlanId, DateOnly date) =>
         new(MovementSource.ReservePlanOccurrence, reservePlanId, $"{date:yyyy-MM-dd}");
 

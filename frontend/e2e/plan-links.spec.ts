@@ -67,8 +67,9 @@ async function arrange(page: import('@playwright/test').Page, stamp: number) {
     creditorId: creditor.body!.id,
     name: loanName,
     currencyId: currency.id,
-    amountToRepay: 12000,
-    startDate: new Date().toISOString().slice(0, 10),
+    monthlyPaymentAmount: 1000,
+    firstPaymentDate: new Date().toISOString().slice(0, 10),
+    numberOfPayments: 12,
   });
   expect(loan.status).toBe(201);
   return { currency, walletId: wallet.body!.id, walletName: `E2E R1b кошелёк ${stamp}`, typeId, loanId: loan.body!.id, loanName };

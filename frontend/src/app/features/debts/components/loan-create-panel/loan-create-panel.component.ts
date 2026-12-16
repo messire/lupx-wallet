@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, signal, viewChild } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { Creditor, Loan, LoanScheduleGenerateRequest, LoanScheduleItemInput } from '../../../../data-access/debts/debts-api.models';
+import { Creditor } from '../../../../data-access/debts/debts-api.models';
 import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
@@ -15,34 +15,23 @@ import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.co
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { ObligationFormValue } from '../../debts.models';
 import { CreditorCreateDialogComponent } from '../creditor-create-dialog/creditor-create-dialog.component';
-import { LoanScheduleEditorComponent } from '../loan-schedule-editor/loan-schedule-editor.component';
 import { ObligationFormComponent } from '../obligation-form/obligation-form.component';
 
 /**
- * «Новый кредит» inside the saved plan's dialog (#116, ADR-0025 §4): the loans page's own form and commands — the loan
- * (`POST /loans`), then its schedule (generate or by hand). `created` is emitted once the loan exists (with or without a
- * schedule), the plan links it with its own command. Nothing is copied: creditor, wallet and expense type follow the
- * loans module's rules.
+ * «Новый кредит» inside the saved plan's dialog (#116, ADR-0025 §4): the loans page's own form and command — one
+ * `POST /loans` creates the loan with its schedule from the monthly payment and the term (#121, ADR-0026 §2), there is
+ * no second step. `created` is emitted once the loan exists, the plan links it with its own command. Nothing is copied:
+ * creditor, wallet and expense type follow the loans module's rules.
  */
 @Component({
   selector: 'app-loan-create-panel',
   standalone: true,
-  imports: [ErrorStateComponent, LoadingStateComponent, SkeletonComponent, ObligationFormComponent, LoanScheduleEditorComponent, CreditorCreateDialogComponent],
+  imports: [ErrorStateComponent, LoadingStateComponent, SkeletonComponent, ObligationFormComponent, CreditorCreateDialogComponent],
   template: `
     @if (lookupsError(); as error) {
       <app-error-state [message]="error" (retry)="load()" />
     } @else if (!ready()) {
       <app-loading-state label="Загрузка…"><app-skeleton height="160px" /></app-loading-state>
-    } @else if (loan(); as created) {
-      <app-loan-schedule-editor
-        [loan]="created"
-        [currencyCode]="currencyCode(created.currencyId)"
-        [isSubmitting]="submitting()"
-        [errorMessage]="error()"
-        (replace)="replaceSchedule(created, $event)"
-        (generate)="generateSchedule(created, $event)"
-        (cancel)="finish(created)"
-      />
     } @else {
       <app-obligation-form
         [creditors]="creditors()"
@@ -71,9 +60,6 @@ export class LoanCreatePanelComponent implements OnInit, PlanSourceCreatePanel {
   readonly created = output<PlanSourceCreated>();
   readonly outcomeUnknown = output<string>();
   readonly cancelled = output<void>();
-  /** The loan exists (before its schedule): the plan keeps its id — a closed dialog or a failed schedule does not lose it. */
-  readonly recordCreated = output<PlanSourceCreated>();
-  readonly stepFailed = output<string>();
 
   private readonly form = viewChild(ObligationFormComponent);
 
@@ -85,7 +71,6 @@ export class LoanCreatePanelComponent implements OnInit, PlanSourceCreatePanel {
   readonly expenseTypes = signal<OperationType[]>([]);
   readonly submitting = signal(false);
   readonly error = signal<string | null>(null);
-  readonly loan = signal<Loan | null>(null);
   readonly creditorDialogOpen = signal(false);
 
   ngOnInit(): void {
@@ -122,7 +107,8 @@ export class LoanCreatePanelComponent implements OnInit, PlanSourceCreatePanel {
   }
 
   create(value: ObligationFormValue): void {
-    if (this.submitting()) {
+    const terms = value.terms;
+    if (this.submitting() || !terms) {
       return;
     }
     this.submitting.set(true);
@@ -132,17 +118,15 @@ export class LoanCreatePanelComponent implements OnInit, PlanSourceCreatePanel {
         creditorId: value.creditorId,
         name: value.name,
         currencyId: value.currencyId,
-        amountToRepay: value.amount,
-        startDate: value.startDate,
+        ...terms,
         defaultWalletId: value.defaultWalletId || null,
         expenseOperationTypeId: value.expenseOperationTypeId || null,
       })
       .subscribe({
         next: (loan) => {
           this.submitting.set(false);
-          // A new loan continues to its schedule, as on the loans page; the plan already knows it exists (review S5, R8).
-          this.loan.set(loan);
-          this.recordCreated.emit({ id: loan.id, name: loan.name });
+          // The loan is created with its schedule: nothing else to fill (#121).
+          this.created.emit({ id: loan.id, name: loan.name });
         },
         error: (error: unknown) => {
           this.submitting.set(false);
@@ -153,36 +137,6 @@ export class LoanCreatePanelComponent implements OnInit, PlanSourceCreatePanel {
           }
         },
       });
-  }
-
-  generateSchedule(loan: Loan, request: LoanScheduleGenerateRequest): void {
-    this.schedule(loan, this.debts.generateSchedule(loan.id, request));
-  }
-
-  replaceSchedule(loan: Loan, items: LoanScheduleItemInput[]): void {
-    this.schedule(loan, this.debts.replaceSchedule(loan.id, { items }));
-  }
-
-  /** «Отмена» in the schedule: the loan exists — it is linked without a schedule (the schedule can be filled on its page). */
-  finish(loan: Loan): void {
-    this.created.emit({ id: loan.id, name: loan.name });
-  }
-
-  private schedule(loan: Loan, command: ReturnType<DebtsApiService['generateSchedule']>): void {
-    this.submitting.set(true);
-    this.error.set(null);
-    command.subscribe({
-      next: (updated) => {
-        this.submitting.set(false);
-        this.created.emit({ id: updated.id, name: updated.name });
-      },
-      error: (error: unknown) => {
-        this.submitting.set(false);
-        const message = extractErrorMessage(error, 'Не удалось сохранить график.');
-        this.error.set(message);
-        this.stepFailed.emit(`график не сохранён: ${message}`);
-      },
-    });
   }
 }
 

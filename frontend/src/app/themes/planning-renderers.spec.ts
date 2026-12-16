@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { MotionService } from '../core/motion/motion.service';
 import { RendererLoader } from '../core/theme/theme-definition';
 import { THEME_DEFINITIONS } from './index';
-import { PLANNING_PENDING, calendarReadModel, matrixFixture, overviewFixture } from './renderer-fixtures.testing';
+import { PLANNING_PENDING, calendarList, calendarReadModel, matrixFixture, overviewFixture } from './renderer-fixtures.testing';
 
 /**
  * Informational parity of the «Планирование» renderers of the themes (ADR-0015 §4, ADR-0017 §11, P3.8): every server
@@ -44,6 +44,13 @@ describe('planning renderers of the themes', () => {
         expect(text).toContain('План «Аренда»');
         expect(text.toLowerCase()).toContain('неполно');
         expect(text).not.toContain('не входят');
+      });
+
+      it('a loan event offers «Изменить сумму платежа» of its exact item next to the loan link (#121)', async () => {
+        const el = await render(theme.renderers['planning.calendar'], calendarList);
+        expect(el.querySelector('a[href="/obligations/loans?loanId=loan-1"]')).not.toBeNull();
+        const amountLink = Array.from(el.querySelectorAll('a')).find((a) => a.getAttribute('href') === '/obligations/loans?loanId=loan-1&action=change-amount&position=0');
+        expect(amountLink?.textContent).toContain('Изменить сумму платежа');
       });
 
       it('shows the totals error with «Повторить» instead of the month totals', async () => {

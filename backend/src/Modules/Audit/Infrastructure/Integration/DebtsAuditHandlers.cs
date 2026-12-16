@@ -36,10 +36,18 @@ public sealed class CreditorDeletedAuditHandler(AuditRecorder recorder) : INotif
         recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Creditor", notification.DomainEvent.CreditorId.Value, "Deleted", cancellationToken);
 }
 
-public sealed class LoanCreatedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<LoanCreated>>
+/// <summary>ADR-0026 §2: the loan is created with its schedule — the audit entry carries the schedule as well.</summary>
+public sealed class LoanCreatedAuditHandler(AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor)
+    : INotificationHandler<DomainEventNotification<LoanCreated>>
 {
-    public Task Handle(DomainEventNotification<LoanCreated> notification, CancellationToken cancellationToken) =>
-        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Loan", notification.DomainEvent.LoanId.Value, "Created", cancellationToken);
+    public Task Handle(DomainEventNotification<LoanCreated> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        IReadOnlyList<AuditFieldChange> extra = e.Schedule.Count == 0
+            ? []
+            : [new AuditFieldChange("Schedule", null, DebtsAuditEnrichment.FormatSchedule(e.Schedule))];
+        return DebtsAuditEnrichment.RecordAsync(recorder, interceptor, e, "Loan", e.LoanId.Value, "Created", extra, cancellationToken);
+    }
 }
 
 public sealed class LoanUpdatedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<LoanUpdated>>
@@ -106,10 +114,11 @@ internal static class DebtsAuditEnrichment
         new($"{prefix}.Date", null, date.ToString("O", CultureInfo.InvariantCulture)),
     ];
 
-    /// <summary>"yyyy-MM-dd:amount; ..." or null for an empty schedule.</summary>
+    /// <summary>"#position yyyy-MM-dd:amount[:executed]; ..." or null for an empty schedule (ADR-0026 §10: executed items are
+    /// marked; review #121 N5: the position tells two items of one date apart in «before / after»).</summary>
     public static string? FormatSchedule(IReadOnlyList<LoanScheduleEntry> schedule) =>
         schedule.Count == 0
             ? null
             : string.Join("; ", schedule.Select(x =>
-                $"{x.DueDate.ToString("O", CultureInfo.InvariantCulture)}:{x.Amount.ToString(CultureInfo.InvariantCulture)}"));
+                $"#{x.Position.ToString(CultureInfo.InvariantCulture)} {x.DueDate.ToString("O", CultureInfo.InvariantCulture)}:{x.Amount.ToString(CultureInfo.InvariantCulture)}{(x.IsExecuted ? ":executed" : string.Empty)}"));
 }

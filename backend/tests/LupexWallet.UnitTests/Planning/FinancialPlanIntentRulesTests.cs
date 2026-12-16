@@ -127,6 +127,21 @@ public sealed class FinancialPlanIntentRulesTests
     }
 
     [Fact]
+    public void Budget_limit_that_became_a_conflict_replaces_the_known_amount_with_unknown()
+    {
+        // Codex on PR #123: the category limit was captured as 400; then a second selected budget makes it a conflict.
+        var category = Guid.NewGuid();
+        var months = Months(Entry(FinancialPlanItemKind.BudgetCategory, category));
+        var key = "2027-01-01";
+        var (rows, _) = Run(months, [], new DateOnly(2026, 12, 5), null, Source(Jan, FinancialPlanItemKind.BudgetCategory, category, Occ(key, 400m)));
+        Row(rows, Jan, category, key).Amount.Should().Be(400m);
+
+        var (after, _) = Run(months, rows, new DateOnly(2026, 12, 6), null, Source(Jan, FinancialPlanItemKind.BudgetCategory, category, Occ(key, null)));
+        Row(after, Jan, category, key).State.Should().Be(FinancialPlanIntentState.Unknown);
+        Row(after, Jan, category, key).Amount.Should().BeNull();
+    }
+
+    [Fact]
     public void Executed_occurrence_is_not_removed_by_an_explicit_replacement_and_cancelled_remainder_sets_the_executed_amount()
     {
         var months = Months(Entry(FinancialPlanItemKind.Fund, Goal));

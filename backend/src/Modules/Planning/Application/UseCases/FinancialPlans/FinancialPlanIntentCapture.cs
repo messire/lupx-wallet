@@ -186,9 +186,10 @@ public static class FinancialPlanIntentRules
                 {
                     Upsert(occurrence.Key, occurrence.Date, amount, occurrence.CurrencyId?.Value, FinancialPlanIntentState.Known);
                 }
-                else if (row is not { State: FinancialPlanIntentState.Known })
+                else if (!keepExecuted || row is not { State: FinancialPlanIntentState.Known })
                 {
-                    // A nominal that cannot be computed keeps the previous known amount; without one it is unknown, not 0.
+                    // A fund nominal that cannot be computed keeps the previous known amount (C4); other sources are fully
+                    // replaced (a limit that became a conflict is unknown, not the obsolete amount); without one — unknown, not 0.
                     Upsert(occurrence.Key, occurrence.Date, null, null, FinancialPlanIntentState.Unknown);
                 }
             }

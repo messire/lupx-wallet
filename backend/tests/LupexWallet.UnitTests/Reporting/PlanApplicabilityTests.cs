@@ -43,33 +43,37 @@ public sealed class PlanApplicabilityTests
         IReadOnlyList<FinancialPlanDefinitionView> open,
         DateOnly? to = null,
         PlanScopeKind scope = PlanScopeKind.SpendableIncluded,
-        IReadOnlyList<LoanScheduleInput>? loans = null)
+        IReadOnlyList<LoanScheduleInput>? loans = null,
+        DateOnly? asOf = null)
     {
         const decimal balance = 1600m;
+        var today = asOf ?? AsOf;
         var from = D(2026, 12, 1);
         var end = to ?? D(2027, 2, 28);
-        var application = GetFinancialPlanQueryHandler.ApplyOpenPlans(open, scope, from, end, AsOf);
+        var application = GetFinancialPlanQueryHandler.ApplyOpenPlans(open, scope, from, end, today);
         var resolvedScope = ReportingScopePolicy.Resolve(scope, Wallets());
-        var closings = FinancialPlanCalculator.RequiredClosingDates(from, end, AsOf)
+        var closings = FinancialPlanCalculator.RequiredClosingDates(from, end, today)
             .ToDictionary(d => new PlanAccountDate(Cash, d), _ => balance);
         var input = new FinancialPlanInput(
-            AsOf, from, end, resolvedScope, [new PlanAccountInput(Cash, Main, Usd, balance, 0m, D(2020, 1, 1), false)], closings,
+            today, from, end, resolvedScope, [new PlanAccountInput(Cash, Main, Usd, balance, 0m, D(2020, 1, 1), false)], closings,
             [], loans ?? [], [], [])
         {
             AssignmentPlans = application.AssignmentPlans,
             PlanConflicts = application.Conflicts,
         };
-        var rates = new PlanRateTable.Builder(Usd, AsOf).Build();
+        var rates = new PlanRateTable.Builder(Usd, today).Build();
         var result = FinancialPlanCalculator.Calculate(input, rates) with { PlanApplicability = application.Applicability };
 
-        // The main page: the same projection of the month of asOf.
-        var monthApplication = GetFinancialPlanQueryHandler.ApplyOpenPlans(open, scope, from, D(2026, 12, 31), AsOf);
-        var monthInput = input with { To = D(2026, 12, 31) };
+        // The main page: the same projection of the month of asOf (it follows the change of month).
+        var monthFrom = new DateOnly(today.Year, today.Month, 1);
+        var monthTo = monthFrom.AddMonths(1).AddDays(-1);
+        var monthApplication = GetFinancialPlanQueryHandler.ApplyOpenPlans(open, scope, monthFrom, monthTo, today);
+        var monthInput = input with { From = monthFrom, To = monthTo };
         monthInput = monthInput with
         {
             AssignmentPlans = monthApplication.AssignmentPlans,
             PlanConflicts = monthApplication.Conflicts,
-            ClosingBalances = FinancialPlanCalculator.RequiredClosingDates(from, D(2026, 12, 31), AsOf)
+            ClosingBalances = FinancialPlanCalculator.RequiredClosingDates(monthFrom, monthTo, today)
                 .ToDictionary(d => new PlanAccountDate(Cash, d), _ => balance),
         };
         var month = FinancialPlanCalculator.Calculate(monthInput, rates) with { PlanApplicability = monthApplication.Applicability };
@@ -109,6 +113,42 @@ public sealed class PlanApplicabilityTests
         daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.Applied);
         daily.AssignedBudget.PlanId.Should().Be(december.Id);
         daily.AssignedBudget.Amount.Should().Be(600m);
+    }
+
+    [Fact]
+    public void Change_of_month_moves_the_main_page_to_the_plan_of_the_new_month()
+    {
+        var december = Plan("Декабрь", D(2026, 12, 1), 1, 600m);
+        var january = Plan("Январь", D(2027, 1, 1), 1, 300m);
+
+        var (_, inDecember) = Calculate([december, january]);
+        var (plan, inJanuary) = Calculate([december, january], asOf: D(2027, 1, 5));
+
+        inDecember.AssignedBudget.PlanId.Should().Be(december.Id);
+        inDecember.AssignedBudget.Amount.Should().Be(600m);
+        inJanuary.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.Applied);
+        inJanuary.AssignedBudget.PlanId.Should().Be(january.Id, "after the change of month the December plan no longer drives the main page");
+        inJanuary.AssignedBudget.Amount.Should().Be(300m);
+        plan.PlanApplicability.Select(a => (a.Month, a.Status)).Should().Equal(
+            (D(2026, 12, 1), PlanApplicabilityStatus.Applied),
+            (D(2027, 1, 1), PlanApplicabilityStatus.Applied),
+            (D(2027, 2, 1), PlanApplicabilityStatus.NoPlan));
+    }
+
+    [Fact]
+    public void Plan_of_a_future_month_does_not_touch_the_daily_limit_of_the_current_month()
+    {
+        var january = Plan("Январь", D(2027, 1, 1), 1, 300m);
+
+        var (plan, withFuture) = Calculate([january]);
+        var (_, without) = Calculate([]);
+
+        withFuture.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.NoPlan);
+        withFuture.AssignedBudget.PlanId.Should().BeNull();
+        withFuture.DailyLimit.Amount.Should().Be(without.DailyLimit.Amount);
+        withFuture.FreeEnd.Should().Be(without.FreeEnd);
+        Outflow(plan, 2026, 12).Should().Be(0m);
+        Outflow(plan, 2027, 1).Should().Be(300m, "the future plan forecasts its own month");
     }
 
     [Fact]

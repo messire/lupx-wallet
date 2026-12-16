@@ -7,11 +7,17 @@ using FluentAssertions;
 using LupexWallet.IntegrationTests.Funds;
 using LupexWallet.IntegrationTests.Infrastructure;
 using LupexWallet.IntegrationTests.Reporting;
+using LupexWallet.Planning.Application;
+using LupexWallet.Planning.Domain;
+using LupexWallet.Planning.Infrastructure;
+using LupexWallet.SharedKernel;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Xunit;
 
@@ -193,6 +199,72 @@ public sealed class FinancialPlanPeriodsApiTests(ApiTestFixture fixture) : Integ
         (await GetAsync(Id(plan))).GetProperty("name").GetString().Should().Be("Год 2027");
     }
 
+    [Fact]
+    public async Task Database_guard_violation_past_the_command_check_is_the_same_409_with_conflicts_and_writes_nothing()
+    {
+        var usd = await ArrangeAsync();
+        var year = await CreateAsync("Год 2027", new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), usd);
+
+        // A host whose command check sees no conflicts: the write reaches the trigger (23P01), the unit of work reads the
+        // conflicts again in a new transaction and answers with the same problem as the command check.
+        await using var blind = Fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IFinancialPlanRepository>();
+            services.AddScoped<FinancialPlanRepository>();
+            services.AddScoped<IFinancialPlanRepository>(sp => new NoConflictsFinancialPlanRepository(sp.GetRequiredService<FinancialPlanRepository>()));
+        }));
+        var client = blind.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Fixture.Token);
+
+        var problem = await OverlapProblemAsync(await CreateRawAsync(client, "Февраль 2027", new DateOnly(2027, 2, 1), new DateOnly(2027, 2, 28), usd));
+        var conflict = problem.GetProperty("conflicts").EnumerateArray().Should().ContainSingle().Subject;
+        conflict.GetProperty("planId").GetGuid().Should().Be(Id(year));
+        conflict.GetProperty("months").EnumerateArray().Select(m => m.GetString()).Should().Equal("2027-02");
+
+        var plans = await ReadAsync(await Client.GetAsync("/api/v1/financial-plans"), HttpStatusCode.OK);
+        plans.EnumerateArray().Select(Id).Should().Equal(Id(year));
+        (await ScalarAsync(Fixture.ConnectionString, $"""
+            SELECT (SELECT count(*) FROM planning.financial_plans WHERE id <> '{Id(year)}')
+                 + (SELECT count(*) FROM planning.financial_plan_revisions WHERE financial_plan_id <> '{Id(year)}')
+                 + (SELECT count(*) FROM audit.audit_entries WHERE entity_type = 'FinancialPlan' AND entity_id <> '{Id(year)}')
+            """)).Should().Be("0", "отказ БД откатывает команду целиком: ни плана, ни истории, ни аудита");
+    }
+
+    /// <summary>Hides the conflicts from the command check only; everything else is the real repository.</summary>
+    private sealed class NoConflictsFinancialPlanRepository(FinancialPlanRepository inner) : IFinancialPlanRepository
+    {
+        public void Add(FinancialPlan plan) => inner.Add(plan);
+
+        public void AddRevision(FinancialPlanRevision revision) => inner.AddRevision(revision);
+
+        public Task<FinancialPlan?> GetAsync(FinancialPlanId id, CancellationToken cancellationToken) => inner.GetAsync(id, cancellationToken);
+
+        public Task<FinancialPlan?> GetForUpdateAsync(FinancialPlanId id, CancellationToken cancellationToken) =>
+            inner.GetForUpdateAsync(id, cancellationToken);
+
+        public Task<IReadOnlyList<FinancialPlan>> ListAsync(CancellationToken cancellationToken) => inner.ListAsync(cancellationToken);
+
+        public Task<IReadOnlyList<FinancialPlan>> ListOpenAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
+            inner.ListOpenAsync(from, to, cancellationToken);
+
+        public Task<IReadOnlyList<FinancialPlanRevision>> ListRevisionsAsync(FinancialPlanId id, CancellationToken cancellationToken) =>
+            inner.ListRevisionsAsync(id, cancellationToken);
+
+        public Task<FinancialPlanRevision?> GetRevisionAsync(FinancialPlanId id, int number, CancellationToken cancellationToken) =>
+            inner.GetRevisionAsync(id, number, cancellationToken);
+
+        public Task<bool> HadContentAsync(FinancialPlanId id, CancellationToken cancellationToken) => inner.HadContentAsync(id, cancellationToken);
+
+        public Task<IReadOnlySet<FinancialPlanId>> ListIdsWithContentAsync(CancellationToken cancellationToken) =>
+            inner.ListIdsWithContentAsync(cancellationToken);
+
+        public Task AcquirePeriodLockAsync(CancellationToken cancellationToken) => inner.AcquirePeriodLockAsync(cancellationToken);
+
+        public Task<IReadOnlyList<FinancialPlanPeriodConflict>> ListPeriodConflictsAsync(
+            FinancialPlanId exceptId, FinancialPlanScope scope, DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<FinancialPlanPeriodConflict>>([]);
+    }
+
     // ---- Parameters, versions, history ----
 
     [Fact]
@@ -344,12 +416,23 @@ public sealed class FinancialPlanPeriodsApiTests(ApiTestFixture fixture) : Integ
             (await ScalarAsync(connectionString, "SELECT count(*)::text FROM planning.financial_plan_revisions")).Should().Be("3");
             (await ScalarAsync(connectionString, "SELECT string_agg(action, ',' ORDER BY action) FROM planning.financial_plan_history_backup"))
                 .Should().Be("Archived,ParametersChanged", "записи Change после миграции (переименование, архив) отложены, не удалены");
+            (await ScalarAsync(connectionString, "SELECT string_agg(name || ':' || latest_revision, ',' ORDER BY name) FROM planning.financial_plans"))
+                .Should().Be("Архивный:1,Год:2,Удалённый:0,Черновик:0", "старый код читает latest_revision как номер последней утверждённой ревизии");
 
             await MigratePlanningAsync(host);
             (await ScalarAsync(connectionString, """
                 SELECT string_agg(name || ':' || status || ':' || coalesce(legacy_status, '-'), ',' ORDER BY name) FROM planning.financial_plans
                 """)).Should().Be("Архивный:Archived:Archived,Год:Open:Active,Удалённый:Open:Draft,Черновик:Archived:Archived");
             (await ScalarAsync(connectionString, "SELECT count(*)::text FROM planning.financial_plan_revisions WHERE kind = 'Approved'")).Should().Be("3");
+
+            // The repeated Up continues the numbering after the records set aside by Down: no number is given twice.
+            var backupMax = int.Parse((await ScalarAsync(connectionString,
+                $"SELECT max(number)::text FROM planning.financial_plan_history_backup WHERE financial_plan_id = '{active}'"))!, CultureInfo.InvariantCulture);
+            backupMax.Should().Be(3);
+            int.Parse((await ScalarAsync(connectionString, $"SELECT latest_revision::text FROM planning.financial_plans WHERE id = '{active}'"))!,
+                CultureInfo.InvariantCulture).Should().BeGreaterThanOrEqualTo(backupMax);
+            var renamedAgain = await ReadAsync(await client.PatchAsJsonAsync($"/api/v1/financial-plans/{active}", new { Version = 6, Name = "Год-2" }), HttpStatusCode.OK);
+            LatestRevision(renamedAgain).Should().BeGreaterThan(backupMax);
         }
         finally
         {

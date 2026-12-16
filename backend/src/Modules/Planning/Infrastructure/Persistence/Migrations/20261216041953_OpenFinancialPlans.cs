@@ -19,7 +19,8 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
     /// </list>
     /// Repeatable data statements (WHERE status IN ('Draft','Active'), WHERE kind IS NULL). Down removes nothing: the status is
     /// restored from legacy_status, the automatic Change records are moved into planning.financial_plan_history_backup
-    /// (created only when such records exist).
+    /// (created only when such records exist) and latest_revision goes back to the last approved number; a repeated Up continues
+    /// the numbering after the backup.
     /// The table of the intent capture (ADR-0024 §5) is added by its own migration (stage S3).
     /// </summary>
     public partial class OpenFinancialPlans : Migration
@@ -187,6 +188,21 @@ CREATE TRIGGER trg_financial_plans_open_period
                 schema: "planning",
                 table: "financial_plan_revisions",
                 sql: "(kind = 'Approved' AND approved_at IS NOT NULL AND expansion IS NOT NULL) OR (kind = 'Change' AND action IS NOT NULL)");
+
+            // A repeated Up after a rehearsal Down: the history numbers continue after the records kept in the backup table, so
+            // a new record never repeats a number already given to a record set aside by Down (the backup is not merged back).
+            migrationBuilder.Sql(@"
+DO $$
+BEGIN
+    IF to_regclass('planning.financial_plan_history_backup') IS NOT NULL THEN
+        UPDATE planning.financial_plans p
+        SET latest_revision = greatest(p.latest_revision, b.max_number)
+        FROM (SELECT financial_plan_id, max(number) AS max_number
+              FROM planning.financial_plan_history_backup
+              GROUP BY financial_plan_id) b
+        WHERE b.financial_plan_id = p.id;
+    END IF;
+END $$;");
         }
 
         /// <inheritdoc />
@@ -230,6 +246,12 @@ BEGIN
         WHERE r.kind = 'Change' AND EXISTS (SELECT 1 FROM planning.financial_plan_history_backup b WHERE b.id = r.id);
     END IF;
 END $$;");
+
+            // The old code reads LatestRevision as the number of the last approved revision (GetRevisionAsync without a number):
+            // the counter goes back to the maximum number among the remaining Approved records (0 when there are none).
+            migrationBuilder.Sql(@"
+UPDATE planning.financial_plans p
+SET latest_revision = COALESCE((SELECT max(r.number) FROM planning.financial_plan_revisions r WHERE r.financial_plan_id = p.id), 0);");
 
             // What remains is Approved only: kind and recorded_at are derivable (recorded_at = approved_at), nothing is lost.
             migrationBuilder.DropColumn(name: "action", schema: "planning", table: "financial_plan_revisions");

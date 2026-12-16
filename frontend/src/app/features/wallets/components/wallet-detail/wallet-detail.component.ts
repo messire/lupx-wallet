@@ -14,7 +14,15 @@ import { Account, Wallet } from '../../../../data-access/wallets/wallets-api.mod
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { Money, compareAmounts, formatMoney, isPositiveAmount, trimFractionZeros } from '@shared/money/money';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
-import { OperationRow, TransferLabelLookups, toOperationRows, transferAmountText, transferRouteText, transferSideForWallet } from '@shared/transfers/transfer-rows';
+import {
+  OperationRow,
+  TransferLabelLookups,
+  toOperationRows,
+  transferAmountText,
+  transferFeeText,
+  transferRouteText,
+  transferSideForWallet,
+} from '@shared/transfers/transfer-rows';
 import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
 import { WalletAccountActionEvent, WalletMenuAction, accountActionFor, isoDate, walletAccentColor, walletIcon } from '../../wallets.models';
 import {
@@ -474,7 +482,9 @@ export class WalletDetailComponent {
       return this.isNegative(operation.amount) ? 'Неизвестные траты' : 'Неизвестные доходы';
     }
     if (operation.kind === 'Transfer') {
-      return `Перевод: ${transferRouteText(operation, this.transferLookups)}`;
+      // Issue #120: the fee is shown in the history of both wallets, in the row of the transfer (never a row of its own).
+      const fee = transferFeeText(operation, this.transferLookups);
+      return `Перевод: ${transferRouteText(operation, this.transferLookups)}${fee ? ` · ${fee.charAt(0).toLowerCase()}${fee.slice(1)}` : ''}`;
     }
     return this.typesStore.byId(operation.operationTypeId) ? this.typesStore.path(operation.operationTypeId) : 'Операция';
   }

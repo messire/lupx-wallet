@@ -59,6 +59,9 @@
                   @if (transfer.rateText; as rate) {
                     <span class="row-note">{{ rate }}</span>
                   }
+                  @if (transfer.feeText; as fee) {
+                    <span class="row-note transfer-fee">{{ fee }}</span>
+                  }
                 </td>
                 <td class="actions">
                   @if (transfer.deleted) {

@@ -135,6 +135,12 @@
   white-space: nowrap;
 }
 
+/* Issue #120: the fee of the transfer sits above the wire, the rate below it. */
+.lk__fx--fee {
+  top: -2px;
+  bottom: auto;
+}
+
 .lk__pulse {
   position: absolute;
   top: calc(50% - 5px);

@@ -90,6 +90,9 @@ import { RPG_JOURNAL_STYLES, journalDate } from './rpg-journal.styles';
                       @if (transfer.rateText; as rate) {
                         <small class="transfer-rate">{{ rate }}</small>
                       }
+                      @if (transfer.feeText; as fee) {
+                        <small class="transfer-rate transfer-fee">{{ fee }}</small>
+                      }
                     </td>
                     <td class="status-col">
                       @if (transfer.deleted) {

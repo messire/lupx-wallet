@@ -1,4 +1,4 @@
-import { absAmount, divideAmounts, formatRate, multiplyByRate } from './rate-math';
+import { absAmount, divideAmounts, formatRate, multiplyAmounts, multiplyByRate, percentOfAmount } from './rate-math';
 
 describe('rate-math', () => {
   it('multiplies by a rate exactly and rounds half away from zero', () => {
@@ -48,5 +48,19 @@ describe('rate-math', () => {
   it('absAmount drops the sign only', () => {
     expect(absAmount('-55.20')).toBe('55.20');
     expect(absAmount(' 10 ')).toBe('10');
+  });
+
+  it('multiplies two amounts exactly, never rounded (issue #120)', () => {
+    expect(multiplyAmounts('99.99', '0.025')).toBe('2.49975');
+    expect(multiplyAmounts('97.49025', '1.1')).toBe('107.239275');
+    expect(multiplyAmounts('-2', '1.50')).toBe('-3');
+    expect(multiplyAmounts('x', '1')).toBeNull();
+  });
+
+  it('takes a percent of an amount exactly (issue #120)', () => {
+    expect(percentOfAmount('99.99', '2.5')).toBe('2.49975');
+    expect(percentOfAmount('100', '2')).toBe('2');
+    expect(percentOfAmount('0.01', '33.333')).toBe('0.0033333');
+    expect(percentOfAmount('100', 'abc')).toBeNull();
   });
 });

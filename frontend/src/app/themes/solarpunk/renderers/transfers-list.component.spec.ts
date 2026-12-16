@@ -14,6 +14,7 @@ const row = (over: Partial<TransferListRowViewModel> = {}): TransferListRowViewM
   targetWalletName: 'Наличные доллары',
   amountText: '100.00 EUR → 108.32 USD',
   rateText: '1 EUR = 1.0832 USD',
+  feeText: null,
   deleted: false,
   actionsLabel: 'Действия с переводом: Основная карта → Наличные доллары, 100.00 EUR, 24.11.2026',
   ...over,

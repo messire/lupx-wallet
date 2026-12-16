@@ -5,6 +5,7 @@
 
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
+import { TransferFee } from '../transfers/transfers-api.models';
 
 /** The only adjustment mode: a signed change of the balance (ADR-0003 §6). */
 export type AdjustmentMode = 'Delta';
@@ -44,12 +45,18 @@ export interface Posting {
 export interface OperationTransferInfo {
   targetWalletId: string;
   targetAccountId: string;
-  /** Put on the target account, in its currency; equals `amount` for one currency. */
+  /** Put on the target account, in its currency; equals `netAmount` for one currency. */
   targetAmount: Money;
-  /** targetAmount / amount; 1 for one currency. */
+  /** Effective rate targetAmount / amount, the fee included; 1 for one currency without a fee. */
   rate: string;
   /** The target amount was set by the user (М2); false for transfers created before issue #46. */
   isManualRate: boolean;
+  /** Transfer fee in the source currency (issue #120); `null` — none. */
+  fee: TransferFee | null;
+  /** amount − fee; equals `amount` without a fee. */
+  netAmount: Money;
+  /** targetAmount / netAmount; equals `rate` without a fee. */
+  conversionRate: string;
 }
 
 export interface Operation {

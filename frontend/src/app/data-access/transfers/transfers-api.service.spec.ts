@@ -14,6 +14,9 @@ const restored: Transfer = {
   targetAmount: { amount: '100.00', currencyId: 'c-usd' },
   rate: '1',
   isManualRate: false,
+  fee: null,
+  netAmount: { amount: '100.00', currencyId: 'c-usd' },
+  conversionRate: '1',
   transferDate: '2026-09-10',
   createdAt: '2026-09-10T00:00:00Z',
   isDeleted: false,
@@ -78,6 +81,16 @@ describe('TransfersApiService', () => {
       targetAmount: '108.32',
       transferDate: '2026-12-01',
     });
+    req.flush(restored);
+  });
+
+  it('create sends the fee as entered (issue #120)', () => {
+    service
+      .create({ sourceAccountId: 'acc-eur', targetAccountId: 'acc-usd', amount: '99.99', transferDate: '2026-12-01', fee: { mode: 'Percent', value: '2.5' } })
+      .subscribe();
+
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/transfers`);
+    expect(req.request.body.fee).toEqual({ mode: 'Percent', value: '2.5' });
     req.flush(restored);
   });
 

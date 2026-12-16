@@ -75,6 +75,9 @@ function dateParts(iso: string): { dayMonth: string; year: string } {
                       @if (transfer.rateText; as rate) {
                         <small>{{ rate }}</small>
                       }
+                      @if (transfer.feeText; as fee) {
+                        <small class="transfer-fee">{{ fee }}</small>
+                      }
                       @if (transfer.deleted) {
                         <span class="rn-chip rn-chip--shu">Удалён</span>
                       }

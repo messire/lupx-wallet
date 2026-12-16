@@ -1,6 +1,6 @@
 import { Operation } from '../../data-access/operations/operations-api.models';
 import { Money } from '../money/money';
-import { TRANSFER_ROW_MODE, TransferLabelLookups, toOperationRows, transferAmountText, transferRouteText, transferSideForWallet } from './transfer-rows';
+import { TRANSFER_ROW_MODE, TransferLabelLookups, toOperationRows, transferAmountText, transferFeeText, transferRouteText, transferSideForWallet } from './transfer-rows';
 
 const money = (amount: string, currencyId: string): Money => ({ amount, currencyId });
 
@@ -32,7 +32,7 @@ const transfer: Operation = {
     { role: 'TransferSource', walletId: 'w-a', accountId: 'acc-a-eur', amount: money('-100.00', 'c-eur'), coveredAmount: null, rate: null, isManualRate: false },
     { role: 'TransferTarget', walletId: 'w-b', accountId: 'acc-b-usd', amount: money('110.00', 'c-usd'), coveredAmount: null, rate: '1.1', isManualRate: true },
   ],
-  transfer: { targetWalletId: 'w-b', targetAccountId: 'acc-b-usd', targetAmount: money('110.00', 'c-usd'), rate: '1.1', isManualRate: true },
+  transfer: { targetWalletId: 'w-b', targetAccountId: 'acc-b-usd', targetAmount: money('110.00', 'c-usd'), rate: '1.1', isManualRate: true, fee: null, netAmount: money('100.00', 'c-eur'), conversionRate: '1.1' },
 };
 
 const lookups: TransferLabelLookups = {
@@ -74,5 +74,16 @@ describe('transfer rows (issue #46, question 2)', () => {
     expect(transferSideForWallet(transfer, 'w-a')).toBe('source');
     expect(transferSideForWallet(transfer, 'w-b')).toBe('target');
     expect(transferSideForWallet({ ...transfer, transfer: { ...transfer.transfer!, targetWalletId: 'w-a' } }, 'w-a')).toBe('both');
+  });
+
+  it('shows the fee of a transfer in its own row (issue #120)', () => {
+    expect(transferFeeText(transfer, lookups)).toBeNull();
+    const withFee: Operation = {
+      ...transfer,
+      transfer: { ...transfer.transfer!, fee: { mode: 'Percent', value: '2.5', amount: money('2.49975', 'c-eur') } },
+    };
+    expect(transferFeeText(withFee, lookups)).toBe('Комиссия 2.49975 EUR (2.5 %)');
+    const fixed: Operation = { ...transfer, transfer: { ...transfer.transfer!, fee: { mode: 'Fixed', value: '2', amount: money('2', 'c-eur') } } };
+    expect(transferFeeText(fixed, lookups)).toBe('Комиссия 2 EUR');
   });
 });

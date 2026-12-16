@@ -1,12 +1,13 @@
-// Mirrors docs/api/openapi.yaml (Transfer, TransferCreateRequest, TransferPage schemas).
+// Mirrors docs/api/openapi.yaml (Transfer, TransferFee, TransferFeeRequest, TransferCreateRequest, TransferPage schemas).
 
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
 
 /**
  * A transfer between two different accounts (ADR-0012 §3), of one wallet or of two: `amount` is taken from the source
- * account in its currency, `targetAmount` is put on the target account in its currency, `rate` = targetAmount / amount
- * (1 for one currency). The wallet ids stay for filters and links. It is the same transaction of kind Transfer as in
+ * account in its currency (G, the full debit), `targetAmount` is put on the target account in its currency (T). An
+ * optional fee (issue #120) is kept out of `amount` in the source currency: `netAmount` = amount − fee takes part in the
+ * conversion. The wallet ids stay for filters and links. It is the same transaction of kind Transfer as in
  * /operations (the id matches, ADR-0014 §3), without separate operation legs.
  */
 export interface Transfer {
@@ -17,10 +18,16 @@ export interface Transfer {
   targetAccountId: string;
   /** Taken from the source account, in its currency. */
   amount: Money;
-  /** Put on the target account, in its currency; equals `amount` for one currency. */
+  /** Put on the target account, in its currency; equals `netAmount` for one currency. */
   targetAmount: Money;
-  /** targetAmount / amount, decimal string (ADR-0005). */
+  /** Effective rate targetAmount / amount, the fee included (below 1 for one currency with a fee), decimal string (ADR-0005). */
   rate: string;
+  /** Fee in the source currency (issue #120); `null` — none. */
+  fee: TransferFee | null;
+  /** amount − fee: the part that takes part in the conversion; equals `amount` without a fee. */
+  netAmount: Money;
+  /** Conversion rate targetAmount / netAmount, from the stored amounts; equals `rate` without a fee. */
+  conversionRate: string;
   /** The target amount was set by the user (М2); false for transfers created before issue #46. */
   isManualRate: boolean;
   transferDate: string;
@@ -33,11 +40,27 @@ export interface Transfer {
 
 export type TransferPage = CursorPage<Transfer>;
 
+/** How a fee is given: a fixed amount in the source currency, or a percent of the full debit. */
+export type TransferFeeMode = 'Fixed' | 'Percent';
+
+/** The fee of a saved transfer (issue #120): the entered value and the fee itself, exact (never rounded). */
+export interface TransferFee {
+  mode: TransferFeeMode;
+  value: string;
+  amount: Money;
+}
+
+/** The fee of a new transfer as entered; the server computes the fee itself. A zero value — no fee. */
+export interface TransferFeeRequest {
+  mode: TransferFeeMode;
+  value: string;
+}
+
 /**
  * TransferCreateRequest (openapi.yaml). The source is `sourceAccountId`. The target is `targetAccountId`, or
  * `targetWalletId` + `targetCurrencyId` — an account of that currency is created in the target wallet when it has none
- * (К7). `targetAmount` — the amount put on the target account (М2): `null`/absent means the current rate; for one
- * currency it must equal `amount`.
+ * (К7). `targetAmount` — the amount put on the target account (М2): `null`/absent means amount − fee at the current
+ * rate; for one currency it must equal amount − fee. `fee` — optional (issue #120), absent means none.
  */
 export interface CreateTransferRequest {
   sourceAccountId: string;
@@ -48,4 +71,5 @@ export interface CreateTransferRequest {
   amount: string;
   targetAmount?: string | null;
   transferDate: string;
+  fee?: TransferFeeRequest | null;
 }

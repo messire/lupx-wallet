@@ -17,7 +17,8 @@
   }
 
   /* The rate of a conversion under its amounts (ADR-0012 §3). */
-  .transfer-rate {
+  .transfer-rate,
+  .transfer-fee {
     display: block;
     font-weight: 400;
   }

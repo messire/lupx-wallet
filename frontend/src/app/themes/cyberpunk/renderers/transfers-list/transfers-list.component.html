@@ -57,6 +57,9 @@
                     @if (transfer.rateText; as rate) {
                       <span class="lk__fx">{{ rate }}</span>
                     }
+                    @if (transfer.feeText; as fee) {
+                      <span class="lk__fx lk__fx--fee transfer-fee">{{ fee }}</span>
+                    }
                   </span>
                 </td>
                 <td class="lk__cell lk__cell--dst">

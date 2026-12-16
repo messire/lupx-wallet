@@ -112,3 +112,17 @@ export function transferSideForWallet(operation: Operation, walletId: string): T
   }
   return transfer.targetWalletId === walletId ? 'target' : operation.walletId === walletId ? 'source' : 'both';
 }
+
+/**
+ * The fee of a transfer row (issue #120): «Комиссия 2.00 EUR» or «Комиссия 2.50 EUR (2.5 %)» — in the source currency,
+ * rounded for display (the exact value is in the transfer's details); `null` without a fee. Shown in the row of the
+ * transfer itself, never as a row of its own; on the target side (another wallet) it is the same informational note.
+ */
+export function transferFeeText(operation: Operation, lookups: TransferLabelLookups): string | null {
+  const fee = operation.transfer?.fee;
+  if (!fee) {
+    return null;
+  }
+  const amount = lookups.money(fee.amount);
+  return fee.mode === 'Percent' ? `Комиссия ${amount} (${fee.value} %)` : `Комиссия ${amount}`;
+}

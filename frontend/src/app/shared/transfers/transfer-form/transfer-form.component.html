@@ -65,6 +65,24 @@
     </div>
   </app-field>
 
+  <div class="transfer-fee">
+    <app-checkbox formControlName="feeEnabled" label="Комиссия" />
+    @if (feeEnabled()) {
+      <app-radio-group formControlName="feeMode" ariaLabel="Способ комиссии">
+        <app-radio-option value="Fixed" label="Сумма" />
+        <app-radio-option value="Percent" label="%" />
+      </app-radio-group>
+      <app-field [label]="feeMode() === 'Percent' ? 'Комиссия, % от списания' : 'Размер комиссии'" [error]="feeValueError()">
+        <div class="input-suffix">
+          <input appFieldControl type="text" appAmountInput placeholder="0" formControlName="feeValue" />
+          @if (feeSuffix(); as suffix) {
+            <span class="input-suffix__code">{{ suffix }}</span>
+          }
+        </div>
+      </app-field>
+    }
+  </div>
+
   @if (isConversion()) {
     <app-field label="Сумма зачисления" [error]="targetAmountError()" [hint]="ownRateText()" [required]="true">
       <div class="input-suffix">
@@ -88,6 +106,17 @@
         </button>
       }
     </div>
+  }
+
+  @if (feeSummary(); as summary) {
+    <dl class="transfer-fee-summary" aria-live="polite">
+      @for (row of summary; track row.label) {
+        <div class="transfer-fee-summary__row">
+          <dt>{{ row.label }}</dt>
+          <dd>{{ row.value }}</dd>
+        </div>
+      }
+    </dl>
   }
 
   <app-field label="Дата" [error]="transferDateError()" [hint]="transferDateHint()" [required]="true">

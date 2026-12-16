@@ -504,4 +504,266 @@ describe('TransferFormComponent', () => {
     component.onCancel();
     expect(emitted.length).toBe(1);
   });
+
+  // ---- Issue #120: the optional fee ----
+
+  const KWD = 'currency-kwd';
+  const JPY = 'currency-jpy';
+
+  function enableFee(mode: 'Fixed' | 'Percent', value: string): void {
+    const controls = component.form.controls;
+    controls.feeEnabled.setValue(true);
+    fixture.detectChanges();
+    controls.feeMode.setValue(mode);
+    controls.feeValue.setValue(value);
+    fixture.detectChanges();
+  }
+
+  function summary(): Record<string, string> {
+    return Object.fromEntries((component.feeSummary() ?? []).map((row) => [row.label, row.value]));
+  }
+
+  it('fee: off by default — the former fields, no fee value, no summary, the former request', () => {
+    const emitted: unknown[] = [];
+    component.save.subscribe((value) => emitted.push(value));
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-card', EUR);
+    component.form.controls.amount.setValue('100');
+    component.form.controls.transferDate.setValue('2026-09-01');
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('input[formcontrolname="feeValue"]')).toBeNull();
+    expect(el.querySelector('.transfer-fee-summary')).toBeNull();
+    expect(component.form.controls.feeValue.disabled).toBe(true);
+    component.submit();
+    expect(emitted).toEqual([
+      { sourceAccountId: 'acc-cash-eur', targetWalletId: 'wallet-card', targetAccountId: 'acc-card-eur', amount: '100', targetAmount: null, transferDate: '2026-09-01' },
+    ]);
+  });
+
+  it('fee: one currency, fixed 2 of 100 — «Спишется 100 / Комиссия 2 / К переводу 98 / Зачислится 98», sent as entered', () => {
+    const emitted: unknown[] = [];
+    component.save.subscribe((value) => emitted.push(value));
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-card', EUR);
+    component.form.controls.amount.setValue('100');
+    component.form.controls.transferDate.setValue('2026-09-01');
+    enableFee('Fixed', '2');
+
+    expect(summary()).toEqual({ 'Спишется': '100 EUR', 'Комиссия': '2 EUR', 'К переводу': '98 EUR', 'Зачислится': '98 EUR' });
+    expect((fixture.nativeElement as HTMLElement).querySelector('.transfer-fee-summary')?.textContent).toContain('К переводу');
+    expect(component.feeSuffix()).toBe('EUR');
+    component.submit();
+    expect(emitted).toEqual([
+      {
+        sourceAccountId: 'acc-cash-eur', targetWalletId: 'wallet-card', targetAccountId: 'acc-card-eur', amount: '100', targetAmount: null,
+        transferDate: '2026-09-01', fee: { mode: 'Fixed', value: '2' },
+      },
+    ]);
+  });
+
+  it('fee: 2.5 % of 99.99 is 2.49975 exactly — the exact value is shown next to the rounded one', () => {
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-card', EUR);
+    component.form.controls.amount.setValue('99.99');
+    enableFee('Percent', '2.5');
+
+    expect(component.feeSuffix()).toBe('%');
+    expect(summary()['Комиссия']).toBe('2.50 EUR (точно 2.49975) · 2.5 % от списания');
+    expect(summary()['К переводу']).toBe('97.49 EUR (точно 97.49025)');
+  });
+
+  it('fee: another mode clears the value (2 EUR ≠ 2 %); turning the fee off clears it and drops it from the request', () => {
+    const emitted: Record<string, unknown>[] = [];
+    component.save.subscribe((value) => emitted.push(value as unknown as Record<string, unknown>));
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-card', EUR);
+    component.form.controls.amount.setValue('100');
+    component.form.controls.transferDate.setValue('2026-09-01');
+    enableFee('Fixed', '2');
+
+    component.form.controls.feeMode.setValue('Percent');
+    fixture.detectChanges();
+    expect(component.form.controls.feeValue.value).toBe('');
+    expect(component.feeSummary()).toBeNull();
+
+    component.form.controls.feeValue.setValue('150');
+    fixture.detectChanges();
+    expect(component.form.invalid).toBe(true);
+    component.form.controls.feeEnabled.setValue(false);
+    fixture.detectChanges();
+    expect(component.form.controls.feeValue.value).toBe('');
+    expect(component.form.controls.feeValue.disabled).toBe(true);
+    expect(component.form.invalid).toBe(false);
+    component.submit();
+    expect(emitted).toHaveLength(1);
+    expect('fee' in emitted[0]).toBe(false);
+  });
+
+  it('fee: zero is no fee — the request has no fee', () => {
+    const emitted: Record<string, unknown>[] = [];
+    component.save.subscribe((value) => emitted.push(value as unknown as Record<string, unknown>));
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-card', EUR);
+    component.form.controls.amount.setValue('100');
+    component.form.controls.transferDate.setValue('2026-09-01');
+    enableFee('Fixed', '0');
+
+    expect(component.feeSummary()).toBeNull();
+    component.submit();
+    expect('fee' in emitted[0]).toBe(false);
+  });
+
+  it('fee: negative, percent of 100 or more and a fee not less than the debit are refused and not sent', () => {
+    const emitted: unknown[] = [];
+    component.save.subscribe((value) => emitted.push(value));
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-card', EUR);
+    component.form.controls.amount.setValue('100');
+    component.form.controls.transferDate.setValue('2026-09-01');
+    const cases: ['Fixed' | 'Percent', string, string][] = [
+      ['Fixed', '-1', 'Комиссия не может быть отрицательной'],
+      ['Fixed', '100', 'Комиссия должна быть меньше суммы списания'],
+      ['Percent', '100', 'Процент должен быть меньше 100'],
+      ['Fixed', 'abc', 'Комиссия — число, например 2.50'],
+    ];
+    for (const [mode, value, message] of cases) {
+      enableFee(mode, value);
+      component.form.controls.feeValue.markAsTouched();
+      expect(component.form.invalid).toBe(true);
+      expect(component.feeValueError()).toBe(message);
+      component.submit();
+    }
+    expect(emitted).toEqual([]);
+
+    // The error follows the debit: 100 → 150 makes a fixed 100 valid.
+    enableFee('Fixed', '100');
+    component.form.controls.amount.setValue('150');
+    fixture.detectChanges();
+    expect(component.feeValueError()).toBeNull();
+    expect(component.form.invalid).toBe(false);
+  });
+
+  it('fee: a conversion credits N at the rate (R=1.1: 100 − 2 → 107.80) and shows both rates; another fee recomputes T', () => {
+    getRate.mockReturnValue(of(pair(EUR, USD, '1.1')));
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-deposit', USD);
+    component.form.controls.amount.setValue('100');
+    enableFee('Fixed', '2');
+
+    expect(component.form.controls.targetAmount.value).toBe('107.80');
+    expect(summary()).toEqual({
+      'Спишется': '100 EUR',
+      'Комиссия': '2 EUR',
+      'К переводу': '98 EUR',
+      'Зачислится': '107.80 USD',
+      'Курс конвертации': '1 EUR = 1.1 USD',
+      'С учётом комиссии': '1 EUR = 1.078 USD',
+    });
+
+    component.form.controls.feeValue.setValue('3');
+    fixture.detectChanges();
+    expect(component.form.controls.targetAmount.value).toBe('106.70');
+  });
+
+  it('fee: a typed target amount is kept when the fee changes; the own rate is T / N; «По курсу» recomputes from N', () => {
+    const emitted: { targetAmount?: string | null; fee?: unknown }[] = [];
+    component.save.subscribe((value) => emitted.push(value));
+    getRate.mockReturnValue(of(pair(EUR, USD, '1.1')));
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-deposit', USD);
+    component.form.controls.amount.setValue('100');
+    component.form.controls.transferDate.setValue('2026-09-01');
+    enableFee('Fixed', '2');
+    component.form.controls.targetAmount.setValue('105');
+    fixture.detectChanges();
+
+    component.form.controls.feeValue.setValue('3');
+    fixture.detectChanges();
+    expect(component.form.controls.targetAmount.value).toBe('105');
+    expect(component.ownRateText()).toBe('Ваш курс: 1 EUR = 1.082474 USD');
+    expect(summary()['Курс конвертации']).toBe('1 EUR = 1.082474 USD');
+    expect(summary()['С учётом комиссии']).toBe('1 EUR = 1.05 USD');
+
+    component.submit();
+    expect(emitted[0]).toEqual(expect.objectContaining({ targetAmount: '105', fee: { mode: 'Fixed', value: '3' } }));
+
+    component.useCurrentRate();
+    expect(component.form.controls.targetAmount.value).toBe('106.70');
+  });
+
+  it('fee: without a rate the target amount is typed by hand and the fee is still sent', () => {
+    const emitted: { targetAmount?: string | null; fee?: unknown }[] = [];
+    component.save.subscribe((value) => emitted.push(value));
+    getRate.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-deposit', USD);
+    component.form.controls.amount.setValue('100');
+    component.form.controls.transferDate.setValue('2026-09-01');
+    enableFee('Fixed', '2');
+    expect(component.form.controls.targetAmount.value).toBe('');
+
+    component.form.controls.targetAmount.setValue('105');
+    fixture.detectChanges();
+    component.submit();
+    expect(emitted[0]).toEqual(expect.objectContaining({ targetAmount: '105', fee: { mode: 'Fixed', value: '2' } }));
+  });
+
+  it('fee: the prefill is N × R rounded to the target currency — USD 107.24, JPY 15732, KWD 32.191 (G 99.99, 2.5 %)', () => {
+    const cases: [string, string, string, string][] = [
+      [USD, 'USD', '1.1', '107.24'],
+      [JPY, 'JPY', '161.37', '15732'],
+      [KWD, 'KWD', '0.3302', '32.191'],
+    ];
+    for (const [currencyId, code, rate, expected] of cases) {
+      create([
+        ...wallets,
+        { id: 'wallet-x', name: 'Другая валюта', displayCurrencyId: currencyId, displayCurrencyCode: code, accounts: [{ id: 'acc-x', currencyId, currencyCode: code, accountingStartDate: '2026-01-01', isArchived: false }] },
+      ]);
+      getRate.mockReturnValue(of(pair(EUR, currencyId, rate)));
+      choose('wallet-card', null, 'wallet-x', currencyId);
+      component.form.controls.amount.setValue('99.99');
+      enableFee('Percent', '2.5');
+
+      expect(component.form.controls.targetAmount.value, code).toBe(expected);
+      // A new debit follows; a typed amount stays until «По курсу».
+      component.form.controls.amount.setValue('200');
+      fixture.detectChanges();
+      expect(component.form.controls.targetAmount.value, code).toBe(expected === '107.24' ? '214.50' : expected === '15732' ? '31467' : '64.389');
+    }
+  });
+
+  it('fee: another source currency clears a fixed fee and keeps a percent (recomputed); another target keeps the fee', () => {
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-card', EUR);
+    component.form.controls.amount.setValue('100');
+    enableFee('Fixed', '2');
+
+    choose('wallet-deposit', null, 'wallet-cash', USD);
+    expect(component.form.controls.feeValue.value).toBe('');
+
+    component.form.controls.feeMode.setValue('Percent');
+    component.form.controls.feeValue.setValue('2');
+    fixture.detectChanges();
+    choose('wallet-card', null, 'wallet-cash', EUR);
+    expect(component.form.controls.feeValue.value).toBe('2');
+    expect(summary()['Комиссия']).toBe('2 EUR · 2 % от списания');
+
+    // Another receiver: the fee is unchanged.
+    choose('wallet-card', null, 'wallet-deposit', undefined, 'move');
+    expect(component.form.controls.feeValue.value).toBe('2');
+    expect(summary()['Зачислится']).toBe('98 EUR');
+    component.form.controls.mode.setValue('convert');
+    fixture.detectChanges();
+    expect(component.form.controls.feeValue.value).toBe('2');
+    expect(component.form.controls.targetAmount.value).toBe('106.15');
+  });
+
+  it('fee: a late rate of the previous pair does not reach the preview', () => {
+    const late = new Subject<ExchangeRatePair>();
+    getRate.mockReturnValueOnce(late);
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-deposit', USD);
+    component.form.controls.amount.setValue('100');
+    enableFee('Fixed', '2');
+
+    // The pair changes before the first rate comes: one currency now.
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-card', EUR);
+    late.next(pair(EUR, USD, '5'));
+    fixture.detectChanges();
+
+    expect(component.isConversion()).toBe(false);
+    expect(summary()['Зачислится']).toBe('98 EUR');
+    expect(component.rateState()).toEqual({ status: 'none' });
+  });
 });

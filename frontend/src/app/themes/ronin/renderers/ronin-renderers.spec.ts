@@ -302,6 +302,7 @@ describe('RoninTransfersListComponent (transfers.list)', () => {
         targetWalletName: 'Наличные',
         amountText: '300.00 USD',
         rateText: null,
+        feeText: null,
         deleted: true,
         actionsLabel: 'Действия с переводом Карта → Наличные',
       },

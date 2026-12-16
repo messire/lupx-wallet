@@ -7015,7 +7015,7 @@ components:
         changes — что изменилось в самом плане (параметры {поле: {from, to}}; шаблон {effectiveFrom, entries}; месяц
         {month, entries}; entries — [{kind, sourceId, name, before, after}]; номиналы источников не копируются); expansion и
         approvedAt — null. Approved — ревизия, утверждённая до #114: параметры и развёртка на момент утверждения, читаются
-        как сохранены и не являются базой сравнения.
+        как сохранены; до этапа S4 (#115) матрица ещё сравнивает с последней из них, затем baseline убирается.
       required: [financialPlanId, number, kind, action, planVersion, recordedAt, approvedAt, asOf, parameters, changes, expansion]
       properties:
         financialPlanId: { type: string, format: uuid }

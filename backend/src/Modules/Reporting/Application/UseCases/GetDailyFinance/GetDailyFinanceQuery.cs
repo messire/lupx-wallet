@@ -65,33 +65,35 @@ public sealed class GetDailyFinanceQueryHandler(IFinancialProjectionService proj
     }
 
     /// <summary>
-    /// B (R4, ADR-0020 §3): the remaining assigned everyday limit of the active plan for the month of asOf — the sum of the
-    /// residual estimates of its everyday assignments and budget links of the month (each max(0, limit − actual − planned); the
-    /// actual includes today, so today's spending is not subtracted again). Only when the plan covers the month, its scope is
-    /// SpendableIncluded (the projection applied it) and its currency is the calculation currency; otherwise B is absent and
-    /// the reason is shown. An overlapping or missing budget link adds nothing and is named; an amount without a rate makes B
-    /// unknown (the limit is null).
+    /// B (R4, ADR-0020 §3; #114, ADR-0024 §4): the remaining assigned everyday limit of the plan applicable in the month of asOf —
+    /// the sum of the residual estimates of its everyday assignments and budget links of the month (each max(0, limit − actual −
+    /// planned); the actual includes today, so today's spending is not subtracted again). Only when exactly one open plan of
+    /// SpendableIncluded covers the month (Applied) and its currency is the calculation currency; otherwise B is absent and the
+    /// reason is shown. A legacy overlap of the month (Conflict) gives no exact plan-dependent limit: B is unknown (the limit
+    /// and the rest for life are null, Partial). An overlapping or missing budget link adds nothing and is named; an amount
+    /// without a rate makes B unknown (the limit is null).
     /// </summary>
     public static DailyAssignedBudget AssignedBudget(FinancialProjection projection)
     {
         var plan = projection.Plan;
-        if (plan.PlanNotApplied is { } notApplied)
-        {
-            return new DailyAssignedBudget(DailyAssignedBudgetStatus.ScopeMismatch, notApplied.PlanId, notApplied.PlanName, null, [notApplied.Reason]);
-        }
-
-        if (plan.Assignments is not { } assignments)
-        {
-            return DailyAssignedBudget.None;
-        }
-
         var month = new DateOnly(projection.AsOf.Year, projection.AsOf.Month, 1);
-        if (projection.AsOf < assignments.From || projection.AsOf > assignments.To)
+        var applicability = plan.PlanApplicability.FirstOrDefault(a => a.Month == month);
+        switch (applicability?.Status)
         {
-            return new DailyAssignedBudget(
-                DailyAssignedBudgetStatus.MonthNotCovered, assignments.PlanId, assignments.PlanName, null, ["План не охватывает текущий месяц"]);
+            case null or PlanApplicabilityStatus.NoPlan:
+                return DailyAssignedBudget.None;
+            case PlanApplicabilityStatus.ScopeMismatch:
+                return new DailyAssignedBudget(
+                    DailyAssignedBudgetStatus.ScopeMismatch, applicability.Plans[0].PlanId, applicability.Plans[0].Name, null,
+                    applicability.Reason is { } reason ? [reason] : []);
+            case PlanApplicabilityStatus.Conflict:
+                return new DailyAssignedBudget(
+                    DailyAssignedBudgetStatus.Conflict, null, null, null,
+                    [applicability.Reason ?? PlanApplicabilityPolicy.ConflictReason(applicability.Plans.Select(p => p.Name), month)],
+                    Blocking: true);
         }
 
+        var assignments = plan.AppliedPlans.First(p => p.PlanId == applicability.Plans[0].PlanId);
         if (assignments.CurrencyId != projection.CurrencyId)
         {
             return new DailyAssignedBudget(

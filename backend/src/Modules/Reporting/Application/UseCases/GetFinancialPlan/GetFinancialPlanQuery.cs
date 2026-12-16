@@ -152,18 +152,15 @@ public sealed class GetFinancialPlanQueryHandler(
             chosen);
 
         // ---- Owners' data, strictly sequential (one snapshot, one connection) ----
-        // R4 (ADR-0020 §5): the saved plan whose assignments take part — the requested one, or the active plan of the same scope.
-        var savedPlan = request.SavedPlan ?? await financialPlansSource.GetActiveAsync(cancellationToken);
-        PlanNotApplied? notApplied = null;
-        if (request.SavedPlan is null && savedPlan is not null && !SameScope(savedPlan.Scope, request.Scope))
-        {
-            notApplied = new PlanNotApplied(savedPlan.Id, savedPlan.Name, savedPlan.Scope == FinancialPlanScopeKind.IncludedInTotal
-                ? "Область плана — все кошельки «в общей сумме», а не доступные средства"
-                : "Область плана — доступные средства, а не все кошельки «в общей сумме»");
-            savedPlan = null;
-        }
-
-        var assignmentPlan = savedPlan is null ? null : ToAssignmentPlan(savedPlan);
+        // #114 (ADR-0024 §3): the saved plans whose assignments take part — the requested one (all its months), or month by month
+        // the single open plan of the request scope covering the month. The months from min(From, asOf) on: a future period
+        // starts from the trajectory of the months between asOf and From.
+        var application = request.SavedPlan is { } saved
+            ? ApplySavedPlan(saved, from, to)
+            : ApplyOpenPlans(
+                await financialPlansSource.ListOpenAsync(MonthStart(from < asOf ? from : asOf), to, cancellationToken),
+                request.Scope, from, to, asOf);
+        var (applicability, assignmentPlans, planConflicts) = application;
 
         var schedule = await planScheduleSource.ListScheduleAsync(from, to, asOf, cancellationToken);
         // Every still expected occurrence before the period — overdue of any age and, for a future period, the months
@@ -174,7 +171,7 @@ public sealed class GetFinancialPlanQueryHandler(
         // R4: the actual of the everyday assignments of the month of asOf needs the facts from its 1st day (outside the period
         // they are not part of the period's actual — every period figure filters by From).
         var monthOfAsOf = new DateOnly(asOf.Year, asOf.Month, 1);
-        var ledgerFrom = assignmentPlan is not null && to >= asOf && monthOfAsOf < from ? monthOfAsOf : from;
+        var ledgerFrom = assignmentPlans.Count > 0 && to >= asOf && monthOfAsOf < from ? monthOfAsOf : from;
         var ledger = ledgerFrom <= asOf
             ? await operationLedgerLookup.ListLedgerAsync(ledgerFrom, actualTo, cancellationToken)
             : [];
@@ -200,7 +197,7 @@ public sealed class GetFinancialPlanQueryHandler(
         // The expected expenses of the whole month of To are needed by the budgets and, R4, by the everyday assignments of the
         // active plan (their residual is limit − actual − planned of the month), budgets or not (review of PR #90).
         var monthTailNeeded = budgetExecutions.Count > 0
-                              || assignmentPlan?.Months.Any(m => m.Items.Any(i => i.Kind == PlanAssignmentKind.Everyday)) == true;
+                              || assignmentPlans.Any(p => p.Months.Any(m => m.Items.Any(i => i.Kind == PlanAssignmentKind.Everyday)));
         var budgetTail = monthTailNeeded && to < toMonthEnd && toMonthEnd >= asOf
             ? await planScheduleSource.ListScheduleAsync(to.AddDays(1), toMonthEnd, asOf, cancellationToken)
             : [];
@@ -273,7 +270,8 @@ public sealed class GetFinancialPlanQueryHandler(
                 r.ConflictCategoryIds.ToList(),
                 r.MissingBudgetIds.ToList())).ToList())
         {
-            AssignmentPlan = assignmentPlan,
+            AssignmentPlans = assignmentPlans,
+            PlanConflicts = planConflicts,
         };
 
         // ---- Rates: one Latest read per currency, one batched history read per currency ----
@@ -286,7 +284,7 @@ public sealed class GetFinancialPlanQueryHandler(
             .Concat(input.FundList.Select(f => f.CurrencyId))
             .Concat(input.ReserveOccurrenceList.Select(o => o.CurrencyId))
             .Concat(accounts.Where(a => input.FundAllocations.Any(f => f.AccountId == a.AccountId)).Select(a => a.CurrencyId))
-            .Concat(assignmentPlan is null ? [] : [assignmentPlan.CurrencyId])
+            .Concat(assignmentPlans.Select(p => p.CurrencyId))
             .Distinct()
             .ToList();
         var historicalDates = new List<(CurrencyId, DateOnly)>();
@@ -305,10 +303,17 @@ public sealed class GetFinancialPlanQueryHandler(
         var rates = await PlanRateTable.LoadAsync(
             exchangeRateLookup, currencyLookup, currencyId, asOf, latestCurrencies, historicalDates, cancellationToken);
 
-        // Owner's decision 2026-12-13 (option A): a Surplus contribution keeps money for the payments up to the end of the applied
-        // saved plan, not only up to To — the amounts come from the projection of [asOf, end of the plan] (the matrix period), so
-        // the main page and the matrix agree. Only with a Surplus occurrence and a plan ending after To (one more projection).
-        if (assignmentPlan is { } applied && applied.To > to && to >= asOf && input.ReserveOccurrenceList.Any(o => o.IsSurplus))
+        // Owner's decision 2026-12-13 (option A, #95): a Surplus contribution keeps money for the payments up to the end of the saved
+        // plan applied in the last month of the request (#114: Applied there; the requested plan with SavedPlan), not only up to
+        // To — the amounts come from the projection of [asOf, end of the plan] (the matrix period), so the main page and the matrix
+        // agree. A neighbouring plan does not extend it (no chains); a Conflict month ends the window at To. Only with a Surplus
+        // occurrence and a plan ending after To (one more projection).
+        var horizonPlan = request.SavedPlan is not null
+            ? assignmentPlans[0]
+            : applicability.LastOrDefault() is { Status: PlanApplicabilityStatus.Applied } last
+                ? assignmentPlans.First(p => p.PlanId == last.Plans[0].PlanId)
+                : null;
+        if (horizonPlan is { } applied && applied.To > to && to >= asOf && input.ReserveOccurrenceList.Any(o => o.IsSurplus))
         {
             var horizonFrom = asOf > applied.To.AddDays(1 - GetFinancialPlanQuery.MaxPeriodDays) ? asOf : applied.To.AddDays(1 - GetFinancialPlanQuery.MaxPeriodDays);
             var horizon = await Handle(request with { From = horizonFrom, To = applied.To }, cancellationToken);
@@ -330,15 +335,54 @@ public sealed class GetFinancialPlanQueryHandler(
         plan = plan with
         {
             TypeBranches = FinancialPlanTypeBranches.Build(plan.Actual, await operationTypeTree.ListAsync(cancellationToken)),
-            PlanNotApplied = notApplied,
+            PlanApplicability = applicability,
         };
 
         return FinancialPlanQueryResult.Ok(new FinancialPlanView(plan, scope, FinancialPlanCalculator.UsesCurrentInclusionFlags(input)));
     }
 
-    private static bool SameScope(FinancialPlanScopeKind plan, PlanScopeKind request) =>
-        (plan, request) is (FinancialPlanScopeKind.SpendableIncluded, PlanScopeKind.SpendableIncluded)
-            or (FinancialPlanScopeKind.IncludedInTotal, PlanScopeKind.IncludedInTotal);
+    /// <summary>
+    /// #114 (ADR-0024 §3): the open plans applied month by month — for every month from min(From, asOf) (a future period starts
+    /// from the trajectory of the months between asOf and From) to the month of To, only the single open plan of the request scope
+    /// covering it; each applied plan keeps only its applied months; overlapping months are conflicts. The applicability is
+    /// reported for the months of the request.
+    /// </summary>
+    public static PlanApplication ApplyOpenPlans(
+        IReadOnlyList<FinancialPlanDefinitionView> open, PlanScopeKind scope, DateOnly from, DateOnly to, DateOnly asOf)
+    {
+        var resolved = PlanApplicabilityPolicy.Resolve(open, scope, MonthStart(from < asOf ? from : asOf), MonthStart(to));
+        var plans = resolved
+            .Where(m => m.Status == PlanApplicabilityStatus.Applied)
+            .GroupBy(m => m.Plans[0].PlanId)
+            .Select(g =>
+            {
+                var months = g.Select(m => m.Month).ToHashSet();
+                var plan = ToAssignmentPlan(open.First(p => p.Id == g.Key));
+                return plan with { Months = plan.Months.Where(m => months.Contains(m.Month)).ToList() };
+            })
+            .ToList();
+        return new PlanApplication(
+            resolved.Where(m => m.Month >= MonthStart(from)).ToList(),
+            plans,
+            resolved.Where(m => m.Status == PlanApplicabilityStatus.Conflict).ToList());
+    }
+
+    /// <summary>The matrix and the rolling forecast of one plan: it applies to all its months whatever its status or overlaps.</summary>
+    public static PlanApplication ApplySavedPlan(FinancialPlanDefinitionView saved, DateOnly from, DateOnly to)
+    {
+        var months = new List<PlanMonthApplicability>();
+        for (var m = MonthStart(from); m <= MonthStart(to); m = m.AddMonths(1))
+        {
+            months.Add(saved.From <= m && m <= saved.To
+                ? new PlanMonthApplicability(m, PlanApplicabilityStatus.Applied, [new PlanApplicabilityPlan(saved.Id, saved.Name)], null)
+                : new PlanMonthApplicability(m, PlanApplicabilityStatus.NoPlan, [], null));
+        }
+
+        return new PlanApplication(months, [ToAssignmentPlan(saved)], []);
+    }
+
+    private static DateOnly MonthStart(DateOnly date) => new(date.Year, date.Month, 1);
+
 
     /// <summary>The assignments of a plan (everyday limits and budget category links); the other entries are references only.</summary>
     public static PlanAssignmentPlanInput ToAssignmentPlan(FinancialPlanDefinitionView plan) =>
@@ -458,3 +502,12 @@ public sealed class GetFinancialPlanQueryHandler(
             fundLinks.TryGetValue(fact.OperationId, out var fundId) ? fundId : null);
     }
 }
+
+/// <summary>
+/// The saved plans of one projection (#114): the applicability of the request months, the applied plans (each with its applied
+/// months only) and the months of a legacy overlap.
+/// </summary>
+public sealed record PlanApplication(
+    IReadOnlyList<PlanMonthApplicability> Applicability,
+    IReadOnlyList<PlanAssignmentPlanInput> AssignmentPlans,
+    IReadOnlyList<PlanMonthApplicability> Conflicts);

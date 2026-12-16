@@ -42,7 +42,7 @@ public sealed class FinancialPlanExpansionService(ISender sender, IBusinessDateP
     {
         var asOf = result.AsOf;
         var facts = fundFacts ?? [];
-        var assignments = result.Assignments?.Items ?? [];
+        var assignments = result.AppliedPlans.FirstOrDefault(p => p.PlanId == plan.Id)?.Items ?? [];
         var directions = result.Scheduled.Items
             .Where(i => i.PlannedTransactionId is not null)
             .GroupBy(i => i.PlannedTransactionId!.Value.Value)

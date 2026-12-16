@@ -103,10 +103,13 @@ public sealed record MatrixTotals(
 /// <summary>The approved revision used as the baseline.</summary>
 public sealed record MatrixBaseline(int Number, DateTimeOffset ApprovedAt, DateOnly AsOf, DateOnly RatesAsOfDate);
 
-/// <summary>Status of the reconciliation with the main page (ADR-0020 §3, issue #81).</summary>
+/// <summary>Status of the reconciliation with the main page (ADR-0020 §3, issue #81; #114, ADR-0025 §3).</summary>
 public enum MatrixMainPageStatus
 {
-    /// <summary>Same scope (SpendableIncluded), currency, asOf and plan (the active one): the numbers must be equal.</summary>
+    /// <summary>
+    /// The plan is applicable (Applied) in the month of asOf in SpendableIncluded, same currency and asOf: the main page is
+    /// calculated with it, the numbers must be equal.
+    /// </summary>
     Comparable,
 
     /// <summary>The plan does not cover the month of asOf.</summary>
@@ -121,8 +124,11 @@ public enum MatrixMainPageStatus
     /// <summary>The plan currency is not the display currency of the primary wallet.</summary>
     CurrencyMismatch,
 
-    /// <summary>The plan is not the active one: the main page is calculated without it.</summary>
-    NotActive,
+    /// <summary>Open plans of SpendableIncluded overlap in the month of asOf (legacy): the main page applies none of them.</summary>
+    Conflict,
+
+    /// <summary>The plan is archived: the main page is calculated without it.</summary>
+    Archived,
 }
 
 /// <summary>
@@ -185,7 +191,7 @@ public static class FinancialPlanMatrixBuilder
     {
         var asOf = result.AsOf;
         var rolling = FinancialPlanExpansionService.Map(plan, result, fundFacts);
-        var assignments = result.Assignments?.Items ?? [];
+        var assignments = result.AppliedPlans.FirstOrDefault(p => p.PlanId == plan.Id)?.Items ?? [];
         var months = new List<MatrixMonth>();
         var reasons = new List<string>(rolling.CoverageReasons);
         foreach (var month in rolling.Months)
@@ -563,13 +569,18 @@ public static class FinancialPlanMatrixBuilder
             return new MatrixMainPage(MatrixMainPageStatus.NoPrimaryWallet, month, current.Closing.Free, null, null, null, null, "Нет основного кошелька");
         }
 
-        var (status, reason) = plan.Scope != FinancialPlanScopeKind.SpendableIncluded
-            ? (MatrixMainPageStatus.ScopeMismatch, "Область плана — весь баланс, главная считает доступные счета")
-            : plan.CurrencyId != main.CurrencyId
-                ? (MatrixMainPageStatus.CurrencyMismatch, "Валюта плана отличается от валюты главной")
-                : plan.Status != "Active"
-                    ? (MatrixMainPageStatus.NotActive, "План не активен — главная считает без него")
-                    : (MatrixMainPageStatus.Comparable, (string?)null);
+        // #114: comparable only when the main page applies this very plan in the month of asOf (applicability, not a status).
+        var (status, reason) = plan.Status == "Archived"
+            ? (MatrixMainPageStatus.Archived, "План в архиве — главная считает без него")
+            : plan.Scope != FinancialPlanScopeKind.SpendableIncluded
+                ? (MatrixMainPageStatus.ScopeMismatch, "Область плана — весь баланс, главная считает доступные счета")
+                : plan.CurrencyId != main.CurrencyId
+                    ? (MatrixMainPageStatus.CurrencyMismatch, "Валюта плана отличается от валюты главной")
+                    : main.AssignedBudget.Status == DailyAssignedBudgetStatus.Conflict
+                        ? (MatrixMainPageStatus.Conflict, main.AssignedBudget.Reasons.FirstOrDefault() ?? "Пересекаются планы — главная считает без них")
+                        : main.AssignedBudget.PlanId != plan.Id
+                            ? (MatrixMainPageStatus.Conflict, "Главная считает без этого плана")
+                            : (MatrixMainPageStatus.Comparable, (string?)null);
         return new MatrixMainPage(
             status, month, current.Closing.Free, main.FreeEnd, main.AvailableToMonthEnd, main.CurrencyId,
             status == MatrixMainPageStatus.Comparable ? current.Closing.Free == main.FreeEnd : null, reason);

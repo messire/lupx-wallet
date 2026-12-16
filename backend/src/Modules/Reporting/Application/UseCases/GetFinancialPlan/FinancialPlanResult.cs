@@ -526,11 +526,16 @@ public sealed record FinancialPlanResult(
     /// <summary>Coverage of <see cref="Trajectory"/> over [asOf, To] (CashBalance, FreeBalance); empty without a trajectory.</summary>
     public IReadOnlyList<PlanMetricCoverage> TrajectoryCoverage { get; init; } = [];
 
-    /// <summary>R4 (ADR-0020 §5): the assignments of the applied saved plan; null — no plan applied.</summary>
-    public PlanAssignments? Assignments { get; init; }
+    /// <summary>
+    /// #114 (ADR-0024 §3): the assignment blocks of the applied saved plans — one per plan with the months it applies to; empty —
+    /// no plan applied. Replaces the single assignments block of R4.
+    /// </summary>
+    public IReadOnlyList<PlanAssignments> AppliedPlans { get; init; } = [];
 
-    /// <summary>R4: why the active plan is not applied to this projection (another scope); null — applied or no active plan.</summary>
-    public PlanNotApplied? PlanNotApplied { get; init; }
+    /// <summary>
+    /// #114: the applicability of every month of the request (Applied, NoPlan, ScopeMismatch, Conflict); replaces PlanNotApplied.
+    /// </summary>
+    public IReadOnlyList<PlanMonthApplicability> PlanApplicability { get; init; } = [];
 
     /// <summary>
     /// Release blocker #98: the expense type of each loan mapped to one (R1b) — its payments count against the limits of that
@@ -588,9 +593,15 @@ public sealed record PlanAssignmentResult(
     public IReadOnlyList<OperationTypeId> OperationTypeIds { get; init; } = [];
 }
 
-/// <summary>The assignments block of an applied saved plan (R4): amounts in the plan currency.</summary>
+/// <summary>
+/// The assignments block of an applied saved plan (R4, #114): its whole period, the months it applies to in this projection and
+/// the assignments of those months (amounts in the plan currency).
+/// </summary>
 public sealed record PlanAssignments(
-    Guid PlanId, string PlanName, CurrencyId CurrencyId, DateOnly From, DateOnly To, IReadOnlyList<PlanAssignmentResult> Items);
-
-/// <summary>R4: the active plan exists but is not applied to this projection (its scope is another one).</summary>
-public sealed record PlanNotApplied(Guid PlanId, string PlanName, string Reason);
+    Guid PlanId,
+    string PlanName,
+    CurrencyId CurrencyId,
+    DateOnly From,
+    DateOnly To,
+    IReadOnlyList<DateOnly> Months,
+    IReadOnlyList<PlanAssignmentResult> Items);

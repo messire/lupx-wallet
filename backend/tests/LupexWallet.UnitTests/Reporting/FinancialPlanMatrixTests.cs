@@ -71,7 +71,7 @@ public sealed class FinancialPlanMatrixTests
         public List<PlanLedgerOperationInput> Extra { get; } = [];
     }
 
-    private static FinancialPlanDefinitionView Definition(Scenario s, string status = "Active", FinancialPlanScopeKind scope = FinancialPlanScopeKind.SpendableIncluded)
+    private static FinancialPlanDefinitionView Definition(Scenario s, string status = "Open", FinancialPlanScopeKind scope = FinancialPlanScopeKind.SpendableIncluded)
     {
         var months = new List<FinancialPlanMonthView>();
         foreach (var month in Months)
@@ -108,7 +108,11 @@ public sealed class FinancialPlanMatrixTests
         return new FinancialPlanDefinitionView(PlanId, "Годовой", D(12, 1), D(3, 31), Usd, scope, status, 1, months);
     }
 
-    private static FinancialPlanResult Project(Scenario s, DateOnly from, DateOnly to, FinancialPlanDefinitionView? plan)
+    /// <summary>
+    /// The projection with <paramref name="plan"/>: as the matrix applies it (all its months) or, with <paramref name="general"/>,
+    /// as the general projection of the main page applies the open plans month by month (#114).
+    /// </summary>
+    private static FinancialPlanResult Project(Scenario s, DateOnly from, DateOnly to, FinancialPlanDefinitionView? plan, bool general = false)
     {
         var asOf = s.AsOf;
         var occurrences = new List<PlanOccurrenceInput>();
@@ -151,20 +155,26 @@ public sealed class FinancialPlanMatrixTests
 
         const decimal balance = 10000m;
         var closings = FinancialPlanCalculator.RequiredClosingDates(from, to, asOf).ToDictionary(d => new PlanAccountDate(Cash, d), _ => balance);
+        var application = plan is null
+            ? new PlanApplication([], [], [])
+            : general
+                ? GetFinancialPlanQueryHandler.ApplyOpenPlans(plan.Status == "Archived" ? [] : [plan], PlanScopeKind.SpendableIncluded, from, to, asOf)
+                : GetFinancialPlanQueryHandler.ApplySavedPlan(plan, from, to);
         var input = new FinancialPlanInput(
             asOf, from, to, ReportingScopePolicy.Resolve(PlanScopeKind.SpendableIncluded, Wallets()),
             [new PlanAccountInput(Cash, Main, Usd, balance, 0m, new DateOnly(2020, 1, 1))], closings,
             occurrences.Where(o => o.EffectiveDate <= to || o.Remaining > 0m).ToList(), [], ledger, allocations,
             Funds: funds, ReserveOccurrences: reserves.Where(r => r.Date <= to).ToList())
         {
-            AssignmentPlan = plan is null ? null : GetFinancialPlanQueryHandler.ToAssignmentPlan(plan),
+            AssignmentPlans = application.AssignmentPlans,
+            PlanConflicts = application.Conflicts,
         };
         var rates = new PlanRateTable.Builder(Usd, asOf).WithCode(Eur, "EUR").Build();
-        return FinancialPlanCalculator.Calculate(input, rates);
+        return FinancialPlanCalculator.Calculate(input, rates) with { PlanApplicability = application.Applicability };
     }
 
     private static FinancialPlanMatrix Matrix(Scenario s, FinancialPlanBaselineView? baseline = null, MatrixDailyInput? daily = null,
-        IReadOnlyList<MatrixFundFact>? fundFacts = null, string status = "Active")
+        IReadOnlyList<MatrixFundFact>? fundFacts = null, string status = "Open")
     {
         var plan = Definition(s, status);
         return FinancialPlanMatrixBuilder.Build(plan, Project(s, D(12, 1), D(3, 31), plan), baseline, fundFacts ?? [], daily);
@@ -391,11 +401,11 @@ public sealed class FinancialPlanMatrixTests
     }
 
     [Fact]
-    public void FreeEnd_of_the_current_month_equals_the_main_page_for_the_active_plan_of_the_same_scope_and_currency()
+    public void FreeEnd_of_the_current_month_equals_the_main_page_for_the_applicable_plan_of_the_same_scope_and_currency()
     {
         var scenario = new Scenario();
         var plan = Definition(scenario);
-        var monthProjection = Project(scenario, D(12, 1), D(12, 31), plan);
+        var monthProjection = Project(scenario, D(12, 1), D(12, 31), plan, general: true);
         var projection = FinancialProjectionService.Project(
             new FinancialPlanView(monthProjection, ReportingScopePolicy.Resolve(PlanScopeKind.SpendableIncluded, Wallets()), true));
         var assigned = GetDailyFinanceQueryHandler.AssignedBudget(projection);
@@ -416,8 +426,39 @@ public sealed class FinancialPlanMatrixTests
         // The rest for life is a separate metric: the mandatory trajectory without the everyday estimate, capped by B = 2 000.
         matrix.MainPage.AvailableToMonthEnd.Should().Be(2000m);
 
-        Matrix(scenario, daily: new MatrixDailyInput(daily, false), status: "Draft").MainPage.Status.Should().Be(MatrixMainPageStatus.NotActive);
+        // #114: an archived plan is not applied by the main page; the plan is never compared by a manual status.
+        Matrix(scenario, daily: new MatrixDailyInput(daily, false), status: "Archived").MainPage.Status.Should().Be(MatrixMainPageStatus.Archived);
         Matrix(scenario, daily: new MatrixDailyInput(null, true)).MainPage.Status.Should().Be(MatrixMainPageStatus.NoPrimaryWallet);
         Matrix(scenario).MainPage.Status.Should().Be(MatrixMainPageStatus.MonthNotCovered);
+    }
+
+    [Fact]
+    public void Main_page_with_a_legacy_overlap_of_the_current_month_is_a_conflict_not_comparable()
+    {
+        // #114: two open plans of SpendableIncluded cover December (legacy data) — the main page applies none of them.
+        var scenario = new Scenario();
+        var plan = Definition(scenario);
+        var other = plan with { Id = Guid.NewGuid(), Name = "Старый" };
+        var asOf = scenario.AsOf;
+        var application = GetFinancialPlanQueryHandler.ApplyOpenPlans([plan, other], PlanScopeKind.SpendableIncluded, D(12, 1), D(12, 31), asOf);
+        application.Applicability.Should().ContainSingle().Which.Status.Should().Be(PlanApplicabilityStatus.Conflict);
+        application.AssignmentPlans.Should().BeEmpty();
+
+        var monthProjection = Project(scenario, D(12, 1), D(12, 31), plan, general: true) with { PlanApplicability = application.Applicability };
+        var projection = FinancialProjectionService.Project(
+            new FinancialPlanView(monthProjection, ReportingScopePolicy.Resolve(PlanScopeKind.SpendableIncluded, Wallets()), true));
+        var assigned = GetDailyFinanceQueryHandler.AssignedBudget(projection);
+        assigned.Status.Should().Be(DailyAssignedBudgetStatus.Conflict);
+        var daily = DailyFinanceCalculator.Calculate(
+            new DailyFinanceInput(projection, monthProjection.Actual, new DailyFinanceTotalBalance(10000m, []))
+            {
+                AssignedBudget = assigned,
+            });
+
+        var matrix = Matrix(scenario, daily: new MatrixDailyInput(daily, false));
+
+        matrix.MainPage.Status.Should().Be(MatrixMainPageStatus.Conflict);
+        matrix.MainPage.Matches.Should().BeNull();
+        matrix.MainPage.Reason.Should().Contain("«Старый»");
     }
 }

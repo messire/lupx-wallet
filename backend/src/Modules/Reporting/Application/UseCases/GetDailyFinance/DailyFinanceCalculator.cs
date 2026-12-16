@@ -36,7 +36,7 @@ public sealed record DailyFinanceTotalBalance(decimal Cash, IReadOnlyList<string
 public sealed record DailyFinanceInput(FinancialProjection Projection, IReadOnlyList<PlanActualItem> Facts, DailyFinanceTotalBalance Total)
 {
     /// <summary>
-    /// R4 (ADR-0020 §3, §5): B — the remaining assigned everyday limit of the active plan for the month of asOf, in the
+    /// R4 (ADR-0020 §3, §5): B — the remaining assigned everyday limit of the applicable plan for the month of asOf, in the
     /// calculation currency, only when the plan covers the month and its scope is SpendableIncluded with the same currency.
     /// Null — no such plan: B is absent and does not constrain (always null before R4).
     /// </summary>
@@ -46,26 +46,32 @@ public sealed record DailyFinanceInput(FinancialProjection Projection, IReadOnly
     public DailyAssignedBudget? AssignedBudget { get; init; }
 }
 
-/// <summary>Why B (the assigned everyday limit of the active plan) applies to the daily limit or not (R4, ADR-0020 §3).</summary>
+/// <summary>
+/// Why B (the assigned everyday limit of the plan applicable in the month of asOf) applies to the daily limit or not (R4,
+/// ADR-0020 §3; #114, ADR-0024 §4: applicability by period/scope/currency, not a manual status).
+/// </summary>
 public enum DailyAssignedBudgetStatus
 {
-    /// <summary>B applies: the active plan covers the month, its scope is SpendableIncluded and its currency is the calculation currency.</summary>
+    /// <summary>B applies: the single open plan of SpendableIncluded covers the month and its currency is the calculation currency.</summary>
     Applied,
 
-    /// <summary>No active plan: B is absent (the behaviour before R4).</summary>
-    NoActivePlan,
+    /// <summary>No open plan covers the month of asOf: B is absent (the behaviour before R4). Replaces NoActivePlan/MonthNotCovered.</summary>
+    NoPlan,
 
-    /// <summary>The active plan does not cover the month of asOf.</summary>
-    MonthNotCovered,
-
-    /// <summary>The scope of the active plan is not SpendableIncluded.</summary>
+    /// <summary>Only a plan of IncludedInTotal covers the month of asOf.</summary>
     ScopeMismatch,
 
-    /// <summary>The currency of the active plan is not the calculation currency of the main page.</summary>
+    /// <summary>The currency of the applicable plan is not the calculation currency of the main page.</summary>
     CurrencyMismatch,
 
-    /// <summary>The active plan has no everyday assignment or budget link in the month: nothing bounds the everyday spending.</summary>
+    /// <summary>The applicable plan has no everyday assignment or budget link in the month: nothing bounds the everyday spending.</summary>
     NoAssignments,
+
+    /// <summary>
+    /// Open plans of SpendableIncluded overlap in the month of asOf (legacy data): no exact plan-dependent limit — B is unknown,
+    /// the daily limit and the rest for life are null (Partial with the reason naming the plans).
+    /// </summary>
+    Conflict,
 }
 
 /// <summary>
@@ -76,7 +82,7 @@ public enum DailyAssignedBudgetStatus
 public sealed record DailyAssignedBudget(
     DailyAssignedBudgetStatus Status, Guid? PlanId, string? PlanName, decimal? Amount, IReadOnlyList<string> Reasons, bool Blocking = false)
 {
-    public static readonly DailyAssignedBudget None = new(DailyAssignedBudgetStatus.NoActivePlan, null, null, null, []);
+    public static readonly DailyAssignedBudget None = new(DailyAssignedBudgetStatus.NoPlan, null, null, null, []);
 }
 
 /// <summary>Which bound of the daily limit is the lowest (ADR-0020 §3).</summary>
@@ -88,7 +94,7 @@ public enum DailyLimitFactor
     /// <summary>The free balance now.</summary>
     FreeNow,
 
-    /// <summary>B/N — the assigned everyday limit of the active plan (R4).</summary>
+    /// <summary>B/N — the assigned everyday limit of the applicable plan (R4, #114).</summary>
     AssignedBudget,
 }
 
@@ -137,7 +143,7 @@ public sealed record DailyFinanceResult(
 
     public string RateSource { get; init; } = "";
 
-    /// <summary>R4: B of the active plan — applied or why not.</summary>
+    /// <summary>R4 (#114): B of the applicable plan — applied or why not.</summary>
     public DailyAssignedBudget AssignedBudget { get; init; } = DailyAssignedBudget.None;
 }
 

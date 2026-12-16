@@ -112,7 +112,7 @@ public sealed class FinancialPlanMatrixAttributionTests
             months.Add(new FinancialPlanMonthView(month, entries));
         }
 
-        return new FinancialPlanDefinitionView(PlanId, "Год", D(12, 1), D(1, 31), Usd, FinancialPlanScopeKind.SpendableIncluded, "Active", 1, months);
+        return new FinancialPlanDefinitionView(PlanId, "Год", D(12, 1), D(1, 31), Usd, FinancialPlanScopeKind.SpendableIncluded, "Open", 1, months);
     }
 
     private static FinancialPlanResult Project(Scenario s, FinancialPlanDefinitionView plan)
@@ -200,7 +200,7 @@ public sealed class FinancialPlanMatrixAttributionTests
             [new PlanAccountInput(Cash, Main, Usd, balance, 0m, new DateOnly(2020, 1, 1))], closings,
             occurrences, loans, ledger, [], Budgets: budgets, Funds: funds, ReserveOccurrences: s.Reserves)
         {
-            AssignmentPlan = GetFinancialPlanQueryHandler.ToAssignmentPlan(plan),
+            AssignmentPlans = [GetFinancialPlanQueryHandler.ToAssignmentPlan(plan)],
         };
         var rates = new PlanRateTable.Builder(Usd, asOf).WithCode(Eur, "EUR").WithLatest(Eur, 1.1m, asOf).Build();
         return FinancialPlanCalculator.Calculate(input, rates);

@@ -320,6 +320,44 @@ public sealed class FinancialPlanIntentCaptureApiTests(ApiTestFixture fixture) :
         (await IntentsAsync(plan)).Should().Contain("2026-12|PlannedTransaction|2026-12-20|Known|1700");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Explicit_fund_change_whose_capture_failed_or_was_lost_is_applied_by_the_next_pass(bool captureFailed)
+    {
+        // Codex review of PR #119 (ADR-0024 §5): an explicit change of the fund (here — closing it: the keys of its schedule stay,
+        // so without the explicit signal the passes only insert missing keys and keep the Known 100) whose capture failed, or whose
+        // in-memory signal was lost before the capture (a restart), must not leave the old intent forever: the next pass of any
+        // process applies it.
+        var setup = await ArrangeAsync();
+        var fund = await FundAsync(setup, "Fixed", 1000m, amount: 100m);
+        var plan = await PlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 2, 28), Link("Fund", fund));
+        await CaptureAsync(Fixture);
+
+        await using var failing = Fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IFinancialPlanExpansion>();
+            services.AddScoped<IFinancialPlanExpansion, FailingExpansion>();
+        }));
+        var client = failing.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Fixture.Token);
+        (await client.PostAsync($"/api/v1/funds/{fund}/close", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        if (captureFailed)
+        {
+            await SignalsAsync(failing.Services);
+        }
+
+        (await IntentsAsync(plan))!.Split(',').Should().Contain(r => r.StartsWith("2027-01|Fund|") && r.Contains(":2027-01-15|Known|100|"));
+
+        // Another process (the signal is not in its memory): its daily pass applies the explicit change, once.
+        await CaptureAsync(Fixture);
+        var intents = (await IntentsAsync(plan))!.Split(',');
+        intents.Should().Contain(r => r.StartsWith("2027-01|Fund|") && r.Contains(":2027-01-15|Removed|"));
+        intents.Should().Contain(r => r.StartsWith("2027-02|Fund|") && r.Contains(":2027-02-15|Removed|"));
+        Amount(Cell(await MatrixAsync(plan), "2027-01", fund).GetProperty("planned")).Should().Be(0m);
+        (await ScalarAsync($"SELECT count(*)::text FROM planning.financial_plan_pending_explicit_funds WHERE fund_id = '{fund}'")).Should().Be("0", "applied");
+    }
+
     private sealed class FailingExpansion : IFinancialPlanExpansion
     {
         public Task<FinancialPlanIntentCapture> CaptureIntentsAsync(FinancialPlanDefinitionView plan, CancellationToken cancellationToken) =>

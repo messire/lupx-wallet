@@ -593,10 +593,14 @@ export class SavedPlanDetailPageComponent implements OnInit {
     }
   }
 
-  panelUnknown(): void {
+  /**
+   * A module panel sent its create and got no answer (Codex review of PR #119): the flow is still idle — a panel reports only
+   * its outcome — so the context of the create (plan, kind, where) is set here; the dialog warns and switches to «Связать».
+   */
+  panelUnknown(event: { kind: CreatedSource['kind']; where: EntryWhere }): void {
     const plan = this.plan();
     if (plan) {
-      this.flow.createFailed(plan.id, Object.assign(new Error('timeout'), { name: 'TimeoutError' }));
+      this.flow.panelOutcomeUnknown(plan.id, event.kind, event.where);
       this.lookups.load();
     }
   }
@@ -776,13 +780,18 @@ export class SavedPlanDetailPageComponent implements OnInit {
     }
   }
 
-  /** The month write that puts a source back into it: the exclusion removed, or a link/assignment only in this month. */
+  /**
+   * The month write that puts a source back into it: a template entry — the exclusion removed (the month inherits it again); a
+   * source linked only through month overrides — its link or assignment written into this month explicitly, since there is
+   * nothing to inherit (Codex review of PR #119).
+   */
   private includeWrite(plan: SavedPlan, month: string, kind: SavedPlanEntryKind, sourceId: string, context: ItemDialogContext): SavedPlanEntryWrite[] {
-    if (context.item?.excluded || context.inTemplate) {
+    if (context.inTemplate) {
       return withoutMonthOverride(plan, month, kind, sourceId);
     }
-    if (kind === 'Everyday' && context.entry) {
-      return withMonthAmount(plan, month, context.entry, context.entry.amount ?? '0');
+    if (kind === 'Everyday') {
+      // An assignment without its name, amount and types anywhere in the plan cannot be written back: only the exclusion goes.
+      return context.entry ? withMonthAmount(plan, month, context.entry, context.entry.amount ?? '0') : withoutMonthOverride(plan, month, kind, sourceId);
     }
     return withMonthLink(plan, month, kind, sourceId);
   }

@@ -533,4 +533,52 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
       take('/expense-categories').flush(page([]));
     });
   });
+
+  describe('Codex review of PR #119', () => {
+    it('«Вернуть в месяц» of a source linked only through month overrides writes its link back, not only removes the exclusion', () => {
+      const fundEntry = { kind: 'Fund' as const, sourceId: 'f-1', name: null, amount: null, operationTypeIds: [], excluded: false };
+      setUp(
+        { tab: 'editor' },
+        savedPlanFixture({
+          overrides: [
+            { month: '2026-12', closed: false, hasOverride: true, entries: [{ ...fundEntry, excluded: true }] },
+            { month: '2027-01', closed: false, hasOverride: true, entries: [fundEntry] },
+          ],
+        }),
+      );
+      const component = fixture.componentInstance;
+      component.itemContext.set({
+        mode: 'cell',
+        row: matrixRowFixture({ kind: 'Fund', sourceId: 'f-1', name: 'Отпуск', group: 'Goals' }),
+        month: '2026-12',
+        item: { excluded: true },
+        closed: false,
+        inTemplate: false,
+        entry: null,
+      } as never);
+      component.runItem({ type: 'include' });
+      const write = take('/financial-plans/fp-1/months/2026-12', 'PUT');
+      expect(write.request.body).toEqual({ version: 3, entries: [{ kind: 'Fund', sourceId: 'f-1' }] });
+      write.flush(savedPlanFixture({ version: 4 }));
+      take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+    });
+
+    it('a module panel whose create got no answer: the dialog warns and offers the existing records, though the flow was idle', () => {
+      setUp({ tab: 'editor' });
+      const component = fixture.componentInstance;
+      component.openEntry('Goals');
+      fixture.detectChanges();
+      expect(component.flow.state().phase).toBe('idle');
+      component.panelUnknown({ kind: 'Fund', where: { scope: 'template' } });
+      fixture.detectChanges();
+      expect(component.flow.state()).toMatchObject({ planId: 'fp-1', phase: 'createUnknown', kind: 'Fund' });
+      const dialog = el().querySelector('[data-entry-dialog]')!;
+      expect(dialog.querySelector('[data-create-unknown]')).not.toBeNull();
+      expect(dialog.querySelector('[data-entry-link]')).not.toBeNull();
+      expect(el().querySelector('[data-save-state]')?.getAttribute('data-save-state')).toBe('error');
+      for (const request of httpMock.match((r) => r.method === 'GET')) {
+        request.flush(request.request.url.endsWith('/operation-types/tree') ? { data: [] } : page([]));
+      }
+    });
+  });
 });

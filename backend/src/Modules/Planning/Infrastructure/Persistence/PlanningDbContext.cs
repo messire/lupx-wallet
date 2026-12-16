@@ -18,6 +18,8 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
 
     public DbSet<FinancialPlanIntent> FinancialPlanIntents => Set<FinancialPlanIntent>();
 
+    public DbSet<FinancialPlanPendingExplicitFund> FinancialPlanPendingExplicitFunds => Set<FinancialPlanPendingExplicitFund>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -29,5 +31,6 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
         modelBuilder.ApplyConfiguration(new FinancialPlanConfiguration());
         modelBuilder.ApplyConfiguration(new FinancialPlanRevisionConfiguration());
         modelBuilder.ApplyConfiguration(new FinancialPlanIntentConfiguration());
+        modelBuilder.ApplyConfiguration(new FinancialPlanPendingExplicitFundConfiguration());
     }
 }

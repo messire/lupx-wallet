@@ -35,6 +35,8 @@ export interface CreateAttachState {
   error: string | null;
 }
 
+const UNKNOWN_OUTCOME = 'Ответ не получен — найдите запись среди существующих';
+
 export const IDLE_CREATE_ATTACH: CreateAttachState = { planId: null, phase: 'idle', kind: null, created: null, where: null, error: null };
 
 export interface CreateAttachDeps {
@@ -129,8 +131,19 @@ export class CreateAttachFlow {
       ...state,
       kind: kind ?? state.kind,
       phase: isUnknownOutcome(error) ? 'createUnknown' : 'createFailed',
-      error: isUnknownOutcome(error) ? 'Ответ не получен — найдите запись среди существующих' : extractErrorMessage(error, 'Не удалось создать запись.'),
+      error: isUnknownOutcome(error) ? UNKNOWN_OUTCOME : extractErrorMessage(error, 'Не удалось создать запись.'),
     });
+  }
+
+  /**
+   * A module panel sent its own create and its answer was not received (a panel reports only the outcome, so the flow may still
+   * be idle): the context of the create is set and the outcome is unknown — never created again, picked among the existing.
+   */
+  panelOutcomeUnknown(planId: string, kind: CreatedSource['kind'], where: EntryWhere): void {
+    if (this.state().planId !== null && this.state().planId !== planId) {
+      return;
+    }
+    this.set({ planId, phase: 'createUnknown', kind, created: null, where, error: UNKNOWN_OUTCOME });
   }
 
   /**

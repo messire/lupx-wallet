@@ -1025,23 +1025,40 @@ public static class FinancialPlanMatrixBuilder
                 // Review S3/S4 (C3): only the limits that own the movements of their types (the same choice as for the facts) —
                 // a link in Conflict / RateMissing has no limit and owns nothing, its types stay here.
                 var capTypes = caps.SelectMany(r => r.Types).ToHashSet();
+                // A payment owned by a row of the month or by a limit of its type is not «Вне плана».
+                bool OwnedByPlan(PlanScheduleSourceType source, PlannedTransactionId? planId, LoanId? loan, OperationTypeId? operationType)
+                {
+                    var owned = rows.Any(r =>
+                        (r.Entry.Kind == FinancialPlanEntryKind.PlannedTransaction && planId?.Value == r.Entry.SourceId)
+                        || (r.Entry.Kind == FinancialPlanEntryKind.Loan && loan?.Value == r.Entry.SourceId));
+                    var type = source == PlanScheduleSourceType.LoanScheduleItem && loan is { } loanId
+                        ? result.LoanExpenseTypes.TryGetValue(loanId, out var loanType) ? loanType : (OperationTypeId?)null
+                        : operationType;
+                    return owned || (direction == PlanDirection.Expense && type is { } t && capTypes.Contains(t));
+                }
+
                 foreach (var movement in result.Forecast.Movements.Where(m =>
                              m.Direction == direction && InMonth(m.ProjectionDate) && m.ScopeMembership == PlanScopeMembership.InScope
                              && m.SourceType is PlanScheduleSourceType.PlannedOccurrence or PlanScheduleSourceType.LoanScheduleItem))
                 {
-                    var owned = rows.Any(r =>
-                        (r.Entry.Kind == FinancialPlanEntryKind.PlannedTransaction && movement.PlannedTransactionId?.Value == r.Entry.SourceId)
-                        || (r.Entry.Kind == FinancialPlanEntryKind.Loan && movement.LoanId?.Value == r.Entry.SourceId));
-                    var type = movement.SourceType == PlanScheduleSourceType.LoanScheduleItem && movement.LoanId is { } loanId
-                        ? result.LoanExpenseTypes.TryGetValue(loanId, out var loanType) ? loanType : (OperationTypeId?)null
-                        : movement.OperationTypeId;
-                    if (owned || (direction == PlanDirection.Expense && type is { } t && capTypes.Contains(t)))
+                    if (OwnedByPlan(movement.SourceType, movement.PlannedTransactionId, movement.LoanId, movement.OperationTypeId))
                     {
                         continue;
                     }
 
                     details.Add(new MatrixDetail("Forecast", movement.ProjectionDate, movement.Amount.ConvertedAmount, movement.IsOverdue ? "Overdue" : null, null));
                     expected += movement.Amount.ConvertedAmount is { } value ? MatrixValue.Of(value) : MatrixValue.Unknown(MatrixReason.RateMissing);
+                }
+
+                // Codex review of PR #119 (as the planned rows, review of PR #106): an off-plan payment without a rate is left out of
+                // the forecast movements — what is still expected «Вне плана» is unknown, never a known 0.
+                if (result.Scheduled.Items.Any(i =>
+                        i.Direction == direction && InMonth(i.ProjectionDate) && i.ScopeMembership == PlanScopeMembership.InScope
+                        && i.SourceType is PlanScheduleSourceType.PlannedOccurrence or PlanScheduleSourceType.LoanScheduleItem
+                        && !i.IsValued && i.Remaining.Amount > 0m
+                        && !OwnedByPlan(i.SourceType, i.PlannedTransactionId, i.LoanId, i.OperationTypeId)))
+                {
+                    expected = MatrixValue.Unknown(MatrixReason.RateMissing);
                 }
 
                 if (direction == PlanDirection.Expense && projected is not null)

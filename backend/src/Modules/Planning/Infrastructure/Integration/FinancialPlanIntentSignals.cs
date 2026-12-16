@@ -52,10 +52,11 @@ public sealed class FinancialPlanIntentSignalQueue
 
 /// <summary>
 /// Subscribers of Planning.Infrastructure (ADR-0001 way b) to the events of the sources of a plan (the full list of ADR-0024 §5):
-/// they only queue a post-commit signal. The facts (operations, reserves, releases, fund spendings, loan payments) are not
+/// they queue a post-commit signal; an explicit change of the planning of a fund is also kept as a pending row in the publisher's
+/// transaction (<see cref="FinancialPlanPendingExplicitFund"/>, Codex review of PR #119). The facts (operations, reserves, releases, fund spendings, loan payments) are not
 /// triggers. Registered by <see cref="FinancialPlanIntentSignalRegistration.AddFinancialPlanIntentSignals"/>.
 /// </summary>
-public sealed class FinancialPlanIntentEventHandlers(FinancialPlanIntentSignalQueue queue) :
+public sealed class FinancialPlanIntentEventHandlers(FinancialPlanIntentSignalQueue queue, PlanningDbContext dbContext, TimeProvider timeProvider) :
     // Planning
     INotificationHandler<DomainEventNotification<PlannedTransactionCreated>>,
     INotificationHandler<DomainEventNotification<PlannedTransactionUpdated>>,
@@ -112,7 +113,21 @@ public sealed class FinancialPlanIntentEventHandlers(FinancialPlanIntentSignalQu
 
     private Task Loan(LoanId id) => Source(FinancialPlanItemKind.Loan, id.Value);
 
-    private Task Fund(FundId id, bool isExplicit) => Source(FinancialPlanItemKind.Fund, id.Value, isExplicit);
+    /// <summary>
+    /// An explicit change of the planning of a fund is also kept durably (ADR-0024 §5, Codex review of PR #119): a row of
+    /// <c>financial_plan_pending_explicit_funds</c> in the transaction of the fund command, so neither a failed capture nor a
+    /// restart of the process loses it (the passes apply it until it is applied).
+    /// </summary>
+    private async Task Fund(FundId id, bool isExplicit, CancellationToken cancellationToken)
+    {
+        if (isExplicit)
+        {
+            dbContext.FinancialPlanPendingExplicitFunds.Add(FinancialPlanPendingExplicitFund.Create(id.Value, null, timeProvider.GetUtcNow()));
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        await Source(FinancialPlanItemKind.Fund, id.Value, isExplicit);
+    }
 
     private Task Budget(ExpenseCategoryId? category) => Source(FinancialPlanItemKind.BudgetCategory, category?.Value);
 
@@ -136,18 +151,18 @@ public sealed class FinancialPlanIntentEventHandlers(FinancialPlanIntentSignalQu
     public Task Handle(DomainEventNotification<LoanScheduleChanged> n, CancellationToken ct) => Loan(n.DomainEvent.LoanId);
     public Task Handle(DomainEventNotification<LoanCancelled> n, CancellationToken ct) => Loan(n.DomainEvent.LoanId);
     public Task Handle(DomainEventNotification<LoanDeleted> n, CancellationToken ct) => Loan(n.DomainEvent.LoanId);
-    public Task Handle(DomainEventNotification<FundUpdated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, n.DomainEvent.PlanningChanged);
+    public Task Handle(DomainEventNotification<FundUpdated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, n.DomainEvent.PlanningChanged, ct);
     // Review S3/S4 (R3): closing or deleting a fund ends its schedule — an explicit change of its planning from the date of the
     // capture (the keys of the passed dates and the executed keys stay).
-    public Task Handle(DomainEventNotification<FundClosed> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true);
-    public Task Handle(DomainEventNotification<FundDeleted> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true);
-    public Task Handle(DomainEventNotification<FundReservePlanCreated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true);
-    public Task Handle(DomainEventNotification<FundReservePlanUpdated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true);
-    public Task Handle(DomainEventNotification<FundReservePlanDeleted> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true);
+    public Task Handle(DomainEventNotification<FundClosed> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true, ct);
+    public Task Handle(DomainEventNotification<FundDeleted> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true, ct);
+    public Task Handle(DomainEventNotification<FundReservePlanCreated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true, ct);
+    public Task Handle(DomainEventNotification<FundReservePlanUpdated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true, ct);
+    public Task Handle(DomainEventNotification<FundReservePlanDeleted> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true, ct);
 
     public Task Handle(DomainEventNotification<FundContributionChanged> n, CancellationToken ct) => Fund(
         n.DomainEvent.FundId,
-        n.DomainEvent.Change is FundContributionChange.RemainderCancelled or FundContributionChange.RemainderRestored);
+        n.DomainEvent.Change is FundContributionChange.RemainderCancelled or FundContributionChange.RemainderRestored, ct);
 
     public Task Handle(DomainEventNotification<BudgetCreated> n, CancellationToken ct) => Budget(null);
     public Task Handle(DomainEventNotification<BudgetDeleted> n, CancellationToken ct) => Budget(null);

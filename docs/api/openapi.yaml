@@ -7054,7 +7054,32 @@ components:
         scope: { type: string, enum: [SpendableIncluded, IncludedInTotal] }
         status: { type: string, enum: [Draft, Active, Open, Archived], description: "Как было на момент записи (Draft/Active — до #114)." }
         version: { type: integer }
-        months: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMonth" } }
+        months: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanRevisionMonth" } }
+    SavedFinancialPlanRevisionMonth:
+      type: object
+      description: Месяц записи истории — записи с контекстом источников на момент записи (#116).
+      required: [month, closed, hasOverride, entries]
+      properties:
+        month: { type: string, example: "2027-01" }
+        closed: { type: boolean }
+        hasOverride: { type: boolean }
+        entries: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanRevisionEntry" } }
+    SavedFinancialPlanRevisionEntry:
+      type: object
+      description: >
+        Запись плана в записи истории (#116): поля SavedFinancialPlanEntry плюс контекст источника, сохранённый с записью.
+        unavailableReason — почему источник был недоступен (null — доступен или не записан);
+        direction — Income/Expense плановой операции (null — не записано или другой вид).
+      required: [kind, sourceId, name, amount, operationTypeIds, excluded, unavailableReason, direction]
+      properties:
+        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
+        sourceId: { type: string, format: uuid }
+        name: { type: [string, "null"] }
+        amount: { type: [string, "null"] }
+        operationTypeIds: { type: array, items: { type: string, format: uuid } }
+        excluded: { type: boolean }
+        unavailableReason: { type: [string, "null"] }
+        direction: { type: [string, "null"], description: "Income | Expense." }
     SavedFinancialPlanExpansion:
       type: object
       description: Развёртка плана по месяцам в валюте плана (rolling forecast или содержимое ревизии).
@@ -7382,10 +7407,18 @@ components:
         actualAsOf: { type: string, format: date }
     SavedFinancialPlanMatrixEditAction:
       type: object
-      required: [action, reason]
+      description: >-
+        Поддерживаемая правка суммы (#116). Edit* связанного источника (плановая операция, лимит бюджета) выдаётся, только
+        если сумма источника в валюте плана; источник в другой валюте — OpenSource с причиной «Сумма источника в другой
+        валюте — изменить в источнике» и sourceCurrencyId (ревью S5, C3, 2026-12-16).
+      required: [action, reason, sourceCurrencyId]
       properties:
         action: { type: string, enum: [EditEverydayAmount, EditOccurrenceAmount, EditAmountFrom, EditBudgetLimit, CreateBudgetLimit, OpenSource, None] }
         reason: { type: [string, "null"] }
+        sourceCurrencyId:
+          type: [string, "null"]
+          format: uuid
+          description: "Валюта собственной суммы источника, если известна (код показывается у поля суммы); null — Everyday, фонд, кредит или неизвестно."
     SavedFinancialPlanMatrixRow:
       type: object
       description: "Строка редактора (#116): одна на статью плана за период; правка суммы — существующей командой (editAction)."
@@ -7397,7 +7430,7 @@ components:
         group: { type: string, enum: [Income, Payments, Everyday, Goals, Unknown] }
         direction: { type: string, enum: [Income, Expense, Reserve, Limit, Unknown] }
         necessary: { type: boolean, description: "Только существующий признак: Loan и BudgetCategory с IsNecessary." }
-        secondaryLabel: { type: [string, "null"] }
+        secondaryLabel: { type: [string, "null"], description: "Вторая строка: фонд, связанный с кредитом, — «Погашение кредита «…»» (не накопление)." }
         unavailableReason: { type: [string, "null"] }
         template:
           type: object

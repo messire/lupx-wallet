@@ -38,11 +38,15 @@ public sealed class FinancialPlanMatrixOracleTests
     {
         public Dictionary<DateOnly, decimal> Amount { get; } = [];
         public Dictionary<DateOnly, decimal> Executed { get; } = [];
+        public CurrencyId Currency { get; init; } = Usd;
     }
 
     private sealed record Limit(Guid Key, string Name, OperationTypeId Type)
     {
         public Dictionary<DateOnly, decimal> Amount { get; } = [];
+
+        /// <summary>The months whose amount is a month override (not the template).</summary>
+        public HashSet<DateOnly> Overrides { get; } = [];
     }
 
     private sealed class Setup
@@ -50,6 +54,7 @@ public sealed class FinancialPlanMatrixOracleTests
         public DateOnly From { get; init; } = Dec;
         public DateOnly To { get; init; } = new(2026, 12, 31);
         public bool Fund { get; init; }
+        public LoanId? FundLoan { get; init; }
         public List<Pt> Pts { get; } = [];
         public List<Limit> Limits { get; } = [];
         public List<PlanLedgerOperationInput> Extra { get; } = [];
@@ -160,7 +165,10 @@ public sealed class FinancialPlanMatrixOracleTests
 
             foreach (var limit in s.Limits.Where(l => l.Amount.ContainsKey(month)))
             {
-                entries.Add(new FinancialPlanEntryView(FinancialPlanEntryKind.Everyday, limit.Key, limit.Name, limit.Amount[month], [limit.Type.Value]));
+                entries.Add(new FinancialPlanEntryView(FinancialPlanEntryKind.Everyday, limit.Key, limit.Name, limit.Amount[month], [limit.Type.Value])
+                {
+                    HasOverride = limit.Overrides.Contains(month),
+                });
             }
 
             if (s.Fund)
@@ -199,13 +207,13 @@ public sealed class FinancialPlanMatrixOracleTests
 
                 var status = executed == 0m ? PlanItemStatus.Expected : executed < amount ? PlanItemStatus.PartiallyExecuted : PlanItemStatus.Executed;
                 occurrences.Add(new PlanOccurrenceInput(
-                    pt.Id, date, date, pt.Type, pt.Direction, Usd, Main, false, status,
+                    pt.Id, date, date, pt.Type, pt.Direction, pt.Currency, Main, false, status,
                     amount, executed, Math.Max(0m, amount - executed), 0m, Math.Max(0m, executed - amount), executions));
             }
         }
 
         var funds = s.Fund
-            ? new List<PlanFundInput> { new(Goal, "Отпуск", Usd, 100000m, 100000m, null, DateTimeOffset.UnixEpoch) }
+            ? new List<PlanFundInput> { new(Goal, "Отпуск", Usd, 100000m, 100000m, s.FundLoan, DateTimeOffset.UnixEpoch) }
             : [];
         const decimal balance = 10000m;
         var closings = FinancialPlanCalculator.RequiredClosingDates(s.From, s.To, s.AsOf).ToDictionary(d => new PlanAccountDate(Cash, d), _ => balance);
@@ -1003,5 +1011,71 @@ public sealed class FinancialPlanMatrixOracleTests
         december.Unallocated.Should().NotBe(december.Closing.Free);
         matrix.Totals.Opening.Should().Be(december.Opening);
         matrix.Totals.Closing.Should().Be(january.Closing);
+    }
+
+    // ---- Ревью S5 (#116): шаблон строки, валюта источника, подпись фонда погашения ----
+
+    private static readonly DateOnly Feb = new(2027, 2, 1);
+
+    [Fact]
+    public void S5_C1_template_of_everyday_400_with_a_june_like_override_of_500_stays_400_and_the_month_shows_500_as_its_override()
+    {
+        var food = Cap("Продукты", FoodType, (Dec, 400m), (Jan, 500m), (Feb, 400m));
+        food.Overrides.Add(Jan);
+        var s = new Setup { To = new DateOnly(2027, 2, 28) };
+        s.Limits.Add(food);
+
+        var matrix = Matrix(s);
+
+        var row = matrix.Rows.Single(r => r.SourceId == food.Key);
+        row.Template.Should().Be(new MatrixRowTemplate("Amount", 400m));
+        var january = Item(Month(matrix, Jan), food.Key);
+        january.Amounts.Planned.Should().Be(500m);
+        january.HasOverride.Should().BeTrue();
+        Item(Month(matrix, Feb), food.Key).HasOverride.Should().BeFalse();
+        Item(Month(matrix, Feb), food.Key).Amounts.Planned.Should().Be(400m);
+    }
+
+    [Fact]
+    public void S5_C1_planned_transaction_with_different_amounts_of_its_own_schedule_is_by_schedule_regression()
+    {
+        var rent = Expense("Аренда", RentType, 10, 750m, Dec, Feb);
+        rent.Amount[Jan] = 800m;
+        var s = new Setup { To = new DateOnly(2027, 2, 28) };
+        s.Pts.Add(rent);
+
+        var row = Matrix(s).Rows.Single(r => r.SourceId == rent.Id.Value);
+
+        row.Template.Should().Be(new MatrixRowTemplate("BySchedule", null));
+    }
+
+    [Fact]
+    public void S5_C3_planned_transaction_in_eur_of_a_usd_plan_opens_the_source_with_the_reason_and_usd_is_edited_in_place()
+    {
+        var eurRent = Expense("Аренда EUR", RentType, 10, 700m, Dec) with { Currency = Eur };
+        var usdRent = Expense("Аренда USD", TravelType, 12, 750m, Dec);
+        var s = new Setup();
+        s.Pts.Add(eurRent);
+        s.Pts.Add(usdRent);
+
+        var matrix = Matrix(s);
+
+        var eur = matrix.Rows.Single(r => r.SourceId == eurRent.Id.Value).EditAction;
+        eur.Month.Should().Be(new MatrixEditAction("OpenSource", FinancialPlanMatrixBuilder.ForeignCurrencyReason, Eur));
+        eur.Template.Should().Be(new MatrixEditAction("OpenSource", FinancialPlanMatrixBuilder.ForeignCurrencyReason, Eur));
+        var usd = matrix.Rows.Single(r => r.SourceId == usdRent.Id.Value).EditAction;
+        usd.Month.Should().Be(new MatrixEditAction("EditOccurrenceAmount", null, Usd));
+        usd.Template.Should().Be(new MatrixEditAction("EditAmountFrom", null, Usd));
+    }
+
+    [Fact]
+    public void S5_R5_fund_linked_to_a_loan_is_labelled_a_repayment_and_a_plain_fund_has_no_second_line()
+    {
+        var loan = LoanId.New();
+        var s = new Setup { Fund = true, FundLoan = loan };
+        s.Entries.Add((null, new FinancialPlanEntryView(FinancialPlanEntryKind.Loan, loan.Value, "Ипотека", null, [])));
+
+        Matrix(s).Rows.Single(r => r.SourceId == Goal.Value).SecondaryLabel.Should().Be("Погашение кредита «Ипотека»");
+        Matrix(new Setup { Fund = true }).Rows.Single(r => r.SourceId == Goal.Value).SecondaryLabel.Should().BeNull();
     }
 }

@@ -114,7 +114,7 @@ public sealed record FinancialPlanMatrixTotalsResponse(
 
 public sealed record FinancialPlanMatrixRowTemplateResponse(string State, string? Amount);
 
-public sealed record FinancialPlanMatrixEditActionResponse(string Action, string? Reason);
+public sealed record FinancialPlanMatrixEditActionResponse(string Action, string? Reason, Guid? SourceCurrencyId);
 
 public sealed record FinancialPlanMatrixRowEditActionsResponse(FinancialPlanMatrixEditActionResponse Template, FinancialPlanMatrixEditActionResponse Month);
 
@@ -230,8 +230,8 @@ internal static class FinancialPlanMatrixResponseMapper
             r.Kind.ToString(), r.SourceId, r.Name, r.Group, r.Direction, r.Necessary, r.SecondaryLabel, r.UnavailableReason,
             new FinancialPlanMatrixRowTemplateResponse(r.Template.State, N(r.Template.Amount)),
             new FinancialPlanMatrixRowEditActionsResponse(
-                new FinancialPlanMatrixEditActionResponse(r.EditAction.Template.Action, r.EditAction.Template.Reason),
-                new FinancialPlanMatrixEditActionResponse(r.EditAction.Month.Action, r.EditAction.Month.Reason)))).ToList(),
+                new FinancialPlanMatrixEditActionResponse(r.EditAction.Template.Action, r.EditAction.Template.Reason, r.EditAction.Template.SourceCurrencyId?.Value),
+                new FinancialPlanMatrixEditActionResponse(r.EditAction.Month.Action, r.EditAction.Month.Reason, r.EditAction.Month.SourceCurrencyId?.Value)))).ToList(),
         m.Applicability.Select(a => new FinancialPlanMatrixApplicabilityResponse(
             M(a.Month), a.Status, a.ConflictingPlans.Select(p => new FinancialPlanMatrixPlanRefResponse(p.PlanId, p.Name)).ToList())).ToList(),
         new FinancialPlanMatrixMainPageResponse(

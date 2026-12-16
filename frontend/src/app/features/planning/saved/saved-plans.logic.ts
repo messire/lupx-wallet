@@ -231,6 +231,13 @@ export function monthExcluded(plan: Pick<SavedPlan, 'overrides'>, month: string)
 export interface SavedPlanSourceOption {
   id: string;
   name: string;
+  /** A short second line (type and amount, currency); null — none. */
+  detail?: string | null;
+  /** Income/Expense of a planned transaction (a loan — Expense, a fund — Reserve). */
+  direction?: 'Income' | 'Expense' | 'Reserve';
+  /** Why it cannot be linked (finished, cancelled, closed, archived) — still shown; null — linkable. */
+  unavailable?: string | null;
+  createdAt?: string | null;
 }
 
 export type SavedPlanLinkKind = 'PlannedTransaction' | 'Loan' | 'Fund' | 'BudgetCategory';
@@ -260,4 +267,56 @@ export function entryName(
     return found;
   }
   return state === 'ready' ? 'Источник недоступен' : state === 'loading' ? 'Загрузка…' : 'Название не загружено';
+}
+
+// ---- #116: the write of a link (create + attach, «Связать существующую») and of an everyday assignment ----
+
+/** What links a source to the plan: the template or one month; null — already linked there (a repeated link is a no-op). */
+export type AttachWrite = { scope: 'template'; entries: SavedPlanEntryWrite[] } | { scope: 'month'; month: string; entries: SavedPlanEntryWrite[] };
+
+export function attachWrite(
+  plan: Pick<SavedPlan, 'template' | 'overrides'>,
+  kind: SavedPlanEntryKind,
+  sourceId: string,
+  where: { scope: 'template' } | { scope: 'month'; month: string },
+): AttachWrite | null {
+  if (where.scope === 'template') {
+    return plan.template.some((entry) => entry.kind === kind && entry.sourceId === sourceId)
+      ? null
+      : { scope: 'template', entries: withLink(plan.template, kind, sourceId) };
+  }
+  const own = plan.overrides.find((o) => o.month.slice(0, 7) === where.month)?.entries ?? [];
+  return own.some((entry) => entry.kind === kind && entry.sourceId === sourceId && !entry.excluded)
+    ? null
+    : { scope: 'month', month: where.month, entries: withMonthLink(plan, where.month, kind, sourceId) };
+}
+
+/** The template with the everyday assignment `sourceId` changed (name, amount, the explicit set of expense types). */
+export function withEverydayChanged(
+  template: readonly SavedPlanEntry[],
+  sourceId: string,
+  assignment: { name: string; amount: string; operationTypeIds: readonly string[] },
+): SavedPlanEntryWrite[] {
+  return templateWrite(template).map((entry) =>
+    entry.kind === 'Everyday' && entry.sourceId === sourceId
+      ? { ...entry, name: assignment.name.trim(), amount: assignment.amount.trim(), operationTypeIds: [...assignment.operationTypeIds] }
+      : entry,
+  );
+}
+
+/** The month with the entry back in it (an exclusion removed) — the same as back to the template for this source. */
+export const withMonthIncluded = withoutMonthOverride;
+
+/** Whether the source is in the template (else it was added only to some months). */
+export function inTemplate(plan: Pick<SavedPlan, 'template'>, kind: SavedPlanEntryKind, sourceId: string): boolean {
+  return plan.template.some((entry) => entry.kind === kind && entry.sourceId === sourceId);
+}
+
+/** The entry of the plan (template first, else the first month with it) — the name, amount and types of an assignment. */
+export function planEntry(plan: Pick<SavedPlan, 'template' | 'months'>, kind: SavedPlanEntryKind, sourceId: string): SavedPlanEntry | null {
+  return (
+    plan.template.find((entry) => entry.kind === kind && entry.sourceId === sourceId) ??
+    plan.months.flatMap((month) => month.entries).find((entry) => entry.kind === kind && entry.sourceId === sourceId) ??
+    null
+  );
 }

@@ -1,98 +1,18 @@
+// #116: one editable matrix «Статья / Шаблон / месяцы» — theme tokens only (ADR-0015), no colours of its own.
 @use '../../../../shared/styles/v2-screen' as v2;
+@use '../../styles/plan-grid' as grid;
 
-@include v2.panels;
 @include v2.notices;
-@include v2.data-table;
-@include v2.mobile-dialogs;
+@include grid.plan-grid;
 
 :host {
-  display: flex;
-  flex-direction: column;
-  gap: var(--lw-panel-gap);
-  min-width: 0;
-}
-
-.panel__body {
-  padding: var(--lw-panel-padding);
-}
-
-.panel__actions,
-.panel__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--lw-space-2);
-  min-width: 0;
-}
-
-.panel__toolbar {
-  padding: 0 var(--lw-panel-padding) var(--lw-space-3);
-}
-
-.month-select {
-  min-height: var(--lw-control-height);
-  max-width: 100%;
-  padding: 0 var(--lw-space-2);
-  border: 1px solid var(--lw-control-border);
-  border-radius: var(--lw-radius-sm);
-  background: var(--lw-glass);
-  color: var(--lw-text);
-  font: inherit;
-
-  &:focus-visible {
-    outline: 2px solid var(--lw-focus);
-    outline-offset: 2px;
-  }
-}
-
-.cell-sub {
   display: block;
-  color: var(--lw-text-muted);
-  font-size: var(--lw-type-small);
-  overflow-wrap: anywhere;
-}
-
-.row--excluded td {
-  color: var(--lw-text-muted);
-}
-
-.types {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--lw-space-2) var(--lw-space-4);
   min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
 
-.types__legend {
-  width: 100%;
-  margin-bottom: var(--lw-space-1);
-  font-size: var(--lw-type-small);
-  font-weight: 600;
-}
-
-.types__option {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--lw-space-2);
-  min-height: 44px;
-  cursor: pointer;
-
-  input {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--lw-accent);
-  }
-}
-
-.sources-error {
+.empty-start {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--lw-space-2);
-
-  .form-error {
-    margin: 0;
-  }
+  justify-content: flex-start;
+  padding: var(--lw-space-3) var(--lw-panel-padding);
+  border-top: 1px solid var(--lw-divider);
 }

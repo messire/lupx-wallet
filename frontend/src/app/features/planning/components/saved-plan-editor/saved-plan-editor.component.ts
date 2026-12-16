@@ -1,275 +1,194 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { SavedPlan, SavedPlanEntry, SavedPlanEntryWrite } from '../../../../data-access/financial-plans/financial-plans-api.models';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import {
+  SavedPlanMatrix,
+  SavedPlanMatrixGroupName,
+  SavedPlanMatrixItem,
+  SavedPlanMatrixMonth,
+  SavedPlanMatrixRow,
+} from '../../../../data-access/financial-plans/financial-plans-api.models';
 import { OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
-import { amountValidator, formatAmount, parseAmountInput, positiveAmountValidator } from '@shared/money/money';
-import { BadgeComponent } from '@shared/ui/badge/badge.component';
+import { formatAmount } from '@shared/money/money';
 import { ButtonComponent } from '@shared/ui/button/button.component';
-import { DialogComponent } from '@shared/ui/dialog/dialog.component';
-import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
-import { FieldComponent } from '@shared/ui/field/field.component';
-import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
-import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import {
-  EMPTY_SAVED_PLAN_SOURCES,
-  SAVED_PLAN_ENTRY_KIND_LABELS,
-  SAVED_PLAN_LINK_KINDS,
-  SavedPlanLinkKind,
-  SavedPlanSources,
-  SavedPlanSourcesState,
-  entryName,
-  monthExcluded,
-  monthLabel,
-  monthOverrideKeys,
-  withEveryday,
-  withEverydayAmount,
-  withLink,
-  withMonthAmount,
-  withMonthEveryday,
-  withMonthExcluded,
-  withMonthLink,
-  withoutEntry,
-  withoutMonthOverride,
-} from '../../saved/saved-plans.logic';
+  EDITOR_GROUPS,
+  GROUP_TITLES,
+  monthItem,
+  reasonLabel,
+  rowKey,
+  sameAmount,
+  sign,
+} from '../../saved/saved-plan-cabinet.logic';
+import { EMPTY_SAVED_PLAN_SOURCES, SAVED_PLAN_ENTRY_KIND_LABELS, SavedPlanSources, monthLabel } from '../../saved/saved-plans.logic';
 
-/** Where a dialog writes: the template (from editFrom on) or one month (yyyy-MM). */
-type Target = { scope: 'template' } | { scope: 'month'; month: string };
-
-type Dialog =
-  | { kind: 'link'; target: Target }
-  | { kind: 'everyday'; target: Target }
-  | { kind: 'amount'; target: Target; entry: SavedPlanEntry };
-
-/** A month write emitted to the page. */
-export interface SavedPlanMonthWrite {
-  month: string;
-  entries: SavedPlanEntryWrite[];
+/** A click on an amount: the template (month null) or one month of a row. */
+export interface SavedPlanCellRef {
+  row: SavedPlanMatrixRow;
+  /** yyyy-MM; null — the template. */
+  month: string | null;
 }
 
+/** The state of the last save of the editor (ADR-0025 §4): no success before the server's answer. */
+export type SavedPlanSaveState = { status: 'idle' } | { status: 'saving' } | { status: 'saved' } | { status: 'error'; message: string };
+
+const SHORT_MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+
 /**
- * The editor of a saved plan (issue #81, ADR-0020 §5): the month template (links to existing planned transactions, loans,
- * funds and budget categories; everyday assignments by disjoint expense types) and the override of any open month (exclude a
- * source, another amount of an assignment, a one-off source or assignment only in it, back to the template). The component
- * builds write models only; the page sends them with the plan version, the server validates and computes everything.
+ * The editor of a saved plan (#116, ADR-0025 §4): one editable matrix «Статья / Шаблон / месяцы периода» grouped by meaning —
+ * Доходы, Плановые платежи, Повседневные расходы, Цели и накопления (the API's `rows[].group`, not a new classification) —
+ * with the add action of every group, the group totals, «Назначено», «Нераспределено» and «Прогноз свободного остатка» of
+ * every month. A cell shows the planned intent (`planned`), never the forecast: a limit of 500 with payments of 700 inside
+ * shows 500 and the 700 apart. Every number is the API's (ADR-0011 p.9); the component emits what was clicked, the page
+ * runs the commands.
  */
 @Component({
   selector: 'app-saved-plan-editor',
   standalone: true,
-  imports: [ReactiveFormsModule, BadgeComponent, ButtonComponent, DialogComponent, EmptyStateComponent, FieldComponent, FieldControlDirective, AmountInputDirective, IconComponent],
+  imports: [ButtonComponent, IconComponent],
   templateUrl: './saved-plan-editor.component.html',
   styleUrl: './saved-plan-editor.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SavedPlanEditorComponent {
-  private readonly formBuilder = inject(FormBuilder);
-
-  readonly plan = input.required<SavedPlan>();
+  readonly matrix = input.required<SavedPlanMatrix>();
   readonly sources = input<SavedPlanSources>(EMPTY_SAVED_PLAN_SOURCES);
-  /** Whether the sources and the expense types are read to the end; `error` — a failed load (retry — `retrySources`). */
-  readonly sourcesState = input<SavedPlanSourcesState>('ready');
-  readonly expenseTypes = input<readonly OperationType[]>([]);
+  readonly types = input<readonly OperationType[]>([]);
+  /** Everyday assignments of the plan: their explicit expense types (the second line of the row). */
+  readonly everydayTypes = input<ReadonlyMap<string, readonly string[]>>(new Map());
   readonly currencyCode = input<string>('');
+  /** yyyy-MM of the selected month. */
+  readonly selectedMonth = input<string | null>(null);
   readonly editable = input<boolean>(true);
   readonly busy = input<boolean>(false);
-  /** The last error of a save (shown in the open dialog or above the editor). */
-  readonly error = input<string | null>(null);
-  /** Increments after a successful save — closes the dialog. */
-  readonly saved = input<number>(0);
+  readonly saveState = input<SavedPlanSaveState>({ status: 'idle' });
+  /** Keys (`kind:sourceId`) of the template entries; null — unknown (every row is treated as a template row). */
+  readonly templateKeys = input<ReadonlySet<string> | null>(null);
 
-  readonly templateChange = output<SavedPlanEntryWrite[]>();
-  readonly monthChange = output<SavedPlanMonthWrite>();
-  /** Asks the page to read the sources again; the choices in an open dialog stay as they are. */
-  readonly retrySources = output<void>();
+  readonly monthSelected = output<string>();
+  /** «+ Доход» … «+ Добавить статью» (null — no group chosen). */
+  readonly add = output<SavedPlanMatrixGroupName | null>();
+  readonly rowEdit = output<SavedPlanMatrixRow>();
+  readonly cellEdit = output<SavedPlanCellRef>();
 
-  readonly kindLabels = SAVED_PLAN_ENTRY_KIND_LABELS;
-  readonly linkKinds = SAVED_PLAN_LINK_KINDS;
+  readonly groups = EDITOR_GROUPS;
+  readonly groupTitles = GROUP_TITLES;
+  readonly reasonLabel = reasonLabel;
+  readonly sign = sign;
   readonly monthLabel = monthLabel;
 
-  readonly dialog = signal<Dialog | null>(null);
-  readonly selectedTypes = signal<readonly string[]>([]);
-  readonly localError = signal<string | null>(null);
-  readonly chosenMonth = signal<string | null>(null);
-
-  readonly linkForm = this.formBuilder.nonNullable.group({
-    kind: ['PlannedTransaction' as SavedPlanLinkKind, Validators.required],
-    sourceId: ['', Validators.required],
-  });
-  readonly everydayForm = this.formBuilder.nonNullable.group({
-    name: ['', [Validators.required, Validators.maxLength(200)]],
-    amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
-  });
-  readonly amountForm = this.formBuilder.nonNullable.group({
-    amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
-  });
-
-  readonly linkKind = signal<SavedPlanLinkKind>('PlannedTransaction');
-  readonly linkOptions = computed(() => this.sources()[this.linkKind()]);
-
-  readonly months = computed(() => this.plan().months);
-  /** The month being edited: the chosen one, else the first open month. */
-  readonly month = computed(() => {
+  readonly months = computed(() => this.matrix().months);
+  /** The period crosses a year: the month headers carry the year. */
+  private readonly multiYear = computed(() => {
     const months = this.months();
-    return months.find((m) => m.month === this.chosenMonth()) ?? months.find((m) => !m.closed) ?? months[0] ?? null;
+    return months.length > 0 && months[0].month.slice(0, 4) !== months[months.length - 1].month.slice(0, 4);
   });
-  readonly overrideKeys = computed(() => {
-    const month = this.month();
-    return month ? monthOverrideKeys(this.plan(), month.month.slice(0, 7)) : new Set<string>();
-  });
-  readonly excluded = computed(() => {
-    const month = this.month();
-    return month ? monthExcluded(this.plan(), month.month.slice(0, 7)) : [];
-  });
-  readonly templateKeys = computed(() => new Set(this.plan().template.map((entry) => `${entry.kind}:${entry.sourceId}`)));
+  readonly unknownRows = computed(() => this.matrix().rows.filter((row) => row.group === 'Unknown'));
 
-  constructor() {
-    // A successful save closes the dialog (the page bumps `saved`).
-    effect(() => {
-      this.saved();
-      this.dialog.set(null);
-    });
+  rowsOf(group: SavedPlanMatrixGroupName): SavedPlanMatrixRow[] {
+    return this.matrix().rows.filter((row) => row.group === group);
   }
 
-  name(entry: SavedPlanEntry): string {
-    return entryName(entry, this.sources(), this.sourcesState());
+  key(row: SavedPlanMatrixRow): string {
+    return rowKey(row);
   }
 
-  money(amount: string | null): string {
-    return amount === null ? '—' : formatAmount(amount, this.currencyCode());
+  itemOf(month: SavedPlanMatrixMonth, row: SavedPlanMatrixRow): SavedPlanMatrixItem | null {
+    return monthItem(month, row);
   }
 
-  typeNames(ids: readonly string[]): string {
-    return ids.map((id) => this.expenseTypes().find((type) => type.id === id)?.name ?? 'Тип удалён').join(', ');
+  money(amount: string | null | undefined): string {
+    return amount === null || amount === undefined ? '—' : formatAmount(amount, this.currencyCode());
   }
 
-  key(entry: SavedPlanEntry): string {
-    return `${entry.kind}:${entry.sourceId}`;
+  negative(amount: string | null | undefined): boolean {
+    return sign(amount) === -1;
   }
 
-  monthKey(): string {
-    return this.month()?.month.slice(0, 7) ?? '';
+  shortMonth(month: string): string {
+    const name = SHORT_MONTHS[Number(month.slice(5, 7)) - 1] ?? month;
+    return this.multiYear() ? `${name} ${month.slice(2, 4)}` : name;
   }
 
-  chooseMonth(value: string): void {
-    this.chosenMonth.set(value);
+  groupAmounts(month: SavedPlanMatrixMonth, group: SavedPlanMatrixGroupName) {
+    return month.groups.find((g) => g.group === group) ?? null;
   }
 
-  // ---- Dialogs ----
-
-  openLink(target: Target): void {
-    this.linkForm.reset({ kind: 'PlannedTransaction', sourceId: '' });
-    this.linkKind.set('PlannedTransaction');
-    this.localError.set(null);
-    this.dialog.set({ kind: 'link', target });
+  /** The second line of a row: the existing type/relation of the source (never a new classification). */
+  secondary(row: SavedPlanMatrixRow): string {
+    if (row.secondaryLabel) {
+      return row.secondaryLabel;
+    }
+    if (row.kind === 'Everyday') {
+      const ids = this.everydayTypes().get(row.sourceId) ?? [];
+      const names = ids.map((id) => this.types().find((type) => type.id === id)?.name ?? 'Тип удалён');
+      return names.length > 0 ? names.join(', ') : SAVED_PLAN_ENTRY_KIND_LABELS.Everyday;
+    }
+    if (row.kind === 'PlannedTransaction') {
+      return this.sources().PlannedTransaction.find((option) => option.id === row.sourceId)?.detail ?? SAVED_PLAN_ENTRY_KIND_LABELS.PlannedTransaction;
+    }
+    return SAVED_PLAN_ENTRY_KIND_LABELS[row.kind];
   }
 
-  openEveryday(target: Target): void {
-    this.everydayForm.reset({ name: '', amount: '' });
-    this.selectedTypes.set([]);
-    this.localError.set(null);
-    this.dialog.set({ kind: 'everyday', target });
+  /** The template value: an amount, «По графику», «По свободному остатку» or unknown. */
+  /** The row is an entry of the template (a month-only entry has no template amount). */
+  inTemplate(row: SavedPlanMatrixRow): boolean {
+    const keys = this.templateKeys();
+    return keys === null || keys.has(rowKey(row));
   }
 
-  openAmount(target: Target, entry: SavedPlanEntry): void {
-    this.amountForm.reset({ amount: entry.amount ?? '' });
-    this.localError.set(null);
-    this.dialog.set({ kind: 'amount', target, entry });
-  }
-
-  closeDialog(): void {
-    if (!this.busy()) {
-      this.dialog.set(null);
+  templateText(row: SavedPlanMatrixRow): string {
+    if (!this.inTemplate(row)) {
+      return '—';
+    }
+    switch (row.template.state) {
+      case 'Amount':
+        return this.money(row.template.amount);
+      case 'BySchedule':
+        return 'По графику';
+      case 'ByFreeBalance':
+        return 'По свободному остатку';
+      default:
+        return '—';
     }
   }
 
-  changeLinkKind(kind: string): void {
-    this.linkKind.set(kind as SavedPlanLinkKind);
-    this.linkForm.patchValue({ kind: kind as SavedPlanLinkKind, sourceId: '' });
+  canEditTemplate(row: SavedPlanMatrixRow): boolean {
+    return this.editable() && !this.busy() && this.inTemplate(row);
   }
 
-  toggleType(id: string, checked: boolean): void {
-    this.selectedTypes.update((ids) => (checked ? [...ids.filter((other) => other !== id), id] : ids.filter((other) => other !== id)));
-  }
-
-  submitLink(): void {
-    const dialog = this.dialog();
-    const value = this.linkForm.getRawValue();
-    if (!dialog || dialog.kind !== 'link' || !value.sourceId) {
-      this.localError.set('Выберите источник.');
-      return;
-    }
-    if (dialog.target.scope === 'template') {
-      this.templateChange.emit(withLink(this.plan().template, value.kind, value.sourceId));
-    } else {
-      this.monthChange.emit({ month: dialog.target.month, entries: withMonthLink(this.plan(), dialog.target.month, value.kind, value.sourceId) });
-    }
-  }
-
-  submitEveryday(): void {
-    const dialog = this.dialog();
-    const value = this.everydayForm.getRawValue();
-    if (!dialog || dialog.kind !== 'everyday' || this.everydayForm.invalid || this.selectedTypes().length === 0) {
-      this.everydayForm.markAllAsTouched();
-      this.localError.set('Укажите название, сумму и хотя бы один тип расхода.');
-      return;
-    }
-    const assignment = { name: value.name, amount: parseAmountInput(value.amount) ?? value.amount, operationTypeIds: this.selectedTypes() };
-    if (dialog.target.scope === 'template') {
-      this.templateChange.emit(withEveryday(this.plan().template, assignment));
-    } else {
-      this.monthChange.emit({ month: dialog.target.month, entries: withMonthEveryday(this.plan(), dialog.target.month, assignment) });
-    }
-  }
-
-  submitAmount(): void {
-    const dialog = this.dialog();
-    const value = this.amountForm.getRawValue();
-    if (!dialog || dialog.kind !== 'amount' || this.amountForm.invalid) {
-      this.amountForm.markAllAsTouched();
-      this.localError.set('Укажите сумму больше нуля.');
-      return;
-    }
-    const amount = parseAmountInput(value.amount) ?? value.amount;
-    if (dialog.target.scope === 'template') {
-      this.templateChange.emit(withEverydayAmount(this.plan().template, dialog.entry.sourceId, amount));
-    } else {
-      this.monthChange.emit({ month: dialog.target.month, entries: withMonthAmount(this.plan(), dialog.target.month, dialog.entry, amount) });
-    }
-  }
-
-  // ---- Direct actions ----
-
-  removeFromTemplate(entry: SavedPlanEntry): void {
-    this.templateChange.emit(withoutEntry(this.plan().template, entry.sourceId));
-  }
-
-  excludeInMonth(entry: SavedPlanEntry): void {
-    const month = this.monthKey();
-    this.monthChange.emit({ month, entries: withMonthExcluded(this.plan(), month, entry.kind, entry.sourceId) });
-  }
-
-  backToTemplate(entry: SavedPlanEntry): void {
-    const month = this.monthKey();
-    this.monthChange.emit({ month, entries: withoutMonthOverride(this.plan(), month, entry.kind, entry.sourceId) });
-  }
-
-  resetMonth(): void {
-    this.monthChange.emit({ month: this.monthKey(), entries: [] });
-  }
-
-  dialogTitle(): string {
-    const dialog = this.dialog();
-    if (!dialog) {
+  /** The text of a month cell: the planned intent, a reason instead of an unknown value, never a fake 0. */
+  cellText(item: SavedPlanMatrixItem | null): string {
+    if (item === null) {
       return '';
     }
-    const where = dialog.target.scope === 'month' ? ` · ${monthLabel(dialog.target.month)}` : '';
-    switch (dialog.kind) {
-      case 'link':
-        return `Источник${where}`;
-      case 'everyday':
-        return `Повседневное назначение${where}`;
-      default:
-        return `Сумма «${dialog.entry.name ?? ''}»${where}`;
+    if (item.excluded) {
+      return 'исключено';
     }
+    if (item.amounts.planned !== null) {
+      return this.money(item.amounts.planned);
+    }
+    return item.amounts.unavailable.planned === 'NoPlannedAmount' ? 'По своб. остатку' : '—';
+  }
+
+  /** The effective assignment differs from the intent (a limit with more payments inside) — shown apart, not instead. */
+  over(item: SavedPlanMatrixItem | null): string | null {
+    if (!item || item.excluded || item.effectiveAssigned === null || item.amounts.planned === null) {
+      return null;
+    }
+    return sameAmount(item.effectiveAssigned, item.amounts.planned) ? null : item.effectiveAssigned;
+  }
+
+  cellLabel(row: SavedPlanMatrixRow, month: string | null, text: string): string {
+    return `${row.name}, ${month ? monthLabel(month) : 'шаблон'}: ${text || 'нет в месяце'}`;
+  }
+
+  editCell(row: SavedPlanMatrixRow, month: string | null): void {
+    if (!this.busy()) {
+      this.cellEdit.emit({ row, month });
+    }
+  }
+
+  selectMonth(month: string): void {
+    this.monthSelected.emit(month);
   }
 }

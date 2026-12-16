@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { test, expect, login, apiRequest, archiveOpenPlansOverlapping, ensureOperationType, removePlansNamed } from './fixtures';
+import { test, expect, login, addPlanEveryday, apiRequest, archiveOpenPlansOverlapping, ensureOperationType, linkPlanSource, removePlansNamed } from './fixtures';
 
 /**
  * Годовой финансовый кабинет (ADR-0020 §5–§6, R5, issue #81) on the real API: a plan of the business date's month and the
@@ -152,67 +152,54 @@ test('Кабинет плана: редактор, матрица план/фа�
     expect(created.status).toBe(201);
     planId = created.body!.id;
 
-    // ---- Editor: link the planned income, add the everyday assignment ----
+    // ---- Editor (#116): link the planned income, add the everyday limit ----
     await page.goto(`/planning/saved/${planId}?tab=editor`);
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-    const template = page.locator('[data-editor-template]');
-    await template.getByRole('button', { name: 'Источник' }).click();
-    const link = page.getByRole('dialog');
-    await link.locator('[data-link-kind]').selectOption('PlannedTransaction');
-    await link.locator('[data-link-source]').selectOption(incomeId);
-    await link.getByRole('button', { name: 'Добавить' }).click();
-    await expect(link).toBeHidden();
-    await expect(page.locator(`[data-template-entry][data-source="${incomeId}"]`)).toBeVisible();
-
-    await template.getByRole('button', { name: 'Назначение' }).click();
-    const assignment = page.getByRole('dialog', { name: 'Повседневное назначение' });
-    await assignment.locator('input[formcontrolname="name"]').fill('Еда');
-    await assignment.locator('input[formcontrolname="amount"]').fill('4600');
-    await assignment.getByLabel(expenseType).check();
-    await assignment.getByRole('button', { name: 'Сохранить' }).click();
-    await expect(assignment).toBeHidden();
-    await expect(page.locator('[data-template-entry][data-kind="Everyday"]')).toContainText(expenseType);
+    await linkPlanSource(page, { group: 'Income', search: `E2E Кабинет зарплата ${stamp}`, id: incomeId });
+    await addPlanEveryday(page, { name: 'Еда', amount: '4600', typeName: expenseType });
+    const food = page.locator('[data-editor] [data-row][data-kind="Everyday"]');
+    await expect(food).toContainText('Еда');
 
     // 6000 income, 4600 assigned → 1400 unallocated next month (the server's number).
     let model = await matrix(page, planId);
     expect(model.months.map((m) => m.month)).toEqual([month, next]);
     expect(model.months[1].unallocated).toBe('1400');
 
-    // ---- Month override: next month's assignment 5000, then back to the template ----
-    await page.locator('[data-month-select]').selectOption(next);
-    const monthPanel = page.locator(`[data-editor-month][data-month="${next}"]`);
-    await monthPanel.locator('[data-month-entry][data-kind="Everyday"]').getByRole('button', { name: 'Сумма' }).click();
-    const amountDialog = page.getByRole('dialog');
+    // ---- Month change: next month's limit 5000 (marked as a change of the month), then back to the template ----
+    await food.locator(`[data-cell="${next}"] button`).click();
+    const amountDialog = page.locator('[data-item-dialog]');
     await amountDialog.locator('[data-amount-input]').fill('5000');
     await amountDialog.getByRole('button', { name: 'Сохранить' }).click();
     await expect(amountDialog).toBeHidden();
-    await expect(monthPanel.locator('[data-month-entry][data-kind="Everyday"]')).toContainText('Изменено в месяце');
+    await expect(food.locator(`[data-cell="${next}"]`)).toHaveAttribute('data-override', 'true');
     model = await matrix(page, planId);
     expect(model.months[1].unallocated).toBe('1000');
     expect(model.months[0].effectiveAssigned).toBe('4600');
 
-    await page.getByRole('tab', { name: 'Матрица' }).click();
-    await expectAmount(page.locator(`tr[data-month="${next}"] [data-cell="unallocated"]`), model.months[1].unallocated);
+    await page.getByRole('tab', { name: 'План/факт' }).click();
+    await expectAmount(page.locator(`[data-plan-fact] [data-total="unallocated"] td[data-month="${next}"]`), model.months[1].unallocated);
 
     await page.getByRole('tab', { name: 'Редактор' }).click();
-    await page.locator('[data-month-select]').selectOption(next);
-    await monthPanel.locator('.panel__toolbar').getByRole('button', { name: 'Как в шаблоне' }).click();
-    await expect(monthPanel.getByText('Изменено в месяце')).toHaveCount(0);
+    await food.locator(`[data-cell="${next}"] button`).click();
+    await amountDialog.locator('[data-item-reset] button').click();
+    await expect(amountDialog).toBeHidden();
+    await expect(food.locator(`[data-cell="${next}"]`)).not.toHaveAttribute('data-override', 'true');
     model = await matrix(page, planId);
     expect(model.months[1].unallocated).toBe('1400');
 
-    // ---- Matrix: cells equal the API, drill-down of the income ----
-    await page.getByRole('tab', { name: 'Матрица' }).click();
+    // ---- «План/факт»: cells equal the API, drill-down of the income ----
+    await page.getByRole('tab', { name: 'План/факт' }).click();
     for (const entry of model.months) {
-      const row = page.locator(`tr[data-month="${entry.month}"]`).first();
-      await expectAmount(row.locator('[data-cell="unallocated"]'), entry.unallocated);
-      await expectAmount(row.locator('[data-cell="free"]'), entry.closing.free);
+      await expectAmount(page.locator(`[data-plan-fact] [data-total="unallocated"] td[data-month="${entry.month}"]`), entry.unallocated);
+      await expect.poll(async () => normalized(await page.locator(`[data-plan-fact] [data-total="free"] td[data-month="${entry.month}"]`).textContent())).toContain(
+        normalized(shown(entry.closing.free)),
+      );
     }
-    await page.locator(`tr[data-month="${next}"]`).first().getByRole('button', { name: 'Подробнее' }).click();
+    await page.goto(`/planning/saved/${planId}?tab=plan-fact&month=${next}`);
     const drill = page.locator(`[data-drilldown][data-month="${next}"]`);
     const incomeRow = drill.locator(`tr[data-item="${incomeId}"]`);
     await expectAmount(incomeRow.locator('[data-cell="planned"]'), '6000');
-    await incomeRow.locator('.item-toggle').click();
+    await incomeRow.locator('button.row-name').click();
     await expect(incomeRow.locator('[data-details]')).toContainText(`${next}-05`);
 
     // ---- The reconciliation with the main page: the open plan applies at once ----
@@ -241,14 +228,12 @@ test('Кабинет плана: редактор, матрица план/фа�
       await page.evaluate(({ key, id }) => localStorage.setItem(key, id), { key: catalog.storageKey, id: theme.id });
       for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
         await page.setViewportSize(viewport);
-        await page.goto(`/planning/saved/${planId}`);
+        await page.goto(`/planning/saved/${planId}?tab=plan-fact&month=${next}`);
         await expect(page.locator('html')).toHaveAttribute('data-theme-ready', theme.id);
-        await expect(page.locator(`tr[data-month="${next}"]`).first()).toBeVisible();
-        await page.locator(`tr[data-month="${next}"]`).first().getByRole('button', { name: 'Подробнее' }).click();
-        await expect(page.locator('[data-drilldown]')).toBeVisible();
-        await expectNoHorizontalOverflow(page, `matrix · ${theme.id} · ${viewport.width}px`);
+        await expect(page.locator(`[data-drilldown][data-month="${next}"]`)).toBeVisible();
+        await expectNoHorizontalOverflow(page, `plan-fact · ${theme.id} · ${viewport.width}px`);
         await page.goto(`/planning/saved/${planId}?tab=editor`);
-        await expect(page.locator('[data-editor-template]')).toBeVisible();
+        await expect(page.locator('[data-editor]')).toBeVisible();
         await expectNoHorizontalOverflow(page, `editor · ${theme.id} · ${viewport.width}px`);
       }
     }

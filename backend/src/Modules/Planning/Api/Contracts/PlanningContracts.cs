@@ -211,7 +211,26 @@ public sealed record FinancialPlanExpansionCoverageResponse(string Status, IRead
 
 public sealed record SavedFinancialPlanRevisionParametersResponse(
     string Name, DateOnly From, DateOnly To, Guid CurrencyId, string Scope, string Status, int Version,
-    IReadOnlyList<SavedFinancialPlanMonthResponse> Months);
+    IReadOnlyList<SavedFinancialPlanRevisionMonthResponse> Months);
+
+/// <summary>A month of a history record: its entries with the context of their sources at the time of the record (#116, N3).</summary>
+public sealed record SavedFinancialPlanRevisionMonthResponse(
+    string Month, bool Closed, bool HasOverride, IReadOnlyList<SavedFinancialPlanRevisionEntryResponse> Entries);
+
+/// <summary>
+/// An entry of a history record (#116, N3): the entry plus the context of its source stored with the record —
+/// <c>UnavailableReason</c> (the source was unavailable then; null — available or not recorded) and <c>Direction</c>
+/// (<c>Income</c>/<c>Expense</c> of a planned transaction; null — not recorded or another kind).
+/// </summary>
+public sealed record SavedFinancialPlanRevisionEntryResponse(
+    string Kind,
+    Guid SourceId,
+    string? Name,
+    string? Amount,
+    IReadOnlyList<Guid> OperationTypeIds,
+    bool Excluded,
+    string? UnavailableReason,
+    string? Direction);
 
 /// <summary>A history record (#114): an approved revision made before #114 or an automatic Change record.</summary>
 public sealed record SavedFinancialPlanRevisionResponse(

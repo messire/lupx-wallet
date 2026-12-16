@@ -1,3 +1,4 @@
+import { ActivatedRoute } from '@angular/router';
 import { flattenOperationTypeTree, operationTypePath } from '../../../../data-access/reference-data/operation-type-tree';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { OperationTypeSortPreference } from '../../../../data-access/reference-data/operation-type-sort-preference';
@@ -79,6 +80,7 @@ export class BudgetsComponent implements OnInit {
   private readonly operationTypesStore = inject(OperationTypesStore);
   private readonly sortPreference = inject(OperationTypeSortPreference);
   private readonly formBuilder = inject(FormBuilder);
+  private readonly route = inject(ActivatedRoute, { optional: true });
 
   /** Default renderer of slot `budgets.list` (ADR-0015 §4). */
   readonly budgetsListRenderer = BudgetsListComponent;
@@ -205,6 +207,11 @@ export class BudgetsComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    // «Открыть источник» of a budget category in a saved plan's month (#116, review S5 R7): `?month=YYYY-MM` opens that month.
+    const month = this.route?.snapshot.queryParamMap.get('month') ?? null;
+    if (month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      this.month.set(month);
+    }
     this.loadLookups();
     this.loadBudgets();
   }

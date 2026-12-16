@@ -6,7 +6,7 @@
   <app-field label="Тип операции" [required]="true" [error]="typeError()" hint="Доход или расход — направление берётся из типа">
     <app-operation-type-picker
       formControlName="operationTypeId"
-      [directions]="planDirections"
+      [directions]="planDirections()"
       [editorLink]="true"
       (typeCreated)="onTypeCreated($event)"
       (editorRequested)="openTypesEditor($event)"

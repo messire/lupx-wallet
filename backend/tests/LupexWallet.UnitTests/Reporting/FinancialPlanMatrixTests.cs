@@ -26,6 +26,7 @@ public sealed class FinancialPlanMatrixTests
     private static readonly PlannedTransactionId CoatPlan = PlannedTransactionId.New();
     private static readonly PlannedTransactionId GoalPayment = PlannedTransactionId.New();
     private static readonly PlannedTransactionId BigPlan = PlannedTransactionId.New();
+    private static readonly PlannedTransactionId GiftPlan = PlannedTransactionId.New();
     private static readonly FundId Vacation = FundId.New();
     private static readonly Guid FoodKey = Guid.NewGuid();
     private static readonly Guid PlanId = Guid.NewGuid();
@@ -68,6 +69,7 @@ public sealed class FinancialPlanMatrixTests
         public decimal? Big { get; init; }
         public bool FoodOnlyInJanuary { get; init; }
         public decimal FundAllocation { get; init; }
+        public bool OffPlanGiftInEur { get; init; }
         public List<PlanLedgerOperationInput> Extra { get; } = [];
     }
 
@@ -145,6 +147,12 @@ public sealed class FinancialPlanMatrixTests
         if (s.Big is { } big)
         {
             occurrences.Add(Occurrence(BigPlan, D(2, 25), big, PlanDirection.Expense, Clothes, asOf));
+        }
+
+        if (s.OffPlanGiftInEur)
+        {
+            // A planned transaction of the scope that is in no month of the plan — «Вне плана».
+            occurrences.Add(Occurrence(GiftPlan, D(1, 20), 300m, PlanDirection.Expense, Clothes, asOf, Eur));
         }
 
         var reserves = Months.Select(m => m.AddDays(14)).Where(d => d >= asOf)
@@ -405,6 +413,20 @@ public sealed class FinancialPlanMatrixTests
         var january = Month(matrix, 1);
         january.Items.Single(i => i.SourceId == SalaryPlan.Value).Amounts.Forecast.Should().BeNull();
         january.Income.Forecast.Should().BeNull();
+    }
+
+    [Fact]
+    public void Off_plan_payment_without_a_rate_makes_the_off_plan_forecast_unknown_not_zero()
+    {
+        // Codex review of PR #119: a planned transaction of the scope outside the rows of the month, without a rate, is left out
+        // of the forecast movements; «Вне плана» and the month's expense forecast are unknown (RateMissing), never a known 0.
+        var matrix = Matrix(new Scenario { OffPlanGiftInEur = true });
+
+        var january = Month(matrix, 1);
+        january.OffPlan.Expense.Amounts.Forecast.Should().BeNull();
+        january.OffPlan.Expense.Amounts.Unavailable.Forecast.Should().Be(MatrixReason.RateMissing);
+        january.Expense.Forecast.Should().BeNull();
+        Month(matrix, 2).OffPlan.Expense.Amounts.Forecast.Should().Be(0m, "other months are not affected");
     }
 
     [Fact]

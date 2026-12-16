@@ -174,3 +174,20 @@ export function matrixFixture(overrides: Partial<SavedPlanMatrix> = {}): SavedPl
     ...overrides,
   };
 }
+
+/** An editor row (#116) of the matrix. */
+export function matrixRowFixture(overrides: Partial<import('../../../data-access/financial-plans/financial-plans-api.models').SavedPlanMatrixRow> = {}) {
+  return {
+    kind: 'PlannedTransaction' as const,
+    sourceId: 'p-1',
+    name: 'Аренда',
+    group: 'Payments' as const,
+    direction: 'Expense' as const,
+    necessary: false,
+    secondaryLabel: null,
+    unavailableReason: null,
+    template: { state: 'Amount' as const, amount: '1500' },
+    editAction: { template: { action: 'EditAmountFrom' as const, reason: null }, month: { action: 'EditOccurrenceAmount' as const, reason: null } },
+    ...overrides,
+  };
+}

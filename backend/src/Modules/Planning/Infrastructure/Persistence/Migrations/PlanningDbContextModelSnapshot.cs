@@ -545,6 +545,30 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LupexWallet.Planning.Infrastructure.FinancialPlanPendingExplicitFund", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("FinancialPlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("financial_plan_id");
+
+                    b.Property<Guid>("FundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fund_id");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_financial_plan_pending_explicit_funds");
+
+                    b.ToTable("financial_plan_pending_explicit_funds", "planning");
+                });
+
             modelBuilder.Entity("LupexWallet.Planning.Domain.FinancialPlanIntent", b =>
                 {
                     b.HasOne("LupexWallet.Planning.Domain.FinancialPlan", null)

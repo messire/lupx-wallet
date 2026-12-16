@@ -108,6 +108,8 @@ jobs:
     env:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__LupexWallet: Host=localhost;Port=5432;Database=postgres;Username=postgres-user;Password=postgres-pwd
+      # Controllable business date of the e2e stand (ADR-0020 §1, #116): Development only, the host refuses to start otherwise.
+      E2E__ControllableClock: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

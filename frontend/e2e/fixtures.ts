@@ -604,3 +604,94 @@ export async function removePlansNamed(page: Page, prefix: string): Promise<void
     expect((await apiRequest(page, 'DELETE', `/financial-plans/${plan.id}?version=${version}`)).status).toBe(204);
   }
 }
+
+/**
+ * #116: adds an everyday limit to the open saved plan cabinet through «+ Лимит» of the editor — the template (open months)
+ * or one month (`month`, yyyy-MM). Chooses the expense type in the drawer's tree picker; waits for the drawer to close.
+ */
+export async function addPlanEveryday(page: Page, options: { name: string; amount: string; typeName: string; month?: string }): Promise<void> {
+  await page.locator('[data-editor] [data-add="Everyday"]').first().click();
+  const dialog = page.locator('[data-entry-dialog]');
+  await expect(dialog).toBeVisible();
+  if (options.month) {
+    await dialog.locator('[data-entry-scope]').selectOption('month');
+    await dialog.locator('[data-entry-month]').selectOption(options.month);
+  }
+  const form = dialog.locator('[data-everyday-form]');
+  await form.locator('input[formcontrolname="name"]').fill(options.name);
+  await form.locator('input[formcontrolname="amount"]').fill(options.amount);
+  const picker = form.locator('app-operation-type-tree-picker');
+  await picker.locator('button.otp__trigger').click();
+  await picker.locator('input.otp__search').fill(options.typeName);
+  await picker.getByRole('treeitem', { name: options.typeName, exact: true }).click();
+  await expect(form.locator('[data-everyday-types]')).toContainText(options.typeName);
+  await form.getByRole('button', { name: 'Добавить в план' }).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** #116: links an existing source to the template through «+ <group>» → «Связать существующую» of the editor. */
+export async function linkPlanSource(page: Page, options: { group: string; kind?: string; search: string; id: string }): Promise<void> {
+  await page.locator(`[data-editor] [data-add="${options.group}"]`).first().click();
+  const dialog = page.locator('[data-entry-dialog]');
+  await expect(dialog).toBeVisible();
+  if (options.kind) {
+    await dialog.locator('[data-entry-kind]').selectOption(options.kind);
+  }
+  await dialog.locator('[data-mode="link"]').click();
+  await dialog.locator('[data-entry-search]').fill(options.search);
+  await dialog.locator(`[data-option="${options.id}"]`).click();
+  await expect(dialog.locator(`[data-option="${options.id}"]`)).toHaveAttribute('aria-selected', 'true');
+  await dialog.locator('[data-link-submit] button').click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(`[data-editor] [data-row][data-source="${options.id}"]`)).toBeVisible();
+}
+
+const CLOCK_INSTALLED_PROP = '__e2eClockInstalled';
+
+/**
+ * The controllable business date of the e2e stand (ADR-0020 §1, #116): moves the application clock of the API
+ * (`PUT /api/v1/e2e/clock`, only a Development host with `E2E__ControllableClock=true`) and the browser clock
+ * (`page.clock`) to `iso`, then logs in again — the token's expiry is counted from the shifted clock, so a reload keeps the
+ * session. Time keeps flowing from `iso` on both sides. Undo with {@link resetBusinessNow} in a `finally`. A spec using
+ * it must run serially. Each call is one login (5 a minute; a 429 waits for the window).
+ */
+export async function setBusinessNow(page: Page, iso: string): Promise<void> {
+  const clock = await apiRequest(page, 'PUT', '/e2e/clock', { utcNow: iso });
+  expect(clock.status, 'the e2e stand needs the controllable clock: run the API in Development with E2E__ControllableClock=true (e2e/README.md)').toBe(200);
+  const store = page as unknown as { [CLOCK_INSTALLED_PROP]?: boolean };
+  if (store[CLOCK_INSTALLED_PROP]) {
+    await page.clock.setSystemTime(new Date(iso));
+  } else {
+    await page.clock.install({ time: new Date(iso) });
+    store[CLOCK_INSTALLED_PROP] = true;
+  }
+  // `POST /auth/login` is limited to 5 a minute (its window does not follow the application clock): a 429 waits for it.
+  let session: { token: string; expiresAt: string } | null = null;
+  for (let attempt = 0; attempt < 15 && !session; attempt++) {
+    const answer = await page.evaluate(
+      async ({ apiBaseUrl, password }) => {
+        const response = await fetch(`${apiBaseUrl}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+        return { status: response.status, body: response.ok ? ((await response.json()) as { token: string; expiresAt: string }) : null };
+      },
+      { apiBaseUrl: API_BASE_URL, password: DEV_PASSWORD },
+    );
+    expect([200, 429], 'login under the shifted clock').toContain(answer.status);
+    session = answer.body;
+    if (!session) {
+      await page.waitForTimeout(5_000);
+    }
+  }
+  expect(session, 'login under the shifted clock (rate limit 5/min)').not.toBeNull();
+  await page.evaluate(
+    ({ token, expiresAt, tokenKey, expiresAtKey }) => {
+      localStorage.setItem(tokenKey, token);
+      localStorage.setItem(expiresAtKey, expiresAt);
+    },
+    { ...session!, tokenKey: TOKEN_KEY, expiresAtKey: EXPIRES_AT_KEY },
+  );
+}
+
+/** Back to the system time on the API (the browser page of the test is closed with the test). */
+export async function resetBusinessNow(page: Page): Promise<void> {
+  await apiRequest(page, 'DELETE', '/e2e/clock').catch(() => undefined);
+}

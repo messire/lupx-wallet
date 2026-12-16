@@ -125,10 +125,9 @@ test('Плановый расход внутри лимита той же кат
     expect(rollingMonth.unallocated).toBe('500');
 
     // The matrix shows them and the drill-down names the cap.
-    await page.goto(`/planning/saved/${planId}`);
-    const row = page.locator(`tr[data-month="${next}"]`).first();
-    await expect.poll(async () => normalized(await row.locator('[data-cell="unallocated"]').textContent())).toBe('500');
-    await row.getByRole('button', { name: 'Подробнее' }).click();
+    await page.goto(`/planning/saved/${planId}?tab=plan-fact&month=${next}`);
+    const cell = page.locator(`[data-plan-fact] [data-total="unallocated"] td[data-month="${next}"]`);
+    await expect.poll(async () => normalized(await cell.textContent())).toBe('500');
     const drill = page.locator(`[data-drilldown][data-month="${next}"]`);
     await expect(drill.locator(`tr[data-item="${groceryId}"] [data-included-in]`)).toContainText('в лимите «Еда»');
   } finally {

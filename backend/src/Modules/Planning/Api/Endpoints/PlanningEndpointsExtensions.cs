@@ -324,10 +324,11 @@ public static class PlanningEndpointsExtensions
         new SavedFinancialPlanRevisionParametersResponse(
             dto.Parameters.Name, dto.Parameters.From, dto.Parameters.To, dto.Parameters.CurrencyId.Value, dto.Parameters.Scope.ToString(),
             dto.Parameters.Status, dto.Parameters.Version,
-            dto.Parameters.Months.Select(m => new SavedFinancialPlanMonthResponse(
+            dto.Parameters.Months.Select(m => new SavedFinancialPlanRevisionMonthResponse(
                 $"{m.Month:yyyy-MM}", m.Month.AddMonths(1).AddDays(-1) < dto.AsOf, false,
-                m.Entries.Select(e => new SavedFinancialPlanEntryResponse(
-                    e.Kind.ToString(), e.SourceId, e.Name, Amount(e.Amount), e.OperationTypeIds, false)).ToList())).ToList()),
+                m.Entries.Select(e => new SavedFinancialPlanRevisionEntryResponse(
+                    e.Kind.ToString(), e.SourceId, e.Name, Amount(e.Amount), e.OperationTypeIds, false,
+                    e.UnavailableReason, e.Direction)).ToList())).ToList()),
         dto.Changes,
         dto.Expansion is null ? null : ToResponse(dto.Expansion));
 

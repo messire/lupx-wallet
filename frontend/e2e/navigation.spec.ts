@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { test, expect, login, apiRequest, ensureCurrency } from './fixtures';
 
 /**
@@ -128,10 +128,35 @@ test('старые URL, query и deep links ведут туда же; ссылк
     ['/balance-history', /^\/analytics\/balance$/, 'Аналитика'],
   ];
   for (const [from, to, current] of legacy) {
+    if (from.includes('planId=')) {
+      continue;
+    }
     await page.goto(from);
     await expect.poll(() => path(page), from).toMatch(to);
     await expectCurrent(page, current);
   }
+
+  // `/planning?planId=…` keeps its query through the redirect. The plans tab drops a planId that is not in the loaded list
+  // («План не найден»), so the list is held until the redirect is checked, then released for that outcome.
+  const releaseList: (() => void)[] = [];
+  const holdList = async (route: Route): Promise<void> => {
+    if (route.request().method() !== 'GET') {
+      return route.continue();
+    }
+    await new Promise<void>((resolve) => releaseList.push(resolve));
+    await route.continue().catch(() => undefined);
+  };
+  const planList = (url: URL): boolean => url.pathname === '/api/v1/planned-transactions';
+  await page.route(planList, holdList);
+  await page.goto('/planning?planId=p-1&month=2026-12');
+  await expect.poll(() => path(page), 'planId').toMatch(/^\/planning\/plans\?planId=p-1&month=2026-12$/);
+  await expectCurrent(page, 'Финансовый план');
+  await expect.poll(() => releaseList.length).toBeGreaterThan(0);
+  releaseList.splice(0).forEach((release) => release());
+  await page.unroute(planList, holdList);
+  await expect.poll(() => path(page), 'unknown planId dropped').toMatch(/^\/planning\/plans\?month=2026-12$/);
+  await expect(page.getByText('План не найден')).toBeVisible();
+  await expectCurrent(page, 'Финансовый план');
 
   // The audit deep link of a fund («Открыть запись») opens it in «Цели и обязательства».
   await ensureCurrency(page, 'USD');

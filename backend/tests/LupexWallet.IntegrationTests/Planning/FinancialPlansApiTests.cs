@@ -12,11 +12,12 @@ using Xunit;
 namespace LupexWallet.IntegrationTests.Planning;
 
 /// <summary>
-/// R4 (issue #80, ADR-0020 §5): the saved financial plan through the real API — CRUD and contract against openapi.yaml, periods
-/// (366 days, leap year, invalid), optimistic concurrency, a single Active plan under two concurrent activations, template +
-/// override with one stored record per regular source, overlap, closed months, the rolling forecast and immutable revisions,
-/// unavailable sources, FX, audit of every command and B of the daily limit (80 → 30, no double deduction of a budget link,
-/// no effect of a Draft/Archived plan or of a plan of another scope).
+/// R4 (issue #80, ADR-0020 §5) and #114 (ADR-0024): the saved financial plan through the real API — CRUD and contract against
+/// openapi.yaml, periods (366 days, leap year, invalid), optimistic concurrency, an open plan applied at once (no activation or
+/// approval, 410 on the removed paths), the automatic history, template + override with one stored record per regular source,
+/// overlap of assignments, closed months, the rolling forecast, unavailable sources, FX, audit of every command and B of the
+/// daily limit (80 → 30, no double deduction of a budget link, no effect of an archived plan or of a plan of another scope).
+/// One open plan per month and scope — FinancialPlanPeriodsApiTests.
 /// </summary>
 public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
@@ -58,20 +59,12 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
     private async Task<JsonElement> TemplateAsync(JsonElement plan, params object[] entries) =>
         await PlanResponseAsync(await TemplateRawAsync(plan, entries));
 
-    private Task<HttpResponseMessage> CommandRawAsync(JsonElement plan, string command, bool? replaceActive = null) =>
-        Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/{command}", new { Version = Version(plan), ReplaceActive = replaceActive });
+    private Task<HttpResponseMessage> CommandRawAsync(JsonElement plan, string command) =>
+        Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/{command}", new { Version = Version(plan) });
 
-    private async Task<JsonElement> ActivateAsync(JsonElement plan, bool? replaceActive = null) =>
-        await PlanResponseAsync(await CommandRawAsync(plan, "activate", replaceActive));
+    private async Task<JsonElement> ArchiveAsync(JsonElement plan) => await PlanResponseAsync(await CommandRawAsync(plan, "archive"));
 
     private async Task<JsonElement> GetPlanAsync(Guid id) => await PlanResponseAsync(await Client.GetAsync($"/api/v1/financial-plans/{id}"));
-
-    private async Task<JsonElement> ApproveAsync(JsonElement plan)
-    {
-        var revision = await ReadAsync(await CommandRawAsync(plan, "approve"), HttpStatusCode.Created);
-        FinancialPlanContract.Create().ValidateSavedPlanRevision(revision);
-        return revision;
-    }
 
     private async Task<JsonElement> RevisionAsync(Guid id, int number)
     {
@@ -138,7 +131,7 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
     // ---- CRUD, contract, audit ----
 
     [Fact]
-    public async Task Crud_with_versions_template_override_activate_approve_archive_delete_and_audit_of_every_command()
+    public async Task Crud_with_versions_template_override_archive_delete_history_and_audit_of_every_command()
     {
         Today(2026, 12, 12);
         await AuthenticateAsync();
@@ -147,10 +140,14 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         var food = await Client.CreateOperationTypeIdAsync("Expense", "Продукты");
 
         var plan = await CreateAsync("План 2027", new DateOnly(2026, 12, 1), new DateOnly(2027, 11, 30), usd);
-        plan.GetProperty("status").GetString().Should().Be("Draft");
+        plan.GetProperty("status").GetString().Should().Be("Open", "#114: план действует сразу, без черновика");
         plan.GetProperty("scope").GetString().Should().Be("SpendableIncluded");
         Version(plan).Should().Be(1);
-        plan.GetProperty("latestRevision").GetInt32().Should().Be(0);
+        plan.GetProperty("latestRevision").GetInt32().Should().Be(1);
+        plan.GetProperty("isEmpty").GetBoolean().Should().BeTrue();
+        plan.GetProperty("parametersEditable").GetBoolean().Should().BeTrue();
+        plan.GetProperty("history").EnumerateArray().Select(h => (h.GetProperty("number").GetInt32(), h.GetProperty("action").GetString()))
+            .Should().Equal((1, "Created"));
         plan.GetProperty("editFrom").GetString().Should().Be("2026-12");
         plan.GetProperty("months").GetArrayLength().Should().Be(12);
         var id = Id(plan);
@@ -160,9 +157,15 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         var stale = await Client.PatchAsJsonAsync($"/api/v1/financial-plans/{id}", new { Version = 1, Name = "Устаревшая правка" });
         stale.StatusCode.Should().Be(HttpStatusCode.Conflict, "версия 1 уже устарела — оптимистичная конкурентность");
         (await Client.PatchAsJsonAsync($"/api/v1/financial-plans/{id}", new { Name = "Без версии" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // The same name again: a no-op — no version, no history record, no audit entry.
+        plan = await PlanResponseAsync(await Client.PatchAsJsonAsync($"/api/v1/financial-plans/{id}", new { Version = 2, Name = "Семейный план" }));
+        (Version(plan), plan.GetProperty("latestRevision").GetInt32(), plan.GetProperty("name").GetString())
+            .Should().Be((2, 2, "Семейный план"));
 
         plan = await TemplateAsync(plan, Everyday(600m, "Еда", food));
         var key = plan.GetProperty("template")[0].GetProperty("sourceId").GetGuid();
+        plan.GetProperty("isEmpty").GetBoolean().Should().BeFalse();
+        plan.GetProperty("parametersEditable").GetBoolean().Should().BeFalse("план заполнен");
         var january = await Client.PutAsJsonAsync($"/api/v1/financial-plans/{id}/months/2027-01", new
         {
             Version = Version(plan),
@@ -179,21 +182,37 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         (await Client.PutAsJsonAsync($"/api/v1/financial-plans/{id}/months/2028-01", new { Version = Version(plan), Entries = Array.Empty<object>() }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest, "месяц вне периода плана");
 
-        plan = await ActivateAsync(plan);
-        plan.GetProperty("status").GetString().Should().Be("Active");
-        plan.GetProperty("activatedAt").ValueKind.Should().NotBe(JsonValueKind.Null);
+        // The removed workflow: 410 on the old paths, nothing changes.
+        foreach (var removed in new[] { "activate", "approve" })
+        {
+            var gone = await CommandRawAsync(plan, removed);
+            gone.StatusCode.Should().Be(HttpStatusCode.Gone);
+            (await gone.Content.ReadAsStringAsync()).Should().Contain("financial-plan-workflow-removed");
+        }
+
+        (Version(await GetPlanAsync(id)), (await GetPlanAsync(id)).GetProperty("latestRevision").GetInt32()).Should().Be((Version(plan), 4));
         (await Client.DeleteAsync($"/api/v1/financial-plans/{id}?version={Version(plan)}")).StatusCode
-            .Should().Be(HttpStatusCode.Conflict, "активный план не удаляется — сначала архив");
+            .Should().Be(HttpStatusCode.Conflict, "открытый план не удаляется — сначала архив");
 
-        var revision = await ApproveAsync(plan);
-        revision.GetProperty("number").GetInt32().Should().Be(1);
-        plan = await GetPlanAsync(id);
-        plan.GetProperty("latestRevision").GetInt32().Should().Be(1);
-        plan.GetProperty("revisions").GetArrayLength().Should().Be(1);
-
-        plan = await PlanResponseAsync(await CommandRawAsync(plan, "archive"));
+        plan = await ArchiveAsync(plan);
         plan.GetProperty("status").GetString().Should().Be("Archived");
-        (await CommandRawAsync(plan, "activate")).StatusCode.Should().Be(HttpStatusCode.Conflict, "архивный план не активируется повторно");
+        plan.GetProperty("archivedAt").ValueKind.Should().NotBe(JsonValueKind.Null);
+        (await CommandRawAsync(plan, "archive")).StatusCode.Should().Be(HttpStatusCode.Conflict, "повторный архив — 409");
+        plan.GetProperty("history").EnumerateArray().Select(h => (h.GetProperty("number").GetInt32(), h.GetProperty("action").GetString()))
+            .Should().Equal((1, "Created"), (2, "ParametersChanged"), (3, "TemplateChanged"), (4, "MonthChanged"), (5, "Archived"));
+
+        // The previous values are in the history: the rename 2, the override 4.
+        var renamed = await RevisionAsync(id, 2);
+        renamed.GetProperty("kind").GetString().Should().Be("Change");
+        renamed.GetProperty("planVersion").GetInt32().Should().Be(2);
+        renamed.GetProperty("changes").GetProperty("name").GetProperty("from").GetString().Should().Be("План 2027");
+        renamed.GetProperty("changes").GetProperty("name").GetProperty("to").GetString().Should().Be("Семейный план");
+        renamed.GetProperty("expansion").ValueKind.Should().Be(JsonValueKind.Null, "факт и прогноз в историю не пишутся");
+        var monthChange = (await RevisionAsync(id, 4)).GetProperty("changes");
+        monthChange.GetProperty("month").GetString().Should().Be("2027-01");
+        var changed = monthChange.GetProperty("entries").EnumerateArray().Single();
+        changed.GetProperty("before").ValueKind.Should().Be(JsonValueKind.Null);
+        Amount(changed.GetProperty("after").GetProperty("amount")).Should().Be(800m);
 
         var list = await ReadAsync(await Client.GetAsync("/api/v1/financial-plans"), HttpStatusCode.OK);
         list.EnumerateArray().Should().ContainSingle(p => p.GetProperty("id").GetGuid() == id);
@@ -204,10 +223,11 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
 
         (await Client.DeleteAsync($"/api/v1/financial-plans/{id}?version={Version(plan)}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await Client.GetAsync($"/api/v1/financial-plans/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await Client.GetAsync($"/api/v1/financial-plans/{id}/revisions/5")).StatusCode.Should().Be(HttpStatusCode.OK, "история удалённого плана сохраняется");
 
         var audit = await ReadAsync(await Client.GetAsync($"/api/v1/audit-entries?entityType=FinancialPlan&entityId={id}&limit=50"), HttpStatusCode.OK);
         audit.GetProperty("data").EnumerateArray().Select(e => e.GetProperty("action").GetString()).Should().BeEquivalentTo(
-            ["Created", "Updated", "TemplateChanged", "MonthChanged", "Activated", "Approved", "Archived", "Deleted"]);
+            ["Created", "Updated", "TemplateChanged", "MonthChanged", "Archived", "Deleted"]);
     }
 
     [Fact]
@@ -220,8 +240,11 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
 
         var leap = await CreateAsync("Високосный", new DateOnly(2028, 1, 1), new DateOnly(2028, 12, 31), usd);
         leap.GetProperty("months").GetArrayLength().Should().Be(12);
+        // #114: one open plan per month and scope — the others are archived in between.
+        await ArchiveAsync(leap);
         var shifted = await CreateAsync("Февраль–январь", new DateOnly(2028, 2, 1), new DateOnly(2029, 1, 31), usd);
         (shifted.GetProperty("to").GetString(), shifted.GetProperty("months").GetArrayLength()).Should().Be(("2029-01-31", 12));
+        await ArchiveAsync(shifted);
         var february = await CreateAsync("Февраль", new DateOnly(2028, 2, 1), new DateOnly(2028, 2, 29), usd);
         february.GetProperty("months").GetArrayLength().Should().Be(1);
 
@@ -235,37 +258,6 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
 
         var total = await CreateAsync("Весь баланс", new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31), usd, "IncludedInTotal");
         total.GetProperty("scope").GetString().Should().Be("IncludedInTotal");
-    }
-
-    // ---- Single Active plan ----
-
-    [Fact]
-    public async Task Two_concurrent_activations_leave_at_most_one_active_plan_and_replacing_needs_confirmation()
-    {
-        Today(2026, 12, 12);
-        await AuthenticateAsync();
-        var usd = (await Client.CreateCurrencyAsync("USD")).Id;
-        var a = await CreateAsync("A", new DateOnly(2026, 12, 1), new DateOnly(2027, 5, 31), usd);
-        var b = await CreateAsync("B", new DateOnly(2026, 12, 1), new DateOnly(2027, 5, 31), usd);
-
-        var responses = await Task.WhenAll(CommandRawAsync(a, "activate"), CommandRawAsync(b, "activate"));
-        responses.Count(r => r.StatusCode == HttpStatusCode.OK).Should().Be(1);
-        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).Should().Be(1);
-
-        var plans = await ReadAsync(await Client.GetAsync("/api/v1/financial-plans"), HttpStatusCode.OK);
-        var active = plans.EnumerateArray().Where(p => p.GetProperty("status").GetString() == "Active").ToList();
-        active.Should().ContainSingle();
-        var winner = Id(active[0]);
-        var loser = await GetPlanAsync(winner == Id(a) ? Id(b) : Id(a));
-        loser.GetProperty("status").GetString().Should().Be("Draft");
-
-        var refused = await CommandRawAsync(loser, "activate");
-        refused.StatusCode.Should().Be(HttpStatusCode.Conflict, "замена активного плана требует подтверждения");
-        (await refused.Content.ReadAsStringAsync()).Should().Contain(active[0].GetProperty("name").GetString()!);
-
-        var replaced = await ActivateAsync(loser, replaceActive: true);
-        replaced.GetProperty("status").GetString().Should().Be("Active");
-        (await GetPlanAsync(winner)).GetProperty("status").GetString().Should().Be("Archived");
     }
 
     // ---- Template, overrides, links ----
@@ -312,7 +304,7 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
     // ---- Rolling forecast, revisions, unavailable sources ----
 
     [Fact]
-    public async Task Changing_a_source_changes_the_rolling_forecast_but_not_the_revision_and_a_new_revision_keeps_the_previous()
+    public async Task Changing_a_source_changes_the_rolling_forecast_but_not_the_plan_history()
     {
         Today(2026, 12, 12);
         await AuthenticateAsync();
@@ -337,8 +329,16 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         (Amount(january.GetProperty("income")), Amount(january.GetProperty("assigned")), Amount(january.GetProperty("unallocated")))
             .Should().Be((2000m, 1200m, 800m));
 
-        var first = await ApproveAsync(plan);
-        Amount(Item(Month(first.GetProperty("expansion"), "2027-01"), income).GetProperty("amount")).Should().Be(2000m);
+        plan = await GetPlanAsync(id);
+        plan.GetProperty("latestRevision").GetInt32().Should().Be(2, "Created и TemplateChanged");
+        var templateRecord = await RevisionAsync(id, 2);
+        templateRecord.GetProperty("action").GetString().Should().Be("TemplateChanged");
+        templateRecord.GetProperty("changes").GetProperty("effectiveFrom").GetString().Should().Be("2026-12");
+        var recorded = templateRecord.GetProperty("changes").GetProperty("entries").EnumerateArray().ToList();
+        recorded.Should().HaveCount(3);
+        var salaryRecord = recorded.Single(e => e.GetProperty("sourceId").GetGuid() == income);
+        salaryRecord.GetProperty("name").GetString().Should().NotBeNullOrWhiteSpace();
+        salaryRecord.GetProperty("after").GetProperty("amount").ValueKind.Should().Be(JsonValueKind.Null, "номиналы источников в историю не копируются");
 
         var patch = await Client.PatchAsJsonAsync($"/api/v1/planned-transactions/{income}", new
         {
@@ -351,15 +351,9 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         patch.StatusCode.Should().Be(HttpStatusCode.OK, await patch.Content.ReadAsStringAsync());
 
         Amount(Item(Month(await RollingAsync(id), "2027-01"), income).GetProperty("amount")).Should().Be(2500m, "rolling forecast читает источник");
-        var unchanged = await RevisionAsync(id, 1);
-        Amount(Item(Month(unchanged.GetProperty("expansion"), "2027-01"), income).GetProperty("amount"))
-            .Should().Be(2000m, "утверждённая ревизия неизменна");
-
-        plan = await GetPlanAsync(id);
-        var second = await ApproveAsync(plan);
-        second.GetProperty("number").GetInt32().Should().Be(2);
-        Amount(Item(Month(second.GetProperty("expansion"), "2027-01"), income).GetProperty("amount")).Should().Be(2500m);
-        Amount(Item(Month((await RevisionAsync(id, 1)).GetProperty("expansion"), "2027-01"), income).GetProperty("amount")).Should().Be(2000m);
+        // A change of a source is traced by the audit of the source, not by a new record of the plan history.
+        (await GetPlanAsync(id)).GetProperty("latestRevision").GetInt32().Should().Be(2);
+        (await GetPlanAsync(id)).GetProperty("version").GetInt32().Should().Be(Version(plan));
         (await Client.GetAsync($"/api/v1/financial-plans/{id}/revisions/3")).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         // A deleted source stays in the plan and is shown as explicitly unavailable — no amount, no silent drop.
@@ -369,7 +363,9 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         (deleted.GetProperty("status").GetString(), deleted.GetProperty("amount").ValueKind).Should().Be(("Unavailable", JsonValueKind.Null));
         deleted.GetProperty("reason").GetString().Should().NotBeNullOrWhiteSpace();
         afterDelete.GetProperty("coverage").GetProperty("status").GetString().Should().Be("Partial");
-        Amount(Item(Month((await RevisionAsync(id, 2)).GetProperty("expansion"), "2027-01"), payment).GetProperty("amount")).Should().Be(700m);
+        // The history keeps what the plan said at the time: the payment and its name then.
+        (await RevisionAsync(id, 2)).GetProperty("parameters").GetProperty("months")[1].GetProperty("entries").EnumerateArray()
+            .Should().Contain(e => e.GetProperty("sourceId").GetGuid() == payment);
 
         (await Client.GetAsync($"/api/v1/reporting/financial-plans/{Guid.NewGuid()}/rolling-forecast")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
@@ -406,7 +402,6 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
 
         var plan = await CreateAsync("В долларах", new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31), usd);
         plan = await TemplateAsync(plan, Link("PlannedTransaction", payment), Everyday(100m, "Еда", food));
-        plan = await ActivateAsync(plan);
 
         var withoutRate = await RollingAsync(Id(plan));
         var missing = Item(Month(withoutRate, "2027-01"), payment);
@@ -419,9 +414,11 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         converted.GetProperty("status").GetString().Should().Be("Ok");
         Amount(converted.GetProperty("amount")).Should().Be(220m, "200 EUR по курсу 1.10 в валюте плана (USD)");
 
+        (await CreateRawAsync("В евро", new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31), eur)).StatusCode
+            .Should().Be(HttpStatusCode.Conflict, "#114: тот же месяц и область заняты — в любой валюте");
+        await ArchiveAsync(await GetPlanAsync(Id(plan)));
         var euro = await CreateAsync("В евро", new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31), eur);
         euro = await TemplateAsync(euro, Everyday(100m, "Еда", food));
-        await ActivateAsync(euro, replaceActive: true);
         var daily = await DailyAsync();
         daily.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("CurrencyMismatch");
         Amount(daily.GetProperty("dailyLimit").GetProperty("amount")).Should().Be(80m, "B не применяется, лимит как без плана");
@@ -430,7 +427,7 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
     // ---- B of the daily limit ----
 
     [Fact]
-    public async Task Active_everyday_assignment_bounds_the_daily_limit_80_to_30_and_draft_archived_or_other_scope_plans_do_not()
+    public async Task Open_everyday_assignment_bounds_the_daily_limit_80_to_30_at_once_and_archived_or_other_scope_plans_do_not()
     {
         Today(2026, 12, 12);
         await AuthenticateAsync();
@@ -440,16 +437,15 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         var other = await Client.CreateOperationTypeIdAsync("Expense", "Связь");
 
         var none = await DailyAsync();
-        none.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoActivePlan");
+        none.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoPlan");
         Amount(none.GetProperty("dailyLimit").GetProperty("amount")).Should().Be(80m);
 
         var plan = await CreateAsync("Декабрь", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), usd);
-        plan = await TemplateAsync(plan, Everyday(600m, "Еда", food));
-        var draft = await DailyAsync();
-        draft.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoActivePlan", "черновик не влияет");
-        Amount(draft.GetProperty("dailyLimit").GetProperty("amount")).Should().Be(80m);
+        var empty = await DailyAsync();
+        empty.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoAssignments", "пустой план применим, но ничего не ограничивает");
+        Amount(empty.GetProperty("dailyLimit").GetProperty("amount")).Should().Be(80m);
 
-        plan = await ActivateAsync(plan);
+        plan = await TemplateAsync(plan, Everyday(600m, "Еда", food));
         var applied = await DailyAsync();
         var b = applied.GetProperty("assignedBudget");
         (b.GetProperty("status").GetString(), b.GetProperty("planId").GetGuid()).Should().Be(("Applied", Id(plan)));
@@ -463,13 +459,13 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         Amount(spent.GetProperty("assignedBudget").GetProperty("amount")).Should().Be(500m, "трата другого типа B не уменьшает");
         Amount(spent.GetProperty("dailyLimit").GetProperty("amount")).Should().Be(25m, "без двойного вычета: 500/20");
 
-        plan = await PlanResponseAsync(await CommandRawAsync(plan, "archive"));
+        plan = await ArchiveAsync(plan);
         var archived = await DailyAsync();
-        archived.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoActivePlan");
+        archived.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoPlan");
+        Amount(archived.GetProperty("freeEnd")).Should().Be(1450m, "архив не трогает факты: 1600 − 150");
 
         var total = await CreateAsync("Весь баланс", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), usd, "IncludedInTotal");
         total = await TemplateAsync(total, Everyday(600m, "Еда", food));
-        await ActivateAsync(total);
         var mismatch = await DailyAsync();
         var mb = mismatch.GetProperty("assignedBudget");
         mb.GetProperty("status").GetString().Should().Be("ScopeMismatch");
@@ -496,7 +492,6 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         await CreatePlannedAsync(food, eur, new DateOnly(2026, 12, 20), 50m);
         var plan = await CreateAsync("Декабрь", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), usd);
         plan = await TemplateAsync(plan, Everyday(600m, "Еда", food));
-        await ActivateAsync(plan);
 
         var daily = await DailyAsync();
 
@@ -523,7 +518,6 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         await Client.CreateOperationReturningIdAsync(wallet.Id, food, 600m, new DateOnly(2026, 12, 5), currencyId: usd);
         var plan = await CreateAsync("Декабрь", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), usd);
         plan = await TemplateAsync(plan, Everyday(600m, "Еда", food));
-        await ActivateAsync(plan);
 
         var daily = await DailyAsync();
 
@@ -548,7 +542,6 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         await CreatePlannedAsync(food, usd, new DateOnly(2026, 12, 28), 200m);
         var plan = await CreateAsync("Декабрь", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), usd);
         plan = await TemplateAsync(plan, Everyday(600m, "Еда", food));
-        await ActivateAsync(plan);
 
         async Task<decimal> CashCloseOn20(string to)
         {
@@ -585,12 +578,11 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
 
         var next = await CreateAsync("Январь", new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31), usd);
         next = await TemplateAsync(next, Everyday(100m, "Еда", food));
-        await ActivateAsync(next);
-        (await DailyAsync()).GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("MonthNotCovered");
+        (await DailyAsync()).GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoPlan", "будущий план не влияет на текущий месяц");
 
+        // #114: the December plan and the January plan are neighbours — both open at once.
         var plan = await CreateAsync("Декабрь", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), usd);
         plan = await TemplateAsync(plan, Link("BudgetCategory", category));
-        await ActivateAsync(plan, replaceActive: true);
         var linked = await DailyAsync();
         linked.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("Applied");
         Amount(linked.GetProperty("assignedBudget").GetProperty("amount")).Should().Be(600m);

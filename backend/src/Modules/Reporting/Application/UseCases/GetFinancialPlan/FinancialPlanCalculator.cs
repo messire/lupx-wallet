@@ -106,7 +106,7 @@ public static class FinancialPlanCalculator
         private readonly List<PlanBudgetOutflow> _budgetOutflows = [];
         private readonly List<BudgetEstimateState> _budgetEstimates = [];
         private readonly List<PlanPlannedReserve> _plannedReserves = [];
-        private readonly List<PlanAssignmentResult> _assignments = [];
+        private readonly List<PlanAssignments> _appliedPlans = [];
         // R1b (ADR-0020 §2): explicit Pending plan ↔ loan pairs and the budget months with an unmapped loan payment.
         private readonly List<PendingLoanPair> _pendingPairs = [];
         private readonly List<(DateOnly MonthStart, string LoanName)> _unmappedLoanMonths = [];
@@ -177,9 +177,7 @@ public static class FinancialPlanCalculator
             {
                 Trajectory = timeframeTrajectory,
                 TrajectoryCoverage = timeframeTrajectory is null ? [] : TrajectoryCoverage(input.To),
-                Assignments = input.AssignmentPlan is { } applied
-                    ? new PlanAssignments(applied.PlanId, applied.Name, applied.CurrencyId, applied.From, applied.To, _assignments)
-                    : null,
+                AppliedPlans = _appliedPlans,
                 LoanExpenseTypes = input.Loans
                     .Where(l => l.ExpenseOperationTypeId is not null)
                     .ToDictionary(l => l.LoanId, l => l.ExpenseOperationTypeId!.Value),
@@ -1297,7 +1295,15 @@ public static class FinancialPlanCalculator
         /// </summary>
         private void BuildAssignments()
         {
-            if (input.AssignmentPlan is not { } plan)
+            // #114 (ADR-0024 §3): a legacy overlap of a month — no exact plan-dependent assignment there; the metrics that would
+            // include it are partial (facts, schedules, obligations and reserves are counted as usual, once).
+            var lastPlanMonth = new DateOnly(input.To.Year, input.To.Month, 1);
+            foreach (var conflict in input.PlanConflicts.Where(c => c.Month <= lastPlanMonth && c.Month.AddMonths(1).AddDays(-1) >= _asOf))
+            {
+                AddGlobalReason(conflict.Reason ?? PlanApplicabilityPolicy.ConflictReason(conflict.Plans.Select(p => p.Name), conflict.Month));
+            }
+
+            if (input.AssignmentPlans.Count == 0)
             {
                 return;
             }
@@ -1316,6 +1322,22 @@ public static class FinancialPlanCalculator
                 .Select(i => (Item: i, Loan: loanTypes[i.LoanId!.Value], Projection: OverduePolicy.Carry(i.EffectiveDate!.Value, _asOf)))
                 .ToList();
 
+            foreach (var plan in input.AssignmentPlans)
+            {
+                _appliedPlans.Add(BuildAssignmentsOf(plan, lastMonth, expected, loanPayments));
+            }
+
+            _budgetOutflows.Sort((x, y) => x.Date.CompareTo(y.Date));
+        }
+
+        /// <summary>The assignments of one applied plan in the months it applies to (never two plans in one month).</summary>
+        private PlanAssignments BuildAssignmentsOf(
+            PlanAssignmentPlanInput plan,
+            DateOnly lastMonth,
+            IReadOnlyList<(PlanOccurrenceInput Occurrence, DateOnly Projection)> expected,
+            IReadOnlyList<(PlanScheduleItemResult Item, LoanScheduleInput Loan, DateOnly Projection)> loanPayments)
+        {
+            var _assignments = new List<PlanAssignmentResult>();
             foreach (var month in plan.Months.Where(m => m.Month <= lastMonth).OrderBy(m => m.Month))
             {
                 var monthStart = month.Month;
@@ -1452,7 +1474,9 @@ public static class FinancialPlanCalculator
                 }
             }
 
-            _budgetOutflows.Sort((x, y) => x.Date.CompareTo(y.Date));
+            return new PlanAssignments(
+                plan.PlanId, plan.Name, plan.CurrencyId, plan.From, plan.To, plan.Months.Select(m => m.Month).OrderBy(m => m).ToList(),
+                _assignments);
         }
 
         private void AddGlobalReason(string reason)

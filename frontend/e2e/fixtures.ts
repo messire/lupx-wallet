@@ -561,3 +561,46 @@ export async function clickWalletMenuTrigger(trigger: Locator): Promise<void> {
   await trigger.page().waitForTimeout(150);
   await trigger.click();
 }
+
+// ---- Saved financial plans (#114: one open plan per calendar month and scope) ----
+
+interface OpenPlanDto {
+  id: string;
+  name: string;
+  from: string;
+  to: string;
+  scope: string;
+  status: 'Open' | 'Archived';
+  version: number;
+}
+
+/**
+ * Frees the months `from`..`to` of a scope in the shared e2e database: every open plan over them is archived (#114 — a new
+ * plan over an occupied month answers 409). Returns the names of the archived plans.
+ */
+export async function archiveOpenPlansOverlapping(page: Page, from: string, to: string, scope = 'SpendableIncluded'): Promise<string[]> {
+  const list = await apiRequest<OpenPlanDto[]>(page, 'GET', '/financial-plans');
+  expect(list.status).toBe(200);
+  const archived: string[] = [];
+  for (const plan of list.body!.filter((p) => p.status === 'Open' && p.scope === scope && p.from.slice(0, 7) <= to.slice(0, 7) && from.slice(0, 7) <= p.to.slice(0, 7))) {
+    const result = await apiRequest(page, 'POST', `/financial-plans/${plan.id}/archive`, { version: plan.version });
+    expect(result.status, `archive ${plan.name}`).toBe(200);
+    archived.push(plan.name);
+  }
+  return archived;
+}
+
+/** Archives (when open) and deletes the plans whose name starts with `prefix` — only an archived plan is deleted (#114). */
+export async function removePlansNamed(page: Page, prefix: string): Promise<void> {
+  const list = await apiRequest<OpenPlanDto[]>(page, 'GET', '/financial-plans');
+  expect(list.status).toBe(200);
+  for (const plan of list.body!.filter((p) => p.name.startsWith(prefix))) {
+    let version = plan.version;
+    if (plan.status === 'Open') {
+      const archived = await apiRequest<OpenPlanDto>(page, 'POST', `/financial-plans/${plan.id}/archive`, { version });
+      expect(archived.status).toBe(200);
+      version = archived.body!.version;
+    }
+    expect((await apiRequest(page, 'DELETE', `/financial-plans/${plan.id}?version=${version}`)).status).toBe(204);
+  }
+}

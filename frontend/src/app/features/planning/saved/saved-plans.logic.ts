@@ -3,6 +3,8 @@ import {
   SavedPlanEntry,
   SavedPlanEntryKind,
   SavedPlanEntryWrite,
+  SavedPlanHistoryAction,
+  SavedPlanHistoryHeader,
   SavedPlanItemStatus,
   SavedPlanMatrixDetailType,
   SavedPlanMatrixItemStatus,
@@ -16,8 +18,7 @@ import {
  */
 
 export const SAVED_PLAN_STATUS_LABELS: Record<SavedPlanStatus, string> = {
-  Draft: 'Черновик',
-  Active: 'Активный',
+  Open: 'Открыт',
   Archived: 'В архиве',
 };
 
@@ -121,15 +122,26 @@ export function withoutEntry(template: readonly SavedPlanEntry[], sourceId: stri
   return templateWrite(template.filter((entry) => entry.sourceId !== sourceId));
 }
 
-/** Commands a plan of this status accepts (the server checks them again). */
-export function savedPlanActions(status: SavedPlanStatus): { activate: boolean; archive: boolean; approve: boolean; remove: boolean; edit: boolean } {
+/** Commands a plan of this status accepts (the server checks them again): #114 — an open plan is archived, only an archived one is deleted. */
+export function savedPlanActions(status: SavedPlanStatus): { archive: boolean; remove: boolean; edit: boolean } {
   return {
-    activate: status === 'Draft',
-    archive: status === 'Active',
-    approve: status !== 'Archived',
-    remove: status !== 'Active',
-    edit: status !== 'Archived',
+    archive: status === 'Open',
+    remove: status === 'Archived',
+    edit: status === 'Open',
   };
+}
+
+export const SAVED_PLAN_HISTORY_ACTION_LABELS: Record<SavedPlanHistoryAction, string> = {
+  Created: 'Создан',
+  ParametersChanged: 'Параметры',
+  TemplateChanged: 'Шаблон',
+  MonthChanged: 'Месяц',
+  Archived: 'В архив',
+};
+
+/** The label of a history record: the action of a Change, «Утверждено» for a revision approved before #114. */
+export function historyLabel(header: Pick<SavedPlanHistoryHeader, 'kind' | 'action'>): string {
+  return header.kind === 'Approved' || header.action === null ? 'Утверждено' : SAVED_PLAN_HISTORY_ACTION_LABELS[header.action];
 }
 
 // ---- R5 (issue #81): the editor of the template and of the month overrides (write models only, no amounts computed) ----

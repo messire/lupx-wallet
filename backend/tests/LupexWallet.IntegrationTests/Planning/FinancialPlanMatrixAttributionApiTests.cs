@@ -168,8 +168,10 @@ public sealed class FinancialPlanMatrixAttributionApiTests(ApiTestFixture fixtur
         var setup = await ArrangeAsync();
         var bonus = await PlannedAsync(setup.SalaryType, setup.Usd, setup.WalletId, new DateOnly(2027, 1, 15), 300m, monthly: false);
         var plan = await PlanAsync(setup, Link("PlannedTransaction", bonus));
-        var revision = await ReadAsync(
-            await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/approve", new { Version = Version(plan) }), HttpStatusCode.Created);
+        // #114: a revision approved before the migration (approve itself is 410) — the stored snapshot is never rewritten.
+        var number = await LegacyPlanApproval.ApproveAsync(Fixture.Factory.Services, Id(plan), Fixture.Factory.Clock.GetUtcNow());
+        var revision = await ReadAsync(await Client.GetAsync($"/api/v1/financial-plans/{Id(plan)}/revisions/{number}"), HttpStatusCode.OK);
+        revision.GetProperty("kind").GetString().Should().Be("Approved");
         FinancialPlanContract.Create().ValidateSavedPlanRevision(revision);
         var approved = Month(revision.GetProperty("expansion"), "2027-01");
         Amount(approved.GetProperty("income")).Should().Be(1300m);
@@ -190,7 +192,7 @@ public sealed class FinancialPlanMatrixAttributionApiTests(ApiTestFixture fixtur
         Amount(january.GetProperty("assigned").GetProperty("planned")).Should().Be(600m);
         january.GetProperty("coverage").GetProperty("status").GetString().Should().Be("Partial");
 
-        var stored = await ReadAsync(await Client.GetAsync($"/api/v1/financial-plans/{Id(plan)}/revisions/1"), HttpStatusCode.OK);
+        var stored = await ReadAsync(await Client.GetAsync($"/api/v1/financial-plans/{Id(plan)}/revisions/{number}"), HttpStatusCode.OK);
         var storedJanuary = Month(stored.GetProperty("expansion"), "2027-01");
         Amount(storedJanuary.GetProperty("income")).Should().Be(1300m);
         Item(storedJanuary, bonus).GetProperty("direction").GetString().Should().Be("Income");

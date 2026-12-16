@@ -74,7 +74,7 @@ public sealed class PlannedTransactionRepository(PlanningDbContext dbContext) : 
         await WithChildren.Where(x => x.WalletId == walletId).ToListAsync(cancellationToken);
 }
 
-public sealed class PlanningUnitOfWork(PlanningDbContext dbContext) : IPlanningUnitOfWork
+public sealed class PlanningUnitOfWork(PlanningDbContext dbContext, DbContextOptions<PlanningDbContext> options) : IPlanningUnitOfWork
 {
     public Task AcquireWalletLockAsync(WalletId walletId, CancellationToken cancellationToken) =>
         LupexWallet.BuildingBlocks.Infrastructure.WalletAdvisoryLock.AcquireAsync(dbContext.Database, walletId, cancellationToken);
@@ -91,10 +91,34 @@ public sealed class PlanningUnitOfWork(PlanningDbContext dbContext) : IPlanningU
             throw new FinancialPlanModifiedConcurrentlyException(ex);
         }
         catch (DbUpdateException ex) when (
-            ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: FinancialPlanConfiguration.SingleActiveIndex })
+            ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.ExclusionViolation, ConstraintName: FinancialPlanConfiguration.OpenPeriodGuard })
         {
-            // R4: two plans activated at once — at most one Active.
-            throw new FinancialPlanModifiedConcurrentlyException(ex);
+            // #114 (ADR-0024 §2): the database guard saw an overlap the command's own check missed (a write past the lock). The
+            // command's transaction is aborted and rolls back; the conflicts are read again in a new transaction so that the
+            // answer is the same 409 naming the plans and months; none left (archived/deleted meanwhile) — 409 «changed concurrently».
+            var conflicts = await ConflictsOutsideTransactionAsync(cancellationToken);
+            throw conflicts.Count > 0
+                ? new FinancialPlanPeriodOverlapException(conflicts)
+                : new FinancialPlanModifiedConcurrentlyException(ex);
         }
+    }
+
+    private async Task<IReadOnlyList<FinancialPlanPeriodConflict>> ConflictsOutsideTransactionAsync(CancellationToken cancellationToken)
+    {
+        var plans = dbContext.ChangeTracker.Entries<FinancialPlan>()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified && e.Entity.OccupiesPeriod)
+            .Select(e => e.Entity)
+            .ToList();
+        using var suppress = new System.Transactions.TransactionScope(
+            System.Transactions.TransactionScopeOption.Suppress, System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
+        await using var fresh = new PlanningDbContext(options);
+        var repository = new FinancialPlanRepository(fresh);
+        var conflicts = new List<FinancialPlanPeriodConflict>();
+        foreach (var plan in plans)
+        {
+            conflicts.AddRange(await repository.ListPeriodConflictsAsync(plan.Id, plan.Scope, plan.PeriodFrom, plan.PeriodTo, cancellationToken));
+        }
+
+        return conflicts.DistinctBy(c => c.PlanId).ToList();
     }
 }

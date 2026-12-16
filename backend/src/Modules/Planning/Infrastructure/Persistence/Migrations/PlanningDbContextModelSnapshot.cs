@@ -53,6 +53,11 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("latest_revision");
 
+                    b.Property<string>("LegacyStatus")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("legacy_status");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -101,10 +106,9 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_financial_plans");
 
-                    b.HasIndex("Status")
-                        .IsUnique()
-                        .HasDatabaseName("ux_financial_plans_single_active")
-                        .HasFilter("status = 'Active' AND deleted_at IS NULL");
+                    b.HasIndex("Scope", "PeriodFrom", "PeriodTo")
+                        .HasDatabaseName("ix_financial_plans_open_period")
+                        .HasFilter("status = 'Open' AND deleted_at IS NULL");
 
                     b.ToTable("financial_plans", "planning", t =>
                         {
@@ -112,7 +116,7 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_financial_plans_scope", "scope IN ('SpendableIncluded', 'IncludedInTotal')");
 
-                            t.HasCheckConstraint("ck_financial_plans_status", "status IN ('Draft', 'Active', 'Archived')");
+                            t.HasCheckConstraint("ck_financial_plans_status", "status IN ('Open', 'Archived')");
 
                             t.HasCheckConstraint("ck_financial_plans_version", "version >= 1 AND latest_revision >= 0");
                         });
@@ -124,7 +128,12 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<DateTimeOffset>("ApprovedAt")
+                    b.Property<string>("Action")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("action");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("approved_at");
 
@@ -132,14 +141,23 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("as_of");
 
+                    b.Property<string>("ChangesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("changes");
+
                     b.Property<string>("ExpansionJson")
-                        .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("expansion");
 
                     b.Property<Guid>("FinancialPlanId")
                         .HasColumnType("uuid")
                         .HasColumnName("financial_plan_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
 
                     b.Property<int>("Number")
                         .HasColumnType("integer")
@@ -150,6 +168,14 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("parameters");
 
+                    b.Property<int?>("PlanVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("plan_version");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
                     b.HasKey("Id")
                         .HasName("pk_financial_plan_revisions");
 
@@ -159,6 +185,8 @@ namespace LupexWallet.Planning.Infrastructure.Persistence.Migrations
 
                     b.ToTable("financial_plan_revisions", "planning", t =>
                         {
+                            t.HasCheckConstraint("ck_financial_plan_revisions_kind", "(kind = 'Approved' AND approved_at IS NOT NULL AND expansion IS NOT NULL) OR (kind = 'Change' AND action IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_financial_plan_revisions_number", "number >= 1");
                         });
                 });

@@ -1,7 +1,12 @@
 // Mirrors docs/api/openapi.yaml (Planning: SavedFinancialPlan* schemas; Reporting: SavedFinancialPlanExpansion, ADR-0020 §5,
 // R4). Amounts are decimal strings (ADR-0005) in the plan currency; the client computes nothing from them.
 
-export type SavedPlanStatus = 'Draft' | 'Active' | 'Archived';
+/** #114: a plan is open (applies at once) or archived; there is no draft and no activation. */
+export type SavedPlanStatus = 'Open' | 'Archived';
+/** Statuses a stored snapshot may carry: approved before #114 (Draft/Active) or recorded after it. */
+export type SavedPlanSnapshotStatus = 'Draft' | 'Active' | SavedPlanStatus;
+export type SavedPlanHistoryKind = 'Approved' | 'Change';
+export type SavedPlanHistoryAction = 'Created' | 'ParametersChanged' | 'TemplateChanged' | 'MonthChanged' | 'Archived';
 export type SavedPlanScope = 'SpendableIncluded' | 'IncludedInTotal';
 export type SavedPlanEntryKind = 'PlannedTransaction' | 'Loan' | 'Fund' | 'BudgetCategory' | 'Everyday';
 
@@ -32,10 +37,23 @@ export interface SavedPlanMonth {
   entries: SavedPlanEntry[];
 }
 
-export interface SavedPlanRevisionHeader {
+/** A record of the automatic history (#114); Approved — a revision approved before #114. */
+export interface SavedPlanHistoryHeader {
   number: number;
-  approvedAt: string;
+  kind: SavedPlanHistoryKind;
+  action: SavedPlanHistoryAction | null;
+  recordedAt: string;
   asOf: string;
+  planVersion: number | null;
+}
+
+/** Another open plan of the same scope over the months of this plan (only data from before #114). */
+export interface SavedPlanOverlap {
+  planId: string;
+  name: string;
+  from: string;
+  to: string;
+  months: string[];
 }
 
 export interface SavedPlan {
@@ -48,17 +66,22 @@ export interface SavedPlan {
   status: SavedPlanStatus;
   /** Optimistic concurrency token — sent with every command. */
   version: number;
+  /** The number of the latest history record. */
   latestRevision: number;
-  activatedAt: string | null;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
   /** yyyy-MM: the month a template edit takes effect from. */
   editFrom: string;
+  isEmpty: boolean;
+  /** Period, currency and scope can still change (an empty plan without closed months and without entries in its history). */
+  parametersEditable: boolean;
   template: SavedPlanEntry[];
   overrides: SavedPlanMonth[];
   months: SavedPlanMonth[];
-  revisions: SavedPlanRevisionHeader[];
+  /** Empty in the list of plans. */
+  history: SavedPlanHistoryHeader[];
+  overlaps: SavedPlanOverlap[];
 }
 
 export interface SavedPlanCreateRequest {
@@ -121,7 +144,11 @@ export interface SavedPlanExpansion {
 export interface SavedPlanRevision {
   financialPlanId: string;
   number: number;
-  approvedAt: string;
+  kind: SavedPlanHistoryKind;
+  action: SavedPlanHistoryAction | null;
+  planVersion: number | null;
+  recordedAt: string;
+  approvedAt: string | null;
   asOf: string;
   parameters: {
     name: string;
@@ -129,11 +156,14 @@ export interface SavedPlanRevision {
     to: string;
     currencyId: string;
     scope: SavedPlanScope;
-    status: SavedPlanStatus;
+    status: SavedPlanSnapshotStatus;
     version: number;
     months: SavedPlanMonth[];
   };
-  expansion: SavedPlanExpansion;
+  /** Change only: what changed in the plan itself (shape depends on the action). */
+  changes: Record<string, unknown> | null;
+  /** Approved only. */
+  expansion: SavedPlanExpansion | null;
 }
 
 // ---- R5 (issue #81): the plan/fact matrix (Reporting, SavedFinancialPlanMatrix) ----
@@ -229,7 +259,14 @@ export interface SavedPlanMatrixTotals {
   reserveShortfall: string;
 }
 
-export type SavedPlanMainPageStatus = 'Comparable' | 'MonthNotCovered' | 'NoPrimaryWallet' | 'ScopeMismatch' | 'CurrencyMismatch' | 'NotActive';
+export type SavedPlanMainPageStatus =
+  | 'Comparable'
+  | 'MonthNotCovered'
+  | 'NoPrimaryWallet'
+  | 'ScopeMismatch'
+  | 'CurrencyMismatch'
+  | 'Conflict'
+  | 'Archived';
 
 export interface SavedPlanMatrixMainPage {
   status: SavedPlanMainPageStatus;

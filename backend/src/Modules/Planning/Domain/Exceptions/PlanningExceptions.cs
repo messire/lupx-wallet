@@ -189,26 +189,44 @@ public sealed class FinancialPlanVersionConflictException(int currentVersion)
     public int CurrentVersion { get; } = currentVersion;
 }
 
-/// <summary>409: the plan was changed concurrently (database token or unique active plan).</summary>
+/// <summary>409: the plan was changed concurrently (database token).</summary>
 public sealed class FinancialPlanModifiedConcurrentlyException(Exception inner)
     : PlanningConflictException("План изменён одновременно другим запросом — обновите данные и повторите.")
 {
     public Exception Inner { get; } = inner;
 }
 
-/// <summary>409: another plan is active and the replacement was not confirmed.</summary>
-public sealed class FinancialPlanActiveExistsException(Guid activePlanId, string activePlanName)
-    : PlanningConflictException($"Уже активен план «{activePlanName}». Подтвердите замену — он будет переведён в архив.")
+/// <summary>A non-archived plan of the same scope occupying months of the requested period (ADR-0024 §2, #114).</summary>
+public sealed record FinancialPlanPeriodConflict(Guid PlanId, string Name, DateOnly From, DateOnly To, IReadOnlyList<DateOnly> Months);
+
+/// <summary>
+/// 409 financial-plan-period-overlap (ADR-0024 §2, owner's decision 2026-12-16): one non-archived plan per calendar month and
+/// scope — the conflicting plans and the months of the overlap are named (never empty: a guard conflict resolved meanwhile is
+/// <see cref="FinancialPlanModifiedConcurrentlyException"/>).
+/// </summary>
+public sealed class FinancialPlanPeriodOverlapException(IReadOnlyList<FinancialPlanPeriodConflict> conflicts)
+    : PlanningConflictException(Describe(conflicts))
 {
-    public Guid ActivePlanId { get; } = activePlanId;
+    public IReadOnlyList<FinancialPlanPeriodConflict> Conflicts { get; } = conflicts;
+
+    private static string Describe(IReadOnlyList<FinancialPlanPeriodConflict> conflicts) =>
+        "Пересекается с " + string.Join(", ", conflicts.Select(c =>
+            $"планом «{c.Name}» ({string.Join(", ", c.Months.Select(m => m.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture)))})"))
+        + ". Измените период или переведите ненужный план в архив.";
 }
+
+/// <summary>409 financial-plan-parameters-locked (ADR-0024 §2, #114): the plan is filled or its first month is closed.</summary>
+public sealed class FinancialPlanParametersLockedException(string message) : PlanningConflictException(message);
+
+/// <summary>
+/// 410 financial-plan-workflow-removed (ADR-0024 §2, #114): activation and approval were removed; for one release the old paths
+/// answer this without changing anything.
+/// </summary>
+public sealed class FinancialPlanWorkflowRemovedException()
+    : PlanningDomainException("Активация и утверждение планов отменены — план действует сразу после создания.");
 
 /// <summary>409: a lifecycle transition is not allowed in the current status.</summary>
 public sealed class FinancialPlanStatusConflictException(string message) : PlanningConflictException(message);
-
-/// <summary>409: the period, currency or scope change only in a draft.</summary>
-public sealed class FinancialPlanNotDraftException()
-    : PlanningConflictException("Период, валюта и область меняются только у черновика.");
 
 /// <summary>409: a closed month (its last day before today) keeps its assignments.</summary>
 public sealed class FinancialPlanMonthClosedException()

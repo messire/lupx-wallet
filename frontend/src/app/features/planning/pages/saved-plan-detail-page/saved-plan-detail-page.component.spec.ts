@@ -12,6 +12,10 @@ import { SavedPlanDetailPageComponent } from './saved-plan-detail-page.component
 const api = environment.apiBaseUrl;
 const baselineOf = (number: number) => ({ number, approvedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12', ratesAsOfDate: '2026-12-12' });
 const page = <T>(data: T[]) => ({ data, pagination: { nextCursor: null, hasMore: false } });
+const approved = (number: number, asOf = '2026-12-12') =>
+  ({ number, kind: 'Approved' as const, action: null, recordedAt: `${asOf}T10:00:00Z`, asOf, planVersion: null });
+/** The default baseline of the matrix: the latest revision approved before #114. */
+const latestApproved = (plan: SavedPlan) => Math.max(0, ...plan.history.filter((h) => h.kind === 'Approved').map((h) => h.number));
 
 describe('SavedPlanDetailPageComponent', () => {
   let fixture: ComponentFixture<SavedPlanDetailPageComponent>;
@@ -35,7 +39,7 @@ describe('SavedPlanDetailPageComponent', () => {
 
   function flushPlan(plan: SavedPlan): void {
     take('/financial-plans/fp-1').flush(plan);
-    take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture({ baseline: plan.latestRevision > 0 ? baselineOf(plan.latestRevision) : null }));
+    take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture({ baseline: latestApproved(plan) > 0 ? baselineOf(latestApproved(plan)) : null }));
     fixture.detectChanges();
   }
 
@@ -76,38 +80,31 @@ describe('SavedPlanDetailPageComponent', () => {
     httpMock.verify();
   });
 
-  it('shows the parameters and the matrix with the reconciliation with the main page', () => {
+  it('shows the parameters and the matrix with the reconciliation with the main page, without activation or approval', () => {
     const content = text();
     expect(content).toContain('Год');
-    expect(content).toContain('Черновик');
+    expect(content).toContain('Открыт');
     expect(content).toContain('декабрь 2026 – ноябрь 2027');
     expect(content).toContain('Матрица по месяцам');
     expect(content).toContain('Совпадает');
     expect(content).toContain('Остаток для жизни');
-    expect(button('Активировать')).toBeTruthy();
+    const header = (fixture.nativeElement as HTMLElement).querySelector('.screen-header__actions')!;
+    expect([...header.querySelectorAll('button')].map((item) => item.textContent?.trim())).toEqual(['В архив']);
   });
 
-  it('activates directly when no other plan is active', () => {
-    button('Активировать').click();
-    take('/financial-plans').flush([savedPlanFixture()]);
-    const activate = take('/financial-plans/fp-1/activate', 'POST');
-    expect(activate.request.body).toEqual({ version: 3, replaceActive: false });
-    activate.flush(savedPlanFixture({ status: 'Active', version: 4 }));
-    take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture());
+  it('archives an open plan after the confirmation; only an archived plan offers deletion', () => {
+    button('В архив').click();
     fixture.detectChanges();
-    expect(text()).toContain('Активный');
-  });
-
-  it('asks before replacing another active plan and sends the confirmation', () => {
-    button('Активировать').click();
-    take('/financial-plans').flush([savedPlanFixture(), savedPlanFixture({ id: 'fp-0', name: 'Старый', status: 'Active' })]);
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('app-dialog')!;
+    expect(dialog.textContent).toContain('Архивный план не влияет на прогноз и дневной лимит');
+    button('В архив', dialog).click();
+    const archive = take('/financial-plans/fp-1/archive', 'POST');
+    expect(archive.request.body).toEqual({ version: 3 });
+    archive.flush(savedPlanFixture({ status: 'Archived', version: 4 }));
+    take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture({ status: 'Archived' }));
     fixture.detectChanges();
-    expect(text()).toContain('План «Старый» уйдёт в архив');
-    button('Заменить').click();
-    const activate = take('/financial-plans/fp-1/activate', 'POST');
-    expect(activate.request.body).toEqual({ version: 3, replaceActive: true });
-    activate.flush(savedPlanFixture({ status: 'Active', version: 4 }));
-    take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture());
+    expect(text()).toContain('В архиве');
+    expect(button('Удалить')).toBeTruthy();
   });
 
   it('removes a template entry in the editor by rewriting the template with the plan version', () => {
@@ -135,17 +132,11 @@ describe('SavedPlanDetailPageComponent', () => {
     take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture());
   });
 
-  it('reloads the matrix against the chosen baseline revision', () => {
-    const revisions = [
-      { number: 1, approvedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12' },
-      { number: 2, approvedAt: '2026-12-13T10:00:00Z', asOf: '2026-12-13' },
-    ];
-    button('Активировать').click();
-    take('/financial-plans').flush([savedPlanFixture()]);
-    take('/financial-plans/fp-1/activate', 'POST').flush(savedPlanFixture({ status: 'Active', version: 4, latestRevision: 2, revisions }));
-    take('/reporting/financial-plans/fp-1/matrix').flush(matrixFixture({ baseline: baselineOf(2) }));
-    fixture.detectChanges();
+  it('reloads the matrix against the chosen baseline revision approved before #114', () => {
+    fixture.componentInstance.load();
+    flushPlan(savedPlanFixture({ latestRevision: 3, history: [approved(1), approved(2, '2026-12-13'), { ...approved(3), kind: 'Change', action: 'TemplateChanged', planVersion: 3 }] }));
     const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>('[data-baseline-select]')!;
+    expect([...select.options].map((option) => option.textContent?.trim())).toEqual(['Последней ревизией', 'Ревизией 1', 'Ревизией 2']);
     select.value = '1';
     select.dispatchEvent(new Event('change'));
     const request = httpMock.expectOne((r) => r.url === `${api}/reporting/financial-plans/fp-1/matrix`);
@@ -153,19 +144,29 @@ describe('SavedPlanDetailPageComponent', () => {
     request.flush(matrixFixture({ baseline: baselineOf(1) }));
   });
 
-  it('approves and shows the new revision', () => {
-    button('Утвердить').click();
-    take('/financial-plans/fp-1/approve', 'POST').flush({
-      financialPlanId: 'fp-1',
-      number: 1,
-      approvedAt: '2026-12-12T10:00:00Z',
-      asOf: '2026-12-12',
-      parameters: { ...savedPlanFixture(), months: [] },
-      expansion: { asOf: '2026-12-12', currencyId: 'c-usd', ratesAsOfDate: '2026-12-12', rateSource: 'Frankfurter', coverage: { status: 'Complete', reasons: [] }, months: [] },
-    });
-    flushPlan(savedPlanFixture({ latestRevision: 1, revisions: [{ number: 1, approvedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12' }] }));
+  it('lists the automatic history and opens a change record without an expansion', () => {
     query.next(convertToParamMap({ tab: 'revisions' }));
     fixture.detectChanges();
-    expect(text()).toContain('Ревизия 1 · на 2026-12-12');
+    expect(text()).toContain('История изменений');
+    expect(text()).toContain('1 · Создан');
+    expect(text()).toContain('2 · Шаблон');
+    button('3 · Месяц').click();
+    take('/financial-plans/fp-1/revisions/3').flush({
+      financialPlanId: 'fp-1',
+      number: 3,
+      kind: 'Change',
+      action: 'MonthChanged',
+      planVersion: 3,
+      recordedAt: '2026-12-12T10:00:00Z',
+      approvedAt: null,
+      asOf: '2026-12-12',
+      parameters: { ...savedPlanFixture(), months: [] },
+      changes: { month: '2027-01', entries: [] },
+      expansion: null,
+    });
+    fixture.detectChanges();
+    const record = (fixture.nativeElement as HTMLElement).querySelector('[data-revision]')!;
+    expect(record.textContent).toContain('3 · Месяц · на 2026-12-12');
+    expect(record.querySelector('table')).toBeNull();
   });
 });

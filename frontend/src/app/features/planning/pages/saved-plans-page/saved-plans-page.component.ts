@@ -72,7 +72,10 @@ import { SAVED_PLAN_SCOPE_LABELS, SAVED_PLAN_STATUS_LABELS, periodFromMonths, pe
               <li>
                 <a class="saved-item" [routerLink]="['/planning/saved', plan.id]" [attr.data-plan-id]="plan.id">
                   <span class="saved-item__name">{{ plan.name }}</span>
-                  <app-badge [tone]="plan.status === 'Active' ? 'success' : 'neutral'">{{ statusLabels[plan.status] }}</app-badge>
+                  <app-badge [tone]="plan.status === 'Open' ? 'success' : 'neutral'">{{ statusLabels[plan.status] }}</app-badge>
+                  @if (plan.overlaps.length > 0) {
+                    <app-badge tone="danger" data-plan-overlap>Пересечение</app-badge>
+                  }
                   <span class="saved-item__meta muted small">
                     {{ period(plan) }} · {{ currencyCode(plan.currencyId) }} · {{ scopeLabels[plan.scope] }}
                   </span>

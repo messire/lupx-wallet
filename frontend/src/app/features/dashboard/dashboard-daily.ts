@@ -58,21 +58,21 @@ function metrics(data: DailyFinance, money: MoneyText): DashboardDailyViewModel[
   };
 }
 
-/** R4: the active saved plan line — B, or the server's reason why it does not bound the limit. */
+/** R4/#114: the line of the plan applicable this month — B, or the server's reason why it does not bound the limit. */
 function plan(data: DailyFinance, money: MoneyText): DashboardDailyPlan | null {
   const b = data.assignedBudget;
-  if (b.status === 'NoActivePlan') {
+  if (b.status === 'NoPlan') {
     return null;
   }
-  const title = b.planName ? `План «${b.planName}»` : 'Активный план';
+  const title = b.status === 'Conflict' ? 'Планы пересекаются' : b.planName ? `План «${b.planName}»` : 'План месяца';
   const link = b.planId ? `/planning/saved/${b.planId}` : '/planning/saved';
-  const mismatch = b.status === 'ScopeMismatch' || b.status === 'CurrencyMismatch';
+  const mismatch = b.status === 'ScopeMismatch' || b.status === 'CurrencyMismatch' || b.status === 'Conflict';
   if (b.status === 'Applied') {
     const text = b.amount ? `Остаток назначенного ${money(b.amount)}` : 'Остаток назначенного неизвестен — нет курса';
     return { title, text, applied: true, mismatch: false, link };
   }
   const fallback: Record<string, string> = {
-    MonthNotCovered: 'План не охватывает текущий месяц',
+    Conflict: 'Точного остатка назначенного нет',
     ScopeMismatch: 'Область плана не совпадает с областью лимита',
     CurrencyMismatch: 'Валюта плана другая',
     NoAssignments: 'В этом месяце нет повседневных назначений',

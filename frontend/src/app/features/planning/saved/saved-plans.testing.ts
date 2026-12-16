@@ -10,14 +10,15 @@ export function savedPlanFixture(overrides: Partial<SavedPlan> = {}): SavedPlan 
     to: '2027-11-30',
     currencyId: 'c-usd',
     scope: 'SpendableIncluded',
-    status: 'Draft',
+    status: 'Open',
     version: 3,
-    latestRevision: 0,
-    activatedAt: null,
+    latestRevision: 3,
     archivedAt: null,
     createdAt: '2026-12-12T10:00:00Z',
     updatedAt: '2026-12-12T10:00:00Z',
     editFrom: '2026-12',
+    isEmpty: false,
+    parametersEditable: false,
     template: [
       { kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '600', operationTypeIds: ['t-food'], excluded: false },
       { kind: 'PlannedTransaction', sourceId: 'p-1', name: null, amount: null, operationTypeIds: [], excluded: false },
@@ -40,7 +41,12 @@ export function savedPlanFixture(overrides: Partial<SavedPlan> = {}): SavedPlan 
         entries: [{ kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '900', operationTypeIds: ['t-food'], excluded: false }],
       },
     ],
-    revisions: [],
+    history: [
+      { number: 1, kind: 'Change', action: 'Created', recordedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12', planVersion: 1 },
+      { number: 2, kind: 'Change', action: 'TemplateChanged', recordedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12', planVersion: 2 },
+      { number: 3, kind: 'Change', action: 'MonthChanged', recordedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12', planVersion: 3 },
+    ],
+    overlaps: [],
     ...overrides,
   };
 }
@@ -97,7 +103,7 @@ export function matrixFixture(overrides: Partial<SavedPlanMatrix> = {}): SavedPl
   return {
     planId: 'fp-1',
     name: 'Год',
-    status: 'Active',
+    status: 'Open',
     asOf: '2026-12-12',
     from: '2026-12-01',
     to: '2027-11-30',

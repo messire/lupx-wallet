@@ -9,12 +9,6 @@
         <h1 class="screen-header__title">{{ current.name }}</h1>
       </div>
       <div class="screen-header__actions">
-        @if (actions().activate) {
-          <app-button variant="primary" [disabled]="locked()" (click)="activate()">Активировать</app-button>
-        }
-        @if (actions().approve) {
-          <app-button variant="secondary" [disabled]="locked()" (click)="approve()">Утвердить</app-button>
-        }
         @if (actions().archive) {
           <app-button variant="secondary" [disabled]="locked()" (click)="ask('archive')">В архив</app-button>
         }
@@ -38,14 +32,13 @@
     <section class="panel" aria-labelledby="plan-params-title">
       <div class="panel__head">
         <h2 class="panel__title" id="plan-params-title">Параметры</h2>
-        <app-badge [tone]="current.status === 'Active' ? 'success' : 'neutral'" data-plan-status>{{ statusLabels[current.status] }}</app-badge>
+        <app-badge [tone]="current.status === 'Open' ? 'success' : 'neutral'" data-plan-status>{{ statusLabels[current.status] }}</app-badge>
       </div>
       <dl class="params">
         <div><dt>Период</dt><dd>{{ period() }}</dd></div>
         <div><dt>Валюта</dt><dd>{{ planCurrencyCode() || '—' }}</dd></div>
         <div><dt>Область</dt><dd>{{ scopeLabels[current.scope] }}</dd></div>
         <div><dt>Правки шаблона с</dt><dd>{{ monthLabel(current.editFrom) }}</dd></div>
-        <div><dt>Утверждено ревизий</dt><dd>{{ current.latestRevision }}</dd></div>
       </dl>
     </section>
 
@@ -64,7 +57,7 @@
         <app-saved-plan-matrix
           [matrix]="model"
           [currencyCode]="planCurrencyCode()"
-          [revisions]="current.revisions"
+          [revisions]="approvedRevisions()"
           [revision]="baselineRevision()"
           (revisionChange)="chooseBaseline($event)"
         />
@@ -107,16 +100,16 @@
     >
       <section class="panel" aria-labelledby="plan-revisions-title">
         <div class="panel__head">
-          <h2 class="panel__title" id="plan-revisions-title">Ревизии</h2>
+          <h2 class="panel__title" id="plan-revisions-title">История изменений</h2>
         </div>
-        @if (current.revisions.length === 0) {
-          <app-empty-state title="План не утверждался" [compact]="true" />
+        @if (current.history.length === 0) {
+          <app-empty-state title="Истории нет" [compact]="true" />
         } @else {
           <ul class="revisions">
-            @for (header of current.revisions; track header.number) {
-              <li>
+            @for (header of current.history; track header.number) {
+              <li [attr.data-history-kind]="header.kind">
                 <button type="button" class="revision-link" [class.revision-link--current]="revision()?.number === header.number" (click)="openRevision(header.number)">
-                  Ревизия {{ header.number }}
+                  {{ header.number }} · {{ historyLabel(header) }}
                 </button>
                 <span class="muted small">на {{ header.asOf }}</span>
               </li>
@@ -126,15 +119,16 @@
         @if (revision(); as selected) {
           <div class="revision" data-revision>
             <div class="panel__head">
-              <h3 class="panel__title">Ревизия {{ selected.number }} · на {{ selected.asOf }}</h3>
+              <h3 class="panel__title">{{ selected.number }} · {{ historyLabel(selected) }} · на {{ selected.asOf }}</h3>
               <app-button variant="ghost" (click)="dismissRevision()">Скрыть</app-button>
             </div>
+            @if (selected.expansion; as expansion) {
             <table class="app-table data-table" aria-labelledby="plan-revisions-title">
               <thead>
                 <tr><th>Месяц</th><th class="amount-col">Доходы</th><th class="amount-col">Назначено</th><th class="amount-col">Нераспределено</th><th>Отметки</th></tr>
               </thead>
               <tbody>
-                @for (month of selected.expansion.months; track month.month) {
+                @for (month of expansion.months; track month.month) {
                   <tr [attr.data-month]="month.month">
                     <td class="cell-main">{{ monthLabel(month.month) }}@if (month.closed) {<span class="cell-note muted"> · закрыт</span>}</td>
                     <td class="amount-col" data-label="Доходы">{{ money(month.income) }}</td>
@@ -151,6 +145,7 @@
                 }
               </tbody>
             </table>
+            }
           </div>
         }
       </section>
@@ -164,19 +159,16 @@
 
   <app-dialog
     [open]="confirm() !== null"
-    [titleText]="confirm()?.kind === 'replace' ? 'Заменить активный план?' : confirm()?.kind === 'archive' ? 'Перенести в архив?' : 'Удалить план?'"
+    [titleText]="confirm()?.kind === 'archive' ? 'Перенести в архив?' : 'Удалить план?'"
     size="sm"
     (closed)="closeConfirm()"
   >
     @switch (confirm()?.kind) {
-      @case ('replace') {
-        <p>План «{{ $any(confirm()).activeName }}» уйдёт в архив</p>
-      }
       @case ('archive') {
         <p>Архивный план не влияет на прогноз и дневной лимит</p>
       }
       @case ('delete') {
-        <p>План «{{ plan()?.name }}» будет удалён, ревизии сохранятся</p>
+        <p>План «{{ plan()?.name }}» будет удалён, история сохранится</p>
       }
     }
     @if (actionError() && confirm() !== null) {
@@ -185,7 +177,7 @@
     <div dialogActions>
       <app-button variant="secondary" [disabled]="busy()" (click)="closeConfirm()">Отмена</app-button>
       <app-button [variant]="confirm()?.kind === 'delete' ? 'danger' : 'primary'" [disabled]="!ready()" [loading]="busy()" loadingText="Сохранение…" (click)="confirmAction()">
-        {{ confirm()?.kind === 'replace' ? 'Заменить' : confirm()?.kind === 'archive' ? 'В архив' : 'Удалить' }}
+        {{ confirm()?.kind === 'archive' ? 'В архив' : 'Удалить' }}
       </app-button>
     </div>
   </app-dialog>

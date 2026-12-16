@@ -83,10 +83,6 @@ public sealed record FinancialPlanTemplateChanged(FinancialPlanId FinancialPlanI
 
 public sealed record FinancialPlanMonthChanged(FinancialPlanId FinancialPlanId, DateOnly Month) : DomainEvent;
 
-public sealed record FinancialPlanActivated(FinancialPlanId FinancialPlanId) : DomainEvent;
-
 public sealed record FinancialPlanArchived(FinancialPlanId FinancialPlanId) : DomainEvent;
-
-public sealed record FinancialPlanApproved(FinancialPlanId FinancialPlanId, int Revision) : DomainEvent;
 
 public sealed record FinancialPlanDeleted(FinancialPlanId FinancialPlanId) : DomainEvent;

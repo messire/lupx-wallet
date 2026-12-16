@@ -590,7 +590,7 @@ CREATE INDEX ix_spending_plans_operation_types ON planning.spending_plans USING 
 
 Дневные итоги не хранятся — считаются Reporting при чтении. Области — массивы `uuid[]` в порядке выбора без повторов: читаются вместе с планом; слияние типов переводит ссылки одним `UPDATE` (`array_replace` с удалением дублей) в транзакции слияния. Команды над планом блокируют его строку (`SELECT … FOR UPDATE`).
 
-**Сохранённые финансовые планы** (R4, [ADR-0024](../architecture/adr/0024-r4-saved-financial-plan.md); миграция `20261213005301_FinancialPlans`, только добавление двух таблиц):
+**Сохранённые финансовые планы** (R4, [ADR-0024](../architecture/adr/0024-r4-saved-financial-plan.md); миграция `20261213005301_FinancialPlans` — две новые таблицы; #114 — миграция `20261216041953_OpenFinancialPlans`, ADR-0024 §6, только добавление и смена значений):
 
 ```sql
 CREATE TABLE planning.financial_plans (
@@ -600,10 +600,11 @@ CREATE TABLE planning.financial_plans (
     period_to        date          NOT NULL,             -- последний день последнего месяца
     currency_id      uuid          NOT NULL,             -- reference_data.currencies.id, без FK
     scope            varchar(32)   NOT NULL,             -- SpendableIncluded | IncludedInTotal
-    status           varchar(16)   NOT NULL,             -- Draft | Active | Archived
+    status           varchar(16)   NOT NULL,             -- Open | Archived (#114; до миграции Draft | Active | Archived)
+    legacy_status    varchar(16)   NULL,                 -- #114: статус до миграции (dry-run и Down); NULL у планов, созданных после неё
     version          integer       NOT NULL,             -- токен оптимистичной конкурентности (EF concurrency token)
-    latest_revision  integer       NOT NULL,
-    activated_at     timestamptz   NULL,
+    latest_revision  integer       NOT NULL,             -- #114: номер последней записи истории (общий счётчик)
+    activated_at     timestamptz   NULL,                 -- исторические данные до #114, в API не отдаётся
     archived_at      timestamptz   NULL,
     created_at       timestamptz   NOT NULL,
     updated_at       timestamptz   NOT NULL,
@@ -612,26 +613,43 @@ CREATE TABLE planning.financial_plans (
     overrides        jsonb         NOT NULL,             -- переопределения: [{month, kind, sourceId, …, excluded}]
     CONSTRAINT ck_financial_plans_period  CHECK (period_from <= period_to AND extract(day from period_from) = 1 AND period_to - period_from < 366),
     CONSTRAINT ck_financial_plans_scope   CHECK (scope IN ('SpendableIncluded', 'IncludedInTotal')),
-    CONSTRAINT ck_financial_plans_status  CHECK (status IN ('Draft', 'Active', 'Archived')),
+    CONSTRAINT ck_financial_plans_status  CHECK (status IN ('Open', 'Archived')),
     CONSTRAINT ck_financial_plans_version CHECK (version >= 1 AND latest_revision >= 0)
 );
--- Один активный план: страховка к advisory lock команды activate.
-CREATE UNIQUE INDEX ux_financial_plans_single_active ON planning.financial_plans (status)
-    WHERE status = 'Active' AND deleted_at IS NULL;
+-- #114: неуникальный индекс поиска занятых периодов (ux_financial_plans_single_active удалён).
+CREATE INDEX ix_financial_plans_open_period ON planning.financial_plans (scope, period_from, period_to)
+    WHERE status = 'Open' AND deleted_at IS NULL;
+-- #114: страховка «один открытый план на календарный месяц и область» (ADR-0024 §2). Проверяется только строка,
+-- которая становится занимающей (Open, не удалена) или меняет период/scope; под тем же advisory-ключом, что и команды
+-- (0x4C57_4650_5045_5244, «LWFPPERD»). Нарушение — SQLSTATE 23P01, CONSTRAINT ex_financial_plans_open_period.
+-- Пересечения данных до #114 миграцию и правку статей не ломают.
+CREATE FUNCTION planning.financial_plans_open_period_guard() RETURNS trigger …;
+CREATE TRIGGER trg_financial_plans_open_period BEFORE INSERT OR UPDATE ON planning.financial_plans
+    FOR EACH ROW EXECUTE FUNCTION planning.financial_plans_open_period_guard();
 
-CREATE TABLE planning.financial_plan_revisions (
+CREATE TABLE planning.financial_plan_revisions (     -- #114: история изменений плана
     id                 uuid         PRIMARY KEY,
     financial_plan_id  uuid         NOT NULL REFERENCES planning.financial_plans (id) ON DELETE RESTRICT,
     number             integer      NOT NULL CHECK (number >= 1),
+    kind               varchar(16)  NOT NULL,           -- Approved (утверждено до #114) | Change (автоматическая запись)
+    action             varchar(32)  NULL,               -- Change: Created | ParametersChanged | TemplateChanged | MonthChanged | Archived
+    plan_version       integer      NULL,               -- Change: версия плана после изменения
+    recorded_at        timestamptz  NOT NULL,           -- у существующих (Approved) ← approved_at
     as_of              date         NOT NULL,
-    approved_at        timestamptz  NOT NULL,
-    parameters         jsonb        NOT NULL,           -- параметры и записи месяцев на момент утверждения
-    expansion          jsonb        NOT NULL            -- развёртка по месяцам с датой/курсом/coverage
+    approved_at        timestamptz  NULL,               -- Approved
+    parameters         jsonb        NOT NULL,           -- определение плана (Approved — на момент утверждения; Change — после изменения)
+    expansion          jsonb        NULL,               -- Approved: развёртка по месяцам с датой/курсом/coverage
+    changes            jsonb        NULL,               -- Change: что изменилось в самом плане
+    CONSTRAINT ck_financial_plan_revisions_kind CHECK (
+        (kind = 'Approved' AND approved_at IS NOT NULL AND expansion IS NOT NULL)
+        OR (kind = 'Change' AND action IS NOT NULL))
 );
 CREATE UNIQUE INDEX ux_financial_plan_revisions_number ON planning.financial_plan_revisions (financial_plan_id, number);
 ```
 
-Ссылки записей (плановые операции, кредиты, фонды, категории, типы операций) — id без FK, в `jsonb`: удалённый источник остаётся в плане и показывается недоступным. Ревизии только вставляются. Команды берут строку плана `FOR UPDATE`; активация — ещё и `pg_advisory_xact_lock` с фиксированным ключом; нарушение индекса единственности или устаревшая версия — `409`.
+Ссылки записей (плановые операции, кредиты, фонды, категории, типы операций) — id без FK, в `jsonb`: удалённый источник остаётся в плане и показывается недоступным. Записи истории только вставляются (каждая успешная команда — в своей транзакции; no-op и отказ не пишут). Команды берут строку плана `FOR UPDATE`; создание и смена периода/scope — сначала `pg_advisory_xact_lock` периодов, затем проверка конфликтов (`409 financial-plan-period-overlap`); устаревшая версия — `409`.
+
+**Миграция #114 (`OpenFinancialPlans`).** `Up`: `legacy_status ← status`, `Draft`/`Active` → `Open` (`Archived` и мягко удалённые — как есть), новый CHECK, удаление `ux_financial_plans_single_active`, индекс, функция и триггер; колонки истории в ревизиях (существующие → `kind = 'Approved'`, `recorded_at = approved_at`), `approved_at`/`expansion` — nullable, CHECK по `kind`. Операторы данных идемпотентны (`WHERE legacy_status IS NULL`, `WHERE status IN ('Draft','Active')`, `WHERE kind IS NULL`). `Down` ничего не удаляет: записи `Change` переносятся в `planning.financial_plan_history_backup` (создаётся, только если они есть; при повторном `Up` не возвращаются), `latest_revision` ← номер последней оставшейся утверждённой ревизии (0 — нет), `status ← coalesce(legacy_status, 'Draft')` для открытых, прежние CHECK и индекс. Повторный `Up` при наличии backup-таблицы поднимает `latest_revision` до максимального номера в ней (номера истории не повторяются). Таблица фиксации намерения (`financial_plan_intents`, ADR-0024 §5) — отдельной миграцией этапа S3. Dry-run до выкладки — `backend/scripts/issue114-financial-plans-dry-run.sql` (только чтение, до и после миграции; бизнес-дата обязательна: `-v as_of=YYYY-MM-DD`).
 
 **Удаление.** План без исполнений удаляется физически вместе с `occurrence_overrides` и `planned_amount_changes` (каскад); план с исполнениями только переводится в `Finished` (ADR-0010, §8). Удаление кошелька обнуляет `wallet_id` у его планов. Тип операции и валюта плана (любого статуса) считаются использованными (ADR-0002, §4).
 

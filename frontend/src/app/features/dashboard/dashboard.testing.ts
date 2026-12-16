@@ -208,7 +208,7 @@ export function dailyFinanceFixture(overrides: Partial<DailyFinance> = {}): Dail
     dailyLimit: { amount: usd('80'), coverage: complete, limitingFactor: 'Trajectory', limitingDate: '2026-12-31', deficit: usd('0') },
     ratesAsOfDate: '2026-12-12',
     rateSource: 'Frankfurter',
-    assignedBudget: { status: 'NoActivePlan', planId: null, planName: null, amount: null, reasons: [] },
+    assignedBudget: { status: 'NoPlan', planId: null, planName: null, amount: null, reasons: [] },
     ...overrides,
   };
 }

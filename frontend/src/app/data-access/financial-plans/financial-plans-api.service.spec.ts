@@ -49,12 +49,11 @@ describe('FinancialPlansApiService', () => {
     service.setMonth('fp-1', '2027-01', 2, []).subscribe();
     expect(httpMock.expectOne(`${base}/financial-plans/fp-1/months/2027-01`).request.body).toEqual({ version: 2, entries: [] });
 
-    service.activate('fp-1', 3, true).subscribe();
-    expect(httpMock.expectOne(`${base}/financial-plans/fp-1/activate`).request.body).toEqual({ version: 3, replaceActive: true });
+    // #114: activate and approve are gone (410 on the server) — the client has no such commands.
     service.archive('fp-1', 4).subscribe();
     expect(httpMock.expectOne(`${base}/financial-plans/fp-1/archive`).request.body).toEqual({ version: 4 });
-    service.approve('fp-1', 5).subscribe();
-    expect(httpMock.expectOne(`${base}/financial-plans/fp-1/approve`).request.method).toBe('POST');
+    expect('activate' in service).toBe(false);
+    expect('approve' in service).toBe(false);
   });
 
   it('reads revisions and the rolling forecast', () => {

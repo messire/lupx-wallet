@@ -166,7 +166,7 @@
 
 `cashClose = cashOpen + actualIncomeHistorical − actualExpenseHistorical + transfersAcrossScope + transferConversionDifference + deltaAdjustments + statedBalanceCorrections + openingBalancesOfNewAccounts + postingValuationDifference + revaluation + unexplained`.
 
-- `transfersAcrossScope` — ноги переводов, одна сторона которых вне области; перевод внутри области даёт 0, кроме `transferConversionDifference` (оценка списания ≠ оценка зачисления). *(Уточнено 2026-12-16, #120:)* `transferConversionDifference` — «разница конвертации и комиссии переводов»: комиссия перевода внутри области входит в неё один раз (−F, проводки −G и +T); через границу области комиссия видна в `transfersAcrossScope` по фактическим проводкам. Доходом или расходом комиссия не считается; формулы и код расчёта не меняются.
+- `transfersAcrossScope` — ноги переводов, одна сторона которых вне области; перевод внутри области даёт 0, кроме `transferConversionDifference` (оценка списания ≠ оценка зачисления). *(Уточнено 2026-12-16, #120:)* `transferConversionDifference` — «разница конвертации и комиссии переводов»: комиссия перевода внутри области входит в неё один раз (−F, проводки −G и +T, G = N + F); через границу области комиссия видна в `transfersAcrossScope` по фактическим проводкам. Доходом или расходом комиссия не считается; формулы и код расчёта не меняются.
 - `postingValuationDifference` — оценка проводок расхода/дохода (в т. ч. добор по ручному курсу) минус оценка суммы транзакции.
 - `revaluation` — изменение оценки остатков из-за смены курса (по каждой валюте: остаток × разница курсов дат).
 - `unexplained` — расхождение исходного тождества в валюте счёта (например, несогласованный слепок), показывается как есть, не прячется в «прочее».

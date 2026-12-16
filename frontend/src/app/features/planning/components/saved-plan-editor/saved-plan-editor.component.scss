@@ -21,7 +21,7 @@
   display: grid;
   gap: var(--lw-space-1);
   max-width: 640px;
-  margin-top: var(--lw-space-3);
+  padding: var(--lw-space-3);
 }
 
 .debt-queue__title {

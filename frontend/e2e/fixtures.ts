@@ -4,7 +4,7 @@ import { test as base, expect, Locator, Page } from '@playwright/test';
 export const DEV_PASSWORD = 'ChangeMe123!';
 
 /** Mirrors src/environments/environment.development.ts — the dev server's own API base URL. */
-const API_BASE_URL = 'http://localhost:5086/api/v1';
+const API_BASE_URL = process.env['E2E_API_BASE_URL'] ?? 'http://localhost:5086/api/v1';
 
 const CREATED_WALLETS_PROP = '__e2eCreatedWalletIds';
 const TRACKED_CURRENCIES_PROP = '__e2eTrackedCurrencyCodes';
@@ -637,7 +637,11 @@ export async function linkPlanSource(page: Page, options: { group: string; kind?
   if (options.kind) {
     await dialog.locator('[data-entry-kind]').selectOption(options.kind);
   }
-  await dialog.locator('[data-mode="link"]').click();
+  // #127: a legacy fund link only links — the dialog shows no «Создать новую / Связать существующую» tabs for it.
+  const linkTab = dialog.locator('[data-mode="link"]');
+  if ((await linkTab.count()) > 0) {
+    await linkTab.click();
+  }
   await dialog.locator('[data-entry-search]').fill(options.search);
   await dialog.locator(`[data-option="${options.id}"]`).click();
   await expect(dialog.locator(`[data-option="${options.id}"]`)).toHaveAttribute('aria-selected', 'true');

@@ -20,7 +20,7 @@
       }
       <div class="fund__body">
         <div class="fund__h">
-          <span class="cp-kind" [class.cp-kind--fund]="!fund.creditorName" [class.cp-kind--loan]="!!fund.creditorName">{{ fund.creditorName ? 'Долг' : 'Цель' }}</span>
+          <span class="cp-kind" [class.cp-kind--fund]="fund.kind !== 'Debt'" [class.cp-kind--loan]="fund.kind === 'Debt'">{{ fund.kind === 'Debt' ? 'Долг' : fund.kind === 'Goal' ? 'Цель' : 'Без типа' }}</span>
           <span class="cp-code">{{ code(fund.name) }}</span>
           <span class="fund__tags">
             @if (fund.reached) {
@@ -38,6 +38,9 @@
         </h2>
         @if (fund.creditorName) {
           <p class="fund__sub">Кредитор: {{ fund.creditorName }}</p>
+        }
+        @if (fund.overdue) {
+          <p class="fund__sub">Срок возврата прошёл</p>
         }
         @if (fund.link; as link) {
           <a class="cp-lnk" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }}</a>

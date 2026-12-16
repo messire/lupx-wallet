@@ -75,6 +75,20 @@ describe('theme renderer contract', () => {
     });
   }
 
+  // Issue #125: every theme's fund list shows the overdue of a debt and an unclassified fund (the type is never guessed).
+  for (const { theme, loader } of overridden.filter((entry) => entry.slot === 'funds.list')) {
+    it(`${theme} · funds.list shows the overdue debt and the unclassified type`, async () => {
+      const fixture = (SLOT_FIXTURES['funds.list'] ?? []).find((candidate) => (candidate.vm as { funds?: unknown[] }).funds?.length === 4);
+      expect(fixture).toBeDefined();
+      const view = TestBed.createComponent((await loader()) as Type<unknown>);
+      view.componentRef.setInput('vm', fixture!.vm);
+      view.detectChanges();
+      const text = ((view.nativeElement as HTMLElement).textContent ?? '').toLowerCase();
+      expect(text).toContain('срок возврата прошёл');
+      expect(text).toMatch(/тип не выбран|без типа/);
+    });
+  }
+
   for (const { theme, slot, loader } of overridden) {
     for (const fixture of SLOT_FIXTURES[slot] ?? []) {
       it(`${theme} · ${slot} · ${fixture.state}`, async () => {

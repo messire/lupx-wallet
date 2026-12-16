@@ -958,7 +958,7 @@ CREATE TABLE debts.loans (
     creditor_id      uuid         NOT NULL REFERENCES debts.creditors (id) ON DELETE RESTRICT,
     name             varchar(200) NOT NULL,
     currency_id      uuid         NOT NULL,  -- reference_data.currencies.id, без FK
-    amount_to_repay  numeric      NOT NULL CHECK (amount_to_repay > 0),
+    amount_to_repay  numeric      NOT NULL CHECK (amount_to_repay > 0),  -- #121: копия Σ графика, пишется только агрегатом; ≠ Σ — legacy (ADR-0026 §7)
     start_date       date         NOT NULL,
     cancelled_at     timestamptz  NULL,
     created_at       timestamptz  NOT NULL,
@@ -973,13 +973,18 @@ CREATE INDEX ix_loans_created_at  ON debts.loans (created_at);
 -- Issue #46: график — owned-коллекция значений LoanScheduleEntry без собственного id.
 CREATE TABLE debts.loan_schedule_items (
     loan_id   uuid    NOT NULL REFERENCES debts.loans (id) ON DELETE CASCADE,
-    position  integer NOT NULL,  -- порядок ввода, при равных датах
+    position  integer NOT NULL,  -- ключ пункта (ADR-0026 §4): не перенумеровывается при правке суммы и структуры; порядок при равных датах
     due_date  date    NOT NULL,
     amount    numeric NOT NULL CHECK (amount > 0),
     id        uuid    NULL,      -- issue #46: устарела, не маппится
     CONSTRAINT pk_loan_schedule_items PRIMARY KEY (loan_id, position)  -- заменил PK по id; дубли position перенумерованы миграцией (V9)
 );
 CREATE INDEX ix_loan_schedule_items_loan_date ON debts.loan_schedule_items (loan_id, due_date);
+
+-- #121 (ADR-0026): схема не меняется, миграции нет. Новая модель: amount_to_repay = Σ loan_schedule_items.amount, оба пишутся
+-- в одной записи агрегата. Legacy (пустой график или Σ ≠ amount_to_repay) вычисляется при чтении, не хранится; до явного
+-- согласования пользователем читается по прежним правилам. Классификация данных — read-only backend/scripts/issue121-loans-dry-run.sql.
+-- Запись графика: SELECT … FROM debts.loans … FOR UPDATE, затем SELECT 1 FROM operations.transactions WHERE id = ANY(…) ORDER BY id FOR SHARE.
 
 CREATE TABLE debts.loan_payments (
     operation_id  uuid        NOT NULL,  -- operations.transactions.id, без FK; PK с issue #46

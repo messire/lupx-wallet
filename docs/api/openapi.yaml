@@ -2971,7 +2971,11 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [Loans]
-      summary: Завести кредит (#8). Операция не создаётся (ADR-0010, В3)
+      summary: Завести кредит с графиком из ежемесячного платежа и срока (#8, #121). Операция не создаётся (ADR-0010, В3)
+      description: >
+        ADR-0026 §2: ровно одно из numberOfPayments / lastPaymentDate. Даты — firstPaymentDate.AddMonths(i)
+        (нет числа в месяце — последний день); с lastPaymentDate последний пункт — ровно эта дата. Все пункты —
+        monthlyPaymentAmount; сумма к погашению = Σ графика, startDate = дата первого платежа. Поле amountToRepay → 400.
       operationId: createLoan
       requestBody:
         required: true
@@ -2980,10 +2984,28 @@ paths:
             schema: { $ref: "#/components/schemas/LoanCreateRequest" }
       responses:
         "201":
-          description: Создан (график пуст)
+          description: Создан вместе с графиком
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Loan" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /loans/schedule-preview:
+    post:
+      tags: [Loans]
+      summary: Предпросмотр графика по ежемесячному платежу и сроку (без записи, те же правила, что у создания)
+      operationId: previewLoanScheduleTerms
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoanScheduleTerms" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoanSchedulePreview" }
         "400": { $ref: "#/components/responses/BadRequest" }
 
   /loans/{id}:
@@ -3001,7 +3023,8 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [Loans]
-      summary: Изменить условия кредита (кредитор, название, сумма к погашению, дата начала). Валюта неизменна
+      summary: Изменить реквизиты кредита (кредитор, название, дата начала, кошелёк платежей, тип расхода). Валюта, график и сумма неизменны
+      description: ADR-0026 §5. Поле amountToRepay → 400 (сумма к погашению вычисляется из графика).
       operationId: updateLoan
       requestBody:
         required: true
@@ -3034,10 +3057,11 @@ paths:
     parameters: [{ $ref: "#/components/parameters/IdParam" }]
     put:
       tags: [Loans]
-      summary: Заменить график целиком (перенос даты, изменение сумм, добавление/удаление пунктов)
+      summary: Явная правка структуры графика (даты, суммы, добавление/удаление открытых пунктов)
       description: >
-        Сумма графика не обязана совпадать с суммой к погашению — расхождение видно по
-        scheduledAmount. Пункты с одной датой допускаются и упорядочиваются в порядке ввода.
+        ADR-0026 §5. Пункт с position — существующий (идентичность сохраняется), без — новый. Пункт с учтённой оплатой
+        сохраняет позицию и дату и не удаляется, оплаченный — и сумму, частично оплаченный — не меньше оплаченной части;
+        FIFO-части сохраняемых пунктов не меняются. Сумма к погашению = Σ нового графика, не меньше учтённых платежей.
       operationId: replaceLoanSchedule
       requestBody:
         required: true
@@ -3051,10 +3075,103 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Loan" }
         "400":
-          description: Нет обязательного поля пункта или сумма пункта ≤ 0.
+          description: Нет обязательного поля или expectedRevision, сумма пункта ≤ 0, пустой график, неизвестная или повторённая позиция.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >
+            Пункт оплачен, кредит отменён или погашен, нарушена защита оплаченных частей или новый итог меньше учтённых
+            платежей; type …/debts-schedule-revision-conflict — expectedRevision устарела (ноль изменений);
+            type …/debts-legacy-reconciliation-required — legacy-кредит без acceptLegacyReconciliation.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /loans/{id}/schedule/preview:
+    parameters: [{ $ref: "#/components/parameters/IdParam" }]
+    post:
+      tags: [Loans]
+      summary: Предпросмотр правки структуры графика (без записи; expectedRevision не нужен)
+      operationId: previewLoanScheduleReplace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoanScheduleReplaceRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoanScheduleChangePreview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /loans/{id}/schedule/{position}/amount:
+    parameters:
+      - $ref: "#/components/parameters/IdParam"
+      - { name: position, in: path, required: true, schema: { type: integer, minimum: 0 }, description: "Позиция пункта (LoanScheduleItem.position), не индекс массива." }
+    patch:
+      tags: [Loans]
+      summary: Изменить сумму платежа — одного пункта или его и всех последующих открытых (#121)
+      description: >
+        ADR-0026 §3. Даты, позиции, число пунктов и платежи не меняются. Single — только пункт; ThisAndFollowing — пункт
+        и все открытые пункты после него, оплаченные пропускаются. Для частично оплаченного пункта amount — полная плановая
+        сумма, не меньше оплаченной части; одна невалидная строка отклоняет всё. Сумма к погашению = Σ нового графика.
+      operationId: changeLoanScheduleAmount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoanScheduleAmountChangeRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Loan" }
+        "400":
+          description: Нет amount, scope или expectedRevision; amount ≤ 0; scope не Single/ThisAndFollowing.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404":
+          description: Кредит или пункт с такой позицией не найден.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: >
+            Пункт оплачен, кредит отменён или погашен, нарушена защита оплаченных частей или новый итог меньше учтённых
+            платежей; type …/debts-schedule-revision-conflict — expectedRevision устарела (ноль изменений);
+            type …/debts-legacy-reconciliation-required — legacy-кредит без acceptLegacyReconciliation.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /loans/{id}/schedule/{position}/amount/preview:
+    parameters:
+      - $ref: "#/components/parameters/IdParam"
+      - { name: position, in: path, required: true, schema: { type: integer, minimum: 0 } }
+    post:
+      tags: [Loans]
+      summary: Предпросмотр изменения суммы платежа (те же правила, без записи; expectedRevision не нужен)
+      operationId: previewLoanScheduleAmountChange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoanScheduleAmountChangeRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoanScheduleChangePreview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -3062,11 +3179,10 @@ paths:
     parameters: [{ $ref: "#/components/parameters/IdParam" }]
     post:
       tags: [Loans]
-      summary: Сгенерировать график из N равных ежемесячных платежей (заменяет текущий)
+      summary: «Заполнить график» пустого графика legacy-кредита по ежемесячному платежу и сроку
       description: >
-        Платёж = сумма к погашению / N, округлённая вниз до 2 знаков; последний платёж
-        получает остаток, так что сумма графика равна сумме к погашению. Даты — ежемесячно
-        от firstPaymentDate; если числа нет в месяце — последний день месяца.
+        ADR-0026 §7. Генерация из суммы к погашению удалена: запрос без monthlyPaymentAmount → 400.
+        Непустой график → 409. Итог = Σ графика, не меньше учтённых платежей.
       operationId: generateLoanSchedule
       requestBody:
         required: true
@@ -3080,10 +3196,38 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Loan" }
         "400":
-          description: N вне [1..600] или платёж после округления равен нулю.
+          description: Нет monthlyPaymentAmount (генерация из общей суммы удалена) или expectedRevision; неверный срок (ADR-0026 §2).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >
+            Пункт оплачен, кредит отменён или погашен, нарушена защита оплаченных частей или новый итог меньше учтённых
+            платежей; type …/debts-schedule-revision-conflict — expectedRevision устарела (ноль изменений);
+            type …/debts-legacy-reconciliation-required — legacy-кредит без acceptLegacyReconciliation.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /loans/{id}/schedule/generate/preview:
+    parameters: [{ $ref: "#/components/parameters/IdParam" }]
+    post:
+      tags: [Loans]
+      summary: Предпросмотр «Заполнить график» — FIFO учтённых платежей по введённому графику, новый итог и остаток
+      operationId: previewLoanScheduleFill
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoanScheduleTerms" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoanScheduleChangePreview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -6199,8 +6343,13 @@ components:
           items: { $ref: "#/components/schemas/OperationPartRequest" }
     LoanScheduleItem:
       type: object
-      required: [dueDate, amount, paidAmount, outstandingAmount, status]
+      required: [position, dueDate, amount, paidAmount, outstandingAmount, status, canChangeAmount, changeAmountUnavailableReason]
       properties:
+        position: { type: integer, description: "Ключ пункта в кредите (ADR-0026 §4): стабилен при правке суммы; не индекс массива." }
+        canChangeAmount: { type: boolean, description: "Доступно «Изменить сумму платежа»." }
+        changeAmountUnavailableReason:
+          type: [string, "null"]
+          enum: [ItemPaid, LoanCancelled, LoanRepaid, null]
         dueDate: { type: string, format: date }
         amount: { $ref: "#/components/schemas/Money" }
         paidAmount: { $ref: "#/components/schemas/Money" }
@@ -6213,7 +6362,7 @@ components:
             Partial — покрыт частично, дата ≥ сегодня; Expected — не покрыт, дата ≥ сегодня.
     Loan:
       type: object
-      required: [id, creditorId, name, currencyId, amountToRepay, paidAmount, remainingAmount, scheduledAmount, startDate, status, nextPayment, schedule, payments, cancelledAt, createdAt, updatedAt]
+      required: [id, creditorId, name, currencyId, amountToRepay, paidAmount, remainingAmount, scheduledAmount, startDate, status, nextPayment, schedule, payments, cancelledAt, createdAt, updatedAt, scheduleRevision, isLegacy, legacyKind]
       properties:
         id: { type: string, format: uuid }
         creditorId: { type: string, format: uuid }
@@ -6224,7 +6373,7 @@ components:
         remainingAmount: { $ref: "#/components/schemas/Money" }
         scheduledAmount:
           allOf: [{ $ref: "#/components/schemas/Money" }]
-          description: Сумма пунктов графика (может отличаться от amountToRepay)
+          description: Сумма пунктов графика; равна amountToRepay, кроме legacy-кредита (ADR-0026 §7)
         startDate: { type: string, format: date }
         status: { $ref: "#/components/schemas/ObligationStatus" }
         nextPayment:
@@ -6235,6 +6384,13 @@ components:
         cancelledAt: { type: [string, "null"], format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        scheduleRevision:
+          type: string
+          description: >
+            Версия графика, итога, отмены и учтённых фактов платежей (ADR-0026 §6) — expectedRevision каждой записи
+            графика. Меняется и при правке/удалении/восстановлении операции платежа.
+        isLegacy: { type: boolean, description: "Кредит записан до ADR-0026: пустой график или Σ графика ≠ amountToRepay." }
+        legacyKind: { type: [string, "null"], enum: [EmptySchedule, Mismatch, null] }
         defaultWalletId:
           type: [string, "null"]
           format: uuid
@@ -6248,26 +6404,53 @@ components:
           description: >
             Тип расхода платежей (R1b): оставшиеся платежи кредита вычитаются из оценки бюджета категории
             этого типа. Без него покрытие Budgets месяцев с платежами — Partial.
-    LoanCreateRequest:
+    LoanScheduleTerms:
       type: object
-      required: [creditorId, name, currencyId, amountToRepay, startDate]
+      description: ADR-0026 §2 — ровно одно из numberOfPayments / lastPaymentDate.
+      required: [monthlyPaymentAmount, firstPaymentDate]
       properties:
-        creditorId: { type: string, format: uuid }
-        name: { type: string, maxLength: 200 }
-        currencyId: { type: string, format: uuid }
-        amountToRepay: { type: string, format: decimal }
-        startDate: { type: string, format: date }
-        defaultWalletId: { type: [string, "null"], format: uuid, description: "Существующий не архивный кошелёк; счёт в валюте кредита не обязателен." }
-        expenseOperationTypeId: { type: [string, "null"], format: uuid, description: "Активный тип с поведением «Расход»." }
+        monthlyPaymentAmount: { type: string, format: decimal, description: "> 0" }
+        firstPaymentDate: { type: string, format: date, description: "Может быть в прошлом." }
+        numberOfPayments: { type: [integer, "null"], minimum: 1, maximum: 600 }
+        lastPaymentDate: { type: [string, "null"], format: date, description: "Не раньше firstPaymentDate; другая дата того же месяца → 400." }
+    LoanSchedulePreview:
+      type: object
+      required: [items, numberOfPayments, firstPaymentDate, lastPaymentDate, totalAmount]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [position, dueDate, amount]
+            properties:
+              position: { type: integer }
+              dueDate: { type: string, format: date }
+              amount: { type: string, format: decimal }
+        numberOfPayments: { type: integer }
+        firstPaymentDate: { type: string, format: date }
+        lastPaymentDate: { type: string, format: date }
+        totalAmount: { type: string, format: decimal }
+    LoanCreateRequest:
+      allOf:
+        - $ref: "#/components/schemas/LoanScheduleTerms"
+        - type: object
+          required: [creditorId, name, currencyId]
+          properties:
+            creditorId: { type: string, format: uuid }
+            name: { type: string, maxLength: 200 }
+            currencyId: { type: string, format: uuid }
+            defaultWalletId: { type: [string, "null"], format: uuid, description: "Существующий не архивный кошелёк; счёт в валюте кредита не обязателен." }
+            expenseOperationTypeId: { type: [string, "null"], format: uuid, description: "Активный тип с поведением «Расход»." }
     LoanUpdateRequest:
       type: object
-      description: Полная замена (PATCH-конвенция кредита) — отсутствующие defaultWalletId/expenseOperationTypeId очищаются.
-      required: [creditorId, name, amountToRepay, startDate]
+      description: >
+        Реквизиты; полная замена (PATCH-конвенция кредита) — отсутствующие defaultWalletId/expenseOperationTypeId
+        очищаются; startDate отсутствует — не меняется. amountToRepay → 400.
+      required: [creditorId, name]
       properties:
         creditorId: { type: string, format: uuid }
         name: { type: string, maxLength: 200 }
-        amountToRepay: { type: string, format: decimal }
-        startDate: { type: string, format: date }
+        startDate: { type: [string, "null"], format: date }
         defaultWalletId: { type: [string, "null"], format: uuid, description: "Новый — существующий не архивный кошелёк; текущий архивный можно оставить." }
         expenseOperationTypeId: { type: [string, "null"], format: uuid, description: "Новый — активный тип «Расход»; текущий деактивированный можно оставить." }
     LoanScheduleReplaceRequest:
@@ -6280,14 +6463,64 @@ components:
             type: object
             required: [dueDate, amount]
             properties:
+              position: { type: [integer, "null"], description: "Существующий пункт; отсутствует — новый." }
               dueDate: { type: string, format: date }
               amount: { type: string, format: decimal }
+        expectedRevision: { type: string, description: "Обязателен для PUT; в preview не нужен." }
+        acceptLegacyReconciliation: { type: boolean, default: false }
     LoanScheduleGenerateRequest:
+      allOf:
+        - $ref: "#/components/schemas/LoanScheduleTerms"
+        - type: object
+          required: [expectedRevision]
+          properties:
+            expectedRevision: { type: string }
+            acceptLegacyReconciliation: { type: boolean, default: false }
+    LoanScheduleAmountChangeRequest:
       type: object
-      required: [firstPaymentDate, numberOfPayments]
+      required: [amount, scope]
       properties:
-        firstPaymentDate: { type: string, format: date }
-        numberOfPayments: { type: integer, minimum: 1, maximum: 600 }
+        amount: { type: string, format: decimal, description: "Новая полная плановая сумма пункта (> 0)." }
+        scope: { type: string, enum: [Single, ThisAndFollowing] }
+        expectedRevision: { type: string, description: "Обязателен для PATCH; в preview не нужен." }
+        acceptLegacyReconciliation: { type: boolean, default: false }
+    LoanScheduleTotals:
+      type: object
+      required: [amountToRepay, scheduledAmount, paidAmount, remainingAmount]
+      properties:
+        amountToRepay: { $ref: "#/components/schemas/Money" }
+        scheduledAmount: { $ref: "#/components/schemas/Money" }
+        paidAmount: { $ref: "#/components/schemas/Money" }
+        remainingAmount: { $ref: "#/components/schemas/Money" }
+    LoanScheduleChangePreview:
+      type: object
+      description: Предпросмотр записи графика по тем же правилам, что и запись (ADR-0026 §3, §5, §7).
+      required: [loanId, kind, scheduleRevision, isLegacy, legacyKind, requiresLegacyReconciliation, affectedCount, excludedPaidCount, before, after, rows]
+      properties:
+        loanId: { type: string, format: uuid }
+        kind: { type: string, enum: [Amount, Structure, Fill] }
+        scheduleRevision: { type: string, description: "Версия, по которой посчитан preview; её передают в expectedRevision записи." }
+        isLegacy: { type: boolean }
+        legacyKind: { type: [string, "null"], enum: [EmptySchedule, Mismatch, null] }
+        requiresLegacyReconciliation: { type: boolean }
+        affectedCount: { type: integer }
+        excludedPaidCount: { type: integer, description: "Оплаченные пункты после выбранного, которые не меняются (ThisAndFollowing)." }
+        before: { $ref: "#/components/schemas/LoanScheduleTotals" }
+        after: { $ref: "#/components/schemas/LoanScheduleTotals" }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [position, oldDueDate, oldAmount, newDueDate, newAmount, paidAmount, status, affected]
+            properties:
+              position: { type: integer }
+              oldDueDate: { type: [string, "null"], format: date }
+              oldAmount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+              newDueDate: { type: [string, "null"], format: date }
+              newAmount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+              paidAmount: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Оплаченная часть после изменения (FIFO тех же учтённых платежей)." }
+              status: { type: [string, "null"], enum: [Paid, Partial, Overdue, Expected, null] }
+              affected: { type: boolean }
     LoanPage:
       type: object
       required: [data, pagination]

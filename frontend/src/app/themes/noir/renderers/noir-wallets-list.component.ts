@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { WalletPointerPhase, WalletsListIntent, WalletsListViewModel } from '../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletsListIntent, WalletsListViewModel } from '../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletCardGestureDirective } from '../../../features/wallets/view-models/wallet-card-gesture.directive';
 import { NoirAmountComponent } from '../ui/noir-amount.component';
 import { noirMotionMarks } from '../ui/noir-motion';
 
@@ -14,7 +15,7 @@ import { noirMotionMarks } from '../ui/noir-motion';
 @Component({
   selector: 'nr-wallets-list',
   standalone: true,
-  imports: [RouterLink, NoirAmountComponent],
+  imports: [WalletCardGestureDirective, RouterLink, NoirAmountComponent],
   templateUrl: './noir-wallets-list.component.html',
   styleUrl: './noir-wallets-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -24,8 +25,4 @@ export class NoirWalletsListComponent {
   readonly action = output<WalletsListIntent>();
 
   protected readonly marked = noirMotionMarks((event) => event.walletIds ?? []);
-
-  pointer(phase: WalletPointerPhase, walletId: string, event: PointerEvent): void {
-    this.action.emit({ type: 'pointer', phase, walletId, event });
-  }
 }

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { WalletPointerPhase, WalletsListIntent, WalletsListViewModel } from '../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletsListIntent, WalletsListViewModel } from '../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletCardGestureDirective } from '../../../features/wallets/view-models/wallet-card-gesture.directive';
 import { SpIconComponent } from '../ui/sp-icon.component';
 import { SpPulseDirective } from '../ui/sp-motion.directives';
 
@@ -13,7 +14,7 @@ import { SpPulseDirective } from '../ui/sp-motion.directives';
 @Component({
   selector: 'sp-wallets-list',
   standalone: true,
-  imports: [RouterLink, SpIconComponent, SpPulseDirective],
+  imports: [WalletCardGestureDirective, RouterLink, SpIconComponent, SpPulseDirective],
   templateUrl: './wallets-list.component.html',
   styleUrl: './wallets-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -21,8 +22,4 @@ import { SpPulseDirective } from '../ui/sp-motion.directives';
 export class SpWalletsListComponent {
   readonly vm = input.required<WalletsListViewModel>();
   readonly action = output<WalletsListIntent>();
-
-  pointer(phase: WalletPointerPhase, walletId: string, event: PointerEvent): void {
-    this.action.emit({ type: 'pointer', phase, walletId, event });
-  }
 }

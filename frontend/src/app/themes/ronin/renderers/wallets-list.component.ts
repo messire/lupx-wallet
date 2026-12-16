@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { IconComponent } from '@shared/ui/icon/icon.component';
-import { WalletPointerPhase, WalletsListIntent, WalletsListViewModel } from '../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletsListIntent, WalletsListViewModel } from '../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletCardGestureDirective } from '../../../features/wallets/view-models/wallet-card-gesture.directive';
 import { confirmedChanges } from '../ui/motion';
 
 /**
@@ -13,13 +14,14 @@ import { confirmedChanges } from '../ui/motion';
 @Component({
   selector: 'rn-wallets-list',
   standalone: true,
-  imports: [RouterLink, IconComponent],
+  imports: [WalletCardGestureDirective, RouterLink, IconComponent],
   template: `
     <ul class="tanzaku-row" aria-label="Кошельки" [class.is-dragging]="vm().dragging">
       @for (wallet of vm().wallets; track wallet.id) {
         <li
           class="tanzaku wallet-card"
-          [attr.data-wallet-id]="wallet.id"
+          [lwWalletCard]="wallet.id"
+          (lwWalletCardIntent)="action.emit($event)"
           [class.is-archived]="wallet.isArchived"
           [class.is-selected]="wallet.selected"
           [class.is-draggable]="wallet.drag.draggable"
@@ -27,13 +29,6 @@ import { confirmedChanges } from '../ui/motion';
           [class.is-drop-target]="wallet.drag.dropTarget"
           [class.is-drop-blocked]="wallet.drag.dropBlocked"
           [class.is-inked]="inked().has(wallet.id)"
-          (pointerdown)="pointer('down', wallet.id, $event)"
-          (pointermove)="pointer('move', wallet.id, $event)"
-          (pointerup)="pointer('up', wallet.id, $event)"
-          (pointercancel)="pointer('cancel', wallet.id, $event)"
-          (touchmove)="action.emit({ type: 'touch-move', event: $event })"
-          (contextmenu)="action.emit({ type: 'context-menu', walletId: wallet.id, event: $event })"
-          (dragstart)="$event.preventDefault()"
         >
           <span class="tanzaku__color" [style.background]="wallet.color ?? null" aria-hidden="true"></span>
           <div class="tanzaku__top">
@@ -349,8 +344,4 @@ export class RoninWalletsListComponent {
 
   /** Wallets whose balance a confirmed write just changed (transfer, operation): a brief ink wash. */
   protected readonly inked = confirmedChanges((change) => change.walletIds ?? []);
-
-  pointer(phase: WalletPointerPhase, walletId: string, event: PointerEvent): void {
-    this.action.emit({ type: 'pointer', phase, walletId, event });
-  }
 }

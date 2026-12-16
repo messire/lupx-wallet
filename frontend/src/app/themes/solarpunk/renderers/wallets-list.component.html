@@ -2,7 +2,8 @@
   @for (wallet of vm().wallets; track wallet.id) {
     <li
       class="sp-card bed wallet-card"
-      [attr.data-wallet-id]="wallet.id"
+      [lwWalletCard]="wallet.id"
+      (lwWalletCardIntent)="action.emit($event)"
       [class.is-primary]="wallet.isPrimary"
       [class.is-archive]="wallet.isArchived"
       [class.is-selected]="wallet.selected"
@@ -11,13 +12,6 @@
       [class.is-drop-target]="wallet.drag.dropTarget"
       [class.is-drop-blocked]="wallet.drag.dropBlocked"
       [spPulse]="{ walletId: wallet.id }"
-      (pointerdown)="pointer('down', wallet.id, $event)"
-      (pointermove)="pointer('move', wallet.id, $event)"
-      (pointerup)="pointer('up', wallet.id, $event)"
-      (pointercancel)="pointer('cancel', wallet.id, $event)"
-      (touchmove)="action.emit({ type: 'touch-move', event: $event })"
-      (contextmenu)="action.emit({ type: 'context-menu', walletId: wallet.id, event: $event })"
-      (dragstart)="$event.preventDefault()"
     >
       <div class="bed__head">
         <span class="sp-sw is-seed" [class.is-none]="!wallet.color" [style.--c]="wallet.color" aria-hidden="true"></span>

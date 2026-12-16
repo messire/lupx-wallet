@@ -7,7 +7,7 @@ namespace LupexWallet.Debts.Application;
 // Schedule writes and their previews (ADR-0026 §3–§7, issue #121). A write: the loan row lock (GetForUpdateAsync) → share
 // locks of the linked operations in ascending id (LockedPaymentFactsReader) → the revision recomputed and compared with the
 // confirmed one (409 on a mismatch, nothing written) → the plan from this one snapshot → apply → one SaveChanges, all in the
-// command transaction. A preview: the same planning function on a snapshot read (IQuery), with its revision.
+// command transaction. A preview: the same planning function on a snapshot read (ISnapshotQuery), with its revision.
 
 /// <summary>Change the payment amount of one item, or of it and every following open item.</summary>
 public sealed record ChangeLoanScheduleAmountCommand(
@@ -58,9 +58,13 @@ public sealed class GenerateLoanScheduleCommandHandler(
             cancellationToken);
 }
 
-/// <summary>Preview of a schedule write; Kind selects the planning function, the other fields are its input.</summary>
+/// <summary>
+/// Preview of a schedule write; Kind selects the planning function, the other fields are its input. A snapshot query
+/// (ADR-0017 §9, review #121 N3): the loan and the payment facts of Operations come from one RepeatableRead snapshot, so the
+/// previewed revision always describes a state that existed.
+/// </summary>
 public sealed record PreviewLoanScheduleChangeQuery(Guid Id, LoanScheduleChangeKind Kind)
-    : IRequest<LoanScheduleChangePreviewDto>, IQuery<LoanScheduleChangePreviewDto>
+    : IRequest<LoanScheduleChangePreviewDto>, ISnapshotQuery<LoanScheduleChangePreviewDto>
 {
     public int Position { get; init; }
 

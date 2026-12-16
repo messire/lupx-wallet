@@ -18,6 +18,12 @@ public sealed partial class Loan : AggregateRoot<LoanId>
     private readonly List<LoanPayment> _payments = [];
     private decimal _amountToRepay;
 
+    /// <summary>
+    /// The next free schedule position (ADR-0026 §4, review #121 N4): positions are never reused, so a removed item's
+    /// position (a deep link, a calendar key <c>loan:{id}:{position}</c>) never points to another item later.
+    /// </summary>
+    private int _nextSchedulePosition;
+
     public CreditorId CreditorId { get; private set; }
     public string Name { get; private set; } = null!;
     public CurrencyId CurrencyId { get; private set; }
@@ -86,7 +92,8 @@ public sealed partial class Loan : AggregateRoot<LoanId>
             UpdatedAt = now,
         };
         loan._schedule.AddRange(entries);
-        loan._amountToRepay = entries.Sum(x => x.Amount);
+        loan._nextSchedulePosition = entries.Count == 0 ? 0 : entries.Max(x => x.Position) + 1;
+        loan._amountToRepay = LoanScheduleAmounts.ExactTotal(entries.Select(x => x.Amount));
 
         loan.Raise(new LoanCreated(id) { Schedule = loan.OrderedSchedule() });
         return loan;

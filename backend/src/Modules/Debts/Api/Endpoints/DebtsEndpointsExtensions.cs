@@ -101,7 +101,7 @@ public static class DebtsEndpointsExtensions
                 preview.Items.Select(x => new LoanSchedulePreviewItemResponse(x.Position, x.DueDate, Text(x.Amount), x.IsExecuted)).ToList(),
                 preview.NumberOfPayments, preview.FirstPaymentDate, preview.LastPaymentDate, Text(preview.TotalAmount),
                 preview.ExecutedCount, Text(preview.ExecutedAmount), Text(preview.RemainingAmount)));
-        })).WithName("previewLoanSchedule");
+        })).WithName("previewLoanScheduleTerms");
 
         group.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
             await sender.Send(new GetLoanQuery(id), ct) is { } dto ? Results.Ok(ToResponse(dto)) : Results.NotFound())
@@ -199,7 +199,7 @@ public static class DebtsEndpointsExtensions
 
             return Results.Ok(ToResponse(await sender.Send(
                 new PreviewLoanScheduleChangeQuery(id, LoanScheduleChangeKind.Fill) { Terms = terms }, ct)));
-        }, $"/api/v1/loans/{id}")).WithName("previewLoanScheduleGenerate");
+        }, $"/api/v1/loans/{id}")).WithName("previewLoanScheduleFill");
 
         group.MapPost("/{id:guid}/cancel", (Guid id, ISender sender, CancellationToken ct) => Execute(async () =>
             Results.Ok(ToResponse(await sender.Send(new CancelLoanCommand(id), ct))), $"/api/v1/loans/{id}"))

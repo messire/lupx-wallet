@@ -8,8 +8,9 @@
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/scripts/issue121-loans-dry-run.sql
 --
 -- Учтённый платёж — то же правило, что PaymentFacts.IsCounted: связанная операция существует, не удалена, вид Expense и
--- валюта = валюта кредита. Статус — по прежнему правилу: Cancelled (cancelled_at), иначе Repaid при итог − учтённое ≤ 0,
--- иначе Active.
+-- валюта = валюта кредита. Статус — то же правило, что Loan.Status: Cancelled (cancelled_at), иначе Repaid при
+-- итог − учтённое − Σ исполненных строк ≤ 0, иначе Active. До выкладки исполненных строк нет (колонки is_executed нет —
+-- Σ = 0, это прежнее правило); после выкладки они вычитаются так же, как в API (ADR-0026 §10, ревью #121 N2).
 --
 -- Классы (loan_class):
 --   Consistent             — Σ графика = amount_to_repay, график непуст: сразу новая модель, ни одно число не меняется;
@@ -20,7 +21,7 @@
 -- Погашенные и отменённые legacy остаются только для чтения (запись графика — 409).
 --
 -- Результаты (по порядку):
---   (а) кредиты: итог, Σ графика, число строк, учтённые платежи, прежний остаток, неучтённые связи, статус, класс;
+--   (а) кредиты: итог, Σ графика, число строк, учтённые платежи, Σ исполненных строк, остаток, неучтённые связи, статус, класс;
 --   (б) итоговые счётчики по (класс, статус);
 --   (в) миграция LoanScheduleItemExecuted (ADR-0026 §10, решение владельца 2026-12-16): есть ли колонка
 --       debts.loan_schedule_items.is_executed и сколько строк исполнено. До выкладки колонки нет (has_column = false); сразу
@@ -61,21 +62,33 @@ LEFT JOIN (
     GROUP BY lp.loan_id
 ) p ON p.loan_id = l.id;
 
-ALTER TABLE pg_temp.issue121_loans ADD COLUMN status text, ADD COLUMN loan_class text, ADD COLUMN old_remaining numeric;
+ALTER TABLE pg_temp.issue121_loans ADD COLUMN executed_amount numeric NOT NULL DEFAULT 0,
+    ADD COLUMN status text, ADD COLUMN loan_class text, ADD COLUMN old_remaining numeric;
+
+-- Σ исполненных строк — только если колонка уже есть (скрипт работает до и после выкладки).
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'debts' AND table_name = 'loan_schedule_items' AND column_name = 'is_executed') THEN
+        EXECUTE 'UPDATE pg_temp.issue121_loans l SET executed_amount = coalesce((
+                     SELECT sum(i.amount) FROM debts.loan_schedule_items i WHERE i.loan_id = l.id AND i.is_executed), 0)';
+    END IF;
+END $$;
+
 UPDATE pg_temp.issue121_loans SET
     status = CASE WHEN cancelled_at IS NOT NULL THEN 'Cancelled'
-                  WHEN amount_to_repay - counted_paid <= 0 THEN 'Repaid'
+                  WHEN amount_to_repay - counted_paid - executed_amount <= 0 THEN 'Repaid'
                   ELSE 'Active' END,
     loan_class = CASE WHEN schedule_items = 0 THEN 'LegacyEmptySchedule'
                       WHEN scheduled_amount = amount_to_repay THEN 'Consistent'
                       WHEN scheduled_amount < amount_to_repay THEN 'LegacyScheduleBelow'
                       ELSE 'LegacyScheduleAbove' END,
-    old_remaining = greatest(0, amount_to_repay - counted_paid);
+    old_remaining = greatest(0, amount_to_repay - counted_paid - executed_amount);
 
 -- ---- (а) Кредиты ----
 
 SELECT 'а' AS check_id, id AS loan_id, name, loan_class, status, amount_to_repay, scheduled_amount, schedule_items,
-       counted_paid, old_remaining, counted_payments, uncounted_payments, deleted_payments
+       counted_paid, executed_amount, old_remaining, counted_payments, uncounted_payments, deleted_payments
 FROM pg_temp.issue121_loans
 ORDER BY loan_class, status, name, id;
 

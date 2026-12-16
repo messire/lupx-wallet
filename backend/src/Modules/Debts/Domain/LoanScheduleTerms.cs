@@ -29,14 +29,8 @@ public sealed record LoanScheduleTerms(
             throw new LoanScheduleGenerationCountOutOfRangeException(Loan.MaxGeneratedPayments);
         }
 
-        try
-        {
-            _ = checked(MonthlyPaymentAmount * count);
-        }
-        catch (OverflowException)
-        {
-            throw new LoanScheduleTotalOverflowException();
-        }
+        // P × N must be exact in decimal (review #121 R1/R2): too large — overflow, too many digits — precision (both 400).
+        _ = LoanScheduleAmounts.ExactTotal(MonthlyPaymentAmount, count);
 
         var entries = new List<LoanScheduleEntry>(count);
         for (var i = 0; i < count; i++)

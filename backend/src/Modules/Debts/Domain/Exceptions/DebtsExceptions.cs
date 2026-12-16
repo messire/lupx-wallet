@@ -66,7 +66,10 @@ public sealed class LoanTwoDatesInOneMonthException()
     : DebtsValidationException("Первый и последний платежи в одном месяце — это один платёж: даты должны совпадать.");
 
 public sealed class LoanScheduleTotalOverflowException()
-    : DebtsValidationException("Сумма к выплате (платёж × количество) слишком велика.");
+    : DebtsValidationException("Сумма к выплате (сумма платежей графика) слишком велика.");
+
+public sealed class LoanScheduleAmountPrecisionException()
+    : DebtsValidationException("Слишком много знаков в сумме платежа: сумму к выплате нельзя рассчитать точно. Уменьшите число знаков после запятой.");
 
 public sealed class LoanScheduleDateOutOfRangeException()
     : DebtsValidationException("Дата платежа графика вне допустимого диапазона.");

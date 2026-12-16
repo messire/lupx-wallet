@@ -104,6 +104,10 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("amount_to_repay");
 
+                    b.Property<int>("_nextSchedulePosition")
+                        .HasColumnType("integer")
+                        .HasColumnName("next_schedule_position");
+
                     b.HasKey("Id")
                         .HasName("pk_loans");
 

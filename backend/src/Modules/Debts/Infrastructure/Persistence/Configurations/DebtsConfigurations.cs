@@ -39,6 +39,8 @@ public sealed class LoanConfiguration : IEntityTypeConfiguration<Loan>
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
         builder.Property(x => x.CurrencyId).HasConversion(id => id.Value, v => new CurrencyId(v)).HasColumnName("currency_id").IsRequired();
         builder.Property<decimal>("_amountToRepay").HasColumnName("amount_to_repay").HasColumnType("numeric").IsRequired();
+        // ADR-0026 §4 (review #121 N4): the next free schedule position — positions are never reused.
+        builder.Property<int>("_nextSchedulePosition").HasColumnName("next_schedule_position").IsRequired();
         builder.Property(x => x.StartDate).HasColumnName("start_date").IsRequired();
         builder.Property(x => x.CancelledAt).HasColumnName("cancelled_at");
         // R1b (ADR-0020 §2): nullable, ids of other modules without FK (ADR-0001).

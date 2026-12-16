@@ -32,7 +32,8 @@ public sealed partial class Loan
     /// <summary>
     /// Plans «change the payment amount» (ADR-0026 §3): <paramref name="amount"/> replaces the full planned amount of the target
     /// item (Single) or of the target and every following open item in (DueDate, Position) order (ThisAndFollowing). Dates,
-    /// positions and the number of items never change. Statuses and paid parts come from one snapshot taken before the change.
+    /// positions and the number of items never change; an item that already has this amount is not affected (a change with
+    /// no affected item writes nothing). Statuses and paid parts come from one snapshot taken before the change.
     /// Any affected item below its paid part rejects the whole change. ADR-0026 §10: an executed item is Paid — it cannot be the
     /// target and ThisAndFollowing skips it like a fully paid item (counted in <c>ExcludedPaidCount</c>).
     /// </summary>
@@ -72,7 +73,8 @@ public sealed partial class Loan
             throw new LoanScheduleAmountBelowPaidException(belowPaid.Max(x => x.PaidAmount));
         }
 
-        var affectedPositions = affected.Select(x => x.Position).ToHashSet();
+        // Only items whose amount really changes are affected (review #121 R-121-3): the same amount changes nothing.
+        var affectedPositions = affected.Where(x => x.Amount != amount).Select(x => x.Position).ToHashSet();
         var entries = OrderedSchedule()
             .Select(x => affectedPositions.Contains(x.Position) ? x with { Amount = amount } : x)
             .ToList();
@@ -81,7 +83,7 @@ public sealed partial class Loan
 
     /// <summary>
     /// Plans an explicit structure edit (ADR-0026 §5, PUT schedule): items with a position are existing items (dates and
-    /// amounts may change), items without one are new (positions after the current maximum), missing items are removed. Paid
+    /// amounts may change), items without one are new (positions never used by the loan, ADR-0026 §4), missing items are removed. Paid
     /// parts are protected; an empty schedule is rejected. An executed item (ADR-0026 §10) keeps its flag and is protected
     /// like a fully paid one (position, date and amount); a new item is never executed.
     /// </summary>
@@ -106,7 +108,7 @@ public sealed partial class Loan
         }
 
         var before = EvaluateSchedule(countedPaid, today);
-        var next = _schedule.Count == 0 ? 0 : _schedule.Max(x => x.Position) + 1;
+        var next = NextFreePosition();
         var entries = items
             .Select(x => new LoanScheduleEntry(x.DueDate, x.Amount)
             {
@@ -136,7 +138,8 @@ public sealed partial class Loan
             throw new LoanScheduleNotEmptyException();
         }
 
-        var entries = terms.Generate();
+        var offset = NextFreePosition();
+        var entries = terms.Generate().Select(x => x with { Position = x.Position + offset }).ToList();
         return BuildPlan(
             LoanScheduleChangeKind.Fill, [], entries, entries.Select(x => x.Position).ToHashSet(), 0, countedPaid, today);
     }
@@ -175,13 +178,24 @@ public sealed partial class Loan
             throw new LoanLegacyReconciliationRequiredException();
         }
 
+        // Nothing changes (review #121 R-121-3): no write, no event, no audit entry. A legacy loan is still reconciled.
+        if (!plan.IsLegacy && plan.AffectedCount == 0)
+        {
+            return;
+        }
+
         var previous = OrderedSchedule();
         _schedule.Clear();
         _schedule.AddRange(plan.NewSchedule);
+        _nextSchedulePosition = NextFreePosition();
         _amountToRepay = plan.After.AmountToRepay;
         UpdatedAt = DateTimeOffset.UtcNow;
         Raise(new LoanScheduleChanged(Id, previous, OrderedSchedule()));
     }
+
+    /// <summary>A position never used by this loan (ADR-0026 §4): new items never reuse the position of a removed one.</summary>
+    private int NextFreePosition() =>
+        Math.Max(_nextSchedulePosition, _schedule.Count == 0 ? 0 : _schedule.Max(x => x.Position) + 1);
 
     private void EnsureScheduleEditable(decimal countedPaid)
     {
@@ -201,9 +215,10 @@ public sealed partial class Loan
         decimal countedPaid,
         DateOnly today)
     {
+        // Σ schedule is the amount to repay: exact or a 400 (review #121 R1/R2), checked before any other arithmetic.
+        var newTotal = LoanScheduleAmounts.ExactTotal(entries.Select(x => x.Amount));
         var ordered = entries.OrderBy(x => x.DueDate).ThenBy(x => x.Position).ToList();
         var after = LoanScheduleCalculator.Evaluate(ordered, countedPaid, today);
-        var newTotal = ordered.Sum(x => x.Amount);
         var paid = Math.Max(0m, countedPaid);
 
         // Paid parts are protected: every item paid (fully or partly) in the snapshot keeps its position and date, a fully

@@ -46,7 +46,7 @@ public sealed class FundCommandHandlersTests
         var repository = RepositoryReturning(null);
         var currencyLookup = Substitute.For<ICurrencyLookup>();
         var handler = new CreateFundCommandHandler(
-            repository, Substitute.For<IFundsUnitOfWork>(), currencyLookup, NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
+            repository, Substitute.For<IFundsUnitOfWork>(), currencyLookup, new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
 
         var act = () => handler.Handle(new CreateFundCommand("Фонд", 10m, Guid.NewGuid(), null, null, null), CancellationToken.None);
 
@@ -61,7 +61,7 @@ public sealed class FundCommandHandlersTests
         var unitOfWork = Substitute.For<IFundsUnitOfWork>();
         var currencyLookup = Substitute.For<ICurrencyLookup>();
         currencyLookup.GetAsync(Usd, Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(Usd, "USD"));
-        var handler = new CreateFundCommandHandler(repository, unitOfWork, currencyLookup, NoLinks(), new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
+        var handler = new CreateFundCommandHandler(repository, unitOfWork, currencyLookup, new FundViewBuilder(repository, Wallets(), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
 
         var dto = await handler.Handle(new CreateFundCommand("Фонд", 200m, Usd.Value, null, null, null), CancellationToken.None);
 

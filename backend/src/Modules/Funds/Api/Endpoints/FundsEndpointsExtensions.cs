@@ -47,11 +47,17 @@ public static class FundsEndpointsExtensions
                         return StrategyInvalid(request.Strategy);
                     }
 
+                    if (!TryParseKind(request.Kind, out var kind))
+                    {
+                        return KindInvalid(request.Kind);
+                    }
+
                     var dto = await sender.Send(
                         new CreateFundCommand(
                             request.Name ?? string.Empty, target, request.CurrencyId, request.CreditorName, request.StartDate, request.LinkedLoanId)
                         {
                             Planning = planning,
+                            Kind = kind,
                         },
                         ct);
                     var response = ToResponse(dto);
@@ -93,12 +99,18 @@ public static class FundsEndpointsExtensions
                         return StrategyInvalid(request.Strategy);
                     }
 
+                    if (!TryParseKind(request.Kind, out var kind))
+                    {
+                        return KindInvalid(request.Kind);
+                    }
+
                     var dto = await sender.Send(
                         new UpdateFundCommand(
                             fundId, request.Name ?? string.Empty, target, request.CurrencyId, request.CreditorName, request.StartDate,
                             request.LinkedLoanId)
                         {
                             Planning = planning,
+                            Kind = kind,
                         },
                         ct);
                     return Results.Ok(ToResponse(dto));
@@ -228,6 +240,34 @@ public static class FundsEndpointsExtensions
             contribution?.Amount,
             contribution?.StartDate);
     }
+
+    /// <summary>#125: Goal or Debt (case-insensitive); omitted — null. Unclassified is a state, never a requested value.</summary>
+    private static bool TryParseKind(string? value, out FundKind? kind)
+    {
+        kind = null;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        var trimmed = value.Trim();
+        if (string.Equals(trimmed, nameof(FundKind.Goal), StringComparison.OrdinalIgnoreCase))
+        {
+            kind = FundKind.Goal;
+            return true;
+        }
+
+        if (string.Equals(trimmed, nameof(FundKind.Debt), StringComparison.OrdinalIgnoreCase))
+        {
+            kind = FundKind.Debt;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static IResult KindInvalid(string? value) =>
+        Validation($"Недопустимое значение kind: '{value}' (ожидается Goal или Debt).");
 
     private static IResult StrategyInvalid(string? value) =>
         Validation($"Недопустимое значение strategy: '{value}' (ожидается Manual, Fixed, Deadline или Surplus).");
@@ -418,6 +458,9 @@ public static class FundsEndpointsExtensions
                 n.Amount is { } next ? Money(next, n.CurrencyId) : null, n.Status.ToString())
             : null,
         ScheduleDeficit = dto.ScheduleDeficit is { } deficit && dto.Contribution is { } settings ? Money(deficit, settings.CurrencyId) : null,
+        Kind = dto.Kind.ToString(),
+        IsOverdue = dto.IsOverdue,
+        InDebtQueue = dto.InDebtQueue,
     };
 
     private static WalletReservationResponse ToResponse(WalletReservationDto dto) => new(

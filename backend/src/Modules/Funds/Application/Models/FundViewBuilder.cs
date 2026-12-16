@@ -50,17 +50,20 @@ public sealed class FundViewBuilder(
         foreach (var fund in funds)
         {
             var dto = await ToDtoAsync(fund, deficits, facts, converter, cancellationToken);
-            result.Add(WithPlanning(dto, fund, schedules[fund.Id], strategyAccounts.GetValueOrDefault(fund.Id)));
+            result.Add(WithPlanning(dto, fund, schedules[fund.Id], strategyAccounts.GetValueOrDefault(fund.Id), today));
         }
 
         return result;
     }
 
-    private static FundDto WithPlanning(FundDto dto, Fund fund, FundScheduleResult schedule, AccountId? strategyAccount)
+    private static FundDto WithPlanning(FundDto dto, Fund fund, FundScheduleResult schedule, AccountId? strategyAccount, DateOnly today)
     {
         var next = schedule.Contributions.FirstOrDefault();
         return dto with
         {
+            Kind = fund.Kind,
+            IsOverdue = fund.Kind == FundKind.Debt && fund.IsActive && fund.TargetDate is { } due && due < today && dto.RemainingAmount > 0m,
+            InDebtQueue = fund.IsQueuedDebt,
             CoveredAmount = Math.Min(dto.TargetAmount, dto.SpentAmount + dto.ReservedAmount),
             TargetDate = fund.TargetDate,
             Priority = fund.Priority,

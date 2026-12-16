@@ -165,3 +165,10 @@ public sealed class FundContributionNotReconcilableException()
 public sealed class FundContributionNothingToCancelException() : FundConflictException("У взноса нет остатка для отмены.");
 
 public sealed class FundContributionNothingToRestoreException() : FundConflictException("Остаток взноса не отменён.");
+
+/// <summary>#125: a fund type that is not allowed (unknown, a creditor of a goal, a loan-linked debt, back to unclassified).</summary>
+public sealed class FundKindInvalidException(string message) : FundValidationException(message);
+
+/// <summary>#125: new Fund → Loan links are not created any more (the legacy link of an existing fund is kept as is).</summary>
+public sealed class FundLoanLinkNotAllowedException()
+    : FundValidationException("Новая связь фонда с кредитом не создаётся: банковский кредит ведётся отдельно (#125).");

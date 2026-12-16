@@ -7,7 +7,7 @@ using Npgsql;
 
 namespace LupexWallet.Funds.Infrastructure;
 
-public sealed class FundsUnitOfWork(FundsDbContext dbContext) : IFundsUnitOfWork
+public sealed class FundsUnitOfWork(FundsDbContext dbContext, IBusinessDateProvider? businessDate = null) : IFundsUnitOfWork
 {
     /// <summary>The lock of the wallet whose accounts are changed (shared with Wallets and Operations).</summary>
     public Task AcquireWalletLockAsync(WalletId walletId, CancellationToken cancellationToken) =>
@@ -15,6 +15,7 @@ public sealed class FundsUnitOfWork(FundsDbContext dbContext) : IFundsUnitOfWork
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
+        await AppendReserveJournalAsync(cancellationToken);
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -27,6 +28,40 @@ public sealed class FundsUnitOfWork(FundsDbContext dbContext) : IFundsUnitOfWork
             ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: AllocationIndex or ContributionKeyIndex })
         {
             throw new FundModifiedConcurrentlyException(ex);
+        }
+    }
+
+    /// <summary>
+    /// #126: every allocation change of this save becomes a dated line of the reserve journal (same transaction), from the pending
+    /// FundReserved / FundReleased events of the tracked funds — before the save clears them.
+    /// </summary>
+    private async Task AppendReserveJournalAsync(CancellationToken cancellationToken)
+    {
+        var events = dbContext.ChangeTracker.Entries<Fund>()
+            .SelectMany(e => e.Entity.DomainEvents)
+            .Where(e => e is FundReserved or FundReleased)
+            .ToList();
+        if (events.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var today = businessDate is null ? DateOnly.FromDateTime(now.UtcDateTime) : (await businessDate.GetAsync(cancellationToken)).Today;
+        foreach (var e in events)
+        {
+            var entry = e switch
+            {
+                FundReserved r when r.Amount != 0m => FundReserveEntry.Create(
+                    r.FundId, r.WalletId, r.AccountId, r.CurrencyId, r.Amount, today, $"Reserve:{r.Reason}", r.OperationId?.Value, now),
+                FundReleased r when r.Amount != 0m => FundReserveEntry.Create(
+                    r.FundId, r.WalletId, r.AccountId, r.CurrencyId, -r.Amount, today, $"Release:{r.Reason}", r.OperationId?.Value, now),
+                _ => null,
+            };
+            if (entry is not null && !dbContext.ChangeTracker.Entries<FundReserveEntry>().Any(x => x.Entity.Id == entry.Id))
+            {
+                dbContext.FundReserveEntries.Add(entry);
+            }
         }
     }
 

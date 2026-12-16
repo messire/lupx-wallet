@@ -28,6 +28,9 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
                 "(strategy = 'Manual' AND contribution_wallet_id IS NULL AND contribution_currency_id IS NULL AND contribution_day IS NULL "
                 + "AND schedule_effective_from IS NULL) OR (strategy <> 'Manual' AND contribution_wallet_id IS NOT NULL "
                 + "AND contribution_currency_id IS NOT NULL AND contribution_day BETWEEN 1 AND 31 AND schedule_effective_from IS NOT NULL)");
+            // #125: the explicit type; a loan-linked fund (legacy) is never a debt.
+            table.HasCheckConstraint("ck_funds_kind", "kind IN ('Unclassified', 'Goal', 'Debt')");
+            table.HasCheckConstraint("ck_funds_kind_debt_no_loan", "kind <> 'Debt' OR linked_loan_id IS NULL");
             table.HasCheckConstraint(
                 "ck_funds_contribution_amount",
                 "(strategy = 'Fixed' AND contribution_amount > 0) OR (strategy <> 'Fixed' AND contribution_amount IS NULL)");
@@ -51,6 +54,9 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
         builder.Property(f => f.StartDate).HasColumnName("start_date");
         builder.Property(f => f.LinkedLoanId).HasColumnName("linked_loan_id");
 
+        builder.Property(f => f.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(FundKind.Unclassified).HasSentinel(FundKind.Unclassified).IsRequired();
+        builder.Property(f => f.ReserveJournalFrom).HasColumnName("reserve_journal_from").HasDefaultValueSql("CURRENT_DATE").IsRequired();
         builder.Property(f => f.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(f => f.CreatedAt).HasColumnName("created_at").IsRequired();
         // Every fund mutation (allocations included) touches UpdatedAt: optimistic check of the whole aggregate.
@@ -78,6 +84,7 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
         builder.Ignore(f => f.HasSpendings);
         builder.Ignore(f => f.IsActive);
         builder.Ignore(f => f.Planning);
+        builder.Ignore(f => f.IsQueuedDebt);
 
         builder.HasMany(f => f.Allocations)
             .WithOne()

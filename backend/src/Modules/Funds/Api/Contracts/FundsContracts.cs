@@ -55,6 +55,11 @@ public sealed record FundResponse(
     public FundContributionSettingsResponse? Contribution { get; init; }
     public FundNextContributionResponse? NextContribution { get; init; }
     public MoneyResponse? ScheduleDeficit { get; init; }
+
+    // ---- #125 ----
+    public string Kind { get; init; } = "Unclassified";
+    public bool IsOverdue { get; init; }
+    public bool InDebtQueue { get; init; }
 }
 
 /// <summary>Schema FundContributionSettings: Amount — Fixed only, in the account currency.</summary>
@@ -120,7 +125,8 @@ public sealed record FundCreateRequest(
     DateOnly? TargetDate = null,
     int? Priority = null,
     string? Strategy = null,
-    FundContributionSettingsRequest? Contribution = null);
+    FundContributionSettingsRequest? Contribution = null,
+    string? Kind = null);
 
 /// <summary>PATCH /funds/{id}: all fields are passed in full (like WalletUpdateRequest); R3 fields too.</summary>
 public sealed record FundUpdateRequest(
@@ -133,7 +139,8 @@ public sealed record FundUpdateRequest(
     DateOnly? TargetDate = null,
     int? Priority = null,
     string? Strategy = null,
-    FundContributionSettingsRequest? Contribution = null);
+    FundContributionSettingsRequest? Contribution = null,
+    string? Kind = null);
 
 /// <summary>
 /// The account (required; issue #46, Р3 — the deprecated walletId form of ADR-0013 §10 is removed) and the amount in the

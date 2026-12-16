@@ -155,6 +155,17 @@ describe('SavedPlanMatrixComponent — «План/факт» (#115/#116)', () =>
     expect(el().querySelector('[data-drilldown] [data-detail-total="expense"] [data-without-plan]')).toBeNull();
   });
 
+  it('a future month shows only the forecast of the rows without a plan, not «факт будущий месяц»', () => {
+    const goals = { group: 'Goals' as const, amounts: amounts({ planned: '1000', actual: null, deviation: null, forecast: '1400', forecastDeviation: '0', withoutPlan: { actual: null, forecast: '400', unavailable: { actual: 'FutureMonth', forecast: null } } }), effectiveAssigned: '1000' };
+    const base = planFact();
+    const months = base.months.map((m) => (m.month === '2026-12' ? { ...m, groups: [goals], reserve: goals.amounts } : m));
+    fixture.componentRef.setInput('matrix', { ...base, months });
+    fixture.detectChanges();
+
+    const note = el().querySelector('[data-drilldown] [data-detail-group="Goals"] [data-without-plan]')!;
+    expect(note.textContent!.replace(/\s+/g, ' ').trim()).toBe('без плановой суммы: прогноз 400');
+  });
+
   it('shows no note and no scope when the rows without a plan of a sum have a zero fact and forecast', () => {
     const zero = { actual: '0', forecast: '0.00', unavailable: { actual: null, forecast: null } };
     const goals = { group: 'Goals' as const, amounts: amounts({ planned: '1000', actual: '0', deviation: '-1000', forecast: '0', forecastDeviation: '-1000', withoutPlan: zero }), effectiveAssigned: '1000' };

@@ -159,8 +159,18 @@ export class SavedPlanMatrixComponent {
     if (!without || (sign(without.actual) === 0 && sign(without.forecast) === 0)) {
       return null;
     }
-    const part = (amount: string | null, reason: SavedPlanMatrixReason | null): string => (amount === null ? reasonLabel(reason) || '—' : this.money(amount));
-    return `без плановой суммы: факт ${part(without.actual, without.unavailable.actual)} · прогноз ${part(without.forecast, without.unavailable.forecast)}`;
+    // Only the known parts: a future month has no fact, so «факт будущий месяц» is not shown (the column already says so).
+    const parts: string[] = [];
+    if (without.actual !== null) {
+      parts.push(`факт ${this.money(without.actual)}`);
+    }
+    if (without.forecast !== null) {
+      parts.push(`прогноз ${this.money(without.forecast)}`);
+    }
+    if (parts.length === 0) {
+      parts.push(reasonLabel(without.unavailable.forecast ?? without.unavailable.actual) || '—');
+    }
+    return `без плановой суммы: ${parts.join(' · ')}`;
   }
 
   /** The hint of a deviation of a sum with rows without a plan: it is over the rows with a plan only. */

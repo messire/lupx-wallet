@@ -682,6 +682,29 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         At(plan, "reserves.funds.0.linkedLoanId").GetGuid().Should().Be(loan.Id);
     }
 
+    /// <summary>
+    /// ADR-0026 (issue #121): «change the payment amount» 200 → 150 of a loan with a linked fund — the forecast, the balances and
+    /// the upper bound of the reserve release follow the new amount; the item keeps its position (stable identity).
+    /// </summary>
+    [Fact]
+    public async Task LoanAmountChange_WithLinkedFund_ForecastAndReleaseFollowTheNewAmount_PositionStable()
+    {
+        var (usd, wallet) = await ReservesScenarioAsync();
+        var creditor = await Client.CreateCreditorAsync();
+        var loan = await Client.CreateLoanAsync(creditor.Id, usd, 200m, D(12, 20));
+        var fund = await Client.CreateFundAsync(usd, 1000m, name: "На кредит", linkedLoanId: loan.Id);
+        await Client.ReserveFundAsync(fund.Id, wallet, 400m);
+        var before = await GetPlanAsync();
+
+        await (await Client.ChangeAmountAsync(loan.Id, 0, 150m)).ReadAsync<LoanResponse>();
+        var plan = await GetPlanAsync();
+
+        var totals = plan.GetProperty("totals");
+        (M(totals, "balances.cashEnd"), M(totals, "balances.reservedEnd"), M(totals, "balances.freeEnd")).Should().Be((850m, 400m, 450m));
+        At(plan, "forecast.movements.0.position").GetInt32().Should().Be(At(before, "forecast.movements.0.position").GetInt32());
+        M(plan.GetProperty("reserves").GetProperty("uncertainReleases").EnumerateArray().Single(), "potentialRelease").Should().Be(150m);
+    }
+
     // ---- Планы резервирования в прогнозе (ADR-0017 §14, оракулы §12 п. 23–24) ----
 
     private async Task<Guid> CreateReservePlanAsync(Guid fundId, Guid accountId, decimal amount, DateOnly start, bool monthly = false)

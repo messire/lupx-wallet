@@ -109,6 +109,45 @@ public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : Integr
         ForecastExpense(await GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded")).Should().Be(2000m);
     }
 
+    /// <summary>
+    /// ADR-0026 (issue #121): after «change the payment amount» (3 × 1000 → this and following 600) every read side shows the
+    /// same 600 once — the loan card, the list, upcoming payments, the legacy cash-flow forecast, the financial plan and the main
+    /// page; the confirmed plan duplicate is still not a second flow (ADR-0022), and an independent early repayment of 1000 is an
+    /// ordinary expense of its own type, counted once.
+    /// </summary>
+    [Fact]
+    public async Task Changed_loan_amounts_are_the_same_once_in_card_list_upcoming_and_every_forecast()
+    {
+        var wallet = await ArrangeAsync(10_000m);
+        var creditor = await Client.CreateCreditorAsync();
+        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m, Today.AddDays(5), numberOfPayments: 3);
+        var planId = await CreatePlanAsync(wallet.CurrencyId, wallet.Id, Today.AddDays(5), 1000m);
+        await LinkLoanAsync(planId, loan.Id, "Confirmed");
+        var earlyRepayment = await Client.CreateOperationTypeIdAsync("Expense", "Досрочное погашение");
+        await Client.CreateOperationReturningIdAsync(wallet.Id, earlyRepayment, 1000m, Today);
+
+        var changed = await (await Client.ChangeAmountAsync(loan.Id, 0, 600m, "ThisAndFollowing")).ReadAsync<LoanResponse>();
+
+        (changed.AmountToRepay.Value(), changed.RemainingAmount.Value(), changed.NextPayment!.Amount.Value()).Should().Be((1800m, 1800m, 600m));
+        var listed = (await (await Client.GetAsync("/api/v1/loans")).ReadAsync<LoanPage>()).Data.Single();
+        (listed.AmountToRepay.Value(), listed.RemainingAmount.Value(), listed.NextPayment!.Amount.Value()).Should().Be((1800m, 1800m, 600m));
+
+        var upcoming = await GetAsync("/api/v1/reporting/upcoming-payments");
+        var loanItems = upcoming.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("kind").GetString() == "LoanPayment").ToList();
+        loanItems.Should().NotBeEmpty().And.OnlyContain(i => Amount(i.GetProperty("amount")) == 600m);
+        upcoming.GetProperty("items").EnumerateArray().Should().OnlyContain(i => i.GetProperty("kind").GetString() == "LoanPayment",
+            "the confirmed plan duplicate is not a second flow");
+
+        var forecast = await GetAsync("/api/v1/reporting/cash-flow-forecast?months=1");
+        forecast.GetProperty("days").EnumerateArray().SelectMany(d => d.GetProperty("movements").EnumerateArray())
+            .Should().ContainSingle().Which.GetProperty("kind").GetString().Should().Be("LoanPayment");
+        Amount(forecast.GetProperty("endBalance")).Should().Be(10_000m - 1000m - 600m, "the 1000 is a fact once, the loan item 600 once");
+
+        var plan = await GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded");
+        ForecastExpense(plan).Should().Be(600m);
+        Amount((await GetAsync("/api/v1/reporting/daily-finance")).GetProperty("freeEnd")).Should().Be(10_000m - 1000m - 600m);
+    }
+
     [Fact]
     public async Task Future_reserve_400_is_released_by_the_later_linked_payment_in_the_plan_and_on_the_main_page()
     {

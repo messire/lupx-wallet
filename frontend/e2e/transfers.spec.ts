@@ -1,5 +1,16 @@
-import { Page } from '@playwright/test';
-import { test, expect, login, createWallet, isoDateDaysAgo, chooseOption, dateField } from './fixtures';
+import { Locator, Page, Request } from '@playwright/test';
+import {
+  test,
+  expect,
+  login,
+  createWallet,
+  isoDateDaysAgo,
+  chooseOption,
+  dateField,
+  apiRequest,
+  clickWalletMenuTrigger,
+  filterOperationsByWallet,
+} from './fixtures';
 
 /**
  * Creates two wallets that end up sharing the same currency — `createWallet`
@@ -138,4 +149,145 @@ test('shows a transfer in «Операции» as one row «A → B» with the a
   await expect(rows.locator('td.type-col')).toContainText('Перевод');
   await expect(rows.locator('td.amount-col')).toContainText('25');
   await expect(rows.getByRole('link', { name: 'Открыть перевод' })).toBeVisible();
+});
+
+// ---- Issue #120: an optional transfer fee (ADR-0012 §3) ----
+
+interface WalletBalanceDto {
+  accounts: { currentBalance: { amount: string } }[];
+}
+
+async function balanceOf(page: Page, walletId: string): Promise<number> {
+  const { status, body } = await apiRequest<WalletBalanceDto>(page, 'GET', `/wallets/${walletId}`);
+  expect(status).toBe(200);
+  return Number(body!.accounts[0].currentBalance.amount);
+}
+
+function isCreateTransfer(request: Request): boolean {
+  return request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/transfers';
+}
+
+function feeSummary(dialog: Locator): Locator {
+  return dialog.locator('.transfer-fee-summary');
+}
+
+test('a same-currency transfer with a fixed fee: −100 / +98, the fee in the list, the details, «Операции» and the target wallet; delete and restore (issue #120)', async ({ page }) => {
+  const stamp = Date.now();
+  const source = `E2E комиссия источник ${stamp}`;
+  const target = `E2E комиссия получатель ${stamp}`;
+  const startDate = isoDateDaysAgo(10);
+  const sourceId = await createWallet(page, { name: source, initialBalance: '500', accountingStartDate: startDate });
+  const targetId = await createWallet(page, { name: target, initialBalance: '0', accountingStartDate: startDate });
+
+  await page.goto('/transfers');
+  await page.locator('.page-heading').getByRole('button', { name: 'Добавить перевод' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Новый перевод' });
+  await chooseOption(dialog, 'sourceWalletId', source);
+  await chooseOption(dialog, 'targetWalletId', target);
+  await dialog.locator('input[formcontrolname="amount"]').fill('100');
+
+  // Off by default: no fee field and no summary — the form is the same as without the feature.
+  const feeToggle = dialog.getByRole('checkbox', { name: 'Комиссия' });
+  await expect(feeToggle).not.toBeChecked();
+  await expect(dialog.locator('input[formcontrolname="feeValue"]')).toHaveCount(0);
+  await expect(feeSummary(dialog)).toHaveCount(0);
+
+  await feeToggle.check();
+  await dialog.locator('input[formcontrolname="feeValue"]').fill('2');
+  await expect(feeSummary(dialog)).toContainText('Спишется');
+  await expect(feeSummary(dialog)).toContainText(/Комиссия\s*2(\.00)? EUR/);
+  await expect(feeSummary(dialog)).toContainText(/К переводу\s*98(\.00)? EUR/);
+  await expect(feeSummary(dialog)).toContainText(/Зачислится\s*98(\.00)? EUR/);
+  // One currency: no exchange rate lines.
+  await expect(feeSummary(dialog)).not.toContainText('Курс конвертации');
+
+  const [request, response] = await Promise.all([
+    page.waitForRequest(isCreateTransfer),
+    page.waitForResponse((res) => isCreateTransfer(res.request())),
+    dialog.getByRole('button', { name: 'Создать', exact: true }).click(),
+  ]);
+  expect(request.postDataJSON().fee).toEqual({ mode: 'Fixed', value: '2' });
+  expect(response.status()).toBe(201);
+  const created = await response.json();
+  expect(Number(created.amount.amount)).toBe(100);
+  expect(Number(created.targetAmount.amount)).toBe(98);
+  expect(Number(created.fee.amount.amount)).toBe(2);
+  await expect(dialog).toBeHidden();
+
+  expect(await balanceOf(page, sourceId)).toBe(400);
+  expect(await balanceOf(page, targetId)).toBe(98);
+
+  // The list: one row with the fee note; the details show all amounts.
+  const row = page.locator('tbody tr', { hasText: source }).filter({ hasText: target });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText(/Комиссия 2(\.00)? EUR/);
+  await row.getByRole('button', { name: 'Действия с переводом' }).click();
+  const actions = page.getByRole('dialog', { name: 'Действия с переводом' });
+  await expect(actions).toContainText('Списано');
+  await expect(actions).toContainText('Комиссия');
+  await expect(actions).toContainText('К переводу');
+  await expect(actions).toContainText('Зачислено');
+
+  // Delete: both balances are back; restore: −100 / +98 once again.
+  await actions.getByRole('button', { name: 'Удалить перевод', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Удалить перевод?' }).getByRole('button', { name: 'Удалить', exact: true }).click();
+  await expect(page.getByText('Перевод удалён', { exact: true })).toBeVisible();
+  expect(await balanceOf(page, sourceId)).toBe(500);
+  expect(await balanceOf(page, targetId)).toBe(0);
+  await row.getByRole('button', { name: 'Действия с переводом' }).click();
+  await actions.getByRole('button', { name: 'Восстановить перевод', exact: true }).click();
+  await expect(page.getByText('Перевод восстановлен')).toBeVisible();
+  expect(await balanceOf(page, sourceId)).toBe(400);
+  expect(await balanceOf(page, targetId)).toBe(98);
+
+  // «Операции» filtered by the target wallet: the same single transfer row with the fee note, no second row.
+  await filterOperationsByWallet(page, target);
+  const operationRows = page.locator('tbody tr.transfer-row', { hasText: source }).filter({ hasText: target });
+  await expect(operationRows).toHaveCount(1);
+  await expect(operationRows).toContainText(/Комиссия 2(\.00)? EUR/);
+});
+
+test('the fee from the wallet card menu: a percent preview with exact values, mode change clears the value, turning the fee off sends no fee (issue #120)', async ({ page }) => {
+  const stamp = Date.now();
+  const source = `E2E процент источник ${stamp}`;
+  const target = `E2E процент получатель ${stamp}`;
+  await createWallet(page, { name: source, initialBalance: '500' });
+  const targetId = await createWallet(page, { name: target, initialBalance: '0' });
+
+  // Entry point: «Перевод» in the wallet card menu opens the same shared form, with the fee toggle.
+  await page.goto('/wallets');
+  await clickWalletMenuTrigger(page.locator('.wallet-card', { hasText: source }).getByRole('button', { name: `Действия: ${source}` }));
+  await page.locator('.wallet-card__menu-popover').getByRole('link', { name: 'Перевод' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Новый перевод' });
+  await expect(dialog).toBeVisible();
+  await chooseOption(dialog, 'targetWalletId', target);
+  await dialog.locator('input[formcontrolname="amount"]').fill('99.99');
+
+  await dialog.getByRole('checkbox', { name: 'Комиссия' }).check();
+  await dialog.getByRole('radio', { name: '%' }).check();
+  const feeValue = dialog.locator('input[formcontrolname="feeValue"]');
+  await feeValue.fill('2.5');
+  // 99.99 × 2.5 % = 2.49975 — rounded on screen, the exact value next to it; nothing is rounded for the request.
+  await expect(feeSummary(dialog)).toContainText('точно 2.49975');
+  await expect(feeSummary(dialog)).toContainText('точно 97.49025');
+
+  // «Сумма / %» change clears the value (2.5 % is not 2.5 EUR).
+  await dialog.getByRole('radio', { name: 'Сумма' }).check();
+  await expect(feeValue).toHaveValue('');
+  await feeValue.fill('1');
+
+  // Turning the fee off hides it and drops it from the request: the transfer is the old one, −99.99 / +99.99.
+  await dialog.getByRole('checkbox', { name: 'Комиссия' }).uncheck();
+  await expect(feeSummary(dialog)).toHaveCount(0);
+  const [request, response] = await Promise.all([
+    page.waitForRequest(isCreateTransfer),
+    page.waitForResponse((res) => isCreateTransfer(res.request())),
+    dialog.getByRole('button', { name: 'Создать', exact: true }).click(),
+  ]);
+  expect(request.postDataJSON()).not.toHaveProperty('fee');
+  expect(response.status()).toBe(201);
+  const created = await response.json();
+  expect(created.fee).toBeNull();
+  expect(Number(created.targetAmount.amount)).toBe(99.99);
+  expect(await balanceOf(page, targetId)).toBe(99.99);
 });

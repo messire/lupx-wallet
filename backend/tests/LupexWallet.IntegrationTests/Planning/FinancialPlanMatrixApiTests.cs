@@ -125,7 +125,6 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         var plan = await CreatePlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 11, 30));
         // The salary of 5 December is executed: the fact of the month.
         (await Client.PostAsync($"/api/v1/planned-transactions/{setup.Salary}/occurrences/2026-12-05/execute", null)).EnsureSuccessStatusCode();
-        plan = await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/activate", new { Version = Version(plan) }));
 
         var matrix = await MatrixAsync(Id(plan));
 
@@ -202,8 +201,11 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
     {
         var setup = await ArrangeAsync();
         var plan = await CreatePlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 2, 28));
-        var approve = await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/approve", new { Version = Version(plan) }), HttpStatusCode.Created);
-        approve.GetProperty("number").GetInt32().Should().Be(1);
+        // #114: approve is gone (410); a revision approved before the migration stays readable history and the baseline of the
+        // matrix until S3/S4. Its number continues the common history counter: Created = 1, TemplateChanged = 2, Approved = 3.
+        (await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/approve", new { Version = Version(plan) }))
+            .StatusCode.Should().Be(HttpStatusCode.Gone);
+        (await LegacyPlanApproval.ApproveAsync(Fixture.Factory.Services, Id(plan), Fixture.Factory.Clock.GetUtcNow())).Should().Be(3);
 
         // After the approval: rent goes up to 1 700, and 300 is spent on food today.
         var patch = await Client.PatchAsJsonAsync($"/api/v1/planned-transactions/{setup.Rent}", new
@@ -219,7 +221,7 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         spend.StatusCode.Should().Be(HttpStatusCode.Created, await spend.Content.ReadAsStringAsync());
 
         var matrix = await MatrixAsync(Id(plan));
-        matrix.GetProperty("baseline").GetProperty("number").GetInt32().Should().Be(1);
+        matrix.GetProperty("baseline").GetProperty("number").GetInt32().Should().Be(3);
         var rent = Item(Month(matrix, "2027-01"), setup.Rent).GetProperty("amounts");
         (Amount(rent.GetProperty("baseline")), Amount(rent.GetProperty("planned")), Amount(rent.GetProperty("actual")), Amount(rent.GetProperty("forecast")),
             Amount(rent.GetProperty("deviation"))).Should().Be((1500m, 1700m, 0m, 1700m, 200m));
@@ -234,10 +236,12 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
 
         // A second revision becomes the default baseline; the first stays selectable and unchanged.
         plan = await PlanAsync(await Client.GetAsync($"/api/v1/financial-plans/{Id(plan)}"));
-        (await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/approve", new { Version = Version(plan) }), HttpStatusCode.Created))
-            .GetProperty("number").GetInt32().Should().Be(2);
+        (await LegacyPlanApproval.ApproveAsync(Fixture.Factory.Services, Id(plan), Fixture.Factory.Clock.GetUtcNow())).Should().Be(4);
         Amount(Item(Month(await MatrixAsync(Id(plan)), "2027-01"), setup.Rent).GetProperty("amounts").GetProperty("baseline")).Should().Be(1700m);
-        Amount(Item(Month(await MatrixAsync(Id(plan), 1), "2027-01"), setup.Rent).GetProperty("amounts").GetProperty("baseline")).Should().Be(1500m);
+        Amount(Item(Month(await MatrixAsync(Id(plan), 3), "2027-01"), setup.Rent).GetProperty("amounts").GetProperty("baseline")).Should().Be(1500m);
+
+        // A Change record of the history is not a baseline (until S4 only Approved revisions are): 404 as an unknown number.
+        (await Client.GetAsync($"/api/v1/reporting/financial-plans/{Id(plan)}/matrix?revision=1")).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         (await Client.GetAsync($"/api/v1/reporting/financial-plans/{Id(plan)}/matrix?revision=9")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await Client.GetAsync($"/api/v1/reporting/financial-plans/{Id(plan)}/matrix?revision=0")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -300,7 +304,7 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         {
             Version = Version(plan), Entries = new[] { Link("PlannedTransaction", setup.Salary), Link("Fund", vacation), Link("Fund", car) },
         }));
-        await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/approve", new { Version = Version(plan) }), HttpStatusCode.Created);
+        await LegacyPlanApproval.ApproveAsync(Fixture.Factory.Services, Id(plan), Fixture.Factory.Clock.GetUtcNow());
         plan = await PlanAsync(await Client.GetAsync($"/api/v1/financial-plans/{Id(plan)}"));
         plan = await PlanAsync(await Client.PutAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/template", new
         {
@@ -315,11 +319,11 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
     }
 
     [Fact]
-    public async Task Surplus_contribution_on_the_main_page_keeps_money_for_payments_up_to_the_end_of_the_active_plan()
+    public async Task Surplus_contribution_on_the_main_page_keeps_money_for_payments_up_to_the_end_of_the_applicable_plan()
     {
         // Решение владельца 2026-12-13 (вариант A): сегодня 12.12, на счёте 10 000 и просроченная зарплата 6 000 (05.12, переносится
         // на сегодня) — свободно 16 000; взнос «из свободного остатка» 15-го; 05.01 зарплата 6 000, 10.01 аренда 1 500 и ремонт 9 000.
-        // Активный план декабрь–январь. Release blocker #95: взнос не нарушает обязательства ни в один день горизонта (до конца
+        // Применимый (открытый, #114) план декабрь–январь. Release blocker #95: взнос не нарушает обязательства ни в один день горизонта (до конца
         // плана, а не до следующего взноса 15.01): 10.01 свободно 16 000 + 6 000 − 10 500 = 11 500, 20.01 коммуналка 1 100 →
         // 10 400. Главная (период — декабрь) откладывает столько же, сколько матрица (период — весь план), а не 16 000 по окну
         // до 31.12 и не 11 500 (иначе 20.01 свободно ушло бы в −1 100).
@@ -346,12 +350,13 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
                 .Single(r => r.GetProperty("fundId").GetGuid() == fund && r.GetProperty("date").GetString() == "2026-12-15").GetProperty("reserved"));
         }
 
-        (await DecemberSurplusAsync()).Should().Be(16000m, "без активного плана окно взноса — до конца периода (31.12)");
-
-        await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/activate", new { Version = Version(plan) }));
+        // Открытый план действует сразу после создания (#114): горизонт — до конца плана.
         (await DecemberSurplusAsync()).Should().Be(10400m);
         var matrixFund = Item(Month(await MatrixAsync(Id(plan)), "2026-12"), fund).GetProperty("amounts");
         Amount(matrixFund.GetProperty("forecast")).Should().Be(10400m, "главная и матрица откладывают одно и то же");
+
+        await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/archive", new { Version = Version(plan) }));
+        (await DecemberSurplusAsync()).Should().Be(16000m, "без применимого плана окно взноса — до конца периода (31.12)");
     }
 
     [Fact]
@@ -381,7 +386,6 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
             Version = Version(plan),
             Entries = new[] { Link("PlannedTransaction", setup.Salary), Link("PlannedTransaction", setup.Rent), Link("Fund", fixedFund), Link("Fund", fund) },
         }));
-        plan = await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/activate", new { Version = Version(plan) }));
 
         var month = await ReadAsync(await Client.GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded"), HttpStatusCode.OK);
         var december = month.GetProperty("reserves").GetProperty("plannedReserves").EnumerateArray()
@@ -433,14 +437,13 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         var projectionBefore = await ReadAsync(await Client.GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded"), HttpStatusCode.OK);
 
         var plan = await CreatePlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 2, 28));
-        plan = await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/activate", new { Version = Version(plan) }));
         var active = await DailyAsync();
         Amount(active.GetProperty("freeEnd")).Should().Be(Amount(withoutPlan.GetProperty("freeEnd")) - 2000m, "назначение «Еда» 2 000 — в прогнозе");
 
         plan = await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/archive", new { Version = Version(plan) }));
         var archived = await DailyAsync();
         Amount(archived.GetProperty("freeEnd")).Should().Be(Amount(withoutPlan.GetProperty("freeEnd")));
-        archived.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoActivePlan");
+        archived.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoPlan");
         var projectionAfter = await ReadAsync(await Client.GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded"), HttpStatusCode.OK);
         projectionAfter.GetProperty("totals").GetProperty("balances").GetRawText()
             .Should().Be(projectionBefore.GetProperty("totals").GetProperty("balances").GetRawText());
@@ -448,7 +451,7 @@ public sealed class FinancialPlanMatrixApiTests(ApiTestFixture fixture) : Integr
         // The archived plan keeps its own matrix; the main page is no longer comparable with it.
         var matrix = await MatrixAsync(Id(plan));
         matrix.GetProperty("status").GetString().Should().Be("Archived");
-        matrix.GetProperty("mainPage").GetProperty("status").GetString().Should().Be("NotActive");
+        matrix.GetProperty("mainPage").GetProperty("status").GetString().Should().Be("Archived");
         matrix.GetProperty("mainPage").GetProperty("matches").ValueKind.Should().Be(JsonValueKind.Null);
     }
 }

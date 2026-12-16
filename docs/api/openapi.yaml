@@ -6343,13 +6343,18 @@ components:
           items: { $ref: "#/components/schemas/OperationPartRequest" }
     LoanScheduleItem:
       type: object
-      required: [position, dueDate, amount, paidAmount, outstandingAmount, status, canChangeAmount, changeAmountUnavailableReason]
+      required: [position, dueDate, amount, paidAmount, outstandingAmount, status, canChangeAmount, changeAmountUnavailableReason, isExecuted]
       properties:
         position: { type: integer, description: "Ключ пункта в кредите (ADR-0026 §4): стабилен при правке суммы; не индекс массива." }
         canChangeAmount: { type: boolean, description: "Доступно «Изменить сумму платежа»." }
         changeAmountUnavailableReason:
           type: [string, "null"]
-          enum: [ItemPaid, LoanCancelled, LoanRepaid, null]
+          enum: [ItemPaid, ItemExecuted, LoanCancelled, LoanRepaid, null]
+        isExecuted:
+          type: boolean
+          description: >
+            Исполнен (ADR-0026 §10): дата раньше бизнес-даты создания кредита — пункт закрыт без платежей и операций.
+            status = Paid, paidAmount = 0, outstandingAmount = 0; реальные платежи FIFO его пропускают; сумма не меняется.
         dueDate: { type: string, format: date }
         amount: { $ref: "#/components/schemas/Money" }
         paidAmount: { $ref: "#/components/schemas/Money" }
@@ -6358,11 +6363,11 @@ components:
           type: string
           enum: [Paid, Partial, Overdue, Expected]
           description: >
-            Paid — покрыт полностью; Overdue — дата < сегодня (бизнес-дата), покрыт не полностью;
+            Paid — покрыт полностью (или исполнен, isExecuted); Overdue — дата < сегодня (бизнес-дата), покрыт не полностью;
             Partial — покрыт частично, дата ≥ сегодня; Expected — не покрыт, дата ≥ сегодня.
     Loan:
       type: object
-      required: [id, creditorId, name, currencyId, amountToRepay, paidAmount, remainingAmount, scheduledAmount, startDate, status, nextPayment, schedule, payments, cancelledAt, createdAt, updatedAt, scheduleRevision, isLegacy, legacyKind]
+      required: [id, creditorId, name, currencyId, amountToRepay, paidAmount, remainingAmount, scheduledAmount, startDate, status, nextPayment, schedule, payments, cancelledAt, createdAt, updatedAt, scheduleRevision, isLegacy, legacyKind, executedAmount]
       properties:
         id: { type: string, format: uuid }
         creditorId: { type: string, format: uuid }
@@ -6370,7 +6375,12 @@ components:
         currencyId: { type: string, format: uuid }
         amountToRepay: { $ref: "#/components/schemas/Money" }
         paidAmount: { $ref: "#/components/schemas/Money" }
-        remainingAmount: { $ref: "#/components/schemas/Money" }
+        remainingAmount:
+          allOf: [{ $ref: "#/components/schemas/Money" }]
+          description: "max(0, amountToRepay − paidAmount − executedAmount) (ADR-0026 §10)."
+        executedAmount:
+          allOf: [{ $ref: "#/components/schemas/Money" }]
+          description: "Σ исполненных пунктов (isExecuted, ADR-0026 §10); 0 у кредитов без них."
         scheduledAmount:
           allOf: [{ $ref: "#/components/schemas/Money" }]
           description: Сумма пунктов графика; равна amountToRepay, кроме legacy-кредита (ADR-0026 §7)
@@ -6378,7 +6388,7 @@ components:
         status: { $ref: "#/components/schemas/ObligationStatus" }
         nextPayment:
           oneOf: [{ $ref: "#/components/schemas/LoanScheduleItem" }, { type: "null" }]
-          description: Самый ранний не полностью оплаченный пункт (включая просроченный); null у отменённого кредита
+          description: Самый ранний не полностью оплаченный и не исполненный пункт (включая просроченный); null у отменённого кредита
         schedule: { type: array, items: { $ref: "#/components/schemas/LoanScheduleItem" } }
         payments: { type: array, items: { $ref: "#/components/schemas/Payment" } }
         cancelledAt: { type: [string, "null"], format: date-time }
@@ -6415,21 +6425,25 @@ components:
         lastPaymentDate: { type: [string, "null"], format: date, description: "Не раньше firstPaymentDate; другая дата того же месяца → 400." }
     LoanSchedulePreview:
       type: object
-      required: [items, numberOfPayments, firstPaymentDate, lastPaymentDate, totalAmount]
+      required: [items, numberOfPayments, firstPaymentDate, lastPaymentDate, totalAmount, executedCount, executedAmount, remainingAmount]
       properties:
         items:
           type: array
           items:
             type: object
-            required: [position, dueDate, amount]
+            required: [position, dueDate, amount, isExecuted]
             properties:
               position: { type: integer }
               dueDate: { type: string, format: date }
               amount: { type: string, format: decimal }
+              isExecuted: { type: boolean, description: "Дата раньше бизнес-даты — при создании пункт будет исполнен (ADR-0026 §10)." }
         numberOfPayments: { type: integer }
         firstPaymentDate: { type: string, format: date }
         lastPaymentDate: { type: string, format: date }
         totalAmount: { type: string, format: decimal }
+        executedCount: { type: integer, description: "Сколько пунктов будет исполнено при создании (ADR-0026 §10)." }
+        executedAmount: { type: string, format: decimal }
+        remainingAmount: { type: string, format: decimal, description: "Остаток сразу после создания: totalAmount − executedAmount." }
     LoanCreateRequest:
       allOf:
         - $ref: "#/components/schemas/LoanScheduleTerms"
@@ -6486,12 +6500,13 @@ components:
         acceptLegacyReconciliation: { type: boolean, default: false }
     LoanScheduleTotals:
       type: object
-      required: [amountToRepay, scheduledAmount, paidAmount, remainingAmount]
+      required: [amountToRepay, scheduledAmount, paidAmount, remainingAmount, executedAmount]
       properties:
         amountToRepay: { $ref: "#/components/schemas/Money" }
         scheduledAmount: { $ref: "#/components/schemas/Money" }
         paidAmount: { $ref: "#/components/schemas/Money" }
         remainingAmount: { $ref: "#/components/schemas/Money" }
+        executedAmount: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Σ исполненных пунктов (ADR-0026 §10)." }
     LoanScheduleChangePreview:
       type: object
       description: Предпросмотр записи графика по тем же правилам, что и запись (ADR-0026 §3, §5, §7).
@@ -6504,14 +6519,14 @@ components:
         legacyKind: { type: [string, "null"], enum: [EmptySchedule, Mismatch, null] }
         requiresLegacyReconciliation: { type: boolean }
         affectedCount: { type: integer }
-        excludedPaidCount: { type: integer, description: "Оплаченные пункты после выбранного, которые не меняются (ThisAndFollowing)." }
+        excludedPaidCount: { type: integer, description: "Оплаченные и исполненные пункты после выбранного, которые не меняются (ThisAndFollowing)." }
         before: { $ref: "#/components/schemas/LoanScheduleTotals" }
         after: { $ref: "#/components/schemas/LoanScheduleTotals" }
         rows:
           type: array
           items:
             type: object
-            required: [position, oldDueDate, oldAmount, newDueDate, newAmount, paidAmount, status, affected]
+            required: [position, oldDueDate, oldAmount, newDueDate, newAmount, paidAmount, status, affected, isExecuted]
             properties:
               position: { type: integer }
               oldDueDate: { type: [string, "null"], format: date }
@@ -6521,6 +6536,7 @@ components:
               paidAmount: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Оплаченная часть после изменения (FIFO тех же учтённых платежей)." }
               status: { type: [string, "null"], enum: [Paid, Partial, Overdue, Expected, null] }
               affected: { type: boolean }
+              isExecuted: { type: boolean, description: "Исполненный пункт (ADR-0026 §10) — не меняется." }
     LoanPage:
       type: object
       required: [data, pagination]

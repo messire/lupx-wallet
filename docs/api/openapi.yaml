@@ -3623,6 +3623,10 @@ paths:
           in: query
           description: Включать закрытые фонды. По умолчанию — только активные.
           schema: { type: boolean, default: false }
+        - name: kind
+          in: query
+          description: "#125: только фонды этого типа (Unclassified — фонды без выбранного типа); без параметра — все. Иное значение — 400."
+          schema: { type: string, enum: [Goal, Debt, Unclassified] }
       responses:
         "200":
           description: OK
@@ -3634,12 +3638,13 @@ paths:
       summary: Создать фонд
       operationId: createFund
       description: >
-        Фонд в одной валюте (ADR-0010, В6); валюта — активная (GET /currencies). Фонд — это и
-        накопление, и долг (ADR-0010 В13): необязательные creditorName (кому должны, свободный
-        текст) и startDate (дата начала). Связь с кредитом необязательна; кредит должен
-        существовать, быть в валюте фонда и не быть отменённым. Платёж по связанному кредиту
-        сам снимает резерв фонда по кошельку платежа (ADR-0010, В9); расход по самому фонду —
-        POST /funds/{fundId}/spendings.
+        Фонд в одной валюте (ADR-0010, В6); валюта — активная (GET /currencies). #125 (ADR-0027, заменяет
+        «фонд — и накопление, и долг» ADR-0010 В13): явный тип kind — Goal (накопление) или Debt
+        (беспроцентный долг частному лицу, необязательный creditorName — только у Debt); без kind —
+        Unclassified (клиент старого API). Дата начала — бизнес-дата создания (startDate запроса не
+        используется). Новая связь с кредитом не создаётся (linkedLoanId ≠ null — 400); legacy-связи
+        существующих фондов сохраняются, платёж по такому кредиту по-прежнему снимает резерв фонда
+        (ADR-0010, В9). Расход по фонду (в том числе возврат долга) — POST /funds/{fundId}/spendings.
       requestBody:
         required: true
         content:
@@ -3654,13 +3659,8 @@ paths:
         "400":
           description: >
             Пустое или длиннее 200 символов название, целевая сумма не указана или не больше нуля,
-            creditorName длиннее 200 символов, валюта не активна, связанный кредит не найден
-            или в другой валюте.
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
-        "409":
-          description: Связанный кредит отменён.
+            creditorName длиннее 200 символов, валюта не активна; #125: kind не Goal/Debt, кредитор у Goal,
+            linkedLoanId задан.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -3695,7 +3695,9 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Fund" }
         "400":
-          description: Те же проверки, что при создании.
+          description: >
+            Те же проверки, что при создании; #125: linkedLoanId не null и не текущая legacy-связь; kind Debt у фонда с
+            legacy-связью; kind Unclassified у фонда с выбранным типом.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -3703,7 +3705,7 @@ paths:
         "409":
           description: >
             Фонд закрыт; смена валюты фонда, по которому уже были резервы (даже снятые) или
-            есть расходы (hasSpendings); новая связь с отменённым кредитом; параллельное изменение фонда;
+            есть расходы (hasSpendings); параллельное изменение фонда;
             Переход с Manual на автоматическую стратегию не блокируется несверенным взносом legacy-плана на дату перехода:
             он остаётся записью со статусом NeedsReconciliation под исходным ключом (release blocker #97, ADR-0023 §6).
           content:

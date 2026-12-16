@@ -61,6 +61,25 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
     }
 
     [Fact]
+    public async Task List_is_filtered_by_type()
+    {
+        await AuthenticateAsync();
+        var currency = (await Client.CreateCurrencyAsync("USD")).Id;
+        var goal = await CreateAsync(currency, "Goal");
+        var debt = await CreateAsync(currency, "Debt");
+        var old = await CreateAsync(currency, null);
+
+        async Task<List<Guid>> IdsAsync(string kind) =>
+            (await Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/v1/funds?kind={kind}")).GetProperty("data").EnumerateArray()
+            .Select(f => f.GetProperty("id").GetGuid()).ToList();
+
+        (await IdsAsync("Goal")).Should().Equal(goal.Id);
+        (await IdsAsync("Debt")).Should().Equal(debt.Id);
+        (await IdsAsync("Unclassified")).Should().Equal(old.Id);
+        (await Client.GetAsync("/api/v1/funds?kind=Loan")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Start_date_is_read_only_the_creation_business_date()
     {
         await AuthenticateAsync();
@@ -120,6 +139,14 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
         debt.Kind.Should().Be("Debt");
         (await PatchAsync(fund.Id, new { Name = "Фонд", TargetAmount = "1000", CurrencyId = currency, Kind = "Unclassified" }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // The explicit choice is audited (field Kind, before → after).
+        using var audit = System.Text.Json.JsonDocument.Parse(await Client.GetStringAsync($"/api/v1/audit-entries?entityType=Fund&entityId={fund.Id}&limit=100"));
+        audit.RootElement.GetProperty("data").EnumerateArray()
+            .Where(e => e.GetProperty("action").GetString() == "Updated")
+            .SelectMany(e => e.GetProperty("changes").EnumerateArray())
+            .Should().Contain(c => c.GetProperty("field").GetString() == "Kind" && c.GetProperty("oldValue").GetString() == "Unclassified"
+                                   && c.GetProperty("newValue").GetString() == "Debt");
     }
 
     [Fact]

@@ -26,9 +26,21 @@ public static class FundsEndpointsExtensions
                 CancellationToken ct,
                 [FromQuery] bool includeClosed = false,
                 [FromQuery] string? cursor = null,
-                [FromQuery] int limit = 20) =>
+                [FromQuery] int limit = 20,
+                [FromQuery] string? kind = null) =>
             {
-                var page = await sender.Send(new ListFundsQuery(includeClosed, cursor, limit), ct);
+                FundKind? only = null;
+                if (kind is not null)
+                {
+                    if (!Enum.TryParse<FundKind>(kind, ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed) || int.TryParse(kind, out _))
+                    {
+                        return Validation("Параметр kind — Goal, Debt или Unclassified.");
+                    }
+
+                    only = parsed;
+                }
+
+                var page = await sender.Send(new ListFundsQuery(includeClosed, cursor, limit) { Kind = only }, ct);
                 return Results.Ok(new FundPageResponse(
                     page.Data.Select(ToResponse).ToList(), new CursorPageMeta(page.NextCursor, page.HasMore)));
             })

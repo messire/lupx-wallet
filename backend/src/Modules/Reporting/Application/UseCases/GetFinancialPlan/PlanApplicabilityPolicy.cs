@@ -54,7 +54,7 @@ public static class PlanApplicabilityPolicy
                 > 1 => new PlanMonthApplicability(
                     month, PlanApplicabilityStatus.Conflict, same.Select(Ref).ToList(), ConflictReason(same.Select(p => p.Name), month)),
                 _ when covering.Count > 0 => new PlanMonthApplicability(
-                    month, PlanApplicabilityStatus.ScopeMismatch, covering.Select(Ref).ToList(), ScopeReason(covering[0].Scope)),
+                    month, PlanApplicabilityStatus.ScopeMismatch, covering.Select(Ref).ToList(), ScopeReason(covering[0].Scope, scope)),
                 _ => new PlanMonthApplicability(month, PlanApplicabilityStatus.NoPlan, [], null),
             });
         }
@@ -74,9 +74,18 @@ public static class PlanApplicabilityPolicy
         (plan, request) is (FinancialPlanScopeKind.SpendableIncluded, PlanScopeKind.SpendableIncluded)
             or (FinancialPlanScopeKind.IncludedInTotal, PlanScopeKind.IncludedInTotal);
 
-    private static string ScopeReason(FinancialPlanScopeKind plan) => plan == FinancialPlanScopeKind.IncludedInTotal
-        ? "Область плана — все кошельки «в общей сумме», а не доступные средства"
-        : "Область плана — доступные средства, а не все кошельки «в общей сумме»";
+    /// <summary>Why the plan of another scope is not applied: the scope of the plan against the scope of the request (#114 review).</summary>
+    private static string ScopeReason(FinancialPlanScopeKind plan, PlanScopeKind request)
+    {
+        var planScope = plan == FinancialPlanScopeKind.IncludedInTotal ? "все кошельки «в общей сумме»" : "доступные средства";
+        var requestScope = request switch
+        {
+            PlanScopeKind.IncludedInTotal => "все кошельки «в общей сумме»",
+            PlanScopeKind.SpendableIncluded => "доступные средства",
+            _ => "все кошельки",
+        };
+        return $"Область плана — {planScope}, а прогноз — по области «{requestScope}»";
+    }
 
     private static PlanApplicabilityPlan Ref(FinancialPlanDefinitionView plan) => new(plan.Id, plan.Name);
 }

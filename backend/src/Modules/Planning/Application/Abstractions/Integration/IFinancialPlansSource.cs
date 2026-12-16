@@ -77,18 +77,15 @@ public interface IFinancialPlansSource
     /// </summary>
     Task<IReadOnlyList<FinancialPlanDefinitionView>> ListOpenAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken);
 
-    /// <summary>A non-deleted plan (archived too) with the current names and availability of its sources, or null.</summary>
+    /// <summary>
+    /// A non-deleted plan (archived too) with the current names and availability of its sources, or null. The direction of a
+    /// deleted planned transaction comes from the history of the plan when it is known there (ADR-0024 §3, #115), else null.
+    /// </summary>
     Task<FinancialPlanDefinitionView?> GetWithSourcesAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>The captured planned intents of a plan (ADR-0024 §5), every month; empty — never captured.</summary>
     Task<IReadOnlyList<FinancialPlanIntentView>> ListIntentsAsync(Guid id, CancellationToken cancellationToken);
-
-    /// <summary>R5 (until #115 removes the baseline, S4): an approved revision made before #114, or null.</summary>
-    Task<FinancialPlanBaselineView?> GetRevisionAsync(Guid id, int? number, CancellationToken cancellationToken);
 }
-
-/// <summary>R5 (until S4): an approved revision as the baseline of the plan/fact matrix.</summary>
-public sealed record FinancialPlanBaselineView(int Number, DateTimeOffset ApprovedAt, DateOnly AsOf, FinancialPlanExpansionView Expansion);
 
 /// <summary>
 /// A captured planned intent (ADR-0024 §5): month, reference, occurrence key (<c>*</c> — the marker), its date, the nominal

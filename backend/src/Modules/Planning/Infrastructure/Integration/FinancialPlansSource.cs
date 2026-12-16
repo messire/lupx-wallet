@@ -83,20 +83,4 @@ public sealed class FinancialPlansSource(IFinancialPlanRepository repository, Fi
 
         return result;
     }
-
-    public async Task<FinancialPlanBaselineView?> GetRevisionAsync(Guid id, int? number, CancellationToken cancellationToken)
-    {
-        var planId = new FinancialPlanId(id);
-        var approved = (await repository.ListRevisionsAsync(planId, cancellationToken))
-            .Where(r => r.Kind == FinancialPlanRevisionKind.Approved)
-            .ToList();
-        var revision = number is { } wanted ? approved.FirstOrDefault(r => r.Number == wanted) : approved.MaxBy(r => r.Number);
-        if (revision is null)
-        {
-            return null;
-        }
-
-        var dto = SavedFinancialPlanRevisionDto.FromDomain(revision);
-        return new FinancialPlanBaselineView(dto.Number, dto.ApprovedAt!.Value, dto.AsOf, dto.Expansion!);
-    }
 }

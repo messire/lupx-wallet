@@ -1,25 +1,101 @@
+using System.Globalization;
+using LupexWallet.Funds.Application;
 using LupexWallet.Planning.Application;
 using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Reporting.Application;
 
-// ---- Model of GET /reporting/financial-plans/{id}/matrix (FinancialPlanMatrix in docs/api/openapi.yaml, R5) ----
+// ---- Model of GET /reporting/financial-plans/{id}/matrix (FinancialPlanMatrix in docs/api/openapi.yaml; R5, #115, #116) ----
+
+/// <summary>Why a value of <see cref="MatrixAmounts"/> is null (ADR-0025 §1): never a silent 0.</summary>
+public static class MatrixReason
+{
+    /// <summary>Fact, remaining and deviation of a future month — not applicable by time.</summary>
+    public const string FutureMonth = "FutureMonth";
+
+    /// <summary>The item has no nominal amount (Surplus, Manual without a reserve plan): the planned deviation does not apply.</summary>
+    public const string NoPlannedAmount = "NoPlannedAmount";
+
+    /// <summary>The intent of a closed month was not captured and cannot be restored (ADR-0024 §5).</summary>
+    public const string IntentUnknown = "IntentUnknown";
+
+    public const string RateMissing = "RateMissing";
+    public const string SourceUnavailable = "SourceUnavailable";
+
+    /// <summary>A budget category link without a limit in the chosen budgets of the month.</summary>
+    public const string NoBudget = "NoBudget";
+
+    /// <summary>A conflict of the chosen budgets (R1b).</summary>
+    public const string Conflict = "Conflict";
+
+    /// <summary>A part is unknown (also «взнос до начала фиксации», ADR-0024 §5).</summary>
+    public const string Partial = "Partial";
+
+    /// <summary>Remaining and deviation of the period totals do not apply (ADR-0025 §1 «Итоги периода»).</summary>
+    public const string Period = "Period";
+
+    /// <summary>Reasons of a null planned amount that add nothing to a sum (the item has no amount by design or by the source).</summary>
+    public static bool AddsNothing(string? reason) => reason is NoPlannedAmount or NoBudget or Conflict or SourceUnavailable;
+}
+
+/// <summary>The reason of each null value of <see cref="MatrixAmounts"/> (null — the value is known).</summary>
+public sealed record MatrixUnavailable(
+    string? Planned = null, string? Actual = null, string? Remaining = null, string? Deviation = null, string? Forecast = null,
+    string? ForecastDeviation = null);
+
+/// <summary>A value with the reason it is unknown.</summary>
+public readonly record struct MatrixValue(decimal? Amount, string? Reason = null)
+{
+    public static MatrixValue Of(decimal amount) => new(amount);
+
+    public static MatrixValue Unknown(string reason) => new(null, reason);
+
+    public static MatrixValue operator +(MatrixValue a, MatrixValue b) =>
+        a.Amount is { } x && b.Amount is { } y ? new MatrixValue(x + y) : new MatrixValue(null, a.Reason ?? b.Reason ?? MatrixReason.Partial);
+}
 
 /// <summary>
-/// The amounts of a cell of the matrix in the plan currency (R5, ADR-0020 §5–6), kept apart: <see cref="Baseline"/> — of the
-/// approved revision (frozen at approval); <see cref="Planned"/> — the working plan on the current data (rolling); <see cref="Actual"/> —
-/// the fact; <see cref="Remaining"/> = Planned − Actual (negative — overrun); <see cref="Forecast"/> — the rolling forecast of
-/// the month: the fact plus what is still expected (a closed month — the fact only); <see cref="Deviation"/> = Forecast − Baseline.
-/// Null — unknown (no rate, no revision, a source not in the plan of that month), never 0.
+/// The amounts of a cell (#115, ADR-0025 §1) in the plan currency: <see cref="Planned"/> — the intent of the current version of the
+/// plan; <see cref="Actual"/> — the fact (on asOf in the current month); <see cref="Remaining"/> = planned − actual;
+/// <see cref="Deviation"/> = actual − planned; <see cref="Forecast"/> — fact + only the still expected rest;
+/// <see cref="ForecastDeviation"/> = forecast − planned. <see cref="Unavailable"/> names the reason of every null.
 /// </summary>
 public sealed record MatrixAmounts(
-    decimal? Baseline, decimal? Planned, decimal? Actual, decimal? Remaining, decimal? Forecast, decimal? Deviation)
+    decimal? Planned, decimal? Actual, decimal? Remaining, decimal? Deviation, decimal? Forecast, decimal? ForecastDeviation,
+    MatrixUnavailable Unavailable)
 {
-    public static MatrixAmounts Of(decimal? baseline, decimal? planned, decimal? actual, decimal? forecast) => new(
-        baseline, planned, actual,
-        planned is { } p && actual is { } a ? p - a : null,
-        forecast,
-        forecast is { } f && baseline is { } b ? f - b : null);
+    public static readonly MatrixAmounts Zero = From(MatrixValue.Of(0m), MatrixValue.Of(0m), MatrixValue.Of(0m));
+
+    /// <summary>Remaining, deviation and forecast deviation of one item from its planned, actual and forecast values.</summary>
+    public static MatrixAmounts From(MatrixValue planned, MatrixValue actual, MatrixValue forecast)
+    {
+        var remaining = planned.Amount is { } p1 && actual.Amount is { } a1
+            ? MatrixValue.Of(p1 - a1)
+            : MatrixValue.Unknown(actual.Reason == MatrixReason.FutureMonth ? MatrixReason.FutureMonth : planned.Reason ?? actual.Reason ?? MatrixReason.Partial);
+        var deviation = planned.Amount is { } p2 && actual.Amount is { } a2 ? MatrixValue.Of(a2 - p2) : remaining;
+        var forecastDeviation = planned.Amount is { } p3 && forecast.Amount is { } f3
+            ? MatrixValue.Of(f3 - p3)
+            : MatrixValue.Unknown(planned.Reason ?? forecast.Reason ?? MatrixReason.Partial);
+        return Build(planned, actual, remaining, deviation, forecast, forecastDeviation);
+    }
+
+    public static MatrixAmounts Build(
+        MatrixValue planned, MatrixValue actual, MatrixValue remaining, MatrixValue deviation, MatrixValue forecast, MatrixValue forecastDeviation) => new(
+        planned.Amount, actual.Amount, remaining.Amount, deviation.Amount, forecast.Amount, forecastDeviation.Amount,
+        new MatrixUnavailable(
+            planned.Amount is null ? planned.Reason ?? MatrixReason.Partial : null,
+            actual.Amount is null ? actual.Reason ?? MatrixReason.Partial : null,
+            remaining.Amount is null ? remaining.Reason ?? MatrixReason.Partial : null,
+            deviation.Amount is null ? deviation.Reason ?? MatrixReason.Partial : null,
+            forecast.Amount is null ? forecast.Reason ?? MatrixReason.Partial : null,
+            forecastDeviation.Amount is null ? forecastDeviation.Reason ?? MatrixReason.Partial : null));
+
+    public MatrixValue PlannedValue => new(Planned, Unavailable.Planned);
+    public MatrixValue ActualValue => new(Actual, Unavailable.Actual);
+    public MatrixValue RemainingValue => new(Remaining, Unavailable.Remaining);
+    public MatrixValue DeviationValue => new(Deviation, Unavailable.Deviation);
+    public MatrixValue ForecastValue => new(Forecast, Unavailable.Forecast);
+    public MatrixValue ForecastDeviationValue => new(ForecastDeviation, Unavailable.ForecastDeviation);
 }
 
 /// <summary>Balances of the scope at a point (null — unknown: a historical reserve has no history, ADR-0017 §7).</summary>
@@ -28,52 +104,96 @@ public sealed record MatrixBalance(decimal? Cash, decimal? Reserved, decimal? Fr
 /// <summary>
 /// A drill-down line of an item: <c>Scheduled</c> (a planned occurrence / loan payment by its effective date), <c>Execution</c>
 /// (an operation or an executed contribution), <c>Forecast</c> (a still expected movement or contribution by its projection
-/// date), <c>Limit</c>/<c>Planned</c>/<c>Estimate</c> (of an assignment). Amounts in the plan currency.
+/// date), <c>Limit</c>/<c>Planned</c>/<c>Estimate</c> (of an assignment), <c>Intent</c> (a captured planned intent of a closed
+/// month). Amounts in the plan currency. <see cref="Label"/> — the source of an off-plan line («Вне плана»).
 /// </summary>
-public sealed record MatrixDetail(string Type, DateOnly? Date, decimal? Amount, string? Status, Guid? OperationId);
+public sealed record MatrixDetail(string Type, DateOnly? Date, decimal? Amount, string? Status, Guid? OperationId)
+{
+    public string? Label { get; init; }
+}
+
+/// <summary>The rows of the plan in UI groups (#115/#116; not a new domain classification).</summary>
+public static class MatrixGroup
+{
+    public const string Income = "Income";
+    public const string Payments = "Payments";
+    public const string Everyday = "Everyday";
+    public const string Goals = "Goals";
+
+    /// <summary>A deleted planned transaction whose direction is unknown: neither income nor an assignment (#98).</summary>
+    public const string Unknown = "Unknown";
+}
 
 /// <summary>
-/// A plan entry in a month: its source (kind + id, ADR-0020 §5 — the API names the source), name, direction, the amounts and
-/// their state. <see cref="Status"/> — of the working plan (Ok, Unavailable, RateMissing, OutsideScope, NoBudget, Conflict,
-/// NotForecast) or <c>NotInPlan</c> — only in the baseline (removed or excluded later).
+/// A plan entry in a month: its source (kind + id), name, direction, UI group, the amounts, the effective assignment (#115: the
+/// assignment of the financial forecast and «Нераспределено», not the planned amount) and the state.
+/// <see cref="Status"/>: Ok, Unavailable, RateMissing, OutsideScope, NoBudget, Conflict, Excluded (#116).
 /// </summary>
 public sealed record MatrixItem(
     FinancialPlanEntryKind Kind,
     Guid SourceId,
     string Name,
     string Direction,
+    string Group,
     MatrixAmounts Amounts,
+    decimal? EffectiveAssigned,
     string Status,
     string? Reason,
     IReadOnlyList<MatrixDetail> Details)
 {
-    /// <summary>
-    /// Release blocker #98: the limit of the month this planned transaction / loan is inside of (its operation type is one of the
-    /// limit's): the item shows its own amounts, but they are already part of the limit's row and do not add to the month sums.
-    /// </summary>
+    /// <summary>#98: the limit of the month this planned transaction / loan is inside of — its sums are part of the limit's row.</summary>
     public FinancialPlanItemRef? IncludedIn { get; init; }
+
+    /// <summary>The entry of this month comes from a month override (#116).</summary>
+    public bool HasOverride { get; init; }
+
+    /// <summary>The reference is excluded in this month: the row stays with planned 0, its fact is in «Вне плана» (#116).</summary>
+    public bool Excluded { get; init; }
+
+    public bool Closed { get; init; }
 }
 
+/// <summary>A UI group of a month or of the period: the amounts of its rows (without the items inside a limit) and the effective assignment.</summary>
+public sealed record MatrixGroupAmounts(string Group, MatrixAmounts Amounts, decimal? EffectiveAssigned);
+
+/// <summary>A read-model line «Вне плана» (#115): planned 0, the fact and the expected movements not attributed to any row.</summary>
+public sealed record MatrixOffPlanLine(MatrixAmounts Amounts, IReadOnlyList<MatrixDetail> Details);
+
+public sealed record MatrixOffPlan(MatrixOffPlanLine Income, MatrixOffPlanLine Expense);
+
+/// <summary>Executed contributions of funds that are not in the plan of the month — only a reconciliation line, not a reserve of the plan.</summary>
+public sealed record MatrixReserveOutsidePlan(decimal? Amount, IReadOnlyList<MatrixDetail> Details);
+
 /// <summary>
-/// A month of the matrix. Opening/closing balances come from the shared projection (the closing of a month is the opening of
-/// the next one; reserved separately); income and assigned are the sums of the plan items (Income vs Expense/Reserve/Limit);
-/// unallocated = income − assigned of the plan (baseline and working), not cash or free; fact income/expense — every
-/// operation of the scope in the month (Latest basis), planned or not. Cash gap: the lowest cash/free of the month and the first
-/// day below zero; deficit = max(0, −lowest free) of a current or future month; reserve shortfall — the uncovered part of the
-/// planned contributions.
+/// Reconciliation of the rows with the full fact of the projection (#115): the actual of the income rows (with «Вне плана»)
+/// against <c>factIncome</c>, of the expense rows against <c>factExpense</c>; Partial with the reason otherwise.
+/// </summary>
+public sealed record MatrixReconciliation(
+    decimal? ActualIncome, decimal? ActualExpense, PlanCoverageStatus Status, IReadOnlyList<string> Reasons, MatrixReserveOutsidePlan ReserveOutsidePlan);
+
+/// <summary>
+/// A month of the matrix (#115). Opening/closing balances come from the shared projection; <see cref="Income"/> — income rows +
+/// «Вне плана»; <see cref="Expense"/> — payments + everyday limits + «Вне плана» (planned = the limits of the user + payments
+/// outside limits, once); <see cref="Reserve"/> — the goals (without contributions outside the plan); <see cref="EffectiveAssigned"/>
+/// — Σ effective assignments of the rows; <see cref="Unallocated"/> = income.planned − effectiveAssigned (not cash or free).
 /// </summary>
 public sealed record MatrixMonth(
     DateOnly Month,
     PlanTimeframe Timeframe,
     bool Closed,
+    DateOnly? ActualAsOf,
     MatrixBalance Opening,
     MatrixBalance Closing,
     MatrixAmounts Income,
-    MatrixAmounts Assigned,
-    decimal? UnallocatedBaseline,
+    MatrixAmounts Expense,
+    MatrixAmounts Reserve,
+    IReadOnlyList<MatrixGroupAmounts> Groups,
+    MatrixOffPlan OffPlan,
+    decimal? EffectiveAssigned,
     decimal? Unallocated,
     decimal FactIncome,
     decimal FactExpense,
+    MatrixReconciliation Reconciliation,
     PlanDatedAmount MinCash,
     PlanDatedAmount MinFree,
     DateOnly? FirstNegativeCashDate,
@@ -84,14 +204,30 @@ public sealed record MatrixMonth(
     IReadOnlyList<string> CoverageReasons,
     IReadOnlyList<MatrixItem> Items);
 
-/// <summary>Totals of the period: sums of the months (null when a month is unknown), first opening and last closing.</summary>
+/// <summary>
+/// «Отклонение за закрытые месяцы» (#115): Σ deviation of the closed months; Partial (sums null, months named) when a closed month
+/// is incomplete, NotApplicable when there is none, Complete otherwise.
+/// </summary>
+public sealed record MatrixClosedMonths(int Count, decimal? Income, decimal? Expense, decimal? Reserve, string Status, IReadOnlyList<string> Reasons);
+
+/// <summary>The current month of the period and the date of its fact («факт на сегодня»).</summary>
+public sealed record MatrixCurrentMonth(DateOnly Month, DateOnly ActualAsOf);
+
+/// <summary>
+/// Totals of the period (#115): planned and forecast of every month, forecast deviation of the whole period, actual up to asOf;
+/// remaining and deviation of the period do not apply (<see cref="MatrixReason.Period"/>).
+/// </summary>
 public sealed record MatrixTotals(
     MatrixAmounts Income,
-    MatrixAmounts Assigned,
-    decimal? UnallocatedBaseline,
+    MatrixAmounts Expense,
+    MatrixAmounts Reserve,
+    IReadOnlyList<MatrixGroupAmounts> Groups,
+    decimal? EffectiveAssigned,
     decimal? Unallocated,
     decimal FactIncome,
     decimal FactExpense,
+    MatrixClosedMonths ClosedMonths,
+    MatrixCurrentMonth? CurrentMonth,
     MatrixBalance Opening,
     MatrixBalance Closing,
     PlanDatedAmount MinFree,
@@ -100,8 +236,31 @@ public sealed record MatrixTotals(
     decimal? Deficit,
     decimal ReserveShortfall);
 
-/// <summary>The approved revision used as the baseline.</summary>
-public sealed record MatrixBaseline(int Number, DateTimeOffset ApprovedAt, DateOnly AsOf, DateOnly RatesAsOfDate);
+/// <summary>The template column of an editor row (#116): Amount (one amount in every open month), BySchedule, ByFreeBalance, Unknown.</summary>
+public sealed record MatrixRowTemplate(string State, decimal? Amount);
+
+/// <summary>The existing command an edit of the amount goes to (#116), or None with the reason.</summary>
+public sealed record MatrixEditAction(string Action, string? Reason = null);
+
+public sealed record MatrixRowEditActions(MatrixEditAction Template, MatrixEditAction Month);
+
+/// <summary>A row of the editor (#116): one per entry of the plan over the period.</summary>
+public sealed record MatrixRow(
+    FinancialPlanEntryKind Kind,
+    Guid SourceId,
+    string Name,
+    string Group,
+    string Direction,
+    bool Necessary,
+    string? SecondaryLabel,
+    string? UnavailableReason,
+    MatrixRowTemplate Template,
+    MatrixRowEditActions EditAction);
+
+public sealed record MatrixPlanRef(Guid PlanId, string Name);
+
+/// <summary>Global applicability of a month of the plan in its scope (#114/#116): Applied, Conflict (legacy overlap), Archived.</summary>
+public sealed record MatrixApplicability(DateOnly Month, string Status, IReadOnlyList<MatrixPlanRef> ConflictingPlans);
 
 /// <summary>Status of the reconciliation with the main page (ADR-0020 §3, issue #81; #114, ADR-0025 §3).</summary>
 public enum MatrixMainPageStatus
@@ -124,7 +283,7 @@ public enum MatrixMainPageStatus
     /// <summary>The plan currency is not the display currency of the primary wallet.</summary>
     CurrencyMismatch,
 
-    /// <summary>Open plans of SpendableIncluded overlap in the month of asOf (legacy): the main page applies none of them.</summary>
+    /// <summary>The main page does not apply this plan in the month of asOf: open plans of SpendableIncluded overlap there (legacy).</summary>
     Conflict,
 
     /// <summary>The plan is archived: the main page is calculated without it.</summary>
@@ -145,7 +304,10 @@ public sealed record MatrixMainPage(
     bool? Matches,
     string? Reason);
 
-/// <summary>The plan/fact matrix of a saved plan (R5): every month of its period, the totals and the reconciliation with the main page.</summary>
+/// <summary>
+/// The plan/fact matrix of a saved plan against its current version (#115): every month, the totals of the period, the editor
+/// rows (#116), the global applicability of its months and the reconciliation with the main page. No baseline, no revision.
+/// </summary>
 public sealed record FinancialPlanMatrix(
     Guid PlanId,
     string Name,
@@ -157,11 +319,13 @@ public sealed record FinancialPlanMatrix(
     FinancialPlanScopeKind Scope,
     DateOnly RatesAsOfDate,
     string RateSource,
-    MatrixBaseline? Baseline,
+    bool IsEmpty,
     PlanCoverageStatus CoverageStatus,
     IReadOnlyList<string> CoverageReasons,
     IReadOnlyList<MatrixMonth> Months,
     MatrixTotals Totals,
+    IReadOnlyList<MatrixRow> Rows,
+    IReadOnlyList<MatrixApplicability> Applicability,
     MatrixMainPage MainPage);
 
 /// <summary>An executed fund contribution valued in the plan currency (null — no rate).</summary>
@@ -185,101 +349,58 @@ public sealed record MatrixFundRecord(
     bool RemainderCancelled);
 
 /// <summary>
+/// A captured planned intent (ADR-0024 §5) valued in the plan currency by the Latest rate: <see cref="Amount"/> — of a Known row
+/// (null — no rate); <see cref="State"/> — Known, Removed, NotApplicable, Captured (the marker), Unknown.
+/// </summary>
+public sealed record MatrixIntent(
+    DateOnly Month, FinancialPlanEntryKind Kind, Guid SourceId, string Key, DateOnly? Date, decimal? Amount, string State, DateOnly CapturedAsOf);
+
+/// <summary>
 /// The main page numbers for the reconciliation: null <see cref="Daily"/> with <see cref="PrimaryWalletMissing"/> — no primary
 /// wallet; null both — the plan does not cover the month of asOf (the main page was not read).
 /// </summary>
 public sealed record MatrixDailyInput(DailyFinanceResult? Daily, bool PrimaryWalletMissing);
 
+/// <summary>Everything the pure builder reads besides the projection: intents, fund records and schedules, open plans, main page.</summary>
+public sealed record MatrixInputs(
+    IReadOnlyList<MatrixIntent> Intents,
+    IReadOnlyList<MatrixFundRecord> FundRecords,
+    IReadOnlyList<FundScheduleView> FundSchedules,
+    IReadOnlyList<FinancialPlanDefinitionView> OpenPlans,
+    MatrixDailyInput? Daily)
+{
+    public static readonly MatrixInputs Empty = new([], [], [], [], null);
+}
+
 /// <summary>
-/// Pure builder of the plan/fact matrix (R5, ADR-0020 §5–6) over one calculated projection of the plan period with the plan's own
-/// assignments (<see cref="FinancialPlanResult"/>), its rolling expansion (<see cref="FinancialPlanExpansionService.Map"/>) and the
-/// baseline revision. No second formula of balances: opening/closing, lowest balances and the cash gap are those of the
-/// projection months; items read the schedule, the facts, the forecast movements, the planned reserves and the assignments of the
-/// same result.
+/// Pure builder of the plan/fact matrix against the current version of the plan (#115, ADR-0025 §1, §6) over one calculated
+/// projection of the plan period with the plan's own assignments (<see cref="FinancialPlanResult"/>). No second formula of balances
+/// (opening/closing, lowest balances and the cash gap are those of the projection months); the items read the schedule, the facts,
+/// the forecast movements, the planned reserves and the assignments of the same result, the captured intents (closed months) and
+/// the fund execution records. Every operation is attributed once (by OperationId): to its planned transaction / loan row, else
+/// to the limit of its type, else to «Вне плана».
 /// </summary>
 public static class FinancialPlanMatrixBuilder
 {
-    public static FinancialPlanMatrix Build(
-        FinancialPlanDefinitionView plan,
-        FinancialPlanResult result,
-        FinancialPlanBaselineView? baseline,
-        IReadOnlyList<MatrixFundFact> fundFacts,
-        MatrixDailyInput? daily)
+    private const string Income = "Income";
+    private const string Expense = "Expense";
+
+    public static FinancialPlanMatrix Build(FinancialPlanDefinitionView plan, FinancialPlanResult result, MatrixInputs inputs)
     {
         var asOf = result.AsOf;
-        var rolling = FinancialPlanExpansionService.Map(plan, result, fundFacts);
         var assignments = result.AppliedPlans.FirstOrDefault(p => p.PlanId == plan.Id)?.Items ?? [];
+        var scheduleDirections = result.Scheduled.Items
+            .Where(i => i.PlannedTransactionId is not null)
+            .GroupBy(i => i.PlannedTransactionId!.Value.Value)
+            .ToDictionary(g => g.Key, g => g.First().Direction);
         var months = new List<MatrixMonth>();
-        var reasons = new List<string>(rolling.CoverageReasons);
-        foreach (var month in rolling.Months)
+        foreach (var month in plan.Months.OrderBy(m => m.Month))
         {
-            var monthEnd = month.Month.AddMonths(1).AddDays(-1);
-            var closed = month.Closed;
-            var baselineMonth = baseline?.Expansion.Months.FirstOrDefault(m => m.Month == month.Month);
-            var caps = SavedPlanLimitAttribution.Caps(month.Month, month.Items, assignments);
-
-            // The rows of the month: the working plan, then the sources only in the baseline (removed or excluded later) — they
-            // stay visible: the baseline is never rewritten. A working row of an unknown direction (deleted source) keeps the
-            // direction of the baseline (#98: the baseline keeps its original meaning).
-            var rows = new List<(FinancialPlanExpandedItem Item, FinancialPlanExpandedItem? Baseline, bool NotInPlan, FinancialPlanItemRef? IncludedIn)>();
-            foreach (var item in month.Items)
-            {
-                var baselineItem = baselineMonth?.Items.FirstOrDefault(b => b.Kind == item.Kind && b.SourceId == item.SourceId);
-                var row = item.Direction == FinancialPlanExpansionService.UnknownDirection && baselineItem is { Direction: var known }
-                                                                                            && known != FinancialPlanExpansionService.UnknownDirection
-                    ? item with { Direction = known }
-                    : item;
-                rows.Add((row, baselineItem, false, item.IncludedIn));
-            }
-
-            foreach (var removed in baselineMonth?.Items.Where(b => month.Items.All(i => i.Kind != b.Kind || i.SourceId != b.SourceId)) ?? [])
-            {
-                // #98: a removed planned transaction / loan of a limit type stays inside the limit of the working month, so its
-                // still expected rest (in the limit's planned expenses) is not counted twice.
-                var cap = removed.Direction == "Expense" ? SavedPlanLimitAttribution.CapOf(removed.Kind, removed.SourceId, caps, result) : null;
-                rows.Add((removed, removed, true, cap));
-            }
-
-            // #98: every operation once — an operation linked to a planned transaction / loan row of the month belongs to that row;
-            // a limit counts the operations of its types except those of rows outside it, plus those of rows inside it.
-            var owners = new Dictionary<OperationId, (PlanActualItem Fact, FinancialPlanItemRef? IncludedIn)>();
-            foreach (var row in rows.Where(r => r.Item.Kind is FinancialPlanEntryKind.PlannedTransaction or FinancialPlanEntryKind.Loan))
-            {
-                var loan = row.Item.Kind == FinancialPlanEntryKind.Loan;
-                foreach (var fact in result.Actual.Where(a => (loan ? a.LoanId?.Value : a.PlannedTransactionId?.Value) == row.Item.SourceId
-                                                              && a.OperationDate >= month.Month && a.OperationDate <= monthEnd))
-                {
-                    owners.TryAdd(fact.OperationId, (fact, row.IncludedIn));
-                }
-            }
-
-            var items = new List<MatrixItem>();
-            // Items whose amounts are absent on purpose (a source not assigned in this month): they add nothing to the sums,
-            // while any other unknown measured amount makes the sum unknown (review of PR #91).
-            var absent = new HashSet<MatrixItem>(ReferenceEqualityComparer.Instance);
-            foreach (var (item, baselineItem, notInPlan, includedIn) in rows)
-            {
-                var (actual, expected, details, notAssigned) = Measure(
-                    item.Kind, item.SourceId, month.Month, monthEnd, closed, result, assignments, fundFacts, owners);
-                var forecast = closed ? actual : actual is { } a && expected is { } e ? a + e : null;
-                var matrixItem = new MatrixItem(
-                    item.Kind, item.SourceId, item.Name, item.Direction,
-                    MatrixAmounts.Of(baselineItem?.Amount, notInPlan ? null : item.Amount, actual, forecast),
-                    notInPlan ? "NotInPlan" : item.Status, notInPlan ? "Нет в рабочем плане месяца" : item.Reason, details)
-                {
-                    IncludedIn = includedIn,
-                };
-                items.Add(matrixItem);
-                if (notAssigned)
-                {
-                    absent.Add(matrixItem);
-                }
-            }
-
             var projected = result.Months.FirstOrDefault(m => m.From <= month.Month && m.To >= month.Month);
-            months.Add(BuildMonth(month, closed, projected, items, baselineMonth, absent));
+            months.Add(new MonthBuilder(month, result, assignments, scheduleDirections, inputs, projected).Build());
         }
 
+        var reasons = new List<string>();
         foreach (var reason in months.SelectMany(m => m.CoverageReasons))
         {
             if (!reasons.Contains(reason))
@@ -288,251 +409,779 @@ public static class FinancialPlanMatrixBuilder
             }
         }
 
-        var totals = Totals(months);
-        var matrixBaseline = baseline is null
-            ? null
-            : new MatrixBaseline(baseline.Number, baseline.ApprovedAt, baseline.AsOf, baseline.Expansion.RatesAsOfDate);
+        var isEmpty = plan.Months.All(m => m.Entries.Count == 0 && m.Excluded.Count == 0);
         return new FinancialPlanMatrix(
             plan.Id, plan.Name, plan.Status, asOf, plan.From, plan.To, plan.CurrencyId, plan.Scope,
-            result.LatestRatesAsOfDate, result.RateSource, matrixBaseline,
+            result.LatestRatesAsOfDate, result.RateSource, isEmpty,
             reasons.Count > 0 ? PlanCoverageStatus.Partial : PlanCoverageStatus.Complete, reasons,
-            months, totals, MainPage(plan, asOf, months, daily));
+            months, Totals(months, asOf), Rows(plan, months, result), Applicability(plan, inputs.OpenPlans),
+            MainPage(plan, asOf, months, inputs.Daily));
     }
 
-    /// <summary>
-    /// The fact of a source in the month and what is still expected of it (null — unknown, no rate), with the drill-down lines.
-    /// Planned transaction / loan: the operations linked to it (operation date in the month) and its forecast movements of the scope
-    /// (projection date in the month; an overdue rest is carried to asOf once). Fund: its executed contributions (occurrence date)
-    /// and planned contributions. Everyday / budget link (#98): the fact of its types without the operations of the planned
-    /// transactions / loans outside it and with those of the ones inside it (<paramref name="owners"/>); still expected — the planned
-    /// expenses of its types and its residual estimate, i.e. the limit with what is inside it.
-    /// </summary>
-    private static (decimal? Actual, decimal? Expected, IReadOnlyList<MatrixDetail> Details, bool NotAssigned) Measure(
-        FinancialPlanEntryKind kind,
-        Guid sourceId,
-        DateOnly monthStart,
-        DateOnly monthEnd,
-        bool closed,
+    /// <summary>Direction of an entry: a planned transaction — its source, else the schedule, else the history of the plan; never an expense by default.</summary>
+    internal static string Direction(FinancialPlanEntryView entry, IReadOnlyDictionary<Guid, PlanDirection> directions) => entry.Kind switch
+    {
+        FinancialPlanEntryKind.PlannedTransaction => entry.Direction is Income or Expense
+            ? entry.Direction
+            : directions.TryGetValue(entry.SourceId, out var d)
+                ? d == PlanDirection.Income ? Income : Expense
+                : FinancialPlanExpansionService.UnknownDirection,
+        FinancialPlanEntryKind.Loan => Expense,
+        FinancialPlanEntryKind.Fund => "Reserve",
+        _ => "Limit",
+    };
+
+    internal static string GroupOf(FinancialPlanEntryKind kind, string direction) => kind switch
+    {
+        FinancialPlanEntryKind.Fund => MatrixGroup.Goals,
+        FinancialPlanEntryKind.Everyday or FinancialPlanEntryKind.BudgetCategory => MatrixGroup.Everyday,
+        FinancialPlanEntryKind.Loan => MatrixGroup.Payments,
+        _ => direction switch
+        {
+            Income => MatrixGroup.Income,
+            Expense => MatrixGroup.Payments,
+            _ => MatrixGroup.Unknown,
+        },
+    };
+
+    private sealed class MonthBuilder(
+        FinancialPlanMonthView month,
         FinancialPlanResult result,
         IReadOnlyList<PlanAssignmentResult> assignments,
-        IReadOnlyList<MatrixFundFact> fundFacts,
-        IReadOnlyDictionary<OperationId, (PlanActualItem Fact, FinancialPlanItemRef? IncludedIn)> owners)
+        IReadOnlyDictionary<Guid, PlanDirection> directions,
+        MatrixInputs inputs,
+        PlanMonth? projected)
     {
-        bool InMonth(DateOnly? date) => date is { } d && d >= monthStart && d <= monthEnd;
-        var details = new List<MatrixDetail>();
-        switch (kind)
+        private readonly DateOnly _end = month.Month.AddMonths(1).AddDays(-1);
+        private readonly DateOnly _asOf = result.AsOf;
+        private readonly List<string> _reasons = [];
+
+        private PlanTimeframe Timeframe => _end < _asOf ? PlanTimeframe.Past : month.Month > _asOf ? PlanTimeframe.Future : PlanTimeframe.Current;
+
+        private bool Closed => Timeframe == PlanTimeframe.Past;
+
+        private bool InMonth(DateOnly? date) => date is { } d && d >= month.Month && d <= _end;
+
+        private sealed record Row(FinancialPlanEntryView Entry, string Direction, string Group, FinancialPlanItemRef Ref)
         {
-            case FinancialPlanEntryKind.PlannedTransaction:
-            case FinancialPlanEntryKind.Loan:
+            public FinancialPlanItemRef? IncludedIn { get; set; }
+            public PlanAssignmentResult? Assignment { get; init; }
+            public IReadOnlySet<OperationTypeId> Types { get; init; } = new HashSet<OperationTypeId>();
+            public List<PlanActualItem> Facts { get; } = [];
+        }
+
+        public MatrixMonth Build()
+        {
+            var rows = month.Entries.DistinctBy(e => (e.Kind, e.SourceId)).Select(e =>
             {
-                var loan = kind == FinancialPlanEntryKind.Loan;
-                bool Matches(PlannedTransactionId? planId, LoanId? loanId) =>
-                    loan ? loanId?.Value == sourceId : planId?.Value == sourceId;
-
-                foreach (var scheduled in result.Scheduled.Items.Where(i =>
-                             i.SourceType == (loan ? PlanScheduleSourceType.LoanScheduleItem : PlanScheduleSourceType.PlannedOccurrence)
-                             && Matches(i.PlannedTransactionId, i.LoanId) && InMonth(i.EffectiveDate)
-                             && i.ScopeMembership == PlanScopeMembership.InScope))
+                var direction = Direction(e, directions);
+                var assignment = e.Kind is FinancialPlanEntryKind.Everyday or FinancialPlanEntryKind.BudgetCategory
+                    ? assignments.FirstOrDefault(a => a.Month == month.Month && a.SourceId == e.SourceId)
+                    : null;
+                return new Row(e, direction, GroupOf(e.Kind, direction), new FinancialPlanItemRef(e.Kind, e.SourceId))
                 {
-                    details.Add(new MatrixDetail("Scheduled", scheduled.EffectiveDate, scheduled.Assigned.ConvertedAmount, scheduled.Status.ToString(), null));
-                }
+                    Assignment = assignment,
+                    Types = (assignment?.OperationTypeIds ?? []).ToHashSet(),
+                };
+            }).ToList();
 
-                decimal? actual = 0m;
-                foreach (var fact in result.Actual.Where(a => Matches(a.PlannedTransactionId, a.LoanId) && InMonth(a.OperationDate)))
+            // #98: a planned expense / loan payment of a limit type is inside that limit (the first limit of the month wins).
+            var caps = rows.Where(r => r.Assignment is { Limit: not null } a && a.Status != PlanAssignmentStatus.NoBudget && r.Types.Count > 0).ToList();
+            foreach (var row in rows.Where(r => r.Entry.Kind is FinancialPlanEntryKind.PlannedTransaction or FinancialPlanEntryKind.Loan
+                                                && r.Direction == Expense && r.Entry.UnavailableReason is null))
+            {
+                if (SavedPlanLimitAttribution.TypeOf(row.Entry.Kind, row.Entry.SourceId, result) is { } type
+                    && caps.FirstOrDefault(c => c.Types.Contains(type)) is { } cap)
                 {
-                    details.Add(new MatrixDetail("Execution", fact.OperationDate, fact.Amount.ConvertedAmount, null, fact.OperationId.Value));
-                    actual = actual is { } sum && fact.Amount.ConvertedAmount is { } value ? sum + value : null;
+                    row.IncludedIn = cap.Ref;
                 }
-
-                decimal? expected = 0m;
-                if (!closed)
-                {
-                    foreach (var movement in result.Forecast.Movements.Where(m =>
-                                 m.SourceType == (loan ? PlanScheduleSourceType.LoanScheduleItem : PlanScheduleSourceType.PlannedOccurrence)
-                                 && Matches(m.PlannedTransactionId, m.LoanId) && InMonth(m.ProjectionDate)
-                                 && m.ScopeMembership == PlanScopeMembership.InScope))
-                    {
-                        details.Add(new MatrixDetail("Forecast", movement.ProjectionDate, movement.Amount.ConvertedAmount, movement.IsOverdue ? "Overdue" : null, null));
-                        expected = expected is { } sum && movement.Amount.ConvertedAmount is { } value ? sum + value : null;
-                    }
-
-                    // Review of PR #106: a payment without a rate is left out of the forecast movements, so it would add 0 —
-                    // what is still expected of it in this month is unknown, not free.
-                    if (result.Scheduled.Items.Any(i =>
-                            i.SourceType == (loan ? PlanScheduleSourceType.LoanScheduleItem : PlanScheduleSourceType.PlannedOccurrence)
-                            && Matches(i.PlannedTransactionId, i.LoanId) && InMonth(i.ProjectionDate)
-                            && i.ScopeMembership == PlanScopeMembership.InScope
-                            && !i.IsValued && i.Remaining.Amount > 0m))
-                    {
-                        expected = null;
-                    }
-                }
-
-                return (actual, expected, details, false);
             }
 
-            case FinancialPlanEntryKind.Fund:
+            // Every operation once (#98, #115): its planned transaction / loan row, else the limit of its type, else «Вне плана».
+            var offPlanIncome = new List<(PlanActualItem Fact, string? Label)>();
+            var offPlanExpense = new List<(PlanActualItem Fact, string? Label)>();
+            var excludedLabels = month.Excluded.ToDictionary(e => (e.Kind, e.SourceId), e => e.Name);
+            var actualFacts = Timeframe == PlanTimeframe.Future
+                ? []
+                : result.Actual.Where(a => InMonth(a.OperationDate) && a.Kind is PlanDirection.Income or PlanDirection.Expense).ToList();
+            foreach (var fact in actualFacts)
             {
-                decimal? actual = 0m;
-                foreach (var fact in fundFacts.Where(f => f.FundId == sourceId && InMonth(f.Date)))
+                var owner = rows.FirstOrDefault(r =>
+                    (r.Entry.Kind == FinancialPlanEntryKind.PlannedTransaction && fact.PlannedTransactionId?.Value == r.Entry.SourceId)
+                    || (r.Entry.Kind == FinancialPlanEntryKind.Loan && fact.LoanId?.Value == r.Entry.SourceId));
+                if (owner is null && fact.Kind == PlanDirection.Expense && fact.OperationTypeId is { } type)
                 {
-                    details.Add(new MatrixDetail("Execution", fact.Date, fact.Amount, null, null));
-                    actual = actual is { } sum && fact.Amount is { } value ? sum + value : null;
+                    owner = caps.FirstOrDefault(c => c.Types.Contains(type));
                 }
 
-                decimal? expected = 0m;
-                if (!closed)
+                if (owner is not null)
                 {
-                    foreach (var reserve in result.Reserves.PlannedReserves.Where(r => r.FundId.Value == sourceId && InMonth(r.Date)))
-                    {
-                        details.Add(new MatrixDetail("Forecast", reserve.Date, reserve.Amount.ConvertedAmount, reserve.Status.ToString(), null));
-                        expected = expected is { } sum && reserve.Amount.ConvertedAmount is { } value ? sum + value : null;
-                    }
+                    owner.Facts.Add(fact);
+                    continue;
                 }
 
-                return (actual, expected, details, false);
+                var label = fact.PlannedTransactionId is { } pt && excludedLabels.TryGetValue((FinancialPlanEntryKind.PlannedTransaction, pt.Value), out var ptName)
+                    ? $"Исключено в месяце: «{ptName}»"
+                    : fact.LoanId is { } loan && excludedLabels.TryGetValue((FinancialPlanEntryKind.Loan, loan.Value), out var loanName)
+                        ? $"Исключено в месяце: «{loanName}»"
+                        : fact.PlannedTransactionId is not null || fact.LoanId is not null ? "Источник не в плане месяца" : null;
+                (fact.Kind == PlanDirection.Income ? offPlanIncome : offPlanExpense).Add((fact, label));
             }
 
-            default:
+            var items = new List<MatrixItem>();
+            foreach (var row in rows)
             {
-                var assignment = assignments.FirstOrDefault(a => a.Month == monthStart && a.SourceId == sourceId);
-                if (assignment is null)
-                {
-                    return (null, null, details, true);
-                }
+                items.Add(Item(row, rows));
+            }
 
-                details.Add(new MatrixDetail("Limit", null, assignment.Limit, assignment.Status.ToString(), null));
-                if (assignment.Planned is { } planned)
+            foreach (var excluded in month.Excluded.Where(e => rows.All(r => r.Entry.Kind != e.Kind || r.Entry.SourceId != e.SourceId)))
+            {
+                var direction = Direction(excluded, directions);
+                items.Add(new MatrixItem(
+                    excluded.Kind, excluded.SourceId, excluded.Name ?? string.Empty, direction, GroupOf(excluded.Kind, direction),
+                    MatrixAmounts.Zero, null, "Excluded", "Исключено в месяце", [])
                 {
-                    details.Add(new MatrixDetail("Planned", null, planned, null, null));
-                }
+                    HasOverride = true,
+                    Excluded = true,
+                    Closed = Closed,
+                });
+            }
 
-                if (assignment.Estimate is { } estimate)
+            var offPlan = new MatrixOffPlan(OffPlanLine(offPlanIncome, rows, PlanDirection.Income), OffPlanLine(offPlanExpense, rows, PlanDirection.Expense));
+            return Assemble(items, offPlan, rows);
+        }
+
+        // ---- planned ----
+
+        private MatrixValue Planned(Row row)
+        {
+            var entry = row.Entry;
+            if (entry.Kind == FinancialPlanEntryKind.Everyday)
+            {
+                return entry.Amount is { } amount ? MatrixValue.Of(amount) : MatrixValue.Unknown(MatrixReason.Partial);
+            }
+
+            if (entry.Kind == FinancialPlanEntryKind.Fund)
+            {
+                return FundPlanned(entry.SourceId);
+            }
+
+            if (Closed)
+            {
+                return FromIntents(entry.Kind, entry.SourceId);
+            }
+
+            if (entry.UnavailableReason is not null)
+            {
+                return MatrixValue.Unknown(MatrixReason.SourceUnavailable);
+            }
+
+            if (entry.Kind == FinancialPlanEntryKind.BudgetCategory)
+            {
+                return row.Assignment switch
                 {
-                    details.Add(new MatrixDetail("Estimate", null, estimate, null, null));
-                }
-
-                // Every operation once: the operations of the rows inside this limit whose type is not one of its own are added,
-                // the operations of its types owned by rows outside it are left to those rows.
-                var self = new FinancialPlanItemRef(kind, sourceId);
-                var types = assignment.OperationTypeIds.ToHashSet();
-                decimal? actual = assignment.Actual;
-                foreach (var (fact, includedIn) in owners.Values.Where(o => o.Fact.Kind == PlanDirection.Expense))
-                {
-                    var ofType = fact.OperationTypeId is { } t && types.Contains(t);
-                    var inside = includedIn == self;
-                    if (inside == ofType)
-                    {
-                        continue;
-                    }
-
-                    actual = actual is { } sum && fact.Amount.ConvertedAmount is { } value ? inside ? sum + value : sum - value : null;
-                }
-
-                return assignment.Status switch
-                {
-                    PlanAssignmentStatus.NoBudget => (0m, 0m, details, false),
-                    PlanAssignmentStatus.RateMissing => (actual, null, details, false),
-                    // What is still expected of a limit (#98): the planned expenses of its types — the items inside it are part of
-                    // the limit and do not add to the month — and the residual estimate above them.
-                    _ => (actual, closed ? 0m : (assignment.Planned ?? 0m) + (assignment.Estimate ?? 0m), details, false),
+                    null => MatrixValue.Unknown(MatrixReason.NoBudget),
+                    { Status: PlanAssignmentStatus.NoBudget } => MatrixValue.Unknown(MatrixReason.NoBudget),
+                    { Status: PlanAssignmentStatus.Conflict } => MatrixValue.Unknown(MatrixReason.Conflict),
+                    { Status: PlanAssignmentStatus.RateMissing } => MatrixValue.Unknown(MatrixReason.RateMissing),
+                    { Limit: { } limit } => MatrixValue.Of(limit),
+                    _ => MatrixValue.Unknown(MatrixReason.RateMissing),
                 };
             }
-        }
-    }
 
-    private static MatrixMonth BuildMonth(
-        FinancialPlanExpandedMonth month,
-        bool closed,
-        PlanMonth? projected,
-        IReadOnlyList<MatrixItem> items,
-        FinancialPlanExpandedMonth? baselineMonth,
-        IReadOnlySet<MatrixItem> absent)
-    {
-        decimal? Sum(IEnumerable<MatrixItem> source, Func<MatrixAmounts, decimal?> pick)
-        {
-            decimal total = 0m;
-            foreach (var item in source.Where(i => i.IncludedIn is null))
+            var scheduled = Scheduled(entry).ToList();
+            if (scheduled.Count > 0 && scheduled.All(i => i.ScopeMembership != PlanScopeMembership.InScope))
             {
-                // Items inside a limit (#98) are part of the limit's row. Unavailable / outside the scope / without a budget / in conflict / not assigned in the month contribute nothing;
-                // any other unknown amount (no rate — whatever the status of the working plan, e.g. a closed month or a fund
-                // that is not forecast) makes the sum unknown.
-                if (pick(item.Amounts) is { } value)
+                return MatrixValue.Unknown(MatrixReason.SourceUnavailable);
+            }
+
+            var inScope = scheduled.Where(i => i.ScopeMembership == PlanScopeMembership.InScope).ToList();
+            return inScope.Any(i => !i.IsValued)
+                ? MatrixValue.Unknown(MatrixReason.RateMissing)
+                : MatrixValue.Of(inScope.Sum(i => i.Status == PlanItemStatus.Skipped ? 0m : i.Assigned.ConvertedAmount!.Value));
+        }
+
+        private IEnumerable<PlanScheduleItemResult> Scheduled(FinancialPlanEntryView entry)
+        {
+            var loan = entry.Kind == FinancialPlanEntryKind.Loan;
+            return result.Scheduled.Items.Where(i =>
+                i.SourceType == (loan ? PlanScheduleSourceType.LoanScheduleItem : PlanScheduleSourceType.PlannedOccurrence)
+                && (loan ? i.LoanId?.Value : i.PlannedTransactionId?.Value) == entry.SourceId
+                && InMonth(i.EffectiveDate));
+        }
+
+        private List<MatrixIntent> Intents(FinancialPlanEntryKind kind, Guid sourceId) =>
+            inputs.Intents.Where(i => i.Month == month.Month && i.Kind == kind && i.SourceId == sourceId).ToList();
+
+        /// <summary>A closed month (ADR-0024 §5 «Чтение»): marker — Known sum, Removed 0, NotApplicable; no marker — IntentUnknown.</summary>
+        private MatrixValue FromIntents(FinancialPlanEntryKind kind, Guid sourceId)
+        {
+            var intents = Intents(kind, sourceId);
+            var marker = intents.FirstOrDefault(i => i.Key == "*");
+            if (marker is null)
+            {
+                return MatrixValue.Unknown(MatrixReason.IntentUnknown);
+            }
+
+            if (marker.State == "NotApplicable")
+            {
+                return MatrixValue.Unknown(MatrixReason.NoPlannedAmount);
+            }
+
+            var total = MatrixValue.Of(0m);
+            foreach (var intent in intents.Where(i => i.Key != "*"))
+            {
+                total += intent.State switch
                 {
-                    total += value;
+                    "Known" => intent.Amount is { } amount ? MatrixValue.Of(amount) : MatrixValue.Unknown(MatrixReason.RateMissing),
+                    "Unknown" => MatrixValue.Unknown(MatrixReason.Partial),
+                    _ => MatrixValue.Of(0m),
+                };
+            }
+
+            return total;
+        }
+
+        /// <summary>
+        /// A fund (ADR-0024 §5, ADR-0025 §1 `Fund`): the nominal per occurrence key — the captured intent (Known; Removed 0; Unknown — the
+        /// planned amount of the execution record, else Partial «взнос до начала фиксации»), the execution record of a key without an
+        /// intent; without a marker — a closed month reads only the execution records (none — IntentUnknown), an open month the live
+        /// schedule (records + still expected occurrences). Surplus / Manual without a plan — NoPlannedAmount.
+        /// </summary>
+        private MatrixValue FundPlanned(Guid fundId)
+        {
+            var intents = Intents(FinancialPlanEntryKind.Fund, fundId);
+            var marker = intents.FirstOrDefault(i => i.Key == "*");
+            var schedule = inputs.FundSchedules.FirstOrDefault(s => s.FundId.Value == fundId);
+            var records = inputs.FundRecords.Where(r => r.FundId == fundId && InMonth(r.OriginalDate)).ToList();
+            if (marker?.State == "NotApplicable" || (marker is null && schedule is { HasPlannedAmount: false }))
+            {
+                return MatrixValue.Unknown(MatrixReason.NoPlannedAmount);
+            }
+
+            static (Guid, DateOnly)? Occurrence(string key, DateOnly? date)
+            {
+                var parts = key.Split(':');
+                return parts.Length == 3 && Guid.TryParse(parts[0], out var scheduleId) && date is { } d ? (scheduleId, d) : null;
+            }
+
+            MatrixValue RecordPlanned(MatrixFundRecord record) => record.PlannedAmount is null
+                ? MatrixValue.Unknown(MatrixReason.NoPlannedAmount)
+                : record.Planned is { } planned ? MatrixValue.Of(planned) : MatrixValue.Unknown(MatrixReason.RateMissing);
+
+            var total = MatrixValue.Of(0m);
+            var covered = new HashSet<(Guid, DateOnly)>();
+            if (marker is not null)
+            {
+                foreach (var intent in intents.Where(i => i.Key != "*"))
+                {
+                    var occurrence = Occurrence(intent.Key, intent.Date);
+                    if (occurrence is { } o)
+                    {
+                        covered.Add(o);
+                    }
+
+                    var record = occurrence is { } key ? records.FirstOrDefault(r => (r.ScheduleId, r.OriginalDate) == key) : null;
+                    total += intent.State switch
+                    {
+                        "Known" => intent.Amount is { } amount ? MatrixValue.Of(amount) : MatrixValue.Unknown(MatrixReason.RateMissing),
+                        "Unknown" when record is not null => RecordPlanned(record),
+                        "Unknown" => Unknown(intent, marker),
+                        _ => MatrixValue.Of(0m),
+                    };
                 }
-                else if (!absent.Contains(item) && item.Status is not ("Unavailable" or "OutsideScope" or "NoBudget" or "Conflict"))
+
+                foreach (var record in records.Where(r => r.PlannedAmount is not null && !covered.Contains((r.ScheduleId, r.OriginalDate))))
                 {
-                    return null;
+                    total += RecordPlanned(record);
+                }
+
+                return total;
+            }
+
+            if (Closed)
+            {
+                var planned = records.Where(r => r.PlannedAmount is not null).ToList();
+                if (planned.Count == 0)
+                {
+                    return MatrixValue.Unknown(MatrixReason.IntentUnknown);
+                }
+
+                foreach (var record in planned)
+                {
+                    total += RecordPlanned(record);
+                }
+
+                return total;
+            }
+
+            foreach (var record in records.Where(r => r.PlannedAmount is not null))
+            {
+                covered.Add((record.ScheduleId, record.OriginalDate));
+                total += RecordPlanned(record);
+            }
+
+            foreach (var reserve in result.Reserves.PlannedReserves.Where(r => r.FundId.Value == fundId && InMonth(r.OriginalDate)))
+            {
+                if (reserve.Strategy == "Surplus")
+                {
+                    return MatrixValue.Unknown(MatrixReason.NoPlannedAmount);
+                }
+
+                if (covered.Add((reserve.ReservePlanId, reserve.OriginalDate)))
+                {
+                    total += reserve.Amount.ConvertedAmount is { } amount ? MatrixValue.Of(amount) : MatrixValue.Unknown(MatrixReason.RateMissing);
                 }
             }
 
             return total;
         }
 
-        MatrixAmounts Group(IEnumerable<MatrixItem> source, decimal? baseline, decimal? planned)
+        private MatrixValue Unknown(MatrixIntent intent, MatrixIntent marker)
         {
-            var list = source.ToList();
-            return MatrixAmounts.Of(baseline, planned, Sum(list, a => a.Actual), Sum(list, a => a.Forecast));
+            var reason = intent.Date is { } date && date < intent.CapturedAsOf && intent.CapturedAsOf <= marker.CapturedAsOf
+                ? "взнос до начала фиксации"
+                : "сумма взноса не вычислена";
+            AddReason($"{month.Month:yyyy-MM}: {reason}");
+            return MatrixValue.Unknown(MatrixReason.Partial);
         }
 
-        var income = Group(items.Where(i => i.Direction == "Income"), baselineMonth?.Income, month.Income);
-        var assigned = Group(items.Where(i => SavedPlanLimitAttribution.IsAssignment(i.Direction)), baselineMonth?.Assigned, month.Assigned);
+        // ---- the item ----
 
-        var balances = projected?.Totals.Balances;
-        var reasons = new List<string>();
-        var status = PlanCoverageStatus.Complete;
-        foreach (var coverage in projected?.Totals.Coverage ?? [])
+        private MatrixItem Item(Row row, IReadOnlyList<Row> rows)
         {
-            if (coverage.Metric is PlanMetric.Reconciliation or PlanMetric.ActualHistorical or PlanMetric.Schedule)
+            var entry = row.Entry;
+            var details = new List<MatrixDetail>();
+            var planned = Planned(row);
+            if (planned.Amount is null && planned.Reason == MatrixReason.IntentUnknown)
             {
-                continue;
+                AddReason($"«{entry.Name}» {month.Month:yyyy-MM}: плановое намерение не зафиксировано (месяц закрыт до #114 или фиксация не выполнялась)");
             }
 
-            if (coverage.Status != PlanCoverageStatus.Complete)
+            if (Closed && entry.Kind != FinancialPlanEntryKind.Everyday)
             {
-                status = PlanCoverageStatus.Partial;
-                reasons.AddRange(coverage.Reasons.Where(r => !reasons.Contains(r)));
+                foreach (var intent in Intents(entry.Kind, entry.SourceId).Where(i => i.Key != "*"))
+                {
+                    details.Add(new MatrixDetail("Intent", intent.Date, intent.State == "Known" ? intent.Amount : intent.State == "Removed" ? 0m : null, intent.State, null));
+                }
             }
+
+            MatrixValue actual;
+            MatrixValue expected;
+            decimal? effective;
+            switch (entry.Kind)
+            {
+                case FinancialPlanEntryKind.PlannedTransaction:
+                case FinancialPlanEntryKind.Loan:
+                {
+                    var loan = entry.Kind == FinancialPlanEntryKind.Loan;
+                    foreach (var scheduled in Scheduled(entry).Where(i => i.ScopeMembership == PlanScopeMembership.InScope))
+                    {
+                        details.Add(new MatrixDetail("Scheduled", scheduled.EffectiveDate, scheduled.Assigned.ConvertedAmount, scheduled.Status.ToString(), null));
+                    }
+
+                    actual = Facts(row.Facts, details);
+                    expected = MatrixValue.Of(0m);
+                    if (!Closed)
+                    {
+                        foreach (var movement in result.Forecast.Movements.Where(m =>
+                                     m.SourceType == (loan ? PlanScheduleSourceType.LoanScheduleItem : PlanScheduleSourceType.PlannedOccurrence)
+                                     && (loan ? m.LoanId?.Value : m.PlannedTransactionId?.Value) == entry.SourceId
+                                     && InMonth(m.ProjectionDate) && m.ScopeMembership == PlanScopeMembership.InScope))
+                        {
+                            details.Add(new MatrixDetail("Forecast", movement.ProjectionDate, movement.Amount.ConvertedAmount, movement.IsOverdue ? "Overdue" : null, null));
+                            expected += movement.Amount.ConvertedAmount is { } value ? MatrixValue.Of(value) : MatrixValue.Unknown(MatrixReason.RateMissing);
+                        }
+
+                        // Review of PR #106: a payment without a rate is left out of the movements — what is still expected is unknown.
+                        if (result.Scheduled.Items.Any(i =>
+                                i.SourceType == (loan ? PlanScheduleSourceType.LoanScheduleItem : PlanScheduleSourceType.PlannedOccurrence)
+                                && (loan ? i.LoanId?.Value : i.PlannedTransactionId?.Value) == entry.SourceId
+                                && InMonth(i.ProjectionDate) && i.ScopeMembership == PlanScopeMembership.InScope
+                                && !i.IsValued && i.Remaining.Amount > 0m))
+                        {
+                            expected = MatrixValue.Unknown(MatrixReason.RateMissing);
+                        }
+                    }
+
+                    effective = row.Direction == Expense && row.IncludedIn is null ? planned.Amount : null;
+                    break;
+                }
+
+                case FinancialPlanEntryKind.Fund:
+                {
+                    var records = inputs.FundRecords.Where(r => r.FundId == entry.SourceId && InMonth(r.OriginalDate) && r.ExecutedAmount > 0m).ToList();
+                    var executed = MatrixValue.Of(0m);
+                    foreach (var record in records)
+                    {
+                        details.Add(new MatrixDetail("Execution", record.OriginalDate, record.Executed, null, null));
+                        executed += record.Executed is { } value ? MatrixValue.Of(value) : MatrixValue.Unknown(MatrixReason.RateMissing);
+                    }
+
+                    actual = executed;
+                    expected = MatrixValue.Of(0m);
+                    if (!Closed)
+                    {
+                        foreach (var reserve in result.Reserves.PlannedReserves.Where(r => r.FundId.Value == entry.SourceId && InMonth(r.Date)))
+                        {
+                            details.Add(new MatrixDetail("Forecast", reserve.Date, reserve.Amount.ConvertedAmount, reserve.Status.ToString(), null));
+                            expected += reserve.Amount.ConvertedAmount is { } value ? MatrixValue.Of(value) : MatrixValue.Unknown(MatrixReason.RateMissing);
+                        }
+                    }
+
+                    // #98: the effective assignment of a fund — executed for the occurrences of the month + still expected in it.
+                    effective = (executed + expected).Amount;
+                    break;
+                }
+
+                default:
+                {
+                    if (row.Assignment is { } assignment)
+                    {
+                        details.Add(new MatrixDetail("Limit", null, assignment.Limit, assignment.Status.ToString(), null));
+                        if (assignment.Planned is { } p)
+                        {
+                            details.Add(new MatrixDetail("Planned", null, p, null, null));
+                        }
+
+                        if (assignment.Estimate is { } e)
+                        {
+                            details.Add(new MatrixDetail("Estimate", null, e, null, null));
+                        }
+                    }
+
+                    // The fact of a limit: the operations of its types not owned by a row outside it, plus those of the rows inside it.
+                    actual = Facts(row.Facts.Concat(rows.Where(r => r.IncludedIn == row.Ref).SelectMany(r => r.Facts)), null);
+                    // The forecast of a limit (#98, ADR-0025 §1): max(limit, fact + the still expected planned expenses of its types).
+                    var stillPlanned = Closed ? 0m : row.Assignment?.Planned ?? 0m;
+                    var floor = planned.Amount ?? 0m;
+                    expected = row.Assignment?.Status == PlanAssignmentStatus.RateMissing && !Closed
+                        ? MatrixValue.Unknown(MatrixReason.RateMissing)
+                        : MatrixValue.Of(stillPlanned);
+                    if (!Closed && actual.Amount is { } spent && expected.Amount is { } rest)
+                    {
+                        expected = MatrixValue.Of(Math.Max(floor, spent + rest) - spent);
+                    }
+                    else if (!Closed && Timeframe == PlanTimeframe.Future && expected.Amount is { } future)
+                    {
+                        expected = MatrixValue.Of(Math.Max(floor, future));
+                    }
+
+                    // #98/#115: the effective assignment of a limit — max(limit, Σ planned of the items inside it).
+                    var inside = rows.Where(r => r.IncludedIn == row.Ref).Select(Planned).Aggregate(MatrixValue.Of(0m), (a, b) => a + b);
+                    effective = planned.Amount is { } limit && inside.Amount is { } sum ? Math.Max(limit, sum) : null;
+                    break;
+                }
+            }
+
+            if (Timeframe == PlanTimeframe.Future)
+            {
+                actual = MatrixValue.Unknown(MatrixReason.FutureMonth);
+            }
+
+            var forecast = Closed
+                ? actual
+                : Timeframe == PlanTimeframe.Future
+                    ? entry.Kind == FinancialPlanEntryKind.Fund
+                        ? FundExecutedInFuture(entry.SourceId) + expected
+                        : expected
+                    : actual + expected;
+            var amounts = MatrixAmounts.From(planned, actual, forecast);
+            var (status, reason) = Status(row, planned);
+            return new MatrixItem(entry.Kind, entry.SourceId, entry.Name ?? string.Empty, row.Direction, row.Group, amounts, effective, status, reason, details)
+            {
+                IncludedIn = row.IncludedIn,
+                HasOverride = entry.HasOverride,
+                Closed = Closed,
+            };
         }
 
-        foreach (var item in items.Where(i => i.Status is "RateMissing" or "Unavailable"
-                                              || i.Direction == FinancialPlanExpansionService.UnknownDirection))
+        private MatrixValue FundExecutedInFuture(Guid fundId) => inputs.FundRecords
+            .Where(r => r.FundId == fundId && InMonth(r.OriginalDate) && r.ExecutedAmount > 0m)
+            .Aggregate(MatrixValue.Of(0m), (sum, r) => sum + (r.Executed is { } v ? MatrixValue.Of(v) : MatrixValue.Unknown(MatrixReason.RateMissing)));
+
+        private static MatrixValue Facts(IEnumerable<PlanActualItem> facts, List<MatrixDetail>? details)
         {
-            status = PlanCoverageStatus.Partial;
-            var reason = $"«{item.Name}»: {(item.Direction == FinancialPlanExpansionService.UnknownDirection && item.Reason is null ? "направление неизвестно" : item.Reason)}";
-            if (!reasons.Contains(reason))
+            var total = MatrixValue.Of(0m);
+            foreach (var fact in facts)
+            {
+                details?.Add(new MatrixDetail("Execution", fact.OperationDate, fact.Amount.ConvertedAmount, null, fact.OperationId.Value));
+                total += fact.Amount.ConvertedAmount is { } value ? MatrixValue.Of(value) : MatrixValue.Unknown(MatrixReason.RateMissing);
+            }
+
+            return total;
+        }
+
+        private (string Status, string? Reason) Status(Row row, MatrixValue planned)
+        {
+            if (row.Entry.UnavailableReason is { } unavailable)
+            {
+                return ("Unavailable", unavailable);
+            }
+
+            if (row.Entry.Kind is FinancialPlanEntryKind.Everyday or FinancialPlanEntryKind.BudgetCategory && row.Assignment is { } a)
+            {
+                return a.Status switch
+                {
+                    PlanAssignmentStatus.NoBudget => ("NoBudget", a.Reason),
+                    PlanAssignmentStatus.Conflict => ("Conflict", a.Reason),
+                    PlanAssignmentStatus.RateMissing => ("RateMissing", a.Reason ?? "Нет курса"),
+                    _ => ("Ok", null),
+                };
+            }
+
+            if (row.Entry.Kind == FinancialPlanEntryKind.BudgetCategory && row.Assignment is null && !Closed)
+            {
+                return ("NoBudget", "Нет лимита категории в бюджетах месяца");
+            }
+
+            return planned.Reason switch
+            {
+                MatrixReason.RateMissing => ("RateMissing", "Нет курса"),
+                MatrixReason.SourceUnavailable => ("OutsideScope", "Источник вне области плана"),
+                _ => ("Ok", null),
+            };
+        }
+
+        // ---- «Вне плана» ----
+
+        private MatrixOffPlanLine OffPlanLine(List<(PlanActualItem Fact, string? Label)> facts, IReadOnlyList<Row> rows, PlanDirection direction)
+        {
+            var details = new List<MatrixDetail>();
+            var actual = MatrixValue.Of(0m);
+            foreach (var (fact, label) in facts)
+            {
+                details.Add(new MatrixDetail("Execution", fact.OperationDate, fact.Amount.ConvertedAmount, null, fact.OperationId.Value) { Label = label });
+                actual += fact.Amount.ConvertedAmount is { } value ? MatrixValue.Of(value) : MatrixValue.Unknown(MatrixReason.RateMissing);
+            }
+
+            var expected = MatrixValue.Of(0m);
+            if (!Closed)
+            {
+                var capTypes = rows.SelectMany(r => r.Types).ToHashSet();
+                foreach (var movement in result.Forecast.Movements.Where(m =>
+                             m.Direction == direction && InMonth(m.ProjectionDate) && m.ScopeMembership == PlanScopeMembership.InScope
+                             && m.SourceType is PlanScheduleSourceType.PlannedOccurrence or PlanScheduleSourceType.LoanScheduleItem))
+                {
+                    var owned = rows.Any(r =>
+                        (r.Entry.Kind == FinancialPlanEntryKind.PlannedTransaction && movement.PlannedTransactionId?.Value == r.Entry.SourceId)
+                        || (r.Entry.Kind == FinancialPlanEntryKind.Loan && movement.LoanId?.Value == r.Entry.SourceId));
+                    var type = movement.SourceType == PlanScheduleSourceType.LoanScheduleItem && movement.LoanId is { } loanId
+                        ? result.LoanExpenseTypes.TryGetValue(loanId, out var loanType) ? loanType : (OperationTypeId?)null
+                        : movement.OperationTypeId;
+                    if (owned || (direction == PlanDirection.Expense && type is { } t && capTypes.Contains(t)))
+                    {
+                        continue;
+                    }
+
+                    details.Add(new MatrixDetail("Forecast", movement.ProjectionDate, movement.Amount.ConvertedAmount, movement.IsOverdue ? "Overdue" : null, null));
+                    expected += movement.Amount.ConvertedAmount is { } value ? MatrixValue.Of(value) : MatrixValue.Unknown(MatrixReason.RateMissing);
+                }
+
+                if (direction == PlanDirection.Expense && projected is not null)
+                {
+                    // Budget estimates of the categories not linked in the month (the limits of the plan carry their own estimates).
+                    var limitEstimates = rows.Sum(r => r.Assignment?.Estimate ?? 0m);
+                    var unlinked = Math.Max(0m, projected.Totals.Forecast.BudgetExpense - limitEstimates);
+                    if (unlinked > 0m)
+                    {
+                        details.Add(new MatrixDetail("Estimate", null, unlinked, null, null));
+                        expected += MatrixValue.Of(unlinked);
+                    }
+                }
+            }
+
+            if (Timeframe == PlanTimeframe.Future)
+            {
+                actual = MatrixValue.Unknown(MatrixReason.FutureMonth);
+            }
+
+            var forecast = Closed ? actual : Timeframe == PlanTimeframe.Future ? expected : actual + expected;
+            return new MatrixOffPlanLine(MatrixAmounts.From(MatrixValue.Of(0m), actual, forecast), details);
+        }
+
+        // ---- the month ----
+
+        private MatrixMonth Assemble(List<MatrixItem> items, MatrixOffPlan offPlan, IReadOnlyList<Row> rows)
+        {
+            var topLevel = items.Where(i => i.IncludedIn is null && !i.Excluded).ToList();
+            var groups = new[] { MatrixGroup.Income, MatrixGroup.Payments, MatrixGroup.Everyday, MatrixGroup.Goals }
+                .Select(g => new MatrixGroupAmounts(g, Sum(topLevel.Where(i => i.Group == g).Select(i => i.Amounts)), SumEffective(topLevel.Where(i => i.Group == g))))
+                .ToList();
+            MatrixAmounts G(string name) => groups.Single(g => g.Group == name).Amounts;
+
+            // A row of an unknown direction (#98): its planned is neither income nor expense, its fact counts by the kind of the operation.
+            var unknownRows = rows.Where(r => r.Group == MatrixGroup.Unknown).ToList();
+            MatrixAmounts UnknownFacts(PlanDirection kind)
+            {
+                var actual = Timeframe == PlanTimeframe.Future
+                    ? MatrixValue.Unknown(MatrixReason.FutureMonth)
+                    : Facts(unknownRows.SelectMany(r => r.Facts).Where(f => f.Kind == kind), null);
+                return MatrixAmounts.From(MatrixValue.Of(0m), actual, Closed ? actual : Timeframe == PlanTimeframe.Future ? MatrixValue.Of(0m) : actual);
+            }
+
+            var income = Sum([G(MatrixGroup.Income), offPlan.Income.Amounts, UnknownFacts(PlanDirection.Income)]);
+            var expense = Sum([G(MatrixGroup.Payments), G(MatrixGroup.Everyday), offPlan.Expense.Amounts, UnknownFacts(PlanDirection.Expense)]);
+            var reserve = G(MatrixGroup.Goals);
+            var effectiveAssigned = SumEffective(topLevel.Where(i => i.Group is MatrixGroup.Payments or MatrixGroup.Everyday or MatrixGroup.Goals));
+            decimal? unallocated = income.Planned is { } plannedIncome && effectiveAssigned is { } assigned ? plannedIncome - assigned : null;
+
+            var balances = projected?.Totals.Balances;
+            var status = PlanCoverageStatus.Complete;
+            var reasons = new List<string>();
+            foreach (var coverage in projected?.Totals.Coverage ?? [])
+            {
+                if (coverage.Metric is PlanMetric.Reconciliation or PlanMetric.ActualHistorical or PlanMetric.Schedule)
+                {
+                    continue;
+                }
+
+                if (coverage.Status != PlanCoverageStatus.Complete)
+                {
+                    status = PlanCoverageStatus.Partial;
+                    reasons.AddRange(coverage.Reasons.Where(r => !reasons.Contains(r)));
+                }
+            }
+
+            foreach (var item in items.Where(i => i.Status is "RateMissing" or "Unavailable" || i.Group == MatrixGroup.Unknown))
+            {
+                var reason = $"«{item.Name}»: {(item.Group == MatrixGroup.Unknown && item.Status == "Ok" ? "направление неизвестно" : item.Reason ?? "направление неизвестно")}";
+                if (!reasons.Contains(reason))
+                {
+                    reasons.Add(reason);
+                }
+            }
+
+            foreach (var reason in _reasons.Where(r => !reasons.Contains(r)))
             {
                 reasons.Add(reason);
             }
+
+            // Reconciliation with the full fact of the projection (#115).
+            var factIncome = projected?.Totals.Actual.Income ?? 0m;
+            var factExpense = projected?.Totals.Actual.Expense ?? 0m;
+            var reconciliationReasons = new List<string>();
+            if (Timeframe != PlanTimeframe.Future)
+            {
+                if (income.Actual != factIncome)
+                {
+                    reconciliationReasons.Add(income.Actual is null ? "Факт доходов по строкам неполон (нет курса)" : "Факт доходов по строкам не сходится с фактом проекции");
+                }
+
+                if (expense.Actual != factExpense)
+                {
+                    reconciliationReasons.Add(expense.Actual is null ? "Факт расходов по строкам неполон (нет курса)" : "Факт расходов по строкам не сходится с фактом проекции");
+                }
+            }
+
+            if (reconciliationReasons.Count > 0)
+            {
+                status = PlanCoverageStatus.Partial;
+                reasons.AddRange(reconciliationReasons.Where(r => !reasons.Contains(r)));
+            }
+
+            var inPlan = month.Entries.Where(e => e.Kind == FinancialPlanEntryKind.Fund).Select(e => e.SourceId).ToHashSet();
+            var outside = inputs.FundRecords.Where(r => !inPlan.Contains(r.FundId) && InMonth(r.OriginalDate) && r.ExecutedAmount > 0m).ToList();
+            var outsideAmount = outside.Aggregate(MatrixValue.Of(0m), (sum, r) => sum + (r.Executed is { } v ? MatrixValue.Of(v) : MatrixValue.Unknown(MatrixReason.RateMissing)));
+            var reconciliation = new MatrixReconciliation(
+                income.Actual, expense.Actual,
+                reconciliationReasons.Count > 0 ? PlanCoverageStatus.Partial : PlanCoverageStatus.Complete, reconciliationReasons,
+                new MatrixReserveOutsidePlan(outsideAmount.Amount, outside.Select(r => new MatrixDetail("Execution", r.OriginalDate, r.Executed, null, null)).ToList()));
+
+            var minFree = balances?.MinFree ?? new PlanDatedAmount(null, null);
+            decimal? deficit = Closed || minFree.Amount is not { } lowest ? null : Math.Max(0m, -lowest);
+            return new MatrixMonth(
+                month.Month,
+                Timeframe,
+                Closed,
+                Timeframe switch { PlanTimeframe.Past => _end, PlanTimeframe.Current => _asOf, _ => null },
+                new MatrixBalance(balances?.CashStart, balances?.ReservedStart, balances?.FreeStart),
+                new MatrixBalance(balances?.CashEnd, balances?.ReservedEnd, balances?.FreeEnd),
+                income,
+                expense,
+                reserve,
+                groups,
+                offPlan,
+                effectiveAssigned,
+                unallocated,
+                factIncome,
+                factExpense,
+                reconciliation,
+                balances?.MinCash ?? new PlanDatedAmount(null, null),
+                minFree,
+                balances?.FirstNegativeCashDate,
+                balances?.FirstNegativeFreeDate,
+                deficit,
+                Closed ? 0m : projected?.Totals.Forecast.PlannedReserveShortfall ?? 0m,
+                reasons.Count > 0 ? PlanCoverageStatus.Partial : status,
+                reasons,
+                items);
         }
 
-        var minFree = balances?.MinFree ?? new PlanDatedAmount(null, null);
-        decimal? deficit = closed || minFree.Amount is not { } lowest ? null : Math.Max(0m, -lowest);
-        return new MatrixMonth(
-            month.Month,
-            projected?.Timeframe ?? (closed ? PlanTimeframe.Past : PlanTimeframe.Future),
-            closed,
-            new MatrixBalance(balances?.CashStart, balances?.ReservedStart, balances?.FreeStart),
-            new MatrixBalance(balances?.CashEnd, balances?.ReservedEnd, balances?.FreeEnd),
-            income,
-            assigned,
-            baselineMonth?.Unallocated,
-            month.Unallocated,
-            projected?.Totals.Actual.Income ?? 0m,
-            projected?.Totals.Actual.Expense ?? 0m,
-            balances?.MinCash ?? new PlanDatedAmount(null, null),
-            minFree,
-            balances?.FirstNegativeCashDate,
-            balances?.FirstNegativeFreeDate,
-            deficit,
-            closed ? 0m : projected?.Totals.Forecast.PlannedReserveShortfall ?? 0m,
-            status,
-            reasons,
-            items);
+        private void AddReason(string reason)
+        {
+            if (!_reasons.Contains(reason))
+            {
+                _reasons.Add(reason);
+            }
+        }
     }
 
-    private static MatrixTotals Totals(IReadOnlyList<MatrixMonth> months)
+    /// <summary>
+    /// The amounts of a group of items: planned, actual, forecast summed; remaining, deviation and forecast deviation are the sums
+    /// of the items' own values. An item whose planned amount is null by design (no nominal, no budget, budget conflict, unavailable
+    /// source) adds its actual and forecast but nothing to the planned-based values; any other unknown makes the value unknown.
+    /// </summary>
+    internal static MatrixAmounts Sum(IEnumerable<MatrixAmounts> source)
+    {
+        var planned = MatrixValue.Of(0m);
+        var actual = MatrixValue.Of(0m);
+        var remaining = MatrixValue.Of(0m);
+        var deviation = MatrixValue.Of(0m);
+        var forecast = MatrixValue.Of(0m);
+        var forecastDeviation = MatrixValue.Of(0m);
+        foreach (var a in source)
+        {
+            var noPlan = a.Planned is null && MatrixReason.AddsNothing(a.Unavailable.Planned);
+            if (!noPlan)
+            {
+                planned += a.PlannedValue;
+                remaining += a.RemainingValue;
+                deviation += a.DeviationValue;
+                forecastDeviation += a.ForecastDeviationValue;
+            }
+
+            actual += a.ActualValue;
+            forecast += a.ForecastValue;
+        }
+
+        // A future month: fact, remaining and deviation are not applicable by time, not partial.
+        static MatrixValue Time(MatrixValue value, MatrixValue actual) =>
+            value.Amount is null && actual.Reason == MatrixReason.FutureMonth ? MatrixValue.Unknown(MatrixReason.FutureMonth) : value;
+        return MatrixAmounts.Build(planned, actual, Time(remaining, actual), Time(deviation, actual), forecast, forecastDeviation);
+    }
+
+    private static decimal? SumEffective(IEnumerable<MatrixItem> items)
+    {
+        decimal total = 0m;
+        foreach (var item in items)
+        {
+            if (item.EffectiveAssigned is { } value)
+            {
+                total += value;
+            }
+            else if (item.Direction is "Limit" or "Reserve" or Expense && !(item.Amounts.Planned is null && MatrixReason.AddsNothing(item.Amounts.Unavailable.Planned)))
+            {
+                return null;
+            }
+        }
+
+        return total;
+    }
+
+    // ---- period ----
+
+    private static MatrixTotals Totals(IReadOnlyList<MatrixMonth> months, DateOnly asOf)
     {
         decimal? Sum(Func<MatrixMonth, decimal?> pick)
         {
@@ -550,19 +1199,54 @@ public static class FinancialPlanMatrixBuilder
             return total;
         }
 
-        MatrixAmounts Amounts(Func<MatrixMonth, MatrixAmounts> group) => MatrixAmounts.Of(
-            Sum(m => group(m).Baseline), Sum(m => group(m).Planned), Sum(m => group(m).Actual), Sum(m => group(m).Forecast));
+        MatrixAmounts Period(Func<MatrixMonth, MatrixAmounts> pick)
+        {
+            var planned = months.Aggregate(MatrixValue.Of(0m), (s, m) => s + pick(m).PlannedValue);
+            var forecast = months.Aggregate(MatrixValue.Of(0m), (s, m) => s + pick(m).ForecastValue);
+            var actual = months.Where(m => m.Timeframe != PlanTimeframe.Future).Aggregate(MatrixValue.Of(0m), (s, m) => s + pick(m).ActualValue);
+            var forecastDeviation = planned.Amount is { } p && forecast.Amount is { } f
+                ? MatrixValue.Of(f - p)
+                : months.Aggregate(MatrixValue.Of(0m), (s, m) => s + pick(m).ForecastDeviationValue);
+            return MatrixAmounts.Build(
+                planned, actual, MatrixValue.Unknown(MatrixReason.Period), MatrixValue.Unknown(MatrixReason.Period), forecast, forecastDeviation);
+        }
 
+        var closed = months.Where(m => m.Timeframe == PlanTimeframe.Past).ToList();
+        MatrixClosedMonths closedMonths;
+        if (closed.Count == 0)
+        {
+            closedMonths = new MatrixClosedMonths(0, null, null, null, "NotApplicable", []);
+        }
+        else
+        {
+            var incomplete = closed.Where(m => m.Income.Deviation is null || m.Expense.Deviation is null || m.Reserve.Deviation is null)
+                .Select(m => m.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture)).ToList();
+            closedMonths = incomplete.Count > 0
+                ? new MatrixClosedMonths(closed.Count, null, null, null, "Partial", incomplete.Select(m => $"Неполный закрытый месяц {m}").ToList())
+                : new MatrixClosedMonths(
+                    closed.Count, closed.Sum(m => m.Income.Deviation!.Value), closed.Sum(m => m.Expense.Deviation!.Value),
+                    closed.Sum(m => m.Reserve.Deviation!.Value), "Complete", []);
+        }
+
+        var current = months.FirstOrDefault(m => m.Timeframe == PlanTimeframe.Current);
         var open = months.Where(m => m.MinFree.Amount is not null).ToList();
         var lowest = open.Count == 0 ? null : open.MinBy(m => m.MinFree.Amount!.Value);
         var deficits = months.Where(m => m.Deficit is not null).ToList();
+        var groups = new[] { MatrixGroup.Income, MatrixGroup.Payments, MatrixGroup.Everyday, MatrixGroup.Goals }
+            .Select(g => new MatrixGroupAmounts(
+                g, Period(m => m.Groups.Single(x => x.Group == g).Amounts), Sum(m => m.Groups.Single(x => x.Group == g).EffectiveAssigned)))
+            .ToList();
         return new MatrixTotals(
-            Amounts(m => m.Income),
-            Amounts(m => m.Assigned),
-            Sum(m => m.UnallocatedBaseline),
+            Period(m => m.Income),
+            Period(m => m.Expense),
+            Period(m => m.Reserve),
+            groups,
+            Sum(m => m.EffectiveAssigned),
             Sum(m => m.Unallocated),
             months.Sum(m => m.FactIncome),
             months.Sum(m => m.FactExpense),
+            closedMonths,
+            current is null ? null : new MatrixCurrentMonth(current.Month, asOf),
             months.Count > 0 ? months[0].Opening : new MatrixBalance(null, null, null),
             months.Count > 0 ? months[^1].Closing : new MatrixBalance(null, null, null),
             lowest?.MinFree ?? new PlanDatedAmount(null, null),
@@ -571,6 +1255,97 @@ public static class FinancialPlanMatrixBuilder
             deficits.Count == 0 ? null : deficits.Max(m => m.Deficit),
             months.Sum(m => m.ReserveShortfall));
     }
+
+    // ---- editor rows (#116) ----
+
+    private static IReadOnlyList<MatrixRow> Rows(FinancialPlanDefinitionView plan, IReadOnlyList<MatrixMonth> months, FinancialPlanResult result)
+    {
+        var necessaryCategories = result.Budgets.SelectMany(m => m.Budgets).SelectMany(b => b.Categories)
+            .Where(c => c.Necessary).Select(c => c.ExpenseCategoryId.Value).ToHashSet();
+        var rows = new List<MatrixRow>();
+        foreach (var (kind, sourceId) in plan.Months.OrderBy(m => m.Month).SelectMany(m => m.Entries).Select(e => (e.Kind, e.SourceId)).Distinct())
+        {
+            var entries = plan.Months.SelectMany(m => m.Entries).Where(e => e.Kind == kind && e.SourceId == sourceId).ToList();
+            var cells = months.Select(m => m.Items.FirstOrDefault(i => i.Kind == kind && i.SourceId == sourceId && !i.Excluded)).Where(i => i is not null).Select(i => i!).ToList();
+            var last = cells.Count > 0 ? cells[^1] : null;
+            var name = entries.Select(e => e.Name).LastOrDefault(n => !string.IsNullOrEmpty(n)) ?? last?.Name ?? string.Empty;
+            var direction = last?.Direction ?? "Unknown";
+            var group = last?.Group ?? MatrixGroup.Unknown;
+            var unavailable = entries.Select(e => e.UnavailableReason).LastOrDefault(r => r is not null);
+            var openCells = cells.Where(c => !c.Closed).ToList();
+            var templateCells = openCells.Count > 0 ? openCells : cells;
+
+            MatrixRowTemplate template;
+            if (templateCells.Any(c => c.Amounts.Unavailable.Planned == MatrixReason.NoPlannedAmount))
+            {
+                template = new MatrixRowTemplate("ByFreeBalance", null);
+            }
+            else if (templateCells.Count > 0 && templateCells.All(c => c.Amounts.Planned is not null))
+            {
+                var amounts = templateCells.Select(c => c.Amounts.Planned!.Value).Distinct().ToList();
+                template = amounts.Count == 1 ? new MatrixRowTemplate("Amount", amounts[0]) : new MatrixRowTemplate("BySchedule", null);
+            }
+            else
+            {
+                template = new MatrixRowTemplate("Unknown", null);
+            }
+
+            MatrixEditAction templateAction;
+            MatrixEditAction monthAction;
+            if (unavailable is not null)
+            {
+                templateAction = monthAction = new MatrixEditAction("None", unavailable);
+            }
+            else if (openCells.Count == 0)
+            {
+                templateAction = monthAction = new MatrixEditAction("None", "Месяцы плана закрыты");
+            }
+            else
+            {
+                switch (kind)
+                {
+                    case FinancialPlanEntryKind.Everyday:
+                        templateAction = monthAction = new MatrixEditAction("EditEverydayAmount");
+                        break;
+                    case FinancialPlanEntryKind.PlannedTransaction:
+                        templateAction = new MatrixEditAction("EditAmountFrom");
+                        monthAction = openCells.All(c => c.Details.Count(d => d.Type == "Scheduled") <= 1)
+                            ? new MatrixEditAction("EditOccurrenceAmount")
+                            : new MatrixEditAction("OpenSource");
+                        break;
+                    case FinancialPlanEntryKind.BudgetCategory:
+                        templateAction = monthAction = openCells[0].Status == "NoBudget" ? new MatrixEditAction("CreateBudgetLimit") : new MatrixEditAction("EditBudgetLimit");
+                        break;
+                    case FinancialPlanEntryKind.Fund when template.State == "ByFreeBalance":
+                        templateAction = monthAction = new MatrixEditAction("None", "По свободному остатку");
+                        break;
+                    default:
+                        templateAction = monthAction = new MatrixEditAction("OpenSource");
+                        break;
+                }
+            }
+
+            rows.Add(new MatrixRow(
+                kind, sourceId, name, group, direction,
+                kind == FinancialPlanEntryKind.Loan || (kind == FinancialPlanEntryKind.BudgetCategory && necessaryCategories.Contains(sourceId)),
+                null, unavailable, template, new MatrixRowEditActions(templateAction, monthAction)));
+        }
+
+        return rows;
+    }
+
+    private static IReadOnlyList<MatrixApplicability> Applicability(FinancialPlanDefinitionView plan, IReadOnlyList<FinancialPlanDefinitionView> openPlans) =>
+        plan.Months.OrderBy(m => m.Month).Select(m =>
+        {
+            if (plan.Status == "Archived")
+            {
+                return new MatrixApplicability(m.Month, "Archived", []);
+            }
+
+            var others = openPlans.Where(p => p.Id != plan.Id && p.Scope == plan.Scope && p.From <= m.Month && p.To >= m.Month)
+                .Select(p => new MatrixPlanRef(p.Id, p.Name)).ToList();
+            return new MatrixApplicability(m.Month, others.Count > 0 ? "Conflict" : "Applied", others);
+        }).ToList();
 
     private static MatrixMainPage MainPage(FinancialPlanDefinitionView plan, DateOnly asOf, IReadOnlyList<MatrixMonth> months, MatrixDailyInput? daily)
     {

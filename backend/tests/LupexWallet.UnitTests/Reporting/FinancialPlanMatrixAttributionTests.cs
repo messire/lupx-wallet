@@ -206,11 +206,15 @@ public sealed class FinancialPlanMatrixAttributionTests
         return FinancialPlanCalculator.Calculate(input, rates);
     }
 
-    private static FinancialPlanMatrix Matrix(Scenario s, FinancialPlanBaselineView? baseline = null, IReadOnlyList<MatrixFundFact>? fundFacts = null)
+    private static FinancialPlanMatrix Matrix(Scenario s, IReadOnlyList<MatrixFundRecord>? records = null, IReadOnlyList<MatrixIntent>? intents = null)
     {
         var plan = Definition(s);
-        return FinancialPlanMatrixBuilder.Build(plan, Project(s, plan), baseline, fundFacts ?? [], null);
+        return FinancialPlanMatrixBuilder.Build(plan, Project(s, plan), new MatrixInputs(intents ?? [], records ?? [], [], [], null));
     }
+
+    private static MatrixFundRecord Record(DateOnly original, decimal planned, decimal executed, bool cancelled = false, bool valued = true) => new(
+        Goal.Value, FixedSchedule, $"{FixedSchedule}:1:{original:yyyy-MM-dd}", original, Usd, planned, executed,
+        valued ? planned : null, valued ? executed : null, cancelled);
 
     private static FinancialPlanExpansionView Expansion(Scenario s, IReadOnlyList<MatrixFundFact>? fundFacts = null)
     {
@@ -238,13 +242,13 @@ public sealed class FinancialPlanMatrixAttributionTests
 
         var matrix = Matrix(new Scenario());
         var month = Month(matrix, 1);
-        month.Assigned.Planned.Should().Be(500m);
+        month.EffectiveAssigned.Should().Be(500m);
         month.Unallocated.Should().Be(500m);
-        month.Assigned.Forecast.Should().Be(500m, "the forecast of the cap includes the scheduled 200: 200 + estimate 300");
+        month.Expense.Forecast.Should().Be(500m, "the forecast of the cap includes the scheduled 200: 200 + estimate 300");
         Item(month, GroceryPlan.Value).IncludedIn.Should().Be(new FinancialPlanItemRef(FinancialPlanEntryKind.Everyday, FoodKey));
         Item(month, GroceryPlan.Value).Amounts.Planned.Should().Be(200m, "the line keeps its own amount");
         Item(month, FoodKey).Amounts.Forecast.Should().Be(500m);
-        matrix.Totals.Assigned.Planned.Should().Be(1000m);
+        matrix.Totals.EffectiveAssigned.Should().Be(1000m);
         matrix.Totals.Unallocated.Should().Be(1000m);
     }
 
@@ -254,11 +258,11 @@ public sealed class FinancialPlanMatrixAttributionTests
         var matrix = Matrix(new Scenario { DecemberGrocery = Execution.Full });
 
         var december = Month(matrix, 12);
-        december.Assigned.Planned.Should().Be(500m);
+        december.EffectiveAssigned.Should().Be(500m);
         december.Unallocated.Should().Be(500m);
-        december.Assigned.Actual.Should().Be(200m, "the operation of the grocery plan is counted once");
-        december.Assigned.Remaining.Should().Be(300m);
-        december.Assigned.Forecast.Should().Be(500m);
+        december.Expense.Actual.Should().Be(200m, "the operation of the grocery plan is counted once");
+        december.Expense.Remaining.Should().Be(300m);
+        december.Expense.Forecast.Should().Be(500m);
         var food = Item(december, FoodKey).Amounts;
         food.Actual.Should().Be(200m);
         food.Remaining.Should().Be(300m);
@@ -276,10 +280,10 @@ public sealed class FinancialPlanMatrixAttributionTests
         scenario.Extra.Add(Spent(D(12, 22), 400m, Food));
         var december = Month(Matrix(scenario), 12);
 
-        december.Assigned.Planned.Should().Be(500m);
-        december.Assigned.Actual.Should().Be(600m);
-        december.Assigned.Remaining.Should().Be(-100m);
-        december.Assigned.Forecast.Should().Be(600m);
+        december.EffectiveAssigned.Should().Be(500m);
+        december.Expense.Actual.Should().Be(600m);
+        december.Expense.Remaining.Should().Be(-100m);
+        december.Expense.Forecast.Should().Be(600m);
         december.Unallocated.Should().Be(500m);
     }
 
@@ -288,10 +292,10 @@ public sealed class FinancialPlanMatrixAttributionTests
     {
         var december = Month(Matrix(new Scenario { DecemberGrocery = Execution.Partial }), 12);
 
-        december.Assigned.Planned.Should().Be(500m);
-        december.Assigned.Actual.Should().Be(150m);
+        december.EffectiveAssigned.Should().Be(500m);
+        december.Expense.Actual.Should().Be(150m);
         // 150 spent + 50 still expected of the plan + max(0, 500 − 150 − 50) = 500.
-        december.Assigned.Forecast.Should().Be(500m);
+        december.Expense.Forecast.Should().Be(500m);
         Item(december, GroceryPlan.Value).Amounts.Forecast.Should().Be(200m);
     }
 
@@ -337,12 +341,12 @@ public sealed class FinancialPlanMatrixAttributionTests
         var matrix = Matrix(scenario);
 
         var january = Month(matrix, 1);
-        january.Assigned.Planned.Should().Be(500m);
+        january.EffectiveAssigned.Should().Be(500m);
         january.Unallocated.Should().Be(500m);
         Item(january, GroceryPlan.Value).IncludedIn.Should().Be(new FinancialPlanItemRef(FinancialPlanEntryKind.BudgetCategory, FoodCategory.Value));
         var december = Month(matrix, 12);
-        december.Assigned.Actual.Should().Be(200m);
-        december.Assigned.Planned.Should().Be(500m);
+        december.Expense.Actual.Should().Be(200m);
+        december.EffectiveAssigned.Should().Be(500m);
     }
 
     [Fact]
@@ -353,7 +357,7 @@ public sealed class FinancialPlanMatrixAttributionTests
         Item(december, RentPlan.Value).Amounts.Actual.Should().Be(300m);
         Item(december, RentPlan.Value).IncludedIn.Should().BeNull();
         Item(december, FoodKey).Amounts.Actual.Should().Be(0m, "the rent operation is attributed to the rent line");
-        december.Assigned.Actual.Should().Be(300m, "not 600");
+        december.Expense.Actual.Should().Be(300m, "not 600");
     }
 
     // ---- 2. An executed fund contribution stays assigned ----
@@ -379,7 +383,7 @@ public sealed class FinancialPlanMatrixAttributionTests
         var after = new Scenario { Fund = true, AsOf = D(12, 20) };
         after.Reserves.Add(Contribution(D(1, 15), 100m));
         var facts = new[] { new MatrixFundFact(Goal.Value, D(12, 15), 100m) };
-        var december = Month(Matrix(after, fundFacts: facts), 12);
+        var december = Month(Matrix(after, [Record(D(12, 15), 100m, 100m)]), 12);
         var fund = Item(december, Goal.Value);
         fund.Amounts.Planned.Should().Be(100m);
         fund.Amounts.Actual.Should().Be(100m);
@@ -395,15 +399,25 @@ public sealed class FinancialPlanMatrixAttributionTests
         // 60 of 100 executed on the 15th, the rest 40 is open (Funds dates it at asOf).
         var partial = new Scenario { Fund = true, AsOf = D(12, 20) };
         partial.Reserves.Add(Contribution(D(12, 20), 40m, D(12, 15)));
-        var facts = new[] { new MatrixFundFact(Goal.Value, D(12, 15), 60m) };
-        var fund = Item(Month(Matrix(partial, fundFacts: facts), 12), Goal.Value).Amounts;
+        var fund = Item(Month(Matrix(partial, [Record(D(12, 15), 100m, 60m)]), 12), Goal.Value).Amounts;
         fund.Planned.Should().Be(100m);
         fund.Actual.Should().Be(60m);
         fund.Remaining.Should().Be(40m);
         fund.Forecast.Should().Be(100m);
 
-        // The rest 40 cancelled: only what was executed stays assigned.
-        var cancelled = Item(Month(Matrix(new Scenario { Fund = true, AsOf = D(12, 20) }, fundFacts: facts), 12), Goal.Value).Amounts;
+        // The rest 40 cancelled (ADR-0025 §1 `Fund`): without a capture the open month keeps the planned amount of the record;
+        // the explicit capture of the cancellation (Known 60) changes the planned amount of the open month.
+        var records = new[] { Record(D(12, 15), 100m, 60m, cancelled: true) };
+        var uncaptured = Item(Month(Matrix(new Scenario { Fund = true, AsOf = D(12, 20) }, records), 12), Goal.Value).Amounts;
+        uncaptured.Planned.Should().Be(100m);
+        uncaptured.Forecast.Should().Be(60m);
+        uncaptured.ForecastDeviation.Should().Be(-40m);
+        var intents = new[]
+        {
+            new MatrixIntent(D(12, 1), FinancialPlanEntryKind.Fund, Goal.Value, records[0].Key, D(12, 15), 60m, "Known", D(12, 20)),
+            new MatrixIntent(D(12, 1), FinancialPlanEntryKind.Fund, Goal.Value, "*", null, null, "Captured", D(12, 20)),
+        };
+        var cancelled = Item(Month(Matrix(new Scenario { Fund = true, AsOf = D(12, 20) }, records, intents), 12), Goal.Value).Amounts;
         cancelled.Planned.Should().Be(60m);
         cancelled.Remaining.Should().Be(0m);
     }
@@ -413,15 +427,15 @@ public sealed class FinancialPlanMatrixAttributionTests
     {
         var scenario = new Scenario { Fund = true, AsOf = D(1, 12) };
         scenario.Reserves.Add(Contribution(D(1, 15), 100m));
-        var december = Month(Matrix(scenario, fundFacts: [new MatrixFundFact(Goal.Value, D(12, 15), 100m)]), 12);
+        var december = Month(Matrix(scenario, [Record(D(12, 15), 100m, 100m)]), 12);
         december.Closed.Should().BeTrue();
         Item(december, Goal.Value).Amounts.Planned.Should().Be(100m);
         Item(december, Goal.Value).Amounts.Remaining.Should().Be(0m);
 
-        var unknown = Matrix(scenario, fundFacts: [new MatrixFundFact(Goal.Value, D(12, 15), null)]);
+        var unknown = Matrix(scenario, [Record(D(12, 15), 100m, 100m, valued: false)]);
         var month = Month(unknown, 12);
         Item(month, Goal.Value).Status.Should().Be("RateMissing");
-        month.Assigned.Planned.Should().BeNull();
+        month.EffectiveAssigned.Should().BeNull();
         month.Unallocated.Should().BeNull();
         month.CoverageStatus.Should().Be(PlanCoverageStatus.Partial);
         unknown.Totals.Unallocated.Should().BeNull();
@@ -461,14 +475,9 @@ public sealed class FinancialPlanMatrixAttributionTests
     }
 
     [Fact]
-    public void Baseline_keeps_the_meaning_of_a_source_deleted_after_the_approval()
+    public void Deleted_planned_transaction_keeps_the_direction_of_the_plan_history()
     {
-        var approved = Expansion(new Scenario());
-        var salaryRow = approved.Months.Single(m => m.Month == D(1, 1)).Items.Single(i => i.SourceId == SalaryPlan.Value);
-        salaryRow.Direction.Should().Be("Income");
-        var baseline = new FinancialPlanBaselineView(1, DateTimeOffset.UnixEpoch, D(12, 25), approved);
-
-        // The salary plan is deleted later: the working plan cannot read its direction, the baseline row stays an income.
+        // The source is deleted: the definition carries the direction of the last revision of the plan that listed it (#115).
         var scenario = new Scenario();
         var plan = Definition(scenario);
         var withDeleted = plan with
@@ -476,39 +485,16 @@ public sealed class FinancialPlanMatrixAttributionTests
             Months = plan.Months.Select(m => m with
             {
                 Entries = m.Entries.Select(e => e.SourceId == SalaryPlan.Value
-                    ? e with { Direction = null, UnavailableReason = "Плановая операция удалена" }
+                    ? e with { Direction = "Income", UnavailableReason = "Плановая операция удалена" }
                     : e).ToList(),
             }).ToList(),
         };
-        var matrix = FinancialPlanMatrixBuilder.Build(withDeleted, Project(scenario, withDeleted), baseline, [], null);
+        var matrix = FinancialPlanMatrixBuilder.Build(withDeleted, Project(scenario, withDeleted), MatrixInputs.Empty);
 
-        var january = Month(matrix, 1);
-        var salary = Item(january, SalaryPlan.Value);
-        salary.Direction.Should().Be("Income", "the baseline keeps the original meaning");
-        salary.Amounts.Baseline.Should().Be(1000m);
-        january.Income.Baseline.Should().Be(1000m);
-        january.Assigned.Baseline.Should().Be(500m);
-    }
-
-    [Fact]
-    public void Revision_approved_before_the_fix_is_read_as_stored_and_not_rewritten()
-    {
-        // A revision stored before #98: the grocery 200 and the cap 500 both assigned (700), no includedIn.
-        const string json = """
-            {"asOf":"2026-12-12","currencyId":{"value":"00000000-0000-0000-0000-000000000001"},"ratesAsOfDate":"2026-12-12","rateSource":"",
-             "coverageStatus":"Complete","coverageReasons":[],
-             "months":[{"month":"2027-01-01","closed":false,"income":1000,"assigned":700,"unallocated":300,"items":[
-               {"kind":"Everyday","sourceId":"00000000-0000-0000-0000-0000000000aa","name":"Еда","direction":"Limit","amount":500,"status":"Ok","reason":null}]}]}
-            """;
-        var stored = JsonSerializer.Deserialize<FinancialPlanExpansionView>(
-            json, new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } })!;
-        stored.Months[0].Items[0].IncludedIn.Should().BeNull();
-
-        var matrix = Matrix(new Scenario(), new FinancialPlanBaselineView(1, DateTimeOffset.UnixEpoch, D(12, 12), stored));
-        var january = Month(matrix, 1);
-        january.Assigned.Baseline.Should().Be(700m, "the approved revision is never recalculated");
-        january.UnallocatedBaseline.Should().Be(300m);
-        january.Assigned.Planned.Should().Be(500m);
-        january.Unallocated.Should().Be(500m);
+        var salary = Item(Month(matrix, 1), SalaryPlan.Value);
+        salary.Direction.Should().Be("Income", "the history keeps the original meaning");
+        salary.Group.Should().Be(MatrixGroup.Income);
+        salary.Status.Should().Be("Unavailable");
+        salary.Amounts.Planned.Should().BeNull();
     }
 }

@@ -1,7 +1,8 @@
 // How a transfer (one transaction of kind Transfer with two postings, ADR-0014 §3) is shown in the transaction list
 // («Операции») and in the history of a wallet. The single switch is TRANSFER_ROW_MODE.
 
-import { Money } from '../money/money';
+import { compareAmounts, Money } from '../money/money';
+import { feeAmountText } from './transfer-fee';
 import { Operation } from '../../data-access/operations/operations-api.models';
 
 /**
@@ -98,7 +99,11 @@ export function transferAmountText(operation: Operation, side: TransferSide, loo
   if (side === 'target') {
     return `+${credit}`;
   }
-  return debit === credit ? debit : `${debit} → ${credit}`;
+  // The stored amounts are compared, not the rounded texts: a small fee (100.001 EUR → 100 EUR) must not collapse the
+  // two sides into one amount (review #120 N4).
+  const sameAmount =
+    operation.amount.currencyId === transfer.targetAmount.currencyId && compareAmounts(operation.amount.amount, transfer.targetAmount.amount) === 0;
+  return sameAmount ? debit : `${debit} → ${credit}`;
 }
 
 /**
@@ -111,4 +116,19 @@ export function transferSideForWallet(operation: Operation, walletId: string): T
     return 'both';
   }
   return transfer.targetWalletId === walletId ? 'target' : operation.walletId === walletId ? 'source' : 'both';
+}
+
+/**
+ * The fee of a transfer row (issue #120): «Комиссия 2.00 EUR» or «Комиссия 2.50 EUR (2.5 %)» — in the source currency,
+ * rounded for display (the exact value is in the transfer's details; a fee that would round to zero is shown exactly);
+ * `null` without a fee. Shown in the row of the
+ * transfer itself, never as a row of its own; on the target side (another wallet) it is the same informational note.
+ */
+export function transferFeeText(operation: Operation, lookups: TransferLabelLookups): string | null {
+  const fee = operation.transfer?.fee;
+  if (!fee) {
+    return null;
+  }
+  const amount = feeAmountText(fee.amount.amount, fee.amount.currencyCode ?? lookups.currencyCode(fee.amount.currencyId), lookups.money(fee.amount));
+  return fee.mode === 'Percent' ? `Комиссия ${amount} (${fee.value}\u00a0%)` : `Комиссия ${amount}`;
 }

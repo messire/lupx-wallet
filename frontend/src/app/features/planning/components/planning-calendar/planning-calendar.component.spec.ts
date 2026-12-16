@@ -70,4 +70,37 @@ describe('PlanningCalendarComponent (default planning.calendar)', () => {
     retry?.click();
     expect(actions).toContainEqual({ type: 'retry-totals' });
   });
+
+  it('a loan event links to «Изменить сумму платежа» of its exact item (#121)', () => {
+    const link = { label: 'Изменить сумму платежа', path: '/obligations/loans', query: { loanId: 'loan-1', action: 'change-amount', position: '0' } };
+    const { el } = render({
+      ...vm,
+      view: 'list',
+      dayGroups: [
+        {
+          date: '2026-11-03',
+          title: '3 ноября, вторник',
+          isToday: false,
+          events: [
+            {
+              key: 'loan:loan-1:0',
+              kind: 'loan',
+              title: 'Ипотека',
+              subtitle: 'Платёж по кредиту',
+              notes: [],
+              amountText: '−25.00 USD',
+              positive: false,
+              statusLabel: 'К оплате',
+              statusTone: 'warning',
+              actionsLabel: null,
+              loanLink: { label: 'Внести платёж', path: '/obligations/loans', query: { loanId: 'loan-1', action: 'pay' } },
+              loanAmountLink: link,
+            },
+          ],
+        },
+      ],
+    });
+    const anchor = el.querySelector('[data-testid="calendar-loan-change-amount"]');
+    expect(anchor?.getAttribute('href')).toBe('/obligations/loans?loanId=loan-1&action=change-amount&position=0');
+  });
 });

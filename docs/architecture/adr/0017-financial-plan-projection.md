@@ -166,13 +166,15 @@
 
 `cashClose = cashOpen + actualIncomeHistorical − actualExpenseHistorical + transfersAcrossScope + transferConversionDifference + deltaAdjustments + statedBalanceCorrections + openingBalancesOfNewAccounts + postingValuationDifference + revaluation + unexplained`.
 
-- `transfersAcrossScope` — ноги переводов, одна сторона которых вне области; перевод внутри области даёт 0, кроме `transferConversionDifference` (оценка списания ≠ оценка зачисления).
+- `transfersAcrossScope` — ноги переводов, одна сторона которых вне области; перевод внутри области даёт 0, кроме `transferConversionDifference` (оценка списания ≠ оценка зачисления). *(Уточнено 2026-12-16, #120:)* `transferConversionDifference` — «разница конвертации и комиссии переводов»: комиссия перевода внутри области входит в неё один раз (−F, проводки −G и +T, G = N + F); через границу области комиссия видна в `transfersAcrossScope` по фактическим проводкам. Доходом или расходом комиссия не считается; формулы и код расчёта не меняются.
 - `postingValuationDifference` — оценка проводок расхода/дохода (в т. ч. добор по ручному курсу) минус оценка суммы транзакции.
 - `revaluation` — изменение оценки остатков из-за смены курса (по каждой валюте: остаток × разница курсов дат).
 - `unexplained` — расхождение исходного тождества в валюте счёта (например, несогласованный слепок), показывается как есть, не прячется в «прочее».
 - Пример issue: закрытие 1000, новый счёт 200, доход 100, расход 50, корректировка −20, внутренний перевод → закрытие 1230, доходы 100, расходы 50, прочие объяснённые +180.
 
 ### 6. Кредиты
+
+> **Сужено [ADR-0026](./0026-loan-schedule-as-source-of-truth.md) (#121, 2026-12-16):** у кредита новой модели итог = Σ графика, поэтому `payable = amount`, `overLimit = 0`, `LoanUnscheduled` не возникает; п.1–4 и п.9 (ограничение графика независимой суммой, два набора статусов) действуют **только для legacy-кредитов** (ADR-0026 §7). П.6 уточнён: позиция пункта стабильна при правке суммы и явной правке структуры (ADR-0026 §4).
 
 Правило — в Debts (новый чистый метод `LoanScheduleCalculator`, рядом с `Evaluate`; существующие методы и `ListUnpaidScheduleItemsAsync` не меняются):
 1. Пункты в порядке `(DueDate, Position)` текущей версии графика. `payable_i = min(amount_i, AmountToRepay − Σ payable_{<i})` — это `assigned` пункта (§5); `overLimit_i = amount_i − payable_i` (не подлежит оплате, вне тождества; исходная сумма `amount_i` сохраняется как `originalAmount` для пояснения).

@@ -87,3 +87,26 @@ export function absAmount(amount: string): string {
 function trimZeros(value: string): string {
   return value.includes('.') ? value.replace(/\.?0+$/, '') : value;
 }
+
+/**
+ * Exact `left × right`, never rounded (scale = the sum of the scales, trailing zeros removed): "99.99" × "0.025" →
+ * "2.49975". `null` if either value is not a valid amount.
+ */
+export function multiplyAmounts(left: string, right: string): string | null {
+  if (!isValidAmount(left) || !isValidAmount(right)) {
+    return null;
+  }
+  const a = parse(left);
+  const b = parse(right);
+  return trimZeros(format(a.units * b.units, a.scale + b.scale));
+}
+
+/** Exact `amount × percent / 100`, never rounded ("99.99", "2.5" → "2.49975"); `null` for an invalid value. */
+export function percentOfAmount(amount: string, percent: string): string | null {
+  if (!isValidAmount(amount) || !isValidAmount(percent)) {
+    return null;
+  }
+  const a = parse(amount);
+  const b = parse(percent);
+  return trimZeros(format(a.units * b.units, a.scale + b.scale + 2));
+}

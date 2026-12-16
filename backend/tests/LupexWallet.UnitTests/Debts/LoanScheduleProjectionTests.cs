@@ -181,8 +181,8 @@ public sealed class LoanScheduleProjectionTests
     [Fact]
     public void Builder_DeletedAndWrongCurrencyPayments_AreNotCounted()
     {
-        var loan = Loan.Create(LoanId.New(), CreditorId.New(), "Кредит", new Money(1000m, Usd), new DateOnly(2026, 1, 1));
-        loan.ReplaceSchedule([new LoanScheduleEntry(new DateOnly(2026, 11, 20), 700m), new LoanScheduleEntry(new DateOnly(2026, 12, 20), 700m)]);
+        // Legacy record (ADR-0026 §7): Σ schedule 1400 above the stored 1000 — the old limit still applies to it.
+        var loan = LoanFixtures.Legacy(Usd, 1000m, (new DateOnly(2026, 11, 20), 700m), (new DateOnly(2026, 12, 20), 700m));
         var counted = OperationId.New();
         var deleted = OperationId.New();
         var otherCurrency = OperationId.New();
@@ -213,8 +213,7 @@ public sealed class LoanScheduleProjectionTests
     [Fact]
     public void Builder_RepaidAndCancelledLoans_AreReported()
     {
-        var repaid = Loan.Create(LoanId.New(), CreditorId.New(), "Погашен", new Money(300m, Usd), new DateOnly(2026, 1, 1));
-        repaid.ReplaceSchedule([new LoanScheduleEntry(new DateOnly(2026, 11, 1), 300m)]);
+        var repaid = LoanFixtures.New(Usd, 300m, new DateOnly(2026, 11, 1), 1, "Погашен");
         var op = OperationId.New();
         repaid.RecordPayment(op, Wallet, new Money(300m, Usd), AsOf, 0m);
         var facts = new PaymentFacts(new Dictionary<OperationId, OperationFact>
@@ -226,12 +225,33 @@ public sealed class LoanScheduleProjectionTests
         repaidView.Status.Should().Be("Repaid");
         repaidView.Items.Single().Status.Should().Be("Paid");
 
-        var cancelled = Loan.Create(LoanId.New(), CreditorId.New(), "Отменён", new Money(300m, Usd), new DateOnly(2026, 1, 1));
-        cancelled.ReplaceSchedule([new LoanScheduleEntry(new DateOnly(2026, 12, 20), 300m)]);
+        var cancelled = LoanFixtures.New(Usd, 300m, new DateOnly(2026, 12, 20), 1, "Отменён");
         cancelled.Cancel();
 
         var cancelledView = LoanScheduleViewBuilder.Build(cancelled, "Банк", PaymentFacts.Empty, AsOf);
         cancelledView.Status.Should().Be("Cancelled");
         cancelledView.Items.Single().Should().BeEquivalentTo(new { RemainingAmount = 0m, CancelledAmount = 300m, Status = "Cancelled" });
+    }
+
+    /// <summary>
+    /// ADR-0026: a loan of the new model has amountToRepay = Σ schedule — the projection gives no OverLimit and no unscheduled
+    /// part whatever the amounts of the items after a change (4 × 500 + 8 × 300).
+    /// </summary>
+    [Fact]
+    public void NewModelLoan_AfterAmountChange_HasNoOverLimitAndNoUnscheduledPart()
+    {
+        var loan = LoanFixtures.New(Usd, 500m, new DateOnly(2026, 8, 6), 12);
+        loan.ChangeScheduleAmount(4, 300m, LoanScheduleAmountScope.ThisAndFollowing, 2000m, AsOf, acceptLegacyReconciliation: false);
+
+        var projection = LoanScheduleCalculator.Project(loan.OrderedSchedule(), loan.AmountToRepay.Amount, 2000m, false, AsOf);
+
+        loan.AmountToRepay.Amount.Should().Be(4400m);
+        projection.Items.Should().OnlyContain(x => x.OverLimitAmount == 0m && x.Status != LoanScheduleItemProjectedStatus.OverLimit);
+        projection.UnscheduledAmount.Should().Be(0m);
+        projection.UnscheduledRemaining.Should().Be(0m);
+        projection.OverpaidAmount.Should().Be(0m);
+        projection.Items.Sum(x => x.RemainingAmount).Should().Be(2400m);
+        projection.Items.Select(x => x.Position).Should().Equal(Enumerable.Range(0, 12));
+        AssertIdentity(projection);
     }
 }

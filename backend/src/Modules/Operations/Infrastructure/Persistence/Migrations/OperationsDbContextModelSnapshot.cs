@@ -42,6 +42,19 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
 
+                    b.Property<decimal?>("FeeAmount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("fee_amount");
+
+                    b.Property<string>("FeeMode")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("fee_mode");
+
+                    b.Property<decimal?>("FeeValue")
+                        .HasColumnType("numeric")
+                        .HasColumnName("fee_value");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -82,6 +95,18 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_transactions_amount_positive", "kind NOT IN ('Income', 'Expense', 'Transfer') OR amount > 0");
 
                             t.HasCheckConstraint("ck_transactions_correction_not_deleted", "kind <> 'StatedBalanceCorrection' OR deleted_at IS NULL");
+
+                            t.HasCheckConstraint("ck_transactions_fee_amount", "fee_mode IS NULL OR (fee_value > 0 AND fee_amount > 0 AND fee_amount < amount)");
+
+                            t.HasCheckConstraint("ck_transactions_fee_fixed", "fee_mode IS DISTINCT FROM 'Fixed' OR fee_amount = fee_value");
+
+                            t.HasCheckConstraint("ck_transactions_fee_mode", "fee_mode IS NULL OR fee_mode IN ('Fixed', 'Percent')");
+
+                            t.HasCheckConstraint("ck_transactions_fee_percent", "fee_mode IS DISTINCT FROM 'Percent' OR (fee_value < 100 AND fee_amount * 100 = (amount - fee_amount) * fee_value)");
+
+                            t.HasCheckConstraint("ck_transactions_fee_shape", "(fee_mode IS NULL) = (fee_value IS NULL) AND (fee_mode IS NULL) = (fee_amount IS NULL)");
+
+                            t.HasCheckConstraint("ck_transactions_fee_transfer_only", "fee_mode IS NULL OR kind = 'Transfer'");
 
                             t.HasCheckConstraint("ck_transactions_kind", "kind IN ('Income', 'Expense', 'Transfer', 'DeltaAdjustment', 'StatedBalanceCorrection')");
 
@@ -183,6 +208,10 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
 
                                     t.HasCheckConstraint("ck_postings_transfer_target_positive", "role <> 'TransferTarget' OR (amount > 0 AND rate > 0)");
                                 });
+
+                            b1
+                                .HasAnnotation("LupexWallet:AuditExcludedProperties", new[] { "OperationDate", "TransactionKind" })
+                                .HasAnnotation("LupexWallet:AuditOwnedCollectionLabel", "AccountId");
 
                             b1.WithOwner()
                                 .HasForeignKey("TransactionId")

@@ -56,9 +56,11 @@ public sealed class PlanningReportsTests
     private static ExpectedPlannedOccurrence Planned(DateOnly date, decimal signedAmount, CurrencyId? currency = null, WalletId? wallet = null) =>
         new(PlannedTransactionId.New(), date, date, OperationTypeId.New(), currency ?? Eur, wallet, signedAmount, IsOverdue: date < Today);
 
+    private static int _position;
+
     private static UnpaidLoanScheduleItem LoanItem(DateOnly due, decimal outstanding, CurrencyId? currency = null) =>
         new(Guid.NewGuid(), "Кредит", Guid.NewGuid(), "Банк", currency ?? Eur, due, outstanding, 0m, outstanding,
-            due < Today ? "Overdue" : "Expected", due < Today);
+            due < Today ? "Overdue" : "Expected", due < Today, _position++);
 
     // ---- CashFlowForecastCalculator ----
 

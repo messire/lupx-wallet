@@ -61,6 +61,20 @@ describe('theme renderer contract', () => {
     expect(done, 'remove these themes from PLANNING_PENDING').toEqual([]);
   });
 
+  // Issue #120: every theme's transfer list shows the fee of a transfer in its own row (not a row of its own).
+  for (const { theme, loader } of overridden.filter((entry) => entry.slot === 'transfers.list')) {
+    it(`${theme} · transfers.list shows the transfer fee`, async () => {
+      const fixture = (SLOT_FIXTURES['transfers.list'] ?? []).find((candidate) => candidate.state === 'list');
+      expect(fixture).toBeDefined();
+      const view = TestBed.createComponent((await loader()) as Type<unknown>);
+      view.componentRef.setInput('vm', fixture!.vm);
+      view.detectChanges();
+      const el = view.nativeElement as HTMLElement;
+      const fees = Array.from(el.querySelectorAll('.transfer-fee')).map((node) => node.textContent?.trim());
+      expect(fees).toEqual(['Комиссия 2.50 USD']);
+    });
+  }
+
   for (const { theme, slot, loader } of overridden) {
     for (const fixture of SLOT_FIXTURES[slot] ?? []) {
       it(`${theme} · ${slot} · ${fixture.state}`, async () => {

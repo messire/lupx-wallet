@@ -31,7 +31,7 @@ export interface LoanRowViewModel {
   readonly id: string;
   readonly name: string;
   readonly creditorName: string;
-  /** «оплачено N%» (paid / to repay) and the 0–100 bar width; null when there is no meaningful percentage. */
+  /** «погашено N%» ((paid + executed) / to repay, ADR-0026 §10) and the 0–100 bar width; null when there is no meaningful percentage. */
   readonly paid: { readonly percentText: string; readonly progress: number } | null;
   readonly amountToRepayText: string;
   readonly remainingText: string;

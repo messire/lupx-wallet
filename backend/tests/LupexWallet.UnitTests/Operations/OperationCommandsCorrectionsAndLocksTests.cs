@@ -398,7 +398,7 @@ public sealed class OperationCommandsCorrectionsAndLocksTests
 
         await new CreateTransferCommandHandler(
                 _operationRepository, _unitOfWork, _gateway, _reconciler, Resolver(_gateway),
-                Substitute.For<LupexWallet.ExchangeRates.Application.IExchangeRateLookup>(), TestBusinessDate.Utc)
+                Substitute.For<LupexWallet.ExchangeRates.Application.IExchangeRateLookup>(), AllCurrenciesActive(), TestBusinessDate.Utc)
             .Handle(new CreateTransferCommand(AccountOf(source).Value, target.Value, 60m, Today), CancellationToken.None);
 
         await AssertAppliedAsync(source, -50m);  // -60 + 10

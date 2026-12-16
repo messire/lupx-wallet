@@ -230,6 +230,9 @@
         </button>
       } @else if (event.loanLink; as link) {
         <a class="nr-link" [routerLink]="link.path" [queryParams]="link.query">{{ link.label }}</a>
+        @if (event.loanAmountLink; as amountLink) {
+          <a class="nr-link" [routerLink]="amountLink.path" [queryParams]="amountLink.query" data-testid="calendar-loan-change-amount">{{ amountLink.label }}</a>
+        }
       }
     </div>
   </li>

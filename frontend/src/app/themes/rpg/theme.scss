@@ -646,6 +646,13 @@ $root: ":root[data-theme='rpg']";
   box-shadow: inset 0 0 0 1px #5f140e, 0 2px 6px rgba(80, 20, 10, 0.35);
 }
 
+/* A disabled button of a form dialog stays visibly disabled (the primary fill above must not hide it, #121 R-121-5). */
+#{$root} .app-dialog:has(form) .app-button:disabled {
+  color: var(--lw-disabled-text);
+  background: var(--lw-disabled-bg);
+  box-shadow: inset 0 0 0 1px var(--lw-border);
+}
+
 #{$root} .app-dialog:has(form) .app-button--danger {
   color: var(--lw-danger);
   box-shadow: inset 0 0 0 1px var(--lw-danger);

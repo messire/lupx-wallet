@@ -138,11 +138,20 @@ of about a minute between them.
   the day panel («Действия» → «Исполнить…» → «Создать операцию») updates the cell and the Обзор (исполнено 100, осталось
   0); `/forecast` and `/analytics/forecast?months=3` redirect to `/planning`; «Бюджеты» shows «осталось 400 USD · в
   день 400 / days left» (owner's rule). Deletes the operation, plans, limit and category at the end. One `login()`.
+- `transfers.spec.ts` — create a same-currency transfer, Escape with unsaved input, soft delete/restore of a past-dated
+  transfer, one row «A → B» in «Операции»; issue #120 (optional fee, charged on top of the transfer amount — owner's decision of
+  2026-12-16): a fixed fee of 2 EUR on a transfer of 100 (−102 / +100 balances, `fee` in the request, the note in the list,
+  «Сумма перевода / Комиссия / Списано / Зачислено» in the details, one row with the note in «Операции» of the target
+  wallet, delete/restore) and, from the wallet card menu «Перевод», a 2.5 % fee on 99.99 with the exact
+  2.49975 / 102.48975 in the summary, «Сумма / %» clearing the value and the fee turned off leaving no `fee` in the request.
 - `multi-currency.spec.ts` — stage 2, multi-currency wallets (ADR-0012): «Добавить счёт» in the wallet detail; the owner
   example 100 EUR + 100 USD with an expense of −150 EUR — the «Списание по счетам» preview (−100 EUR from the EUR account,
   50 EUR covered from USD), the edited rate of the USD part (1.2 → −60 USD) and the resulting balances 0 EUR / 40 USD; an
   expense in a currency the wallet has no account in creates the account (М9); a transfer EUR → USD with the target amount
-  prefilled by the rate and then edited («Ваш курс»); the display currency changed to USD shows the balance converted at
+  prefilled by the rate and then edited («Ваш курс»; with a local Frankfurter stub the EUR → USD rate must not be exactly
+  1.1, otherwise the edited 11 USD equals the prefill); a conversion with a fixed fee (issue #120: 1 EUR on top of 10 EUR —
+  «Спишется 11 EUR», the prefill unchanged by the fee, «Курс конвертации» and «С учётом комиссии», the rounded prefill
+  stored with `isManualRate = false`, `transferAmount` 10 / `amount` 11); the display currency changed to USD shows the balance converted at
   `GET /exchange-rates/rate`; an account with operations is archived and a new operation in its currency returns it
   (К10 «Б», М18); an account without operations is deleted (М16). The assertions do not depend on the rate value; the
   scenarios wait for the needed pair (`ensureRate`: a new account currency triggers a rates refresh — network required).

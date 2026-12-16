@@ -1,8 +1,4 @@
 <form class="entity-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-  <p class="metadata entity-form__intro">
-    Кредит — обязательство с графиком платежей. Проценты не учитываются: указывайте сумму, которую нужно вернуть.
-  </p>
-
   <app-field label="Кредитор" [required]="true" [error]="creditorError()">
     <app-select formControlName="creditorId" placeholder="— выберите кредитора —" createLabel="+ добавить кредитора" (createRequested)="createCreditorRequested.emit()">
       @for (creditor of creditorOptions(); track creditor.id) {
@@ -23,18 +19,13 @@
     </app-select>
   </app-field>
 
-  <app-field label="Сумма к погашению" [required]="true" [error]="amountError()">
-    <div class="input-suffix">
-      <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
-      @if (currencyCode(); as code) {
-        <span class="input-suffix__code">{{ code }}</span>
-      }
-    </div>
-  </app-field>
-
-  <app-field label="Дата начала" [required]="true" [error]="startDateError()">
-    <app-date-input formControlName="startDate" />
-  </app-field>
+  @if (isEdit()) {
+    <app-field label="Дата начала" [required]="true" [error]="startDateError()">
+      <app-date-input formControlName="startDate" />
+    </app-field>
+  } @else {
+    <app-loan-schedule-terms [group]="termsForm" [currencyCode]="currencyCode()" />
+  }
 
   <app-field label="Кошелёк платежей" hint="С него прогноз спишет платёж и освободит резерв фонда">
     <app-select formControlName="defaultWalletId" data-testid="loan-default-wallet">

@@ -334,7 +334,10 @@
 .pl__x {
   grid-area: x;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
+  gap: 4px 16px;
 }
 
 .pl__x:empty {

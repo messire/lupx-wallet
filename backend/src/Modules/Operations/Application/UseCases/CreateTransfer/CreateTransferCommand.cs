@@ -1,5 +1,6 @@
 using LupexWallet.ExchangeRates.Application;
 using LupexWallet.Operations.Domain;
+using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using MediatR;
@@ -10,9 +11,15 @@ namespace LupexWallet.Operations.Application;
 /// UC-16 (docs/api/openapi.yaml: POST /transfers; ADR-0012 §3, ADR-0013 §7, ADR-0014 §3): one transaction of kind
 /// Transfer with two postings. Source: an account (required; the deprecated source wallet is removed, ADR-0014 §7).
 /// Target: an account, or a wallet + currency (default — the source currency; the account is created when missing, К7).
-/// A transfer has no operation type and no spill.
+/// A transfer has no operation type and no spill. <c>Amount</c> is the transfer amount N — converted or, within one
+/// currency, credited; an optional fee F (issue #120, owner's decision of 2026-12-16) is charged on top of it in the
+/// source currency, so the source account is debited G = N + F.
 /// </summary>
-/// <param name="TargetAmount">Credited amount in the target currency; null — at the current rate (М2).</param>
+/// <param name="Amount">The transfer amount N in the source currency (without a fee — the debited amount, as before).</param>
+/// <param name="TargetAmount">
+/// Credited amount in the target currency; null — N at the current rate, exactly (М2); within one currency it must be N.
+/// </param>
+/// <param name="Fee">The fee as entered (mode and value); null or a zero value — no fee. F is computed by the server.</param>
 public sealed record CreateTransferCommand(
     Guid SourceAccountId,
     Guid? TargetWalletId,
@@ -20,7 +27,11 @@ public sealed record CreateTransferCommand(
     DateOnly TransferDate,
     Guid? TargetAccountId = null,
     Guid? TargetCurrencyId = null,
-    decimal? TargetAmount = null) : IRequest<TransferDto>, ICommand<TransferDto>;
+    decimal? TargetAmount = null,
+    TransferFeeInput? Fee = null) : IRequest<TransferDto>, ICommand<TransferDto>;
+
+/// <summary>The fee of a transfer as entered (issue #120): a fixed amount in the source currency or a percent of N.</summary>
+public sealed record TransferFeeInput(TransferFeeMode Mode, decimal Value);
 
 public sealed class CreateTransferCommandHandler(
     IOperationRepository repository,
@@ -29,13 +40,21 @@ public sealed class CreateTransferCommandHandler(
     IAccountCorrectionsReconciler correctionsReconciler,
     OperationAccountResolver accountResolver,
     IExchangeRateLookup exchangeRateLookup,
+    ICurrencyLookup currencyLookup,
     IBusinessDateProvider businessDateProvider) : IRequestHandler<CreateTransferCommand, TransferDto>
 {
-    /// <summary>Relative tolerance under which a client target amount equals the one at the current rate.</summary>
-    private const decimal SameRateTolerance = 0.000000001m;
-
     public async Task<TransferDto> Handle(CreateTransferCommand request, CancellationToken cancellationToken)
     {
+        // The fee and G = N + F are checked before anything is read, locked, created or unarchived (issue #120).
+        if (request.Amount <= 0)
+        {
+            throw new OperationAmountMustBePositiveException();
+        }
+
+        var transferAmount = request.Amount;
+        var fee = request.Fee is { } feeInput ? TransferFee.Create(feeInput.Mode, feeInput.Value, transferAmount) : null;
+        _ = TransferFee.DebitOf(transferAmount, fee);
+
         // The wallets are found first (an account never changes its wallet), so that both locks are taken before
         // anything else is used.
         var sourceAccountRef = await FindAccountAsync(request.SourceAccountId, walletId: null, cancellationToken);
@@ -72,12 +91,12 @@ public sealed class CreateTransferCommandHandler(
             : target.AccountingStartDate;
         OperationDateValidator.EnsureInRange(request.TransferDate, effectiveAccountingStartDate, (await businessDateProvider.GetAsync(cancellationToken)).Today);
 
-        var (targetAmount, isManualRate) = await TargetAmountAsync(request, source, target, cancellationToken);
+        var (targetAmount, isManualRate) = await TargetAmountAsync(request, transferAmount, source, target, cancellationToken);
 
         var transfer = Operation.CreateTransfer(
             OperationId.New(), source.WalletId, source.Id, target.WalletId, target.Id,
-            new Money(request.Amount, source.CurrencyId), new Money(targetAmount, target.CurrencyId), request.TransferDate,
-            isManualRate);
+            new Money(transferAmount, source.CurrencyId), new Money(targetAmount, target.CurrencyId), request.TransferDate,
+            isManualRate, fee);
 
         // One net delta per account: the posting itself plus the change of that account's balance corrections.
         await new AccountBalanceChanges().Add(transfer, 1)
@@ -127,27 +146,44 @@ public sealed class CreateTransferCommandHandler(
     }
 
     /// <summary>
-    /// One currency — the debited amount (Q10), never a manual rate; otherwise the client's amount (М2, manual when it
-    /// differs from the amount at the current rate or there is no rate) or the amount at the current rate.
+    /// One currency — the transfer amount N (Q10; a fee is charged on top of it), never a manual rate;
+    /// otherwise the client's amount, stored as sent (М2; manual unless <see cref="TransferRateClassifier"/> finds it at
+    /// the current rate), or N at the current rate, exactly.
     /// </summary>
     private async Task<(decimal Amount, bool IsManualRate)> TargetAmountAsync(
-        CreateTransferCommand request, AccountBalanceInfo source, AccountBalanceInfo target, CancellationToken cancellationToken)
+        CreateTransferCommand request, decimal transferAmount, AccountBalanceInfo source, AccountBalanceInfo target,
+        CancellationToken cancellationToken)
     {
         if (source.CurrencyId == target.CurrencyId)
         {
-            return (request.TargetAmount ?? request.Amount, false);
+            return (request.TargetAmount ?? transferAmount, false);
         }
 
         var rate = await exchangeRateLookup.GetRateAsync(source.CurrencyId, target.CurrencyId, cancellationToken);
         if (request.TargetAmount is { } targetAmount)
         {
-            var isManual = rate is not { } currentRate
-                || Math.Abs(targetAmount - request.Amount * currentRate) > request.Amount * currentRate * SameRateTolerance;
-            return (targetAmount, isManual);
+            if (rate is null)
+            {
+                return (targetAmount, true);
+            }
+
+            var targetCode = (await currencyLookup.GetAsync(target.CurrencyId, cancellationToken))?.Code;
+            var atRate = TransferRateClassifier.IsAtRate(targetAmount, transferAmount, rate, CurrencyMinorUnits.Of(targetCode));
+            return (targetAmount, !atRate);
         }
 
-        return rate is { } current
-            ? (request.Amount * current, false)
-            : throw new RateRequiredException("Для пары валют перевода нет курса — укажите сумму зачисления (targetAmount).");
+        if (rate is not { } current)
+        {
+            throw new RateRequiredException("Для пары валют перевода нет курса — укажите сумму зачисления (targetAmount).");
+        }
+
+        try
+        {
+            return (checked(transferAmount * current), false);
+        }
+        catch (OverflowException)
+        {
+            throw new TransferAmountOutOfRangeException();
+        }
     }
 }

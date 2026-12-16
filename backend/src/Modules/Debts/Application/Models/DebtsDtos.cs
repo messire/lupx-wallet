@@ -18,7 +18,17 @@ public sealed record PaymentDto(
     Guid OperationId, Guid WalletId, decimal Amount, DateOnly PaymentDate,
     bool IsCounted, bool IsOperationDeleted, DateTimeOffset CreatedAt);
 
-public sealed record LoanScheduleItemDto(DateOnly DueDate, decimal Amount, decimal PaidAmount, decimal OutstandingAmount, string Status);
+/// <param name="Position">The item key with the loan (ADR-0026 §4): stable across amount changes and reloads.</param>
+/// <param name="ChangeAmountUnavailableReason">Null — «change the payment amount» is available for the item (ADR-0026 §3).</param>
+public sealed record LoanScheduleItemDto(
+    int Position, DateOnly DueDate, decimal Amount, decimal PaidAmount, decimal OutstandingAmount, string Status,
+    string? ChangeAmountUnavailableReason = null)
+{
+    public bool CanChangeAmount => ChangeAmountUnavailableReason is null;
+
+    /// <summary>ADR-0026 §10: executed item — status Paid, settled at creation without payments (PaidAmount 0, nothing outstanding).</summary>
+    public bool IsExecuted { get; init; }
+}
 
 public sealed record LoanDto(
     Guid Id,
@@ -43,6 +53,79 @@ public sealed record LoanDto(
 
     /// <summary>R1b (ADR-0020 §2): expense type of the payments for budgets; null — not mapped.</summary>
     public Guid? ExpenseOperationTypeId { get; init; }
+
+    /// <summary>ADR-0026 §6: version of the schedule, total, status and payment facts; required by schedule writes.</summary>
+    public string ScheduleRevision { get; init; } = string.Empty;
+
+    /// <summary>ADR-0026 §7: EmptySchedule | Mismatch for a legacy record, null otherwise.</summary>
+    public string? LegacyKind { get; init; }
+
+    public bool IsLegacy => LegacyKind is not null;
+
+    /// <summary>ADR-0026 §10: Σ executed items; remaining = max(0, amount to repay − paid − executed).</summary>
+    public decimal ExecutedAmount { get; init; }
+}
+
+public sealed record LoanScheduleTotalsDto(decimal AmountToRepay, decimal ScheduledAmount, decimal PaidAmount, decimal RemainingAmount)
+{
+    /// <summary>ADR-0026 §10: Σ executed items.</summary>
+    public decimal ExecutedAmount { get; init; }
+}
+
+public sealed record LoanScheduleChangeRowDto(
+    int Position, DateOnly? OldDueDate, decimal? OldAmount, DateOnly? NewDueDate, decimal? NewAmount,
+    decimal PaidAmount, string? Status, bool Affected)
+{
+    /// <summary>ADR-0026 §10: executed item (kept as is).</summary>
+    public bool IsExecuted { get; init; }
+}
+
+/// <summary>Server preview of a schedule write (ADR-0026 §3): the same planning functions as the write itself.</summary>
+public sealed record LoanScheduleChangePreviewDto(
+    Guid LoanId,
+    Guid CurrencyId,
+    string Kind,
+    string ScheduleRevision,
+    string? LegacyKind,
+    int AffectedCount,
+    int ExcludedPaidCount,
+    LoanScheduleTotalsDto Before,
+    LoanScheduleTotalsDto After,
+    IReadOnlyList<LoanScheduleChangeRowDto> Rows)
+{
+    public bool IsLegacy => LegacyKind is not null;
+
+    /// <summary>The write is a legacy reconciliation and needs acceptLegacyReconciliation = true.</summary>
+    public bool RequiresLegacyReconciliation => LegacyKind is not null;
+
+    public static LoanScheduleChangePreviewDto From(Loan loan, LoanScheduleChangePlan plan, string revision) => new(
+        loan.Id.Value, loan.CurrencyId.Value, plan.Kind.ToString(), revision, plan.LegacyKind?.ToString(),
+        plan.AffectedCount, plan.ExcludedPaidCount, Totals(plan.Before), Totals(plan.After),
+        plan.Rows.Select(r => new LoanScheduleChangeRowDto(
+            r.Position, r.OldDueDate, r.OldAmount, r.NewDueDate, r.NewAmount, r.PaidAmount, r.Status?.ToString(), r.Affected)
+        {
+            IsExecuted = r.IsExecuted,
+        }).ToList());
+
+    private static LoanScheduleTotalsDto Totals(LoanScheduleTotals t) =>
+        new(t.AmountToRepay, t.ScheduledAmount, t.PaidAmount, t.RemainingAmount) { ExecutedAmount = t.ExecutedAmount };
+}
+
+/// <param name="IsExecuted">ADR-0026 §10: due before the business date — will be stored executed when the loan is created.</param>
+public sealed record LoanScheduleTermsItemDto(int Position, DateOnly DueDate, decimal Amount, bool IsExecuted = false);
+
+/// <summary>
+/// Schedule generated from the terms before the loan is created (ADR-0026 §2): the total and the derived term. ADR-0026 §10:
+/// how many items are due before the business date (stored executed), their sum and the remaining amount after creation.
+/// </summary>
+public sealed record LoanSchedulePreviewDto(
+    IReadOnlyList<LoanScheduleTermsItemDto> Items, int NumberOfPayments, DateOnly FirstPaymentDate, DateOnly LastPaymentDate, decimal TotalAmount)
+{
+    public int ExecutedCount { get; init; }
+
+    public decimal ExecutedAmount { get; init; }
+
+    public decimal RemainingAmount { get; init; }
 }
 
 public sealed record LoanPageDto(IReadOnlyList<LoanDto> Data, string? NextCursor, bool HasMore);
@@ -55,6 +138,12 @@ public static class DebtsDtoMapper
         var paid = facts.CountedTotal(loan.Payments.Select(x => x.OperationId), loan.CurrencyId);
         var states = loan.EvaluateSchedule(paid, today);
         var next = LoanScheduleCalculator.NextPayment(states);
+        LoanScheduleItemDto ToItem(LoanScheduleItemState state) => new(
+            state.Position, state.DueDate, state.Amount, state.PaidAmount, state.OutstandingAmount, state.Status.ToString(),
+            loan.AmountChangeUnavailableReason(state, paid)?.ToString())
+        {
+            IsExecuted = state.IsExecuted,
+        };
         return new LoanDto(
             loan.Id.Value, loan.CreditorId.Value, loan.Name, loan.CurrencyId.Value,
             loan.AmountToRepay.Amount, paid, loan.RemainingAmount(paid).Amount, states.Sum(x => x.Amount),
@@ -70,11 +159,11 @@ public static class DebtsDtoMapper
         {
             DefaultWalletId = loan.DefaultWalletId?.Value,
             ExpenseOperationTypeId = loan.ExpenseOperationTypeId?.Value,
+            ScheduleRevision = LoanScheduleRevision.Compute(loan, facts),
+            LegacyKind = loan.LegacyKind?.ToString(),
+            ExecutedAmount = loan.ExecutedAmount,
         };
     }
-
-    private static LoanScheduleItemDto ToItem(LoanScheduleItemState state) =>
-        new(state.DueDate, state.Amount, state.PaidAmount, state.OutstandingAmount, state.Status.ToString());
 
     /// <summary>
     /// Null when the facts have no such transaction — unreachable for consistent data (transactions are never physically

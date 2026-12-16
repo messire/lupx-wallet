@@ -19,7 +19,7 @@ import { OperationsApiService } from '../../../../data-access/operations/operati
 import { OPERATION_FORM_DRAFT_KEY, OperationFormComponent, OperationFormDraft, WalletOption } from '../../components/operation-form/operation-form.component';
 import { StatedBalanceFormComponent, StatedBalanceFormValue } from '../../components/stated-balance-form/stated-balance-form.component';
 import { OperationCurrencyOption, OperationFormKind, OperationTypeOption, parseOperationKind } from '../../operations.models';
-import { OperationRow, TransferSide, toOperationRows, transferAmountText, transferRouteText } from '@shared/transfers/transfer-rows';
+import { OperationRow, TransferSide, toOperationRows, transferAmountText, transferFeeText, transferRouteText } from '@shared/transfers/transfer-rows';
 import { BadgeTone } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CardComponent } from '@shared/ui/card/card.component';
@@ -837,6 +837,8 @@ export class OperationsComponent implements OnInit {
     if (operation.kind === 'Transfer') {
       return {
         ...base,
+        // Issue #120: the fee is a note of the transfer row (every theme renders `note`), never a row of its own.
+        note: transferFeeText(operation, this.transferLookups),
         kind: 'transfer',
         typeLabel: 'Перевод',
         typeTone: 'neutral',

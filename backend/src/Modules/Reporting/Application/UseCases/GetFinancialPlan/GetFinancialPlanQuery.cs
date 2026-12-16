@@ -453,7 +453,9 @@ public sealed class GetFinancialPlanQueryHandler(
             new LoanId(loan.LoanId),
             loan.Name,
             loan.CurrencyId,
-            loan.Items.Select(i => new LoanScheduleItemInput(
+            // ADR-0026 §10: an executed item (settled at creation without payments) is neither a fact nor expected — it takes
+            // no part in the plan, its forecast, the matrix, budgets, fund releases or loan link attribution.
+            loan.Items.Where(i => !i.IsExecuted).Select(i => new LoanScheduleItemInput(
                 i.Position,
                 i.DueDate,
                 i.Amount,

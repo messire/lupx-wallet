@@ -86,6 +86,10 @@ jobs:
         # container via Testcontainers and applies EF Core migrations itself —
         # see backend/README.md. No docker-compose/service container needed,
         # only a Docker daemon, which GitHub-hosted ubuntu runners provide.
+        # Images come from the Google mirror of Docker Hub: Docker Hub rate-limits (429) the shared runners.
+        env:
+          LUPEX_TEST_POSTGRES_IMAGE: mirror.gcr.io/library/postgres:16
+          TESTCONTAINERS_RYUK_CONTAINER_IMAGE: mirror.gcr.io/testcontainers/ryuk:0.6.0
         run: dotnet test tests/LupexWallet.IntegrationTests/LupexWallet.IntegrationTests.csproj --configuration Release
 
   e2e:
@@ -93,7 +97,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # Google mirror of Docker Hub: Docker Hub rate-limits (429) the shared runners.
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: postgres-user
           POSTGRES_PASSWORD: postgres-pwd

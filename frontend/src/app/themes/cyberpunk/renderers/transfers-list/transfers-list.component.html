@@ -54,10 +54,17 @@
                       <span class="visually-hidden"> → </span>
                       <span class="lk__amt lk__amt--recv cp-m">получено {{ sums.received }}</span>
                     }
-                    @if (transfer.rateText; as rate) {
-                      <span class="lk__fx">{{ rate }}</span>
-                    }
                   </span>
+                  @if (transfer.rateText || transfer.feeText) {
+                    <span class="lk__meta">
+                      @if (transfer.rateText; as rate) {
+                        <span class="lk__fx">{{ rate }}</span>
+                      }
+                      @if (transfer.feeText; as fee) {
+                        <span class="lk__fx lk__fx--fee transfer-fee">{{ fee }}</span>
+                      }
+                    </span>
+                  }
                 </td>
                 <td class="lk__cell lk__cell--dst">
                   <span class="lk__node">

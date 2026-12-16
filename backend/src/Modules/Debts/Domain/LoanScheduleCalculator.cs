@@ -2,13 +2,14 @@ namespace LupexWallet.Debts.Domain;
 
 /// <summary>
 /// Pure schedule rules of a loan (ADR-0010 §3): payments cover the earliest unpaid items first,
-/// item statuses are derived, equal monthly payments can be generated.
+/// item statuses are derived. Generation from the terms — <see cref="LoanScheduleTerms"/> (ADR-0026 §2).
 /// </summary>
 public static class LoanScheduleCalculator
 {
     /// <summary>
     /// Distributes the counted paid total over the items in order. Matching every payment against the
     /// earliest unpaid items gives the same result as distributing their sum, which is why the sum is enough.
+    /// ADR-0026 §10: an executed item is Paid without payments (PaidAmount 0) and takes nothing from the pool.
     /// </summary>
     public static IReadOnlyList<LoanScheduleItemState> Evaluate(
         IReadOnlyList<LoanScheduleEntry> orderedItems, decimal countedPaid, DateOnly today)
@@ -17,6 +18,12 @@ public static class LoanScheduleCalculator
         var result = new List<LoanScheduleItemState>(orderedItems.Count);
         foreach (var item in orderedItems)
         {
+            if (item.IsExecuted)
+            {
+                result.Add(new LoanScheduleItemState(item.Position, item.DueDate, item.Amount, 0m, LoanScheduleItemStatus.Paid, true));
+                continue;
+            }
+
             var paid = Math.Min(item.Amount, pool);
             pool -= paid;
 
@@ -25,7 +32,7 @@ public static class LoanScheduleCalculator
                 : paid > 0m ? LoanScheduleItemStatus.Partial
                 : LoanScheduleItemStatus.Expected;
 
-            result.Add(new LoanScheduleItemState(item.DueDate, item.Amount, paid, status));
+            result.Add(new LoanScheduleItemState(item.Position, item.DueDate, item.Amount, paid, status));
         }
 
         return result;
@@ -38,14 +45,16 @@ public static class LoanScheduleCalculator
     /// <summary>
     /// Full schedule of a loan for the financial plan (ADR-0017 §6, issue #58), evaluated against <paramref name="asOf"/>
     /// instead of the module's own "today". The schedule is limited by the amount to repay in the order
-    /// (DueDate, Position): <c>payable_i = min(amount_i, amountToRepay − Σ payable_&lt;i)</c>, the rest of the item is
+    /// (DueDate, Position): <c>payable_i = min(amount_i, amountToRepay − Σ payable_&lt;i)</c> (ADR-0026: for a loan that is not
+    /// legacy the amount to repay is Σ schedule, so nothing is over the limit or unscheduled), the rest of the item is
     /// over the limit (not owed, outside the identity). Counted payments cover the earliest items by their payable
     /// amounts (the same rule as <see cref="Evaluate"/>); what the schedule does not cover is an undated obligation,
     /// paid by the payments above <c>Σ payable</c>; payments above the amount to repay are an overpayment of it.
     /// A cancelled loan expects nothing: its unpaid part is cancelled, the payments stay. Every item keeps both statuses:
     /// <see cref="LoanScheduleItemProjection.Status"/> by the payable amount and
     /// <see cref="LoanScheduleItemProjection.OriginalStatus"/> as <see cref="Evaluate"/> gives it (the loan page).
-    /// Identity of every item and of the undated obligation: <c>payable + overpaid = paid + remaining + cancelled</c>.
+    /// Identity of every item and of the undated obligation: <c>payable + overpaid = paid + executed + remaining + cancelled</c>
+    /// (ADR-0026 §10: an executed item is settled without payments, takes nothing from the payments and expects nothing).
     /// </summary>
     /// <param name="orderedItems">The current schedule ordered by (DueDate, Position) — <see cref="Loan.OrderedSchedule"/>.</param>
     public static LoanScheduleProjection Project(
@@ -63,6 +72,20 @@ public static class LoanScheduleCalculator
             var item = orderedItems[i];
             var payable = Math.Min(item.Amount, unassigned);
             unassigned -= payable;
+            if (item.IsExecuted)
+            {
+                // ADR-0026 §10: settled without payments — nothing paid, expected or cancelled; takes nothing from the pool.
+                items.Add(new LoanScheduleItemProjection(
+                    item.Position, item.DueDate, item.Amount, payable, item.Amount - payable, 0m, 0m, 0m,
+                    payable <= 0m ? LoanScheduleItemProjectedStatus.OverLimit : LoanScheduleItemProjectedStatus.Paid,
+                    originalStates[i].Status, false)
+                {
+                    ExecutedAmount = payable,
+                    IsExecuted = true,
+                });
+                continue;
+            }
+
             var paid = Math.Min(payable, pool);
             pool -= paid;
 
@@ -95,34 +118,6 @@ public static class LoanScheduleCalculator
             isCancelled ? unscheduledUnpaid : 0m,
             Math.Max(0m, unscheduledPaid - unscheduled));
     }
-
-    /// <summary>
-    /// N equal monthly payments from <paramref name="firstPaymentDate"/> (day of month clamped to the
-    /// month's last day). Each payment is the total divided by N, rounded down to 2 decimals; the last
-    /// one takes the remainder so the schedule adds up to the total exactly.
-    /// </summary>
-    public static IReadOnlyList<LoanScheduleEntry> GenerateEqualMonthly(decimal total, DateOnly firstPaymentDate, int numberOfPayments)
-    {
-        if (numberOfPayments < 1 || numberOfPayments > Loan.MaxGeneratedPayments)
-        {
-            throw new LoanScheduleGenerationCountOutOfRangeException(Loan.MaxGeneratedPayments);
-        }
-
-        var regular = Math.Floor(total / numberOfPayments * 100m) / 100m;
-        if (regular <= 0m)
-        {
-            throw new LoanScheduleItemAmountMustBePositiveException();
-        }
-
-        var entries = new List<LoanScheduleEntry>(numberOfPayments);
-        for (var i = 0; i < numberOfPayments; i++)
-        {
-            var amount = i == numberOfPayments - 1 ? total - regular * (numberOfPayments - 1) : regular;
-            entries.Add(new LoanScheduleEntry(firstPaymentDate.AddMonths(i), amount));
-        }
-
-        return entries;
-    }
 }
 
 /// <summary>Full schedule of a loan for the financial plan (ADR-0017 §6) — <see cref="LoanScheduleCalculator.Project"/>.</summary>
@@ -140,7 +135,10 @@ public sealed record LoanScheduleProjection(
     decimal UnscheduledCancelled,
     decimal OverpaidAmount);
 
-/// <summary>A schedule item limited by the amount to repay (ADR-0017 §6). Identity: <c>Payable = Paid + Remaining + Cancelled</c>.</summary>
+/// <summary>
+/// A schedule item limited by the amount to repay (ADR-0017 §6). Identity: <c>Payable = Paid + Executed + Remaining + Cancelled</c>
+/// (<see cref="ExecutedAmount"/> — ADR-0026 §10, non-zero only for an executed item).
+/// </summary>
 /// <param name="Position">Entered position in the current schedule version (with the loan — the item key).</param>
 /// <param name="Amount">The item amount as entered (<c>originalAmount</c>, outside the identity).</param>
 /// <param name="PayableAmount">Part of the item within the amount to repay (<c>assigned</c>).</param>
@@ -162,4 +160,11 @@ public sealed record LoanScheduleItemProjection(
     decimal CancelledAmount,
     LoanScheduleItemProjectedStatus Status,
     LoanScheduleItemStatus OriginalStatus,
-    bool IsOverdue);
+    bool IsOverdue)
+{
+    /// <summary>ADR-0026 §10: the payable part settled without payments by an executed item (0 for other items).</summary>
+    public decimal ExecutedAmount { get; init; }
+
+    /// <summary>ADR-0026 §10: the item is executed (settled at creation without payments).</summary>
+    public bool IsExecuted { get; init; }
+}

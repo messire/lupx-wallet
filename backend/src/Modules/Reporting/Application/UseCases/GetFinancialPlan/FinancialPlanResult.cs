@@ -20,7 +20,13 @@ public enum PlanBalanceBasis
 /// <summary>Reconciliation line kind (FinancialPlanReconciliationLine.kind; ADR-0017 §5).</summary>
 public enum PlanReconciliationKind
 {
+    /// <summary>The net valued movement of the in-scope accounts by transfers that cross the scope boundary.</summary>
     TransfersAcrossScope,
+
+    /// <summary>
+    /// Transfers inside the scope: the conversion difference and the transfer fees (issue #120) — the net valued postings,
+    /// so a fee F lowers it by F once and is never an expense.
+    /// </summary>
     TransferConversionDifference,
     DeltaAdjustments,
     StatedBalanceCorrections,

@@ -214,7 +214,7 @@ public sealed class PlanLinksApiTests(ApiTestFixture fixture) : IntegrationTestB
 
         object Body(Guid? walletId, Guid? typeId) => new
         {
-            CreditorId = s.Loan.CreditorId, Name = "Ипотека", AmountToRepay = 12000m, StartDate = Today.AddMonths(-3),
+            CreditorId = s.Loan.CreditorId, Name = "Ипотека", StartDate = Today.AddMonths(-3),
             DefaultWalletId = walletId, ExpenseOperationTypeId = typeId,
         };
 

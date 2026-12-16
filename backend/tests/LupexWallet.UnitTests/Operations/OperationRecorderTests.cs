@@ -21,7 +21,7 @@ public sealed class OperationRecorderTests
     private static OperationDto Dto(IReadOnlyList<PostingDto> postings) => new(
         Guid.NewGuid(), OperationKind.Expense, postings[0].WalletId, postings[0].AccountId, Guid.NewGuid(), 40m, postings[0].CurrencyId,
         new DateOnly(2026, 11, 30), AdjustmentMode: null, StatedBalanceAmount: null, postings, DateTimeOffset.UtcNow,
-        DateTimeOffset.UtcNow, IsDeleted: false, DeletedAt: null);
+        DateTimeOffset.UtcNow, IsDeleted: false, DeletedAt: null, FeeMode: null, FeeValue: null, FeeAmount: null);
 
     private static PostingDto MainPosting(Guid walletId, Guid accountId, Guid currencyId, decimal amount) =>
         new(Guid.NewGuid(), PostingRole.Main, walletId, accountId, currencyId, amount, null, null, false);

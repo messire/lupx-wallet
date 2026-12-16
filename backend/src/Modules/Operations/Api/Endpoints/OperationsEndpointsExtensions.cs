@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using LupexWallet.Operations.Application;
 using LupexWallet.Operations.Domain;
 using LupexWallet.SharedKernel;
@@ -226,9 +227,12 @@ public static class OperationsEndpointsExtensions
             {
                 var sourceAccountId = request.SourceAccountId
                     ?? throw new AccountRequiredException("Укажите счёт списания.");
+                var amount = ParseTransferAmount(request.Amount, "сумма перевода (amount)")
+                    ?? throw new TransferAmountInvalidException("Укажите сумму перевода (amount).");
+                var targetAmount = ParseTransferAmount(request.TargetAmount, "сумма зачисления (targetAmount)");
                 var command = new CreateTransferCommand(
-                    sourceAccountId, request.TargetWalletId, request.Amount, request.TransferDate,
-                    request.TargetAccountId, request.TargetCurrencyId, request.TargetAmount);
+                    sourceAccountId, request.TargetWalletId, amount, request.TransferDate,
+                    request.TargetAccountId, request.TargetCurrencyId, targetAmount, ParseFee(request.Fee));
                 var dto = await sender.Send(command, ct);
                 var response = ToResponse(dto);
                 return Results.Created($"/api/v1/transfers/{response.Id}", response);
@@ -283,6 +287,78 @@ public static class OperationsEndpointsExtensions
     }
 
     private static bool IsLifecycleConflict(OperationsDomainException ex) => OperationsProblemDetails.IsLifecycleConflict(ex);
+
+    /// <summary>
+    /// The fee of a new transfer (issue #120): absent, null or both fields empty — none; only one of the two — 400; the
+    /// mode only by its name (numbers are refused); the value a plain decimal string or JSON number, parsed exactly from
+    /// its raw text (no double, no rounding) — a value <see cref="decimal"/> cannot hold exactly is refused.
+    /// </summary>
+    private static TransferFeeInput? ParseFee(TransferFeeRequest? fee)
+    {
+        if (fee is null)
+        {
+            return null;
+        }
+
+        var hasMode = !string.IsNullOrWhiteSpace(fee.Mode);
+        var value = fee.Value is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } element ? element : (JsonElement?)null;
+        if (!hasMode && value is null)
+        {
+            return null;
+        }
+
+        if (!hasMode || value is null)
+        {
+            throw new TransferFeeInvalidException("Укажите и способ, и размер комиссии.");
+        }
+
+        if (!TryParseName<TransferFeeMode>(fee.Mode!.Trim(), out var mode))
+        {
+            throw new TransferFeeInvalidException("Неизвестный способ комиссии.");
+        }
+
+        var raw = value.Value.ValueKind switch
+        {
+            JsonValueKind.String => value.Value.GetString(),
+            JsonValueKind.Number => value.Value.GetRawText(),
+            _ => null,
+        };
+        if (!ExactDecimal.TryParse(raw, out var parsed))
+        {
+            throw new TransferFeeInvalidException("Неверный размер комиссии: нужно десятичное число без потери знаков.");
+        }
+
+        return new TransferFeeInput(mode, parsed);
+    }
+
+    /// <summary>
+    /// An amount of a new transfer (review #120 R2): absent or null — null; a decimal string or a JSON number (an exponent
+    /// is accepted, as the decimal binding did before), parsed exactly from its raw text — a value <see cref="decimal"/>
+    /// cannot hold without losing a digit, or anything else, is answered with 400 operation-validation-error.
+    /// </summary>
+    private static decimal? ParseTransferAmount(JsonElement? element, string name)
+    {
+        if (element is not { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } value)
+        {
+            return null;
+        }
+
+        var raw = value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => null,
+        };
+        return ExactDecimal.TryParse(raw, allowExponent: true, out var parsed)
+            ? parsed
+            : throw new TransferAmountInvalidException(
+                $"Неверная {name}: нужно десятичное число, которое хранится без потери знаков (не более 28 знаков после точки и 29 значащих цифр).");
+    }
+
+    private static TransferFeeResponse? FeeResponse(TransferFeeMode? mode, decimal? value, decimal? amount, Guid currencyId) =>
+        mode is { } feeMode && value is { } feeValue && amount is { } feeAmount
+            ? new TransferFeeResponse(feeMode.ToString(), Format(feeValue), Money(feeAmount, currencyId))
+            : null;
 
     /// <summary>
     /// Absolute is recognized before enum binding and answered with 400: the balance for a date is
@@ -373,13 +449,21 @@ public static class OperationsEndpointsExtensions
             dto.StatedBalanceAmount is { } stated ? Money(stated, dto.CurrencyId) : null,
             target is null
                 ? null
-                : new OperationTransferInfoResponse(
-                    target.WalletId, target.AccountId, Money(target.Amount, target.CurrencyId),
-                    Format(target.Rate ?? target.Amount / dto.Amount), target.IsManualRate),
+                : TransferInfo(dto, target),
             dto.CreatedAt,
             dto.UpdatedAt,
             dto.IsDeleted,
             dto.DeletedAt);
+    }
+
+    private static OperationTransferInfoResponse TransferInfo(OperationDto dto, PostingDto target)
+    {
+        var rate = target.Rate ?? target.Amount / dto.Amount;
+        return new OperationTransferInfoResponse(
+            target.WalletId, target.AccountId, Money(target.Amount, target.CurrencyId), Format(rate), target.IsManualRate,
+            FeeResponse(dto.FeeMode, dto.FeeValue, dto.FeeAmount, dto.CurrencyId),
+            Money(dto.TransferAmount, dto.CurrencyId),
+            Format(TransferDto.ConversionRateOf(target.Amount, dto.TransferAmount, dto.FeeAmount, rate)));
     }
 
     private static OperationPageResponse ToResponse(OperationPageDto page) => new(
@@ -398,7 +482,9 @@ public static class OperationsEndpointsExtensions
     private static TransferResponse ToResponse(TransferDto dto) => new(
         dto.Id, dto.SourceWalletId, dto.TargetWalletId, dto.SourceAccountId, dto.TargetAccountId,
         Money(dto.Amount, dto.CurrencyId), Money(dto.TargetAmount, dto.TargetCurrencyId), Format(dto.Rate), dto.IsManualRate,
-        dto.TransferDate, dto.CreatedAt, dto.IsDeleted, dto.DeletedAt);
+        dto.TransferDate, dto.CreatedAt, dto.IsDeleted, dto.DeletedAt,
+        FeeResponse(dto.FeeMode, dto.FeeValue, dto.FeeAmount, dto.CurrencyId),
+        Money(dto.TransferAmount, dto.CurrencyId), Format(dto.ConversionRate));
 
     private static TransferPageResponse ToResponse(TransferPageDto page) => new(
         page.Data.Select(ToResponse).ToList(), new CursorPageMeta(page.NextCursor, page.HasMore));

@@ -507,6 +507,52 @@ public sealed class FinancialPlanCalculatorTests
         result.Totals.Balances.CashEnd.Should().Be(130m);
     }
 
+    // ---- Issue #120: a transfer fee is part of the transfer, not a category expense ----
+
+    [Fact]
+    public void Transfer_with_fee_between_two_included_accounts_lowers_cash_by_the_fee_once()
+    {
+        var savings = AccountId.New();
+        var result = Calculate(Input(
+            from: D(11, 1),
+            to: D(11, 30),
+            ledger: [Op(PlanLedgerKind.Transfer, D(11, 20), 102m, Posting(-102m), Posting(100m, savings))],
+            accounts: [Account(898m), Account(100m, savings)],
+            closings: new Dictionary<PlanAccountDate, decimal>
+            {
+                [new(Cash, D(10, 31))] = 1000m,
+                [new(savings, D(10, 31))] = 0m,
+                [new(Cash, D(11, 30))] = 898m,
+                [new(savings, D(11, 30))] = 100m,
+            }));
+
+        result.Totals.Balances.CashStart.Should().Be(1000m);
+        result.Totals.Balances.CashEnd.Should().Be(998m, "two included accounts: the total falls by F exactly");
+        result.Totals.Actual.IncomeHistorical.Should().Be(0m);
+        result.Totals.Actual.ExpenseHistorical.Should().Be(0m, "the fee is not a category expense");
+        var lines = result.Reconciliation!.Lines;
+        lines.Single(l => l.Kind == PlanReconciliationKind.TransferConversionDifference).Amount.Should().Be(-2m);
+        lines.Should().NotContain(l => l.Kind == PlanReconciliationKind.Unexplained);
+        result.Reconciliation.Closing.Should().Be(
+            result.Reconciliation.Opening + result.Reconciliation.Income - result.Reconciliation.Expense + lines.Sum(l => l.Amount));
+    }
+
+    [Fact]
+    public void Transfer_with_fee_from_the_only_included_account_shows_its_net_movement_without_deducting_the_fee_again()
+    {
+        var outside = AccountId.New();
+        var result = Calculate(Input(
+            from: D(11, 1),
+            to: D(11, 30),
+            ledger: [Op(PlanLedgerKind.Transfer, D(11, 20), 102m, Posting(-102m), Posting(100m, outside, Other))],
+            accounts: [Account(898m), Account(100m, outside, Other)],
+            closings: new Dictionary<PlanAccountDate, decimal> { [new(Cash, D(10, 31))] = 1000m }));
+
+        result.Totals.Actual.ExpenseHistorical.Should().Be(0m);
+        result.Reconciliation!.Lines.Single(l => l.Kind == PlanReconciliationKind.TransfersAcrossScope).Amount.Should().Be(-102m);
+        result.Totals.Balances.CashEnd.Should().Be(898m);
+    }
+
     // ---- Oracle 18: expected totals 1815 / cashEnd 4185 ----
 
     [Fact]

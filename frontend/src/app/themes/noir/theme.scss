@@ -501,6 +501,13 @@ $lat: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0
     color: var(--lw-accent);
   }
 
+  /* The red tick sits on the field colour, not on the ink/paper primary fill: red on ink was ~2:1 (review #120 N-120-2,
+     WCAG 1.4.11 needs 3:1); on the field it is ≥ 5:1 in both variants. */
+  .app-checkbox__box input[type='checkbox']:checked {
+    background: var(--lw-field);
+    border-color: var(--lw-text);
+  }
+
   .app-listbox__option[aria-selected='true'],
   .app-listbox__option.is-active {
     background: var(--nr-ink);

@@ -1,0 +1,78 @@
+@use '../../../../shared/styles/v2-screen' as v2;
+
+@include v2.mobile-dialogs;
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-space-3);
+}
+
+.item__meta,
+.item__note {
+  margin: 0;
+}
+
+.item__note {
+  color: var(--lw-warning);
+  font-size: var(--lw-type-small);
+}
+
+.item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2);
+}
+
+.item__link {
+  color: var(--lw-accent);
+  font-size: var(--lw-type-small);
+}
+
+.muted {
+  color: var(--lw-text-muted);
+}
+
+.small {
+  font-size: var(--lw-type-small);
+}
+
+.form-error {
+  margin: 0;
+  color: var(--lw-danger);
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-2);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px var(--lw-space-2);
+  border: 1px solid var(--lw-divider);
+  border-radius: var(--lw-radius-sm);
+  font-size: var(--lw-type-small);
+}
+
+.chip__remove {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--lw-text-muted);
+  font: inherit;
+  cursor: pointer;
+}

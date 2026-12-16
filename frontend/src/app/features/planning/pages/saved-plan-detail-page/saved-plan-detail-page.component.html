@@ -4,19 +4,36 @@
   @if (loadError(); as error) {
     <app-error-state [message]="error" (retry)="load()" />
   } @else if (plan(); as current) {
-    <header class="screen-header">
-      <div class="screen-header__text">
-        <h1 class="screen-header__title">{{ current.name }}</h1>
+    <header class="plan-head">
+      <div class="plan-head__text">
+        <h1 class="plan-head__title">{{ current.name }}</h1>
+        <p class="plan-head__meta" data-plan-meta>
+          <span>{{ period() }}</span>
+          <span>{{ planCurrencyCode() || '—' }}</span>
+          <span>{{ scopeLabels[current.scope] }}</span>
+          <app-badge [tone]="current.status === 'Open' ? 'success' : 'neutral'" data-plan-status>{{ statusLabels[current.status] }}</app-badge>
+        </p>
       </div>
-      <div class="screen-header__actions">
+      <div class="plan-head__actions">
+        <app-button variant="ghost" [disabled]="locked()" data-open-params (click)="openParams()">Параметры</app-button>
         @if (actions().archive) {
-          <app-button variant="secondary" [disabled]="locked()" (click)="ask('archive')">В архив</app-button>
+          <app-button variant="ghost" [disabled]="locked()" (click)="ask('archive')">В архив</app-button>
         }
         @if (actions().remove) {
           <app-button variant="danger" [disabled]="locked()" (click)="ask('delete')">Удалить</app-button>
         }
       </div>
     </header>
+
+    @for (conflict of conflicts(); track conflict.planId) {
+      <p class="notice notice--warning plan-mark" data-applicability="Conflict">
+        Не входит в общий прогноз за {{ monthsText(conflict.months) }}: пересечение с
+        <a [routerLink]="['/planning/saved', conflict.planId]">«{{ conflict.name }}»</a>
+      </p>
+    }
+    @if (current.status === 'Archived') {
+      <p class="notice plan-mark" data-applicability="Archived">В архиве — не входит в общий прогноз</p>
+    }
 
     @if (sourcesState() === 'error') {
       <div class="notice notice--danger" role="alert" data-sources-error>
@@ -29,124 +46,153 @@
       <p class="notice notice--danger" role="alert">{{ actionError() }}</p>
     }
 
-    <section class="panel" aria-labelledby="plan-params-title">
-      <div class="panel__head">
-        <h2 class="panel__title" id="plan-params-title">Параметры</h2>
-        <app-badge [tone]="current.status === 'Open' ? 'success' : 'neutral'" data-plan-status>{{ statusLabels[current.status] }}</app-badge>
-      </div>
-      <dl class="params">
-        <div><dt>Период</dt><dd>{{ period() }}</dd></div>
-        <div><dt>Валюта</dt><dd>{{ planCurrencyCode() || '—' }}</dd></div>
-        <div><dt>Область</dt><dd>{{ scopeLabels[current.scope] }}</dd></div>
-        <div><dt>Правки шаблона с</dt><dd>{{ monthLabel(current.editFrom) }}</dd></div>
+    @if (kpiMonth(); as km) {
+      <dl class="kpis" data-kpis [attr.data-month]="km.month">
+        <div class="kpis__month"><dt>Месяц</dt><dd>{{ monthLabel(km.month) }}</dd></div>
+        <div data-kpi="income"><dt>Доходы</dt><dd>{{ money(km.income.planned) }}</dd></div>
+        <div data-kpi="expense"><dt>Платежи и расходы</dt><dd>{{ money(km.expense.planned) }}</dd></div>
+        <div data-kpi="reserve"><dt>Цели и накопления</dt><dd>{{ money(km.reserve.planned) }}</dd></div>
+        <div data-kpi="assigned"><dt>Назначено</dt><dd>{{ money(km.effectiveAssigned) }}</dd></div>
+        <div data-kpi="unallocated"><dt>Нераспределено</dt><dd [class.amount--negative]="negative(km.unallocated)">{{ money(km.unallocated) }}</dd></div>
       </dl>
-    </section>
+    }
 
-    <app-tabs #tabsRef [tabs]="tabs" [selectedId]="activeTab()" ariaLabel="Разделы плана" (selectedIdChange)="selectTab($event)" />
-
-    <div
-      class="tab-panel"
-      [id]="tabsRef.panelElementId('matrix')"
-      role="tabpanel"
-      [attr.aria-labelledby]="tabsRef.tabElementId('matrix')"
-      [hidden]="activeTab() !== 'matrix'"
-    >
-      @if (matrixError(); as error) {
-        <app-error-state [message]="error" (retry)="loadMatrix()" />
-      } @else if (matrix(); as model) {
-        <app-saved-plan-matrix
-          [matrix]="model"
-          [currencyCode]="planCurrencyCode()"
-        />
-      } @else {
-        <app-loading-state label="Расчёт матрицы…"><app-skeleton height="240px" /></app-loading-state>
-      }
+    <div class="modes">
+      <div class="modes__tabs" role="tablist" aria-label="Режим плана">
+        <button type="button" role="tab" class="modes__tab" id="tab-editor" [attr.aria-selected]="activeTab() === 'editor'" aria-controls="panel-editor" data-tab="editor" (click)="selectTab('editor')">Редактор</button>
+        <button type="button" role="tab" class="modes__tab" id="tab-plan-fact" [attr.aria-selected]="activeTab() === 'plan-fact'" aria-controls="panel-plan-fact" data-tab="plan-fact" (click)="selectTab('plan-fact')">План/факт</button>
+      </div>
+      <button type="button" class="modes__history" [attr.aria-pressed]="activeTab() === 'history'" data-tab="history" (click)="selectTab('history')">
+        <app-icon name="history" [size]="16" /> История изменений
+      </button>
     </div>
 
-    <div
-      class="tab-panel"
-      [id]="tabsRef.panelElementId('editor')"
-      role="tabpanel"
-      [attr.aria-labelledby]="tabsRef.tabElementId('editor')"
-      [hidden]="activeTab() !== 'editor'"
-    >
+    @if (activeTab() === 'history') {
+      <app-saved-plan-history
+        [history]="current.history"
+        [selected]="entry()"
+        [record]="revision()"
+        [error]="revisionError()"
+        [currencyCode]="planCurrencyCode()"
+        (entrySelected)="selectEntry($event)"
+        (retry)="retryRevision()"
+      />
+    } @else if (matrixError(); as error) {
+      <app-error-state [message]="error" (retry)="loadMatrix()" />
+    } @else if (matrix(); as model) {
       @if (activeTab() === 'editor') {
-        <app-saved-plan-editor
-          [plan]="current"
-          [sources]="sources()"
-          [sourcesState]="sourcesState()"
-          [expenseTypes]="expenseTypes()"
-          [currencyCode]="planCurrencyCode()"
-          [editable]="actions().edit"
-          [busy]="locked()"
-          [error]="editorError()"
-          [saved]="editorSaved()"
-          (templateChange)="saveTemplate($event)"
-          (monthChange)="saveMonth($event)"
-          (retrySources)="retryLookups()"
-        />
-      }
-    </div>
-
-    <div
-      class="tab-panel"
-      [id]="tabsRef.panelElementId('revisions')"
-      role="tabpanel"
-      [attr.aria-labelledby]="tabsRef.tabElementId('revisions')"
-      [hidden]="activeTab() !== 'revisions'"
-    >
-      <section class="panel" aria-labelledby="plan-revisions-title">
-        <div class="panel__head">
-          <h2 class="panel__title" id="plan-revisions-title">История изменений</h2>
+        <div id="panel-editor" role="tabpanel" aria-labelledby="tab-editor">
+          <app-saved-plan-editor
+            [matrix]="model"
+            [sources]="sources()"
+            [types]="types()"
+            [everydayTypes]="everydayTypes()"
+            [currencyCode]="planCurrencyCode()"
+            [selectedMonth]="month()"
+            [editable]="actions().edit"
+            [busy]="editorLocked()"
+            [saveState]="saveState()"
+            (monthSelected)="selectMonth($event)"
+            (add)="openEntry($event)"
+            (rowEdit)="editRow($event)"
+            (cellEdit)="editCell($event)"
+          />
         </div>
-        @if (current.history.length === 0) {
-          <app-empty-state title="Истории нет" [compact]="true" />
-        } @else {
-          <ul class="revisions">
-            @for (header of current.history; track header.number) {
-              <li [attr.data-history-kind]="header.kind">
-                <button type="button" class="revision-link" [class.revision-link--current]="revision()?.number === header.number" (click)="openRevision(header.number)">
-                  {{ header.number }} · {{ historyLabel(header) }}
-                </button>
-                <span class="muted small">на {{ header.asOf }}</span>
-              </li>
-            }
-          </ul>
-        }
-        @if (revision(); as selected) {
-          <div class="revision" data-revision>
-            <div class="panel__head">
-              <h3 class="panel__title">{{ selected.number }} · {{ historyLabel(selected) }} · на {{ selected.asOf }}</h3>
-              <app-button variant="ghost" (click)="dismissRevision()">Скрыть</app-button>
+      } @else {
+        <div id="panel-plan-fact" role="tabpanel" aria-labelledby="tab-plan-fact">
+          <app-saved-plan-matrix [matrix]="model" [currencyCode]="planCurrencyCode()" [selectedMonth]="month()" (monthSelected)="selectMonth($event)" />
+        </div>
+      }
+    } @else {
+      <app-loading-state label="Расчёт плана…"><app-skeleton height="240px" /></app-loading-state>
+    }
+
+    <app-saved-plan-entry-dialog
+      [target]="entryTarget()"
+      [openMonths]="openMonths()"
+      [currencyId]="current.currencyId"
+      [currencyCode]="planCurrencyCode()"
+      [sources]="sources()"
+      [sourcesState]="sourcesState()"
+      [linkedKeys]="linkedKeys()"
+      [types]="types()"
+      [planTypes]="planTypes()"
+      [planWallets]="planWallets()"
+      [currencies]="currencies()"
+      [flow]="flowState()"
+      [busy]="busy()"
+      [error]="entryError()"
+      (link)="linkSource($event)"
+      (createPlanned)="createPlanned($event)"
+      (createEveryday)="createEveryday($event)"
+      (panelCreated)="panelCreated($event)"
+      (panelUnknown)="panelUnknown()"
+      (retryAttach)="retryAttach()"
+      (retrySources)="retryLookups()"
+      (closed)="closeEntry()"
+    />
+
+    <app-saved-plan-item-dialog
+      [context]="itemContext()"
+      [currencyCode]="planCurrencyCode()"
+      [editable]="actions().edit"
+      [busy]="busy()"
+      [error]="itemError()"
+      [types]="types()"
+      (command)="runItem($event)"
+      (closed)="closeItem()"
+    />
+
+    <app-dialog [open]="paramsOpen()" titleText="Параметры плана" size="md" (closed)="closeParams()">
+      @if (paramsOpen()) {
+        <form class="entity-form" [formGroup]="paramsForm" (ngSubmit)="saveParams()" novalidate data-params-form>
+          <app-field label="Название" [required]="true">
+            <input appFieldControl type="text" maxlength="200" formControlName="name" />
+          </app-field>
+          @if (current.parametersEditable) {
+            <div class="form-row">
+              <app-field label="С месяца" [required]="true">
+                <input appFieldControl type="month" formControlName="fromMonth" data-params-from />
+              </app-field>
+              <app-field label="По месяц" [required]="true">
+                <input appFieldControl type="month" formControlName="toMonth" />
+              </app-field>
             </div>
-            @if (selected.expansion; as expansion) {
-            <table class="app-table data-table" aria-labelledby="plan-revisions-title">
-              <thead>
-                <tr><th>Месяц</th><th class="amount-col">Доходы</th><th class="amount-col">Назначено</th><th class="amount-col">Нераспределено</th><th>Отметки</th></tr>
-              </thead>
-              <tbody>
-                @for (month of expansion.months; track month.month) {
-                  <tr [attr.data-month]="month.month">
-                    <td class="cell-main">{{ monthLabel(month.month) }}@if (month.closed) {<span class="cell-note muted"> · закрыт</span>}</td>
-                    <td class="amount-col" data-label="Доходы">{{ money(month.income) }}</td>
-                    <td class="amount-col" data-label="Назначено">{{ money(month.assigned) }}</td>
-                    <td class="amount-col" data-label="Нераспределено" [class.amount--negative]="month.unallocated?.startsWith('-')">{{ money(month.unallocated) }}</td>
-                    <td data-label="Отметки">
-                      @for (item of month.items; track item.kind + item.sourceId) {
-                        @if (item.status !== 'Ok') {
-                          <span class="mark" [attr.title]="item.reason">{{ item.name }}: {{ itemStatus(item.status) }}</span>
-                        }
-                      }
-                    </td>
-                  </tr>
+            <app-field label="Валюта" [required]="true">
+              <app-select formControlName="currencyId">
+                @for (currency of currencies(); track currency.id) {
+                  <app-select-option [value]="currency.id" [label]="currency.code" />
                 }
-              </tbody>
-            </table>
-            }
+              </app-select>
+            </app-field>
+            <app-field label="Область">
+              <app-select formControlName="scope">
+                <app-select-option value="SpendableIncluded" [label]="scopeLabels.SpendableIncluded" />
+                <app-select-option value="IncludedInTotal" [label]="scopeLabels.IncludedInTotal" />
+              </app-select>
+            </app-field>
+          } @else {
+            <p class="muted small" data-params-locked>{{ period() }} · {{ planCurrencyCode() }} · {{ scopeLabels[current.scope] }}</p>
+          }
+          @if (paramsConflicts(); as conflicts) {
+            <ul class="overlap" role="alert" data-overlap>
+              @for (conflict of conflicts; track conflict.planId) {
+                <li>
+                  Пересекается с «{{ conflict.name }}» за {{ monthsText(conflict.months) }}
+                  <a [routerLink]="['/planning/saved', conflict.planId]" data-overlap-open>Открыть план</a>
+                </li>
+              }
+            </ul>
+          } @else if (paramsError()) {
+            <p class="form-error" role="alert">{{ paramsError() }}</p>
+          }
+          <div class="form-actions">
+            <app-button type="submit" variant="primary" [loading]="busy()" loadingText="Сохранение…">Сохранить</app-button>
+            <app-button type="button" variant="secondary" [disabled]="busy()" (click)="closeParams()">Отмена</app-button>
           </div>
-        }
-      </section>
-    </div>
+        </form>
+      }
+    </app-dialog>
   } @else {
     <app-loading-state label="Загрузка плана…">
       <app-skeleton width="40%" height="32px" />
@@ -155,6 +201,7 @@
   }
 
   <app-dialog
+    data-confirm
     [open]="confirm() !== null"
     [titleText]="confirm()?.kind === 'archive' ? 'Перенести в архив?' : 'Удалить план?'"
     size="sm"

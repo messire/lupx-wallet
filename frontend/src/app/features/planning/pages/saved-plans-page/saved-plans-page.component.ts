@@ -18,6 +18,9 @@ import { IconComponent } from '@shared/ui/icon/icon.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
+import { overlapConflicts } from '../../saved/saved-plan-cabinet.logic';
+import { SavedPlanOverlap } from '../../../../data-access/financial-plans/financial-plans-api.models';
+import { monthLabel } from '../../saved/saved-plans.logic';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { SAVED_PLAN_SCOPE_LABELS, SAVED_PLAN_STATUS_LABELS, periodFromMonths, periodLabel } from '../../saved/saved-plans.logic';
 
@@ -113,7 +116,16 @@ import { SAVED_PLAN_SCOPE_LABELS, SAVED_PLAN_STATUS_LABELS, periodFromMonths, pe
                 <app-select-option value="IncludedInTotal" [label]="scopeLabels.IncludedInTotal" />
               </app-select>
             </app-field>
-            @if (submitError()) {
+            @if (submitConflicts(); as conflicts) {
+              <ul class="overlap" role="alert" data-overlap>
+                @for (conflict of conflicts; track conflict.planId) {
+                  <li>
+                    Пересекается с «{{ conflict.name }}» за {{ monthsText(conflict.months) }}
+                    <a [routerLink]="['/planning/saved', conflict.planId]" data-overlap-open>Открыть план</a>
+                  </li>
+                }
+              </ul>
+            } @else if (submitError()) {
               <p class="form-error" role="alert">{{ submitError() }}</p>
             }
             <div class="form-actions">
@@ -146,6 +158,8 @@ export class SavedPlansPageComponent implements OnInit {
   readonly createOpen = signal(false);
   readonly isSubmitting = signal(false);
   readonly submitError = signal<string | null>(null);
+  /** `409 financial-plan-period-overlap` of the create: the conflicting plans and their months (ADR-0025 §1). */
+  readonly submitConflicts = signal<SavedPlanOverlap[] | null>(null);
 
   readonly form = this.formBuilder.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(200)]],
@@ -185,6 +199,7 @@ export class SavedPlansPageComponent implements OnInit {
   openCreate(): void {
     this.form.reset({ name: '', fromMonth: '', toMonth: '', currencyId: this.currencies()[0]?.id ?? '', scope: 'SpendableIncluded' });
     this.submitError.set(null);
+    this.submitConflicts.set(null);
     this.createOpen.set(true);
   }
 
@@ -200,6 +215,10 @@ export class SavedPlansPageComponent implements OnInit {
     }
   }
 
+  monthsText(months: readonly string[]): string {
+    return months.length === 1 ? monthLabel(months[0]) : `${monthLabel(months[0])} – ${monthLabel(months[months.length - 1])}`;
+  }
+
   create(): void {
     const value = this.form.getRawValue();
     const period = periodFromMonths(value.fromMonth, value.toMonth);
@@ -210,14 +229,17 @@ export class SavedPlansPageComponent implements OnInit {
     }
     this.isSubmitting.set(true);
     this.submitError.set(null);
+    this.submitConflicts.set(null);
     this.api.create({ name: value.name.trim(), ...period, currencyId: value.currencyId, scope: value.scope }).subscribe({
       next: (plan) => {
         this.isSubmitting.set(false);
         this.createOpen.set(false);
-        void this.router.navigate(['/planning/saved', plan.id]);
+        // A new plan is empty — its cabinet starts in the editor (#116).
+        void this.router.navigate(['/planning/saved', plan.id], { queryParams: { tab: 'editor' } });
       },
       error: (error: unknown) => {
         this.isSubmitting.set(false);
+        this.submitConflicts.set(overlapConflicts(error));
         this.submitError.set(extractErrorMessage(error, 'Не удалось создать план.'));
       },
     });

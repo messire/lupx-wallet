@@ -1,0 +1,147 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.history {
+  border: 1px solid var(--lw-surface-border);
+  border-radius: var(--lw-radius-panel);
+  background: var(--lw-surface);
+  padding: var(--lw-space-2) var(--lw-space-3);
+}
+
+.history__title,
+.record__title {
+  margin: 0;
+  font-size: var(--lw-type-body);
+  font-weight: 600;
+}
+
+.history__body {
+  display: grid;
+  grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr);
+  gap: var(--lw-space-3);
+  margin-top: var(--lw-space-2);
+}
+
+@container screen (max-width: 720px) {
+  .history__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.history__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 60vh;
+  overflow: auto;
+
+  li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--lw-space-2);
+  }
+}
+
+.history__link {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--lw-accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &[aria-current='true'] {
+    font-weight: 700;
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+  }
+}
+
+.record {
+  min-width: 0;
+}
+
+.record__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lw-space-2);
+}
+
+.record__changes {
+  display: grid;
+  gap: 2px;
+  margin: var(--lw-space-2) 0;
+  font-size: var(--lw-type-small);
+
+  div {
+    display: flex;
+    gap: var(--lw-space-2);
+  }
+
+  dt {
+    color: var(--lw-text-muted);
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.record__table {
+  display: block;
+  width: 100%;
+  margin-top: var(--lw-space-2);
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: var(--lw-type-small);
+
+  th,
+  td {
+    padding: 2px var(--lw-space-2);
+    border-bottom: 1px solid var(--lw-divider);
+    text-align: left;
+    font-weight: 400;
+  }
+
+  thead th {
+    color: var(--lw-text-muted);
+  }
+
+  .amount {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  a {
+    color: var(--lw-accent);
+  }
+}
+
+.muted {
+  color: var(--lw-text-muted);
+}
+
+.small {
+  font-size: var(--lw-type-small);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

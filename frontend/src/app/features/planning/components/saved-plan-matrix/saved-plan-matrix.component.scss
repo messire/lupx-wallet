@@ -1,8 +1,8 @@
+// «План/факт» (#116): the same dense grid as the editor, theme tokens only (ADR-0015).
 @use '../../../../shared/styles/v2-screen' as v2;
+@use '../../styles/plan-grid' as grid;
 
-@include v2.panels;
-@include v2.notices;
-@include v2.data-table;
+@include grid.plan-grid;
 
 :host {
   display: flex;
@@ -11,81 +11,115 @@
   min-width: 0;
 }
 
-.summary {
+.pf-summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--lw-space-3);
-  margin: 0;
-
-  div {
-    min-width: 0;
-  }
-
-  dt {
-    color: var(--lw-text-muted);
-    font-size: var(--lw-type-small);
-  }
-
-  dd {
-    margin: 2px 0 0;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-  }
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--lw-space-2);
 }
 
-.summary__sub {
-  color: var(--lw-text-secondary);
-  font-size: var(--lw-type-small);
+.pf-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--lw-space-2) var(--lw-space-3);
+  border: 1px solid var(--lw-surface-border);
+  border-radius: var(--lw-radius-panel);
+  background: var(--lw-surface);
+  font-variant-numeric: tabular-nums;
 }
 
-.summary--main {
-  margin-top: var(--lw-panel-inner-gap);
-  padding-top: var(--lw-space-3);
-  border-top: 1px solid var(--lw-divider);
-}
-
-.summary--month {
-  padding: 0 var(--lw-panel-padding) var(--lw-space-3);
-}
-
-.matrix-scroll {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-.matrix__row--current td {
-  background: var(--lw-accent-soft);
-}
-
-.matrix__row--selected td {
-  box-shadow: inset 0 -2px 0 var(--lw-accent);
-}
-
-.cell-sub {
-  display: block;
+.pf-kpi__label {
   color: var(--lw-text-muted);
   font-size: var(--lw-type-small);
 }
 
-.amount--negative {
+.pf-kpi__value {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pf-kpi__lines {
+  display: flex;
+  flex-direction: column;
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+}
+
+.muted {
+  color: var(--lw-text-muted);
+}
+
+.small {
+  font-size: var(--lw-type-small);
+}
+
+.metric-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border: 1px solid var(--lw-control-border);
+  border-radius: var(--lw-radius-control);
+}
+
+.metric-switch__btn {
+  padding: 2px var(--lw-space-2);
+  border: 0;
+  border-radius: var(--lw-radius-sm);
+  background: none;
+  color: var(--lw-text-secondary);
+  font: inherit;
+  font-size: var(--lw-type-small);
+  cursor: pointer;
+
+  &[aria-pressed='true'] {
+    background: var(--lw-accent-soft);
+    color: var(--lw-text);
+    font-weight: 600;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+  }
+}
+
+.pf-plan {
+  display: block;
+  color: var(--lw-text-muted);
+  font-size: 0.85em;
+}
+
+.pf-metric {
+  display: block;
+}
+
+.row-name--static {
+  cursor: default;
+}
+
+.off-plan .col-name {
+  font-style: italic;
+}
+
+.grid-note {
+  margin: 0;
+  padding: var(--lw-space-1) var(--lw-space-3);
+  color: var(--lw-warning);
+  font-size: var(--lw-type-small);
+}
+
+.tone-success {
+  color: var(--lw-success, var(--lw-positive));
+}
+
+.tone-danger {
   color: var(--lw-danger);
 }
 
-.mark {
+.tone-warning {
   color: var(--lw-warning);
-  font-size: var(--lw-type-small);
-  overflow-wrap: anywhere;
-}
-
-.item-toggle {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--lw-accent);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  overflow-wrap: anywhere;
 }
 
 .details {
@@ -94,7 +128,7 @@
   margin: var(--lw-space-1) 0 0;
   padding: 0;
   list-style: none;
-  font-size: var(--lw-type-small);
+  font-weight: 400;
 
   li {
     display: flex;
@@ -104,12 +138,9 @@
 }
 
 .details__amount {
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.panel__foot {
-  margin: 0;
-  padding: var(--lw-space-2) var(--lw-panel-padding);
-  font-size: var(--lw-type-small);
+.detail-grid td {
+  min-width: 6rem;
 }

@@ -1,0 +1,319 @@
+// The dense period matrix of a saved plan (#116, ADR-0025 §4): the first column and the header stay in place, the table scrolls
+// horizontally inside its own frame (never the page), numbers are right-aligned in tabular figures. Theme tokens only (ADR-0015).
+
+@mixin plan-grid {
+  .grid-panel {
+    min-width: 0;
+    border: 1px solid var(--lw-surface-border);
+    border-radius: var(--lw-radius-panel);
+    background: var(--lw-surface);
+    box-shadow: var(--lw-shadow);
+    overflow: hidden;
+  }
+
+  .grid-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--lw-space-2) var(--lw-space-3);
+    padding: var(--lw-space-2) var(--lw-space-3);
+    border-bottom: 1px solid var(--lw-divider);
+  }
+
+  .grid-head__title {
+    margin: 0;
+    font-size: var(--lw-type-body);
+    font-weight: 600;
+  }
+
+  .grid-head__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--lw-space-1);
+    margin-left: auto;
+  }
+
+  .save-state {
+    color: var(--lw-text-muted);
+    font-size: var(--lw-type-small);
+  }
+
+  .save-state__error {
+    color: var(--lw-danger);
+  }
+
+  .grid-scroll {
+    max-width: 100%;
+    max-height: min(72vh, 900px);
+    overflow: auto;
+    overscroll-behavior-x: contain;
+
+    &:focus-visible {
+      outline: 2px solid var(--lw-focus);
+      outline-offset: -2px;
+    }
+  }
+
+  .plan-grid {
+    width: max-content;
+    min-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: var(--lw-type-small);
+    font-variant-numeric: tabular-nums;
+
+    th,
+    td {
+      padding: 2px var(--lw-space-2);
+      border-bottom: 1px solid var(--lw-divider);
+      vertical-align: middle;
+      text-align: left;
+      font-weight: 400;
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--lw-surface-raised, var(--lw-surface));
+      color: var(--lw-text-muted);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .col-name {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      min-width: 9.5rem;
+      max-width: 15rem;
+      background: var(--lw-surface);
+      box-shadow: 1px 0 0 var(--lw-divider);
+    }
+
+    thead .col-name {
+      z-index: 3;
+      background: var(--lw-surface-raised, var(--lw-surface));
+    }
+
+    .amount {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .col-template {
+      min-width: 6.5rem;
+      border-right: 1px solid var(--lw-divider);
+    }
+
+    .col-month {
+      min-width: 5.5rem;
+    }
+
+    .is-current {
+      color: var(--lw-accent);
+    }
+
+    th.is-selected,
+    td.is-selected {
+      background: var(--lw-accent-soft);
+    }
+  }
+
+  .month-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: var(--lw-radius-sm);
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+
+    &[aria-pressed='true'] {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--lw-focus);
+    }
+  }
+
+  .group-row {
+    th,
+    td {
+      background: var(--lw-surface-raised, var(--lw-surface));
+      font-weight: 600;
+    }
+
+    .col-name {
+      background: var(--lw-surface-raised, var(--lw-surface));
+    }
+  }
+
+  .group-row__title {
+    color: var(--lw-text);
+  }
+
+  .group-row__total {
+    color: var(--lw-text-secondary);
+  }
+
+  .add-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--lw-accent);
+    font: inherit;
+    font-weight: 400;
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--lw-focus);
+    }
+  }
+
+  .row-name {
+    display: block;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--lw-text);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+
+    &:hover:not(:disabled) {
+      color: var(--lw-accent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--lw-focus);
+    }
+  }
+
+  .row-sub {
+    display: block;
+    color: var(--lw-text-muted);
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
+  }
+
+  .tag {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 0 4px;
+    border: 1px solid var(--lw-divider);
+    border-radius: var(--lw-radius-sm);
+    color: var(--lw-text-secondary);
+  }
+
+  .tag--warning {
+    border-color: var(--lw-warning);
+    color: var(--lw-warning);
+  }
+
+  .cell-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    width: 100%;
+    min-height: 28px;
+    padding: 2px 4px;
+    border: 1px solid transparent;
+    border-radius: var(--lw-radius-sm);
+    background: none;
+    color: var(--lw-text);
+    font: inherit;
+    cursor: pointer;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+      border-color: var(--lw-control-border);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--lw-focus);
+    }
+
+    &:disabled {
+      cursor: progress;
+    }
+  }
+
+  .cell-btn__icon {
+    flex: none;
+    opacity: 0.45;
+    color: var(--lw-text-muted);
+  }
+
+  .cell-static {
+    display: inline-block;
+    padding: 2px 4px;
+  }
+
+  .cell-note {
+    display: block;
+    color: var(--lw-text-muted);
+    font-size: 0.85em;
+  }
+
+  .cell-note--warning {
+    color: var(--lw-warning);
+  }
+
+  .cell-note--danger {
+    color: var(--lw-danger);
+  }
+
+  .mark-override {
+    margin-left: 1px;
+    color: var(--lw-accent);
+    font-weight: 700;
+  }
+
+  // An exception of the month: marked by the asterisk and a dashed frame, not only by colour.
+  td.is-override .cell-btn,
+  td.is-override .cell-static {
+    border: 1px dashed var(--lw-accent);
+  }
+
+  td.is-excluded .cell-btn__value,
+  td.is-excluded .cell-static {
+    color: var(--lw-text-muted);
+    text-decoration: line-through;
+  }
+
+  td.is-closed {
+    color: var(--lw-text-secondary);
+  }
+
+  .totals {
+    th,
+    td {
+      font-weight: 600;
+    }
+
+    tr:first-child th,
+    tr:first-child td {
+      border-top: 2px solid var(--lw-border);
+    }
+  }
+
+  .amount--negative {
+    color: var(--lw-danger);
+  }
+}

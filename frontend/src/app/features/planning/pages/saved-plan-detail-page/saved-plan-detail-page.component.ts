@@ -1,37 +1,73 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { EMPTY, Observable, Subject, Subscription, catchError, map, of, switchMap } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import {
   SavedPlan,
+  SavedPlanEntryKind,
   SavedPlanEntryWrite,
-  SavedPlanItemStatus,
   SavedPlanMatrix,
+  SavedPlanMatrixGroupName,
+  SavedPlanMatrixRow,
+  SavedPlanOverlap,
   SavedPlanRevision,
+  SavedPlanScope,
 } from '../../../../data-access/financial-plans/financial-plans-api.models';
 import { FinancialPlansApiService } from '../../../../data-access/financial-plans/financial-plans-api.service';
+import { PlannedTransactionWriteRequest } from '../../../../data-access/planning/planning-api.models';
+import { PlanningApiService } from '../../../../data-access/planning/planning-api.service';
 import { formatAmount } from '@shared/money/money';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
-import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
+import { FieldComponent } from '@shared/ui/field/field.component';
+import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
+import { SelectComponent } from '@shared/ui/select/select.component';
+import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
-import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
+import { SavedPlanCellRef, SavedPlanEditorComponent, SavedPlanSaveState } from '../../components/saved-plan-editor/saved-plan-editor.component';
+import { EntryDialogTarget, EverydayCreate, SavedPlanEntryDialogComponent } from '../../components/saved-plan-entry-dialog/saved-plan-entry-dialog.component';
+import { SavedPlanHistoryComponent } from '../../components/saved-plan-history/saved-plan-history.component';
+import { ItemCommand, ItemDialogContext, SavedPlanItemDialogComponent } from '../../components/saved-plan-item-dialog/saved-plan-item-dialog.component';
 import { SavedPlanMatrixComponent } from '../../components/saved-plan-matrix/saved-plan-matrix.component';
-import { SavedPlanEditorComponent, SavedPlanMonthWrite } from '../../components/saved-plan-editor/saved-plan-editor.component';
-import { SavedPlanLookups } from '../../saved/saved-plan-lookups.service';
+import { CreateAttachFlow, CreatedSource, EntryWhere } from '../../saved/create-attach.flow';
 import {
-  SAVED_PLAN_ITEM_STATUS_LABELS,
+  CabinetTab,
+  defaultCabinetTab,
+  isVersionConflict,
+  monthItem,
+  normalizedCabinetQuery,
+  overlapConflicts,
+  readCabinetRoute,
+  selectedMonth,
+  sign,
+} from '../../saved/saved-plan-cabinet.logic';
+import { SavedPlanLookups } from '../../saved/saved-plan-lookups.service';
+import { NoBudgetOfMonthError, NoOccurrenceError, SavedPlanSourceCommands } from '../../saved/saved-plan-source-commands.service';
+import {
   SAVED_PLAN_SCOPE_LABELS,
   SAVED_PLAN_STATUS_LABELS,
-  historyLabel,
+  attachWrite,
+  inTemplate,
   monthLabel,
+  periodFromMonths,
   periodLabel,
+  planEntry,
   savedPlanActions,
+  withEveryday,
+  withEverydayAmount,
+  withEverydayChanged,
+  withMonthAmount,
+  withMonthEveryday,
+  withMonthExcluded,
+  withMonthLink,
+  withoutEntry,
+  withoutMonthOverride,
 } from '../../saved/saved-plans.logic';
 
 /** The plan a command acts on: the id and the version of the plan shown when the command was asked. */
@@ -40,9 +76,7 @@ interface PlanTarget {
   version: number;
 }
 
-type Confirm =
-  | { kind: 'archive'; target: PlanTarget }
-  | { kind: 'delete'; target: PlanTarget };
+type Confirm = { kind: 'archive'; target: PlanTarget } | { kind: 'delete'; target: PlanTarget };
 
 /** What a matrix is asked for: the plan (id + version); #115 — against the current version, no baseline. */
 interface MatrixKey {
@@ -52,85 +86,114 @@ interface MatrixKey {
 
 type MatrixResult = { key: MatrixKey; matrix: SavedPlanMatrix } | { key: MatrixKey; error: string };
 
-type CabinetTab = 'matrix' | 'editor' | 'revisions';
-
-const CABINET_TABS: readonly TabDefinition[] = [
-  { id: 'matrix', label: 'Матрица' },
-  { id: 'editor', label: 'Редактор' },
-  { id: 'revisions', label: 'История изменений' },
-];
-
 /**
- * The cabinet of a saved financial plan (`/planning/saved/:id`, issues #80/#81, ADR-0020 §5–6): parameters and lifecycle
- * (#114: an open plan applies at once — archive, then delete), and three views — «Матрица» (plan/fact matrix of every month
- * against the current version of the plan, #115 — no baseline; drill-down and the reconciliation with the main page), «Редактор» (the
- * month template and the overrides of a month, links to existing sources) and «История изменений» (the automatic history and
- * the revisions approved before #114). Every amount comes from the API (ADR-0011 p.9).
+ * The cabinet of a saved financial plan (`/planning/saved/:id`, #114/#115/#116, ADR-0025 §4–§5): a compact header (name,
+ * period, currency, scope, status, why the plan does not apply to the common forecast), the KPIs of the selected month, two
+ * modes — «Редактор» (one editable matrix) and «План/факт» — and the read-only «История изменений». No draft, activation,
+ * approval or revision choice. Every amount comes from the API (ADR-0011 p.9).
  *
- * Consistency with the route (release blocker #100): the URL is the source of truth — `:id` the plan.
- * Every load goes through `switchMap` (a newer request cancels the older one) and an answer is applied only when it is for
- * the plan of the route at that moment; a matrix of another plan or period is never shown. A
- * command is offered only for the plan of the route once it is loaded (`ready`), carries that plan's id and version, and its
- * answer is applied only to the same plan; a switch of the plan cancels the commands and the confirmation of the previous one.
+ * Consistency with the route (release blocker #100): the URL is the source of truth — `:id` the plan, `?tab=` the mode,
+ * `?month=` the month, `?entry=` the history record. Every load goes through `switchMap` and an answer is applied only when it
+ * is for the plan of the route; a command is offered only for the loaded plan of the route, carries its id and version, and a
+ * switch of the plan cancels the commands (create + attach included) of the previous one.
  */
 @Component({
   selector: 'app-saved-plan-detail-page',
   standalone: true,
   imports: [
+    ReactiveFormsModule,
     RouterLink,
     BadgeComponent,
     ButtonComponent,
     DialogComponent,
-    EmptyStateComponent,
     ErrorStateComponent,
+    FieldComponent,
+    FieldControlDirective,
     IconComponent,
     LoadingStateComponent,
+    SelectComponent,
+    SelectOptionDirective,
     SkeletonComponent,
-    TabsComponent,
     SavedPlanMatrixComponent,
     SavedPlanEditorComponent,
+    SavedPlanEntryDialogComponent,
+    SavedPlanHistoryComponent,
+    SavedPlanItemDialogComponent,
   ],
-  providers: [SavedPlanLookups],
+  providers: [SavedPlanLookups, SavedPlanSourceCommands],
   templateUrl: './saved-plan-detail-page.component.html',
   styleUrl: './saved-plan-detail-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SavedPlanDetailPageComponent implements OnInit {
   private readonly api = inject(FinancialPlansApiService);
+  private readonly planning = inject(PlanningApiService);
   private readonly lookups = inject(SavedPlanLookups);
+  private readonly sourceCommands = inject(SavedPlanSourceCommands);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
-
-  readonly tabs = CABINET_TABS;
-
-  /** Route param `:id`. */
-  readonly id = signal('');
-  readonly activeTab = signal<CabinetTab>('matrix');
+  private readonly formBuilder = inject(FormBuilder);
 
   readonly statusLabels = SAVED_PLAN_STATUS_LABELS;
   readonly scopeLabels = SAVED_PLAN_SCOPE_LABELS;
-  readonly itemStatusLabels = SAVED_PLAN_ITEM_STATUS_LABELS;
   readonly monthLabel = monthLabel;
 
+  /** Route param `:id`. */
+  readonly id = signal('');
+  /** The mode shown; an address without `?tab` gets the default of the plan once it is loaded. */
+  readonly activeTab = signal<CabinetTab | null>(null);
+  private explicitTab: CabinetTab | null = null;
+  readonly routeMonth = signal<string | null>(null);
+  readonly entry = signal<number | null>(null);
+
   readonly plan = signal<SavedPlan | null>(null);
-  /** A load of the plan of the route is in flight (the first one or a reload after a command). */
   readonly planLoading = signal(false);
   readonly loadError = signal<string | null>(null);
   readonly matrix = signal<SavedPlanMatrix | null>(null);
   readonly matrixError = signal<string | null>(null);
   readonly revision = signal<SavedPlanRevision | null>(null);
+  readonly revisionError = signal<string | null>(null);
 
   readonly currencies = this.lookups.currencies;
-  readonly expenseTypes = this.lookups.expenseTypes;
   readonly sources = this.lookups.sources;
   readonly sourcesState = this.lookups.status;
+  readonly types = this.lookups.types;
+  readonly planTypes = this.lookups.planTypes;
+  readonly planWallets = this.lookups.planWallets;
 
   readonly busy = signal(false);
   readonly actionError = signal<string | null>(null);
-  readonly editorError = signal<string | null>(null);
-  readonly editorSaved = signal(0);
   readonly confirm = signal<Confirm | null>(null);
+  readonly saveState = signal<SavedPlanSaveState>({ status: 'idle' });
+
+  readonly entryTarget = signal<EntryDialogTarget | null>(null);
+  readonly entryError = signal<string | null>(null);
+  readonly itemContext = signal<ItemDialogContext | null>(null);
+  readonly itemError = signal<string | null>(null);
+
+  readonly paramsOpen = signal(false);
+  readonly paramsError = signal<string | null>(null);
+  readonly paramsConflicts = signal<SavedPlanOverlap[] | null>(null);
+  readonly paramsForm = this.formBuilder.nonNullable.group({
+    name: ['', [Validators.required, Validators.maxLength(200)]],
+    fromMonth: ['', Validators.required],
+    toMonth: ['', Validators.required],
+    currencyId: ['', Validators.required],
+    scope: ['SpendableIncluded' as SavedPlanScope],
+  });
+
+  readonly flow = new CreateAttachFlow({
+    getPlan: (id) => this.api.get(id),
+    attach: (plan, kind, sourceId, where) => this.attach(plan, kind, sourceId, where),
+    currentPlan: () => (this.ready() ? this.plan() : null),
+    attached: (plan) => {
+      this.entryTarget.set(null);
+      this.saveState.set({ status: 'saved' });
+      this.show(plan);
+    },
+  });
+  readonly flowState = this.flow.state;
 
   /** The plan shown is the plan of the route and no load of it is in flight — only then a command can be sent. */
   readonly ready = computed(() => {
@@ -139,26 +202,60 @@ export class SavedPlanDetailPageComponent implements OnInit {
   });
   /** Commands are unavailable: one is running, or the plan is not the consistent plan of the route. */
   readonly locked = computed(() => this.busy() || !this.ready());
+  /** The editor waits for the matrix of the plan's current version (no edit against stale numbers). */
+  readonly editorLocked = computed(() => this.locked() || this.matrixVersion() !== this.plan()?.version);
+  private readonly matrixVersion = signal<number | null>(null);
 
   readonly actions = computed(() => savedPlanActions(this.plan()?.status ?? 'Archived'));
-  readonly historyLabel = historyLabel;
   readonly period = computed(() => {
     const plan = this.plan();
     return plan ? periodLabel(plan) : '';
   });
-  readonly planCurrencyCode = computed(() => this.currencyCode(this.plan()?.currencyId ?? ''));
+  readonly planCurrencyCode = computed(() => this.lookups.currencyCode(this.plan()?.currencyId ?? ''));
+  readonly month = computed(() => {
+    const matrix = this.matrix();
+    return matrix ? selectedMonth(matrix, this.routeMonth()) : null;
+  });
+  readonly kpiMonth = computed(() => this.matrix()?.months.find((m) => m.month === this.month()) ?? null);
+  readonly openMonths = computed(() => (this.plan()?.months ?? []).filter((m) => !m.closed).map((m) => m.month.slice(0, 7)));
+  readonly linkedKeys = computed(() => new Set((this.matrix()?.rows ?? []).map((row) => `${row.kind}:${row.sourceId}`)));
+  readonly everydayTypes = computed(() => {
+    const plan = this.plan();
+    const map = new Map<string, readonly string[]>();
+    for (const entry of [...(plan?.template ?? []), ...(plan?.months ?? []).flatMap((m) => m.entries)]) {
+      if (entry.kind === 'Everyday' && !map.has(entry.sourceId)) {
+        map.set(entry.sourceId, entry.operationTypeIds);
+      }
+    }
+    return map;
+  });
+  /** Why the plan does not apply to the common forecast in some months (#114): the conflicting plans with their months. */
+  readonly conflicts = computed(() => {
+    const matrix = this.matrix();
+    const byPlan = new Map<string, { planId: string; name: string; months: string[] }>();
+    for (const month of matrix?.applicability ?? []) {
+      for (const other of month.conflictingPlans) {
+        const found = byPlan.get(other.planId) ?? { planId: other.planId, name: other.name, months: [] };
+        found.months.push(month.month);
+        byPlan.set(other.planId, found);
+      }
+    }
+    return [...byPlan.values()];
+  });
 
   private readonly planRequests = new Subject<string>();
   private readonly matrixRequests = new Subject<MatrixKey | null>();
   private readonly revisionRequests = new Subject<{ id: string; number: number } | null>();
   /** The commands of the plan shown; cancelled when the route switches to another plan. */
   private commands = new Subscription();
-  /** The last matrix did not match the plan (another period): its retry reloads the plan as well. */
   private matrixMismatch = false;
 
   ngOnInit(): void {
     this.lookups.load();
-    this.destroyRef.onDestroy(() => this.commands.unsubscribe());
+    this.destroyRef.onDestroy(() => {
+      this.commands.unsubscribe();
+      this.flow.cancel();
+    });
 
     this.planRequests
       .pipe(
@@ -176,6 +273,9 @@ export class SavedPlanDetailPageComponent implements OnInit {
         }
         this.planLoading.set(false);
         if (plan && plan.id === id) {
+          if (this.activeTab() === null) {
+            this.activeTab.set(this.explicitTab ?? defaultCabinetTab(plan.isEmpty));
+          }
           this.show(plan);
         } else {
           this.plan.set(null);
@@ -191,7 +291,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
             ? EMPTY
             : this.api.getMatrix(key.id).pipe(
                 map((matrix): MatrixResult => ({ key, matrix })),
-                catchError((error: unknown) => of<MatrixResult>({ key, error: extractErrorMessage(error, 'Не удалось рассчитать матрицу плана.') })),
+                catchError((error: unknown) => of<MatrixResult>({ key, error: extractErrorMessage(error, 'Не удалось рассчитать план.') })),
               ),
         ),
         takeUntilDestroyed(this.destroyRef),
@@ -204,24 +304,37 @@ export class SavedPlanDetailPageComponent implements OnInit {
           request === null
             ? EMPTY
             : this.api.getRevision(request.id, request.number).pipe(
-                map((revision) => ({ id: request.id, revision })),
-                catchError((error: unknown) => {
-                  this.actionError.set(extractErrorMessage(error, 'Не удалось загрузить ревизию.'));
-                  return EMPTY;
-                }),
+                map((revision) => ({ id: request.id, revision, error: null as string | null })),
+                catchError((error: unknown) => of({ id: request.id, revision: null, error: extractErrorMessage(error, 'Не удалось загрузить запись истории.') })),
               ),
         ),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe(({ id, revision }) => {
-        if (id === this.id() && revision.financialPlanId === id) {
+      .subscribe(({ id, revision, error }) => {
+        if (id !== this.id()) {
+          return;
+        }
+        if (revision && revision.financialPlanId === id) {
           this.revision.set(revision);
+        } else {
+          this.revisionError.set(error);
         }
       });
 
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((query) => {
-      const tab = query.get('tab');
-      this.activeTab.set(tab === 'editor' || tab === 'revisions' ? tab : 'matrix');
+      const state = readCabinetRoute(query);
+      if (state.legacy) {
+        void this.router.navigate([], { relativeTo: this.route, queryParams: normalizedCabinetQuery(state), queryParamsHandling: 'merge', replaceUrl: true });
+      }
+      this.explicitTab = state.tab;
+      if (state.tab !== null) {
+        this.activeTab.set(state.tab);
+      }
+      this.routeMonth.set(state.month);
+      if (state.entry !== this.entry()) {
+        this.entry.set(state.entry);
+        this.requestRevision();
+      }
     });
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const id = params.get('id') ?? '';
@@ -231,14 +344,12 @@ export class SavedPlanDetailPageComponent implements OnInit {
     });
   }
 
-  /** (Re)loads the plan of the route; the matrix follows the loaded plan. */
   load(): void {
     this.loadError.set(null);
     this.planLoading.set(true);
     this.planRequests.next(this.id());
   }
 
-  /** Retry of the matrix: a matrix that did not match the plan reloads the plan too. */
   loadMatrix(): void {
     if (this.matrixMismatch) {
       this.matrixMismatch = false;
@@ -253,31 +364,33 @@ export class SavedPlanDetailPageComponent implements OnInit {
     this.lookups.load();
   }
 
-  selectTab(id: string): void {
-    this.activeTab.set(id as CabinetTab);
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: { tab: id === 'matrix' ? null : id },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
-    });
+  selectTab(tab: CabinetTab): void {
+    this.activeTab.set(tab);
+    this.navigate({ tab, entry: tab === 'history' ? this.entry() : null });
   }
 
-  currencyCode(currencyId: string): string {
-    return this.lookups.currencyCode(currencyId);
+  selectMonth(month: string): void {
+    this.navigate({ month });
   }
 
-  money(amount: string | null): string {
-    return amount === null ? '—' : formatAmount(amount, this.planCurrencyCode());
+  selectEntry(number: number | null): void {
+    this.navigate({ tab: 'history', entry: number });
   }
 
-  itemStatus(status: SavedPlanItemStatus): string {
-    return this.itemStatusLabels[status] ?? status;
+  money(amount: string | null | undefined): string {
+    return amount === null || amount === undefined ? '—' : formatAmount(amount, this.planCurrencyCode());
+  }
+
+  negative(amount: string | null | undefined): boolean {
+    return sign(amount) === -1;
+  }
+
+  monthsText(months: string[]): string {
+    return months.length === 1 ? monthLabel(months[0]) : `${monthLabel(months[0])} – ${monthLabel(months[months.length - 1])}`;
   }
 
   // ---- Lifecycle ----
 
-  /** Asks to confirm archiving or deleting the plan shown. */
   ask(kind: 'archive' | 'delete'): void {
     const target = this.target();
     if (target) {
@@ -293,7 +406,6 @@ export class SavedPlanDetailPageComponent implements OnInit {
     }
     const { target } = confirm;
     if (!this.isCurrent(target)) {
-      // The plan changed since the question was asked (another plan, a newer version): ask again.
       this.confirm.set(null);
       return;
     }
@@ -327,54 +439,386 @@ export class SavedPlanDetailPageComponent implements OnInit {
     }
   }
 
-  // ---- Editor ----
+  // ---- Parameters (#114: period/currency/scope only of an empty plan; 409 of an overlap names the other plan) ----
 
-  saveTemplate(entries: SavedPlanEntryWrite[]): void {
-    const target = this.target();
-    if (target) {
-      this.save(this.api.setTemplate(target.id, target.version, entries));
-    }
-  }
-
-  saveMonth(write: SavedPlanMonthWrite): void {
-    const target = this.target();
-    if (target) {
-      this.save(this.api.setMonth(target.id, write.month, target.version, write.entries));
-    }
-  }
-
-  // ---- Revisions ----
-
-  dismissRevision(): void {
-    this.revision.set(null);
-  }
-
-  openRevision(number: number): void {
+  openParams(): void {
     const plan = this.plan();
-    if (plan && plan.id === this.id()) {
-      this.revisionRequests.next({ id: plan.id, number });
+    if (!plan || !this.ready()) {
+      return;
+    }
+    this.paramsForm.reset({
+      name: plan.name,
+      fromMonth: plan.from.slice(0, 7),
+      toMonth: plan.to.slice(0, 7),
+      currencyId: plan.currencyId,
+      scope: plan.scope,
+    });
+    this.paramsError.set(null);
+    this.paramsConflicts.set(null);
+    this.paramsOpen.set(true);
+  }
+
+  closeParams(): void {
+    if (!this.busy()) {
+      this.paramsOpen.set(false);
     }
   }
 
-  private save(command: Observable<SavedPlan>): void {
+  saveParams(): void {
+    const target = this.target();
+    const plan = this.plan();
+    if (!target || !plan) {
+      return;
+    }
+    const value = this.paramsForm.getRawValue();
+    if (value.name.trim().length === 0) {
+      this.paramsError.set('Укажите название');
+      return;
+    }
+    const request = plan.parametersEditable
+      ? (() => {
+          const period = periodFromMonths(value.fromMonth, value.toMonth);
+          return period ? { version: target.version, name: value.name.trim(), ...period, currencyId: value.currencyId, scope: value.scope } : null;
+        })()
+      : { version: target.version, name: value.name.trim() };
+    if (request === null) {
+      this.paramsError.set('Укажите месяцы');
+      return;
+    }
     this.busy.set(true);
-    this.editorError.set(null);
+    this.paramsError.set(null);
+    this.paramsConflicts.set(null);
+    this.track(
+      this.api.update(target.id, request).subscribe({
+        next: (updated) => {
+          this.busy.set(false);
+          if (updated.id === this.id()) {
+            this.paramsOpen.set(false);
+            this.show(updated);
+          }
+        },
+        error: (error: unknown) => {
+          this.busy.set(false);
+          this.paramsConflicts.set(overlapConflicts(error));
+          this.paramsError.set(extractErrorMessage(error, 'Не удалось сохранить параметры.'));
+        },
+      }),
+    );
+  }
+
+  // ---- Editor: add an entry (create + attach / link / everyday) ----
+
+  openEntry(group: SavedPlanMatrixGroupName | null): void {
+    const plan = this.plan();
+    if (!plan || !this.ready() || group === 'Unknown') {
+      return;
+    }
+    this.flow.cancel();
+    this.entryError.set(null);
+    this.entryTarget.set({ group, where: { scope: 'template' } });
+  }
+
+  closeEntry(): void {
+    // A command in flight is dropped: a record already created stays a standalone source (found later by «Связать»).
+    this.flow.cancel();
+    this.entryTarget.set(null);
+    this.entryError.set(null);
+  }
+
+  linkSource(event: { source: CreatedSource; where: EntryWhere }): void {
+    const plan = this.plan();
+    if (plan && this.ready()) {
+      this.saveState.set({ status: 'saving' });
+      this.flow.link(plan, event.source, event.where);
+    }
+  }
+
+  createPlanned(event: { request: PlannedTransactionWriteRequest; where: EntryWhere }): void {
+    const plan = this.plan();
+    if (!plan || !this.ready()) {
+      return;
+    }
+    this.saveState.set({ status: 'saving' });
+    this.flow.create(
+      plan.id,
+      event.where,
+      this.planning.create(event.request).pipe(map((created): CreatedSource => ({ kind: 'PlannedTransaction', id: created.id, name: created.description?.trim() || 'Плановая операция' }))),
+    );
+  }
+
+  panelCreated(event: { source: CreatedSource; where: EntryWhere }): void {
+    const plan = this.plan();
+    if (plan) {
+      this.saveState.set({ status: 'saving' });
+      this.flow.created(plan.id, event.source, event.where);
+    }
+  }
+
+  panelUnknown(): void {
+    const plan = this.plan();
+    if (plan) {
+      this.flow.createFailed(plan.id, Object.assign(new Error('timeout'), { name: 'TimeoutError' }));
+      this.lookups.load();
+    }
+  }
+
+  retryAttach(): void {
+    this.saveState.set({ status: 'saving' });
+    this.flow.retryAttach();
+  }
+
+  createEveryday(event: EverydayCreate): void {
+    const target = this.target();
+    const plan = this.plan();
+    if (!target || !plan) {
+      return;
+    }
+    const assignment = { name: event.name, amount: event.amount, operationTypeIds: event.operationTypeIds };
+    const command =
+      event.where.scope === 'template'
+        ? this.api.setTemplate(target.id, target.version, withEveryday(plan.template, assignment))
+        : this.api.setMonth(target.id, event.where.month, target.version, withMonthEveryday(plan, event.where.month, assignment));
+    this.save(command, (error) => this.entryError.set(error), () => this.entryTarget.set(null));
+  }
+
+  // ---- Editor: a row or an amount ----
+
+  editRow(row: SavedPlanMatrixRow): void {
+    const plan = this.plan();
+    if (!plan) {
+      return;
+    }
+    this.itemError.set(null);
+    this.itemContext.set({
+      mode: 'row',
+      row,
+      month: null,
+      item: null,
+      closed: false,
+      action: row.editAction.template,
+      inTemplate: inTemplate(plan, row.kind, row.sourceId),
+      entry: planEntry(plan, row.kind, row.sourceId),
+      amount: row.template.amount,
+    });
+  }
+
+  editCell(cell: SavedPlanCellRef): void {
+    const plan = this.plan();
+    const matrix = this.matrix();
+    if (!plan || !matrix) {
+      return;
+    }
+    const month = cell.month ? (matrix.months.find((m) => m.month === cell.month) ?? null) : null;
+    const item = month ? monthItem(month, cell.row) : null;
+    let action = cell.month ? cell.row.editAction.month : cell.row.editAction.template;
+    if (cell.row.kind === 'BudgetCategory' && cell.month === null && action.action !== 'None') {
+      action = { action: 'None', reason: 'Лимит задаётся в бюджете месяца — выберите месяц' };
+    }
+    const entry = cell.month
+      ? (plan.months.find((m) => m.month.slice(0, 7) === cell.month)?.entries.find((e) => e.kind === cell.row.kind && e.sourceId === cell.row.sourceId) ??
+        planEntry(plan, cell.row.kind, cell.row.sourceId))
+      : planEntry(plan, cell.row.kind, cell.row.sourceId);
+    this.itemError.set(null);
+    this.itemContext.set({
+      mode: 'cell',
+      row: cell.row,
+      month: cell.month,
+      item,
+      closed: month?.closed ?? false,
+      action,
+      inTemplate: inTemplate(plan, cell.row.kind, cell.row.sourceId),
+      entry,
+      amount: cell.month ? (item?.amounts.planned ?? null) : cell.row.template.amount,
+    });
+  }
+
+  closeItem(): void {
+    if (!this.busy()) {
+      this.itemContext.set(null);
+      this.itemError.set(null);
+    }
+  }
+
+  runItem(command: ItemCommand): void {
+    const context = this.itemContext();
+    const target = this.target();
+    const plan = this.plan();
+    if (!context || !target || !plan) {
+      return;
+    }
+    const { row, month } = context;
+    const onError = (error: string): void => this.itemError.set(error);
+    const onDone = (): void => this.itemContext.set(null);
+    switch (command.type) {
+      case 'amount':
+        this.runAmount(context, command.amount, target, plan, onError, onDone);
+        return;
+      case 'exclude':
+        if (month) {
+          this.save(this.api.setMonth(target.id, month, target.version, withMonthExcluded(plan, month, row.kind, row.sourceId)), onError, onDone);
+        }
+        return;
+      case 'reset':
+        if (month) {
+          this.save(this.api.setMonth(target.id, month, target.version, withoutMonthOverride(plan, month, row.kind, row.sourceId)), onError, onDone);
+        }
+        return;
+      case 'include':
+        if (month) {
+          this.save(this.api.setMonth(target.id, month, target.version, this.includeWrite(plan, month, row.kind, row.sourceId, context)), onError, onDone);
+        }
+        return;
+      case 'remove':
+        this.save(this.removeEverywhere(plan, row.kind, row.sourceId), onError, onDone);
+        return;
+      case 'everyday':
+        this.save(
+          this.api.setTemplate(target.id, target.version, withEverydayChanged(plan.template, row.sourceId, command)),
+          onError,
+          onDone,
+        );
+        return;
+    }
+  }
+
+  private runAmount(context: ItemDialogContext, amount: string, target: PlanTarget, plan: SavedPlan, onError: (e: string) => void, onDone: () => void): void {
+    const { row, month } = context;
+    switch (context.action.action) {
+      case 'EditEverydayAmount':
+        if (month === null) {
+          this.save(this.api.setTemplate(target.id, target.version, withEverydayAmount(plan.template, row.sourceId, amount)), onError, onDone);
+        } else if (context.entry) {
+          this.save(this.api.setMonth(target.id, month, target.version, withMonthAmount(plan, month, context.entry, amount)), onError, onDone);
+        }
+        return;
+      case 'EditOccurrenceAmount':
+        if (month) {
+          this.sourceSave(this.sourceCommands.changeOccurrence(row.sourceId, month, amount), onError, onDone);
+        }
+        return;
+      case 'EditAmountFrom':
+        this.sourceSave(this.sourceCommands.changeAmountFrom(row.sourceId, month ?? plan.editFrom, plan.to.slice(0, 7), amount), onError, onDone);
+        return;
+      case 'EditBudgetLimit':
+      case 'CreateBudgetLimit':
+        if (month) {
+          this.sourceSave(this.sourceCommands.setLimit(row.sourceId, month, amount), onError, onDone);
+        }
+        return;
+      default:
+        onError('Сумма не меняется здесь');
+    }
+  }
+
+  /** The month write that puts a source back into it: the exclusion removed, or a link/assignment only in this month. */
+  private includeWrite(plan: SavedPlan, month: string, kind: SavedPlanEntryKind, sourceId: string, context: ItemDialogContext): SavedPlanEntryWrite[] {
+    if (context.item?.excluded || context.inTemplate) {
+      return withoutMonthOverride(plan, month, kind, sourceId);
+    }
+    if (kind === 'Everyday' && context.entry) {
+      return withMonthAmount(plan, month, context.entry, context.entry.amount ?? '0');
+    }
+    return withMonthLink(plan, month, kind, sourceId);
+  }
+
+  /** «Убрать из плана»: from the template and from every open month override that adds it (the source itself stays). */
+  private removeEverywhere(plan: SavedPlan, kind: SavedPlanEntryKind, sourceId: string): Observable<SavedPlan> {
+    const months = plan.overrides
+      .filter((o) => !o.closed && o.entries.some((e) => e.kind === kind && e.sourceId === sourceId && !e.excluded))
+      .map((o) => o.month.slice(0, 7));
+    const step = (current: SavedPlan, rest: string[]): Observable<SavedPlan> => {
+      if (rest.length === 0) {
+        return of(current);
+      }
+      const [month, ...tail] = rest;
+      return this.api.setMonth(current.id, month, current.version, withoutMonthOverride(current, month, kind, sourceId)).pipe(switchMap((next) => step(next, tail)));
+    };
+    const first = inTemplate(plan, kind, sourceId) ? this.api.setTemplate(plan.id, plan.version, withoutEntry(plan.template, sourceId)) : of(plan);
+    return first.pipe(switchMap((next) => step(next, months)));
+  }
+
+  // ---- History ----
+
+  retryRevision(): void {
+    this.requestRevision();
+  }
+
+  private requestRevision(): void {
+    const id = this.id();
+    const number = this.entry();
+    this.revision.set(null);
+    this.revisionError.set(null);
+    this.revisionRequests.next(id && number !== null ? { id, number } : null);
+  }
+
+  // ---- commands ----
+
+  /** A command of the plan (template, month): success only after the server's answer; the form stays open on an error. */
+  private save(command: Observable<SavedPlan>, onError: (message: string) => void, onDone: () => void): void {
+    this.busy.set(true);
+    this.saveState.set({ status: 'saving' });
+    const planId = this.id();
     this.track(
       command.subscribe({
         next: (updated) => {
           this.busy.set(false);
-          if (updated.id !== this.id()) {
+          if (updated.id !== this.id() || planId !== this.id()) {
             return;
           }
-          this.editorSaved.update((count) => count + 1);
+          this.saveState.set({ status: 'saved' });
+          onDone();
           this.show(updated);
         },
         error: (error: unknown) => {
           this.busy.set(false);
-          this.editorError.set(extractErrorMessage(error, 'Не удалось сохранить план.'));
+          const message = isVersionConflict(error) ? 'План изменился — данные обновлены, повторите' : extractErrorMessage(error, 'Не удалось сохранить план.');
+          this.saveState.set({ status: 'error', message });
+          onError(message);
+          if (isVersionConflict(error)) {
+            this.load();
+          }
         },
       }),
     );
+  }
+
+  /** A command of a linked source (its own module): the plan is unchanged, the matrix is read again. */
+  private sourceSave(command: Observable<unknown>, onError: (message: string) => void, onDone: () => void): void {
+    this.busy.set(true);
+    this.saveState.set({ status: 'saving' });
+    const planId = this.id();
+    this.track(
+      command.subscribe({
+        next: () => {
+          this.busy.set(false);
+          if (planId !== this.id()) {
+            return;
+          }
+          this.saveState.set({ status: 'saved' });
+          onDone();
+          this.requestMatrix();
+        },
+        error: (error: unknown) => {
+          this.busy.set(false);
+          const message =
+            error instanceof NoBudgetOfMonthError
+              ? 'Для месяца не выбран бюджет — создайте или выберите бюджет месяца'
+              : error instanceof NoOccurrenceError
+                ? error.message
+                : extractErrorMessage(error, 'Не удалось сохранить источник.');
+          this.saveState.set({ status: 'error', message });
+          onError(message);
+        },
+      }),
+    );
+  }
+
+  private attach(plan: SavedPlan, kind: SavedPlanEntryKind, sourceId: string, where: EntryWhere): Observable<SavedPlan> {
+    const write = attachWrite(plan, kind, sourceId, where);
+    if (write === null) {
+      return of(plan);
+    }
+    return write.scope === 'template' ? this.api.setTemplate(plan.id, plan.version, write.entries) : this.api.setMonth(plan.id, write.month, plan.version, write.entries);
   }
 
   private run(command: Observable<SavedPlan>): void {
@@ -397,22 +841,33 @@ export class SavedPlanDetailPageComponent implements OnInit {
     );
   }
 
+  private navigate(params: Record<string, string | number | null>): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: params, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
   /** The route switched to another plan (or back): nothing of the previous one stays, its commands are cancelled. */
   private switchTo(id: string): void {
     this.commands.unsubscribe();
     this.commands = new Subscription();
+    this.flow.cancel();
     this.id.set(id);
     this.plan.set(null);
     this.matrix.set(null);
+    this.matrixVersion.set(null);
     this.matrixError.set(null);
     this.matrixMismatch = false;
     this.revision.set(null);
+    this.revisionError.set(null);
     this.confirm.set(null);
+    this.entryTarget.set(null);
+    this.itemContext.set(null);
+    this.paramsOpen.set(false);
     this.busy.set(false);
     this.actionError.set(null);
-    this.editorError.set(null);
+    this.saveState.set({ status: 'idle' });
+    this.activeTab.set(this.explicitTab);
     this.matrixRequests.next(null);
-    this.revisionRequests.next(null);
+    this.requestRevision();
     this.load();
   }
 
@@ -421,13 +876,11 @@ export class SavedPlanDetailPageComponent implements OnInit {
     this.requestMatrix();
   }
 
-  /** Asks for the matrix of the plan shown; the stale one is hidden at once. */
   private requestMatrix(): void {
     const plan = this.plan();
     if (!plan || plan.id !== this.id()) {
       return;
     }
-    this.matrix.set(null);
     this.matrixError.set(null);
     this.matrixMismatch = false;
     this.matrixRequests.next({ id: plan.id, version: plan.version });
@@ -444,16 +897,16 @@ export class SavedPlanDetailPageComponent implements OnInit {
       return;
     }
     const { matrix } = result;
-    const consistent = matrix.planId === plan.id && matrix.from === plan.from && matrix.to === plan.to;
-    if (consistent) {
+    if (matrix.planId === plan.id && matrix.from === plan.from && matrix.to === plan.to) {
       this.matrix.set(matrix);
+      this.matrixVersion.set(key.version);
     } else {
+      this.matrix.set(null);
       this.matrixMismatch = true;
-      this.matrixError.set('Матрица рассчитана для другой версии плана.');
+      this.matrixError.set('План/факт рассчитан для другой версии плана.');
     }
   }
 
-  /** The plan a command may act on now: the loaded plan of the route, no command running. */
   private target(): PlanTarget | null {
     const plan = this.plan();
     return plan && this.ready() && !this.busy() ? { id: plan.id, version: plan.version } : null;

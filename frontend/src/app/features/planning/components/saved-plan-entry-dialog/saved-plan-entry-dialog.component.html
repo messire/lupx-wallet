@@ -1,0 +1,178 @@
+<app-dialog [open]="target() !== null" [titleText]="title()" size="lg" variant="drawer" (closed)="close()">
+  @if (target() !== null) {
+    <div class="entry" data-entry-dialog [attr.data-phase]="phase()">
+      @if (pending()) {
+        <div class="entry__pending" role="status" data-entry-pending>
+          @if (phase() === 'attaching') {
+            <p>Добавление «{{ flow().created?.name }}» в план…</p>
+          } @else {
+            <p class="entry__warning" data-attach-failed>Запись создана, не добавлена в план</p>
+            <p class="muted small">«{{ flow().created?.name }}»@if (flow().error) { · {{ flow().error }}}</p>
+            <div class="entry__actions">
+              <app-button variant="primary" data-retry-attach (click)="retryAttach.emit()">Повторить добавление</app-button>
+              <app-button variant="secondary" (click)="close()">Закрыть</app-button>
+            </div>
+          }
+        </div>
+      } @else {
+        <div class="entry__bar">
+          <label class="entry__field">
+            <span>Группа</span>
+            <select data-entry-group [value]="group()" (change)="chooseGroup($any($event.target).value)">
+              @for (g of groups; track g.group) {
+                <option [value]="g.group" [selected]="g.group === group()">{{ g.title }}</option>
+              }
+            </select>
+          </label>
+          @if (kinds().length > 1) {
+            <label class="entry__field">
+              <span>Вид</span>
+              <select data-entry-kind [value]="kind()" (change)="chooseKind($any($event.target).value)">
+                @for (k of kinds(); track k) {
+                  <option [value]="k" [selected]="k === kind()">{{ kindLabels[k] }}</option>
+                }
+              </select>
+            </label>
+          }
+          <label class="entry__field">
+            <span>Период</span>
+            <select data-entry-scope [value]="scope()" (change)="scope.set($any($event.target).value)">
+              <option value="template" [selected]="scope() === 'template'">Шаблон (открытые месяцы)</option>
+              <option value="month" [selected]="scope() === 'month'">Один месяц</option>
+            </select>
+          </label>
+          @if (scope() === 'month') {
+            <label class="entry__field">
+              <span>Месяц</span>
+              <select data-entry-month [value]="month()" (change)="month.set($any($event.target).value)">
+                @for (option of openMonths(); track option) {
+                  <option [value]="option" [selected]="option === month()">{{ monthLabel(option) }}</option>
+                }
+              </select>
+            </label>
+          }
+        </div>
+
+        @if (linkable()) {
+          <div class="entry__modes" role="tablist" aria-label="Способ">
+            <button type="button" role="tab" class="entry__mode" [attr.aria-selected]="mode() === 'create'" data-mode="create" (click)="chooseMode('create')">Создать новую</button>
+            <button type="button" role="tab" class="entry__mode" [attr.aria-selected]="mode() === 'link'" data-mode="link" (click)="chooseMode('link')">Связать существующую</button>
+          </div>
+        }
+
+        @if (phase() === 'createUnknown') {
+          <p class="entry__warning" role="alert" data-create-unknown>{{ flow().error }}</p>
+        }
+
+        @if (mode() === 'link' && linkable()) {
+          <div class="entry__link" data-entry-link>
+            <input class="entry__search" type="search" placeholder="Поиск" aria-label="Поиск записи" data-entry-search [value]="search()" (input)="search.set($any($event.target).value)" />
+            @if (sourcesState() === 'error') {
+              <div class="entry__warning" role="alert" data-sources-error>
+                <span>Не удалось загрузить справочники</span>
+                <app-button variant="secondary" (click)="retrySources.emit()">Повторить</app-button>
+              </div>
+            }
+            @if (sourcesState() === 'loading' && options().length === 0) {
+              <p class="muted small">Загрузка…</p>
+            } @else {
+              <ul class="entry__options" role="listbox" aria-label="Записи" data-entry-options>
+                @for (option of options(); track option.id) {
+                  <li
+                    role="option"
+                    [attr.aria-selected]="chosen() === option.id"
+                    [attr.aria-disabled]="option.unavailable || isLinked(option) ? 'true' : null"
+                    [attr.data-option]="option.id"
+                    [class.is-disabled]="option.unavailable || isLinked(option)"
+                    [class.is-chosen]="chosen() === option.id"
+                    tabindex="0"
+                    (click)="!option.unavailable && !isLinked(option) && chosen.set(option.id)"
+                    (keydown.enter)="!option.unavailable && !isLinked(option) && chosen.set(option.id)"
+                    (keydown.space)="$event.preventDefault(); !option.unavailable && !isLinked(option) && chosen.set(option.id)"
+                  >
+                    <span class="entry__option-name">{{ option.name }}</span>
+                    <span class="muted small">
+                      {{ option.detail }}
+                      @if (option.unavailable) {<span class="entry__reason"> · {{ option.unavailable }}</span>}
+                      @if (isLinked(option)) {<span> · уже в плане</span>}
+                    </span>
+                  </li>
+                } @empty {
+                  @if (sourcesState() === 'ready') {
+                    <li class="muted small">Ничего не найдено</li>
+                  }
+                }
+              </ul>
+            }
+            @if (localError()) {
+              <p class="form-error" role="alert">{{ localError() }}</p>
+            }
+            @if (flow().phase === 'attachFailed' || flow().phase === 'createFailed') {
+              <p class="form-error" role="alert">{{ flow().error }}</p>
+            }
+            <div class="entry__actions">
+              <app-button variant="primary" data-link-submit [disabled]="chosen() === null" (click)="submitLink()">Добавить в план</app-button>
+              <app-button variant="secondary" (click)="close()">Отмена</app-button>
+            </div>
+          </div>
+        } @else if (kind() === 'Everyday') {
+          <form class="entity-form" [formGroup]="everydayForm" (ngSubmit)="submitEveryday()" novalidate data-everyday-form>
+            <app-field label="Название" [required]="true">
+              <input appFieldControl type="text" maxlength="200" formControlName="name" />
+            </app-field>
+            <app-field label="Сумма в месяц" [required]="true">
+              <div class="input-suffix">
+                <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" />
+                <span class="input-suffix__code">{{ currencyCode() }}</span>
+              </div>
+            </app-field>
+            <app-field label="Типы расходов" [required]="true">
+              <app-operation-type-tree-picker
+                [directions]="['Expense']"
+                [value]="typePick()"
+                (valueChange)="addType($event)"
+                placeholder="Добавить тип"
+                ariaLabel="Добавить тип расхода"
+              />
+            </app-field>
+            <ul class="entry__chips" aria-label="Выбранные типы" data-everyday-types>
+              @for (id of typeIds(); track id) {
+                <li class="entry__chip">
+                  {{ typeName(id) }}
+                  <button type="button" class="entry__chip-remove" [attr.aria-label]="'Убрать ' + typeName(id)" (click)="removeType(id)">×</button>
+                </li>
+              }
+            </ul>
+            @if (localError() || error()) {
+              <p class="form-error" role="alert">{{ localError() || error() }}</p>
+            }
+            <div class="form-actions">
+              <app-button type="submit" variant="primary" [loading]="busy()" loadingText="Сохранение…">Добавить в план</app-button>
+              <app-button type="button" variant="secondary" (click)="close()">Отмена</app-button>
+            </div>
+          </form>
+        } @else if (kind() === 'PlannedTransaction') {
+          <app-plan-form
+            [types]="planTypes()"
+            [currencies]="$any(currencies())"
+            [wallets]="planWallets()"
+            [isSubmitting]="phase() === 'creating'"
+            [errorMessage]="phase() === 'createFailed' ? flow().error : null"
+            (save)="submitPlanned($event)"
+            (cancel)="close()"
+          />
+        } @else {
+          @if (phase() === 'createFailed') {
+            <p class="form-error" role="alert">{{ flow().error }}</p>
+          }
+          @if (panelError(); as message) {
+            <p class="form-error" role="alert">{{ message }}</p>
+          }
+          <div class="entry__panel" data-entry-panel>
+            <ng-container #panelHost />
+          </div>
+        }
+      }
+    </div>
+  }
+</app-dialog>

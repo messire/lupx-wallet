@@ -178,7 +178,8 @@ export type SavedPlanMatrixReason =
   | 'NoBudget'
   | 'Conflict'
   | 'Partial'
-  | 'Period';
+  | 'Period'
+  | 'NoClosedMonths';
 
 export interface SavedPlanMatrixUnavailable {
   planned: SavedPlanMatrixReason | null;
@@ -198,6 +199,17 @@ export interface SavedPlanMatrixAmounts {
   forecast: string | null;
   forecastDeviation: string | null;
   unavailable: SavedPlanMatrixUnavailable;
+  /**
+   * Fact and forecast of the rows without a plan of a sum (groups, months, totals; null on an item or an off-plan line): the
+   * planned-based values are over the comparable rows only — deviation = (actual − withoutPlan.actual) − planned.
+   */
+  withoutPlan: SavedPlanMatrixWithoutPlan | null;
+}
+
+export interface SavedPlanMatrixWithoutPlan {
+  actual: string | null;
+  forecast: string | null;
+  unavailable: { actual: SavedPlanMatrixReason | null; forecast: SavedPlanMatrixReason | null };
 }
 
 export interface SavedPlanMatrixBalance {
@@ -305,6 +317,7 @@ export interface SavedPlanMatrixClosedMonths {
   reserve: string | null;
   status: 'Complete' | 'Partial' | 'NotApplicable';
   reasons: string[];
+  unavailable: { income: SavedPlanMatrixReason | null; expense: SavedPlanMatrixReason | null; reserve: SavedPlanMatrixReason | null };
 }
 
 export interface SavedPlanMatrixTotals {

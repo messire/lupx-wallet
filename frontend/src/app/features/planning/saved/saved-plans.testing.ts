@@ -54,7 +54,7 @@ export function savedPlanFixture(overrides: Partial<SavedPlan> = {}): SavedPlan 
 const KNOWN = { planned: null, actual: null, remaining: null, deviation: null, forecast: null, forecastDeviation: null };
 
 export function amounts(overrides: Partial<SavedPlanMatrixAmounts> = {}): SavedPlanMatrixAmounts {
-  return { planned: '0', actual: '0', remaining: '0', deviation: '0', forecast: '0', forecastDeviation: '0', unavailable: KNOWN, ...overrides };
+  return { planned: '0', actual: '0', remaining: '0', deviation: '0', forecast: '0', forecastDeviation: '0', unavailable: KNOWN, withoutPlan: null, ...overrides };
 }
 
 function offPlanLine() {
@@ -141,7 +141,15 @@ export function matrixFixture(overrides: Partial<SavedPlanMatrix> = {}): SavedPl
       unallocated: '2800',
       factIncome: '0',
       factExpense: '0',
-      closedMonths: { count: 0, income: null, expense: null, reserve: null, status: 'NotApplicable', reasons: [] },
+      closedMonths: {
+        count: 0,
+        income: null,
+        expense: null,
+        reserve: null,
+        status: 'NotApplicable',
+        reasons: [],
+        unavailable: { income: 'NoClosedMonths', expense: 'NoClosedMonths', reserve: 'NoClosedMonths' },
+      },
       currentMonth: { month: '2026-12', actualAsOf: '2026-12-12' },
       opening: december.opening,
       closing: january.closing,

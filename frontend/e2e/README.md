@@ -86,6 +86,17 @@ of about a minute between them.
   drill-down and the editor in every theme at 1440 and 390 px without horizontal overflow; «В архив» (mainPage `Archived`)
   returns daily-finance and the default `GET /reporting/financial-plan` to the numbers before the plan. Frees both months
   of other open plans first; removes its plans and the planned income at the end. Needs a primary wallet. One `login()`.
+- `financial-plan-editor.spec.ts` — issue #116 (S5, ADR-0025 §4–§5а): the editor and «План/факт» of a saved plan. The business
+  date cannot be set from a test, so the plan of the acceptance — an empty plan of 2027 — lies in the future (all months open)
+  and the fact is shown by a second plan of the business date's month. «Новый план» opens the editor (`?tab=editor`); «+ Доход»
+  creates the salary 5000 with the planned transaction form and adds it in a second command — the add answers 409, then times
+  out (`page.route`), «Повторить добавление» re-sends only the add (one `POST /planned-transactions`); rent 750 (an existing
+  record), a loan 500/month and a fund 1000/month are linked; «+ Лимит» Продукты 400 and Развлечения 200 → January 2850 /
+  2150 (KPI = `GET …/matrix`); June Продукты 500 (`data-override`) + a June-only trip 800 → 3750 / 1250, «Вернуть к шаблону»
+  → 3650 / 1350, «Исключить в месяце» → 3450 / 1550; mode and month survive a reload; a plan over March–April 2027 answers 409
+  with the name, the months and a link; the business month plan shows today's expense as «Факт на сегодня» without a
+  baseline; every theme at 1440 and 390 px (no page overflow) with screenshots `<theme>_<width>_<editor|plan-fact>.png` into
+  `E2E_SCREENSHOTS_DIR` (default `e2e/screenshots/issue116`). Removes everything it created. One `login()`.
 - `main-planning-scope.spec.ts` — release blocker #99: with an archived wallet «в общей сумме» (700, deleted at the end),
   `daily-finance.freeEnd` equals `financial-plan?scope=SpendableIncluded`, the legacy request without `scope` is
   IncludedInTotal (+700); `/planning` asks for `scope=SpendableIncluded` («Доступные счета» pressed) and shows the main

@@ -180,7 +180,26 @@ public sealed record MatrixItem(
     public bool Excluded { get; init; }
 
     public bool Closed { get; init; }
+
+    /// <summary>#126/#127: the breakdown of a debt repayment / goal saving item of the month (read-only); null for the other kinds.</summary>
+    public MatrixFundBudget? FundBudget { get; init; }
 }
+
+/// <summary>
+/// #126/#127: the breakdown of a budget item in a month, in the item currency (<see cref="CurrencyId"/>): planned, actual
+/// contributions, distributed, the allocations in queue order, the unallocated rest (free; null — unknown), the actual returns of the
+/// debts in the month (plan currency; separate from the contributions, never added to them) and the warnings.
+/// </summary>
+public sealed record MatrixFundBudget(
+    Guid CurrencyId,
+    decimal Planned,
+    decimal? Actual,
+    decimal? Distributed,
+    decimal? Unallocated,
+    string Status,
+    IReadOnlyList<PlanFundBudgetAllocation> Allocations,
+    decimal? Repaid,
+    IReadOnlyList<string> Warnings);
 
 /// <summary>A UI group of a month or of the period: the amounts of its rows (without the items inside a limit) and the effective assignment.</summary>
 public sealed record MatrixGroupAmounts(string Group, MatrixAmounts Amounts, decimal? EffectiveAssigned);
@@ -374,7 +393,11 @@ public sealed record FinancialPlanMatrix(
     MatrixTotals Totals,
     IReadOnlyList<MatrixRow> Rows,
     IReadOnlyList<MatrixApplicability> Applicability,
-    MatrixMainPage MainPage);
+    MatrixMainPage MainPage)
+{
+    /// <summary>#126: the debt queue with the coverage forecast over the plan period (read-only; empty without a debt repayment item).</summary>
+    public IReadOnlyList<PlanDebtForecast> DebtQueue { get; init; } = [];
+}
 
 /// <summary>An executed fund contribution valued in the plan currency (null — no rate).</summary>
 public sealed record MatrixFundFact(Guid FundId, DateOnly Date, decimal? Amount);
@@ -463,7 +486,10 @@ public static class FinancialPlanMatrixBuilder
             result.LatestRatesAsOfDate, result.RateSource, isEmpty,
             reasons.Count > 0 ? PlanCoverageStatus.Partial : PlanCoverageStatus.Complete, reasons,
             months, Totals(months, asOf), Rows(plan, months, result), Applicability(plan, inputs.OpenPlans),
-            MainPage(plan, asOf, months, inputs.Daily));
+            MainPage(plan, asOf, months, inputs.Daily))
+        {
+            DebtQueue = result.DebtQueue,
+        };
     }
 
     /// <summary>Direction of an entry: a planned transaction — its source, else the schedule, else the history of the plan; never an expense by default.</summary>
@@ -475,13 +501,13 @@ public static class FinancialPlanMatrixBuilder
                 ? d == PlanDirection.Income ? Income : Expense
                 : FinancialPlanExpansionService.UnknownDirection,
         FinancialPlanEntryKind.Loan => Expense,
-        FinancialPlanEntryKind.Fund => "Reserve",
+        FinancialPlanEntryKind.Fund or FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving => "Reserve",
         _ => "Limit",
     };
 
     internal static string GroupOf(FinancialPlanEntryKind kind, string direction) => kind switch
     {
-        FinancialPlanEntryKind.Fund => MatrixGroup.Goals,
+        FinancialPlanEntryKind.Fund or FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving => MatrixGroup.Goals,
         FinancialPlanEntryKind.Everyday or FinancialPlanEntryKind.BudgetCategory => MatrixGroup.Everyday,
         FinancialPlanEntryKind.Loan => MatrixGroup.Payments,
         _ => direction switch
@@ -613,6 +639,12 @@ public static class FinancialPlanMatrixBuilder
             if (entry.Kind == FinancialPlanEntryKind.Fund)
             {
                 return FundPlanned(entry);
+            }
+
+            if (entry.Kind is FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving)
+            {
+                // #126/#127: the amount of the item itself (the template version of the month — closed months keep theirs), by Latest.
+                return Budget(entry) is { PlannedConverted: { } converted } ? MatrixValue.Of(converted) : MatrixValue.Unknown(MatrixReason.RateMissing);
             }
 
             if (Closed)
@@ -778,7 +810,7 @@ public static class FinancialPlanMatrixBuilder
                 total += RecordPlanned(record);
             }
 
-            foreach (var reserve in result.Reserves.PlannedReserves.Where(r => r.FundId.Value == fundId && InMonth(r.OriginalDate)))
+            foreach (var reserve in result.Reserves.PlannedReserves.Where(r => r.FundId.Value == fundId && r.BudgetEntryId is null && InMonth(r.OriginalDate)))
             {
                 if (reserve.Strategy == "Surplus")
                 {
@@ -879,7 +911,7 @@ public static class FinancialPlanMatrixBuilder
                     expected = MatrixValue.Of(0m);
                     if (!Closed)
                     {
-                        foreach (var reserve in result.Reserves.PlannedReserves.Where(r => r.FundId.Value == entry.SourceId && InMonth(r.Date)))
+                        foreach (var reserve in result.Reserves.PlannedReserves.Where(r => r.FundId.Value == entry.SourceId && r.BudgetEntryId is null && InMonth(r.Date)))
                         {
                             details.Add(new MatrixDetail("Forecast", reserve.Date, reserve.Amount.ConvertedAmount, reserve.Status.ToString(), null));
                             expected += reserve.Amount.ConvertedAmount is { } value ? MatrixValue.Of(value) : MatrixValue.Unknown(MatrixReason.RateMissing);
@@ -888,6 +920,28 @@ public static class FinancialPlanMatrixBuilder
 
                     // #98: the effective assignment of a fund — executed for the occurrences of the month + still expected in it.
                     effective = (executed + expected).Amount;
+                    break;
+                }
+
+                case FinancialPlanEntryKind.DebtRepayment:
+                case FinancialPlanEntryKind.GoalSaving:
+                {
+                    // #126/#127: actual — the contributions of the month to the item's funds (journal); expected — what is still
+                    // distributed to them (capacity-limited, never the unallocated rest); returns are a separate fact.
+                    var budget = Budget(entry);
+                    actual = budget?.ActualConverted is { } a
+                        ? MatrixValue.Of(a)
+                        : MatrixValue.Unknown(budget is null ? MatrixReason.Partial : MatrixReason.RateMissing);
+                    if (budget is { ActualIncomplete: true } && Timeframe != PlanTimeframe.Future)
+                    {
+                        actual = MatrixValue.Unknown(MatrixReason.Partial);
+                        AddReason($"{month.Month:yyyy-MM}: взносы до начала журнала резервов не восстанавливаются");
+                    }
+
+                    expected = Closed || budget is null
+                        ? MatrixValue.Of(0m)
+                        : budget.AllocatedConverted is { } allocated ? MatrixValue.Of(allocated) : MatrixValue.Unknown(MatrixReason.RateMissing);
+                    effective = Closed ? actual.Amount : (Timeframe == PlanTimeframe.Future ? expected : actual + expected).Amount;
                     break;
                 }
 
@@ -951,12 +1005,41 @@ public static class FinancialPlanMatrixBuilder
             }
             var amounts = MatrixAmounts.From(planned, actual, forecast);
             var (status, reason) = Status(row, planned);
-            return new MatrixItem(entry.Kind, entry.SourceId, entry.Name ?? string.Empty, row.Direction, row.Group, amounts, effective, status, reason, details)
+            MatrixFundBudget? fundBudget = null;
+            if (entry.Kind is FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving && Budget(entry) is { } b)
+            {
+                if (b.Status == "RateMissing")
+                {
+                    (status, reason) = ("RateMissing", "Нет курса для части распределения");
+                }
+
+                fundBudget = new MatrixFundBudget(
+                    b.CurrencyId.Value, b.Planned, b.Actual, b.Distributed, b.Unallocated, b.Status, b.Allocations,
+                    entry.Kind == FinancialPlanEntryKind.DebtRepayment && Timeframe != PlanTimeframe.Future ? Repaid() : null,
+                    b.Warnings);
+            }
+
+            return new MatrixItem(
+                entry.Kind, entry.SourceId,
+                entry.Kind == FinancialPlanEntryKind.DebtRepayment ? "Погашение долгов" : entry.Name ?? string.Empty,
+                row.Direction, row.Group, amounts, effective, status, reason, details)
             {
                 IncludedIn = row.IncludedIn,
                 HasOverride = entry.HasOverride,
                 Closed = Closed,
+                FundBudget = fundBudget,
             };
+        }
+
+        /// <summary>#126/#127: the budget item of this month in the projection.</summary>
+        private PlanFundBudgetResult? Budget(FinancialPlanEntryView entry) =>
+            result.FundBudgets.FirstOrDefault(b => b.EntryId == entry.SourceId && b.Month == month.Month);
+
+        /// <summary>#126: the actual returns of the debts in the month (their spendings, plan currency) — never added to the contributions.</summary>
+        private decimal? Repaid()
+        {
+            var facts = result.Actual.Where(a => InMonth(a.OperationDate) && a.Kind == PlanDirection.Expense && a.FundId is { } f && result.DebtFundIds.Contains(f)).ToList();
+            return facts.Any(f => f.Amount.ConvertedAmount is null) ? null : facts.Sum(f => f.Amount.ConvertedAmount!.Value);
         }
 
         private MatrixValue FundExecutedInFuture(Guid fundId) => inputs.FundRecords
@@ -1494,6 +1577,20 @@ public static class FinancialPlanMatrixBuilder
                 template = new MatrixRowTemplate("Unknown", null);
             }
 
+            // #126/#127: a budget item edits its own amount in its own currency (not the plan-currency planned of the cells).
+            CurrencyId? budgetCurrency = null;
+            if (kind is FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving)
+            {
+                var closedMonths = months.Where(m => m.Closed).Select(m => m.Month).ToHashSet();
+                var open = plan.Months.Where(m => !closedMonths.Contains(m.Month))
+                    .SelectMany(m => m.Entries.Where(e => e.Kind == kind && e.SourceId == sourceId)).ToList();
+                var templateEntries = open.Where(e => !e.HasOverride).ToList();
+                var source = templateEntries.Count > 0 ? templateEntries : open.Count > 0 ? open : entries;
+                var amounts = source.Select(e => e.Amount).Distinct().ToList();
+                template = amounts is [{ } single] ? new MatrixRowTemplate("Amount", single) : new MatrixRowTemplate("Unknown", null);
+                budgetCurrency = source.Select(e => e.CurrencyId).LastOrDefault(c => c is not null) is { } c ? new CurrencyId(c) : plan.CurrencyId;
+            }
+
             MatrixEditAction templateAction;
             MatrixEditAction monthAction;
             if (unavailable is not null)
@@ -1518,6 +1615,9 @@ public static class FinancialPlanMatrixBuilder
                         break;
                     case FinancialPlanEntryKind.Everyday:
                         templateAction = monthAction = new MatrixEditAction("EditEverydayAmount");
+                        break;
+                    case FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving:
+                        templateAction = monthAction = new MatrixEditAction("EditItemAmount", null, budgetCurrency);
                         break;
                     case FinancialPlanEntryKind.PlannedTransaction:
                         templateAction = new MatrixEditAction("EditAmountFrom", null, sourceCurrency.Own);

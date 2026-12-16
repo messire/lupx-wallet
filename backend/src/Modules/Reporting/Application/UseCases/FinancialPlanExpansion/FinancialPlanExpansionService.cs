@@ -75,7 +75,10 @@ public sealed class FinancialPlanExpansionService(
         {
             var monthEnd = month.Month.AddMonths(1).AddDays(-1);
             bool InMonth(DateOnly? date) => date is { } d && d >= month.Month && d <= monthEnd;
-            foreach (var entry in month.Entries.Where(e => e.Kind != FinancialPlanEntryKind.Everyday).DistinctBy(e => (e.Kind, e.SourceId)))
+            // #126/#127: a budget item keeps its planned amount in the plan itself (template versions by month) — nothing to capture.
+            foreach (var entry in month.Entries
+                         .Where(e => e.Kind is not (FinancialPlanEntryKind.Everyday or FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving))
+                         .DistinctBy(e => (e.Kind, e.SourceId)))
             {
                 var occurrences = new List<FinancialPlanCapturedOccurrence>();
                 var notApplicable = false;
@@ -141,7 +144,7 @@ public sealed class FinancialPlanExpansionService(
                             covered.Add((record.ScheduleId, record.OriginalDate));
                         }
 
-                        foreach (var reserve in result.Reserves.PlannedReserves.Where(r => r.FundId.Value == entry.SourceId && InMonth(r.OriginalDate)))
+                        foreach (var reserve in result.Reserves.PlannedReserves.Where(r => r.FundId.Value == entry.SourceId && r.BudgetEntryId is null && InMonth(r.OriginalDate)))
                         {
                             if (!covered.Add((reserve.ReservePlanId, reserve.OriginalDate)))
                             {
@@ -230,7 +233,8 @@ public sealed class FinancialPlanExpansionService(
                     FinancialPlanEntryKind.Fund => Fund(
                         entry, name,
                         facts.Where(f => f.FundId == entry.SourceId && f.Date >= month.Month && f.Date <= monthEnd).ToList(),
-                        result.Reserves.PlannedReserves.Where(r => r.FundId.Value == entry.SourceId && r.Date >= month.Month && r.Date <= monthEnd).ToList()),
+                        result.Reserves.PlannedReserves.Where(r => r.FundId.Value == entry.SourceId && r.BudgetEntryId is null && r.Date >= month.Month && r.Date <= monthEnd).ToList()),
+                    FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving => FundBudget(entry, name, month.Month, result),
                     _ => Assignment(entry, name, assignments.FirstOrDefault(a => a.Month == month.Month && a.SourceId == entry.SourceId)),
                 });
             }
@@ -278,7 +282,7 @@ public sealed class FinancialPlanExpansionService(
                 ? d == PlanDirection.Income ? "Income" : "Expense"
                 : UnknownDirection,
         FinancialPlanEntryKind.Loan => "Expense",
-        FinancialPlanEntryKind.Fund => "Reserve",
+        FinancialPlanEntryKind.Fund or FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving => "Reserve",
         _ => "Limit",
     };
 
@@ -317,6 +321,24 @@ public sealed class FinancialPlanExpansionService(
         return new FinancialPlanExpandedItem(
             entry.Kind, entry.SourceId, name, "Reserve",
             facts.Sum(f => f.Amount!.Value) + reserves.Sum(r => r.Amount.ConvertedAmount!.Value), "Ok", null);
+    }
+
+    /// <summary>
+    /// #126/#127: a debt repayment / goal saving item of the month — the contributions made in the month plus what is still
+    /// distributed to its funds (capacity-limited), in the plan currency by Latest; unknown (no rate) — RateMissing, never 0.
+    /// </summary>
+    private static FinancialPlanExpandedItem FundBudget(FinancialPlanEntryView entry, string name, DateOnly month, FinancialPlanResult result)
+    {
+        var budget = result.FundBudgets.FirstOrDefault(b => b.EntryId == entry.SourceId && b.Month == month);
+        var label = entry.Kind == FinancialPlanEntryKind.DebtRepayment && name.Length == 0 ? "Погашение долгов" : name;
+        if (budget is null)
+        {
+            return new FinancialPlanExpandedItem(entry.Kind, entry.SourceId, label, "Reserve", null, "Unavailable", "Нет расчёта");
+        }
+
+        return budget.ForecastConverted is { } forecast
+            ? new FinancialPlanExpandedItem(entry.Kind, entry.SourceId, label, "Reserve", forecast, "Ok", null)
+            : new FinancialPlanExpandedItem(entry.Kind, entry.SourceId, label, "Reserve", null, "RateMissing", "Нет курса");
     }
 
     /// <summary>An everyday assignment or a budget link: its limit in the month (plan currency).</summary>

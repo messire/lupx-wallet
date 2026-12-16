@@ -44,7 +44,40 @@ public sealed record FinancialPlanMatrixItemResponse(
     FinancialPlanItemRefResponse? IncludedIn,
     bool HasOverride,
     bool Excluded,
-    bool Closed);
+    bool Closed,
+    FinancialPlanFundBudgetResponse? FundBudget = null);
+
+/// <summary>#126/#127: the breakdown of a debt repayment / goal saving item of a month (amounts in its currency; repaid — plan currency).</summary>
+public sealed record FinancialPlanFundBudgetResponse(
+    Guid CurrencyId,
+    string Planned,
+    string? Actual,
+    string? Distributed,
+    string? Unallocated,
+    string Status,
+    IReadOnlyList<FinancialPlanFundBudgetAllocationResponse> Allocations,
+    string? Repaid,
+    IReadOnlyList<string> Warnings);
+
+/// <summary>#126: the part of a budget item one fund got (item currency and fund currency) and what is left to provide after it.</summary>
+public sealed record FinancialPlanFundBudgetAllocationResponse(
+    Guid FundId, string Name, int Priority, Guid FundCurrencyId, string? Amount, string? AmountInFundCurrency, string? LeftToProvide, string Status);
+
+/// <summary>#126: the coverage forecast of a queued debt (fund currency); coveredMonth — yyyy-MM, null beyond the horizon or unknown.</summary>
+public sealed record FinancialPlanDebtForecastResponse(
+    Guid FundId,
+    string Name,
+    int Priority,
+    Guid CurrencyId,
+    string Remaining,
+    string LeftToProvide,
+    string? CoveredMonth,
+    bool BeyondHorizon,
+    bool RateMissing,
+    DateOnly? TargetDate,
+    bool Overdue,
+    bool OverdueRisk,
+    string Status);
 
 public sealed record FinancialPlanMatrixCoverageResponse(string Status, IReadOnlyList<string> Reasons);
 
@@ -161,7 +194,11 @@ public sealed record FinancialPlanMatrixResponse(
     FinancialPlanMatrixTotalsResponse Totals,
     IReadOnlyList<FinancialPlanMatrixRowResponse> Rows,
     IReadOnlyList<FinancialPlanMatrixApplicabilityResponse> Applicability,
-    FinancialPlanMatrixMainPageResponse MainPage);
+    FinancialPlanMatrixMainPageResponse MainPage)
+{
+    /// <summary>#126: the debt queue with the coverage forecast over the plan period (empty without a debt repayment item).</summary>
+    public IReadOnlyList<FinancialPlanDebtForecastResponse> DebtQueue { get; init; } = [];
+}
 
 internal static class FinancialPlanMatrixResponseMapper
 {
@@ -213,7 +250,8 @@ internal static class FinancialPlanMatrixResponseMapper
             S(month.ReserveShortfall), new FinancialPlanMatrixCoverageResponse(month.CoverageStatus.ToString(), month.CoverageReasons),
             month.Items.Select(i => new FinancialPlanMatrixItemResponse(
                 i.Kind.ToString(), i.SourceId, i.Name, i.Direction, i.Group, A(i.Amounts), N(i.EffectiveAssigned), i.Status, i.Reason,
-                Details(i.Details), FinancialPlanItemRefResponse.Of(i.IncludedIn), i.HasOverride, i.Excluded, i.Closed)).ToList()))
+                Details(i.Details), FinancialPlanItemRefResponse.Of(i.IncludedIn), i.HasOverride, i.Excluded, i.Closed,
+                i.FundBudget is { } b ? FundBudget(b) : null)).ToList()))
             .ToList(),
         new FinancialPlanMatrixTotalsResponse(
             A(m.Totals.Income), A(m.Totals.Expense), A(m.Totals.Reserve), G(m.Totals.Groups), N(m.Totals.EffectiveAssigned),
@@ -236,5 +274,19 @@ internal static class FinancialPlanMatrixResponseMapper
             M(a.Month), a.Status, a.ConflictingPlans.Select(p => new FinancialPlanMatrixPlanRefResponse(p.PlanId, p.Name)).ToList())).ToList(),
         new FinancialPlanMatrixMainPageResponse(
             m.MainPage.Status.ToString(), m.MainPage.Month is { } mainMonth ? M(mainMonth) : null, N(m.MainPage.MatrixFreeEnd),
-            N(m.MainPage.FreeEnd), N(m.MainPage.AvailableToMonthEnd), m.MainPage.CurrencyId?.Value, m.MainPage.Matches, m.MainPage.Reason));
+            N(m.MainPage.FreeEnd), N(m.MainPage.AvailableToMonthEnd), m.MainPage.CurrencyId?.Value, m.MainPage.Matches, m.MainPage.Reason))
+    {
+        DebtQueue = DebtQueue(m.DebtQueue),
+    };
+
+    public static FinancialPlanFundBudgetResponse FundBudget(MatrixFundBudget b) => new(
+        b.CurrencyId, S(b.Planned), N(b.Actual), N(b.Distributed), N(b.Unallocated), b.Status,
+        b.Allocations.Select(a => new FinancialPlanFundBudgetAllocationResponse(
+            a.FundId.Value, a.Name, a.Priority, a.FundCurrencyId.Value, N(a.Amount), N(a.AmountInFundCurrency), N(a.LeftToProvide), a.Status.ToString())).ToList(),
+        N(b.Repaid), b.Warnings);
+
+    public static IReadOnlyList<FinancialPlanDebtForecastResponse> DebtQueue(IEnumerable<PlanDebtForecast> queue) =>
+        queue.Select(d => new FinancialPlanDebtForecastResponse(
+            d.FundId.Value, d.Name, d.Priority, d.CurrencyId.Value, S(d.Remaining), S(d.LeftToProvide),
+            d.CoveredMonth is { } month ? M(month) : null, d.BeyondHorizon, d.RateMissing, d.TargetDate, d.Overdue, d.OverdueRisk, d.Status)).ToList();
 }

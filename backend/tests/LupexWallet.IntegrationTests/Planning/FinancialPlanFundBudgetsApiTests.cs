@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using LupexWallet.IntegrationTests.Debts;
 using LupexWallet.IntegrationTests.Funds;
 using LupexWallet.IntegrationTests.Infrastructure;
 using LupexWallet.IntegrationTests.Reporting;
@@ -190,5 +191,106 @@ public sealed class FinancialPlanFundBudgetsApiTests(ApiTestFixture fixture) : I
         // Its own problem type: the client never reads it as «the plan changed» (a version conflict).
         (await debts.Content.ReadAsStringAsync()).Should().Contain("financial-plan-fund-budget-conflict");
         (await PutTemplateAsync(other, Debts(0m, w.Usd))).StatusCode.Should().Be(HttpStatusCode.OK, "a skipped month plans nothing");
+    }
+
+    /// <summary>
+    /// #126 DoD: the fact history survives an edit of the budget and the archive of the plan — the actual of December (a reserve made
+    /// this month) stays, only the distribution of the rest follows the new amount; the archived plan keeps its items.
+    /// </summary>
+    [Fact]
+    public async Task Editing_the_budget_and_archiving_the_plan_keep_the_actual_history()
+    {
+        var w = await ArrangeAsync();
+        var plan = await PlanAsync(await PutTemplateAsync(await CreatePlanAsync(w), Debts(200m, w.Usd)));
+        var key = plan.GetProperty("template").EnumerateArray().Single().GetProperty("sourceId").GetGuid();
+        await Client.ReserveFundAsync(w.First, w.WalletId, 50m);
+
+        plan = await PlanAsync(await PutTemplateAsync(plan, Debts(300m, w.Usd, key)));
+        plan.GetProperty("template").EnumerateArray().Single().GetProperty("sourceId").GetGuid().Should().Be(key, "an edit keeps the stable key");
+        var edited = Item(await MatrixAsync(Id(plan)), "2026-12", "DebtRepayment").GetProperty("fundBudget");
+        (Dec(edited.GetProperty("planned")), Dec(edited.GetProperty("actual")), Dec(edited.GetProperty("distributed")))
+            .Should().Be(((decimal?)300m, (decimal?)50m, (decimal?)250m), "the edit changes the plan, the fact stays");
+
+        plan = await PlanAsync(await Client.PostAsJsonAsync($"/api/v1/financial-plans/{Id(plan)}/archive", new { Version = Version(plan) }));
+        plan.GetProperty("status").GetString().Should().Be("Archived");
+        var archived = await PlanAsync(await Client.GetAsync($"/api/v1/financial-plans/{Id(plan)}"));
+        archived.GetProperty("template").EnumerateArray().Single().GetProperty("kind").GetString().Should().Be("DebtRepayment");
+        await using var connection = await Fixture.OpenConnectionAsync();
+        (await connection.CountAsync("SELECT count(*) FROM funds.fund_reserve_entries WHERE fund_id = @f AND amount = 50", ("f", w.First)))
+            .Should().Be(1, "the reserve journal (the fact) is untouched by the plan");
+        (await Client.GetFundAsync(w.First)).Reserved.Value().Should().Be(50m);
+    }
+
+    /// <summary>
+    /// #126: in a month of the budget item the debt's own fixed schedule is not added; an open occurrence of an earlier month — here
+    /// partially executed (20 of 50) — keeps its open rest and its execution; outside the item months the own schedule works.
+    /// </summary>
+    [Fact]
+    public async Task Own_fixed_schedule_is_not_added_in_the_item_month_an_earlier_partly_executed_occurrence_keeps_its_rest()
+    {
+        Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 12, 10, 0, 0, TimeSpan.Zero));
+        await AuthenticateAsync();
+        var usd = (await Client.CreateCurrencyAsync("USD")).Id;
+        var wallet = await Client.CreateWalletAsync(10_000m, new DateOnly(2025, 1, 1), "Основной", currencyId: usd);
+        var debt = (await ReadAsync(await Client.PostAsJsonAsync("/api/v1/funds", new
+        {
+            Name = "Ивану", TargetAmount = "1000", CurrencyId = usd, Kind = "Debt", Priority = 1, Strategy = "Fixed",
+            Contribution = new { WalletId = wallet.Id, CurrencyId = usd, Day = 12, Amount = "50" },
+        }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var due = (await ReadAsync(await Client.GetAsync("/api/v1/reporting/fund-contributions"), HttpStatusCode.OK))
+            .GetProperty("items").EnumerateArray().Single(i => i.GetProperty("fundId").GetGuid() == debt && i.GetProperty("date").GetString() == "2026-11-12");
+        await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/funds/{debt}/contributions/execute", new
+        {
+            ScheduleId = due.GetProperty("scheduleId").GetGuid(),
+            Revision = due.GetProperty("revision").GetInt32(),
+            OriginalDate = "2026-11-12",
+            ExecutedAmount = "20",
+        }), HttpStatusCode.OK);
+
+        Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero));
+        var plan = await PlanAsync(await Client.PostAsJsonAsync("/api/v1/financial-plans", new
+        {
+            Name = "План", From = new DateOnly(2026, 12, 1), To = new DateOnly(2027, 1, 31), CurrencyId = usd, Scope = "SpendableIncluded",
+        }), HttpStatusCode.Created);
+        plan = await PlanAsync(await PutTemplateAsync(plan, Debts(200m, usd)));
+
+        var main = await ReadAsync(await Client.GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded"), HttpStatusCode.OK);
+        var reserves = main.GetProperty("reserves").GetProperty("plannedReserves").EnumerateArray()
+            .Where(p => p.GetProperty("fundId").GetGuid() == debt).ToList();
+        reserves.Where(p => p.GetProperty("strategy").GetString() == "Fixed").Select(p => p.GetProperty("originalDate").GetString())
+            .Should().NotContain("2026-12-12", "the item is authoritative in December: the own schedule of the debt is not added");
+        var november = reserves.Where(p => p.GetProperty("strategy").GetString() == "Fixed" && p.GetProperty("originalDate").GetString() == "2026-11-12").ToList();
+        november.Should().ContainSingle("the open rest of the earlier occurrence stays");
+        november.Single().GetProperty("occurrenceStatus").GetString().Should().Be("PartiallyExecuted");
+        Dec(november.Single().GetProperty("amount").GetProperty("amount")).Should().Be(30m, "50 planned − 20 executed");
+        var budgetPart = reserves.Where(p => p.GetProperty("strategy").GetString() != "Fixed").Sum(p => Dec(p.GetProperty("amount").GetProperty("amount")) ?? 0m);
+        budgetPart.Should().Be(200m, "the budget goes to the debt once, not plus the own 50");
+        (await Client.GetFundAsync(debt)).Reserved.Value().Should().Be(20m, "the partial execution is kept");
+
+        // Without the item the own schedule of the debt works as before.
+        plan = await PlanAsync(await PutTemplateAsync(plan));
+        var withoutItem = (await ReadAsync(await Client.GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded"), HttpStatusCode.OK))
+            .GetProperty("reserves").GetProperty("plannedReserves").EnumerateArray()
+            .Where(p => p.GetProperty("fundId").GetGuid() == debt && p.GetProperty("strategy").GetString() == "Fixed")
+            .Select(p => p.GetProperty("originalDate").GetString()).ToList();
+        withoutItem.Should().Contain("2026-12-12", "outside the item months the own schedule works as before");
+    }
+
+    /// <summary>#127 acceptance 2: a stale version of the plan is the ordinary version conflict and changes nothing.</summary>
+    [Fact]
+    public async Task A_stale_version_is_the_version_conflict_and_changes_nothing()
+    {
+        var w = await ArrangeAsync();
+        var created = await CreatePlanAsync(w);
+        var plan = await PlanAsync(await PutTemplateAsync(created, Debts(200m, w.Usd), Saving(w.Goal, 100m, w.Usd)));
+
+        var stale = await PutTemplateAsync(created, Debts(500m, w.Usd));
+
+        stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await stale.Content.ReadAsStringAsync()).Should().NotContain("financial-plan-fund-budget-conflict");
+        var current = await PlanAsync(await Client.GetAsync($"/api/v1/financial-plans/{Id(plan)}"));
+        (Version(current), current.GetProperty("template").GetArrayLength()).Should().Be((Version(plan), 2));
+        Dec(current.GetProperty("template").EnumerateArray().Single(e => e.GetProperty("kind").GetString() == "DebtRepayment").GetProperty("amount"))
+            .Should().Be(200m);
     }
 }

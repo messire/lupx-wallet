@@ -197,6 +197,52 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
         (after.Remaining.Value(), after.Reserved.Value(), after.ToReserve.Value()).Should().Be((900m, 400m, 500m));
     }
 
+    /// <summary>
+    /// #125 DoD: partial returns of a debt (one from another currency), the cancel (soft delete) of a return, a release (снятие) and
+    /// a type change after the history — the reserve and the repayment stay separate, nothing is counted twice, the facts stay.
+    /// </summary>
+    [Fact]
+    public async Task Debt_partial_returns_in_two_currencies_cancel_release_and_a_type_change_keep_the_amounts_separate()
+    {
+        await AuthenticateAsync();
+        var world = await LupexWallet.IntegrationTests.MultiCurrency.MultiCurrencyWorld.CreateAsync(Client, Fixture, seedRates: false);
+        // EUR→USD 1.25 exactly (the latest quote and the quote of today: the spending is valued as of its date).
+        await world.SetLatestRateAsync(world.Eur, world.Usd, 1.25m);
+        await world.SetLatestRateAsync(world.Usd, world.Eur, 0.8m);
+        await world.SetHistoricalRateAsync(world.Eur, world.Usd, FundsTestHelpers.Today, 1.25m);
+        await world.SetHistoricalRateAsync(world.Usd, world.Eur, FundsTestHelpers.Today, 0.8m);
+        var usdWallet = await Client.CreateWalletAsync(initialBalanceAmount: 2000m, name: "USD", currencyId: world.Usd);
+        var eurWallet = await Client.CreateWalletAsync(initialBalanceAmount: 2000m, name: "EUR", currencyId: world.Eur);
+        var debt = await CreateAsync(world.Usd, "Debt", creditor: "Иван");
+
+        await Client.ReserveFundAsync(debt.Id, usdWallet.Id, 400m);
+        var first = await (await Client.SpendAsync(debt.Id, usdWallet.Id, world.ExpenseTypeId, 100m)).ReadAsync<FundResponse>();
+        (first.Spent.Value(), first.Remaining.Value(), first.Reserved.Value(), first.ToReserve.Value()).Should().Be((100m, 900m, 300m, 600m));
+
+        var second = await (await Client.PostAsJsonAsync($"/api/v1/funds/{debt.Id}/spendings", new
+        {
+            WalletId = eurWallet.Id, OperationTypeId = world.ExpenseTypeId, Amount = "80", SpendingDate = FundsTestHelpers.Today, CurrencyId = world.Eur,
+        })).ReadAsync<FundResponse>();
+        (second.Spent.Value(), second.Remaining.Value(), second.Reserved.Value(), second.ToReserve.Value())
+            .Should().Be((200m, 800m, 300m, 500m), "80 EUR = 100 USD returned; no reserve on the EUR wallet, so nothing is released there");
+
+        var usdReturn = first.Spendings.Single().OperationId;
+        (await Client.DeleteAsync($"/api/v1/operations/{usdReturn}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var cancelled = await Client.GetFundAsync(debt.Id);
+        (cancelled.Spent.Value(), cancelled.Remaining.Value(), cancelled.Reserved.Value(), cancelled.ToReserve.Value())
+            .Should().Be((100m, 900m, 400m, 500m), "a cancelled return no longer counts and gives its released reserve back");
+
+        var account = await Client.SingleAccountIdAsync(usdWallet.Id);
+        (await Client.PostAsJsonAsync($"/api/v1/funds/{debt.Id}/release", new { AccountId = account, Amount = "100" })).EnsureSuccessStatusCode();
+        var released = await Client.GetFundAsync(debt.Id);
+        (released.Spent.Value(), released.Remaining.Value(), released.Reserved.Value(), released.ToReserve.Value())
+            .Should().Be((100m, 900m, 300m, 600m), "a release is not a return");
+
+        var goal = await (await PatchAsync(debt.Id, new { Name = "Фонд", TargetAmount = "1000", CurrencyId = world.Usd, Kind = "Goal" })).ReadAsync<FundResponse>();
+        (goal.Kind, goal.InDebtQueue, goal.Spent.Value(), goal.Reserved.Value(), goal.Spendings.Count(s => s.IsCounted))
+            .Should().Be(("Goal", false, 100m, 300m, 1), "a type change keeps every money fact as it was");
+    }
+
     [Fact]
     public async Task Reserve_and_release_are_journaled_with_the_business_date()
     {
@@ -229,8 +275,24 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
         var withCreditor = await Client.CreateFundAsync(wallet.CurrencyId, 300m, name: "Долг Ивану", creditorName: "Иван");
         var linked = await Fixture.CreateLegacyLoanFundAsync(Client, wallet.CurrencyId, 1000m, loan.Id);
         await Client.ReserveFundAsync(plain.Id, wallet.Id, 200m);
+        var expense = await Client.CreateOperationTypeIdAsync("Expense", "Расход фонда");
+        (await Client.SpendAsync(plain.Id, wallet.Id, expense, 50m)).EnsureSuccessStatusCode();
+        // A saved plan that links the funds by their own schedule (the legacy «Fund» entry of #116).
+        var planResponse = await Client.PostAsJsonAsync("/api/v1/financial-plans", new
+        {
+            Name = "До #125", From = FundsTestHelpers.Today.AddDays(1 - FundsTestHelpers.Today.Day), To = FundsTestHelpers.Today.AddDays(1 - FundsTestHelpers.Today.Day).AddMonths(2).AddDays(-1),
+            CurrencyId = wallet.CurrencyId, Scope = "SpendableIncluded",
+        });
+        planResponse.StatusCode.Should().Be(HttpStatusCode.Created, await planResponse.Content.ReadAsStringAsync());
+        var plan = (await planResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).Clone();
+        var planId = plan.GetProperty("id").GetGuid();
+        (await Client.PutAsJsonAsync($"/api/v1/financial-plans/{planId}/template", new
+        {
+            Version = plan.GetProperty("version").GetInt32(),
+            Entries = new object[] { new { Kind = "Fund", SourceId = plain.Id }, new { Kind = "Fund", SourceId = linked.Id } },
+        })).EnsureSuccessStatusCode();
 
-        // The database as before #125, with these funds in it; then the migration.
+        // The database as before #125, with these funds, reserves, a fund expense and the plan in it; then the migration.
         await MigrateFundsAsync(FundsPrevious);
         await MigrateFundsAsync();
 
@@ -240,7 +302,13 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
         (await connection.CountAsync("SELECT count(*) FROM funds.fund_reserve_entries")).Should().Be(0, "the earlier reserves have no date");
         var reloaded = await Client.GetFundAsync(linked.Id);
         (reloaded.Kind, reloaded.LinkedLoanId, reloaded.InDebtQueue).Should().Be(("Unclassified", (Guid?)loan.Id, false));
-        (await Client.GetFundAsync(plain.Id)).Reserved.Value().Should().Be(200m);
+        var plainAfter = await Client.GetFundAsync(plain.Id);
+        (plainAfter.Reserved.Value(), plainAfter.Spent.Value(), plainAfter.Spendings.Count(s => s.IsCounted))
+            .Should().Be((150m, 50m, 1), "the reserve, the fund expense and its release are kept");
+        var planAfter = await Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/v1/financial-plans/{planId}");
+        planAfter.GetProperty("template").EnumerateArray().Select(e => (e.GetProperty("kind").GetString(), e.GetProperty("sourceId").GetGuid()))
+            .Should().Equal(("Fund", plain.Id), ("Fund", linked.Id));
+        (await Client.GetAsync($"/api/v1/reporting/financial-plans/{planId}/matrix")).StatusCode.Should().Be(HttpStatusCode.OK, "the saved plan still reads");
         (await Client.GetFundAsync(withCreditor.Id)).CreditorName.Should().Be("Иван");
 
         (await PatchAsync(withCreditor.Id, new { Name = "Долг Ивану", TargetAmount = "300", CurrencyId = wallet.CurrencyId, Kind = "Debt", CreditorName = "Иван" }))

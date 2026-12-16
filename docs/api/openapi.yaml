@@ -1778,8 +1778,10 @@ paths:
           in: query
           required: false
           deprecated: true
-          description: Устаревший параметр (до #115 — выбор baseline); игнорируется, ответ всегда против действующей версии.
-          schema: { type: integer }
+          description: >
+            Устаревший параметр (до #115 — выбор baseline); принимается любая строка и игнорируется, ответ всегда против
+            действующей версии (ревью S3/S4, N1).
+          schema: { type: string }
       responses:
         "200":
           description: OK
@@ -7141,13 +7143,14 @@ components:
         reasons: { type: array, items: { type: string } }
     SavedFinancialPlanMatrixReason:
       type: [string, "null"]
-      enum: [FutureMonth, NoPlannedAmount, IntentUnknown, RateMissing, SourceUnavailable, NoBudget, Conflict, Partial, Period, null]
+      enum: [FutureMonth, NoPlannedAmount, IntentUnknown, RateMissing, SourceUnavailable, NoBudget, Conflict, Partial, Period, NoClosedMonths, null]
       description: >
         Причина null-поля (ADR-0025 §1): FutureMonth — факт/остаток/отклонение будущего месяца неприменимы по времени;
         NoPlannedAmount — у статьи нет номинала (Surplus, Manual без плана резервирования); IntentUnknown — намерение закрытого
         месяца не зафиксировано и не восстановимо; RateMissing; SourceUnavailable; NoBudget; Conflict; Partial — часть
-        составляющих неизвестна (в том числе «взнос до начала фиксации»); Period — remaining/deviation итогов периода неприменимы.
-        null — значение известно.
+        составляющих неизвестна (в том числе «взнос до начала фиксации», «направление неизвестно», недоступный источник с фактом
+        в сумме); Period — remaining/deviation итогов периода неприменимы; NoClosedMonths — в периоде нет закрытых месяцев
+        (только closedMonths). null — значение известно.
     SavedFinancialPlanMatrixUnavailable:
       type: object
       required: [planned, actual, remaining, deviation, forecast, forecastDeviation]
@@ -7164,7 +7167,13 @@ components:
         planned — плановое намерение действующей версии (закрытый месяц — зафиксированное намерение, ADR-0024 §5); actual — факт
         (текущий месяц — на asOf); remaining = planned − actual; deviation = actual − planned; forecast — факт + только ещё
         ожидаемое (закрытый месяц — факт); forecastDeviation = forecast − planned. Неизвестное — null с причиной, не 0.
-      required: [planned, actual, remaining, deviation, forecast, forecastDeviation, unavailable]
+        Суммы групп, месяцев и итогов (ревью S3/S4, ADR-0025 §1): actual/forecast — всех строк; planned, remaining, deviation,
+        forecastDeviation — только сопоставимых строк (не «без плана»: NoPlannedAmount/NoBudget/Conflict, недоступный источник
+        без факта и прогноза); факт и прогноз строк без плана — withoutPlan, поэтому deviation = (actual − withoutPlan.actual) −
+        planned, forecastDeviation = (forecast − withoutPlan.forecast) − planned. Нет ни одной сопоставимой строки — planned-
+        метрики null с причиной (например NoPlannedAmount), не 0. Недоступный источник с фактом или прогнозом — planned-метрики
+        суммы null (Partial).
+      required: [planned, actual, remaining, deviation, forecast, forecastDeviation, unavailable, withoutPlan]
       properties:
         planned: { type: [string, "null"] }
         actual: { type: [string, "null"] }
@@ -7173,6 +7182,23 @@ components:
         forecast: { type: [string, "null"] }
         forecastDeviation: { type: [string, "null"] }
         unavailable: { $ref: "#/components/schemas/SavedFinancialPlanMatrixUnavailable" }
+        withoutPlan:
+          description: "Факт и прогноз строк без плана суммы (группа, месяц, итоги); у ячейки статьи и строки «Вне плана» — null."
+          oneOf:
+            - $ref: "#/components/schemas/SavedFinancialPlanMatrixWithoutPlan"
+            - type: "null"
+    SavedFinancialPlanMatrixWithoutPlan:
+      type: object
+      required: [actual, forecast, unavailable]
+      properties:
+        actual: { type: [string, "null"] }
+        forecast: { type: [string, "null"] }
+        unavailable:
+          type: object
+          required: [actual, forecast]
+          properties:
+            actual: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
+            forecast: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
     SavedFinancialPlanMatrixBalance:
       type: object
       required: [cash, reserved, free]
@@ -7188,7 +7214,11 @@ components:
         date: { type: [string, "null"], format: date }
     SavedFinancialPlanMatrixGroup:
       type: object
-      description: "UI-группа строк (без позиций внутри лимитов) и её эффективное назначение (#115/#116, не доменная классификация)."
+      description: >
+        UI-группа строк (без позиций внутри лимитов) и её эффективное назначение (#115/#116, не доменная классификация). Группы
+        Income, Payments, Everyday, Goals отдаются всегда; Unknown (строки удалённых плановых операций с неизвестным направлением,
+        #98) — только если в месяце (в итогах — хотя бы в одном месяце) такие строки есть; её planned/actual — суммы этих строк,
+        причина — «направление неизвестно» в coverage.reasons (ревью S3/S4, R6).
       required: [group, amounts, effectiveAssigned]
       properties:
         group: { type: string, enum: [Income, Payments, Everyday, Goals, Unknown] }
@@ -7295,8 +7325,13 @@ components:
         label: { type: [string, "null"], description: "Источник строки «Вне плана» (например, исключённая статья)." }
     SavedFinancialPlanMatrixClosedMonths:
       type: object
-      description: "«Отклонение за закрытые месяцы»: Σ deviation закрытых месяцев; неполный закрытый месяц — суммы null, Partial с месяцами."
-      required: [count, income, expense, reserve, status, reasons]
+      description: >
+        «Отклонение за закрытые месяцы»: Σ deviation закрытых месяцев. Неполный закрытый месяц (сверка с фактом проекции Partial,
+        неизвестное намерение — IntentUnknown, «взнос до начала фиксации», — строка неизвестного направления с фактом или планом,
+        неизвестное отклонение) — суммы null, Partial с месяцами; причины покрытия остатков («История резервов не хранится»)
+        неполнотой не считаются. Метрика без плана во всех закрытых месяцах (например только Surplus) — null с причиной в
+        unavailable, не 0 (ревью S3/S4, C1/C2).
+      required: [count, income, expense, reserve, status, reasons, unavailable]
       properties:
         count: { type: integer }
         income: { type: [string, "null"] }
@@ -7304,6 +7339,13 @@ components:
         reserve: { type: [string, "null"] }
         status: { type: string, enum: [Complete, Partial, NotApplicable] }
         reasons: { type: array, items: { type: string } }
+        unavailable:
+          type: object
+          required: [income, expense, reserve]
+          properties:
+            income: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
+            expense: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
+            reserve: { $ref: "#/components/schemas/SavedFinancialPlanMatrixReason" }
     SavedFinancialPlanMatrixTotals:
       type: object
       description: >

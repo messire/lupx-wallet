@@ -10,8 +10,9 @@ namespace LupexWallet.Funds.Infrastructure.Persistence.Migrations
     /// or a loan link; the user chooses Goal or Debt explicitly), CHECKs of the type and «a loan-linked fund is never a debt»;
     /// <c>funds.reserve_journal_from</c> — the date the dated reserve journal is complete from (the date of this migration for the
     /// existing funds: their earlier manual reserves have no date); <c>funds.fund_reserve_entries</c> — the append-only journal. No
-    /// existing row or value is changed. Down refuses (RAISE EXCEPTION, nothing changed) once a fund has a chosen type or the journal
-    /// has a line: rolling back would lose them.
+    /// existing row or value is changed. Down refuses (RAISE EXCEPTION, nothing changed) once a fund has a chosen type: rolling back
+    /// would lose a user decision. The journal is dropped by Down: it is a dated copy of the reserve movements (the allocations stay),
+    /// and a repeated Up starts it again from that date — the actual contributions of earlier months are then Partial, never 0.
     /// </summary>
     public partial class FundKindAndReserveJournal : Migration
     {
@@ -88,9 +89,8 @@ namespace LupexWallet.Funds.Infrastructure.Persistence.Migrations
             migrationBuilder.Sql("""
                 DO $$
                 BEGIN
-                    IF EXISTS (SELECT 1 FROM funds.funds WHERE kind <> 'Unclassified')
-                       OR EXISTS (SELECT 1 FROM funds.fund_reserve_entries) THEN
-                        RAISE EXCEPTION 'FundKindAndReserveJournal cannot be reverted: fund types or reserve journal lines would be lost';
+                    IF EXISTS (SELECT 1 FROM funds.funds WHERE kind <> 'Unclassified') THEN
+                        RAISE EXCEPTION 'FundKindAndReserveJournal cannot be reverted: the chosen fund types would be lost';
                     END IF;
                 END $$;
                 """);

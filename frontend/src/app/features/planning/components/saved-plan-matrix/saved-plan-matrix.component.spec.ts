@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { matrixFixture, matrixMonthFixture } from '../../saved/saved-plans.testing';
+import { amounts, matrixFixture, matrixMonthFixture } from '../../saved/saved-plans.testing';
 import { SavedPlanMatrixComponent } from './saved-plan-matrix.component';
 
 describe('SavedPlanMatrixComponent', () => {
@@ -29,8 +29,9 @@ describe('SavedPlanMatrixComponent', () => {
     expect(january.querySelector('[data-cell="reserved"]')!.textContent!.trim()).toBe('2 200');
     expect(element().querySelector('[data-totals]')!.textContent).toContain('2 800');
     expect(text()).toContain('текущий');
-    // No baseline — no revision column.
+    // #115: no baseline — no revision column and no revision choice.
     expect(element().querySelector('[data-cell="baseline"]')).toBeNull();
+    expect(element().querySelector('[data-baseline-select]')).toBeNull();
   });
 
   it('shows the reconciliation with the main page and the rest for life', () => {
@@ -40,14 +41,25 @@ describe('SavedPlanMatrixComponent', () => {
     expect(element().querySelector('[data-metric="available-to-month-end"]')!.textContent!.trim()).toBe('2 000');
   });
 
-  it('names why the main page is not comparable', () => {
+  it('names why the main page is not comparable: an archived plan or a legacy overlap', () => {
     const matrix = matrixFixture();
     fixture.componentRef.setInput('matrix', {
       ...matrix,
-      mainPage: { ...matrix.mainPage, status: 'NotActive', matches: null, reason: 'План не активен — главная считает без него' },
+      status: 'Archived',
+      mainPage: { ...matrix.mainPage, status: 'Archived', matches: null, reason: 'План в архиве — главная считает без него' },
     });
     fixture.detectChanges();
-    expect(text()).toContain('План не активен');
+    expect(element().querySelector('[data-main-page]')!.getAttribute('data-status')).toBe('Archived');
+    expect(text()).toContain('План в архиве');
+    expect(text()).not.toContain('Совпадает');
+
+    fixture.componentRef.setInput('matrix', {
+      ...matrix,
+      mainPage: { ...matrix.mainPage, status: 'Conflict', matches: null, reason: 'Пересекаются планы «Год» и «Зима» (2026-12)' },
+    });
+    fixture.detectChanges();
+    expect(element().querySelector('[data-main-page]')!.getAttribute('data-status')).toBe('Conflict');
+    expect(text()).toContain('Пересекаются планы');
     expect(text()).not.toContain('Совпадает');
   });
 
@@ -64,35 +76,23 @@ describe('SavedPlanMatrixComponent', () => {
     expect(drilldown.querySelector('[data-details]')!.textContent).toContain('Ожидается · 2027-01-10');
   });
 
-  it('marks a cash gap, a deficit and a baseline column when a revision is compared', () => {
-    const matrix = matrixFixture({ baseline: { number: 1, approvedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12', ratesAsOfDate: '2026-12-12' } });
+  it('marks a cash gap and a deficit and shows the effective assignment of the month', () => {
+    const matrix = matrixFixture();
     matrix.months[1] = matrixMonthFixture({
       deficit: '300',
       closing: { cash: '-300', reserved: '0', free: '-300' },
-      assigned: { baseline: '4000', planned: '4600', actual: '0', remaining: '4600', forecast: '4600', deviation: '600' },
+      effectiveAssigned: '4700',
+      expense: amounts({ planned: '3500', actual: '0', forecast: '3600', forecastDeviation: '100' }),
     });
     matrix.totals.firstNegativeCashDate = '2027-01-25';
     fixture.componentRef.setInput('matrix', matrix);
-    fixture.componentRef.setInput('revisions', [{ number: 1, approvedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12' }]);
     fixture.detectChanges();
     const january = element().querySelector('tr[data-month="2027-01"]')!;
-    expect(january.querySelector('[data-cell="baseline"]')!.textContent!.trim()).toBe('4 000');
+    expect(january.textContent!.replace(/\s/g, ' ')).toContain('4 700');
+    expect(january.querySelector('[data-cell="forecast"]')!.textContent!.trim().replace(/\s/g, ' ')).toBe('3 600');
     expect(january.querySelector('[data-cell="deficit"]')!.classList).toContain('amount--negative');
     expect(january.querySelector('[data-cell="free"]')!.classList).toContain('amount--negative');
     expect(text()).toContain('с 2027-01-25');
-  });
-
-  it('emits the chosen baseline revision', () => {
-    fixture.componentRef.setInput('revisions', [{ number: 1, approvedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12' }]);
-    fixture.detectChanges();
-    const chosen: (number | null)[] = [];
-    fixture.componentInstance.revisionChange.subscribe((value) => chosen.push(value));
-    const select = element().querySelector<HTMLSelectElement>('[data-baseline-select]')!;
-    select.value = '1';
-    select.dispatchEvent(new Event('change'));
-    select.value = '';
-    select.dispatchEvent(new Event('change'));
-    expect(chosen).toEqual([1, null]);
   });
 
   it('names the limit an item is inside of and an unknown direction (release blocker #98)', () => {
@@ -105,21 +105,32 @@ describe('SavedPlanMatrixComponent', () => {
         sourceId: 'e-1',
         name: 'Еда',
         direction: 'Limit',
-        amounts: { baseline: null, planned: '2000', actual: '0', remaining: '2000', forecast: '2000', deviation: null },
+        group: 'Everyday',
+        amounts: amounts({ planned: '2000', actual: '0', remaining: '2000', forecast: '2000' }),
+        effectiveAssigned: '2000',
         status: 'Ok',
         reason: null,
         details: [],
         includedIn: null,
+        hasOverride: false,
+        excluded: false,
+        closed: false,
       },
       {
         kind: 'PlannedTransaction',
         sourceId: 'p-x',
         name: 'Плановая операция',
         direction: 'Unknown',
-        amounts: { baseline: null, planned: null, actual: '0', remaining: null, forecast: '0', deviation: null },
+        group: 'Unknown',
+        amounts: amounts({ planned: null, actual: '0', remaining: null, deviation: null, forecast: '0', forecastDeviation: null }),
+        effectiveAssigned: null,
         status: 'Unavailable',
         reason: 'Плановая операция удалена',
         details: [],
+        includedIn: null,
+        hasOverride: false,
+        excluded: false,
+        closed: false,
       },
     ];
     fixture.componentRef.setInput('matrix', matrix);

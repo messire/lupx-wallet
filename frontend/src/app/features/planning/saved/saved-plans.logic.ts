@@ -37,10 +37,15 @@ export const SAVED_PLAN_ITEM_STATUS_LABELS: Record<SavedPlanItemStatus, string> 
   NotForecast: 'Не прогнозируется',
 };
 
-/** R5: statuses of a matrix item (the working-plan ones plus «only in the baseline»). */
+/** R5/#115: statuses of a matrix item (the working-plan ones plus a reference excluded in the month). */
 export const SAVED_PLAN_MATRIX_STATUS_LABELS: Record<SavedPlanMatrixItemStatus, string> = {
-  ...SAVED_PLAN_ITEM_STATUS_LABELS,
-  NotInPlan: 'Только в ревизии',
+  Ok: SAVED_PLAN_ITEM_STATUS_LABELS.Ok,
+  Unavailable: SAVED_PLAN_ITEM_STATUS_LABELS.Unavailable,
+  RateMissing: SAVED_PLAN_ITEM_STATUS_LABELS.RateMissing,
+  OutsideScope: SAVED_PLAN_ITEM_STATUS_LABELS.OutsideScope,
+  NoBudget: SAVED_PLAN_ITEM_STATUS_LABELS.NoBudget,
+  Conflict: SAVED_PLAN_ITEM_STATUS_LABELS.Conflict,
+  Excluded: 'Исключено в месяце',
 };
 
 export const SAVED_PLAN_ENTRY_KIND_LABELS: Record<SavedPlanEntryKind, string> = {
@@ -58,6 +63,7 @@ export const SAVED_PLAN_DETAIL_LABELS: Record<SavedPlanMatrixDetailType, string>
   Limit: 'Лимит',
   Planned: 'Плановые расходы',
   Estimate: 'Оценка остатка',
+  Intent: 'Зафиксированный план',
 };
 
 /** The kinds a source can be linked by (Everyday has its own form). */

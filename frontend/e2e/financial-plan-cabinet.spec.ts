@@ -32,7 +32,7 @@ interface SavedPlanDto {
 
 interface MatrixDto {
   status: string;
-  months: { month: string; unallocated: string | null; income: { planned: string | null }; assigned: { planned: string | null }; closing: { free: string | null } }[];
+  months: { month: string; unallocated: string | null; income: { planned: string | null }; effectiveAssigned: string | null; closing: { free: string | null } }[];
   mainPage: { status: string; matrixFreeEnd: string | null; freeEnd: string | null; availableToMonthEnd: string | null; matches: boolean | null };
 }
 
@@ -189,7 +189,7 @@ test('Кабинет плана: редактор, матрица план/фа�
     await expect(monthPanel.locator('[data-month-entry][data-kind="Everyday"]')).toContainText('Изменено в месяце');
     model = await matrix(page, planId);
     expect(model.months[1].unallocated).toBe('1000');
-    expect(model.months[0].assigned.planned).toBe('4600');
+    expect(model.months[0].effectiveAssigned).toBe('4600');
 
     await page.getByRole('tab', { name: 'Матрица' }).click();
     await expectAmount(page.locator(`tr[data-month="${next}"] [data-cell="unallocated"]`), model.months[1].unallocated);

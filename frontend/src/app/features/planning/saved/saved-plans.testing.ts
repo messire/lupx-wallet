@@ -51,8 +51,14 @@ export function savedPlanFixture(overrides: Partial<SavedPlan> = {}): SavedPlan 
   };
 }
 
+const KNOWN = { planned: null, actual: null, remaining: null, deviation: null, forecast: null, forecastDeviation: null };
+
 export function amounts(overrides: Partial<SavedPlanMatrixAmounts> = {}): SavedPlanMatrixAmounts {
-  return { baseline: null, planned: '0', actual: '0', remaining: '0', forecast: '0', deviation: null, ...overrides };
+  return { planned: '0', actual: '0', remaining: '0', deviation: '0', forecast: '0', forecastDeviation: '0', unavailable: KNOWN, ...overrides };
+}
+
+function offPlanLine() {
+  return { amounts: amounts(), details: [] };
 }
 
 export function matrixMonthFixture(overrides: Partial<SavedPlanMatrixMonth> = {}): SavedPlanMatrixMonth {
@@ -62,12 +68,17 @@ export function matrixMonthFixture(overrides: Partial<SavedPlanMatrixMonth> = {}
     closed: false,
     opening: { cash: '8000', reserved: '1100', free: '6900' },
     closing: { cash: '10500', reserved: '2200', free: '8300' },
+    actualAsOf: null,
     income: amounts({ planned: '6000', actual: '0', forecast: '6000' }),
-    assigned: amounts({ planned: '4600', actual: '0', forecast: '4600' }),
-    unallocatedBaseline: null,
+    expense: amounts({ planned: '3500', actual: '0', forecast: '3500' }),
+    reserve: amounts({ planned: '1100', actual: '0', forecast: '1100' }),
+    groups: [],
+    offPlan: { income: offPlanLine(), expense: offPlanLine() },
+    effectiveAssigned: '4600',
     unallocated: '1400',
     factIncome: '0',
     factExpense: '0',
+    reconciliation: { actualIncome: '0', actualExpense: '0', status: 'Complete', reasons: [], reserveOutsidePlan: { amount: '0', details: [] } },
     minCash: { amount: '8000', date: '2027-01-01' },
     minFree: { amount: '6900', date: '2027-01-01' },
     firstNegativeCashDate: null,
@@ -81,10 +92,16 @@ export function matrixMonthFixture(overrides: Partial<SavedPlanMatrixMonth> = {}
         sourceId: 'p-1',
         name: 'Аренда',
         direction: 'Expense',
+        group: 'Payments',
         amounts: amounts({ planned: '1500', actual: '0', remaining: '1500', forecast: '1500' }),
+        effectiveAssigned: '1500',
         status: 'Ok',
         reason: null,
-        details: [{ type: 'Forecast', date: '2027-01-10', amount: '1500', status: null, operationId: null }],
+        details: [{ type: 'Forecast', date: '2027-01-10', amount: '1500', status: null, operationId: null, label: null }],
+        includedIn: null,
+        hasOverride: false,
+        excluded: false,
+        closed: false,
       },
     ],
     ...overrides,
@@ -98,6 +115,7 @@ export function matrixFixture(overrides: Partial<SavedPlanMatrix> = {}): SavedPl
     timeframe: 'Current',
     opening: { cash: '10000', reserved: null, free: null },
     closing: { cash: '8000', reserved: '1100', free: '6900' },
+    actualAsOf: '2026-12-12',
     unallocated: '1400',
   });
   return {
@@ -111,16 +129,20 @@ export function matrixFixture(overrides: Partial<SavedPlanMatrix> = {}): SavedPl
     scope: 'SpendableIncluded',
     ratesAsOfDate: '2026-12-12',
     rateSource: 'Frankfurter',
-    baseline: null,
+    isEmpty: false,
     coverage: { status: 'Complete', reasons: [] },
     months: [december, january],
     totals: {
       income: amounts({ planned: '12000', actual: '0', forecast: '12000' }),
-      assigned: amounts({ planned: '9200', actual: '0', forecast: '9200' }),
-      unallocatedBaseline: null,
+      expense: amounts({ planned: '7000', actual: '0', forecast: '7000' }),
+      reserve: amounts({ planned: '2200', actual: '0', forecast: '2200' }),
+      groups: [],
+      effectiveAssigned: '9200',
       unallocated: '2800',
       factIncome: '0',
       factExpense: '0',
+      closedMonths: { count: 0, income: null, expense: null, reserve: null, status: 'NotApplicable', reasons: [] },
+      currentMonth: { month: '2026-12', actualAsOf: '2026-12-12' },
       opening: december.opening,
       closing: january.closing,
       minFree: { amount: '6900', date: '2026-12-31' },
@@ -129,6 +151,8 @@ export function matrixFixture(overrides: Partial<SavedPlanMatrix> = {}): SavedPl
       deficit: '0',
       reserveShortfall: '0',
     },
+    rows: [],
+    applicability: [],
     mainPage: {
       status: 'Comparable',
       month: '2026-12',

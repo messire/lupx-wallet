@@ -24,7 +24,7 @@ interface MatrixItemDto {
 }
 
 interface MatrixDto {
-  months: { month: string; unallocated: string | null; assigned: { planned: string | null }; items: MatrixItemDto[] }[];
+  months: { month: string; unallocated: string | null; effectiveAssigned: string | null; expense: { planned: string | null }; items: MatrixItemDto[] }[];
 }
 
 interface RollingDto {
@@ -113,7 +113,8 @@ test('Плановый расход внутри лимита той же кат
     const matrix = await apiRequest<MatrixDto>(page, 'GET', `/reporting/financial-plans/${planId}/matrix`);
     expect(matrix.status).toBe(200);
     const month = matrix.body!.months.find((m) => m.month === next)!;
-    expect(month.assigned.planned).toBe('500');
+    expect(month.effectiveAssigned).toBe('500');
+    expect(month.expense.planned).toBe('500');
     expect(month.unallocated).toBe('500');
     const grocery = month.items.find((i) => i.sourceId === groceryId)!;
     expect(grocery.includedIn?.kind).toBe('Everyday');

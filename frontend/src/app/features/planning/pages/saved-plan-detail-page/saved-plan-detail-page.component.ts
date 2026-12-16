@@ -6,7 +6,6 @@ import { extractErrorMessage } from '../../../../core/http/problem-details';
 import {
   SavedPlan,
   SavedPlanEntryWrite,
-  SavedPlanHistoryHeader,
   SavedPlanItemStatus,
   SavedPlanMatrix,
   SavedPlanRevision,
@@ -45,11 +44,10 @@ type Confirm =
   | { kind: 'archive'; target: PlanTarget }
   | { kind: 'delete'; target: PlanTarget };
 
-/** What a matrix is asked for: the plan (id + version) and the baseline revision (null — the latest). */
+/** What a matrix is asked for: the plan (id + version); #115 — against the current version, no baseline. */
 interface MatrixKey {
   id: string;
   version: number;
-  revision: number | null;
 }
 
 type MatrixResult = { key: MatrixKey; matrix: SavedPlanMatrix } | { key: MatrixKey; error: string };
@@ -62,27 +60,16 @@ const CABINET_TABS: readonly TabDefinition[] = [
   { id: 'revisions', label: 'История изменений' },
 ];
 
-/** `?revision=N` of the URL: a positive whole number, anything else — the latest approved revision. */
-function parseRevision(value: string | null): number | null {
-  const number = value !== null && /^\d+$/.test(value) ? Number(value) : 0;
-  return number > 0 ? number : null;
-}
-
-/** The baseline the matrix compares with by default: the latest revision approved before #114 (S4 replaces the baseline). */
-function latestApproved(history: readonly SavedPlanHistoryHeader[]): number | null {
-  return history.reduce<number | null>((latest, header) => (header.kind === 'Approved' && header.number > (latest ?? 0) ? header.number : latest), null);
-}
-
 /**
  * The cabinet of a saved financial plan (`/planning/saved/:id`, issues #80/#81, ADR-0020 §5–6): parameters and lifecycle
  * (#114: an open plan applies at once — archive, then delete), and three views — «Матрица» (plan/fact matrix of every month
- * with the baseline — a revision approved before #114, drill-down and the reconciliation with the main page), «Редактор» (the
+ * against the current version of the plan, #115 — no baseline; drill-down and the reconciliation with the main page), «Редактор» (the
  * month template and the overrides of a month, links to existing sources) and «История изменений» (the automatic history and
  * the revisions approved before #114). Every amount comes from the API (ADR-0011 p.9).
  *
- * Consistency with the route (release blocker #100): the URL is the source of truth — `:id` the plan, `?revision` the baseline.
+ * Consistency with the route (release blocker #100): the URL is the source of truth — `:id` the plan.
  * Every load goes through `switchMap` (a newer request cancels the older one) and an answer is applied only when it is for
- * the plan and the baseline of the route at that moment; a matrix of another plan, period or baseline is never shown. A
+ * the plan of the route at that moment; a matrix of another plan or period is never shown. A
  * command is offered only for the plan of the route once it is loaded (`ready`), carries that plan's id and version, and its
  * answer is applied only to the same plan; a switch of the plan cancels the commands and the confirmation of the previous one.
  */
@@ -132,8 +119,6 @@ export class SavedPlanDetailPageComponent implements OnInit {
   readonly loadError = signal<string | null>(null);
   readonly matrix = signal<SavedPlanMatrix | null>(null);
   readonly matrixError = signal<string | null>(null);
-  /** The baseline revision of the URL (`?revision`); null — the latest. */
-  readonly baselineRevision = signal<number | null>(null);
   readonly revision = signal<SavedPlanRevision | null>(null);
 
   readonly currencies = this.lookups.currencies;
@@ -156,8 +141,6 @@ export class SavedPlanDetailPageComponent implements OnInit {
   readonly locked = computed(() => this.busy() || !this.ready());
 
   readonly actions = computed(() => savedPlanActions(this.plan()?.status ?? 'Archived'));
-  /** Revisions approved before #114 — the baselines the matrix can compare with until S4. */
-  readonly approvedRevisions = computed(() => (this.plan()?.history ?? []).filter((header) => header.kind === 'Approved'));
   readonly historyLabel = historyLabel;
   readonly period = computed(() => {
     const plan = this.plan();
@@ -170,7 +153,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
   private readonly revisionRequests = new Subject<{ id: string; number: number } | null>();
   /** The commands of the plan shown; cancelled when the route switches to another plan. */
   private commands = new Subscription();
-  /** The last matrix did not match the plan (another period/baseline): its retry reloads the plan as well. */
+  /** The last matrix did not match the plan (another period): its retry reloads the plan as well. */
   private matrixMismatch = false;
 
   ngOnInit(): void {
@@ -206,7 +189,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
         switchMap((key) =>
           key === null
             ? EMPTY
-            : this.api.getMatrix(key.id, key.revision).pipe(
+            : this.api.getMatrix(key.id).pipe(
                 map((matrix): MatrixResult => ({ key, matrix })),
                 catchError((error: unknown) => of<MatrixResult>({ key, error: extractErrorMessage(error, 'Не удалось рассчитать матрицу плана.') })),
               ),
@@ -239,7 +222,6 @@ export class SavedPlanDetailPageComponent implements OnInit {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((query) => {
       const tab = query.get('tab');
       this.activeTab.set(tab === 'editor' || tab === 'revisions' ? tab : 'matrix');
-      this.useBaseline(parseRevision(query.get('revision')));
     });
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const id = params.get('id') ?? '';
@@ -278,16 +260,6 @@ export class SavedPlanDetailPageComponent implements OnInit {
       queryParams: { tab: id === 'matrix' ? null : id },
       queryParamsHandling: 'merge',
       replaceUrl: true,
-    });
-  }
-
-  /** The baseline is the URL's: the choice goes to the history (back/forward, reload keep it). */
-  chooseBaseline(number: number | null): void {
-    this.useBaseline(number);
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: { revision: number },
-      queryParamsHandling: 'merge',
     });
   }
 
@@ -444,22 +416,12 @@ export class SavedPlanDetailPageComponent implements OnInit {
     this.load();
   }
 
-  private useBaseline(number: number | null): void {
-    if (number === this.baselineRevision()) {
-      return;
-    }
-    this.baselineRevision.set(number);
-    if (this.ready()) {
-      this.requestMatrix();
-    }
-  }
-
   private show(plan: SavedPlan): void {
     this.plan.set(plan);
     this.requestMatrix();
   }
 
-  /** Asks for the matrix of the plan shown and the baseline of the URL; the stale one is hidden at once. */
+  /** Asks for the matrix of the plan shown; the stale one is hidden at once. */
   private requestMatrix(): void {
     const plan = this.plan();
     if (!plan || plan.id !== this.id()) {
@@ -468,13 +430,13 @@ export class SavedPlanDetailPageComponent implements OnInit {
     this.matrix.set(null);
     this.matrixError.set(null);
     this.matrixMismatch = false;
-    this.matrixRequests.next({ id: plan.id, version: plan.version, revision: this.baselineRevision() });
+    this.matrixRequests.next({ id: plan.id, version: plan.version });
   }
 
   private applyMatrix(result: MatrixResult): void {
     const plan = this.plan();
     const { key } = result;
-    if (!plan || key.id !== this.id() || key.id !== plan.id || key.version !== plan.version || key.revision !== this.baselineRevision()) {
+    if (!plan || key.id !== this.id() || key.id !== plan.id || key.version !== plan.version) {
       return;
     }
     if ('error' in result) {
@@ -482,9 +444,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
       return;
     }
     const { matrix } = result;
-    const expectedBaseline = key.revision ?? latestApproved(plan.history);
-    const consistent =
-      matrix.planId === plan.id && matrix.from === plan.from && matrix.to === plan.to && (matrix.baseline?.number ?? null) === expectedBaseline;
+    const consistent = matrix.planId === plan.id && matrix.from === plan.from && matrix.to === plan.to;
     if (consistent) {
       this.matrix.set(matrix);
     } else {

@@ -1,9 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import {
   SavedPlanMatrix,
   SavedPlanMatrixItem,
   SavedPlanMatrixMonth,
-  SavedPlanHistoryHeader,
 } from '../../../../data-access/financial-plans/financial-plans-api.models';
 import { formatAmount } from '@shared/money/money';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
@@ -16,8 +15,8 @@ import {
 } from '../../saved/saved-plans.logic';
 
 /**
- * The plan/fact matrix of a saved plan (issue #81, ADR-0020 §5–6): every month of the period with the plan, the fact, the
- * rolling forecast and the baseline revision kept apart, carried cash/reserved/free, unallocated money, cash gaps and deficits,
+ * The plan/fact matrix of a saved plan (issue #81, ADR-0020 §5–6; #115 — against the current version, no baseline): every
+ * month of the period with the plan, the fact and the rolling forecast kept apart, carried cash/reserved/free, unallocated money, cash gaps and deficits,
  * period totals, the reconciliation of «Свободно на конец месяца» with the main page and a drill-down by source. Every amount is
  * the server's (ADR-0011 p.9): the component only formats and compares strings for display.
  */
@@ -32,12 +31,6 @@ import {
 export class SavedPlanMatrixComponent {
   readonly matrix = input.required<SavedPlanMatrix>();
   readonly currencyCode = input<string>('');
-  readonly revisions = input<readonly SavedPlanHistoryHeader[]>([]);
-  /** The baseline revision chosen by the user; null — the latest. */
-  readonly revision = input<number | null>(null);
-
-  readonly revisionChange = output<number | null>();
-
   readonly kindLabels = SAVED_PLAN_ENTRY_KIND_LABELS;
   readonly statusLabels = SAVED_PLAN_MATRIX_STATUS_LABELS;
   readonly detailLabels = SAVED_PLAN_DETAIL_LABELS;
@@ -47,7 +40,6 @@ export class SavedPlanMatrixComponent {
   readonly selected = signal<string | null>(null);
   readonly openItems = signal<ReadonlySet<string>>(new Set());
 
-  readonly hasBaseline = computed(() => this.matrix().baseline !== null);
   readonly selectedMonth = computed(() => this.matrix().months.find((month) => month.month === this.selected()) ?? null);
   readonly currentMonth = computed(() => this.matrix().months.find((month) => month.timeframe === 'Current') ?? null);
 
@@ -93,9 +85,5 @@ export class SavedPlanMatrixComponent {
     }
     const limit = month.items.find((other) => other.kind === ref.kind && other.sourceId === ref.sourceId);
     return limit ? limit.name || this.kindLabels[limit.kind] : this.kindLabels[ref.kind];
-  }
-
-  chooseRevision(value: string): void {
-    this.revisionChange.emit(value === '' ? null : Number(value));
   }
 }

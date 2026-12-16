@@ -8,11 +8,19 @@ namespace LupexWallet.Planning.Infrastructure;
 /// <summary>
 /// Maps FinancialPlan to planning.financial_plans (schema.md, ADR-0020 §5, R4). The template versions and month overrides are
 /// jsonb columns of the plan row: one row per plan, a regular source is one element, the audit diff sees the change, and the
-/// version column is the optimistic concurrency token. At most one non-deleted plan is Active (unique partial index).
+/// version column is the optimistic concurrency token. #114 (ADR-0024 §2): one non-archived plan per calendar month and scope —
+/// checked by the commands under an advisory lock and guarded by the trigger trg_financial_plans_open_period (migration
+/// OpenFinancialPlans; 23P01 ex_financial_plans_open_period); legacy_status keeps the status before #114 (dry-run, rollback).
 /// </summary>
 public sealed class FinancialPlanConfiguration : IEntityTypeConfiguration<FinancialPlan>
 {
-    public const string SingleActiveIndex = "ux_financial_plans_single_active";
+    /// <summary>Name the trigger reports with SQLSTATE 23P01 when a plan would occupy a month already occupied in its scope.</summary>
+    public const string OpenPeriodGuard = "ex_financial_plans_open_period";
+
+    public const string OpenPeriodIndex = "ix_financial_plans_open_period";
+
+    /// <summary>Shadow column: the status before the migration of #114 (Draft/Active/Archived); null for plans created after it.</summary>
+    public const string LegacyStatus = "LegacyStatus";
 
     public void Configure(EntityTypeBuilder<FinancialPlan> builder)
     {
@@ -21,7 +29,7 @@ public sealed class FinancialPlanConfiguration : IEntityTypeConfiguration<Financ
             table.HasCheckConstraint(
                 "ck_financial_plans_period",
                 "period_from <= period_to AND extract(day from period_from) = 1 AND period_to - period_from < 366");
-            table.HasCheckConstraint("ck_financial_plans_status", "status IN ('Draft', 'Active', 'Archived')");
+            table.HasCheckConstraint("ck_financial_plans_status", "status IN ('Open', 'Archived')");
             table.HasCheckConstraint("ck_financial_plans_scope", "scope IN ('SpendableIncluded', 'IncludedInTotal')");
             table.HasCheckConstraint("ck_financial_plans_version", "version >= 1 AND latest_revision >= 0");
         });
@@ -51,22 +59,34 @@ public sealed class FinancialPlanConfiguration : IEntityTypeConfiguration<Financ
         builder.Property(x => x.TemplateJson).HasColumnName("template").HasColumnType("jsonb").IsRequired();
         builder.Property(x => x.OverridesJson).HasColumnName("overrides").HasColumnType("jsonb").IsRequired();
 
+        builder.Property<string?>(LegacyStatus).HasColumnName("legacy_status").HasMaxLength(16);
+
         builder.Ignore(x => x.IsDeleted);
+        builder.Ignore(x => x.IsEmpty);
+        builder.Ignore(x => x.OccupiesPeriod);
         builder.Ignore(x => x.TemplateEntryCount);
 
-        builder.HasIndex(x => x.Status)
-            .HasDatabaseName(SingleActiveIndex)
-            .IsUnique()
-            .HasFilter("status = 'Active' AND deleted_at IS NULL");
+        builder.HasIndex(x => new { x.Scope, x.PeriodFrom, x.PeriodTo })
+            .HasDatabaseName(OpenPeriodIndex)
+            .HasFilter("status = 'Open' AND deleted_at IS NULL");
     }
 }
 
-/// <summary>Maps FinancialPlanRevision to planning.financial_plan_revisions: immutable, one number per plan.</summary>
+/// <summary>
+/// Maps FinancialPlanRevision to planning.financial_plan_revisions: the immutable history of a plan, one number per plan —
+/// approved revisions made before #114 and the automatic Change records (ADR-0024 §1).
+/// </summary>
 public sealed class FinancialPlanRevisionConfiguration : IEntityTypeConfiguration<FinancialPlanRevision>
 {
     public void Configure(EntityTypeBuilder<FinancialPlanRevision> builder)
     {
-        builder.ToTable("financial_plan_revisions", table => table.HasCheckConstraint("ck_financial_plan_revisions_number", "number >= 1"));
+        builder.ToTable("financial_plan_revisions", table =>
+        {
+            table.HasCheckConstraint("ck_financial_plan_revisions_number", "number >= 1");
+            table.HasCheckConstraint(
+                "ck_financial_plan_revisions_kind",
+                "(kind = 'Approved' AND approved_at IS NOT NULL AND expansion IS NOT NULL) OR (kind = 'Change' AND action IS NOT NULL)");
+        });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(x => x.FinancialPlanId)
@@ -74,10 +94,15 @@ public sealed class FinancialPlanRevisionConfiguration : IEntityTypeConfiguratio
             .HasColumnName("financial_plan_id")
             .IsRequired();
         builder.Property(x => x.Number).HasColumnName("number").IsRequired();
+        builder.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16).IsRequired();
+        builder.Property(x => x.Action).HasColumnName("action").HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.PlanVersion).HasColumnName("plan_version");
+        builder.Property(x => x.RecordedAt).HasColumnName("recorded_at").IsRequired();
         builder.Property(x => x.AsOf).HasColumnName("as_of").IsRequired();
-        builder.Property(x => x.ApprovedAt).HasColumnName("approved_at").IsRequired();
+        builder.Property(x => x.ApprovedAt).HasColumnName("approved_at");
         builder.Property(x => x.ParametersJson).HasColumnName("parameters").HasColumnType("jsonb").IsRequired();
-        builder.Property(x => x.ExpansionJson).HasColumnName("expansion").HasColumnType("jsonb").IsRequired();
+        builder.Property(x => x.ExpansionJson).HasColumnName("expansion").HasColumnType("jsonb");
+        builder.Property(x => x.ChangesJson).HasColumnName("changes").HasColumnType("jsonb");
 
         builder.HasOne<FinancialPlan>().WithMany().HasForeignKey(x => x.FinancialPlanId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => new { x.FinancialPlanId, x.Number }).IsUnique().HasDatabaseName("ux_financial_plan_revisions_number");

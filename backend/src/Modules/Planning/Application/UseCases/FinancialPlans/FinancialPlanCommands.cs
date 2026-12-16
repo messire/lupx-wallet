@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using LupexWallet.Budgeting.Application;
 using LupexWallet.Debts.Application;
@@ -15,10 +17,20 @@ namespace LupexWallet.Planning.Application;
 /// <summary>A resolved month of a plan for the client: closed — its last day is before asOf (never rewritten).</summary>
 public sealed record SavedFinancialPlanMonthDto(DateOnly Month, bool Closed, bool HasOverride, IReadOnlyList<FinancialPlanEntry> Entries);
 
-/// <summary>A revision header (number, approval time and the business date of the valuation).</summary>
-public sealed record SavedFinancialPlanRevisionHeaderDto(int Number, DateTimeOffset ApprovedAt, DateOnly AsOf);
+/// <summary>
+/// A header of a history record (ADR-0024 §1, #114): the number (shared by approved revisions made before #114 and the automatic
+/// records), the kind, the action of an automatic record, the time, the business date and the plan version after the change.
+/// </summary>
+public sealed record SavedFinancialPlanHistoryHeaderDto(
+    int Number, FinancialPlanRevisionKind Kind, FinancialPlanChangeAction? Action, DateTimeOffset RecordedAt, DateOnly AsOf, int? PlanVersion);
 
-/// <summary>A saved financial plan (ADR-0020 §5) with its working template, overrides, resolved months and revisions.</summary>
+/// <summary>Another open plan of the same scope occupying months of this plan (legacy data only; ADR-0024 §2, §6).</summary>
+public sealed record SavedFinancialPlanOverlapDto(Guid PlanId, string Name, DateOnly From, DateOnly To, IReadOnlyList<DateOnly> Months);
+
+/// <summary>
+/// A saved financial plan (ADR-0024 §1–2) with its working template, overrides, resolved months, history headers and — for an
+/// open plan — the legacy overlaps with other open plans of its scope.
+/// </summary>
 public sealed record SavedFinancialPlanDto(
     Guid Id,
     string Name,
@@ -29,39 +41,64 @@ public sealed record SavedFinancialPlanDto(
     FinancialPlanStatus Status,
     int Version,
     int LatestRevision,
-    DateTimeOffset? ActivatedAt,
     DateTimeOffset? ArchivedAt,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     DateOnly EditFrom,
+    bool IsEmpty,
+    bool ParametersEditable,
     IReadOnlyList<FinancialPlanEntry> Template,
     IReadOnlyList<SavedFinancialPlanMonthDto> Overrides,
     IReadOnlyList<SavedFinancialPlanMonthDto> Months,
-    IReadOnlyList<SavedFinancialPlanRevisionHeaderDto> Revisions)
+    IReadOnlyList<SavedFinancialPlanHistoryHeaderDto> History,
+    IReadOnlyList<SavedFinancialPlanOverlapDto> Overlaps)
 {
-    public static SavedFinancialPlanDto FromDomain(FinancialPlan plan, DateOnly asOf, IReadOnlyList<FinancialPlanRevision> revisions)
+    public static SavedFinancialPlanDto FromDomain(
+        FinancialPlan plan,
+        DateOnly asOf,
+        IReadOnlyList<FinancialPlanRevision> history,
+        bool hadContent,
+        IReadOnlyList<FinancialPlanPeriodConflict> overlaps)
     {
         var overrides = plan.Overrides();
         var overrideMonths = overrides.Select(o => o.Month).ToHashSet();
         return new SavedFinancialPlanDto(
             plan.Id.Value, plan.Name, plan.PeriodFrom, plan.PeriodTo, plan.CurrencyId.Value, plan.Scope, plan.Status, plan.Version,
-            plan.LatestRevision, plan.ActivatedAt, plan.ArchivedAt, plan.CreatedAt, plan.UpdatedAt, plan.EditFrom(asOf),
+            plan.LatestRevision, plan.ArchivedAt, plan.CreatedAt, plan.UpdatedAt, plan.EditFrom(asOf),
+            plan.IsEmpty, plan.ParametersEditable(asOf, hadContent),
             plan.WorkingTemplate(asOf),
             overrides.Select(o => new SavedFinancialPlanMonthDto(o.Month, FinancialPlan.IsClosed(o.Month, asOf), true, o.Entries)).ToList(),
             plan.ResolveAll().Select(m => new SavedFinancialPlanMonthDto(
                 m.Month, FinancialPlan.IsClosed(m.Month, asOf), overrideMonths.Contains(m.Month), m.Entries)).ToList(),
-            revisions.OrderBy(r => r.Number).Select(r => new SavedFinancialPlanRevisionHeaderDto(r.Number, r.ApprovedAt, r.AsOf)).ToList());
+            history.OrderBy(r => r.Number)
+                .Select(r => new SavedFinancialPlanHistoryHeaderDto(r.Number, r.Kind, r.Action, r.RecordedAt, r.AsOf, r.PlanVersion))
+                .ToList(),
+            overlaps.Select(o => new SavedFinancialPlanOverlapDto(o.PlanId, o.Name, o.From, o.To, o.Months)).ToList());
     }
+
+    /// <summary>Whether a history list says the plan ever had entries (an approved revision, a template or month change).</summary>
+    public static bool HadContent(IEnumerable<FinancialPlanRevision> history) => history.Any(r =>
+        r.Kind == FinancialPlanRevisionKind.Approved
+        || r.Action is FinancialPlanChangeAction.TemplateChanged or FinancialPlanChangeAction.MonthChanged);
 }
 
-/// <summary>An approved revision: the frozen parameters and expansion (FinancialPlanRevision, ADR-0020 §5).</summary>
+/// <summary>
+/// A history record (ADR-0024 §1, #114): an approved revision made before #114 (frozen parameters and expansion, read as stored)
+/// or an automatic Change record (action, plan version, the definition after the change with the context of its sources and
+/// what changed in the plan itself). Old deep links ?revision=N open the same record.
+/// </summary>
 public sealed record SavedFinancialPlanRevisionDto(
     Guid FinancialPlanId,
     int Number,
-    DateTimeOffset ApprovedAt,
+    FinancialPlanRevisionKind Kind,
+    FinancialPlanChangeAction? Action,
+    int? PlanVersion,
+    DateTimeOffset RecordedAt,
+    DateTimeOffset? ApprovedAt,
     DateOnly AsOf,
     FinancialPlanDefinitionView Parameters,
-    FinancialPlanExpansionView Expansion)
+    JsonElement? Changes,
+    FinancialPlanExpansionView? Expansion)
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -71,10 +108,15 @@ public sealed record SavedFinancialPlanRevisionDto(
     public static SavedFinancialPlanRevisionDto FromDomain(FinancialPlanRevision revision) => new(
         revision.FinancialPlanId.Value,
         revision.Number,
+        revision.Kind,
+        revision.Action,
+        revision.PlanVersion,
+        revision.RecordedAt,
         revision.ApprovedAt,
         revision.AsOf,
         JsonSerializer.Deserialize<FinancialPlanDefinitionView>(revision.ParametersJson, Json)!,
-        JsonSerializer.Deserialize<FinancialPlanExpansionView>(revision.ExpansionJson, Json)!);
+        revision.ChangesJson is null ? null : JsonDocument.Parse(revision.ChangesJson).RootElement.Clone(),
+        revision.ExpansionJson is null ? null : JsonSerializer.Deserialize<FinancialPlanExpansionView>(revision.ExpansionJson, Json));
 }
 
 // ---- Shared: references, availability, definitions ----
@@ -199,30 +241,9 @@ public sealed class FinancialPlanReferences(
     public async Task<FinancialPlanDefinitionView> DefinitionAsync(FinancialPlan plan, bool withSources, CancellationToken cancellationToken)
     {
         var months = plan.ResolveAll();
-        var sources = new Dictionary<(FinancialPlanItemKind, Guid), (string Name, string? Unavailable)>();
-        // Release blocker #98: the direction of a planned transaction, read from the source (a deleted one has none).
-        var directions = new Dictionary<Guid, string>();
-        if (withSources)
-        {
-            IReadOnlyList<ExpenseCategoryMembership>? categories = null;
-            foreach (var entry in months.SelectMany(m => m.Entries).Where(e => e.Kind != FinancialPlanItemKind.Everyday).DistinctBy(e => e.Key))
-            {
-                sources[entry.Key] = entry.Kind switch
-                {
-                    FinancialPlanItemKind.PlannedTransaction => await PlannedAsync(entry.SourceId, directions, cancellationToken),
-                    FinancialPlanItemKind.Loan => await loanLookup.GetAsync(new LoanId(entry.SourceId), cancellationToken) is { } loan
-                        ? (loan.Name, loan.IsCancelled ? "Кредит отменён" : null)
-                        : ("Кредит", "Кредит удалён"),
-                    FinancialPlanItemKind.Fund => await fundLookup.GetAsync(new FundId(entry.SourceId), cancellationToken) is { } fund
-                        ? (fund.Name, fund.IsActive ? null : "Фонд закрыт")
-                        : ("Фонд", "Фонд удалён"),
-                    _ => (categories ??= await budgetSource.ListCategoryMembershipAsync(cancellationToken))
-                        .FirstOrDefault(c => c.ExpenseCategoryId.Value == entry.SourceId) is { } category
-                        ? (category.Name, category.IsActive ? null : "Категория в архиве")
-                        : ("Категория бюджета", "Категория удалена"),
-                };
-            }
-        }
+        var (sources, directions) = withSources
+            ? await ResolveSourcesAsync(months.SelectMany(m => m.Entries), cancellationToken)
+            : ([], []);
 
         return new FinancialPlanDefinitionView(
             plan.Id.Value, plan.Name, plan.PeriodFrom, plan.PeriodTo, plan.CurrencyId,
@@ -238,6 +259,44 @@ public sealed class FinancialPlanReferences(
                     Direction = e.Kind == FinancialPlanItemKind.PlannedTransaction ? directions.GetValueOrDefault(e.SourceId) : null,
                 };
             }).ToList())).ToList());
+    }
+
+    /// <summary>The current names of the sources of <paramref name="entries"/> (an everyday assignment — its own name).</summary>
+    public async Task<IReadOnlyDictionary<(FinancialPlanItemKind, Guid), string?>> NamesAsync(
+        IEnumerable<FinancialPlanEntry> entries, CancellationToken cancellationToken)
+    {
+        var list = entries.ToList();
+        var (sources, _) = await ResolveSourcesAsync(list, cancellationToken);
+        return list.DistinctBy(e => e.Key).ToDictionary(
+            e => e.Key, e => sources.TryGetValue(e.Key, out var source) ? source.Name : e.Name);
+    }
+
+    private async Task<(Dictionary<(FinancialPlanItemKind, Guid), (string Name, string? Unavailable)> Sources, Dictionary<Guid, string> Directions)>
+        ResolveSourcesAsync(IEnumerable<FinancialPlanEntry> entries, CancellationToken cancellationToken)
+    {
+        var sources = new Dictionary<(FinancialPlanItemKind, Guid), (string Name, string? Unavailable)>();
+        // Release blocker #98: the direction of a planned transaction, read from the source (a deleted one has none).
+        var directions = new Dictionary<Guid, string>();
+        IReadOnlyList<ExpenseCategoryMembership>? categories = null;
+        foreach (var entry in entries.Where(e => e.Kind != FinancialPlanItemKind.Everyday).DistinctBy(e => e.Key))
+        {
+            sources[entry.Key] = entry.Kind switch
+            {
+                FinancialPlanItemKind.PlannedTransaction => await PlannedAsync(entry.SourceId, directions, cancellationToken),
+                FinancialPlanItemKind.Loan => await loanLookup.GetAsync(new LoanId(entry.SourceId), cancellationToken) is { } loan
+                    ? (loan.Name, loan.IsCancelled ? "Кредит отменён" : null)
+                    : ("Кредит", "Кредит удалён"),
+                FinancialPlanItemKind.Fund => await fundLookup.GetAsync(new FundId(entry.SourceId), cancellationToken) is { } fund
+                    ? (fund.Name, fund.IsActive ? null : "Фонд закрыт")
+                    : ("Фонд", "Фонд удалён"),
+                _ => (categories ??= await budgetSource.ListCategoryMembershipAsync(cancellationToken))
+                    .FirstOrDefault(c => c.ExpenseCategoryId.Value == entry.SourceId) is { } category
+                    ? (category.Name, category.IsActive ? null : "Категория в архиве")
+                    : ("Категория бюджета", "Категория удалена"),
+            };
+        }
+
+        return (sources, directions);
     }
 
     private async Task<(string, string?)> PlannedAsync(Guid id, Dictionary<Guid, string> directions, CancellationToken cancellationToken)
@@ -260,15 +319,111 @@ public sealed class FinancialPlanReferences(
     }
 }
 
+// ---- History and views ----
+
+/// <summary>
+/// The automatic history of a plan (ADR-0024 §1–2, #114): one immutable Change record per successful change, written into the
+/// same unit of work as the change (one transaction of the command). The record stores the definition after the change with the
+/// context of its sources and what changed in the plan itself — the amounts of other aggregates are not copied.
+/// </summary>
+public sealed class FinancialPlanHistory(IFinancialPlanRepository repository, FinancialPlanReferences references)
+{
+    private static readonly JsonSerializerOptions Json = SavedFinancialPlanRevisionDto.Json;
+
+    public async Task RecordAsync(
+        FinancialPlan plan, FinancialPlanChangeAction action, BusinessDateContext clock, JsonObject? changes, CancellationToken cancellationToken)
+    {
+        var definition = await references.DefinitionAsync(plan, withSources: true, cancellationToken);
+        // The Created record takes number 1 set by FinancialPlan.Create; every later change takes the next number.
+        var number = action == FinancialPlanChangeAction.Created ? plan.LatestRevision : plan.NextHistoryNumber();
+        repository.AddRevision(FinancialPlanRevision.Change(
+            plan.Id, number, action, plan.Version, clock.UtcNow, clock.Today,
+            JsonSerializer.Serialize(definition, Json),
+            changes?.ToJsonString(Json)));
+    }
+
+    /// <summary>{field: {from, to}} of the changed parameters.</summary>
+    public static JsonObject ParameterChanges(IEnumerable<(string Field, object? From, object? To)> fields)
+    {
+        var result = new JsonObject();
+        foreach (var (field, from, to) in fields.Where(f => !Equals(f.From, f.To)))
+        {
+            result[field] = new JsonObject { ["from"] = JsonValue(from), ["to"] = JsonValue(to) };
+        }
+
+        return result;
+    }
+
+    /// <summary>The entries that differ between <paramref name="before"/> and <paramref name="after"/>: {kind, sourceId, name, before, after}.</summary>
+    public async Task<JsonArray> EntryChangesAsync(
+        IReadOnlyList<FinancialPlanEntry> before, IReadOnlyList<FinancialPlanEntry> after, CancellationToken cancellationToken)
+    {
+        var beforeByKey = before.ToDictionary(e => e.Key);
+        var afterByKey = after.ToDictionary(e => e.Key);
+        var changed = before.Select(e => e.Key).Concat(after.Select(e => e.Key)).Distinct()
+            .Where(key => !(beforeByKey.TryGetValue(key, out var b) && afterByKey.TryGetValue(key, out var a) && b.SameAs(a)))
+            .ToList();
+        var names = await references.NamesAsync(
+            changed.Select(key => afterByKey.GetValueOrDefault(key) ?? beforeByKey[key]), cancellationToken);
+        var result = new JsonArray();
+        foreach (var key in changed)
+        {
+            result.Add(new JsonObject
+            {
+                ["kind"] = key.Item1.ToString(),
+                ["sourceId"] = key.Item2.ToString(),
+                ["name"] = names.GetValueOrDefault(key),
+                ["before"] = beforeByKey.TryGetValue(key, out var b) ? Entry(b) : null,
+                ["after"] = afterByKey.TryGetValue(key, out var a) ? Entry(a) : null,
+            });
+        }
+
+        return result;
+    }
+
+    private static JsonObject Entry(FinancialPlanEntry e) => new()
+    {
+        ["name"] = e.Name,
+        ["amount"] = e.Amount?.ToString(CultureInfo.InvariantCulture),
+        ["operationTypeIds"] = new JsonArray(e.Types.Select(t => (JsonNode?)t.ToString()).ToArray()),
+        ["excluded"] = e.Excluded,
+    };
+
+    private static JsonNode? JsonValue(object? value) => value switch
+    {
+        null => null,
+        DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        CurrencyId c => c.Value.ToString(),
+        _ => value.ToString(),
+    };
+}
+
+/// <summary>Builds <see cref="SavedFinancialPlanDto"/> with the history and the legacy overlaps of the plan.</summary>
+public sealed class FinancialPlanViews(IFinancialPlanRepository repository)
+{
+    public async Task<SavedFinancialPlanDto> ToDtoAsync(FinancialPlan plan, DateOnly asOf, CancellationToken cancellationToken)
+    {
+        var history = await repository.ListRevisionsAsync(plan.Id, cancellationToken);
+        var overlaps = plan.OccupiesPeriod
+            ? await repository.ListPeriodConflictsAsync(plan.Id, plan.Scope, plan.PeriodFrom, plan.PeriodTo, cancellationToken)
+            : [];
+        return SavedFinancialPlanDto.FromDomain(plan, asOf, history, SavedFinancialPlanDto.HadContent(history), overlaps);
+    }
+}
+
 // ---- Commands ----
 
-/// <summary>POST /financial-plans: a draft of 1–12 full calendar months.</summary>
+/// <summary>POST /financial-plans: an open plan of 1–12 full calendar months, at once available for plan/fact.</summary>
 public sealed record CreateFinancialPlanCommand(string? Name, DateOnly From, DateOnly To, Guid CurrencyId, FinancialPlanScope Scope)
     : IRequest<SavedFinancialPlanDto>, ICommand<SavedFinancialPlanDto>;
 
 public sealed class CreateFinancialPlanCommandHandler(
-    IFinancialPlanRepository repository, IPlanningUnitOfWork unitOfWork, FinancialPlanReferences references, IBusinessDateProvider businessDate)
-    : IRequestHandler<CreateFinancialPlanCommand, SavedFinancialPlanDto>
+    IFinancialPlanRepository repository,
+    IPlanningUnitOfWork unitOfWork,
+    FinancialPlanReferences references,
+    FinancialPlanHistory history,
+    FinancialPlanViews views,
+    IBusinessDateProvider businessDate) : IRequestHandler<CreateFinancialPlanCommand, SavedFinancialPlanDto>
 {
     public async Task<SavedFinancialPlanDto> Handle(CreateFinancialPlanCommand request, CancellationToken cancellationToken)
     {
@@ -277,33 +432,67 @@ public sealed class CreateFinancialPlanCommandHandler(
         var plan = FinancialPlan.Create(
             FinancialPlanId.New(), request.Name, request.From, request.To, currencyId, request.Scope, clock.Today, clock.UtcNow);
         await references.EnsureCurrencyAsync(currencyId, null, cancellationToken);
+        await FinancialPlanLoad.EnsurePeriodFreeAsync(repository, plan, cancellationToken);
         repository.Add(plan);
+        await history.RecordAsync(plan, FinancialPlanChangeAction.Created, clock, null, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return SavedFinancialPlanDto.FromDomain(plan, clock.Today, []);
+        return await views.ToDtoAsync(plan, clock.Today, cancellationToken);
     }
 }
 
-/// <summary>PATCH /financial-plans/{id}: a missing field is unchanged; period/currency/scope only in a draft.</summary>
+/// <summary>
+/// PATCH /financial-plans/{id}: a missing field is unchanged; the period, currency and scope only while the plan is empty and has
+/// no closed month (ADR-0024 §2, #114).
+/// </summary>
 public sealed record UpdateFinancialPlanCommand(
     Guid Id, int Version, string? Name, DateOnly? From, DateOnly? To, Guid? CurrencyId, FinancialPlanScope? Scope)
     : IRequest<SavedFinancialPlanDto>, ICommand<SavedFinancialPlanDto>;
 
 public sealed class UpdateFinancialPlanCommandHandler(
-    IFinancialPlanRepository repository, IPlanningUnitOfWork unitOfWork, FinancialPlanReferences references, IBusinessDateProvider businessDate)
-    : IRequestHandler<UpdateFinancialPlanCommand, SavedFinancialPlanDto>
+    IFinancialPlanRepository repository,
+    IPlanningUnitOfWork unitOfWork,
+    FinancialPlanReferences references,
+    FinancialPlanHistory history,
+    FinancialPlanViews views,
+    IBusinessDateProvider businessDate) : IRequestHandler<UpdateFinancialPlanCommand, SavedFinancialPlanDto>
 {
     public async Task<SavedFinancialPlanDto> Handle(UpdateFinancialPlanCommand request, CancellationToken cancellationToken)
     {
         var clock = await businessDate.GetAsync(cancellationToken);
+        if (request.From is not null || request.To is not null || request.Scope is not null)
+        {
+            // Lock order (ADR-0024 §2): the key of plan periods first, then the plan row.
+            await repository.AcquirePeriodLockAsync(cancellationToken);
+        }
+
         var plan = await FinancialPlanLoad.ForUpdateAsync(repository, request.Id, request.Version, cancellationToken);
         var currencyId = request.CurrencyId is { } c ? new CurrencyId(c) : plan.CurrencyId;
         await references.EnsureCurrencyAsync(currencyId, plan.CurrencyId, cancellationToken);
-        plan.ChangeParameters(
+        var before = (plan.Name, plan.PeriodFrom, plan.PeriodTo, plan.CurrencyId, plan.Scope);
+        var hadContent = await repository.HadContentAsync(plan.Id, cancellationToken);
+        var changed = plan.ChangeParameters(
             request.Name, request.From ?? plan.PeriodFrom, request.To ?? plan.PeriodTo, currencyId, request.Scope ?? plan.Scope,
-            clock.Today, clock.UtcNow);
-        await references.EnsureNoOverlapAsync(plan, clock.Today, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return SavedFinancialPlanDto.FromDomain(plan, clock.Today, await repository.ListRevisionsAsync(plan.Id, cancellationToken));
+            clock.Today, clock.UtcNow, hadContent);
+        if (changed)
+        {
+            if (before.PeriodFrom != plan.PeriodFrom || before.PeriodTo != plan.PeriodTo || before.Scope != plan.Scope)
+            {
+                await FinancialPlanLoad.EnsurePeriodFreeAsync(repository, plan, cancellationToken);
+            }
+
+            await references.EnsureNoOverlapAsync(plan, clock.Today, cancellationToken);
+            await history.RecordAsync(plan, FinancialPlanChangeAction.ParametersChanged, clock, FinancialPlanHistory.ParameterChanges(
+            [
+                ("name", before.Name, plan.Name),
+                ("from", before.PeriodFrom, plan.PeriodFrom),
+                ("to", before.PeriodTo, plan.PeriodTo),
+                ("currencyId", before.CurrencyId, plan.CurrencyId),
+                ("scope", before.Scope, plan.Scope),
+            ]), cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        return await views.ToDtoAsync(plan, clock.Today, cancellationToken);
     }
 }
 
@@ -312,8 +501,12 @@ public sealed record SetFinancialPlanTemplateCommand(Guid Id, int Version, IRead
     : IRequest<SavedFinancialPlanDto>, ICommand<SavedFinancialPlanDto>;
 
 public sealed class SetFinancialPlanTemplateCommandHandler(
-    IFinancialPlanRepository repository, IPlanningUnitOfWork unitOfWork, FinancialPlanReferences references, IBusinessDateProvider businessDate)
-    : IRequestHandler<SetFinancialPlanTemplateCommand, SavedFinancialPlanDto>
+    IFinancialPlanRepository repository,
+    IPlanningUnitOfWork unitOfWork,
+    FinancialPlanReferences references,
+    FinancialPlanHistory history,
+    FinancialPlanViews views,
+    IBusinessDateProvider businessDate) : IRequestHandler<SetFinancialPlanTemplateCommand, SavedFinancialPlanDto>
 {
     public async Task<SavedFinancialPlanDto> Handle(SetFinancialPlanTemplateCommand request, CancellationToken cancellationToken)
     {
@@ -321,10 +514,20 @@ public sealed class SetFinancialPlanTemplateCommandHandler(
         var plan = await FinancialPlanLoad.ForUpdateAsync(repository, request.Id, request.Version, cancellationToken);
         var entries = request.Entries.Select(FinancialPlan.Normalize).ToList();
         await references.EnsureEntriesAsync(plan, entries, cancellationToken);
-        plan.SetTemplate(entries, clock.Today, clock.UtcNow);
-        await references.EnsureNoOverlapAsync(plan, clock.Today, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return SavedFinancialPlanDto.FromDomain(plan, clock.Today, await repository.ListRevisionsAsync(plan.Id, cancellationToken));
+        var editFrom = plan.EditFrom(clock.Today);
+        var before = plan.WorkingTemplate(clock.Today);
+        if (plan.SetTemplate(entries, clock.Today, clock.UtcNow))
+        {
+            await references.EnsureNoOverlapAsync(plan, clock.Today, cancellationToken);
+            await history.RecordAsync(plan, FinancialPlanChangeAction.TemplateChanged, clock, new JsonObject
+            {
+                ["effectiveFrom"] = editFrom.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+                ["entries"] = await history.EntryChangesAsync(before, plan.WorkingTemplate(clock.Today), cancellationToken),
+            }, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        return await views.ToDtoAsync(plan, clock.Today, cancellationToken);
     }
 }
 
@@ -333,8 +536,12 @@ public sealed record SetFinancialPlanMonthCommand(Guid Id, int Version, DateOnly
     : IRequest<SavedFinancialPlanDto>, ICommand<SavedFinancialPlanDto>;
 
 public sealed class SetFinancialPlanMonthCommandHandler(
-    IFinancialPlanRepository repository, IPlanningUnitOfWork unitOfWork, FinancialPlanReferences references, IBusinessDateProvider businessDate)
-    : IRequestHandler<SetFinancialPlanMonthCommand, SavedFinancialPlanDto>
+    IFinancialPlanRepository repository,
+    IPlanningUnitOfWork unitOfWork,
+    FinancialPlanReferences references,
+    FinancialPlanHistory history,
+    FinancialPlanViews views,
+    IBusinessDateProvider businessDate) : IRequestHandler<SetFinancialPlanMonthCommand, SavedFinancialPlanDto>
 {
     public async Task<SavedFinancialPlanDto> Handle(SetFinancialPlanMonthCommand request, CancellationToken cancellationToken)
     {
@@ -342,95 +549,49 @@ public sealed class SetFinancialPlanMonthCommandHandler(
         var plan = await FinancialPlanLoad.ForUpdateAsync(repository, request.Id, request.Version, cancellationToken);
         var entries = request.Entries.Select(FinancialPlan.Normalize).ToList();
         await references.EnsureEntriesAsync(plan, entries, cancellationToken);
-        plan.SetMonth(request.Month, entries, clock.Today, clock.UtcNow);
-        await references.EnsureNoOverlapAsync(plan, clock.Today, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return SavedFinancialPlanDto.FromDomain(plan, clock.Today, await repository.ListRevisionsAsync(plan.Id, cancellationToken));
-    }
-}
-
-/// <summary>
-/// POST /financial-plans/{id}/activate: one active plan at a time. Another active plan is archived atomically only with
-/// <see cref="ReplaceActive"/> = true (otherwise 409 naming it). Activations are serialized by a transaction lock.
-/// </summary>
-public sealed record ActivateFinancialPlanCommand(Guid Id, int Version, bool ReplaceActive)
-    : IRequest<SavedFinancialPlanDto>, ICommand<SavedFinancialPlanDto>;
-
-public sealed class ActivateFinancialPlanCommandHandler(
-    IFinancialPlanRepository repository, IPlanningUnitOfWork unitOfWork, IBusinessDateProvider businessDate)
-    : IRequestHandler<ActivateFinancialPlanCommand, SavedFinancialPlanDto>
-{
-    public async Task<SavedFinancialPlanDto> Handle(ActivateFinancialPlanCommand request, CancellationToken cancellationToken)
-    {
-        var clock = await businessDate.GetAsync(cancellationToken);
-        await repository.AcquireActivationLockAsync(cancellationToken);
-        var plan = await FinancialPlanLoad.ForUpdateAsync(repository, request.Id, request.Version, cancellationToken);
-        var active = await repository.GetActiveForUpdateAsync(cancellationToken);
-        if (active is not null && active.Id != plan.Id)
+        var before = OverridesOf(plan, request.Month);
+        if (plan.SetMonth(request.Month, entries, clock.Today, clock.UtcNow))
         {
-            if (!request.ReplaceActive)
+            await references.EnsureNoOverlapAsync(plan, clock.Today, cancellationToken);
+            await history.RecordAsync(plan, FinancialPlanChangeAction.MonthChanged, clock, new JsonObject
             {
-                throw new FinancialPlanActiveExistsException(active.Id.Value, active.Name);
-            }
-
-            active.Archive(clock.UtcNow);
+                ["month"] = request.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+                ["entries"] = await history.EntryChangesAsync(before, OverridesOf(plan, request.Month), cancellationToken),
+            }, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        plan.Activate(clock.Today, clock.UtcNow);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return SavedFinancialPlanDto.FromDomain(plan, clock.Today, await repository.ListRevisionsAsync(plan.Id, cancellationToken));
+        return await views.ToDtoAsync(plan, clock.Today, cancellationToken);
     }
+
+    private static IReadOnlyList<FinancialPlanEntry> OverridesOf(FinancialPlan plan, DateOnly month) =>
+        plan.Overrides().FirstOrDefault(o => o.Month == month)?.Entries ?? [];
 }
 
-/// <summary>POST /financial-plans/{id}/archive.</summary>
+/// <summary>POST /financial-plans/{id}/archive: frees the period; the plan no longer affects the forecast and the daily limit.</summary>
 public sealed record ArchiveFinancialPlanCommand(Guid Id, int Version) : IRequest<SavedFinancialPlanDto>, ICommand<SavedFinancialPlanDto>;
 
 public sealed class ArchiveFinancialPlanCommandHandler(
-    IFinancialPlanRepository repository, IPlanningUnitOfWork unitOfWork, IBusinessDateProvider businessDate)
-    : IRequestHandler<ArchiveFinancialPlanCommand, SavedFinancialPlanDto>
+    IFinancialPlanRepository repository,
+    IPlanningUnitOfWork unitOfWork,
+    FinancialPlanHistory history,
+    FinancialPlanViews views,
+    IBusinessDateProvider businessDate) : IRequestHandler<ArchiveFinancialPlanCommand, SavedFinancialPlanDto>
 {
     public async Task<SavedFinancialPlanDto> Handle(ArchiveFinancialPlanCommand request, CancellationToken cancellationToken)
     {
         var clock = await businessDate.GetAsync(cancellationToken);
         var plan = await FinancialPlanLoad.ForUpdateAsync(repository, request.Id, request.Version, cancellationToken);
+        var status = plan.Status;
         plan.Archive(clock.UtcNow);
+        await history.RecordAsync(plan, FinancialPlanChangeAction.Archived, clock, FinancialPlanHistory.ParameterChanges(
+            [("status", status, plan.Status)]), cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return SavedFinancialPlanDto.FromDomain(plan, clock.Today, await repository.ListRevisionsAsync(plan.Id, cancellationToken));
+        return await views.ToDtoAsync(plan, clock.Today, cancellationToken);
     }
 }
 
-/// <summary>
-/// POST /financial-plans/{id}/approve: a new immutable revision with the assigned parameters and the planned amounts expanded
-/// by month (date, rates and coverage of the valuation). The first revision is the baseline; the previous ones are kept.
-/// </summary>
-public sealed record ApproveFinancialPlanCommand(Guid Id, int Version)
-    : IRequest<SavedFinancialPlanRevisionDto>, ICommand<SavedFinancialPlanRevisionDto>;
-
-public sealed class ApproveFinancialPlanCommandHandler(
-    IFinancialPlanRepository repository,
-    IPlanningUnitOfWork unitOfWork,
-    FinancialPlanReferences references,
-    IFinancialPlanExpansion expansion,
-    IBusinessDateProvider businessDate) : IRequestHandler<ApproveFinancialPlanCommand, SavedFinancialPlanRevisionDto>
-{
-    public async Task<SavedFinancialPlanRevisionDto> Handle(ApproveFinancialPlanCommand request, CancellationToken cancellationToken)
-    {
-        var clock = await businessDate.GetAsync(cancellationToken);
-        var plan = await FinancialPlanLoad.ForUpdateAsync(repository, request.Id, request.Version, cancellationToken);
-        var number = plan.Approve(clock.UtcNow);
-        var definition = await references.DefinitionAsync(plan, withSources: true, cancellationToken);
-        var expanded = await expansion.ExpandAsync(definition, cancellationToken);
-        var revision = FinancialPlanRevision.Create(
-            plan.Id, number, clock.Today, clock.UtcNow,
-            JsonSerializer.Serialize(definition, SavedFinancialPlanRevisionDto.Json),
-            JsonSerializer.Serialize(expanded, SavedFinancialPlanRevisionDto.Json));
-        repository.AddRevision(revision);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return SavedFinancialPlanRevisionDto.FromDomain(revision);
-    }
-}
-
-/// <summary>DELETE /financial-plans/{id}?version=: a draft or an archived plan (revisions are kept).</summary>
+/// <summary>DELETE /financial-plans/{id}?version=: only an archived plan (its history is kept).</summary>
 public sealed record DeleteFinancialPlanCommand(Guid Id, int Version) : IRequest<Unit>, ICommand<Unit>;
 
 public sealed class DeleteFinancialPlanCommandHandler(IFinancialPlanRepository repository, IPlanningUnitOfWork unitOfWork, TimeProvider timeProvider)
@@ -455,13 +616,27 @@ internal static class FinancialPlanLoad
         plan.EnsureVersion(version);
         return plan;
     }
+
+    /// <summary>
+    /// ADR-0024 §2: under the lock of plan periods (taken here; re-entrant), no other open plan of the scope may occupy a month
+    /// of the period — 409 naming the plans and months. The trigger of the database guards the same rule past the application.
+    /// </summary>
+    public static async Task EnsurePeriodFreeAsync(IFinancialPlanRepository repository, FinancialPlan plan, CancellationToken cancellationToken)
+    {
+        await repository.AcquirePeriodLockAsync(cancellationToken);
+        var conflicts = await repository.ListPeriodConflictsAsync(plan.Id, plan.Scope, plan.PeriodFrom, plan.PeriodTo, cancellationToken);
+        if (conflicts.Count > 0)
+        {
+            throw new FinancialPlanPeriodOverlapException(conflicts);
+        }
+    }
 }
 
 // ---- Queries ----
 
 public sealed record GetSavedFinancialPlanQuery(Guid Id) : IRequest<SavedFinancialPlanDto?>, IQuery<SavedFinancialPlanDto?>;
 
-public sealed class GetSavedFinancialPlanQueryHandler(IFinancialPlanRepository repository, IBusinessDateProvider businessDate)
+public sealed class GetSavedFinancialPlanQueryHandler(IFinancialPlanRepository repository, FinancialPlanViews views, IBusinessDateProvider businessDate)
     : IRequestHandler<GetSavedFinancialPlanQuery, SavedFinancialPlanDto?>
 {
     public async Task<SavedFinancialPlanDto?> Handle(GetSavedFinancialPlanQuery request, CancellationToken cancellationToken)
@@ -473,10 +648,11 @@ public sealed class GetSavedFinancialPlanQueryHandler(IFinancialPlanRepository r
         }
 
         var asOf = (await businessDate.GetAsync(cancellationToken)).Today;
-        return SavedFinancialPlanDto.FromDomain(plan, asOf, await repository.ListRevisionsAsync(plan.Id, cancellationToken));
+        return await views.ToDtoAsync(plan, asOf, cancellationToken);
     }
 }
 
+/// <summary>The list: no history headers (empty), with isEmpty, parametersEditable and the legacy overlaps of every open plan.</summary>
 public sealed record ListSavedFinancialPlansQuery : IRequest<IReadOnlyList<SavedFinancialPlanDto>>, IQuery<IReadOnlyList<SavedFinancialPlanDto>>;
 
 public sealed class ListSavedFinancialPlansQueryHandler(IFinancialPlanRepository repository, IBusinessDateProvider businessDate)
@@ -485,10 +661,20 @@ public sealed class ListSavedFinancialPlansQueryHandler(IFinancialPlanRepository
     public async Task<IReadOnlyList<SavedFinancialPlanDto>> Handle(ListSavedFinancialPlansQuery request, CancellationToken cancellationToken)
     {
         var asOf = (await businessDate.GetAsync(cancellationToken)).Today;
-        return (await repository.ListAsync(cancellationToken)).Select(p => SavedFinancialPlanDto.FromDomain(p, asOf, [])).ToList();
+        var plans = await repository.ListAsync(cancellationToken);
+        var withContent = await repository.ListIdsWithContentAsync(cancellationToken);
+        var open = plans.Where(p => p.OccupiesPeriod).ToList();
+        return plans.Select(p => SavedFinancialPlanDto.FromDomain(
+                p, asOf, [], withContent.Contains(p.Id),
+                p.OccupiesPeriod
+                    ? open.Where(o => o.Id != p.Id && o.Scope == p.Scope && o.PeriodFrom <= p.PeriodTo && o.PeriodTo >= p.PeriodFrom)
+                        .Select(o => FinancialPlanPeriods.Conflict(o, p.PeriodFrom, p.PeriodTo)).ToList()
+                    : []))
+            .ToList();
     }
 }
 
+/// <summary>GET /financial-plans/{id}/revisions/{number}: a history record of either kind (old deep links open the same record).</summary>
 public sealed record GetFinancialPlanRevisionQuery(Guid Id, int Number)
     : IRequest<SavedFinancialPlanRevisionDto?>, IQuery<SavedFinancialPlanRevisionDto?>;
 

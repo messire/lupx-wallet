@@ -56,21 +56,23 @@ public sealed record FinancialPlanDefinitionView(
     IReadOnlyList<FinancialPlanMonthView> Months);
 
 /// <summary>
-/// Read-only port of Planning for Reporting (ADR-0020 §5, R4; ADR-0001 way 3): the active plan for the projection and the
-/// daily limit, and any plan for its rolling forecast. One query each; the active plan is read without the availability of
-/// its sources (the projection needs only the assignments).
+/// Read-only port of Planning for Reporting (ADR-0024 §3, #114; ADR-0001 way 3): the open plans of a range for the month-by-month
+/// applicability of the projection and the daily limit, and any plan with its sources for its matrix and rolling forecast.
 /// </summary>
 public interface IFinancialPlansSource
 {
-    /// <summary>The only Active plan, or null.</summary>
-    Task<FinancialPlanDefinitionView?> GetActiveAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// The open (non-archived, non-deleted) plans whose period intersects [<paramref name="from"/>, <paramref name="to"/>], without
+    /// the availability of their sources (the projection needs only the assignments). Replaces the single active plan (#114).
+    /// </summary>
+    Task<IReadOnlyList<FinancialPlanDefinitionView>> ListOpenAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken);
 
-    /// <summary>A non-deleted plan with the current names and availability of its sources, or null.</summary>
+    /// <summary>A non-deleted plan (archived too) with the current names and availability of its sources, or null.</summary>
     Task<FinancialPlanDefinitionView?> GetWithSourcesAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>
-    /// R5 (ADR-0020 §5–6): the frozen baseline of an approved revision of the plan — <paramref name="number"/>, or the latest
-    /// one when null; null when the plan has no such revision (or was never approved).
+    /// R5 (until #115 removes the baseline): an approved revision made before #114 — <paramref name="number"/>, or the latest
+    /// approved one when null; null when there is none (an automatic history record is never a baseline).
     /// </summary>
     Task<FinancialPlanBaselineView?> GetRevisionAsync(Guid id, int? number, CancellationToken cancellationToken);
 }

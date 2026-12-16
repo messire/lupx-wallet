@@ -155,12 +155,17 @@ public sealed record SavedFinancialPlanUpdateRequest(int? Version, string? Name,
 /// <summary>PUT /financial-plans/{id}/template and /months/{month}.</summary>
 public sealed record SavedFinancialPlanEntriesRequest(int? Version, IReadOnlyList<SavedFinancialPlanEntryContract>? Entries);
 
-/// <summary>POST /financial-plans/{id}/activate | archive | approve.</summary>
-public sealed record SavedFinancialPlanCommandRequest(int? Version, bool? ReplaceActive);
+/// <summary>POST /financial-plans/{id}/archive.</summary>
+public sealed record SavedFinancialPlanCommandRequest(int? Version);
 
 public sealed record SavedFinancialPlanMonthResponse(string Month, bool Closed, bool HasOverride, IReadOnlyList<SavedFinancialPlanEntryResponse> Entries);
 
-public sealed record SavedFinancialPlanRevisionHeaderResponse(int Number, DateTimeOffset ApprovedAt, DateOnly AsOf);
+/// <summary>A history record header (#114): kind Approved (before #114) or Change (automatic).</summary>
+public sealed record SavedFinancialPlanHistoryHeaderResponse(
+    int Number, string Kind, string? Action, DateTimeOffset RecordedAt, DateOnly AsOf, int? PlanVersion);
+
+/// <summary>Another open plan of the same scope occupying months of this one (legacy data, ADR-0024 §6).</summary>
+public sealed record SavedFinancialPlanOverlapResponse(Guid PlanId, string Name, DateOnly From, DateOnly To, IReadOnlyList<string> Months);
 
 public sealed record SavedFinancialPlanResponse(
     Guid Id,
@@ -172,15 +177,17 @@ public sealed record SavedFinancialPlanResponse(
     string Status,
     int Version,
     int LatestRevision,
-    DateTimeOffset? ActivatedAt,
     DateTimeOffset? ArchivedAt,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string EditFrom,
+    bool IsEmpty,
+    bool ParametersEditable,
     IReadOnlyList<SavedFinancialPlanEntryResponse> Template,
     IReadOnlyList<SavedFinancialPlanMonthResponse> Overrides,
     IReadOnlyList<SavedFinancialPlanMonthResponse> Months,
-    IReadOnlyList<SavedFinancialPlanRevisionHeaderResponse> Revisions);
+    IReadOnlyList<SavedFinancialPlanHistoryHeaderResponse> History,
+    IReadOnlyList<SavedFinancialPlanOverlapResponse> Overlaps);
 
 public sealed record FinancialPlanExpandedItemResponse(
     string Kind, Guid SourceId, string Name, string Direction, string? Amount, string Status, string? Reason,
@@ -206,10 +213,16 @@ public sealed record SavedFinancialPlanRevisionParametersResponse(
     string Name, DateOnly From, DateOnly To, Guid CurrencyId, string Scope, string Status, int Version,
     IReadOnlyList<SavedFinancialPlanMonthResponse> Months);
 
+/// <summary>A history record (#114): an approved revision made before #114 or an automatic Change record.</summary>
 public sealed record SavedFinancialPlanRevisionResponse(
     Guid FinancialPlanId,
     int Number,
-    DateTimeOffset ApprovedAt,
+    string Kind,
+    string? Action,
+    int? PlanVersion,
+    DateTimeOffset RecordedAt,
+    DateTimeOffset? ApprovedAt,
     DateOnly AsOf,
     SavedFinancialPlanRevisionParametersResponse Parameters,
-    FinancialPlanExpansionResponse Expansion);
+    System.Text.Json.JsonElement? Changes,
+    FinancialPlanExpansionResponse? Expansion);

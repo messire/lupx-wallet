@@ -4,11 +4,13 @@ using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Planning.Domain;
 
-/// <summary>Lifecycle of a <see cref="FinancialPlan"/> (ADR-0020 §5).</summary>
+/// <summary>
+/// Lifecycle of a <see cref="FinancialPlan"/> (ADR-0024 §1, #114): an open (created, non-archived) plan works at once — there is
+/// no draft, activation or approval; an archived plan frees its period and takes part in no global calculation.
+/// </summary>
 public enum FinancialPlanStatus
 {
-    Draft,
-    Active,
+    Open,
     Archived,
 }
 
@@ -106,9 +108,13 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
     /// <summary>Optimistic concurrency token: every change increments it; a command names the version it was based on.</summary>
     public int Version { get; private set; }
 
-    /// <summary>Number of the latest approved revision (baseline); 0 — never approved.</summary>
+    /// <summary>
+    /// Number of the latest history record of the plan (ADR-0024 §1, #114: the counter of the automatic history; approved
+    /// revisions made before #114 share the numbering). 0 — a plan stored before #114 that was never approved.
+    /// </summary>
     public int LatestRevision { get; private set; }
 
+    /// <summary>Historical data only (plans activated before #114): no calculation reads it, no command writes it.</summary>
     public DateTimeOffset? ActivatedAt { get; private set; }
     public DateTimeOffset? ArchivedAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -122,6 +128,12 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
     public string OverridesJson { get; private set; } = "[]";
 
     public bool IsDeleted => DeletedAt is not null;
+
+    /// <summary>A non-archived, non-deleted plan occupies every month of its period in its scope (ADR-0024 §2).</summary>
+    public bool OccupiesPeriod => Status == FinancialPlanStatus.Open && !IsDeleted;
+
+    /// <summary>No template entry and no month override (ADR-0024 §2, #116: the editor opens by default).</summary>
+    public bool IsEmpty => ReadTemplate().Count == 0 && ReadOverrides().Count == 0;
 
     private FinancialPlan()
     {
@@ -141,8 +153,9 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
             PeriodTo = to,
             CurrencyId = currencyId,
             Scope = scope,
-            Status = FinancialPlanStatus.Draft,
+            Status = FinancialPlanStatus.Open,
             Version = 1,
+            LatestRevision = 1,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -223,20 +236,34 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
     }
 
     /// <summary>
-    /// PATCH: the name changes in any state except deleted; the period, currency and scope — only in a draft (an active or
-    /// archived plan keeps them, 409).
+    /// ADR-0024 §2 (#114): the period, currency and scope may still be corrected — an open plan that is empty (no template entry,
+    /// no override), never had entries (<paramref name="hadContent"/>: a TemplateChanged/MonthChanged history record or an
+    /// approved revision) and whose first month is not closed. No draft status: the same plan, before it is filled.
     /// </summary>
-    public void ChangeParameters(
-        string? name, DateOnly from, DateOnly to, CurrencyId currencyId, FinancialPlanScope scope, DateOnly asOf, DateTimeOffset now)
+    public bool ParametersEditable(DateOnly asOf, bool hadContent) =>
+        Status == FinancialPlanStatus.Open && !IsDeleted && IsEmpty && !hadContent && !IsClosed(PeriodFrom, asOf);
+
+    /// <summary>
+    /// PATCH: the name changes in any state except deleted; the period, currency and scope only while
+    /// <see cref="ParametersEditable"/> (409 otherwise: overrides and template versions are never dropped, the currency of
+    /// entered amounts never changes its meaning). Returns false for a no-op.
+    /// </summary>
+    public bool ChangeParameters(
+        string? name, DateOnly from, DateOnly to, CurrencyId currencyId, FinancialPlanScope scope, DateOnly asOf, DateTimeOffset now,
+        bool hadContent)
     {
         EnsureNotDeleted();
         var newName = name is null ? Name : NormalizeName(name);
         var baseChanged = from != PeriodFrom || to != PeriodTo || currencyId != CurrencyId || scope != Scope;
         if (baseChanged)
         {
-            if (Status != FinancialPlanStatus.Draft)
+            if (!ParametersEditable(asOf, hadContent))
             {
-                throw new FinancialPlanNotDraftException();
+                throw new FinancialPlanParametersLockedException(Status == FinancialPlanStatus.Archived
+                    ? "Архивный план не изменяется — период, валюту и область изменить нельзя."
+                    : IsClosed(PeriodFrom, asOf) && IsEmpty && !hadContent
+                        ? "Первый месяц плана уже закрыт — период, валюту и область изменить нельзя."
+                        : "План уже заполнен — период, валюту и область изменить нельзя.");
             }
 
             ValidatePeriod(from, to, asOf);
@@ -244,35 +271,25 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
 
         if (!baseChanged && newName == Name)
         {
-            return;
+            return false;
         }
 
-        if (from != PeriodFrom || to != PeriodTo)
-        {
-            // A draft only: the working template stays in force from the first editable month of the new period; overrides
-            // outside the new period are dropped. It is read within the old period (review of PR #106: a period moved
-            // earlier than the old start read the template before any version took effect and erased it).
-            var readAt = MaxMonth(MaxMonth(from, MonthStart(asOf)), PeriodFrom);
-            var working = WorkingTemplateAt(readAt > PeriodTo ? MonthStart(PeriodTo) : readAt);
-            PeriodFrom = from;
-            PeriodTo = to;
-            var editFrom = EditFrom(asOf);
-            WriteTemplate(working.Select(e => new TemplateVersion(e, editFrom)).ToList());
-            WriteOverrides(ReadOverrides().Where(o => CoversMonth(o.Month)).ToList());
-        }
-
+        // An editable plan is empty: there is no template or override to rebuild for the new period.
+        PeriodFrom = from;
+        PeriodTo = to;
         Name = newName;
         CurrencyId = currencyId;
         Scope = scope;
         Touch(now);
         Raise(new FinancialPlanUpdated(Id));
+        return true;
     }
 
     /// <summary>
     /// Replaces the month template from <see cref="EditFrom"/> on (ADR-0020 §5: an edit changes the current and future months,
     /// closed months are not rewritten). Unchanged entries keep their versions; a removed entry is excluded from that month on.
     /// </summary>
-    public void SetTemplate(IReadOnlyList<FinancialPlanEntry> entries, DateOnly asOf, DateTimeOffset now)
+    public bool SetTemplate(IReadOnlyList<FinancialPlanEntry> entries, DateOnly asOf, DateTimeOffset now)
     {
         EnsureEditable();
         entries = entries.Select(Normalize).ToList();
@@ -315,18 +332,19 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
 
         if (Serialize(result) == TemplateJson)
         {
-            return;
+            return false;
         }
 
         WriteTemplate(result);
         Touch(now);
         Raise(new FinancialPlanTemplateChanged(Id, editFrom));
+        return true;
     }
 
     /// <summary>
     /// Replaces the overrides of one month (empty — the month follows the template). A closed month is never rewritten (409).
     /// </summary>
-    public void SetMonth(DateOnly month, IReadOnlyList<FinancialPlanEntry> entries, DateOnly asOf, DateTimeOffset now)
+    public bool SetMonth(DateOnly month, IReadOnlyList<FinancialPlanEntry> entries, DateOnly asOf, DateTimeOffset now)
     {
         EnsureEditable();
         if (month.Day != 1 || !CoversMonth(month))
@@ -345,12 +363,13 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
         var result = others.Concat(entries.Select(e => new MonthOverride(e, month))).OrderBy(o => o.Month).ToList();
         if (Serialize(result) == OverridesJson)
         {
-            return;
+            return false;
         }
 
         WriteOverrides(result);
         Touch(now);
         Raise(new FinancialPlanMonthChanged(Id, month));
+        return true;
     }
 
     /// <summary>The entries in force in <paramref name="month"/>: the template version of the month, then its override.</summary>
@@ -412,31 +431,9 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
     public int TemplateEntryCount => ReadTemplate().Count;
 
     /// <summary>
-    /// Draft → Active (ADR-0020 §5). One active plan at a time: the application layer archives the previous one only with an
-    /// explicit confirmation, in the same transaction. A plan whose period has ended cannot become active.
+    /// Open → Archived (ADR-0024 §2): frees the period; the plan no longer affects the global projection or the daily limit.
+    /// History, matrix and the archived view stay available; no fact or financial entity changes. A repeat is 409.
     /// </summary>
-    public void Activate(DateOnly asOf, DateTimeOffset now)
-    {
-        EnsureNotDeleted();
-        if (Status != FinancialPlanStatus.Draft)
-        {
-            throw new FinancialPlanStatusConflictException(Status == FinancialPlanStatus.Active
-                ? "План уже активен."
-                : "Архивный план нельзя активировать — создайте новый.");
-        }
-
-        if (PeriodTo < asOf)
-        {
-            throw new FinancialPlanStatusConflictException("Период плана уже закончился — активировать его нельзя.");
-        }
-
-        Status = FinancialPlanStatus.Active;
-        ActivatedAt = now;
-        Touch(now);
-        Raise(new FinancialPlanActivated(Id));
-    }
-
-    /// <summary>Draft or Active → Archived. An archived plan does not affect any calculation.</summary>
     public void Archive(DateTimeOffset now)
     {
         EnsureNotDeleted();
@@ -451,23 +448,19 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
         Raise(new FinancialPlanArchived(Id));
     }
 
-    /// <summary>Approval: the next revision number; the immutable revision itself is stored by the application layer.</summary>
-    public int Approve(DateTimeOffset now)
-    {
-        EnsureEditable();
-        LatestRevision++;
-        Touch(now);
-        Raise(new FinancialPlanApproved(Id, LatestRevision));
-        return LatestRevision;
-    }
+    /// <summary>
+    /// The number of the next history record of a successful change (ADR-0024 §1–2): called once per changed command, in the
+    /// same transaction as the change itself; a no-op never reaches it.
+    /// </summary>
+    public int NextHistoryNumber() => ++LatestRevision;
 
-    /// <summary>Soft deletion: a draft or an archived plan; an active plan is archived first (409).</summary>
+    /// <summary>Soft deletion (ADR-0024 §2, #114): only an archived plan; an open plan is archived first (409).</summary>
     public void MarkAsDeleted(DateTimeOffset now)
     {
         EnsureNotDeleted();
-        if (Status == FinancialPlanStatus.Active)
+        if (Status != FinancialPlanStatus.Archived)
         {
-            throw new FinancialPlanStatusConflictException("Активный план нельзя удалить — сначала переведите его в архив.");
+            throw new FinancialPlanStatusConflictException("Сначала переведите план в архив — удалить можно только архивный план.");
         }
 
         DeletedAt = now;
@@ -620,8 +613,6 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
         Version++;
     }
 
-    private static DateOnly MaxMonth(DateOnly a, DateOnly b) => a > b ? a : b;
-
     private static string NormalizeName(string? name)
     {
         var trimmed = name?.Trim() ?? string.Empty;
@@ -670,33 +661,109 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
     private void WriteOverrides(List<MonthOverride> overrides) => OverridesJson = Serialize(overrides);
 }
 
+/// <summary>Months a period occupies and the overlap of two periods (ADR-0024 §2: boundaries inclusive, by calendar month).</summary>
+public static class FinancialPlanPeriods
+{
+    /// <summary>The first days of the months both periods contain; empty — they do not overlap.</summary>
+    public static IReadOnlyList<DateOnly> OverlapMonths(DateOnly aFrom, DateOnly aTo, DateOnly bFrom, DateOnly bTo)
+    {
+        var from = FinancialPlan.MonthStart(aFrom > bFrom ? aFrom : bFrom);
+        var to = aTo < bTo ? aTo : bTo;
+        var months = new List<DateOnly>();
+        for (var m = from; m <= to; m = m.AddMonths(1))
+        {
+            months.Add(m);
+        }
+
+        return months;
+    }
+
+    /// <summary>The conflict of <paramref name="other"/> with the period [<paramref name="from"/>, <paramref name="to"/>].</summary>
+    public static FinancialPlanPeriodConflict Conflict(FinancialPlan other, DateOnly from, DateOnly to) =>
+        new(other.Id.Value, other.Name, other.PeriodFrom, other.PeriodTo, OverlapMonths(other.PeriodFrom, other.PeriodTo, from, to));
+}
+
+/// <summary>Kind of a history record of a financial plan (ADR-0024 §1, #114).</summary>
+public enum FinancialPlanRevisionKind
+{
+    /// <summary>A revision approved before #114: read as stored, never recalculated and never the base of a comparison.</summary>
+    Approved,
+
+    /// <summary>An automatic record of a successful change of the plan itself (#114).</summary>
+    Change,
+}
+
+/// <summary>What a <see cref="FinancialPlanRevisionKind.Change"/> record recorded (ADR-0024 §1).</summary>
+public enum FinancialPlanChangeAction
+{
+    Created,
+    ParametersChanged,
+    TemplateChanged,
+    MonthChanged,
+    Archived,
+}
+
 /// <summary>
-/// An approved revision of a financial plan (ADR-0020 §5): immutable. <see cref="ParametersJson"/> keeps the assigned
-/// parameters (resolved entries of every month), <see cref="ExpansionJson"/> — the expanded planned amounts by month with the
-/// date, rates and coverage they were valued at. A later change of a source updates the rolling forecast, never a revision.
+/// A history record of a financial plan (ADR-0024 §1, #114): immutable, numbered per plan, in planning.financial_plan_revisions.
+/// <see cref="FinancialPlanRevisionKind.Approved"/> — an approval made before #114 with its frozen parameters and expansion;
+/// <see cref="FinancialPlanRevisionKind.Change"/> — the automatic record of a successful change: the action, the plan version after
+/// it, the time and business date, the definition after the change with the context of its sources (<see cref="ParametersJson"/>)
+/// and what changed in the plan itself (<see cref="ChangesJson"/>). Facts, forecasts and balances are never stored here; the
+/// history of other aggregates is not copied (their own audit traces them).
 /// </summary>
 public sealed class FinancialPlanRevision
 {
     public Guid Id { get; private set; }
     public FinancialPlanId FinancialPlanId { get; private set; }
     public int Number { get; private set; }
+    public FinancialPlanRevisionKind Kind { get; private set; }
+    public FinancialPlanChangeAction? Action { get; private set; }
+
+    /// <summary>The version of the plan after the change (Change); null for an approved revision.</summary>
+    public int? PlanVersion { get; private set; }
+
+    /// <summary>When the record was written (UTC); for an approved revision — its approval time.</summary>
+    public DateTimeOffset RecordedAt { get; private set; }
+
     public DateOnly AsOf { get; private set; }
-    public DateTimeOffset ApprovedAt { get; private set; }
+    public DateTimeOffset? ApprovedAt { get; private set; }
     public string ParametersJson { get; private set; } = "{}";
-    public string ExpansionJson { get; private set; } = "{}";
+    public string? ExpansionJson { get; private set; }
+    public string? ChangesJson { get; private set; }
 
     private FinancialPlanRevision()
     {
         // EF Core only.
     }
 
-    public static FinancialPlanRevision Create(
+    /// <summary>The automatic record of a successful change (#114).</summary>
+    public static FinancialPlanRevision Change(
+        FinancialPlanId planId, int number, FinancialPlanChangeAction action, int planVersion, DateTimeOffset recordedAt, DateOnly asOf,
+        string parametersJson, string? changesJson) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            FinancialPlanId = planId,
+            Number = number,
+            Kind = FinancialPlanRevisionKind.Change,
+            Action = action,
+            PlanVersion = planVersion,
+            RecordedAt = recordedAt,
+            AsOf = asOf,
+            ParametersJson = parametersJson,
+            ChangesJson = changesJson,
+        };
+
+    /// <summary>An approved revision as stored before #114 (tests and data migrations only; no command creates one any more).</summary>
+    public static FinancialPlanRevision Approved(
         FinancialPlanId planId, int number, DateOnly asOf, DateTimeOffset approvedAt, string parametersJson, string expansionJson) =>
         new()
         {
             Id = Guid.NewGuid(),
             FinancialPlanId = planId,
             Number = number,
+            Kind = FinancialPlanRevisionKind.Approved,
+            RecordedAt = approvedAt,
             AsOf = asOf,
             ApprovedAt = approvedAt,
             ParametersJson = parametersJson,

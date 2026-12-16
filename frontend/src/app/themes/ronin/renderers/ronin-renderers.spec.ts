@@ -203,6 +203,7 @@ describe('RoninOperationsJournalComponent (operations.journal)', () => {
     typeLabel: 'Продукты',
     typeTone: 'neutral',
     note: 'Изменение на сумму',
+    description: null,
     walletText: 'Основная карта',
     amountText: '−64.20 USD',
     amountDirection: 'expense',

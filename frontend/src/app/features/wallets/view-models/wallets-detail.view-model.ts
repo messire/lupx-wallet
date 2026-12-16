@@ -47,6 +47,8 @@ export interface WalletDetailOperationViewModel {
   /** Unique within the list (a transfer shown per side has two rows). */
   readonly key: string;
   readonly title: string;
+  /** Issue #130: the description of an income/expense, a line under the title; null — no line. */
+  readonly description: string | null;
   /** Date and notes («списано со счетов: …», «система», «удалена»). */
   readonly meta: string;
   /** Signed amount text («+100 EUR», «−5 USD»). */

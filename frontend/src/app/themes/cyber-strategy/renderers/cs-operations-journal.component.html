@@ -51,6 +51,9 @@
                 <td class="date-col"><span class="num" [attr.title]="row.date">{{ short(row.date) }}</span></td>
                 <td class="type-col">
                   <span class="kind"><cs-icon [name]="icon(row)" [size]="15" /><app-badge [tone]="row.typeTone">{{ row.typeLabel }}</app-badge></span>
+                  @if (row.description; as description) {
+                    <span class="row-description" [attr.title]="description">{{ description }}</span>
+                  }
                   @if (row.note; as note) {
                     <span class="row-note">{{ note }}</span>
                   }

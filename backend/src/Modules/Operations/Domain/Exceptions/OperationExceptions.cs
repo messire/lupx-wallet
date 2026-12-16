@@ -55,6 +55,20 @@ public sealed class TransferFeeInvalidException(string message)
     : OperationsDomainException(message);
 
 /// <summary>
+/// type operation-description-invalid (issue #130): the description of an operation is longer than
+/// <see cref="OperationDescription.MaxLength"/> characters, is not a string or has a lone surrogate. Answered with 400.
+/// </summary>
+public sealed class OperationDescriptionInvalidException(string message)
+    : OperationsDomainException(message);
+
+/// <summary>
+/// type operation-description-invalid (issue #130): a description is given for a transaction that has none — a delta
+/// adjustment, a transfer or a stated-balance correction (only an income and an expense carry one). Answered with 400.
+/// </summary>
+public sealed class OperationDescriptionNotAllowedException()
+    : OperationsDomainException("Описание бывает только у дохода и расхода — у переводов, корректировок и системных записей его нет.");
+
+/// <summary>
 /// An amount of a transfer computed by the server (G = N + F, N × rate) does not fit a decimal exactly; answered with 400.
 /// </summary>
 public sealed class TransferAmountOutOfRangeException()

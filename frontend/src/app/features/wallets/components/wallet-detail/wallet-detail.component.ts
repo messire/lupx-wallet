@@ -1,3 +1,4 @@
+import { kindHasDescription, normalizeDescription } from '../../../../data-access/operations/operation-description';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
@@ -415,6 +416,7 @@ export class WalletDetailComponent {
     return {
       key: row.key,
       title: this.operationTitle(row),
+      description: kindHasDescription(row.operation.kind) ? normalizeDescription(row.operation.description) : null,
       meta: this.operationMeta(row),
       amountText: this.operationAmount(row),
       tone: this.operationTone(row),

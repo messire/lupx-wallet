@@ -105,6 +105,19 @@ td.node-col::before {
   font-weight: 600;
 }
 
+/* Issue #130: the description — a second line under the category, at most two lines (full text in title). */
+.row-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+  max-width: 42ch;
+  color: var(--lw-text-secondary);
+  font-size: 12px;
+}
+
 .row-note {
   display: block;
   color: var(--lw-text-muted);

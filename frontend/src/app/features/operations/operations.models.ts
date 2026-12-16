@@ -69,3 +69,13 @@ export function operationCurrencyNote(accounts: readonly OperationAccountOption[
 export function parseOperationKind(value: string | null): OperationFormKind | null {
   return value === 'Expense' || value === 'Income' || value === 'DeltaAdjustment' ? value : null;
 }
+
+
+// Issue #130: the description rules are shared with the wallet detail (data-access/operations/operation-description.ts).
+export {
+  OPERATION_DESCRIPTION_MAX_LENGTH,
+  descriptionLength,
+  descriptionLengthValidator,
+  kindHasDescription,
+  normalizeDescription,
+} from '../../data-access/operations/operation-description';

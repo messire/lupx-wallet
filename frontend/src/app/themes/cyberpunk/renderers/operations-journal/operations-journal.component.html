@@ -53,6 +53,9 @@
                 <td class="kind-col"><span class="cp-kind" [class]="'cp-kind cp-kind--' + t">{{ kindLabel(row) }}</span></td>
                 <td class="type-col">
                   <span class="ev__type">{{ row.typeLabel }}</span>
+                  @if (row.description; as description) {
+                    <span class="row-description" [attr.title]="description">{{ description }}</span>
+                  }
                   @if (row.note; as note) {
                     <span class="row-note">{{ note }}</span>
                   }

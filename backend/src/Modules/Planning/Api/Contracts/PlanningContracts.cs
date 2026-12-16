@@ -136,15 +136,18 @@ public sealed record SavedFinancialPlanEntryContract(
     string? Name,
     decimal? Amount,
     IReadOnlyList<Guid>? OperationTypeIds,
-    bool? Excluded);
+    bool? Excluded,
+    Guid? CurrencyId = null);
 
+/// <summary>#126/#127: CurrencyId — the currency of a DebtRepayment / GoalSaving amount (null for the other kinds).</summary>
 public sealed record SavedFinancialPlanEntryResponse(
     string Kind,
     Guid SourceId,
     string? Name,
     string? Amount,
     IReadOnlyList<Guid> OperationTypeIds,
-    bool Excluded);
+    bool Excluded,
+    Guid? CurrencyId = null);
 
 /// <summary>POST /financial-plans.</summary>
 public sealed record SavedFinancialPlanCreateRequest(string? Name, DateOnly? From, DateOnly? To, Guid? CurrencyId, string? Scope);
@@ -230,7 +233,8 @@ public sealed record SavedFinancialPlanRevisionEntryResponse(
     IReadOnlyList<Guid> OperationTypeIds,
     bool Excluded,
     string? UnavailableReason,
-    string? Direction);
+    string? Direction,
+    Guid? CurrencyId = null);
 
 /// <summary>A history record (#114): an approved revision made before #114 or an automatic Change record.</summary>
 public sealed record SavedFinancialPlanRevisionResponse(

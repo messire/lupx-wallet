@@ -36,7 +36,8 @@ public sealed class FundSpendingsApiTests(ApiTestFixture fixture) : IntegrationT
         var fund = await Client.CreateFundAsync(wallet.CurrencyId, 500m, name: "Долг Ивану", creditorName: "  Иван ", startDate: start);
 
         fund.CreditorName.Should().Be("Иван");
-        fund.StartDate.Should().Be(start);
+        // #125: the start date is read-only — the business date of the creation, the request value is ignored.
+        fund.StartDate.Should().NotBeNull().And.NotBe(start);
         fund.Spent.Value().Should().Be(0m);
         fund.Remaining.Value().Should().Be(500m);
         fund.ToReserve.Value().Should().Be(500m);
@@ -50,7 +51,7 @@ public sealed class FundSpendingsApiTests(ApiTestFixture fixture) : IntegrationT
             Name = "Долг Ивану", TargetAmount = "600", CurrencyId = wallet.CurrencyId, CreditorName = (string?)null, StartDate = (DateOnly?)null,
         })).ReadAsync<FundResponse>();
         updated.CreditorName.Should().BeNull("PATCH passes all fields in full");
-        updated.StartDate.Should().BeNull();
+        updated.StartDate.Should().Be(fund.StartDate, "#125: PATCH keeps the stored start date (read-only)");
         updated.TargetAmount.Value().Should().Be(600m);
     }
 

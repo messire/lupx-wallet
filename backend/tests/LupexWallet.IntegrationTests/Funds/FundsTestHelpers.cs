@@ -1,3 +1,4 @@
+using FluentAssertions;
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -43,7 +44,10 @@ public sealed record FundResponse(
     List<FundSpendingResponse> Spendings,
     DateTimeOffset? ClosedAt,
     DateOnly? RatesAsOfDate = null,
-    List<Guid>? MissingRateCurrencyIds = null);
+    List<Guid>? MissingRateCurrencyIds = null,
+    string Kind = "Unclassified",
+    bool IsOverdue = false,
+    bool InDebtQueue = false);
 
 /// <summary>Arrange helpers for fund spendings (POST /funds/{id}/spendings).</summary>
 public static class FundsTestHelpers
@@ -52,7 +56,7 @@ public static class FundsTestHelpers
 
     public static async Task<FundResponse> CreateFundAsync(
         this HttpClient client, Guid currencyId, decimal target, string name = "Долг", string? creditorName = null,
-        DateOnly? startDate = null, Guid? linkedLoanId = null)
+        DateOnly? startDate = null, string? kind = null)
     {
         var response = await client.PostAsJsonAsync("/api/v1/funds", new
         {
@@ -61,7 +65,7 @@ public static class FundsTestHelpers
             CurrencyId = currencyId,
             CreditorName = creditorName,
             StartDate = startDate,
-            LinkedLoanId = linkedLoanId,
+            Kind = kind,
         });
         if (!response.IsSuccessStatusCode)
         {
@@ -69,6 +73,29 @@ public static class FundsTestHelpers
         }
 
         return (await response.Content.ReadFromJsonAsync<FundResponse>())!;
+    }
+
+    /// <summary>
+    /// #125: a new Fund→Loan link is forbidden by the API (400), the existing links stay. The legacy shape is seeded the way the
+    /// old data looks: the fund is created through the API (Unclassified) and linked_loan_id is written directly in the table.
+    /// </summary>
+    public static async Task<FundResponse> CreateLegacyLoanFundAsync(
+        this ApiTestFixture fixture, HttpClient client, Guid currencyId, decimal target, Guid loanId, string name = "На кредит")
+    {
+        var fund = await client.CreateFundAsync(currencyId, target, name);
+        await fixture.LinkFundToLoanAsync(fund.Id, loanId);
+        return await client.GetFundAsync(fund.Id);
+    }
+
+    /// <summary>Writes a legacy Fund→Loan link directly in the table (#125: the API no longer creates one).</summary>
+    public static async Task LinkFundToLoanAsync(this ApiTestFixture fixture, Guid fundId, Guid loanId)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(fixture.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new Npgsql.NpgsqlCommand("UPDATE funds.funds SET linked_loan_id = @loan WHERE id = @id", connection);
+        command.Parameters.AddWithValue("loan", loanId);
+        command.Parameters.AddWithValue("id", fundId);
+        (await command.ExecuteNonQueryAsync()).Should().Be(1);
     }
 
     public static Task<HttpResponseMessage> SpendAsync(

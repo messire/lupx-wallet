@@ -54,10 +54,18 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
     {
         var response = await Client.PostAsJsonAsync("/api/v1/funds", new
         {
-            Name = name, TargetAmount = "5000", CurrencyId = currencyId, LinkedLoanId = loanId,
+            Name = name, TargetAmount = "5000", CurrencyId = currencyId,
         });
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
-        return (await response.Content.ReadFromJsonAsync<Fund>())!;
+        var fund = (await response.Content.ReadFromJsonAsync<Fund>())!;
+        if (loanId is null)
+        {
+            return fund;
+        }
+
+        // #125: a new Fund→Loan link is forbidden by the API — the legacy link is seeded in the table.
+        await Fixture.LinkFundToLoanAsync(fund.Id, loanId.Value);
+        return await GetOkAsync<Fund>($"/api/v1/funds/{fund.Id}");
     }
 
     private async Task ReserveAsync(Guid fundId, Guid walletId, decimal amount)
@@ -167,7 +175,7 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
     }
 
     [Fact]
-    public async Task FundLink_IsValidatedAgainstLoans()
+    public async Task FundLink_NewLinkIsRejected_Issue125()
     {
         await AuthenticateAsync();
         var eur = await Client.CreateCurrencyAsync("EUR");
@@ -182,7 +190,7 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
 
         (await Client.PostAsync($"/api/v1/loans/{loan.Id}/cancel", null)).EnsureSuccessStatusCode();
         (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "x", TargetAmount = "10", CurrencyId = eur.Id, LinkedLoanId = loan.Id }))
-            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "#125: a new Fund→Loan link is not created, whatever the loan state");
     }
 
     // ---- #12: free funds per wallet, deficit ----

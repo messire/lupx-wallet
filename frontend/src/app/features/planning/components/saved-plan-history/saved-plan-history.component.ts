@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
-  SavedPlanEntry,
+  SavedPlanRevisionEntry,
   SavedPlanHistoryHeader,
   SavedPlanRevision,
 } from '../../../../data-access/financial-plans/financial-plans-api.models';
@@ -14,7 +14,7 @@ import { SAVED_PLAN_ENTRY_KIND_LABELS, historyLabel, monthLabel } from '../../sa
 
 /** One source of a history record with the months it was in (read-only). */
 interface HistorySource {
-  entry: SavedPlanEntry & { unavailableReason?: string | null };
+  entry: SavedPlanRevisionEntry;
   months: string[];
 }
 

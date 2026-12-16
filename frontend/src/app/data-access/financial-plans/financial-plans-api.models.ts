@@ -141,6 +141,18 @@ export interface SavedPlanExpansion {
   months: SavedPlanExpansionMonth[];
 }
 
+/** An entry of a history record with the context of its source at the time of the record (#116). */
+export interface SavedPlanRevisionEntry extends SavedPlanEntry {
+  /** Why the source was unavailable then; null — available or not recorded. */
+  unavailableReason: string | null;
+  /** Income/Expense of a planned transaction; null — not recorded or another kind. */
+  direction: 'Income' | 'Expense' | null;
+}
+
+export interface SavedPlanRevisionMonth extends Omit<SavedPlanMonth, 'entries'> {
+  entries: SavedPlanRevisionEntry[];
+}
+
 export interface SavedPlanRevision {
   financialPlanId: string;
   number: number;
@@ -158,7 +170,7 @@ export interface SavedPlanRevision {
     scope: SavedPlanScope;
     status: SavedPlanSnapshotStatus;
     version: number;
-    months: SavedPlanMonth[];
+    months: SavedPlanRevisionMonth[];
   };
   /** Change only: what changed in the plan itself (shape depends on the action). */
   changes: Record<string, unknown> | null;

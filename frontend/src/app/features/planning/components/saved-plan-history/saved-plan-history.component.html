@@ -45,7 +45,7 @@
                 @for (source of sources(); track source.entry.kind + source.entry.sourceId) {
                   <tr data-history-source [attr.data-kind]="source.entry.kind">
                     <th scope="row">{{ source.entry.name || '—' }}@if (source.entry.unavailableReason) {<span class="muted small"> · {{ source.entry.unavailableReason }}</span>}</th>
-                    <td>{{ kindLabels[source.entry.kind] }}</td>
+                    <td>{{ kindLabels[source.entry.kind] }}@if (source.entry.direction) {<span class="muted small" data-history-direction> · {{ source.entry.direction === 'Income' ? 'доход' : 'расход' }}</span>}</td>
                     <td class="amount">{{ source.entry.kind === 'Everyday' ? money(source.entry.amount) : '' }}</td>
                     <td>{{ months(source.months) }}</td>
                     <td>

@@ -168,7 +168,7 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
         recordedAt: '2026-12-12T10:00:00Z',
         approvedAt: null,
         asOf: '2026-12-12',
-        parameters: { ...savedPlanFixture(), months: [{ month: '2027-01', closed: false, hasOverride: true, entries: [{ kind: 'PlannedTransaction', sourceId: 'p-1', name: 'Аренда', amount: null, operationTypeIds: [], excluded: false }] }] },
+        parameters: { ...savedPlanFixture(), months: [{ month: '2027-01', closed: false, hasOverride: true, entries: [{ kind: 'PlannedTransaction', sourceId: 'p-1', name: 'Аренда', amount: null, operationTypeIds: [], excluded: false, unavailableReason: 'Плановая операция завершена', direction: 'Expense' }] }] },
         changes: { month: '2027-01' },
         expansion: null,
       });
@@ -176,6 +176,9 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
       const record = el().querySelector('[data-revision]')!;
       expect(record.textContent).toContain('3 · Месяц');
       expect(record.querySelector('[data-audit-link]')).not.toBeNull();
+      // The context of the source stored with the record (#116, N3).
+      expect(record.textContent).toContain('Плановая операция завершена');
+      expect(record.querySelector('[data-history-direction]')?.textContent).toContain('расход');
       expect(record.querySelector('input')).toBeNull();
     });
 

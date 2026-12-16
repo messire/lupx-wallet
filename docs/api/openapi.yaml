@@ -7054,7 +7054,32 @@ components:
         scope: { type: string, enum: [SpendableIncluded, IncludedInTotal] }
         status: { type: string, enum: [Draft, Active, Open, Archived], description: "Как было на момент записи (Draft/Active — до #114)." }
         version: { type: integer }
-        months: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMonth" } }
+        months: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanRevisionMonth" } }
+    SavedFinancialPlanRevisionMonth:
+      type: object
+      description: Месяц записи истории — записи с контекстом источников на момент записи (#116).
+      required: [month, closed, hasOverride, entries]
+      properties:
+        month: { type: string, example: "2027-01" }
+        closed: { type: boolean }
+        hasOverride: { type: boolean }
+        entries: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanRevisionEntry" } }
+    SavedFinancialPlanRevisionEntry:
+      type: object
+      description: >
+        Запись плана в записи истории (#116): поля SavedFinancialPlanEntry плюс контекст источника, сохранённый с записью.
+        unavailableReason — почему источник был недоступен (null — доступен или не записан);
+        direction — Income/Expense плановой операции (null — не записано или другой вид).
+      required: [kind, sourceId, name, amount, operationTypeIds, excluded, unavailableReason, direction]
+      properties:
+        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
+        sourceId: { type: string, format: uuid }
+        name: { type: [string, "null"] }
+        amount: { type: [string, "null"] }
+        operationTypeIds: { type: array, items: { type: string, format: uuid } }
+        excluded: { type: boolean }
+        unavailableReason: { type: [string, "null"] }
+        direction: { type: [string, "null"], description: "Income | Expense." }
     SavedFinancialPlanExpansion:
       type: object
       description: Развёртка плана по месяцам в валюте плана (rolling forecast или содержимое ревизии).

@@ -339,6 +339,13 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         var salaryRecord = recorded.Single(e => e.GetProperty("sourceId").GetGuid() == income);
         salaryRecord.GetProperty("name").GetString().Should().NotBeNullOrWhiteSpace();
         salaryRecord.GetProperty("after").GetProperty("amount").ValueKind.Should().Be(JsonValueKind.Null, "номиналы источников в историю не копируются");
+        // #116 (N3): an entry of a record carries the context of its source stored with the record.
+        var recordedEntries = templateRecord.GetProperty("parameters").GetProperty("months")[1].GetProperty("entries").EnumerateArray().ToList();
+        var recordedSalary = recordedEntries.Single(e => e.GetProperty("sourceId").GetGuid() == income);
+        (recordedSalary.GetProperty("direction").GetString(), recordedSalary.GetProperty("unavailableReason").ValueKind)
+            .Should().Be(("Income", JsonValueKind.Null));
+        recordedEntries.Single(e => e.GetProperty("sourceId").GetGuid() == payment).GetProperty("direction").GetString().Should().Be("Expense");
+        recordedEntries.Single(e => e.GetProperty("kind").GetString() == "Everyday").GetProperty("direction").ValueKind.Should().Be(JsonValueKind.Null);
 
         var patch = await Client.PatchAsJsonAsync($"/api/v1/planned-transactions/{income}", new
         {
@@ -366,6 +373,11 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
         // The history keeps what the plan said at the time: the payment and its name then.
         (await RevisionAsync(id, 2)).GetProperty("parameters").GetProperty("months")[1].GetProperty("entries").EnumerateArray()
             .Should().Contain(e => e.GetProperty("sourceId").GetGuid() == payment);
+        // A record made after the delete keeps the payment with the reason it is unavailable (#116, N3).
+        plan = await TemplateAsync(await GetPlanAsync(id), Link("PlannedTransaction", income), Link("PlannedTransaction", payment), Everyday(600m, "Еда", food));
+        var afterDeleteRecord = await RevisionAsync(id, plan.GetProperty("latestRevision").GetInt32());
+        afterDeleteRecord.GetProperty("parameters").GetProperty("months")[1].GetProperty("entries").EnumerateArray()
+            .Single(e => e.GetProperty("sourceId").GetGuid() == payment).GetProperty("unavailableReason").GetString().Should().NotBeNullOrWhiteSpace();
 
         (await Client.GetAsync($"/api/v1/reporting/financial-plans/{Guid.NewGuid()}/rolling-forecast")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }

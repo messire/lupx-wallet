@@ -38,10 +38,20 @@ public sealed record FinancialPlanEntryView(
     /// read (no sources) or the source is deleted: the consumer must not assume an expense.
     /// </summary>
     public string? Direction { get; init; }
+
+    /// <summary>#116 (ADR-0025 §1): the entry of this month comes from a month override, not from the template.</summary>
+    public bool HasOverride { get; init; }
 }
 
 /// <summary>A month of the plan (first day) with its entries in force (template version, then the override).</summary>
-public sealed record FinancialPlanMonthView(DateOnly Month, IReadOnlyList<FinancialPlanEntryView> Entries);
+public sealed record FinancialPlanMonthView(DateOnly Month, IReadOnlyList<FinancialPlanEntryView> Entries)
+{
+    /// <summary>
+    /// #115/#116 (ADR-0025 §1): the references excluded in this month by an override (their source does not take part in the
+    /// month; the matrix keeps the row with planned 0 and sends its fact to «Вне плана»).
+    /// </summary>
+    public IReadOnlyList<FinancialPlanEntryView> Excluded { get; init; } = [];
+}
 
 /// <summary>The parameters of a saved plan for the projection (no computed values).</summary>
 public sealed record FinancialPlanDefinitionView(
@@ -70,18 +80,31 @@ public interface IFinancialPlansSource
     /// <summary>A non-deleted plan (archived too) with the current names and availability of its sources, or null.</summary>
     Task<FinancialPlanDefinitionView?> GetWithSourcesAsync(Guid id, CancellationToken cancellationToken);
 
-    /// <summary>
-    /// R5 (until #115 removes the baseline): an approved revision made before #114 — <paramref name="number"/>, or the latest
-    /// approved one when null; null when there is none (an automatic history record is never a baseline).
-    /// </summary>
+    /// <summary>The captured planned intents of a plan (ADR-0024 §5), every month; empty — never captured.</summary>
+    Task<IReadOnlyList<FinancialPlanIntentView>> ListIntentsAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>R5 (until #115 removes the baseline, S4): an approved revision made before #114, or null.</summary>
     Task<FinancialPlanBaselineView?> GetRevisionAsync(Guid id, int? number, CancellationToken cancellationToken);
 }
 
-/// <summary>
-/// R5: an approved revision as the baseline of the plan/fact matrix — its number, approval time, the business date of the
-/// valuation and the expansion stored at approval (never recalculated).
-/// </summary>
+/// <summary>R5 (until S4): an approved revision as the baseline of the plan/fact matrix.</summary>
 public sealed record FinancialPlanBaselineView(int Number, DateTimeOffset ApprovedAt, DateOnly AsOf, FinancialPlanExpansionView Expansion);
+
+/// <summary>
+/// A captured planned intent (ADR-0024 §5): month, reference, occurrence key (<c>*</c> — the marker), its date, the nominal
+/// amount in the currency of the source (only <c>Known</c>), the state (<c>Known</c>, <c>Removed</c>, <c>NotApplicable</c>,
+/// <c>Captured</c>, <c>Unknown</c>) and the business date of the capture.
+/// </summary>
+public sealed record FinancialPlanIntentView(
+    DateOnly Month,
+    FinancialPlanEntryKind Kind,
+    Guid SourceId,
+    string OccurrenceKey,
+    DateOnly? OccurrenceDate,
+    decimal? Amount,
+    CurrencyId? CurrencyId,
+    string State,
+    DateOnly CapturedAsOf);
 
 /// <summary>An expanded item of a month: the amount in the plan currency (null — no rate or the source is unavailable).</summary>
 /// <param name="Direction">
@@ -132,11 +155,34 @@ public sealed record FinancialPlanExpansionView(
     IReadOnlyList<FinancialPlanExpandedMonth> Months);
 
 /// <summary>
-/// Reverse port (ADR-0001: declared by the consumer Planning, implemented by Reporting): expands the parameters of a plan into
-/// planned amounts by month with the shared projection, so that an approved revision stores them with its date, rates and
-/// coverage. Pure read; creates nothing.
+/// A nominal occurrence of a reference in a month found by the capture (ADR-0024 §5): its key, date, the nominal amount in
+/// <paramref name="CurrencyId"/> (the currency of the source; null — the nominal cannot be established: a missing rate, or a fund
+/// occurrence whose date passed without an execution record), and whether it has an execution record (a fund).
+/// </summary>
+public sealed record FinancialPlanCapturedOccurrence(string Key, DateOnly? Date, decimal? Amount, CurrencyId? CurrencyId, bool Executed = false);
+
+/// <summary>
+/// The nominal intent of a reference in an open month (ADR-0024 §3, §5): its occurrences; <paramref name="NotApplicable"/> —
+/// the source has no nominal amount (Surplus, Manual without a reserve plan).
+/// </summary>
+public sealed record FinancialPlanCapturedSource(
+    DateOnly Month,
+    FinancialPlanEntryKind Kind,
+    Guid SourceId,
+    bool NotApplicable,
+    IReadOnlyList<FinancialPlanCapturedOccurrence> Occurrences);
+
+/// <summary>The capture of the open months of a plan on the business date <paramref name="AsOf"/>.</summary>
+public sealed record FinancialPlanIntentCapture(DateOnly AsOf, IReadOnlyList<FinancialPlanCapturedSource> Sources);
+
+/// <summary>
+/// Reverse port (ADR-0001: declared by the consumer Planning, implemented by Reporting; ADR-0024 §3): the nominal planned
+/// intents of the references of a plan in its open months by occurrence keys, read from the same shared projection
+/// (<c>GetFinancialPlanQuery</c>, no second math) and, for the funds, their execution records and schedule dates. Called only by
+/// the background capture (ADR-0024 §5), never from a command. Pure read; creates nothing. Replaces the expansion of an approved
+/// revision (#114).
 /// </summary>
 public interface IFinancialPlanExpansion
 {
-    Task<FinancialPlanExpansionView> ExpandAsync(FinancialPlanDefinitionView plan, CancellationToken cancellationToken);
+    Task<FinancialPlanIntentCapture> CaptureIntentsAsync(FinancialPlanDefinitionView plan, CancellationToken cancellationToken);
 }

@@ -27,6 +27,19 @@ public interface IFinancialPlanRepository
 
     Task<FinancialPlanRevision?> GetRevisionAsync(FinancialPlanId id, int number, CancellationToken cancellationToken);
 
+    /// <summary>The captured intents of a plan (ADR-0024 §5), read-only.</summary>
+    Task<IReadOnlyList<FinancialPlanIntent>> ListIntentsAsync(FinancialPlanId id, CancellationToken cancellationToken);
+
+    /// <summary>The captured intents of the months from <paramref name="fromMonth"/> on, tracked for the capture.</summary>
+    Task<List<FinancialPlanIntent>> ListIntentsForCaptureAsync(FinancialPlanId id, DateOnly fromMonth, CancellationToken cancellationToken);
+
+    void AddIntent(FinancialPlanIntent intent);
+
+    void RemoveIntent(FinancialPlanIntent intent);
+
+    /// <summary>The non-deleted plans (archived too) whose last month is not closed on <paramref name="asOf"/> (ADR-0024 §5).</summary>
+    Task<IReadOnlyList<FinancialPlan>> ListWithOpenMonthAsync(DateOnly asOf, CancellationToken cancellationToken);
+
     /// <summary>
     /// ADR-0024 §2 (#114): whether the plan ever had entries — an approved revision or a TemplateChanged/MonthChanged history
     /// record (then its period, currency and scope are locked even if it is empty now).

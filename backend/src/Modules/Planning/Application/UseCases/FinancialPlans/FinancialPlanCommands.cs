@@ -237,28 +237,53 @@ public sealed class FinancialPlanReferences(
         }
     }
 
-    /// <summary>The definition of a plan for Reporting; with <paramref name="withSources"/> — names and availability of the sources.</summary>
-    public async Task<FinancialPlanDefinitionView> DefinitionAsync(FinancialPlan plan, bool withSources, CancellationToken cancellationToken)
+    /// <summary>
+    /// The definition of a plan for Reporting; with <paramref name="withSources"/> — names and availability of the sources. Every
+    /// month carries the override flag of its entries and the references excluded in it (#115/#116). <paramref name="historyDirections"/>
+    /// — the direction of a deleted planned transaction read from the history of the plan (ADR-0024 §3, #115); used only when the
+    /// source itself cannot tell it.
+    /// </summary>
+    public async Task<FinancialPlanDefinitionView> DefinitionAsync(
+        FinancialPlan plan, bool withSources, CancellationToken cancellationToken,
+        IReadOnlyDictionary<Guid, string>? historyDirections = null)
     {
         var months = plan.ResolveAll();
+        var overrides = plan.Overrides().ToDictionary(m => m.Month, m => m.Entries);
+        var excluded = months.ToDictionary(
+            m => m.Month,
+            m => (IReadOnlyList<FinancialPlanEntry>)(overrides.GetValueOrDefault(m.Month) ?? []).Where(e => e.Excluded).ToList());
         var (sources, directions) = withSources
-            ? await ResolveSourcesAsync(months.SelectMany(m => m.Entries), cancellationToken)
+            ? await ResolveSourcesAsync(months.SelectMany(m => m.Entries).Concat(excluded.Values.SelectMany(e => e)), cancellationToken)
             : ([], []);
+
+        FinancialPlanEntryView View(FinancialPlanEntry e, bool hasOverride)
+        {
+            var hasSource = sources.TryGetValue(e.Key, out var source);
+            return new FinancialPlanEntryView(
+                (FinancialPlanEntryKind)(int)e.Kind, e.SourceId, hasSource ? source.Name : e.Name, e.Amount, e.Types)
+            {
+                UnavailableReason = hasSource ? source.Unavailable : null,
+                Direction = e.Kind == FinancialPlanItemKind.PlannedTransaction
+                    ? directions.GetValueOrDefault(e.SourceId) ?? historyDirections?.GetValueOrDefault(e.SourceId)
+                    : null,
+                HasOverride = hasOverride,
+            };
+        }
 
         return new FinancialPlanDefinitionView(
             plan.Id.Value, plan.Name, plan.PeriodFrom, plan.PeriodTo, plan.CurrencyId,
             plan.Scope == FinancialPlanScope.IncludedInTotal ? FinancialPlanScopeKind.IncludedInTotal : FinancialPlanScopeKind.SpendableIncluded,
             plan.Status.ToString(), plan.Version,
-            months.Select(m => new FinancialPlanMonthView(m.Month, m.Entries.Select(e =>
+            months.Select(m =>
             {
-                var hasSource = sources.TryGetValue(e.Key, out var source);
-                return new FinancialPlanEntryView(
-                    (FinancialPlanEntryKind)(int)e.Kind, e.SourceId, hasSource ? source.Name : e.Name, e.Amount, e.Types)
+                var monthOverrides = overrides.GetValueOrDefault(m.Month) ?? [];
+                return new FinancialPlanMonthView(
+                    m.Month,
+                    m.Entries.Select(e => View(e, monthOverrides.Any(o => o.Key == e.Key))).ToList())
                 {
-                    UnavailableReason = hasSource ? source.Unavailable : null,
-                    Direction = e.Kind == FinancialPlanItemKind.PlannedTransaction ? directions.GetValueOrDefault(e.SourceId) : null,
+                    Excluded = excluded[m.Month].Select(e => View(e, true)).ToList(),
                 };
-            }).ToList())).ToList());
+            }).ToList());
     }
 
     /// <summary>The current names of the sources of <paramref name="entries"/> (an everyday assignment — its own name).</summary>

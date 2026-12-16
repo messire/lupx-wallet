@@ -54,11 +54,7 @@ public sealed class GetFinancialPlanMatrixQueryHandler(
 
         // Funds of the working plan and of the baseline: a fund only in the approved revision keeps its row (NotInPlan) with its
         // fact (review of PR #91).
-        var fundFacts = await fundFactsReader.ListAsync(
-            plan,
-            baseline?.Expansion.Months.SelectMany(m => m.Items).Where(i => i.Kind == FinancialPlanEntryKind.Fund).Select(i => i.SourceId) ?? [],
-            asOf,
-            cancellationToken);
+        var fundFacts = await fundFactsReader.ListAsync(plan, asOf, cancellationToken);
 
         MatrixDailyInput? daily = null;
         if (asOf >= plan.From && asOf <= plan.To)

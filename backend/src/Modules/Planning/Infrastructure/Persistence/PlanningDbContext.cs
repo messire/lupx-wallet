@@ -16,6 +16,8 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
 
     public DbSet<FinancialPlanRevision> FinancialPlanRevisions => Set<FinancialPlanRevision>();
 
+    public DbSet<FinancialPlanIntent> FinancialPlanIntents => Set<FinancialPlanIntent>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -26,5 +28,6 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
         modelBuilder.ApplyConfiguration(new SpendingPlanConfiguration());
         modelBuilder.ApplyConfiguration(new FinancialPlanConfiguration());
         modelBuilder.ApplyConfiguration(new FinancialPlanRevisionConfiguration());
+        modelBuilder.ApplyConfiguration(new FinancialPlanIntentConfiguration());
     }
 }

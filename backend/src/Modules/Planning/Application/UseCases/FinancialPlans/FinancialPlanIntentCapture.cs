@@ -1,0 +1,244 @@
+using LupexWallet.Planning.Domain;
+using LupexWallet.SharedKernel;
+using MediatR;
+
+namespace LupexWallet.Planning.Application;
+
+/// <summary>
+/// What triggered a capture (ADR-0024 §5): the startup pass, the daily pass or a post-commit signal of a source.
+/// </summary>
+public enum FinancialPlanIntentTrigger
+{
+    Startup,
+    Daily,
+    Signal,
+}
+
+/// <summary>
+/// Captures the planned intents of the open months of one plan (ADR-0024 §5, #114 for #115). Sent only by the background
+/// capture of Planning (System actor, own scope and transaction per plan); never by a command of the plan or of a source.
+/// <paramref name="ExplicitFundIds"/> — the funds whose planning was changed explicitly (their open months are replaced in full).
+/// </summary>
+public sealed record CaptureFinancialPlanIntentsCommand(Guid PlanId, FinancialPlanIntentTrigger Trigger, IReadOnlyCollection<Guid> ExplicitFundIds)
+    : IRequest<int>, ICommand<int>;
+
+/// <summary>
+/// Handler: the definition of the plan, the nominal intents of its open months from Reporting (reverse port
+/// <see cref="IFinancialPlanExpansion.CaptureIntentsAsync"/>) and the write rules <see cref="FinancialPlanIntentRules"/>. Returns
+/// the number of rows written or removed.
+/// </summary>
+public sealed class CaptureFinancialPlanIntentsCommandHandler(
+    IFinancialPlanRepository repository,
+    IPlanningUnitOfWork unitOfWork,
+    FinancialPlanReferences references,
+    IFinancialPlanExpansion expansion,
+    IBusinessDateProvider businessDate) : IRequestHandler<CaptureFinancialPlanIntentsCommand, int>
+{
+    public async Task<int> Handle(CaptureFinancialPlanIntentsCommand request, CancellationToken cancellationToken)
+    {
+        var clock = await businessDate.GetAsync(cancellationToken);
+        if (await repository.GetAsync(new FinancialPlanId(request.PlanId), cancellationToken) is not { } plan
+            || plan.PeriodTo < clock.Today)
+        {
+            return 0;
+        }
+
+        var definition = await references.DefinitionAsync(plan, withSources: false, cancellationToken);
+        var capture = await expansion.CaptureIntentsAsync(definition, cancellationToken);
+        var openFrom = FinancialPlan.MonthStart(clock.Today);
+        var existing = await repository.ListIntentsForCaptureAsync(plan.Id, openFrom, cancellationToken);
+        var changes = FinancialPlanIntentRules.Apply(
+            plan.Id, plan.ResolveAll(), existing, capture, request.ExplicitFundIds.ToHashSet(), clock.Today, clock.UtcNow);
+        foreach (var added in changes.Added)
+        {
+            repository.AddIntent(added);
+        }
+
+        foreach (var removed in changes.Removed)
+        {
+            repository.RemoveIntent(removed);
+        }
+
+        if (changes.Count > 0)
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        return changes.Count;
+    }
+}
+
+/// <summary>The rows the capture adds, rewrites in place (already tracked) and removes.</summary>
+public sealed record FinancialPlanIntentChanges(
+    IReadOnlyList<FinancialPlanIntent> Added, int Updated, IReadOnlyList<FinancialPlanIntent> Removed)
+{
+    public int Count => Added.Count + Updated + Removed.Count;
+}
+
+/// <summary>
+/// The write rules of the capture (ADR-0024 §5), pure. Only open months (last day ≥ asOf) are written; rows of a closed month are
+/// never touched — that is the fixation.
+/// <list type="bullet">
+/// <item>Planned transaction, loan, budget limit: full replacement of the keys of the month by the current source (a key no longer
+/// there → <c>Removed</c>) and the marker <c>*</c>/<c>Captured</c>.</item>
+/// <item>Fund with a nominal (Fixed, Deadline, Manual with a reserve plan): with an explicit signal of this fund — full replacement
+/// by the current schedule (a key with an execution record is never <c>Removed</c>; a nominal that cannot be computed keeps the
+/// previous <c>Known</c>); otherwise only the missing keys are inserted, <c>Known</c> is never rewritten. A nominal that cannot be
+/// established is an <c>Unknown</c> row (never a silent 0 under the marker). Marker in both cases.</item>
+/// <item>Surplus or Manual without a plan: a single <c>NotApplicable</c> row under the marker key.</item>
+/// <item>A reference that is no longer in an open month (removed from the plan or excluded in the month): its rows of that month
+/// are deleted, so adding it again is a first capture (an explicit change of the intent, ADR-0024 §5) and the rows of a removed
+/// fund are never read for the month.</item>
+/// <item>Everyday assignments are not captured (their versions of closed months are kept by the plan itself).</item>
+/// </list>
+/// </summary>
+public static class FinancialPlanIntentRules
+{
+    public static FinancialPlanIntentChanges Apply(
+        FinancialPlanId planId,
+        IReadOnlyList<FinancialPlanMonth> months,
+        IReadOnlyList<FinancialPlanIntent> existing,
+        FinancialPlanIntentCapture capture,
+        IReadOnlySet<Guid> explicitFundIds,
+        DateOnly asOf,
+        DateTimeOffset now)
+    {
+        var added = new List<FinancialPlanIntent>();
+        var removed = new List<FinancialPlanIntent>();
+        var updated = 0;
+        var byRef = existing.GroupBy(i => (i.Month, i.Kind, i.SourceId)).ToDictionary(g => g.Key, g => g.ToList());
+
+        foreach (var month in months.Where(m => !FinancialPlan.IsClosed(m.Month, asOf)))
+        {
+            var references = month.Entries.Where(e => e.Kind != FinancialPlanItemKind.Everyday).Select(e => e.Key).Distinct().ToHashSet();
+            foreach (var (key, rows) in byRef.Where(r => r.Key.Month == month.Month && !references.Contains((r.Key.Kind, r.Key.SourceId))))
+            {
+                removed.AddRange(rows);
+            }
+
+            foreach (var (kind, sourceId) in references)
+            {
+                var rows = byRef.GetValueOrDefault((month.Month, kind, sourceId)) ?? [];
+                var captured = capture.Sources.FirstOrDefault(s => s.Month == month.Month && (int)s.Kind == (int)kind && s.SourceId == sourceId);
+                var occurrences = captured?.Occurrences ?? [];
+                var write = new Writer(planId, month.Month, kind, sourceId, rows, added, removed, asOf, now);
+
+                if (captured is { NotApplicable: true })
+                {
+                    write.OnlyNotApplicable();
+                }
+                else if (kind != FinancialPlanItemKind.Fund)
+                {
+                    write.Replace(occurrences, keepExecuted: false);
+                }
+                else if (explicitFundIds.Contains(sourceId) || rows.Any(r => r.State == FinancialPlanIntentState.NotApplicable))
+                {
+                    // An explicit change of the fund (or a strategy that got a nominal) — the current schedule in full.
+                    write.Replace(occurrences, keepExecuted: true);
+                }
+                else
+                {
+                    write.InsertMissing(occurrences);
+                }
+
+                updated += write.Updated;
+            }
+        }
+
+        return new FinancialPlanIntentChanges(added, updated, removed);
+    }
+
+    private sealed class Writer(
+        FinancialPlanId planId,
+        DateOnly month,
+        FinancialPlanItemKind kind,
+        Guid sourceId,
+        List<FinancialPlanIntent> rows,
+        List<FinancialPlanIntent> added,
+        List<FinancialPlanIntent> removed,
+        DateOnly asOf,
+        DateTimeOffset now)
+    {
+        public int Updated { get; private set; }
+
+        public void OnlyNotApplicable()
+        {
+            foreach (var row in rows.Where(r => r.OccurrenceKey != FinancialPlanIntent.MarkerKey))
+            {
+                removed.Add(row);
+            }
+
+            Upsert(FinancialPlanIntent.MarkerKey, null, null, null, FinancialPlanIntentState.NotApplicable);
+        }
+
+        public void Replace(IReadOnlyList<FinancialPlanCapturedOccurrence> occurrences, bool keepExecuted)
+        {
+            var wanted = occurrences.Where(o => o.Key != FinancialPlanIntent.MarkerKey).DistinctBy(o => o.Key).ToList();
+            foreach (var occurrence in wanted)
+            {
+                var row = rows.FirstOrDefault(r => r.OccurrenceKey == occurrence.Key);
+                if (occurrence.Amount is { } amount)
+                {
+                    Upsert(occurrence.Key, occurrence.Date, amount, occurrence.CurrencyId?.Value, FinancialPlanIntentState.Known);
+                }
+                else if (row is not { State: FinancialPlanIntentState.Known })
+                {
+                    // A nominal that cannot be computed keeps the previous known amount; without one it is unknown, not 0.
+                    Upsert(occurrence.Key, occurrence.Date, null, null, FinancialPlanIntentState.Unknown);
+                }
+            }
+
+            foreach (var row in rows.Where(r => r.OccurrenceKey != FinancialPlanIntent.MarkerKey
+                                                && wanted.All(o => o.Key != r.OccurrenceKey)
+                                                && r.State != FinancialPlanIntentState.Removed))
+            {
+                if (keepExecuted && occurrences.Any(o => o.Key == row.OccurrenceKey && o.Executed))
+                {
+                    continue;
+                }
+
+                Updated += row.Set(row.OccurrenceDate, null, null, FinancialPlanIntentState.Removed, now, asOf) ? 1 : 0;
+            }
+
+            Upsert(FinancialPlanIntent.MarkerKey, null, null, null, FinancialPlanIntentState.Captured);
+        }
+
+        public void InsertMissing(IReadOnlyList<FinancialPlanCapturedOccurrence> occurrences)
+        {
+            foreach (var occurrence in occurrences.Where(o => o.Key != FinancialPlanIntent.MarkerKey).DistinctBy(o => o.Key))
+            {
+                if (rows.Any(r => r.OccurrenceKey == occurrence.Key))
+                {
+                    continue;
+                }
+
+                Add(occurrence.Key, occurrence.Date, occurrence.Amount, occurrence.CurrencyId?.Value,
+                    occurrence.Amount is null ? FinancialPlanIntentState.Unknown : FinancialPlanIntentState.Known);
+            }
+
+            if (rows.All(r => r.OccurrenceKey != FinancialPlanIntent.MarkerKey))
+            {
+                Add(FinancialPlanIntent.MarkerKey, null, null, null, FinancialPlanIntentState.Captured);
+            }
+        }
+
+        private void Upsert(string key, DateOnly? date, decimal? amount, Guid? currencyId, FinancialPlanIntentState state)
+        {
+            var row = rows.FirstOrDefault(r => r.OccurrenceKey == key);
+            if (row is null)
+            {
+                Add(key, date, amount, currencyId, state);
+                return;
+            }
+
+            Updated += row.Set(date, amount, currencyId, state, now, asOf) ? 1 : 0;
+        }
+
+        private void Add(string key, DateOnly? date, decimal? amount, Guid? currencyId, FinancialPlanIntentState state)
+        {
+            var row = FinancialPlanIntent.Create(planId, month, kind, sourceId, key, date, amount, currencyId, state, now, asOf);
+            rows.Add(row);
+            added.Add(row);
+        }
+    }
+}

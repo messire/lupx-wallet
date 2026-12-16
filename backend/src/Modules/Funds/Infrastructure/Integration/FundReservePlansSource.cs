@@ -15,7 +15,7 @@ public sealed class FundReservePlansSource(
     IFundRepository repository, IWalletDirectory walletDirectory, FundScheduleBuilder scheduleBuilder, FundsDbContext dbContext)
     : IFundReservePlansSource
 {
-    public async Task<IReadOnlyList<FundContributionFact>> ListContributionFactsAsync(
+    public async Task<IReadOnlyList<FundContributionRecord>> ListContributionRecordsAsync(
         DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {
         if (from > to)
@@ -24,10 +24,50 @@ public sealed class FundReservePlansSource(
         }
 
         var rows = await dbContext.FundContributionExecutions.AsNoTracking()
-            .Where(e => e.OriginalDate >= from && e.OriginalDate <= to && e.ExecutedAmount > 0m)
-            .OrderBy(e => e.OriginalDate)
+            .Where(e => e.OriginalDate >= from && e.OriginalDate <= to)
+            .OrderBy(e => e.OriginalDate).ThenBy(e => e.CreatedAt)
             .ToListAsync(cancellationToken);
-        return rows.Select(e => new FundContributionFact(e.FundId, e.OriginalDate, e.AccountId, e.CurrencyId, e.ExecutedAmount)).ToList();
+        return rows.Select(e => new FundContributionRecord(
+                e.FundId, e.ScheduleId, e.Revision, e.OriginalDate, e.AccountId, e.CurrencyId, e.PlannedAmount, e.ExecutedAmount,
+                e.RemainderCancelled))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<FundScheduleView>> ListSchedulesAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    {
+        if (from > to)
+        {
+            return [];
+        }
+
+        var funds = await repository.ListActiveAsync(cancellationToken);
+        return funds.Select(fund =>
+            {
+                var dates = new List<FundScheduleDate>();
+                if (fund.Strategy == FundStrategy.Manual)
+                {
+                    foreach (var plan in fund.ReservePlans)
+                    {
+                        var start = plan.EffectiveFrom > from ? plan.EffectiveFrom : from;
+                        dates.AddRange(plan.OccurrencesBetween(start, to).Select(d => new FundScheduleDate(plan.Id.Value, plan.Revision, d)));
+                    }
+                }
+                else
+                {
+                    var end = fund.Strategy == FundStrategy.Deadline && fund.TargetDate is { } deadline && deadline < to ? deadline : to;
+                    dates.AddRange(FundContributionSchedule.StrategyDates(fund, from, end)
+                        .Select(d => new FundScheduleDate(fund.Id.Value, fund.ScheduleRevision, d)));
+                }
+
+                var hasAmount = fund.Strategy switch
+                {
+                    FundStrategy.Manual => fund.ReservePlans.Count > 0,
+                    FundStrategy.Surplus => false,
+                    _ => true,
+                };
+                return new FundScheduleView(fund.Id, fund.Strategy.ToString(), hasAmount, dates.OrderBy(d => d.Date).ToList());
+            })
+            .ToList();
     }
 
     public async Task<IReadOnlyList<FundReserveOccurrence>> ListReserveOccurrencesAsync(

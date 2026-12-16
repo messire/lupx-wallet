@@ -253,6 +253,19 @@ public sealed class FinancialPlanPeriodsApiTests(ApiTestFixture fixture) : Integ
         public Task<FinancialPlanRevision?> GetRevisionAsync(FinancialPlanId id, int number, CancellationToken cancellationToken) =>
             inner.GetRevisionAsync(id, number, cancellationToken);
 
+        public Task<IReadOnlyList<FinancialPlanIntent>> ListIntentsAsync(FinancialPlanId id, CancellationToken cancellationToken) =>
+            inner.ListIntentsAsync(id, cancellationToken);
+
+        public Task<List<FinancialPlanIntent>> ListIntentsForCaptureAsync(FinancialPlanId id, DateOnly fromMonth, CancellationToken cancellationToken) =>
+            inner.ListIntentsForCaptureAsync(id, fromMonth, cancellationToken);
+
+        public void AddIntent(FinancialPlanIntent intent) => inner.AddIntent(intent);
+
+        public void RemoveIntent(FinancialPlanIntent intent) => inner.RemoveIntent(intent);
+
+        public Task<IReadOnlyList<FinancialPlan>> ListWithOpenMonthAsync(DateOnly asOf, CancellationToken cancellationToken) =>
+            inner.ListWithOpenMonthAsync(asOf, cancellationToken);
+
         public Task<bool> HadContentAsync(FinancialPlanId id, CancellationToken cancellationToken) => inner.HadContentAsync(id, cancellationToken);
 
         public Task<IReadOnlySet<FinancialPlanId>> ListIdsWithContentAsync(CancellationToken cancellationToken) =>

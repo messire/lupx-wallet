@@ -168,6 +168,23 @@ public sealed record FinancialPlanMatrix(
 public sealed record MatrixFundFact(Guid FundId, DateOnly Date, decimal? Amount);
 
 /// <summary>
+/// An execution record of a fund contribution of the plan scope (#115, ADR-0025 §2): the key (<c>scheduleId:revision:date</c>),
+/// the account currency amounts (planned — null for Surplus; executed) and the same in the plan currency (null — no rate), and
+/// whether the rest of the occurrence was cancelled.
+/// </summary>
+public sealed record MatrixFundRecord(
+    Guid FundId,
+    Guid ScheduleId,
+    string Key,
+    DateOnly OriginalDate,
+    CurrencyId CurrencyId,
+    decimal? PlannedAmount,
+    decimal ExecutedAmount,
+    decimal? Planned,
+    decimal? Executed,
+    bool RemainderCancelled);
+
+/// <summary>
 /// The main page numbers for the reconciliation: null <see cref="Daily"/> with <see cref="PrimaryWalletMissing"/> — no primary
 /// wallet; null both — the plan does not cover the month of asOf (the main page was not read).
 /// </summary>

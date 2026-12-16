@@ -1,4 +1,4 @@
-import { amountWithExact, computeTransferFee, exactAmountHint } from './transfer-fee';
+import { amountWithExact, computeTransferFee, exactAmountHint, exactAmountTitle, feeAmountText } from './transfer-fee';
 
 /** Issue #120: the transfer fee — exact decimal strings, never rounded (ADR-0005). */
 describe('transfer fee', () => {
@@ -39,5 +39,18 @@ describe('transfer fee', () => {
     expect(exactAmountHint('1.234', 'KWD')).toBeNull();
     expect(amountWithExact('2.49975', 'EUR')).toBe('2.50 EUR (точно 2.49975)');
     expect(amountWithExact('98', 'EUR')).toBe('98 EUR');
+  });
+
+  it('cuts a long exact value inline and keeps the full one for a tooltip (review #120 R-120-3)', () => {
+    expect(amountWithExact('108.30911479856281094594726335', 'USD')).toBe('108.31 USD (точно 108.30911479…)');
+    expect(exactAmountTitle('108.30911479856281094594726335', 'USD')).toBe('Точно: 108.30911479856281094594726335 USD');
+    expect(exactAmountTitle('2.49975', 'EUR')).toBeNull();
+    expect(exactAmountTitle('2.5', 'EUR')).toBeNull();
+  });
+
+  it('a non-zero fee that rounds to zero is shown exactly, others as rounded (review #120 N4)', () => {
+    expect(feeAmountText('0.001', 'EUR', '0.00 EUR')).toBe('0.001 EUR');
+    expect(feeAmountText('2.49975', 'EUR', '2.50 EUR')).toBe('2.50 EUR');
+    expect(feeAmountText('0.4', 'JPY', '0 JPY')).toBe('0.4 JPY');
   });
 });

@@ -106,13 +106,13 @@
         <dd>{{ walletName(pending.targetWalletId) }}</dd>
         @if (pending.fee; as fee) {
           <dt>Сумма перевода</dt>
-          <dd class="money">{{ exactMoney(pending.transferAmount) }}</dd>
+          <dd class="money" [attr.title]="exactTitle(pending.transferAmount)">{{ exactMoney(pending.transferAmount) }}</dd>
           <dt>Комиссия</dt>
-          <dd class="money">{{ exactMoney(fee.amount) }}{{ fee.mode === 'Percent' ? ' · ' + fee.value + ' %' : '' }}</dd>
+          <dd class="money" [attr.title]="exactTitle(fee.amount)">{{ exactMoney(fee.amount) }}{{ fee.mode === 'Percent' ? ' · ' + fee.value + ' %' : '' }}</dd>
           <dt>Списано</dt>
-          <dd class="money">{{ exactMoney(pending.amount) }}</dd>
+          <dd class="money" [attr.title]="exactTitle(pending.amount)">{{ exactMoney(pending.amount) }}</dd>
           <dt>Зачислено</dt>
-          <dd class="money">{{ exactMoney(pending.targetAmount) }}</dd>
+          <dd class="money" [attr.title]="exactTitle(pending.targetAmount)">{{ exactMoney(pending.targetAmount) }}</dd>
           @if (isConversion(pending)) {
             <dt>Курс конвертации</dt>
             <dd class="money">{{ conversionRateText(pending) }}</dd>

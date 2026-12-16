@@ -60,6 +60,13 @@ public sealed class TransferFeeInvalidException(string message)
 public sealed class TransferAmountOutOfRangeException()
     : OperationsDomainException("Сумма перевода вне допустимого диапазона.");
 
+/// <summary>
+/// An amount of a transfer request (amount, targetAmount) is missing, not a decimal, or cannot be held by a decimal
+/// without rounding (review #120 R2, ADR-0005); answered with 400 operation-validation-error.
+/// </summary>
+public sealed class TransferAmountInvalidException(string message)
+    : OperationsDomainException(message);
+
 // Stage 2 (ADR-0012, ADR-0013; docs/api/api-design.md, «Счета и мультивалютность»): errors with their own problem
 // type (https://lupexwallet/errors/<code>), all answered with 400.
 

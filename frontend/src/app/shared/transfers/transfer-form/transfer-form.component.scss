@@ -1,3 +1,5 @@
+@use '../../styles/v2-screen' as v2;
+
 :host {
   display: block;
 }
@@ -28,11 +30,21 @@
   margin: 0;
 }
 
-/* Issue #120: the optional fee — a checkbox, then the mode and the value; compact, the tokens of every theme. */
+/* Issue #120: the optional fee — the checkbox and the mode switch on one line, then the value; compact, the tokens of
+   every theme (the segmented switch is themed globally, review #120 R-120-2). */
 .transfer-fee {
   display: flex;
   flex-direction: column;
   gap: var(--lw-space-2);
+}
+
+@include v2.segmented;
+
+.transfer-fee__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lw-space-2) var(--lw-space-4);
 }
 
 .transfer-fee-summary {

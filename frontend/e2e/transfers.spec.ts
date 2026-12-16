@@ -265,7 +265,7 @@ test('the fee from the wallet card menu: a percent preview with exact values, mo
   await dialog.locator('input[formcontrolname="amount"]').fill('99.99');
 
   await dialog.getByRole('checkbox', { name: 'Комиссия' }).check();
-  await dialog.getByRole('radio', { name: '%' }).check();
+  await dialog.getByRole('button', { name: '% от суммы перевода' }).click();
   const feeValue = dialog.locator('input[formcontrolname="feeValue"]');
   await feeValue.fill('2.5');
   // 99.99 × 2.5 % = 2.49975, debit 102.48975 — rounded on screen, the exact value next to it; nothing is rounded for the request.
@@ -273,7 +273,7 @@ test('the fee from the wallet card menu: a percent preview with exact values, mo
   await expect(feeSummary(dialog)).toContainText('точно 102.48975');
 
   // «Сумма / %» change clears the value (2.5 % is not 2.5 EUR).
-  await dialog.getByRole('radio', { name: 'Сумма' }).check();
+  await dialog.getByRole('button', { name: 'Сумма в EUR' }).click();
   await expect(feeValue).toHaveValue('');
   await feeValue.fill('1');
 

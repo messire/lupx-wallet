@@ -19,7 +19,7 @@ import { DateInputComponent } from '@shared/ui/date-input/date-input.component';
 import { RadioGroupComponent } from '@shared/ui/radio/radio-group.component';
 import { RadioOptionComponent } from '@shared/ui/radio/radio-option.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
-import { amountWithExact, computeTransferFee, TransferFeeResult } from '../transfer-fee';
+import { amountWithExact, computeTransferFee, exactAmountTitle, TransferFeeResult } from '../transfer-fee';
 import { divideAmounts, formatRate, multiplyByRate } from '@shared/money/rate-math';
 import { currencyFractionDigits } from '@shared/money/currency-precision';
 
@@ -672,6 +672,27 @@ export class TransferFormComponent {
     });
   }
 
+  /**
+   * The options of the fee mode switch (review #120 R-120-2): the source currency (or «Сумма» before it is known) for a
+   * fixed fee and «%» for a percent of the transfer amount; the accessible names keep the visible text.
+   */
+  feeModeOptions(): { mode: TransferFeeMode; label: string; ariaLabel: string }[] {
+    const code = this.selectedSourceCurrencyCode();
+    return [
+      { mode: 'Fixed', label: code || 'Сумма', ariaLabel: code ? `Сумма в ${code}` : 'Сумма' },
+      { mode: 'Percent', label: '%', ariaLabel: '% от суммы перевода' },
+    ];
+  }
+
+  /** Picks the fee mode from the switch; the value is cleared by the mode subscription (2 EUR ≠ 2 %). */
+  setFeeMode(mode: TransferFeeMode): void {
+    const control = this.form.controls.feeMode;
+    if (control.value !== mode) {
+      control.setValue(mode);
+      control.markAsDirty();
+    }
+  }
+
   /** Suffix of the fee field: the source currency for a fixed fee, «%» for a percent. */
   feeSuffix(): string {
     return this.feeMode() === 'Percent' ? '%' : this.selectedSourceCurrencyCode();
@@ -682,7 +703,7 @@ export class TransferFormComponent {
    * conversion, both rates (T / N and T / G). Shown only for a real fee; amounts rounded to the currency for display with
    * the exact value next to it when rounding hides digits. `null` — no fee.
    */
-  feeSummary(): { label: string; value: string }[] | null {
+  feeSummary(): { label: string; value: string; title?: string | null }[] | null {
     const fee = this.fee();
     const amount = this.amount().trim();
     if (!fee || !isValidAmount(amount)) {
@@ -691,19 +712,24 @@ export class TransferFormComponent {
     const from = this.selectedSourceCurrencyCode();
     const to = this.selectedTargetCurrency()?.currencyCode ?? '';
     const percent = this.feeMode() === 'Percent' ? ` · ${formatAmount(this.feeValue().trim())} %` : '';
-    const rows = [
-      { label: 'Сумма перевода', value: amountWithExact(amount, from) },
-      { label: 'Комиссия', value: `${amountWithExact(fee.fee, from)}${percent}` },
-      { label: 'Спишется', value: amountWithExact(fee.debit, from) },
+    const rows: { label: string; value: string; title?: string | null }[] = [
+      { label: 'Сумма перевода', value: amountWithExact(amount, from), title: exactAmountTitle(amount, from) },
+      { label: 'Комиссия', value: `${amountWithExact(fee.fee, from)}${percent}`, title: exactAmountTitle(fee.fee, from) },
+      { label: 'Спишется', value: amountWithExact(fee.debit, from), title: exactAmountTitle(fee.debit, from) },
     ];
     if (!this.isConversion()) {
-      rows.push({ label: 'Зачислится', value: amountWithExact(amount, from) });
+      rows.push({ label: 'Зачислится', value: amountWithExact(amount, from), title: exactAmountTitle(amount, from) });
       return rows;
     }
     const target = this.targetAmount().trim();
     if (isValidAmount(target)) {
-      rows.push({ label: 'Зачислится', value: amountWithExact(target, to) });
-      const conversion = divideAmounts(target, amount);
+      rows.push({ label: 'Зачислится', value: amountWithExact(target, to), title: exactAmountTitle(target, to) });
+      // Review #120 R-120-1: in the auto mode the credited amount is N at the current rate, rounded to the target
+      // currency — T / N of that rounded amount (1.083208) would look like a second rate of the pair next to the current
+      // one (1.083199). The conversion rate is then the current rate itself; a manual amount gives its own T / N.
+      const state = this.rateState();
+      const conversion =
+        !this.targetAmountEdited() && state.status === 'ready' ? formatRate(state.pair.rate) : divideAmounts(target, amount);
       const effective = divideAmounts(target, fee.debit);
       if (conversion && effective) {
         rows.push({ label: 'Курс конвертации', value: `1 ${from} = ${conversion} ${to}` });

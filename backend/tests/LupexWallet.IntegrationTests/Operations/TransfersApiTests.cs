@@ -874,4 +874,75 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
         (await CountAsync("SELECT count(*) FROM operations.transactions")).Should().Be(transactionsBefore);
         (await GetWalletBalanceAsync(source.Id)).Should().Be(500m);
     }
+
+    // ---- Review #120 R2: amount / targetAmount are parsed exactly, like fee.value ----
+
+    private Task<HttpResponseMessage> PostRawTransferAsync(Guid sourceAccountId, Guid targetWalletId, string amountJson, string? extra = null) =>
+        Client.PostAsync("/api/v1/transfers", new StringContent(
+            "{\"sourceAccountId\":\"" + sourceAccountId + "\",\"targetWalletId\":\"" + targetWalletId +
+            "\",\"amount\":" + amountJson + ",\"transferDate\":\"" + TodayDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) +
+            "\"" + (extra ?? string.Empty) + "}",
+            System.Text.Encoding.UTF8, "application/json"));
+
+    public static TheoryData<string, string> NotRepresentableAmounts => new()
+    {
+        { "string, 29 fraction digits", "\"100.0000000000000000000000000001\"" },
+        { "number, 29 fraction digits", "100.0000000000000000000000000001" },
+        { "too small for decimal", "\"0.00000000000000000000000000001\"" },
+        { "31 significant digits", "\"1.234567890123456789012345678912\"" },
+        { "too large", "\"79228162514264337593543950336\"" },
+        { "not a number", "\"abc\"" },
+        { "boolean", "true" },
+        { "null", "null" },
+    };
+
+    [Theory]
+    [MemberData(nameof(NotRepresentableAmounts))]
+    public async Task CreateTransfer_AmountNotRepresentableExactly_Returns400_InsteadOfRounding(string reason, string amountJson)
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(500m, 0m);
+        var transactionsBefore = await CountAsync("SELECT count(*) FROM operations.transactions");
+
+        var response = await PostRawTransferAsync(source.Id, target.Id, amountJson, ",\"fee\":{\"mode\":\"Fixed\",\"value\":\"1\"}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, reason);
+        var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        problem.GetProperty("type").GetString().Should().Be("https://lupexwallet/errors/operation-validation-error", reason);
+        (await CountAsync("SELECT count(*) FROM operations.transactions")).Should().Be(transactionsBefore);
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(500m);
+    }
+
+    [Theory]
+    [InlineData("\"100.00\"", "100.00")]
+    [InlineData("100", "100")]
+    [InlineData("100.50", "100.50")]
+    [InlineData("1e2", "100")]
+    [InlineData("\"1.005E+2\"", "100.5")]
+    [InlineData("\"0.0000000000000000000000000001\"", "0.0000000000000000000000000001")]
+    public async Task CreateTransfer_OrdinaryAmounts_WithoutFee_AreAcceptedAsBefore(string amountJson, string expected)
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(500m, 0m);
+
+        var body = await CreatedAsync(await PostRawTransferAsync(source.Id, target.Id, amountJson));
+
+        body.Amount.Amount.Should().Be(expected);
+        body.TransferAmount!.Amount.Should().Be(expected);
+        body.Fee.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CreateTransfer_TargetAmountNotRepresentableExactly_Returns400()
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(500m, 0m);
+
+        var response = await PostFeeTransferAsync(source.Id, target.Id, "100", fee: null, targetAmount: "100.0000000000000000000000000001");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        problem.GetProperty("detail").GetString().Should().Contain("targetAmount");
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(500m);
+    }
 }

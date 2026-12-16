@@ -1342,7 +1342,11 @@ paths:
           description: >
             Ошибка валидации; не задан источник или получатель; одна валюта и targetAmount ≠ amount; разные валюты, курса пары нет и targetAmount
             не задан (type https://lupexwallet/errors/rate-required); targetAmount ≤ 0; списание (amount +
-            комиссия) или сумма зачисления по курсу вне диапазона. Неверная комиссия — type
+            комиссия), сумма зачисления по курсу или курс (targetAmount / списание,
+            targetAmount / amount) вне диапазона decimal либо округляется до нуля;
+            amount или targetAmount не десятичное число либо не представимо без потери знаков
+            (не более 28 знаков после точки и 29 значащих цифр; type
+            https://lupexwallet/errors/operation-validation-error — сумма не округляется молча). Неверная комиссия — type
             https://lupexwallet/errors/transfer-fee-invalid: задан только способ или только размер,
             неизвестный способ, отрицательное значение, процент ≥ 100, значение не десятичное или не
             представимо без потери знаков. Ошибка ничего не создаёт: ни перевода, ни проводок, ни
@@ -4671,7 +4675,8 @@ components:
           $ref: "#/components/schemas/Money"
           description: >
             Сумма перевода N (amount запроса) в валюте источника; списание amount = N + комиссия;
-            без комиссии = amount.
+            без комиссии = amount (побайтно). С комиссией вычисляется как amount − комиссия и
+            выдаётся без хвостовых нулей (100.00 → "100"): значение то же, масштаб введённого N не хранится.
         conversionRate:
           type: string
           format: decimal
@@ -4893,7 +4898,8 @@ components:
           $ref: "#/components/schemas/Money"
           description: >
             Сумма перевода N (amount запроса) в валюте источника; списание amount = N + комиссия;
-            без комиссии = amount.
+            без комиссии = amount (побайтно). С комиссией вычисляется как amount − комиссия и
+            выдаётся без хвостовых нулей (100.00 → "100"): значение то же, масштаб введённого N не хранится.
         conversionRate:
           type: string
           format: decimal
@@ -4933,13 +4939,14 @@ components:
           type: [string, "null"]
           format: uuid
           description: Валюта зачисления при задании получателя кошельком; активная валюта.
-        amount: { type: string, format: decimal, description: "Сумма перевода N в валюте источника, > 0; комиссия списывается сверх неё (G = N + F), без комиссии — сумма списания, как прежде." }
+        amount: { type: [string, number], format: decimal, description: "Сумма перевода N в валюте источника, > 0; комиссия списывается сверх неё (G = N + F), без комиссии — сумма списания, как прежде. Десятичная строка или число JSON (разбирается из исходного текста); значение, не представимое в decimal без потери знаков, — 400, а не молчаливое округление." }
         targetAmount:
-          type: [string, "null"]
+          type: [string, number, "null"]
           format: decimal
           description: >
             Сумма зачисления в валюте получателя (М2). null — amount × текущий курс; при
             одной валюте, если задана, должна быть равна amount. Комиссия на неё не влияет.
+            Разбирается точно, как amount: не представимое без потери знаков значение — 400.
         fee:
           oneOf:
             - $ref: "#/components/schemas/TransferFeeRequest"
@@ -4958,11 +4965,14 @@ components:
         представимое без потери знаков. Fixed — сумма в валюте источника (может быть больше
         amount); Percent — меньше 100, комиссия = amount × value / 100 (процент от суммы
         перевода) без округления. Комиссия списывается сверх amount: списание = amount + комиссия.
-        Нулевая комиссия равна отсутствию комиссии.
-      required: [mode, value]
+        Нулевая комиссия равна отсутствию комиссии. Объект без обоих полей ({} или оба null)
+        тоже означает отсутствие комиссии; задано только одно из полей — 400 transfer-fee-invalid.
       properties:
-        mode: { $ref: "#/components/schemas/TransferFeeMode" }
-        value: { type: string, format: decimal }
+        mode:
+          oneOf:
+            - $ref: "#/components/schemas/TransferFeeMode"
+            - type: "null"
+        value: { type: [string, number, "null"], format: decimal }
     TransferFee:
       type: object
       description: Сохранённая комиссия перевода (#120).

@@ -321,6 +321,36 @@ public sealed class TransferTests
     }
 
     [Fact]
+    public void Create_RateOverflowsDecimal_ThrowsOutOfRange()
+    {
+        var withoutFee = () => CreateWithFee(Money(0.0001m), new Money(79228162514264337593543950335m, Usd), fee: null);
+        var withFee = () => CreateWithFee(
+            Money(0.0001m), new Money(79228162514264337593543950335m, Usd), TransferFee.Create(TransferFeeMode.Fixed, 0.0001m, 0.0001m));
+
+        withoutFee.Should().Throw<TransferAmountOutOfRangeException>();
+        withFee.Should().Throw<TransferAmountOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Create_RateRoundsToZero_ThrowsOutOfRange()
+    {
+        var act = () => CreateWithFee(
+            Money(100m), new Money(0.0000000000000000000000000001m, Usd), TransferFee.Create(TransferFeeMode.Fixed, 1m, 100m));
+
+        act.Should().Throw<TransferAmountOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Create_ConversionRateTN_OverflowsWhileTG_Fits_ThrowsOutOfRange()
+    {
+        // T / G = 2^96-1 / 2 fits; T / N = (2^96-1) / 0.5 does not — the response's conversion rate must fit too.
+        var act = () => CreateWithFee(
+            Money(0.5m), new Money(79228162514264337593543950335m, Usd), TransferFee.Create(TransferFeeMode.Fixed, 1.5m, 0.5m));
+
+        act.Should().Throw<TransferAmountOutOfRangeException>();
+    }
+
+    [Fact]
     public void SoftDeleteAndRestore_WithFee_KeepTheFee()
     {
         var transfer = CreateWithFee(Money(100m), Money(100m), TransferFee.Create(TransferFeeMode.Fixed, 2m, 100m));

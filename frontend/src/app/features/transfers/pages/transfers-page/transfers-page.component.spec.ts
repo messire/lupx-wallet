@@ -747,8 +747,8 @@ describe('TransfersComponent', () => {
     };
     const fixture = createComponent([conversion]);
     const component = fixture.componentInstance;
-    expect(compiledText(fixture)).toContain('1 EUR = 1.10001 USD · с комиссией 1.07318');
-    expect(compiledText(fixture)).toContain('Комиссия 2.50 EUR (2.5 %)');
+    expect(compiledText(fixture)).toContain('1\u00a0EUR\u00a0=\u00a01.10001\u00a0USD · с\u00a0комиссией\u00a01.07318');
+    expect(compiledText(fixture)).toContain('Комиссия 2.50 EUR (2.5\u00a0%)');
 
     component.openRowActions(conversion);
     fixture.detectChanges();
@@ -759,5 +759,25 @@ describe('TransfersComponent', () => {
     expect(summary).toContain('Зачислено 109.99 USD');
     expect(summary).toContain('Курс конвертации 1 EUR = 1.10001 USD');
     expect(summary).toContain('С учётом комиссии 1 EUR = 1.07318 USD');
+  });
+
+  it('details: a long exact credited amount is cut inline, the full value is the tooltip (review #120 R-120-3)', () => {
+    const conversion: Transfer = {
+      ...transfer1,
+      amount: { amount: '102.48975', currencyId: 'c-eur', currencyCode: 'EUR' },
+      targetAmount: { amount: '108.30911479856281094594726335', currencyId: 'c-usd', currencyCode: 'USD' },
+      rate: '1.0567',
+      fee: { mode: 'Percent', value: '2.5', amount: { amount: '2.49975', currencyId: 'c-eur', currencyCode: 'EUR' } },
+      transferAmount: { amount: '99.99', currencyId: 'c-eur', currencyCode: 'EUR' },
+      conversionRate: '1.083199',
+    };
+    const fixture = createComponent([conversion]);
+    fixture.componentInstance.openRowActions(conversion);
+    fixture.detectChanges();
+    const credited = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.transfer-summary dd')).find((node) =>
+      node.textContent?.includes('108.31 USD'),
+    );
+    expect(credited?.textContent?.trim()).toBe('108.31 USD (точно 108.30911479…)');
+    expect(credited?.getAttribute('title')).toBe('Точно: 108.30911479856281094594726335 USD');
   });
 });

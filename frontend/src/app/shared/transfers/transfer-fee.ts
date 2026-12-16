@@ -54,9 +54,40 @@ export function exactAmountHint(amount: string, currencyCode: string | null | un
   return compareAmounts(roundToCurrency(amount, currencyCode), amount) === 0 ? null : formatAmount(amount);
 }
 
-/** «2.50 EUR» with the exact value when rounding hides digits: «2.50 EUR (точно 2.49975)». */
+/**
+ * How many fraction digits of an exact value are shown inline (review #120 R-120-3): an amount computed by the server
+ * (N × R) can carry 28 of them; the inline text is cut with «…» and the full value goes to a tooltip.
+ */
+const EXACT_INLINE_FRACTION_DIGITS = 8;
+
+/** «108.30911479…» for a long exact value; the value itself when it is short enough. */
+function shortExact(exact: string): string {
+  const dot = exact.indexOf('.');
+  return dot >= 0 && exact.length - dot - 1 > EXACT_INLINE_FRACTION_DIGITS
+    ? `${exact.slice(0, dot + 1 + EXACT_INLINE_FRACTION_DIGITS)}…`
+    : exact;
+}
+
+/** «2.50 EUR» with the exact value when rounding hides digits: «2.50 EUR (точно 2.49975)»; a long one is cut with «…». */
 export function amountWithExact(amount: string, currencyCode: string | null | undefined): string {
   const shown = currencyCode ? `${formatAmount(amount, currencyCode)} ${currencyCode}` : formatAmount(amount);
   const exact = exactAmountHint(amount, currencyCode);
-  return exact ? `${shown} (точно ${exact})` : shown;
+  return exact ? `${shown} (точно ${shortExact(exact)})` : shown;
+}
+
+/** The full exact value for a tooltip when {@link amountWithExact} had to cut it; `null` otherwise. */
+export function exactAmountTitle(amount: string, currencyCode: string | null | undefined): string | null {
+  const exact = exactAmountHint(amount, currencyCode);
+  return exact && shortExact(exact) !== exact ? `Точно: ${exact}${currencyCode ? ` ${currencyCode}` : ''}` : null;
+}
+
+/**
+ * The fee as a list row shows it (review #120 N4): rounded to the currency like any amount, but a non-zero fee that
+ * rounds to zero («0.00 EUR» for 0.001 EUR) is shown exactly instead, so the row never claims a zero fee.
+ */
+export function feeAmountText(amount: string, currencyCode: string | null | undefined, rounded: string): string {
+  if (!currencyCode || !isValidAmount(amount) || isZeroAmount(amount) || !isZeroAmount(roundToCurrency(amount, currencyCode))) {
+    return rounded;
+  }
+  return `${formatAmount(amount)} ${currencyCode}`;
 }

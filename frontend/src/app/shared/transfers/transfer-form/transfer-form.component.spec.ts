@@ -688,6 +688,41 @@ describe('TransferFormComponent', () => {
     expect(component.form.controls.targetAmount.value).toBe('110.00');
   });
 
+  it('fee: in the auto mode the conversion rate is the current one, not T / N of the rounded prefill (review #120 R-120-1)', () => {
+    getRate.mockReturnValue(of(pair(EUR, USD, '1.083199')));
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-deposit', USD);
+    component.form.controls.amount.setValue('99.99');
+    enableFee('Percent', '2.5');
+
+    expect(component.form.controls.targetAmount.value).toBe('108.31');
+    expect(component.rateText()).toContain('1 EUR = 1.083199 USD');
+    expect(summary()['Курс конвертации']).toBe('1 EUR = 1.083199 USD');
+    expect(summary()['С учётом комиссии']).toBe('1 EUR = 1.056789 USD');
+
+    // A typed amount gives its own T / N.
+    component.form.controls.targetAmount.setValue('105');
+    fixture.detectChanges();
+    expect(summary()['Курс конвертации']).toBe('1 EUR = 1.050105 USD');
+  });
+
+  it('fee: the mode is a compact switch — the source currency and «%»; a click picks the mode and clears the value (review #120 R-120-2)', () => {
+    choose('wallet-cash', 'acc-cash-eur', 'wallet-card', EUR);
+    component.form.controls.amount.setValue('100');
+    enableFee('Fixed', '2');
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('.transfer-fee app-radio-group')).toBeNull();
+    const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>('.transfer-fee__mode button'));
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual(['EUR', '%']);
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Сумма в EUR', '% от суммы перевода']);
+    expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+
+    buttons[1].click();
+    fixture.detectChanges();
+    expect(component.form.controls.feeMode.value).toBe('Percent');
+    expect(component.form.controls.feeValue.value).toBe('');
+    expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+  });
+
   it('fee: without a rate the target amount is typed by hand and the fee is still sent', () => {
     const emitted: { targetAmount?: string | null; fee?: unknown }[] = [];
     component.save.subscribe((value) => emitted.push(value));

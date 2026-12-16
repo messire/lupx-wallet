@@ -1,5 +1,5 @@
 import { Operation } from '../../data-access/operations/operations-api.models';
-import { Money } from '../money/money';
+import { formatMoney, Money } from '../money/money';
 import { TRANSFER_ROW_MODE, TransferLabelLookups, toOperationRows, transferAmountText, transferFeeText, transferRouteText, transferSideForWallet } from './transfer-rows';
 
 const money = (amount: string, currencyId: string): Money => ({ amount, currencyId });
@@ -82,8 +82,23 @@ describe('transfer rows (issue #46, question 2)', () => {
       ...transfer,
       transfer: { ...transfer.transfer!, fee: { mode: 'Percent', value: '2.5', amount: money('2.49975', 'c-eur') } },
     };
-    expect(transferFeeText(withFee, lookups)).toBe('Комиссия 2.49975 EUR (2.5 %)');
+    expect(transferFeeText(withFee, lookups)).toBe('Комиссия 2.49975 EUR (2.5\u00a0%)');
     const fixed: Operation = { ...transfer, transfer: { ...transfer.transfer!, fee: { mode: 'Fixed', value: '2', amount: money('2', 'c-eur') } } };
     expect(transferFeeText(fixed, lookups)).toBe('Комиссия 2 EUR');
+  });
+
+  it('a small fee never collapses both sides into one amount or shows as «0.00» (review #120 N4)', () => {
+    const rounding: TransferLabelLookups = { ...lookups, money: (value) => formatMoney(value, lookups.currencyCode(value.currencyId)) };
+    const smallFee: Operation = {
+      ...transfer,
+      amount: money('100.001', 'c-eur'),
+      transfer: {
+        ...transfer.transfer!,
+        targetAmount: money('100', 'c-eur'),
+        fee: { mode: 'Fixed', value: '0.001', amount: money('0.001', 'c-eur') },
+      },
+    };
+    expect(transferAmountText(smallFee, 'both', rounding)).toBe('100.00 EUR → 100 EUR');
+    expect(transferFeeText(smallFee, rounding)).toBe('Комиссия 0.001 EUR');
   });
 });

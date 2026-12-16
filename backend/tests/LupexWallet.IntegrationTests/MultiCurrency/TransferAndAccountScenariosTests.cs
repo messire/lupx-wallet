@@ -293,4 +293,35 @@ public sealed class TransferAndAccountScenariosTests(ApiTestFixture fixture) : I
         (await world.GetWalletAsync(target.Id)).Account(world.Eur).IsArchived.Should().BeTrue("К10 is not applied on a refused transfer");
         (await world.GetWalletAsync(source.Id)).Balance(world.Eur).Should().Be(500m);
     }
+
+    // ---- Review #120 R1: a rate outside the decimal range, or one that rounds to zero, is a 400, not a 500 ----
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0.0001")]
+    public async Task Conversion_RateOverflowsDecimal_Returns400_AndChangesNothing(string? feeValue)
+    {
+        var (world, source, target) = await EurUsdAsync(1.25m);
+
+        var response = await world.PostTransferAsync(
+            source.Id, 0.0001m, targetAccountId: target.Id, targetAmount: 79228162514264337593543950335m,
+            fee: feeValue is null ? null : new { Mode = "Fixed", Value = feeValue });
+
+        (await ProblemAsync(response, HttpStatusCode.BadRequest)).Detail.Should().Contain("диапазона");
+        (await world.GetWalletAsync(source.Id)).Balance(world.Eur).Should().Be(500m);
+        (await world.GetWalletAsync(target.Id)).Balance(world.Usd).Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task Conversion_RateRoundsToZero_Returns400_AndChangesNothing()
+    {
+        var (world, source, target) = await EurUsdAsync(1.25m);
+
+        var response = await world.PostTransferAsync(
+            source.Id, 100m, targetAccountId: target.Id, targetAmount: 0.0000000000000000000000000001m,
+            fee: new { Mode = "Fixed", Value = "1" });
+
+        (await ProblemAsync(response, HttpStatusCode.BadRequest)).Detail.Should().Contain("диапазона");
+        (await world.GetWalletAsync(source.Id)).Balance(world.Eur).Should().Be(500m);
+    }
 }

@@ -227,9 +227,12 @@ public static class OperationsEndpointsExtensions
             {
                 var sourceAccountId = request.SourceAccountId
                     ?? throw new AccountRequiredException("Укажите счёт списания.");
+                var amount = ParseTransferAmount(request.Amount, "сумма перевода (amount)")
+                    ?? throw new TransferAmountInvalidException("Укажите сумму перевода (amount).");
+                var targetAmount = ParseTransferAmount(request.TargetAmount, "сумма зачисления (targetAmount)");
                 var command = new CreateTransferCommand(
-                    sourceAccountId, request.TargetWalletId, request.Amount, request.TransferDate,
-                    request.TargetAccountId, request.TargetCurrencyId, request.TargetAmount, ParseFee(request.Fee));
+                    sourceAccountId, request.TargetWalletId, amount, request.TransferDate,
+                    request.TargetAccountId, request.TargetCurrencyId, targetAmount, ParseFee(request.Fee));
                 var dto = await sender.Send(command, ct);
                 var response = ToResponse(dto);
                 return Results.Created($"/api/v1/transfers/{response.Id}", response);
@@ -326,6 +329,30 @@ public static class OperationsEndpointsExtensions
         }
 
         return new TransferFeeInput(mode, parsed);
+    }
+
+    /// <summary>
+    /// An amount of a new transfer (review #120 R2): absent or null — null; a decimal string or a JSON number (an exponent
+    /// is accepted, as the decimal binding did before), parsed exactly from its raw text — a value <see cref="decimal"/>
+    /// cannot hold without losing a digit, or anything else, is answered with 400 operation-validation-error.
+    /// </summary>
+    private static decimal? ParseTransferAmount(JsonElement? element, string name)
+    {
+        if (element is not { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } value)
+        {
+            return null;
+        }
+
+        var raw = value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => null,
+        };
+        return ExactDecimal.TryParse(raw, allowExponent: true, out var parsed)
+            ? parsed
+            : throw new TransferAmountInvalidException(
+                $"Неверная {name}: нужно десятичное число, которое хранится без потери знаков (не более 28 знаков после точки и 29 значащих цифр).");
     }
 
     private static TransferFeeResponse? FeeResponse(TransferFeeMode? mode, decimal? value, decimal? amount, Guid currencyId) =>

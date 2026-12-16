@@ -107,16 +107,18 @@ public sealed record TransferResponse(
 
 /// <summary>
 /// Source: sourceAccountId (required; nullable only so that a missing value is answered with 400 account-required);
-/// target: targetAccountId, or targetWalletId + targetCurrencyId?.
+/// target: targetAccountId, or targetWalletId + targetCurrencyId?. <c>Amount</c> and <c>TargetAmount</c> are a decimal
+/// string or a JSON number, parsed exactly from their raw text like the fee value (review #120 R2): a value
+/// <see cref="decimal"/> cannot hold without rounding is answered with 400, never stored rounded.
 /// </summary>
 public sealed record TransferCreateRequest(
     Guid? SourceAccountId,
-    decimal Amount,
+    JsonElement Amount,
     DateOnly TransferDate,
     Guid? TargetAccountId = null,
     Guid? TargetWalletId = null,
     Guid? TargetCurrencyId = null,
-    decimal? TargetAmount = null,
+    JsonElement? TargetAmount = null,
     TransferFeeRequest? Fee = null);
 
 public sealed record TransferPageResponse(IReadOnlyList<TransferResponse> Data, CursorPageMeta Pagination);

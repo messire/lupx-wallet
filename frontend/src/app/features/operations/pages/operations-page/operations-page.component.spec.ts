@@ -251,7 +251,7 @@ describe('OperationsComponent', () => {
     const rows = (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr');
 
     expect(rows.length).toBe(1);
-    expect(rows[0].querySelector('td.type-col')?.textContent).toContain('Комиссия 2.00 EUR (2 %)');
+    expect(rows[0].querySelector('td.type-col')?.textContent).toContain('Комиссия 2.00 EUR (2\u00a0%)');
   });
 
   it('keeps the "···" trigger available in the actions cell of a deleted row (the cell is not struck through)', () => {

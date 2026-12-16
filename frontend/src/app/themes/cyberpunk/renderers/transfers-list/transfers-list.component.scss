@@ -125,20 +125,25 @@
 }
 
 .lk__fx {
-  position: absolute;
-  bottom: -2px;
   padding: 0 6px;
-  background: var(--cp-bg2);
   color: var(--cp-cyan);
   font: 500 9.5px var(--cp-font-mono);
   letter-spacing: .04em;
-  white-space: nowrap;
 }
 
-/* Issue #120: the fee of the transfer sits above the wire, the rate below it. */
+/* The rate and the fee (issue #120) run in the flow under the wire, never over the amounts (review #120 C-120-1);
+   a long rate line wraps at « · ». */
+.lk__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+  text-align: center;
+}
+
 .lk__fx--fee {
-  top: -2px;
-  bottom: auto;
+  color: var(--lw-text-secondary);
 }
 
 .lk__pulse {

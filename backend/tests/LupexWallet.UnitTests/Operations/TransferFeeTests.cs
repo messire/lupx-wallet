@@ -115,6 +115,30 @@ public sealed class TransferFeeTests
     public void TryParse_NotExactOrNotPlain_False(string? text) =>
         ExactDecimal.TryParse(text, out _).Should().BeFalse();
 
+    [Theory]
+    [InlineData("100.00", "100.00")]
+    [InlineData("1e2", "100")]
+    [InlineData("1.005E+2", "100.5")]
+    [InlineData("25e-1", "2.5")]
+    [InlineData("-1.5e1", "-15")]
+    [InlineData("1e-28", "0.0000000000000000000000000001")]
+    [InlineData("0e-5", "0.00000")]
+    public void TryParse_WithExponent_Exact(string text, string expected)
+    {
+        ExactDecimal.TryParse(text, allowExponent: true, out var value).Should().BeTrue();
+        value.ToString(System.Globalization.CultureInfo.InvariantCulture).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("1e-29")]
+    [InlineData("1e29")]
+    [InlineData("1e99999999999999999999")]
+    [InlineData("100.0000000000000000000000000001")]
+    [InlineData("1e")]
+    [InlineData("\u0661\u0660")]
+    public void TryParse_WithExponent_NotRepresentableOrNotANumber_False(string text) =>
+        ExactDecimal.TryParse(text, allowExponent: true, out _).Should().BeFalse();
+
     [Fact]
     public void TrySubtract_NotRepresentable_False() =>
         ExactDecimal.TrySubtract(79228162514264337593543950335m, 0.5m, out _).Should().BeFalse();

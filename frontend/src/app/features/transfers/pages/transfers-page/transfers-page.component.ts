@@ -8,7 +8,7 @@ import { appendPage } from '@shared/pagination/cursor-page';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Money, formatAmount, formatMoney } from '@shared/money/money';
 import { formatRate } from '@shared/money/rate-math';
-import { amountWithExact } from '@shared/transfers/transfer-fee';
+import { amountWithExact, exactAmountTitle, feeAmountText } from '@shared/transfers/transfer-fee';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
@@ -552,7 +552,12 @@ export class TransfersComponent implements OnInit {
    */
   rateText(transfer: Transfer): string {
     const conversion = this.rateValueText(transfer, transfer.conversionRate ?? transfer.rate);
-    return transfer.fee ? `${conversion} · с комиссией ${formatAmount(formatRate(transfer.rate))}` : conversion;
+    if (!transfer.fee) {
+      return conversion;
+    }
+    // Each rate is one unbreakable piece: a narrow row wraps the line only at « · » (review #120 C-120-2).
+    const unbreakable = (text: string) => text.replace(/ /g, '\u00a0');
+    return `${unbreakable(conversion)} · ${unbreakable(`с комиссией ${formatAmount(formatRate(transfer.rate))}`)}`;
   }
 
   /** «1 EUR = 1.1 USD» — the conversion rate T / N of a conversion (the detail view). */
@@ -571,13 +576,19 @@ export class TransfersComponent implements OnInit {
     if (!fee) {
       return null;
     }
-    const amount = this.money(fee.amount);
-    return fee.mode === 'Percent' ? `Комиссия ${amount} (${fee.value} %)` : `Комиссия ${amount}`;
+    const code = fee.amount.currencyCode ?? this.currencies().find((currency) => currency.id === fee.amount.currencyId)?.code;
+    const amount = feeAmountText(fee.amount.amount, code, this.money(fee.amount));
+    return fee.mode === 'Percent' ? `Комиссия ${amount} (${fee.value}\u00a0%)` : `Комиссия ${amount}`;
   }
 
   /** An exact amount with its code and, when display rounding hides digits, the exact value («2.50 EUR (точно 2.49975)»). */
   exactMoney(value: Money): string {
     return amountWithExact(value.amount, value.currencyCode ?? this.currencies().find((currency) => currency.id === value.currencyId)?.code);
+  }
+
+  /** The full exact value as a tooltip when {@link exactMoney} cut it (review #120 R-120-3); `null` otherwise. */
+  exactTitle(value: Money): string | null {
+    return exactAmountTitle(value.amount, value.currencyCode ?? this.currencies().find((currency) => currency.id === value.currencyId)?.code);
   }
 
   private rateValueText(transfer: Transfer, rate: string): string {

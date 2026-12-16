@@ -194,17 +194,45 @@ public sealed class Operation : AggregateRoot<OperationId>
         }
 
         var debit = new Money(TransferFee.DebitOf(transferAmount.Amount, fee), transferAmount.CurrencyId);
+        var postingRate = TransferRateOf(targetAmount.Amount, debit.Amount);
+        if (fee is not null)
+        {
+            // The conversion rate T / N of the response (N < G, so it is larger than T / G) must fit too: it is
+            // computed from the stored amounts when the transfer is read (review #120 R1).
+            _ = TransferRateOf(targetAmount.Amount, transferAmount.Amount);
+        }
+
         var transfer = New(id, OperationKind.Transfer, operationTypeId: null, debit, transferDate, statedBalance: null,
         [
             new PostingSpec(PostingRole.TransferSource, sourceWalletId, sourceAccountId, debit.CurrencyId, -debit.Amount),
             new PostingSpec(
                 PostingRole.TransferTarget, targetWalletId, targetAccountId, targetAmount.CurrencyId, targetAmount.Amount,
-                Rate: targetAmount.Amount / debit.Amount, IsManualRate: !sameCurrency && isManualRate),
+                Rate: postingRate, IsManualRate: !sameCurrency && isManualRate),
         ]);
         transfer.FeeMode = fee?.Mode;
         transfer.FeeValue = fee?.Value;
         transfer.FeeAmount = fee?.Amount;
         return transfer;
+    }
+
+    /// <summary>
+    /// <paramref name="credited"/> / <paramref name="debited"/> of a transfer (review #120 R1): a quotient outside the
+    /// <see cref="decimal"/> range, or one so small that it rounds to zero (the posting CHECK needs rate &gt; 0), is a
+    /// <see cref="TransferAmountOutOfRangeException"/> (400), never an overflow or a database error (500).
+    /// </summary>
+    public static decimal TransferRateOf(decimal credited, decimal debited)
+    {
+        decimal rate;
+        try
+        {
+            rate = credited / debited;
+        }
+        catch (OverflowException)
+        {
+            throw new TransferAmountOutOfRangeException();
+        }
+
+        return rate > 0 ? rate : throw new TransferAmountOutOfRangeException();
     }
 
     /// <summary>

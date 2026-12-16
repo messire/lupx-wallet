@@ -37,6 +37,17 @@
     'target actions'
     'status actions';
 
+  /* A conversion or a fee (issue #120): the amount with its rate and fee gets a line of its own under the names, so
+     they keep their width (review #120 C-120-2); the rate wraps at « · ». */
+  &.has-meta {
+    grid-template-areas:
+      'date date'
+      'source actions'
+      'target actions'
+      'amount amount'
+      'status status';
+  }
+
   td.wallet-col--source {
     grid-area: source;
     color: var(--lw-text);
@@ -55,6 +66,11 @@
 
   td.amount-col {
     grid-area: amount;
+  }
+
+  .transfer-rate,
+  .transfer-fee {
+    white-space: normal;
   }
 
   td.status-col {

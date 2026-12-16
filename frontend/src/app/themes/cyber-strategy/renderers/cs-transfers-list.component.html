@@ -73,6 +73,7 @@
                   [class.is-deleted]="transfer.deleted"
                   [class.is-group-start]="transfer.groupStart"
                   [class.is-hot]="hot().has(transfer.id)"
+                  [class.has-meta]="!!transfer.rateText || !!transfer.feeText"
                   [attr.data-group]="transfer.groupStart ? transfer.date : null"
                 >
                   <td class="date-col"><span class="num" [attr.title]="transfer.date">{{ short(transfer.date) }}</span></td>

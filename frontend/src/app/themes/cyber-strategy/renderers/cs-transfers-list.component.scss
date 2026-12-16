@@ -91,3 +91,17 @@
     display: none;
   }
 }
+
+/* A conversion or a fee (issue #120): below 900 px the amount with its rate and fee takes a line of its own under the
+   route, so the wallet names keep the width (review #120 C-120-2); the rate wraps at « · ». */
+@media (max-width: 899.98px) {
+  .tbl tbody tr.has-meta .amount-col {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    margin-top: 2px;
+  }
+
+  .tbl tbody tr.has-meta .rate {
+    text-align: right;
+  }
+}

@@ -66,12 +66,26 @@
   </app-field>
 
   <div class="transfer-fee">
-    <app-checkbox formControlName="feeEnabled" label="Комиссия" />
+    <div class="transfer-fee__head">
+      <app-checkbox formControlName="feeEnabled" label="Комиссия" />
+      @if (feeEnabled()) {
+        <div class="segmented transfer-fee__mode" role="group" aria-label="Способ комиссии">
+          @for (option of feeModeOptions(); track option.mode) {
+            <button
+              type="button"
+              class="segmented__item"
+              [attr.aria-pressed]="feeMode() === option.mode"
+              [attr.aria-label]="option.ariaLabel"
+              [disabled]="form.controls.feeMode.disabled"
+              (click)="setFeeMode(option.mode)"
+            >
+              {{ option.label }}
+            </button>
+          }
+        </div>
+      }
+    </div>
     @if (feeEnabled()) {
-      <app-radio-group formControlName="feeMode" ariaLabel="Способ комиссии">
-        <app-radio-option value="Fixed" label="Сумма" />
-        <app-radio-option value="Percent" label="%" />
-      </app-radio-group>
       <app-field [label]="feeMode() === 'Percent' ? 'Комиссия, % от суммы перевода' : 'Размер комиссии'" [error]="feeValueError()">
         <div class="input-suffix">
           <input appFieldControl type="text" appAmountInput placeholder="0" formControlName="feeValue" />
@@ -113,7 +127,7 @@
       @for (row of summary; track row.label) {
         <div class="transfer-fee-summary__row">
           <dt>{{ row.label }}</dt>
-          <dd>{{ row.value }}</dd>
+          <dd [attr.title]="row.title ?? null">{{ row.value }}</dd>
         </div>
       }
     </dl>

@@ -19,7 +19,14 @@ public static partial class ExactDecimal
     /// Parses a plain decimal string ("2.5", "-0.10"; invariant culture, no exponent, no grouping) without losing a digit.
     /// False for any other text or a value <see cref="decimal"/> cannot hold exactly. Trailing zeros of the fraction are kept.
     /// </summary>
-    public static bool TryParse(string? text, out decimal value)
+    public static bool TryParse(string? text, out decimal value) => TryParse(text, allowExponent: false, out value);
+
+    /// <summary>
+    /// <see cref="TryParse(string?, out decimal)"/>; with <paramref name="allowExponent"/> a JSON-style exponent is
+    /// accepted too ("1.5e2" = 150) — the amounts of a transfer request keep accepting what <see cref="decimal"/>
+    /// binding accepted before, only without the silent rounding (review #120 R2).
+    /// </summary>
+    public static bool TryParse(string? text, bool allowExponent, out decimal value)
     {
         value = 0m;
         if (text is null)
@@ -28,18 +35,36 @@ public static partial class ExactDecimal
         }
 
         var trimmed = text.Trim();
-        if (!PlainDecimal().IsMatch(trimmed))
+        var match = (allowExponent ? JsonDecimal() : PlainDecimal()).Match(trimmed);
+        if (!match.Success)
         {
             return false;
         }
 
+        var integer = match.Groups["int"].Value;
+        var fraction = match.Groups["frac"].Value;
+        var scale = (long)fraction.Length;
+        if (match.Groups["exp"].Success)
+        {
+            // An exponent too long for a long is out of the decimal range anyway.
+            if (!long.TryParse(match.Groups["exp"].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var exponent)
+                || Math.Abs(exponent) > 1000)
+            {
+                return false;
+            }
+
+            scale -= exponent;
+        }
+
+        var mantissa = BigInteger.Parse(integer + fraction, NumberStyles.None, CultureInfo.InvariantCulture);
+        if (scale < 0)
+        {
+            mantissa *= BigInteger.Pow(10, (int)-scale);
+            scale = 0;
+        }
+
         var negative = trimmed.StartsWith('-');
-        var unsigned = negative ? trimmed[1..] : trimmed;
-        var dot = unsigned.IndexOf('.');
-        var digits = dot < 0 ? unsigned : string.Concat(unsigned.AsSpan(0, dot), unsigned.AsSpan(dot + 1));
-        var scale = dot < 0 ? 0 : unsigned.Length - dot - 1;
-        var mantissa = BigInteger.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture);
-        return TryCreate(negative ? -mantissa : mantissa, scale, out value);
+        return TryCreate(negative ? -mantissa : mantissa, (int)scale, out value);
     }
 
     /// <summary>
@@ -111,6 +136,9 @@ public static partial class ExactDecimal
         return true;
     }
 
-    [GeneratedRegex(@"^-?\d+(\.\d+)?$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^-?(?<int>[0-9]+)(\.(?<frac>[0-9]+))?$", RegexOptions.CultureInvariant)]
     private static partial Regex PlainDecimal();
+
+    [GeneratedRegex(@"^-?(?<int>[0-9]+)(\.(?<frac>[0-9]+))?([eE](?<exp>[+-]?[0-9]+))?$", RegexOptions.CultureInvariant)]
+    private static partial Regex JsonDecimal();
 }

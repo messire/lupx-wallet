@@ -238,6 +238,14 @@
     align-self: center;
   }
 
+  /* A transfer with a rate or a fee (issue #120): the amount, the rate and the fee take a line of their own under the
+     names instead of a half-width column that cut them (review #120 C-120-2). */
+  .log tr.has-meta td.amt {
+    grid-column: 2 / -1;
+    grid-row: 4;
+    margin-top: 2px;
+  }
+
   .log td.actions {
     grid-column: 1 / -1;
     display: flex;

@@ -209,4 +209,29 @@ describe('SavedPlanMatrixComponent — «План/факт» (#115/#116)', () =>
   it('has no group «Направление неизвестно» when no row or item has it', () => {
     expect(el().querySelector('[data-group="Unknown"]')).toBeNull();
   });
+
+  it('#126: the debt queue of the plan in priority order with its coverage forecast, overdue risk and no repayment date', () => {
+    fixture.componentRef.setInput('currencies', [{ id: 'c-usd', code: 'USD', name: 'US Dollar' }]);
+    const debt = (overrides: object) => ({
+      fundId: 'f-1', name: 'Долг 300', priority: 10, currencyId: 'c-usd', remaining: '300', leftToProvide: '300', coveredMonth: '2027-01',
+      beyondHorizon: false, rateMissing: false, targetDate: null, overdue: false, overdueRisk: false, status: 'Forecast', ...overrides,
+    });
+    fixture.componentRef.setInput('matrix', {
+      ...planFact(),
+      debtQueue: [
+        debt({}),
+        debt({ fundId: 'f-2', name: 'Долг 200', priority: 5, coveredMonth: null, beyondHorizon: true, status: 'BeyondHorizon', targetDate: '2027-01-15', overdueRisk: true }),
+      ],
+    });
+    fixture.detectChanges();
+    const queue = el().querySelector('[data-debt-queue-panel]')!;
+    expect([...queue.querySelectorAll('[data-debt]')].map((li) => li.getAttribute('data-debt'))).toEqual(['f-1', 'f-2']);
+    expect(queue.querySelector('[data-debt="f-1"]')!.textContent).toContain('покрытие: январь 2027');
+    expect(queue.querySelector('[data-debt="f-2"]')!.textContent).toContain('за горизонтом плана');
+    expect(queue.querySelector('[data-debt-risk]')!.textContent).toContain('не успевает к 2027-01-15');
+  });
+
+  it('#126: no debt queue panel without a debt repayment item', () => {
+    expect(el().querySelector('[data-debt-queue-panel]')).toBeNull();
+  });
 });

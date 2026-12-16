@@ -166,4 +166,15 @@ describe('FundFormComponent', () => {
     });
     expect(component.form.getRawValue()).toMatchObject({ strategy: 'Fixed', account: 'w-1|c-rub', day: '31', amount: '150', priority: '5' });
   });
+
+  it('#127: the plan editor\'s «Создать цель» preselects «Накопление» on create; the user may still change it', () => {
+    fixture = TestBed.createComponent(FundFormComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput('currencies', [{ id: 'c-rub', code: 'RUB', name: 'Рубль' }]);
+    fixture.componentRef.setInput('initialKind', 'Goal');
+    fixture.detectChanges();
+    expect(component.kind()).toBe('Goal');
+    component.form.controls.kind.setValue('Debt');
+    expect(component.kind()).toBe('Debt');
+  });
 });

@@ -1,6 +1,6 @@
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
 import { Fund } from '../../../../data-access/funds/funds-api.models';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
@@ -600,5 +600,32 @@ describe('FundsComponent', () => {
     fixture.detectChanges();
     httpMock.expectOne((req) => req.url === `${api}/reporting/fund-contributions`);
     httpMock.expectOne((req) => req.url === `${api}/funds/contribution-executions`);
+  });
+
+  it('#127: ?create=Goal&returnTo= opens the create form with «Накопление» chosen and goes back to the plan editor after create', async () => {
+    const fixture = setup({ create: 'Goal', returnTo: '/planning/saved/fp-1?tab=editor' });
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    expect(component.formState()).toMatchObject({ fund: null, kind: 'Goal', returnTo: '/planning/saved/fp-1?tab=editor' });
+    const router = TestBed.inject(Router);
+    const visited: string[] = [];
+    const original = router.navigateByUrl.bind(router);
+    router.navigateByUrl = ((url: string) => {
+      visited.push(String(url));
+      return Promise.resolve(true);
+    }) as typeof router.navigateByUrl;
+    component.saveFund({ kind: 'Goal', name: 'Велосипед', targetAmount: '500', currencyId: 'c-usd' } as never);
+    httpMock.expectOne((req) => req.method === 'POST' && req.url === `${api}/funds`).flush(fund({ id: 'f-new', name: 'Велосипед' }));
+    expect(visited).toEqual(['/planning/saved/fp-1?tab=editor']);
+    router.navigateByUrl = original;
+    httpMock.match(() => true).forEach((req) => req.flush(page([])));
+  });
+
+  it('#127: an outside returnTo is ignored (no open redirect)', () => {
+    const fixture = setup({ create: 'Goal', returnTo: '//evil.example' });
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.formState()).toMatchObject({ kind: 'Goal', returnTo: null });
   });
 });

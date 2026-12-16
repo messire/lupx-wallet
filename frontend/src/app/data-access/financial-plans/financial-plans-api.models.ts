@@ -8,7 +8,14 @@ export type SavedPlanSnapshotStatus = 'Draft' | 'Active' | SavedPlanStatus;
 export type SavedPlanHistoryKind = 'Approved' | 'Change';
 export type SavedPlanHistoryAction = 'Created' | 'ParametersChanged' | 'TemplateChanged' | 'MonthChanged' | 'Archived';
 export type SavedPlanScope = 'SpendableIncluded' | 'IncludedInTotal';
-export type SavedPlanEntryKind = 'PlannedTransaction' | 'Loan' | 'Fund' | 'BudgetCategory' | 'Everyday';
+/**
+ * #126/#127 (ADR-0027): DebtRepayment — the shared monthly budget over the debt queue (own stable key, one a month);
+ * GoalSaving — a monthly saving for a Goal fund (sourceId = the fund). Both carry their own amount and currency.
+ */
+export type SavedPlanEntryKind = 'PlannedTransaction' | 'Loan' | 'Fund' | 'BudgetCategory' | 'Everyday' | 'DebtRepayment' | 'GoalSaving';
+
+/** The plan items with their own amount and currency (#126/#127). */
+export const FUND_BUDGET_KINDS: readonly SavedPlanEntryKind[] = ['DebtRepayment', 'GoalSaving'];
 
 export interface SavedPlanEntry {
   kind: SavedPlanEntryKind;
@@ -17,6 +24,8 @@ export interface SavedPlanEntry {
   amount: string | null;
   operationTypeIds: string[];
   excluded: boolean;
+  /** #126/#127: the currency of a DebtRepayment/GoalSaving amount; null for the other kinds. */
+  currencyId?: string | null;
 }
 
 export interface SavedPlanEntryWrite {
@@ -27,6 +36,8 @@ export interface SavedPlanEntryWrite {
   amount?: string | null;
   operationTypeIds?: string[] | null;
   excluded?: boolean | null;
+  /** #126/#127: required for DebtRepayment/GoalSaving. */
+  currencyId?: string | null;
 }
 
 export interface SavedPlanMonth {
@@ -267,6 +278,57 @@ export interface SavedPlanMatrixItem {
   hasOverride: boolean;
   excluded: boolean;
   closed: boolean;
+  /** #126/#127: the breakdown of a DebtRepayment/GoalSaving item of the month; null for the other kinds. */
+  fundBudget?: SavedPlanMatrixFundBudget | null;
+}
+
+export type SavedPlanFundBudgetAllocationStatus = 'Allocated' | 'Covered' | 'AlreadyCovered' | 'Repaid' | 'NotReached' | 'RateMissing';
+
+/** #126: the part of a budget item one fund got (item currency) and what is left to provide after it (fund currency). */
+export interface SavedPlanMatrixFundBudgetAllocation {
+  fundId: string;
+  name: string;
+  priority: number;
+  fundCurrencyId: string;
+  amount: string | null;
+  amountInFundCurrency: string | null;
+  leftToProvide: string | null;
+  status: SavedPlanFundBudgetAllocationStatus;
+}
+
+/**
+ * #126/#127: a budget item of a month in its own currency: planned, actual contributions, distributed by the forecast, the
+ * unallocated rest (free money; null — no rate), the allocations in queue order, the actual returns of the debts (plan currency,
+ * never added to the contributions) and the warnings. All server values — the client computes nothing.
+ */
+export interface SavedPlanMatrixFundBudget {
+  currencyId: string;
+  planned: string;
+  actual: string | null;
+  distributed: string | null;
+  unallocated: string | null;
+  status: 'Ok' | 'Closed' | 'Skipped' | 'NoTargets' | 'RateMissing' | 'OutsideRange';
+  allocations: SavedPlanMatrixFundBudgetAllocation[];
+  repaid: string | null;
+  warnings: string[];
+}
+
+/** #126: one debt of the queue with its coverage forecast (fund currency). No repayment date: a debt has no schedule. */
+export interface DebtForecast {
+  fundId: string;
+  name: string;
+  priority: number;
+  currencyId: string;
+  remaining: string;
+  leftToProvide: string;
+  /** yyyy-MM; null — already covered, beyond the horizon or no rate. */
+  coveredMonth: string | null;
+  beyondHorizon: boolean;
+  rateMissing: boolean;
+  targetDate: string | null;
+  overdue: boolean;
+  overdueRisk: boolean;
+  status: 'Repaid' | 'Covered' | 'Forecast' | 'BeyondHorizon' | 'RateMissing';
 }
 
 export interface SavedPlanMatrixCoverage {
@@ -358,6 +420,7 @@ export type SavedPlanMatrixEditActionName =
   | 'EditAmountFrom'
   | 'EditBudgetLimit'
   | 'CreateBudgetLimit'
+  | 'EditItemAmount'
   | 'OpenSource'
   | 'None';
 
@@ -430,4 +493,6 @@ export interface SavedPlanMatrix {
   rows: SavedPlanMatrixRow[];
   applicability: SavedPlanMatrixApplicability[];
   mainPage: SavedPlanMatrixMainPage;
+  /** #126: the debt queue with its coverage forecast over the plan period; empty without a DebtRepayment item. */
+  debtQueue?: DebtForecast[];
 }

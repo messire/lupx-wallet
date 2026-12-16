@@ -100,7 +100,7 @@ export const EDITOR_GROUPS: readonly EditorGroupDefinition[] = [
   { group: 'Income', title: 'Доходы', add: '+ Доход' },
   { group: 'Payments', title: 'Плановые платежи', add: '+ Платёж' },
   { group: 'Everyday', title: 'Повседневные расходы', add: '+ Лимит' },
-  { group: 'Goals', title: 'Цели и накопления', add: '+ Цель/накопление' },
+  { group: 'Goals', title: 'Цели и накопления', add: '+ Накопление / долги' },
 ];
 
 export const GROUP_TITLES: Record<SavedPlanMatrixGroupName, string> = {
@@ -116,7 +116,8 @@ export const GROUP_KINDS: Record<Exclude<SavedPlanMatrixGroupName, 'Unknown'>, r
   Income: ['PlannedTransaction'],
   Payments: ['PlannedTransaction', 'Loan'],
   Everyday: ['Everyday', 'BudgetCategory'],
-  Goals: ['Fund'],
+  // #127: a goal saving or the shared debt repayment budget; a legacy link to a fund (its own schedule) stays linkable.
+  Goals: ['GoalSaving', 'DebtRepayment', 'Fund'],
 };
 
 export function rowKey(row: Pick<SavedPlanMatrixRow, 'kind' | 'sourceId'>): string {
@@ -245,6 +246,7 @@ export function sourceLink(kind: SavedPlanEntryKind, sourceId: string, month: st
     case 'Loan':
       return { path: '/obligations/loans', query: { loanId: sourceId } };
     case 'Fund':
+    case 'GoalSaving':
       return { path: '/funds', query: { fundId: sourceId } };
     case 'BudgetCategory':
       return { path: '/planning/budgets', query: month ? { month } : {} };
@@ -259,6 +261,7 @@ export function auditLink(kind: SavedPlanEntryKind, sourceId: string): SourceLin
     PlannedTransaction: 'PlannedTransaction',
     Loan: 'Loan',
     Fund: 'Fund',
+    GoalSaving: 'Fund',
     BudgetCategory: 'ExpenseCategory',
   };
   const type = entityType[kind];

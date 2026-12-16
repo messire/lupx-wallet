@@ -194,6 +194,12 @@
       </tbody>
     </table>
   </div>
+  @if (debtQueue().length > 0) {
+    <div class="debt-queue" data-editor-debt-queue>
+      <h3 class="debt-queue__title">Очередь долгов</h3>
+      <app-fund-budget-breakdown [queue]="debtQueue()" [currencies]="currencies()" [planCurrencyCode]="currencyCode()" />
+    </div>
+  }
   @if (m.isEmpty && editable()) {
     <div class="empty-start" data-empty-start>
       <app-button variant="primary" [disabled]="busy()" (click)="add.emit('Income')"><app-icon name="plus" [size]="16" /> Доход</app-button>

@@ -79,6 +79,8 @@ export class FundFormComponent implements OnInit {
   /** R3: accounts for automatic contributions (not archived wallets and accounts, plus the edited fund's own). */
   readonly accountOptions = input<FundContributionAccountOption[]>([]);
   readonly fund = input<Fund | null>(null);
+  /** #127: the type preselected on create (the plan editor's «Создать цель»); the user can still change it. */
+  readonly initialKind = input<Exclude<FundKind, 'Unclassified'> | null>(null);
   readonly isSubmitting = input(false);
   readonly errorMessage = input<string | null>(null);
 
@@ -130,6 +132,10 @@ export class FundFormComponent implements OnInit {
 
   ngOnInit(): void {
     const fund = this.fund();
+    const initialKind = this.initialKind();
+    if (!fund && initialKind) {
+      this.form.controls.kind.setValue(initialKind);
+    }
     if (fund) {
       this.form.setValue({
         kind: fund.kind === 'Goal' || fund.kind === 'Debt' ? fund.kind : '',

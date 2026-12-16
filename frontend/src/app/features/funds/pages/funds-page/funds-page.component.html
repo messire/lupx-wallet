@@ -154,6 +154,7 @@
         [currencies]="currencies()"
         [accountOptions]="contributionAccounts()"
         [fund]="state.fund"
+        [initialKind]="state.kind ?? null"
         [isSubmitting]="isSubmitting()"
         [errorMessage]="submitError()"
         (save)="saveFund($event)"

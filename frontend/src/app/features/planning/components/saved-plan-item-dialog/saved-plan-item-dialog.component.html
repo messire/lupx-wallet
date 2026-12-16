@@ -10,6 +10,10 @@
         @if (c.closed) { · <span data-item-closed>месяц закрыт</span> }
       </p>
 
+      @if (c.mode === 'cell' && c.item?.fundBudget; as fb) {
+        <app-fund-budget-breakdown [budget]="fb" [currencies]="currencies()" [planCurrencyCode]="currencyCode()" />
+      }
+
       @if (c.mode === 'cell' && amountEditable()) {
         <form class="entity-form" [formGroup]="amountForm" (ngSubmit)="submitAmount()" novalidate data-amount-form>
           @if (budget(); as b) {
@@ -27,7 +31,7 @@
               </label>
             }
           }
-          <app-field [label]="c.month ? 'Сумма в месяце' : 'Сумма в шаблоне'" [required]="true">
+          <app-field [label]="c.month ? 'Сумма в месяце' : 'Сумма в шаблоне'" [required]="true" [hint]="itemAmount() ? '0 — пропуск месяца' : null">
             <div class="input-suffix">
               <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" data-amount-input />
               @if (amountCode(); as amountCurrency) {

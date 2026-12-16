@@ -100,6 +100,7 @@ export class SavedPlanLookups {
         detail: this.currencyCode(fund.currencyId),
         direction: 'Reserve',
         unavailable: fund.status === 'Closed' ? 'Закрыт' : null,
+        fundKind: fund.kind,
         createdAt: fund.createdAt,
       })),
       BudgetCategory: this.categories().map((category) => ({

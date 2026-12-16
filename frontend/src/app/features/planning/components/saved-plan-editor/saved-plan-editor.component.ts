@@ -1,3 +1,5 @@
+import { FundBudgetBreakdownComponent } from '../fund-budget-breakdown/fund-budget-breakdown.component';
+import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import {
   SavedPlanMatrix,
@@ -44,7 +46,7 @@ const SHORT_MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн'
 @Component({
   selector: 'app-saved-plan-editor',
   standalone: true,
-  imports: [ButtonComponent, IconComponent],
+  imports: [ButtonComponent, IconComponent, FundBudgetBreakdownComponent],
   templateUrl: './saved-plan-editor.component.html',
   styleUrl: './saved-plan-editor.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -56,6 +58,10 @@ export class SavedPlanEditorComponent {
   /** Everyday assignments of the plan: their explicit expense types (the second line of the row). */
   readonly everydayTypes = input<ReadonlyMap<string, readonly string[]>>(new Map());
   readonly currencyCode = input<string>('');
+  /** Codes of the debts' currencies of the queue (#126). */
+  readonly currencies = input<readonly Currency[]>([]);
+  /** #126: the debt queue with its coverage forecast — the debts are not rows: the budget item is one. */
+  readonly debtQueue = computed(() => this.matrix().debtQueue ?? []);
   /** yyyy-MM of the selected month. */
   readonly selectedMonth = input<string | null>(null);
   readonly editable = input<boolean>(true);

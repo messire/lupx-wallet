@@ -21,11 +21,11 @@ export const appConfig: ApplicationConfig = {
     }),
     provideAppUpdate(),
     // #116: the modules' own create forms inside the saved plan's dialog (lazy; a feature never imports another feature).
+    // #127: no fund panel — a goal saving picks an existing Goal; «Создать цель» goes to the funds page and back.
     {
       provide: PLAN_SOURCE_CREATE_PANELS,
       useValue: {
         Loan: () => import('./features/debts/components/loan-create-panel/loan-create-panel.component').then((m) => m.LoanCreatePanelComponent),
-        Fund: () => import('./features/funds/components/fund-create-panel/fund-create-panel.component').then((m) => m.FundCreatePanelComponent),
         ExpenseCategory: () =>
           import('./features/budgeting/components/category-create-panel/category-create-panel.component').then((m) => m.CategoryCreatePanelComponent),
       },

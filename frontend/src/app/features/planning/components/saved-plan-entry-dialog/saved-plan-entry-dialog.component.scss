@@ -194,3 +194,15 @@
   flex-wrap: wrap;
   gap: var(--lw-space-2);
 }
+
+/* #127: «Создать цель» — an explicit step to the funds page, not the normal way to add an item. */
+.entry__create-goal {
+  align-self: flex-start;
+  color: var(--lw-accent);
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--lw-space-2);
+}

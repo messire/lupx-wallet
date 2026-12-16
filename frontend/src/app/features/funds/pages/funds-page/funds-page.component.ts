@@ -1,3 +1,4 @@
+import { safeReturnUrl } from '@shared/operation-types/operation-types-editor-link';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
@@ -161,7 +162,7 @@ export class FundsComponent implements OnInit {
 
   readonly successMessage = signal<string | null>(null);
 
-  readonly formState = signal<{ fund: Fund | null } | null>(null);
+  readonly formState = signal<{ fund: Fund | null; kind?: 'Goal' | 'Debt' | null; returnTo?: string | null } | null>(null);
   readonly allocationState = signal<{ mode: 'reserve' | 'release'; fund: Fund } | null>(null);
   readonly spendingFund = signal<Fund | null>(null);
   /** The spending form reopened from the reference editor restores its draft (issue #65 §6). */
@@ -326,6 +327,7 @@ export class FundsComponent implements OnInit {
       this.activeTab.set(tab);
     }
     this.reopenSpendingFromDraft();
+    this.openCreateFromLink();
     const fundId = query.get('fundId');
     if (fundId) {
       const fromDebt = query.get('from') === 'debt';
@@ -339,6 +341,26 @@ export class FundsComponent implements OnInit {
           ),
       });
     }
+  }
+
+  /**
+   * #127: `?create=Goal|Debt&returnTo=<in-app path>` (the plan editor's «Создать цель») opens the create form with the type
+   * preselected; after the fund is created the user goes back to `returnTo`. The query is dropped so a reload does not reopen it.
+   */
+  private openCreateFromLink(): void {
+    const query = this.route.snapshot.queryParamMap;
+    const create = query.get('create');
+    if (create !== 'Goal' && create !== 'Debt') {
+      return;
+    }
+    this.submitError.set(null);
+    this.formState.set({ fund: null, kind: create, returnTo: safeReturnUrl(query.get('returnTo')) });
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { create: null, returnTo: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   /** Back from the reference editor (`?draft=fund-spending&spendFundId=<id>`): the fund's spending form with the draft. */
@@ -611,6 +633,10 @@ export class FundsComponent implements OnInit {
       'Не удалось сохранить фонд.',
       (saved) => {
         this.formState.set(null);
+        if (!state.fund && state.returnTo) {
+          void this.router.navigateByUrl(state.returnTo);
+          return;
+        }
         this.successMessage.set(state.fund ? 'Фонд сохранён' : 'Фонд создан');
         // A lowered target can make the goal reached by the expenses already made (ADR-0015 §5 milestone).
         this.publishGoalReached(state.fund, saved as Fund | null);

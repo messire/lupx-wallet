@@ -62,6 +62,8 @@ dotnet test tests/LupexWallet.UnitTests/LupexWallet.UnitTests.csproj        # un
 dotnet test tests/LupexWallet.IntegrationTests/LupexWallet.IntegrationTests.csproj  # integration — реальный Postgres через Testcontainers (нужен запущенный Docker), реальный Host через WebApplicationFactory
 ```
 
+Образ Postgres для Testcontainers задаёт `LUPEX_TEST_POSTGRES_IMAGE` (по умолчанию `postgres:16`). В CI он и образ Ryuk (`TESTCONTAINERS_RYUK_CONTAINER_IMAGE`) берутся из зеркала `mirror.gcr.io`, потому что Docker Hub ограничивает общие раннеры (429).
+
 Интеграционные тесты поднимают собственный одноразовый контейнер Postgres (не зависят от `docker compose up`), сами применяют все EF Core-миграции и сбрасывают данные между тестами через Respawn — `docker compose`-инстанс им не нужен.
 
 Оба набора тестов и архитектурная проверка запускаются в CI как отдельные job'ы — [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).

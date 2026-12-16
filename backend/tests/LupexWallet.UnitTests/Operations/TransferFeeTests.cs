@@ -116,7 +116,7 @@ public sealed class TransferFeeTests
     public void IsAtRate_NoRate_False() =>
         TransferRateClassifier.IsAtRate(108m, 100m, rate: null, 2).Should().BeFalse();
 
-    // ---- CurrencyMinorUnits: the same table as the client (currency-precision.spec.ts) ----
+    // ---- CurrencyMinorUnits: the same table as the client (Intl/CLDR, currency-precision.spec.ts) ----
 
     [Theory]
     [InlineData("EUR", 2)]
@@ -131,8 +131,8 @@ public sealed class TransferFeeTests
     [InlineData("DKK", 2)]
     [InlineData("GBP", 2)]
     [InlineData("HKD", 2)]
-    [InlineData("HUF", 2)]
-    [InlineData("IDR", 2)]
+    [InlineData("HUF", 0)]
+    [InlineData("IDR", 0)]
     [InlineData("ILS", 2)]
     [InlineData("INR", 2)]
     [InlineData("ISK", 0)]
@@ -157,10 +157,14 @@ public sealed class TransferFeeTests
     [InlineData("TND", 3)]
     [InlineData("CLP", 0)]
     [InlineData("VND", 0)]
+    [InlineData("IQD", 0)]
+    [InlineData("COP", 0)]
+    [InlineData("LYD", 3)]
+    [InlineData("CLF", 4)]
     [InlineData("jpy", 0)]
     [InlineData("QQQ", 2)]
     [InlineData(null, 2)]
-    public void CurrencyMinorUnits_IsoTable(string? code, int expected) =>
+    public void CurrencyMinorUnits_Table(string? code, int expected) =>
         CurrencyMinorUnits.Of(code).Should().Be(expected);
 
     private static decimal D(string value) => decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture);

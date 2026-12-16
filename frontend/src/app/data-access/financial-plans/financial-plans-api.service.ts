@@ -51,19 +51,11 @@ export class FinancialPlansApiService {
     return this.http.put<SavedPlan>(`${this.baseUrl}/financial-plans/${id}/months/${month}`, { version, entries });
   }
 
-  /** `replaceActive` — confirm archiving the current active plan; without it another active plan answers 409. */
-  activate(id: string, version: number, replaceActive = false): Observable<SavedPlan> {
-    return this.http.post<SavedPlan>(`${this.baseUrl}/financial-plans/${id}/activate`, { version, replaceActive });
-  }
-
   archive(id: string, version: number): Observable<SavedPlan> {
     return this.http.post<SavedPlan>(`${this.baseUrl}/financial-plans/${id}/archive`, { version });
   }
 
-  approve(id: string, version: number): Observable<SavedPlanRevision> {
-    return this.http.post<SavedPlanRevision>(`${this.baseUrl}/financial-plans/${id}/approve`, { version });
-  }
-
+  /** A record of the history (#114): an automatic Change or a revision approved before #114. */
   getRevision(id: string, number: number): Observable<SavedPlanRevision> {
     return this.http.get<SavedPlanRevision>(`${this.baseUrl}/financial-plans/${id}/revisions/${number}`);
   }

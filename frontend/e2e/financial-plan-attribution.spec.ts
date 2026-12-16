@@ -1,17 +1,18 @@
-import { test, expect, login, apiRequest, ensureOperationType } from './fixtures';
+import { test, expect, login, apiRequest, archiveOpenPlansOverlapping, ensureOperationType, removePlansNamed } from './fixtures';
 
 /**
  * Release blocker #98 (ADR-0020 §2, §5): a scheduled expense inside an everyday cap of the same type is part of the cap, not a
  * second assignment. Next month of the business date: a planned income 1000, a planned grocery expense 200 and an everyday
  * assignment «Еда» 500 of the grocery type → the matrix assigns 500 and leaves 500 unallocated (not 700 / 300), the rolling
- * forecast says the same, and the drill-down names the cap the grocery line is inside of. A draft plan (the main page is not
- * touched); the plan and the planned transactions are removed at the end.
+ * forecast says the same, and the drill-down names the cap the grocery line is inside of. The plan covers only next month (the
+ * main page's month is not touched; #114 — next month is freed of other open plans first); the plan and the planned
+ * transactions are removed at the end.
  */
 
 interface SavedPlanDto {
   id: string;
   name: string;
-  status: 'Draft' | 'Active' | 'Archived';
+  status: 'Open' | 'Archived';
   version: number;
 }
 
@@ -47,15 +48,7 @@ function normalized(text: string | null): string {
 }
 
 async function removeTestPlans(page: import('@playwright/test').Page): Promise<void> {
-  const list = await apiRequest<SavedPlanDto[]>(page, 'GET', '/financial-plans');
-  for (const plan of (list.body ?? []).filter((p) => p.name.startsWith(PLAN_PREFIX))) {
-    let version = plan.version;
-    if (plan.status === 'Active') {
-      const archived = await apiRequest<SavedPlanDto>(page, 'POST', `/financial-plans/${plan.id}/archive`, { version });
-      version = archived.body!.version;
-    }
-    await apiRequest(page, 'DELETE', `/financial-plans/${plan.id}?version=${version}`);
-  }
+  await removePlansNamed(page, PLAN_PREFIX);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -75,6 +68,7 @@ test('Плановый расход внутри лимита той же кат
   const walletId = wallets.body!.data.find((w) => w.isPrimary)!.id;
   const next = monthAfter(asOf.slice(0, 7));
   const stamp = Date.now();
+  await archiveOpenPlansOverlapping(page, `${next}-01`, lastDay(next));
 
   const created: string[] = [];
   let planId: string | null = null;

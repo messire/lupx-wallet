@@ -6,6 +6,7 @@ import { extractErrorMessage } from '../../../../core/http/problem-details';
 import {
   SavedPlan,
   SavedPlanEntryWrite,
+  SavedPlanHistoryHeader,
   SavedPlanItemStatus,
   SavedPlanMatrix,
   SavedPlanRevision,
@@ -28,6 +29,7 @@ import {
   SAVED_PLAN_ITEM_STATUS_LABELS,
   SAVED_PLAN_SCOPE_LABELS,
   SAVED_PLAN_STATUS_LABELS,
+  historyLabel,
   monthLabel,
   periodLabel,
   savedPlanActions,
@@ -40,7 +42,6 @@ interface PlanTarget {
 }
 
 type Confirm =
-  | { kind: 'replace'; activeName: string; target: PlanTarget }
   | { kind: 'archive'; target: PlanTarget }
   | { kind: 'delete'; target: PlanTarget };
 
@@ -58,21 +59,26 @@ type CabinetTab = 'matrix' | 'editor' | 'revisions';
 const CABINET_TABS: readonly TabDefinition[] = [
   { id: 'matrix', label: 'Матрица' },
   { id: 'editor', label: 'Редактор' },
-  { id: 'revisions', label: 'Ревизии' },
+  { id: 'revisions', label: 'История изменений' },
 ];
 
-/** `?revision=N` of the URL: a positive whole number, anything else — the latest revision. */
+/** `?revision=N` of the URL: a positive whole number, anything else — the latest approved revision. */
 function parseRevision(value: string | null): number | null {
   const number = value !== null && /^\d+$/.test(value) ? Number(value) : 0;
   return number > 0 ? number : null;
 }
 
+/** The baseline the matrix compares with by default: the latest revision approved before #114 (S4 replaces the baseline). */
+function latestApproved(history: readonly SavedPlanHistoryHeader[]): number | null {
+  return history.reduce<number | null>((latest, header) => (header.kind === 'Approved' && header.number > (latest ?? 0) ? header.number : latest), null);
+}
+
 /**
  * The cabinet of a saved financial plan (`/planning/saved/:id`, issues #80/#81, ADR-0020 §5–6): parameters and lifecycle
- * (activate with an explicit replacement of the active plan, approve, archive, delete), and three views — «Матрица» (plan/fact
- * matrix of every month with the baseline revision, drill-down and the reconciliation with the main page), «Редактор» (the month
- * template and the overrides of a month, links to existing sources) and «Ревизии» (the approved revisions). Every amount comes
- * from the API (ADR-0011 p.9).
+ * (#114: an open plan applies at once — archive, then delete), and three views — «Матрица» (plan/fact matrix of every month
+ * with the baseline — a revision approved before #114, drill-down and the reconciliation with the main page), «Редактор» (the
+ * month template and the overrides of a month, links to existing sources) and «История изменений» (the automatic history and
+ * the revisions approved before #114). Every amount comes from the API (ADR-0011 p.9).
  *
  * Consistency with the route (release blocker #100): the URL is the source of truth — `:id` the plan, `?revision` the baseline.
  * Every load goes through `switchMap` (a newer request cancels the older one) and an answer is applied only when it is for
@@ -150,6 +156,9 @@ export class SavedPlanDetailPageComponent implements OnInit {
   readonly locked = computed(() => this.busy() || !this.ready());
 
   readonly actions = computed(() => savedPlanActions(this.plan()?.status ?? 'Archived'));
+  /** Revisions approved before #114 — the baselines the matrix can compare with until S4. */
+  readonly approvedRevisions = computed(() => (this.plan()?.history ?? []).filter((header) => header.kind === 'Approved'));
+  readonly historyLabel = historyLabel;
   readonly period = computed(() => {
     const plan = this.plan();
     return plan ? periodLabel(plan) : '';
@@ -296,62 +305,6 @@ export class SavedPlanDetailPageComponent implements OnInit {
 
   // ---- Lifecycle ----
 
-  activate(): void {
-    const target = this.target();
-    if (!target) {
-      return;
-    }
-    this.actionError.set(null);
-    this.busy.set(true);
-    // Another active plan is replaced only after an explicit confirmation (ADR-0020 §5).
-    this.track(
-      this.api.list().subscribe({
-        next: (plans) => {
-          this.busy.set(false);
-          if (!this.isCurrent(target)) {
-            return;
-          }
-          const active = plans.find((other) => other.status === 'Active' && other.id !== target.id);
-          if (active) {
-            this.confirm.set({ kind: 'replace', activeName: active.name, target });
-          } else {
-            this.run(this.api.activate(target.id, target.version));
-          }
-        },
-        error: (error: unknown) => {
-          this.busy.set(false);
-          this.actionError.set(extractErrorMessage(error, 'Не удалось активировать план.'));
-        },
-      }),
-    );
-  }
-
-  approve(): void {
-    const target = this.target();
-    if (!target) {
-      return;
-    }
-    this.busy.set(true);
-    this.actionError.set(null);
-    this.track(
-      this.api.approve(target.id, target.version).subscribe({
-        next: (revision) => {
-          this.busy.set(false);
-          if (revision.financialPlanId !== this.id()) {
-            return;
-          }
-          // The baseline stays the URL's: «latest» moves to the new revision by itself, a chosen one is kept.
-          this.revision.set(revision);
-          this.load();
-        },
-        error: (error: unknown) => {
-          this.busy.set(false);
-          this.actionError.set(extractErrorMessage(error, 'Не удалось утвердить план.'));
-        },
-      }),
-    );
-  }
-
   /** Asks to confirm archiving or deleting the plan shown. */
   ask(kind: 'archive' | 'delete'): void {
     const target = this.target();
@@ -372,9 +325,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
       this.confirm.set(null);
       return;
     }
-    if (confirm.kind === 'replace') {
-      this.run(this.api.activate(target.id, target.version, true));
-    } else if (confirm.kind === 'archive') {
+    if (confirm.kind === 'archive') {
       this.run(this.api.archive(target.id, target.version));
     } else {
       this.busy.set(true);
@@ -531,7 +482,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
       return;
     }
     const { matrix } = result;
-    const expectedBaseline = key.revision ?? (plan.latestRevision > 0 ? plan.latestRevision : null);
+    const expectedBaseline = key.revision ?? latestApproved(plan.history);
     const consistent =
       matrix.planId === plan.id && matrix.from === plan.from && matrix.to === plan.to && (matrix.baseline?.number ?? null) === expectedBaseline;
     if (consistent) {

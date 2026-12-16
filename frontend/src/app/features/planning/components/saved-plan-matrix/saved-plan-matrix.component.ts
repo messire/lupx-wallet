@@ -3,7 +3,7 @@ import {
   SavedPlanMatrix,
   SavedPlanMatrixItem,
   SavedPlanMatrixMonth,
-  SavedPlanRevisionHeader,
+  SavedPlanHistoryHeader,
 } from '../../../../data-access/financial-plans/financial-plans-api.models';
 import { formatAmount } from '@shared/money/money';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
@@ -32,7 +32,7 @@ import {
 export class SavedPlanMatrixComponent {
   readonly matrix = input.required<SavedPlanMatrix>();
   readonly currencyCode = input<string>('');
-  readonly revisions = input<readonly SavedPlanRevisionHeader[]>([]);
+  readonly revisions = input<readonly SavedPlanHistoryHeader[]>([]);
   /** The baseline revision chosen by the user; null — the latest. */
   readonly revision = input<number | null>(null);
 

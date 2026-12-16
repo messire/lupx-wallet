@@ -5,6 +5,7 @@ import {
   monthOverrideKeys,
   periodFromMonths,
   periodLabel,
+  historyLabel,
   savedPlanActions,
   templateWrite,
   withEveryday,
@@ -51,9 +52,15 @@ describe('saved plans logic', () => {
   });
 
   it('offers the commands of each status', () => {
-    expect(savedPlanActions('Draft')).toEqual({ activate: true, archive: false, approve: true, remove: true, edit: true });
-    expect(savedPlanActions('Active')).toEqual({ activate: false, archive: true, approve: true, remove: false, edit: true });
-    expect(savedPlanActions('Archived')).toEqual({ activate: false, archive: false, approve: false, remove: true, edit: false });
+    // #114: an open plan is edited and archived; only an archived plan is deleted.
+    expect(savedPlanActions('Open')).toEqual({ archive: true, remove: false, edit: true });
+    expect(savedPlanActions('Archived')).toEqual({ archive: false, remove: true, edit: false });
+  });
+
+  it('labels a history record by its action, a revision approved before #114 as approved', () => {
+    expect(historyLabel({ kind: 'Change', action: 'TemplateChanged' })).toBe('Шаблон');
+    expect(historyLabel({ kind: 'Change', action: 'Archived' })).toBe('В архив');
+    expect(historyLabel({ kind: 'Approved', action: null })).toBe('Утверждено');
   });
 
   it('links an existing source once and edits an everyday amount in the template', () => {

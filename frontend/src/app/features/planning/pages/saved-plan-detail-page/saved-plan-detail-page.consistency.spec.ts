@@ -18,22 +18,15 @@ import { SavedPlanDetailPageComponent } from './saved-plan-detail-page.component
 const api = environment.apiBaseUrl;
 const page = <T>(data: T[], nextCursor: string | null = null) => ({ data, pagination: { nextCursor, hasMore: nextCursor !== null } });
 
+/** Revisions approved before #114 — the baselines of the matrix until S4. */
 const revisions = [
-  { number: 1, approvedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12' },
-  { number: 2, approvedAt: '2026-12-13T10:00:00Z', asOf: '2026-12-13' },
+  { number: 1, kind: 'Approved' as const, action: null, recordedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12', planVersion: null },
+  { number: 2, kind: 'Approved' as const, action: null, recordedAt: '2026-12-13T10:00:00Z', asOf: '2026-12-13', planVersion: null },
 ];
 const planA = (overrides: Partial<SavedPlan> = {}) => savedPlanFixture({ id: 'fp-a', name: 'План А', ...overrides });
 const planB = (overrides: Partial<SavedPlan> = {}) => savedPlanFixture({ id: 'fp-b', name: 'План Б', ...overrides });
 const matrixOf = (plan: SavedPlan, overrides: Partial<SavedPlanMatrix> = {}) =>
   matrixFixture({ planId: plan.id, name: plan.name, from: plan.from, to: plan.to, baseline: null, ...overrides });
-const approval = (financialPlanId: string, number: number, asOf: string) => ({
-  financialPlanId,
-  number,
-  approvedAt: `${asOf}T10:00:00Z`,
-  asOf,
-  parameters: { ...savedPlanFixture({ id: financialPlanId }), months: [] },
-  expansion: { asOf, currencyId: 'c-usd', ratesAsOfDate: asOf, rateSource: 'Frankfurter', coverage: { status: 'Complete', reasons: [] }, months: [] },
-});
 const baseline = (number: number) => ({ number, approvedAt: '2026-12-12T10:00:00Z', asOf: '2026-12-12', ratesAsOfDate: '2026-12-12' });
 
 describe('SavedPlanDetailPageComponent — consistency with the route (#100)', () => {
@@ -161,18 +154,20 @@ describe('SavedPlanDetailPageComponent — consistency with the route (#100)', (
     it('offers no command while the plan of the route is loading, then sends it to B only', () => {
       loadPlan(planA());
       navigate('fp-b');
-      expect(findButton('Утвердить')).toBeUndefined();
-      expect(findButton('Активировать')).toBeUndefined();
+      expect(findButton('В архив')).toBeUndefined();
       loadPlan(planB());
-      button('Утвердить').click();
-      expect(pending('/financial-plans/fp-a/approve', 'POST')).toHaveLength(0);
-      take('/financial-plans/fp-b/approve', 'POST').flush(approval('fp-b', 1, '2026-12-12'));
-      loadPlan(planB({ latestRevision: 1, version: 4, revisions: [revisions[0]] }), matrixOf(planB(), { baseline: baseline(1) }));
+      button('В архив').click();
+      fixture.detectChanges();
+      button('В архив', (fixture.nativeElement as HTMLElement).querySelector('app-dialog')!).click();
+      expect(pending('/financial-plans/fp-a/archive', 'POST')).toHaveLength(0);
+      take('/financial-plans/fp-b/archive', 'POST').flush(planB({ status: 'Archived', version: 4 }));
+      take('/reporting/financial-plans/fp-b/matrix').flush(matrixOf(planB(), { status: 'Archived' }));
+      fixture.detectChanges();
       expect(heading()).toBe('План Б');
     });
 
     it('ignores the answer of a command of A that arrives after the switch to B', () => {
-      loadPlan(planA({ status: 'Active' }));
+      loadPlan(planA({ status: 'Open' }));
       button('В архив').click();
       fixture.detectChanges();
       button('В архив', (fixture.nativeElement as HTMLElement).querySelector('app-dialog')!).click();
@@ -184,15 +179,15 @@ describe('SavedPlanDetailPageComponent — consistency with the route (#100)', (
       expect(heading()).toBe('План Б');
       expect(text()).not.toContain('В архиве');
       expect(pending('/reporting/financial-plans/fp-a/matrix')).toHaveLength(0);
-      expect(findButton('Утвердить')?.disabled).toBe(false);
+      expect(findButton('В архив')?.disabled).toBe(false);
     });
 
     it('drops the confirmation of A on the switch to B — it cannot archive the wrong plan', () => {
-      loadPlan(planA({ status: 'Active' }));
+      loadPlan(planA({ status: 'Open' }));
       button('В архив').click();
       fixture.detectChanges();
       navigate('fp-b');
-      loadPlan(planB({ status: 'Active' }));
+      loadPlan(planB({ status: 'Open' }));
       const dialog = (fixture.nativeElement as HTMLElement).querySelector('app-dialog')!;
       expect(findButton('В архив', dialog)).toBeUndefined();
       fixture.componentInstance.confirmAction();
@@ -200,23 +195,12 @@ describe('SavedPlanDetailPageComponent — consistency with the route (#100)', (
       expect(pending('/financial-plans/fp-b/archive', 'POST')).toHaveLength(0);
     });
 
-    it('does not activate A when the list of plans answers after the switch to B', () => {
-      loadPlan(planA());
-      button('Активировать').click();
-      const list = take('/financial-plans');
-      navigate('fp-b');
-      loadPlan(planB());
-      lateFlush(list, [planA(), planB()]);
-      expect(pending('/financial-plans/fp-a/activate', 'POST')).toHaveLength(0);
-      expect(pending('/financial-plans/fp-b/activate', 'POST')).toHaveLength(0);
-    });
-
     it('back to A reloads A (back/forward) and shows it, not the remembered B', () => {
       loadPlan(planA());
       navigate('fp-b');
       loadPlan(planB());
       navigate('fp-a');
-      expect(findButton('Утвердить')).toBeUndefined();
+      expect(findButton('В архив')).toBeUndefined();
       loadPlan(planA({ name: 'План А (новое)' }));
       expect(heading()).toBe('План А (новое)');
     });
@@ -232,22 +216,23 @@ describe('SavedPlanDetailPageComponent — consistency with the route (#100)', (
       expect(heading()).toBe('План А');
     });
 
-    it('keeps commands unavailable while the plan reloads after approve (no double approve)', () => {
+    it('keeps commands unavailable while a command runs (no double archive)', () => {
       loadPlan(planA());
-      button('Утвердить').click();
-      take('/financial-plans/fp-a/approve', 'POST').flush(approval('fp-a', 1, '2026-12-12'));
+      button('В архив').click();
       fixture.detectChanges();
-      const reload = take('/financial-plans/fp-a');
-      expect(findButton('Утвердить')?.disabled ?? true).toBe(true);
-      reload.flush(planA({ version: 4, latestRevision: 1, revisions: [revisions[0]] }));
-      take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(planA(), { baseline: baseline(1) }));
+      button('В архив', (fixture.nativeElement as HTMLElement).querySelector('app-dialog')!).click();
+      const archive = take('/financial-plans/fp-a/archive', 'POST');
       fixture.detectChanges();
-      expect(button('Утвердить').disabled).toBe(false);
+      expect(findButton('В архив')?.disabled ?? true).toBe(true);
+      archive.flush(planA({ status: 'Archived', version: 4 }));
+      take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(planA(), { status: 'Archived' }));
+      fixture.detectChanges();
+      expect(button('Удалить').disabled).toBe(false);
     });
   });
 
   describe('baseline revision', () => {
-    const withRevisions = () => planA({ status: 'Active', latestRevision: 2, revisions });
+    const withRevisions = () => planA({ latestRevision: 2, history: revisions });
 
     it('reads the baseline from the URL (reload keeps it)', () => {
       setUp('fp-a', { revision: '1' });
@@ -284,15 +269,13 @@ describe('SavedPlanDetailPageComponent — consistency with the route (#100)', (
       back.flush(matrixOf(withRevisions(), { baseline: baseline(1) }));
     });
 
-    it('does not reset the chosen baseline after approve (the client does not move the baseline)', () => {
+    it('does not reset the chosen baseline after a saved change (the client does not move the baseline)', () => {
       setUp('fp-a', { revision: '1' });
       take('/financial-plans/fp-a').flush(withRevisions());
       take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(withRevisions(), { baseline: baseline(1) }));
       fixture.detectChanges();
-      button('Утвердить').click();
-      take('/financial-plans/fp-a/approve', 'POST').flush(approval('fp-a', 3, '2026-12-13'));
-      const approved = withRevisions();
-      take('/financial-plans/fp-a').flush({ ...approved, version: 4, latestRevision: 3, revisions: [...revisions, { number: 3, approvedAt: '', asOf: '2026-12-13' }] });
+      fixture.componentInstance.saveTemplate([]);
+      take('/financial-plans/fp-a/template', 'PUT').flush({ ...withRevisions(), version: 4, latestRevision: 3 });
       const matrix = take('/reporting/financial-plans/fp-a/matrix');
       expect(matrix.request.params.get('revision')).toBe('1');
       matrix.flush(matrixOf(withRevisions(), { baseline: baseline(1) }));

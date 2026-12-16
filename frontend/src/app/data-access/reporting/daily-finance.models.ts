@@ -43,14 +43,17 @@ export interface DailyFinanceDailyLimit {
   deficit: Money;
 }
 
-/** R4: why B of the active saved plan bounds the limit or not (ADR-0020 §3/§5). */
+/**
+ * R4/#114: why B of the plan applicable in the month bounds the limit or not (ADR-0024 §3–4). Conflict — open plans
+ * from before #114 overlap in the month: no exact B, the limit is null.
+ */
 export type DailyAssignedBudgetStatus =
   | 'Applied'
-  | 'NoActivePlan'
-  | 'MonthNotCovered'
+  | 'NoPlan'
   | 'ScopeMismatch'
   | 'CurrencyMismatch'
-  | 'NoAssignments';
+  | 'NoAssignments'
+  | 'Conflict';
 
 export interface DailyFinanceAssignedBudget {
   status: DailyAssignedBudgetStatus;

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { test, expect, login, apiRequest, ensureOperationType } from './fixtures';
+import { test, expect, login, apiRequest, archiveOpenPlansOverlapping, ensureOperationType, removePlansNamed } from './fixtures';
 
 /**
  * Годовой финансовый кабинет (ADR-0020 §5–§6, R5, issue #81) on the real API: a plan of the business date's month and the
@@ -9,8 +9,8 @@ import { test, expect, login, apiRequest, ensureOperationType } from './fixtures
  * and an everyday assignment of 4600 is added, so next month shows 1400 unallocated; an override of next month changes the
  * assignment to 5000 (1000 unallocated) and «Как в шаблоне» returns it. «Матрица» shows the server's numbers (the cells are
  * compared with GET …/matrix, no money is computed here), the drill-down of the income lists its scheduled movement, the
- * reconciliation with the main page is «Совпадает» once the plan is active and equals GET /reporting/daily-finance. Archiving
- * returns the main page and the default projection to the numbers before the plan. Every theme at 1440 and 390 px shows the
+ * reconciliation with the main page is «Совпадает» at once (#114: the open plan applies without activation) and equals GET
+ * /reporting/daily-finance. Archiving returns the main page and the default projection to the numbers before the plan. Every theme at 1440 and 390 px shows the
  * matrix and the editor without horizontal overflow. The plans, the planned income are removed at the end.
  */
 
@@ -26,7 +26,7 @@ const catalog = JSON.parse(readFileSync(path.join(__dirname, '../src/app/themes/
 interface SavedPlanDto {
   id: string;
   name: string;
-  status: 'Draft' | 'Active' | 'Archived';
+  status: 'Open' | 'Archived';
   version: number;
 }
 
@@ -71,12 +71,6 @@ async function expectAmount(locator: Locator, amount: string | null): Promise<vo
   await expect.poll(async () => normalized(await locator.first().textContent())).toBe(normalized(shown(amount)));
 }
 
-async function plans(page: Page): Promise<SavedPlanDto[]> {
-  const result = await apiRequest<SavedPlanDto[]>(page, 'GET', '/financial-plans');
-  expect(result.status).toBe(200);
-  return result.body!;
-}
-
 async function matrix(page: Page, id: string): Promise<MatrixDto> {
   const result = await apiRequest<MatrixDto>(page, 'GET', `/reporting/financial-plans/${id}/matrix`);
   expect(result.status).toBe(200);
@@ -84,15 +78,7 @@ async function matrix(page: Page, id: string): Promise<MatrixDto> {
 }
 
 async function removeTestPlans(page: Page): Promise<void> {
-  for (const plan of (await plans(page)).filter((p) => p.name.startsWith(PLAN_PREFIX))) {
-    let version = plan.version;
-    if (plan.status === 'Active') {
-      const archived = await apiRequest<SavedPlanDto>(page, 'POST', `/financial-plans/${plan.id}/archive`, { version });
-      expect(archived.status).toBe(200);
-      version = archived.body!.version;
-    }
-    expect((await apiRequest(page, 'DELETE', `/financial-plans/${plan.id}?version=${version}`)).status).toBe(204);
-  }
+  await removePlansNamed(page, PLAN_PREFIX);
 }
 
 async function expectNoHorizontalOverflow(page: Page, where: string): Promise<void> {
@@ -114,7 +100,7 @@ test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
-test('Кабинет плана: редактор, матрица план/факт, сверка с главной, активация, архив, все темы и 390 px', async ({ page }) => {
+test('Кабинет плана: редактор, матрица план/факт, сверка с главной сразу, архив, все темы и 390 px', async ({ page }) => {
   test.setTimeout(300_000);
   await removeTestPlans(page);
   const expenseType = 'E2E Кабинет повседневное';
@@ -135,9 +121,8 @@ test('Кабинет плана: редактор, матрица план/фа�
   const stamp = Date.now();
   const name = `${PLAN_PREFIX} ${stamp}`;
 
-  // An existing active plan of another test stays untouched: it is archived only by our activation after a confirmation.
-  const otherActive = (await plans(page)).find((p) => p.status === 'Active');
-
+  // #114: one open plan per month and scope — the months of the test are freed in the shared database first.
+  await archiveOpenPlansOverlapping(page, `${month}-01`, lastDay(next));
   const income = await apiRequest<{ id: string }>(page, 'POST', '/planned-transactions', {
     operationTypeId: incomeTypeId,
     amount: '6000',
@@ -223,7 +208,6 @@ test('Кабинет плана: редактор, матрица план/фа�
       await expectAmount(row.locator('[data-cell="unallocated"]'), entry.unallocated);
       await expectAmount(row.locator('[data-cell="free"]'), entry.closing.free);
     }
-    await expect(page.locator('[data-main-page]')).toHaveAttribute('data-status', 'NotActive');
     await page.locator(`tr[data-month="${next}"]`).first().getByRole('button', { name: 'Подробнее' }).click();
     const drill = page.locator(`[data-drilldown][data-month="${next}"]`);
     const incomeRow = drill.locator(`tr[data-item="${incomeId}"]`);
@@ -231,13 +215,8 @@ test('Кабинет плана: редактор, матрица план/фа�
     await incomeRow.locator('.item-toggle').click();
     await expect(incomeRow.locator('[data-details]')).toContainText(`${next}-05`);
 
-    // ---- Activate: the reconciliation with the main page ----
-    await page.getByRole('button', { name: 'Активировать' }).click();
-    if (otherActive) {
-      const confirm = page.getByRole('dialog', { name: 'Заменить активный план?' });
-      await confirm.getByRole('button', { name: 'Заменить' }).click();
-    }
-    await expect(page.locator('[data-plan-status]')).toHaveText('Активный');
+    // ---- The reconciliation with the main page: the open plan applies at once ----
+    await expect(page.locator('[data-plan-status]')).toHaveText('Открыт');
     model = await matrix(page, planId);
     const withPlan = (await apiRequest<DailyFinanceDto>(page, 'GET', '/reporting/daily-finance')).body!;
     expect(withPlan.assignedBudget.planId).toBe(planId);
@@ -252,10 +231,9 @@ test('Кабинет плана: редактор, матрица план/фа�
     await expectAmount(main.locator('[data-metric="available-to-month-end"]'), model.mainPage.availableToMonthEnd);
     await expect(main).toContainText('Совпадает');
 
-    // ---- Approve: the matrix compares with revision 1 ----
-    await page.getByRole('button', { name: 'Утвердить' }).click();
-    await expect(page.locator('[data-baseline-select]')).toBeVisible();
-    await expect(page.locator(`tr[data-month="${next}"] [data-cell="baseline"]`).first()).toBeVisible();
+    // ---- No approval (#114): no revision to compare with ----
+    await expect(page.getByRole('button', { name: 'Утвердить' })).toHaveCount(0);
+    await expect(page.locator('[data-baseline-select]')).toHaveCount(0);
 
     // ---- Every theme at 1440 and 390 px: the matrix and the editor without horizontal overflow ----
     await page.addInitScript(() => localStorage.setItem('lw.theme.preview', '1'));
@@ -282,16 +260,14 @@ test('Кабинет плана: редактор, матрица план/фа�
     await page.getByRole('button', { name: 'В архив' }).click();
     await page.getByRole('dialog', { name: 'Перенести в архив?' }).getByRole('button', { name: 'В архив' }).click();
     await expect(page.locator('[data-plan-status]')).toHaveText('В архиве');
-    await expect(page.locator('[data-main-page]')).toHaveAttribute('data-status', 'NotActive');
-    if (!otherActive) {
-      const dailyAfter = (await apiRequest<DailyFinanceDto>(page, 'GET', '/reporting/daily-finance')).body!;
-      expect(dailyAfter).toEqual(dailyBefore);
-      const projectionAfter = await apiRequest(page, 'GET', projectionPath);
-      expect(projectionAfter.body).toEqual(projectionBefore.body);
-      await page.goto('/dashboard');
-      await expect(page.locator('#main-content').getByRole('heading', { level: 1 }).first()).toBeVisible();
-      await expect(page.locator('[data-metric="assigned-budget"]')).toHaveCount(0);
-    }
+    await expect(page.locator('[data-main-page]')).toHaveAttribute('data-status', 'Archived');
+    const dailyAfter = (await apiRequest<DailyFinanceDto>(page, 'GET', '/reporting/daily-finance')).body!;
+    expect(dailyAfter).toEqual(dailyBefore);
+    const projectionAfter = await apiRequest(page, 'GET', projectionPath);
+    expect(projectionAfter.body).toEqual(projectionBefore.body);
+    await page.goto('/dashboard');
+    await expect(page.locator('#main-content').getByRole('heading', { level: 1 }).first()).toBeVisible();
+    await expect(page.locator('[data-metric="assigned-budget"]')).toHaveCount(0);
   } finally {
     await page.evaluate(({ key }) => localStorage.removeItem(key), { key: catalog.storageKey });
     await removeTestPlans(page);

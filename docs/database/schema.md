@@ -197,6 +197,7 @@ CREATE TABLE operations.transactions (
     fee_mode               varchar(16), -- комиссия перевода (#120): 'Fixed' | 'Percent'; NULL — без комиссии
     fee_value              numeric,     -- введённое значение: сумма (Fixed) или процент (Percent)
     fee_amount             numeric,     -- комиссия F в валюте источника, точно (не округляется); amount − fee_amount = сумма перевода N
+    description            varchar(255), -- описание дохода/расхода (#130, UC-14a): без пробелов по краям, ≤ 255 символов; NULL — нет описания
     operation_date         date         NOT NULL,
     created_at             timestamptz  NOT NULL,
     updated_at             timestamptz  NOT NULL,
@@ -213,10 +214,16 @@ CREATE TABLE operations.transactions (
     CONSTRAINT ck_transactions_fee_mode CHECK (fee_mode IS NULL OR fee_mode IN ('Fixed', 'Percent')),
     CONSTRAINT ck_transactions_fee_amount CHECK (fee_mode IS NULL OR (fee_value > 0 AND fee_amount > 0 AND fee_amount < amount)),
     CONSTRAINT ck_transactions_fee_fixed CHECK (fee_mode IS DISTINCT FROM 'Fixed' OR fee_amount = fee_value),
-    CONSTRAINT ck_transactions_fee_percent CHECK (fee_mode IS DISTINCT FROM 'Percent' OR (fee_value < 100 AND fee_amount * 100 = (amount - fee_amount) * fee_value))
+    CONSTRAINT ck_transactions_fee_percent CHECK (fee_mode IS DISTINCT FROM 'Percent' OR (fee_value < 100 AND fee_amount * 100 = (amount - fee_amount) * fee_value)),
+    -- описание (#130, миграция 20261216214829_AddOperationDescription): только у дохода и расхода, пустое хранится как NULL
+    CONSTRAINT ck_transactions_description_kind CHECK (description IS NULL OR kind IN ('Income', 'Expense')),
+    CONSTRAINT ck_transactions_description_not_blank CHECK (description IS NULL OR btrim(description) <> '')
 );
 CREATE INDEX ix_transactions_date ON operations.transactions (operation_date);
 CREATE INDEX ix_transactions_operation_type ON operations.transactions (operation_type_id);
+-- #130: поиск по описанию (GET /operations?search=, ILIKE '%…%') и подсказки (по operation_type_id) отдельного индекса не имеют:
+-- подсказки сужает ix_transactions_operation_type, поиск — прочие фильтры; pg_trgm не используется.
+-- Миграция аддитивная; Down отказывается (RAISE EXCEPTION), если хоть у одной транзакции есть описание, — данные не теряются молча.
 
 -- Проводка: изменение баланса одного счёта внутри транзакции (дочерняя owned-сущность Posting).
 CREATE TABLE operations.postings (

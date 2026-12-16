@@ -1,5 +1,51 @@
 # Прогресс проекта
 
+## Issue #130 — описание дохода и расхода, поиск и подсказки (2026-12-16)
+
+Ветка `wt-desc` (от `origin/staging` 14d2be4); не влита. Сценарий — [UC-14a](requirements/user-scenarios.md); контракт — `docs/api/openapi.yaml` (`Operation.description`, `search`, `GET /operations/description-suggestions`), [api-design.md](api/api-design.md) «Описание операции, поиск и подсказки»; БД — [schema.md](database/schema.md) (`operations.transactions.description`).
+
+**ADR не заводится:** это аддитивное информационное поле агрегата `Operation` в рамках [ADR-0014](architecture/adr/0014-unified-transaction-with-postings.md) — проводки, виды транзакций, границы модулей и расчёты не меняются; новый read-endpoint подсказок живёт в модуле Operations по уже принятым правилам.
+
+### Матрица требование → код → тест
+
+| # | Требование issue | Код | Тесты |
+|---|---|---|---|
+| 1 | Поле «Описание» сразу после «Тип операции» в создании и правке; только доход/расход | `operation-form.component.{ts,html}` (`showDescription`, `kindHasDescription`) | `operation-form.description.spec.ts` (порядок полей, скрыто у корректировки); e2e `operation-description.spec.ts` |
+| 2 | Обрезка, пустое → null, ≤ 255, ошибка на клиенте и сервере, без молчаливого обрезания; единица длины | `Domain/OperationDescription.cs` (кодовые точки), `data-access/operations/operation-description.ts` (`[...text].length`), CHECK-и БД, `operation-description-invalid` | `OperationDescriptionTests` (unit, 255/256, эмодзи, одиночный суррогат), `OperationDescriptionApiTests` (create: длина, кодовые точки, не строка), форма 255/256, e2e 255/256 |
+| 3 | Правка: нет поля — не менять, null/"" — очистить; обратная совместимость | `OperationUpdateRequest.Description` (`JsonElement`) → `DescriptionChange` (Keep/Set), `Operation.UpdateRegular` | unit Keep/Set/clear; integration PATCH без поля / null / "" / новое; форма (prefill, очистка → `null`); e2e правка и очистка |
+| 4 | Перевод и системные корректировки вне области | `OperationDescription.NormalizeFor` (только Income/Expense), `POST /transfers` → 400 на непустое; CHECK `ck_transactions_description_kind` | unit по видам; integration: корректировка 400, перевод 400 / null и пробелы игнорируются, смена типа на корректировку без очистки 400 |
+| 5 | Вторая строка под категорией в истории, все темы, без пустой строки, узкий экран | `.row-description` в 8 рендерерах `operations.journal`; `.tx__description` в детали кошелька | `theme-renderers.contract.spec.ts` (все рендереры журнала), спеки тем; e2e: 8 тем × 1440/390, число строк описания = числу из API, без горизонтального переполнения, скриншоты |
+| 6 | Поиск: подстрока без учёта регистра, вместе с фильтрами, в БД до пагинации, без pg_trgm | `OperationRepository` (`EF.Functions.ILike` + экранирование `%`/`_`/`\`), `ListOperationsQuery.Search`, фильтр «Описание» журнала (`search` в адресе) | integration: за пределами первой страницы, с фильтрами, спецсимволы буквально, кириллица, пустой поиск; `operations-page.url-state.spec.ts`; e2e поиск после 22 операций, адрес, перезагрузка |
+| 7 | Подсказки: без повторов без учёта регистра, та же категория, обновляются при смене категории, свободный ввод | `GetDescriptionSuggestionsQuery`, SQL `DISTINCT ON (lower(description))`; `shared/ui/suggest-input` (combobox); форма — запрос после фокуса, 200 мс, заново при смене типа | integration: область типа, дедупликация, порядок, удалённые, limit, 400; `suggest-input.component.spec.ts`; форма; e2e «Пиво» vs «Кухня», клавиатура, свободный текст |
+| 8 | Новый endpoint в OpenAPI | `docs/api/openapi.yaml` `listOperationDescriptionSuggestions` | — (документ) |
+| 9 | Не влияет на категорию, план, итоги, отчёты | описание не участвует ни в одном расчёте | integration: JSON `total-amount`, `daily-finance`, `financial-plan`, кошелька равны до и после установки/смены описаний; e2e сумма и баланс |
+| 10 | Аудит изменения описания | автоматический diff change-tracker (свойство `Description`) | integration: запись аудита `Updated` со старым и новым описанием |
+| 11 | Аддитивная миграция | `20261216214829_AddOperationDescription` (Operations): nullable `varchar(255)` + 2 CHECK; Down отказывается при наличии описаний | integration: Down/Up на пустых описаниях (снимок схемы), Down с описанием — исключение, CHECK-и |
+
+### Решения, принятые консервативно (вынесены владельцу)
+
+- **Корректировка дельтой** описания не имеет (поле скрыто, API — 400); расход с описанием, переводимый в корректировку сменой типа, требует явной очистки (форма очищает сама).
+- **Перевод:** непустое `description` — 400; отсутствие, `null` и пробелы принимаются и игнорируются. У «Указать баланс» поля нет.
+- **Поиск** — только по описанию, не по названию категории.
+- **Подсказки** — точно по типу операции (не по ветке), без удалённых операций; из вариантов, различающихся регистром, берётся самое свежее написание; порядок — сначала по префиксу, затем по свежести; по умолчанию 10, максимум 20, клиент просит 8.
+- **Длина** — кодовые точки Unicode (эмодзи = 1); `varchar(255)` Postgres считает так же.
+- **Регистр** при поиске и дедупликации — по локали БД (`C.UTF-8`/UTF-8: кириллица работает).
+- **Индекс** не добавлен (без `pg_trgm`): подсказки сужает `ix_transactions_operation_type`, поиск — прочие фильтры; объём данных одного владельца мал.
+- Описание показывается в журнале «Операции» и в списке операций детали кошелька; виджеты главной («Быстрая запись», последние операции) не менялись.
+- Операции, создаваемые не формой (исполнение взноса фонда, плана, платёж по кредиту), создаются без описания.
+
+### Баги, найденные и исправленные по ходу
+
+- Одиночные суррогаты в `[InlineData]` xUnit заменяет на U+FFFD — тесты строят строку во время выполнения.
+- Устаревший список подсказок давал выбрать по ArrowDown вариант, не содержащий введённого текста, — `suggest-input` фильтрует показанные варианты по текущему тексту.
+- Помощники описания перенесены в `data-access/operations`, т. к. деталь кошелька (feature `wallets`) не может импортировать feature `operations` (`check:boundaries`).
+
+### Ограничения / замечено попутно
+
+- При 1440 px пятое поле фильтров («Описание») переносит кнопки фильтров на вторую строку — принято.
+- Noir на 390 px: у строк без даты группы текст кошелька стоит над строкой типа — от описания не зависит (похожее замечание — #120); не исправлялось.
+- `ng build`: бюджет стилей (предупреждение 4 kB) превышен у рендереров журналов, в том числе `solarpunk/operations-journal` (4,09 kB) — предупреждения, не ошибки.
+
 ## Issue #120 — необязательная комиссия перевода (2026-12-16)
 
 Ветка `i120-local` (от `staging` 0837643, v0.18.0); не влита. Правила — [ADR-0012](architecture/adr/0012-multi-currency-wallets.md) §3 и [ADR-0014](architecture/adr/0014-unified-transaction-with-postings.md) §3 (точечно пересмотрены, новый ADR не заводился), уточнение [ADR-0017](architecture/adr/0017-financial-plan-projection.md) §5; UC-16, UC-17 и строка в «Изменениях исходных требований» ([user-scenarios.md](requirements/user-scenarios.md)); контракт — `openapi.yaml`, `api-design.md` «Комиссия перевода (#120)».

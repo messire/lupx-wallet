@@ -978,6 +978,15 @@ paths:
         - name: dateTo
           in: query
           schema: { type: string, format: date }
+        - name: search
+          in: query
+          description: >
+            Issue #130, UC-14a: поиск по описанию (description) — подстрока без учёта регистра
+            (ILIKE; символы %, _ и \ ищутся буквально). Пробелы по краям отбрасываются; пустое
+            значение — фильтра нет. Сочетается с остальными фильтрами по «И» и применяется в БД до
+            курсорной пагинации. Название типа операции не ищется; транзакции без описания (в том
+            числе переводы и корректирующие суммы) в выборку с поиском не попадают.
+          schema: { type: string }
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
       responses:
@@ -1037,10 +1046,50 @@ paths:
             счёт C; архивный счёт; дата операции раньше даты начала учёта счёта части; два раза
             один счёт; сумма или курс не положительны; Σ coveredAmount больше amount. Добирание нужно, у счёта со свободными средствами нет курса к валюте
             операции, а части не заданы (type https://lupexwallet/errors/rate-required).
+            Неверное описание (type https://lupexwallet/errors/operation-description-invalid, #130):
+            длиннее 255 символов (кодовых точек Unicode) после обрезки пробелов, не строка, либо
+            непустое описание у корректировки (DeltaAdjustment).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /operations/description-suggestions:
+    get:
+      tags: [Operations]
+      summary: Подсказки описаний в категории (issue #130, UC-14a)
+      operationId: listOperationDescriptionSuggestions
+      description: >
+        Ранее использованные описания операций точно этого типа операции (не ветки),
+        без повторов без учёта регистра: из одинаковых без учёта регистра берётся самое свежее
+        написание (по дате операции, затем createdAt). Мягко удалённые операции не участвуют.
+        Порядок: сначала описания, начинающиеся с query (без учёта регистра), затем по свежести.
+        query — подстрока без учёта регистра (пусто — все описания типа). Ничего не меняет.
+      parameters:
+        - name: operationTypeId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: query
+          in: query
+          description: Введённый текст; пробелы по краям отбрасываются.
+          schema: { type: string }
+        - name: limit
+          in: query
+          description: Сколько подсказок вернуть; 1…20, больше 20 — 20.
+          schema: { type: integer, minimum: 1, maximum: 20, default: 10 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DescriptionSuggestions" }
+        "400":
+          description: Не задан operationTypeId.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /operations/expense-split:
     post:
@@ -1127,7 +1176,9 @@ paths:
             новое значение баланса задается действием «Указать баланс на дату»
             (PUT /wallets/{walletId}/accounts/{accountId}/stated-balances/{date}); любое другое
             неизвестное или числовое значение adjustmentMode тоже отклоняется. Ошибки счёта и
-            частей — как у POST /operations (invalid-parts, rate-required). Порядок ответов:
+            частей — как у POST /operations (invalid-parts, rate-required). Неверное описание —
+            operation-description-invalid, как у POST /operations; в том числе тип меняется на
+            корректировку, а у операции осталось описание и description не очищен. Порядок ответов:
             404, затем 409 (корректирующая сумма, перевод, удалена, параллельное изменение),
             затем 400.
           content:
@@ -1349,7 +1400,8 @@ paths:
             https://lupexwallet/errors/operation-validation-error — сумма не округляется молча). Неверная комиссия — type
             https://lupexwallet/errors/transfer-fee-invalid: задан только способ или только размер,
             неизвестный способ, отрицательное значение, процент ≥ 100, значение не десятичное или не
-            представимо без потери знаков. Ошибка ничего не создаёт: ни перевода, ни проводок, ни
+            представимо без потери знаков. Непустое description — type
+            https://lupexwallet/errors/operation-description-invalid (#130). Ошибка ничего не создаёт: ни перевода, ни проводок, ни
             записи аудита, ни счёта получателя, ни вывода из архива.
           content:
             application/problem+json:
@@ -4720,7 +4772,7 @@ components:
         (amount больше нуля). Корректирующая сумма не подлежит мягкому удалению (isDeleted
         всегда false), не редактируется и не восстанавливается (409); перевод не редактируется
         (409), но удаляется и восстанавливается целиком.
-      required: [id, kind, walletId, accountId, operationTypeId, amount, postings, operationDate, adjustmentMode, statedBalance, transfer, isDeleted, deletedAt, createdAt, updatedAt]
+      required: [id, kind, walletId, accountId, operationTypeId, amount, postings, operationDate, adjustmentMode, statedBalance, transfer, isDeleted, deletedAt, createdAt, updatedAt, description]
       properties:
         id: { type: string, format: uuid, readOnly: true }
         kind: { $ref: "#/components/schemas/OperationKind" }
@@ -4791,6 +4843,21 @@ components:
           description: Момент мягкого удаления; null, если транзакция не удалена.
         createdAt: { type: string, format: date-time, readOnly: true }
         updatedAt: { type: string, format: date-time, readOnly: true }
+        description:
+          type: [string, "null"]
+          maxLength: 255
+          description: >
+            Issue #130: необязательное описание дохода или расхода (уточнение к категории),
+            без пробелов по краям; null — описания нет. У корректировки, перевода и
+            корректирующей суммы всегда null. На суммы, балансы и отчёты не влияет.
+    DescriptionSuggestions:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { type: string }
+          description: Описания в порядке показа (GET /operations/description-suggestions).
     OperationTransferInfo:
       type: object
       description: Сторона получателя перевода (проводка TransferTarget, ADR-0014 §3).
@@ -4878,6 +4945,13 @@ components:
           type: string
           format: uuid
           description: Активный тип с поведением Income, Expense или DeltaAdjustment; вид транзакции — его поведение.
+        description:
+          type: [string, "null"]
+          description: >
+            Issue #130: необязательное описание — только у дохода и расхода. Пробелы по краям
+            обрезаются, пустая строка или null — без описания. Не длиннее 255 символов (кодовых
+            точек Unicode) после обрезки, иначе 400 operation-description-invalid (не обрезается
+            молча). Непустое описание у корректировки — 400.
         amount: { type: string, format: decimal }
         operationDate: { type: string, format: date }
         currencyId:
@@ -4912,6 +4986,13 @@ components:
             реверсируется на исходном кошельке и заново применяется на новом (с учетом его
             валюты и AccountingStartDate). Перевод не редактируется (409).
         operationTypeId: { type: string, format: uuid }
+        description:
+          type: [string, "null"]
+          description: >
+            Issue #130. Поле отсутствует — описание не меняется (обратная совместимость); null
+            или пустая строка — описание удаляется; строка — новое описание (правила — как в
+            OperationCreateRequest). При смене типа на корректировку описание нужно очистить
+            явно, иначе 400.
         amount: { type: string, format: decimal }
         operationDate: { type: string, format: date }
         currencyId:
@@ -5099,6 +5180,11 @@ components:
             - type: "null"
           description: Необязательная комиссия (#120); null или отсутствие — без комиссии.
         transferDate: { type: string, format: date }
+        description:
+          type: [string, "null"]
+          description: >
+            Issue #130: у перевода описания нет. Отсутствие, null или строка из пробелов
+            игнорируются; непустое значение — 400 operation-description-invalid.
     TransferFeeMode:
       type: string
       description: Способ комиссии — Fixed (сумма в валюте источника) или Percent (процент от суммы перевода amount).

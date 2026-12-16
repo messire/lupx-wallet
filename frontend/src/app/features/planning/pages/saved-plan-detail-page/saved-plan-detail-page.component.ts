@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, injec
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { EMPTY, Observable, Subject, Subscription, catchError, map, of, switchMap } from 'rxjs';
+import { EMPTY, Observable, Subject, Subscription, catchError, map, of, switchMap, tap } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import {
   SavedPlan,
@@ -35,7 +35,7 @@ import { EntryDialogTarget, EverydayCreate, SavedPlanEntryDialogComponent } from
 import { SavedPlanHistoryComponent } from '../../components/saved-plan-history/saved-plan-history.component';
 import { ItemCommand, ItemDialogContext, SavedPlanItemDialogComponent } from '../../components/saved-plan-item-dialog/saved-plan-item-dialog.component';
 import { SavedPlanMatrixComponent } from '../../components/saved-plan-matrix/saved-plan-matrix.component';
-import { CreateAttachFlow, CreatedSource, EntryWhere } from '../../saved/create-attach.flow';
+import { CreateAttachFlow, CreateAttachState, CreatedSource, EntryWhere } from '../../saved/create-attach.flow';
 import {
   CabinetTab,
   defaultCabinetTab,
@@ -48,7 +48,13 @@ import {
   sign,
 } from '../../saved/saved-plan-cabinet.logic';
 import { SavedPlanLookups } from '../../saved/saved-plan-lookups.service';
-import { NoBudgetOfMonthError, NoOccurrenceError, SavedPlanSourceCommands } from '../../saved/saved-plan-source-commands.service';
+import {
+  BudgetChoiceRequiredError,
+  BudgetConflictError,
+  NoBudgetOfMonthError,
+  NoOccurrenceError,
+  SavedPlanSourceCommands,
+} from '../../saved/saved-plan-source-commands.service';
 import {
   SAVED_PLAN_SCOPE_LABELS,
   SAVED_PLAN_STATUS_LABELS,
@@ -192,6 +198,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
       this.saveState.set({ status: 'saved' });
       this.show(plan);
     },
+    changed: (state) => this.flowChanged(state),
   });
   readonly flowState = this.flow.state;
 
@@ -280,7 +287,12 @@ export class SavedPlanDetailPageComponent implements OnInit {
         this.planLoading.set(false);
         if (plan && plan.id === id) {
           if (this.activeTab() === null) {
-            this.activeTab.set(this.explicitTab ?? defaultCabinetTab(plan.isEmpty));
+            const tab = this.explicitTab ?? defaultCabinetTab(plan.isEmpty);
+            this.activeTab.set(tab);
+            if (this.explicitTab === null) {
+              // Review S5 №14: the default mode goes to the address, so a reload after an edit keeps it.
+              this.navigate({ tab });
+            }
           }
           this.show(plan);
         } else {
@@ -525,7 +537,15 @@ export class SavedPlanDetailPageComponent implements OnInit {
   }
 
   closeEntry(): void {
-    // A command in flight is dropped: a record already created stays a standalone source (found later by «Связать»).
+    // A record created without its link (a loan before its schedule) is not lost silently: the dialog shows it first (R8).
+    if (this.flow.abandon()) {
+      return;
+    }
+    // A command in flight is dropped: a record already created stays a standalone source, found by «Связать» without a reload.
+    const { phase, created } = this.flow.state();
+    if (created && (phase === 'attachFailed' || phase === 'attaching')) {
+      this.lookups.reload(created.kind);
+    }
     this.flow.cancel();
     this.entryTarget.set(null);
     this.entryError.set(null);
@@ -534,7 +554,6 @@ export class SavedPlanDetailPageComponent implements OnInit {
   linkSource(event: { source: CreatedSource; where: EntryWhere }): void {
     const plan = this.plan();
     if (plan && this.ready()) {
-      this.saveState.set({ status: 'saving' });
       this.flow.link(plan, event.source, event.where);
     }
   }
@@ -544,19 +563,33 @@ export class SavedPlanDetailPageComponent implements OnInit {
     if (!plan || !this.ready()) {
       return;
     }
-    this.saveState.set({ status: 'saving' });
     this.flow.create(
       plan.id,
       event.where,
       this.planning.create(event.request).pipe(map((created): CreatedSource => ({ kind: 'PlannedTransaction', id: created.id, name: created.description?.trim() || 'Плановая операция' }))),
+      'PlannedTransaction',
     );
   }
 
   panelCreated(event: { source: CreatedSource; where: EntryWhere }): void {
     const plan = this.plan();
     if (plan) {
-      this.saveState.set({ status: 'saving' });
       this.flow.created(plan.id, event.source, event.where);
+    }
+  }
+
+  /** A module panel created the record and continues with its own step (a loan's schedule): the id is kept (R8). */
+  panelRecordCreated(event: { source: CreatedSource; where: EntryWhere }): void {
+    const plan = this.plan();
+    if (plan) {
+      this.flow.recordCreated(plan.id, event.source, event.where);
+    }
+  }
+
+  panelStepFailed(message: string): void {
+    const plan = this.plan();
+    if (plan) {
+      this.flow.stepFailed(plan.id, message);
     }
   }
 
@@ -569,7 +602,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
   }
 
   retryAttach(): void {
-    this.saveState.set({ status: 'saving' });
+    // Nothing to retry (no created record, another plan): no command — the state stays as it is.
     this.flow.retryAttach();
   }
 
@@ -625,7 +658,8 @@ export class SavedPlanDetailPageComponent implements OnInit {
         planEntry(plan, cell.row.kind, cell.row.sourceId))
       : planEntry(plan, cell.row.kind, cell.row.sourceId);
     this.itemError.set(null);
-    this.itemContext.set({
+    const budgetLimit = cell.row.kind === 'BudgetCategory' && cell.month !== null && (action.action === 'EditBudgetLimit' || action.action === 'CreateBudgetLimit');
+    const context: ItemDialogContext = {
       mode: 'cell',
       row: cell.row,
       month: cell.month,
@@ -635,7 +669,25 @@ export class SavedPlanDetailPageComponent implements OnInit {
       inTemplate: inTemplate(plan, cell.row.kind, cell.row.sourceId),
       entry,
       amount: cell.month ? (item?.amounts.planned ?? null) : cell.row.template.amount,
-    });
+      editFrom: plan.editFrom,
+      budget: budgetLimit && !(month?.closed ?? false) ? { status: 'loading' } : null,
+    };
+    this.itemContext.set(context);
+    if (context.budget && cell.month) {
+      // Review S5 №11: the budget of the limit by the rule of the month's choice (one / the user's choice / conflict / none).
+      const target = cell.month;
+      this.track(
+        this.sourceCommands.budgetTargetOf(cell.row.sourceId, target).subscribe({
+          next: (budget) => this.itemContext.update((current) => (current?.row.sourceId === cell.row.sourceId && current.month === target ? { ...current, budget } : current)),
+          error: (error: unknown) =>
+            this.itemContext.update((current) =>
+              current?.row.sourceId === cell.row.sourceId && current.month === target
+                ? { ...current, budget: { status: 'error', message: extractErrorMessage(error, 'Не удалось загрузить бюджеты месяца.') } }
+                : current,
+            ),
+        }),
+      );
+    }
   }
 
   closeItem(): void {
@@ -657,7 +709,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
     const onDone = (): void => this.itemContext.set(null);
     switch (command.type) {
       case 'amount':
-        this.runAmount(context, command.amount, target, plan, onError, onDone);
+        this.runAmount(context, command.amount, command.budgetId ?? null, target, plan, onError, onDone);
         return;
       case 'exclude':
         if (month) {
@@ -675,7 +727,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
         }
         return;
       case 'remove':
-        this.save(this.removeEverywhere(plan, row.kind, row.sourceId), onError, onDone);
+        this.remove(plan, row.kind, row.sourceId, onError, onDone);
         return;
       case 'everyday':
         this.save(
@@ -687,7 +739,15 @@ export class SavedPlanDetailPageComponent implements OnInit {
     }
   }
 
-  private runAmount(context: ItemDialogContext, amount: string, target: PlanTarget, plan: SavedPlan, onError: (e: string) => void, onDone: () => void): void {
+  private runAmount(
+    context: ItemDialogContext,
+    amount: string,
+    budgetId: string | null,
+    target: PlanTarget,
+    plan: SavedPlan,
+    onError: (e: string) => void,
+    onDone: () => void,
+  ): void {
     const { row, month } = context;
     switch (context.action.action) {
       case 'EditEverydayAmount':
@@ -699,16 +759,16 @@ export class SavedPlanDetailPageComponent implements OnInit {
         return;
       case 'EditOccurrenceAmount':
         if (month) {
-          this.sourceSave(this.sourceCommands.changeOccurrence(row.sourceId, month, amount), onError, onDone);
+          this.sourceSave(this.sourceCommands.changeOccurrence(row.sourceId, month, amount), onError, onDone, 'PlannedTransaction');
         }
         return;
       case 'EditAmountFrom':
-        this.sourceSave(this.sourceCommands.changeAmountFrom(row.sourceId, month ?? plan.editFrom, plan.to.slice(0, 7), amount), onError, onDone);
+        this.sourceSave(this.sourceCommands.changeAmountFrom(row.sourceId, month ?? plan.editFrom, plan.to.slice(0, 7), amount), onError, onDone, 'PlannedTransaction');
         return;
       case 'EditBudgetLimit':
       case 'CreateBudgetLimit':
         if (month) {
-          this.sourceSave(this.sourceCommands.setLimit(row.sourceId, month, amount), onError, onDone);
+          this.sourceSave(this.sourceCommands.setLimit(row.sourceId, month, amount, budgetId), onError, onDone, 'BudgetCategory');
         }
         return;
       default:
@@ -727,8 +787,21 @@ export class SavedPlanDetailPageComponent implements OnInit {
     return withMonthLink(plan, month, kind, sourceId);
   }
 
-  /** «Убрать из плана»: from the template and from every open month override that adds it (the source itself stays). */
-  private removeEverywhere(plan: SavedPlan, kind: SavedPlanEntryKind, sourceId: string): Observable<SavedPlan> {
+  /**
+   * «Убрать из плана» — a chain of the plan's commands (template, then each month override). An error in the middle leaves a
+   * part written: the plan is always read again and the dialog stays open with «Удалено частично — данные обновлены» (review
+   * S5 №8); an error of the first command is the usual one.
+   */
+  private remove(plan: SavedPlan, kind: SavedPlanEntryKind, sourceId: string, onError: (e: string) => void, onDone: () => void): void {
+    const progress = { done: 0 };
+    this.save(this.removeEverywhere(plan, kind, sourceId, progress), onError, onDone, () => {
+      this.load();
+      return progress.done > 0 ? 'Удалено частично — данные обновлены' : null;
+    });
+  }
+
+  /** From the template and from every open month override that adds it (the source itself stays). */
+  private removeEverywhere(plan: SavedPlan, kind: SavedPlanEntryKind, sourceId: string, progress: { done: number }): Observable<SavedPlan> {
     const months = plan.overrides
       .filter((o) => !o.closed && o.entries.some((e) => e.kind === kind && e.sourceId === sourceId && !e.excluded))
       .map((o) => o.month.slice(0, 7));
@@ -737,9 +810,14 @@ export class SavedPlanDetailPageComponent implements OnInit {
         return of(current);
       }
       const [month, ...tail] = rest;
-      return this.api.setMonth(current.id, month, current.version, withoutMonthOverride(current, month, kind, sourceId)).pipe(switchMap((next) => step(next, tail)));
+      return this.api.setMonth(current.id, month, current.version, withoutMonthOverride(current, month, kind, sourceId)).pipe(
+        tap(() => (progress.done += 1)),
+        switchMap((next) => step(next, tail)),
+      );
     };
-    const first = inTemplate(plan, kind, sourceId) ? this.api.setTemplate(plan.id, plan.version, withoutEntry(plan.template, sourceId)) : of(plan);
+    const first = inTemplate(plan, kind, sourceId)
+      ? this.api.setTemplate(plan.id, plan.version, withoutEntry(plan.template, sourceId)).pipe(tap(() => (progress.done += 1)))
+      : of(plan);
     return first.pipe(switchMap((next) => step(next, months)));
   }
 
@@ -759,8 +837,11 @@ export class SavedPlanDetailPageComponent implements OnInit {
 
   // ---- commands ----
 
-  /** A command of the plan (template, month): success only after the server's answer; the form stays open on an error. */
-  private save(command: Observable<SavedPlan>, onError: (message: string) => void, onDone: () => void): void {
+  /**
+   * A command of the plan (template, month): success only after the server's answer; the form stays open on an error.
+   * `failed` — a message of its own for an error (null — the usual one).
+   */
+  private save(command: Observable<SavedPlan>, onError: (message: string) => void, onDone: () => void, failed?: (error: unknown) => string | null): void {
     this.busy.set(true);
     this.saveState.set({ status: 'saving' });
     const planId = this.id();
@@ -777,10 +858,11 @@ export class SavedPlanDetailPageComponent implements OnInit {
         },
         error: (error: unknown) => {
           this.busy.set(false);
-          const message = isVersionConflict(error) ? 'План изменился — данные обновлены, повторите' : extractErrorMessage(error, 'Не удалось сохранить план.');
+          const own = failed?.(error) ?? null;
+          const message = own ?? (isVersionConflict(error) ? 'План изменился — данные обновлены, повторите' : extractErrorMessage(error, 'Не удалось сохранить план.'));
           this.saveState.set({ status: 'error', message });
           onError(message);
-          if (isVersionConflict(error)) {
+          if (isVersionConflict(error) && !failed) {
             this.load();
           }
         },
@@ -789,7 +871,12 @@ export class SavedPlanDetailPageComponent implements OnInit {
   }
 
   /** A command of a linked source (its own module): the plan is unchanged, the matrix is read again. */
-  private sourceSave(command: Observable<unknown>, onError: (message: string) => void, onDone: () => void): void {
+  private sourceSave(
+    command: Observable<unknown>,
+    onError: (message: string) => void,
+    onDone: () => void,
+    kind: 'PlannedTransaction' | 'BudgetCategory' | null = null,
+  ): void {
     this.busy.set(true);
     this.saveState.set({ status: 'saving' });
     const planId = this.id();
@@ -803,20 +890,61 @@ export class SavedPlanDetailPageComponent implements OnInit {
           this.saveState.set({ status: 'saved' });
           onDone();
           this.requestMatrix();
+          if (kind) {
+            // The second line of the row (amount of the source) comes from the lookups (R14).
+            this.lookups.reload(kind);
+          }
         },
         error: (error: unknown) => {
           this.busy.set(false);
           const message =
             error instanceof NoBudgetOfMonthError
-              ? 'Для месяца не выбран бюджет — создайте или выберите бюджет месяца'
-              : error instanceof NoOccurrenceError
-                ? error.message
-                : extractErrorMessage(error, 'Не удалось сохранить источник.');
+              ? 'Нет бюджета месяца — создайте или выберите бюджет месяца'
+              : error instanceof BudgetConflictError
+                ? 'Категория в нескольких бюджетах месяца — выберите бюджет в бюджетах месяца'
+                : error instanceof BudgetChoiceRequiredError || error instanceof NoOccurrenceError
+                  ? error.message
+                  : extractErrorMessage(error, 'Не удалось сохранить источник.');
           this.saveState.set({ status: 'error', message });
           onError(message);
         },
       }),
     );
+  }
+
+  /**
+   * The saving state of the header follows the phase of «создать + связать» (review S5 №7): creating/attaching — saving, an
+   * error, «не добавлена» or an unknown outcome — error with its text, closed — idle; linked — saved. An unknown outcome of a
+   * create rereads the list of its kind (the record is found in «Связать» without a reload, C2); a link rereads it too (R14).
+   */
+  private flowChanged(state: CreateAttachState): void {
+    switch (state.phase) {
+      case 'creating':
+      case 'attaching':
+        this.saveState.set({ status: 'saving' });
+        return;
+      case 'created':
+        this.saveState.set(state.error ? { status: 'error', message: state.error } : { status: 'idle' });
+        return;
+      case 'createFailed':
+      case 'attachFailed':
+      case 'createUnknown':
+        this.saveState.set({ status: 'error', message: state.error ?? 'Не удалось сохранить' });
+        if (state.phase === 'createUnknown' && state.kind) {
+          this.lookups.reload(state.kind);
+        }
+        return;
+      case 'attached':
+        this.saveState.set({ status: 'saved' });
+        if (state.created) {
+          this.lookups.reload(state.created.kind);
+        }
+        return;
+      default:
+        if (this.saveState().status === 'saving') {
+          this.saveState.set({ status: 'idle' });
+        }
+    }
   }
 
   private attach(plan: SavedPlan, kind: SavedPlanEntryKind, sourceId: string, where: EntryWhere): Observable<SavedPlan> {

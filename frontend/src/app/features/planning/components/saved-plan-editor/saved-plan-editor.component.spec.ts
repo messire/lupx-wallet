@@ -165,4 +165,14 @@ describe('SavedPlanEditorComponent (#116)', () => {
     fixture.detectChanges();
     expect(el().querySelector('[data-save-state]')?.textContent).toContain('Не сохранено');
   });
+
+  it('labels a fund that repays a loan with the server second line, not as a saving (review S5, R5)', () => {
+    const base = editorMatrix();
+    const rows = base.rows.map((row) => (row.sourceId === 'f-free' ? { ...row, secondaryLabel: 'Погашение кредита «Ипотека»' } : row));
+    fixture.componentRef.setInput('matrix', { ...base, rows });
+    fixture.detectChanges();
+
+    expect(el().querySelector('[data-row][data-source="f-free"] [data-row-secondary]')!.textContent).toContain('Погашение кредита «Ипотека»');
+    expect(el().querySelector('[data-row][data-source="l-1"] [data-row-secondary]')!.textContent).not.toContain('Погашение');
+  });
 });

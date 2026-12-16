@@ -6,7 +6,7 @@
       @switch (saveState().status) {
         @case ('saving') { Сохранение… }
         @case ('saved') { Сохранено }
-        @case ('error') { <span class="save-state__error">Не сохранено</span> }
+        @case ('error') { <span class="save-state__error" [attr.title]="$any(saveState()).message ?? null" data-save-error>Не сохранено</span> }
       }
     </span>
     @if (editable()) {
@@ -71,7 +71,7 @@
                 <button type="button" class="row-name" [disabled]="busy()" (click)="rowEdit.emit(row)" [attr.aria-label]="'Статья ' + row.name">
                   {{ row.name || '—' }}
                 </button>
-                <span class="row-sub">
+                <span class="row-sub" data-row-secondary>
                   {{ secondary(row) }}
                   @if (row.necessary) {
                     <span class="tag">обязательный</span>

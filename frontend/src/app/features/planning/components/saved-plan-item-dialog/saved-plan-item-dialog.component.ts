@@ -7,7 +7,7 @@ import {
   SavedPlanMatrixItem,
   SavedPlanMatrixRow,
 } from '../../../../data-access/financial-plans/financial-plans-api.models';
-import { OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
+import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { amountValidator, formatAmount, parseAmountInput, positiveAmountValidator } from '@shared/money/money';
 import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { OperationTypeTreePickerComponent } from '@shared/operation-types/operation-type-tree-picker/operation-type-tree-picker.component';
@@ -16,6 +16,7 @@ import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
 import { auditLink, sourceLink } from '../../saved/saved-plan-cabinet.logic';
+import { BudgetTarget } from '../../saved/saved-plan-source-commands.service';
 import { SAVED_PLAN_ENTRY_KIND_LABELS, monthLabel } from '../../saved/saved-plans.logic';
 
 /** What was clicked in the editor: an amount of the template or of a month (`cell`), or the name of a row (`row`). */
@@ -33,23 +34,41 @@ export interface ItemDialogContext {
   entry: SavedPlanEntry | null;
   /** The planned amount shown (the user's intent), the prefill of the input. */
   amount: string | null;
+  /** The first open month of the plan (yyyy-MM): «this and following» of the template starts there. */
+  editFrom?: string;
+  /** A limit of a budget category: where it goes in the month (review S5 №11) — loading, the rule's answer or an error. */
+  budget?: BudgetTarget | { status: 'loading' } | { status: 'error'; message: string } | null;
 }
 
 /** The command chosen in the dialog; the page runs it with the plan's version or the source's own command. */
 export type ItemCommand =
-  | { type: 'amount'; amount: string }
+  | { type: 'amount'; amount: string; budgetId?: string | null }
   | { type: 'exclude' }
   | { type: 'include' }
   | { type: 'reset' }
   | { type: 'remove' }
   | { type: 'everyday'; name: string; amount: string; operationTypeIds: string[] };
 
-const ACTION_NOTES: Partial<Record<SavedPlanMatrixEditAction['action'], string>> = {
-  EditOccurrenceAmount: 'Меняется наступление плановой операции в этом месяце',
-  EditAmountFrom: 'Меняется сумма этого и следующих наступлений плановой операции — во всех планах',
-  EditBudgetLimit: 'Меняется лимит категории в бюджете месяца',
-  CreateBudgetLimit: 'Лимит добавится в бюджет месяца',
-};
+/** What a change of a linked source affects (#116 §2, review S5 R13): the source is shared — every plan shows it. */
+function actionNote(action: SavedPlanMatrixEditAction['action'], month: string | null, editFrom: string | null): string | null {
+  const shared = 'Изменится источник — это видно во всех планах';
+  switch (action) {
+    case 'EditOccurrenceAmount':
+      return `${shared}. Меняется наступление месяца${month ? `: ${monthLabel(month)}` : ''}, другие месяцы — нет`;
+    case 'EditAmountFrom': {
+      const from = month ?? editFrom;
+      return `${shared}. Меняются наступления${from ? `: ${monthLabel(from)}` : ' этого месяца'} и все следующие`;
+    }
+    case 'EditBudgetLimit':
+      return `${shared} и в бюджете месяца${month ? `: ${monthLabel(month)}` : ''}. Другие месяцы — нет`;
+    case 'CreateBudgetLimit':
+      return `Лимит добавится в бюджет месяца${month ? `: ${monthLabel(month)}` : ''} — это видно во всех планах. Другие месяцы — нет`;
+    default:
+      return null;
+  }
+}
+
+const BUDGET_ACTIONS: readonly string[] = ['EditBudgetLimit', 'CreateBudgetLimit'];
 
 /**
  * The edit of one amount or one entry of the saved plan editor (#116, ADR-0025 §4): an everyday amount of the template or a
@@ -75,6 +94,8 @@ export class SavedPlanItemDialogComponent {
   readonly busy = input(false);
   readonly error = input<string | null>(null);
   readonly types = input<readonly OperationType[]>([]);
+  /** Currencies (codes of the source's own currency and of a budget). */
+  readonly currencies = input<readonly Currency[]>([]);
 
   readonly command = output<ItemCommand>();
   readonly closed = output<void>();
@@ -91,6 +112,8 @@ export class SavedPlanItemDialogComponent {
   });
   readonly typeIds = signal<readonly string[]>([]);
   readonly localError = signal<string | null>(null);
+  /** The budget chosen by the user when the month has several effective budgets without the category. */
+  readonly chosenBudget = signal<string | null>(null);
 
   readonly title = computed(() => {
     const context = this.context();
@@ -99,20 +122,70 @@ export class SavedPlanItemDialogComponent {
     }
     return `${context.row.name}${context.mode === 'cell' ? ` · ${context.month ? monthLabel(context.month) : 'шаблон'}` : ''}`;
   });
+  /** The budget rule's answer of a limit cell (null — not a budget limit). */
+  readonly budget = computed(() => {
+    const context = this.context();
+    return context && BUDGET_ACTIONS.includes(context.action.action) ? (context.budget ?? null) : null;
+  });
   readonly amountEditable = computed(() => {
     const context = this.context();
     if (!context || context.mode !== 'cell' || context.closed || !this.editable() || context.item?.excluded) {
       return false;
     }
-    return ['EditEverydayAmount', 'EditOccurrenceAmount', 'EditAmountFrom', 'EditBudgetLimit', 'CreateBudgetLimit'].includes(context.action.action);
+    if (BUDGET_ACTIONS.includes(context.action.action)) {
+      const budget = this.budget();
+      return budget?.status === 'one' || budget?.status === 'choose';
+    }
+    return ['EditEverydayAmount', 'EditOccurrenceAmount', 'EditAmountFrom'].includes(context.action.action);
+  });
+  /** The code next to the amount: the currency of the amount the command writes (the source's own, the budget's, the plan's). */
+  readonly amountCode = computed(() => {
+    const context = this.context();
+    if (!context) {
+      return '';
+    }
+    const budget = this.budget();
+    if (budget?.status === 'one') {
+      return this.code(budget.budget.currencyId);
+    }
+    if (budget?.status === 'choose') {
+      const chosen = budget.budgets.find((b) => b.budgetId === this.chosenBudget());
+      return chosen ? this.code(chosen.currencyId) : '';
+    }
+    return context.action.sourceCurrencyId ? this.code(context.action.sourceCurrencyId) : this.currencyCode();
+  });
+  /** Why the amount is not edited here: a source in another currency, a budget conflict, no budget, the API's reason. */
+  readonly reason = computed(() => {
+    const context = this.context();
+    if (!context) {
+      return null;
+    }
+    const { action } = context;
+    if (action.action === 'OpenSource' && action.sourceCurrencyId) {
+      return `Сумма источника в ${this.code(action.sourceCurrencyId) || 'другой валюте'} — изменить в источнике`;
+    }
+    const budget = this.budget();
+    if (budget?.status === 'conflict') {
+      return 'Категория в нескольких бюджетах месяца — выберите бюджет в бюджетах месяца';
+    }
+    if (budget?.status === 'none') {
+      return 'Нет бюджета месяца — создайте или выберите бюджет месяца';
+    }
+    if (budget?.status === 'error') {
+      return budget.message;
+    }
+    if (action.action === 'OpenSource' || action.action === 'None') {
+      return action.reason ?? (action.action === 'OpenSource' ? 'Сумма задаётся в источнике' : 'Сумма не меняется здесь');
+    }
+    return null;
   });
   readonly note = computed(() => {
-    const action = this.context()?.action.action;
-    return action ? (ACTION_NOTES[action] ?? null) : null;
+    const context = this.context();
+    return context ? actionNote(context.action.action, context.month, context.editFrom ?? null) : null;
   });
   readonly source = computed(() => {
     const context = this.context();
-    return context ? sourceLink(context.row.kind, context.row.sourceId) : null;
+    return context ? sourceLink(context.row.kind, context.row.sourceId, context.month) : null;
   });
   readonly audit = computed(() => {
     const context = this.context();
@@ -127,8 +200,13 @@ export class SavedPlanItemDialogComponent {
         this.amountForm.reset({ amount: context?.amount ?? '' });
         this.everydayForm.reset({ name: context?.entry?.name ?? context?.row.name ?? '', amount: context?.entry?.amount ?? '' });
         this.typeIds.set(context?.entry?.operationTypeIds ?? []);
+        this.chosenBudget.set(null);
       });
     });
+  }
+
+  code(currencyId: string): string {
+    return this.currencies().find((currency) => currency.id === currencyId)?.code ?? '';
   }
 
   money(amount: string | null): string {
@@ -141,8 +219,13 @@ export class SavedPlanItemDialogComponent {
       this.localError.set('Укажите сумму больше нуля');
       return;
     }
+    const budget = this.budget();
+    if (budget?.status === 'choose' && this.chosenBudget() === null) {
+      this.localError.set('Выберите бюджет месяца');
+      return;
+    }
     const value = this.amountForm.getRawValue().amount;
-    this.command.emit({ type: 'amount', amount: parseAmountInput(value) ?? value });
+    this.command.emit({ type: 'amount', amount: parseAmountInput(value) ?? value, budgetId: this.chosenBudget() });
   }
 
   submitEveryday(): void {

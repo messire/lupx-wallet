@@ -137,4 +137,51 @@ describe('SavedPlanMatrixComponent — «План/факт» (#115/#116)', () =>
   it('shows the reconciliation with the main page', () => {
     expect(el().querySelector('[data-main-page]')?.textContent).toContain('Совпадает');
   });
+
+  it('shows the fact and forecast of the rows without a plan of a sum (a Surplus fund) and the deviation over the rows with a plan', () => {
+    const goals = { group: 'Goals' as const, amounts: amounts({ planned: '1000', actual: '1500', deviation: '100', forecast: '1500', forecastDeviation: '100', withoutPlan: { actual: '400', forecast: '400', unavailable: { actual: null, forecast: null } } }), effectiveAssigned: '1000' };
+    const base = planFact();
+    const months = base.months.map((m) => (m.month === '2026-12' ? { ...m, groups: [goals], reserve: goals.amounts } : m));
+    fixture.componentRef.setInput('matrix', { ...base, months });
+    fixture.detectChanges();
+
+    const detail = el().querySelector('[data-drilldown] [data-detail-group="Goals"]')!;
+    const note = detail.querySelector('[data-without-plan]')!;
+    expect(note.textContent!.replace(/\s+/g, ' ')).toContain('без плановой суммы: факт 400 · прогноз 400');
+    expect(detail.querySelector('[data-field="deviation"] [data-deviation-scope]')!.textContent).toContain('по статьям с планом');
+    expect(el().querySelector('[data-drilldown] [data-detail-total="reserve"] [data-without-plan]')).not.toBeNull();
+    expect(el().querySelector('[data-group="Goals"] [data-group-total="2026-12"] [data-without-plan]')).not.toBeNull();
+    // A sum without such rows shows no note and no 0 in its place.
+    expect(el().querySelector('[data-drilldown] [data-detail-total="expense"] [data-without-plan]')).toBeNull();
+  });
+
+  it('shows the group «Направление неизвестно» with its rows and the reason in the grid and in the drill-down of the month', () => {
+    const base = planFact();
+    const unknownItem = {
+      ...base.months[1].items[0],
+      kind: 'PlannedTransaction' as const,
+      sourceId: 'p-gone',
+      name: 'Удалённая операция',
+      direction: 'Unknown' as const,
+      group: 'Unknown' as const,
+      status: 'Unavailable' as const,
+      reason: 'Источник удалён',
+      amounts: amounts({ planned: null, unavailable: { ...NONE, planned: 'SourceUnavailable' } }),
+    };
+    const months = base.months.map((m) => (m.month === '2026-12' ? { ...m, items: [...m.items, unknownItem] } : m));
+    const rows = [...base.rows, matrixRowFixture({ kind: 'PlannedTransaction', sourceId: 'p-gone', name: 'Удалённая операция', group: 'Unknown', direction: 'Unknown', unavailableReason: 'Источник удалён' })];
+    fixture.componentRef.setInput('matrix', { ...base, months, rows });
+    fixture.detectChanges();
+
+    const group = el().querySelector('[data-plan-fact] [data-group="Unknown"]')!;
+    expect(group.textContent).toContain('Направление неизвестно');
+    expect(group.querySelector('[data-unknown-reason]')).not.toBeNull();
+    expect(group.querySelector('[data-row][data-source="p-gone"]')!.textContent).toContain('Источник удалён');
+    const detail = el().querySelector('[data-drilldown] [data-detail-group="Unknown"]')!;
+    expect(detail.querySelector('[data-item="p-gone"]')!.textContent).toContain('Удалённая операция');
+  });
+
+  it('has no group «Направление неизвестно» when no row or item has it', () => {
+    expect(el().querySelector('[data-group="Unknown"]')).toBeNull();
+  });
 });

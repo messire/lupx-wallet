@@ -66,6 +66,14 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
     return found!;
   }
 
+  const RENT_SOURCE = { id: 'p-1', operationTypeId: 't-rent', direction: 'Expense', amount: { amount: '1500', currencyId: 'c-usd' }, description: 'Аренда', startDate: '2027-01-10', status: 'Active', hasExecutions: false, createdAt: '2026-12-01', updatedAt: '' };
+
+  /** The list of planned transactions read again (after a create with an unknown outcome, a link, a source command). */
+  function flushPlannedList(extra: object[] = []): void {
+    take('/planned-transactions').flush(page([...extra, RENT_SOURCE]));
+    fixture.detectChanges();
+  }
+
   function flushPlan(plan: SavedPlan, matrix: SavedPlanMatrix = editorMatrix()): void {
     take(`/financial-plans/${plan.id}`).flush(plan);
     take(`/reporting/financial-plans/${plan.id}/matrix`).flush(matrix);
@@ -94,9 +102,7 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
     fixture.detectChanges();
     take('/currencies').flush(page([{ id: 'c-usd', code: 'USD', name: 'US Dollar' }]));
     take('/operation-types/tree').flush({ data: [{ id: 't-food', name: 'Продукты', behaviorKind: 'Expense', isActive: true }] });
-    take('/planned-transactions').flush(page([
-      { id: 'p-1', operationTypeId: 't-rent', direction: 'Expense', amount: { amount: '1500', currencyId: 'c-usd' }, description: 'Аренда', startDate: '2027-01-10', status: 'Active', hasExecutions: false, createdAt: '2026-12-01', updatedAt: '' },
-    ]));
+    take('/planned-transactions').flush(page([RENT_SOURCE]));
     take('/loans').flush(page([]));
     take('/funds').flush(page([]));
     take('/expense-categories').flush(page([]));
@@ -267,6 +273,8 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
       expect(change.request.body).toEqual({ amount: '1600' });
       change.flush({});
       take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+      // The second line of the row (the amount of the source) is read again (R14).
+      flushPlannedList();
       fixture.detectChanges();
       expect(el().querySelector('[data-item-dialog]')).toBeNull();
     });
@@ -309,6 +317,7 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
       expect(retry.request.body.entries).toContainEqual({ kind: 'PlannedTransaction', sourceId: 'p-new' });
       retry.flush(savedPlanFixture({ version: 7 }));
       take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+      flushPlannedList([{ ...RENT_SOURCE, id: 'p-new', description: 'Зарплата' }]);
       fixture.detectChanges();
       expect(el().querySelector('[data-entry-dialog]')).toBeNull();
       httpMock.expectNone((r) => r.url === `${api}/planned-transactions` && r.method === 'POST');
@@ -339,6 +348,20 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
       const dialog = el().querySelector('[data-entry-dialog]')!;
       expect(dialog.querySelector('[data-create-unknown]')).not.toBeNull();
       expect(dialog.querySelector('[data-entry-link]')).not.toBeNull();
+      expect(el().querySelector('[data-save-state]')?.textContent).not.toContain('Сохранение');
+      // Review S5 C2: the list is read again — the record created on the server is found and linked without a second create.
+      flushPlannedList([{ ...RENT_SOURCE, id: 'p-new', direction: 'Income', description: 'Зарплата', createdAt: '2026-12-16' }]);
+      const option = dialog.querySelector<HTMLElement>('[data-option="p-new"]')!;
+      expect(option.textContent).toContain('Зарплата');
+      option.click();
+      fixture.detectChanges();
+      dialog.querySelector<HTMLElement>('[data-link-submit] button')!.click();
+      const attach = take('/financial-plans/fp-1/template', 'PUT');
+      expect(attach.request.body.entries).toContainEqual({ kind: 'PlannedTransaction', sourceId: 'p-new' });
+      attach.flush(savedPlanFixture({ version: 4 }));
+      take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+      flushPlannedList([{ ...RENT_SOURCE, id: 'p-new', direction: 'Income', description: 'Зарплата' }]);
+      httpMock.expectNone((r) => r.url === `${api}/planned-transactions` && r.method === 'POST');
     });
   });
 
@@ -379,5 +402,135 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
     fixture.detectChanges();
     expect(text()).toContain('В архиве');
     expect(button('Удалить')).toBeTruthy();
+  });
+
+  describe('review S5', () => {
+    const request = { operationTypeId: 't-salary', amount: '5000', currencyId: 'c-usd', startDate: '2027-01-05', recurrence: null };
+    const saveState = (): string | null | undefined => el().querySelector('[data-save-state]')?.getAttribute('data-save-state');
+
+    it('№14: the default mode of a plan opened without ?tab goes to the address (a reload after an edit keeps it)', () => {
+      setUp({}, savedPlanFixture({ isEmpty: true, template: [], months: [] }), editorMatrix({ isEmpty: true, rows: [] }));
+      expect(navigations).toContainEqual({ tab: 'editor' });
+    });
+
+    it('№14: an explicit ?tab is not rewritten', () => {
+      setUp({ tab: 'plan-fact' });
+      expect(navigations.filter((n) => 'tab' in n)).toEqual([]);
+    });
+
+    describe('№7: the saving state follows create + attach', () => {
+      beforeEach(() => setUp({ tab: 'editor' }));
+
+      it('createFailed — error with the text; closing — idle', () => {
+        fixture.componentInstance.openEntry('Income');
+        fixture.componentInstance.createPlanned({ request, where: { scope: 'template' } });
+        fixture.detectChanges();
+        expect(saveState()).toBe('saving');
+        take('/planned-transactions', 'POST').flush({ detail: 'Неверная сумма' }, { status: 400, statusText: 'Bad Request' });
+        fixture.detectChanges();
+        expect(saveState()).toBe('error');
+        expect(el().querySelector('[data-save-error]')?.getAttribute('title')).toContain('Неверная сумма');
+        fixture.componentInstance.closeEntry();
+        fixture.detectChanges();
+        expect(saveState()).not.toBe('saving');
+      });
+
+      it('attachFailed — error; createUnknown — error; a cancelled link — idle, not «Сохранение…»', () => {
+        fixture.componentInstance.openEntry('Income');
+        fixture.componentInstance.createPlanned({ request, where: { scope: 'template' } });
+        take('/planned-transactions', 'POST').flush({ id: 'p-new', description: 'Зарплата' });
+        take('/financial-plans/fp-1/template', 'PUT').flush({ detail: 'Версия устарела' }, { status: 409, statusText: 'Conflict' });
+        fixture.detectChanges();
+        expect(saveState()).toBe('error');
+        // Closing «created, not added» rereads the list: the record is found by «Связать» later.
+        fixture.componentInstance.closeEntry();
+        flushPlannedList([{ ...RENT_SOURCE, id: 'p-new' }]);
+        expect(saveState()).toBe('error');
+
+        fixture.componentInstance.openEntry('Income');
+        fixture.componentInstance.createPlanned({ request, where: { scope: 'template' } });
+        take('/planned-transactions', 'POST').flush(null, { status: 0, statusText: 'Unknown Error' });
+        fixture.detectChanges();
+        expect(saveState()).toBe('error');
+        flushPlannedList();
+
+        fixture.componentInstance.linkSource({ source: { kind: 'PlannedTransaction', id: 'p-1', name: 'Аренда' }, where: { scope: 'month', month: '2027-01' } });
+        fixture.detectChanges();
+        expect(saveState()).toBe('saving');
+        fixture.componentInstance.closeEntry();
+        fixture.detectChanges();
+        expect(saveState()).toBe('idle');
+        httpMock.match(() => true).filter((r) => !r.cancelled).forEach((r) => r.flush(savedPlanFixture({ version: 9 })));
+      });
+
+      it('a retry with nothing to retry sends no command and leaves the state as it is', () => {
+        fixture.componentInstance.retryAttach();
+        fixture.detectChanges();
+        expect(saveState()).not.toBe('saving');
+        httpMock.expectNone(() => true);
+      });
+    });
+
+    it('№8: «Убрать из плана» failing in the middle of the chain rereads the plan and says «Удалено частично», the dialog stays', () => {
+      const plan = savedPlanFixture({
+        overrides: [{ month: '2027-01', closed: false, hasOverride: true, entries: [{ kind: 'PlannedTransaction', sourceId: 'p-1', name: null, amount: null, operationTypeIds: [], excluded: false }] }],
+      });
+      setUp({ tab: 'editor' }, plan);
+      el().querySelector<HTMLButtonElement>('[data-row][data-source="p-1"] .row-name')!.click();
+      fixture.detectChanges();
+      el().querySelector<HTMLElement>('[data-item-dialog] [data-item-remove] button')!.click();
+      take('/financial-plans/fp-1/template', 'PUT').flush(savedPlanFixture({ ...plan, version: 4 }));
+      take('/financial-plans/fp-1/months/2027-01', 'PUT').flush({ detail: 'boom' }, { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+      expect(el().querySelector('[data-item-dialog]')?.textContent).toContain('Удалено частично — данные обновлены');
+      flushPlan(savedPlanFixture({ version: 4 }));
+      expect(el().querySelector('[data-item-dialog]')).not.toBeNull();
+    });
+
+    it('№11: a limit of a budget category asks the month\'s budgets and writes into the one the user chose', () => {
+      const category = matrixRowFixture({
+        kind: 'BudgetCategory',
+        sourceId: 'cat-1',
+        name: 'Продукты',
+        group: 'Everyday',
+        direction: 'Limit',
+        template: { state: 'Unknown', amount: null },
+        editAction: { template: { action: 'CreateBudgetLimit', reason: null }, month: { action: 'CreateBudgetLimit', reason: null } },
+      });
+      const base = editorMatrix();
+      const item = { ...base.months[1].items[0], kind: 'BudgetCategory' as const, sourceId: 'cat-1', name: 'Продукты', group: 'Everyday' as const, status: 'NoBudget' as const, amounts: amounts({ planned: null }) };
+      setUp({ tab: 'editor' }, savedPlanFixture(), editorMatrix({ rows: [...base.rows, category], months: [base.months[0], { ...base.months[1], items: [...base.months[1].items, item] }] }));
+      el().querySelector<HTMLElement>('[data-row][data-source="cat-1"] [data-cell="2027-01"] button')!.click();
+      fixture.detectChanges();
+      expect(el().querySelector('[data-budget-loading]')).not.toBeNull();
+      take('/budget-selections/2027-01').flush({
+        id: 's', month: '2027-01', mode: 'Automatic', status: 'Consistent', selectedBudgetIds: [], effectiveBudgetIds: ['b-1', 'b-2'], conflictCategoryIds: [], missingBudgetIds: [], updatedAt: null,
+        budgets: [
+          { budgetId: 'b-1', currencyId: 'c-usd', expenseCategoryIds: [], isEffective: true },
+          { budgetId: 'b-2', currencyId: 'c-usd', expenseCategoryIds: ['other'], isEffective: true },
+        ],
+      });
+      fixture.detectChanges();
+      const dialog = el().querySelector<HTMLElement>('[data-item-dialog]')!;
+      const select = dialog.querySelector<HTMLSelectElement>('[data-budget-choice] select')!;
+      select.value = 'b-2';
+      select.dispatchEvent(new Event('change'));
+      const input = dialog.querySelector<HTMLInputElement>('[data-amount-input]')!;
+      input.value = '400';
+      input.dispatchEvent(new Event('input'));
+      dialog.querySelector<HTMLFormElement>('[data-amount-form]')!.dispatchEvent(new Event('submit'));
+      take('/budget-selections/2027-01').flush({
+        id: 's', month: '2027-01', mode: 'Automatic', status: 'Consistent', selectedBudgetIds: [], effectiveBudgetIds: ['b-1', 'b-2'], conflictCategoryIds: [], missingBudgetIds: [], updatedAt: null,
+        budgets: [
+          { budgetId: 'b-1', currencyId: 'c-usd', expenseCategoryIds: [], isEffective: true },
+          { budgetId: 'b-2', currencyId: 'c-usd', expenseCategoryIds: ['other'], isEffective: true },
+        ],
+      });
+      const put = take('/budgets/b-2/limits/cat-1', 'PUT');
+      expect(put.request.body).toEqual({ limit: '400' });
+      put.flush({});
+      take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+      take('/expense-categories').flush(page([]));
+    });
   });
 });

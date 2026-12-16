@@ -60,6 +60,13 @@
           </div>
         }
 
+        @if (phase() === 'created' && flow().error) {
+          <div class="entry__warning" role="alert" data-record-created>
+            <span>Запись создана, не добавлена в план · {{ flow().error }}</span>
+            <app-button variant="secondary" data-record-attach (click)="retryAttach.emit()">Добавить в план</app-button>
+          </div>
+        }
+
         @if (phase() === 'createUnknown') {
           <p class="entry__warning" role="alert" data-create-unknown>{{ flow().error }}</p>
         }

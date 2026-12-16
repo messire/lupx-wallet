@@ -68,7 +68,12 @@ export class SavedPlanMatrixComponent {
   readonly monthSelected = output<string>();
 
   readonly metrics = METRICS;
-  readonly groups = EDITOR_GROUPS;
+  /** The groups of the editor plus «Направление неизвестно» when a row or an item of a month has it (#115: shown with its reason). */
+  readonly groups = computed<readonly { group: SavedPlanMatrixGroupName; title: string }[]>(() => {
+    const m = this.matrix();
+    const unknown = m.rows.some((row) => row.group === 'Unknown') || m.months.some((month) => month.items.some((item) => item.group === 'Unknown'));
+    return unknown ? [...EDITOR_GROUPS, { group: 'Unknown', title: GROUP_TITLES.Unknown }] : EDITOR_GROUPS;
+  });
   readonly groupTitles = GROUP_TITLES;
   readonly statusLabels = SAVED_PLAN_MATRIX_STATUS_LABELS;
   readonly detailLabels = SAVED_PLAN_DETAIL_LABELS;
@@ -142,6 +147,24 @@ export class SavedPlanMatrixComponent {
       return { text: this.signed(amount), reason: null, tone: meaningLabel?.tone ?? null, label: meaningLabel?.text ?? null };
     }
     return { text: this.money(amount), reason: null, tone: null, label: null };
+  }
+
+  /**
+   * The rows without a plan of a sum (#115, `withoutPlan` of a group, a month, the period): their fact and forecast are not in the
+   * deviation — «без плановой суммы: факт X · прогноз Y» (the API's numbers or the reason), null when there are none.
+   */
+  withoutPlanText(amounts: SavedPlanMatrixAmounts | null | undefined): string | null {
+    const without = amounts?.withoutPlan;
+    if (!without) {
+      return null;
+    }
+    const part = (amount: string | null, reason: SavedPlanMatrixReason | null): string => (amount === null ? reasonLabel(reason) || '—' : this.money(amount));
+    return `без плановой суммы: факт ${part(without.actual, without.unavailable.actual)} · прогноз ${part(without.forecast, without.unavailable.forecast)}`;
+  }
+
+  /** The hint of a deviation of a sum with rows without a plan: it is over the rows with a plan only. */
+  deviationScope(amounts: SavedPlanMatrixAmounts | null | undefined, field: string): string | null {
+    return amounts?.withoutPlan && (field === 'deviation' || field === 'forecastDeviation') ? 'по статьям с планом' : null;
   }
 
   /** A deviation of the closed months (`closedMonths.income|expense|reserve`) with the meaning of its group. */

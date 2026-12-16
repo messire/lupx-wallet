@@ -20,6 +20,13 @@ export interface PlanSourceCreatePanel {
   created: OutputEmitterRef<PlanSourceCreated>;
   outcomeUnknown: OutputEmitterRef<string>;
   cancelled: OutputEmitterRef<void>;
+  /**
+   * Optional: the record exists and the panel continues with a step of its own (a loan's schedule) — the plan keeps the id from
+   * now on, so closing the dialog or a failed step shows «Запись создана, не добавлена в план» (review S5, R8).
+   */
+  recordCreated?: OutputEmitterRef<PlanSourceCreated>;
+  /** Optional: the panel's own step after the create failed (its message). */
+  stepFailed?: OutputEmitterRef<string>;
 }
 
 export type PlanSourceCreateLoaders = Partial<Record<PlanSourceCreateKind, () => Promise<Type<PlanSourceCreatePanel>>>>;

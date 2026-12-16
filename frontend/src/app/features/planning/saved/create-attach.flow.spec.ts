@@ -33,8 +33,12 @@ describe('CreateAttachFlow (#116, ADR-0025 §4)', () => {
       },
       currentPlan: () => current,
       attached: (plan) => attached.push(plan),
+      changed: (state) => phases.push(state.phase),
     });
+    phases = [];
   });
+
+  let phases: string[] = [];
 
   it('creates, then links with the plan version; «added» only after the link is confirmed', () => {
     const create = new Subject<CreatedSource>();
@@ -111,5 +115,42 @@ describe('CreateAttachFlow (#116, ADR-0025 §4)', () => {
     attachAnswers.push(() => of(savedPlanFixture({ id: 'fp-2', version: 4 })));
     flow.created('fp-1', loan, template);
     expect(attached).toEqual([]);
+  });
+
+  describe('review S5', () => {
+    it('reports every phase to the page (its saving state follows them) and keeps the kind of an unknown create', () => {
+      flow.create('fp-1', template, throwError(() => new HttpErrorResponse({ status: 504 })), 'PlannedTransaction');
+      expect(phases).toEqual(['creating', 'createUnknown']);
+      expect(flow.state().kind).toBe('PlannedTransaction');
+      flow.cancel();
+      expect(phases.at(-1)).toBe('idle');
+    });
+
+    it('a retry without a created record sends nothing and says so', () => {
+      expect(flow.retryAttach()).toBe(false);
+      expect(gets).toEqual([]);
+      expect(phases).toEqual([]);
+    });
+
+    it('R8: a loan created before its schedule is kept — closing shows «not added», a retry links it without a second create', () => {
+      flow.recordCreated('fp-1', loan, template);
+      expect(flow.state()).toMatchObject({ phase: 'created', created: loan });
+      flow.stepFailed('fp-1', 'график не сохранён: 500');
+      expect(flow.state()).toMatchObject({ phase: 'created', error: 'график не сохранён: 500' });
+
+      expect(flow.abandon()).toBe(true);
+      expect(flow.state()).toMatchObject({ phase: 'attachFailed', created: loan });
+      expect(flow.retryAttach()).toBe(true);
+      expect(attaches).toEqual([{ planId: 'fp-1', version: 5, kind: 'Loan', sourceId: 'l-new', where: template }]);
+      expect(flow.state().phase).toBe('attached');
+      expect(flow.abandon()).toBe(false);
+    });
+
+    it('R8: the schedule saved after the record — the panel\'s created links the same record once', () => {
+      flow.recordCreated('fp-1', loan, template);
+      flow.created('fp-1', loan, template);
+      expect(attaches.map((a) => a.sourceId)).toEqual(['l-new']);
+      expect(flow.state().phase).toBe('attached');
+    });
   });
 });

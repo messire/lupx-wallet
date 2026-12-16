@@ -115,6 +115,10 @@ export class SavedPlanEntryDialogComponent {
   readonly createEveryday = output<EverydayCreate>();
   readonly panelCreated = output<{ source: CreatedSource; where: EntryWhere }>();
   readonly panelUnknown = output<void>();
+  /** A panel created the record and continues with its own step (a loan's schedule): the plan keeps the id (review S5 R8). */
+  readonly panelRecordCreated = output<{ source: CreatedSource; where: EntryWhere }>();
+  /** The panel's own step after the create failed (the schedule was not saved). */
+  readonly panelStepFailed = output<string>();
   readonly retryAttach = output<void>();
   readonly retrySources = output<void>();
   readonly closed = output<void>();
@@ -313,6 +317,8 @@ export class SavedPlanEntryDialogComponent {
         const kind = this.kind() as CreatedSource['kind'];
         ref.instance.created.subscribe((created) => this.panelCreated.emit({ source: { kind, id: created.id, name: created.name }, where: this.where() }));
         ref.instance.outcomeUnknown.subscribe(() => this.panelUnknown.emit());
+        ref.instance.recordCreated?.subscribe((created) => this.panelRecordCreated.emit({ source: { kind, id: created.id, name: created.name }, where: this.where() }));
+        ref.instance.stepFailed?.subscribe((message) => this.panelStepFailed.emit(message));
         ref.instance.cancelled.subscribe(() => this.close());
         this.panelRef = ref;
       },

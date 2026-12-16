@@ -364,6 +364,11 @@ export type SavedPlanMatrixEditActionName =
 export interface SavedPlanMatrixEditAction {
   action: SavedPlanMatrixEditActionName;
   reason: string | null;
+  /**
+   * The currency of the source's own amount (planned transaction, budget of the month), when known: `Edit*` only in the plan
+   * currency; another one — `OpenSource` with the reason (review S5, C3). Null — Everyday, fund, loan or unknown.
+   */
+  sourceCurrencyId?: string | null;
 }
 
 /** An editor row (#116): one per entry of the plan over the period. */

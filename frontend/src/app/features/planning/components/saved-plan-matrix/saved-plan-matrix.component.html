@@ -107,23 +107,25 @@
           }
         </tr>
       </thead>
-      @for (g of groups; track g.group) {
+      @for (g of groups(); track g.group) {
         @let rows = rowsOf(g.group);
         <tbody [attr.data-group]="g.group">
           <tr class="group-row">
-            <th scope="rowgroup" class="col-name">{{ g.title }}</th>
+            <th scope="rowgroup" class="col-name">{{ g.title }}@if (g.group === 'Unknown') {<span class="row-sub tone-warning" data-unknown-reason>источник удалён — не доход и не расход</span>}</th>
             @let total = totalGroup(g.group);
             <td class="amount col-template">
               <span class="pf-plan">{{ total ? money(total.planned) : '' }}</span>
               @let tv = value(total, metric(), meaning(g.group));
-              <span [class]="'pf-metric tone-' + (tv.tone ?? 'none')" [attr.title]="tv.reason">{{ tv.text }}</span>
+              <span [class]="'pf-metric tone-' + (tv.tone ?? 'none')" [attr.title]="tv.reason ?? deviationScope(total, metric())">{{ tv.text }}</span>
+              @if (withoutPlanText(total); as without) {<span class="cell-note" data-without-plan>{{ without }}</span>}
             </td>
             @for (month of m.months; track month.month) {
               @let amounts = groupAmounts(month, g.group);
               @let v = value(amounts, metric(), meaning(g.group));
               <td class="amount" [class.is-selected]="month.month === selectedMonth()" [attr.data-group-total]="month.month">
                 <span class="pf-plan">{{ amounts ? money(amounts.planned) : '' }}</span>
-                <span [class]="'pf-metric tone-' + (v.tone ?? 'none')" [attr.title]="v.reason">{{ v.text }}</span>
+                <span [class]="'pf-metric tone-' + (v.tone ?? 'none')" [attr.title]="v.reason ?? deviationScope(amounts, metric())">{{ v.text }}</span>
+                @if (withoutPlanText(amounts); as without) {<span class="cell-note" data-without-plan>{{ without }}</span>}
               </td>
             }
           </tr>
@@ -185,13 +187,15 @@
             @let tv = value($any(m.totals)[line.key], metric(), $any(line.meaning));
             <td class="amount col-template">
               <span class="pf-plan">{{ money($any(m.totals)[line.key].planned) }}</span>
-              <span [class]="'pf-metric tone-' + (tv.tone ?? 'none')" [attr.title]="tv.reason">{{ tv.text }}</span>
+              <span [class]="'pf-metric tone-' + (tv.tone ?? 'none')" [attr.title]="tv.reason ?? deviationScope($any(m.totals)[line.key], metric())">{{ tv.text }}</span>
+              @if (withoutPlanText($any(m.totals)[line.key]); as without) {<span class="cell-note" data-without-plan>{{ without }}</span>}
             </td>
             @for (month of m.months; track month.month) {
               @let v = value($any(month)[line.key], metric(), $any(line.meaning));
               <td class="amount" [class.is-selected]="month.month === selectedMonth()" [attr.data-month]="month.month">
                 <span class="pf-plan">{{ money($any(month)[line.key].planned) }}</span>
-                <span [class]="'pf-metric tone-' + (v.tone ?? 'none')" [attr.title]="v.reason">{{ v.text }}</span>
+                <span [class]="'pf-metric tone-' + (v.tone ?? 'none')" [attr.title]="v.reason ?? deviationScope($any(month)[line.key], metric())">{{ v.text }}</span>
+                @if (withoutPlanText($any(month)[line.key]); as without) {<span class="cell-note" data-without-plan>{{ without }}</span>}
               </td>
             }
           </tr>
@@ -249,14 +253,14 @@
             <th scope="col" class="amount">Прогнозное отклонение</th>
           </tr>
         </thead>
-        @for (g of groups; track g.group) {
+        @for (g of groups(); track g.group) {
           @let amounts = groupAmounts(month, g.group);
           <tbody [attr.data-detail-group]="g.group">
             <tr class="group-row">
-              <th scope="rowgroup" class="col-name">{{ g.title }}</th>
+              <th scope="rowgroup" class="col-name">{{ g.title }}@if (withoutPlanText(amounts); as without) {<span class="row-sub" data-without-plan>{{ without }}</span>}</th>
               @for (field of ['planned', 'actual', 'deviation', 'remaining', 'forecast', 'forecastDeviation']; track field) {
                 @let v = value(amounts, $any(field), meaning(g.group));
-                <td class="amount" [attr.data-field]="field"><span [class]="'tone-' + (v.tone ?? 'none')" [attr.title]="v.reason ?? v.label">{{ v.text }}</span>@if (v.reason) {<span class="cell-note">{{ v.reason }}</span>}</td>
+                <td class="amount" [attr.data-field]="field"><span [class]="'tone-' + (v.tone ?? 'none')" [attr.title]="v.reason ?? v.label ?? deviationScope(amounts, field)">{{ v.text }}</span>@if (v.reason) {<span class="cell-note">{{ v.reason }}</span>}@if (deviationScope(amounts, field); as scope) {<span class="cell-note" data-deviation-scope>{{ scope }}</span>}</td>
               }
             </tr>
             @for (it of month.items; track it.kind + ':' + it.sourceId) {
@@ -323,11 +327,12 @@
             { key: 'expense', title: 'Расходы', meaning: 'expense' },
             { key: 'reserve', title: 'Накопления', meaning: 'reserve' }
           ]; track line.key) {
+            @let totalAmounts = $any(month)[line.key];
             <tr [attr.data-detail-total]="line.key">
-              <th scope="row" class="col-name">{{ line.title }}</th>
+              <th scope="row" class="col-name">{{ line.title }}@if (withoutPlanText(totalAmounts); as without) {<span class="row-sub" data-without-plan>{{ without }}</span>}</th>
               @for (field of ['planned', 'actual', 'deviation', 'remaining', 'forecast', 'forecastDeviation']; track field) {
-                @let v = value($any(month)[line.key], $any(field), $any(line.meaning));
-                <td class="amount" [attr.data-cell]="field"><span [class]="'tone-' + (v.tone ?? 'none')" [attr.title]="v.label">{{ v.text }}</span>@if (v.reason) {<span class="cell-note">{{ v.reason }}</span>}</td>
+                @let v = value(totalAmounts, $any(field), $any(line.meaning));
+                <td class="amount" [attr.data-cell]="field"><span [class]="'tone-' + (v.tone ?? 'none')" [attr.title]="v.label ?? deviationScope(totalAmounts, field)">{{ v.text }}</span>@if (v.reason) {<span class="cell-note">{{ v.reason }}</span>}@if (deviationScope(totalAmounts, field); as scope) {<span class="cell-note" data-deviation-scope>{{ scope }}</span>}</td>
               }
             </tr>
           }

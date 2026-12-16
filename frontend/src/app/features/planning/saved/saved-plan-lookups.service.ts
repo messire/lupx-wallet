@@ -140,6 +140,33 @@ export class SavedPlanLookups {
     });
   }
 
+  private readonly kindSubscriptions = new Map<string, Subscription>();
+
+  /**
+   * Rereads one list of sources (review S5, C2/R14): after an unknown outcome of a create (the record may exist — it must be
+   * found in «Связать существующую» without a reload), after a link or a command of a source (its second line). A failure
+   * keeps the list it held.
+   */
+  reload(kind: 'PlannedTransaction' | 'Loan' | 'Fund' | 'BudgetCategory'): void {
+    this.kindSubscriptions.get(kind)?.unsubscribe();
+    const done = <T>(target: { set(value: readonly T[]): void }) => (read: Read<T>) => apply(read, target);
+    let subscription: Subscription;
+    switch (kind) {
+      case 'PlannedTransaction':
+        subscription = this.read(readAllPages((cursor) => this.planning.list({ limit: 100, cursor }))).subscribe(done(this.plans));
+        break;
+      case 'Loan':
+        subscription = this.read(readAllPages((cursor) => this.debts.listLoans({ limit: 100, cursor }))).subscribe(done(this.loans));
+        break;
+      case 'Fund':
+        subscription = this.read(readAllPages((cursor) => this.funds.list({ includeClosed: true, limit: 100, cursor }))).subscribe(done(this.fundList));
+        break;
+      default:
+        subscription = this.read(readAllPages((cursor) => this.budgeting.listCategories({ includeInactive: true, limit: 100, cursor }))).subscribe(done(this.categories));
+    }
+    this.kindSubscriptions.set(kind, subscription);
+  }
+
   currencyCode(currencyId: string): string {
     return this.currencies().find((currency) => currency.id === currencyId)?.code ?? '';
   }

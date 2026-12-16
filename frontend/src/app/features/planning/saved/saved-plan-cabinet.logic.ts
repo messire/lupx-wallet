@@ -234,8 +234,11 @@ export interface SourceLink {
   query: Params;
 }
 
-/** The page where the source itself is edited (its own form and rules); Everyday is edited in the plan. */
-export function sourceLink(kind: SavedPlanEntryKind, sourceId: string): SourceLink | null {
+/**
+ * The page where the source itself is edited (its own form and rules); Everyday is edited in the plan. A budget category opens
+ * the budgets of the month of the cell (`?month=`, review S5 R7), not of today.
+ */
+export function sourceLink(kind: SavedPlanEntryKind, sourceId: string, month: string | null = null): SourceLink | null {
   switch (kind) {
     case 'PlannedTransaction':
       return { path: '/planning/plans', query: { planId: sourceId } };
@@ -244,7 +247,7 @@ export function sourceLink(kind: SavedPlanEntryKind, sourceId: string): SourceLi
     case 'Fund':
       return { path: '/funds', query: { fundId: sourceId } };
     case 'BudgetCategory':
-      return { path: '/planning/budgets', query: {} };
+      return { path: '/planning/budgets', query: month ? { month } : {} };
     default:
       return null;
   }

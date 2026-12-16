@@ -128,6 +128,8 @@
       (createEveryday)="createEveryday($event)"
       (panelCreated)="panelCreated($event)"
       (panelUnknown)="panelUnknown()"
+      (panelRecordCreated)="panelRecordCreated($event)"
+      (panelStepFailed)="panelStepFailed($event)"
       (retryAttach)="retryAttach()"
       (retrySources)="retryLookups()"
       (closed)="closeEntry()"
@@ -140,6 +142,7 @@
       [busy]="busy()"
       [error]="itemError()"
       [types]="types()"
+      [currencies]="currencies()"
       (command)="runItem($event)"
       (closed)="closeItem()"
     />

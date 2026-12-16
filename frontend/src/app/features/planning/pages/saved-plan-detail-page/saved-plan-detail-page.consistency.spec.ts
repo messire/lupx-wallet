@@ -403,6 +403,8 @@ describe('SavedPlanDetailPageComponent — consistency with the route (#100)', (
       expect(write.request.body.entries).toContainEqual({ kind: 'Loan', sourceId: 'l-2' });
       write.flush(planA({ version: 4 }));
       take('/reporting/financial-plans/fp-a/matrix').flush(matrixOf(planA()));
+      // The linked kind is read again (its second line, R14).
+      take('/loans').flush(page(loans));
     });
 
     it('a failed load of the currencies is an error too, not an amount without a code', () => {

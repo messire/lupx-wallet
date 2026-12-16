@@ -71,6 +71,9 @@ export class LoanCreatePanelComponent implements OnInit, PlanSourceCreatePanel {
   readonly created = output<PlanSourceCreated>();
   readonly outcomeUnknown = output<string>();
   readonly cancelled = output<void>();
+  /** The loan exists (before its schedule): the plan keeps its id — a closed dialog or a failed schedule does not lose it. */
+  readonly recordCreated = output<PlanSourceCreated>();
+  readonly stepFailed = output<string>();
 
   private readonly form = viewChild(ObligationFormComponent);
 
@@ -137,8 +140,9 @@ export class LoanCreatePanelComponent implements OnInit, PlanSourceCreatePanel {
       .subscribe({
         next: (loan) => {
           this.submitting.set(false);
-          // A new loan continues to its schedule, as on the loans page.
+          // A new loan continues to its schedule, as on the loans page; the plan already knows it exists (review S5, R8).
           this.loan.set(loan);
+          this.recordCreated.emit({ id: loan.id, name: loan.name });
         },
         error: (error: unknown) => {
           this.submitting.set(false);
@@ -174,7 +178,9 @@ export class LoanCreatePanelComponent implements OnInit, PlanSourceCreatePanel {
       },
       error: (error: unknown) => {
         this.submitting.set(false);
-        this.error.set(extractErrorMessage(error, 'Не удалось сохранить график.'));
+        const message = extractErrorMessage(error, 'Не удалось сохранить график.');
+        this.error.set(message);
+        this.stepFailed.emit(`график не сохранён: ${message}`);
       },
     });
   }

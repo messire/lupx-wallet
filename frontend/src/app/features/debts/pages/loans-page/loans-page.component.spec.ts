@@ -105,7 +105,7 @@ describe('LoansComponent cross-links', () => {
     const element: HTMLElement = fixture.nativeElement;
     const list = element.querySelector('app-loans-list') as HTMLElement;
     expect(list.textContent).toContain('Автокредит');
-    expect(list.textContent).toContain('оплачено 25%');
+    expect(list.textContent).toContain('погашено 25%');
 
     (list.querySelector('button[aria-label="Внести платёж: Автокредит"]') as HTMLButtonElement).click();
     expect(fixture.componentInstance.paymentLoan()?.id).toBe('l-1');
@@ -136,15 +136,13 @@ describe('LoansComponent cross-links', () => {
     expect(fixture.componentInstance.detailsLoan()?.id).toBe('l-1');
   });
 
-  it('the schedule rows of the detail offer «Изменить сумму» by position; a paid row is disabled with its reason', () => {
+  it('the schedule rows of the detail offer «Изменить сумму» by position; a paid row has no such action', () => {
     const fixture = setup({});
     fixture.componentInstance.detailsLoan.set(scheduled() as never);
     fixture.detectChanges();
     const rows = Array.from(document.querySelectorAll('tr[data-position]')) as HTMLElement[];
     expect(rows.map((row) => row.dataset['position'])).toEqual(['0', '1', '2']);
-    const paidButton = rows[0].querySelector('[data-testid="schedule-change-amount"] button') as HTMLButtonElement;
-    expect(paidButton.disabled).toBe(true);
-    expect(paidButton.getAttribute('aria-label')).toContain('Платёж уже оплачен');
+    expect(rows[0].querySelector('[data-testid="schedule-change-amount"]')).toBeNull();
 
     (rows[2].querySelector('[data-testid="schedule-change-amount"] button') as HTMLButtonElement).click();
     expect(fixture.componentInstance.amountChange()?.position).toBe(2);
@@ -159,10 +157,11 @@ describe('LoansComponent cross-links', () => {
     expect(rows[0].dataset['executed']).toBe('true');
     expect(rows[0].textContent).toContain('Исполнен');
     expect(rows[1].dataset['executed']).toBeUndefined();
-    const button = rows[0].querySelector('[data-testid="schedule-change-amount"] button') as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    expect(button.getAttribute('aria-label')).toContain('Платёж исполнен');
+    expect(rows[0].querySelector('[data-testid="schedule-change-amount"]')).toBeNull();
+    expect(rows[0].querySelector('[data-label="Оплачено"]')?.textContent?.trim()).toBe('—');
     expect(document.querySelector('[data-testid="loan-executed-amount"]')?.textContent).toContain('300');
+    // R-121-2: the progress counts executed items as settled — (paid + executed) / to repay.
+    expect(document.querySelector('[data-testid="loan-settled-percent"]')?.textContent).toContain('Погашено 50%');
   });
 
   it('creating a loan sends the terms and opens no second dialog', () => {

@@ -175,12 +175,12 @@
         </div>
         <app-badge [tone]="statusTones[loan.status]">{{ statusLabels[loan.status] }}</app-badge>
       </div>
-      @if (percentOf(loan.paidAmount.amount, loan.amountToRepay.amount); as percent) {
+      @if (settledPercent(loan); as percent) {
         <p class="progress-line">
           <span class="meter" [class.meter--done]="loan.status === 'Repaid'" aria-hidden="true">
             <span class="meter__fill" [style.width.%]="meterWidth(percent)"></span>
           </span>
-          <span class="metadata money">Оплачено {{ percent }}%</span>
+          <span class="metadata money" data-testid="loan-settled-percent">Погашено {{ percent }}%</span>
         </p>
       }
       <dl class="detail-list">
@@ -242,20 +242,20 @@
                 <tr [attr.data-position]="item.position" [class.row--executed]="item.isExecuted" [attr.data-executed]="item.isExecuted || null">
                   <td class="cell-main date-col">{{ formatDate(item.dueDate) }}</td>
                   <td class="amount-col money" data-label="Сумма">{{ money(item.amount) }}</td>
-                  <td class="amount-col money" data-label="Оплачено">{{ money(item.paidAmount) }}</td>
+                  <td class="amount-col money" data-label="Оплачено">{{ item.isExecuted ? '—' : money(item.paidAmount) }}</td>
                   <td class="amount-col money" data-label="Осталось">{{ money(item.outstandingAmount) }}</td>
                   <td data-label="Статус"><app-badge [tone]="scheduleTones[item.status]">{{ scheduleItemStatusLabel(item) }}</app-badge></td>
-                  <td class="actions">
-                    <app-button
-                      variant="ghost"
-                      [disabled]="!item.canChangeAmount"
-                      [attr.title]="amountChangeTitle(item)"
-                      [ariaLabel]="'Изменить сумму платежа ' + formatDate(item.dueDate) + (amountChangeTitle(item) ? ': ' + amountChangeTitle(item) : '')"
-                      data-testid="schedule-change-amount"
-                      (click)="openAmountChange(loan, item)"
-                    >
-                      Изменить сумму
-                    </app-button>
+                  <td class="actions" [class.actions--empty]="!item.canChangeAmount">
+                    @if (item.canChangeAmount) {
+                      <app-button
+                        variant="ghost"
+                        [ariaLabel]="'Изменить сумму платежа ' + formatDate(item.dueDate)"
+                        data-testid="schedule-change-amount"
+                        (click)="openAmountChange(loan, item)"
+                      >
+                        Изменить сумму
+                      </app-button>
+                    }
                   </td>
                 </tr>
               }

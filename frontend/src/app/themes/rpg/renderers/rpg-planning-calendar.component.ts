@@ -281,6 +281,9 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
       color: var(--lw-text-muted);
     }
     .tile__v {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px 12px;
       font-size: 18px;
       font-weight: 700;
       white-space: normal;
@@ -557,7 +560,10 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
     .event__act {
       grid-area: act;
       display: flex;
+      flex-wrap: wrap;
+      align-items: center;
       justify-content: flex-end;
+      gap: 4px 16px;
     }
     .groups {
       display: grid;

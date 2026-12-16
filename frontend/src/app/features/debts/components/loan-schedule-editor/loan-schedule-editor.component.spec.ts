@@ -64,6 +64,19 @@ describe('LoanScheduleEditorComponent', () => {
     expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Сгенерировать');
   });
 
+  it('an executed row (paidAmount 0) is protected like a paid one: date and amount locked, no «Удалить» (R3, ADR-0026 §10)', () => {
+    const executed: LoanScheduleItem = { ...item(0, '2026-10-31', '500', '0', 'Paid'), isExecuted: true, changeAmountUnavailableReason: 'ItemExecuted' };
+    open({ schedule: [executed, item(1, '2027-02-28', '500', '0', 'Expected')] });
+    const [row, open2] = component.rows.controls;
+    expect(row.controls.dueDate.disabled && row.controls.amount.disabled).toBe(true);
+    expect(open2.controls.dueDate.enabled).toBe(true);
+    const element = fixture.nativeElement as HTMLElement;
+    const rows = Array.from(element.querySelectorAll('li.schedule-row')) as HTMLElement[];
+    expect(rows[0].querySelector('[data-testid="schedule-row-executed"]')?.textContent).toContain('Исполнен');
+    expect(rows[0].textContent).not.toContain('Удалить');
+    expect(rows[1].textContent).toContain('Удалить');
+  });
+
   it('previews the change with positions, then writes with the previewed revision', () => {
     open({ schedule });
     component.rows.at(2).patchValue({ dueDate: '2027-04-15', amount: '300' });

@@ -16,6 +16,7 @@ interface IdDto {
 interface CurrencyDto {
   id: string;
   code: string;
+  name: string;
 }
 
 interface MoneyDto {
@@ -88,11 +89,11 @@ test('кредит из ежемесячного платежа: создани�
   await expect(form.getByText('Сумма к погашению')).toHaveCount(0);
   await chooseOption(form, 'creditorId', creditorName);
   await form.locator('input[formcontrolname="name"]').fill(loanName);
-  await chooseOption(form, 'currencyId', `${currency.code} —`);
+  await chooseOption(form, 'currencyId', `${currency.code} — ${currency.name}`);
   await form.getByTestId('loan-monthly-payment').fill('1000');
   await dateField(form, 'firstPaymentDate').fill(today);
   await form.getByTestId('loan-number-of-payments').fill('3');
-  await expect(form.getByTestId('loan-terms-preview')).toContainText('Платежей: 3');
+  await expect(form.getByTestId('loan-terms-preview')).toContainText(/Платежей\s*3/);
   await expect(form.getByTestId('loan-terms-preview')).toContainText(/3\s?000/);
   const [createdResponse] = await Promise.all([
     page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/v1/loans'),
@@ -117,7 +118,7 @@ test('кредит из ежемесячного платежа: создани�
     amount: '1000',
     paymentDate: today,
   });
-  expect(payment.status, JSON.stringify(payment.body)).toBe(200);
+  expect(payment.status, JSON.stringify(payment.body)).toBe(201);
 
   // ---- 3. An independent expense of another type: a regular fact, the loan is unchanged ----
   const expense = await apiRequest(page, 'POST', '/operations', {
@@ -230,11 +231,11 @@ test('кредит с прошлыми датами: прошлые платеж
   const form = page.getByRole('dialog', { name: 'Новый кредит' });
   await chooseOption(form, 'creditorId', creditorName);
   await form.locator('input[formcontrolname="name"]').fill(loanName);
-  await chooseOption(form, 'currencyId', `${currency.code} —`);
+  await chooseOption(form, 'currencyId', `${currency.code} — ${currency.name}`);
   await form.getByTestId('loan-monthly-payment').fill('500');
   await dateField(form, 'firstPaymentDate').fill(firstDate);
   await form.getByTestId('loan-number-of-payments').fill('12');
-  await expect(form.getByTestId('loan-terms-executed')).toContainText(`Исполнено: ${executedCount}`);
+  await expect(form.getByTestId('loan-terms-executed')).toContainText(new RegExp(`Исполнено платежей\\s*${executedCount}`));
   const [createdResponse] = await Promise.all([
     page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/v1/loans'),
     form.getByRole('button', { name: 'Создать' }).click(),
@@ -260,7 +261,7 @@ test('кредит с прошлыми датами: прошлые платеж
   const executedRow = details.locator('tr[data-position="0"]');
   await expect(executedRow).toHaveAttribute('data-executed', 'true');
   await expect(executedRow).toContainText('Исполнен');
-  await expect(executedRow.getByTestId('schedule-change-amount').getByRole('button')).toBeDisabled();
+  await expect(executedRow.getByTestId('schedule-change-amount')).toHaveCount(0);
 
   // The calendar shows the past payment as executed, without «Изменить сумму платежа».
   await page.goto(`/planning/calendar?month=${loan.schedule[0].dueDate.slice(0, 7)}`);

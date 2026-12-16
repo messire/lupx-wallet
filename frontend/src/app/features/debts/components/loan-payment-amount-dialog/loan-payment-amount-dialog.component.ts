@@ -108,6 +108,8 @@ export class LoanPaymentAmountDialogComponent implements OnInit {
     return (
       !!preview &&
       !this.busy() &&
+      // Nothing changes (the new amount equals the current one): no empty write (a legacy loan is still reconciled).
+      (preview.affectedCount > 0 || preview.requiresLegacyReconciliation) &&
       (!this.needsOverwriteConfirmation() || value.confirmOverwrite) &&
       (!preview.requiresLegacyReconciliation || value.acceptLegacy)
     );

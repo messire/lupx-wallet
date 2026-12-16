@@ -23,11 +23,12 @@ import { FieldControlDirective } from '@shared/ui/field/field-control.directive'
 import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { LoanScheduleTermsComponent, createLoanTermsGroup } from '../loan-schedule-terms/loan-schedule-terms.component';
 
-type ScheduleRow = FormGroup<{ position: FormControl<number | null>; paid: FormControl<boolean>; dueDate: FormControl<string>; amount: FormControl<string> }>;
+/** `locked` — the row has a paid part or is executed (ADR-0026 §9–§10): its date is fixed and it cannot be removed. */
+type ScheduleRow = FormGroup<{ position: FormControl<number | null>; locked: FormControl<boolean>; executed: FormControl<boolean>; dueDate: FormControl<string>; amount: FormControl<string> }>;
 
 /**
  * «Изменить график» — the explicit structure edit (#121, ADR-0026 §5), separate from «Изменить сумму платежа»: rows keep
- * their `position`; an item with a paid part keeps its date and cannot be removed (a fully paid one is read-only); new
+ * their `position`; an item with a paid part keeps its date and cannot be removed (a fully paid or executed one is read-only); new
  * rows get new positions on the server. Before the write the server preview (the same rules) shows the changed rows and
  * the totals; a legacy loan needs the explicit acceptance. A legacy loan with an empty schedule gets «Заполнить график»
  * from the monthly payment and the term instead (the generate-from-total of ADR-0010 §3 is removed).
@@ -77,12 +78,13 @@ export class LoanScheduleEditorComponent implements OnInit {
 
   ngOnInit(): void {
     for (const item of this.loan().schedule) {
-      const paid = !isZeroAmount(item.paidAmount.amount);
-      const row = this.createRow(item.position, paid, item.dueDate, item.amount.amount);
-      if (paid) {
+      // An executed item (ADR-0026 §10) has no paid part but is settled: protected like a fully paid one.
+      const locked = item.isExecuted || !isZeroAmount(item.paidAmount.amount);
+      const row = this.createRow(item.position, locked, item.isExecuted, item.dueDate, item.amount.amount);
+      if (locked) {
         row.controls.dueDate.disable();
       }
-      if (item.status === 'Paid') {
+      if (item.isExecuted || item.status === 'Paid') {
         row.controls.amount.disable();
       }
       this.rows.push(row);
@@ -91,7 +93,7 @@ export class LoanScheduleEditorComponent implements OnInit {
 
   addRow(): void {
     const last = this.rows.at(this.rows.length - 1)?.controls.dueDate.value;
-    this.rows.push(this.createRow(null, false, last ?? todayIso(), ''));
+    this.rows.push(this.createRow(null, false, false, last ?? todayIso(), ''));
   }
 
   removeRow(index: number): void {
@@ -194,10 +196,11 @@ export class LoanScheduleEditorComponent implements OnInit {
     return this.rows.getRawValue().map((row) => ({ position: row.position, dueDate: row.dueDate, amount: row.amount.trim() }));
   }
 
-  private createRow(position: number | null, paid: boolean, dueDate: string, amount: string): ScheduleRow {
+  private createRow(position: number | null, locked: boolean, executed: boolean, dueDate: string, amount: string): ScheduleRow {
     return this.formBuilder.nonNullable.group({
       position: new FormControl<number | null>(position),
-      paid: [paid],
+      locked: [locked],
+      executed: [executed],
       dueDate: [dueDate, Validators.required],
       amount: [amount, [Validators.required, amountValidator, positiveAmountValidator]],
     });

@@ -500,7 +500,14 @@ function sealOf(iso: string): { day: string; month: string } {
     .event__actions {
       grid-column: 2 / -1;
       display: flex;
+      flex-wrap: wrap;
+      align-items: center;
       justify-content: flex-end;
+      gap: 4px 16px;
+    }
+    /* The theme link pushes itself right (margin-left: auto): two loan actions stay together on the right (#121). */
+    .event .event__actions .rn-sheet__link {
+      margin-left: 0;
     }
     .day-groups {
       display: grid;

@@ -22,7 +22,7 @@
       </div>
     </app-field>
 
-    <span class="metadata" [id]="scopeLabelId">Применить к</span>
+    <span class="app-field__label" [id]="scopeLabelId">Применить к</span>
     <app-radio-group formControlName="scope" [ariaLabelledBy]="scopeLabelId">
       <app-radio-option value="Single" label="Только этот платёж" />
       <app-radio-option value="ThisAndFollowing" label="Этот и все последующие" />

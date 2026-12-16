@@ -105,6 +105,13 @@ describe('LoanPaymentAmountDialogComponent', () => {
     expect(saved.length).toBe(1);
   });
 
+  it('the unchanged amount (the server counts 0 changing payments) cannot be saved (R-121-3)', () => {
+    open(loanWith([item(0, '2027-01-31', '500')]), 0);
+    expect(component.form.controls.amount.value).toBe('500');
+    flushPreview(0, previewOf({ affectedCount: 0 }));
+    expect(component.canSave()).toBe(false);
+  });
+
   it('ThisAndFollowing requires the overwrite confirmation; the counts come from the server', () => {
     open(loanWith([item(0, '2027-01-31', '1000', '1000', false), item(1, '2027-02-28', '1000'), item(2, '2027-03-31', '1000')]), 1);
     component.form.patchValue({ amount: '600', scope: 'ThisAndFollowing' });

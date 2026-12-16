@@ -42,7 +42,8 @@ describe('LoanScheduleTermsComponent', () => {
     fixture.detectChanges();
 
     const text = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="loan-terms-preview"]')?.textContent ?? '';
-    expect(text).toContain('Платежей: 4');
+    expect(text).toContain('Платежей');
+    expect(text).toContain('4');
     expect(text).toMatch(/2\s000/);
   });
 
@@ -70,11 +71,24 @@ describe('LoanScheduleTermsComponent', () => {
     http.expectOne((r) => r.url.endsWith('/schedule-preview')).flush(preview);
     fixture.detectChanges();
     const executed = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="loan-terms-executed"]')?.textContent ?? '';
-    expect(executed).toContain('Исполнено: 3');
+    expect(executed).toContain('Исполнено платежей');
+    expect(executed).toContain('3');
     expect(executed).toMatch(/4\s500/);
 
     fixture.componentRef.setInput('forCreation', false);
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="loan-terms-executed"]')).toBeNull();
+  });
+
+  it('without a currency the money rows of the preview are not shown (no amount without its code)', () => {
+    const { fixture, group } = render();
+    fixture.componentRef.setInput('currencyCode', '');
+    group.patchValue({ monthlyPaymentAmount: '500', termMode: 'count', numberOfPayments: '12' });
+    vi.advanceTimersByTime(300);
+    http.expectOne((r) => r.url.endsWith('/schedule-preview')).flush({ items: [], numberOfPayments: 12, firstPaymentDate: '2027-01-31', lastPaymentDate: '2027-12-31', totalAmount: '6000', executedCount: 0, executedAmount: '0', remainingAmount: '6000' });
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="loan-terms-preview"]')?.textContent ?? '';
+    expect(text).toContain('Платежей');
+    expect(text).not.toContain('К выплате');
   });
 });

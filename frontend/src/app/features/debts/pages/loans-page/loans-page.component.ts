@@ -15,14 +15,13 @@ import { Currency, OperationType } from '../../../../data-access/reference-data/
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
-import { Money, compareAmounts, formatMoney, isZeroAmount } from '@shared/money/money';
+import { Money, addAmounts, compareAmounts, formatMoney, isZeroAmount } from '@shared/money/money';
 import { appendPage } from '@shared/pagination/cursor-page';
 import {
   OBLIGATION_STATUS_LABELS,
   OBLIGATION_STATUS_TONES,
   ObligationFormValue,
   PaymentWalletOption,
-  SCHEDULE_AMOUNT_UNAVAILABLE_LABELS,
   SCHEDULE_STATUS_LABELS,
   SCHEDULE_STATUS_TONES,
   scheduleItemStatusLabel,
@@ -96,7 +95,6 @@ export class LoansComponent implements OnInit {
   protected readonly scheduleTones = SCHEDULE_STATUS_TONES;
   protected readonly scheduleItemStatusLabel = scheduleItemStatusLabel;
   protected readonly isZeroAmount = isZeroAmount;
-  protected readonly amountUnavailableLabels = SCHEDULE_AMOUNT_UNAVAILABLE_LABELS;
   protected readonly paymentStateLabel = paymentStateLabel;
   protected readonly percentOf = percentOf;
   protected readonly meterWidth = meterWidth;
@@ -495,7 +493,7 @@ export class LoansComponent implements OnInit {
   }
 
   private loanRow(loan: Loan): LoanRowViewModel {
-    const percent = percentOf(loan.paidAmount.amount, loan.amountToRepay.amount);
+    const percent = this.settledPercent(loan);
     const next = loan.nextPayment;
     return {
       id: loan.id,
@@ -581,8 +579,10 @@ export class LoansComponent implements OnInit {
     this.amountChange.set({ loan, position: item.position });
   }
 
-  amountChangeTitle(item: LoanScheduleItem): string | null {
-    return item.changeAmountUnavailableReason ? this.amountUnavailableLabels[item.changeAmountUnavailableReason] : null;
+  /** «Погашено N%»: (paid + executed) / to repay — executed items (ADR-0026 §10) are settled as well as paid ones. */
+  settledPercent(loan: Loan): string | null {
+    const settled = loan.executedAmount ? addAmounts(loan.paidAmount.amount, loan.executedAmount.amount) : loan.paidAmount.amount;
+    return percentOf(settled, loan.amountToRepay.amount);
   }
 
   onAmountDismissRequested(event: Event): void {

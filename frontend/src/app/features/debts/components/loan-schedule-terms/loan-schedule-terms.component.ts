@@ -67,7 +67,7 @@ export function createLoanTermsGroup(formBuilder: NonNullableFormBuilder, initia
         <app-date-input formControlName="firstPaymentDate" data-testid="loan-first-payment-date" />
       </app-field>
 
-      <span class="metadata" [id]="modeLabelId">Срок</span>
+      <span class="app-field__label" [id]="modeLabelId">Срок</span>
       <app-radio-group formControlName="termMode" [ariaLabelledBy]="modeLabelId">
         <app-radio-option value="count" label="Количество платежей" />
         <app-radio-option value="last" label="Дата последнего платежа" />
@@ -83,22 +83,42 @@ export function createLoanTermsGroup(formBuilder: NonNullableFormBuilder, initia
         </app-field>
       }
 
-      <p class="metadata loan-terms__preview" aria-live="polite" data-testid="loan-terms-preview">
+      <div class="loan-terms__preview" aria-live="polite" data-testid="loan-terms-preview">
         @if (preview(); as result) {
-          К выплате: <span class="money">{{ formatAmount(result.totalAmount, currencyCode()) }} {{ currencyCode() }}</span> ·
-          Платежей: {{ result.numberOfPayments }} · Последний: {{ formatDate(result.lastPaymentDate) }}
-          @if (forCreation() && result.executedCount > 0) {
-            <span data-testid="loan-terms-executed">
-              · Исполнено: {{ result.executedCount }} · Остаток: <span class="money">{{ formatAmount(result.remainingAmount, currencyCode()) }} {{ currencyCode() }}</span>
-            </span>
-          }
+          <dl class="detail-list detail-list--compact loan-terms__list">
+            @if (currencyCode()) {
+              <dt>К выплате</dt>
+              <dd class="money">{{ money(result.totalAmount) }}</dd>
+            }
+            <dt>Платежей</dt>
+            <dd>{{ result.numberOfPayments }}</dd>
+            <dt>Последний платёж</dt>
+            <dd>{{ formatDate(result.lastPaymentDate) }}</dd>
+            @if (forCreation() && result.executedCount > 0) {
+              <div class="loan-terms__group" data-testid="loan-terms-executed">
+                <dt>Исполнено платежей</dt>
+                <dd>
+                  {{ result.executedCount }}
+                  @if (currencyCode()) {
+                    · <span class="money">{{ money(result.executedAmount) }}</span>
+                  }
+                </dd>
+                @if (currencyCode()) {
+                  <dt>Остаток</dt>
+                  <dd class="money">{{ money(result.remainingAmount) }}</dd>
+                }
+              </div>
+            }
+          </dl>
         } @else if (previewError(); as error) {
-          <span class="form-error">{{ error }}</span>
+          <p class="form-error">{{ error }}</p>
         }
-      </p>
+      </div>
     </div>
   `,
-  styles: [':host { display: block; } .loan-terms__preview { margin: 0; min-height: 1.4em; }'],
+  styles: [
+    ':host { display: block; } .loan-terms__preview { min-height: 1.4em; } .loan-terms__list { max-width: 420px; margin: 0; } .loan-terms__group { display: contents; } .form-error { margin: 0; }',
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LoanScheduleTermsComponent implements OnInit {
@@ -162,6 +182,11 @@ export class LoanScheduleTermsComponent implements OnInit {
 
   countError(): string | null {
     return fieldError(this.group().controls.numberOfPayments, 'Целое число от 1 до 600');
+  }
+
+  /** An amount of the preview with the loan currency (the money rows are shown only once the currency is known). */
+  money(amount: string): string {
+    return `${formatAmount(amount, this.currencyCode())} ${this.currencyCode()}`;
   }
 
   lastDateError(): string | null {

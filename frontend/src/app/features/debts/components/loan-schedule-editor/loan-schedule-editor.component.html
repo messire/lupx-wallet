@@ -19,7 +19,9 @@
                 }
               </div>
             </app-field>
-            @if (row.controls.paid.value) {
+            @if (row.controls.executed.value) {
+              <span class="metadata app-field-align schedule-row__note" data-testid="schedule-row-executed">Исполнен</span>
+            } @else if (row.controls.locked.value) {
               <span class="metadata app-field-align schedule-row__note">Оплачен частично или полностью</span>
             } @else {
               <app-button variant="ghost" class="app-field-align" [ariaLabel]="'Удалить платёж ' + (index + 1)" [disabled]="busy()" (click)="removeRow(index)">

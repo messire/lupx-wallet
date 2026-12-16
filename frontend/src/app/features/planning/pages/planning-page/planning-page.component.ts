@@ -1350,8 +1350,8 @@ export class PlanningComponent implements OnInit {
               currencyCode: this.currencyCode(totals.income.currencyId),
               label: PLANNING_TERMS.remaining,
               scopeText: planningScopeText(this.planningState.scope(), this.planningState.walletIds(), this.wallets()),
-              incomeText: `+${this.money(totals.income)}`,
-              expenseText: `−${this.money(totals.expense)}`,
+              incomeText: this.signed('+', totals.income),
+              expenseText: this.signed('−', totals.expense),
               subsetLabel: totals.subset ? this.filteredPlanLabel() : null,
               incomplete: totals.incomplete,
             },
@@ -1629,6 +1629,11 @@ export class PlanningComponent implements OnInit {
     return formatMoney(value, value.currencyCode ?? this.currencyCode(value.currencyId));
   }
 
+  /** A signed sum of the summary; zero has no sign («0 EUR», not «−0 EUR»: a month of executed loan items only, #121). */
+  private signed(sign: '+' | '−', value: Money): string {
+    return isZeroAmount(value.amount) ? this.money(value) : `${sign}${this.money(value)}`;
+  }
+
   signedMoney(occurrence: PlannedOccurrence, value: Money): string {
     return `${occurrence.direction === 'Income' ? '+' : '−'}${this.money(value)}`;
   }
@@ -1695,8 +1700,8 @@ export class PlanningComponent implements OnInit {
       return null;
     }
     return {
-      incomeText: amounts.income ? `+${this.money(amounts.income)}` : null,
-      expenseText: amounts.expense ? `−${this.money(amounts.expense)}` : null,
+      incomeText: amounts.income ? this.signed('+', amounts.income) : null,
+      expenseText: amounts.expense ? this.signed('−', amounts.expense) : null,
       incomplete: amounts.incomplete,
     };
   }

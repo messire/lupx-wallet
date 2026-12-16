@@ -146,4 +146,149 @@ public sealed class TransferAndAccountScenariosTests(ApiTestFixture fixture) : I
         after.Balance(world.Gbp).Should().Be(40m + 10m + 20m + 5m);
         await Fixture.AssertWalletInvariantAsync(target.Id);
     }
+
+    // ---- Issue #120: a fee on a conversion; one rule of isManualRate ----
+
+    private async Task<(MultiCurrencyWorld World, McWallet Source, McWallet Target)> EurUsdAsync(decimal? rate)
+    {
+        await AuthenticateAsync();
+        var world = await MultiCurrencyWorld.CreateAsync(Client, Fixture, seedRates: false);
+        // The USD wallet comes first: USD is the primary currency, so the quote EUR→USD is the rate of the pair itself.
+        var target = await world.CreateWalletAsync("Доллары", (world.Usd, 0m));
+        var source = await world.CreateWalletAsync("Евро", (world.Eur, 500m));
+        if (rate is { } r)
+        {
+            await world.SetLatestRateAsync(world.Eur, world.Usd, r);
+        }
+
+        return (world, source, target);
+    }
+
+    private static decimal D(string value) => decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+
+    [Fact]
+    public async Task ConversionWithFee2_Rate11_CreditsNetAtTheRate_1078()
+    {
+        var (world, source, target) = await EurUsdAsync(1.1m);
+
+        var transfer = await ReadAsync<McTransfer>(
+            await world.PostTransferAsync(source.Id, 100m, targetAccountId: target.Id, fee: new { Mode = "Fixed", Value = "2" }),
+            HttpStatusCode.Created);
+
+        transfer.TargetAmount.Value.Should().Be(107.8m);
+        transfer.ConversionRateValue.Should().Be(1.1m);
+        transfer.RateValue.Should().Be(1.078m, "the effective rate T / G, the fee included");
+        transfer.IsManualRate.Should().BeFalse();
+        transfer.NetAmount!.Value.Should().Be(98m);
+        transfer.Fee!.Amount.Value.Should().Be(2m);
+        transfer.Fee.Amount.CurrencyId.Should().Be(world.Eur);
+        (await world.GetWalletAsync(source.Id)).Balance(world.Eur).Should().Be(400m);
+        (await world.GetWalletAsync(target.Id)).Balance(world.Usd).Should().Be(107.8m);
+    }
+
+    [Fact]
+    public async Task ConversionWithFee2_ManualTarget105_IsManual_WithBothRates()
+    {
+        var (world, source, target) = await EurUsdAsync(1.1m);
+
+        var transfer = await ReadAsync<McTransfer>(
+            await world.PostTransferAsync(source.Id, 100m, targetAccountId: target.Id, targetAmount: 105m, fee: new { Mode = "Percent", Value = "2" }),
+            HttpStatusCode.Created);
+
+        transfer.TargetAmount.Value.Should().Be(105m);
+        transfer.ConversionRateValue.Should().Be(105m / 98m);
+        transfer.RateValue.Should().Be(1.05m);
+        transfer.IsManualRate.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ConversionWithFee_NoRate_ManualTargetWorks()
+    {
+        var (world, source, target) = await EurUsdAsync(rate: null);
+
+        var transfer = await ReadAsync<McTransfer>(
+            await world.PostTransferAsync(source.Id, 100m, targetAccountId: target.Id, targetAmount: 105m, fee: new { Mode = "Fixed", Value = "2" }),
+            HttpStatusCode.Created);
+
+        transfer.TargetAmount.Value.Should().Be(105m);
+        transfer.IsManualRate.Should().BeTrue();
+        transfer.Fee!.Amount.Value.Should().Be(2m);
+
+        var withoutTarget = await world.PostTransferAsync(source.Id, 100m, targetAccountId: target.Id, fee: new { Mode = "Fixed", Value = "2" });
+        (await ProblemAsync(withoutTarget, HttpStatusCode.BadRequest)).Type.Should().EndWith("/rate-required");
+    }
+
+    [Theory]
+    [InlineData("107.24", false)]
+    [InlineData(null, false)]
+    [InlineData("107.239275", false)]
+    [InlineData("107.25", true)]
+    public async Task ConversionPercent25Of9999_Rate11_FormPrefillIsNotManual(string? targetAmount, bool expectedManual)
+    {
+        var (world, source, target) = await EurUsdAsync(1.1m);
+
+        var transfer = await ReadAsync<McTransfer>(
+            await world.PostTransferAsync(
+                source.Id, 99.99m, targetAccountId: target.Id, targetAmount: targetAmount is null ? null : D(targetAmount),
+                fee: new { Mode = "Percent", Value = "2.5" }),
+            HttpStatusCode.Created);
+
+        transfer.Fee!.Amount.Amount.Should().Be("2.49975");
+        transfer.NetAmount!.Amount.Should().Be("97.49025");
+        transfer.TargetAmount.Value.Should().Be(targetAmount is null ? 107.239275m : D(targetAmount), "T is stored as sent");
+        transfer.IsManualRate.Should().Be(expectedManual);
+    }
+
+    [Theory]
+    [InlineData("108.32", false)]
+    [InlineData("108.32123", false)]
+    [InlineData("108.33", true)]
+    public async Task ConversionWithoutFee_RoundedPrefill_IsNoLongerAManualRate(string targetAmount, bool expectedManual)
+    {
+        var (world, source, target) = await EurUsdAsync(1.0832123m);
+
+        var transfer = await ReadAsync<McTransfer>(
+            await world.PostTransferAsync(source.Id, 100m, targetAccountId: target.Id, targetAmount: D(targetAmount)),
+            HttpStatusCode.Created);
+
+        transfer.TargetAmount.Value.Should().Be(D(targetAmount));
+        transfer.Fee.Should().BeNull();
+        transfer.IsManualRate.Should().Be(expectedManual);
+    }
+
+    [Fact]
+    public async Task ConversionWithFee_AmountTimesRateOverflow_Returns400_AndLeavesNoNewAccount()
+    {
+        await AuthenticateAsync();
+        var world = await MultiCurrencyWorld.CreateAsync(Client, Fixture, seedRates: false);
+        await world.SetLatestRateAsync(world.Usd, world.Eur, 0.001m); // EUR (primary) → USD = 1000
+        var source = await world.CreateWalletAsync("Евро", (world.Eur, 0m));
+        var target = await world.CreateWalletAsync("Фунты", (world.Gbp, 0m));
+
+        // The USD account of the target is created inside the command, then N × R overflows: everything is rolled back.
+        var response = await world.PostTransferAsync(
+            source.Id, 79228162514264337593543950335m, targetWalletId: target.Id, targetCurrencyId: world.Usd,
+            fee: new { Mode = "Fixed", Value = "1" });
+
+        (await ProblemAsync(response, HttpStatusCode.BadRequest)).Detail.Should().Contain("диапазона");
+        (await world.GetWalletAsync(target.Id)).Accounts.Should().ContainSingle();
+        (await world.GetWalletAsync(source.Id)).Balance(world.Eur).Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task TransferWithInvalidFee_ToAnArchivedAccount_LeavesItArchived()
+    {
+        await AuthenticateAsync();
+        var world = await MultiCurrencyWorld.CreateAsync(Client, Fixture);
+        var source = await world.CreateWalletAsync("Евро", (world.Eur, 500m));
+        var target = await world.CreateWalletAsync("Банк", (world.Usd, 0m), (world.Eur, 0m));
+        (await world.ArchiveAccountAsync(target.Id, target.Account(world.Eur).Id)).EnsureSuccessStatusCode();
+
+        var response = await world.PostTransferAsync(
+            source.Id, 100m, targetAccountId: target.Account(world.Eur).Id, fee: new { Mode = "Percent", Value = "100" });
+
+        (await ProblemAsync(response, HttpStatusCode.BadRequest)).Type.Should().EndWith("/transfer-fee-invalid");
+        (await world.GetWalletAsync(target.Id)).Account(world.Eur).IsArchived.Should().BeTrue("К10 is not applied on a refused transfer");
+        (await world.GetWalletAsync(source.Id)).Balance(world.Eur).Should().Be(500m);
+    }
 }

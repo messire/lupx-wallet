@@ -220,4 +220,92 @@ public sealed class TransferTests
 
         act.Should().Throw<TransferNotEditableException>();
     }
+
+    // ---- Issue #120: optional fee (ADR-0012 §3, ADR-0014 §3) ----
+
+    private static Operation CreateWithFee(Money amount, Money targetAmount, TransferFee? fee, bool isManualRate = false) =>
+        Operation.CreateTransfer(
+            OperationId.New(), WalletId.New(), AccountId.New(), WalletId.New(), AccountId.New(), amount, targetAmount, Today,
+            isManualRate, fee);
+
+    [Fact]
+    public void Create_WithoutFee_PostingsRateAndFeeUnchanged()
+    {
+        var transfer = CreateWithFee(Money(100m), new Money(108m, Usd), fee: null, isManualRate: true);
+
+        transfer.Postings.Select(p => p.Amount).Should().Equal(-100m, 108m);
+        transfer.TransferTarget!.Rate.Should().Be(1.08m);
+        transfer.TransferTarget.IsManualRate.Should().BeTrue();
+        transfer.FeeMode.Should().BeNull();
+        transfer.FeeValue.Should().BeNull();
+        transfer.FeeAmount.Should().BeNull();
+        transfer.Fee.Should().BeNull();
+        transfer.NetAmount.Should().Be(Money(100m));
+    }
+
+    [Theory]
+    [InlineData(TransferFeeMode.Fixed)]
+    [InlineData(TransferFeeMode.Percent)]
+    public void Create_SameCurrencyWithFee_DebitsGrossCreditsNet(TransferFeeMode mode)
+    {
+        var fee = TransferFee.Create(mode, 2m, 100m);
+
+        var transfer = CreateWithFee(Money(100m), Money(98m), fee);
+
+        transfer.Postings.Select(p => p.Amount).Should().Equal(-100m, 98m);
+        transfer.Postings.Should().HaveCount(2, "the fee is data of the transaction, not a third posting");
+        transfer.FeeMode.Should().Be(mode);
+        transfer.FeeValue.Should().Be(2m);
+        transfer.FeeAmount.Should().Be(2m);
+        transfer.NetAmount.Should().Be(Money(98m));
+        transfer.TransferTarget!.Rate.Should().Be(0.98m, "the stored rate stays T / G");
+        transfer.TransferTarget.IsManualRate.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Create_SameCurrencyWithFee_TargetNotNet_Throws()
+    {
+        var act = () => CreateWithFee(Money(100m), Money(100m), TransferFee.Create(TransferFeeMode.Fixed, 2m, 100m));
+
+        act.Should().Throw<TransferTargetAmountMismatchException>();
+    }
+
+    [Fact]
+    public void Create_SameCurrencyWithoutFee_StillRequiresEqualAmounts_Q10()
+    {
+        var act = () => CreateWithFee(Money(100m), Money(98m), fee: null);
+
+        act.Should().Throw<TransferTargetAmountMismatchException>();
+    }
+
+    [Fact]
+    public void Create_ConversionWithFee_KeepsTheClientTarget()
+    {
+        var transfer = CreateWithFee(Money(100m), new Money(107.8m, Usd), TransferFee.Create(TransferFeeMode.Fixed, 2m, 100m));
+
+        transfer.Postings.Select(p => p.Amount).Should().Equal(-100m, 107.8m);
+        transfer.TransferTarget!.Rate.Should().Be(1.078m);
+        transfer.NetAmount.Amount.Should().Be(98m);
+    }
+
+    [Fact]
+    public void Create_FeeOfAnotherGross_NotLessThanAmount_Throws()
+    {
+        // A fee built for a larger debit must still be checked against this one.
+        var act = () => CreateWithFee(Money(5m), new Money(1m, Usd), TransferFee.Create(TransferFeeMode.Fixed, 6m, 100m));
+
+        act.Should().Throw<TransferFeeInvalidException>();
+    }
+
+    [Fact]
+    public void SoftDeleteAndRestore_WithFee_KeepTheFee()
+    {
+        var transfer = CreateWithFee(Money(100m), Money(98m), TransferFee.Create(TransferFeeMode.Fixed, 2m, 100m));
+
+        transfer.SoftDelete();
+        transfer.Restore();
+
+        transfer.FeeAmount.Should().Be(2m);
+        transfer.Postings.Select(p => p.Amount).Should().Equal(-100m, 98m);
+    }
 }

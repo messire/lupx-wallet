@@ -261,6 +261,39 @@ public sealed class AuditApiTests(ApiTestFixture fixture) : IntegrationTestBase(
             "values repeated from the transaction are left out");
     }
 
+    [Fact]
+    public async Task TransferWithFee_CreatedEntryHoldsTheFee_DeleteAndRestoreOnlyDeletedAt()
+    {
+        // Issue #120 (ADR-0006 §1): the fee is data of the transaction, so the Created snapshot of "Transfer" holds it.
+        await AuthenticateAsync();
+        var currency = await Client.CreateCurrencyAsync("AU" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(), "Тестовая валюта");
+        var source = await Client.CreateWalletAsync(500m, Today.AddDays(-10), "Источник", currencyId: currency.Id);
+        var target = await Client.CreateWalletAsync(0m, Today.AddDays(-10), "Назначение", currencyId: currency.Id);
+        var response = await Client.PostAsJsonAsync("/api/v1/transfers", new
+        {
+            SourceAccountId = source.Id,
+            TargetWalletId = target.Id,
+            Amount = "99.99",
+            Fee = new { Mode = "Percent", Value = "2.5" },
+            TransferDate = Today,
+        });
+        response.EnsureSuccessStatusCode();
+        var transferId = (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();
+        (await Client.DeleteAsync($"/api/v1/transfers/{transferId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Client.PostAsync($"/api/v1/transfers/{transferId}/restore", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var entries = (await Client.GetAuditEntriesAsync("Transfer", transferId)).OrderBy(e => e.OccurredAt).ToList();
+        entries.Select(e => e.Action).Should().Equal("Created", "Deleted", "Restored");
+        var created = entries[0].Changes;
+        Field(created, "FeeMode").NewValue.Should().Be("Percent");
+        Field(created, "FeeValue").NewValue.Should().Be("2.5");
+        Field(created, "FeeAmount").NewValue.Should().Be("2.49975");
+        decimal.Parse(Field(created, $"Postings[{target.Id}].Amount").NewValue!, System.Globalization.CultureInfo.InvariantCulture)
+            .Should().Be(97.49025m);
+        entries[1].Changes.Select(c => c.Field).Should().Equal("DeletedAt");
+        entries[2].Changes.Select(c => c.Field).Should().Equal("DeletedAt");
+    }
+
     private static AuditFieldChangeResponse Field(IEnumerable<AuditFieldChangeResponse> changes, string field) =>
         changes.Should().ContainSingle(c => c.Field == field, $"the diff holds {field}").Subject;
 

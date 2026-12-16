@@ -16,7 +16,9 @@ namespace LupexWallet.Operations.Domain;
 /// and 0..n Spill postings on other accounts of the wallet (ADR-0012 §2): −Main + Σ CoveredAmount = Amount;</item>
 /// <item><see cref="CreateDeltaAdjustment"/>: one Main posting = the signed Amount;</item>
 /// <item><see cref="CreateTransfer"/>: TransferSource (−Amount, source currency) and TransferTarget (&gt; 0, target
-/// currency, Rate = target / source) on two different accounts; within one currency the amounts are equal (Q10);</item>
+/// currency, Rate = target / source) on two different accounts, with an optional fee F kept out of the debited amount in
+/// the source currency (issue #120, <see cref="Fee"/> — data of the transaction, not a third posting); within one
+/// currency the credited amount is the debited one less the fee (T = G − F; without a fee — equal, Q10);</item>
 /// <item><see cref="CreateStatedBalanceCorrection"/>: the balance stated by the user (<see cref="StatedBalance"/>) and
 /// one Main posting = the system-calculated Amount (ADR-0003 §6).</item>
 /// </list>
@@ -53,6 +55,27 @@ public sealed class Operation : AggregateRoot<OperationId>
     /// amount of a transfer (source currency), the system-calculated signed amount of a correction.
     /// </summary>
     public Money Amount => new(_amount, CurrencyId);
+
+    /// <summary>
+    /// Transfer fee (issue #120): how it was given, the entered value and the fee F in the source currency; all three
+    /// null when the transfer has no fee, and always null for any other kind (CHECKs ck_transactions_fee_*).
+    /// </summary>
+    public TransferFeeMode? FeeMode { get; private set; }
+
+    public decimal? FeeValue { get; private set; }
+
+    public decimal? FeeAmount { get; private set; }
+
+    /// <summary>The fee of a transfer; null without one and for any other kind.</summary>
+    public TransferFee? Fee => FeeMode is { } mode && FeeValue is { } value && FeeAmount is { } amount
+        ? TransferFee.Restore(mode, value, amount)
+        : null;
+
+    /// <summary>
+    /// N = G − F: the part of a transfer's debited amount that takes part in the conversion (issue #120); equal to
+    /// <see cref="Amount"/> for a transfer without a fee and for any other kind.
+    /// </summary>
+    public Money NetAmount => new(_amount - (FeeAmount ?? 0m), CurrencyId);
 
     /// <summary>The balance the user stated for <see cref="OperationDate"/>; set only for a correction.</summary>
     public Money? StatedBalance => _statedBalanceAmount is { } stated ? new Money(stated, CurrencyId) : null;
@@ -126,9 +149,11 @@ public sealed class Operation : AggregateRoot<OperationId>
     /// <summary>
     /// UC-16 (ADR-0012 §3, ADR-0014 §3): <paramref name="amount"/> debited from the source account in its currency,
     /// <paramref name="targetAmount"/> credited to the target account in its currency. The accounts and their wallets are
-    /// resolved by the caller. No type, no spill.
+    /// resolved by the caller. No type, no spill. The optional <paramref name="fee"/> (issue #120) is kept out of
+    /// <paramref name="amount"/> in the source currency: the postings stay −G / +T, within one currency T = G − F.
     /// </summary>
     /// <param name="isManualRate">The credited amount was entered by the user and differs from the current rate (М2).</param>
+    /// <param name="fee">The fee, built by <see cref="TransferFee.Create"/> for this <paramref name="amount"/>; null — none.</param>
     public static Operation CreateTransfer(
         OperationId id,
         WalletId sourceWalletId,
@@ -138,7 +163,8 @@ public sealed class Operation : AggregateRoot<OperationId>
         Money amount,
         Money targetAmount,
         DateOnly transferDate,
-        bool isManualRate)
+        bool isManualRate,
+        TransferFee? fee = null)
     {
         if (sourceAccountId == targetAccountId)
         {
@@ -152,20 +178,29 @@ public sealed class Operation : AggregateRoot<OperationId>
             throw new TransferTargetAmountMustBePositiveException();
         }
 
-        // Q10: within one currency the credited amount equals the debited one — no fee, no rate.
+        if (fee is not null && (fee.Amount <= 0 || fee.Amount >= amount.Amount))
+        {
+            throw new TransferFeeInvalidException("Комиссия должна быть меньше суммы списания.");
+        }
+
+        // Within one currency the credited amount is the debited one less the fee (issue #120; without a fee — equal, Q10).
         var sameCurrency = amount.CurrencyId == targetAmount.CurrencyId;
-        if (sameCurrency && amount.Amount != targetAmount.Amount)
+        if (sameCurrency && amount.Amount - (fee?.Amount ?? 0m) != targetAmount.Amount)
         {
             throw new TransferTargetAmountMismatchException();
         }
 
-        return New(id, OperationKind.Transfer, operationTypeId: null, amount, transferDate, statedBalance: null,
+        var transfer = New(id, OperationKind.Transfer, operationTypeId: null, amount, transferDate, statedBalance: null,
         [
             new PostingSpec(PostingRole.TransferSource, sourceWalletId, sourceAccountId, amount.CurrencyId, -amount.Amount),
             new PostingSpec(
                 PostingRole.TransferTarget, targetWalletId, targetAccountId, targetAmount.CurrencyId, targetAmount.Amount,
                 Rate: targetAmount.Amount / amount.Amount, IsManualRate: !sameCurrency && isManualRate),
         ]);
+        transfer.FeeMode = fee?.Mode;
+        transfer.FeeValue = fee?.Value;
+        transfer.FeeAmount = fee?.Amount;
+        return transfer;
     }
 
     /// <summary>

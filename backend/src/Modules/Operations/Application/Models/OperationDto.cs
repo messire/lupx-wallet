@@ -8,6 +8,7 @@ namespace LupexWallet.Operations.Application;
 /// <param name="AccountId">Account of the primary posting: account C, or the source account of a transfer.</param>
 /// <param name="Amount">The amount of the user action, in <paramref name="CurrencyId"/> (see <see cref="Operation.Amount"/>).</param>
 /// <param name="Postings">All postings in their order, the primary one first.</param>
+/// <param name="FeeMode">Transfer fee (issue #120): mode, entered value and F in <paramref name="CurrencyId"/>; null otherwise.</param>
 public sealed record OperationDto(
     Guid Id,
     OperationKind Kind,
@@ -23,12 +24,18 @@ public sealed record OperationDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     bool IsDeleted,
-    DateTimeOffset? DeletedAt)
+    DateTimeOffset? DeletedAt,
+    TransferFeeMode? FeeMode,
+    decimal? FeeValue,
+    decimal? FeeAmount)
 {
     public bool IsCorrection => Kind == OperationKind.StatedBalanceCorrection;
 
     /// <summary>The credit of a transfer; null for any other kind.</summary>
     public PostingDto? TransferTarget => Postings.FirstOrDefault(p => p.Role == PostingRole.TransferTarget);
+
+    /// <summary>N = Amount − fee (issue #120); Amount for a transfer without a fee and for any other kind.</summary>
+    public decimal NetAmount => Amount - (FeeAmount ?? 0m);
 
     public static OperationDto FromDomain(Operation operation) => new(
         operation.Id.Value,
@@ -45,7 +52,10 @@ public sealed record OperationDto(
         operation.CreatedAt,
         operation.UpdatedAt,
         operation.IsDeleted,
-        operation.DeletedAt);
+        operation.DeletedAt,
+        operation.FeeMode,
+        operation.FeeValue,
+        operation.FeeAmount);
 }
 
 /// <param name="Amount">Signed, in the account currency <paramref name="CurrencyId"/>.</param>

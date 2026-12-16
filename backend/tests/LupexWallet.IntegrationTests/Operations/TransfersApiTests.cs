@@ -12,7 +12,9 @@ public sealed record TransferMoneyResponse(string Amount, Guid CurrencyId);
 public sealed record TransferResponse(
     Guid Id, Guid SourceWalletId, Guid TargetWalletId, Guid SourceAccountId, Guid TargetAccountId,
     TransferMoneyResponse Amount, TransferMoneyResponse TargetAmount, string Rate, bool IsManualRate, DateOnly TransferDate,
-    DateTimeOffset CreatedAt, bool IsDeleted, DateTimeOffset? DeletedAt);
+    DateTimeOffset CreatedAt, bool IsDeleted, DateTimeOffset? DeletedAt, TransferFeeResponse? Fee = null,
+    TransferMoneyResponse? NetAmount = null, string? ConversionRate = null);
+public sealed record TransferFeeResponse(string Mode, string Value, TransferMoneyResponse Amount);
 
 /// <summary>
 /// Transfers API (docs/api/openapi.yaml, тег Transfers) — UC-16, ADR-0014 §3: перевод — одна транзакция вида Transfer с
@@ -536,5 +538,313 @@ public sealed class TransfersApiTests(ApiTestFixture fixture) : IntegrationTestB
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await GetWalletBalanceAsync(source.Id)).Should().Be(100m);
+    }
+
+    // ---- Issue #120: optional fee (ADR-0012 §3, ADR-0014 §3) ----
+
+    private static DateOnly TodayDate => DateOnly.FromDateTime(DateTime.UtcNow);
+
+    private Task<HttpResponseMessage> PostFeeTransferAsync(
+        Guid sourceAccountId, Guid targetWalletId, object amount, object? fee, object? targetAmount = null, DateOnly? date = null,
+        Guid? targetCurrencyId = null) =>
+        Client.PostAsJsonAsync("/api/v1/transfers", new
+        {
+            SourceAccountId = sourceAccountId,
+            TargetWalletId = targetWalletId,
+            TargetCurrencyId = targetCurrencyId,
+            Amount = amount,
+            TargetAmount = targetAmount,
+            Fee = fee,
+            TransferDate = date ?? TodayDate,
+        });
+
+    private static async Task<TransferResponse> CreatedAsync(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.Created, text);
+        return System.Text.Json.JsonSerializer.Deserialize<TransferResponse>(
+            text, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+    }
+
+    private static decimal Dec(string value) => decimal.Parse(value, CultureInfo.InvariantCulture);
+
+    private async Task<long> CountAsync(string sql)
+    {
+        await using var connection = await Fixture.OpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    [Fact]
+    public async Task CreateTransfer_OldRequestShape_FeeNull_NetAmountIsAmount_ConversionRateIsRate()
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(500m, 0m);
+
+        var body = await CreatedAsync(await PostFeeTransferAsync(source.Id, target.Id, "100", fee: null));
+
+        body.Fee.Should().BeNull();
+        body.NetAmount!.Amount.Should().Be(body.Amount.Amount);
+        body.ConversionRate.Should().Be(body.Rate);
+        body.TargetAmount.Amount.Should().Be("100");
+        body.IsManualRate.Should().BeFalse();
+        var operation = await Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/v1/operations/{body.Id}");
+        var info = operation.GetProperty("transfer");
+        info.GetProperty("fee").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+        info.GetProperty("netAmount").GetProperty("amount").GetString().Should().Be("100");
+        info.GetProperty("conversionRate").GetString().Should().Be(info.GetProperty("rate").GetString());
+    }
+
+    [Theory]
+    [InlineData("Fixed", "2")]
+    [InlineData("Percent", "2")]
+    [InlineData("fixed", "2.00")]
+    public async Task CreateTransfer_SameCurrencyFee2_DebitsGrossCreditsNet_AndShowsTheFee(string mode, string value)
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(500m, 0m);
+
+        var body = await CreatedAsync(await PostFeeTransferAsync(source.Id, target.Id, "100", new { Mode = mode, Value = value }));
+
+        Dec(body.Amount.Amount).Should().Be(100m);
+        Dec(body.TargetAmount.Amount).Should().Be(98m);
+        body.Fee!.Mode.Should().Be(char.ToUpperInvariant(mode[0]) + mode[1..]);
+        Dec(body.Fee.Value).Should().Be(Dec(value));
+        Dec(body.Fee.Amount.Amount).Should().Be(2m);
+        body.Fee.Amount.CurrencyId.Should().Be(body.Amount.CurrencyId, "the fee is in the source currency");
+        Dec(body.NetAmount!.Amount).Should().Be(98m);
+        Dec(body.ConversionRate!).Should().Be(1m);
+        Dec(body.Rate).Should().Be(0.98m, "rate stays the effective T / amount");
+        body.IsManualRate.Should().BeFalse();
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(400m);
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(98m);
+
+        var reread = await Client.GetFromJsonAsync<TransferResponse>($"/api/v1/transfers/{body.Id}");
+        reread!.Fee.Should().BeEquivalentTo(body.Fee);
+        var operation = await Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/v1/operations/{body.Id}");
+        operation.GetProperty("postings").GetArrayLength().Should().Be(2, "the fee is not a third posting");
+        var info = operation.GetProperty("transfer");
+        Dec(info.GetProperty("fee").GetProperty("amount").GetProperty("amount").GetString()!).Should().Be(2m);
+        Dec(info.GetProperty("netAmount").GetProperty("amount").GetString()!).Should().Be(98m);
+        Dec(info.GetProperty("conversionRate").GetString()!).Should().Be(1m);
+        await Fixture.AssertWalletInvariantAsync(source.Id);
+        await Fixture.AssertWalletInvariantAsync(target.Id);
+    }
+
+    [Fact]
+    public async Task CreateTransfer_SameCurrency_Gross102Fee2_Credits100_AndZeroFeeIsNoFee()
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(500m, 0m);
+
+        var withFee = await CreatedAsync(await PostFeeTransferAsync(source.Id, target.Id, "102", new { Mode = "Fixed", Value = "2" }));
+        var zero = await CreatedAsync(await PostFeeTransferAsync(source.Id, target.Id, "100", new { Mode = "Percent", Value = "0" }));
+
+        Dec(withFee.TargetAmount.Amount).Should().Be(100m);
+        Dec(zero.TargetAmount.Amount).Should().Be(100m);
+        zero.Fee.Should().BeNull("a zero fee is no fee");
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(500m - 102m - 100m);
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(200m);
+        (await CountAsync($"SELECT count(*) FROM operations.transactions WHERE id = '{zero.Id}' AND fee_mode IS NULL AND fee_value IS NULL AND fee_amount IS NULL"))
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task CreateTransfer_Percent25Of9999_KeepsExactFeeAndNet_AfterReload()
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(500m, 0m);
+
+        var body = await CreatedAsync(await PostFeeTransferAsync(source.Id, target.Id, "99.99", new { Mode = "Percent", Value = "2.5" }));
+
+        body.Fee!.Amount.Amount.Should().Be("2.49975");
+        body.NetAmount!.Amount.Should().Be("97.49025");
+        body.TargetAmount.Amount.Should().Be("97.49025");
+
+        // A new request scope reads it back from the database: not rounded to the currency digits.
+        var reread = await Client.GetFromJsonAsync<TransferResponse>($"/api/v1/transfers/{body.Id}");
+        reread!.Fee!.Amount.Amount.Should().Be("2.49975");
+        reread.Fee.Value.Should().Be("2.5");
+        reread.NetAmount!.Amount.Should().Be("97.49025");
+        var operation = await Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/v1/operations/{body.Id}");
+        operation.GetProperty("transfer").GetProperty("fee").GetProperty("amount").GetProperty("amount").GetString().Should().Be("2.49975");
+        operation.GetProperty("transfer").GetProperty("netAmount").GetProperty("amount").GetString().Should().Be("97.49025");
+    }
+
+    public static TheoryData<string, object> InvalidFees => new()
+    {
+        { "mode without value", new { Mode = "Fixed" } },
+        { "value without mode", new { Value = "2" } },
+        { "unknown mode", new { Mode = "Bank", Value = "2" } },
+        { "numeric mode", new { Mode = "1", Value = "2" } },
+        { "negative", new { Mode = "Fixed", Value = "-2" } },
+        { "fee equals the debit", new { Mode = "Fixed", Value = "100" } },
+        { "fee above the debit", new { Mode = "Fixed", Value = "150" } },
+        { "percent 100", new { Mode = "Percent", Value = "100" } },
+        { "percent above 100", new { Mode = "Percent", Value = "150" } },
+        { "not a number", new { Mode = "Fixed", Value = "abc" } },
+        { "exponent", new { Mode = "Percent", Value = "1e1" } },
+        { "too precise", new { Mode = "Percent", Value = "0.12345678901234567890123456789" } },
+        { "overflow", new { Mode = "Fixed", Value = "79228162514264337593543950336" } },
+        { "boolean", new { Mode = "Fixed", Value = true } },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidFees))]
+    public async Task CreateTransfer_InvalidFee_Returns400TransferFeeInvalid_AndChangesNothing(string reason, object fee)
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(500m, 0m);
+        var transactionsBefore = await CountAsync("SELECT count(*) FROM operations.transactions");
+
+        var response = await PostFeeTransferAsync(source.Id, target.Id, "100", fee);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, reason);
+        var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        problem.GetProperty("type").GetString().Should().Be("https://lupexwallet/errors/transfer-fee-invalid", reason);
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(500m);
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(0m);
+        (await CountAsync("SELECT count(*) FROM operations.transactions")).Should().Be(transactionsBefore);
+    }
+
+    [Fact]
+    public async Task CreateTransfer_FeeValueAsJsonNumber_IsParsedExactly()
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(500m, 0m);
+
+        var response = await Client.PostAsync("/api/v1/transfers", new StringContent(
+            "{\"sourceAccountId\":\"" + source.Id + "\",\"targetWalletId\":\"" + target.Id +
+            "\",\"amount\":\"99.99\",\"transferDate\":\"" + TodayDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) +
+            "\",\"fee\":{\"mode\":\"Percent\",\"value\":2.5}}",
+            System.Text.Encoding.UTF8, "application/json"));
+        var body = await CreatedAsync(response);
+
+        body.Fee!.Amount.Amount.Should().Be("2.49975");
+    }
+
+    [Fact]
+    public async Task CreateTransfer_SameCurrencyWrongTargetWithFee_Returns400_AndChangesNothing()
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(500m, 0m);
+
+        var response = await PostFeeTransferAsync(source.Id, target.Id, "100", new { Mode = "Fixed", Value = "2" }, targetAmount: "100");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(500m);
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(0m);
+    }
+
+    /// <summary>
+    /// Atomic rollback (issue #120): an error raised after the target account was created (К7) leaves no new account, no
+    /// transaction, no posting and no audit entry.
+    /// </summary>
+    [Fact]
+    public async Task CreateTransfer_ErrorAfterTheTargetAccountWasCreated_RollsEverythingBack()
+    {
+        await AuthenticateAsync();
+        var currency = await Client.CreateCurrencyAsync("TRF" + Guid.NewGuid().ToString("N")[..5].ToUpperInvariant(), "Валюта А");
+        var other = await Client.CreateCurrencyAsync("TRG" + Guid.NewGuid().ToString("N")[..5].ToUpperInvariant(), "Валюта Б");
+        var source = await Client.CreateWalletAsync(500m, name: "Источник", currencyId: currency.Id);
+        var target = await Client.CreateWalletAsync(0m, name: "Без валюты источника", currencyId: other.Id);
+        var transactionsBefore = await CountAsync("SELECT count(*) FROM operations.transactions");
+        var postingsBefore = await CountAsync("SELECT count(*) FROM operations.postings");
+        var auditBefore = await CountAsync("SELECT count(*) FROM audit.audit_entries");
+
+        // Same currency (the target wallet gets a new account of the source currency), but T ≠ G − F: the domain refuses
+        // after the account was created inside the command.
+        var response = await PostFeeTransferAsync(
+            source.Id, target.Id, "100", new { Mode = "Percent", Value = "2.5" }, targetAmount: "100", targetCurrencyId: currency.Id);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+        var wallet = await Client.GetFromJsonAsync<WalletResponse>($"/api/v1/wallets/{target.Id}");
+        wallet!.Accounts.Should().ContainSingle("no new account is left behind");
+        (await CountAsync("SELECT count(*) FROM operations.transactions")).Should().Be(transactionsBefore);
+        (await CountAsync("SELECT count(*) FROM operations.postings")).Should().Be(postingsBefore);
+        (await CountAsync("SELECT count(*) FROM audit.audit_entries")).Should().Be(auditBefore);
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(500m);
+    }
+
+    [Fact]
+    public async Task DeleteAndRestoreTransferWithFee_ReturnsTheFullDebit_AndRestoresOnce()
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(500m, 0m);
+        var body = await CreatedAsync(await PostFeeTransferAsync(source.Id, target.Id, "100", new { Mode = "Fixed", Value = "2" }));
+
+        (await Client.DeleteAsync($"/api/v1/transfers/{body.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(500m, "deletion returns the full debit G");
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(0m);
+        (await Client.DeleteAsync($"/api/v1/transfers/{body.Id}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(500m);
+
+        var restored = await Client.PostAsync($"/api/v1/transfers/{body.Id}/restore", null);
+        restored.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await restored.Content.ReadFromJsonAsync<TransferResponse>())!.Fee!.Amount.Amount.Should().Be("2");
+        (await Client.PostAsync($"/api/v1/transfers/{body.Id}/restore", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(400m);
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(98m);
+        await Fixture.AssertWalletInvariantAsync(source.Id);
+        await Fixture.AssertWalletInvariantAsync(target.Id);
+    }
+
+    [Fact]
+    public async Task BackdatedTransferWithFee_BeforeStatedBalances_KeepsTheStatedBalancesOfBothAccounts()
+    {
+        await AuthenticateAsync();
+        var currency = await Client.CreateCurrencyAsync("TRF" + Guid.NewGuid().ToString("N")[..5].ToUpperInvariant(), "Тестовая валюта");
+        var source = await Client.CreateWalletAsync(500m, TodayDate.AddDays(-20), "Источник", currencyId: currency.Id);
+        var target = await Client.CreateWalletAsync(100m, TodayDate.AddDays(-20), "Назначение", currencyId: currency.Id);
+        await Client.SetStatedBalanceAsync(source.Id, TodayDate.AddDays(-3), 400m);
+        await Client.SetStatedBalanceAsync(target.Id, TodayDate.AddDays(-3), 100m);
+
+        var body = await CreatedAsync(await PostFeeTransferAsync(
+            source.Id, target.Id, "100", new { Mode = "Fixed", Value = "2" }, date: TodayDate.AddDays(-5)));
+
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(400m, "the stated balance after the transfer stays");
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(100m);
+        await Fixture.AssertWalletInvariantAsync(source.Id);
+        await Fixture.AssertWalletInvariantAsync(target.Id);
+
+        (await Client.DeleteAsync($"/api/v1/transfers/{body.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await GetWalletBalanceAsync(source.Id)).Should().Be(400m);
+        (await GetWalletBalanceAsync(target.Id)).Should().Be(100m);
+        await Fixture.AssertWalletInvariantAsync(source.Id);
+        await Fixture.AssertWalletInvariantAsync(target.Id);
+    }
+
+    [Fact]
+    public async Task TransferWithFee_WithinOneWallet_IsOneOperationOnBothAccounts()
+    {
+        await AuthenticateAsync();
+        var world = await LupexWallet.IntegrationTests.MultiCurrency.MultiCurrencyWorld.CreateAsync(Client, Fixture);
+        var wallet = await world.CreateWalletAsync("Банк", (world.Eur, 200m), (world.Usd, 0m));
+
+        var response = await world.PostTransferAsync(
+            wallet.Account(world.Eur).Id, 100m, targetAccountId: wallet.Account(world.Usd).Id, fee: new { Mode = "Fixed", Value = "2" });
+        var body = await CreatedAsync(response);
+
+        Dec(body.TargetAmount.Amount).Should().Be(98m * 1.25m);
+        var page = await Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/v1/operations?walletId={wallet.Id}");
+        page.GetProperty("data").EnumerateArray().Count(o => o.GetProperty("id").GetGuid() == body.Id).Should().Be(1, "no second row");
+        var after = await world.GetWalletAsync(wallet.Id);
+        after.Balance(world.Eur).Should().Be(100m);
+        after.Balance(world.Usd).Should().Be(122.5m);
+    }
+
+    [Fact]
+    public async Task TransferWithFee_TotalAmount_FallsByTheFeeOnly_WhenBothWalletsAreIncluded()
+    {
+        await AuthenticateAsync();
+        var (source, target) = await CreateWalletPairAsync(500m, 100m);
+        var before = await Client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/reporting/total-amount");
+
+        await CreatedAsync(await PostFeeTransferAsync(source.Id, target.Id, "100", new { Mode = "Fixed", Value = "2" }));
+
+        var after = await Client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/reporting/total-amount");
+        static decimal Actual(System.Text.Json.JsonElement e) => Dec(e.GetProperty("actualAmount").GetProperty("amount").GetString()!);
+        (Actual(before) - Actual(after)).Should().Be(2m, "the fee leaves the total exactly once");
     }
 }

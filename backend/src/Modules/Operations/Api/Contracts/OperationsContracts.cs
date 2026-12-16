@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace LupexWallet.Operations.Api;
 
 // DTO по контракту docs/api/openapi.yaml (схемы Operation, Posting, OperationTransferInfo, Transfer, Money,
@@ -32,8 +34,24 @@ public sealed record OperationResponse(
 public sealed record PostingResponse(
     string Role, Guid WalletId, Guid AccountId, MoneyResponse Amount, MoneyResponse? CoveredAmount, string? Rate, bool IsManualRate);
 
+/// <param name="Rate">Effective rate T / amount (the fee included).</param>
+/// <param name="Fee">Transfer fee (issue #120); null without one.</param>
+/// <param name="NetAmount">amount − fee: the part that takes part in the conversion.</param>
+/// <param name="ConversionRate">T / netAmount, from the stored amounts.</param>
 public sealed record OperationTransferInfoResponse(
-    Guid TargetWalletId, Guid TargetAccountId, MoneyResponse TargetAmount, string Rate, bool IsManualRate);
+    Guid TargetWalletId, Guid TargetAccountId, MoneyResponse TargetAmount, string Rate, bool IsManualRate,
+    TransferFeeResponse? Fee, MoneyResponse NetAmount, string ConversionRate);
+
+/// <param name="Mode">Fixed or Percent.</param>
+/// <param name="Value">The value as entered: an amount in the source currency, or a percent of the full debit.</param>
+/// <param name="Amount">The fee F in the source currency, exact (never rounded to the currency digits).</param>
+public sealed record TransferFeeResponse(string Mode, string Value, MoneyResponse Amount);
+
+/// <summary>
+/// The optional fee of a new transfer (issue #120). Both fields or neither; <c>Value</c> is a decimal string (a JSON
+/// number is accepted too) and is parsed from its raw text, never through double. A zero value — no fee.
+/// </summary>
+public sealed record TransferFeeRequest(string? Mode, JsonElement? Value);
 
 public sealed record OperationPartRequest(Guid AccountId, decimal Amount, decimal CoveredAmount);
 
@@ -82,7 +100,10 @@ public sealed record TransferResponse(
     DateOnly TransferDate,
     DateTimeOffset CreatedAt,
     bool IsDeleted,
-    DateTimeOffset? DeletedAt);
+    DateTimeOffset? DeletedAt,
+    TransferFeeResponse? Fee,
+    MoneyResponse NetAmount,
+    string ConversionRate);
 
 /// <summary>
 /// Source: sourceAccountId (required; nullable only so that a missing value is answered with 400 account-required);
@@ -95,6 +116,7 @@ public sealed record TransferCreateRequest(
     Guid? TargetAccountId = null,
     Guid? TargetWalletId = null,
     Guid? TargetCurrencyId = null,
-    decimal? TargetAmount = null);
+    decimal? TargetAmount = null,
+    TransferFeeRequest? Fee = null);
 
 public sealed record TransferPageResponse(IReadOnlyList<TransferResponse> Data, CursorPageMeta Pagination);

@@ -48,10 +48,16 @@ public sealed record McOperation(
 
 public sealed record McTransfer(
     Guid Id, Guid SourceWalletId, Guid TargetWalletId, Guid SourceAccountId, Guid TargetAccountId, McMoney Amount, McMoney TargetAmount,
-    string Rate, bool IsDeleted)
+    string Rate, bool IsDeleted, bool IsManualRate = false, McTransferFee? Fee = null, McMoney? NetAmount = null,
+    string? ConversionRate = null)
 {
     public decimal RateValue => decimal.Parse(Rate, CultureInfo.InvariantCulture);
+
+    public decimal ConversionRateValue => decimal.Parse(ConversionRate!, CultureInfo.InvariantCulture);
 }
+
+/// <summary>Transfer fee of the response (issue #120).</summary>
+public sealed record McTransferFee(string Mode, string Value, McMoney Amount);
 
 public sealed record McProblem(string Type, int Status, string? Detail);
 
@@ -206,9 +212,10 @@ public sealed class MultiCurrencyWorld
 
     public Task<HttpResponseMessage> PostTransferAsync(
         Guid sourceAccountId, decimal amount, Guid? targetAccountId = null, Guid? targetWalletId = null, Guid? targetCurrencyId = null,
-        decimal? targetAmount = null) =>
+        decimal? targetAmount = null, object? fee = null) =>
         _client.PostAsJsonAsync("/api/v1/transfers", new
         {
+            Fee = fee,
             SourceAccountId = sourceAccountId,
             TargetAccountId = targetAccountId,
             TargetWalletId = targetWalletId,

@@ -7407,10 +7407,18 @@ components:
         actualAsOf: { type: string, format: date }
     SavedFinancialPlanMatrixEditAction:
       type: object
-      required: [action, reason]
+      description: >-
+        Поддерживаемая правка суммы (#116). Edit* связанного источника (плановая операция, лимит бюджета) выдаётся, только
+        если сумма источника в валюте плана; источник в другой валюте — OpenSource с причиной «Сумма источника в другой
+        валюте — изменить в источнике» и sourceCurrencyId (ревью S5, C3, 2026-12-16).
+      required: [action, reason, sourceCurrencyId]
       properties:
         action: { type: string, enum: [EditEverydayAmount, EditOccurrenceAmount, EditAmountFrom, EditBudgetLimit, CreateBudgetLimit, OpenSource, None] }
         reason: { type: [string, "null"] }
+        sourceCurrencyId:
+          type: [string, "null"]
+          format: uuid
+          description: "Валюта собственной суммы источника, если известна (код показывается у поля суммы); null — Everyday, фонд, кредит или неизвестно."
     SavedFinancialPlanMatrixRow:
       type: object
       description: "Строка редактора (#116): одна на статью плана за период; правка суммы — существующей командой (editAction)."
@@ -7422,7 +7430,7 @@ components:
         group: { type: string, enum: [Income, Payments, Everyday, Goals, Unknown] }
         direction: { type: string, enum: [Income, Expense, Reserve, Limit, Unknown] }
         necessary: { type: boolean, description: "Только существующий признак: Loan и BudgetCategory с IsNecessary." }
-        secondaryLabel: { type: [string, "null"] }
+        secondaryLabel: { type: [string, "null"], description: "Вторая строка: фонд, связанный с кредитом, — «Погашение кредита «…»» (не накопление)." }
         unavailableReason: { type: [string, "null"] }
         template:
           type: object

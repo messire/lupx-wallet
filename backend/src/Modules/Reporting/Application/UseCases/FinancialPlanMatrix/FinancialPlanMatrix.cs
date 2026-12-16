@@ -283,8 +283,12 @@ public sealed record MatrixTotals(
 /// <summary>The template column of an editor row (#116): Amount (one amount in every open month), BySchedule, ByFreeBalance, Unknown.</summary>
 public sealed record MatrixRowTemplate(string State, decimal? Amount);
 
-/// <summary>The existing command an edit of the amount goes to (#116), or None with the reason.</summary>
-public sealed record MatrixEditAction(string Action, string? Reason = null);
+/// <summary>
+/// The existing command an edit of the amount goes to (#116), or None with the reason. <paramref name="SourceCurrencyId"/> — the
+/// currency of the linked source's own amount (planned transaction, budget of the month) when it is known: an <c>Edit*</c> action
+/// is given only for a source in the plan currency; a source in another currency is <c>OpenSource</c> with the reason (review S5, C3).
+/// </summary>
+public sealed record MatrixEditAction(string Action, string? Reason = null, CurrencyId? SourceCurrencyId = null);
 
 public sealed record MatrixRowEditActions(MatrixEditAction Template, MatrixEditAction Month);
 
@@ -1453,7 +1457,10 @@ public static class FinancialPlanMatrixBuilder
             var group = last?.Group ?? MatrixGroup.Unknown;
             var unavailable = entries.Select(e => e.UnavailableReason).LastOrDefault(r => r is not null);
             var openCells = cells.Where(c => !c.Closed).ToList();
-            var templateCells = openCells.Count > 0 ? openCells : cells;
+            // Review S5 (C1): an override of a month (its own amount) is not the schedule of the source — the template reads the
+            // open months that follow the template; without them, the open months, then every month.
+            var followTemplate = openCells.Where(c => !c.HasOverride).ToList();
+            var templateCells = followTemplate.Count > 0 ? followTemplate : openCells.Count > 0 ? openCells : cells;
 
             MatrixRowTemplate template;
             if (templateCells.Any(c => c.Amounts.Unavailable.Planned == MatrixReason.NoPlannedAmount))
@@ -1482,19 +1489,29 @@ public static class FinancialPlanMatrixBuilder
             }
             else
             {
+                var openMonths = months.Where(m => !m.Closed && m.Items.Any(i => i.Kind == kind && i.SourceId == sourceId && !i.Excluded))
+                    .Select(m => m.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture)).ToHashSet();
+                var sourceCurrency = SourceCurrency(kind, sourceId, openMonths, result);
                 switch (kind)
                 {
+                    case FinancialPlanEntryKind.PlannedTransaction or FinancialPlanEntryKind.BudgetCategory
+                        when sourceCurrency.Foreign is { } foreign:
+                        // Review S5 (C3): the amount of the source is in its own currency — a number in the plan currency is not taken.
+                        templateAction = monthAction = new MatrixEditAction("OpenSource", ForeignCurrencyReason, foreign);
+                        break;
                     case FinancialPlanEntryKind.Everyday:
                         templateAction = monthAction = new MatrixEditAction("EditEverydayAmount");
                         break;
                     case FinancialPlanEntryKind.PlannedTransaction:
-                        templateAction = new MatrixEditAction("EditAmountFrom");
+                        templateAction = new MatrixEditAction("EditAmountFrom", null, sourceCurrency.Own);
                         monthAction = openCells.All(c => c.Details.Count(d => d.Type == "Scheduled") <= 1)
-                            ? new MatrixEditAction("EditOccurrenceAmount")
+                            ? new MatrixEditAction("EditOccurrenceAmount", null, sourceCurrency.Own)
                             : new MatrixEditAction("OpenSource");
                         break;
                     case FinancialPlanEntryKind.BudgetCategory:
-                        templateAction = monthAction = openCells[0].Status == "NoBudget" ? new MatrixEditAction("CreateBudgetLimit") : new MatrixEditAction("EditBudgetLimit");
+                        templateAction = monthAction = openCells[0].Status == "NoBudget"
+                            ? new MatrixEditAction("CreateBudgetLimit")
+                            : new MatrixEditAction("EditBudgetLimit", null, sourceCurrency.Own);
                         break;
                     case FinancialPlanEntryKind.Fund when template.State == "ByFreeBalance":
                         templateAction = monthAction = new MatrixEditAction("None", "По свободному остатку");
@@ -1508,10 +1525,60 @@ public static class FinancialPlanMatrixBuilder
             rows.Add(new MatrixRow(
                 kind, sourceId, name, group, direction,
                 kind == FinancialPlanEntryKind.Loan || (kind == FinancialPlanEntryKind.BudgetCategory && necessaryCategories.Contains(sourceId)),
-                null, unavailable, template, new MatrixRowEditActions(templateAction, monthAction)));
+                SecondaryLabel(kind, sourceId, plan, result), unavailable, template, new MatrixRowEditActions(templateAction, monthAction)));
         }
 
         return rows;
+    }
+
+    /// <summary>The reason of an amount of a linked source in another currency (review S5, C3); the UI names the currency by its code.</summary>
+    public const string ForeignCurrencyReason = "Сумма источника в другой валюте — изменить в источнике";
+
+    /// <summary>
+    /// The currency of the source's own amount (review S5, C3): a planned transaction — of its occurrences in the period; a budget
+    /// category — of the chosen budgets of the open months that limit it. <c>Foreign</c> — a currency other than the plan's (the
+    /// first one met); <c>Own</c> — the plan currency when every known source amount is in it; both null when unknown.
+    /// </summary>
+    private static (CurrencyId? Own, CurrencyId? Foreign) SourceCurrency(
+        FinancialPlanEntryKind kind, Guid sourceId, IReadOnlySet<string> openMonths, FinancialPlanResult result)
+    {
+        var currencies = kind switch
+        {
+            FinancialPlanEntryKind.PlannedTransaction => result.Scheduled.Items
+                .Where(i => i.SourceType == PlanScheduleSourceType.PlannedOccurrence && i.PlannedTransactionId?.Value == sourceId)
+                .Select(i => i.CurrencyId).Distinct().ToList(),
+            FinancialPlanEntryKind.BudgetCategory => result.Budgets
+                .Where(m => openMonths.Contains(m.Month))
+                .SelectMany(m => m.Budgets.Where(b => b.IsSelected && b.Categories.Any(x => x.ExpenseCategoryId.Value == sourceId)))
+                .Select(b => b.CurrencyId).Distinct().ToList(),
+            _ => [],
+        };
+        if (currencies.Count == 0)
+        {
+            return (null, null);
+        }
+
+        var foreign = currencies.Where(c => c != result.CurrencyId).Select(c => (CurrencyId?)c).FirstOrDefault();
+        return foreign is null ? (result.CurrencyId, null) : (null, foreign);
+    }
+
+    /// <summary>
+    /// The second line of a row (#116 §1, ADR-0025 §1): a fund linked to a loan is a repayment, not a saving — «Погашение кредита «…»».
+    /// The name of the loan comes from its schedule or from the plan; unknown — without the name.
+    /// </summary>
+    private static string? SecondaryLabel(FinancialPlanEntryKind kind, Guid sourceId, FinancialPlanDefinitionView plan, FinancialPlanResult result)
+    {
+        if (kind != FinancialPlanEntryKind.Fund
+            || result.Reserves.Funds.FirstOrDefault(f => f.FundId.Value == sourceId)?.LinkedLoanId is not { } loanId)
+        {
+            return null;
+        }
+
+        var name = result.Scheduled.Items.Where(i => i.LoanId == loanId).Select(i => i.LoanName).FirstOrDefault(n => !string.IsNullOrEmpty(n))
+                   ?? plan.Months.SelectMany(m => m.Entries)
+                       .Where(e => e.Kind == FinancialPlanEntryKind.Loan && e.SourceId == loanId.Value)
+                       .Select(e => e.Name).FirstOrDefault(n => !string.IsNullOrEmpty(n));
+        return name is null ? "Погашение кредита" : $"Погашение кредита «{name}»";
     }
 
     private static IReadOnlyList<MatrixApplicability> Applicability(FinancialPlanDefinitionView plan, IReadOnlyList<FinancialPlanDefinitionView> openPlans) =>

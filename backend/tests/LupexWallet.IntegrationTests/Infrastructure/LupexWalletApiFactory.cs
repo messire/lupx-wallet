@@ -56,8 +56,12 @@ public sealed class LupexWalletApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<IHostedService>();
 
             // ADR-0017 §2: часы приложения подменяются тестовыми (по умолчанию — системное время).
-            services.RemoveAll<TimeProvider>();
-            services.AddSingleton<TimeProvider>(Clock);
+            // Хост с управляемыми часами e2e-стенда (E2E:ControllableClock, ADR-0020 §1) проверяется со своими часами.
+            if (!services.Any(d => d.ServiceType == typeof(TimeProvider) && d.ImplementationInstance is LupexWallet.Api.E2E.ControllableTimeProvider))
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(Clock);
+            }
         });
     }
 

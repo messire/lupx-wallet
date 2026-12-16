@@ -13,13 +13,18 @@ public sealed record IssuedToken(string Token, DateTimeOffset ExpiresAt);
 /// /api/v1/auth/login, docs/api/openapi.yaml). The token carries no roles/claims — the
 /// application is single-user, so a valid token alone grants full access.
 /// </summary>
-public sealed class TokenService(IOptions<AuthOptions> options)
+/// <remarks>
+/// <c>exp</c> and <c>expiresAt</c> come from the application clock (<see cref="TimeProvider"/>, ADR-0017 §2): in Production it is
+/// <see cref="TimeProvider.System"/> — the behaviour is unchanged; on the e2e stand with the controllable clock the browser whose
+/// clock is shifted the same way keeps the token after a reload (#116). <c>nbf</c> is not set.
+/// </remarks>
+public sealed class TokenService(IOptions<AuthOptions> options, TimeProvider timeProvider)
 {
     private readonly AuthOptions _options = options.Value;
 
     public IssuedToken IssueToken()
     {
-        var expiresAt = DateTimeOffset.UtcNow.Add(_options.TokenLifetime);
+        var expiresAt = timeProvider.GetUtcNow().Add(_options.TokenLifetime);
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.JwtSigningKey));
         var credentials = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
 

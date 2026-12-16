@@ -9,7 +9,8 @@ public sealed record OperationPageDto(IReadOnlyList<OperationDto> Data, string? 
 /// <summary>
 /// UC-11/UC-12/UC-16 list (docs/api/openapi.yaml: GET /operations): transactions of every kind, a transfer as one row.
 /// <see cref="IncludeTypeDescendants"/> with <see cref="OperationTypeId"/> — the transactions of the whole branch of the
-/// type (ADR-0018 §2); otherwise only of the type itself.
+/// type (ADR-0018 §2); otherwise only of the type itself. <see cref="Search"/> (issue #130) — a case-insensitive substring
+/// of the description, combined with every other filter, applied before pagination.
 /// </summary>
 public sealed record ListOperationsQuery(
     Guid? WalletId,
@@ -20,7 +21,8 @@ public sealed record ListOperationsQuery(
     int Limit,
     Guid? AccountId = null,
     OperationKind? Kind = null,
-    bool IncludeTypeDescendants = false) : IRequest<OperationPageDto>, IQuery<OperationPageDto>;
+    bool IncludeTypeDescendants = false,
+    string? Search = null) : IRequest<OperationPageDto>, IQuery<OperationPageDto>;
 
 public sealed class ListOperationsQueryHandler(IOperationRepository repository, IOperationTypeTreeLookup operationTypeTree)
     : IRequestHandler<ListOperationsQuery, OperationPageDto>
@@ -39,7 +41,8 @@ public sealed class ListOperationsQueryHandler(IOperationRepository repository, 
             request.Kind,
             request.IncludeTypeDescendants && request.OperationTypeId is { } root
                 ? await operationTypeTree.GetBranchIdsAsync(new OperationTypeId(root), cancellationToken)
-                : null);
+                : null,
+            string.IsNullOrWhiteSpace(request.Search) ? null : request.Search.Trim());
 
         var page = await repository.ListAsync(filter, cursor, limit, cancellationToken);
 

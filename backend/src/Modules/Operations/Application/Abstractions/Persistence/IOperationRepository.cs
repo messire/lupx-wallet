@@ -42,6 +42,8 @@ public sealed record OperationCursor(DateOnly OperationDate, DateTimeOffset Crea
 /// <param name="Kind">Only transactions of this kind.</param>
 /// <param name="OperationTypeIds">ADR-0018: when set, transactions of any of these types (a whole branch); overrides
 /// <paramref name="OperationTypeId"/>.</param>
+/// <param name="Search">Issue #130: a case-insensitive substring of the description (trimmed, non-empty), applied in the
+/// database together with the other filters, before the page is cut.</param>
 public sealed record OperationListFilter(
     WalletId? WalletId,
     OperationTypeId? OperationTypeId,
@@ -49,7 +51,8 @@ public sealed record OperationListFilter(
     DateOnly? DateTo,
     AccountId? AccountId = null,
     OperationKind? Kind = null,
-    IReadOnlyList<OperationTypeId>? OperationTypeIds = null);
+    IReadOnlyList<OperationTypeId>? OperationTypeIds = null,
+    string? Search = null);
 
 public sealed record OperationPageResult(IReadOnlyList<Operation> Items, bool HasMore);
 
@@ -64,6 +67,15 @@ public sealed record WalletLedgerEntry(DateOnly OperationDate, decimal Amount);
 public interface IOperationRepository
 {
     void Add(Operation operation);
+
+    /// <summary>
+    /// Issue #130: distinct descriptions of non-deleted transactions of the operation type that contain
+    /// <paramref name="query"/> (case-insensitive; null or empty — any), one spelling per case-insensitive value (the
+    /// most recently used one); those starting with the query first, then the most recently used; at most
+    /// <paramref name="limit"/>.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetDescriptionSuggestionsAsync(
+        OperationTypeId operationTypeId, string? query, int limit, CancellationToken cancellationToken);
     Task<Operation?> GetByIdAsync(OperationId id, CancellationToken cancellationToken);
 
     /// <summary>

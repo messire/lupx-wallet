@@ -11,7 +11,44 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
     private const string AmountField = "_amount";
     private const OperationKind Correction = OperationKind.StatedBalanceCorrection;
 
+    private const string LikeEscape = "\\";
+
     public void Add(Operation operation) => dbContext.Operations.Add(operation);
+
+    /// <summary>
+    /// Issue #130: one row per lower(description) — its most recent spelling (DISTINCT ON, latest operation date and
+    /// creation first) — of non-deleted transactions of the type; prefix matches first, then the most recent use.
+    /// Served by ix_transactions_operation_type; the set of one category is small, no text index is needed.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> GetDescriptionSuggestionsAsync(
+        OperationTypeId operationTypeId, string? query, int limit, CancellationToken cancellationToken)
+    {
+        var typeId = operationTypeId.Value;
+        var escaped = EscapeLike(query ?? string.Empty);
+        var contains = $"%{escaped}%";
+        var prefix = $"{escaped}%";
+        var rows = await dbContext.Database
+            .SqlQuery<string>($"""
+                SELECT d.description AS "Value"
+                FROM (
+                    SELECT DISTINCT ON (lower(t.description)) t.description, t.operation_date, t.created_at
+                    FROM operations.transactions t
+                    WHERE t.operation_type_id = {typeId}
+                      AND t.description IS NOT NULL
+                      AND t.deleted_at IS NULL
+                      AND t.description ILIKE {contains} ESCAPE ''
+                    ORDER BY lower(t.description), t.operation_date DESC, t.created_at DESC
+                ) d
+                ORDER BY (d.description ILIKE {prefix} ESCAPE '') DESC, d.operation_date DESC, d.created_at DESC, d.description
+                LIMIT {limit}
+                """)
+            .ToListAsync(cancellationToken);
+        return rows;
+    }
+
+    /// <summary>Escapes the LIKE wildcards (%, _) and the escape character itself: the text is matched literally.</summary>
+    private static string EscapeLike(string value) =>
+        value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
     public Task<Operation?> GetByIdAsync(OperationId id, CancellationToken cancellationToken) =>
         dbContext.Operations.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -71,6 +108,13 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
         if (filter.DateTo is { } dateTo)
         {
             query = query.Where(x => x.OperationDate <= dateTo);
+        }
+
+        if (filter.Search is { Length: > 0 } search)
+        {
+            // Issue #130: a case-insensitive substring of the description, in the database (before the page is cut).
+            var pattern = $"%{EscapeLike(search)}%";
+            query = query.Where(x => x.Description != null && EF.Functions.ILike(x.Description, pattern, LikeEscape));
         }
 
         if (afterCursor is not null)

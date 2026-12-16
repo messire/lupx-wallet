@@ -52,6 +52,12 @@ public sealed class OperationConfiguration : IEntityTypeConfiguration<Operation>
             table.HasCheckConstraint(
                 "ck_transactions_fee_percent",
                 "fee_mode IS DISTINCT FROM 'Percent' OR (fee_value < 100 AND fee_amount * 100 = (amount - fee_amount) * fee_value)");
+
+            // Issue #130: the description of an income or an expense only; stored trimmed and never empty (blank → NULL).
+            // The length (≤ 255 characters = code points) is the varchar limit, checked by the domain before.
+            table.HasCheckConstraint(
+                "ck_transactions_description_kind", "description IS NULL OR kind IN ('Income', 'Expense')");
+            table.HasCheckConstraint("ck_transactions_description_not_blank", "description IS NULL OR btrim(description) <> ''");
         });
 
         builder.HasKey(x => x.Id);
@@ -81,6 +87,8 @@ public sealed class OperationConfiguration : IEntityTypeConfiguration<Operation>
         builder.Property(x => x.FeeMode).HasConversion<string>().HasColumnName("fee_mode").HasMaxLength(16);
         builder.Property(x => x.FeeValue).HasColumnName("fee_value").HasColumnType("numeric");
         builder.Property(x => x.FeeAmount).HasColumnName("fee_amount").HasColumnType("numeric");
+
+        builder.Property(x => x.Description).HasColumnName("description").HasMaxLength(OperationDescription.MaxLength);
 
         builder.Property(x => x.OperationDate).HasColumnName("operation_date").IsRequired();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();

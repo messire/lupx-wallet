@@ -42,6 +42,11 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("description");
+
                     b.Property<decimal?>("FeeAmount")
                         .HasColumnType("numeric")
                         .HasColumnName("fee_amount");
@@ -95,6 +100,10 @@ namespace LupexWallet.Operations.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_transactions_amount_positive", "kind NOT IN ('Income', 'Expense', 'Transfer') OR amount > 0");
 
                             t.HasCheckConstraint("ck_transactions_correction_not_deleted", "kind <> 'StatedBalanceCorrection' OR deleted_at IS NULL");
+
+                            t.HasCheckConstraint("ck_transactions_description_kind", "description IS NULL OR kind IN ('Income', 'Expense')");
+
+                            t.HasCheckConstraint("ck_transactions_description_not_blank", "description IS NULL OR btrim(description) <> ''");
 
                             t.HasCheckConstraint("ck_transactions_fee_amount", "fee_mode IS NULL OR (fee_value > 0 AND fee_amount > 0 AND fee_amount < amount)");
 

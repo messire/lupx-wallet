@@ -74,7 +74,8 @@ public static class OperationsEndpointsExtensions
             [FromQuery] Guid? walletId = null, [FromQuery] Guid? operationTypeId = null,
             [FromQuery] DateOnly? dateFrom = null, [FromQuery] DateOnly? dateTo = null,
             [FromQuery] string? cursor = null, [FromQuery] int limit = 20, [FromQuery] Guid? accountId = null,
-            [FromQuery] string? kind = null, [FromQuery] bool includeTypeDescendants = false) =>
+            [FromQuery] string? kind = null, [FromQuery] bool includeTypeDescendants = false,
+            [FromQuery] string? search = null) =>
         {
             OperationKind? kindFilter = null;
             if (kind is not null)
@@ -93,9 +94,29 @@ public static class OperationsEndpointsExtensions
 
             var page = await sender.Send(
                 new ListOperationsQuery(
-                    walletId, operationTypeId, dateFrom, dateTo, cursor, limit, accountId, kindFilter, includeTypeDescendants), ct);
+                    walletId, operationTypeId, dateFrom, dateTo, cursor, limit, accountId, kindFilter, includeTypeDescendants,
+                    search), ct);
             return Results.Ok(ToResponse(page));
         }).WithName("listOperations");
+
+        // Issue #130: descriptions already used in operations of the type, for autosuggest in the form.
+        group.MapGet("/description-suggestions", async (
+            ISender sender, CancellationToken ct,
+            [FromQuery] Guid? operationTypeId = null, [FromQuery] string? query = null,
+            [FromQuery] int limit = GetDescriptionSuggestionsQuery.DefaultLimit) =>
+        {
+            if (operationTypeId is not { } typeId)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "Operation validation failed",
+                    detail: "Укажите тип операции (operationTypeId).",
+                    type: OperationsProblemDetails.ValidationType);
+            }
+
+            var data = await sender.Send(new GetDescriptionSuggestionsQuery(typeId, query, limit), ct);
+            return Results.Ok(new DescriptionSuggestionsResponse(data));
+        }).WithName("listOperationDescriptionSuggestions");
 
         group.MapPost("/", async ([FromBody] OperationCreateRequest request, ISender sender, CancellationToken ct) =>
         {
@@ -105,7 +126,7 @@ public static class OperationsEndpointsExtensions
                 var currencyId = request.CurrencyId ?? throw new CurrencyRequiredException();
                 var command = new CreateOperationCommand(
                     request.WalletId, request.OperationTypeId, request.Amount, request.OperationDate,
-                    adjustmentMode, currencyId, ToPartInputs(request.Parts));
+                    adjustmentMode, currencyId, ToPartInputs(request.Parts), ParseDescription(request.Description).Value);
                 var dto = await sender.Send(command, ct);
                 var response = ToResponse(dto);
                 return Results.Created($"/api/v1/operations/{response.Id}", response);
@@ -154,7 +175,8 @@ public static class OperationsEndpointsExtensions
                 var adjustmentMode = TryParseAdjustmentMode(request.AdjustmentMode, out var adjustmentModeError);
                 var command = new UpdateOperationCommand(
                     operationId, request.WalletId, request.OperationTypeId, request.Amount, request.OperationDate,
-                    adjustmentMode, adjustmentModeError, request.CurrencyId, ToPartInputs(request.Parts));
+                    adjustmentMode, adjustmentModeError, request.CurrencyId, ToPartInputs(request.Parts),
+                    ParseDescription(request.Description));
                 var dto = await sender.Send(command, ct);
                 return Results.Ok(ToResponse(dto));
             }
@@ -225,6 +247,8 @@ public static class OperationsEndpointsExtensions
         {
             try
             {
+                // Issue #130: a transfer has no description — a non-blank one is refused, never dropped silently.
+                OperationDescription.NormalizeFor(OperationKind.Transfer, ParseDescription(request.Description).Value);
                 var sourceAccountId = request.SourceAccountId
                     ?? throw new AccountRequiredException("Укажите счёт списания.");
                 var amount = ParseTransferAmount(request.Amount, "сумма перевода (amount)")
@@ -287,6 +311,18 @@ public static class OperationsEndpointsExtensions
     }
 
     private static bool IsLifecycleConflict(OperationsDomainException ex) => OperationsProblemDetails.IsLifecycleConflict(ex);
+
+    /// <summary>
+    /// The description field of a request (issue #130): absent — <see cref="DescriptionChange.Keep"/>; null — set to
+    /// null; a string — set to it (normalized later); any other JSON value — 400 operation-description-invalid.
+    /// </summary>
+    private static DescriptionChange ParseDescription(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.Undefined => DescriptionChange.Keep,
+        JsonValueKind.Null => DescriptionChange.Set(null),
+        JsonValueKind.String => DescriptionChange.Set(element.GetString()),
+        _ => throw new OperationDescriptionInvalidException("Описание — строка (или null, чтобы очистить)."),
+    };
 
     /// <summary>
     /// The fee of a new transfer (issue #120): absent, null or both fields empty — none; only one of the two — 400; the
@@ -453,7 +489,8 @@ public static class OperationsEndpointsExtensions
             dto.CreatedAt,
             dto.UpdatedAt,
             dto.IsDeleted,
-            dto.DeletedAt);
+            dto.DeletedAt,
+            dto.Description);
     }
 
     private static OperationTransferInfoResponse TransferInfo(OperationDto dto, PostingDto target)

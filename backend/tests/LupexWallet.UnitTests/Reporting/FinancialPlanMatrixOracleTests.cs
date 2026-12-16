@@ -17,6 +17,8 @@ public sealed class FinancialPlanMatrixOracleTests
     private static readonly CurrencyId Usd = new(Guid.NewGuid());
     private static readonly WalletId Main = WalletId.New();
     private static readonly AccountId Cash = AccountId.New();
+    private static readonly CurrencyId Eur = new(Guid.NewGuid());
+    private static readonly AccountId EurCash = AccountId.New();
     private static readonly OperationTypeId SalaryType = OperationTypeId.New();
     private static readonly OperationTypeId FoodType = OperationTypeId.New();
     private static readonly OperationTypeId TransportType = OperationTypeId.New();
@@ -55,6 +57,20 @@ public sealed class FinancialPlanMatrixOracleTests
         public List<MatrixFundRecord> Records { get; } = [];
         public List<MatrixIntent> Intents { get; } = [];
         public List<FundScheduleView> Schedules { get; } = [];
+        public DateOnly AsOf { get; init; } = FinancialPlanMatrixOracleTests.AsOf;
+
+        /// <summary>Planned transactions of the projection that are not in the plan.</summary>
+        public List<Pt> Unplanned { get; } = [];
+
+        /// <summary>More entries of the plan by month (null key — every month).</summary>
+        public List<(DateOnly? Month, FinancialPlanEntryView Entry)> Entries { get; } = [];
+
+        public List<(DateOnly Month, FinancialPlanEntryView Entry)> Excluded { get; } = [];
+        public List<PlanBudgetInput> Budgets { get; } = [];
+        public List<PlanBudgetSelectionInput> Selections { get; } = [];
+
+        /// <summary>A second (EUR) account of the scope without a rate to USD.</summary>
+        public bool EurAccount { get; init; }
 
         public IEnumerable<DateOnly> Months()
         {
@@ -65,7 +81,8 @@ public sealed class FinancialPlanMatrixOracleTests
         }
     }
 
-    private static IReadOnlyList<ScopeWallet> Wallets() => [new(Main, IncludeInTotal: true, IsArchived: false, [new(Cash, false)])];
+    private static IReadOnlyList<ScopeWallet> Wallets(bool eur = false) =>
+        [new(Main, IncludeInTotal: true, IsArchived: false, eur ? [new(Cash, false), new(EurCash, false)] : [new(Cash, false)])];
 
     private static PlanLedgerOperationInput Operation(
         DateOnly date, decimal amount, PlanLedgerKind kind, OperationTypeId type, PlannedTransactionId? plan = null) =>
@@ -151,7 +168,11 @@ public sealed class FinancialPlanMatrixOracleTests
                 entries.Add(new FinancialPlanEntryView(FinancialPlanEntryKind.Fund, Goal.Value, "Отпуск", null, []));
             }
 
-            months.Add(new FinancialPlanMonthView(month, entries));
+            entries.AddRange(s.Entries.Where(e => e.Month is null || e.Month == month).Select(e => e.Entry));
+            months.Add(new FinancialPlanMonthView(month, entries)
+            {
+                Excluded = s.Excluded.Where(e => e.Month == month).Select(e => e.Entry).ToList(),
+            });
         }
 
         return new FinancialPlanDefinitionView(PlanId, "План", s.From, s.To, Usd, FinancialPlanScopeKind.SpendableIncluded, "Open", 1, months);
@@ -161,7 +182,7 @@ public sealed class FinancialPlanMatrixOracleTests
     {
         var occurrences = new List<PlanOccurrenceInput>();
         var ledger = new List<PlanLedgerOperationInput>(s.Extra);
-        foreach (var pt in s.Pts)
+        foreach (var pt in s.Pts.Concat(s.Unplanned))
         {
             foreach (var (month, amount) in pt.Amount)
             {
@@ -187,15 +208,25 @@ public sealed class FinancialPlanMatrixOracleTests
             ? new List<PlanFundInput> { new(Goal, "Отпуск", Usd, 100000m, 100000m, null, DateTimeOffset.UnixEpoch) }
             : [];
         const decimal balance = 10000m;
-        var closings = FinancialPlanCalculator.RequiredClosingDates(s.From, s.To, AsOf).ToDictionary(d => new PlanAccountDate(Cash, d), _ => balance);
+        var closings = FinancialPlanCalculator.RequiredClosingDates(s.From, s.To, s.AsOf).ToDictionary(d => new PlanAccountDate(Cash, d), _ => balance);
+        var accounts = new List<PlanAccountInput> { new(Cash, Main, Usd, balance, 0m, new DateOnly(2020, 1, 1)) };
+        if (s.EurAccount)
+        {
+            accounts.Add(new PlanAccountInput(EurCash, Main, Eur, 0m, 0m, new DateOnly(2020, 1, 1)));
+            foreach (var date in FinancialPlanCalculator.RequiredClosingDates(s.From, s.To, s.AsOf))
+            {
+                closings[new PlanAccountDate(EurCash, date)] = 0m;
+            }
+        }
+
         var input = new FinancialPlanInput(
-            AsOf, s.From, s.To, ReportingScopePolicy.Resolve(PlanScopeKind.SpendableIncluded, Wallets()),
-            [new PlanAccountInput(Cash, Main, Usd, balance, 0m, new DateOnly(2020, 1, 1))], closings,
-            occurrences, [], ledger, [], Funds: funds, ReserveOccurrences: s.Reserves)
+            s.AsOf, s.From, s.To, ReportingScopePolicy.Resolve(PlanScopeKind.SpendableIncluded, Wallets(s.EurAccount)),
+            accounts, closings,
+            occurrences, [], ledger, [], Budgets: s.Budgets, Funds: funds, ReserveOccurrences: s.Reserves, BudgetSelections: s.Selections)
         {
             AssignmentPlans = [GetFinancialPlanQueryHandler.ToAssignmentPlan(plan)],
         };
-        return FinancialPlanCalculator.Calculate(input, new PlanRateTable.Builder(Usd, AsOf).Build());
+        return FinancialPlanCalculator.Calculate(input, new PlanRateTable.Builder(Usd, s.AsOf).Build());
     }
 
     private static FinancialPlanMatrix Matrix(Setup s)
@@ -555,5 +586,422 @@ public sealed class FinancialPlanMatrixOracleTests
             [new FundScheduleView(Goal, "Fixed", true, [new FundScheduleDate(Schedule, 1, new DateOnly(2026, 12, 10))])]);
         executed.Sources.Single(c => c.Kind == FinancialPlanEntryKind.Fund).Occurrences
             .Should().ContainSingle().Which.Should().Match<FinancialPlanCapturedOccurrence>(o => o.Amount == 40m && o.Executed);
+    }
+    // ==== Ревью S3/S4 (#115): регрессии C1–C3, R1–R4, R6 и оракулы AC (a)–(g) ====
+
+    private static FinancialPlanEntryView FundEntry(Guid id, string name, string? unavailable = null) =>
+        new(FinancialPlanEntryKind.Fund, id, name, null, []) { UnavailableReason = unavailable };
+
+    private static MatrixFundRecord SurplusRecord(Guid fund, DateOnly date, decimal executed) =>
+        new(fund, Schedule, FundKey(date), date, Usd, null, executed, null, executed, false);
+
+    [Fact]
+    public void C1_surplus_only_goals_of_a_closed_month_have_no_planned_deviation_not_a_false_zero()
+    {
+        var setup = new Setup
+        {
+            From = Nov,
+            Fund = true,
+            Schedules = { new FundScheduleView(Goal, "Surplus", false, []) },
+            Records = { SurplusRecord(Goal.Value, new DateOnly(2026, 11, 10), 30m) },
+            Intents = { new MatrixIntent(Nov, FinancialPlanEntryKind.Fund, Goal.Value, "*", null, null, "NotApplicable", Nov) },
+        };
+        var matrix = Matrix(setup);
+        var november = Month(matrix, Nov);
+
+        november.Reserve.Planned.Should().BeNull();
+        november.Reserve.Unavailable.Planned.Should().Be(MatrixReason.NoPlannedAmount);
+        november.Reserve.Deviation.Should().BeNull();
+        november.Reserve.ForecastDeviation.Should().BeNull();
+        november.Reserve.Actual.Should().Be(30m);
+        november.Reserve.WithoutPlan!.Actual.Amount.Should().Be(30m);
+        matrix.Totals.ClosedMonths.Reserve.Should().BeNull("no plan to deviate from — not 0");
+        matrix.Totals.ClosedMonths.Unavailable.Reserve.Should().Be(MatrixReason.NoPlannedAmount);
+        matrix.Totals.ClosedMonths.Expense.Should().Be(0m);
+    }
+
+    [Fact]
+    public void C1_mixed_goals_deviate_over_the_comparable_rows_and_show_the_fact_without_a_plan_apart()
+    {
+        // Fixed 100 executed 40 (the rest 60 still expected) + a Surplus fund executed 30.
+        var surplus = Guid.NewGuid();
+        var setup = new Setup
+        {
+            Fund = true,
+            Reserves = { Contribution(AsOf, 60m, new DateOnly(2026, 12, 15)) },
+            Records = { Record(new DateOnly(2026, 12, 15), 100m, 40m), SurplusRecord(surplus, new DateOnly(2026, 12, 10), 30m) },
+            Schedules = { new FundScheduleView(new FundId(surplus), "Surplus", false, []) },
+            Entries = { (null, FundEntry(surplus, "Подушка")) },
+        };
+        var december = Month(Matrix(setup), Dec);
+        var goals = december.Groups.Single(g => g.Group == MatrixGroup.Goals).Amounts;
+
+        goals.Planned.Should().Be(100m);
+        goals.Actual.Should().Be(70m);
+        goals.WithoutPlan!.Actual.Amount.Should().Be(30m);
+        goals.Deviation.Should().Be(-60m, "(70 − 30) − 100");
+        goals.Forecast.Should().Be(130m);
+        goals.WithoutPlan.Forecast.Amount.Should().Be(30m);
+        goals.ForecastDeviation.Should().Be(0m, "(130 − 30) − 100");
+        december.Reserve.Deviation.Should().Be(-60m);
+    }
+
+    [Fact]
+    public void C1_cancelled_loan_with_a_payment_makes_the_expense_deviation_partial_and_without_a_fact_adds_nothing()
+    {
+        var loan = LoanId.New();
+        var cancelled = new FinancialPlanEntryView(FinancialPlanEntryKind.Loan, loan.Value, "Кредит", null, []) { UnavailableReason = "Кредит отменён" };
+        var setup = new Setup
+        {
+            To = new DateOnly(2027, 1, 31),
+            Entries = { (null, cancelled) },
+            Extra =
+            {
+                new PlanLedgerOperationInput(
+                    OperationId.New(), PlanLedgerKind.Expense, new DateOnly(2026, 12, 3), Usd, 1000m, RentType,
+                    [new PlanPostingInput(Cash, Main, Usd, -1000m)], LoanId: loan),
+            },
+        };
+        var matrix = Matrix(setup);
+
+        var december = Month(matrix, Dec);
+        var item = Item(december, loan.Value).Amounts;
+        item.Planned.Should().BeNull();
+        item.Unavailable.Planned.Should().Be(MatrixReason.SourceUnavailable);
+        item.Actual.Should().Be(1000m);
+        december.Expense.Actual.Should().Be(1000m);
+        december.Expense.Planned.Should().BeNull();
+        december.Expense.Deviation.Should().BeNull("a fact of 1 000 against an unknown plan is not «in the plan of 0»");
+        december.Expense.Unavailable.Deviation.Should().Be(MatrixReason.Partial);
+        december.Expense.Remaining.Should().BeNull();
+
+        var january = Month(matrix, Jan);
+        january.Expense.Planned.Should().Be(0m, "no fact and no forecast of the cancelled loan — nothing to add");
+        january.Expense.Unavailable.Planned.Should().BeNull();
+        january.Expense.ForecastDeviation.Should().Be(0m);
+    }
+
+    [Fact]
+    public void C2_unknown_direction_with_a_fact_makes_the_closed_month_partial_and_is_a_group_of_its_own()
+    {
+        // (g) November closed: «Еда» 500 / 500; a deleted planned transaction of an unknown direction, intent 300, fact 300.
+        var deleted = PlannedTransactionId.New();
+        var food = Cap("Еда", FoodType, (Nov, 500m), (Dec, 500m));
+        var setup = new Setup
+        {
+            From = Nov,
+            Limits = { food },
+            Extra = { Operation(new DateOnly(2026, 11, 7), 300m, PlanLedgerKind.Expense, RentType, deleted), Spent(new DateOnly(2026, 11, 8), 500m, FoodType) },
+            Entries = { (Nov, new FinancialPlanEntryView(FinancialPlanEntryKind.PlannedTransaction, deleted.Value, "Удалённая", null, []) { UnavailableReason = "Плановая операция удалена" }) },
+            Intents =
+            {
+                new MatrixIntent(Nov, FinancialPlanEntryKind.PlannedTransaction, deleted.Value, "2026-11-07", new DateOnly(2026, 11, 7), 300m, "Known", Nov),
+                Marker(Nov, FinancialPlanEntryKind.PlannedTransaction, deleted.Value),
+            },
+        };
+        var matrix = Matrix(setup);
+        var november = Month(matrix, Nov);
+
+        november.Expense.Actual.Should().Be(800m, "the fact counts by the kind of the operation");
+        november.Expense.Planned.Should().BeNull();
+        november.Expense.Deviation.Should().BeNull("not a false overrun of +300");
+        november.Expense.Unavailable.Deviation.Should().Be(MatrixReason.Partial);
+        november.CoverageReasons.Should().Contain("«Удалённая»: направление неизвестно");
+        var unknown = november.Groups.Single(g => g.Group == MatrixGroup.Unknown).Amounts;
+        unknown.Planned.Should().Be(300m);
+        unknown.Actual.Should().Be(300m);
+        matrix.Totals.Groups.Should().Contain(g => g.Group == MatrixGroup.Unknown);
+        Month(matrix, Dec).Groups.Should().NotContain(g => g.Group == MatrixGroup.Unknown, "no such row in December");
+
+        matrix.Totals.ClosedMonths.Status.Should().Be("Partial");
+        matrix.Totals.ClosedMonths.Expense.Should().BeNull();
+        matrix.Totals.ClosedMonths.Reasons.Should().ContainSingle(r => r.Contains("2026-11"));
+    }
+
+    [Fact]
+    public void C2_closed_month_with_only_the_balance_coverage_reason_stays_complete()
+    {
+        var food = Cap("Еда", FoodType, (Nov, 500m), (Dec, 500m));
+        var setup = new Setup { From = Nov, Limits = { food }, Fund = true, Extra = { Spent(new DateOnly(2026, 11, 8), 450m, FoodType) },
+            Intents = { new MatrixIntent(Nov, FinancialPlanEntryKind.Fund, Goal.Value, FundKey(new DateOnly(2026, 11, 15)), new DateOnly(2026, 11, 15), 100m, "Known", Nov), Marker(Nov, FinancialPlanEntryKind.Fund, Goal.Value) } };
+        var matrix = Matrix(setup);
+        var november = Month(matrix, Nov);
+
+        november.CoverageReasons.Should().OnlyContain(r => r.Contains("резерв", StringComparison.OrdinalIgnoreCase), "only the coverage of the balances");
+        november.PlanFactIncomplete.Should().BeFalse();
+        matrix.Totals.ClosedMonths.Status.Should().Be("Complete");
+        matrix.Totals.ClosedMonths.Expense.Should().Be(-50m);
+        matrix.Totals.ClosedMonths.Reserve.Should().Be(-100m);
+    }
+
+    [Fact]
+    public void C3_budget_link_in_conflict_owns_no_expected_payment_and_the_forecast_matches_the_projection()
+    {
+        var category = ExpenseCategoryId.New();
+        var b1 = new PlanBudgetInput(BudgetId.New(), Dec, Usd, [new PlanBudgetCategoryInput(category, "Авто", 300m, 0m, [TransportType])], 0m, 0);
+        var b2 = new PlanBudgetInput(BudgetId.New(), Dec, Usd, [new PlanBudgetCategoryInput(category, "Авто", 200m, 0m, [TransportType])], 0m, 0);
+        var setup = new Setup
+        {
+            Unplanned = { Expense("Страховка", TransportType, 20, 400m, Dec) },
+            Entries = { (null, new FinancialPlanEntryView(FinancialPlanEntryKind.BudgetCategory, category.Value, "Авто", null, [])) },
+            Budgets = { b1, b2 },
+            Selections = { new PlanBudgetSelectionInput(Dec, false, [b1.BudgetId, b2.BudgetId], [category], []) },
+        };
+        var plan = Definition(setup);
+        var result = Project(setup, plan);
+        var december = Month(FinancialPlanMatrixBuilder.Build(plan, result, new MatrixInputs([], [], [], [], null)), Dec);
+
+        Item(december, category.Value).Status.Should().Be("Conflict");
+        december.OffPlan.Expense.Amounts.Forecast.Should().Be(400m);
+        december.OffPlan.Expense.Details.Should().ContainSingle(d => d.Type == "Forecast" && d.Amount == 400m);
+        december.Expense.Forecast.Should().Be(400m);
+        december.Expense.Forecast.Should().Be(result.Months.Single(m => m.From <= Dec && m.To >= Dec).Totals.Forecast.ExpectedExpense);
+    }
+
+    [Fact]
+    public void R4_estimate_of_an_unlinked_category_is_off_plan_exactly_and_the_forecast_matches_the_projection()
+    {
+        var food = Cap("Еда", FoodType, (Dec, 800m));
+        var category = ExpenseCategoryId.New();
+        var transport = new PlanBudgetInput(BudgetId.New(), Dec, Usd, [new PlanBudgetCategoryInput(category, "Транспорт", 300m, 0m, [TransportType])], 0m, 0);
+        var setup = new Setup { Limits = { food }, Budgets = { transport } };
+        var plan = Definition(setup);
+        var result = Project(setup, plan);
+        var december = Month(FinancialPlanMatrixBuilder.Build(plan, result, new MatrixInputs([], [], [], [], null)), Dec);
+
+        Item(december, food.Key).Amounts.Forecast.Should().Be(800m);
+        december.OffPlan.Expense.Amounts.Forecast.Should().Be(300m);
+        december.Expense.Forecast.Should().Be(1100m);
+        december.Expense.Forecast.Should().Be(result.Months.Single(m => m.From <= Dec && m.To >= Dec).Totals.Forecast.ExpectedExpense);
+    }
+
+    [Fact]
+    public void R4_everyday_limit_in_conflict_has_no_counted_forecast_and_the_unlinked_estimate_is_kept()
+    {
+        // P6 of the review: «Еда» 800 (Food) overlaps the unlinked category «Продукты» 500 (Food) — the everyday limit is in Conflict.
+        var food = Cap("Еда", FoodType, (Dec, 800m));
+        var category = ExpenseCategoryId.New();
+        var groceries = new PlanBudgetInput(BudgetId.New(), Dec, Usd, [new PlanBudgetCategoryInput(category, "Продукты", 500m, 0m, [FoodType])], 0m, 0);
+        var december = Month(Matrix(new Setup { Limits = { food }, Budgets = { groceries } }), Dec);
+
+        var row = Item(december, food.Key);
+        row.Status.Should().Be("Conflict");
+        row.Amounts.Forecast.Should().BeNull();
+        row.Amounts.Unavailable.Forecast.Should().Be(MatrixReason.Conflict);
+        row.Amounts.ForecastDeviation.Should().BeNull();
+        december.OffPlan.Expense.Amounts.Forecast.Should().Be(500m, "the estimate of «Продукты» is not lost");
+        december.Expense.Forecast.Should().BeNull();
+        december.Expense.Unavailable.Forecast.Should().Be(MatrixReason.Partial);
+    }
+
+    private static IReadOnlyList<MatrixIntent> ToMatrix(IEnumerable<LupexWallet.Planning.Domain.FinancialPlanIntent> rows) => rows.Select(r => new MatrixIntent(
+        r.Month, (FinancialPlanEntryKind)(int)r.Kind, r.SourceId, r.OccurrenceKey, r.OccurrenceDate, r.Amount, r.State.ToString(), r.CapturedAsOf)).ToList();
+
+    private static List<LupexWallet.Planning.Domain.FinancialPlanIntent> Capture(
+        List<LupexWallet.Planning.Domain.FinancialPlanIntent> rows, IReadOnlyList<LupexWallet.Planning.Domain.FinancialPlanMonth> months,
+        DateOnly asOf, bool isExplicit, params FinancialPlanCapturedSource[] sources)
+    {
+        var changes = LupexWallet.Planning.Application.FinancialPlanIntentRules.Apply(
+            new FinancialPlanId(PlanId), months, rows, new FinancialPlanIntentCapture(asOf, sources),
+            isExplicit ? new HashSet<Guid> { Goal.Value } : new HashSet<Guid>(), asOf, DateTimeOffset.UnixEpoch);
+        return rows.Except(changes.Removed).Concat(changes.Added.Where(a => !rows.Contains(a))).Distinct().ToList();
+    }
+
+    private static FinancialPlanCapturedSource FundSource(DateOnly month, params (int Day, decimal? Amount)[] dates) => new(
+        month, FinancialPlanEntryKind.Fund, Goal.Value, false,
+        dates.Select(d => new FinancialPlanCapturedOccurrence(FundKey(month.AddDays(d.Day - 1)), month.AddDays(d.Day - 1), d.Amount, d.Amount is null ? null : Usd)).ToList());
+
+    private static IReadOnlyList<LupexWallet.Planning.Domain.FinancialPlanMonth> PlanMonths(params DateOnly[] months) => months
+        .Select(m => new LupexWallet.Planning.Domain.FinancialPlanMonth(m, [new LupexWallet.Planning.Domain.FinancialPlanEntry(LupexWallet.Planning.Domain.FinancialPlanItemKind.Fund, Goal.Value)]))
+        .ToList();
+
+    [Theory]
+    [InlineData("Фонд закрыт")]
+    [InlineData("Фонд удалён")]
+    public void R3_closed_or_deleted_fund_keeps_the_passed_obligation_and_plans_nothing_from_the_closure(string reason)
+    {
+        // Fixed 100 on the 5th and the 20th; plan December – February; captured 01.12; 05.12 missed; 16.12 the fund is closed.
+        var feb = new DateOnly(2027, 2, 1);
+        var months = PlanMonths(Dec, Jan, feb);
+        var rows = Capture([], months, Dec, false,
+            FundSource(Dec, (5, 100m), (20, 100m)), FundSource(Jan, (5, 100m), (20, 100m)), FundSource(feb, (5, 100m), (20, 100m)));
+        rows = Capture(rows, months, AsOf, true, FundSource(Dec), FundSource(Jan), FundSource(feb));
+
+        var setup = new Setup { To = new DateOnly(2027, 2, 28), Entries = { (null, FundEntry(Goal.Value, "Отпуск", reason)) } };
+        setup.Intents.AddRange(ToMatrix(rows));
+        var matrix = Matrix(setup);
+
+        var december = Item(Month(matrix, Dec), Goal.Value);
+        december.Status.Should().Be("Unavailable");
+        december.Reason.Should().Be(reason);
+        (december.Amounts.Planned, december.Amounts.Actual, december.Amounts.Deviation, december.Amounts.Forecast, december.Amounts.ForecastDeviation)
+            .Should().Be((100m, 0m, -100m, 0m, -100m));
+        foreach (var month in new[] { Jan, feb })
+        {
+            var cell = Item(Month(matrix, month), Goal.Value);
+            cell.Reason.Should().Be(reason);
+            (cell.Amounts.Planned, cell.Amounts.Forecast, cell.Amounts.ForecastDeviation).Should().Be((0m, 0m, 0m), "not −100 in every month");
+        }
+
+        // January 5: December is closed — 100 / 0 / −100, complete.
+        var later = new Setup { From = Dec, To = new DateOnly(2027, 2, 28), AsOf = new DateOnly(2027, 1, 5), Entries = { (null, FundEntry(Goal.Value, "Отпуск", reason)) } };
+        later.Intents.AddRange(ToMatrix(rows));
+        var closed = Matrix(later);
+        var closedDecember = Item(Month(closed, Dec), Goal.Value).Amounts;
+        (closedDecember.Planned, closedDecember.Actual, closedDecember.Deviation).Should().Be((100m, 0m, -100m));
+        closed.Totals.ClosedMonths.Reserve.Should().Be(-100m);
+        closed.Totals.ClosedMonths.Status.Should().Be("Complete");
+    }
+
+    [Fact]
+    public void R3_unavailable_fund_without_a_capture_of_an_open_month_is_unknown_not_a_zero_of_the_empty_schedule()
+    {
+        var setup = new Setup { Entries = { (null, FundEntry(Goal.Value, "Отпуск", "Фонд закрыт")) } };
+        var amounts = Item(Month(Matrix(setup), Dec), Goal.Value).Amounts;
+        amounts.Planned.Should().BeNull();
+        amounts.Unavailable.Planned.Should().Be(MatrixReason.SourceUnavailable);
+    }
+
+    [Fact]
+    public void R2_fund_excluded_and_included_again_keeps_the_missed_contribution_100_and_the_closed_month_is_complete()
+    {
+        // Fixed 100 on the 5th; captured 01.12; 05.12 missed. 16.12 excluded in December and included again.
+        var months = PlanMonths(Dec);
+        var captured = Capture([], months, Dec, false, FundSource(Dec, (5, 100m)));
+        var excluded = Capture(captured, [new LupexWallet.Planning.Domain.FinancialPlanMonth(Dec, [])], AsOf, false);
+        var twoPasses = Capture(excluded, months, AsOf, false, FundSource(Dec, (5, null)));
+        var oneBatch = Capture(captured, months, AsOf, false, FundSource(Dec, (5, null)));
+
+        foreach (var rows in new[] { twoPasses, oneBatch })
+        {
+            var open = new Setup { Fund = true };
+            open.Intents.AddRange(ToMatrix(rows));
+            var december = Month(Matrix(open), Dec);
+            Item(december, Goal.Value).Amounts.Planned.Should().Be(100m);
+            december.CoverageReasons.Should().NotContain(r => r.Contains("до начала фиксации"));
+
+            var after = new Setup { Fund = true, AsOf = new DateOnly(2027, 1, 5) };
+            after.Intents.AddRange(ToMatrix(rows));
+            var matrix = Matrix(after);
+            var cell = Item(Month(matrix, Dec), Goal.Value).Amounts;
+            (cell.Planned, cell.Actual, cell.Deviation).Should().Be((100m, 0m, -100m));
+            matrix.Totals.ClosedMonths.Status.Should().Be("Complete");
+            matrix.Totals.ClosedMonths.Reserve.Should().Be(-100m);
+        }
+    }
+
+    // ---- (a) исключённая плановая операция с фактом ----
+
+    [Fact]
+    public void A_excluded_planned_transaction_with_a_fact_of_120_is_off_plan_with_its_label_and_counted_once()
+    {
+        var subscription = Expense("Подписка", OtherType, 10, 120m, Dec);
+        subscription.Executed[Dec] = 120m;
+        var setup = new Setup
+        {
+            Unplanned = { subscription },
+            Excluded = { (Dec, new FinancialPlanEntryView(FinancialPlanEntryKind.PlannedTransaction, subscription.Id.Value, "Подписка", null, []) { Direction = "Expense" }) },
+        };
+        var december = Month(Matrix(setup), Dec);
+
+        var row = Item(december, subscription.Id.Value);
+        row.Status.Should().Be("Excluded");
+        row.Amounts.Planned.Should().Be(0m);
+        december.OffPlan.Expense.Amounts.Actual.Should().Be(120m);
+        december.OffPlan.Expense.Details.Should().ContainSingle(d => d.Amount == 120m && d.Label == "Исключено в месяце: «Подписка»");
+        december.Expense.Actual.Should().Be(120m, "once");
+        december.Expense.Actual.Should().Be(december.FactExpense);
+    }
+
+    // ---- (c) «Вне плана» без курса ----
+
+    [Fact]
+    public void C_off_plan_operation_without_a_rate_makes_the_off_plan_and_the_expense_fact_unknown_not_zero()
+    {
+        var setup = new Setup
+        {
+            EurAccount = true,
+            Extra =
+            {
+                new PlanLedgerOperationInput(
+                    OperationId.New(), PlanLedgerKind.Expense, new DateOnly(2026, 12, 4), Eur, 50m, OtherType, [new PlanPostingInput(EurCash, Main, Eur, -50m)]),
+            },
+        };
+        var december = Month(Matrix(setup), Dec);
+
+        december.OffPlan.Expense.Amounts.Actual.Should().BeNull();
+        december.OffPlan.Expense.Amounts.Unavailable.Actual.Should().Be(MatrixReason.RateMissing);
+        december.Expense.Actual.Should().BeNull();
+        december.Expense.Unavailable.Actual.Should().Be(MatrixReason.RateMissing);
+    }
+
+    // ---- (d) скорректированный и удалённый факт ----
+
+    [Fact]
+    public void D_corrected_fact_changes_the_actual_and_the_deviation_on_reading_and_never_the_plan()
+    {
+        var food = Cap("Еда", FoodType, (Dec, 500m));
+        var operation = Spent(new DateOnly(2026, 12, 3), 450m, FoodType);
+        var setup = new Setup { Limits = { food }, Extra = { operation } };
+        var before = Item(Month(Matrix(setup), Dec), food.Key).Amounts;
+        (before.Planned, before.Actual, before.Deviation).Should().Be((500m, 450m, -50m));
+
+        setup.Extra[0] = operation with { Amount = 300m, Postings = [new PlanPostingInput(Cash, Main, Usd, -300m)] };
+        var corrected = Item(Month(Matrix(setup), Dec), food.Key).Amounts;
+        (corrected.Planned, corrected.Actual, corrected.Deviation).Should().Be((500m, 300m, -200m));
+
+        setup.Extra.Clear();
+        var deleted = Item(Month(Matrix(setup), Dec), food.Key).Amounts;
+        (deleted.Planned, deleted.Actual, deleted.Deviation).Should().Be((500m, 0m, -500m));
+    }
+
+    // ---- (e) отрицательный прогноз и отрицательное «Нераспределено» ----
+
+    [Fact]
+    public void E_negative_forecast_balances_and_unallocated_are_not_clipped_to_zero()
+    {
+        var salary = Salary(1000m, Dec);
+        var rent = Expense("Аренда", RentType, 20, 12000m, Dec);
+        var december = Month(Matrix(new Setup { Pts = { salary, rent } }), Dec);
+
+        december.Unallocated.Should().Be(-11000m);
+        december.Closing.Cash.Should().Be(-1000m, "10 000 + 1 000 − 12 000");
+        december.Closing.Free.Should().Be(-1000m);
+        december.MinFree.Amount.Should().Be(-1000m);
+        december.Deficit.Should().Be(1000m);
+        december.FirstNegativeFreeDate.Should().Be(new DateOnly(2026, 12, 20));
+    }
+
+    // ---- (f) пример 5 000 / 2 850: остатки = проекция, перенос, «Нераспределено» ≠ свободно ----
+
+    [Fact]
+    public void F_balances_of_every_month_are_those_of_the_projection_with_the_carry_over_and_unallocated_is_not_free()
+    {
+        var salary = Salary(5000m, Dec, Jan);
+        var food = Cap("Еда", FoodType, (Dec, 1000m), (Jan, 1100m));
+        var transport = Cap("Транспорт", TransportType, (Dec, 850m), (Jan, 850m));
+        var rent = Expense("Аренда", RentType, 10, 1000m, Dec, Jan);
+        var setup = new Setup { To = new DateOnly(2027, 1, 31), Pts = { salary, rent }, Limits = { food, transport } };
+        var plan = Definition(setup);
+        var result = Project(setup, plan);
+        var matrix = FinancialPlanMatrixBuilder.Build(plan, result, new MatrixInputs([], [], [], [], null));
+
+        foreach (var month in matrix.Months)
+        {
+            var balances = result.Months.Single(m => m.From <= month.Month && m.To >= month.Month).Totals.Balances;
+            month.Opening.Should().Be(new MatrixBalance(balances.CashStart, balances.ReservedStart, balances.FreeStart));
+            month.Closing.Should().Be(new MatrixBalance(balances.CashEnd, balances.ReservedEnd, balances.FreeEnd));
+        }
+
+        var december = Month(matrix, Dec);
+        var january = Month(matrix, Jan);
+        december.Closing.Should().Be(january.Opening, "the carry-over");
+        // December: 10 000 + 5 000 − 1 000 (rent) − 1 000 (food) − 850 (transport) = 12 150; January: + 5 000 − 1 000 − 1 100 − 850.
+        december.Closing.Cash.Should().Be(12150m);
+        january.Closing.Cash.Should().Be(14200m);
+        december.Unallocated.Should().Be(2150m);
+        december.Unallocated.Should().NotBe(december.Closing.Free);
+        matrix.Totals.Opening.Should().Be(december.Opening);
+        matrix.Totals.Closing.Should().Be(january.Closing);
     }
 }

@@ -34,8 +34,34 @@ public static class MatrixReason
     /// <summary>Remaining and deviation of the period totals do not apply (ADR-0025 §1 «Итоги периода»).</summary>
     public const string Period = "Period";
 
-    /// <summary>Reasons of a null planned amount that add nothing to a sum (the item has no amount by design or by the source).</summary>
-    public static bool AddsNothing(string? reason) => reason is NoPlannedAmount or NoBudget or Conflict or SourceUnavailable;
+    /// <summary>«Отклонение за закрытые месяцы» of a period without a closed month.</summary>
+    public const string NoClosedMonths = "NoClosedMonths";
+
+    /// <summary>
+    /// Reasons of a null planned amount «without a plan by design» (ADR-0025 §1, review S3/S4): the item has no nominal (Surplus),
+    /// no limit in the budgets of the month or a budget conflict — its fact and forecast are not comparable with a plan.
+    /// </summary>
+    public static bool AddsNothing(string? reason) => reason is NoPlannedAmount or NoBudget or Conflict;
+
+    /// <summary>
+    /// Amounts that are «without a plan» in a sum (ADR-0025 §1, review S3/S4, C1): a planned amount null by design, or an
+    /// unavailable source (SourceUnavailable) with no fact and no forecast. An unavailable source with a fact or a forecast is not:
+    /// its planned is unknown, so the planned-based values of the sum are Partial (never «the fact fits a plan of 0»).
+    /// </summary>
+    public static bool WithoutPlan(MatrixAmounts a) => a.Planned is null && (AddsNothing(a.Unavailable.Planned)
+        || (a.Unavailable.Planned == SourceUnavailable
+            && (a.Actual == 0m || (a.Actual is null && a.Unavailable.Actual == FutureMonth))
+            && a.Forecast == 0m));
+}
+
+/// <summary>
+/// The fact and the forecast of the rows «without a plan» of a sum (ADR-0025 §1, review S3/S4): the planned-based values of the
+/// sum are over the comparable rows only — <c>deviation = (actual − withoutPlan.actual) − planned</c>,
+/// <c>forecastDeviation = (forecast − withoutPlan.forecast) − planned</c>.
+/// </summary>
+public sealed record MatrixWithoutPlan(MatrixValue Actual, MatrixValue Forecast)
+{
+    public static readonly MatrixWithoutPlan Zero = new(MatrixValue.Of(0m), MatrixValue.Of(0m));
 }
 
 /// <summary>The reason of each null value of <see cref="MatrixAmounts"/> (null — the value is known).</summary>
@@ -89,6 +115,9 @@ public sealed record MatrixAmounts(
             deviation.Amount is null ? deviation.Reason ?? MatrixReason.Partial : null,
             forecast.Amount is null ? forecast.Reason ?? MatrixReason.Partial : null,
             forecastDeviation.Amount is null ? forecastDeviation.Reason ?? MatrixReason.Partial : null));
+
+    /// <summary>The rows «without a plan» of a sum (groups, months, totals); null for an item or a line «Вне плана».</summary>
+    public MatrixWithoutPlan? WithoutPlan { get; init; }
 
     public MatrixValue PlannedValue => new(Planned, Unavailable.Planned);
     public MatrixValue ActualValue => new(Actual, Unavailable.Actual);
@@ -202,13 +231,28 @@ public sealed record MatrixMonth(
     decimal ReserveShortfall,
     PlanCoverageStatus CoverageStatus,
     IReadOnlyList<string> CoverageReasons,
-    IReadOnlyList<MatrixItem> Items);
+    IReadOnlyList<MatrixItem> Items)
+{
+    /// <summary>
+    /// The plan or the fact of the month is incomplete (review S3/S4, C2): the reconciliation with the projection is Partial, an
+    /// intent is unknown (IntentUnknown, «взнос до начала фиксации»), or a row of an unknown direction has a fact or a plan. Not the
+    /// coverage of the balances (e.g. «История резервов не хранится»). Not part of the API.
+    /// </summary>
+    public bool PlanFactIncomplete { get; init; }
+}
 
 /// <summary>
 /// «Отклонение за закрытые месяцы» (#115): Σ deviation of the closed months; Partial (sums null, months named) when a closed month
 /// is incomplete, NotApplicable when there is none, Complete otherwise.
 /// </summary>
-public sealed record MatrixClosedMonths(int Count, decimal? Income, decimal? Expense, decimal? Reserve, string Status, IReadOnlyList<string> Reasons);
+public sealed record MatrixClosedMonths(
+    int Count, decimal? Income, decimal? Expense, decimal? Reserve, string Status, IReadOnlyList<string> Reasons, MatrixClosedMonthsUnavailable Unavailable);
+
+/// <summary>
+/// The reason of each null of <see cref="MatrixClosedMonths"/>: Partial (a closed month is incomplete), NoClosedMonths, or the
+/// reason «without a plan by design» (e.g. NoPlannedAmount — only Surplus funds in every closed month).
+/// </summary>
+public sealed record MatrixClosedMonthsUnavailable(string? Income, string? Expense, string? Reserve);
 
 /// <summary>The current month of the period and the date of its fact («факт на сегодня»).</summary>
 public sealed record MatrixCurrentMonth(DateOnly Month, DateOnly ActualAsOf);
@@ -547,7 +591,8 @@ public static class FinancialPlanMatrixBuilder
                 });
             }
 
-            var offPlan = new MatrixOffPlan(OffPlanLine(offPlanIncome, rows, PlanDirection.Income), OffPlanLine(offPlanExpense, rows, PlanDirection.Expense));
+            var offPlan = new MatrixOffPlan(
+                OffPlanLine(offPlanIncome, rows, caps, PlanDirection.Income), OffPlanLine(offPlanExpense, rows, caps, PlanDirection.Expense));
             return Assemble(items, offPlan, rows);
         }
 
@@ -563,7 +608,7 @@ public static class FinancialPlanMatrixBuilder
 
             if (entry.Kind == FinancialPlanEntryKind.Fund)
             {
-                return FundPlanned(entry.SourceId);
+                return FundPlanned(entry);
             }
 
             if (Closed)
@@ -648,8 +693,9 @@ public static class FinancialPlanMatrixBuilder
         /// intent; without a marker — a closed month reads only the execution records (none — IntentUnknown), an open month the live
         /// schedule (records + still expected occurrences). Surplus / Manual without a plan — NoPlannedAmount.
         /// </summary>
-        private MatrixValue FundPlanned(Guid fundId)
+        private MatrixValue FundPlanned(FinancialPlanEntryView entry)
         {
+            var fundId = entry.SourceId;
             var intents = Intents(FinancialPlanEntryKind.Fund, fundId);
             var marker = intents.FirstOrDefault(i => i.Key == "*");
             var schedule = inputs.FundSchedules.FirstOrDefault(s => s.FundId.Value == fundId);
@@ -697,6 +743,13 @@ public static class FinancialPlanMatrixBuilder
                 }
 
                 return total;
+            }
+
+            if (!Closed && entry.UnavailableReason is not null)
+            {
+                // Review S3/S4 (R3): a closed / deleted fund without a capture of this open month — its live schedule is empty, the
+                // intent is unknown (never a 0 from the empty schedule).
+                return MatrixValue.Unknown(MatrixReason.SourceUnavailable);
             }
 
             if (Closed)
@@ -886,6 +939,12 @@ public static class FinancialPlanMatrixBuilder
                         ? FundExecutedInFuture(entry.SourceId) + expected
                         : expected
                     : actual + expected;
+            if (!Closed && row.Assignment is { Status: PlanAssignmentStatus.Conflict, Limit: not null, InForecast: false })
+            {
+                // Review S3/S4 (R4): a limit in a budget conflict is not in the forecast of the projection — its forecast is not
+                // counted as known.
+                forecast = MatrixValue.Unknown(MatrixReason.Conflict);
+            }
             var amounts = MatrixAmounts.From(planned, actual, forecast);
             var (status, reason) = Status(row, planned);
             return new MatrixItem(entry.Kind, entry.SourceId, entry.Name ?? string.Empty, row.Direction, row.Group, amounts, effective, status, reason, details)
@@ -945,7 +1004,8 @@ public static class FinancialPlanMatrixBuilder
 
         // ---- «Вне плана» ----
 
-        private MatrixOffPlanLine OffPlanLine(List<(PlanActualItem Fact, string? Label)> facts, IReadOnlyList<Row> rows, PlanDirection direction)
+        private MatrixOffPlanLine OffPlanLine(
+            List<(PlanActualItem Fact, string? Label)> facts, IReadOnlyList<Row> rows, IReadOnlyList<Row> caps, PlanDirection direction)
         {
             var details = new List<MatrixDetail>();
             var actual = MatrixValue.Of(0m);
@@ -958,7 +1018,9 @@ public static class FinancialPlanMatrixBuilder
             var expected = MatrixValue.Of(0m);
             if (!Closed)
             {
-                var capTypes = rows.SelectMany(r => r.Types).ToHashSet();
+                // Review S3/S4 (C3): only the limits that own the movements of their types (the same choice as for the facts) —
+                // a link in Conflict / RateMissing has no limit and owns nothing, its types stay here.
+                var capTypes = caps.SelectMany(r => r.Types).ToHashSet();
                 foreach (var movement in result.Forecast.Movements.Where(m =>
                              m.Direction == direction && InMonth(m.ProjectionDate) && m.ScopeMembership == PlanScopeMembership.InScope
                              && m.SourceType is PlanScheduleSourceType.PlannedOccurrence or PlanScheduleSourceType.LoanScheduleItem))
@@ -980,13 +1042,24 @@ public static class FinancialPlanMatrixBuilder
 
                 if (direction == PlanDirection.Expense && projected is not null)
                 {
-                    // Budget estimates of the categories not linked in the month (the limits of the plan carry their own estimates).
-                    var limitEstimates = rows.Sum(r => r.Assignment?.Estimate ?? 0m);
-                    var unlinked = Math.Max(0m, projected.Totals.Forecast.BudgetExpense - limitEstimates);
-                    if (unlinked > 0m)
+                    // Review S3/S4 (R4): the budget estimates in the forecast of the projection of the categories not linked in the
+                    // month — exactly, per category (the projection rows «по бюджетам»); a linked category carries its own estimate.
+                    var linked = rows.Where(r => r.Entry.Kind == FinancialPlanEntryKind.BudgetCategory).Select(r => r.Entry.SourceId).ToHashSet();
+                    foreach (var budget in projected.Rows.Where(r => r.GroupKind == PlanRowGroupKind.Budget && r.ExpenseCategoryId is { } c
+                                                                     && !linked.Contains(c.Value) && r.Forecast != 0m))
                     {
-                        details.Add(new MatrixDetail("Estimate", null, unlinked, null, null));
-                        expected += MatrixValue.Of(unlinked);
+                        details.Add(new MatrixDetail("Estimate", null, budget.Forecast, null, null));
+                        expected += MatrixValue.Of(budget.Forecast);
+                    }
+
+                    // An estimate of an unlinked category left out of the projection without a rate — what is expected is unknown.
+                    var label = month.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+                    var budgetsOfMonth = result.Budgets.FirstOrDefault(b => b.Month == label)?.Budgets.Select(b => b.BudgetId).ToHashSet() ?? [];
+                    if (result.Exclusions.Any(e => e.Item.SourceType == PlanExclusionSource.BudgetEstimate
+                                                   && e.Item.BudgetId is { } budgetId && budgetsOfMonth.Contains(budgetId)
+                                                   && e.Item.ExpenseCategoryId is { } category && !linked.Contains(category.Value)))
+                    {
+                        expected = MatrixValue.Unknown(MatrixReason.RateMissing);
                     }
                 }
             }
@@ -1005,19 +1078,35 @@ public static class FinancialPlanMatrixBuilder
         private MatrixMonth Assemble(List<MatrixItem> items, MatrixOffPlan offPlan, IReadOnlyList<Row> rows)
         {
             var topLevel = items.Where(i => i.IncludedIn is null && !i.Excluded).ToList();
-            var groups = new[] { MatrixGroup.Income, MatrixGroup.Payments, MatrixGroup.Everyday, MatrixGroup.Goals }
+            var names = new List<string> { MatrixGroup.Income, MatrixGroup.Payments, MatrixGroup.Everyday, MatrixGroup.Goals };
+            if (topLevel.Any(i => i.Group == MatrixGroup.Unknown))
+            {
+                // R6 (review S3/S4): the rows of an unknown direction are a group of their own (planned, fact, the reason).
+                names.Add(MatrixGroup.Unknown);
+            }
+
+            var groups = names
                 .Select(g => new MatrixGroupAmounts(g, Sum(topLevel.Where(i => i.Group == g).Select(i => i.Amounts)), SumEffective(topLevel.Where(i => i.Group == g))))
                 .ToList();
             MatrixAmounts G(string name) => groups.Single(g => g.Group == name).Amounts;
 
-            // A row of an unknown direction (#98): its planned is neither income nor expense, its fact counts by the kind of the operation.
+            // A row of an unknown direction (#98): its planned is neither income nor expense, its fact counts by the kind of the
+            // operation. Review S3/S4 (C2): with a fact or a plan of its own it makes the planned-based values of the income and the
+            // expense of the month unknown (Partial «направление неизвестно») — never a false overrun against a plan of 0.
             var unknownRows = rows.Where(r => r.Group == MatrixGroup.Unknown).ToList();
+            var unknownMatters = items.Where(i => i.Group == MatrixGroup.Unknown && !i.Excluded).Any(i =>
+                (i.Amounts.Actual is { } a ? a != 0m : i.Amounts.Unavailable.Actual != MatrixReason.FutureMonth)
+                || (i.Amounts.Forecast is { } f ? f != 0m : true)
+                || (i.Amounts.Planned is { } p ? p != 0m : i.Amounts.Unavailable.Planned != MatrixReason.SourceUnavailable));
             MatrixAmounts UnknownFacts(PlanDirection kind)
             {
                 var actual = Timeframe == PlanTimeframe.Future
                     ? MatrixValue.Unknown(MatrixReason.FutureMonth)
                     : Facts(unknownRows.SelectMany(r => r.Facts).Where(f => f.Kind == kind), null);
-                return MatrixAmounts.From(MatrixValue.Of(0m), actual, Closed ? actual : Timeframe == PlanTimeframe.Future ? MatrixValue.Of(0m) : actual);
+                return MatrixAmounts.From(
+                    unknownMatters ? MatrixValue.Unknown(MatrixReason.Partial) : MatrixValue.Of(0m),
+                    actual,
+                    Closed ? actual : Timeframe == PlanTimeframe.Future ? MatrixValue.Of(0m) : actual);
             }
 
             var income = Sum([G(MatrixGroup.Income), offPlan.Income.Amounts, UnknownFacts(PlanDirection.Income)]);
@@ -1045,11 +1134,18 @@ public static class FinancialPlanMatrixBuilder
 
             foreach (var item in items.Where(i => i.Status is "RateMissing" or "Unavailable" || i.Group == MatrixGroup.Unknown))
             {
-                var reason = $"«{item.Name}»: {(item.Group == MatrixGroup.Unknown && item.Status == "Ok" ? "направление неизвестно" : item.Reason ?? "направление неизвестно")}";
-                if (!reasons.Contains(reason))
+                var itemReasons = new List<string>();
+                if (item.Status is "RateMissing" or "Unavailable" && item.Reason is not null)
                 {
-                    reasons.Add(reason);
+                    itemReasons.Add($"«{item.Name}»: {item.Reason}");
                 }
+
+                if (item.Group == MatrixGroup.Unknown)
+                {
+                    itemReasons.Add($"«{item.Name}»: направление неизвестно");
+                }
+
+                reasons.AddRange(itemReasons.Where(r => !reasons.Contains(r)));
             }
 
             foreach (var reason in _reasons.Where(r => !reasons.Contains(r)))
@@ -1115,7 +1211,10 @@ public static class FinancialPlanMatrixBuilder
                 Closed ? 0m : projected?.Totals.Forecast.PlannedReserveShortfall ?? 0m,
                 reasons.Count > 0 ? PlanCoverageStatus.Partial : status,
                 reasons,
-                items);
+                items)
+            {
+                PlanFactIncomplete = reconciliationReasons.Count > 0 || _reasons.Count > 0 || unknownMatters,
+            };
         }
 
         private void AddReason(string reason)
@@ -1128,9 +1227,12 @@ public static class FinancialPlanMatrixBuilder
     }
 
     /// <summary>
-    /// The amounts of a group of items: planned, actual, forecast summed; remaining, deviation and forecast deviation are the sums
-    /// of the items' own values. An item whose planned amount is null by design (no nominal, no budget, budget conflict, unavailable
-    /// source) adds its actual and forecast but nothing to the planned-based values; any other unknown makes the value unknown.
+    /// The amounts of a group of items, of a month or of the period (ADR-0025 §1, review S3/S4 C1): actual and forecast — of every
+    /// item; planned, remaining, deviation and forecast deviation — over the comparable items only (planned known or unknown, not
+    /// «without a plan», <see cref="MatrixReason.WithoutPlan"/>); the actual and forecast of the items without a plan are
+    /// <see cref="MatrixAmounts.WithoutPlan"/>. No comparable item but items without a plan — the planned-based values are null with
+    /// the reason of the first of them (not a false 0). An unknown value of an item makes the value of the sum unknown (Partial;
+    /// FutureMonth and RateMissing keep their reason).
     /// </summary>
     internal static MatrixAmounts Sum(IEnumerable<MatrixAmounts> source)
     {
@@ -1140,26 +1242,67 @@ public static class FinancialPlanMatrixBuilder
         var deviation = MatrixValue.Of(0m);
         var forecast = MatrixValue.Of(0m);
         var forecastDeviation = MatrixValue.Of(0m);
+        var withoutActual = MatrixValue.Of(0m);
+        var withoutForecast = MatrixValue.Of(0m);
+        var comparable = false;
+        string? withoutPlanReason = null;
         foreach (var a in source)
         {
-            var noPlan = a.Planned is null && MatrixReason.AddsNothing(a.Unavailable.Planned);
-            if (!noPlan)
-            {
-                planned += a.PlannedValue;
-                remaining += a.RemainingValue;
-                deviation += a.DeviationValue;
-                forecastDeviation += a.ForecastDeviationValue;
-            }
-
             actual += a.ActualValue;
             forecast += a.ForecastValue;
+            if (MatrixReason.WithoutPlan(a))
+            {
+                withoutPlanReason ??= a.Unavailable.Planned;
+                withoutActual += a.ActualValue;
+                withoutForecast += a.ForecastValue;
+                continue;
+            }
+
+            // An unavailable source with a fact or a forecast: its planned is unknown — Partial, not «a plan of 0».
+            static MatrixValue Known(MatrixValue value) =>
+                value.Amount is null && value.Reason == MatrixReason.SourceUnavailable ? MatrixValue.Unknown(MatrixReason.Partial) : value;
+            comparable = true;
+            planned += Known(a.PlannedValue);
+            remaining += Known(a.RemainingValue);
+            deviation += Known(a.DeviationValue);
+            forecastDeviation += Known(a.ForecastDeviationValue);
+            if (a.WithoutPlan is { } without)
+            {
+                withoutActual += without.Actual;
+                withoutForecast += without.Forecast;
+            }
         }
+
+        // An unknown part of a sum is Partial; by time or by a missing rate it keeps its own reason.
+        static MatrixValue Agg(MatrixValue value) =>
+            value.Amount is null && value.Reason is not (MatrixReason.FutureMonth or MatrixReason.RateMissing)
+                ? MatrixValue.Unknown(MatrixReason.Partial)
+                : value;
 
         // A future month: fact, remaining and deviation are not applicable by time, not partial.
         static MatrixValue Time(MatrixValue value, MatrixValue actual) =>
             value.Amount is null && actual.Reason == MatrixReason.FutureMonth ? MatrixValue.Unknown(MatrixReason.FutureMonth) : value;
-        return MatrixAmounts.Build(planned, actual, Time(remaining, actual), Time(deviation, actual), forecast, forecastDeviation);
+
+        planned = Agg(planned);
+        remaining = Agg(Time(remaining, actual));
+        deviation = Agg(Time(deviation, actual));
+        forecastDeviation = Agg(forecastDeviation);
+        if (!comparable && withoutPlanReason is not null)
+        {
+            // Only rows without a plan: no planned amount to deviate from, by design — not a false 0.
+            planned = forecastDeviation = MatrixValue.Unknown(withoutPlanReason);
+            remaining = deviation = Time(MatrixValue.Unknown(withoutPlanReason), actual);
+        }
+
+        return MatrixAmounts.Build(planned, Agg(actual), remaining, deviation, Agg(forecast), forecastDeviation) with
+        {
+            WithoutPlan = new MatrixWithoutPlan(Agg(withoutActual), Agg(withoutForecast)),
+        };
     }
+
+    /// <summary>An empty group of a future month: no fact by time.</summary>
+    private static readonly MatrixAmounts FutureZero = MatrixAmounts.From(
+        MatrixValue.Of(0m), MatrixValue.Unknown(MatrixReason.FutureMonth), MatrixValue.Of(0m));
 
     private static decimal? SumEffective(IEnumerable<MatrixItem> items)
     {
@@ -1170,7 +1313,7 @@ public static class FinancialPlanMatrixBuilder
             {
                 total += value;
             }
-            else if (item.Direction is "Limit" or "Reserve" or Expense && !(item.Amounts.Planned is null && MatrixReason.AddsNothing(item.Amounts.Unavailable.Planned)))
+            else if (item.Direction is "Limit" or "Reserve" or Expense && !MatrixReason.WithoutPlan(item.Amounts))
             {
                 return null;
             }
@@ -1183,7 +1326,7 @@ public static class FinancialPlanMatrixBuilder
 
     private static MatrixTotals Totals(IReadOnlyList<MatrixMonth> months, DateOnly asOf)
     {
-        decimal? Sum(Func<MatrixMonth, decimal?> pick)
+        decimal? Total(Func<MatrixMonth, decimal?> pick)
         {
             decimal total = 0m;
             foreach (var month in months)
@@ -1199,50 +1342,87 @@ public static class FinancialPlanMatrixBuilder
             return total;
         }
 
+        // Planned, forecast and the forecast deviation of every month; the fact up to asOf; remaining and deviation do not apply.
         MatrixAmounts Period(Func<MatrixMonth, MatrixAmounts> pick)
         {
-            var planned = months.Aggregate(MatrixValue.Of(0m), (s, m) => s + pick(m).PlannedValue);
-            var forecast = months.Aggregate(MatrixValue.Of(0m), (s, m) => s + pick(m).ForecastValue);
-            var actual = months.Where(m => m.Timeframe != PlanTimeframe.Future).Aggregate(MatrixValue.Of(0m), (s, m) => s + pick(m).ActualValue);
-            var forecastDeviation = planned.Amount is { } p && forecast.Amount is { } f
-                ? MatrixValue.Of(f - p)
-                : months.Aggregate(MatrixValue.Of(0m), (s, m) => s + pick(m).ForecastDeviationValue);
+            var all = Sum(months.Select(pick));
+            var past = months.Where(m => m.Timeframe != PlanTimeframe.Future).ToList();
+            var actual = past.Count == 0 ? MatrixAmounts.Zero : Sum(past.Select(pick));
             return MatrixAmounts.Build(
-                planned, actual, MatrixValue.Unknown(MatrixReason.Period), MatrixValue.Unknown(MatrixReason.Period), forecast, forecastDeviation);
+                all.PlannedValue, actual.ActualValue, MatrixValue.Unknown(MatrixReason.Period), MatrixValue.Unknown(MatrixReason.Period),
+                all.ForecastValue, all.ForecastDeviationValue) with
+            {
+                WithoutPlan = new MatrixWithoutPlan((actual.WithoutPlan ?? MatrixWithoutPlan.Zero).Actual, (all.WithoutPlan ?? MatrixWithoutPlan.Zero).Forecast),
+            };
         }
 
         var closed = months.Where(m => m.Timeframe == PlanTimeframe.Past).ToList();
         MatrixClosedMonths closedMonths;
         if (closed.Count == 0)
         {
-            closedMonths = new MatrixClosedMonths(0, null, null, null, "NotApplicable", []);
+            closedMonths = new MatrixClosedMonths(
+                0, null, null, null, "NotApplicable", [],
+                new MatrixClosedMonthsUnavailable(MatrixReason.NoClosedMonths, MatrixReason.NoClosedMonths, MatrixReason.NoClosedMonths));
         }
         else
         {
-            var incomplete = closed.Where(m => m.Income.Deviation is null || m.Expense.Deviation is null || m.Reserve.Deviation is null)
+            // Review S3/S4 (C1, C2): a closed month is incomplete when its plan or fact is (not by the coverage of the balances), or
+            // a deviation is unknown other than «without a plan by design»; a metric without a plan in every closed month is null
+            // with that reason, not 0.
+            static bool ByDesign(MatrixAmounts a) => a.Deviation is null && MatrixReason.WithoutPlan(a);
+            var incomplete = closed
+                .Where(m => m.PlanFactIncomplete || new[] { m.Income, m.Expense, m.Reserve }.Any(a => a.Deviation is null && !ByDesign(a)))
                 .Select(m => m.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture)).ToList();
-            closedMonths = incomplete.Count > 0
-                ? new MatrixClosedMonths(closed.Count, null, null, null, "Partial", incomplete.Select(m => $"Неполный закрытый месяц {m}").ToList())
-                : new MatrixClosedMonths(
-                    closed.Count, closed.Sum(m => m.Income.Deviation!.Value), closed.Sum(m => m.Expense.Deviation!.Value),
-                    closed.Sum(m => m.Reserve.Deviation!.Value), "Complete", []);
+            if (incomplete.Count > 0)
+            {
+                closedMonths = new MatrixClosedMonths(
+                    closed.Count, null, null, null, "Partial", incomplete.Select(m => $"Неполный закрытый месяц {m}").ToList(),
+                    new MatrixClosedMonthsUnavailable(MatrixReason.Partial, MatrixReason.Partial, MatrixReason.Partial));
+            }
+            else
+            {
+                (decimal? Value, string? Reason) Metric(Func<MatrixMonth, MatrixAmounts> pick)
+                {
+                    var applicable = closed.Where(m => !ByDesign(pick(m))).ToList();
+                    return applicable.Count == 0
+                        ? (null, pick(closed[0]).Unavailable.Planned)
+                        : (applicable.Sum(m => pick(m).Deviation!.Value), null);
+                }
+
+                var income = Metric(m => m.Income);
+                var expense = Metric(m => m.Expense);
+                var reserve = Metric(m => m.Reserve);
+                closedMonths = new MatrixClosedMonths(
+                    closed.Count, income.Value, expense.Value, reserve.Value, "Complete", [],
+                    new MatrixClosedMonthsUnavailable(income.Reason, expense.Reason, reserve.Reason));
+            }
         }
 
         var current = months.FirstOrDefault(m => m.Timeframe == PlanTimeframe.Current);
         var open = months.Where(m => m.MinFree.Amount is not null).ToList();
         var lowest = open.Count == 0 ? null : open.MinBy(m => m.MinFree.Amount!.Value);
         var deficits = months.Where(m => m.Deficit is not null).ToList();
-        var groups = new[] { MatrixGroup.Income, MatrixGroup.Payments, MatrixGroup.Everyday, MatrixGroup.Goals }
+        // The group Unknown (R6) — only when a month has rows of an unknown direction; a month without it adds nothing.
+        var names = new List<string> { MatrixGroup.Income, MatrixGroup.Payments, MatrixGroup.Everyday, MatrixGroup.Goals };
+        if (months.Any(m => m.Groups.Any(g => g.Group == MatrixGroup.Unknown)))
+        {
+            names.Add(MatrixGroup.Unknown);
+        }
+
+        MatrixGroupAmounts? GroupOf(MatrixMonth month, string name) => month.Groups.FirstOrDefault(x => x.Group == name);
+        var groups = names
             .Select(g => new MatrixGroupAmounts(
-                g, Period(m => m.Groups.Single(x => x.Group == g).Amounts), Sum(m => m.Groups.Single(x => x.Group == g).EffectiveAssigned)))
+                g,
+                Period(m => GroupOf(m, g)?.Amounts ?? (m.Timeframe == PlanTimeframe.Future ? FutureZero : MatrixAmounts.Zero)),
+                Total(m => GroupOf(m, g) is { } x ? x.EffectiveAssigned : 0m)))
             .ToList();
         return new MatrixTotals(
             Period(m => m.Income),
             Period(m => m.Expense),
             Period(m => m.Reserve),
             groups,
-            Sum(m => m.EffectiveAssigned),
-            Sum(m => m.Unallocated),
+            Total(m => m.EffectiveAssigned),
+            Total(m => m.Unallocated),
             months.Sum(m => m.FactIncome),
             months.Sum(m => m.FactExpense),
             closedMonths,

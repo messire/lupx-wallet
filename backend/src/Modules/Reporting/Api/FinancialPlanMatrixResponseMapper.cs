@@ -9,6 +9,11 @@ namespace LupexWallet.Reporting.Api;
 public sealed record FinancialPlanMatrixUnavailableResponse(
     string? Planned, string? Actual, string? Remaining, string? Deviation, string? Forecast, string? ForecastDeviation);
 
+public sealed record FinancialPlanMatrixWithoutPlanUnavailableResponse(string? Actual, string? Forecast);
+
+/// <summary>The fact and the forecast of the rows without a plan of a sum (groups, months, totals; review S3/S4, ADR-0025 §1).</summary>
+public sealed record FinancialPlanMatrixWithoutPlanResponse(string? Actual, string? Forecast, FinancialPlanMatrixWithoutPlanUnavailableResponse Unavailable);
+
 public sealed record FinancialPlanMatrixAmountsResponse(
     string? Planned,
     string? Actual,
@@ -16,7 +21,8 @@ public sealed record FinancialPlanMatrixAmountsResponse(
     string? Deviation,
     string? Forecast,
     string? ForecastDeviation,
-    FinancialPlanMatrixUnavailableResponse Unavailable);
+    FinancialPlanMatrixUnavailableResponse Unavailable,
+    FinancialPlanMatrixWithoutPlanResponse? WithoutPlan);
 
 public sealed record FinancialPlanMatrixDatedAmountResponse(string? Amount, DateOnly? Date);
 
@@ -79,8 +85,11 @@ public sealed record FinancialPlanMatrixMonthResponse(
     FinancialPlanMatrixCoverageResponse Coverage,
     IReadOnlyList<FinancialPlanMatrixItemResponse> Items);
 
+public sealed record FinancialPlanMatrixClosedMonthsUnavailableResponse(string? Income, string? Expense, string? Reserve);
+
 public sealed record FinancialPlanMatrixClosedMonthsResponse(
-    int Count, string? Income, string? Expense, string? Reserve, string Status, IReadOnlyList<string> Reasons);
+    int Count, string? Income, string? Expense, string? Reserve, string Status, IReadOnlyList<string> Reasons,
+    FinancialPlanMatrixClosedMonthsUnavailableResponse Unavailable);
 
 public sealed record FinancialPlanMatrixCurrentMonthResponse(string Month, DateOnly ActualAsOf);
 
@@ -166,7 +175,14 @@ internal static class FinancialPlanMatrixResponseMapper
         N(a.Planned), N(a.Actual), N(a.Remaining), N(a.Deviation), N(a.Forecast), N(a.ForecastDeviation),
         new FinancialPlanMatrixUnavailableResponse(
             a.Unavailable.Planned, a.Unavailable.Actual, a.Unavailable.Remaining, a.Unavailable.Deviation, a.Unavailable.Forecast,
-            a.Unavailable.ForecastDeviation));
+            a.Unavailable.ForecastDeviation),
+        a.WithoutPlan is { } w
+            ? new FinancialPlanMatrixWithoutPlanResponse(
+                N(w.Actual.Amount), N(w.Forecast.Amount),
+                new FinancialPlanMatrixWithoutPlanUnavailableResponse(
+                    w.Actual.Amount is null ? w.Actual.Reason ?? MatrixReason.Partial : null,
+                    w.Forecast.Amount is null ? w.Forecast.Reason ?? MatrixReason.Partial : null))
+            : null);
 
     private static FinancialPlanMatrixBalanceResponse B(MatrixBalance b) => new(N(b.Cash), N(b.Reserved), N(b.Free));
 
@@ -204,7 +220,9 @@ internal static class FinancialPlanMatrixResponseMapper
             N(m.Totals.Unallocated), S(m.Totals.FactIncome), S(m.Totals.FactExpense),
             new FinancialPlanMatrixClosedMonthsResponse(
                 m.Totals.ClosedMonths.Count, N(m.Totals.ClosedMonths.Income), N(m.Totals.ClosedMonths.Expense), N(m.Totals.ClosedMonths.Reserve),
-                m.Totals.ClosedMonths.Status, m.Totals.ClosedMonths.Reasons),
+                m.Totals.ClosedMonths.Status, m.Totals.ClosedMonths.Reasons,
+                new FinancialPlanMatrixClosedMonthsUnavailableResponse(
+                    m.Totals.ClosedMonths.Unavailable.Income, m.Totals.ClosedMonths.Unavailable.Expense, m.Totals.ClosedMonths.Unavailable.Reserve)),
             m.Totals.CurrentMonth is { } current ? new FinancialPlanMatrixCurrentMonthResponse(M(current.Month), current.ActualAsOf) : null,
             B(m.Totals.Opening), B(m.Totals.Closing), D(m.Totals.MinFree),
             m.Totals.FirstNegativeCashDate, m.Totals.FirstNegativeFreeDate, N(m.Totals.Deficit), S(m.Totals.ReserveShortfall)),

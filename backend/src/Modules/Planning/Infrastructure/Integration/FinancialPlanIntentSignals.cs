@@ -137,8 +137,10 @@ public sealed class FinancialPlanIntentEventHandlers(FinancialPlanIntentSignalQu
     public Task Handle(DomainEventNotification<LoanCancelled> n, CancellationToken ct) => Loan(n.DomainEvent.LoanId);
     public Task Handle(DomainEventNotification<LoanDeleted> n, CancellationToken ct) => Loan(n.DomainEvent.LoanId);
     public Task Handle(DomainEventNotification<FundUpdated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, n.DomainEvent.PlanningChanged);
-    public Task Handle(DomainEventNotification<FundClosed> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, false);
-    public Task Handle(DomainEventNotification<FundDeleted> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, false);
+    // Review S3/S4 (R3): closing or deleting a fund ends its schedule — an explicit change of its planning from the date of the
+    // capture (the keys of the passed dates and the executed keys stay).
+    public Task Handle(DomainEventNotification<FundClosed> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true);
+    public Task Handle(DomainEventNotification<FundDeleted> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true);
     public Task Handle(DomainEventNotification<FundReservePlanCreated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true);
     public Task Handle(DomainEventNotification<FundReservePlanUpdated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true);
     public Task Handle(DomainEventNotification<FundReservePlanDeleted> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true);

@@ -192,6 +192,41 @@ public sealed class FinancialPlanIntentCaptureApiTests(ApiTestFixture fixture) :
     }
 
     [Fact]
+    public async Task Closing_a_fund_removes_its_keys_from_the_date_of_the_capture_and_keeps_the_missed_contribution()
+    {
+        // Review S3/S4 (R3): FundClosed is an explicit change of the planning of the fund from asOf.
+        var setup = await ArrangeAsync();
+        var fund = await FundAsync(setup, "Fixed", 1000m, amount: 100m);
+        var plan = await PlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 2, 28), Link("Fund", fund));
+        await CaptureAsync(Fixture);
+
+        // 15.12 is missed; 16.12 the fund is closed.
+        Today(2026, 12, 16);
+        (await Client.PostAsync($"/api/v1/funds/{fund}/close", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await SignalsAsync(Fixture.Factory.Services);
+
+        var intents = (await IntentsAsync(plan))!.Split(',');
+        intents.Should().Contain(r => r.StartsWith("2026-12|Fund|") && r.Contains(":2026-12-15|Known|100|"), "the passed obligation stays");
+        intents.Should().Contain(r => r.StartsWith("2027-01|Fund|") && r.Contains(":2027-01-15|Removed|"));
+        intents.Should().Contain(r => r.StartsWith("2027-02|Fund|") && r.Contains(":2027-02-15|Removed|"));
+
+        var matrix = await MatrixAsync(plan);
+        var december = Cell(matrix, "2026-12", fund);
+        (Amount(december.GetProperty("planned")), Amount(december.GetProperty("actual")), Amount(december.GetProperty("deviation")))
+            .Should().Be((100m, 0m, -100m));
+        var january = Cell(matrix, "2027-01", fund);
+        (Amount(january.GetProperty("planned")), Amount(january.GetProperty("forecastDeviation"))).Should().Be((0m, 0m));
+        matrix.GetProperty("months").EnumerateArray().Single(m => m.GetProperty("month").GetString() == "2027-01")
+            .GetProperty("items").EnumerateArray().Single(i => i.GetProperty("sourceId").GetGuid() == fund)
+            .GetProperty("reason").GetString().Should().Be("Фонд закрыт");
+
+        // A later daily pass does not bring the schedule back.
+        Today(2026, 12, 17);
+        await CaptureAsync(Fixture);
+        Amount(Cell(await MatrixAsync(plan), "2027-02", fund).GetProperty("planned")).Should().Be(0m);
+    }
+
+    [Fact]
     public async Task Remainder_cancelled_after_the_month_closed_does_not_change_the_closed_month()
     {
         var setup = await ArrangeAsync();

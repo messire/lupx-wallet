@@ -10,7 +10,7 @@ namespace LupexWallet.UnitTests.Planning;
 /// ADR-0024 §5 (#114 for #115, S3): the write rules of the capture of planned intents — only open months, full replacement of
 /// planned transactions / loans / budget limits (Removed, marker), insert-only of funds without an explicit signal, full
 /// replacement with one, NotApplicable for Surplus, an unknown nominal is Unknown (never a silent 0), a reference that left an
-/// open month loses its rows of that month, closed months are never touched, a repeated capture changes nothing.
+/// open month loses its rows dated from asOf, closed months are never touched, a repeated capture changes nothing.
 /// </summary>
 public sealed class FinancialPlanIntentRulesTests
 {
@@ -140,7 +140,7 @@ public sealed class FinancialPlanIntentRulesTests
     }
 
     [Fact]
-    public void Surplus_fund_is_not_applicable_and_removed_reference_loses_its_open_month_rows()
+    public void Surplus_fund_is_not_applicable_and_removed_reference_loses_only_its_rows_dated_from_as_of()
     {
         var months = Months(Entry(FinancialPlanItemKind.Fund, Surplus), Entry(FinancialPlanItemKind.Fund, Goal));
         var key = $"{Goal}:1:2027-01-15";
@@ -149,7 +149,8 @@ public sealed class FinancialPlanIntentRulesTests
             Source(Jan, FinancialPlanItemKind.Fund, Goal, Occ(key, 100m)));
         Row(rows, Jan, Surplus, FinancialPlanIntent.MarkerKey).State.Should().Be(FinancialPlanIntentState.NotApplicable);
 
-        // The goal was removed from January (excluded / taken out of the template): its January rows go, December stays.
+        // The goal was removed from January (excluded / taken out of the template): its January rows dated from asOf go (review
+        // S3/S4, R2: the marker and the rows of passed dates stay), December stays.
         IReadOnlyList<FinancialPlanMonth> without =
         [
             new FinancialPlanMonth(Dec, [Entry(FinancialPlanItemKind.Fund, Surplus), Entry(FinancialPlanItemKind.Fund, Goal)]),
@@ -157,7 +158,7 @@ public sealed class FinancialPlanIntentRulesTests
         ];
         var (after, _) = Run(without, rows, new DateOnly(2026, 12, 6), null,
             new FinancialPlanCapturedSource(Jan, FinancialPlanEntryKind.Fund, Surplus, true, []));
-        after.Should().NotContain(r => r.Month == Jan && r.SourceId == Goal);
+        after.Should().NotContain(r => r.Month == Jan && r.SourceId == Goal && r.OccurrenceKey != FinancialPlanIntent.MarkerKey);
 
         // Added again — a first capture of the key (the current schedule, an explicit change of the intent).
         var (again, _) = Run(months, after, new DateOnly(2026, 12, 7), null,
@@ -180,5 +181,74 @@ public sealed class FinancialPlanIntentRulesTests
         var months = Months(new FinancialPlanEntry(FinancialPlanItemKind.Everyday, Guid.NewGuid(), "Еда", 500m, [Guid.NewGuid()]));
         var (rows, _) = Run(months, [], new DateOnly(2026, 12, 5));
         rows.Should().BeEmpty();
+    }
+    // ---- Ревью S3/S4 (#115): R1, R2, R3 ----
+
+    [Fact]
+    public void Unknown_fund_nominal_becomes_known_when_it_can_be_computed_and_a_passed_key_stays_unknown()
+    {
+        // P3 of the review: 16.12 the January key is captured without a rate (Unknown); 17.12 the daily pass gets 100.
+        var months = Months(Entry(FinancialPlanItemKind.Fund, Goal));
+        var january = $"{Goal}:1:2027-01-20";
+        var passed = $"{Goal}:1:2026-12-05";
+        var (rows, _) = Run(months, [], new DateOnly(2026, 12, 16), null,
+            Source(Dec, FinancialPlanItemKind.Fund, Goal, Occ(passed, null)),
+            Source(Jan, FinancialPlanItemKind.Fund, Goal, Occ(january, null)));
+        Row(rows, Jan, Goal, january).State.Should().Be(FinancialPlanIntentState.Unknown);
+
+        var (after, changes) = Run(months, rows, new DateOnly(2026, 12, 17), null,
+            Source(Dec, FinancialPlanItemKind.Fund, Goal, Occ(passed, 100m)),
+            Source(Jan, FinancialPlanItemKind.Fund, Goal, Occ(january, 100m)));
+        changes.Updated.Should().Be(1);
+        Row(after, Jan, Goal, january).State.Should().Be(FinancialPlanIntentState.Known);
+        Row(after, Jan, Goal, january).Amount.Should().Be(100m);
+        Row(after, Dec, Goal, passed).State.Should().Be(FinancialPlanIntentState.Unknown, "a passed date before the capture is not restored");
+
+        // A known key is still never rewritten without an explicit signal.
+        var (same, none) = Run(months, after, new DateOnly(2026, 12, 18), null, Source(Jan, FinancialPlanItemKind.Fund, Goal, Occ(january, 66.67m)));
+        none.Count.Should().Be(0);
+        Row(same, Jan, Goal, january).Amount.Should().Be(100m);
+    }
+
+    [Fact]
+    public void Fund_excluded_and_included_again_in_the_current_month_keeps_the_known_intent_of_a_passed_date()
+    {
+        // Fixed 100 on the 5th; 05.12 missed — Known 100 (captured 01.12). 16.12 the fund is excluded in December and included again.
+        var months = Months(Entry(FinancialPlanItemKind.Fund, Goal));
+        var missed = $"{Goal}:1:2026-12-05";
+        var (rows, _) = Run(months, [], new DateOnly(2026, 12, 1), null, Source(Dec, FinancialPlanItemKind.Fund, Goal, Occ(missed, 100m)));
+
+        IReadOnlyList<FinancialPlanMonth> excluded = [new FinancialPlanMonth(Dec, []), new FinancialPlanMonth(Jan, [Entry(FinancialPlanItemKind.Fund, Goal)])];
+        var (without, _) = Run(excluded, rows, new DateOnly(2026, 12, 16));
+        Row(without, Dec, Goal, missed).Amount.Should().Be(100m, "a row of a passed date is not deleted");
+
+        // Included again: Funds now gives the passed date only as unknown — the known 100 stays.
+        var (again, _) = Run(months, without, new DateOnly(2026, 12, 16), null, Source(Dec, FinancialPlanItemKind.Fund, Goal, Occ(missed, null)));
+        Row(again, Dec, Goal, missed).State.Should().Be(FinancialPlanIntentState.Known);
+        Row(again, Dec, Goal, missed).Amount.Should().Be(100m);
+        Row(again, Dec, Goal, FinancialPlanIntent.MarkerKey).CapturedAsOf.Should().Be(new DateOnly(2026, 12, 1), "the marker of the first capture stays");
+    }
+
+    [Fact]
+    public void Closed_fund_removes_its_keys_from_as_of_and_keeps_the_passed_and_the_executed_keys()
+    {
+        // Fixed 100 on the 5th and the 20th, captured on 01.12; 05.12 missed (Known 100); 16.12 the fund is closed
+        // (explicit signal, Funds gives no schedule any more).
+        var months = Months(Entry(FinancialPlanItemKind.Fund, Goal));
+        var d05 = $"{Goal}:1:2026-12-05";
+        var d20 = $"{Goal}:1:2026-12-20";
+        var j05 = $"{Goal}:1:2027-01-05";
+        var j20 = $"{Goal}:1:2027-01-20";
+        var (rows, _) = Run(months, [], new DateOnly(2026, 12, 1), null,
+            Source(Dec, FinancialPlanItemKind.Fund, Goal, Occ(d05, 100m), Occ(d20, 100m)),
+            Source(Jan, FinancialPlanItemKind.Fund, Goal, Occ(j05, 100m), Occ(j20, 100m)));
+
+        var (closed, _) = Run(months, rows, new DateOnly(2026, 12, 16), new HashSet<Guid> { Goal },
+            Source(Dec, FinancialPlanItemKind.Fund, Goal), Source(Jan, FinancialPlanItemKind.Fund, Goal));
+        Row(closed, Dec, Goal, d05).State.Should().Be(FinancialPlanIntentState.Known, "the past obligation is not cancelled by the closure");
+        Row(closed, Dec, Goal, d05).Amount.Should().Be(100m);
+        Row(closed, Dec, Goal, d20).State.Should().Be(FinancialPlanIntentState.Removed);
+        Row(closed, Jan, Goal, j05).State.Should().Be(FinancialPlanIntentState.Removed);
+        Row(closed, Jan, Goal, j20).State.Should().Be(FinancialPlanIntentState.Removed);
     }
 }

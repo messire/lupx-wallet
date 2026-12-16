@@ -86,9 +86,14 @@ public sealed record FinancialPlanIntentChanges(
 /// previous <c>Known</c>); otherwise only the missing keys are inserted, <c>Known</c> is never rewritten. A nominal that cannot be
 /// established is an <c>Unknown</c> row (never a silent 0 under the marker). Marker in both cases.</item>
 /// <item>Surplus or Manual without a plan: a single <c>NotApplicable</c> row under the marker key.</item>
-/// <item>A reference that is no longer in an open month (removed from the plan or excluded in the month): its rows of that month
-/// are deleted, so adding it again is a first capture (an explicit change of the intent, ADR-0024 §5) and the rows of a removed
-/// fund are never read for the month.</item>
+/// <item>A reference that is no longer in an open month (removed from the plan or excluded in the month): only its rows dated
+/// on or after asOf are deleted (review S3/S4, R2); the rows of the passed dates and the marker stay, so the known intent of a
+/// passed date (a missed contribution of 100) survives an exclusion and a later inclusion; the matrix reads the intents only of
+/// the references of the month.</item>
+/// <item>An explicit replacement of a fund (and the closure / deletion of a fund, review S3/S4, R3) never marks a key of a passed
+/// date <c>Removed</c>: a past obligation is changed only by the cancellation of the remainder (an execution record).</item>
+/// <item>A fund key <c>Unknown</c> whose nominal can now be computed and whose date is on or after asOf becomes <c>Known</c> (the
+/// first capture of the nominal, review S3/S4, R1); a <c>Known</c> key is never rewritten without an explicit signal.</item>
 /// <item>Everyday assignments are not captured (their versions of closed months are kept by the plan itself).</item>
 /// </list>
 /// </summary>
@@ -113,7 +118,7 @@ public static class FinancialPlanIntentRules
             var references = month.Entries.Where(e => e.Kind != FinancialPlanItemKind.Everyday).Select(e => e.Key).Distinct().ToHashSet();
             foreach (var (key, rows) in byRef.Where(r => r.Key.Month == month.Month && !references.Contains((r.Key.Kind, r.Key.SourceId))))
             {
-                removed.AddRange(rows);
+                removed.AddRange(rows.Where(r => r.OccurrenceKey != FinancialPlanIntent.MarkerKey && r.OccurrenceDate is { } d && d >= asOf));
             }
 
             foreach (var (kind, sourceId) in references)
@@ -192,8 +197,10 @@ public static class FinancialPlanIntentRules
                                                 && wanted.All(o => o.Key != r.OccurrenceKey)
                                                 && r.State != FinancialPlanIntentState.Removed))
             {
-                if (keepExecuted && occurrences.Any(o => o.Key == row.OccurrenceKey && o.Executed))
+                if (keepExecuted && (occurrences.Any(o => o.Key == row.OccurrenceKey && o.Executed)
+                                     || (row.OccurrenceDate is { } date && date < asOf)))
                 {
+                    // A fund: an executed key, or a key of a passed date — the past obligation is not cancelled by the change.
                     continue;
                 }
 
@@ -207,7 +214,15 @@ public static class FinancialPlanIntentRules
         {
             foreach (var occurrence in occurrences.Where(o => o.Key != FinancialPlanIntent.MarkerKey).DistinctBy(o => o.Key))
             {
-                if (rows.Any(r => r.OccurrenceKey == occurrence.Key))
+                var row = rows.FirstOrDefault(r => r.OccurrenceKey == occurrence.Key);
+                if (row is { State: FinancialPlanIntentState.Unknown } && occurrence.Amount is { } amount && occurrence.Date is { } date && date >= asOf)
+                {
+                    // The first nominal of the key (e.g. the rate came back): not a rewrite of a known intent.
+                    Updated += row.Set(occurrence.Date, amount, occurrence.CurrencyId?.Value, FinancialPlanIntentState.Known, now, asOf) ? 1 : 0;
+                    continue;
+                }
+
+                if (row is not null)
                 {
                     continue;
                 }

@@ -116,13 +116,15 @@ public sealed class ProdCopyApiTests(ApiTestFixture fixture) : IntegrationTestBa
     [Fact]
     public async Task Copy_WhenProductionIsOlder_AppliesStandMigrationsOnTopOfProductionData()
     {
-        // «Прод» на версию старше: отдельная БД, последняя миграция Planning откатена.
-        const string latestPlanning = "20261216061744_FinancialPlanIntents";
+        // «Прод» на версию старше: отдельная БД, последняя миграция Planning откатена (берётся из сборки, а не
+        // записывается в тест: новая миграция Planning не должна ломать этот тест).
+        string latestPlanning;
         var olderProd = await RecreateTargetDatabaseAsync();
         await using (var prodHost = Fixture.Factory.WithWebHostBuilder(b => b.UseSetting("ConnectionStrings:LupexWallet", olderProd)))
         {
             using var scope = prodHost.Services.CreateScope();
             var planning = scope.ServiceProvider.GetRequiredService<LupexWallet.Planning.Infrastructure.PlanningDbContext>();
+            latestPlanning = planning.Database.GetMigrations().Last();
             var previous = planning.Database.GetMigrations().TakeWhile(id => id != latestPlanning).Last();
             await planning.GetService<IMigrator>().MigrateAsync(previous);
         }

@@ -252,9 +252,10 @@ test('кредит с прошлыми датами: прошлые платеж
   expect(num(loan.remainingAmount)).toBe(remaining);
 
   // The schedule of the card: the executed rows are marked and their amount cannot be changed.
-  // A saved amount change reopens the loan detail after the dialog's close animation (onAmountChanged → afterClose):
-  // wait for it instead of racing it with a click on the list row behind it.
+  // Creating a loan does not open its detail: open it from the list once the create dialog is gone.
+  await expect(form).toBeHidden();
   const details = page.getByRole('dialog', { name: loanName });
+  await page.getByRole('button', { name: loanName }).first().click();
   await expect(details).toBeVisible();
   const executedRow = details.locator('tr[data-position="0"]');
   await expect(executedRow).toHaveAttribute('data-executed', 'true');

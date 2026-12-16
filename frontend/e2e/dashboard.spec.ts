@@ -39,7 +39,10 @@ function metric(page: Page, key: string): Locator {
 }
 
 async function expectAmount(locator: Locator, amount: number): Promise<void> {
-  await expect.poll(async () => numberIn(await locator.textContent())).toBeCloseTo(amount, 2);
+  // The page shows 2 decimals of the server value: 15.625 is shown as 15.63 — half a cent apart (date-dependent).
+  await expect
+    .poll(async () => Math.abs(numberIn(await locator.textContent()) - amount))
+    .toBeLessThanOrEqual(0.005 + 1e-9);
 }
 
 async function dailyFinance(page: Page): Promise<DailyFinanceDto> {

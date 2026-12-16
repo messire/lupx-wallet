@@ -3075,7 +3075,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Loan" }
         "400":
-          description: Нет обязательного поля или expectedRevision, сумма пункта ≤ 0, пустой график, неизвестная или повторённая позиция.
+          description: Нет обязательного поля или expectedRevision, сумма пункта ≤ 0, пустой график, неизвестная или повторённая позиция; Σ графика не представима точно в decimal (слишком много знаков) или слишком велика — 400, не 500 (ADR-0026 §2).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -3121,6 +3121,8 @@ paths:
         ADR-0026 §3. Даты, позиции, число пунктов и платежи не меняются. Single — только пункт; ThisAndFollowing — пункт
         и все открытые пункты после него, оплаченные пропускаются. Для частично оплаченного пункта amount — полная плановая
         сумма, не меньше оплаченной части; одна невалидная строка отклоняет всё. Сумма к погашению = Σ нового графика.
+        Пункт, у которого уже эта сумма, не затрагивается; без затронутых пунктов запись не выполняется (ответ — текущий
+        кредит, без события и аудита).
       operationId: changeLoanScheduleAmount
       requestBody:
         required: true
@@ -3134,7 +3136,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Loan" }
         "400":
-          description: Нет amount, scope или expectedRevision; amount ≤ 0; scope не Single/ThisAndFollowing.
+          description: Нет amount, scope или expectedRevision; amount ≤ 0; scope не Single/ThisAndFollowing; Σ графика не представима точно в decimal (слишком много знаков) или слишком велика — 400, не 500 (ADR-0026 §2).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -3196,7 +3198,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Loan" }
         "400":
-          description: Нет monthlyPaymentAmount (генерация из общей суммы удалена) или expectedRevision; неверный срок (ADR-0026 §2).
+          description: Нет monthlyPaymentAmount (генерация из общей суммы удалена) или expectedRevision; неверный срок (ADR-0026 §2); Σ графика не представима точно в decimal (слишком много знаков) или слишком велика — 400, не 500 (ADR-0026 §2).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -6419,7 +6421,7 @@ components:
       description: ADR-0026 §2 — ровно одно из numberOfPayments / lastPaymentDate.
       required: [monthlyPaymentAmount, firstPaymentDate]
       properties:
-        monthlyPaymentAmount: { type: string, format: decimal, description: "> 0" }
+        monthlyPaymentAmount: { type: string, format: decimal, description: "> 0; P × N должна быть представима в decimal точно (иначе 400, ADR-0026 §2)" }
         firstPaymentDate: { type: string, format: date, description: "Может быть в прошлом." }
         numberOfPayments: { type: [integer, "null"], minimum: 1, maximum: 600 }
         lastPaymentDate: { type: [string, "null"], format: date, description: "Не раньше firstPaymentDate; другая дата того же месяца → 400." }
@@ -6518,7 +6520,7 @@ components:
         isLegacy: { type: boolean }
         legacyKind: { type: [string, "null"], enum: [EmptySchedule, Mismatch, null] }
         requiresLegacyReconciliation: { type: boolean }
-        affectedCount: { type: integer }
+        affectedCount: { type: integer, description: "Пункты, которые действительно меняются (сумма, дата, новый/удалённый). 0 — запись ничего не изменит (у не-legacy кредита не пишется)." }
         excludedPaidCount: { type: integer, description: "Оплаченные и исполненные пункты после выбранного, которые не меняются (ThisAndFollowing)." }
         before: { $ref: "#/components/schemas/LoanScheduleTotals" }
         after: { $ref: "#/components/schemas/LoanScheduleTotals" }

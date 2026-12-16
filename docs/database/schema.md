@@ -964,7 +964,8 @@ CREATE TABLE debts.loans (
     created_at       timestamptz  NOT NULL,
     updated_at       timestamptz  NOT NULL,
     default_wallet_id          uuid NULL,  -- R1b: wallets.wallets.id, без FK; кошелёк платежей (сбрасывается при удалении кошелька)
-    expense_operation_type_id  uuid NULL   -- R1b: reference_data.operation_types.id, без FK; тип расхода платежей (тип «используется»)
+    expense_operation_type_id  uuid NULL,  -- R1b: reference_data.operation_types.id, без FK; тип расхода платежей (тип «используется»)
+    next_schedule_position     integer NOT NULL DEFAULT 0  -- #121 (ADR-0026 §4, ревью N4): следующая свободная позиция графика, позиции не переиспользуются
 );
 CREATE INDEX ix_loans_creditor    ON debts.loans (creditor_id);
 CREATE INDEX ix_loans_currency    ON debts.loans (currency_id);
@@ -986,6 +987,10 @@ CREATE INDEX ix_loan_schedule_items_loan_date ON debts.loan_schedule_items (loan
 -- ADD COLUMN is_executed boolean NOT NULL DEFAULT false; существующие строки получают false (данные и показатели не меняются),
 -- Down удаляет колонку. true ставится только при создании кредита; любая запись графика сохраняет пункт с флагом как есть.
 -- Остаток = max(0, amount_to_repay − учтённые платежи − Σ amount исполненных пунктов). Проверка — dry-run, результат (в).
+-- #121 (ревью N4, ADR-0026 §4): миграция Debts 20261216190536_LoanNextSchedulePosition — аддитивная
+-- ADD COLUMN debts.loans.next_schedule_position integer NOT NULL DEFAULT 0 и заполнение max(position)+1 (0 для пустого графика);
+-- данные не теряются, Down удаляет колонку. Новые пункты PUT/«Заполнить график» получают позиции с неё — позиция удалённого пункта
+-- не достаётся другому. Аудит графика: «#позиция дата:сумма[:executed]».
 -- #121 (ADR-0026 §1–§9): прочая схема не меняется. Новая модель: amount_to_repay = Σ loan_schedule_items.amount, оба пишутся
 -- в одной записи агрегата. Legacy (пустой график или Σ ≠ amount_to_repay) вычисляется при чтении, не хранится; до явного
 -- согласования пользователем читается по прежним правилам. Классификация данных — read-only backend/scripts/issue121-loans-dry-run.sql.

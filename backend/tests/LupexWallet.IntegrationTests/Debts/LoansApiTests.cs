@@ -48,6 +48,8 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
         var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
+        await DebtsTestHelpers.CreatedEarlierAsync(Fixture.ConnectionString, loan.Id);
+        loan = await Client.GetLoanAsync(loan.Id);
         foreach (var _ in Enumerable.Range(0, 4))
         {
             loan = await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 500m)).ReadAsync<LoanResponse>();
@@ -195,6 +197,8 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
         var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, Today.AddMonths(-2), numberOfPayments: 2);
+        await DebtsTestHelpers.CreatedEarlierAsync(Fixture.ConnectionString, loan.Id);
+        loan = await Client.GetLoanAsync(loan.Id);
         var due = Today.AddMonths(1);
         var keep = loan.Schedule.Select(x => new { x.Position, x.DueDate, Amount = x.Amount.Value() });
         loan = await (await Client.PutScheduleAsync(loan.Id, new
@@ -244,6 +248,8 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
         var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, Today.AddMonths(-1), numberOfPayments: 3);
+        await DebtsTestHelpers.CreatedEarlierAsync(Fixture.ConnectionString, loan.Id);
+        loan = await Client.GetLoanAsync(loan.Id);
         loan = await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 100m)).ReadAsync<LoanResponse>();
 
         (await Client.PatchAsJsonAsync($"/api/v1/loans/{loan.Id}", new { CreditorId = creditor.Id, Name = "x", AmountToRepay = 999m }))
@@ -359,6 +365,8 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
         var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, Today.AddMonths(-2), numberOfPayments: 3);
+        await DebtsTestHelpers.CreatedEarlierAsync(Fixture.ConnectionString, loan.Id);
+        loan = await Client.GetLoanAsync(loan.Id);
         await (await Client.PutScheduleAsync(loan.Id, new
         {
             Items = new object[]

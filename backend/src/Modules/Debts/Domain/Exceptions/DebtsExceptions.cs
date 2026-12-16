@@ -115,12 +115,16 @@ public sealed class LoanRepaidException() : DebtsConflictException("Кредит
 public sealed class LoanScheduleItemNotOpenException()
     : DebtsConflictException("Платёж уже оплачен — его сумму изменить нельзя.");
 
+/// <summary>ADR-0026 §10: an executed item (settled at creation without payments) is not edited.</summary>
+public sealed class LoanScheduleItemExecutedException()
+    : DebtsConflictException("Платёж исполнен — его сумму изменить нельзя.");
+
 public sealed class LoanScheduleAmountBelowPaidException(decimal paid)
     : DebtsConflictException(
         $"Новая сумма платежа меньше уже оплаченной части ({paid.ToString(System.Globalization.CultureInfo.InvariantCulture)}) — изменение не применено.");
 
 public sealed class LoanSchedulePaidItemProtectedException()
-    : DebtsConflictException("Оплаченные платежи графика нельзя удалять, переносить, перенумеровывать или опережать новыми строками.");
+    : DebtsConflictException("Оплаченные и исполненные платежи графика нельзя удалять, переносить, перенумеровывать или опережать новыми строками.");
 
 public sealed class LoanScheduleOverpaymentException(decimal paid)
     : DebtsConflictException(

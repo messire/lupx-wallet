@@ -172,6 +172,10 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
                                 .HasColumnType("date")
                                 .HasColumnName("due_date");
 
+                            b1.Property<bool>("IsExecuted")
+                                .HasColumnType("boolean")
+                                .HasColumnName("is_executed");
+
                             b1.HasKey("LoanId", "Position")
                                 .HasName("pk_loan_schedule_items");
 

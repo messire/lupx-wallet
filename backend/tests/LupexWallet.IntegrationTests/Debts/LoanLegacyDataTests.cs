@@ -184,6 +184,7 @@ public sealed class LoanLegacyDataTests(ApiTestFixture fixture) : IntegrationTes
 
         var script = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "backend", "scripts", "issue121-loans-dry-run.sql"));
         var counts = new Dictionary<(string, string), long>();
+        (bool HasColumn, long Executed)? flag = null;
         await using (var connection = new NpgsqlConnection(Fixture.ConnectionString))
         {
             await connection.OpenAsync();
@@ -198,6 +199,10 @@ public sealed class LoanLegacyDataTests(ApiTestFixture fixture) : IntegrationTes
                         counts[(reader.GetString(1), reader.GetString(2))] = reader.GetInt64(3);
                     }
                 }
+                else if (reader.FieldCount == 4 && reader.GetName(1) == "has_column" && await reader.ReadAsync())
+                {
+                    flag = (reader.GetBoolean(1), reader.GetInt64(2));
+                }
             }
             while (await reader.NextResultAsync());
         }
@@ -209,6 +214,7 @@ public sealed class LoanLegacyDataTests(ApiTestFixture fixture) : IntegrationTes
             [("LegacyScheduleAbove", "Repaid")] = 1,
             [("LegacyEmptySchedule", "Active")] = 1,
         });
+        flag.Should().Be((true, 0L), "ADR-0026 §10: the column exists, no item of these loans is executed");
         (await (await Client.GetAsync("/api/v1/loans")).Content.ReadAsStringAsync()).Should().Be(before, "the script changes nothing");
     }
 

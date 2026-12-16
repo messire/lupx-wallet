@@ -13,21 +13,23 @@ public sealed record PaymentResponse(
 
 public sealed record LoanScheduleItemResponse(
     DateOnly DueDate, MoneyResponse Amount, MoneyResponse PaidAmount, MoneyResponse OutstandingAmount, string Status,
-    int Position = 0, bool CanChangeAmount = false, string? ChangeAmountUnavailableReason = null);
+    int Position = 0, bool CanChangeAmount = false, string? ChangeAmountUnavailableReason = null, bool IsExecuted = false);
 
 public sealed record LoanResponse(
     Guid Id, Guid CreditorId, string Name, Guid CurrencyId, MoneyResponse AmountToRepay, MoneyResponse PaidAmount,
     MoneyResponse RemainingAmount, MoneyResponse ScheduledAmount, DateOnly StartDate, string Status,
     LoanScheduleItemResponse? NextPayment, List<LoanScheduleItemResponse> Schedule, List<PaymentResponse> Payments,
     Guid? DefaultWalletId = null, Guid? ExpenseOperationTypeId = null,
-    string ScheduleRevision = "", bool IsLegacy = false, string? LegacyKind = null, DateTimeOffset UpdatedAt = default);
+    string ScheduleRevision = "", bool IsLegacy = false, string? LegacyKind = null, DateTimeOffset UpdatedAt = default,
+    MoneyResponse? ExecutedAmount = null);
 
 public sealed record LoanScheduleTotalsResponse(
-    MoneyResponse AmountToRepay, MoneyResponse ScheduledAmount, MoneyResponse PaidAmount, MoneyResponse RemainingAmount);
+    MoneyResponse AmountToRepay, MoneyResponse ScheduledAmount, MoneyResponse PaidAmount, MoneyResponse RemainingAmount,
+    MoneyResponse? ExecutedAmount = null);
 
 public sealed record LoanScheduleChangeRowResponse(
     int Position, DateOnly? OldDueDate, MoneyResponse? OldAmount, DateOnly? NewDueDate, MoneyResponse? NewAmount,
-    MoneyResponse PaidAmount, string? Status, bool Affected);
+    MoneyResponse PaidAmount, string? Status, bool Affected, bool IsExecuted = false);
 
 public sealed record LoanScheduleChangePreviewResponse(
     Guid LoanId, string Kind, string ScheduleRevision, bool IsLegacy, string? LegacyKind, bool RequiresLegacyReconciliation,
@@ -100,10 +102,26 @@ public static class DebtsTestHelpers
         await using var connection = new Npgsql.NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
+        // Legacy rows predate ADR-0026 §10: none of them is executed.
         command.CommandText = (clearSchedule ? "DELETE FROM debts.loan_schedule_items WHERE loan_id = @id; " : string.Empty)
+            + "UPDATE debts.loan_schedule_items SET is_executed = false WHERE loan_id = @id; "
             + "UPDATE debts.loans SET amount_to_repay = @amount WHERE id = @id";
         command.Parameters.AddWithValue("id", loanId);
         command.Parameters.AddWithValue("amount", amountToRepay);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>
+    /// A loan created before its items became past (ADR-0026 §10): the items stored executed at creation are made open, as for
+    /// a loan created on an earlier business date. Test-only SQL; past unpaid items are then overdue (a date is not a payment).
+    /// </summary>
+    public static async Task CreatedEarlierAsync(string connectionString, Guid loanId)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE debts.loan_schedule_items SET is_executed = false WHERE loan_id = @id";
+        command.Parameters.AddWithValue("id", loanId);
         await command.ExecuteNonQueryAsync();
     }
 

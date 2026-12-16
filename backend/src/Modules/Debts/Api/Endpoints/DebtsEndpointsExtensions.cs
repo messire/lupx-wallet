@@ -98,8 +98,9 @@ public static class DebtsEndpointsExtensions
 
             var preview = await sender.Send(new PreviewLoanScheduleTermsQuery(terms), ct);
             return Results.Ok(new LoanSchedulePreviewResponse(
-                preview.Items.Select(x => new LoanSchedulePreviewItemResponse(x.Position, x.DueDate, Text(x.Amount))).ToList(),
-                preview.NumberOfPayments, preview.FirstPaymentDate, preview.LastPaymentDate, Text(preview.TotalAmount)));
+                preview.Items.Select(x => new LoanSchedulePreviewItemResponse(x.Position, x.DueDate, Text(x.Amount), x.IsExecuted)).ToList(),
+                preview.NumberOfPayments, preview.FirstPaymentDate, preview.LastPaymentDate, Text(preview.TotalAmount),
+                preview.ExecutedCount, Text(preview.ExecutedAmount), Text(preview.RemainingAmount)));
         })).WithName("previewLoanSchedule");
 
         group.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
@@ -283,18 +284,18 @@ public static class DebtsEndpointsExtensions
 
     private static LoanScheduleItemResponse ToResponse(LoanScheduleItemDto dto, Guid currencyId) => new(
         dto.Position, dto.DueDate, Money(dto.Amount, currencyId), Money(dto.PaidAmount, currencyId), Money(dto.OutstandingAmount, currencyId),
-        dto.Status, dto.CanChangeAmount, dto.ChangeAmountUnavailableReason);
+        dto.Status, dto.CanChangeAmount, dto.ChangeAmountUnavailableReason, dto.IsExecuted);
 
     private static LoanScheduleTotalsResponse ToResponse(LoanScheduleTotalsDto dto, Guid currencyId) => new(
         Money(dto.AmountToRepay, currencyId), Money(dto.ScheduledAmount, currencyId), Money(dto.PaidAmount, currencyId),
-        Money(dto.RemainingAmount, currencyId));
+        Money(dto.RemainingAmount, currencyId), Money(dto.ExecutedAmount, currencyId));
 
     private static LoanScheduleChangePreviewResponse ToResponse(LoanScheduleChangePreviewDto dto) => new(
         dto.LoanId, dto.Kind, dto.ScheduleRevision, dto.IsLegacy, dto.LegacyKind, dto.RequiresLegacyReconciliation,
         dto.AffectedCount, dto.ExcludedPaidCount, ToResponse(dto.Before, dto.CurrencyId), ToResponse(dto.After, dto.CurrencyId),
         dto.Rows.Select(r => new LoanScheduleChangeRowResponse(
             r.Position, r.OldDueDate, r.OldAmount is { } o ? Money(o, dto.CurrencyId) : null, r.NewDueDate,
-            r.NewAmount is { } n ? Money(n, dto.CurrencyId) : null, Money(r.PaidAmount, dto.CurrencyId), r.Status, r.Affected)).ToList());
+            r.NewAmount is { } n ? Money(n, dto.CurrencyId) : null, Money(r.PaidAmount, dto.CurrencyId), r.Status, r.Affected, r.IsExecuted)).ToList());
 
     private static LoanResponse ToResponse(LoanDto dto) => new(
         dto.Id, dto.CreditorId, dto.Name, dto.CurrencyId,
@@ -304,5 +305,5 @@ public static class DebtsEndpointsExtensions
         dto.Schedule.Select(x => ToResponse(x, dto.CurrencyId)).ToList(),
         dto.Payments.Select(x => ToResponse(x, dto.CurrencyId)).ToList(),
         dto.CancelledAt, dto.CreatedAt, dto.UpdatedAt, dto.DefaultWalletId, dto.ExpenseOperationTypeId,
-        dto.ScheduleRevision, dto.IsLegacy, dto.LegacyKind);
+        dto.ScheduleRevision, dto.IsLegacy, dto.LegacyKind, Money(dto.ExecutedAmount, dto.CurrencyId));
 }

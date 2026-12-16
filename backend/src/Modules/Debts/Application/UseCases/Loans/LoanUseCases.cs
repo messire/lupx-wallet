@@ -32,24 +32,36 @@ public sealed class CreateLoanCommandHandler(
         await references.EnsureDefaultWalletAsync(walletId, currentWalletId: null, cancellationToken);
         await references.EnsureExpenseTypeAsync(expenseTypeId, currentOperationTypeId: null, cancellationToken);
 
-        var loan = Loan.Create(LoanId.New(), creditorId, request.Name, currencyId, request.Terms, walletId, expenseTypeId);
+        // ADR-0026 §10: items due before the business date of creation are stored executed.
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
+        var loan = Loan.Create(LoanId.New(), creditorId, request.Name, currencyId, request.Terms, today, walletId, expenseTypeId);
         repository.Add(loan);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return DebtsDtoMapper.ToDto(loan, PaymentFacts.Empty, (await businessDateProvider.GetAsync(cancellationToken)).Today);
+        return DebtsDtoMapper.ToDto(loan, PaymentFacts.Empty, today);
     }
 }
 
 // ---- Preview the schedule of new terms (ADR-0026 §2: the form shows the total and the derived term before saving) ----
 public sealed record PreviewLoanScheduleTermsQuery(LoanScheduleTerms Terms) : IRequest<LoanSchedulePreviewDto>, IQuery<LoanSchedulePreviewDto>;
 
-public sealed class PreviewLoanScheduleTermsQueryHandler : IRequestHandler<PreviewLoanScheduleTermsQuery, LoanSchedulePreviewDto>
+public sealed class PreviewLoanScheduleTermsQueryHandler(IBusinessDateProvider businessDateProvider)
+    : IRequestHandler<PreviewLoanScheduleTermsQuery, LoanSchedulePreviewDto>
 {
-    public Task<LoanSchedulePreviewDto> Handle(PreviewLoanScheduleTermsQuery request, CancellationToken cancellationToken)
+    public async Task<LoanSchedulePreviewDto> Handle(PreviewLoanScheduleTermsQuery request, CancellationToken cancellationToken)
     {
-        var entries = request.Terms.Generate();
-        return Task.FromResult(new LoanSchedulePreviewDto(
-            entries.Select(x => new LoanScheduleTermsItemDto(x.Position, x.DueDate, x.Amount)).ToList(),
-            entries.Count, entries[0].DueDate, entries[^1].DueDate, entries.Sum(x => x.Amount)));
+        // The same generation as creation (ADR-0026 §10): items due before the business date will be executed.
+        var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
+        var entries = request.Terms.GenerateForCreation(today);
+        var total = entries.Sum(x => x.Amount);
+        var executed = entries.Where(x => x.IsExecuted).ToList();
+        return new LoanSchedulePreviewDto(
+            entries.Select(x => new LoanScheduleTermsItemDto(x.Position, x.DueDate, x.Amount, x.IsExecuted)).ToList(),
+            entries.Count, entries[0].DueDate, entries[^1].DueDate, total)
+        {
+            ExecutedCount = executed.Count,
+            ExecutedAmount = executed.Sum(x => x.Amount),
+            RemainingAmount = total - executed.Sum(x => x.Amount),
+        };
     }
 }
 

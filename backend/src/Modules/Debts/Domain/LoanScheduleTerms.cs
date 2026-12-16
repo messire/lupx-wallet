@@ -57,6 +57,14 @@ public sealed record LoanScheduleTerms(
         return entries;
     }
 
+    /// <summary>
+    /// The schedule of a loan being created (ADR-0026 §10, owner 2026-12-16): <see cref="Generate"/> with every item due
+    /// strictly before <paramref name="today"/> (the business date of creation) marked executed — settled without any
+    /// payment. Items due today or later are open.
+    /// </summary>
+    public IReadOnlyList<LoanScheduleEntry> GenerateForCreation(DateOnly today) =>
+        Generate().Select(x => x.DueDate < today ? x with { IsExecuted = true } : x).ToList();
+
     private static int CountByLastDate(DateOnly first, DateOnly last)
     {
         if (last < first)

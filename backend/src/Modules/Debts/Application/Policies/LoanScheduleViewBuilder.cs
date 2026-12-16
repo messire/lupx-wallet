@@ -22,7 +22,11 @@ public static class LoanScheduleViewBuilder
         var items = projection.Items
             .Select(x => new LoanScheduleItemView(
                 x.Position, x.DueDate, x.Amount, x.PayableAmount, x.OverLimitAmount, x.PaidAmount, x.RemainingAmount,
-                x.CancelledAmount, x.Status.ToString(), x.OriginalStatus.ToString(), x.IsOverdue))
+                x.CancelledAmount, x.Status.ToString(), x.OriginalStatus.ToString(), x.IsOverdue)
+            {
+                ExecutedAmount = x.ExecutedAmount,
+                IsExecuted = x.IsExecuted,
+            })
             .ToList();
 
         return new LoanScheduleView(

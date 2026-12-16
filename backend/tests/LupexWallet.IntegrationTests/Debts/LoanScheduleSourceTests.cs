@@ -126,6 +126,8 @@ public sealed class LoanScheduleSourceTests(ApiTestFixture fixture) : Integratio
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Платёж по кредиту");
         var creditor = await Client.CreateCreditorAsync("Банк");
         var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
+        await DebtsTestHelpers.CreatedEarlierAsync(Fixture.ConnectionString, loan.Id);
+        loan = await Client.GetLoanAsync(loan.Id);
         foreach (var _ in Enumerable.Range(0, 4))
         {
             await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 500m)).ReadAsync<LoanResponse>();

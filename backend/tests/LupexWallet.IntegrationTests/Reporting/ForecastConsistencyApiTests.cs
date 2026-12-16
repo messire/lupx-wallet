@@ -148,6 +148,42 @@ public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : Integr
         Amount((await GetAsync("/api/v1/reporting/daily-finance")).GetProperty("freeEnd")).Should().Be(10_000m - 1000m - 600m);
     }
 
+    /// <summary>
+    /// ADR-0026 §10 (owner, 2026-12-16): a loan created with its first payment 3 months before the business date, 12 × 500 →
+    /// 3 executed items (no operations), remaining 4500; they are neither overdue nor expected in upcoming payments, the legacy
+    /// cash-flow forecast, the financial plan (items and forecast) or the main page.
+    /// </summary>
+    [Fact]
+    public async Task Executed_past_items_of_a_new_loan_are_excluded_from_upcoming_and_every_forecast()
+    {
+        var wallet = await ArrangeAsync(10_000m);
+        var creditor = await Client.CreateCreditorAsync();
+        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
+
+        loan.Schedule.Take(3).Should().OnlyContain(x => x.IsExecuted && x.Status == "Paid");
+        (loan.AmountToRepay.Value(), loan.PaidAmount.Value(), loan.ExecutedAmount!.Value(), loan.RemainingAmount.Value())
+            .Should().Be((6000m, 0m, 1500m, 4500m));
+        loan.NextPayment!.DueDate.Should().Be(Today);
+
+        var upcoming = await GetAsync("/api/v1/reporting/upcoming-payments");
+        var loanItems = upcoming.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("kind").GetString() == "LoanPayment").ToList();
+        loanItems.Should().NotBeEmpty().And.OnlyContain(i => !i.GetProperty("isOverdue").GetBoolean()
+            && DateOnly.Parse(i.GetProperty("date").GetString()!, CultureInfo.InvariantCulture) >= Today);
+        Amount(upcoming.GetProperty("overdueAmount")).Should().Be(0m);
+
+        var forecast = await GetAsync("/api/v1/reporting/cash-flow-forecast?months=1");
+        forecast.GetProperty("days").EnumerateArray().Where(d => d.GetProperty("movements").GetArrayLength() > 0)
+            .Should().OnlyContain(d => DateOnly.Parse(d.GetProperty("date").GetString()!, CultureInfo.InvariantCulture) >= Today);
+
+        var plan = await GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded&from=2026-10-01&to=2027-01-31");
+        var planItems = plan.GetProperty("scheduled").GetProperty("items").EnumerateArray()
+            .Where(i => i.GetProperty("loanId").ValueKind == JsonValueKind.String && i.GetProperty("loanId").GetGuid() == loan.Id).ToList();
+        planItems.Select(i => i.GetProperty("position").GetInt32()).Should().Equal(3);
+        Amount(plan.GetProperty("totals").GetProperty("schedule").GetProperty("overdueExpense")).Should().Be(0m);
+        ForecastExpense(plan).Should().Be(500m, "only the payment due today is expected in the period");
+        Amount((await GetAsync("/api/v1/reporting/daily-finance")).GetProperty("freeEnd")).Should().BeGreaterThan(0m);
+    }
+
     [Fact]
     public async Task Future_reserve_400_is_released_by_the_later_linked_payment_in_the_plan_and_on_the_main_page()
     {

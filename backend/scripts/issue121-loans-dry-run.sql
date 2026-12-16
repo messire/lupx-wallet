@@ -21,7 +21,11 @@
 --
 -- Результаты (по порядку):
 --   (а) кредиты: итог, Σ графика, число строк, учтённые платежи, прежний остаток, неучтённые связи, статус, класс;
---   (б) итоговые счётчики по (класс, статус).
+--   (б) итоговые счётчики по (класс, статус);
+--   (в) миграция LoanScheduleItemExecuted (ADR-0026 §10, решение владельца 2026-12-16): есть ли колонка
+--       debts.loan_schedule_items.is_executed и сколько строк исполнено. До выкладки колонки нет (has_column = false); сразу
+--       после миграции у всех существующих строк false (executed_items = 0) — данные и показатели не меняются. Исполненные
+--       строки появляются только у кредитов, созданных после выкладки с датами платежей раньше бизнес-даты создания.
 
 SET client_min_messages = warning;
 
@@ -81,3 +85,15 @@ SELECT 'б' AS check_id, loan_class, status, count(*) AS loans
 FROM pg_temp.issue121_loans
 GROUP BY loan_class, status
 ORDER BY loan_class, status;
+
+-- ---- (в) Флаг исполненных строк (ADR-0026 §10) ----
+
+SELECT 'в' AS check_id,
+       c.has_column,
+       CASE WHEN c.has_column
+            THEN (xpath('/row/c/text()', query_to_xml(
+                     'SELECT count(*) AS c FROM debts.loan_schedule_items WHERE is_executed', false, true, '')))[1]::text::bigint
+       END AS executed_items,
+       (SELECT count(*) FROM debts.loan_schedule_items) AS schedule_items
+FROM (SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                     WHERE table_schema = 'debts' AND table_name = 'loan_schedule_items' AND column_name = 'is_executed') AS has_column) c;

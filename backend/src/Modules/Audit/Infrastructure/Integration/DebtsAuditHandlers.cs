@@ -114,10 +114,10 @@ internal static class DebtsAuditEnrichment
         new($"{prefix}.Date", null, date.ToString("O", CultureInfo.InvariantCulture)),
     ];
 
-    /// <summary>"yyyy-MM-dd:amount; ..." or null for an empty schedule.</summary>
+    /// <summary>"yyyy-MM-dd:amount[:executed]; ..." or null for an empty schedule (ADR-0026 §10: executed items are marked).</summary>
     public static string? FormatSchedule(IReadOnlyList<LoanScheduleEntry> schedule) =>
         schedule.Count == 0
             ? null
             : string.Join("; ", schedule.Select(x =>
-                $"{x.DueDate.ToString("O", CultureInfo.InvariantCulture)}:{x.Amount.ToString(CultureInfo.InvariantCulture)}"));
+                $"{x.DueDate.ToString("O", CultureInfo.InvariantCulture)}:{x.Amount.ToString(CultureInfo.InvariantCulture)}{(x.IsExecuted ? ":executed" : string.Empty)}"));
 }

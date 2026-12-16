@@ -8,7 +8,8 @@ using LupexWallet.SharedKernel;
 namespace LupexWallet.Debts.Application;
 
 /// <summary>
-/// Version of the state a schedule write is confirmed against (ADR-0026 §6): the schedule (position, date, amount), the
+/// Version of the state a schedule write is confirmed against (ADR-0026 §6): the schedule (position, date, amount, the
+/// executed flag of ADR-0026 §10), the
 /// cancellation, the stored amount to repay and every linked payment (is it counted, its counted amount). An edit, a soft
 /// delete or a restore of a linked operation changes it without touching <c>Loan.UpdatedAt</c>. The business date and the
 /// loan details (name, wallet, expense type) are not part of it. A short opaque string (SHA-256, 16 bytes, base64url).
@@ -25,7 +26,7 @@ public static class LoanScheduleRevision
         {
             text.Append(item.Position.ToString(CultureInfo.InvariantCulture)).Append(':')
                 .Append(item.DueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append(':')
-                .Append(Norm(item.Amount)).Append(';');
+                .Append(Norm(item.Amount)).Append(item.IsExecuted ? ":E" : string.Empty).Append(';');
         }
 
         text.Append('|');

@@ -55,7 +55,7 @@ public sealed class LoanTests
     public void Create_FromMonthlyPaymentAndCount_BuildsScheduleAndTotal_Atomically()
     {
         var loan = Loan.Create(
-            LoanId.New(), CreditorId.New(), "Автокредит", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 31), 12, null));
+            LoanId.New(), CreditorId.New(), "Автокредит", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 31), 12, null), DateOnly.MinValue);
 
         loan.Schedule.Should().HaveCount(12).And.OnlyContain(x => x.Amount == 500m);
         loan.Schedule.Select(x => x.Position).Should().Equal(Enumerable.Range(0, 12));
@@ -69,7 +69,7 @@ public sealed class LoanTests
     [Fact]
     public void Create_InvalidTerms_Throws_NoLoan()
     {
-        var act = () => Loan.Create(LoanId.New(), CreditorId.New(), "x", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 1), 0, null));
+        var act = () => Loan.Create(LoanId.New(), CreditorId.New(), "x", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 1), 0, null), DateOnly.MinValue);
         act.Should().Throw<LoanScheduleGenerationCountOutOfRangeException>();
     }
 
@@ -138,7 +138,7 @@ public sealed class LoanTests
     {
         var wallet = WalletId.New();
         var type = OperationTypeId.New();
-        var loan = Loan.Create(LoanId.New(), CreditorId.New(), "Ипотека", Eur, new LoanScheduleTerms(1000m, new DateOnly(2026, 1, 1), 1, null), wallet, type);
+        var loan = Loan.Create(LoanId.New(), CreditorId.New(), "Ипотека", Eur, new LoanScheduleTerms(1000m, new DateOnly(2026, 1, 1), 1, null), DateOnly.MinValue, wallet, type);
         (loan.DefaultWalletId, loan.ExpenseOperationTypeId).Should().Be(((WalletId?)wallet, (OperationTypeId?)type));
 
         loan.UpdateDetails(loan.CreditorId, loan.Name, loan.StartDate);
@@ -149,7 +149,7 @@ public sealed class LoanTests
     [Fact]
     public void UnlinkDefaultWallet_clears_it_once()
     {
-        var loan = Loan.Create(LoanId.New(), CreditorId.New(), "Ипотека", Eur, new LoanScheduleTerms(1000m, new DateOnly(2026, 1, 1), 1, null), WalletId.New());
+        var loan = Loan.Create(LoanId.New(), CreditorId.New(), "Ипотека", Eur, new LoanScheduleTerms(1000m, new DateOnly(2026, 1, 1), 1, null), DateOnly.MinValue, WalletId.New());
         loan.ClearDomainEvents();
 
         loan.UnlinkDefaultWallet();

@@ -58,7 +58,8 @@ public sealed partial class Loan : AggregateRoot<LoanId>
     /// <summary>
     /// Creates a loan together with its schedule (ADR-0026 §2, issue #121): the schedule is generated from the terms, the
     /// amount to repay is its sum, the start date (kept for history) is the first payment date. One aggregate, one save —
-    /// no loan with an empty schedule.
+    /// no loan with an empty schedule. ADR-0026 §10 (owner, 2026-12-16): items due strictly before <paramref name="today"/>
+    /// (the business date of creation) are stored as executed — settled without any payment or operation.
     /// </summary>
     public static Loan Create(
         LoanId id,
@@ -66,10 +67,11 @@ public sealed partial class Loan : AggregateRoot<LoanId>
         string name,
         CurrencyId currencyId,
         LoanScheduleTerms terms,
+        DateOnly today,
         WalletId? defaultWalletId = null,
         OperationTypeId? expenseOperationTypeId = null)
     {
-        var entries = terms.Generate();
+        var entries = terms.GenerateForCreation(today);
         var now = DateTimeOffset.UtcNow;
         var loan = new Loan
         {
@@ -112,11 +114,19 @@ public sealed partial class Loan : AggregateRoot<LoanId>
         Raise(new LoanUpdated(Id));
     }
 
-    public Money RemainingAmount(decimal countedPaid) => new(Math.Max(0m, _amountToRepay - countedPaid), CurrencyId);
+    /// <summary>
+    /// Σ of the executed items (ADR-0026 §10): settled at creation without any payment; they count as settled in the remaining
+    /// amount next to the counted payments.
+    /// </summary>
+    public decimal ExecutedAmount => _schedule.Where(x => x.IsExecuted).Sum(x => x.Amount);
+
+    /// <summary>max(0, amount to repay − counted payments − Σ executed items) (ADR-0026 §10).</summary>
+    public Money RemainingAmount(decimal countedPaid) =>
+        new(Math.Max(0m, _amountToRepay - countedPaid - ExecutedAmount), CurrencyId);
 
     public ObligationStatus Status(decimal countedPaid) =>
         IsCancelled ? ObligationStatus.Cancelled
-        : _amountToRepay - countedPaid <= 0m ? ObligationStatus.Repaid
+        : _amountToRepay - countedPaid - ExecutedAmount <= 0m ? ObligationStatus.Repaid
         : ObligationStatus.Active;
 
     public IReadOnlyList<LoanScheduleItemState> EvaluateSchedule(decimal countedPaid, DateOnly today) =>
@@ -226,24 +236,34 @@ public sealed partial class Loan : AggregateRoot<LoanId>
 /// Schedule item value (due date + amount to pay). Issue #46 (Р9): the stored schedule is a collection of these values
 /// keyed by (loan, <see cref="Position"/>); the position breaks ties between items with the same date and, with the loan, is
 /// the key of a stored item. ADR-0026 §4: a schedule write keeps the positions of the items it keeps (no renumbering). Two entries are equal
-/// when their date and amount are (the position is where the value stands, not part of it).
+/// when their date, amount and executed flag are (the position is where the value stands, not part of it).
 /// </summary>
 public sealed record LoanScheduleEntry(DateOnly DueDate, decimal Amount)
 {
     /// <summary>Entered order inside the loan's schedule (set by the loan when it stores the schedule).</summary>
     public int Position { get; init; }
 
-    public bool Equals(LoanScheduleEntry? other) =>
-        other is not null && DueDate == other.DueDate && Amount == other.Amount;
+    /// <summary>
+    /// Executed (ADR-0026 §10, owner 2026-12-16): the item was already due before the loan was created and is stored as
+    /// fully settled without any payment or operation. Set only at creation; every schedule write keeps it with the item's
+    /// position, date and amount. Real payments are never assigned to it (FIFO goes over the other items).
+    /// </summary>
+    public bool IsExecuted { get; init; }
 
-    public override int GetHashCode() => HashCode.Combine(DueDate, Amount);
+    public bool Equals(LoanScheduleEntry? other) =>
+        other is not null && DueDate == other.DueDate && Amount == other.Amount && IsExecuted == other.IsExecuted;
+
+    public override int GetHashCode() => HashCode.Combine(DueDate, Amount, IsExecuted);
 }
 
 /// <summary>Computed state of a schedule item.</summary>
 /// <param name="Position">The position of the source item (with the loan — the item key, ADR-0026 §4).</param>
-public sealed record LoanScheduleItemState(int Position, DateOnly DueDate, decimal Amount, decimal PaidAmount, LoanScheduleItemStatus Status)
+/// <param name="PaidAmount">Counted payments assigned to the item by FIFO (always 0 for an executed item).</param>
+/// <param name="IsExecuted">Executed item (ADR-0026 §10): status Paid, settled without payments, nothing outstanding.</param>
+public sealed record LoanScheduleItemState(
+    int Position, DateOnly DueDate, decimal Amount, decimal PaidAmount, LoanScheduleItemStatus Status, bool IsExecuted = false)
 {
-    public decimal OutstandingAmount => Amount - PaidAmount;
+    public decimal OutstandingAmount => IsExecuted ? 0m : Amount - PaidAmount;
 }
 
 /// <summary>

@@ -25,6 +25,7 @@ public sealed partial class Loan
     public LoanScheduleAmountUnavailableReason? AmountChangeUnavailableReason(LoanScheduleItemState item, decimal countedPaid) =>
         IsCancelled ? LoanScheduleAmountUnavailableReason.LoanCancelled
         : Status(countedPaid) == ObligationStatus.Repaid ? LoanScheduleAmountUnavailableReason.LoanRepaid
+        : item.IsExecuted ? LoanScheduleAmountUnavailableReason.ItemExecuted
         : item.Status == LoanScheduleItemStatus.Paid ? LoanScheduleAmountUnavailableReason.ItemPaid
         : null;
 
@@ -32,7 +33,8 @@ public sealed partial class Loan
     /// Plans «change the payment amount» (ADR-0026 §3): <paramref name="amount"/> replaces the full planned amount of the target
     /// item (Single) or of the target and every following open item in (DueDate, Position) order (ThisAndFollowing). Dates,
     /// positions and the number of items never change. Statuses and paid parts come from one snapshot taken before the change.
-    /// Any affected item below its paid part rejects the whole change.
+    /// Any affected item below its paid part rejects the whole change. ADR-0026 §10: an executed item is Paid — it cannot be the
+    /// target and ThisAndFollowing skips it like a fully paid item (counted in <c>ExcludedPaidCount</c>).
     /// </summary>
     public LoanScheduleChangePlan PlanAmountChange(
         int position, decimal amount, LoanScheduleAmountScope scope, decimal countedPaid, DateOnly today)
@@ -48,6 +50,11 @@ public sealed partial class Loan
         if (targetIndex < 0)
         {
             throw new LoanSchedulePositionNotFoundException(position);
+        }
+
+        if (before[targetIndex].IsExecuted)
+        {
+            throw new LoanScheduleItemExecutedException();
         }
 
         if (before[targetIndex].Status == LoanScheduleItemStatus.Paid)
@@ -75,7 +82,8 @@ public sealed partial class Loan
     /// <summary>
     /// Plans an explicit structure edit (ADR-0026 §5, PUT schedule): items with a position are existing items (dates and
     /// amounts may change), items without one are new (positions after the current maximum), missing items are removed. Paid
-    /// parts are protected; an empty schedule is rejected.
+    /// parts are protected; an empty schedule is rejected. An executed item (ADR-0026 §10) keeps its flag and is protected
+    /// like a fully paid one (position, date and amount); a new item is never executed.
     /// </summary>
     public LoanScheduleChangePlan PlanReplace(IReadOnlyList<LoanScheduleItemInput> items, decimal countedPaid, DateOnly today)
     {
@@ -100,7 +108,11 @@ public sealed partial class Loan
         var before = EvaluateSchedule(countedPaid, today);
         var next = _schedule.Count == 0 ? 0 : _schedule.Max(x => x.Position) + 1;
         var entries = items
-            .Select(x => new LoanScheduleEntry(x.DueDate, x.Amount) { Position = x.Position ?? next++ })
+            .Select(x => new LoanScheduleEntry(x.DueDate, x.Amount)
+            {
+                Position = x.Position ?? next++,
+                IsExecuted = x.Position is { } p && current[p].IsExecuted,
+            })
             .OrderBy(x => x.DueDate).ThenBy(x => x.Position)
             .ToList();
 
@@ -196,21 +208,25 @@ public sealed partial class Loan
 
         // Paid parts are protected: every item paid (fully or partly) in the snapshot keeps its position and date, a fully
         // paid one its amount, and the recomputed FIFO gives it the same paid part (no insertion before it, no renumbering).
+        // ADR-0026 §10: an executed item is protected the same way and stays executed.
         var afterByPosition = after.ToDictionary(x => x.Position);
-        foreach (var old in before.Where(x => x.PaidAmount > 0m))
+        foreach (var old in before.Where(x => x.PaidAmount > 0m || x.IsExecuted))
         {
             if (!afterByPosition.TryGetValue(old.Position, out var now)
                 || now.DueDate != old.DueDate
                 || (old.Status == LoanScheduleItemStatus.Paid && now.Amount != old.Amount)
+                || now.IsExecuted != old.IsExecuted
                 || now.PaidAmount != old.PaidAmount)
             {
-                throw now is not null && now.Amount < old.PaidAmount
+                throw now is not null && !old.IsExecuted && now.Amount < old.PaidAmount
                     ? new LoanScheduleAmountBelowPaidException(old.PaidAmount)
                     : new LoanSchedulePaidItemProtectedException();
             }
         }
 
-        if (newTotal < paid)
+        var executedBefore = before.Where(x => x.IsExecuted).Sum(x => x.Amount);
+        var executedAfter = ordered.Where(x => x.IsExecuted).Sum(x => x.Amount);
+        if (newTotal - executedAfter < paid)
         {
             throw new LoanScheduleOverpaymentException(paid);
         }
@@ -218,7 +234,7 @@ public sealed partial class Loan
         var beforeByPosition = before.ToDictionary(x => x.Position);
         var rows = after
             .Select(x => beforeByPosition.TryGetValue(x.Position, out var old)
-                ? new LoanScheduleChangeRow(x.Position, old.DueDate, old.Amount, x.DueDate, x.Amount, x.PaidAmount, x.Status, affected.Contains(x.Position))
+                ? new LoanScheduleChangeRow(x.Position, old.DueDate, old.Amount, x.DueDate, x.Amount, x.PaidAmount, x.Status, affected.Contains(x.Position)) { IsExecuted = x.IsExecuted }
                 : new LoanScheduleChangeRow(x.Position, null, null, x.DueDate, x.Amount, x.PaidAmount, x.Status, true))
             .Concat(before
                 .Where(x => !afterByPosition.ContainsKey(x.Position))
@@ -231,8 +247,14 @@ public sealed partial class Loan
             rows,
             affected.Count,
             excludedPaid,
-            new LoanScheduleTotals(_amountToRepay, before.Sum(x => x.Amount), paid, Math.Max(0m, _amountToRepay - paid)),
-            new LoanScheduleTotals(newTotal, newTotal, paid, Math.Max(0m, newTotal - paid)),
+            new LoanScheduleTotals(_amountToRepay, before.Sum(x => x.Amount), paid, Math.Max(0m, _amountToRepay - paid - executedBefore))
+            {
+                ExecutedAmount = executedBefore,
+            },
+            new LoanScheduleTotals(newTotal, newTotal, paid, Math.Max(0m, newTotal - paid - executedAfter))
+            {
+                ExecutedAmount = executedAfter,
+            },
             LegacyKind);
     }
 }
@@ -261,6 +283,10 @@ public enum LoanLegacyKind
 public enum LoanScheduleAmountUnavailableReason
 {
     ItemPaid,
+
+    /// <summary>ADR-0026 §10: the item is executed (settled at creation without payments).</summary>
+    ItemExecuted,
+
     LoanCancelled,
     LoanRepaid,
 }
@@ -275,8 +301,15 @@ public enum LoanScheduleChangeKind
 /// <summary>An item of an explicit schedule edit: Position null — a new item.</summary>
 public sealed record LoanScheduleItemInput(int? Position, DateOnly DueDate, decimal Amount);
 
-/// <summary>Totals of a loan before/after a schedule write. Remaining before follows the stored amount to repay (the old rule for legacy).</summary>
-public sealed record LoanScheduleTotals(decimal AmountToRepay, decimal ScheduledAmount, decimal PaidAmount, decimal RemainingAmount);
+/// <summary>
+/// Totals of a loan before/after a schedule write. Remaining before follows the stored amount to repay (the old rule for legacy);
+/// remaining = max(0, amount to repay − paid − <see cref="ExecutedAmount"/>) (ADR-0026 §10).
+/// </summary>
+public sealed record LoanScheduleTotals(decimal AmountToRepay, decimal ScheduledAmount, decimal PaidAmount, decimal RemainingAmount)
+{
+    /// <summary>Σ executed items (settled at creation without payments).</summary>
+    public decimal ExecutedAmount { get; init; }
+}
 
 /// <summary>
 /// An item of a schedule write plan: old and new values (null — added/removed), the paid part and status after the write
@@ -290,7 +323,11 @@ public sealed record LoanScheduleChangeRow(
     decimal? NewAmount,
     decimal PaidAmount,
     LoanScheduleItemStatus? Status,
-    bool Affected);
+    bool Affected)
+{
+    /// <summary>ADR-0026 §10: the item is executed (kept as is by every write).</summary>
+    public bool IsExecuted { get; init; }
+}
 
 /// <summary>
 /// The result of planning a schedule write (ADR-0026 §3): the new schedule (positions kept), the rows for the preview, the

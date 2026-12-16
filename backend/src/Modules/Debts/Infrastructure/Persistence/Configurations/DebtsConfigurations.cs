@@ -68,6 +68,9 @@ public sealed class LoanConfiguration : IEntityTypeConfiguration<Loan>
             schedule.HasKey("LoanId", nameof(LoanScheduleEntry.Position)).HasName("pk_loan_schedule_items");
             schedule.Property(x => x.DueDate).HasColumnName("due_date").IsRequired();
             schedule.Property(x => x.Amount).HasColumnName("amount").HasColumnType("numeric").IsRequired();
+
+            // ADR-0026 §10: executed at creation (due before the business date), settled without payments. Existing rows — false.
+            schedule.Property(x => x.IsExecuted).HasColumnName("is_executed").IsRequired();
             schedule.HasIndex("LoanId", nameof(LoanScheduleEntry.DueDate)).HasDatabaseName("ix_loan_schedule_items_loan_date");
         });
         builder.Navigation(x => x.Schedule).HasField("_schedule").UsePropertyAccessMode(PropertyAccessMode.Field);

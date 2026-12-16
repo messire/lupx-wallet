@@ -28,10 +28,11 @@ public sealed record PaymentCreateRequest(
 public sealed record OperationPartRequest(Guid? AccountId, decimal? Amount, decimal? CoveredAmount);
 
 /// <param name="Position">Item key with the loan (ADR-0026 §4).</param>
-/// <param name="ChangeAmountUnavailableReason">ItemPaid | LoanCancelled | LoanRepaid; null — the amount can be changed.</param>
+/// <param name="ChangeAmountUnavailableReason">ItemPaid | ItemExecuted | LoanCancelled | LoanRepaid; null — the amount can be changed.</param>
+/// <param name="IsExecuted">ADR-0026 §10: executed item (status Paid, settled at creation without payments).</param>
 public sealed record LoanScheduleItemResponse(
     int Position, DateOnly DueDate, MoneyResponse Amount, MoneyResponse PaidAmount, MoneyResponse OutstandingAmount, string Status,
-    bool CanChangeAmount, string? ChangeAmountUnavailableReason);
+    bool CanChangeAmount, string? ChangeAmountUnavailableReason, bool IsExecuted);
 
 public sealed record LoanResponse(
     Guid Id, Guid CreditorId, string Name, Guid CurrencyId,
@@ -40,7 +41,7 @@ public sealed record LoanResponse(
     IReadOnlyList<LoanScheduleItemResponse> Schedule, IReadOnlyList<PaymentResponse> Payments,
     DateTimeOffset? CancelledAt, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     Guid? DefaultWalletId, Guid? ExpenseOperationTypeId,
-    string ScheduleRevision, bool IsLegacy, string? LegacyKind);
+    string ScheduleRevision, bool IsLegacy, string? LegacyKind, MoneyResponse ExecutedAmount);
 
 /// <summary>
 /// ADR-0026 §2: the loan is created with its schedule from the monthly payment, the first date and exactly one of
@@ -76,19 +77,23 @@ public sealed record LoanScheduleAmountChangeRequest(
     decimal? Amount, string? Scope, string? ExpectedRevision = null, bool AcceptLegacyReconciliation = false);
 
 public sealed record LoanScheduleTotalsResponse(
-    MoneyResponse AmountToRepay, MoneyResponse ScheduledAmount, MoneyResponse PaidAmount, MoneyResponse RemainingAmount);
+    MoneyResponse AmountToRepay, MoneyResponse ScheduledAmount, MoneyResponse PaidAmount, MoneyResponse RemainingAmount,
+    MoneyResponse ExecutedAmount);
 
 public sealed record LoanScheduleChangeRowResponse(
     int Position, DateOnly? OldDueDate, MoneyResponse? OldAmount, DateOnly? NewDueDate, MoneyResponse? NewAmount,
-    MoneyResponse PaidAmount, string? Status, bool Affected);
+    MoneyResponse PaidAmount, string? Status, bool Affected, bool IsExecuted);
 
 public sealed record LoanScheduleChangePreviewResponse(
     Guid LoanId, string Kind, string ScheduleRevision, bool IsLegacy, string? LegacyKind, bool RequiresLegacyReconciliation,
     int AffectedCount, int ExcludedPaidCount, LoanScheduleTotalsResponse Before, LoanScheduleTotalsResponse After,
     IReadOnlyList<LoanScheduleChangeRowResponse> Rows);
 
-public sealed record LoanSchedulePreviewItemResponse(int Position, DateOnly DueDate, string Amount);
+/// <param name="IsExecuted">ADR-0026 §10: due before the business date — stored executed at creation.</param>
+public sealed record LoanSchedulePreviewItemResponse(int Position, DateOnly DueDate, string Amount, bool IsExecuted);
 
+/// <param name="ExecutedCount">ADR-0026 §10: items stored executed at creation (due before the business date).</param>
+/// <param name="RemainingAmount">Total − executed: the remaining amount right after creation.</param>
 public sealed record LoanSchedulePreviewResponse(
     IReadOnlyList<LoanSchedulePreviewItemResponse> Items, int NumberOfPayments, DateOnly FirstPaymentDate, DateOnly LastPaymentDate,
-    string TotalAmount);
+    string TotalAmount, int ExecutedCount, string ExecutedAmount, string RemainingAmount);

@@ -11,8 +11,9 @@ namespace LupexWallet.UnitTests.Debts;
 /// </summary>
 internal static class LoanFixtures
 {
-    public static Loan New(CurrencyId currency, decimal monthly, DateOnly first, int count, string name = "Кредит") =>
-        Loan.Create(LoanId.New(), CreditorId.New(), name, currency, new LoanScheduleTerms(monthly, first, count, null));
+    /// <param name="today">Business date of creation (ADR-0026 §10: items due before it are executed); default — none executed.</param>
+    public static Loan New(CurrencyId currency, decimal monthly, DateOnly first, int count, string name = "Кредит", DateOnly? today = null) =>
+        Loan.Create(LoanId.New(), CreditorId.New(), name, currency, new LoanScheduleTerms(monthly, first, count, null), today ?? DateOnly.MinValue);
 
     /// <summary>A loan with exactly these items (positions 0..n-1) and amountToRepay = Σ (not legacy).</summary>
     public static Loan WithSchedule(CurrencyId currency, params (DateOnly DueDate, decimal Amount)[] items) =>

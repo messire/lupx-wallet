@@ -75,6 +75,28 @@ describe('theme renderer contract', () => {
     });
   }
 
+  // Issue #130: every theme's operation journal shows the description as a second line under the category; a row
+  // without one gets no (empty) line.
+  const journalRenderers: { theme: string; loader: RendererLoader }[] = [
+    { theme: 'default', loader: () => import('../features/operations/components/operations-journal/operations-journal.component').then((m) => m.OperationsJournalComponent) },
+    ...overridden.filter((entry) => entry.slot === 'operations.journal'),
+  ];
+  for (const { theme, loader } of journalRenderers) {
+    it(`${theme} · operations.journal shows the description under the category`, async () => {
+      const fixture = (SLOT_FIXTURES['operations.journal'] ?? []).find((candidate) => candidate.state === 'list');
+      expect(fixture).toBeDefined();
+      const view = TestBed.createComponent((await loader()) as Type<unknown>);
+      view.componentRef.setInput('vm', fixture!.vm);
+      view.detectChanges();
+      const el = view.nativeElement as HTMLElement;
+      const lines = Array.from(el.querySelectorAll('.row-description'));
+      expect(lines.map((node) => node.textContent?.trim())).toEqual(['Guinness Draught']);
+      expect(lines[0].closest('.type-col')).not.toBeNull();
+      expect(lines[0].closest('.type-col')?.textContent).toContain('Продукты');
+      expect(lines[0].getAttribute('title')).toBe('Guinness Draught');
+    });
+  }
+
   for (const { theme, slot, loader } of overridden) {
     for (const fixture of SLOT_FIXTURES[slot] ?? []) {
       it(`${theme} · ${slot} · ${fixture.state}`, async () => {

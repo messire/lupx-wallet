@@ -109,6 +109,19 @@
   font-weight: 700;
 }
 
+/* Issue #130: the description — a second line under the category, at most two lines (full text in title). */
+.row-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+  max-width: 42ch;
+  color: var(--cs-ink-2);
+  font: 400 13px var(--cs-display);
+}
+
 .row-note,
 .amount-category {
   display: block;

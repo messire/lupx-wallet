@@ -55,6 +55,9 @@
                 <td class="kind-col"><span [class]="'sp-kind ' + k.cls" [attr.title]="k.label"><sp-icon [name]="k.icon" [size]="15" /></span></td>
                 <td class="type-col">
                   <b class="jt__type">{{ row.typeLabel }}</b>
+                  @if (row.description; as description) {
+                    <span class="row-description" [attr.title]="description">{{ description }}</span>
+                  }
                   @if (row.note; as note) {
                     <span class="row-note">{{ note }}</span>
                   }
